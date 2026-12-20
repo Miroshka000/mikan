@@ -54,14 +54,14 @@ func TestAddonV3SuspensionDropsTokens(t *testing.T) {
 	w.grant(readUsers(), nil)
 	path := fmt.Sprintf("/api/v1/users/%d", w.addUser("a"))
 	expect(t, "active", w.addon(http.MethodGet, path, ""), http.StatusOK, "")
-	var dropped int64
+	var done v3auth.Suspension
 	err := w.st.Tx(context.Background(), func(q *db.Queries) error {
 		var err error
-		dropped, err = w.grants.Suspend(context.Background(), q, v3IID, v3auth.SuspendEmergencyStop, 0)
+		done, err = w.grants.Suspend(context.Background(), q, v3IID, v3auth.SuspendEmergencyStop, 0)
 		return err
 	})
-	if err != nil || dropped != 1 {
-		t.Fatalf("suspend: %d tokens, %v", dropped, err)
+	if err != nil || done.Tokens != 1 || !done.Changed {
+		t.Fatalf("suspend: %+v, %v", done, err)
 	}
 	expect(t, "suspended", w.addon(http.MethodGet, path, ""), http.StatusUnauthorized, "unauthorized")
 	handshake := call(w.via(v3Peer, true), http.MethodPost, sessionPath, sessionBody, "Authorization", v3auth.BootstrapScheme+v3Bootstrap(1))

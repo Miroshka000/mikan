@@ -29,8 +29,8 @@ func TestSuspendRefusesTheNextRequest(t *testing.T) {
 	if _, err := w.authenticate(s.Token); err != nil {
 		t.Fatalf("before: %v", err)
 	}
-	if tokens := w.suspend(v3auth.SuspendAdmin); tokens != 1 {
-		t.Fatalf("dropped %d tokens, want 1", tokens)
+	if done := w.suspend(v3auth.SuspendAdmin); done.Tokens != 1 || !done.Changed {
+		t.Fatalf("suspension %+v, want 1 token dropped", done)
 	}
 	_, err := w.authenticate(s.Token)
 	v3authtest.WantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeUnauthorized)
@@ -64,17 +64,29 @@ func TestSuspendRefusesTheNextRequest(t *testing.T) {
 }
 
 // A suspension does not hide a reason harder to lift (§4.9): the admin's own after a
-// revocation leaves revoked, which only an update lifts, and a revoked key outranks both.
+// revocation leaves revoked, which only an update lifts, and changes nothing, so it writes no
+// line; a revoked key outranks both.
 func TestSuspendKeepsTheReasonHarderToLift(t *testing.T) {
 	w := newGrantWorld(t)
 	w.suspend(v3auth.SuspendRevoked)
+	lines := countRows(t, w.st, `SELECT count(*) FROM audit_log`)
 	w.wait(time.Minute)
-	w.suspend(v3auth.SuspendAdmin)
+	if done := w.suspend(v3auth.SuspendAdmin); done.Changed {
+		t.Fatalf("the admin's suspension of a revoked one: %+v", done)
+	}
 	if g := w.slots()[v3auth.SlotCurrent]; g.SuspendReason != "revoked" || g.SuspendedAt.Int64 != worldStart.Unix() {
 		t.Fatalf("after the admin's: %+v", g)
 	}
 	if state, _ := w.state(); state != v3auth.InstallRevoked {
 		t.Fatalf("installation %s", state)
+	}
+	if n := countRows(t, w.st, `SELECT count(*) FROM audit_log`); n != lines {
+		t.Fatalf("%d lines of the journal, want %d", n, lines)
+	}
+	// An update approved meanwhile is suspended by it, the line telling the reason kept.
+	w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll())
+	if done := w.suspend(v3auth.SuspendAdmin); !done.Changed || w.slots()[v3auth.SlotNext].SuspendReason != "admin" {
+		t.Fatalf("the admin's suspension of the update: %+v, %+v", done, w.slots())
 	}
 	if action, details := w.lastAudit(); action != "addon.suspended" || details["reason"] != "revoked" || details["asked"] != "admin" {
 		t.Fatalf("audit %s %v", action, details)
@@ -94,18 +106,8 @@ func TestResumeLiftsTheAdminsOwnAlone(t *testing.T) {
 		t.Run(string(reason), func(t *testing.T) {
 			w := newGrantWorld(t)
 			w.suspend(reason)
-			var apply v3auth.HostApply
-			if err := w.tx(func(q *db.Queries) error {
-				var err error
-				apply, err = w.grants.Resume(context.Background(), q, worldIID, 1)
-				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
-			want := v3auth.HostApply{IID: worldIID, Ref: worldRef, Version: "1.4.0", Digest: worldBuild,
-				ManifestSHA256: sha256Hex(manifestBody(worldRef, "1.4.0"))}
-			if apply != want {
-				t.Fatalf("apply %+v, want %+v", apply, want)
+			if apply := w.resume(); apply == nil || *apply != buildOf("1.4.0", worldBuild) {
+				t.Fatalf("apply %+v, want %+v", apply, buildOf("1.4.0", worldBuild))
 			}
 			if g := w.slots()[v3auth.SlotCurrent]; g.State != "active" || g.SuspendReason != "" || g.SuspendedAt.Valid {
 				t.Fatalf("grant %+v", g)
@@ -154,14 +156,10 @@ func TestNarrowHoldsFromTheNextRequest(t *testing.T) {
 	write := addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorAll}, Limits: map[string]int64{"changes_per_day": 10}}
 	grant := readAll()
 	grant["users:write"] = write
-	rev := w.approve(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0")), grant)
+	rev := w.approve(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0")), grant).Rev
 	s := w.session(1)
-	var narrowed int64
-	if err := w.tx(func(q *db.Queries) error {
-		var err error
-		narrowed, err = w.grants.Narrow(context.Background(), q, worldIID, v3auth.Change{Permissions: readAll(), By: 1})
-		return err
-	}); err != nil {
+	narrowed, err := w.change(false, rev, readAll())
+	if err != nil {
 		t.Fatal(err)
 	}
 	p, err := w.authenticate(s.Token)
@@ -177,11 +175,7 @@ func TestNarrowHoldsFromTheNextRequest(t *testing.T) {
 	if action, details := w.lastAudit(); action != "addon.grant_narrowed" || details["rev"] != float64(rev+1) {
 		t.Fatalf("audit %s %v", action, details)
 	}
-	err = w.tx(func(q *db.Queries) error {
-		_, err := w.grants.Narrow(context.Background(), q, worldIID, v3auth.Change{Permissions: grant})
-		return err
-	})
-	if !errors.Is(err, v3auth.ErrWidens) {
+	if _, err := w.change(false, narrowed, grant); !errors.Is(err, v3auth.ErrWidens) {
 		t.Fatalf("a narrowing that gives a scope back: %v", err)
 	}
 }
@@ -202,7 +196,7 @@ func TestNarrowCarriesIntoTheUpdate(t *testing.T) {
 				return err
 			}
 		}
-		_, err := w.grants.Narrow(context.Background(), q, worldIID, v3auth.Change{Permissions: segment,
+		_, err := w.grants.Narrow(context.Background(), q, worldIID, v3auth.Change{BaseRev: 2, Permissions: segment,
 			Segments: map[string]v3auth.Segment{"users:read": {Tariffs: []int64{3}}}})
 		return err
 	})
@@ -218,10 +212,7 @@ func TestNarrowCarriesIntoTheUpdate(t *testing.T) {
 	if len(slots) != 2 {
 		t.Fatalf("slots %v", slots)
 	}
-	if err := w.tx(func(q *db.Queries) error {
-		_, err := w.grants.Raise(context.Background(), q, worldIID, v3auth.Change{Permissions: readAll(), By: 1})
-		return err
-	}); err != nil {
+	if _, err := w.change(true, 4, readAll()); err != nil {
 		t.Fatal(err)
 	}
 	if slots := w.slots(); slots[v3auth.SlotCurrent].Rev != 5 || !strings.Contains(string(slots[v3auth.SlotCurrent].Permissions), `"all"`) ||
@@ -238,8 +229,9 @@ func TestUpdateTakesOverAtItsHandshake(t *testing.T) {
 	w := newGrantWorld(t)
 	old := w.session(1)
 	next := addManifest(t, w.st, worldRef, "1.5.0")
-	if rev := w.approve(v3auth.SlotNext, "sha256:next", next, readAll()); rev != 2 {
-		t.Fatalf("next has rev %d", rev)
+	if approved := w.approve(v3auth.SlotNext, "sha256:next", next, readAll()); approved.Rev != 2 ||
+		approved.Apply == nil || *approved.Apply != buildOf("1.5.0", "sha256:next") {
+		t.Fatalf("next approved %+v", approved)
 	}
 	if p, err := w.authenticate(old.Token); err != nil || p.GrantRev != 1 || p.Version != "1.4.0" {
 		t.Fatalf("the old build before the update runs: %+v, %v", p, err)
@@ -251,11 +243,11 @@ func TestUpdateTakesOverAtItsHandshake(t *testing.T) {
 	_, err := w.authenticate(old.Token)
 	v3authtest.WantRefusal(t, err, http.StatusConflict, addonauth.CodeEpochStale)
 	s := w.session(2)
-	if s.Principal.Version != "1.5.0" || s.Principal.GrantRev != 2 || s.Principal.Digest != "sha256:next" {
+	if s.Principal.Version != "1.5.0" || s.Principal.GrantRev != 3 || s.Principal.Digest != "sha256:next" {
 		t.Fatalf("the new build's session %+v", s.Principal)
 	}
 	slots := w.slots()
-	if len(slots) != 1 || slots[v3auth.SlotCurrent].Digest != "sha256:next" || slots[v3auth.SlotCurrent].Rev != 2 {
+	if len(slots) != 1 || slots[v3auth.SlotCurrent].Digest != "sha256:next" || slots[v3auth.SlotCurrent].Rev != 3 {
 		t.Fatalf("slots after the handshake %+v", slots)
 	}
 	inst, err := NewInstalls(w.st.Q, w.host).InstallByIID(context.Background(), worldIID)
@@ -273,16 +265,28 @@ func TestUpdateTakesOverAtItsHandshake(t *testing.T) {
 	v3authtest.WantRefusal(t, err, http.StatusForbidden, addonauth.CodeGrantDigest)
 }
 
-// An update of the very image that runs takes over at the next handshake too: the slot next
-// is the build's from then on.
+// An update of the very image that runs takes over at the handshake of an epoch past the one it
+// was approved in (§11.5): the process before renews its token by its own grant, as nothing
+// restarted it with what the new manifest sets up; once the host starts the image anew, the slot
+// next is the build's.
 func TestUpdateOfTheSameImageTakesOver(t *testing.T) {
 	w := newGrantWorld(t)
+	w.session(1)
 	w.approve(v3auth.SlotNext, worldBuild, addManifest(t, w.st, worldRef, "1.4.1"), readAll())
+	if s := w.session(1); s.Principal.Version != "1.4.0" || s.Principal.GrantRev != 1 {
+		t.Fatalf("the process before renewed its token as %+v", s.Principal)
+	}
+	if slots := w.slots(); len(slots) != 2 {
+		t.Fatalf("the renewal took the update: %+v", slots)
+	}
+	if action, _ := w.lastAudit(); action == "addon.updated" {
+		t.Fatal("the renewal wrote addon.updated")
+	}
 	w.run(2, worldBuild)
-	if s := w.session(2); s.Principal.Version != "1.4.1" || s.Principal.GrantRev != 2 {
+	if s := w.session(2); s.Principal.Version != "1.4.1" || s.Principal.GrantRev != 3 {
 		t.Fatalf("session %+v", s.Principal)
 	}
-	if slots := w.slots(); len(slots) != 1 || slots[v3auth.SlotCurrent].Rev != 2 {
+	if slots := w.slots(); len(slots) != 1 || slots[v3auth.SlotCurrent].Rev != 3 {
 		t.Fatalf("slots %+v", slots)
 	}
 }
@@ -342,23 +346,14 @@ func TestStopAndStart(t *testing.T) {
 	if !errors.As(err, &wrongState) || wrongState.State != v3auth.InstallStopped {
 		t.Fatalf("a second stop: %v", err)
 	}
-	var apply v3auth.HostApply
-	if err := w.tx(func(q *db.Queries) error {
-		var err error
-		apply, err = w.grants.Start(context.Background(), q, worldIID, 1)
-		return err
-	}); err != nil || apply.Digest != worldBuild {
+	if apply, err := w.start(); err != nil || apply != buildOf("1.4.0", worldBuild) {
 		t.Fatalf("start: %+v, %v", apply, err)
 	}
 	w.session(1)
 	if state, _ := w.state(); state != v3auth.InstallRunning {
 		t.Fatalf("after the start's handshake %s", state)
 	}
-	err = w.tx(func(q *db.Queries) error {
-		_, err := w.grants.Start(context.Background(), q, worldIID, 1)
-		return err
-	})
-	if !errors.As(err, &wrongState) || wrongState.State != v3auth.InstallRunning {
+	if _, err := w.start(); !errors.As(err, &wrongState) || wrongState.State != v3auth.InstallRunning {
 		t.Fatalf("a start of a running one: %v", err)
 	}
 }
@@ -485,7 +480,7 @@ func TestApproveRefusals(t *testing.T) {
 	addInstall(t, st, "fresh", 3)
 	manifest := addManifest(t, st, "acme/fresh", "1.4.0")
 	err = st.Tx(context.Background(), func(q *db.Queries) error {
-		_, err := NewGrants(v3auth.Hooks{}, time.Now).Approve(context.Background(), q, v3auth.Approval{IID: "fresh", Slot: v3auth.SlotNext,
+		_, err := NewGrants(v3auth.Hooks{}, NewHostTable(), time.Now).Approve(context.Background(), q, v3auth.Approval{IID: "fresh", Slot: v3auth.SlotNext,
 			Grant: v3auth.GrantRecord{Digest: "sha256:x", ManifestSHA256: manifest, ConsentSHA256: strings.Repeat("c", 64)}})
 		return err
 	})
@@ -499,8 +494,9 @@ func TestApproveRefusals(t *testing.T) {
 func TestApproveLiftsDevMode(t *testing.T) {
 	w := newGrantWorld(t)
 	w.suspend(v3auth.SuspendDevMode)
-	if rev := w.approve(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0")), readAll()); rev != 2 {
-		t.Fatalf("rev %d", rev)
+	if approved := w.approve(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0")), readAll()); approved.Rev != 2 ||
+		approved.Apply == nil || *approved.Apply != buildOf("1.4.0", worldBuild) {
+		t.Fatalf("approved %+v", approved)
 	}
 	if g := w.slots()[v3auth.SlotCurrent]; g.State != "active" || g.SuspendReason != "" {
 		t.Fatalf("grant %+v", g)
@@ -519,13 +515,13 @@ func TestNarrowDropsThePredicateOfAScopeTakenAway(t *testing.T) {
 	segmented["users:grant"] = addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorSegment}}
 	segments := map[string]v3auth.Segment{"users:grant": {Tariffs: []int64{3}}}
 	err := w.tx(func(q *db.Queries) error {
-		_, err := w.grants.Approve(context.Background(), q, v3auth.Approval{IID: worldIID, Slot: v3auth.SlotCurrent, Grant: v3auth.GrantRecord{
+		approved, err := w.grants.Approve(context.Background(), q, v3auth.Approval{IID: worldIID, Slot: v3auth.SlotCurrent, Grant: v3auth.GrantRecord{
 			Digest: worldBuild, ManifestSHA256: sha256Hex(manifestBody(worldRef, "1.4.0")), ConsentSHA256: strings.Repeat("c", 64),
 			Permissions: segmented, Segments: segments}})
 		if err != nil {
 			return err
 		}
-		_, err = w.grants.Narrow(context.Background(), q, worldIID, v3auth.Change{Permissions: readAll(), Segments: segments})
+		_, err = w.grants.Narrow(context.Background(), q, worldIID, v3auth.Change{BaseRev: approved.Rev, Permissions: readAll(), Segments: segments})
 		return err
 	})
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -37,7 +38,9 @@ func pickIIDBy(st *store.Store, req IIDRequest, clock func() time.Time) (IIDPick
 	return pick, err
 }
 
-func referrals() IIDRequest { return IIDRequest{Ref: "acme/referrals", PublisherFP: publisherFP} }
+func referrals() IIDRequest {
+	return IIDRequest{Ref: "acme/referrals", PublisherFP: publisherFP, SourceKind: v3auth.SourceRegistry}
+}
 
 // addPair adds an installation of protocol 3 of ref under the key publisherFP as iid, removed
 // at removedAt when it is not zero.
@@ -76,7 +79,8 @@ func TestPickIIDNameThenSuffix(t *testing.T) {
 func TestPickIIDOfAnotherKey(t *testing.T) {
 	st := openStore(t)
 	addPair(t, st, "referrals", "acme/referrals", 0)
-	wantPick(t, st, IIDRequest{Ref: "acme/referrals", PublisherFP: otherFP}, IIDPick{IID: "referrals-" + referralsOtherSuffix[:4]})
+	other := IIDRequest{Ref: "acme/referrals", PublisherFP: otherFP, SourceKind: v3auth.SourceRegistry}
+	wantPick(t, st, other, IIDPick{IID: "referrals-" + referralsOtherSuffix[:4]})
 }
 
 // Until step 10 moves them, the ids of v1 and v2 are taken: the host's state, a grant of v2, an
@@ -111,18 +115,23 @@ func TestPickIIDPassesTheIDsOfV2(t *testing.T) {
 	wantPick(t, st, referrals(), IIDPick{IID: "referrals"})
 }
 
-// The names of the official addons go to getmikan/* alone, the catalog's iid of an official
-// one as it is (§2.2).
+// The names of the official addons go to the catalog's getmikan/* alone, the catalog's iid of
+// an official one as it is (§2.2). getmikan/* from anywhere else is refused, as the catalog
+// alone has it (§2.1), and so is an iid named for anything but an official addon.
 func TestPickIIDOfficialNames(t *testing.T) {
 	st := openStore(t)
-	wantPick(t, st, IIDRequest{Ref: "acme/telegram", PublisherFP: publisherFP}, IIDPick{IID: "telegram-dag2"})
-	official := IIDRequest{Ref: "getmikan/telegram", PublisherFP: publisherFP, Given: "telegram"}
+	registry := v3auth.SourceRegistry
+	wantPick(t, st, IIDRequest{Ref: "acme/telegram", PublisherFP: publisherFP, SourceKind: registry}, IIDPick{IID: "telegram-dag2"})
+	official := IIDRequest{Ref: "getmikan/telegram", PublisherFP: publisherFP, SourceKind: v3auth.SourceCatalog, Given: "telegram"}
 	wantPick(t, st, official, IIDPick{IID: "telegram"})
 	for name, req := range map[string]IIDRequest{
-		"another namespace":  {Ref: "acme/telegram", PublisherFP: publisherFP, Given: "telegram"},
-		"no id of the host":  {Ref: "getmikan/telegram", PublisherFP: publisherFP, Given: "-telegram"},
-		"no ref":             {Ref: "telegram", PublisherFP: publisherFP},
-		"a name of capitals": {Ref: "acme/Telegram", PublisherFP: publisherFP},
+		"another namespace":           {Ref: "acme/telegram", PublisherFP: publisherFP, SourceKind: registry, Given: "telegram"},
+		"getmikan from the registry":  {Ref: "getmikan/telegram", PublisherFP: publisherFP, SourceKind: registry},
+		"the catalog's iid elsewhere": {Ref: "getmikan/telegram", PublisherFP: publisherFP, SourceKind: registry, Given: "telegram"},
+		"getmikan of the admin's own": {Ref: "getmikan/cardlink", PublisherFP: publisherFP, SourceKind: v3auth.SourceLocal},
+		"no id of the host":           {Ref: "getmikan/telegram", PublisherFP: publisherFP, SourceKind: v3auth.SourceCatalog, Given: "-telegram"},
+		"no ref":                      {Ref: "telegram", PublisherFP: publisherFP, SourceKind: registry},
+		"a name of capitals":          {Ref: "acme/Telegram", PublisherFP: publisherFP, SourceKind: registry},
 	} {
 		if got, err := pickIID(t, st, req); err == nil {
 			t.Errorf("%s: %+v", name, got)

@@ -96,7 +96,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	set := settings.New(st.Q)
 	limiter := v3auth.NewLimiter()
 	w.host = v3store.NewHostTable()
-	w.grants = v3store.NewGrants(v3auth.Hooks{}, w.now)
+	w.grants = v3store.NewGrants(v3auth.Hooks{}, w.host, w.now)
 	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
 		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.ClosedFeed{}, Chats: v3store.ClosedFeed{}}, w.now)

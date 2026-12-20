@@ -13,75 +13,116 @@ import (
 // stopReasonAdmin is the state_reason of an installation the admin stopped (§11.4).
 const stopReasonAdmin = "admin"
 
-// Suspend suspends both slots of iid's grant for reason (§4.9, §11.5) and gives the number
-// of tokens it dropped: the installation goes to the state of the reason (revoked, outdated or
-// suspended), and its tokens and interactions go with it, so the next request answers 401
-// and a handshake 403 grant_suspended with the reason. A slot suspended already keeps a
-// reason harder to lift, and the installation the state of it. by is the admin, 0 the panel
-// (a revocation, the end of developer mode). The caller runs AfterCommit once q commits.
-func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason v3auth.SuspendReason, by int64) (int64, error) {
+// Suspend suspends both slots of iid's grant for reason (§4.9, §11.5): the installation goes to
+// the state of the reason (revoked, outdated or suspended), and its tokens and interactions go
+// with it, so the next request answers 401 and a handshake 403 grant_suspended with the reason.
+// A slot suspended already keeps its reason when it is as hard to lift or harder, and the
+// installation the state of it; one the admin stopped stays stopped, its grant suspended, so
+// that only Start runs it again (§11.4, В14). A repeat that finds all as it would leave it
+// changes nothing and writes no line (Suspension.Changed false), as the trust scanner's next
+// pass. by is the admin, 0 the panel (a revocation, the end of developer mode). The caller runs
+// AfterCommit once q commits, when the suspension changed something.
+func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason v3auth.SuspendReason, by int64) (v3auth.Suspension, error) {
 	if !reason.Known() {
-		return 0, fmt.Errorf("v3store: suspend %q: %q is no reason of grant_suspended", iid, reason)
+		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q: %q is no reason of grant_suspended", iid, reason)
 	}
-	_, slots, err := lockLive(ctx, q, iid)
+	inst, slots, err := lockLive(ctx, q, iid)
 	if err != nil {
-		return 0, err
+		return v3auth.Suspension{}, err
 	}
 	if slots.current == nil {
-		return 0, v3auth.ErrNotFound
+		return v3auth.Suspension{}, v3auth.ErrNotFound
 	}
 	now, replaces := s.now(), reason.Replaces()
-	_, err = q.SuspendAddonGrant(ctx, db.SuspendAddonGrantParams{Iid: iid, Reason: string(reason), At: now.Unix(),
+	suspended, err := q.SuspendAddonGrant(ctx, db.SuspendAddonGrantParams{Iid: iid, Reason: string(reason), At: now.Unix(),
 		SuspendedBy: nullID(by), Replaces: reasonNames(replaces)})
 	if err != nil {
-		return 0, fmt.Errorf("v3store: suspend the grant of %q: %w", iid, err)
+		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend the grant of %q: %w", iid, err)
 	}
 	kept := reason
 	if cur := slots.current; cur.State == v3auth.GrantSuspended && !slices.Contains(replaces, cur.Reason) {
 		kept = cur.Reason
 	}
-	if err := setState(ctx, q, iid, kept.InstallState(), string(kept), now); err != nil {
-		return 0, err
-	}
-	tokens, err := dropInstallTokens(ctx, q, iid)
+	moved, err := suspendState(ctx, q, inst, kept, now)
 	if err != nil {
-		return 0, err
+		return v3auth.Suspension{}, err
+	}
+	tokens, interactions, err := dropInstallTokens(ctx, q, iid)
+	if err != nil {
+		return v3auth.Suspension{}, err
+	}
+	done := v3auth.Suspension{Changed: suspended > 0 || moved || tokens > 0 || interactions > 0, Tokens: tokens}
+	if !done.Changed {
+		return done, nil
 	}
 	details := map[string]any{"reason": kept, "tokens": tokens}
 	if kept != reason {
 		details["asked"] = reason
 	}
-	return tokens, writeAudit(ctx, q, now, by, "addon.suspended", iid, details)
+	return done, writeAudit(ctx, q, now, by, "addon.suspended", iid, details)
+}
+
+// suspendState puts the installation in the state of a suspension for reason, unless it is there
+// already or the admin stopped it, and tells whether it moved.
+func suspendState(ctx context.Context, q *db.Queries, inst v3auth.Install, reason v3auth.SuspendReason, now time.Time) (bool, error) {
+	state := reason.InstallState()
+	if inst.State == v3auth.InstallStopped || (inst.State == state && inst.StateReason == string(reason)) {
+		return false, nil
+	}
+	return true, setState(ctx, q, inst.IID, state, string(reason), now)
 }
 
 // Resume lifts a suspension the admin lifts himself, admin or emergency_stop, from both slots
-// (§4.9), and gives what the host is to run once q commits: the installation installs
-// until the handshake of its build. Another reason is a SuspendedError: a revoked or outdated
-// version passes only with an update, a revoked key only with removal, developer mode only with
-// a new approval in it.
-func (s *Grants) Resume(ctx context.Context, q *db.Queries, iid string, by int64) (v3auth.HostApply, error) {
+// (§4.9), and gives what the host is to run once q commits: the installation installs until the
+// handshake of the build, an approved update's when there is one. An installation the admin
+// stopped stays stopped, with nothing to run (nil): Start runs it. Another reason is a
+// SuspendedError: a revoked or outdated version passes only with an update, a revoked key only
+// with removal, developer mode only with a new approval in it.
+func (s *Grants) Resume(ctx context.Context, q *db.Queries, iid string, by int64) (*v3auth.HostApply, error) {
 	inst, slots, err := lockLive(ctx, q, iid)
 	if err != nil {
-		return v3auth.HostApply{}, err
+		return nil, err
 	}
 	cur := slots.current
 	switch {
 	case cur == nil:
-		return v3auth.HostApply{}, v3auth.ErrNotFound
+		return nil, v3auth.ErrNotFound
 	case cur.State != v3auth.GrantSuspended:
-		return v3auth.HostApply{}, &v3auth.StateError{State: inst.State}
+		return nil, &v3auth.StateError{State: inst.State}
 	case !cur.Reason.Resumable():
-		return v3auth.HostApply{}, &v3auth.SuspendedError{Reason: cur.Reason}
+		return nil, &v3auth.SuspendedError{Reason: cur.Reason}
 	}
 	resumable := reasonNames([]v3auth.SuspendReason{v3auth.SuspendAdmin, v3auth.SuspendEmergencyStop})
 	if _, err := q.ResumeAddonGrant(ctx, db.ResumeAddonGrantParams{Iid: iid, Reasons: resumable}); err != nil {
-		return v3auth.HostApply{}, fmt.Errorf("v3store: resume the grant of %q: %w", iid, err)
+		return nil, fmt.Errorf("v3store: resume the grant of %q: %w", iid, err)
 	}
 	now := s.now()
-	if err := setState(ctx, q, iid, v3auth.InstallInstalling, "", now); err != nil {
-		return v3auth.HostApply{}, err
+	if err := writeAudit(ctx, q, now, by, "addon.resumed", iid, map[string]any{"reason": cur.Reason}); err != nil {
+		return nil, err
 	}
-	return hostApply(inst, *cur), writeAudit(ctx, q, now, by, "addon.resumed", iid, map[string]any{"reason": cur.Reason})
+	if inst.State != v3auth.InstallSuspended {
+		return nil, nil
+	}
+	if err := setState(ctx, q, iid, v3auth.InstallInstalling, "", now); err != nil {
+		return nil, err
+	}
+	resumed := grantSlots{current: afterResume(cur), next: afterResume(slots.next)}
+	apply, err := buildApply(ctx, q, inst, *resumed.toRun())
+	if err != nil {
+		return nil, err
+	}
+	return &apply, nil
+}
+
+// afterResume is g as Resume leaves it: active, when it was suspended for a reason the admin
+// lifts.
+func afterResume(g *v3auth.GrantRecord) *v3auth.GrantRecord {
+	if g == nil || g.State != v3auth.GrantSuspended || !g.Reason.Resumable() {
+		return g
+	}
+	resumed := *g
+	resumed.State, resumed.Reason, resumed.SuspendedAt = v3auth.GrantActive, "", time.Time{}
+	return &resumed
 }
 
 // Stop stops an installation that runs or installs (§11.4, В14) and gives the number of tokens
@@ -101,7 +142,7 @@ func (s *Grants) Stop(ctx context.Context, q *db.Queries, iid string, by int64) 
 	if err := setState(ctx, q, iid, v3auth.InstallStopped, stopReasonAdmin, now); err != nil {
 		return 0, err
 	}
-	tokens, err := dropInstallTokens(ctx, q, iid)
+	tokens, _, err := dropInstallTokens(ctx, q, iid)
 	if err != nil {
 		return 0, err
 	}
@@ -109,7 +150,9 @@ func (s *Grants) Stop(ctx context.Context, q *db.Queries, iid string, by int64) 
 }
 
 // Start starts a stopped installation again with the grant it has (§11.4, В14) and gives what
-// the host is to run once q commits: the installation installs until the handshake of its build.
+// the host is to run once q commits: the build of an update approved meanwhile or before the
+// stop, or the build of current; the installation installs until its handshake. A suspended
+// grant of that build is a SuspendedError: Resume, an update or a new approval lifts it first.
 func (s *Grants) Start(ctx context.Context, q *db.Queries, iid string, by int64) (v3auth.HostApply, error) {
 	inst, slots, err := lockLive(ctx, q, iid)
 	if err != nil {
@@ -118,14 +161,22 @@ func (s *Grants) Start(ctx context.Context, q *db.Queries, iid string, by int64)
 	if inst.State != v3auth.InstallStopped && inst.State != v3auth.InstallCrashloop {
 		return v3auth.HostApply{}, &v3auth.StateError{State: inst.State}
 	}
-	if slots.current == nil {
+	run := slots.toRun()
+	switch {
+	case run == nil:
 		return v3auth.HostApply{}, v3auth.ErrNotFound
+	case run.State == v3auth.GrantSuspended:
+		return v3auth.HostApply{}, &v3auth.SuspendedError{Reason: run.Reason}
+	}
+	apply, err := buildApply(ctx, q, inst, *run)
+	if err != nil {
+		return v3auth.HostApply{}, err
 	}
 	now := s.now()
 	if err := setState(ctx, q, iid, v3auth.InstallInstalling, "", now); err != nil {
 		return v3auth.HostApply{}, err
 	}
-	return hostApply(inst, *slots.current), writeAudit(ctx, q, now, by, "addon.started", iid, nil)
+	return apply, writeAudit(ctx, q, now, by, "addon.started", iid, map[string]any{"slot": run.Slot, "digest": run.Digest})
 }
 
 // Remove removes an installation (§9.4) and gives the number of tokens it dropped. At once
@@ -138,7 +189,7 @@ func (s *Grants) Remove(ctx context.Context, q *db.Queries, iid string, by int64
 	if err != nil {
 		return 0, err
 	}
-	tokens, err := dropInstallTokens(ctx, q, iid)
+	tokens, _, err := dropInstallTokens(ctx, q, iid)
 	if err != nil {
 		return 0, err
 	}
@@ -165,7 +216,7 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 		return v3auth.Install{}, err
 	}
 	if fresh.RunsNext() {
-		return s.makeNextCurrent(ctx, q, fresh, now)
+		return s.makeNextCurrent(ctx, q, fresh, slots.nextRev(), now)
 	}
 	if fresh.State == v3auth.InstallInstalling {
 		if err := setState(ctx, q, fresh.IID, v3auth.InstallRunning, "", now); err != nil {
@@ -177,13 +228,16 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 }
 
 // makeNextCurrent is the handshake of an update's build (§11.4, §11.5): its slot next takes the
-// place of current, and the installation runs that build, the version of its manifest. The
-// build before kept current until now; its tokens are of the epoch before (epoch_stale).
-func (s *Grants) makeNextCurrent(ctx context.Context, q *db.Queries, inst v3auth.Install, now time.Time) (v3auth.Install, error) {
+// place of current with rev, past both slots', and the installation runs that build, the
+// version of its manifest. The grant in force is another one, so it takes a rev the addon has
+// not seen: rev tells the addon of a change (grant.changed) and enters the hash of the window
+// of consent. The build before kept current until now; its tokens are of the epoch before
+// (epoch_stale).
+func (s *Grants) makeNextCurrent(ctx context.Context, q *db.Queries, inst v3auth.Install, rev int64, now time.Time) (v3auth.Install, error) {
 	if err := q.DeleteAddonGrantSlot(ctx, db.DeleteAddonGrantSlotParams{Iid: inst.IID, Slot: string(v3auth.SlotCurrent)}); err != nil {
 		return v3auth.Install{}, fmt.Errorf("v3store: the current grant of %q: %w", inst.IID, err)
 	}
-	if err := q.MakeAddonGrantNextCurrent(ctx, inst.IID); err != nil {
+	if err := q.MakeAddonGrantNextCurrent(ctx, db.MakeAddonGrantNextCurrentParams{Iid: inst.IID, Rev: rev}); err != nil {
 		return v3auth.Install{}, fmt.Errorf("v3store: the next grant of %q: %w", inst.IID, err)
 	}
 	version, err := q.SetAddonInstallBuild(ctx, db.SetAddonInstallBuildParams{Iid: inst.IID, UpdatedAt: now.Unix()})
@@ -191,16 +245,30 @@ func (s *Grants) makeNextCurrent(ctx context.Context, q *db.Queries, inst v3auth
 		return v3auth.Install{}, fmt.Errorf("v3store: the build of %q: %w", inst.IID, err)
 	}
 	current := *inst.Next
-	current.Slot = v3auth.SlotCurrent
-	details := map[string]any{"from": inst.Version, "to": version, "digest": current.Digest, "rev": current.Rev}
+	current.Slot, current.Rev = v3auth.SlotCurrent, rev
+	details := map[string]any{"from": inst.Version, "to": version, "digest": current.Digest, "rev": rev}
 	inst.Grant, inst.Next, inst.Version, inst.ManifestSHA256 = &current, nil, version, current.ManifestSHA256
 	inst.State, inst.StateReason = v3auth.InstallRunning, ""
 	return inst, writeAudit(ctx, q, now, 0, "addon.updated", inst.IID, details)
 }
 
-// hostApply is the request for the host to run the build of g.
-func hostApply(inst v3auth.Install, g v3auth.GrantRecord) v3auth.HostApply {
-	return v3auth.HostApply{IID: inst.IID, Ref: inst.Ref, Version: inst.Version, Digest: g.Digest, ManifestSHA256: g.ManifestSHA256}
+// buildApply is the request for the host to run the build of g, by the version of its manifest:
+// an update's is not the installation's yet.
+func buildApply(ctx context.Context, q *db.Queries, inst v3auth.Install, g v3auth.GrantRecord) (v3auth.HostApply, error) {
+	version, err := q.GetAddonManifestVersion(ctx, g.ManifestSHA256)
+	if err != nil {
+		return v3auth.HostApply{}, fmt.Errorf("v3store: the version of the %s build of %q: %w", g.Slot, inst.IID, err)
+	}
+	return v3auth.HostApply{IID: inst.IID, Ref: inst.Ref, Version: version, Digest: g.Digest, ManifestSHA256: g.ManifestSHA256}, nil
+}
+
+// toRun is the slot of the build the host is to run: an approved update's, active, which the host
+// was asked for and has not made its handshake yet, or current.
+func (s grantSlots) toRun() *v3auth.GrantRecord {
+	if s.next != nil && s.next.State == v3auth.GrantActive {
+		return s.next
+	}
+	return s.current
 }
 
 // reasonNames are the reasons as the column holds them.

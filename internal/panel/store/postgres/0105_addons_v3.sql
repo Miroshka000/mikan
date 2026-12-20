@@ -74,7 +74,11 @@ CREATE TABLE addon_installs (
   CONSTRAINT addon_installs_removed CHECK ((state = 'removed') = (removed_at IS NOT NULL)),
   CONSTRAINT addon_installs_unsigned CHECK (protocol <> 3 OR (publisher_fp = '') = (source_kind = 'local' AND ref ~ '^local/')),
   CONSTRAINT addon_installs_tier CHECK (protocol <> 3 OR CASE source_kind WHEN 'catalog' THEN tier = 'official'
-    WHEN 'registry' THEN tier IN ('community', 'verified') WHEN 'source' THEN tier = 'community' WHEN 'local' THEN tier = 'local' END)
+    WHEN 'registry' THEN tier IN ('community', 'verified') WHEN 'source' THEN tier = 'community' WHEN 'local' THEN tier = 'local' END),
+  -- getmikan/* is the catalog's alone (§2.1), and the catalog has nothing else (§2.4): one from
+  -- anywhere else would take the iid of an official addon, which payments and providers' webhooks
+  -- reach it by (§2.2).
+  CONSTRAINT addon_installs_official CHECK (protocol <> 3 OR (ref ~ '^getmikan/') = (source_kind = 'catalog'))
 );
 CREATE INDEX addon_installs_manifest ON addon_installs (manifest_sha256);
 CREATE INDEX addon_installs_source ON addon_installs (source_id) WHERE source_id IS NOT NULL;
@@ -90,7 +94,10 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- narrows nothing (§4.1), so an empty predicate would open every subscription.
 -- denied_optional, inactive and events are what the handshake tells of the grant (§12.2);
 -- ui_bundle is the sha256 the manifest names for the bundle of its pages. dev_until ends a
--- grant approved in the owner's developer mode (§2.8).
+-- grant approved in the owner's developer mode (§2.8). approved_epoch is the epoch the host ran
+-- the installation in at the approval, 0 for none: an update of the very image that runs takes
+-- over at a handshake of a later epoch alone, never at the token's renewal of the process
+-- before it (§11.5).
 CREATE TABLE addon_grants_v3 (
   iid                  TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   slot                 TEXT    NOT NULL CHECK (slot IN ('current', 'next')),
@@ -112,6 +119,7 @@ CREATE TABLE addon_grants_v3 (
   ui_bundle            TEXT    NOT NULL DEFAULT '' CHECK (ui_bundle = '' OR ui_bundle ~ '^sha256:[0-9a-f]{64}$'),
   approved_by          BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
   approved_at          BIGINT  NOT NULL,
+  approved_epoch       BIGINT  NOT NULL DEFAULT 0 CHECK (approved_epoch >= 0),
   dev_until            BIGINT,
   PRIMARY KEY (iid, slot),
   CONSTRAINT addon_grants_v3_suspension CHECK ((state = 'suspended') = (suspend_reason <> '')),

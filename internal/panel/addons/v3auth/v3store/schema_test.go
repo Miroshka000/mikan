@@ -73,6 +73,9 @@ func trustCases(source int64) []schemaCase {
 		{"a local one of the registry's tier", `UPDATE addon_installs SET source_kind = 'local'`, nil, "addon_installs_tier"},
 		{"verified from a source", `UPDATE addon_installs SET tier = 'verified', source_kind = 'source', source_id = $1`, []any{source},
 			"addon_installs_tier"},
+		{"getmikan from the registry", `UPDATE addon_installs SET ref = 'getmikan/subs'`, nil, "addon_installs_official"},
+		{"another namespace from the catalog", `UPDATE addon_installs SET tier = 'official', source_kind = 'catalog'`, nil,
+			"addon_installs_official"},
 	}
 }
 
@@ -176,7 +179,7 @@ func TestSchemaTakesGoodRows(t *testing.T) {
 	addLocalInstall(t, st, "dev", addLocalManifest(t, st, "dev", 2))
 	exec(t, st, `INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, source_kind, state, created_at, updated_at)
 		VALUES ('legacy', 'looksmm/legacy', 'community', 2, '2.1.0', '', 'registry', 'stopped', 1, 1)`)
-	exec(t, st, `UPDATE addon_installs SET tier = 'official', source_kind = 'catalog' WHERE iid = 'subs'`)
+	exec(t, st, `UPDATE addon_installs SET ref = 'getmikan/subs', tier = 'official', source_kind = 'catalog' WHERE iid = 'subs'`)
 	exec(t, st, `UPDATE addon_installs SET state = 'removed', removed_at = 9, handle_key = $1 WHERE iid = 'subs'`, make([]byte, 32))
 }
 

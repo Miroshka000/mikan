@@ -321,14 +321,20 @@ func TestRaised(t *testing.T) {
 	}
 }
 
-// The handshake goes by the slot the build that runs takes: next when it is that build's, so
-// an update of the very image that runs takes over too; the requests go by current until then.
+// The handshake goes by the slot the build that runs takes: next when it is that build's, an
+// update of the very image that runs once the host started the image in an epoch past the one
+// it was approved in (the process before renews its token by current); the requests go by
+// current until then.
 func TestHandshakeGrant(t *testing.T) {
 	cur, next := grantOf(), grantOf()
-	next.Slot = v3auth.SlotNext
-	inst := v3auth.Install{RunningDigest: "sha256:old", Grant: &cur, Next: &next}
+	next.Slot, next.ApprovedEpoch = v3auth.SlotNext, 7
+	inst := v3auth.Install{Epoch: 7, RunningDigest: "sha256:old", Grant: &cur, Next: &next}
+	if inst.HandshakeGrant() != &cur {
+		t.Error("the same image in the epoch it was approved in: the handshake takes next")
+	}
+	inst.Epoch = 8
 	if inst.HandshakeGrant() != &next {
-		t.Error("the same image: the handshake does not take next")
+		t.Error("the same image started anew: the handshake does not take next")
 	}
 	next.Digest = "sha256:new"
 	if inst.HandshakeGrant() != &cur {

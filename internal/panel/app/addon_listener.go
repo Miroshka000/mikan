@@ -92,7 +92,7 @@ func (w *wiring) addonsV3() {
 	st, now := w.st, w.o.Now
 	limiter := v3auth.NewLimiter()
 	w.p.AddonHost = v3store.NewHostTable()
-	w.p.AddonGrants = v3store.NewGrants(v3auth.Hooks{}, now)
+	w.p.AddonGrants = v3store.NewGrants(v3auth.Hooks{}, w.p.AddonHost, now)
 	installs := v3store.NewInstalls(st.Q, w.p.AddonHost)
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
 	feed := v3store.ClosedFeed{}

@@ -105,9 +105,9 @@ func TestDropInstallTokensDropsTokensAndInteractions(t *testing.T) {
 	}
 	addInteraction(t, st, "itx_s", "subs", 1_800_000_900)
 
-	n, err := dropInstallTokens(ctx, st.Q, "subs")
-	if err != nil || n != 2 {
-		t.Fatalf("dropped %d, %v; want 2", n, err)
+	n, interactions, err := dropInstallTokens(ctx, st.Q, "subs")
+	if err != nil || n != 2 || interactions != 1 {
+		t.Fatalf("dropped %d tokens and %d interactions, %v; want 2 and 1", n, interactions, err)
 	}
 	if _, err := tokens.AccessByHash(ctx, hashOf("mat_1")); !errors.Is(err, v3auth.ErrNotFound) {
 		t.Fatalf("token after suspension: err = %v", err)

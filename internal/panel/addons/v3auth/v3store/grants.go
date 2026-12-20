@@ -27,68 +27,105 @@ const auditTarget = "addon"
 // the database, the inbox and the host, the caller runs once q commits (AfterCommit).
 type Grants struct {
 	hooks v3auth.Hooks
+	host  HostState
 	now   func() time.Time
 }
 
 var _ v3auth.Handshake = (*Grants)(nil)
 
-// NewGrants changes grants by the clock now; hooks are what follows a revocation.
-func NewGrants(hooks v3auth.Hooks, now func() time.Time) *Grants {
-	return &Grants{hooks: hooks, now: now}
+// NewGrants changes grants by the clock now; hooks are what follows a revocation, and host is
+// what the host runs, whose epoch an approval keeps (v3auth.Install.RunsNext).
+func NewGrants(hooks v3auth.Hooks, host HostState, now func() time.Time) *Grants {
+	return &Grants{hooks: hooks, host: host, now: now}
 }
 
 // Approve stores the admin's approval of a build in its slot (§4.8, §11.5) and gives the slot's
-// rev: current for an installation that installs or runs, next for an update's build. The
-// caller wrote the installation's row before in q (installing, or taken back from removed);
-// the host runs the build by its request once q commits. The approval takes the slot whole, a
-// suspended one as well: a new approval is what lifts dev_mode (§2.8), and then the host starts
-// the build anew. It is refused with a SuspendedError when the reason holds a new approval of
-// the build back: an update under a revoked key, or the version revoked or outdated approved
+// rev and the build the host is to run once q commits: current for an installation that
+// installs or runs, next for an update's build. The caller wrote the installation's row before
+// in q (installing, or taken back from removed). The approval takes the slot whole, a suspended
+// one as well: a new approval is what lifts dev_mode (§2.8), and then the host starts the build
+// anew. An installation the admin stopped, or the host in crashloop, stays as it is: Start runs
+// the approved build. It is refused with a SuspendedError when the reason holds a new approval
+// of the build back: an update under a revoked key, or the version revoked or outdated approved
 // again (an update to a safe version goes to next).
-func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) (int64, error) {
+func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) (v3auth.Approved, error) {
 	if err := a.Check(); err != nil {
-		return 0, err
+		return v3auth.Approved{}, err
 	}
 	inst, slots, err := lockLive(ctx, q, a.IID)
 	if err != nil {
-		return 0, err
+		return v3auth.Approved{}, err
 	}
 	if err := slots.approvable(a.Slot); err != nil {
-		return 0, err
+		return v3auth.Approved{}, err
 	}
 	now, rev := s.now(), slots.nextRev()
-	params, err := slotParams(a, rev, now)
-	if err != nil {
-		return 0, err
+	if err := s.putSlot(ctx, q, a, rev, now); err != nil {
+		return v3auth.Approved{}, err
 	}
-	written, err := q.PutAddonGrantSlot(ctx, params)
-	if err != nil {
-		return 0, fmt.Errorf("v3store: approve the %s grant of %q: %w", a.Slot, a.IID, err)
+	details := map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256}
+	if err := writeAudit(ctx, q, now, a.By, approvalAction("addon.approved", a.Grant.DevUntil, details), a.IID, details); err != nil {
+		return v3auth.Approved{}, err
 	}
-	if written == 0 {
-		return 0, fmt.Errorf("v3store: approve the %s grant of %q: manifest %s is no manifest of its ref",
-			a.Slot, a.IID, a.Grant.ManifestSHA256)
+	apply, err := approvedRun(ctx, q, inst, a, now)
+	if err != nil {
+		return v3auth.Approved{}, err
+	}
+	return v3auth.Approved{Rev: rev, Apply: apply}, nil
+}
+
+// approvedRun is what the host is to run once the approval a commits: its build, nil while the
+// installation stays stopped or in crashloop. A suspended installation whose build in force the
+// approval brings back installs until its handshake.
+func approvedRun(ctx context.Context, q *db.Queries, inst v3auth.Install, a v3auth.Approval, now time.Time) (*v3auth.HostApply, error) {
+	if inst.State.Halted() {
+		return nil, nil
 	}
 	if a.Slot == v3auth.SlotCurrent && inst.State == v3auth.InstallSuspended {
 		if err := setState(ctx, q, a.IID, v3auth.InstallInstalling, "", now); err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
-	details := map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256}
-	return rev, writeAudit(ctx, q, now, a.By, approvalAction("addon.approved", a.Grant.DevUntil, details), a.IID, details)
+	approved := a.Grant
+	approved.Slot = a.Slot
+	apply, err := buildApply(ctx, q, inst, approved)
+	if err != nil {
+		return nil, err
+	}
+	return &apply, nil
+}
+
+// putSlot writes the slot of the approval a with rev, by the epoch the host runs the
+// installation in now. The manifest must be one of the installation's ref and its publisher's
+// key (Approval.ChainFPs).
+func (s *Grants) putSlot(ctx context.Context, q *db.Queries, a v3auth.Approval, rev int64, now time.Time) error {
+	params, err := slotParams(a, rev, now)
+	if err != nil {
+		return err
+	}
+	if rt, ok := s.host.Runtime(a.IID); ok {
+		params.ApprovedEpoch = rt.Epoch
+	}
+	written, err := q.PutAddonGrantSlot(ctx, params)
+	if err != nil {
+		return fmt.Errorf("v3store: approve the %s grant of %q: %w", a.Slot, a.IID, err)
+	}
+	if written == 0 {
+		return fmt.Errorf("v3store: approve the %s grant of %q: manifest %s is no manifest of its ref and key",
+			a.Slot, a.IID, a.Grant.ManifestSHA256)
+	}
+	return nil
 }
 
 // Narrow makes the grant of the build that runs the narrower c, and an approved update's with
 // it (v3auth.Narrowed), from the next request on (§4.9). The caller decided that c narrows by
-// the rules of addons/spec; what gives more than the grant holds (a scope, an event type, a
-// longer window, developer mode longer) or an empty segment it refuses all the same.
+// the rules of addons/spec from the grant of c.BaseRev; a grant that changed since is refused
+// (v3auth.ErrStale), and so is what gives more than the grant holds (a scope, an event type, a
+// longer window, developer mode longer) or an empty segment.
 func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth.Change) (int64, error) {
-	_, slots, err := lockLive(ctx, q, iid)
+	slots, err := lockChange(ctx, q, iid, c.BaseRev)
 	if err != nil {
 		return 0, err
-	}
-	if slots.current == nil {
-		return 0, v3auth.ErrNotFound
 	}
 	current, next, err := v3auth.Narrowed(*slots.current, slots.next, c)
 	if err != nil {
@@ -108,15 +145,13 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 }
 
 // Raise makes the grant of the build that runs c, a wider one the admin approved within what
-// the manifest asks (§4.8); the caller asked for the password where the danger wants it.
-// An approved update keeps the consent it was approved with.
+// the manifest of the grant of c.BaseRev asks (§4.8); the caller asked for the password where
+// the danger wants it. A grant that changed since is refused (v3auth.ErrStale): the build of
+// another manifest may run by now. An approved update keeps the consent it was approved with.
 func (s *Grants) Raise(ctx context.Context, q *db.Queries, iid string, c v3auth.Change) (int64, error) {
-	_, slots, err := lockLive(ctx, q, iid)
+	slots, err := lockChange(ctx, q, iid, c.BaseRev)
 	if err != nil {
 		return 0, err
-	}
-	if slots.current == nil {
-		return 0, v3auth.ErrNotFound
 	}
 	current, err := v3auth.Raised(*slots.current, c)
 	if err != nil {
@@ -141,9 +176,10 @@ func approvalAction(action string, devUntil time.Time, details map[string]any) s
 	return action + "_in_dev_mode"
 }
 
-// AfterCommit runs what follows a suspension, a stop or a removal of iid once the caller's
-// transaction committed (v3auth.Hooks.Revoked): the inbox lets go of what waits and the host
-// stops the container. An error is the host's: the change stands, and the caller tells the admin.
+// AfterCommit runs what follows a suspension that changed something, a stop or a removal of iid
+// once the caller's transaction committed (v3auth.Hooks.Revoked): the inbox lets go of what
+// waits and the host stops the container. An error is the host's: the change stands, and the
+// caller tells the admin.
 func (s *Grants) AfterCommit(ctx context.Context, iid string) error {
 	return s.hooks.Revoked(ctx, iid)
 }
@@ -205,6 +241,23 @@ func lockLive(ctx context.Context, q *db.Queries, iid string) (v3auth.Install, g
 	return inst, slots, err
 }
 
+// lockChange is lockLive for a change of the grant in force that the caller decided from the
+// grant of baseRev. Every write of the scopes of current takes a new rev, the handshake that
+// makes next current too, so another rev is another grant: the change is refused rather than
+// laid over it, where a narrowing of the build before could widen the update's grant.
+func lockChange(ctx context.Context, q *db.Queries, iid string, baseRev int64) (grantSlots, error) {
+	_, slots, err := lockLive(ctx, q, iid)
+	switch {
+	case err != nil:
+		return grantSlots{}, err
+	case slots.current == nil:
+		return grantSlots{}, v3auth.ErrNotFound
+	case slots.current.Rev != baseRev:
+		return grantSlots{}, v3auth.ErrStale
+	}
+	return slots, nil
+}
+
 // slotParams is the row of the slot an approval writes.
 func slotParams(a v3auth.Approval, rev int64, now time.Time) (db.PutAddonGrantSlotParams, error) {
 	g := a.Grant
@@ -217,8 +270,8 @@ func slotParams(a v3auth.Approval, rev int64, now time.Time) (db.PutAddonGrantSl
 		return db.PutAddonGrantSlotParams{}, fmt.Errorf("v3store: inactive of %q: %w", a.IID, err)
 	}
 	return db.PutAddonGrantSlotParams{
-		Iid: a.IID, Slot: string(a.Slot), Rev: rev, Digest: g.Digest, ManifestSha256: g.ManifestSHA256, ConsentSha256: g.ConsentSHA256,
-		Permissions: perms, Segments: segments, ContactsWindowDays: int32(contactsWindow(g.ContactsWindowDays)),
+		Iid: a.IID, Slot: string(a.Slot), Rev: rev, Digest: g.Digest, ManifestSha256: g.ManifestSHA256, ChainFps: orEmpty(a.ChainFPs),
+		ConsentSha256: g.ConsentSHA256, Permissions: perms, Segments: segments, ContactsWindowDays: int32(contactsWindow(g.ContactsWindowDays)),
 		DeniedOptional: orEmpty(g.DeniedOptional), Inactive: string(inactive), Events: orEmpty(g.Events), UiBundle: g.UIBundle,
 		ApprovedBy: nullID(a.By), ApprovedAt: now.Unix(), DevUntil: nullTime(g.DevUntil),
 	}, nil

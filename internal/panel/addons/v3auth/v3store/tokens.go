@@ -73,16 +73,18 @@ func (s *Tokens) AccessByHash(ctx context.Context, hash string) (v3auth.AccessRe
 // dropInstallTokens drops the installation's tokens and interactions in the caller's
 // transaction q, the one that changes its grant or state: a suspension, a stop or a removal
 // leaves neither a session nor an interaction to act by, and commits with them gone or not at
-// all. The number of tokens dropped goes to the audit line.
-func dropInstallTokens(ctx context.Context, q *db.Queries, iid string) (int64, error) {
-	dropped, err := q.DeleteAddonTokens(ctx, iid)
+// all. It gives the numbers dropped: the tokens go to the audit line, and both tell a
+// suspension that ended something from a repeat that found nothing.
+func dropInstallTokens(ctx context.Context, q *db.Queries, iid string) (tokens, interactions int64, err error) {
+	tokens, err = q.DeleteAddonTokens(ctx, iid)
 	if err != nil {
-		return 0, fmt.Errorf("v3store: drop the tokens of %q: %w", iid, err)
+		return 0, 0, fmt.Errorf("v3store: drop the tokens of %q: %w", iid, err)
 	}
-	if err := q.DeleteAddonInteractions(ctx, iid); err != nil {
-		return 0, fmt.Errorf("v3store: drop the interactions of %q: %w", iid, err)
+	interactions, err = q.DeleteAddonInteractions(ctx, iid)
+	if err != nil {
+		return 0, 0, fmt.Errorf("v3store: drop the interactions of %q: %w", iid, err)
 	}
-	return dropped, nil
+	return tokens, interactions, nil
 }
 
 // Interactions is v3auth.InteractionStore over addon_interactions.

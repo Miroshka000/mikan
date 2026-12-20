@@ -98,8 +98,8 @@ func (s *Installs) InstallByBotToken(_ context.Context, sha256Hex string) (v3aut
 }
 
 // Exchange checks the installation as it is now and makes the update's build current when it
-// is the one that runs, as the database's handshake does; the installation keeps the host's
-// part the test gave it.
+// is the one that runs, with a rev past both slots', as the database's handshake does; the
+// installation keeps the host's part the test gave it.
 func (s *Installs) Exchange(_ context.Context, _ *db.Queries, inst v3auth.Install, now time.Time) (v3auth.Install, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -113,7 +113,10 @@ func (s *Installs) Exchange(_ context.Context, _ *db.Queries, inst v3auth.Instal
 	}
 	if fresh.RunsNext() {
 		current := *fresh.Next
-		current.Slot = v3auth.SlotCurrent
+		if fresh.Grant != nil {
+			current.Rev = max(current.Rev, fresh.Grant.Rev)
+		}
+		current.Slot, current.Rev = v3auth.SlotCurrent, current.Rev+1
 		fresh.Grant, fresh.Next, fresh.State = &current, nil, v3auth.InstallRunning
 	}
 	if fresh.State == v3auth.InstallInstalling {

@@ -21,7 +21,7 @@ var hostID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 // The suffixes below are base32 of sha256("<ref>|<fingerprint>") computed apart from the
 // code (Python's hashlib and base64), in lower case.
 func TestIIDCandidatesAreTheNameThenItsSuffixes(t *testing.T) {
-	got, ok := v3auth.IIDCandidates("acme/referrals", acmeFP)
+	got, ok := v3auth.IIDCandidates("acme/referrals", acmeFP, v3auth.SourceRegistry)
 	if !ok {
 		t.Fatal("a valid ref has no candidates")
 	}
@@ -51,7 +51,7 @@ func TestIIDCandidatesAreTheNameThenItsSuffixes(t *testing.T) {
 // A name of 32 characters is an iid as it is; with a suffix it is cut to stay within 32.
 func TestIIDCandidatesOfALongName(t *testing.T) {
 	name := strings.Repeat("a", 32)
-	got, ok := v3auth.IIDCandidates("acme/"+name, acmeFP)
+	got, ok := v3auth.IIDCandidates("acme/"+name, acmeFP, v3auth.SourceRegistry)
 	const suffix = "5vq63zean34zeihtqphpc75dubfxsnepsfhyogsa627chohf5ida"
 	if !ok || got[0] != name || got[1] != name[:27]+"-"+suffix[:4] || got[len(got)-1] != "a-"+suffix[:30] {
 		t.Fatalf("candidates %q", got)
@@ -66,35 +66,39 @@ func TestIIDCandidatesOfALongName(t *testing.T) {
 // Another key of the same ref is another pair (T9): the suffix comes from the pair, so it
 // differs, and an unsigned local addon has a suffix of its own too.
 func TestIIDCandidatesOfAnotherKey(t *testing.T) {
-	acme, _ := v3auth.IIDCandidates("acme/referrals", acmeFP)
-	other, _ := v3auth.IIDCandidates("acme/referrals", otherFP)
+	acme, _ := v3auth.IIDCandidates("acme/referrals", acmeFP, v3auth.SourceRegistry)
+	other, _ := v3auth.IIDCandidates("acme/referrals", otherFP, v3auth.SourceRegistry)
 	if other[0] != "referrals" || other[1] != "referrals-llyl" || acme[1] == other[1] {
 		t.Fatalf("candidates of another key %q", other[:2])
 	}
-	local, ok := v3auth.IIDCandidates("local/subs", "")
+	local, ok := v3auth.IIDCandidates("local/subs", "", v3auth.SourceLocal)
 	if !ok || local[0] != "subs" || local[1] != "subs-fisv" {
 		t.Fatalf("candidates of an unsigned local addon %q", local[:2])
 	}
 }
 
-// The seven names the official addons ran under in v1 and v2 go to getmikan/* alone (§2.2).
+// The seven names the official addons ran under in v1 and v2 go to the catalog's getmikan/*
+// alone (§2.2): neither another namespace nor getmikan/* from anywhere but the catalog, which
+// §2.1 refuses before, takes them.
 func TestIIDCandidatesKeepTheOfficialNames(t *testing.T) {
 	for _, name := range []string{"telegram", "cardlink", "cryptobot", "platega", "rollypay", "tribute", "yookassa"} {
-		for _, ref := range []string{"acme/" + name, "local/" + name} {
-			got, ok := v3auth.IIDCandidates(ref, acmeFP)
+		for ref, source := range map[string]v3auth.SourceKind{"acme/" + name: v3auth.SourceRegistry, "local/" + name: v3auth.SourceLocal,
+			"getmikan/" + name: v3auth.SourceRegistry} {
+			got, ok := v3auth.IIDCandidates(ref, acmeFP, source)
 			if !ok || slices.Contains(got, name) || !strings.HasPrefix(got[0], name+"-") {
-				t.Errorf("%s: candidates %q", ref, got[:2])
+				t.Errorf("%s from %s: candidates %q", ref, source, got[:2])
 			}
-			if !v3auth.ReservedIID(ref, name) || v3auth.ReservedIID(ref, got[0]) {
-				t.Errorf("%s: %s reserved %t, %s reserved %t", ref, name, v3auth.ReservedIID(ref, name), got[0], v3auth.ReservedIID(ref, got[0]))
+			if !v3auth.ReservedIID(ref, source, name) || v3auth.ReservedIID(ref, source, got[0]) {
+				t.Errorf("%s from %s: %s reserved %t, %s reserved %t", ref, source, name, v3auth.ReservedIID(ref, source, name), got[0],
+					v3auth.ReservedIID(ref, source, got[0]))
 			}
 		}
-		got, ok := v3auth.IIDCandidates("getmikan/"+name, acmeFP)
-		if !ok || got[0] != name || v3auth.ReservedIID("getmikan/"+name, name) {
+		got, ok := v3auth.IIDCandidates("getmikan/"+name, acmeFP, v3auth.SourceCatalog)
+		if !ok || got[0] != name || v3auth.ReservedIID("getmikan/"+name, v3auth.SourceCatalog, name) {
 			t.Errorf("getmikan/%s: candidates %q", name, got[:1])
 		}
 	}
-	got, _ := v3auth.IIDCandidates("acme/telegram", acmeFP)
+	got, _ := v3auth.IIDCandidates("acme/telegram", acmeFP, v3auth.SourceRegistry)
 	if got[0] != "telegram-dag2" {
 		t.Errorf("acme/telegram takes %q first", got[0])
 	}
@@ -104,7 +108,7 @@ func TestIIDCandidatesKeepTheOfficialNames(t *testing.T) {
 func TestIIDCandidatesRefuseWhatIsNoRef(t *testing.T) {
 	for _, ref := range []string{"", "referrals", "acme/", "/referrals", "acme/Referrals", "acme/1referrals", "acme/r",
 		"acme/" + strings.Repeat("a", 33), "acme/refer_rals", "Acme/referrals", "acme/referrals/x", "a/referrals"} {
-		if got, ok := v3auth.IIDCandidates(ref, acmeFP); ok {
+		if got, ok := v3auth.IIDCandidates(ref, acmeFP, v3auth.SourceRegistry); ok {
 			t.Errorf("%q: candidates %q", ref, got)
 		}
 	}

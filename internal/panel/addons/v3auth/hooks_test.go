@@ -17,6 +17,7 @@ type recorder struct {
 	calls    []string
 	stopErr  error
 	deadline bool
+	live     bool
 }
 
 func (r *recorder) Revoke(iid string) {
@@ -36,6 +37,7 @@ func (r *recorder) Stop(ctx context.Context, iid string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	_, r.deadline = ctx.Deadline()
+	r.live = ctx.Err() == nil
 	r.calls = append(r.calls, "host.Stop "+iid)
 	return r.stopErr
 }
@@ -49,6 +51,20 @@ func TestHooksRevokedTellTheInboxThenTheHost(t *testing.T) {
 	}
 	if !slices.Equal(r.calls, []string{"inbox.Revoke subs", "host.Stop subs"}) || !r.deadline {
 		t.Fatalf("calls %q, deadline %t", r.calls, r.deadline)
+	}
+}
+
+// The stop outlives the caller's context: an admin's request whose connection closed right
+// after a suspension committed still asks the host, within the bounded wait.
+func TestHooksRevokedOutliveTheRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := &recorder{}
+	if err := (v3auth.Hooks{Inbox: r, Host: r}).Revoked(ctx, "subs"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.calls, []string{"inbox.Revoke subs", "host.Stop subs"}) || !r.live || !r.deadline {
+		t.Fatalf("calls %q, a live context %t with a deadline %t", r.calls, r.live, r.deadline)
 	}
 }
 

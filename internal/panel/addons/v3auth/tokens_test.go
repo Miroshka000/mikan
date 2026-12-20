@@ -269,22 +269,42 @@ func TestSuspensionNamesItsReason(t *testing.T) {
 	v3authtest.WantSuspended(t, err, v3auth.SuspendRevoked)
 }
 
-// The handshake of an update's build makes its grant current (§11.5): the session's principal
-// acts by it, and the installation that installed runs.
+// The handshake of an update's build makes its grant current (§11.5) with a rev past both
+// slots': the session's principal acts by it, and the installation that installed runs.
 func TestExchangeMakesTheUpdateCurrent(t *testing.T) {
 	f := newFixture(t)
 	f.installs.Update(testIID, func(i *v3auth.Install) {
 		i.State = v3auth.InstallInstalling
 		i.Next = &v3auth.GrantRecord{Slot: v3auth.SlotNext, Rev: 4, State: v3auth.GrantActive, Digest: testDigest,
-			Permissions: addonauth.Grant{"users:write": {}}}
+			Permissions: addonauth.Grant{"users:write": {}}, ApprovedEpoch: testEpoch - 1}
 	})
 	s := f.session(t)
-	if s.Principal.GrantRev != 4 || len(s.Principal.Grant) != 1 {
+	if s.Principal.GrantRev != 5 || len(s.Principal.Grant) != 1 {
 		t.Fatalf("the session acts by %+v", s.Principal)
 	}
 	inst, err := f.installs.InstallByIID(context.Background(), testIID)
-	if err != nil || inst.Next != nil || inst.Grant.Slot != v3auth.SlotCurrent || inst.Grant.Rev != 4 || inst.State != v3auth.InstallRunning {
+	if err != nil || inst.Next != nil || inst.Grant.Slot != v3auth.SlotCurrent || inst.Grant.Rev != 5 || inst.State != v3auth.InstallRunning {
 		t.Fatalf("after the handshake %+v, %v", inst, err)
+	}
+}
+
+// An update of the very image that runs is that build only in an epoch past the one it was
+// approved in (§11.5): the process before renews its token by the grant it had, until the host
+// starts the image anew.
+func TestExchangeOfTheSameImageWaitsForANewEpoch(t *testing.T) {
+	f := newFixture(t)
+	f.installs.Update(testIID, func(i *v3auth.Install) {
+		i.Grant.Slot = v3auth.SlotCurrent
+		i.Next = &v3auth.GrantRecord{Slot: v3auth.SlotNext, Rev: 4, State: v3auth.GrantActive, Digest: testDigest,
+			Permissions: addonauth.Grant{"users:write": {}}, ApprovedEpoch: testEpoch}
+	})
+	if s := f.session(t); s.Principal.GrantRev != 3 {
+		t.Fatalf("the process before took the update: %+v", s.Principal)
+	}
+	f.installs.Update(testIID, func(i *v3auth.Install) { i.Epoch++ })
+	f.installs.SetBootstrap(bootstrap, testIID, testEpoch+1)
+	if s := f.session(t); s.Principal.GrantRev != 5 {
+		t.Fatalf("the image started anew acts by %+v", s.Principal)
 	}
 }
 

@@ -30,7 +30,8 @@ type Hooks struct {
 // panel holds of the host's state (v3store.HostTable) is the host's to change: the stop it
 // reports takes the address and the credentials away. The grant changed and the tokens are gone
 // whatever the host answers: a container it did not stop has no token to act by, and its
-// handshake is refused.
+// handshake is refused. The stop outlives ctx, the admin's request gone with its connection
+// included: the change committed, so the host is asked all the same, for hostStopTimeout.
 func (h Hooks) Revoked(ctx context.Context, iid string) error {
 	if h.Inbox != nil {
 		h.Inbox.Revoke(iid)
@@ -38,7 +39,7 @@ func (h Hooks) Revoked(ctx context.Context, iid string) error {
 	if h.Host == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, hostStopTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hostStopTimeout)
 	defer cancel()
 	if err := h.Host.Stop(ctx, iid); err != nil {
 		return fmt.Errorf("v3auth: the host did not stop %s: %w", iid, err)

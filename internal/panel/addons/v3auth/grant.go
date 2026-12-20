@@ -15,13 +15,36 @@ import (
 // of an update the host has not started yet. Of Grant the approval takes what the admin
 // approved: the build (Digest, ManifestSHA256), the window (ConsentSHA256), the permissions
 // with their budgets, segments and contacts, what the handshake tells (DeniedOptional,
-// Inactive, Events, UIBundle) and DevUntil; the slot, rev, state and owner it sets itself.
+// Inactive, Events, UIBundle) and DevUntil; the slot, rev, state, owner and the epoch the host
+// runs it in (ApprovedEpoch) it sets itself.
 type Approval struct {
 	IID   string
 	Slot  GrantSlot
 	Grant GrantRecord
+	// ChainFPs are the fingerprints of the publisher's other keys in the chain of rotations the
+	// caller verified (§2.6): a manifest signed by one of them is the publisher's still, a
+	// version from before a rotation or after it. Without them the manifest is the
+	// installation's key's alone, as another key of the same ref is another addon (T9).
+	ChainFPs []string
 	// By is the admin who approved it: the grant's owner (§4.6, §2.8).
 	By int64
+}
+
+// Approved is what an approval leaves: the rev of the slot it wrote, and the build the host is
+// to run once the transaction commits. Apply is nil while the installation stays stopped or in
+// crashloop (§11.4, В14): the admin's Start runs the approved build then.
+type Approved struct {
+	Rev   int64
+	Apply *HostApply
+}
+
+// Suspension is what a suspension did. Changed: a slot, the installation's state, its tokens or
+// its interactions changed; a repeat of a suspension that holds already changes nothing and
+// writes no line of the journal, so the caller tells neither the host nor the admin again.
+// Tokens is the number of tokens it dropped.
+type Suspension struct {
+	Changed bool
+	Tokens  int64
 }
 
 // Change is a new form of the grant of the build an installation runs, which the admin
@@ -29,8 +52,12 @@ type Approval struct {
 // leaves out is taken away, and so is a list, a range or a segment of a scope that Allowlists,
 // Ranges or Segments leave out. Narrow takes it only as a narrowing and Raise within what the
 // manifest asks: that it is one, the caller decides by the rules of addons/spec (§4.2, §4.8)
-// before it asks for the change.
+// before it asks for the change, from the grant of rev BaseRev.
 type Change struct {
+	// BaseRev is the rev of the grant in force the caller read and decided the change by. A
+	// grant that changed since, by the handshake of an update's build as well, is another one
+	// the decision was not made for: the change is refused (ErrStale) under the lock.
+	BaseRev     int64
 	Permissions addonauth.Grant
 	Allowlists  map[string]map[string][]int64
 	Ranges      map[string]map[string]PriceRanges
@@ -60,6 +87,9 @@ var (
 	// ErrSlotsDiffer: a narrowing of a scope the approved update holds otherwise than the build
 	// that runs. The update takes over with its own form, so the admin narrows it once it runs.
 	ErrSlotsDiffer = errors.New("v3auth: the approved update holds the scope otherwise")
+	// ErrStale: the grant in force is no longer the one of Change.BaseRev, so the change was
+	// decided for another grant; the admin looks at the grant anew.
+	ErrStale = errors.New("v3auth: the grant changed since it was read")
 )
 
 // StateError: the installation is in a state the transition does not leave (§11.4).
@@ -180,10 +210,17 @@ func (g GrantRecord) DevOver(now time.Time) bool {
 	return !g.DevUntil.IsZero() && !now.Before(g.DevUntil)
 }
 
-// RunsNext: the host runs the build of the approved update in next, the very image of the
-// build before included (§11.5). Its handshake makes next current.
+// RunsNext: the host runs the build of the approved update in next (§11.5); its handshake makes
+// next current. An update of the very image the build before runs is that build only in an
+// epoch past the one it was approved in: until the host starts it anew, with what the new
+// manifest sets up, the process that runs is the build before, renewing its token included.
 func (inst Install) RunsNext() bool {
-	return inst.Next != nil && inst.Next.Digest == inst.RunningDigest
+	n := inst.Next
+	if n == nil || n.Digest != inst.RunningDigest {
+		return false
+	}
+	sameImage := inst.Grant != nil && inst.Grant.Slot == SlotCurrent && inst.Grant.Digest == n.Digest
+	return !sameImage || inst.Epoch > n.ApprovedEpoch
 }
 
 // HandshakeGrant is the slot the build that runs takes at its handshake: next when it runs

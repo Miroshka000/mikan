@@ -7,24 +7,28 @@ SELECT iid FROM addon_installs WHERE iid = $1 AND protocol = 3 FOR UPDATE;
 
 -- name: PutAddonGrantSlot :execrows
 -- An approval of a build: the slot whole, active, whatever the slot held before. The manifest
--- is one of the installation's ref, or nothing is written: a grant never names another
--- addon's manifest. The key may differ: a version signed before a rotation is the publisher's.
+-- is one of the installation's ref signed by its key, or by another key of the publisher's
+-- chain of rotations the caller verified (§2.6, chain_fps), or nothing is written: a grant never
+-- names another addon's manifest, and another key of the same ref is another addon (T9). An
+-- unsigned local manifest has no key, as its installation has none.
 INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256,
   consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle,
-  approved_by, approved_at, dev_until)
+  approved_by, approved_at, approved_epoch, dev_until)
 SELECT i.iid, sqlc.arg(slot), sqlc.arg(rev), 'active', '', NULL, NULL, sqlc.arg(digest), m.sha256,
   sqlc.arg(consent_sha256), sqlc.arg(permissions)::TEXT::JSONB, sqlc.arg(segments)::TEXT::JSONB, sqlc.arg(contacts_window_days),
   sqlc.arg(denied_optional)::TEXT[], sqlc.arg(inactive)::TEXT::JSONB, sqlc.arg(events)::TEXT[], sqlc.arg(ui_bundle),
-  sqlc.narg(approved_by), sqlc.arg(approved_at), sqlc.narg(dev_until)
+  sqlc.narg(approved_by), sqlc.arg(approved_at), sqlc.arg(approved_epoch), sqlc.narg(dev_until)
 FROM addon_installs i
 JOIN addon_manifests m ON m.sha256 = sqlc.arg(manifest_sha256) AND m.ref = i.ref
+  AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY(sqlc.arg(chain_fps)::TEXT[]))
 WHERE i.iid = sqlc.arg(iid)
 ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, state = 'active', suspend_reason = '', suspended_at = NULL,
   suspended_by = NULL, digest = EXCLUDED.digest, manifest_sha256 = EXCLUDED.manifest_sha256,
   consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions, segments = EXCLUDED.segments,
   contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
   inactive = EXCLUDED.inactive, events = EXCLUDED.events, ui_bundle = EXCLUDED.ui_bundle,
-  approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, dev_until = EXCLUDED.dev_until;
+  approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch,
+  dev_until = EXCLUDED.dev_until;
 
 -- name: SetAddonGrantScopes :execrows
 -- A new form of a slot's scopes the admin approved (narrowed or raised): its state, build and
@@ -39,10 +43,13 @@ WHERE iid = sqlc.arg(iid) AND slot = sqlc.arg(slot);
 
 -- name: SuspendAddonGrant :execrows
 -- Both slots of iid's grant suspended for reason (§4.9, §11.5). A slot suspended already keeps a
--- reason harder to lift: replaces are the reasons this one takes the place of.
+-- reason harder to lift: replaces are the reasons this one takes the place of. One suspended
+-- for reason itself stays as it is, its time and who suspended it included: a repeat, as the
+-- trust scanner's next pass, changes no row.
 UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = sqlc.arg(reason)::TEXT, suspended_at = sqlc.arg(at)::BIGINT,
   suspended_by = sqlc.narg(suspended_by)
-WHERE iid = sqlc.arg(iid) AND (state = 'active' OR suspend_reason = ANY(sqlc.arg(replaces)::TEXT[]));
+WHERE iid = sqlc.arg(iid)
+  AND (state = 'active' OR (suspend_reason = ANY(sqlc.arg(replaces)::TEXT[]) AND suspend_reason <> sqlc.arg(reason)::TEXT));
 
 -- name: ResumeAddonGrant :execrows
 -- The slots of iid's grant suspended for one of reasons become active again.
@@ -58,8 +65,13 @@ DELETE FROM addon_grants_v3 WHERE iid = $1 AND slot = $2;
 
 -- name: MakeAddonGrantNextCurrent :exec
 -- The handshake of an update's build: its slot next takes the place of current, which the
--- statement before deleted (the primary key is checked row by row).
-UPDATE addon_grants_v3 SET slot = 'current' WHERE iid = $1 AND slot = 'next';
+-- statement before deleted (the primary key is checked row by row), with rev past both slots':
+-- the grant in force never goes back to a rev the addon has seen.
+UPDATE addon_grants_v3 SET slot = 'current', rev = sqlc.arg(rev) WHERE iid = sqlc.arg(iid) AND slot = 'next';
+
+-- name: GetAddonManifestVersion :one
+-- The version of a manifest, which the host is asked to run a build by.
+SELECT version FROM addon_manifests WHERE sha256 = $1;
 
 -- name: SetAddonInstallBuild :one
 -- The installation runs the build of its slot current: the version of its manifest, its

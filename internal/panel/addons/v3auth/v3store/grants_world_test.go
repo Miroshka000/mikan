@@ -43,7 +43,7 @@ var worldStart = time.Unix(1_800_000_000, 0)
 func newGrantWorld(t *testing.T) *grantWorld {
 	t.Helper()
 	w := &grantWorld{t: t, st: openStore(t), host: NewHostTable(), hooks: &hookRecorder{}, now: worldStart}
-	w.grants = NewGrants(v3auth.Hooks{Inbox: w.hooks, Host: w.hooks}, w.clock)
+	w.grants = NewGrants(v3auth.Hooks{Inbox: w.hooks, Host: w.hooks}, w.host, w.clock)
 	w.tokens = v3auth.NewTokens(NewInstalls(w.st.Q, w.host), w.grants, NewTokens(w.st), NewInteractions(w.st.Q), &v3authtest.Limiter{}, w.clock)
 	exec(t, w.st, `INSERT INTO admins (id, username, password_hash, created_at) VALUES (1, 'owner', 'x', 1)`)
 	addInstall(t, w.st, worldIID, 3)
@@ -75,19 +75,77 @@ func (w *grantWorld) tx(fn func(q *db.Queries) error) error {
 }
 
 // approve approves the build of digest with permissions in slot, by admin 0.
-func (w *grantWorld) approve(slot v3auth.GrantSlot, digest, manifest string, permissions addonauth.Grant) int64 {
+func (w *grantWorld) approve(slot v3auth.GrantSlot, digest, manifest string, permissions addonauth.Grant) v3auth.Approved {
 	w.t.Helper()
-	var rev int64
+	var approved v3auth.Approved
 	err := w.tx(func(q *db.Queries) error {
 		var err error
-		rev, err = w.grants.Approve(context.Background(), q, v3auth.Approval{IID: worldIID, Slot: slot, Grant: v3auth.GrantRecord{
+		approved, err = w.grants.Approve(context.Background(), q, v3auth.Approval{IID: worldIID, Slot: slot, Grant: v3auth.GrantRecord{
 			Digest: digest, ManifestSHA256: manifest, ConsentSHA256: strings.Repeat("c", 64), Permissions: permissions}})
 		return err
 	})
 	if err != nil {
 		w.t.Fatalf("approve %s: %v", slot, err)
 	}
-	return rev
+	return approved
+}
+
+// change narrows (raise false) or raises the grant in force to permissions, decided from the
+// grant of base, by admin 1, and gives the new rev.
+func (w *grantWorld) change(raise bool, base int64, permissions addonauth.Grant) (int64, error) {
+	var rev int64
+	err := w.tx(func(q *db.Queries) error {
+		c := v3auth.Change{BaseRev: base, Permissions: permissions, By: 1}
+		var err error
+		if raise {
+			rev, err = w.grants.Raise(context.Background(), q, worldIID, c)
+		} else {
+			rev, err = w.grants.Narrow(context.Background(), q, worldIID, c)
+		}
+		return err
+	})
+	return rev, err
+}
+
+// stop and start are the admin's (§11.4, В14), each in a transaction of its own.
+func (w *grantWorld) stop() {
+	w.t.Helper()
+	if err := w.tx(func(q *db.Queries) error {
+		_, err := w.grants.Stop(context.Background(), q, worldIID, 1)
+		return err
+	}); err != nil {
+		w.t.Fatalf("stop: %v", err)
+	}
+}
+
+func (w *grantWorld) start() (v3auth.HostApply, error) {
+	var apply v3auth.HostApply
+	err := w.tx(func(q *db.Queries) error {
+		var err error
+		apply, err = w.grants.Start(context.Background(), q, worldIID, 1)
+		return err
+	})
+	return apply, err
+}
+
+// resume lifts the admin's own suspension in a transaction of its own.
+func (w *grantWorld) resume() *v3auth.HostApply {
+	w.t.Helper()
+	var apply *v3auth.HostApply
+	if err := w.tx(func(q *db.Queries) error {
+		var err error
+		apply, err = w.grants.Resume(context.Background(), q, worldIID, 1)
+		return err
+	}); err != nil {
+		w.t.Fatalf("resume: %v", err)
+	}
+	return apply
+}
+
+// buildOf is the request for the host to run the build of digest of the world's ref at version.
+func buildOf(version, digest string) v3auth.HostApply {
+	return v3auth.HostApply{IID: worldIID, Ref: worldRef, Version: version, Digest: digest,
+		ManifestSHA256: sha256Hex(manifestBody(worldRef, version))}
 }
 
 // run is the host starting the container of digest anew in epoch.
@@ -119,17 +177,28 @@ func (w *grantWorld) authenticate(token string) (v3auth.Principal, error) {
 }
 
 // suspend suspends the grant for reason by admin 0 in a transaction of its own.
-func (w *grantWorld) suspend(reason v3auth.SuspendReason) int64 {
+func (w *grantWorld) suspend(reason v3auth.SuspendReason) v3auth.Suspension {
 	w.t.Helper()
-	var tokens int64
+	var done v3auth.Suspension
 	if err := w.tx(func(q *db.Queries) error {
 		var err error
-		tokens, err = w.grants.Suspend(context.Background(), q, worldIID, reason, 0)
+		done, err = w.grants.Suspend(context.Background(), q, worldIID, reason, 0)
 		return err
 	}); err != nil {
 		w.t.Fatalf("suspend for %s: %v", reason, err)
 	}
-	return tokens
+	return done
+}
+
+// updatedAt is when the installation's row changed last.
+func (w *grantWorld) updatedAt() int64 {
+	w.t.Helper()
+	var at int64
+	if err := w.st.DB.QueryRowContext(context.Background(), `SELECT updated_at FROM addon_installs WHERE iid = $1`, worldIID).
+		Scan(&at); err != nil {
+		w.t.Fatal(err)
+	}
+	return at
 }
 
 // state is the installation's state and why.

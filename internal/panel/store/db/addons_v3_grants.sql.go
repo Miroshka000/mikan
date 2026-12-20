@@ -54,6 +54,18 @@ func (q *Queries) DeleteAddonInstallData(ctx context.Context, iid string) error 
 	return err
 }
 
+const getAddonManifestVersion = `-- name: GetAddonManifestVersion :one
+SELECT version FROM addon_manifests WHERE sha256 = $1
+`
+
+// The version of a manifest, which the host is asked to run a build by.
+func (q *Queries) GetAddonManifestVersion(ctx context.Context, sha256 string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getAddonManifestVersion, sha256)
+	var version string
+	err := row.Scan(&version)
+	return version, err
+}
+
 const lockAddonInstallOfPair = `-- name: LockAddonInstallOfPair :one
 SELECT iid, state, removed_at FROM addon_installs WHERE ref = $1 AND publisher_fp = $2 FOR UPDATE
 `
@@ -94,33 +106,41 @@ func (q *Queries) LockAddonInstallV3(ctx context.Context, iid string) (string, e
 }
 
 const makeAddonGrantNextCurrent = `-- name: MakeAddonGrantNextCurrent :exec
-UPDATE addon_grants_v3 SET slot = 'current' WHERE iid = $1 AND slot = 'next'
+UPDATE addon_grants_v3 SET slot = 'current', rev = $1 WHERE iid = $2 AND slot = 'next'
 `
 
+type MakeAddonGrantNextCurrentParams struct {
+	Rev int64
+	Iid string
+}
+
 // The handshake of an update's build: its slot next takes the place of current, which the
-// statement before deleted (the primary key is checked row by row).
-func (q *Queries) MakeAddonGrantNextCurrent(ctx context.Context, iid string) error {
-	_, err := q.db.ExecContext(ctx, makeAddonGrantNextCurrent, iid)
+// statement before deleted (the primary key is checked row by row), with rev past both slots':
+// the grant in force never goes back to a rev the addon has seen.
+func (q *Queries) MakeAddonGrantNextCurrent(ctx context.Context, arg MakeAddonGrantNextCurrentParams) error {
+	_, err := q.db.ExecContext(ctx, makeAddonGrantNextCurrent, arg.Rev, arg.Iid)
 	return err
 }
 
 const putAddonGrantSlot = `-- name: PutAddonGrantSlot :execrows
 INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256,
   consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle,
-  approved_by, approved_at, dev_until)
+  approved_by, approved_at, approved_epoch, dev_until)
 SELECT i.iid, $1, $2, 'active', '', NULL, NULL, $3, m.sha256,
   $4, $5::TEXT::JSONB, $6::TEXT::JSONB, $7,
   $8::TEXT[], $9::TEXT::JSONB, $10::TEXT[], $11,
-  $12, $13, $14
+  $12, $13, $14, $15
 FROM addon_installs i
-JOIN addon_manifests m ON m.sha256 = $15 AND m.ref = i.ref
-WHERE i.iid = $16
+JOIN addon_manifests m ON m.sha256 = $16 AND m.ref = i.ref
+  AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY($17::TEXT[]))
+WHERE i.iid = $18
 ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, state = 'active', suspend_reason = '', suspended_at = NULL,
   suspended_by = NULL, digest = EXCLUDED.digest, manifest_sha256 = EXCLUDED.manifest_sha256,
   consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions, segments = EXCLUDED.segments,
   contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
   inactive = EXCLUDED.inactive, events = EXCLUDED.events, ui_bundle = EXCLUDED.ui_bundle,
-  approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, dev_until = EXCLUDED.dev_until
+  approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch,
+  dev_until = EXCLUDED.dev_until
 `
 
 type PutAddonGrantSlotParams struct {
@@ -137,14 +157,18 @@ type PutAddonGrantSlotParams struct {
 	UiBundle           string
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
+	ApprovedEpoch      int64
 	DevUntil           sql.NullInt64
 	ManifestSha256     string
+	ChainFps           []string
 	Iid                string
 }
 
 // An approval of a build: the slot whole, active, whatever the slot held before. The manifest
-// is one of the installation's ref, or nothing is written: a grant never names another
-// addon's manifest. The key may differ: a version signed before a rotation is the publisher's.
+// is one of the installation's ref signed by its key, or by another key of the publisher's
+// chain of rotations the caller verified (§2.6, chain_fps), or nothing is written: a grant never
+// names another addon's manifest, and another key of the same ref is another addon (T9). An
+// unsigned local manifest has no key, as its installation has none.
 func (q *Queries) PutAddonGrantSlot(ctx context.Context, arg PutAddonGrantSlotParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, putAddonGrantSlot,
 		arg.Slot,
@@ -160,8 +184,10 @@ func (q *Queries) PutAddonGrantSlot(ctx context.Context, arg PutAddonGrantSlotPa
 		arg.UiBundle,
 		arg.ApprovedBy,
 		arg.ApprovedAt,
+		arg.ApprovedEpoch,
 		arg.DevUntil,
 		arg.ManifestSha256,
+		pq.Array(arg.ChainFps),
 		arg.Iid,
 	)
 	if err != nil {
@@ -300,7 +326,8 @@ func (q *Queries) SetAddonInstallState(ctx context.Context, arg SetAddonInstallS
 const suspendAddonGrant = `-- name: SuspendAddonGrant :execrows
 UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = $1::TEXT, suspended_at = $2::BIGINT,
   suspended_by = $3
-WHERE iid = $4 AND (state = 'active' OR suspend_reason = ANY($5::TEXT[]))
+WHERE iid = $4
+  AND (state = 'active' OR (suspend_reason = ANY($5::TEXT[]) AND suspend_reason <> $1::TEXT))
 `
 
 type SuspendAddonGrantParams struct {
@@ -312,7 +339,9 @@ type SuspendAddonGrantParams struct {
 }
 
 // Both slots of iid's grant suspended for reason (§4.9, §11.5). A slot suspended already keeps a
-// reason harder to lift: replaces are the reasons this one takes the place of.
+// reason harder to lift: replaces are the reasons this one takes the place of. One suspended
+// for reason itself stays as it is, its time and who suspended it included: a repeat, as the
+// trust scanner's next pass, changes no row.
 func (q *Queries) SuspendAddonGrant(ctx context.Context, arg SuspendAddonGrantParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, suspendAddonGrant,
 		arg.Reason,

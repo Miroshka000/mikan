@@ -17,6 +17,9 @@ import (
 type IIDRequest struct {
 	Ref         string
 	PublisherFP string
+	// SourceKind is where the installation comes from: the names of the official addons go to
+	// the catalog's getmikan/* alone (§2.2).
+	SourceKind v3auth.SourceKind
 	// Given is the iid the catalog's root names for an official addon; "" picks one.
 	Given string
 	// HostIDs are the ids of v1 and v2 the host's state names (addons.State), taken until step
@@ -99,15 +102,20 @@ func pairRow(ctx context.Context, q *db.Queries, req IIDRequest, clock func() ti
 	return IIDPick{}, nil
 }
 
-// iidCandidates are the iids the request may take, in order.
+// iidCandidates are the iids the request may take, in order. getmikan/* from anywhere but the
+// catalog is refused, which the manifest's checks do before (§2.1): its name would be an
+// official addon's, which payments and the webhooks of providers reach by it.
 func iidCandidates(req IIDRequest) ([]string, error) {
+	if v3auth.OfficialNamespace(req.Ref) && req.SourceKind != v3auth.SourceCatalog {
+		return nil, fmt.Errorf("v3store: %s comes from the catalog alone, not from the %s", req.Ref, req.SourceKind)
+	}
 	if req.Given != "" {
-		if !model.ValidAddonID(req.Given) || v3auth.ReservedIID(req.Ref, req.Given) {
-			return nil, fmt.Errorf("v3store: %q is no iid of %s", req.Given, req.Ref)
+		if !v3auth.OfficialRef(req.Ref, req.SourceKind) || !model.ValidAddonID(req.Given) {
+			return nil, fmt.Errorf("v3store: %q is no iid of %s from the %s", req.Given, req.Ref, req.SourceKind)
 		}
 		return []string{req.Given}, nil
 	}
-	candidates, ok := v3auth.IIDCandidates(req.Ref, req.PublisherFP)
+	candidates, ok := v3auth.IIDCandidates(req.Ref, req.PublisherFP, req.SourceKind)
 	if !ok {
 		return nil, fmt.Errorf("v3store: %q is no ref", req.Ref)
 	}

@@ -140,6 +140,10 @@ type GrantRecord struct {
 	// UIBundle is the sha256:… of the bundle of the manifest's pages, "" without one (§8.6).
 	UIBundle   string
 	ApprovedBy int64
+	// ApprovedEpoch is the epoch the host ran the installation in when the slot was approved, 0
+	// when it ran none: an update of the very image that runs takes over in a later one alone
+	// (Install.RunsNext).
+	ApprovedEpoch int64
 	// DevUntil is the end of the owner's developer mode the grant was approved in (§2.8):
 	// the installation acts in developer mode until then. Zero when approved outside of it.
 	DevUntil time.Time
@@ -223,9 +227,10 @@ type Handshake interface {
 	// suspension, a stop or a removal that committed meanwhile is seen; the host's part of
 	// inst (epoch, running digest, address, the credential's epoch) stays. It checks the
 	// installation again by CheckHandshake at now, then the build that runs takes its grant:
-	// next becomes current when it is that build's, and an installation installing runs.
-	// The answer is the installation as the session's principal sees it, its Grant the slot
-	// in force.
+	// next becomes current when it is that build's (Install.RunsNext), with a rev past both
+	// slots', so the grant in force never goes back to a rev the addon has seen; and an
+	// installation installing runs. The answer is the installation as the session's principal
+	// sees it, its Grant the slot in force.
 	Exchange(ctx context.Context, q *db.Queries, inst Install, now time.Time) (Install, error)
 }
 
