@@ -25,8 +25,8 @@
   },
 
   "examples": [
-    {"format": 3, "ns": "acme", "old_fp": "SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ",
-     "new_key": "ed25519:MCowBQYDK2VwAyEAU6jwZHjyLEV9myV9dbv+KebBzdXyDC+r+/c/UYa7bTs=",
+    {"format": 3, "ns": "acme", "old_fp": "SHA256:If4x36FUomFia/hUBG/SJxt77UtqvkWqWId+9H+XIbk",
+     "new_key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=",
      "seq": 1, "at": "2027-03-01T10:00:00Z"}
   ]
 }

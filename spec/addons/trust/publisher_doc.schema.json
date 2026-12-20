@@ -37,10 +37,10 @@
     {
       "format": 3,
       "ns": "acme",
-      "key": "ed25519:MCowBQYDK2VwAyEAU6jwZHjyLEV9myV9dbv+KebBzdXyDC+r+/c/UYa7bTs=",
+      "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=",
       "rotations": [
-        {"doc": "eyJmb3JtYXQiOiAzLCAibnMiOiAiYWNtZSIsICJvbGRfZnAiOiAiU0hBMjU2OlBxT1Zmem9GbmtFNEhwc1Y1bW8yTFpqMUVBdTU3MExjeTdhekFFUTBGcVEiLCAibmV3X2tleSI6ICJlZDI1NTE5Ok1Db3dCUVlESzJWd0F5RUFVNmp3WkhqeUxFVjlteVY5ZGJ2K0tlYkJ6ZFh5REMrcisvYy9VWWE3YlRzPSIsICJzZXEiOiAxLCAiYXQiOiAiMjAyNy0wMy0wMVQxMDowMDowMFoifQ==",
-         "sig": "LdMSrvSxjWlZ+TVLGkogeXz0ppKw3RElBDmytfOj9XORWXoms9JOptIiiCxcjw2LM27WXR/fUdghZar4ed4n+A=="}
+        {"doc": "eyJmb3JtYXQiOiAzLCAibnMiOiAiYWNtZSIsICJvbGRfZnAiOiAiU0hBMjU2OklmNHgzNkZVb21GaWEvaFVCRy9TSnh0NzdVdHF2a1dxV0lkKzlIK1hJYmsiLCAibmV3X2tleSI6ICJlZDI1NTE5Ok1Db3dCUVlESzJWd0F5RUFQVUFYdytoRGlWcVN0d3FuVFJ0K3ZKeVlMTTh1eEphTXdNMVY4U3IwWmd3PSIsICJzZXEiOiAxLCAiYXQiOiAiMjAyNy0wMy0wMVQxMDowMDowMFoifQ==",
+         "sig": "WQQfqNkVeYdNcPN+P99RH+ahoC538wV7/CJ+pQhvavsYrmh7WyLJbLJvnPYQrsiFw7z+yMdiXFpXmv5NigyRDw=="}
       ],
       "owner_id": 91234567
     }
