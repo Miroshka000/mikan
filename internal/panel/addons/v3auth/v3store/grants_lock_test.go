@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -141,6 +142,60 @@ func TestVerdictWaitsForTheTakeover(t *testing.T) {
 	}
 	if g := w.slots()[v3auth.SlotCurrent]; g.Digest != "sha256:next" || g.State != "active" {
 		t.Fatalf("the update's grant %+v", g)
+	}
+}
+
+// The handshake goes by the host's part of the installation it was read with (v3auth.Handshake):
+// its token is bound to that epoch, build and address, so a runtime the host moved on to before
+// the transaction is the next request's to refuse (epoch_stale), not the handshake's. The store of
+// the tests keeps the contract as the database's does, and the runtime it moved on to stays its
+// own.
+func TestHandshakeGoesByTheRuntimeItWasReadWith(t *testing.T) {
+	moved := HostRuntime{Epoch: 2, RunningDigest: "sha256:other", Addr: netip.MustParseAddr("172.31.0.6")}
+	t.Run("database", func(t *testing.T) {
+		w := newGrantWorld(t)
+		ctx := context.Background()
+		read, err := NewInstalls(w.st.Q, w.host).InstallByBootstrap(ctx, hashOf(worldBootstrap(1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.host.Run(worldIID, moved, hashOf(worldBootstrap(2)), "")
+		var got v3auth.Install
+		err = w.st.Tx(ctx, func(q *db.Queries) error {
+			var err error
+			got, err = w.grants.Exchange(ctx, q, read, worldStart)
+			return err
+		})
+		wantHostPart(t, got, err, read)
+	})
+	t.Run("the store of the tests", func(t *testing.T) {
+		ctx := context.Background()
+		mem := v3authtest.NewInstalls()
+		mem.Put(v3auth.Install{IID: worldIID, Ref: worldRef, Version: "1.4.0", State: v3auth.InstallRunning, Epoch: 1, RunningDigest: worldBuild,
+			Addr: bridgeAddr, Grant: &v3auth.GrantRecord{Slot: v3auth.SlotCurrent, Rev: 1, State: v3auth.GrantActive, Digest: worldBuild}})
+		mem.SetBootstrap(worldBootstrap(1), worldIID, 1)
+		read, err := mem.InstallByBootstrap(ctx, hashOf(worldBootstrap(1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mem.Update(worldIID, func(i *v3auth.Install) {
+			i.Epoch, i.RunningDigest, i.Addr = moved.Epoch, moved.RunningDigest, moved.Addr
+		})
+		got, err := mem.Exchange(ctx, nil, read, worldStart)
+		wantHostPart(t, got, err, read)
+		if inst, err := mem.InstallByIID(ctx, worldIID); err != nil || inst.Epoch != moved.Epoch || inst.RunningDigest != moved.RunningDigest ||
+			inst.Addr != moved.Addr {
+			t.Fatalf("after the handshake the store holds %+v, %v; want the runtime %+v", inst, err, moved)
+		}
+	})
+}
+
+// wantHostPart fails t unless the handshake of read came back with read's host part.
+func wantHostPart(t *testing.T, got v3auth.Install, err error, read v3auth.Install) {
+	t.Helper()
+	if err != nil || got.Epoch != read.Epoch || got.RunningDigest != read.RunningDigest || got.Addr != read.Addr ||
+		got.CredentialEpoch != read.CredentialEpoch {
+		t.Fatalf("the handshake of %+v: %+v, %v", read, got, err)
 	}
 }
 
