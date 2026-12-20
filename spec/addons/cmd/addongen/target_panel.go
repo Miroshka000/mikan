@@ -377,6 +377,7 @@ type panelPermissionCond struct {
 
 type panelSecretCond struct {
 	DeliveryAny []string `yaml:"delivery_any"`
+	WithHosts   bool     `yaml:"with_hosts"`
 }
 
 type panelSettingsCond struct {
@@ -404,7 +405,7 @@ func panelDecodeNode(n *yaml.Node, out any) error {
 
 // writeCombos writes the combination rules of §4.2 in the file's order.
 func (w *panelWriter) writeCombos(combos addonspec.Ordered[addonspec.Combo]) error {
-	w.b.WriteString("\n// Combos are the combination rules K1-K5 of §4.2 in the order of scopes.yaml.\nvar Combos = []Combo{\n")
+	w.b.WriteString("\n// Combos are the combination rules of §4.2 and §9.3 in the order of scopes.yaml.\nvar Combos = []Combo{\n")
 	for _, id := range combos.Keys {
 		combo, _ := combos.Get(id)
 		if err := w.writeCombo(id, combo); err != nil {
@@ -458,7 +459,8 @@ func (w *panelWriter) comboConditions(when panelWhen) ([]string, error) {
 	}
 	switch {
 	case when.Secret != nil:
-		return []string{fmt.Sprintf("{On: ConditionSecret, DeliveryAny: %s}", panelStrings(when.Secret.DeliveryAny))}, nil
+		return []string{fmt.Sprintf("{On: ConditionSecret, DeliveryAny: %s, WithHosts: %t}",
+			panelStrings(when.Secret.DeliveryAny), when.Secret.WithHosts)}, nil
 	case when.SettingsField != nil:
 		return []string{fmt.Sprintf("{On: ConditionSettingsField, ExtensionsAny: %s}", panelStrings(when.SettingsField.ExtensionsAny))}, nil
 	case when.Permission != nil:
@@ -717,7 +719,8 @@ type Combo struct {
 	Then         ComboEffect
 }
 
-// Condition is one condition of a combo; empty lists do not narrow it.
+// Condition is one condition of a combo; empty lists do not narrow it. WithHosts holds a
+// secret to one with a host to be sent to: of its own or of a settings field.
 type Condition struct {
 	On                        ConditionOn
 	Scope                     string
@@ -725,6 +728,7 @@ type Condition struct {
 	FieldsAny                 []FieldClass
 	PredicateUsesSelfWritable bool
 	DeliveryAny               []string
+	WithHosts                 bool
 	ExtensionsAny             []string
 }
 
