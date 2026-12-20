@@ -3,6 +3,7 @@ package api
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -84,6 +85,16 @@ func (w *v3World) manifestBundle(bundle string) {
 	w.exec(`UPDATE addon_grants_v3 SET ui_bundle = $2 WHERE iid = $1`, v3IID, bundle)
 }
 
+// haveBundle says whether the panel has the installation's bundle whole.
+func (w *v3World) haveBundle(bundle string) bool {
+	w.t.Helper()
+	have, err := v3store.NewUIBundles(w.st, w.uiDir, w.now).Have(context.Background(), v3IID, bundle)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return have
+}
+
 // stored is what the panel keeps of bundles: rows of the index and files on disk.
 func (w *v3World) stored() (rows int64, files []string) {
 	w.t.Helper()
@@ -106,14 +117,36 @@ func TestAddonUIBundleUpload(t *testing.T) {
 	body := uiGzip(t, uiTar(t, uiPage, app))
 	w.manifestBundle(bundleSum(body))
 	expect(t, "the upload", w.upload(bytes.NewReader(body)), http.StatusNoContent, "")
-	have, err := v3store.NewUIBundles(w.st, w.uiDir, w.now).Have(context.Background(), v3IID, bundleSum(body))
-	if err != nil || !have {
-		t.Fatalf("after the upload: have %t, %v", have, err)
+	if !w.haveBundle(bundleSum(body)) {
+		t.Fatal("after the upload the panel has no bundle")
 	}
 	if rows, files := w.stored(); rows != 3 || len(files) != 2 {
 		t.Fatalf("stored %d rows and files %v, want a bundle of two files", rows, files)
 	}
 	expect(t, "a repeat, unread", w.upload(strings.NewReader("no tar at all")), http.StatusNoContent, "")
+}
+
+// The panel tells a gzip from a tar by its first bytes and never reads Content-Type: the
+// operation documents one body, application/octet-stream, the type the SDKs' generators take,
+// and an archive sent as application/gzip, application/x-tar, octet-stream or with no type
+// at all is taken the same.
+func TestAddonUIBundleAnyContentType(t *testing.T) {
+	w := newV3World(t)
+	for _, contentType := range []string{"application/gzip", "application/x-tar", "application/octet-stream", ""} {
+		sent := cmp.Or(contentType, "no Content-Type")
+		archive := uiTar(t, uiPage, uiEntry{name: "app.js", body: sent})
+		var headers []string
+		if contentType != "" {
+			headers = []string{"Content-Type", contentType}
+		}
+		for kind, body := range map[string][]byte{"a tar": archive, "a gzip": uiGzip(t, archive)} {
+			w.manifestBundle(bundleSum(body))
+			expect(t, kind+" sent as "+sent, w.upload(bytes.NewReader(body), headers...), http.StatusNoContent, "")
+			if !w.haveBundle(bundleSum(body)) {
+				t.Errorf("%s sent as %s: the panel has no bundle", kind, sent)
+			}
+		}
+	}
 }
 
 // A bundle that breaks a rule is refused whole, by the entry at fault or the rule, and nothing
@@ -311,9 +344,8 @@ func TestAddonUIBundleClientGoneAfterTheBody(t *testing.T) {
 	r.Header.Set("Authorization", bearerAccess+w.token)
 	rec := httptest.NewRecorder()
 	w.via(v3Peer, true).ServeHTTP(rec, r)
-	have, err := v3store.NewUIBundles(w.st, w.uiDir, w.now).Have(context.Background(), v3IID, bundleSum(body))
-	if rec.Code != http.StatusNoContent || err != nil || !have {
-		t.Fatalf("a bundle read whole, its client gone: %d, have %t, %v", rec.Code, have, err)
+	if have := w.haveBundle(bundleSum(body)); rec.Code != http.StatusNoContent || !have {
+		t.Fatalf("a bundle read whole, its client gone: %d, have %t", rec.Code, have)
 	}
 	expect(t, "the next upload, unread", w.upload(strings.NewReader("no tar at all")), http.StatusNoContent, "")
 }

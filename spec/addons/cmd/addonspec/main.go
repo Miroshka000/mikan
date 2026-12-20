@@ -105,9 +105,11 @@ func checkVersion(version, addonAPI, history string) error {
 // isReleased says whether history holds snapshot. A missing snapshot reads as a minor not
 // released yet, so history must be the folder in spec/addons, next to features.yaml: looked
 // for anywhere else, from another directory or by a wrong -history, every minor would read as
-// not released and a candidate of a released one would pass.
+// not released and a candidate of a released one would pass. features.yaml is looked for in
+// history/.., not in filepath.Dir(history): Dir of "history/" or of "." is that folder itself,
+// and a released minor's folder holds a features.yaml of its own.
 func isReleased(history, snapshot string) (bool, error) {
-	if _, err := os.Stat(filepath.Join(filepath.Dir(history), featuresFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(history, "..", featuresFile)); err != nil {
 		return false, fmt.Errorf("-history %s is not the history/ of spec/addons, no %s next to it (%w): run from the repository root", history, featuresFile, err)
 	}
 	_, err := os.Stat(snapshot)

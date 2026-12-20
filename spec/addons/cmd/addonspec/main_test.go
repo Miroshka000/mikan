@@ -125,6 +125,34 @@ func TestHistoryOutsideSpecAddonsIsRefused(t *testing.T) {
 	}
 }
 
+// -history names its folder however it is spelled: with a trailing separator or as "." it is
+// still the history/ of spec/addons, and the folder of a released minor, which holds a frozen
+// features.yaml of its own, is still not one, else a candidate of that minor would pass.
+func TestHistoryWhateverItsSpelling(t *testing.T) {
+	minor, history := contractMinor(t), specHistory(t)
+	snapshot := filepath.Join(history, minor)
+	copyContract(t, snapshot)
+	sep := string(filepath.Separator)
+	for _, spelled := range []string{history + sep, history + sep + "."} {
+		if err := checkVersion(minor, minor, spelled); err != nil {
+			t.Errorf("-history %s: the final asset refused: %v", spelled, err)
+		}
+	}
+	for _, spelled := range []string{snapshot + sep, snapshot + sep + "."} {
+		if err := checkVersion(minor+"-rc.2", minor, spelled); err == nil {
+			t.Errorf("-history %s: a candidate of a released minor accepted", spelled)
+		}
+	}
+	t.Chdir(history)
+	if err := checkVersion(minor, minor, "."); err != nil {
+		t.Errorf("-history . in history/: the final asset refused: %v", err)
+	}
+	t.Chdir(minor)
+	if err := checkVersion(minor+"-rc.2", minor, "."); err == nil {
+		t.Errorf("-history . in history/%s: a candidate of a released minor accepted", minor)
+	}
+}
+
 // specHistory is history/ of a fresh spec/addons that holds features.yaml and no released
 // minor.
 func specHistory(t *testing.T) string {

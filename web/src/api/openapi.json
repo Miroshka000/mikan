@@ -21959,14 +21959,7 @@
         "operationId": "put-addon-ui-bundle",
         "requestBody": {
           "content": {
-            "application/gzip": {
-              "schema": {
-                "contentMediaType": "application/octet-stream",
-                "format": "binary",
-                "type": "string"
-              }
-            },
-            "application/x-tar": {
+            "application/octet-stream": {
               "schema": {
                 "contentMediaType": "application/octet-stream",
                 "format": "binary",
@@ -21974,7 +21967,7 @@
               }
             }
           },
-          "description": "Архив бандла, до 16 МиБ",
+          "description": "Архив бандла до 16 МиБ: tar или tar в gzip. Вид архива панель узнаёт по первым байтам, `Content-Type` не проверяет",
           "required": true
         },
         "responses": {

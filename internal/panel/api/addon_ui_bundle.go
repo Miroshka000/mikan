@@ -83,10 +83,12 @@ func (h *handlers) registerAddonUIBundle() {
 			"а после отказа в этом бандле (413, 422, оборванное тело или сбой панели при записи, 500) — 30 секунд, за каждый следующий отказ подряд вдвое дольше, до 10 минут. " +
 			"В паузе 429 получает любая загрузка этого бандла, с `Content-Length` больше 16 МиБ тоже.",
 		Tags: []string{"addon"}, Security: []map[string][]string{{}}, DefaultStatus: http.StatusNoContent}
-	// The handler reads the body itself, as a stream, so huma documents none.
-	binary := &huma.MediaType{Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}
-	op.RequestBody = &huma.RequestBody{Description: "Архив бандла, до 16 МиБ", Required: true,
-		Content: map[string]*huma.MediaType{"application/x-tar": binary, "application/gzip": binary}}
+	// The handler reads the body itself, as a stream, so huma documents none. Both archives are
+	// one body type, application/octet-stream: uibundle tells a gzip by its first bytes, the
+	// handler never reads Content-Type, and the Python SDK's generator drops an operation
+	// whose body is application/gzip or application/x-tar.
+	op.RequestBody = &huma.RequestBody{Required: true, Content: octetStream(),
+		Description: "Архив бандла до 16 МиБ: tar или tar в gzip. Вид архива панель узнаёт по первым байтам, `Content-Type` не проверяет"}
 	huma.Register(h.api, op, h.putAddonUIBundle)
 }
 
