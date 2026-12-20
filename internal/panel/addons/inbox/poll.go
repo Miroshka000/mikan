@@ -26,7 +26,8 @@ type Grantee struct {
 }
 
 // Grantees read a credential anew: the token service's check of the token, its address and
-// the grant, and the lanes the grant gives.
+// the grant, and the lanes the grant gives. A poll reads with a context of its own, which Revoke
+// and Close end as the end of its request does.
 type Grantees interface {
 	Grantee(ctx context.Context, c Credential) (Grantee, error)
 }
@@ -35,9 +36,10 @@ type Grantees interface {
 // in phase 2. Its items carry leases of the inbox's form (l_ and 128 random bits in hex), which
 // it keeps itself, and it calls Dispatcher.Wake when the lane has something new.
 //
-// Take is asked only for a poll that is neither revoked nor over. What it gave and the poll did
-// not hand out after all, as Revoke, Close or the end of the request came while Take ran, is
-// not given back: it comes again once its lease ends, as delivery is at least once.
+// Take is asked only for a poll that is neither revoked nor over, with the poll's context, which
+// Revoke and Close end as the end of the request does. What it gave and the poll did not hand
+// out after all, as one of them came while Take ran, is not given back: it comes again once its
+// lease ends, as delivery is at least once.
 type LaneSource interface {
 	// Take leases up to room items of the lane to g and returns them without waiting; none is
 	// no error.
@@ -87,7 +89,8 @@ const revokedFor = time.Minute
 // (rate_limited's value): it is inbox.yaml's poll.pending_max, no budget of budgets.yaml.
 const pendingPollsLimit = "pending_polls"
 
-// errPollOver ends a poll that Revoke or Close took out: it hands out nothing.
+// errPollOver ends a poll that Revoke or Close took out: it hands out nothing. They end the
+// poll's context with it as the cause.
 var errPollOver = errors.New("inbox: the poll was revoked or the panel stops")
 
 // Poll answers one long poll: the items of the lanes it serves, in the order of the answer,
@@ -96,14 +99,19 @@ var errPollOver = errors.New("inbox: the poll was revoked or the panel stops")
 // items. Items there already go to the poll at once when its Grantee is fresh; an old one, and
 // any after a wait, is read again first, and a refusal then (401, 403 grant_suspended) is the
 // poll's answer, with no items. One poll more than the 8 an installation may hold is 429
-// rate_limited. A panic of Grantees or of a source, which the server recovers, ends the poll
-// as an error does.
+// rate_limited. Close ends a poll at once with no items, whatever it is doing, and so does
+// Revoke one that is not waiting; the end of ctx ends it with ctx's error. A panic of Grantees
+// or of a source, which the server recovers, ends the poll as an error does.
 func (d *Dispatcher) Poll(ctx context.Context, req PollRequest) ([]Item, error) {
 	if req.Grantee.Principal.IID == "" {
 		return nil, errors.New("inbox: a poll of no installation")
 	}
 	req = req.bounded()
-	w, stale, err := d.startPoll(req)
+	// The poll's own context, which Revoke and Close end: a read of its credential or a look at
+	// a source may wait on the database, where no wake reaches it.
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	w, stale, err := d.startPoll(req, stop)
 	if errors.Is(err, errPollOver) {
 		return []Item{}, nil
 	}
@@ -115,7 +123,9 @@ func (d *Dispatcher) Poll(ctx context.Context, req PollRequest) ([]Item, error) 
 	answered := false
 	defer func() { d.endPoll(w, answered) }()
 	items, err := d.runPoll(ctx, w, req, stale)
-	if errors.Is(err, errPollOver) {
+	// A read or a look that Revoke or Close cut short fails as its own code has it: the poll is
+	// over all the same.
+	if errors.Is(err, errPollOver) || errors.Is(context.Cause(ctx), errPollOver) {
 		items, err = nil, nil
 	}
 	answered = err == nil
@@ -129,9 +139,10 @@ func (d *Dispatcher) Poll(ctx context.Context, req PollRequest) ([]Item, error) 
 }
 
 // startPoll counts a poll in for its installation and, unless its Grantee is stale, for the
-// lanes it serves. A stale poll counts among the installation's polls and serves no lane until
-// runPoll has read its credential again: it keeps no lane live and takes nothing before.
-func (d *Dispatcher) startPoll(req PollRequest) (w *waiter, stale bool, err error) {
+// lanes it serves; stop ends the poll's context. A stale poll counts among the installation's
+// polls and serves no lane until runPoll has read its credential again: it keeps no lane live
+// and takes nothing before.
+func (d *Dispatcher) startPoll(req PollRequest, stop context.CancelCauseFunc) (w *waiter, stale bool, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -148,7 +159,7 @@ func (d *Dispatcher) startPoll(req PollRequest) (w *waiter, stale bool, err erro
 	if !stale {
 		lanes = d.servedLanes(req.Lanes, req.Grantee.Lanes)
 	}
-	w = newWaiter(iid, lanes)
+	w = newWaiter(iid, lanes, stop)
 	inst.waiters = append(inst.waiters, w)
 	inst.attach(w)
 	return w, stale, nil
@@ -211,7 +222,7 @@ func (d *Dispatcher) await(ctx context.Context, w *waiter, req PollRequest) ([]I
 	defer timer.Stop()
 	for {
 		switch d.wait(ctx, w, expired) {
-		case timedOut, closing:
+		case timedOut:
 			return nil, nil
 		case cancelled:
 			return nil, ctx.Err()
@@ -229,7 +240,7 @@ func (d *Dispatcher) await(ctx context.Context, w *waiter, req PollRequest) ([]I
 }
 
 // recheck reads the poll's credential again and serves the lanes it gives now. A Revoke while
-// it reads ends the poll: the read may have come before the revocation.
+// it reads ends the poll, and the read with it: the read may have come before the revocation.
 func (d *Dispatcher) recheck(ctx context.Context, w *waiter, req PollRequest) (Grantee, error) {
 	g, err := d.grantees.Grantee(ctx, req.Credential)
 	if err != nil {

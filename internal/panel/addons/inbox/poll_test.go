@@ -478,3 +478,74 @@ func TestLanesInMemoryComeFirstInTheOrder(t *testing.T) {
 		}
 	}
 }
+
+// Close and Revoke end what a poll does, not only its wait: a read of its credential or a look at
+// a source that waits on the database ends with them, and the poll answers no items at once. The
+// end of its request still ends it with the request's error.
+func TestPollStuckInALookupEndsWithTheInbox(t *testing.T) {
+	for name, stuck := range map[string]stuckPoll{
+		"the first read of a stale poll": stuckInTheFirstRead,
+		"the read after a wake":          stuckInTheReadAfterAWake,
+		"a look at a source":             stuckInALook,
+	} {
+		for _, end := range pollEnds {
+			t.Run(name+", "+end.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					h := newHarness(t)
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					p := stuck(ctx, t, h)
+					pending(t, p)
+					end.end(h, cancel)
+					got := ended(t, p)
+					if end.err != nil && !errors.Is(got.err, end.err) {
+						t.Fatalf("got %+v, want %v", got, end.err)
+					}
+					if end.err == nil && (got.err != nil || got.items == nil || len(got.items) != 0) {
+						t.Fatalf("got %+v, want no items at once", got)
+					}
+				})
+			})
+		}
+	}
+}
+
+// pollEnds are what ends a poll from outside: the panel stops and Revoke end it with no items,
+// the end of its request with the request's error.
+var pollEnds = []struct {
+	name string
+	end  func(*harness, context.CancelFunc)
+	err  error
+}{
+	{"the panel stops", func(h *harness, _ context.CancelFunc) { h.d.Close() }, nil},
+	{"revoked", func(h *harness, _ context.CancelFunc) { h.d.Revoke(testIID) }, nil},
+	{"the request ended", func(_ *harness, cancel context.CancelFunc) { cancel() }, context.Canceled},
+}
+
+// stuckPoll starts a poll of the test's installation with the request ctx, and the poll gets
+// stuck on its way in a read or a look that waits until its context ends.
+type stuckPoll func(ctx context.Context, t *testing.T, h *harness) <-chan polled
+
+// stuckInTheFirstRead: the middleware read the poll's credential long ago, so the poll reads it
+// before it serves any lane.
+func stuckInTheFirstRead(ctx context.Context, _ *testing.T, h *harness) <-chan polled {
+	h.grantees.hang()
+	req := h.pollRequest(laneInteractive)
+	req.ReadAt = time.Time{}
+	return h.pollWith(ctx, req)
+}
+
+// stuckInTheReadAfterAWake: an item wakes the waiting poll, which reads its credential again.
+func stuckInTheReadAfterAWake(ctx context.Context, t *testing.T, h *harness) <-chan polled {
+	p := h.pollWith(ctx, h.pollRequest(laneInteractive))
+	pending(t, p)
+	h.grantees.hang()
+	h.call(ctx, request("call_1", "ui.rpc", 0))
+	return p
+}
+
+// stuckInALook: the poll looks at the source of the events lane.
+func stuckInALook(ctx context.Context, _ *testing.T, h *harness) <-chan polled {
+	h.events.hang()
+	return h.pollWith(ctx, h.pollRequest(laneEvents))
+}

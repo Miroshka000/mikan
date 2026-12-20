@@ -19,10 +19,13 @@ type waiter struct {
 	// revoked: Revoke took the poll out. It no longer counts for the liveness of its lanes and
 	// hands out nothing.
 	revoked bool
+	// stop ends the poll's context, with errPollOver: Close calls it, and Revoke for a poll
+	// that is not waiting.
+	stop context.CancelCauseFunc
 }
 
-func newWaiter(iid string, lanes []string) *waiter {
-	return &waiter{iid: iid, lanes: lanes, wake: make(chan struct{}, 1)}
+func newWaiter(iid string, lanes []string, stop context.CancelCauseFunc) *waiter {
+	return &waiter{iid: iid, lanes: lanes, wake: make(chan struct{}, 1), stop: stop}
 }
 
 // signal wakes w, or makes its next wait end at once, and w stops counting as waiting, so
@@ -93,6 +96,11 @@ func (inst *install) firstWaiting(lane string) *waiter {
 // again before it takes anything, and a source holds one batch of an installation at a time,
 // so a wake costs an installation one read and one look rather than one per poll. A lane with
 // no source, as one in memory, has no news: Wake leaves it alone.
+//
+// Wake also forgets the installations it passes that have nothing left to remember. The poll
+// that ended last leaves its lanes live for liveWindow, so it cannot forget its installation
+// itself; without a revocation nothing else looks at the installation again, while every Wake
+// would.
 func (d *Dispatcher) Wake(lane string) {
 	// Only a look at a source spends news: kept on a lane in memory, it would wake the lane's
 	// polls for nothing again and again, past their wait_ms. No panic: the source calls Wake from
@@ -102,10 +110,13 @@ func (d *Dispatcher) Wake(lane string) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, inst := range d.installs {
+	for iid, inst := range d.installs {
 		l := inst.lanes[lane]
 		if l == nil || l.active == 0 {
-			continue // no poll serves the lane: the next one looks first thing
+			// No poll serves the lane: the next one looks first thing. Nothing else of the
+			// installation may be left either.
+			d.forgetIdle(iid, inst)
+			continue
 		}
 		l.news = true
 		inst.wakeOne(lane)
@@ -118,14 +129,13 @@ type waitEnd int
 const (
 	woken     waitEnd = iota // a lane may have something, or the poll was revoked
 	timedOut                 // wait_ms is over
-	cancelled                // the request ended
-	closing                  // the panel stops
+	cancelled                // the poll's context ended: its request, Revoke or Close ended it
 )
 
-// wait blocks the poll until one of its lanes may have an item, until expired is closed, ctx
-// ends or the dispatcher closes. A Revoke or Close that came while the poll was not waiting
-// ends the wait at once all the same: the signal Revoke leaves stays in wake, d.done stays
-// closed.
+// wait blocks the poll until one of its lanes may have an item, until expired is closed or ctx,
+// the poll's context, ends. A Revoke or Close that came while the poll was not waiting ends the
+// wait at once all the same: the signal Revoke leaves stays in wake, and a context ended stays
+// ended.
 func (d *Dispatcher) wait(ctx context.Context, w *waiter, expired <-chan struct{}) waitEnd {
 	if !d.park(w) {
 		return woken
@@ -138,8 +148,6 @@ func (d *Dispatcher) wait(ctx context.Context, w *waiter, expired <-chan struct{
 		return timedOut
 	case <-ctx.Done():
 		return cancelled
-	case <-d.done:
-		return closing
 	}
 }
 

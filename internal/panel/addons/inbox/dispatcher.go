@@ -58,7 +58,6 @@ type Dispatcher struct {
 	clock    Clock
 	grantees Grantees
 	sources  map[string]LaneSource // by lane; fixed by New, so read without the lock
-	done     chan struct{}         // closed by Close
 
 	mu       sync.Mutex
 	installs map[string]*install
@@ -84,7 +83,7 @@ func New(clock Clock, grantees Grantees, sources map[string]LaneSource) *Dispatc
 			panic(fmt.Sprintf("inbox: a source of the %q lane: it is unknown or kept in memory", lane))
 		}
 	}
-	return &Dispatcher{clock: clock, grantees: grantees, sources: maps.Clone(sources), done: make(chan struct{}),
+	return &Dispatcher{clock: clock, grantees: grantees, sources: maps.Clone(sources),
 		installs: map[string]*install{}, leases: map[string]*call{}, revoked: map[string]time.Time{}}
 }
 
@@ -134,7 +133,7 @@ func (inst *install) admits(r Request, now time.Time) error {
 }
 
 // forgetIdle drops an installation with nothing left to remember: no poll, no item and no
-// live lane, as after its access was revoked.
+// live lane, as after its access was revoked or once its polls stopped (Wake). Under d.mu.
 func (d *Dispatcher) forgetIdle(iid string, inst *install) {
 	if len(inst.waiters) > 0 {
 		return
@@ -292,9 +291,10 @@ func (d *Dispatcher) failCalls(iid string, inst *install, err error) {
 
 // Revoke ends what the installation iid has in the inbox once its grant is suspended, stopped
 // or removed: its callers fail with ErrUnavailable, its leases are gone, its lanes are not
-// live, and its polls wake to hand out nothing but the refusal their credential gets now. A
-// poll that comes within revokedFor reads its credential before it serves any lane, as its
-// middleware may have read it before the revocation.
+// live, and its polls hand out nothing. A waiting poll wakes to answer the refusal its
+// credential gets now; any other ends at once with no items, even in a read of its credential
+// or a look at a source. A poll that comes within revokedFor reads its credential before it
+// serves any lane, as its middleware may have read it before the revocation.
 func (d *Dispatcher) Revoke(iid string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -304,17 +304,29 @@ func (d *Dispatcher) Revoke(iid string) {
 		return
 	}
 	for _, w := range inst.waiters {
-		if !w.revoked {
-			inst.detach(w, time.Time{})
-			w.revoked = true
-		}
-		w.signal()
+		inst.revoke(w)
 	}
 	d.failCalls(iid, inst, errRevoked)
 	for _, l := range inst.lanes {
 		l.lastPoll = time.Time{}
 	}
 	d.forgetIdle(iid, inst)
+}
+
+// revoke takes the poll w out of its lanes and wakes it. A waiting poll then reads its
+// credential and answers the refusal it gets now. Any other may be reading its credential or
+// looking at a source since before the revocation, which voids what it finds, and the read or
+// the look may wait on the database: its context ends, so it answers no items at once. Under
+// d.mu.
+func (inst *install) revoke(w *waiter) {
+	if !w.waiting {
+		w.stop(errPollOver)
+	}
+	if !w.revoked {
+		inst.detach(w, time.Time{})
+		w.revoked = true
+	}
+	w.signal()
 }
 
 // noteRevocation remembers that the access of iid was revoked now, and forgets the revocations
@@ -325,9 +337,9 @@ func (d *Dispatcher) noteRevocation(iid string) {
 	d.revoked[iid] = now
 }
 
-// Close ends the inbox when the panel stops: every poll answers no items at once and every
-// caller fails with ErrUnavailable, as do the polls and calls that come later. It may be
-// called more than once.
+// Close ends the inbox when the panel stops: every poll answers no items at once, even in a
+// read of its credential or a look at a source, and every caller fails with ErrUnavailable, as
+// do the polls and calls that come later. It may be called more than once.
 func (d *Dispatcher) Close() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -335,8 +347,10 @@ func (d *Dispatcher) Close() {
 		return
 	}
 	d.closed = true
-	close(d.done)
 	for iid, inst := range d.installs {
+		for _, w := range inst.waiters {
+			w.stop(errPollOver)
+		}
 		d.failCalls(iid, inst, errClosed)
 	}
 }
