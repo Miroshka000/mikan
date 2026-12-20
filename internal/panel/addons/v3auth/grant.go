@@ -259,8 +259,9 @@ func (inst Install) RunsNext() bool {
 	return !sameImage || inst.Epoch > n.ApprovedEpoch
 }
 
-// HandshakeGrant is the slot the build that runs takes at its handshake: next when it runs
-// that build, the slot the requests go by (Grant) otherwise.
+// HandshakeGrant is the slot the build that runs takes at its handshake, which its bot token
+// goes by as well, as it needs no handshake: next when it runs that build, the slot the
+// requests with a mat_ go by (Grant) otherwise.
 func (inst Install) HandshakeGrant() *GrantRecord {
 	if inst.RunsNext() {
 		return inst.Next

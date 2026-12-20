@@ -28,11 +28,13 @@ type Hooks struct {
 // Revoked follows a transaction that ended what a build of an installation may do (a suspension,
 // a stop, a removal): the inbox lets go of what waits, then the host stops the container. What
 // the panel holds of the host's state (v3store.HostTable) is the host's to change: the stop it
-// reports takes the address and the credentials away. The grant changed and the tokens of the
-// build it ended are gone whatever the host answers: a container it did not stop has no token of
-// that build to act by, and its handshake is refused. The stop outlives ctx, the admin's request
-// gone with its connection included: the change committed, so the host is asked all the same,
-// for hostStopTimeout.
+// reports takes the address and the credentials away. The grant changed and the session tokens
+// of the build it ended are gone whatever the host answers: a container it did not stop has no
+// mat_ of that build to act by, and its handshake and its bot token, which the host keeps until
+// the stop, are refused, as both go by the grant of the build of their epoch
+// (Install.HandshakeGrant) and the installation's state. The stop outlives ctx, the admin's
+// request gone with its connection included: the change committed, so the host is asked all the
+// same, for hostStopTimeout.
 func (h Hooks) Revoked(ctx context.Context, iid string) error {
 	if h.Inbox != nil {
 		h.Inbox.Revoke(iid)

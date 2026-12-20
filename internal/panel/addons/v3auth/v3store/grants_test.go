@@ -3,6 +3,7 @@ package v3store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -293,6 +294,73 @@ func TestUpdateOfTheSameImageTakesOver(t *testing.T) {
 	}
 }
 
+// The bot token needs no handshake, so it goes by the grant the handshake of its epoch takes
+// (§5.1, §11.5): an update of the very image is the process before until the host starts the
+// image anew, and that epoch's token keeps current; the token of the epoch after acts by the
+// update's grant at once, refused when the update asks for no bot:holder or its build is revoked.
+func TestBotTokenGoesByTheBuildOfItsEpoch(t *testing.T) {
+	updated := func(t *testing.T, update addonauth.Grant) *grantWorld {
+		t.Helper()
+		w := newGrantWorld(t)
+		w.approve(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0")), holderGrant())
+		w.approve(v3auth.SlotNext, worldBuild, addManifest(t, w.st, worldRef, "1.4.1"), update)
+		return w
+	}
+	t.Run("the update asks for no bot:holder", func(t *testing.T) {
+		w := updated(t, readAll())
+		if p, err := w.authenticateBot(1); err != nil || p.GrantRev != 2 {
+			t.Fatalf("the process before: %+v, %v", p, err)
+		}
+		w.run(2, worldBuild)
+		_, err := w.authenticateBot(2)
+		v3authtest.WantRefusal(t, err, http.StatusForbidden, addonauth.CodeScopeDenied)
+	})
+	t.Run("the update's build is revoked", func(t *testing.T) {
+		w := updated(t, holderGrant())
+		w.judge(verdictOn(v3auth.SuspendRevoked, "1.4.1"))
+		if _, err := w.authenticateBot(1); err != nil {
+			t.Fatalf("the process before: %v", err)
+		}
+		w.run(2, worldBuild)
+		_, err := w.authenticateBot(2)
+		v3authtest.WantSuspended(t, err, v3auth.SuspendRevoked)
+	})
+}
+
+// The panel's memory of the host (HostTable) is empty after a restart until the host reports
+// again, so the panel keeps the epoch of the last handshake (addon_installs.epoch), and an update
+// of the very image approved meanwhile is of that epoch (§11.5): the process before, reported
+// again in it, renews its token by its own grant, or is refused by a suspension the update would
+// lift, and the image started anew takes the update.
+func TestUpdateOfTheSameImageApprovedWhileTheHostIsUnknown(t *testing.T) {
+	for _, suspended := range []bool{false, true} {
+		t.Run(fmt.Sprintf("suspended %t", suspended), func(t *testing.T) {
+			w := newGrantWorld(t)
+			exec(t, w.st, `UPDATE addon_installs SET epoch = 0 WHERE iid = $1`, worldIID)
+			w.session(1)
+			if suspended {
+				w.suspend(v3auth.SuspendAdmin)
+			}
+			w.host.Stop(worldIID)
+			w.approve(v3auth.SlotNext, worldBuild, addManifest(t, w.st, worldRef, "1.4.1"), readAll())
+			if g := w.slots()[v3auth.SlotNext]; g.ApprovedEpoch != 1 {
+				t.Fatalf("the update is approved in epoch %d, want 1", g.ApprovedEpoch)
+			}
+			w.run(1, worldBuild)
+			if suspended {
+				_, err := w.handshake(1)
+				v3authtest.WantSuspended(t, err, v3auth.SuspendAdmin)
+			} else if s := w.session(1); s.Principal.Version != "1.4.0" || len(w.slots()) != 2 {
+				t.Fatalf("the process before renewed its token as %+v, slots %+v", s.Principal, w.slots())
+			}
+			w.run(2, worldBuild)
+			if s := w.session(2); s.Principal.Version != "1.4.1" || s.Principal.GrantRev != 3 {
+				t.Fatalf("the image started anew acts by %+v", s.Principal)
+			}
+		})
+	}
+}
+
 // A grant approved in developer mode ends with the mode (§2.8): from dev_until on the
 // token and the handshake are refused as suspended for dev_mode, before the panel writes it.
 func TestDevUntilEndsTheGrant(t *testing.T) {
@@ -398,6 +466,11 @@ func TestRemove(t *testing.T) {
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_installs WHERE iid = $1 AND state = 'removed' AND removed_at = $2
 		AND handle_key IS NOT NULL`, worldIID, worldStart.Unix()); n != 1 {
 		t.Error("the row is not removed with its key")
+	}
+	// The epochs the host ran the removed installation in are no build's of the pair that takes
+	// the row back: an approval of its update would be of the epoch before the removal.
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_installs WHERE iid = $1 AND epoch = 0`, worldIID); n != 1 {
+		t.Error("the removed row keeps the epoch of its last handshake")
 	}
 	if action, _ := w.lastAudit(); action != "addon.removed" {
 		t.Errorf("audit %s", action)

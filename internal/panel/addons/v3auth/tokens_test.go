@@ -454,6 +454,29 @@ func TestAuthenticateBot(t *testing.T) {
 	v3authtest.WantRefusal(t, err, 401, addonauth.CodeUnauthorized)
 }
 
+// The bot token goes by the grant the handshake of its epoch takes (§11.5): an update of the very
+// image that runs is that build in an epoch past the one it was approved in, so the token of such
+// an epoch acts by the update's grant before any handshake, and the process before by its own.
+func TestAuthenticateBotGoesByTheBuildOfItsEpoch(t *testing.T) {
+	f := newFixture(t)
+	f.grant(func(g *v3auth.GrantRecord) {
+		g.Slot, g.Permissions = v3auth.SlotCurrent, addonauth.Grant{"bot:holder": {}}
+	})
+	update := func(approvedEpoch int64) {
+		f.installs.Update(testIID, func(i *v3auth.Install) {
+			i.Next = &v3auth.GrantRecord{Slot: v3auth.SlotNext, Rev: 4, State: v3auth.GrantActive, Digest: testDigest,
+				Permissions: addonauth.Grant{"users:read": {}}, ApprovedEpoch: approvedEpoch}
+		})
+	}
+	update(testEpoch - 1)
+	_, err := f.svc.AuthenticateBot(context.Background(), botToken, addonAddr)
+	v3authtest.WantRefusal(t, err, http.StatusForbidden, addonauth.CodeScopeDenied)
+	update(testEpoch)
+	if p, err := f.svc.AuthenticateBot(context.Background(), botToken, addonAddr); err != nil || p.GrantRev != 3 {
+		t.Fatalf("the process before acts by %+v, %v", p, err)
+	}
+}
+
 func TestAuthenticateBotRefusals(t *testing.T) {
 	tests := []struct {
 		name   string

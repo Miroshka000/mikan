@@ -69,6 +69,13 @@ func readAll() addonauth.Grant {
 	return addonauth.Grant{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorAll}}}
 }
 
+// holderGrant is readAll with bot:holder, which the holder's bot token works with.
+func holderGrant() addonauth.Grant {
+	g := readAll()
+	g["bot:holder"] = addonauth.Permission{}
+	return g
+}
+
 // tx runs fn in one transaction of the store, as the admin's handlers do.
 func (w *grantWorld) tx(fn func(q *db.Queries) error) error {
 	return w.st.Tx(context.Background(), fn)
@@ -148,14 +155,26 @@ func buildOf(version, digest string) v3auth.HostApply {
 		ManifestSHA256: sha256Hex(manifestBody(worldRef, version))}
 }
 
-// run is the host starting the container of digest anew in epoch.
+// run is the host starting the container of digest anew in epoch, with the bootstrap and the bot
+// token of the epoch.
 func (w *grantWorld) run(epoch int, digest string) {
-	w.host.Run(worldIID, HostRuntime{Epoch: int64(epoch), RunningDigest: digest, Addr: bridgeAddr}, hashOf(worldBootstrap(epoch)), "")
+	w.host.Run(worldIID, HostRuntime{Epoch: int64(epoch), RunningDigest: digest, Addr: bridgeAddr}, hashOf(worldBootstrap(epoch)),
+		hashOf(worldBotToken(epoch)))
 }
 
 // worldBootstrap is the host's bootstrap of an epoch.
 func worldBootstrap(epoch int) string {
 	return v3auth.BootstrapPrefix + strings.Repeat(string(rune('A'+epoch)), v3auth.TokenChars-1) + "A"
+}
+
+// worldBotToken is the host's bot token of an epoch, in the form Bot API clients take it in.
+func worldBotToken(epoch int) string {
+	return "4242" + v3auth.BotTokenMarker + strings.Repeat(string(rune('a'+epoch)), v3auth.TokenChars-1) + "A"
+}
+
+// authenticateBot is a request of the holder's bot with the bot token of epoch.
+func (w *grantWorld) authenticateBot(epoch int) (v3auth.Principal, error) {
+	return w.tokens.AuthenticateBot(context.Background(), worldBotToken(epoch), bridgeAddr)
 }
 
 // handshake is the session of the build of epoch.
@@ -251,7 +270,7 @@ func (w *grantWorld) state() (v3auth.InstallState, string) {
 func (w *grantWorld) slots() map[v3auth.GrantSlot]db.AddonGrantsV3 {
 	w.t.Helper()
 	rows, err := w.st.DB.QueryContext(context.Background(), `SELECT slot, rev, state, suspend_reason, suspended_at, digest,
-		permissions::text, segments::text, denied_optional FROM addon_grants_v3 WHERE iid = $1`, worldIID)
+		permissions::text, segments::text, denied_optional, approved_epoch FROM addon_grants_v3 WHERE iid = $1`, worldIID)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -261,7 +280,7 @@ func (w *grantWorld) slots() map[v3auth.GrantSlot]db.AddonGrantsV3 {
 		var g db.AddonGrantsV3
 		var perms, segs string
 		if err := rows.Scan(&g.Slot, &g.Rev, &g.State, &g.SuspendReason, &g.SuspendedAt, &g.Digest, &perms, &segs,
-			pq.Array(&g.DeniedOptional)); err != nil {
+			pq.Array(&g.DeniedOptional), &g.ApprovedEpoch); err != nil {
 			w.t.Fatal(err)
 		}
 		g.Permissions, g.Segments = json.RawMessage(perms), json.RawMessage(segs)

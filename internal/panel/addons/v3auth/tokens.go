@@ -154,6 +154,9 @@ func (s *Tokens) AuthenticateBot(ctx context.Context, token string, peer netip.A
 		return Principal{}, refuse(addonauth.CodeUnauthorized)
 	}
 	now := s.now()
+	// The bot token needs no handshake, so nothing makes an update of the very image that runs
+	// current before the token of its epoch acts: it goes by the slot that handshake would take.
+	inst.Grant = inst.HandshakeGrant()
 	if err := checkLive(inst, inst.CredentialEpoch, inst.RunningDigest, now, addonauth.CodeUnauthorized); err != nil {
 		return Principal{}, err
 	}
