@@ -120,9 +120,11 @@ func entryKind(h *tar.Header) (dir bool, err error) {
 }
 
 // checkHeaders holds entry h to the one reading every tar reader makes of it: header blocks
-// of ustar or PAX alone, at most one PAX header, no GNU long name and no old type
-// (headerScan), no link name, and PAX records as POSIX writes them, each with a value and a
-// size of decimal digits alone. A PAX record path is then the name every reader reads.
+// of ustar or PAX alone whose size and checksum every reader reads alike, at most one PAX
+// header with zeros after its records, no GNU long name and no old type (headerScan), no link
+// name, and PAX records as POSIX writes them, each key once, of at most paxKeyMax bytes and
+// with no blank at its start, each with a value and a size of decimal digits alone. A PAX
+// record path is then the name archive/tar, GNU tar, bsdtar and Python's tarfile read.
 func (w *walker) checkHeaders(h *tar.Header) error {
 	scan := &w.s.headers
 	switch {

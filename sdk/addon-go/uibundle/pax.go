@@ -1,6 +1,7 @@
 package uibundle
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -10,6 +11,15 @@ const (
 	// decimalDigits.
 	paxSize       = "size"
 	decimalDigits = "0123456789"
+	// paxKeyBlanks are what GNU tar skips after a record's length besides the space POSIX
+	// puts there: it reads "16  path=app.js" as the path, where the others read the key
+	// " path" and drop it.
+	paxKeyBlanks = " \t"
+	// paxKeyMax bounds a record's key, so its length, the space, the key and "=" fit in the
+	// 512 bytes bsdtar reads ahead for them: it drops a record whose key runs past those and
+	// every record after it. The length takes at most 7 digits, as archive/tar reads at most a
+	// mebibyte of records.
+	paxKeyMax = 500
 	// paxRecordFrame is what a PAX record holds besides its key, value and length: the space
 	// after the length, "=" and the closing newline.
 	paxRecordFrame = len(" =\n")
@@ -28,11 +38,16 @@ func paxRecordsFault(records map[string]string) string {
 }
 
 // paxRecordFault is why tar readers read the PAX record key=value otherwise, "" when they
-// read it alike.
+// read it alike. The key's length goes first: the reasons after it quote the key.
 func paxRecordFault(key, value string) string {
 	switch {
+	case len(key) > paxKeyMax:
+		return fmt.Sprintf("a PAX record key of %d bytes, past %d: bsdtar drops the record and every one after it", len(key), paxKeyMax)
+	case strings.TrimLeft(key, paxKeyBlanks) != key:
+		return fmt.Sprintf("its PAX record key %q starts with a blank: GNU tar skips blanks after the length and reads %q, archive/tar, bsdtar and Python's tarfile take the key as it is",
+			key, strings.TrimLeft(key, paxKeyBlanks))
 	case value == "":
-		return "its PAX record " + key + " has no value: archive/tar keeps the header's field then, Python's tarfile and bsdtar take none"
+		return fmt.Sprintf("its PAX record %q has no value: archive/tar keeps the header's field then, Python's tarfile and bsdtar take none", key)
 	case key == paxSize && strings.Trim(value, decimalDigits) != "":
 		return "its PAX record size holds more than decimal digits: archive/tar reads +44 as 44, bsdtar as 0"
 	}

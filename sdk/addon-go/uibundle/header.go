@@ -8,10 +8,11 @@ import (
 
 // The fields of a header block archive/tar reads and keeps to itself (POSIX.1-2001, ustar).
 const (
-	sizeField, sizeFieldEnd   = 124, 136 // the size of the data that follow, in octal
-	typeflagField             = 156
-	magicField, magicFieldEnd = 257, 265 // the magic and the version
-	starTrailerField          = 508      // where star's format marks its headers
+	sizeField, sizeFieldEnd     = 124, 136 // the size of the data that follow, in octal
+	chksumField, chksumFieldEnd = 148, 156 // the sum of the block's bytes, in octal
+	typeflagField               = 156
+	magicField, magicFieldEnd   = 257, 265 // the magic and the version
+	starTrailerField            = 508      // where star's format marks its headers
 )
 
 // The magic and version of ustar, which PAX's headers carry too. GNU tar's own format writes
@@ -31,10 +32,13 @@ const typeOldRegular = '\x00'
 // headerScan follows in the tar stream the header blocks archive/tar reads for one entry: the
 // PAX headers that describe it, then its own header. archive/tar keeps those blocks to itself
 // and reads more than a bundle may hold, where tar readers differ: which of two PAX headers
-// before an entry names it, or of a PAX record path and a GNU long name, and whether a file
-// of the old type is a directory. An archive the panel took could then unpack to other files
-// for a reviewer. So every block must be ustar or PAX, an entry has at most one PAX header
-// and no GNU long name or link name, and its own header is of no old type.
+// before an entry names it, or of a PAX record path and a GNU long name, whether a file of
+// the old type is a directory, a size or checksum whose digits follow a NUL, a checksum
+// field bsdtar calls damaged, and records after the size of a PAX header, in the rest of its
+// last block. An archive the panel took could then unpack to other files for a reviewer. So
+// every block must be ustar or PAX with a size and checksum every reader reads alike, an
+// entry has at most one PAX header, zeros after its records, no GNU long name or link name,
+// and its own header is of no old type.
 type headerScan struct {
 	// next is where in the stream the block being read starts.
 	next  int64
@@ -44,6 +48,9 @@ type headerScan struct {
 	// pax counts the PAX headers of the entry, records is the size of its records.
 	pax     int
 	records int64
+	// padFrom and padTo bound the padding after the PAX records, which must be zeros: Python's
+	// tarfile reads records on to the first NUL there, past the size of the PAX header.
+	padFrom, padTo int64
 	// end is where the entry's own header ends, 0 until the stream has read it.
 	end int64
 	// fault is the first rule a block broke, for the author.
@@ -56,9 +63,14 @@ func (h *headerScan) start(at int64) {
 }
 
 // feed takes the bytes p the stream read at off: those of the entry's header blocks among
-// them, while it has not read the entry's own header.
+// them and of the padding after its PAX records, while it has not read the entry's own
+// header.
 func (h *headerScan) feed(off int64, p []byte) {
 	for h.end == 0 && h.fault == "" {
+		if h.paddingDirty(off, p) {
+			h.fault = "bytes other than zeros after its PAX records, in the rest of their block: Python's tarfile reads records there, the other readers stop at the size of the PAX header"
+			return
+		}
 		at := h.next + int64(h.fill) - off // where the block's next byte is in p
 		if at < 0 || at >= int64(len(p)) {
 			return
@@ -69,6 +81,13 @@ func (h *headerScan) feed(off int64, p []byte) {
 		}
 		h.inspect()
 	}
+}
+
+// paddingDirty tells whether the bytes p the stream read at off hold one other than zero in
+// the padding after the PAX records.
+func (h *headerScan) paddingDirty(off int64, p []byte) bool {
+	from, to := max(h.padFrom, off), min(h.padTo, off+int64(len(p)))
+	return from < to && len(bytes.Trim(p[from-off:to-off], "\x00")) > 0
 }
 
 // inspect takes a whole block: one more PAX header of the entry, or the entry's own header.
@@ -87,8 +106,9 @@ func (h *headerScan) inspect() {
 			h.fault = "the size of its PAX header is no octal number within the bounds of the stream"
 		default:
 			h.records = size
-			h.next += blockSize + size + blockPadding(size)
-			h.fill = 0
+			h.padFrom = h.next + blockSize + size
+			h.padTo = h.padFrom + blockPadding(size)
+			h.next, h.fill = h.padTo, 0
 		}
 	case tar.TypeGNULongName, tar.TypeGNULongLink:
 		h.fault = "a GNU long name or link name, of GNU tar's own format: only ustar or PAX is taken, as GNU tar writes with --format=pax"
@@ -99,7 +119,8 @@ func (h *headerScan) inspect() {
 	}
 }
 
-// blockFormat is what is wrong with the format of header block b, "" for ustar or PAX.
+// blockFormat is what is wrong with the format of header block b, "" for ustar or PAX whose
+// size and checksum every reader reads alike.
 func blockFormat(b []byte) string {
 	switch magic := string(b[magicField:magicFieldEnd]); {
 	case magic == gnuMagic:
@@ -108,8 +129,33 @@ func blockFormat(b []byte) string {
 		return "no ustar magic, a tar older than ustar: only ustar or PAX is taken"
 	case string(b[starTrailerField:]) == starTrailer:
 		return "star's format: only ustar or PAX is taken"
+	case nulBeforeDigits(b[sizeField:sizeFieldEnd]) || nulBeforeDigits(b[chksumField:chksumFieldEnd]):
+		return "a NUL before the digits of its size or checksum: archive/tar skips it, Python's tarfile and bsdtar read 0"
+	case len(bytes.Trim(b[chksumField:chksumFieldEnd], chksumBytes)) > 0:
+		return "its checksum field holds more than octal digits, spaces and NULs: archive/tar reads it to the first NUL, bsdtar calls the header damaged and reads the next block as a header"
 	}
 	return ""
+}
+
+// The digits of an octal field, and the first bit that marks a field in base-256 instead,
+// which GNU tar writes for a number too large for the digits. A checksum field holds digits,
+// spaces and NULs alone, as bsdtar checks it, while archive/tar reads it to the first NUL.
+const (
+	octalDigits = "01234567"
+	base256Mark = 0x80
+	chksumBytes = octalDigits + " \x00"
+)
+
+// nulBeforeDigits tells an octal field whose digits follow a NUL. archive/tar skips NULs and
+// spaces before the digits, GNU tar one NUL, while Python's tarfile and bsdtar stop at it and
+// read 0: a size then puts the next header elsewhere for them, and a checksum no longer
+// matches the block. A field in base-256 has no digits, whatever its bytes.
+func nulBeforeDigits(field []byte) bool {
+	if field[0]&base256Mark != 0 {
+		return false
+	}
+	nul, digit := bytes.IndexByte(field, 0), bytes.IndexAny(field, octalDigits)
+	return nul >= 0 && digit > nul
 }
 
 // octalSize is a size field as archive/tar reads an octal one: digits between spaces and NULs,

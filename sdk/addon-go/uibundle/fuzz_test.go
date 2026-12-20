@@ -30,6 +30,11 @@ func FuzzRead(f *testing.F) {
 		bundleTar(f, page, file("App.js", "1"), file("app.js/x.js", "2"), dir("assets/")),
 		joined(rawEntry(Entry, page.body), rawEntry("x.js", "x", "linkpath", Entry, "size", "+1")),
 		joined(rawEntry(Entry, page.body), paxData("x.js", []byte("+16 path=app.js\n")), rawEntry("x.js", "x")),
+		joined(rawEntry(Entry, page.body), paxData("x.js", []byte("16  path=app.js\n")), rawEntry("x.js", "x")),
+		joined(rawEntry(Entry, page.body), paxHeader("x.js", strings.Repeat("k", paxKeyMax+1), "1", "path", "app.js"), rawEntry("x.js", "x")),
+		joined(rawEntry(Entry, page.body), sealed(with(rawHeader("notes.txt", tar.TypeReg, 0, false), sizeField, "\x000000002000\x00")), rawEntry("app.js", "x")),
+		joined(rawEntry(Entry, page.body), paxPadded("x.js", paxRecords("path", "x.js"), string(paxRecords("path", "app.js"))), rawEntry("x.js", "x")),
+		joined(rawEntry(Entry, page.body), sealedAs(rawHeader("app.js", tar.TypeReg, 0, false), "%06o\x00x")),
 	} {
 		f.Add(seed)
 	}
