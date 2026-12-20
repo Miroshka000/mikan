@@ -3,6 +3,7 @@ package v3store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -10,31 +11,181 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3authtest"
 	"mikan/internal/panel/store/db"
 )
 
-// A repeat of a suspension that holds changes no row and writes no line (§4.9): the trust
-// scanner passes every 10 minutes, and its next pass is no second suspension, so the caller
-// tells neither the host nor the admin again.
+// A repeat of a verdict that holds changes no row and writes no line (§4.9): the trust scanner
+// passes every 10 minutes, and its next pass over the version it revoked is no second
+// suspension, so the caller tells neither the host nor the admin again. Nor does it touch the
+// update to a safe version an admin approved meanwhile, which is what lifts revoked (§2.7): its
+// handshake takes over, and the installation runs it.
 func TestSuspendRepeatChangesNothing(t *testing.T) {
 	w := newGrantWorld(t)
 	w.session(1)
-	if done := w.suspend(v3auth.SuspendRevoked); !done.Changed || done.Tokens != 1 {
+	revoked := verdictOn(v3auth.SuspendRevoked, "1.4.0")
+	if done := w.judge(revoked); !done.Changed || done.Tokens != 1 {
 		t.Fatalf("the first suspension: %+v", done)
 	}
+	w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll())
 	lines, updated := countRows(t, w.st, `SELECT count(*) FROM audit_log`), w.updatedAt()
 	w.wait(10 * time.Minute)
-	if done := w.suspend(v3auth.SuspendRevoked); done.Changed || done.Tokens != 0 {
+	if done := w.judge(revoked); done.Changed || done.Tokens != 0 {
 		t.Fatalf("the repeat: %+v", done)
 	}
-	if g := w.slots()[v3auth.SlotCurrent]; g.SuspendedAt.Int64 != worldStart.Unix() {
+	slots := w.slots()
+	if g := slots[v3auth.SlotCurrent]; g.SuspendedAt.Int64 != worldStart.Unix() {
 		t.Errorf("the repeat moved suspended_at to %d", g.SuspendedAt.Int64)
+	}
+	if g := slots[v3auth.SlotNext]; g.State != "active" {
+		t.Errorf("the repeat suspended the update: %+v", g)
 	}
 	if at := w.updatedAt(); at != updated {
 		t.Errorf("the repeat moved updated_at from %d to %d", updated, at)
 	}
 	if n := countRows(t, w.st, `SELECT count(*) FROM audit_log`); n != lines {
 		t.Errorf("%d lines of the journal, want %d", n, lines)
+	}
+	w.run(2, "sha256:next")
+	if s := w.session(2); s.Principal.Version != "1.5.0" || s.Principal.Digest != "sha256:next" {
+		t.Fatalf("the update's session %+v", s.Principal)
+	}
+	if state, _ := w.state(); state != v3auth.InstallRunning {
+		t.Fatalf("after the update's handshake: %s", state)
+	}
+}
+
+// An update approved while the admin's stop holds outlives the scanner's next pass as well:
+// Start runs it, not the version revoked, and its handshake takes over (§11.4, В14).
+func TestSuspendRepeatLeavesTheUpdateOfAStoppedOne(t *testing.T) {
+	w := newGrantWorld(t)
+	w.stop()
+	revoked := verdictOn(v3auth.SuspendRevoked, "1.4.0")
+	w.judge(revoked)
+	if approved := w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll()); approved.Apply != nil {
+		t.Fatalf("an update of a stopped one runs %+v", approved.Apply)
+	}
+	if done := w.judge(revoked); done.Changed {
+		t.Fatalf("the repeat: %+v", done)
+	}
+	if apply, err := w.start(); err != nil || apply != buildOf("1.5.0", "sha256:next") {
+		t.Fatalf("start: %+v, %v", apply, err)
+	}
+	w.run(2, "sha256:next")
+	if s := w.session(2); s.Principal.Version != "1.5.0" {
+		t.Fatalf("session %+v", s.Principal)
+	}
+}
+
+// A verdict the scanner read before an update took over changes nothing after it (§2.7): the
+// version it judged runs no more, and the build in force keeps its grant, its tokens and the
+// installation its state.
+func TestVerdictOfTheBuildBeforeChangesNothing(t *testing.T) {
+	w := newGrantWorld(t)
+	w.session(1)
+	w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll())
+	w.run(2, "sha256:next")
+	s := w.session(2)
+	lines := countRows(t, w.st, `SELECT count(*) FROM audit_log`)
+	if done := w.judge(verdictOn(v3auth.SuspendRevoked, "1.4.0")); done.Changed {
+		t.Fatalf("a verdict on the build before: %+v", done)
+	}
+	if _, err := w.authenticate(s.Token); err != nil {
+		t.Fatalf("the update's token: %v", err)
+	}
+	if state, _ := w.state(); state != v3auth.InstallRunning || w.slots()[v3auth.SlotCurrent].State != "active" {
+		t.Fatalf("after the verdict: %s, %+v", state, w.slots())
+	}
+	if n := countRows(t, w.st, `SELECT count(*) FROM audit_log`); n != lines {
+		t.Fatalf("%d lines of the journal, want %d", n, lines)
+	}
+}
+
+// A verdict on the approved update's build alone suspends its slot (§2.7): the update does not
+// take over, its handshake answers 403 grant_suspended with the reason, and the build in force
+// keeps its grant, its tokens and the installation its state.
+func TestVerdictOfTheUpdateAlone(t *testing.T) {
+	w := newGrantWorld(t)
+	s := w.session(1)
+	w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll())
+	if done := w.judge(verdictOn(v3auth.SuspendOutdated, "1.5.0")); !done.Changed || done.Tokens != 0 {
+		t.Fatalf("a verdict on the update: %+v", done)
+	}
+	if slots := w.slots(); slots[v3auth.SlotNext].SuspendReason != "outdated" || slots[v3auth.SlotCurrent].State != "active" {
+		t.Fatalf("slots %+v", slots)
+	}
+	if action, details := w.lastAudit(); action != "addon.suspended" || details["reason"] != "outdated" || fmt.Sprint(details["slots"]) != "[next]" {
+		t.Fatalf("audit %s %v", action, details)
+	}
+	if _, err := w.authenticate(s.Token); err != nil {
+		t.Fatalf("the token of the build in force: %v", err)
+	}
+	if state, _ := w.state(); state != v3auth.InstallRunning {
+		t.Fatalf("installation %s", state)
+	}
+	w.run(2, "sha256:next")
+	_, err := w.handshake(2)
+	v3authtest.WantSuspended(t, err, v3auth.SuspendOutdated)
+}
+
+// A revoked key holds for the builds whose manifests it signed (§2.6, §2.7), as they are under
+// the lock: not for one another key of the publisher's chain signed, which a verdict on that key
+// suspends in turn.
+func TestVerdictOfAKey(t *testing.T) {
+	w := newGrantWorld(t)
+	body := []byte(`{"manifest": 3, "ref": "acme/subs", "version": "1.5.0", "key": "other"}`)
+	other := sha256Hex(body)
+	exec(t, w.st, `INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at) VALUES ($1, $2, $3, $4, '1.5.0', $5, 1)`,
+		other, body, make([]byte, 64), worldRef, otherFP)
+	if err := w.tx(func(q *db.Queries) error {
+		_, err := w.grants.Approve(context.Background(), q, v3auth.Approval{IID: worldIID, Slot: v3auth.SlotNext, ChainFPs: []string{otherFP},
+			Grant: v3auth.GrantRecord{Digest: "sha256:next", ManifestSHA256: other, ConsentSHA256: strings.Repeat("c", 64)}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	keyRevoked := func(key string) v3auth.Verdict {
+		return v3auth.Verdict{Reason: v3auth.SuspendKeyRevoked, Keys: []string{key}}
+	}
+	if done := w.judge(keyRevoked(publisherFP)); !done.Changed {
+		t.Fatalf("a verdict on the installation's key: %+v", done)
+	}
+	if slots := w.slots(); slots[v3auth.SlotCurrent].SuspendReason != "key_revoked" || slots[v3auth.SlotNext].State != "active" {
+		t.Fatalf("after the installation's key: %+v", slots)
+	}
+	if state, _ := w.state(); state != v3auth.InstallRevoked {
+		t.Fatalf("installation %s", state)
+	}
+	if done := w.judge(keyRevoked(otherFP)); !done.Changed || w.slots()[v3auth.SlotNext].SuspendReason != "key_revoked" {
+		t.Fatalf("a verdict on the other key: %+v, %+v", done, w.slots())
+	}
+}
+
+// A suspension takes the reasons of its kind alone (§4.9) and writes nothing otherwise: the
+// trust scanner's hold for builds, which its verdict names, and the installation's for both
+// slots.
+func TestSuspensionTakesReasonsOfItsKind(t *testing.T) {
+	w := newGrantWorld(t)
+	for _, reason := range []v3auth.SuspendReason{v3auth.SuspendRevoked, v3auth.SuspendOutdated, v3auth.SuspendKeyRevoked, "bored"} {
+		err := w.tx(func(q *db.Queries) error {
+			_, err := w.grants.Suspend(context.Background(), q, worldIID, reason, 0)
+			return err
+		})
+		if err == nil {
+			t.Errorf("Suspend for %s", reason)
+		}
+	}
+	for _, v := range []v3auth.Verdict{verdictOn(v3auth.SuspendAdmin, "1.4.0"), verdictOn(v3auth.SuspendDevMode, "1.4.0"), verdictOn(v3auth.SuspendRevoked)} {
+		err := w.tx(func(q *db.Queries) error {
+			_, err := w.grants.SuspendBuilds(context.Background(), q, worldIID, v)
+			return err
+		})
+		if !errors.Is(err, v3auth.ErrVerdict) {
+			t.Errorf("SuspendBuilds %+v: %v", v, err)
+		}
+	}
+	if g := w.slots()[v3auth.SlotCurrent]; g.State != "active" {
+		t.Fatalf("grant %+v", g)
 	}
 }
 

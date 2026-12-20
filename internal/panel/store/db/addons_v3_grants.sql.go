@@ -12,6 +12,41 @@ import (
 	"github.com/lib/pq"
 )
 
+const addonManifestsSignedBy = `-- name: AddonManifestsSignedBy :many
+SELECT sha256 FROM addon_manifests
+WHERE sha256 = ANY($1::TEXT[]) AND publisher_fp <> '' AND publisher_fp = ANY($2::TEXT[])
+`
+
+type AddonManifestsSignedByParams struct {
+	Manifests []string
+	Keys      []string
+}
+
+// Those of manifests one of keys signed: the builds a revoked key holds for (§2.7). An unsigned
+// manifest has no key, so no key names it.
+func (q *Queries) AddonManifestsSignedBy(ctx context.Context, arg AddonManifestsSignedByParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, addonManifestsSignedBy, pq.Array(arg.Manifests), pq.Array(arg.Keys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var sha256 string
+		if err := rows.Scan(&sha256); err != nil {
+			return nil, err
+		}
+		items = append(items, sha256)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteAddonGrantSlot = `-- name: DeleteAddonGrantSlot :exec
 DELETE FROM addon_grants_v3 WHERE iid = $1 AND slot = $2
 `
@@ -326,8 +361,8 @@ func (q *Queries) SetAddonInstallState(ctx context.Context, arg SetAddonInstallS
 const suspendAddonGrant = `-- name: SuspendAddonGrant :execrows
 UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = $1::TEXT, suspended_at = $2::BIGINT,
   suspended_by = $3
-WHERE iid = $4
-  AND (state = 'active' OR (suspend_reason = ANY($5::TEXT[]) AND suspend_reason <> $1::TEXT))
+WHERE iid = $4 AND slot = ANY($5::TEXT[])
+  AND (state = 'active' OR (suspend_reason = ANY($6::TEXT[]) AND suspend_reason <> $1::TEXT))
 `
 
 type SuspendAddonGrantParams struct {
@@ -335,19 +370,22 @@ type SuspendAddonGrantParams struct {
 	At          int64
 	SuspendedBy sql.NullInt64
 	Iid         string
+	Slots       []string
 	Replaces    []string
 }
 
-// Both slots of iid's grant suspended for reason (§4.9, §11.5). A slot suspended already keeps a
-// reason harder to lift: replaces are the reasons this one takes the place of. One suspended
-// for reason itself stays as it is, its time and who suspended it included: a repeat, as the
-// trust scanner's next pass, changes no row.
+// The slots of iid's grant suspended for reason (§4.9, §11.5): both for a reason of the
+// installation, those of the builds a verdict of the trust scanner holds for otherwise. A slot
+// suspended already keeps a reason harder to lift: replaces are the reasons this one takes the
+// place of. One suspended for reason itself stays as it is, its time and who suspended it
+// included: a repeat, as the trust scanner's next pass, changes no row.
 func (q *Queries) SuspendAddonGrant(ctx context.Context, arg SuspendAddonGrantParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, suspendAddonGrant,
 		arg.Reason,
 		arg.At,
 		arg.SuspendedBy,
 		arg.Iid,
+		pq.Array(arg.Slots),
 		pq.Array(arg.Replaces),
 	)
 	if err != nil {

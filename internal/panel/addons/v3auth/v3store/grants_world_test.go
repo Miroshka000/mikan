@@ -176,7 +176,8 @@ func (w *grantWorld) authenticate(token string) (v3auth.Principal, error) {
 	return w.tokens.Authenticate(context.Background(), token, bridgeAddr)
 }
 
-// suspend suspends the grant for reason by admin 0 in a transaction of its own.
+// suspend suspends the grant for a reason of the installation by admin 0 in a transaction of
+// its own.
 func (w *grantWorld) suspend(reason v3auth.SuspendReason) v3auth.Suspension {
 	w.t.Helper()
 	var done v3auth.Suspension
@@ -188,6 +189,40 @@ func (w *grantWorld) suspend(reason v3auth.SuspendReason) v3auth.Suspension {
 		w.t.Fatalf("suspend for %s: %v", reason, err)
 	}
 	return done
+}
+
+// judge suspends what the trust scanner's verdict v holds for in a transaction of its own.
+func (w *grantWorld) judge(v v3auth.Verdict) v3auth.Suspension {
+	w.t.Helper()
+	var done v3auth.Suspension
+	if err := w.tx(func(q *db.Queries) error {
+		var err error
+		done, err = w.grants.SuspendBuilds(context.Background(), q, worldIID, v)
+		return err
+	}); err != nil {
+		w.t.Fatalf("verdict %+v: %v", v, err)
+	}
+	return done
+}
+
+// verdictOn is the trust scanner's verdict for reason on the builds of the world's ref at
+// versions, by their manifests.
+func verdictOn(reason v3auth.SuspendReason, versions ...string) v3auth.Verdict {
+	v := v3auth.Verdict{Reason: reason}
+	for _, version := range versions {
+		v.Manifests = append(v.Manifests, sha256Hex(manifestBody(worldRef, version)))
+	}
+	return v
+}
+
+// suspendInForce suspends the build in force, 1.4.0, for reason: by the trust scanner's
+// verdict for a reason of builds, by the panel's Suspend for one of the installation.
+func (w *grantWorld) suspendInForce(reason v3auth.SuspendReason) v3auth.Suspension {
+	w.t.Helper()
+	if reason.OfBuilds() {
+		return w.judge(verdictOn(reason, "1.4.0"))
+	}
+	return w.suspend(reason)
 }
 
 // updatedAt is when the installation's row changed last.

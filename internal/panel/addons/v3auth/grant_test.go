@@ -3,6 +3,7 @@ package v3auth_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,26 +15,58 @@ import (
 
 // What lifts a suspension (§4.9): the admin resumes his own two; revoked and outdated
 // pass with an update to a safe version, key_revoked with removal, dev_mode with a new approval.
+// The trust scanner's three hold for builds, the others for the installation.
 func TestSuspendReasonRules(t *testing.T) {
 	for _, c := range []struct {
 		reason    v3auth.SuspendReason
 		resumable bool
+		ofBuilds  bool
 		state     v3auth.InstallState
 	}{
-		{v3auth.SuspendAdmin, true, v3auth.InstallSuspended},
-		{v3auth.SuspendEmergencyStop, true, v3auth.InstallSuspended},
-		{v3auth.SuspendDevMode, false, v3auth.InstallSuspended},
-		{v3auth.SuspendRevoked, false, v3auth.InstallRevoked},
-		{v3auth.SuspendKeyRevoked, false, v3auth.InstallRevoked},
-		{v3auth.SuspendOutdated, false, v3auth.InstallOutdated},
+		{v3auth.SuspendAdmin, true, false, v3auth.InstallSuspended},
+		{v3auth.SuspendEmergencyStop, true, false, v3auth.InstallSuspended},
+		{v3auth.SuspendDevMode, false, false, v3auth.InstallSuspended},
+		{v3auth.SuspendRevoked, false, true, v3auth.InstallRevoked},
+		{v3auth.SuspendKeyRevoked, false, true, v3auth.InstallRevoked},
+		{v3auth.SuspendOutdated, false, true, v3auth.InstallOutdated},
 	} {
-		if !c.reason.Known() || c.reason.Resumable() != c.resumable || c.reason.InstallState() != c.state {
-			t.Errorf("%s: known %t, resumable %t, state %s", c.reason, c.reason.Known(), c.reason.Resumable(), c.reason.InstallState())
+		if !c.reason.Known() || c.reason.Resumable() != c.resumable || c.reason.OfBuilds() != c.ofBuilds || c.reason.InstallState() != c.state {
+			t.Errorf("%s: known %t, resumable %t, of builds %t, state %s", c.reason, c.reason.Known(), c.reason.Resumable(),
+				c.reason.OfBuilds(), c.reason.InstallState())
 		}
 	}
 	for _, r := range []v3auth.SuspendReason{"", "bored", "ADMIN"} {
-		if r.Known() {
+		if r.Known() || r.OfBuilds() {
 			t.Errorf("%q is known", r)
+		}
+	}
+}
+
+// A verdict of the trust scanner names a reason of builds and the builds it holds for (§2.7):
+// one of the installation's reasons, an unknown one or no build at all is the caller's mistake,
+// never a suspension of every build.
+func TestVerdictCheck(t *testing.T) {
+	manifests, keys := []string{strings.Repeat("a", 64)}, []string{"SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ"}
+	for _, v := range []v3auth.Verdict{
+		{Reason: v3auth.SuspendRevoked, Manifests: manifests},
+		{Reason: v3auth.SuspendOutdated, Manifests: manifests},
+		{Reason: v3auth.SuspendKeyRevoked, Keys: keys},
+		{Reason: v3auth.SuspendKeyRevoked, Manifests: manifests, Keys: keys},
+	} {
+		if err := v.Check(); err != nil {
+			t.Errorf("%+v: %v", v, err)
+		}
+	}
+	for _, v := range []v3auth.Verdict{
+		{Reason: v3auth.SuspendRevoked},
+		{Reason: v3auth.SuspendOutdated, Manifests: []string{}, Keys: []string{}},
+		{Reason: v3auth.SuspendAdmin, Manifests: manifests},
+		{Reason: v3auth.SuspendEmergencyStop, Manifests: manifests},
+		{Reason: v3auth.SuspendDevMode, Keys: keys},
+		{Reason: "bored", Manifests: manifests},
+	} {
+		if err := v.Check(); !errors.Is(err, v3auth.ErrVerdict) {
+			t.Errorf("%+v: %v", v, err)
 		}
 	}
 }

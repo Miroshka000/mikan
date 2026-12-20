@@ -241,17 +241,24 @@ func lockLive(ctx context.Context, q *db.Queries, iid string) (v3auth.Install, g
 	return inst, slots, err
 }
 
-// lockChange is lockLive for a change of the grant in force that the caller decided from the
+// lockGranted is lockLive of an installation with a grant: one without is not found.
+func lockGranted(ctx context.Context, q *db.Queries, iid string) (v3auth.Install, grantSlots, error) {
+	inst, slots, err := lockLive(ctx, q, iid)
+	if err == nil && slots.current == nil {
+		return v3auth.Install{}, grantSlots{}, v3auth.ErrNotFound
+	}
+	return inst, slots, err
+}
+
+// lockChange is lockGranted for a change of the grant in force that the caller decided from the
 // grant of baseRev. Every write of the scopes of current takes a new rev, the handshake that
 // makes next current too, so another rev is another grant: the change is refused rather than
 // laid over it, where a narrowing of the build before could widen the update's grant.
 func lockChange(ctx context.Context, q *db.Queries, iid string, baseRev int64) (grantSlots, error) {
-	_, slots, err := lockLive(ctx, q, iid)
+	_, slots, err := lockGranted(ctx, q, iid)
 	switch {
 	case err != nil:
 		return grantSlots{}, err
-	case slots.current == nil:
-		return grantSlots{}, v3auth.ErrNotFound
 	case slots.current.Rev != baseRev:
 		return grantSlots{}, v3auth.ErrStale
 	}

@@ -68,7 +68,7 @@ func TestSuspendRefusesTheNextRequest(t *testing.T) {
 // line; a revoked key outranks both.
 func TestSuspendKeepsTheReasonHarderToLift(t *testing.T) {
 	w := newGrantWorld(t)
-	w.suspend(v3auth.SuspendRevoked)
+	w.judge(verdictOn(v3auth.SuspendRevoked, "1.4.0"))
 	lines := countRows(t, w.st, `SELECT count(*) FROM audit_log`)
 	w.wait(time.Minute)
 	if done := w.suspend(v3auth.SuspendAdmin); done.Changed {
@@ -91,9 +91,11 @@ func TestSuspendKeepsTheReasonHarderToLift(t *testing.T) {
 	if action, details := w.lastAudit(); action != "addon.suspended" || details["reason"] != "revoked" || details["asked"] != "admin" {
 		t.Fatalf("audit %s %v", action, details)
 	}
-	w.suspend(v3auth.SuspendKeyRevoked)
-	if g := w.slots()[v3auth.SlotCurrent]; g.SuspendReason != "key_revoked" {
-		t.Fatalf("after the key: %+v", g)
+	w.judge(v3auth.Verdict{Reason: v3auth.SuspendKeyRevoked, Keys: []string{publisherFP}})
+	for slot, g := range w.slots() {
+		if g.SuspendReason != "key_revoked" {
+			t.Fatalf("%s after the key: %+v", slot, g)
+		}
 	}
 	_, err := w.handshake(1)
 	v3authtest.WantSuspended(t, err, v3auth.SuspendKeyRevoked)
@@ -124,7 +126,7 @@ func TestResumeLiftsTheAdminsOwnAlone(t *testing.T) {
 	for _, reason := range []v3auth.SuspendReason{v3auth.SuspendRevoked, v3auth.SuspendKeyRevoked, v3auth.SuspendOutdated, v3auth.SuspendDevMode} {
 		t.Run(string(reason), func(t *testing.T) {
 			w := newGrantWorld(t)
-			w.suspend(reason)
+			w.suspendInForce(reason)
 			err := w.tx(func(q *db.Queries) error {
 				_, err := w.grants.Resume(context.Background(), q, worldIID, 1)
 				return err
@@ -448,13 +450,13 @@ func TestApproveRefusals(t *testing.T) {
 		})
 	}
 	w := newGrantWorld(t)
-	w.suspend(v3auth.SuspendKeyRevoked)
+	w.suspendInForce(v3auth.SuspendKeyRevoked)
 	var refused *v3auth.SuspendedError
 	if err := approve(w, v3auth.SlotNext, nil); !errors.As(err, &refused) || refused.Reason != v3auth.SuspendKeyRevoked {
 		t.Fatalf("an update under a revoked key: %v", err)
 	}
 	w = newGrantWorld(t)
-	w.suspend(v3auth.SuspendRevoked)
+	w.suspendInForce(v3auth.SuspendRevoked)
 	if err := approve(w, v3auth.SlotCurrent, nil); !errors.As(err, &refused) || refused.Reason != v3auth.SuspendRevoked {
 		t.Fatalf("the revoked version again: %v", err)
 	}

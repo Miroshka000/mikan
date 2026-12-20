@@ -47,6 +47,28 @@ type Suspension struct {
 	Tokens  int64
 }
 
+// Verdict is a suspension the trust scanner decided (§2.7, §4.9): the catalog or the registry
+// revoked a version or the addon (revoked), a version is below min_safe_version (outdated), or
+// a key of the publisher is revoked (key_revoked). It holds for builds, not for the
+// installation: those of the manifests it names by their hex sha256 (Manifests), and those whose
+// manifests one of its keys signed (Keys, fingerprints). The scanner names what it judged, the
+// build of each slot it found revoked or outdated, so the build of another slot, the update to
+// a safe version an admin approved after a revocation, is not the verdict's.
+type Verdict struct {
+	Reason    SuspendReason
+	Manifests []string
+	Keys      []string
+}
+
+// Check refuses a verdict for a reason of the installation, or of no build: it would suspend
+// what the scanner never judged.
+func (v Verdict) Check() error {
+	if !v.Reason.OfBuilds() || len(v.Manifests)+len(v.Keys) == 0 {
+		return ErrVerdict
+	}
+	return nil
+}
+
 // Change is a new form of the grant of the build an installation runs, which the admin
 // approved (§4.9): the scopes as they are to be, so a scope the grant holds and Permissions
 // leaves out is taken away, and so is a list, a range or a segment of a scope that Allowlists,
@@ -90,6 +112,9 @@ var (
 	// ErrStale: the grant in force is no longer the one of Change.BaseRev, so the change was
 	// decided for another grant; the admin looks at the grant anew.
 	ErrStale = errors.New("v3auth: the grant changed since it was read")
+	// ErrVerdict: a suspension for a reason of builds (SuspendReason.OfBuilds) is a Verdict that
+	// names the builds it holds for, and a verdict has no other reason.
+	ErrVerdict = errors.New("v3auth: a verdict names a reason of builds and the builds it holds for")
 )
 
 // StateError: the installation is in a state the transition does not leave (§11.4).
@@ -153,6 +178,17 @@ func (r SuspendReason) Known() bool {
 // Resumable: the admin lifts the suspension himself (§4.9).
 func (r SuspendReason) Resumable() bool {
 	return liftedBy[r] == liftedByAdmin
+}
+
+// OfBuilds: a suspension for r is the trust scanner's verdict on builds (§2.7): their version
+// revoked or below min_safe_version, or their key revoked. The admin's own reasons and the end
+// of developer mode hold for the installation, both slots of its grant.
+func (r SuspendReason) OfBuilds() bool {
+	switch r {
+	case SuspendRevoked, SuspendOutdated, SuspendKeyRevoked:
+		return true
+	}
+	return false
 }
 
 // Replaces are the reasons a suspension for r takes the place of: those no harder to lift. A

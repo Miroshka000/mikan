@@ -13,53 +13,140 @@ import (
 // stopReasonAdmin is the state_reason of an installation the admin stopped (§11.4).
 const stopReasonAdmin = "admin"
 
-// Suspend suspends both slots of iid's grant for reason (§4.9, §11.5): the installation goes to
-// the state of the reason (revoked, outdated or suspended), and its tokens and interactions go
-// with it, so the next request answers 401 and a handshake 403 grant_suspended with the reason.
-// A slot suspended already keeps its reason when it is as hard to lift or harder, and the
-// installation the state of it; one the admin stopped stays stopped, its grant suspended, so
-// that only Start runs it again (§11.4, В14). A repeat that finds all as it would leave it
-// changes nothing and writes no line (Suspension.Changed false), as the trust scanner's next
-// pass. by is the admin, 0 the panel (a revocation, the end of developer mode). The caller runs
-// AfterCommit once q commits, when the suspension changed something.
+// Suspend suspends both slots of iid's grant for a reason of the installation (§4.9, §11.5): the
+// admin's own (admin, emergency_stop) or the end of developer mode (dev_mode). The trust
+// scanner's reasons hold for builds alone and come as its verdict (SuspendBuilds). The
+// installation goes to the state of the reason, and its tokens and interactions go with it, so
+// the next request answers 401 and a handshake 403 grant_suspended with the reason. A slot
+// suspended already keeps its reason when it is as hard to lift or harder, and the installation
+// the state of it; one the admin stopped stays stopped, its grant suspended, so that only Start
+// runs it again (§11.4, В14). A repeat that finds all as it would leave it changes nothing and
+// writes no line (Suspension.Changed false). by is the admin, 0 the panel (the end of developer
+// mode). The caller runs AfterCommit once q commits, when the suspension changed something.
 func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason v3auth.SuspendReason, by int64) (v3auth.Suspension, error) {
-	if !reason.Known() {
+	switch {
+	case !reason.Known():
 		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q: %q is no reason of grant_suspended", iid, reason)
+	case reason.OfBuilds():
+		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q for %q: %w", iid, reason, v3auth.ErrVerdict)
 	}
-	inst, slots, err := lockLive(ctx, q, iid)
+	inst, slots, err := lockGranted(ctx, q, iid)
 	if err != nil {
 		return v3auth.Suspension{}, err
 	}
-	if slots.current == nil {
-		return v3auth.Suspension{}, v3auth.ErrNotFound
+	return s.suspend(ctx, q, inst, slots.held(), reason, by)
+}
+
+// SuspendBuilds suspends, by the panel and by the rules of Suspend, the slots of iid's grant
+// whose builds the trust scanner's verdict v holds for (§2.7, §4.9): those of the manifests it
+// names and of the manifests its keys signed, as the slots are under the lock. A slot of another
+// build stays as it is. So the scanner's next pass over a version it revoked leaves the update
+// to a safe version an admin approved meanwhile, which lifts revoked and outdated at its
+// handshake, and a verdict read before an update took over changes nothing after it, as no build
+// it names runs any more (Suspension.Changed false, no line). The installation goes to the state
+// of the reason and loses its tokens when the build in force (current) is the verdict's; a
+// verdict on the approved update's build alone leaves both to the build in force, and the caller
+// runs AfterCommit all the same: the host was asked to run that build at the approval.
+func (s *Grants) SuspendBuilds(ctx context.Context, q *db.Queries, iid string, v v3auth.Verdict) (v3auth.Suspension, error) {
+	if err := v.Check(); err != nil {
+		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q for %q: %w", iid, v.Reason, err)
 	}
-	now, replaces := s.now(), reason.Replaces()
-	suspended, err := q.SuspendAddonGrant(ctx, db.SuspendAddonGrantParams{Iid: iid, Reason: string(reason), At: now.Unix(),
-		SuspendedBy: nullID(by), Replaces: reasonNames(replaces)})
-	if err != nil {
-		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend the grant of %q: %w", iid, err)
-	}
-	kept := reason
-	if cur := slots.current; cur.State == v3auth.GrantSuspended && !slices.Contains(replaces, cur.Reason) {
-		kept = cur.Reason
-	}
-	moved, err := suspendState(ctx, q, inst, kept, now)
+	inst, slots, err := lockGranted(ctx, q, iid)
 	if err != nil {
 		return v3auth.Suspension{}, err
 	}
-	tokens, interactions, err := dropInstallTokens(ctx, q, iid)
+	judged, err := judgedSlots(ctx, q, iid, slots, v)
 	if err != nil {
 		return v3auth.Suspension{}, err
 	}
-	done := v3auth.Suspension{Changed: suspended > 0 || moved || tokens > 0 || interactions > 0, Tokens: tokens}
+	return s.suspend(ctx, q, inst, judged, v.Reason, 0)
+}
+
+// suspend suspends the slots of targets for reason by the rules of Suspend: the build in force
+// takes the installation's state and tokens along when it is among them.
+func (s *Grants) suspend(ctx context.Context, q *db.Queries, inst v3auth.Install, targets []*v3auth.GrantRecord,
+	reason v3auth.SuspendReason, by int64) (v3auth.Suspension, error) {
+	if len(targets) == 0 {
+		return v3auth.Suspension{}, nil
+	}
+	now, replaces, slots := s.now(), reason.Replaces(), slotNames(targets)
+	suspended, err := q.SuspendAddonGrant(ctx, db.SuspendAddonGrantParams{Iid: inst.IID, Slots: slots, Reason: string(reason),
+		At: now.Unix(), SuspendedBy: nullID(by), Replaces: reasonNames(replaces)})
+	if err != nil {
+		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend the grant of %q: %w", inst.IID, err)
+	}
+	done, kept := v3auth.Suspension{}, reason
+	if i := slices.IndexFunc(targets, func(g *v3auth.GrantRecord) bool { return g.Slot == v3auth.SlotCurrent }); i >= 0 {
+		kept = keptReason(*targets[i], reason, replaces)
+		if done, err = cutOff(ctx, q, inst, kept, now); err != nil {
+			return v3auth.Suspension{}, err
+		}
+	}
+	done.Changed = done.Changed || suspended > 0
 	if !done.Changed {
 		return done, nil
 	}
-	details := map[string]any{"reason": kept, "tokens": tokens}
+	details := map[string]any{"reason": kept, "slots": slots, "tokens": done.Tokens}
 	if kept != reason {
 		details["asked"] = reason
 	}
-	return done, writeAudit(ctx, q, now, by, "addon.suspended", iid, details)
+	return done, writeAudit(ctx, q, now, by, "addon.suspended", inst.IID, details)
+}
+
+// cutOff is what a suspension of the build in force does besides its slot: the installation goes
+// to the state of reason, and its tokens and interactions go.
+func cutOff(ctx context.Context, q *db.Queries, inst v3auth.Install, reason v3auth.SuspendReason, now time.Time) (v3auth.Suspension, error) {
+	moved, err := suspendState(ctx, q, inst, reason, now)
+	if err != nil {
+		return v3auth.Suspension{}, err
+	}
+	tokens, interactions, err := dropInstallTokens(ctx, q, inst.IID)
+	if err != nil {
+		return v3auth.Suspension{}, err
+	}
+	return v3auth.Suspension{Changed: moved || tokens > 0 || interactions > 0, Tokens: tokens}, nil
+}
+
+// keptReason is the reason g holds once suspended for reason, which takes the place of
+// replaces: its own when it is suspended already for one harder to lift.
+func keptReason(g v3auth.GrantRecord, reason v3auth.SuspendReason, replaces []v3auth.SuspendReason) v3auth.SuspendReason {
+	if g.State == v3auth.GrantSuspended && !slices.Contains(replaces, g.Reason) {
+		return g.Reason
+	}
+	return reason
+}
+
+// judgedSlots are the slots of iid whose builds v holds for: of a manifest it names, or of one a
+// key it names signed.
+func judgedSlots(ctx context.Context, q *db.Queries, iid string, slots grantSlots, v v3auth.Verdict) ([]*v3auth.GrantRecord, error) {
+	held := slots.held()
+	signed, err := signedBy(ctx, q, iid, held, v.Keys)
+	if err != nil {
+		return nil, err
+	}
+	var judged []*v3auth.GrantRecord
+	for _, g := range held {
+		if slices.Contains(v.Manifests, g.ManifestSHA256) || slices.Contains(signed, g.ManifestSHA256) {
+			judged = append(judged, g)
+		}
+	}
+	return judged, nil
+}
+
+// signedBy are the manifests of the builds of held that one of keys signed.
+func signedBy(ctx context.Context, q *db.Queries, iid string, held []*v3auth.GrantRecord, keys []string) ([]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	manifests := make([]string, len(held))
+	for i, g := range held {
+		manifests[i] = g.ManifestSHA256
+	}
+	signed, err := q.AddonManifestsSignedBy(ctx, db.AddonManifestsSignedByParams{Manifests: manifests, Keys: keys})
+	if err != nil {
+		return nil, fmt.Errorf("v3store: the keys of the builds of %q: %w", iid, err)
+	}
+	return signed, nil
 }
 
 // suspendState puts the installation in the state of a suspension for reason, unless it is there
@@ -79,14 +166,12 @@ func suspendState(ctx context.Context, q *db.Queries, inst v3auth.Install, reaso
 // SuspendedError: a revoked or outdated version passes only with an update, a revoked key only
 // with removal, developer mode only with a new approval in it.
 func (s *Grants) Resume(ctx context.Context, q *db.Queries, iid string, by int64) (*v3auth.HostApply, error) {
-	inst, slots, err := lockLive(ctx, q, iid)
+	inst, slots, err := lockGranted(ctx, q, iid)
 	if err != nil {
 		return nil, err
 	}
 	cur := slots.current
 	switch {
-	case cur == nil:
-		return nil, v3auth.ErrNotFound
 	case cur.State != v3auth.GrantSuspended:
 		return nil, &v3auth.StateError{State: inst.State}
 	case !cur.Reason.Resumable():
@@ -271,11 +356,31 @@ func (s grantSlots) toRun() *v3auth.GrantRecord {
 	return s.current
 }
 
+// held are the slots the grant has, current first.
+func (s grantSlots) held() []*v3auth.GrantRecord {
+	var held []*v3auth.GrantRecord
+	for _, g := range []*v3auth.GrantRecord{s.current, s.next} {
+		if g != nil {
+			held = append(held, g)
+		}
+	}
+	return held
+}
+
 // reasonNames are the reasons as the column holds them.
 func reasonNames(reasons []v3auth.SuspendReason) []string {
 	names := make([]string, len(reasons))
 	for i, r := range reasons {
 		names[i] = string(r)
+	}
+	return names
+}
+
+// slotNames are the slots of grants as the column holds them.
+func slotNames(grants []*v3auth.GrantRecord) []string {
+	names := make([]string, len(grants))
+	for i, g := range grants {
+		names[i] = string(g.Slot)
 	}
 	return names
 }

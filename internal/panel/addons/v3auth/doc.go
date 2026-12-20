@@ -72,7 +72,8 @@
 //
 // v3store.Grants is the one writer of addon_grants_v3 and of the states of protocol 3 (§4.8,
 // §4.9, §11.4, §11.5): Approve writes a slot, Narrow and Raise a new form of the scopes (rev+1),
-// Suspend and Resume by the reasons of grant_suspended (SuspendReason), Stop and Start the
+// Suspend and Resume by the reasons of grant_suspended (SuspendReason), the trust scanner's
+// through SuspendBuilds for the builds its verdict names alone (Verdict), Stop and Start the
 // admin's stop, Remove what §9.4 deletes at once. Each runs in the caller's transaction with
 // its line of the journal (audit.Write) and the drop of the tokens it ends, after the lock of
 // the installation's row; the inbox and the host are told after the commit (Hooks, through

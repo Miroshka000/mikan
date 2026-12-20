@@ -42,14 +42,21 @@ UPDATE addon_grants_v3 SET rev = sqlc.arg(rev), consent_sha256 = sqlc.arg(consen
 WHERE iid = sqlc.arg(iid) AND slot = sqlc.arg(slot);
 
 -- name: SuspendAddonGrant :execrows
--- Both slots of iid's grant suspended for reason (§4.9, §11.5). A slot suspended already keeps a
--- reason harder to lift: replaces are the reasons this one takes the place of. One suspended
--- for reason itself stays as it is, its time and who suspended it included: a repeat, as the
--- trust scanner's next pass, changes no row.
+-- The slots of iid's grant suspended for reason (§4.9, §11.5): both for a reason of the
+-- installation, those of the builds a verdict of the trust scanner holds for otherwise. A slot
+-- suspended already keeps a reason harder to lift: replaces are the reasons this one takes the
+-- place of. One suspended for reason itself stays as it is, its time and who suspended it
+-- included: a repeat, as the trust scanner's next pass, changes no row.
 UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = sqlc.arg(reason)::TEXT, suspended_at = sqlc.arg(at)::BIGINT,
   suspended_by = sqlc.narg(suspended_by)
-WHERE iid = sqlc.arg(iid)
+WHERE iid = sqlc.arg(iid) AND slot = ANY(sqlc.arg(slots)::TEXT[])
   AND (state = 'active' OR (suspend_reason = ANY(sqlc.arg(replaces)::TEXT[]) AND suspend_reason <> sqlc.arg(reason)::TEXT));
+
+-- name: AddonManifestsSignedBy :many
+-- Those of manifests one of keys signed: the builds a revoked key holds for (§2.7). An unsigned
+-- manifest has no key, so no key names it.
+SELECT sha256 FROM addon_manifests
+WHERE sha256 = ANY(sqlc.arg(manifests)::TEXT[]) AND publisher_fp <> '' AND publisher_fp = ANY(sqlc.arg(keys)::TEXT[]);
 
 -- name: ResumeAddonGrant :execrows
 -- The slots of iid's grant suspended for one of reasons become active again.

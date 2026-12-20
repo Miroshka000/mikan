@@ -107,6 +107,43 @@ func TestSuspensionWaitsForAHandshake(t *testing.T) {
 	}
 }
 
+// A verdict on the build before that comes while the update's handshake holds the lock reads the
+// slots once it gets the lock (§2.7): it finds the update in force and changes nothing, rather
+// than suspending the build that took over.
+func TestVerdictWaitsForTheTakeover(t *testing.T) {
+	w := newGrantWorld(t)
+	w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll())
+	w.run(2, "sha256:next")
+	ctx := context.Background()
+	inst, err := NewInstalls(w.st.Q, w.host).InstallByBootstrap(ctx, hashOf(worldBootstrap(2)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := beginSerializable(t, w.st)
+	if _, err := w.grants.Exchange(ctx, w.st.Q.WithTx(tx), inst, worldStart); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	var judged v3auth.Suspension
+	go func() {
+		done <- w.st.Tx(ctx, func(q *db.Queries) error {
+			var err error
+			judged, err = w.grants.SuspendBuilds(ctx, q, worldIID, verdictOn(v3auth.SuspendRevoked, "1.4.0"))
+			return err
+		})
+	}()
+	waitBlocked(t, w.st, tx, done)
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil || judged.Changed {
+		t.Fatalf("the verdict after the takeover: %+v, %v", judged, err)
+	}
+	if g := w.slots()[v3auth.SlotCurrent]; g.Digest != "sha256:next" || g.State != "active" {
+		t.Fatalf("the update's grant %+v", g)
+	}
+}
+
 // beginSerializable opens a transaction as store.Tx runs them, rolled back with the test unless
 // it commits.
 func beginSerializable(t *testing.T, st *store.Store) *sql.Tx {
