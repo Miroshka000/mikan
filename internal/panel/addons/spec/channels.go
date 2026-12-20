@@ -86,14 +86,21 @@ var (
 // scopeFlows place every scope whose name does not end in :read, which hands the addon data
 // and is no channel. A test holds this table to Scopes, so a new scope waits for its author.
 var scopeFlows = map[string]scopeFlow{
-	// Changes seen outside the panel (§4.2).
-	"users:annotate": flowChange, "users:write": flowChange, "users.fields:write": flowChange,
-	"users:create": flowChange, "users:grant": flowChange, "users:moderate": flowChange, "users:delete": flowChange,
+	// Changes seen outside the panel (§4.2) whose operations answer the addon no object, or
+	// that have no operation yet. An operation of one that answers an object fails
+	// TestAddonAnswersReadByTheirScope (api) until the scope moves to the reads below.
+	"users:annotate": flowChange, "users.fields:write": flowChange, "users:delete": flowChange,
 	"accounts:act": flowChange, "accounts:link": flowChange, "accounts:identity": flowChange,
-	"catalog:write": flowChange, "billing:invoice": flowChange, "promo:write": flowChange,
-	"campaigns:write": flowChange, "balance:credit": flowChange, "inbounds:write": flowChange,
-	"traffic-control:write": flowChange, "pages:write": flowChange, "org:write": flowChange,
+	"billing:invoice": flowChange, "balance:credit": flowChange,
 	"transform:policy": flowChange, "transform:servers": flowChange, "node:protocol": flowChange, "node.data:write": flowChange,
+	// A scope that answers with the object it changed reads it: the projection opens its public
+	// fields under any scope (v3auth.Projector). update-user answers with the subscription,
+	// create-group with the group; traffic-control:write and pages:write also read what they
+	// change by their GETs.
+	"users:write": flowReadChange, "users:create": flowReadChange, "users:grant": flowReadChange,
+	"users:moderate": flowReadChange, "catalog:write": flowReadChange, "promo:write": flowReadChange,
+	"campaigns:write": flowReadChange, "inbounds:write": flowReadChange, "traffic-control:write": flowReadChange,
+	"pages:write": flowReadChange, "org:write": flowReadChange,
 	// The bot's messages; the holder also gets private messages and presses (§8.2).
 	"bot:send": flowMessages, "bot:chats": flowMessages, "bot:broadcast": flowMessages,
 	holderScope: {reads: true, out: ChannelMessages},
@@ -120,6 +127,12 @@ func flowOf(scope string) scopeFlow {
 		return flowRead
 	}
 	return scopeFlows[scope]
+}
+
+// ScopeReads says whether a scope hands the addon data, which the consent window pairs with
+// every way out of the grant (§4.2, И6).
+func ScopeReads(scope string) bool {
+	return flowOf(scope).reads
 }
 
 // contributionChannels place every path of contributes: its channel, or none for one that

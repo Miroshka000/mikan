@@ -32,8 +32,9 @@ var settingsChannels = map[ChannelKind]struct {
 // and one approved channel make a possible leak, so the window shows them together (§15). The
 // hosts the admin entered in settings fields stand for their fields' channel. A scope's own
 // change is no way out of what it reads, as it reads the objects it changes (a hook's subject,
-// the orders of billing:checkout); the holder's messages are, as they reach others than whose
-// messages it reads. A read with no channel but its own change has no pair.
+// the orders of billing:checkout, the subscription update-user answers with); the holder's
+// messages are, as they reach others than whose messages it reads. A read with no channel but
+// its own change has no pair.
 func Pairs(a Assessment, settingsHosts []SettingsHost) []Pair {
 	to := withSettingsHosts(a.Channels, settingsHosts)
 	var out []Pair
