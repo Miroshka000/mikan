@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"context"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -38,6 +39,28 @@ func TestWakeLooksOncePerInstallation(t *testing.T) {
 		}
 		if answered != 1 || h.grantees.count() != 2 {
 			t.Fatalf("%d polls answered after %d reads, want 1 after 2", answered, h.grantees.count())
+		}
+	})
+}
+
+// Only a look at a source spends news, so a lane in memory has none: an item wakes its polls as
+// Call puts it in, and a Wake of the lane, which would wake them for nothing again and again,
+// wakes none.
+func TestWakeOfALaneInMemoryLeavesItsPollWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		// A read of the credential, which follows a wake, ends the poll: woken for nothing, it
+		// would wake again at once, and synctest.Wait would never return.
+		h.grantees.hook(cancel)
+		p := h.poll(ctx, h.g, []string{laneInteractive}, 8, 2*time.Second)
+		pending(t, p)
+		h.d.Wake(laneInteractive)
+		pending(t, p)
+		h.clock.Advance(2 * time.Second)
+		if got := ended(t, p); got.err != nil || len(got.items) != 0 || h.grantees.count() != 0 {
+			t.Fatalf("got %+v after %d reads, want no items after none", got, h.grantees.count())
 		}
 	})
 }

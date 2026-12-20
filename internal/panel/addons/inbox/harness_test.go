@@ -206,6 +206,15 @@ func (h *harness) pollRequest(lanes ...string) PollRequest {
 		Max: spec.InboxPollMaxItems, Wait: millis(spec.InboxPollWaitMaxMS)}
 }
 
+// withJobs gives h a dispatcher with a source of the jobs lane beside the one of events, and
+// returns that source.
+func (h *harness) withJobs(t *testing.T) *fakeSource {
+	jobs := &fakeSource{}
+	h.d = New(h.clock, h.grantees, map[string]LaneSource{laneEvents: h.events, laneJobs: jobs})
+	t.Cleanup(h.d.Close)
+	return jobs
+}
+
 // pollNow is a poll of the test's installation that does not wait: it takes what lanes hold,
 // and leaves them live for liveWindow.
 func (h *harness) pollNow(t *testing.T, lanes ...string) []Item {

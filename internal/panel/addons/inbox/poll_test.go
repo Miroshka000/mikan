@@ -241,9 +241,10 @@ func TestEndedRequestPutsTheItemsBack(t *testing.T) {
 func TestWakeWakesThePollsOfTheLane(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
+		h.withJobs(t)
 		p := h.poll(t.Context(), h.g, []string{laneEvents}, 100, 25*time.Second)
 		pending(t, p)
-		h.d.Wake(laneInteractive)
+		h.d.Wake(laneJobs) // news of another lane's source
 		pending(t, p)
 		h.events.give(event(81234))
 		h.d.Wake(laneEvents)
@@ -375,9 +376,7 @@ func TestPollAsksNoSourceOnceItIsOver(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				h := newHarness(t)
-				jobs := &fakeSource{}
-				h.d = New(h.clock, h.grantees, map[string]LaneSource{laneEvents: h.events, laneJobs: jobs})
-				t.Cleanup(h.d.Close)
+				jobs := h.withJobs(t)
 				h.g = grantee(testIID, laneEvents, laneJobs)
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
