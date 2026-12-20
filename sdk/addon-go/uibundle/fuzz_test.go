@@ -14,6 +14,9 @@ import (
 // nothing else to fail with; what it takes keeps every rule and the sha256 of the body.
 func FuzzRead(f *testing.F) {
 	plain := bundleTar(f, dir("assets/"), page, file("assets/app.js", "console.log(1)"))
+	flagged, flaggedTail := gzipped(f, plain), gzipped(f, plain[700:])
+	flagged[gzipFlagsAt] |= 0x20
+	flaggedTail[gzipFlagsAt] |= 0x40
 	for _, seed := range [][]byte{
 		plain,
 		gzipped(f, plain),
@@ -36,6 +39,8 @@ func FuzzRead(f *testing.F) {
 		joined(rawEntry(Entry, page.body), paxPadded("x.js", paxRecords("path", "x.js"), string(paxRecords("path", "app.js"))), rawEntry("x.js", "x")),
 		joined(rawEntry(Entry, page.body), sealedAs(rawHeader("app.js", tar.TypeReg, 0, false), "%06o\x00x")),
 		joined(rawEntry(Entry, page.body), sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), uidField, "\x81\x00\x00\x00\x00\x00\x00\x00"))),
+		flagged,
+		append(gzipped(f, plain[:700]), flaggedTail...),
 	} {
 		f.Add(seed)
 	}

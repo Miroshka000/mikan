@@ -288,6 +288,30 @@ func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 	}
 }
 
+// A gzip member has no reserved flag bit: compress/gzip and Python's gzip read one, gzip(1)
+// refuses it, and bsdtar takes the first member for no gzip, reading the body as it is, where
+// a zip may wait, or ends the stream at a later member, losing the files in it. A first or
+// second member with the bit 0x20, 0x40 or 0x80 refuses the bundle with no value.
+func TestReadRefusesAGzipMemberWithAReservedFlag(t *testing.T) {
+	archive := bundleTar(t, page, file("app.js", "x"))
+	for _, flag := range []byte{0x20, 0x40, 0x80} {
+		first := gzipped(t, archive)
+		first[gzipFlagsAt] |= flag
+		second := gzipped(t, archive[700:])
+		second[gzipFlagsAt] |= flag
+		for name, body := range map[string][]byte{
+			"the first member":  first,
+			"the second member": append(gzipped(t, archive[:700]), second...),
+		} {
+			t.Run(fmt.Sprintf("%s, 0x%02x", name, flag), func(t *testing.T) {
+				if e := refusal(t, body); e.Value != "" {
+					t.Errorf("value %q (%s), want none", e.Value, e.Reason)
+				}
+			})
+		}
+	}
+}
+
 // Every path keeps the name rules, a directory's without one "/": an absolute path, the
 // segments . and .., an empty segment, a backslash, a letter outside ASCII, a segment that
 // ends with a dot, which Windows drops (js./app.js unpacks to js/app.js there), and a path

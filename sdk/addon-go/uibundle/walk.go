@@ -190,12 +190,16 @@ func (w *walker) checkTail() error {
 }
 
 // broken is the refusal of an archive that cannot be read on, at the entry name when one was
-// being read: past StreamMax, or no tar or gzip there.
+// being read: past StreamMax, a gzip member the stream refused as it came, or no tar or gzip
+// there.
 func (w *walker) broken(name string, err error) error {
-	if w.s.over {
+	var refused *Error
+	switch {
+	case w.s.over:
 		return &Error{Value: valueSize, Reason: fmt.Sprintf("the tar stream unpacks to more than %d bytes", StreamMax)}
-	}
-	if name == "" {
+	case errors.As(err, &refused):
+		return refused
+	case name == "":
 		return &Error{Reason: "no tar or tar in gzip, or one cut short or broken: " + err.Error()}
 	}
 	return entryRefusal(name, "the archive is cut short or broken inside it: "+err.Error())

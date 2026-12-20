@@ -33,5 +33,5 @@
 //     size a header claims before a byte of it is read, and by what is read), StreamMax bytes
 //     of the tar stream after gunzip and BodyMax bytes of the body;
 //   - Entry in the bundle's root, the archive's end-of-archive blocks and only zeros after
-//     them, nothing after the last member of a gzip.
+//     them, gzip members with no reserved flag bit and nothing after the last one.
 package uibundle
