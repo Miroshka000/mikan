@@ -286,41 +286,6 @@ func TestSweepsKeepWhatABundleHolds(t *testing.T) {
 	}
 }
 
-// A file written again after the sweep chose it, for a bundle being saved, is put back: the
-// sweep looks at the time of the very file it moved aside.
-func TestDropBlobPutsBackAFileWrittenAgain(t *testing.T) {
-	st := openStore(t)
-	s, dir := openUIBundles(t, st)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	name := sha256Hex([]byte("x"))
-	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cutoff := time.Now().Add(-uiFileKeep)
-	if err := s.dropBlob(name, cutoff); err != nil {
-		t.Fatal(err)
-	}
-	if names := dirNames(t, dir); !slices.Equal(names, []string{name}) {
-		t.Fatalf("after a sweep of a file written now: %v", names)
-	}
-	old := cutoff.Add(-time.Second)
-	if err := os.Chtimes(path, old, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.dropBlob(name, cutoff); err != nil {
-		t.Fatal(err)
-	}
-	if names := dirNames(t, dir); len(names) != 0 {
-		t.Fatalf("after a sweep of an old file: %v", names)
-	}
-	if err := s.dropBlob(name, cutoff); err != nil {
-		t.Fatalf("a file gone already: %v", err)
-	}
-}
-
 // Each constraint of the bundles refuses its bad row on its own.
 func TestSchemaRefusesBadBundles(t *testing.T) {
 	st := openStore(t)
