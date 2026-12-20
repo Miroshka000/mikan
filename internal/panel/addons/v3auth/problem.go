@@ -79,6 +79,16 @@ func (p *Problem) filledHint() string {
 	return strings.ReplaceAll(p.Hint, placeholder, fmt.Sprint(p.Errors[0].Value))
 }
 
+// WithValue puts value into errors[0] under the name errors.yaml gives the code's value (the
+// reason of grant_suspended): the addon reads it there, and the hint's placeholder shows it.
+// An empty value names nothing, and the hint loses its aside.
+func (p *Problem) WithValue(value string) *Problem {
+	if value != "" {
+		p.Errors = []*huma.ErrorDetail{{Location: spec.Errors[p.Detail].Value, Message: p.Detail, Value: value}}
+	}
+	return p
+}
+
 func (p *Problem) Error() string { return p.Detail }
 
 // GetStatus makes it a huma.StatusError.

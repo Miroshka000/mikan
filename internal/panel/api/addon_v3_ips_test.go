@@ -116,7 +116,8 @@ func TestAddonV3IPsCutToNetworks(t *testing.T) {
 func TestAddonV3TrafficDetailKeepsIPs(t *testing.T) {
 	w := newV3World(t)
 	id := w.onlineWithDevice()
-	w.exec(`UPDATE addon_installs SET tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID) // official comes from the catalog alone
+	// Official is getmikan/* of the catalog alone (§2.1, §2.5).
+	w.exec(`UPDATE addon_installs SET ref = 'getmikan/' || iid, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
 	w.grant(map[string]v3store.StoredPermission{"traffic.detail:read": {Objects: []addonauth.Selector{addonauth.SelectorAll}}}, nil)
 	got := w.addon(http.MethodGet, fmt.Sprintf("/api/v1/users/%d/online", id), "")
 	expect(t, "user-online", got, http.StatusOK, "")

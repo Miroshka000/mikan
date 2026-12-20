@@ -12,7 +12,10 @@
 -- bytes for good, as each publication has a version of its own (§3.2): other bytes of the same
 -- (ref, key, version) are a swapped version and refused. So the sweep keeps a signed manifest
 -- nothing refers to any more, for a rollback to its version (§2.7) to meet; it deletes an
--- unsigned one nothing refers to.
+-- unsigned one nothing refers to. publisher_fp is the one form of a key's fingerprint (§2.3):
+-- SHA256: and the base64 of 32 bytes without padding, whose last character carries no bits
+-- past the 256. revoked_keys[].fp of the catalog and the registry match it by the string, so a
+-- fingerprint of another form (the hex groups of v2) would be one no revocation ever reaches.
 CREATE TABLE addon_manifests (
   sha256       TEXT   PRIMARY KEY,
   body         BYTEA  NOT NULL CHECK (octet_length(body) <= 65536),
@@ -22,6 +25,7 @@ CREATE TABLE addon_manifests (
   publisher_fp TEXT   NOT NULL DEFAULT '',
   created_at   BIGINT NOT NULL,
   CONSTRAINT addon_manifests_sha256 CHECK (sha256 = encode(sha256(body), 'hex')),
+  CONSTRAINT addon_manifests_publisher_fp CHECK (publisher_fp = '' OR publisher_fp ~ '^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$'),
   CONSTRAINT addon_manifests_signed CHECK ((sig IS NULL) = (publisher_fp = '')),
   CONSTRAINT addon_manifests_unsigned CHECK ((publisher_fp = '') = (ref ~ '^local/'))
 );
@@ -40,7 +44,8 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- go of: installing the pair again names its source anew. handle_key is the key of its account
 -- handles acc_… (§4.7), 32 random bytes made with the first handle. A removed installation
 -- keeps its row, the key and its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to
--- take back; then the sweep deletes them.
+-- take back; then the sweep deletes them. publisher_fp has the manifests' one form of a
+-- fingerprint, of protocol 1 and 2 as well: step 10 writes a key of v2 in it, never its hex.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -61,6 +66,7 @@ CREATE TABLE addon_installs (
   updated_at      BIGINT   NOT NULL,
   removed_at      BIGINT,
   UNIQUE (ref, publisher_fp),
+  CONSTRAINT addon_installs_publisher_fp CHECK (publisher_fp = '' OR publisher_fp ~ '^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$'),
   -- Deleting a source sets source_id NULL, which this refuses while the installation lives.
   CONSTRAINT addon_installs_source CHECK (CASE WHEN source_kind = 'source' THEN source_id IS NOT NULL OR state = 'removed'
     ELSE source_id IS NULL END),
@@ -68,7 +74,11 @@ CREATE TABLE addon_installs (
   CONSTRAINT addon_installs_removed CHECK ((state = 'removed') = (removed_at IS NOT NULL)),
   CONSTRAINT addon_installs_unsigned CHECK (protocol <> 3 OR (publisher_fp = '') = (source_kind = 'local' AND ref ~ '^local/')),
   CONSTRAINT addon_installs_tier CHECK (protocol <> 3 OR CASE source_kind WHEN 'catalog' THEN tier = 'official'
-    WHEN 'registry' THEN tier IN ('community', 'verified') WHEN 'source' THEN tier = 'community' WHEN 'local' THEN tier = 'local' END)
+    WHEN 'registry' THEN tier IN ('community', 'verified') WHEN 'source' THEN tier = 'community' WHEN 'local' THEN tier = 'local' END),
+  -- getmikan/* is the catalog's alone (§2.1), and the catalog has nothing else (§2.4): one from
+  -- anywhere else would take the iid of an official addon, which payments and providers' webhooks
+  -- reach it by (§2.2).
+  CONSTRAINT addon_installs_official CHECK (protocol <> 3 OR (ref ~ '^getmikan/') = (source_kind = 'catalog'))
 );
 CREATE INDEX addon_installs_manifest ON addon_installs (manifest_sha256);
 CREATE INDEX addon_installs_source ON addon_installs (source_id) WHERE source_id IS NOT NULL;
@@ -84,7 +94,10 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- narrows nothing (§4.1), so an empty predicate would open every subscription.
 -- denied_optional, inactive and events are what the handshake tells of the grant (§12.2);
 -- ui_bundle is the sha256 the manifest names for the bundle of its pages. dev_until ends a
--- grant approved in the owner's developer mode (§2.8).
+-- grant approved in the owner's developer mode (§2.8). approved_epoch is the epoch the host ran
+-- the installation in at the approval, 0 for none: an update of the very image that runs takes
+-- over at a handshake of a later epoch alone, never at the token's renewal of the process
+-- before it (§11.5).
 CREATE TABLE addon_grants_v3 (
   iid                  TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   slot                 TEXT    NOT NULL CHECK (slot IN ('current', 'next')),
@@ -106,6 +119,7 @@ CREATE TABLE addon_grants_v3 (
   ui_bundle            TEXT    NOT NULL DEFAULT '' CHECK (ui_bundle = '' OR ui_bundle ~ '^sha256:[0-9a-f]{64}$'),
   approved_by          BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
   approved_at          BIGINT  NOT NULL,
+  approved_epoch       BIGINT  NOT NULL DEFAULT 0 CHECK (approved_epoch >= 0),
   dev_until            BIGINT,
   PRIMARY KEY (iid, slot),
   CONSTRAINT addon_grants_v3_suspension CHECK ((state = 'suspended') = (suspend_reason <> '')),

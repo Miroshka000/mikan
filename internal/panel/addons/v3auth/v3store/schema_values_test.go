@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store"
 )
@@ -19,7 +22,7 @@ import (
 // lacks fails the write that stores it, and a value only the CHECK knows is one Go cannot
 // name. An active grant stores an empty reason, and degraded is the state the panel works out
 // from the health of an installation and never stores (§11.4). The reasons are the values of
-// grant_suspended in errors.yaml as well; the contract of step 5 brings them to the panel.
+// grant_suspended in errors.yaml as well (TestSuspendReasonsAreTheContracts).
 func TestSchemaTakesTheValuesGoNames(t *testing.T) {
 	st := openStore(t)
 	for _, c := range []struct {
@@ -40,6 +43,30 @@ func TestSchemaTakesTheValuesGoNames(t *testing.T) {
 		slices.Sort(named)
 		if !slices.Equal(taken, named) {
 			t.Errorf("%s takes %q; the constants of %s are %q", c.constraint, taken, c.first, named)
+		}
+	}
+}
+
+// The reasons v3auth names are the values of grant_suspended in errors.yaml, which the addon
+// reads in errors[0].value of a refusal (§6.6), no more and no fewer: a reason the contract
+// lacks is one no SDK knows, and a value Go cannot name is one no grant is ever suspended for.
+func TestSuspendReasonsAreTheContracts(t *testing.T) {
+	named := declaredValues(t, "../store.go", "SuspendAdmin")
+	var contract []string
+	for _, v := range spec.Errors[string(addonauth.CodeGrantSuspended)].Values {
+		contract = append(contract, v.Name)
+	}
+	if len(contract) == 0 {
+		t.Fatal("grant_suspended has no values in errors.yaml")
+	}
+	for _, r := range named {
+		if !slices.Contains(contract, r) {
+			t.Errorf("v3auth names the reason %q, errors.yaml has no such value of grant_suspended", r)
+		}
+	}
+	for _, r := range contract {
+		if !slices.Contains(named, r) {
+			t.Errorf("errors.yaml has the value %q of grant_suspended, v3auth names no such reason", r)
 		}
 	}
 }

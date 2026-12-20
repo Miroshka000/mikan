@@ -88,6 +88,7 @@ type AddonGrantsV3 struct {
 	UiBundle           string
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
+	ApprovedEpoch      int64
 	DevUntil           sql.NullInt64
 }
 

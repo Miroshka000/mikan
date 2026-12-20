@@ -62,8 +62,6 @@ func (f *fakeTokens) AuthenticateBot(context.Context, string, netip.Addr) (v3aut
 	return v3auth.Principal{}, errNoCall
 }
 
-func (f *fakeTokens) RevokeInstall(context.Context, string) (int64, error) { return 0, errNoCall }
-
 type fakeLimits struct{ deny bool }
 
 func (f *fakeLimits) Allow(string, int64, bool, time.Time) (string, time.Duration) {

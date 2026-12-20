@@ -184,7 +184,7 @@ func TestSweepKeepsWhatASignedVersionWas(t *testing.T) {
 	}
 	swapped := []byte(`{"manifest": 3, "ref": "acme/subs", "version": "1.4.0", "swapped": true}`)
 	_, err := st.DB.ExecContext(ctx, `INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
-		VALUES ($1, $2, $3, 'acme/subs', '1.4.0', 'SHA256:fp', 2)`, sha256Hex(swapped), swapped, make([]byte, 64))
+		VALUES ($1, $2, $3, 'acme/subs', '1.4.0', $4, 2)`, sha256Hex(swapped), swapped, make([]byte, 64), publisherFP)
 	if name := constraintOf(err); name != "addon_manifests_signed_version" {
 		t.Fatalf("other bytes of 1.4.0 after the sweep: %v, want refused by addon_manifests_signed_version", err)
 	}

@@ -86,13 +86,16 @@ func (q *Queries) AddonObjectInSegment(ctx context.Context, arg AddonObjectInSeg
 	return in_segment, err
 }
 
-const deleteAddonInteractions = `-- name: DeleteAddonInteractions :exec
+const deleteAddonInteractions = `-- name: DeleteAddonInteractions :execrows
 DELETE FROM addon_interactions WHERE iid = $1
 `
 
-func (q *Queries) DeleteAddonInteractions(ctx context.Context, iid string) error {
-	_, err := q.db.ExecContext(ctx, deleteAddonInteractions, iid)
-	return err
+func (q *Queries) DeleteAddonInteractions(ctx context.Context, iid string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAddonInteractions, iid)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteAddonTokens = `-- name: DeleteAddonTokens :execrows
@@ -138,7 +141,7 @@ SELECT i.iid, i.ref, i.version, i.tier, i.state, i.state_reason, i.source_kind, 
   g.manifest_sha256 AS grant_manifest_sha256, g.consent_sha256,
   COALESCE(g.permissions::TEXT, '{}')::TEXT AS permissions,
   COALESCE(g.segments::TEXT, '{}')::TEXT AS segments, g.contacts_window_days, g.denied_optional,
-  COALESCE(g.inactive::TEXT, '[]')::TEXT AS inactive, g.events, g.ui_bundle, g.approved_by, g.dev_until
+  COALESCE(g.inactive::TEXT, '[]')::TEXT AS inactive, g.events, g.ui_bundle, g.approved_by, g.approved_epoch, g.dev_until
 FROM addon_installs i
 LEFT JOIN addon_grants_v3 g ON g.iid = i.iid
 WHERE i.iid = $1 AND i.protocol = 3
@@ -170,6 +173,7 @@ type GetAddonInstallV3Row struct {
 	Events              []string
 	UiBundle            sql.NullString
 	ApprovedBy          sql.NullInt64
+	ApprovedEpoch       sql.NullInt64
 	DevUntil            sql.NullInt64
 }
 
@@ -211,6 +215,7 @@ func (q *Queries) GetAddonInstallV3(ctx context.Context, iid string) ([]GetAddon
 			pq.Array(&i.Events),
 			&i.UiBundle,
 			&i.ApprovedBy,
+			&i.ApprovedEpoch,
 			&i.DevUntil,
 		); err != nil {
 			return nil, err

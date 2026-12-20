@@ -1,0 +1,269 @@
+package v3auth
+
+import (
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/addons/spec"
+)
+
+// Approval is the admin's consent to a build of an installation (§4.8, §11.5): the grant of
+// the slot current, for the build the installation runs or installs, or of next, for the build
+// of an update the host has not started yet. Of Grant the approval takes what the admin
+// approved: the build (Digest, ManifestSHA256), the window (ConsentSHA256), the permissions
+// with their budgets, segments and contacts, what the handshake tells (DeniedOptional,
+// Inactive, Events, UIBundle) and DevUntil; the slot, rev, state, owner and the epoch the host
+// runs it in (ApprovedEpoch) it sets itself.
+type Approval struct {
+	IID   string
+	Slot  GrantSlot
+	Grant GrantRecord
+	// ChainFPs are the fingerprints of the publisher's other keys in the chain of rotations the
+	// caller verified (§2.6): a manifest signed by one of them is the publisher's still, a
+	// version from before a rotation or after it. Without them the manifest is the
+	// installation's key's alone, as another key of the same ref is another addon (T9).
+	ChainFPs []string
+	// By is the admin who approved it: the grant's owner (§4.6, §2.8).
+	By int64
+}
+
+// Approved is what an approval leaves: the rev of the slot it wrote, and the build the host is
+// to run once the transaction commits. Apply is nil while the installation stays stopped or in
+// crashloop (§11.4, В14): the admin's Start runs the approved build then.
+type Approved struct {
+	Rev   int64
+	Apply *HostApply
+}
+
+// Suspension is what a suspension did. Changed: a slot, the installation's state, its tokens or
+// its interactions changed; a repeat of a suspension that holds already changes nothing and
+// writes no line of the journal, so the caller tells neither the host nor the admin again.
+// Tokens is the number of tokens it dropped.
+type Suspension struct {
+	Changed bool
+	Tokens  int64
+}
+
+// Verdict is a suspension the trust scanner decided (§2.7, §4.9): the catalog or the registry
+// revoked a version or the addon (revoked), a version is below min_safe_version (outdated), or
+// a key of the publisher is revoked (key_revoked). It holds for builds, not for the
+// installation: those of the manifests it names by their hex sha256 (Manifests), and those whose
+// manifests one of its keys signed (Keys, fingerprints). The scanner names what it judged, the
+// build of each slot it found revoked or outdated, so the build of another slot, the update to
+// a safe version an admin approved after a revocation, is not the verdict's.
+type Verdict struct {
+	Reason    SuspendReason
+	Manifests []string
+	Keys      []string
+}
+
+// Check refuses a verdict for a reason of the installation, or of no build: it would suspend
+// what the scanner never judged.
+func (v Verdict) Check() error {
+	if !v.Reason.OfBuilds() || len(v.Manifests)+len(v.Keys) == 0 {
+		return ErrVerdict
+	}
+	return nil
+}
+
+// Change is a new form of the grant of the build an installation runs, which the admin
+// approved (§4.9): the scopes as they are to be, so a scope the grant holds and Permissions
+// leaves out is taken away, and so is a list, a range or a segment of a scope that Allowlists,
+// Ranges or Segments leave out. Narrow takes it only as a narrowing and Raise within what the
+// manifest asks: that it is one, the caller decides by the rules of addons/spec (§4.2, §4.8)
+// before it asks for the change, from the grant of rev BaseRev.
+type Change struct {
+	// BaseRev is the rev of the grant in force the caller read and decided the change by. A
+	// grant that changed since, by the handshake of an update's build as well, is another one
+	// the decision was not made for: the change is refused (ErrStale) under the lock.
+	BaseRev     int64
+	Permissions addonauth.Grant
+	Allowlists  map[string]map[string][]int64
+	Ranges      map[string]map[string]PriceRanges
+	Segments    map[string]Segment
+	// ContactsWindowDays is contacts.window_days; 0 keeps it.
+	ContactsWindowDays int
+	// Events are the types of the events the grant gets; nil keeps them.
+	Events []string
+	// ConsentSHA256 is the hash of the window the admin approved the change in; "" keeps it.
+	ConsentSHA256 string
+	// DevUntil ends a raise approved in the owner's developer mode (§2.8); zero keeps it.
+	DevUntil time.Time
+	// By is the admin who approved it.
+	By int64
+}
+
+// Refusals of the changes of a grant, which the admin's API answers.
+var (
+	// ErrSlot: a grant is the build's that runs (current) or an update's (next), nothing else.
+	ErrSlot = errors.New("v3auth: a grant slot is current or next")
+	// ErrEmptySegment: a segment holds no list with anything in it. A list left empty narrows
+	// nothing, so it would open every subscription (§4.1).
+	ErrEmptySegment = errors.New("v3auth: an empty segment opens every subscription")
+	// ErrWidens: a narrowing that names a scope the grant does not hold or lengthens the window
+	// of contacts.
+	ErrWidens = errors.New("v3auth: the change widens the grant")
+	// ErrSlotsDiffer: a narrowing of a scope the approved update holds otherwise than the build
+	// that runs. The update takes over with its own form, so the admin narrows it once it runs.
+	ErrSlotsDiffer = errors.New("v3auth: the approved update holds the scope otherwise")
+	// ErrStale: the grant in force is no longer the one of Change.BaseRev, so the change was
+	// decided for another grant; the admin looks at the grant anew.
+	ErrStale = errors.New("v3auth: the grant changed since it was read")
+	// ErrVerdict: a suspension for a reason of builds (SuspendReason.OfBuilds) is a Verdict that
+	// names the builds it holds for, and a verdict has no other reason.
+	ErrVerdict = errors.New("v3auth: a verdict names a reason of builds and the builds it holds for")
+)
+
+// StateError: the installation is in a state the transition does not leave (§11.4).
+type StateError struct {
+	State InstallState
+}
+
+func (e *StateError) Error() string { return "v3auth: the installation is " + string(e.State) }
+
+// SuspendedError: the grant is suspended for a reason the transition does not lift (§4.9):
+// the admin resumes admin and emergency_stop alone, a revoked or outdated version passes only
+// with an update, a revoked key only with removal.
+type SuspendedError struct {
+	Reason SuspendReason
+}
+
+func (e *SuspendedError) Error() string { return "v3auth: the grant is suspended: " + string(e.Reason) }
+
+// Check refuses an approval of no slot or with an empty segment before anything is written.
+func (a Approval) Check() error {
+	if a.Slot != SlotCurrent && a.Slot != SlotNext {
+		return ErrSlot
+	}
+	return checkSegments(a.Grant.Segments)
+}
+
+// checkSegments refuses an empty predicate, which the migration's check refuses as well: a
+// refusal here is the admin's 422 rather than a failed statement.
+func checkSegments(segments map[string]Segment) error {
+	for _, seg := range segments {
+		if seg.Empty() {
+			return ErrEmptySegment
+		}
+	}
+	return nil
+}
+
+// What lifts a suspension (§4.9), from the easiest: the admin himself, a new approval of the
+// build (in developer mode), an update to a version neither revoked nor below
+// min_safe_version, removal alone. What lifts a reason is all the rules of reasons go by.
+const (
+	liftedByAdmin = iota + 1
+	liftedByApproval
+	liftedByUpdate
+	liftedByRemoval
+)
+
+// liftedBy is what lifts each reason of grant_suspended.
+var liftedBy = map[SuspendReason]int{
+	SuspendAdmin: liftedByAdmin, SuspendEmergencyStop: liftedByAdmin, SuspendDevMode: liftedByApproval,
+	SuspendOutdated: liftedByUpdate, SuspendRevoked: liftedByUpdate, SuspendKeyRevoked: liftedByRemoval,
+}
+
+// Known: r is a value of grant_suspended in errors.yaml, which the addon reads in
+// errors[0].value of the refusal.
+func (r SuspendReason) Known() bool {
+	return slices.ContainsFunc(spec.Errors[string(addonauth.CodeGrantSuspended)].Values,
+		func(v spec.ErrorValue) bool { return v.Name == string(r) })
+}
+
+// Resumable: the admin lifts the suspension himself (§4.9).
+func (r SuspendReason) Resumable() bool {
+	return liftedBy[r] == liftedByAdmin
+}
+
+// OfBuilds: a suspension for r is the trust scanner's verdict on builds (§2.7): their version
+// revoked or below min_safe_version, or their key revoked. The admin's own reasons and the end
+// of developer mode hold for the installation, both slots of its grant.
+func (r SuspendReason) OfBuilds() bool {
+	switch r {
+	case SuspendRevoked, SuspendOutdated, SuspendKeyRevoked:
+		return true
+	}
+	return false
+}
+
+// Replaces are the reasons a suspension for r takes the place of: those no harder to lift. A
+// grant keeps the reason harder to lift, so a suspension the admin could lift never hides a
+// revocation or the end of developer mode.
+func (r SuspendReason) Replaces() []SuspendReason {
+	lift, ok := liftedBy[r]
+	if !ok {
+		return nil
+	}
+	var replaced []SuspendReason
+	for reason, other := range liftedBy {
+		if other <= lift {
+			replaced = append(replaced, reason)
+		}
+	}
+	slices.Sort(replaced)
+	return replaced
+}
+
+// ApprovalLifts: a new approval of a build in slot lifts a suspension for r (§4.9). An
+// update in next lifts all but a revoked key, which removal alone lifts; the build approved
+// again in current lifts what the admin or the end of developer mode suspended, but not a
+// version revoked or outdated, which an update to a safe one lifts.
+func (r SuspendReason) ApprovalLifts(slot GrantSlot) bool {
+	lift, ok := liftedBy[r]
+	if slot == SlotNext {
+		return ok && lift <= liftedByUpdate
+	}
+	return ok && lift <= liftedByApproval
+}
+
+// InstallState is the state a suspension for r puts the installation in (§11.4): revoked by the
+// catalog, the registry or the key, outdated below min_safe_version, suspended otherwise.
+func (r SuspendReason) InstallState() InstallState {
+	switch r {
+	case SuspendRevoked, SuspendKeyRevoked:
+		return InstallRevoked
+	case SuspendOutdated:
+		return InstallOutdated
+	}
+	return InstallSuspended
+}
+
+// Halted: the host stopped the installation, or the admin removed it (§11.4): no credential of
+// it holds, whatever its grant, until it starts anew.
+func (s InstallState) Halted() bool {
+	return s == InstallStopped || s == InstallCrashloop || s == InstallRemoved
+}
+
+// DevOver: the grant was approved in the owner's developer mode and the mode is over at now
+// (§2.8). Such a grant holds scopes of the mode, so from dev_until on it refuses as one
+// suspended for dev_mode, before the panel gets to write the suspension.
+func (g GrantRecord) DevOver(now time.Time) bool {
+	return !g.DevUntil.IsZero() && !now.Before(g.DevUntil)
+}
+
+// RunsNext: the host runs the build of the approved update in next (§11.5); its handshake makes
+// next current. An update of the very image the build before runs is that build only in an
+// epoch past the one it was approved in: until the host starts it anew, with what the new
+// manifest sets up, the process that runs is the build before, renewing its token included.
+func (inst Install) RunsNext() bool {
+	n := inst.Next
+	if n == nil || n.Digest != inst.RunningDigest {
+		return false
+	}
+	sameImage := inst.Grant != nil && inst.Grant.Slot == SlotCurrent && inst.Grant.Digest == n.Digest
+	return !sameImage || inst.Epoch > n.ApprovedEpoch
+}
+
+// HandshakeGrant is the slot the build that runs takes at its handshake: next when it runs
+// that build, the slot the requests go by (Grant) otherwise.
+func (inst Install) HandshakeGrant() *GrantRecord {
+	if inst.RunsNext() {
+		return inst.Next
+	}
+	return inst.Grant
+}
