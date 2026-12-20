@@ -74,3 +74,26 @@ func TestUploadPauses(t *testing.T) {
 	u.forgive("a")
 	slot(t, &u, "a", "y", uploadsAt)()
 }
+
+// pause is the wait take answers an upload in the pause with, and 0 where take waits for no
+// pause: another bundle, another installation, the pause ended.
+func TestUploadPause(t *testing.T) {
+	var u uploadSlots
+	u.refuse("a", "x", uploadsAt)
+	at := uploadsAt.Add(time.Second)
+	if pause, wait := u.pause("a", "x", at), noSlot(t, &u, "a", "x", at); pause != uploadPause-time.Second || pause != wait {
+		t.Errorf("a second after a refusal: pause %v, take's wait %v", pause, wait)
+	}
+	for name, c := range map[string]struct {
+		iid, bundle string
+		at          time.Time
+	}{
+		"another bundle":       {"a", "y", at},
+		"another installation": {"b", "x", at},
+		"the pause ended":      {"a", "x", uploadsAt.Add(uploadPause)},
+	} {
+		if pause := u.pause(c.iid, c.bundle, c.at); pause != 0 {
+			t.Errorf("%s: pause %v", name, pause)
+		}
+	}
+}

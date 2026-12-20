@@ -13,9 +13,9 @@ const (
 	// uploadRetry is when to come back after a refusal for a busy upload: one takes seconds.
 	uploadRetry = 5 * time.Second
 	// uploadPause is how long an installation waits after an upload of its bundle was refused
-	// (413, 422, a body that broke off), doubled with each refusal of it in a row up to
-	// uploadPauseMax: the same bytes are refused again, and an installation that sent them in
-	// a loop would hold one of the uploadsAtOnce slots for good.
+	// (413, 422, a body that broke off) or failed to be saved, doubled with each refusal of it
+	// in a row up to uploadPauseMax: the same bytes are refused again, and an installation that
+	// sent them in a loop would hold one of the uploadsAtOnce slots for good.
 	uploadPause    = 30 * time.Second
 	uploadPauseMax = 10 * time.Minute
 )
@@ -44,8 +44,10 @@ type uploadWait struct {
 func (u *uploadSlots) take(iid, bundle string, now time.Time) (release func(), wait time.Duration) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if p, ok := u.paused[iid]; ok && p.bundle == bundle && now.Before(p.until) {
-		return nil, p.until.Sub(now)
+	// Asked again: another upload of the installation's may have been refused since the
+	// handler asked pause.
+	if pause := u.pauseLeft(iid, bundle, now); pause > 0 {
+		return nil, pause
 	}
 	if len(u.busy) >= uploadsAtOnce || u.busy[iid] {
 		return nil, uploadRetry
@@ -59,6 +61,23 @@ func (u *uploadSlots) take(iid, bundle string, now time.Time) (release func(), w
 		defer u.mu.Unlock()
 		delete(u.busy, iid)
 	}, 0
+}
+
+// pause is how long iid's uploads of bundle still wait after its last refused one at now, 0
+// for none.
+func (u *uploadSlots) pause(iid, bundle string, now time.Time) time.Duration {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.pauseLeft(iid, bundle, now)
+}
+
+// pauseLeft is pause with u.mu held.
+func (u *uploadSlots) pauseLeft(iid, bundle string, now time.Time) time.Duration {
+	p, ok := u.paused[iid]
+	if !ok || p.bundle != bundle || !now.Before(p.until) {
+		return 0
+	}
+	return p.until.Sub(now)
 }
 
 // refuse pauses iid's uploads of bundle after one was refused at now.
