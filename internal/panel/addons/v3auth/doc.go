@@ -51,13 +51,22 @@
 //	    migrate_failures, last_session_at, sdk, features text[], reported_status,
 //	    reported_code, reported_message jsonb, reported_at, check_status, check_problems
 //	    jsonb, check_at, refused_code, refused_at)                        §12.2, §12.4, §12.5
+//	addon_ui_bundles(iid → addon_installs ON DELETE CASCADE, bundle (sha256:<hex> of the body
+//	    uploaded), files int, bytes bigint, created_at, PK (iid, bundle))               §8.6
+//	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
+//	    name, a key alone), blob (hex sha256 of the contents: the file's name on disk),
+//	    content_type, PK (iid, bundle, path)), INDEX (blob) for the sweep of the files    §8.6
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
 // day ago, tokens and interactions an hour after their end, objects an interaction or a slot
-// opened, installations removed 30 days ago with their KV (§9.4), unsigned manifests nothing
-// refers to: a signed one stays, so a version keeps its bytes for good. A budget's counter is
-// its scope's, as its limit is the grant's for the scope.
+// opened, the bundles of pages no slot of a grant names, installations removed 30 days ago
+// with their KV (§9.4), unsigned manifests nothing refers to: a signed one stays, so a version
+// keeps its bytes for good. A budget's counter is its scope's, as its limit is the grant's for
+// the scope. The files of the bundles lie on disk (data/panel/addons/v3/ui), each by the sha256
+// of its contents, a name of the archive never on the file system: v3store.UIBundles writes
+// them before the index and, by app.maintain too, deletes those no bundle refers to an hour
+// after their last write.
 //
 // Objects an installation created are rows of addon_object_access with source own rather than
 // a created_by_iid column on every table of objects (§4.7 names the column): one index serves

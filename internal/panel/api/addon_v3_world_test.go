@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -54,6 +55,7 @@ type v3World struct {
 	token    string       // the installation's mat_
 	keyCount atomic.Int64
 	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
+	uiDir    string                                    // where the files of the pages' bundles lie
 }
 
 func newV3World(t *testing.T) *v3World {
@@ -101,6 +103,8 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
 		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.ClosedFeed{}, Chats: v3store.ClosedFeed{}}, w.now)
 	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx}
+	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
+	gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
 	log := slog.New(slog.DiscardHandler)
 	handler, _, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,

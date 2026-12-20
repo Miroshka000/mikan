@@ -318,14 +318,22 @@ points:
     danger: {base: scopes}
     tiers: [core, official, verified, community, local]
     # What PUT /api/v1/addon/ui/bundle takes (§8.6). sha256 is over the body as uploaded, so
-    # contributes.ui.bundle is the sha256 of the .tar or .tar.gz file itself.
+    # contributes.ui.bundle is the sha256 of the .tar or .tar.gz file itself. Every tar reader
+    # must unpack the archive to the files the panel took, so the panel holds it to the reading
+    # they share: every header ustar or PAX by its magic, not GNU tar's own format (its
+    # default), a GNU long name or link name, star's format or a tar older than ustar; at most
+    # one PAX header before an entry, its path record, if any, the entry's name; no global PAX
+    # header (git archive of a commit writes one, of a tree none); no directory whose header
+    # claims data and no PAX record of a sparse file (GNU.sparse.*, SCHILY.realsize,
+    # SUN.holesdata); the two zero blocks at the archive's end and only zeros after them, and
+    # nothing after the last member of a gzip. A Content-Length past body_max is refused unread.
     bundle:
       formats: [tar, tar+gzip]     # ustar or PAX; the panel tells gzip by its first bytes 1f 8b
       body_max: 16MiB
       unpacked_max: 32MiB          # file contents after unpacking, counted as they are read
-      # The tar stream after gunzip, counted as it is read: headers, PAX and GNU long-name
-      # records, padding and what follows the archive's end. A gzip of 16 MiB may unpack into
-      # gigabytes of headers that unpacked_max never sees; this bounds them.
+      # The tar stream after gunzip, counted as it is read: headers, PAX records, padding and
+      # the zeros after the archive's end. A gzip of 16 MiB may unpack into gigabytes of
+      # headers or zeros that unpacked_max never sees; this bounds them.
       stream_max: 48MiB
       files_max: 1000
       # Entries of the archive, files and directories alike: directories are no files, and
@@ -367,7 +375,7 @@ points:
         contributes: ui.bundle
         contract: "sha256 бандла, с которым пришли страницы; правила файла — bundle выше."
     measures:
-      - "разбор tar или tar в gzip потоком в памяти: только обычные файлы и каталоги, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .., имя каталога — без завершающего /, повтор пути — отказ; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
+      - "разбор tar (ustar или PAX) или tar в gzip потоком в памяти: только обычные файлы и каталоги, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .., имя каталога — без завершающего /, повтор пути — отказ; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
       - "файлы хранятся по sha256 содержимого, имя из tar на файловую систему не попадает; Content-Type из закрытой таблицы, nosniff"
       - "iframe sandbox=allow-scripts, CSP sandbox с connect-src 'none', Referrer-Policy: no-referrer"
       - "порт моста только первой загрузке кадра; чужая загрузка уничтожает кадр и пишется в аудит"

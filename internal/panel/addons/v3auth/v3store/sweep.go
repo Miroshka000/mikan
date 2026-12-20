@@ -40,10 +40,12 @@ const RemovedKeep = 30 * 24 * time.Hour
 // housekeeping (app.maintain): the answers of idempotency keys (§6.7), the windows of
 // budgets long ended (§4.6), the tokens and interactions an hour after their end (§5.1,
 // §4.7: those of a past epoch nothing else pushes out), what an interaction or a slot
-// opened (§4.7; own has no end), installations removed RemovedKeep ago with their KV (§9.4)
-// and the unsigned manifests nothing refers to then: a signed one stays, so a version keeps
-// its bytes for good (addon_manifests). A table that fails does not stop the others, and the
-// order holds: the KV of an installation before its row, the row before its manifest.
+// opened (§4.7; own has no end), the index of the pages' bundles no slot of a grant names
+// (§8.6: UIBundles.SweepFiles takes their files on disk), installations removed RemovedKeep
+// ago with their KV (§9.4) and the unsigned manifests nothing refers to then: a signed one
+// stays, so a version keeps its bytes for good (addon_manifests). A table that fails does not
+// stop the others, and the order holds: the files of a bundle before the bundle, the KV of
+// an installation before its row, the row before its manifest.
 func Sweep(ctx context.Context, q *db.Queries, now time.Time) error {
 	at, ended, removed := now.Unix(), now.Add(-expiredKeep).Unix(), now.Add(-RemovedKeep).Unix()
 	return errors.Join(
@@ -61,6 +63,12 @@ func Sweep(ctx context.Context, q *db.Queries, now time.Time) error {
 		}),
 		sweep(ctx, "objects an interaction or a slot opened", func(ctx context.Context) (int64, error) {
 			return q.PruneAddonObjectAccess(ctx, db.PruneAddonObjectAccessParams{Now: at, Batch: sweepBatch})
+		}),
+		sweep(ctx, "files of the bundles no grant names", func(ctx context.Context) (int64, error) {
+			return q.PruneAddonUIFiles(ctx, sweepBatch)
+		}),
+		sweep(ctx, "bundles no grant names", func(ctx context.Context) (int64, error) {
+			return q.PruneAddonUIBundles(ctx, sweepBatch)
 		}),
 		sweep(ctx, "KV of removed installations", func(ctx context.Context) (int64, error) {
 			return q.PruneRemovedAddonKV(ctx, db.PruneRemovedAddonKVParams{Before: removed, Batch: sweepBatch})

@@ -210,6 +210,22 @@ type AddonToken struct {
 	ExpiresAt int64
 }
 
+type AddonUiBundle struct {
+	Iid       string
+	Bundle    string
+	Files     int32
+	Bytes     int64
+	CreatedAt int64
+}
+
+type AddonUiFile struct {
+	Iid         string
+	Bundle      string
+	Path        string
+	Blob        string
+	ContentType string
+}
+
 type AddonUpdate struct {
 	UpdateID  int64
 	Body      string

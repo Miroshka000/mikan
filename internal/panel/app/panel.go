@@ -81,6 +81,9 @@ type Panel struct {
 	AddonHost   *v3store.HostTable
 	AddonTokens *v3auth.Tokens
 	AddonGrants *v3store.Grants
+	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
+	// without a data directory.
+	addonUI *v3store.UIBundles
 	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
 	addonsAPI http.Handler
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them

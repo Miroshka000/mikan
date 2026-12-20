@@ -1,0 +1,29 @@
+// Package uibundle reads the bundle of an addon's admin pages (spec §8.6): the archive, a tar
+// (ustar or PAX) or a tar in gzip, that PUT /api/v1/addon/ui/bundle uploads and whose sha256
+// the manifest names in contributes.ui.bundle. The panel reads an upload with it, and the
+// CLI will check a bundle with it before the manifest is signed.
+//
+// Read takes the body as a stream and keeps the files in memory: nothing reaches a file
+// system before every rule holds, and a name of the archive never does at all, as the panel
+// stores the files by the sha256 of their contents. The sha256 is over the body as it came,
+// gzip and the zeros after the archive's end included. The rules are the contract's
+// (spec/addons/points.yaml, ui.pages, bundle), generated into zz_generated.go, and those by
+// which every tar reader unpacks the archive to the files the panel took:
+//
+//   - header blocks of ustar or PAX alone, by their magic: no GNU tar's own format, GNU long
+//     name or link name, star's format or a tar older than ustar; at most one PAX header
+//     before an entry, and its path record, if any, the entry's name;
+//   - only regular files and directories: no link, device, FIFO, sparse file or PAX record
+//     of a sparse file (GNU.sparse.*, SCHILY.realsize, SUN.holesdata), no global PAX header,
+//     no directory whose header claims data;
+//   - each path, a directory's without one trailing "/", of the name pattern, without "." or
+//     ".." segments and at most PathMax bytes, a name a PAX record gives too; a path comes
+//     once, a directory and a file of one name included;
+//   - a file's extension, in lower case after the last dot of its name, from the closed table
+//     of types;
+//   - at most FilesMax files and EntriesMax entries, UnpackedMax bytes of contents (by the
+//     size a header claims before a byte of it is read, and by what is read), StreamMax bytes
+//     of the tar stream after gunzip and BodyMax bytes of the body;
+//   - Entry in the bundle's root, the archive's end-of-archive blocks and only zeros after
+//     them, nothing after the last member of a gzip.
+package uibundle
