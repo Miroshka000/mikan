@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -20,22 +19,18 @@ import (
 // The bundle of an addon's pages (spec §8.6, put-addon-ui-bundle of addon_api.yaml): the archive
 // the manifest of the build names by its sha256, which the addon uploads when the handshake
 // says the panel has none. The body goes past addonIdempotent and its MiB: uibundle reads it
-// as a stream up to its BodyMax and checks every rule as it goes. The sha256 names the bundle,
-// so one the panel has answers 204 unread, without an Idempotency-Key. Nothing is written
-// before every rule holds, and no transaction is open while the body is read.
+// as a stream up to its BodyMax and checks every rule as it goes; a body whose Content-Length
+// is past BodyMax is refused unread. The sha256 names the bundle, so one the panel has answers
+// 204 unread, without an Idempotency-Key. Nothing is written before every rule holds, and no
+// transaction is open while the body is read. A refused upload pauses the installation's next
+// ones of the bundle (uploadSlots).
 
 const (
 	uiBundleOp   = "put-addon-ui-bundle"
 	uiBundlePath = "/api/v1/addon/ui/bundle"
-	// uploadsAtOnce bounds the bundles the panel reads at once: each holds up to
-	// uibundle.UnpackedMax of files in memory until they are written. An installation reads
-	// one at a time.
-	uploadsAtOnce = 2
-	// uploadsLimit names that bound in a refusal (rate_limited's value): it is the panel's own,
-	// no budget of budgets.yaml.
+	// uploadsLimit names the bounds of uploadSlots in a refusal (rate_limited's value): they are
+	// the panel's own, no budget of budgets.yaml.
 	uploadsLimit = "ui_bundle_uploads"
-	// uploadRetry is when to come back after a refusal for a busy upload: one takes seconds.
-	uploadRetry = 5 * time.Second
 )
 
 // The values of bundle_invalid the panel gives itself (errors.yaml); uibundle gives the rest.
@@ -55,49 +50,37 @@ type UIBundleStore interface {
 	Save(ctx context.Context, iid string, b *uibundle.Bundle) error
 }
 
-// uploadSlots are the bundles the panel reads now, by installation. The panel is one process,
-// as the rate counters of §4.6 are.
-type uploadSlots struct {
-	mu   sync.Mutex
-	busy map[string]bool
-}
-
-// take holds a slot for an upload of iid until release; false: the panel reads uploadsAtOnce
-// bundles now, or one of iid's.
-func (u *uploadSlots) take(iid string) (release func(), ok bool) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if len(u.busy) >= uploadsAtOnce || u.busy[iid] {
-		return nil, false
-	}
-	if u.busy == nil {
-		u.busy = map[string]bool{}
-	}
-	u.busy[iid] = true
-	return func() {
-		u.mu.Lock()
-		defer u.mu.Unlock()
-		delete(u.busy, iid)
-	}, true
-}
-
 type addonUIBundleInput struct {
 	// body is the request's, which the handler reads itself once it has a slot.
 	body io.Reader
+	// size is the body's Content-Length, -1 for a body that declares none (chunked).
+	size int64
 	lang spec.Lang
 }
 
 func (in *addonUIBundleInput) Resolve(ctx huma.Context) []error {
-	in.body, in.lang = ctx.BodyReader(), addonLang(ctx)
+	in.body, in.size, in.lang = ctx.BodyReader(), declaredSize(ctx.Header("Content-Length")), addonLang(ctx)
 	return nil
+}
+
+// declaredSize is the size a Content-Length declares, -1 without one: the server has refused a
+// request whose Content-Length is no number before it reaches a handler.
+func declaredSize(contentLength string) int64 {
+	size, err := strconv.ParseInt(contentLength, 10, 64)
+	if err != nil {
+		return -1
+	}
+	return size
 }
 
 func (h *handlers) registerAddonUIBundle() {
 	op := huma.Operation{OperationID: uiBundleOp, Method: http.MethodPut, Path: uiBundlePath, Summary: "Загрузить бандл страниц",
 		Description: "Только на слушателе аддонов. Тело — tar (ustar или PAX) или tar в gzip до 16 МиБ, его sha256 равен `contributes.ui.bundle` " +
 			"манифеста запущенной сборки. Правила файла — в разделе «Бандл страниц» справочника очереди. Бандл с этим sha256 у панели уже есть — " +
-			"204, тело не разбирается; `Idempotency-Key` не нужен. Отказы: 413 `body_too_large`; 422 `bundle_invalid` с путём записи или правилом " +
-			"в `errors[0].value`, ничего не записано; 429 `rate_limited` с `Retry-After`, пока идёт другая загрузка этой установки или две загрузки панели.",
+			"204, тело не разбирается; `Idempotency-Key` не нужен. Отказы: 413 `body_too_large`, с `Content-Length` больше 16 МиБ — сразу, тело не читается; " +
+			"422 `bundle_invalid` с путём записи или правилом в `errors[0].value` (без значения — архив целиком, например битый или обрезанный), ничего не записано; " +
+			"429 `rate_limited` со значением `ui_bundle_uploads` и `Retry-After`, пока идёт другая загрузка этой установки или две загрузки панели, " +
+			"а после отказа в этом бандле (413, 422 или оборванное тело) — 30 секунд, за каждый следующий отказ подряд вдвое дольше, до 10 минут.",
 		Tags: []string{"addon"}, Security: []map[string][]string{{}}, DefaultStatus: http.StatusNoContent}
 	// The handler reads the body itself, as a stream, so huma documents none.
 	binary := &huma.MediaType{Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}
@@ -119,28 +102,43 @@ func (h *handlers) putAddonUIBundle(ctx context.Context, in *addonUIBundleInput)
 		return nil, errNoUIBundles
 	}
 	have, err := gate.UIBundles.Have(ctx, p.IID, p.UIBundle)
-	if err != nil {
+	switch {
+	case err != nil:
 		return nil, err
-	}
-	if have {
+	case have:
 		return &struct{}{}, nil
+	case in.size > uibundle.BodyMax:
+		// Refused unread, before a slot: the body declares it is past the bound.
+		gate.uploads.refuse(p.IID, p.UIBundle, h.d.Now())
+		return nil, v3auth.NewProblem(addonauth.CodeBodyTooLarge, in.lang)
 	}
-	release, ok := gate.uploads.take(p.IID)
-	if !ok {
-		return nil, uploadsBusy(in.lang)
+	release, wait := gate.uploads.take(p.IID, p.UIBundle, h.d.Now())
+	if release == nil {
+		return nil, uploadsRefused(wait, in.lang)
 	}
 	defer release()
-	b, err := uibundle.Read(in.body)
-	if err != nil {
-		return nil, h.bundleReadRefusal(err, in.lang)
-	}
-	if b.SHA256 != p.UIBundle {
-		return nil, bundleInvalid(bundleOtherSHA256, "the body is "+b.SHA256+", the manifest names "+p.UIBundle, in.lang)
+	b, refusal := h.readUIBundle(in, p.UIBundle)
+	if refusal != nil {
+		gate.uploads.refuse(p.IID, p.UIBundle, h.d.Now())
+		return nil, refusal
 	}
 	if err := gate.UIBundles.Save(ctx, p.IID, b); err != nil {
 		return nil, err
 	}
+	gate.uploads.forgive(p.IID)
 	return &struct{}{}, nil
+}
+
+// readUIBundle reads the body as the bundle want; the error refuses it.
+func (h *handlers) readUIBundle(in *addonUIBundleInput, want string) (*uibundle.Bundle, error) {
+	b, err := uibundle.Read(in.body)
+	if err != nil {
+		return nil, h.bundleReadRefusal(err, in.lang)
+	}
+	if b.SHA256 != want {
+		return nil, bundleInvalid(bundleOtherSHA256, "the body is "+b.SHA256+", the manifest names "+want, in.lang)
+	}
+	return b, nil
 }
 
 // bundleReadRefusal is the answer to what uibundle.Read refused the body with: 413 for a body
@@ -169,9 +167,10 @@ func bundleInvalid(value, reason string, lang spec.Lang) *v3auth.Problem {
 	return p
 }
 
-// uploadsBusy is 429 rate_limited with Retry-After for an upload that found no slot.
-func uploadsBusy(lang spec.Lang) error {
+// uploadsRefused is 429 rate_limited for an upload that found no slot, with Retry-After of
+// wait: for a busy one, or for the pause after a refused one.
+func uploadsRefused(wait time.Duration, lang spec.Lang) error {
 	p := v3auth.NewProblem(addonauth.CodeRateLimited, lang)
 	p.Errors = []*huma.ErrorDetail{{Message: string(addonauth.CodeRateLimited), Value: uploadsLimit}}
-	return huma.ErrorWithHeaders(p, http.Header{"Retry-After": {strconv.Itoa(int(uploadRetry / time.Second))}})
+	return huma.ErrorWithHeaders(p, http.Header{"Retry-After": {retryAfter(wait)}})
 }

@@ -12,8 +12,11 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/uibundle"
 
@@ -69,9 +72,10 @@ func bundleSum(b []byte) string {
 	return "sha256:" + hex.EncodeToString(s[:])
 }
 
-// upload puts body as the installation's bundle on the addon listener.
-func (w *v3World) upload(body io.Reader) addonAnswer {
-	return send(w.via(v3Peer, true), http.MethodPut, uiBundlePath, body, "Authorization", bearerAccess+w.token)
+// upload puts body as the installation's bundle on the addon listener; headers go in pairs of
+// name and value.
+func (w *v3World) upload(body io.Reader, headers ...string) addonAnswer {
+	return send(w.via(v3Peer, true), http.MethodPut, uiBundlePath, body, append([]string{"Authorization", bearerAccess + w.token}, headers...)...)
 }
 
 // manifestBundle is the bundle the manifest of the running build names; "" for none.
@@ -203,30 +207,60 @@ func TestAddonUIBundleOneUploadAtATime(t *testing.T) {
 	expect(t, "the first upload", <-first, http.StatusNoContent, "")
 }
 
-// The panel reads two bundles at once, and an installation's one: a slot given back is free.
-func TestUploadSlots(t *testing.T) {
-	var u uploadSlots
-	releaseA, ok := u.take("a")
-	if !ok {
-		t.Fatal("the first upload found no slot")
+// A body whose Content-Length is past 16 MiB is 413 body_too_large unread, whatever it holds:
+// this one breaks a rule at its first entry, which the same body sent as a stream is refused
+// for with 422. Nothing is written.
+func TestAddonUIBundleDeclaredPastTheBound(t *testing.T) {
+	w := newV3World(t)
+	body := make([]byte, uibundle.BodyMax+1)
+	copy(body, uiTar(t, uiEntry{name: "app.js", link: "/etc/passwd"}, uiPage))
+	w.manifestBundle(bundleSum(body))
+	expect(t, "a Content-Length past the bound", w.upload(bytes.NewReader(body), "Content-Length", strconv.Itoa(len(body))),
+		http.StatusRequestEntityTooLarge, "body_too_large")
+	if rows, files := w.stored(); rows != 0 || len(files) != 0 {
+		t.Fatalf("after the refusal: %d rows, files %v", rows, files)
 	}
-	if _, ok := u.take("a"); ok {
-		t.Fatal("a second upload of one installation took a slot")
+	w.clock.Add(int64(uploadPause / time.Second))
+	expect(t, "the body as a stream", w.upload(bytes.NewReader(body)), http.StatusUnprocessableEntity, "bundle_invalid")
+}
+
+// A refused upload makes the installation wait: its next upload of the bundle its manifest
+// names is 429 rate_limited with Retry-After until the pause ends, then read again, and the
+// pause after a second refusal in a row is twice as long. Another bundle, of a manifest
+// approved since, is read at once.
+func TestAddonUIBundleWaitsAfterARefusal(t *testing.T) {
+	w := newV3World(t)
+	bad := uiTar(t, uiPage, uiEntry{name: "app.js", link: "/etc/passwd"})
+	w.manifestBundle(bundleSum(bad))
+	expect(t, "the refusal", w.upload(bytes.NewReader(bad)), http.StatusUnprocessableEntity, "bundle_invalid")
+	waits := func(name string, pause time.Duration) {
+		t.Helper()
+		got := w.upload(bytes.NewReader(bad))
+		expect(t, name, got, http.StatusTooManyRequests, "rate_limited")
+		secs, err := strconv.Atoi(got.retryAfter)
+		if got.value != uploadsLimit || err != nil || secs <= int((pause-uploadPause)/time.Second) || secs > int(pause/time.Second) {
+			t.Errorf("%s: value %q, Retry-After %q, want within %v", name, got.value, got.retryAfter, pause)
+		}
 	}
-	releaseB, ok := u.take("b")
-	if !ok {
-		t.Fatal("another installation found no slot")
+	waits("a retry at once", uploadPause)
+	w.clock.Add(int64(uploadPause / time.Second))
+	expect(t, "a retry after the pause", w.upload(bytes.NewReader(bad)), http.StatusUnprocessableEntity, "bundle_invalid")
+	waits("a retry after a second refusal", 2*uploadPause)
+	good := uiTar(t, uiPage)
+	w.manifestBundle(bundleSum(good))
+	expect(t, "another bundle", w.upload(bytes.NewReader(good)), http.StatusNoContent, "")
+}
+
+// A body that breaks off is 400, no fault of the bundle, and nothing of it is written.
+func TestAddonUIBundleBodyBreaksOff(t *testing.T) {
+	w := newV3World(t)
+	body := uiTar(t, uiPage, uiEntry{name: "app.js", body: strings.Repeat("x", 4096)})
+	w.manifestBundle(bundleSum(body))
+	cut := io.MultiReader(bytes.NewReader(body[:len(body)/2]), iotest.ErrReader(errors.New("connection lost")))
+	expect(t, "a body cut", w.upload(cut), http.StatusBadRequest, "the body could not be read")
+	if rows, files := w.stored(); rows != 0 || len(files) != 0 {
+		t.Fatalf("after the body broke off: %d rows, files %v", rows, files)
 	}
-	if _, ok := u.take("c"); ok {
-		t.Fatal("a third upload at once took a slot")
-	}
-	releaseA()
-	releaseC, ok := u.take("c")
-	if !ok {
-		t.Fatal("no slot after one was given back")
-	}
-	releaseB()
-	releaseC()
 }
 
 // The upload is the addon listener's alone, whoever calls on the main one, and a build whose
