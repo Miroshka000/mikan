@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
@@ -251,6 +252,24 @@ func TestAddonUIBundleWaitsAfterARefusal(t *testing.T) {
 	expect(t, "another bundle", w.upload(bytes.NewReader(good)), http.StatusNoContent, "")
 }
 
+// In the pause every upload of the bundle is 429, one whose Content-Length is past 16 MiB too:
+// the pause comes before the size, so such an upload neither gets a 413 of its own nor makes
+// the pause longer, and the next upload after the first pause is read.
+func TestAddonUIBundleDeclaredPastTheBoundInThePause(t *testing.T) {
+	w := newV3World(t)
+	bad := uiTar(t, uiPage, uiEntry{name: "app.js", link: "/etc/passwd"})
+	w.manifestBundle(bundleSum(bad))
+	expect(t, "the refusal", w.upload(bytes.NewReader(bad)), http.StatusUnprocessableEntity, "bundle_invalid")
+	over := make([]byte, uibundle.BodyMax+1)
+	got := w.upload(bytes.NewReader(over), "Content-Length", strconv.Itoa(len(over)))
+	expect(t, "a Content-Length past the bound in the pause", got, http.StatusTooManyRequests, "rate_limited")
+	if got.value != uploadsLimit || got.retryAfter == "" {
+		t.Errorf("a Content-Length past the bound in the pause: value %q, Retry-After %q", got.value, got.retryAfter)
+	}
+	w.clock.Add(int64(uploadPause / time.Second))
+	expect(t, "a retry after the first pause", w.upload(bytes.NewReader(bad)), http.StatusUnprocessableEntity, "bundle_invalid")
+}
+
 // A body that breaks off is 400, no fault of the bundle, and nothing of it is written.
 func TestAddonUIBundleBodyBreaksOff(t *testing.T) {
 	w := newV3World(t)
@@ -260,6 +279,63 @@ func TestAddonUIBundleBodyBreaksOff(t *testing.T) {
 	expect(t, "a body cut", w.upload(cut), http.StatusBadRequest, "the body could not be read")
 	if rows, files := w.stored(); rows != 0 || len(files) != 0 {
 		t.Fatalf("after the body broke off: %d rows, files %v", rows, files)
+	}
+}
+
+// cancelAtEOF is a body that cancels its request's context once it is read to its end, as
+// net/http does when the client hangs up after its last byte: the server's read in the
+// background meets the end of the connection then.
+type cancelAtEOF struct {
+	body   io.Reader
+	cancel context.CancelFunc
+}
+
+func (c *cancelAtEOF) Read(p []byte) (int, error) {
+	n, err := c.body.Read(p)
+	if errors.Is(err, io.EOF) {
+		c.cancel()
+	}
+	return n, err
+}
+
+// A body read whole whose client hangs up before the answer is kept all the same: it broke no
+// rule, and a save cut there would leave its files written without an index, for the next
+// upload to read and write them all again with no refusal to pause it. That one is 204 unread.
+func TestAddonUIBundleClientGoneAfterTheBody(t *testing.T) {
+	w := newV3World(t)
+	body := uiGzip(t, uiTar(t, uiPage, uiEntry{name: "assets/app.js", body: "app()"}))
+	w.manifestBundle(bundleSum(body))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPut, uiBundlePath, &cancelAtEOF{body: bytes.NewReader(body), cancel: cancel})
+	r.Header.Set("Authorization", bearerAccess+w.token)
+	rec := httptest.NewRecorder()
+	w.via(v3Peer, true).ServeHTTP(rec, r)
+	have, err := v3store.NewUIBundles(w.st, w.uiDir, w.now).Have(context.Background(), v3IID, bundleSum(body))
+	if rec.Code != http.StatusNoContent || err != nil || !have {
+		t.Fatalf("a bundle read whole, its client gone: %d, have %t, %v", rec.Code, have, err)
+	}
+	expect(t, "the next upload, unread", w.upload(strings.NewReader("no tar at all")), http.StatusNoContent, "")
+}
+
+// A bundle the panel fails to keep is 500, and its installation waits as after a refusal: an
+// addon that uploaded again at once would have the panel read and write the same bytes on end.
+// Its next upload of the bundle is 429 rate_limited with Retry-After.
+func TestAddonUIBundleSaveFailurePauses(t *testing.T) {
+	w := newV3World(t)
+	body := uiTar(t, uiPage)
+	w.manifestBundle(bundleSum(body))
+	// A file where the folder of the bundles goes: no file of a bundle can be written.
+	if err := os.WriteFile(w.uiDir, []byte("not a folder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.upload(bytes.NewReader(body)); got.status != http.StatusInternalServerError {
+		t.Fatalf("a bundle not kept: %d %s", got.status, got.body)
+	}
+	got := w.upload(bytes.NewReader(body))
+	expect(t, "the next upload", got, http.StatusTooManyRequests, "rate_limited")
+	if got.value != uploadsLimit || got.retryAfter == "" {
+		t.Errorf("the next upload: value %q, Retry-After %q", got.value, got.retryAfter)
 	}
 }
 
