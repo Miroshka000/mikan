@@ -89,8 +89,10 @@
 // Grants.AfterCommit), never inside it, and HostTable stays the host's to change. The
 // handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
 // the installation anew under the lock, makes an update's slot next current when the host
-// runs its build and an installing one running. v3store.PickIID gives a new installation its
-// iid (§2.2) among those no installation and no addon of v1 or v2 holds.
+// runs its build and an installing one running. The bot token needs no handshake and goes by
+// the slot the handshake of its epoch would take (Install.HandshakeGrant). v3store.PickIID
+// gives a new installation its iid (§2.2) among those no installation and no addon of v1 or v2
+// holds.
 //
 // # The addon listener
 //

@@ -103,7 +103,9 @@ type Install struct {
 	CredentialEpoch int64
 	// Grant is the grant of the build the host runs: the slot approved for RunningDigest,
 	// current first. With neither it is current, or next without a current, and its digest
-	// refuses the build (grant_digest). nil when the installation has no grant.
+	// refuses the build (grant_digest). nil when the installation has no grant. The requests
+	// with a mat_ go by it; the handshake and the bot token go by HandshakeGrant, next for an
+	// update of the very image from the epoch after its approval.
 	Grant *GrantRecord
 	// Next is the slot next: the grant of an update's build the host has not started yet, nil
 	// without one. Once the host runs that build, Grant is Next.

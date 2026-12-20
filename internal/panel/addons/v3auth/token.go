@@ -58,8 +58,11 @@ type TokenService interface {
 	// grant_digest), the installation neither stopped nor removed (401 unauthorized). The
 	// token holds no rights: they come from the grant read now (T5).
 	Authenticate(ctx context.Context, token string, peer netip.Addr) (Principal, error)
-	// AuthenticateBot checks the holder's <n>:mbt_ the same way, against the host's state,
-	// and wants bot:holder in the grant (step 7 serves the proxy behind it).
+	// AuthenticateBot checks the holder's <n>:mbt_ the same way, against the host's state, by
+	// the grant of the build of its epoch, the slot the handshake of that epoch takes
+	// (Install.HandshakeGrant): an update of the very image that runs acts by its own grant from
+	// the epoch the host starts it in, before any handshake. It wants bot:holder in that grant
+	// (step 7 serves the proxy behind it).
 	AuthenticateBot(ctx context.Context, token string, peer netip.Addr) (Principal, error)
 	// Interaction checks an itx_ of p's installation: 403 interaction_required when
 	// unknown, interaction_expired when past its time. Issuing them is step 7's.

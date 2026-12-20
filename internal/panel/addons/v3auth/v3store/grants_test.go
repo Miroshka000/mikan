@@ -293,6 +293,39 @@ func TestUpdateOfTheSameImageTakesOver(t *testing.T) {
 	}
 }
 
+// The bot token needs no handshake, so it goes by the grant the handshake of its epoch takes
+// (§5.1, §11.5): an update of the very image is the process before until the host starts the
+// image anew, and that epoch's token keeps current; the token of the epoch after acts by the
+// update's grant at once, refused when the update asks for no bot:holder or its build is revoked.
+func TestBotTokenGoesByTheBuildOfItsEpoch(t *testing.T) {
+	updated := func(t *testing.T, update addonauth.Grant) *grantWorld {
+		t.Helper()
+		w := newGrantWorld(t)
+		w.approve(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0")), holderGrant())
+		w.approve(v3auth.SlotNext, worldBuild, addManifest(t, w.st, worldRef, "1.4.1"), update)
+		return w
+	}
+	t.Run("the update asks for no bot:holder", func(t *testing.T) {
+		w := updated(t, readAll())
+		if p, err := w.authenticateBot(1); err != nil || p.GrantRev != 2 {
+			t.Fatalf("the process before: %+v, %v", p, err)
+		}
+		w.run(2, worldBuild)
+		_, err := w.authenticateBot(2)
+		v3authtest.WantRefusal(t, err, http.StatusForbidden, addonauth.CodeScopeDenied)
+	})
+	t.Run("the update's build is revoked", func(t *testing.T) {
+		w := updated(t, holderGrant())
+		w.judge(verdictOn(v3auth.SuspendRevoked, "1.4.1"))
+		if _, err := w.authenticateBot(1); err != nil {
+			t.Fatalf("the process before: %v", err)
+		}
+		w.run(2, worldBuild)
+		_, err := w.authenticateBot(2)
+		v3authtest.WantSuspended(t, err, v3auth.SuspendRevoked)
+	})
+}
+
 // A grant approved in developer mode ends with the mode (§2.8): from dev_until on the
 // token and the handshake are refused as suspended for dev_mode, before the panel writes it.
 func TestDevUntilEndsTheGrant(t *testing.T) {

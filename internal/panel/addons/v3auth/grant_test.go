@@ -354,10 +354,10 @@ func TestRaised(t *testing.T) {
 	}
 }
 
-// The handshake goes by the slot the build that runs takes: next when it is that build's, an
-// update of the very image that runs once the host started the image in an epoch past the one
-// it was approved in (the process before renews its token by current); the requests go by
-// current until then.
+// The handshake and the bot token go by the slot the build that runs takes: next when it is that
+// build's, an update of the very image that runs once the host started the image in an epoch
+// past the one it was approved in (the process before renews its token by current); the
+// requests with a mat_ go by current until then.
 func TestHandshakeGrant(t *testing.T) {
 	cur, next := grantOf(), grantOf()
 	next.Slot, next.ApprovedEpoch = v3auth.SlotNext, 7
