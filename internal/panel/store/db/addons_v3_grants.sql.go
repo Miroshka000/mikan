@@ -107,6 +107,48 @@ func (q *Queries) DeleteAddonInstallData(ctx context.Context, iid string) error 
 	return err
 }
 
+const getAddonManifestBuilds = `-- name: GetAddonManifestBuilds :many
+SELECT sha256, ref, version, publisher_fp FROM addon_manifests WHERE sha256 = ANY($1::TEXT[])
+`
+
+type GetAddonManifestBuildsRow struct {
+	Sha256      string
+	Ref         string
+	Version     string
+	PublisherFp string
+}
+
+// The ref, version and key of each of manifests: what a verdict of the trust scanner holds for
+// besides the build it judged, its version for revoked and outdated and its key for key_revoked
+// (§2.7), which an approval of another build is checked against (v3store.Grants.Approve).
+func (q *Queries) GetAddonManifestBuilds(ctx context.Context, manifests []string) ([]GetAddonManifestBuildsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAddonManifestBuilds, pq.Array(manifests))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetAddonManifestBuildsRow{}
+	for rows.Next() {
+		var i GetAddonManifestBuildsRow
+		if err := rows.Scan(
+			&i.Sha256,
+			&i.Ref,
+			&i.Version,
+			&i.PublisherFp,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAddonManifestVersion = `-- name: GetAddonManifestVersion :one
 SELECT version FROM addon_manifests WHERE sha256 = $1
 `

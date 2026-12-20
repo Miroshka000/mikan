@@ -564,6 +564,53 @@ func TestApproveRefusals(t *testing.T) {
 	}
 }
 
+// A verdict of the trust scanner holds for the build it judged in either slot (§2.7, §4.9), and
+// an approval writes its slot whole and active: approved again, in its own slot or as the update
+// of the build in force, the build would lift the verdict. So would another build the verdict
+// holds for as well: one of its version for revoked and outdated, which are the version's, and
+// one its key signed for key_revoked. An update to a build no verdict holds for goes to next.
+func TestApproveRefusesWhatAVerdictHoldsFor(t *testing.T) {
+	for _, reason := range []v3auth.SuspendReason{v3auth.SuspendRevoked, v3auth.SuspendOutdated, v3auth.SuspendKeyRevoked} {
+		t.Run("the update, "+string(reason), func(t *testing.T) {
+			w := newGrantWorld(t)
+			update := addManifestOf(t, w.st, worldRef, "1.5.0", otherFP)
+			if err := w.tryApprove(v3auth.SlotNext, "sha256:next", update, otherFP); err != nil {
+				t.Fatal(err)
+			}
+			verdict := v3auth.Verdict{Reason: reason, Manifests: []string{update}}
+			held, safe := addManifest(t, w.st, worldRef, "1.5.0"), addManifestOf(t, w.st, worldRef, "1.5.1", otherFP)
+			if reason == v3auth.SuspendKeyRevoked {
+				verdict = v3auth.Verdict{Reason: reason, Keys: []string{otherFP}}
+				held, safe = addManifestOf(t, w.st, worldRef, "1.6.0", otherFP), addManifest(t, w.st, worldRef, "1.5.0")
+			}
+			w.judge(verdict)
+			wantSuspendedError(t, w.tryApprove(v3auth.SlotNext, "sha256:next", update, otherFP), reason)
+			wantSuspendedError(t, w.tryApprove(v3auth.SlotNext, "sha256:held", held, otherFP), reason)
+			if g := w.slots()[v3auth.SlotNext]; g.State != "suspended" || g.SuspendReason != string(reason) {
+				t.Fatalf("the update after the refusals: %+v", g)
+			}
+			if err := w.tryApprove(v3auth.SlotNext, "sha256:safe", safe, otherFP); err != nil {
+				t.Fatalf("an update no verdict holds for: %v", err)
+			}
+			if g := w.slots()[v3auth.SlotNext]; g.State != "active" || g.Digest != "sha256:safe" {
+				t.Fatalf("the update no verdict holds for: %+v", g)
+			}
+		})
+	}
+	for _, reason := range []v3auth.SuspendReason{v3auth.SuspendRevoked, v3auth.SuspendOutdated} {
+		t.Run("the build in force, "+string(reason), func(t *testing.T) {
+			w := newGrantWorld(t)
+			w.judge(verdictOn(reason, "1.4.0"))
+			wantSuspendedError(t, w.tryApprove(v3auth.SlotNext, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0"))), reason)
+			resigned := addManifestOf(t, w.st, worldRef, "1.4.0", otherFP)
+			wantSuspendedError(t, w.tryApprove(v3auth.SlotNext, "sha256:resigned", resigned, otherFP), reason)
+			if slots := w.slots(); len(slots) != 1 {
+				t.Fatalf("slots after the refusals: %+v", slots)
+			}
+		})
+	}
+}
+
 // A new approval in developer mode brings back a grant the end of the mode suspended (§2.8):
 // the installation installs, and the host starts the build anew.
 func TestApproveLiftsDevMode(t *testing.T) {

@@ -133,10 +133,7 @@ func TestVerdictOfTheUpdateAlone(t *testing.T) {
 // suspends in turn.
 func TestVerdictOfAKey(t *testing.T) {
 	w := newGrantWorld(t)
-	body := []byte(`{"manifest": 3, "ref": "acme/subs", "version": "1.5.0", "key": "other"}`)
-	other := sha256Hex(body)
-	exec(t, w.st, `INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at) VALUES ($1, $2, $3, $4, '1.5.0', $5, 1)`,
-		other, body, make([]byte, 64), worldRef, otherFP)
+	other := addManifestOf(t, w.st, worldRef, "1.5.0", otherFP)
 	if err := w.tx(func(q *db.Queries) error {
 		_, err := w.grants.Approve(context.Background(), q, v3auth.Approval{IID: worldIID, Slot: v3auth.SlotNext, ChainFPs: []string{otherFP},
 			Grant: v3auth.GrantRecord{Digest: "sha256:next", ManifestSHA256: other, ConsentSHA256: strings.Repeat("c", 64)}})
@@ -328,10 +325,7 @@ func TestChangeOfAStaleGrantIsRefused(t *testing.T) {
 // unsigned addon has no key, as its manifests have none.
 func TestApproveTakesTheKeysOwnManifest(t *testing.T) {
 	w := newGrantWorld(t)
-	body := []byte(`{"manifest": 3, "ref": "acme/subs", "version": "1.5.0", "key": "other"}`)
-	other := sha256Hex(body)
-	exec(t, w.st, `INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at) VALUES ($1, $2, $3, $4, '1.5.0', $5, 1)`,
-		other, body, make([]byte, 64), worldRef, otherFP)
+	other := addManifestOf(t, w.st, worldRef, "1.5.0", otherFP)
 	approve := func(iid string, slot v3auth.GrantSlot, manifest string, chain []string) error {
 		return w.tx(func(q *db.Queries) error {
 			_, err := w.grants.Approve(context.Background(), q, v3auth.Approval{IID: iid, Slot: slot, ChainFPs: chain,
