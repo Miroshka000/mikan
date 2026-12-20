@@ -47,7 +47,9 @@ func NewGrants(hooks v3auth.Hooks, host HostState, now func() time.Time) *Grants
 // anew. An installation the admin stopped, or the host in crashloop, stays as it is: Start runs
 // the approved build. It is refused with a SuspendedError when the reason holds a new approval
 // of the build back: an update under a revoked key, or the version revoked or outdated approved
-// again (an update to a safe version goes to next).
+// again (an update to a safe version goes to next). That the version approved into next is safe
+// (revoked[], min_safe_version) the caller checks by Р34 (Ч11): Approve goes by the reasons its
+// slots are suspended for alone.
 func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) (v3auth.Approved, error) {
 	if err := a.Check(); err != nil {
 		return v3auth.Approved{}, err
