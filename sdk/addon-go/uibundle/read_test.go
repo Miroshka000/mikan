@@ -195,7 +195,8 @@ func TestReadRefusesAnEntryOfTwoNames(t *testing.T) {
 // linkpath or the header's field (bsdtar unpacks a file of one as a hard link to the target
 // and writes the file's data there), on a PAX record of no value (archive/tar keeps the
 // header's field, Python's tarfile and bsdtar take an empty one or 0), on a PAX size of more
-// than decimal digits (archive/tar reads +6 as 6, bsdtar as 0), on PAX records not written
+// than decimal digits (archive/tar reads +6 as 6, bsdtar as 0) or with a zero before them
+// (Python's tarfile reads one of more than 4300 digits as 0), on PAX records not written
 // as POSIX has them (archive/tar takes "+16 path=app.js" as the path, the others drop the
 // record), on a PAX key after more blanks than the one after the length (GNU tar skips them
 // and reads " path" as path, the others take the key as it is), on a key past paxKeyMax
@@ -234,6 +235,10 @@ func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 	bundle := func(parts ...[]byte) []byte {
 		return joined(append([][]byte{rawEntry(Entry, page.body)}, parts...)...)
 	}
+	// longSize has notes.txt whose PAX size is 1024 after 4400 zeros, its data the entry of a
+	// benign app.js: Python's tarfile reads that size as 0 and unpacks the app.js.
+	longSize := bundle(app, paxHeader("notes.txt", "size", strings.Repeat("0", 4400)+"1024"),
+		sealed(rawHeader("notes.txt", tar.TypeReg, 2*blockSize, false)), rawEntry("app.js", "benign()"))
 	for name, c := range map[string]struct {
 		body []byte
 		want string
@@ -244,6 +249,8 @@ func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 		"an empty PAX size":              {bundle(rawEntry(x, evil, "size", ""), app), x},
 		"an empty PAX mtime":             {bundle(rawEntry(x, evil, "mtime", "")), x},
 		"a PAX size of +N":               {bundle(rawEntry(x, evil, "size", "+"+strconv.Itoa(len(evil)))), x},
+		"a PAX size of 0N":               {bundle(rawEntry(x, evil, "size", "0"+strconv.Itoa(len(evil)))), x},
+		"a PAX size of 4404 digits":      {longSize, "notes.txt"},
 		"a record's length of +N":        {bundle(paxData(x, []byte("+16 path=app.js\n")), rawEntry(x, evil)), "app.js"},
 		"a PAX key twice":                {bundle(paxData(x, paxRecords("path", x, "path", x)), rawEntry(x, evil)), x},
 		"a key after two blanks":         {bundle(paxData(x, []byte("16  path=app.js\n")), rawEntry(x, evil)), x},
@@ -269,13 +276,13 @@ func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 			}
 		})
 	}
-	// A size of decimal digits after a zero, which every reader reads alike, the times GNU
-	// tar writes in PAX, a key of paxKeyMax bytes, records that fill their block, a size of
-	// digits after a space and one in base-256, which holds no digits however its bytes fall,
-	// and numbers in base-256 after 0x80 or 0xff, as GNU tar writes them, are taken.
+	// A PAX size of 0 alone, the times GNU tar writes in PAX, a key of paxKeyMax bytes,
+	// records that fill their block, a size of digits after a space and one in base-256,
+	// which holds no digits however its bytes fall, and numbers in base-256 after 0x80 or
+	// 0xff, as GNU tar writes them, are taken.
 	base256 := sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), sizeField, "\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x30"))
 	for name, body := range map[string][]byte{
-		"a PAX size of 0N":                bundle(rawEntry("app.js", evil, "size", "0"+strconv.Itoa(len(evil)))),
+		"a PAX size of 0":                 bundle(rawEntry("empty.js", "", "size", "0")),
 		"PAX times":                       joined(rawEntry(Entry, page.body, "mtime", "1765000000.123456789", "atime", "1765000001.5", "ctime", "1765000002")),
 		"a key of paxKeyMax bytes":        bundle(rawEntry("app.js", evil, strings.Repeat("k", paxKeyMax), "1")),
 		"records that fill a block":       bundle(rawEntry("app.js", evil, "k", strings.Repeat("v", blockSize-len("512 k=\n")))),
@@ -283,6 +290,91 @@ func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 		"a size in base-256 of 0x30":      bundle(append(base256, padded([]byte(strings.Repeat("x", 0x30)))...)),
 		"a uid in base-256 after 0x80":    bundle(appWith(uidField, "\x80\x00\x00\x00\x00\x00\x03\xe8")),
 		"an mtime in base-256 after 0xff": bundle(appWith(mtimeField, "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe")),
+	} {
+		t.Run(name, func(t *testing.T) { taken(t, body) })
+	}
+}
+
+// The first header block is the first bytes of the tar stream, in which bsdtar and Python's
+// tarfile look for a compressed or uuencoded stream before tar and unpack the archive one
+// hides. A name field of uuencoded lines, a bzip2 block or an lzma header, with a byte after
+// its NULs, with no name or a space, a link name field of more than NULs, and a mode of NULs
+// after a short name, where Python's lzma reads on from the empty stream the name makes,
+// refuse the bundle by the entry the header describes, in a plain tar and in gzip. The names
+// GNU tar, Python's tarfile and git give a PAX header, a name field of 100 bytes and device
+// numbers of NULs alone are taken.
+func TestReadRefusesAnotherFormatAtTheStart(t *testing.T) {
+	records := paxRecords("mtime", "0")
+	data := padded(bytes.Clone(records))
+	pax := func(name string) []byte { return rawHeader(name, tar.TypeXHeader, int64(len(records)), false) }
+	archive := func(header []byte) []byte { return joined(sealed(header), data, rawEntry(Entry, page.body)) }
+	for name, header := range map[string][]byte{
+		"uuencoded lines":       pax("begin 644 a\nM'XL(\n`\nend\n"),
+		"a bzip2 block":         pax("BZh91AY&SY"),
+		"an lzma header":        pax("]\x00\x00\x01\x00"),
+		"a byte after its NULs": pax("PaxHeaders/index.html\x00x"),
+		"no name":               pax(""),
+		"a space":               pax("Pax Headers/index.html"),
+		"a link name":           with(pax("PaxHeaders/index.html"), linknameField, "\nbegin 644 a\n"),
+		"a mode of NULs":        with(pax("0"), modeField, strings.Repeat("\x00", 8)),
+	} {
+		for format, body := range map[string][]byte{"tar": archive(header), "tar in gzip": gzipped(t, archive(header))} {
+			t.Run(name+", "+format, func(t *testing.T) {
+				if e := refusal(t, body); e.Value != Entry {
+					t.Errorf("value %q (%s), want %q", e.Value, e.Reason, Entry)
+				}
+			})
+		}
+	}
+	for name, header := range map[string][]byte{
+		"GNU tar's":              pax("./PaxHeaders/index.html"),
+		"Python's":               pax("././@PaxHeader"),
+		"git's":                  pax("dbb41f0e1f6cf09eb4859159a15fa5553db6fb12.paxheader"),
+		"a name of 100 bytes":    pax(strings.Repeat("a", nameFieldEnd)),
+		"device numbers of NULs": with(pax("./PaxHeaders/index.html"), devmajorField, strings.Repeat("\x00", 16)),
+	} {
+		t.Run(name, func(t *testing.T) { taken(t, archive(header)) })
+	}
+}
+
+// Each number of a header is octal digits between spaces and NULs, as writers put one, or
+// base-256. A byte after the NUL that ends the digits, which archive/tar skips, a NUL before
+// them, where Python's tarfile and bsdtar read 0, and a field of no digits refuse the bundle
+// by the entry: libarchive's tar bidder takes a first block with such a field for no tar, and
+// bsdtar unpacks a zip found in the archive instead. Device numbers of NULs alone, as GNU tar
+// and Python's tarfile leave them for a file, digits after spaces and a mode in base-256 are
+// taken.
+func TestReadRefusesNumbersWritersDoNotWrite(t *testing.T) {
+	const evil = "evil()"
+	// first is a bundle whose first entry, app.js, has value at field of its header, the
+	// entry and the parts rest after it.
+	first := func(field int, value string, rest ...[]byte) []byte {
+		h := sealed(with(rawHeader("app.js", tar.TypeReg, int64(len(evil)), false), field, value))
+		return joined(append([][]byte{h, padded([]byte(evil)), rawEntry(Entry, page.body)}, rest...)...)
+	}
+	benign := storedZip(t, Entry, "<p>benign</p>")
+	for name, body := range map[string][]byte{
+		"a byte after a mode's NUL":     first(modeField, "000644\x00X"),
+		"a byte after a uid's NUL":      first(uidField, "000000\x00X"),
+		"a byte after a gid's NUL":      first(gidField, "000000\x00X"),
+		"a byte after an mtime's NUL":   first(mtimeField, "0000000000\x00X"),
+		"a byte after a devmajor's NUL": first(devmajorField, "000000\x00X"),
+		"a byte after a devminor's NUL": first(devminorField, "000000\x00X"),
+		"a NUL before a mode's digits":  first(modeField, "\x00000644\x00"),
+		"a mode of NULs":                first(modeField, strings.Repeat("\x00", 8)),
+		"a mode of spaces":              first(modeField, strings.Repeat(" ", 8)),
+		"a zip after a mode of junk":    first(modeField, "000644\x00X", rawEntry("z.txt", string(benign))),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if e := refusal(t, body); e.Value != "app.js" {
+				t.Errorf("value %q (%s), want app.js", e.Value, e.Reason)
+			}
+		})
+	}
+	for name, body := range map[string][]byte{
+		"device numbers of NULs": first(devmajorField, strings.Repeat("\x00", 16)),
+		"digits after spaces":    first(modeField, "  000644"),
+		"a mode in base-256":     first(modeField, "\x80\x00\x00\x00\x00\x00\x01\xa4"),
 	} {
 		t.Run(name, func(t *testing.T) { taken(t, body) })
 	}

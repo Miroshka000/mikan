@@ -2,9 +2,11 @@ package uibundle
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"fmt"
+	"io"
 	"strconv"
 	"testing"
 )
@@ -71,6 +73,25 @@ func gzipped(t testing.TB, b []byte) []byte {
 	return out.Bytes()
 }
 
+// storedZip is a zip of one file, stored: its bytes stand in a tar as they are, where a zip
+// reader that looks for a zip's end anywhere in a file finds them.
+func storedZip(t testing.TB, name, body string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	f, err := w.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(f, body); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
 // The raw blocks below make what archive/tar refuses to write: a PAX record that renames
 // the next entry, the GNU sparse forms, a global header, headers other writers make.
 
@@ -92,12 +113,9 @@ func rawHeader(name string, typ byte, size int64, gnu bool) []byte {
 	return b
 }
 
-// Where a ustar header holds the link name, in 100 bytes, and the file's owner, in 32: fields
-// a test fills as another writer would.
-const (
-	linknameField = 157
-	unameField    = 265
-)
+// unameField is where a ustar header holds the file's owner, in 32 bytes: a field a test
+// fills as another writer would.
+const unameField = 265
 
 // with is header b with value written at offset at: a field another writer fills otherwise.
 func with(b []byte, at int, value string) []byte {

@@ -17,6 +17,8 @@ func FuzzRead(f *testing.F) {
 	flagged, flaggedTail := gzipped(f, plain), gzipped(f, plain[700:])
 	flagged[gzipFlagsAt] |= 0x20
 	flaggedTail[gzipFlagsAt] |= 0x40
+	mtime := paxRecords("mtime", "0")
+	uuencoded := append(sealed(rawHeader("begin 644 a\nM'XL(\n`\nend\n", tar.TypeXHeader, int64(len(mtime)), false)), padded(mtime)...)
 	for _, seed := range [][]byte{
 		plain,
 		gzipped(f, plain),
@@ -39,8 +41,12 @@ func FuzzRead(f *testing.F) {
 		joined(rawEntry(Entry, page.body), paxPadded("x.js", paxRecords("path", "x.js"), string(paxRecords("path", "app.js"))), rawEntry("x.js", "x")),
 		joined(rawEntry(Entry, page.body), sealedAs(rawHeader("app.js", tar.TypeReg, 0, false), "%06o\x00x")),
 		joined(rawEntry(Entry, page.body), sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), uidField, "\x81\x00\x00\x00\x00\x00\x00\x00"))),
+		joined(uuencoded, rawEntry(Entry, page.body)),
+		joined(sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), modeField, "000644\x00X")), rawEntry(Entry, page.body)),
+		joined(sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), linknameField, "\nbegin 644 a\n")), rawEntry(Entry, page.body)),
 		flagged,
 		append(gzipped(f, plain[:700]), flaggedTail...),
+		joined(rawEntry(Entry, page.body), rawEntry("app.js", "x", "size", "01")),
 	} {
 		f.Add(seed)
 	}

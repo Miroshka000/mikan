@@ -12,12 +12,17 @@
 //
 //   - header blocks of ustar or PAX alone, by their magic: no GNU tar's own format, GNU long
 //     name or link name, star's format or a tar older than ustar, nor its old type '\0' of a
-//     file; no NUL before the digits of a header's size or checksum, octal digits, spaces
-//     and NULs alone in its checksum field, and a number in base-256 that begins with 0x80
-//     or 0xff, as GNU tar writes it; at most one PAX header before an entry, its records as
-//     POSIX writes them (each key once, each length in decimal digits alone) and zeros after
-//     them to the end of their block, none of them empty, each key of at most 500 bytes and
-//     with no space or tab at its start, its size record in decimal digits alone and its
+//     file;
+//   - each field of a header as writers fill it: a name field of ASCII letters, digits and
+//     "._-/@" up to NULs alone and a link name field of NULs alone, as the first header is
+//     the first bytes of the archive, in which bsdtar and Python's tarfile look for a
+//     compressed or uuencoded stream before tar; each number (mode, uid, gid, size, mtime,
+//     checksum, the device numbers unless NULs alone) octal digits between spaces and NULs,
+//     or base-256 after 0x80 or 0xff as GNU tar writes it, the checksum in octal alone;
+//   - at most one PAX header before an entry, its records as POSIX writes them (each key
+//     once, each length in decimal digits alone) and zeros after them to the end of their
+//     block, none of them empty, each key of at most 500 bytes and with no space or tab at
+//     its start, its size record in decimal digits alone without a zero before them and its
 //     path record, if any, the entry's name;
 //   - only regular files and directories, neither with a link name: no link, device, FIFO,
 //     sparse file or PAX record of a sparse file (GNU.sparse.*, SCHILY.realsize,

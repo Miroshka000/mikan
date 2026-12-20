@@ -8,7 +8,9 @@ import (
 
 const (
 	// paxSize is the PAX record of an entry's size, which every reader reads alike only in
-	// decimalDigits.
+	// decimalDigits without a zero before them, as writers write it: Python's tarfile reads a
+	// number of more than 4300 digits as 0, zeros before them counted, bsdtar drops the file
+	// of one of more than 64 bytes, and archive/tar reads no size past 19 digits.
 	paxSize       = "size"
 	decimalDigits = "0123456789"
 	// paxKeyBlanks are what GNU tar skips after a record's length besides the space POSIX
@@ -50,6 +52,8 @@ func paxRecordFault(key, value string) string {
 		return fmt.Sprintf("its PAX record %q has no value: archive/tar keeps the header's field then, Python's tarfile and bsdtar take none", key)
 	case key == paxSize && strings.Trim(value, decimalDigits) != "":
 		return "its PAX record size holds more than decimal digits: archive/tar reads +44 as 44, bsdtar as 0"
+	case key == paxSize && len(value) > 1 && value[0] == '0':
+		return "its PAX record size has a zero before its digits: Python's tarfile reads a size of more than 4300 digits as 0 and bsdtar drops the file of one of more than 64 bytes, zeros counted"
 	}
 	return ""
 }
