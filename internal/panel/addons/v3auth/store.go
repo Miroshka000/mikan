@@ -142,9 +142,12 @@ type GrantRecord struct {
 	// UIBundle is the sha256:… of the bundle of the manifest's pages, "" without one (§8.6).
 	UIBundle   string
 	ApprovedBy int64
-	// ApprovedEpoch is the epoch the host ran the installation in when the slot was approved, 0
-	// when it ran none: an update of the very image that runs takes over in a later one alone
-	// (Install.RunsNext).
+	// ApprovedEpoch is the epoch the host ran the installation in when the slot was approved:
+	// the later of the one the panel's memory of the host holds and the epoch of the last
+	// handshake, which the database keeps (addon_installs.epoch). A restart of the panel empties
+	// its memory until the host reports again, and an approval meanwhile is of that epoch rather
+	// than of none; 0 when the installation ran in none. An update of the very image that runs
+	// takes over in a later one alone (Install.RunsNext).
 	ApprovedEpoch int64
 	// DevUntil is the end of the owner's developer mode the grant was approved in (§2.8):
 	// the installation acts in developer mode until then. Zero when approved outside of it.

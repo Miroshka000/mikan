@@ -46,6 +46,9 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- keeps its row, the key and its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to
 -- take back; then the sweep deletes them. publisher_fp has the manifests' one form of a
 -- fingerprint, of protocol 1 and 2 as well: step 10 writes a key of v2 in it, never its hex.
+-- epoch is the last epoch the panel saw the host run the installation in, by a handshake, and
+-- never goes back: the panel holds the host's state in memory alone, so an approval made after a
+-- restart, before the host reports again, is of this epoch (approved_epoch).
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -95,9 +98,10 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- denied_optional, inactive and events are what the handshake tells of the grant (§12.2);
 -- ui_bundle is the sha256 the manifest names for the bundle of its pages. dev_until ends a
 -- grant approved in the owner's developer mode (§2.8). approved_epoch is the epoch the host ran
--- the installation in at the approval, 0 for none: an update of the very image that runs takes
--- over at a handshake of a later epoch alone, never at the token's renewal of the process
--- before it (§11.5).
+-- the installation in at the approval, the later of the panel's memory of the host and
+-- addon_installs.epoch, 0 for none: an update of the very image that runs takes over at a
+-- handshake of a later epoch alone, never at the token's renewal of the process before it, a
+-- process the host reports again after a restart of the panel included (§11.5).
 CREATE TABLE addon_grants_v3 (
   iid                  TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   slot                 TEXT    NOT NULL CHECK (slot IN ('current', 'next')),

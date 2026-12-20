@@ -47,6 +47,24 @@ func (q *Queries) AddonManifestsSignedBy(ctx context.Context, arg AddonManifests
 	return items, nil
 }
 
+const bumpAddonInstallEpoch = `-- name: BumpAddonInstallEpoch :exec
+UPDATE addon_installs SET epoch = $1 WHERE iid = $2 AND epoch < $1
+`
+
+type BumpAddonInstallEpochParams struct {
+	Epoch int64
+	Iid   string
+}
+
+// The last epoch the panel saw the host run the installation in: the panel holds the host's
+// state in memory alone, and an approval made after a restart, before the host reports again,
+// goes by this one (PutAddonGrantSlot). It never goes back, and the epoch it holds already, as at
+// every renewal of a token, writes nothing.
+func (q *Queries) BumpAddonInstallEpoch(ctx context.Context, arg BumpAddonInstallEpochParams) error {
+	_, err := q.db.ExecContext(ctx, bumpAddonInstallEpoch, arg.Epoch, arg.Iid)
+	return err
+}
+
 const deleteAddonGrantSlot = `-- name: DeleteAddonGrantSlot :exec
 DELETE FROM addon_grants_v3 WHERE iid = $1 AND slot = $2
 `
@@ -164,7 +182,7 @@ INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at
 SELECT i.iid, $1, $2, 'active', '', NULL, NULL, $3, m.sha256,
   $4, $5::TEXT::JSONB, $6::TEXT::JSONB, $7,
   $8::TEXT[], $9::TEXT::JSONB, $10::TEXT[], $11,
-  $12, $13, $14, $15
+  $12, $13, GREATEST(i.epoch, $14::BIGINT), $15
 FROM addon_installs i
 JOIN addon_manifests m ON m.sha256 = $16 AND m.ref = i.ref
   AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY($17::TEXT[]))
@@ -192,7 +210,7 @@ type PutAddonGrantSlotParams struct {
 	UiBundle           string
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
-	ApprovedEpoch      int64
+	RuntimeEpoch       int64
 	DevUntil           sql.NullInt64
 	ManifestSha256     string
 	ChainFps           []string
@@ -203,7 +221,10 @@ type PutAddonGrantSlotParams struct {
 // is one of the installation's ref signed by its key, or by another key of the publisher's
 // chain of rotations the caller verified (§2.6, chain_fps), or nothing is written: a grant never
 // names another addon's manifest, and another key of the same ref is another addon (T9). An
-// unsigned local manifest has no key, as its installation has none.
+// unsigned local manifest has no key, as its installation has none. The slot is approved in the
+// later of the epoch the host runs the installation in by the panel's memory (runtime_epoch, 0
+// when it holds none, as after a restart of the panel) and the last one a handshake was made in
+// (addon_installs.epoch).
 func (q *Queries) PutAddonGrantSlot(ctx context.Context, arg PutAddonGrantSlotParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, putAddonGrantSlot,
 		arg.Slot,
@@ -219,7 +240,7 @@ func (q *Queries) PutAddonGrantSlot(ctx context.Context, arg PutAddonGrantSlotPa
 		arg.UiBundle,
 		arg.ApprovedBy,
 		arg.ApprovedAt,
-		arg.ApprovedEpoch,
+		arg.RuntimeEpoch,
 		arg.DevUntil,
 		arg.ManifestSha256,
 		pq.Array(arg.ChainFps),

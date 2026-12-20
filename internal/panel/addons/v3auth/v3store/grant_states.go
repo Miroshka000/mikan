@@ -289,7 +289,9 @@ func (s *Grants) Remove(ctx context.Context, q *db.Queries, iid string, by int64
 	return tokens, writeAudit(ctx, q, now, by, "addon.removed", iid, details)
 }
 
-// Exchange implements v3auth.Handshake.
+// Exchange implements v3auth.Handshake. The installation keeps the epoch of the handshake as the
+// last one the panel saw (addon_installs.epoch), which an approval goes by while the panel's
+// memory of the host is empty (putSlot).
 func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Install, now time.Time) (v3auth.Install, error) {
 	fresh, slots, err := lock(ctx, q, inst.IID)
 	if err != nil {
@@ -299,6 +301,9 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 	fresh.Grant, fresh.Next = slots.running(fresh.RunningDigest), slots.next
 	if err := v3auth.CheckHandshake(fresh, now); err != nil {
 		return v3auth.Install{}, err
+	}
+	if err := q.BumpAddonInstallEpoch(ctx, db.BumpAddonInstallEpochParams{Iid: fresh.IID, Epoch: fresh.Epoch}); err != nil {
+		return v3auth.Install{}, fmt.Errorf("v3store: the epoch of %q: %w", fresh.IID, err)
 	}
 	if fresh.RunsNext() {
 		return s.makeNextCurrent(ctx, q, fresh, slots.nextRev(), now)

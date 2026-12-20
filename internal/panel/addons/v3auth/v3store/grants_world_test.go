@@ -270,7 +270,7 @@ func (w *grantWorld) state() (v3auth.InstallState, string) {
 func (w *grantWorld) slots() map[v3auth.GrantSlot]db.AddonGrantsV3 {
 	w.t.Helper()
 	rows, err := w.st.DB.QueryContext(context.Background(), `SELECT slot, rev, state, suspend_reason, suspended_at, digest,
-		permissions::text, segments::text, denied_optional FROM addon_grants_v3 WHERE iid = $1`, worldIID)
+		permissions::text, segments::text, denied_optional, approved_epoch FROM addon_grants_v3 WHERE iid = $1`, worldIID)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func (w *grantWorld) slots() map[v3auth.GrantSlot]db.AddonGrantsV3 {
 		var g db.AddonGrantsV3
 		var perms, segs string
 		if err := rows.Scan(&g.Slot, &g.Rev, &g.State, &g.SuspendReason, &g.SuspendedAt, &g.Digest, &perms, &segs,
-			pq.Array(&g.DeniedOptional)); err != nil {
+			pq.Array(&g.DeniedOptional), &g.ApprovedEpoch); err != nil {
 			w.t.Fatal(err)
 		}
 		g.Permissions, g.Segments = json.RawMessage(perms), json.RawMessage(segs)

@@ -96,15 +96,18 @@ func approvedRun(ctx context.Context, q *db.Queries, inst v3auth.Install, a v3au
 }
 
 // putSlot writes the slot of the approval a with rev, by the epoch the host runs the
-// installation in now. The manifest must be one of the installation's ref and its publisher's
-// key (Approval.ChainFPs).
+// installation in now. The panel's memory of the host is empty after a restart until the host
+// reports again, so the query takes the epoch of the last handshake when it is later: an
+// approval of epoch 0 would let the process before, reported again, take an update of its very
+// image at its next renewal (v3auth.Install.RunsNext). The manifest must be one of the
+// installation's ref and its publisher's key (Approval.ChainFPs).
 func (s *Grants) putSlot(ctx context.Context, q *db.Queries, a v3auth.Approval, rev int64, now time.Time) error {
 	params, err := slotParams(a, rev, now)
 	if err != nil {
 		return err
 	}
 	if rt, ok := s.host.Runtime(a.IID); ok {
-		params.ApprovedEpoch = rt.Epoch
+		params.RuntimeEpoch = rt.Epoch
 	}
 	written, err := q.PutAddonGrantSlot(ctx, params)
 	if err != nil {
