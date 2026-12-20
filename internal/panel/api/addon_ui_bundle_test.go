@@ -141,8 +141,6 @@ func TestAddonUIBundleAnyContentType(t *testing.T) {
 		}
 		for kind, body := range map[string][]byte{"a tar": archive, "a gzip": uiGzip(t, archive)} {
 			w.manifestBundle(bundleSum(body))
-			// A second of its own for each upload: an installation's budget is five mutations a second.
-			w.clock.Add(1)
 			expect(t, kind+" sent as "+sent, w.upload(bytes.NewReader(body), headers...), http.StatusNoContent, "")
 			if !w.haveBundle(bundleSum(body)) {
 				t.Errorf("%s sent as %s: the panel has no bundle", kind, sent)
