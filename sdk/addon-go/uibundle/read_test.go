@@ -406,8 +406,10 @@ func TestReadRefusesAGzipMemberWithAReservedFlag(t *testing.T) {
 
 // Every path keeps the name rules, a directory's without one "/": an absolute path, the
 // segments . and .., an empty segment, a backslash, a letter outside ASCII, a segment that
-// ends with a dot, which Windows drops (js./app.js unpacks to js/app.js there), and a path
-// past PathMax refuse the bundle by the path, a name a PAX record gives too.
+// ends with a dot, which Windows drops (js./app.js unpacks to js/app.js there), one that
+// starts with ._, which bsdtar on macOS takes for the metadata of the next entry and unpacks
+// no file of, and a path past PathMax refuse the bundle by the path, a name a PAX record
+// gives too.
 func TestReadChecksEveryPath(t *testing.T) {
 	long := strings.Repeat("a", PathMax-len(".js")) + ".js"
 	refused := map[string][]byte{
@@ -429,6 +431,10 @@ func TestReadChecksEveryPath(t *testing.T) {
 		"x/" + long + "/../a.js": bundleTar(t, page, file("x/"+long+"/../a.js", "")),
 		"js./app.js":             bundleTar(t, page, file("js./app.js", "")),
 		"assets./":               bundleTar(t, page, dir("assets./")),
+		"._app.js":               bundleTar(t, page, file("._app.js", "")),
+		"a/._b.css":              bundleTar(t, page, file("a/._b.css", "")),
+		"._assets/":              bundleTar(t, page, dir("._assets/")),
+		"._/app.js":              joined(rawEntry(Entry, page.body), rawEntry("app.js", "", "path", "._/app.js")),
 	}
 	for want, body := range refused {
 		t.Run(want, func(t *testing.T) {
@@ -447,6 +453,7 @@ func TestReadChecksEveryPath(t *testing.T) {
 		"a directory bare":        bundleTar(t, page, dir("assets")),
 		"dots in segments":        bundleTar(t, page, file("a..b/.c.js", ""), file("-_.x.css", "")),
 		"a dot in a folder":       bundleTar(t, page, file("v1.2/app.js", "")),
+		"._ inside a segment":     bundleTar(t, page, file("a._b.js", ""), file("_._.css", "")),
 	} {
 		t.Run(name, func(t *testing.T) { taken(t, body) })
 	}

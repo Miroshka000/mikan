@@ -28,10 +28,11 @@
 //     sparse file or PAX record of a sparse file (GNU.sparse.*, SCHILY.realsize,
 //     SUN.holesdata), no global PAX header, no directory whose header claims data;
 //   - each path, a directory's without one trailing "/", of the name pattern, by which no
-//     segment ends with a dot (Windows drops it), without "." or ".." segments and at most
-//     PathMax bytes, a name a PAX record gives too; a path comes once in any case of its
-//     letters, as macOS and Windows unpack App.js and app.js to one file, a directory and a
-//     file of one name included, and no file's path is a folder of another path;
+//     segment ends with a dot (Windows drops it), without "." or ".." segments or one that
+//     starts with "._" (bsdtar on macOS takes such a file for the metadata of the next entry)
+//     and at most PathMax bytes, a name a PAX record gives too; a path comes once in any case
+//     of its letters, as macOS and Windows unpack App.js and app.js to one file, a directory
+//     and a file of one name included, and no file's path is a folder of another path;
 //   - a file's extension, in lower case after the last dot of its name, from the closed table
 //     of types;
 //   - at most FilesMax files and EntriesMax entries, UnpackedMax bytes of contents (by the

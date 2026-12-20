@@ -336,8 +336,8 @@ func (r *breakReport) contributions(released, current PointsFile) {
 }
 
 // bundle compares the rules a released bundle was built to (§8.6): a lower limit, a dropped
-// format or type, another name, suffix or entry and a newly denied segment refuse bundles
-// already out, and a type served as another breaks the pages that load it.
+// format or type, another name, suffix or entry and a newly denied segment or prefix of one
+// refuse bundles already out, and a type served as another breaks the pages that load it.
 func (r *breakReport) bundle(where string, released, current *BundleRules) {
 	if released == nil {
 		return
@@ -363,9 +363,15 @@ func (r *breakReport) bundle(where string, released, current *BundleRules) {
 	r.changed(where, "name", released.Name, current.Name)
 	r.changed(where, "dir_suffix", released.DirSuffix, current.DirSuffix)
 	r.changed(where, "entry", released.Entry, current.Entry)
-	for _, seg := range current.SegmentsDenied {
-		if !slices.Contains(released.SegmentsDenied, seg) {
-			r.addf("%s: segment %q denied now", where, seg)
+	r.deniedNow(where, "segment", released.SegmentsDenied, current.SegmentsDenied)
+	r.deniedNow(where, "segment prefix", released.SegmentPrefixesDenied, current.SegmentPrefixesDenied)
+}
+
+// deniedNow reports each of what a released contract let through and the current one denies.
+func (r *breakReport) deniedNow(where, what string, released, current []string) {
+	for _, v := range current {
+		if !slices.Contains(released, v) {
+			r.addf("%s: %s %q denied now", where, what, v)
 		}
 	}
 }
@@ -815,6 +821,8 @@ func bundleBreaks() []contractEdit {
 			`point ui.pages bundle: name changed from "^[A-Za-z0-9._-]*[A-Za-z0-9_-](/[A-Za-z0-9._-]*[A-Za-z0-9_-])*$" to "^[a-z0-9._-]*[a-z0-9_-](/[a-z0-9._-]*[a-z0-9_-])*$"`},
 		{"bundle segment denied", bundle(func(b *BundleRules) { b.SegmentsDenied = append(b.SegmentsDenied, "-") }),
 			`point ui.pages bundle: segment "-" denied now`},
+		{"bundle segment prefix denied", bundle(func(b *BundleRules) { b.SegmentPrefixesDenied = append(b.SegmentPrefixesDenied, "-") }),
+			`point ui.pages bundle: segment prefix "-" denied now`},
 		{"bundle entry changed", bundle(func(b *BundleRules) { b.Entry = "main.html" }),
 			`point ui.pages bundle: entry changed from "index.html" to "main.html"`},
 	}

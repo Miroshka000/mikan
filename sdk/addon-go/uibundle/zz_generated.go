@@ -28,6 +28,9 @@ const (
 // segmentsDenied are the segments a path never has, whatever the name pattern lets through.
 var segmentsDenied = []string{".", ".."}
 
+// segmentPrefixesDenied start no segment of a path, whatever the name pattern lets through.
+var segmentPrefixesDenied = []string{"._"}
+
 // contentTypes are the only extensions a file may have, in lower case, with the Content-Type each is served with.
 var contentTypes = map[string]string{
 	"avif":  "image/avif",

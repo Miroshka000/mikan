@@ -47,6 +47,7 @@ func FuzzRead(f *testing.F) {
 		flagged,
 		append(gzipped(f, plain[:700]), flaggedTail...),
 		joined(rawEntry(Entry, page.body), rawEntry("app.js", "x", "size", "01")),
+		bundleTar(f, page, file("._app.js", "x")),
 	} {
 		f.Add(seed)
 	}

@@ -80,8 +80,8 @@ func (w *walker) take(h *tar.Header) error {
 	}
 	path, ok := cleanPath(h.Name, dir)
 	if !ok {
-		return entryRefusal(h.Name, fmt.Sprintf("the path breaks the rules of names: the pattern %s (spec/addons/points.yaml, ui.pages), no segment %s, at most %d bytes",
-			namePattern, strings.Join(segmentsDenied, " or "), PathMax))
+		return entryRefusal(h.Name, fmt.Sprintf("the path breaks the rules of names: the pattern %s (spec/addons/points.yaml, ui.pages), no segment %s, none that starts with %s, at most %d bytes",
+			namePattern, strings.Join(segmentsDenied, " or "), strings.Join(segmentPrefixesDenied, " or "), PathMax))
 	}
 	if err := w.claim(h.Name, path, dir); err != nil {
 		return err
