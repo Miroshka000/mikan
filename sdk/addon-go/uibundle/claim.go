@@ -2,14 +2,14 @@ package uibundle
 
 import "strings"
 
-// pathKind is what a path seen so far stands for, by which take tells a path that comes twice.
+// pathKind is what a path seen so far stands for, by which take tells a path that comes twice;
+// 0 is a path not seen.
 type pathKind uint8
 
 const (
-	pathNone   pathKind = iota // not seen
-	pathFile                   // a file's
-	pathDir                    // a directory's own entry
-	pathParent                 // a folder of another path, with no entry of its own so far
+	pathFile   pathKind = iota + 1 // a file's
+	pathDir                        // a directory's own entry
+	pathParent                     // a folder of another path, with no entry of its own so far
 )
 
 // The refusals of a path that comes twice, for the author.
@@ -42,22 +42,19 @@ func (w *walker) claim(name, path string, dir bool) error {
 	return nil
 }
 
-// claimFolders records the folders of key, a path in lower case, and refuses one that is a
-// file's path.
+// claimFolders records the folders of key, a path in lower case, the deepest first, and
+// refuses one that is a file's path. It stops at a folder seen before: its own folders are
+// recorded already, and none of them is a file's path, as claim refuses a file of a
+// folder's path.
 func (w *walker) claimFolders(name, key string) error {
-	end := 0
-	for segment := range strings.SplitSeq(key, pathSeparator) {
-		end += len(segment)
-		if end == len(key) {
-			break // the path itself
-		}
-		switch folder := key[:end]; w.seen[folder] {
+	for end := strings.LastIndex(key, pathSeparator); end >= 0; end = strings.LastIndex(key[:end], pathSeparator) {
+		switch w.seen[key[:end]] {
 		case pathFile:
 			return entryRefusal(name, reasonFileFolder)
-		case pathNone:
-			w.seen[folder] = pathParent
+		case pathDir, pathParent:
+			return nil
 		}
-		end += len(pathSeparator)
+		w.seen[key[:end]] = pathParent
 	}
 	return nil
 }
