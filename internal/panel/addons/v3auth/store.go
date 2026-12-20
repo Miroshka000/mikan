@@ -143,11 +143,11 @@ type GrantRecord struct {
 	UIBundle   string
 	ApprovedBy int64
 	// ApprovedEpoch is the epoch the host ran the installation in when the slot was approved:
-	// the later of the one the panel's memory of the host holds and the epoch of the last
-	// handshake, which the database keeps (addon_installs.epoch). A restart of the panel empties
-	// its memory until the host reports again, and an approval meanwhile is of that epoch rather
-	// than of none; 0 when the installation ran in none. An update of the very image that runs
-	// takes over in a later one alone (Install.RunsNext).
+	// the one the panel's memory of the host holds, or, while it holds none, the epoch of the
+	// last handshake the host ran it in still, which the database keeps (addon_installs.epoch).
+	// A restart of the panel empties its memory until the host reports again, and an approval
+	// meanwhile is of that epoch rather than of none; 0 when the installation ran in none. An
+	// update of the very image that runs takes over in a later one alone (Install.RunsNext).
 	ApprovedEpoch int64
 	// DevUntil is the end of the owner's developer mode the grant was approved in (§2.8):
 	// the installation acts in developer mode until then. Zero when approved outside of it.

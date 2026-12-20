@@ -11,16 +11,17 @@ SELECT iid FROM addon_installs WHERE iid = $1 AND protocol = 3 FOR UPDATE;
 -- chain of rotations the caller verified (§2.6, chain_fps), or nothing is written: a grant never
 -- names another addon's manifest, and another key of the same ref is another addon (T9). An
 -- unsigned local manifest has no key, as its installation has none. The slot is approved in the
--- later of the epoch the host runs the installation in by the panel's memory (runtime_epoch, 0
--- when it holds none, as after a restart of the panel) and the last one a handshake was made in
--- (addon_installs.epoch).
+-- epoch the host runs the installation in by the panel's memory (runtime_epoch), or, when it
+-- holds none, as after a restart of the panel, in the one of the last handshake
+-- (addon_installs.epoch). The host's word wins even below the epoch kept: a host that numbers
+-- the epochs anew runs the installation in the lower one.
 INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256,
   consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle,
   approved_by, approved_at, approved_epoch, dev_until)
 SELECT i.iid, sqlc.arg(slot), sqlc.arg(rev), 'active', '', NULL, NULL, sqlc.arg(digest), m.sha256,
   sqlc.arg(consent_sha256), sqlc.arg(permissions)::TEXT::JSONB, sqlc.arg(segments)::TEXT::JSONB, sqlc.arg(contacts_window_days),
   sqlc.arg(denied_optional)::TEXT[], sqlc.arg(inactive)::TEXT::JSONB, sqlc.arg(events)::TEXT[], sqlc.arg(ui_bundle),
-  sqlc.narg(approved_by), sqlc.arg(approved_at), GREATEST(i.epoch, sqlc.arg(runtime_epoch)::BIGINT), sqlc.narg(dev_until)
+  sqlc.narg(approved_by), sqlc.arg(approved_at), COALESCE(sqlc.narg(runtime_epoch)::BIGINT, i.epoch), sqlc.narg(dev_until)
 FROM addon_installs i
 JOIN addon_manifests m ON m.sha256 = sqlc.arg(manifest_sha256) AND m.ref = i.ref
   AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY(sqlc.arg(chain_fps)::TEXT[]))
@@ -76,12 +77,13 @@ WHERE iid = sqlc.arg(iid) AND state = 'suspended' AND suspend_reason = ANY(sqlc.
 UPDATE addon_installs SET state = sqlc.arg(state), state_reason = sqlc.arg(state_reason), updated_at = sqlc.arg(updated_at)
 WHERE iid = sqlc.arg(iid);
 
--- name: BumpAddonInstallEpoch :exec
--- The last epoch the panel saw the host run the installation in: the panel holds the host's
--- state in memory alone, and an approval made after a restart, before the host reports again,
--- goes by this one (PutAddonGrantSlot). A bump never takes it back, and the epoch it holds
--- already, as at every renewal of a token, writes nothing.
-UPDATE addon_installs SET epoch = sqlc.arg(epoch) WHERE iid = sqlc.arg(iid) AND epoch < sqlc.arg(epoch);
+-- name: SetAddonInstallEpoch :exec
+-- The epoch the host runs the installation in, by the last handshake made in it: the panel
+-- holds the host's state in memory alone, and an approval made after a restart, before the
+-- host reports again, goes by this one (PutAddonGrantSlot). It goes down as well, to the epoch
+-- of a host that numbers them anew; the epoch it holds already, as at every renewal of a
+-- token, writes nothing.
+UPDATE addon_installs SET epoch = sqlc.arg(epoch) WHERE iid = sqlc.arg(iid) AND epoch <> sqlc.arg(epoch);
 
 -- name: DeleteAddonGrantSlot :exec
 DELETE FROM addon_grants_v3 WHERE iid = $1 AND slot = $2;

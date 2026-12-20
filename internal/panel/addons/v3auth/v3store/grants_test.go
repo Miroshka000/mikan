@@ -361,6 +361,64 @@ func TestUpdateOfTheSameImageApprovedWhileTheHostIsUnknown(t *testing.T) {
 	}
 }
 
+// The host may number the epochs of an installation anew, its state lost or moved to another
+// server with a backup of the panel: an update of the very image approved then is of the epoch
+// the host runs now, whether the panel knows the host or a restart has emptied its memory, not
+// of a later one the host ran before (§11.5). Else the image the host starts anew for the update
+// acts by the build before until the host outgrows the old epoch.
+func TestUpdateOfTheSameImageAfterTheHostStartedOver(t *testing.T) {
+	for _, known := range []bool{true, false} {
+		t.Run(fmt.Sprintf("the host known %t", known), func(t *testing.T) {
+			w := newGrantWorld(t)
+			w.run(5, worldBuild)
+			w.session(5)
+			w.run(1, worldBuild)
+			w.session(1)
+			if !known {
+				w.host.Stop(worldIID)
+			}
+			w.approve(v3auth.SlotNext, worldBuild, addManifest(t, w.st, worldRef, "1.4.1"), readAll())
+			if g := w.slots()[v3auth.SlotNext]; g.ApprovedEpoch != 1 {
+				t.Fatalf("the update is approved in epoch %d while the host runs epoch 1", g.ApprovedEpoch)
+			}
+			if !known {
+				w.run(1, worldBuild)
+			}
+			if s := w.session(1); s.Principal.Version != "1.4.0" {
+				t.Fatalf("the process before renewed its token as %+v", s.Principal)
+			}
+			w.run(2, worldBuild)
+			if s := w.session(2); s.Principal.Version != "1.4.1" || s.Principal.GrantRev != 3 {
+				t.Fatalf("the image started anew acts by %+v", s.Principal)
+			}
+		})
+	}
+}
+
+// A handshake read in an epoch the host has left since (a snapshot of the runtime before the
+// host's report, TestHandshakeGoesByTheRuntimeItWasReadWith) keeps the epoch the panel holds:
+// the epoch of the last handshake is the one the host runs now, never an older one, which would
+// let the process of the epoch after take an update of its very image at its renewal.
+func TestLateHandshakeKeepsTheEpochTheHostRunsNow(t *testing.T) {
+	w := newGrantWorld(t)
+	ctx := context.Background()
+	read, err := NewInstalls(w.st.Q, w.host).InstallByBootstrap(ctx, hashOf(worldBootstrap(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.run(2, worldBuild)
+	w.session(2)
+	if err := w.tx(func(q *db.Queries) error {
+		_, err := w.grants.Exchange(ctx, q, read, w.clock())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_installs WHERE iid = $1 AND epoch = 2`, worldIID); n != 1 {
+		t.Fatal("the late handshake of epoch 1 took back the epoch of the last handshake, 2")
+	}
+}
+
 // A grant approved in developer mode ends with the mode (§2.8): from dev_until on the
 // token and the handshake are refused as suspended for dev_mode, before the panel writes it.
 func TestDevUntilEndsTheGrant(t *testing.T) {

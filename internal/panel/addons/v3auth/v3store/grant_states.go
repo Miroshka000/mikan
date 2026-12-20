@@ -289,9 +289,11 @@ func (s *Grants) Remove(ctx context.Context, q *db.Queries, iid string, by int64
 	return tokens, writeAudit(ctx, q, now, by, "addon.removed", iid, details)
 }
 
-// Exchange implements v3auth.Handshake. The installation keeps the epoch of the handshake as the
-// last one the panel saw (addon_installs.epoch), which an approval goes by while the panel's
-// memory of the host is empty (putSlot).
+// Exchange implements v3auth.Handshake. The installation keeps the epoch of the handshake
+// (addon_installs.epoch), which an approval goes by while the panel's memory of the host is
+// empty (putSlot), when the host runs it in that epoch still: lower than the one kept too, as
+// a host that numbers the epochs anew does, never a handshake read before the host left its
+// epoch (keepEpoch).
 func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Install, now time.Time) (v3auth.Install, error) {
 	fresh, slots, err := lock(ctx, q, inst.IID)
 	if err != nil {
@@ -302,8 +304,8 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 	if err := v3auth.CheckHandshake(fresh, now); err != nil {
 		return v3auth.Install{}, err
 	}
-	if err := q.BumpAddonInstallEpoch(ctx, db.BumpAddonInstallEpochParams{Iid: fresh.IID, Epoch: fresh.Epoch}); err != nil {
-		return v3auth.Install{}, fmt.Errorf("v3store: the epoch of %q: %w", fresh.IID, err)
+	if err := s.keepEpoch(ctx, q, fresh); err != nil {
+		return v3auth.Install{}, err
 	}
 	if fresh.RunsNext() {
 		return s.makeNextCurrent(ctx, q, fresh, slots.nextRev(), now)
@@ -315,6 +317,22 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 		fresh.State = v3auth.InstallRunning
 	}
 	return fresh, nil
+}
+
+// keepEpoch writes the epoch of inst's handshake into addon_installs.epoch when the host runs
+// the installation in it now. A handshake read before the host's report of a later epoch passes
+// with the epoch it was read in (v3auth.CheckHandshake), and kept it would let the process of
+// the later epoch, after a restart of the panel, take an update of its very image at its
+// renewal. A handshake of the later epoch waits for the lock of the installation's row, so it
+// commits after this one and writes its own.
+func (s *Grants) keepEpoch(ctx context.Context, q *db.Queries, inst v3auth.Install) error {
+	if rt, ok := s.host.Runtime(inst.IID); !ok || rt.Epoch != inst.Epoch {
+		return nil
+	}
+	if err := q.SetAddonInstallEpoch(ctx, db.SetAddonInstallEpochParams{Iid: inst.IID, Epoch: inst.Epoch}); err != nil {
+		return fmt.Errorf("v3store: the epoch of %q: %w", inst.IID, err)
+	}
+	return nil
 }
 
 // makeNextCurrent is the handshake of an update's build (§11.4, §11.5): its slot next takes the
