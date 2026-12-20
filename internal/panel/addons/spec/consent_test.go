@@ -121,9 +121,11 @@ func TestPairTexts(t *testing.T) {
 	}{
 		{LangRu, []PairLine{
 			{Reads: "Подписки: чтение (собеседник)", To: []string{"api.acme.dev", "страницы аддона в админке", "Подписки: начисление (изменения)"}},
+			{Reads: "Подписки: начисление (контакты аддона)", To: []string{"api.acme.dev", "страницы аддона в админке"}},
 			{Reads: "События оплат (контакты аддона)", To: []string{"api.acme.dev", "страницы аддона в админке", "Подписки: начисление (изменения)"}}}},
 		{LangEn, []PairLine{
 			{Reads: "Subscriptions: read (interacting subscriber)", To: []string{"api.acme.dev", "the add-on's admin pages", "Subscriptions: grant (changes)"}},
+			{Reads: "Subscriptions: grant (add-on's contacts)", To: []string{"api.acme.dev", "the add-on's admin pages"}},
 			{Reads: "Payment events (add-on's contacts)", To: []string{"api.acme.dev", "the add-on's admin pages", "Subscriptions: grant (changes)"}}}},
 	}
 	for _, tc := range cases {

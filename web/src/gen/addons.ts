@@ -619,7 +619,7 @@ export const ADDON_SCOPES = {
     phase: "1",
     objects: { allowed: [], default: null },
     fields: { base: "public", optional: [] },
-    danger: { base: "crit", objects: {}, fields: {}, tiers: {}, combos: [] },
+    danger: { base: "crit", objects: {}, fields: {}, tiers: {}, combos: ["K2"] },
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,

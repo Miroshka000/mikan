@@ -104,6 +104,16 @@ func TestAssessSelfWrittenSegment(t *testing.T) {
 		{name: "tags without users:write",
 			grant:   Grant{Permissions: []Permission{{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{Tags: []string{"vip"}}}}},
 			objects: SelectorSegment},
+		// delete-group lets the group's own members fall back to their tariff's group, so
+		// org:write moves subscriptions into a segment by group.
+		{name: "a group with org:write",
+			grant: Grant{Permissions: []Permission{{Scope: "org:write"},
+				{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{Groups: []int64{5}}, Fields: []FieldClass{FieldPii}}}},
+			objects: SelectorAll},
+		{name: "a tariff with org:write",
+			grant: Grant{Permissions: []Permission{{Scope: "org:write"},
+				{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{Tariffs: []int64{3}}}}},
+			objects: SelectorSegment},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

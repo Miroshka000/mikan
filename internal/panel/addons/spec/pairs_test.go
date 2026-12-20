@@ -30,14 +30,28 @@ func TestPairsOfTheK1Example(t *testing.T) {
 	}
 }
 
+// A change answers its addon with the object it changed: update-user with the card of the
+// subscription. The scope reads that card, so it pairs with the grant's ways out (И6), its own
+// change aside.
+func TestPairsOfAWriteScopesAnswer(t *testing.T) {
+	g := Grant{Permissions: []Permission{{Scope: "users:write", Objects: SelectorAll}},
+		Egress: []EgressRule{{Host: "api.acme.dev"}}}
+	want := []Pair{{Scope: "users:write", Objects: SelectorAll, To: []Channel{{Kind: ChannelEgress, Target: "api.acme.dev"}}}}
+	if got := Pairs(assess(t, g, TierCommunity), nil); !slices.EqualFunc(got, want, equalPair) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
 // The §3.1 example as the release of v3 installs it: the reads go to the egress host, the
-// admin page's frame and the days the add-on grants; links of bot.links lead nowhere while no
-// way to send a message is granted (§8.3).
+// admin page's frame and the days the add-on grants; the grant answers with the subscription it
+// credited, which goes the same ways but its own change. Links of bot.links lead nowhere while
+// no way to send a message is granted (§8.3).
 func TestPairsOfTheReferralsExample(t *testing.T) {
-	to := []Channel{{Kind: ChannelEgress, Target: "api.acme.dev"}, {Kind: ChannelFrames, Target: "ui.pages"},
-		{Kind: ChannelWrites, Target: "users:grant"}}
+	out := []Channel{{Kind: ChannelEgress, Target: "api.acme.dev"}, {Kind: ChannelFrames, Target: "ui.pages"}}
+	to := append(slices.Clone(out), Channel{Kind: ChannelWrites, Target: "users:grant"})
 	want := []Pair{
 		{Scope: "users:read", Objects: SelectorSubject, To: to},
+		{Scope: "users:grant", Objects: SelectorContacts, To: out},
 		{Scope: "events.payments:read", Objects: SelectorContacts, To: to},
 	}
 	if got := Pairs(assess(t, referralsGrant(), TierCommunity), nil); !slices.EqualFunc(got, want, equalPair) {
@@ -134,22 +148,37 @@ func TestPairsTakeTheSettingsHosts(t *testing.T) {
 
 // What reads data: every read scope, the bot holder that gets private messages, the notices
 // of the holder, the hooks that get their input, the subscription links in the texts of
-// notifications, the subscription a format renders, the results of node checks and the events
-// of the orders billing:checkout makes (§4.3, §7.5, §7.6, §8.2, §8.8).
+// notifications, the subscription a format renders, the results of node checks, the events
+// of the orders billing:checkout makes and the object a change answers with (§4.3, §7.5,
+// §7.6, §8.2, §8.8). A change that answers nothing reads nothing.
 func TestPairsReads(t *testing.T) {
 	g := Grant{Permissions: []Permission{
 		{Scope: "catalog:read"}, {Scope: "bot:holder"}, {Scope: "bot:notices"}, {Scope: "hooks:before.invoice"},
 		{Scope: "hooks:before.trial"}, {Scope: "notify:credentials"}, {Scope: "transform:format"},
-		{Scope: "nodes.check:run"}, {Scope: "billing:checkout"},
-		{Scope: "users:grant"}, {Scope: "alerts:send"}, {Scope: "storage:series"}, {Scope: "net:via_node"}}}
+		{Scope: "nodes.check:run"}, {Scope: "billing:checkout"}, {Scope: "users:grant"},
+		{Scope: "users:delete"}, {Scope: "alerts:send"}, {Scope: "storage:series"}, {Scope: "net:via_node"}}}
 	var reads []string
 	for _, p := range Pairs(assess(t, g, TierOfficial), nil) {
 		reads = append(reads, p.Scope)
 	}
 	want := []string{"catalog:read", "bot:holder", "bot:notices", "hooks:before.invoice", "hooks:before.trial",
-		"notify:credentials", "transform:format", "nodes.check:run", "billing:checkout"}
+		"notify:credentials", "transform:format", "nodes.check:run", "billing:checkout", "users:grant"}
 	if !slices.Equal(reads, want) {
 		t.Errorf("reads %v, want %v", reads, want)
+	}
+}
+
+// ScopeReads is what pairs go by: a read by its name, a hook's input, the object a change
+// answers with; a change that answers nothing, a channel and the addon's own storage read
+// nothing.
+func TestScopeReads(t *testing.T) {
+	for scope, want := range map[string]bool{
+		"users:read": true, "hooks:before.invoice": true, "users:write": true, "org:write": true,
+		"users:delete": false, "bot:send": false, "alerts:send": false, "storage:series": false,
+	} {
+		if got := ScopeReads(scope); got != want {
+			t.Errorf("ScopeReads(%s) = %t, want %t", scope, got, want)
+		}
 	}
 }
 

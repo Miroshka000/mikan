@@ -96,7 +96,7 @@ func (pr *Projector) Project(p Principal, scope string, schema *huma.Schema, bod
 	if len(bytes.TrimSpace(body)) == 0 {
 		return body, nil
 	}
-	if !namesSchema(schema) {
+	if !NamesSchema(schema) {
 		return nil, ErrUnclassedAnswer
 	}
 	open, err := openClasses(p, scope)
@@ -110,9 +110,10 @@ func (pr *Projector) Project(p Principal, scope string, schema *huma.Schema, bod
 	return out, nil
 }
 
-// namesSchema: an answer's schema leads to a named schema of the document, directly, as the
-// items of a list or as the values of a map.
-func namesSchema(s *huma.Schema) bool {
+// NamesSchema: an answer's schema leads to a named schema of the document, directly, as the
+// items of a list or as the values of a map. Only such an answer reaches an addon (Project):
+// its scope reads what it holds.
+func NamesSchema(s *huma.Schema) bool {
 	for s != nil {
 		if s.Ref != "" {
 			return true
