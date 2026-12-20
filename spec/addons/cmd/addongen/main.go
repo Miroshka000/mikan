@@ -1,6 +1,7 @@
 // Command addongen writes the code generated from the addon contract in spec/addons: the
 // shared decision tables of sdk/addon-go/addonauth, the panel's internal/panel/addons/spec,
-// the admin's web/src/gen/addons.ts and the host's installer/src/addon/gen.rs.
+// the admin's web/src/gen/addons.ts and the host's installer/src/addon/gen.rs, and the
+// sha256 of the spec asset in spec/addons/asset.sha256.
 //
 //	go run ./spec/addons/cmd/addongen
 //
