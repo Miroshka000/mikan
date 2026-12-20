@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"mikan/internal/panel/addons/v3auth"
@@ -45,11 +46,14 @@ func NewGrants(hooks v3auth.Hooks, host HostState, now func() time.Time) *Grants
 // in q (installing, or taken back from removed). The approval takes the slot whole, a suspended
 // one as well: a new approval is what lifts dev_mode (§2.8), and then the host starts the build
 // anew. An installation the admin stopped, or the host in crashloop, stays as it is: Start runs
-// the approved build. It is refused with a SuspendedError when the reason holds a new approval
-// of the build back: an update under a revoked key, or the version revoked or outdated approved
-// again (an update to a safe version goes to next). That the version approved into next is safe
-// (revoked[], min_safe_version) the caller checks by Р34 (Ч11): Approve goes by the reasons its
-// slots are suspended for alone.
+// the approved build. It is refused with a SuspendedError when a suspension holds a new approval
+// of the build back: one of current that an approval into the slot does not lift (an update under
+// a revoked key, the version revoked or outdated approved again in current), or a verdict of the
+// trust scanner on either slot that holds for the build approved as well (checkVerdicts): written
+// active, the slot would bring that build back. An update to a build no verdict holds for goes to
+// next. That the version approved is safe by the documents of trust (revoked[], revoked_keys,
+// min_safe_version) the caller checks by Р34 (Ч11): Approve goes by what its slots are suspended
+// for alone.
 func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) (v3auth.Approved, error) {
 	if err := a.Check(); err != nil {
 		return v3auth.Approved{}, err
@@ -59,6 +63,9 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 		return v3auth.Approved{}, err
 	}
 	if err := slots.approvable(a.Slot); err != nil {
+		return v3auth.Approved{}, err
+	}
+	if err := checkVerdicts(ctx, q, slots, a.Grant.ManifestSHA256); err != nil {
 		return v3auth.Approved{}, err
 	}
 	now, rev := s.now(), slots.nextRev()
@@ -200,6 +207,55 @@ func (s grantSlots) approvable(slot v3auth.GrantSlot) error {
 		return &v3auth.SuspendedError{Reason: cur.Reason}
 	}
 	return nil
+}
+
+// checkVerdicts refuses the approval of the build of manifest when a verdict of the trust scanner
+// that holds a slot of the installation suspended, whichever slot, holds for that build as well
+// (holdsFor; §2.7, §4.9). The approval writes its slot active, so the build would run past the
+// verdict, which only an update to a safe version lifts, or for a revoked key the removal alone.
+func checkVerdicts(ctx context.Context, q *db.Queries, slots grantSlots, manifest string) error {
+	judged := slices.DeleteFunc(slots.held(), func(g *v3auth.GrantRecord) bool {
+		return g.State != v3auth.GrantSuspended || !g.Reason.OfBuilds()
+	})
+	if len(judged) == 0 {
+		return nil
+	}
+	manifests := []string{manifest}
+	for _, g := range judged {
+		manifests = append(manifests, g.ManifestSHA256)
+	}
+	rows, err := q.GetAddonManifestBuilds(ctx, manifests)
+	if err != nil {
+		return fmt.Errorf("v3store: the builds of manifests %q: %w", manifests, err)
+	}
+	builds := make(map[string]db.GetAddonManifestBuildsRow, len(rows))
+	for _, b := range rows {
+		builds[b.Sha256] = b
+	}
+	for _, g := range judged {
+		if holdsFor(g.Reason, builds[g.ManifestSHA256], builds[manifest]) {
+			return &v3auth.SuspendedError{Reason: g.Reason}
+		}
+	}
+	return nil
+}
+
+// holdsFor: the verdict that suspended the build judged for reason holds for the build proposed
+// as well (§2.7). That is the build itself; for revoked and outdated, which judge its version
+// (revoked the whole addon too, which Р34 of the caller sees), a build of the same version of the
+// ref, as one another key of the publisher's chain re-signed; for key_revoked a build its key
+// signed. A manifest the panel does not hold is none of them: its approval writes nothing
+// (putSlot).
+func holdsFor(reason v3auth.SuspendReason, judged, proposed db.GetAddonManifestBuildsRow) bool {
+	switch {
+	case proposed.Sha256 == "":
+		return false
+	case judged.Sha256 == proposed.Sha256:
+		return true
+	case reason == v3auth.SuspendKeyRevoked:
+		return judged.PublisherFp != "" && judged.PublisherFp == proposed.PublisherFp
+	}
+	return judged.Ref == proposed.Ref && judged.Version == proposed.Version
 }
 
 // nextRev is the rev a write of a slot takes: past both slots', so the grant in force never

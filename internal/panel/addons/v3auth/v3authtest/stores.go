@@ -97,17 +97,20 @@ func (s *Installs) InstallByBotToken(_ context.Context, sha256Hex string) (v3aut
 	return s.byCredential(s.bot, sha256Hex)
 }
 
-// Exchange checks the installation as it is now and makes the update's build current when it
-// is the one that runs, with a rev past both slots', as the database's handshake does; the
-// installation keeps the host's part the test gave it.
+// Exchange checks the installation as it is now and makes the update's build current when it is
+// the one that runs, with a rev past both slots', as the database's handshake does: by the host's
+// part of inst as it was read before the transaction (epoch, running digest, address, the
+// credential's epoch), which the token is issued for. A runtime a test moved the installation on
+// to meanwhile stays the store's, for the next request to refuse the token by.
 func (s *Installs) Exchange(_ context.Context, _ *db.Queries, inst v3auth.Install, now time.Time) (v3auth.Install, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fresh, ok := s.byIID[inst.IID]
+	stored, ok := s.byIID[inst.IID]
 	if !ok {
 		return v3auth.Install{}, v3auth.ErrNotFound
 	}
-	fresh.CredentialEpoch = inst.CredentialEpoch
+	fresh := stored
+	fresh.Epoch, fresh.RunningDigest, fresh.Addr, fresh.CredentialEpoch = inst.Epoch, inst.RunningDigest, inst.Addr, inst.CredentialEpoch
 	if err := v3auth.CheckHandshake(fresh, now); err != nil {
 		return v3auth.Install{}, err
 	}
@@ -122,8 +125,7 @@ func (s *Installs) Exchange(_ context.Context, _ *db.Queries, inst v3auth.Instal
 	if fresh.State == v3auth.InstallInstalling {
 		fresh.State = v3auth.InstallRunning
 	}
-	stored := fresh
-	stored.CredentialEpoch = 0
+	stored.Grant, stored.Next, stored.State = fresh.Grant, fresh.Next, fresh.State
 	s.byIID[inst.IID] = stored
 	return fresh, nil
 }

@@ -61,6 +61,12 @@ WHERE iid = sqlc.arg(iid) AND slot = ANY(sqlc.arg(slots)::TEXT[])
 SELECT sha256 FROM addon_manifests
 WHERE sha256 = ANY(sqlc.arg(manifests)::TEXT[]) AND publisher_fp <> '' AND publisher_fp = ANY(sqlc.arg(keys)::TEXT[]);
 
+-- name: GetAddonManifestBuilds :many
+-- The ref, version and key of each of manifests: what a verdict of the trust scanner holds for
+-- besides the build it judged, its version for revoked and outdated and its key for key_revoked
+-- (§2.7), which an approval of another build is checked against (v3store.Grants.Approve).
+SELECT sha256, ref, version, publisher_fp FROM addon_manifests WHERE sha256 = ANY(sqlc.arg(manifests)::TEXT[]);
+
 -- name: ResumeAddonGrant :execrows
 -- The slots of iid's grant suspended for one of reasons become active again.
 UPDATE addon_grants_v3 SET state = 'active', suspend_reason = '', suspended_at = NULL, suspended_by = NULL

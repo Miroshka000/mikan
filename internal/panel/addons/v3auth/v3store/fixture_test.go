@@ -40,10 +40,25 @@ func manifestBody(ref, version string) []byte {
 // addManifest stores the signed manifest of ref at version, once, and gives its hex sha256.
 func addManifest(t *testing.T, st *store.Store, ref, version string) string {
 	t.Helper()
-	body := manifestBody(ref, version)
+	return storeManifest(t, st, manifestBody(ref, version), ref, version, publisherFP)
+}
+
+// addManifestOf stores the manifest of ref at version that the publisher's key fp signed, once,
+// and gives its hex sha256. Its body names the key: of the version addManifest stores, it is
+// another manifest.
+func addManifestOf(t *testing.T, st *store.Store, ref, version, fp string) string {
+	t.Helper()
+	body := []byte(fmt.Sprintf(`{"manifest": 3, "ref": %q, "version": %q, "key": %q}`, ref, version, fp))
+	return storeManifest(t, st, body, ref, version, fp)
+}
+
+// storeManifest stores body, the manifest of ref at version the key fp signed, once, and gives
+// its hex sha256.
+func storeManifest(t *testing.T, st *store.Store, body []byte, ref, version, fp string) string {
+	t.Helper()
 	sum := sha256Hex(body)
 	exec(t, st, `INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, 1) ON CONFLICT DO NOTHING`, sum, body, make([]byte, 64), ref, version, publisherFP)
+		VALUES ($1, $2, $3, $4, $5, $6, 1) ON CONFLICT DO NOTHING`, sum, body, make([]byte, 64), ref, version, fp)
 	return sum
 }
 

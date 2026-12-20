@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -95,6 +96,25 @@ func (w *grantWorld) approve(slot v3auth.GrantSlot, digest, manifest string, per
 		w.t.Fatalf("approve %s: %v", slot, err)
 	}
 	return approved
+}
+
+// tryApprove approves the build of digest with readAll in slot, by admin 0, the keys of chain
+// verified (v3auth.Approval.ChainFPs), and gives the refusal.
+func (w *grantWorld) tryApprove(slot v3auth.GrantSlot, digest, manifest string, chain ...string) error {
+	return w.tx(func(q *db.Queries) error {
+		_, err := w.grants.Approve(context.Background(), q, v3auth.Approval{IID: worldIID, Slot: slot, ChainFPs: chain,
+			Grant: v3auth.GrantRecord{Digest: digest, ManifestSHA256: manifest, ConsentSHA256: strings.Repeat("c", 64), Permissions: readAll()}})
+		return err
+	})
+}
+
+// wantSuspendedError fails t unless err refuses a transition for a suspension for reason.
+func wantSuspendedError(t *testing.T, err error, reason v3auth.SuspendReason) {
+	t.Helper()
+	var refused *v3auth.SuspendedError
+	if !errors.As(err, &refused) || refused.Reason != reason {
+		t.Fatalf("got %v, want the refusal of a suspension for %s", err, reason)
+	}
 }
 
 // change narrows (raise false) or raises the grant in force to permissions, decided from the
