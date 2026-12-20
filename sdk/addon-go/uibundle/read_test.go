@@ -204,8 +204,9 @@ func TestReadRefusesAnEntryOfTwoNames(t *testing.T) {
 // type '\x00' (Python's tarfile takes a header's name that ends with "/" for a directory,
 // whatever PAX path renames the entry), on a NUL before the digits of a header's size or
 // checksum (archive/tar skips it, Python's tarfile and bsdtar read 0, GNU tar skips one NUL
-// alone) and on a checksum field of more than octal digits, spaces and NULs (bsdtar calls
-// the header damaged and reads the next block as a header).
+// alone), on a checksum field of more than octal digits, spaces and NULs (bsdtar calls the
+// header damaged and reads the next block as a header) and on a number in base-256 that
+// begins with neither 0x80 nor 0xff (Python's tarfile ends the archive there without a word).
 func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 	const x, evil = "x.js", "evil()"
 	app := rawEntry("app.js", evil)
@@ -219,9 +220,13 @@ func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 		header := sealed(with(rawHeader("notes.txt", tar.TypeReg, 0, false), sizeField, size))
 		return append(header, rawEntry("app.js", "benign()")...)
 	}
-	// appSealedAs is app.js whose checksum is written in form.
+	// appSealedAs is app.js whose checksum is written in form, appWith one whose header holds
+	// value at field.
 	appSealedAs := func(form string) []byte {
 		return append(sealedAs(rawHeader("app.js", tar.TypeReg, int64(len(evil)), false), form), padded([]byte(evil))...)
+	}
+	appWith := func(field int, value string) []byte {
+		return append(sealed(with(rawHeader("app.js", tar.TypeReg, int64(len(evil)), false), field, value)), padded([]byte(evil))...)
 	}
 	named := paxRecords("path", x)
 	lastByte := string(make([]byte, blockSize-len(named)-1)) + "x"
@@ -255,6 +260,8 @@ func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 		"a letter after the checksum":    {bundle(appSealedAs("%06o\x00x")), "app.js"},
 		"a record in the padding":        {bundle(paxPadded(x, named, string(paxRecords("path", "app.js"))), rawEntry(x, evil)), x},
 		"a byte at the padding's end":    {bundle(paxPadded(x, named, lastByte), rawEntry(x, evil)), x},
+		"a uid in base-256 after 0x81":   {bundle(appWith(uidField, "\x81\x00\x00\x00\x00\x00\x00\x00"), rawEntry("other.js", evil)), "app.js"},
+		"a mode in base-256 after 0xc0":  {bundle(appWith(modeField, "\xc0\x00\x00\x00\x00\x00\x01\xa4"), rawEntry("other.js", evil)), "app.js"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if e := refusal(t, c.body); e.Value != c.want {
@@ -265,15 +272,17 @@ func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 	// A size of decimal digits after a zero, which every reader reads alike, the times GNU
 	// tar writes in PAX, a key of paxKeyMax bytes, records that fill their block, a size of
 	// digits after a space and one in base-256, which holds no digits however its bytes fall,
-	// are taken.
+	// and numbers in base-256 after 0x80 or 0xff, as GNU tar writes them, are taken.
 	base256 := sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), sizeField, "\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x30"))
 	for name, body := range map[string][]byte{
-		"a PAX size of 0N":           bundle(rawEntry("app.js", evil, "size", "0"+strconv.Itoa(len(evil)))),
-		"PAX times":                  joined(rawEntry(Entry, page.body, "mtime", "1765000000.123456789", "atime", "1765000001.5", "ctime", "1765000002")),
-		"a key of paxKeyMax bytes":   bundle(rawEntry("app.js", evil, strings.Repeat("k", paxKeyMax), "1")),
-		"records that fill a block":  bundle(rawEntry("app.js", evil, "k", strings.Repeat("v", blockSize-len("512 k=\n")))),
-		"a size after a space":       bundle(append(sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), sizeField, " 0000000006\x00")), padded([]byte(evil))...)),
-		"a size in base-256 of 0x30": bundle(append(base256, padded([]byte(strings.Repeat("x", 0x30)))...)),
+		"a PAX size of 0N":                bundle(rawEntry("app.js", evil, "size", "0"+strconv.Itoa(len(evil)))),
+		"PAX times":                       joined(rawEntry(Entry, page.body, "mtime", "1765000000.123456789", "atime", "1765000001.5", "ctime", "1765000002")),
+		"a key of paxKeyMax bytes":        bundle(rawEntry("app.js", evil, strings.Repeat("k", paxKeyMax), "1")),
+		"records that fill a block":       bundle(rawEntry("app.js", evil, "k", strings.Repeat("v", blockSize-len("512 k=\n")))),
+		"a size after a space":            bundle(append(sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), sizeField, " 0000000006\x00")), padded([]byte(evil))...)),
+		"a size in base-256 of 0x30":      bundle(append(base256, padded([]byte(strings.Repeat("x", 0x30)))...)),
+		"a uid in base-256 after 0x80":    bundle(appWith(uidField, "\x80\x00\x00\x00\x00\x00\x03\xe8")),
+		"an mtime in base-256 after 0xff": bundle(appWith(mtimeField, "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe")),
 	} {
 		t.Run(name, func(t *testing.T) { taken(t, body) })
 	}

@@ -35,6 +35,7 @@ func FuzzRead(f *testing.F) {
 		joined(rawEntry(Entry, page.body), sealed(with(rawHeader("notes.txt", tar.TypeReg, 0, false), sizeField, "\x000000002000\x00")), rawEntry("app.js", "x")),
 		joined(rawEntry(Entry, page.body), paxPadded("x.js", paxRecords("path", "x.js"), string(paxRecords("path", "app.js"))), rawEntry("x.js", "x")),
 		joined(rawEntry(Entry, page.body), sealedAs(rawHeader("app.js", tar.TypeReg, 0, false), "%06o\x00x")),
+		joined(rawEntry(Entry, page.body), sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), uidField, "\x81\x00\x00\x00\x00\x00\x00\x00"))),
 	} {
 		f.Add(seed)
 	}

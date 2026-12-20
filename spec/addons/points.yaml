@@ -323,21 +323,23 @@ points:
     # they share: every header ustar or PAX by its magic, not GNU tar's own format (its
     # default), a GNU long name or link name, star's format or a tar older than ustar; no NUL
     # before the digits of a header's size or checksum (Python's tarfile and bsdtar stop at
-    # it and read 0) and octal digits, spaces and NULs alone in its checksum field (bsdtar
-    # calls the header damaged and reads the next block as one); a file of the type '0', not
-    # the old '\0' (Python's tarfile takes one whose header's name ends with "/" for a
-    # directory); no link name on a file or a directory, by a PAX record linkpath or the
-    # header's field (bsdtar unpacks such a file as a hard link); at most one PAX header
-    # before an entry, its records as POSIX writes them (each key once, each length in decimal
-    # digits alone) and zeros after them to the end of their block (Python's tarfile reads
-    # records there), none of them empty, each key of at most 500 bytes (bsdtar drops a record
-    # of a longer one and every record after it) and with no space or tab at its start (GNU
-    # tar skips them after the length and reads " path" as path), its size record in decimal
-    # digits alone and its path record, if any, the entry's name; no global PAX header (git
-    # archive of a commit writes one, of a tree none); no directory whose header claims data
-    # and no PAX record of a sparse file (GNU.sparse.*, SCHILY.realsize, SUN.holesdata); the
-    # two zero blocks at the archive's end and only zeros after them, and nothing after the
-    # last member of a gzip. A Content-Length past body_max is refused unread.
+    # it and read 0), octal digits, spaces and NULs alone in its checksum field (bsdtar calls
+    # the header damaged and reads the next block as one) and a number in base-256 that
+    # begins with 0x80 or 0xff, as GNU tar writes it (Python's tarfile ends the archive at
+    # another first byte without a word); a file of the type '0', not the old '\0' (Python's
+    # tarfile takes one whose header's name ends with "/" for a directory); no link name on a
+    # file or a directory, by a PAX record linkpath or the header's field (bsdtar unpacks such
+    # a file as a hard link); at most one PAX header before an entry, its records as POSIX
+    # writes them (each key once, each length in decimal digits alone) and zeros after them to
+    # the end of their block (Python's tarfile reads records there), none of them empty, each
+    # key of at most 500 bytes (bsdtar drops a record of a longer one and every record after
+    # it) and with no space or tab at its start (GNU tar skips them after the length and reads
+    # " path" as path), its size record in decimal digits alone and its path record, if any,
+    # the entry's name; no global PAX header (git archive of a commit writes one, of a tree
+    # none); no directory whose header claims data and no PAX record of a sparse file
+    # (GNU.sparse.*, SCHILY.realsize, SUN.holesdata); the two zero blocks at the archive's end
+    # and only zeros after them, and nothing after the last member of a gzip. A
+    # Content-Length past body_max is refused unread.
     bundle:
       formats: [tar, tar+gzip]     # ustar or PAX; the panel tells gzip by its first bytes 1f 8b
       body_max: 16MiB
@@ -392,7 +394,7 @@ points:
         contributes: ui.bundle
         contract: "sha256 бандла, с которым пришли страницы; правила файла — bundle выше."
     measures:
-      - "разбор tar (ustar или PAX) или tar в gzip потоком в памяти: только обычные файлы и каталоги без имени ссылки, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .. и без точки в конце сегмента, имя каталога — без завершающего /, повтор пути без учёта регистра и файл с именем папки — отказ; размер и контрольная сумма заголовка без NUL перед цифрами, в поле контрольной суммы только цифры, пробелы и NUL; записи PAX как пишет POSIX, после них до конца блока нули, без пустых значений, ключ до 500 байт без пробела и табуляции в начале, size только из цифр; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
+      - "разбор tar (ustar или PAX) или tar в gzip потоком в памяти: только обычные файлы и каталоги без имени ссылки, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .. и без точки в конце сегмента, имя каталога — без завершающего /, повтор пути без учёта регистра и файл с именем папки — отказ; размер и контрольная сумма заголовка без NUL перед цифрами, в поле контрольной суммы только цифры, пробелы и NUL, число в base-256 с первым байтом 0x80 или 0xFF; записи PAX как пишет POSIX, после них до конца блока нули, без пустых значений, ключ до 500 байт без пробела и табуляции в начале, size только из цифр; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
       - "файлы хранятся по sha256 содержимого, имя из tar на файловую систему не попадает; Content-Type из закрытой таблицы, nosniff"
       - "iframe sandbox=allow-scripts, CSP sandbox с connect-src 'none', Referrer-Policy: no-referrer"
       - "порт моста только первой загрузке кадра; чужая загрузка уничтожает кадр и пишется в аудит"

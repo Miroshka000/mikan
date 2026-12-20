@@ -3,17 +3,25 @@ package uibundle
 import (
 	"archive/tar"
 	"bytes"
+	"slices"
 	"strconv"
 )
 
 // The fields of a header block archive/tar reads and keeps to itself (POSIX.1-2001, ustar).
 const (
-	sizeField, sizeFieldEnd     = 124, 136 // the size of the data that follow, in octal
-	chksumField, chksumFieldEnd = 148, 156 // the sum of the block's bytes, in octal
-	typeflagField               = 156
-	magicField, magicFieldEnd   = 257, 265 // the magic and the version
-	starTrailerField            = 508      // where star's format marks its headers
+	modeField, uidField, gidField = 100, 108, 116 // 8 bytes each, in octal
+	sizeField, sizeFieldEnd       = 124, 136      // the size of the data that follow, in octal
+	mtimeField                    = 136           // 12 bytes, in octal
+	chksumField, chksumFieldEnd   = 148, 156      // the sum of the block's bytes, in octal
+	typeflagField                 = 156
+	magicField, magicFieldEnd     = 257, 265 // the magic and the version
+	devmajorField, devminorField  = 329, 337 // 8 bytes each, in octal
+	starTrailerField              = 508      // where star's format marks its headers
 )
+
+// numberFields are where the numbers of a header block start, each in octal or in GNU's
+// base-256: the checksum, which archive/tar reads in octal alone, aside.
+var numberFields = []int{modeField, uidField, gidField, sizeField, mtimeField, devmajorField, devminorField}
 
 // The magic and version of ustar, which PAX's headers carry too. GNU tar's own format writes
 // gnuMagic there and a tar older than ustar nothing; star's format is ustar with starTrailer
@@ -34,11 +42,11 @@ const typeOldRegular = '\x00'
 // and reads more than a bundle may hold, where tar readers differ: which of two PAX headers
 // before an entry names it, or of a PAX record path and a GNU long name, whether a file of
 // the old type is a directory, a size or checksum whose digits follow a NUL, a checksum
-// field bsdtar calls damaged, and records after the size of a PAX header, in the rest of its
-// last block. An archive the panel took could then unpack to other files for a reviewer. So
-// every block must be ustar or PAX with a size and checksum every reader reads alike, an
-// entry has at most one PAX header, zeros after its records, no GNU long name or link name,
-// and its own header is of no old type.
+// field bsdtar calls damaged, a number in base-256 Python's tarfile ends the archive at, and
+// records after the size of a PAX header, in the rest of its last block. An archive the panel
+// took could then unpack to other files for a reviewer. So every block must be ustar or PAX
+// with numbers every reader reads alike, an entry has at most one PAX header, zeros after its
+// records, no GNU long name or link name, and its own header is of no old type.
 type headerScan struct {
 	// next is where in the stream the block being read starts.
 	next  int64
@@ -120,7 +128,7 @@ func (h *headerScan) inspect() {
 }
 
 // blockFormat is what is wrong with the format of header block b, "" for ustar or PAX whose
-// size and checksum every reader reads alike.
+// numbers every reader reads alike.
 func blockFormat(b []byte) string {
 	switch magic := string(b[magicField:magicFieldEnd]); {
 	case magic == gnuMagic:
@@ -133,18 +141,28 @@ func blockFormat(b []byte) string {
 		return "a NUL before the digits of its size or checksum: archive/tar skips it, Python's tarfile and bsdtar read 0"
 	case len(bytes.Trim(b[chksumField:chksumFieldEnd], chksumBytes)) > 0:
 		return "its checksum field holds more than octal digits, spaces and NULs: archive/tar reads it to the first NUL, bsdtar calls the header damaged and reads the next block as a header"
+	case slices.ContainsFunc(numberFields, func(at int) bool { return oddBase256(b[at]) }):
+		return "a number in base-256 that begins with neither 0x80 nor 0xff: archive/tar and bsdtar read it, Python's tarfile ends the archive at the header without a word"
 	}
 	return ""
 }
 
 // The digits of an octal field, and the first bit that marks a field in base-256 instead,
-// which GNU tar writes for a number too large for the digits. A checksum field holds digits,
-// spaces and NULs alone, as bsdtar checks it, while archive/tar reads it to the first NUL.
+// which GNU tar writes for a number too large for the digits, with its first byte 0x80 or,
+// for a negative number, 0xff. A checksum field holds digits, spaces and NULs alone, as
+// bsdtar checks it, while archive/tar reads it to the first NUL.
 const (
-	octalDigits = "01234567"
-	base256Mark = 0x80
-	chksumBytes = octalDigits + " \x00"
+	octalDigits     = "01234567"
+	base256Mark     = 0x80
+	base256Negative = 0xff
+	chksumBytes     = octalDigits + " \x00"
 )
+
+// oddBase256 tells the first byte of a number in base-256 other than the two GNU tar writes:
+// archive/tar and bsdtar read any byte with the mark, Python's tarfile 0x80 and 0xff alone.
+func oddBase256(first byte) bool {
+	return first&base256Mark != 0 && first != base256Mark && first != base256Negative
+}
 
 // nulBeforeDigits tells an octal field whose digits follow a NUL. archive/tar skips NULs and
 // spaces before the digits, GNU tar one NUL, while Python's tarfile and bsdtar stop at it and
