@@ -50,12 +50,14 @@ var errStreamMax = errors.New("uibundle: the tar stream is over StreamMax")
 // stream is the tar stream, after gunzip when the body is a gzip, as the tar reader takes
 // it: counted against StreamMax, with the count of the zero bytes that end what was read
 // so far, by which Read tells the archive's end-of-archive blocks from a stream that merely
-// stops. archive/tar reads it exactly as far as it needs, so n is where the reader is.
+// stops, and the header blocks of the entry archive/tar reads now. archive/tar reads it
+// exactly as far as it needs, so n is where the reader is.
 type stream struct {
-	r     io.Reader
-	n     int64
-	zeros int64
-	over  bool
+	r       io.Reader
+	n       int64
+	zeros   int64
+	over    bool
+	headers headerScan
 }
 
 func (s *stream) Read(p []byte) (int, error) {
@@ -66,6 +68,7 @@ func (s *stream) Read(p []byte) (int, error) {
 		p = p[:room]
 	}
 	n, err := s.r.Read(p)
+	s.headers.feed(s.n, p[:n])
 	s.n += int64(n)
 	if rest := bytes.TrimRight(p[:n], "\x00"); len(rest) > 0 {
 		s.zeros = int64(n - len(rest))

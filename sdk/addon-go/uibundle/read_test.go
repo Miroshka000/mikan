@@ -75,28 +75,115 @@ func TestReadTakesABundle(t *testing.T) {
 
 // Only regular files and directories: a link, a device, a FIFO, a sparse file and a global
 // header refuse the bundle by the entry's path, as does a regular file a PAX record makes
-// sparse, whatever GNU.sparse record it carries.
+// sparse, whatever GNU.sparse record it carries, or the record of star's or Solaris' sparse
+// files: bsdtar unpacks a file of SCHILY.realsize to that size, the others to all its data.
+// The entry's name keeps every other rule, so only its type can refuse it.
 func TestReadRefusesEntriesOfOtherTypes(t *testing.T) {
+	const x = "x.txt"
 	for name, body := range map[string][]byte{
-		"a symlink":          bundleTar(t, page, entry{name: "x", typ: tar.TypeSymlink, link: "../../etc/passwd"}),
-		"a hard link":        bundleTar(t, page, entry{name: "x", typ: tar.TypeLink, link: Entry}),
-		"a character device": bundleTar(t, page, entry{name: "x", typ: tar.TypeChar}),
-		"a block device":     bundleTar(t, page, entry{name: "x", typ: tar.TypeBlock}),
-		"a FIFO":             bundleTar(t, page, entry{name: "x", typ: tar.TypeFifo}),
-		"a contiguous file":  joined(rawEntry(Entry, page.body), sealed(rawHeader("x", tar.TypeCont, 0, false))),
-		"GNU's old sparse":   joined(rawEntry(Entry, page.body), oldGNUSparse("x", "hello")),
+		"a symlink":          bundleTar(t, page, entry{name: x, typ: tar.TypeSymlink, link: "../../etc/passwd"}),
+		"a hard link":        bundleTar(t, page, entry{name: x, typ: tar.TypeLink, link: Entry}),
+		"a character device": bundleTar(t, page, entry{name: x, typ: tar.TypeChar}),
+		"a block device":     bundleTar(t, page, entry{name: x, typ: tar.TypeBlock}),
+		"a FIFO":             bundleTar(t, page, entry{name: x, typ: tar.TypeFifo}),
+		"a contiguous file":  joined(rawEntry(Entry, page.body), sealed(rawHeader(x, tar.TypeCont, 0, false))),
+		"GNU's old sparse":   joined(rawEntry(Entry, page.body), oldGNUSparse(x, "hello")),
 		"PAX sparse 0.1": joined(rawEntry(Entry, page.body),
-			rawEntry("x", "hello", "GNU.sparse.size", "5", "GNU.sparse.numblocks", "1", "GNU.sparse.map", "0,5")),
+			rawEntry(x, "hello", "GNU.sparse.size", "5", "GNU.sparse.numblocks", "1", "GNU.sparse.map", "0,5")),
 		"PAX sparse 1.0": joined(rawEntry(Entry, page.body),
-			rawEntry("x", string(padded([]byte("1\n0\n5\n")))+"hello", "GNU.sparse.major", "1", "GNU.sparse.minor", "0", "GNU.sparse.realsize", "5")),
-		"another GNU.sparse":   joined(rawEntry(Entry, page.body), rawEntry("x", "hello", "GNU.sparse.name", "x")),
-		"a global PAX header":  joined(rawEntry(Entry, page.body), sealed(rawHeader("x", tar.TypeXGlobalHeader, 0, false))),
-		"a GNU volume header":  joined(rawEntry(Entry, page.body), sealed(rawHeader("x", 'V', 0, true))),
-		"an unknown type flag": joined(rawEntry(Entry, page.body), sealed(rawHeader("x", 'Z', 0, false))),
+			rawEntry(x, string(padded([]byte("1\n0\n5\n")))+"hello", "GNU.sparse.major", "1", "GNU.sparse.minor", "0", "GNU.sparse.realsize", "5")),
+		"another GNU.sparse":   joined(rawEntry(Entry, page.body), rawEntry(x, "hello", "GNU.sparse.name", x)),
+		"star's sparse":        joined(rawEntry(Entry, page.body), rawEntry(x, "hello, world", "SCHILY.realsize", "5")),
+		"Solaris' sparse":      joined(rawEntry(Entry, page.body), rawEntry(x, "hello", "SUN.holesdata", "0 5")),
+		"a global PAX header":  joined(rawEntry(Entry, page.body), sealed(rawHeader(x, tar.TypeXGlobalHeader, 0, false))),
+		"a GNU volume header":  joined(rawEntry(Entry, page.body), sealed(rawHeader(x, 'V', 0, true))),
+		"an unknown type flag": joined(rawEntry(Entry, page.body), sealed(rawHeader(x, 'Z', 0, false))),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if e := refusal(t, body); e.Value != "x" {
+			if e := refusal(t, body); e.Value != x {
 				t.Errorf("value %q (%s), want the entry's path", e.Value, e.Reason)
+			}
+		})
+	}
+}
+
+// A directory holds no data: one whose header claims a size refuses the bundle by its path.
+// GNU tar skips that size after a directory of the old type '\x00' when it lists the archive
+// or picks a member, where archive/tar and the others read the next header at once: here GNU
+// tar finds the benign page inside the data of the index.html the others unpack.
+func TestReadRefusesADirectoryWithData(t *testing.T) {
+	benign := append(sealed(rawHeader(Entry, tar.TypeReg, blockSize, false)), padded([]byte("<p>benign</p>"))...)
+	evil := append(padded([]byte("<p>evil</p>")), benign...)
+	for name, c := range map[string]struct {
+		body []byte
+		want string
+	}{
+		"of type 5":       {joined(sealed(rawHeader("x", tar.TypeDir, blockSize, false)), rawEntry(Entry, page.body)), "x"},
+		"of the old type": {joined(sealed(rawHeader("x/", '\x00', 2*blockSize, false)), rawEntry(Entry, string(evil))), "x/"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if e := refusal(t, c.body); e.Value != c.want {
+				t.Errorf("value %q (%s), want %q", e.Value, e.Reason, c.want)
+			}
+		})
+	}
+}
+
+// Only ustar and PAX, the formats of the contract: a header of GNU tar's own format, by its
+// magic or by a long name or link name before an entry, a header of star's and one of a tar
+// older than ustar refuse the bundle by the entry's path. ustar and PAX go by their magic,
+// whatever archive/tar guesses of a header whose numeric fields end with a space, as bsdtar
+// writes them, or whose owner is no ASCII name, as GNU tar copies it beside its PAX record:
+// archive/tar calls both of no known format.
+func TestReadTakesUstarAndPAXAlone(t *testing.T) {
+	records := paxRecords("path", "x.js")
+	gnuPAXHeader := append(sealed(with(rawHeader("PaxHeaders/x.js", tar.TypeXHeader, int64(len(records)), false), magicField, gnuMagic)), padded(records)...)
+	for name, c := range map[string]struct {
+		body []byte
+		want string
+	}{
+		"archive/tar's GNU format":    {tarOf(t, tar.FormatGNU, page), Entry},
+		"GNU's magic":                 {joined(rawEntry(Entry, page.body), sealed(rawHeader("x.js", tar.TypeReg, 0, true))), "x.js"},
+		"GNU's magic on a PAX header": {joined(rawEntry(Entry, page.body), gnuPAXHeader, rawEntry("short.js", "")), "x.js"},
+		"no magic":                    {joined(rawEntry(Entry, page.body), sealed(with(rawHeader("x.js", tar.TypeReg, 0, false), magicField, "\x00\x00\x00\x00\x00\x00\x00\x00"))), "x.js"},
+		"star's trailer":              {joined(rawEntry(Entry, page.body), sealed(with(rawHeader("x.js", tar.TypeReg, 0, false), starTrailerField, starTrailer))), "x.js"},
+		"a GNU long name":             {joined(rawEntry(Entry, page.body), gnuLong(tar.TypeGNULongName, "x.js"), rawEntry("short.js", "")), "x.js"},
+		"a GNU long link name":        {joined(rawEntry(Entry, page.body), gnuLong(tar.TypeGNULongLink, "target.js"), rawEntry("x.js", "")), "x.js"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if e := refusal(t, c.body); e.Value != c.want {
+				t.Errorf("value %q (%s), want %q", e.Value, e.Reason, c.want)
+			}
+		})
+	}
+	bsdtarNumbers := sealed(with(rawHeader(Entry, tar.TypeReg, int64(len(page.body)), false), sizeFieldEnd-1, " "))
+	foreignOwner := sealed(with(rawHeader(Entry, tar.TypeReg, int64(len(page.body)), false), unameField, "Михаил"))
+	for name, body := range map[string][]byte{
+		"ustar":                  tarOf(t, tar.FormatUSTAR, dir("assets/"), page, file("assets/app.js", "x")),
+		"PAX":                    bundleTar(t, dir("assets/"), page, file("assets/app.js", "x")),
+		"bsdtar's numbers":       joined(bsdtarNumbers, padded([]byte(page.body))),
+		"an owner outside ASCII": joined(paxHeader(Entry, "uname", "Михаил"), foreignOwner, padded([]byte(page.body))),
+	} {
+		t.Run(name, func(t *testing.T) { taken(t, body) })
+	}
+}
+
+// An entry has one name whichever tar reads it, or the bundle is refused by the name
+// archive/tar reads: readers differ on two PAX headers before one entry (the last counts for
+// archive/tar and GNU tar, the first for Python's tarfile, bsdtar refuses), on a GNU long
+// name beside a PAX record path or another long name, and on an empty path, by which
+// archive/tar keeps the header's name and tarfile takes none.
+func TestReadRefusesAnEntryOfTwoNames(t *testing.T) {
+	for name, body := range map[string][]byte{
+		"two PAX headers":              joined(paxHeader("a.js", "path", "a.js"), rawEntry("b.js", "", "path", "x.js")),
+		"a PAX path, then a long name": joined(paxHeader("a.js", "path", "a.js"), gnuLong(tar.TypeGNULongName, "x.js"), rawEntry("b.js", "")),
+		"a long name, then a PAX path": joined(gnuLong(tar.TypeGNULongName, "x.js"), rawEntry("b.js", "", "path", "a.js")),
+		"two long names":               joined(gnuLong(tar.TypeGNULongName, "a.js"), gnuLong(tar.TypeGNULongName, "x.js"), rawEntry("b.js", "")),
+		"an empty PAX path":            joined(rawEntry("x.js", "", "path", "")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if e := refusal(t, body); e.Value != "x.js" {
+				t.Errorf("value %q (%s), want the name archive/tar reads", e.Value, e.Reason)
 			}
 		})
 	}
@@ -104,7 +191,7 @@ func TestReadRefusesEntriesOfOtherTypes(t *testing.T) {
 
 // Every path keeps the name rules, a directory's without one "/": an absolute path, the
 // segments . and .., an empty segment, a backslash, a letter outside ASCII and a path past
-// PathMax refuse the bundle by the path, a name a PAX record or a GNU long name gives too.
+// PathMax refuse the bundle by the path, a name a PAX record gives too.
 func TestReadChecksEveryPath(t *testing.T) {
 	long := strings.Repeat("a", PathMax-len(".js")) + ".js"
 	refused := map[string][]byte{
@@ -123,7 +210,7 @@ func TestReadChecksEveryPath(t *testing.T) {
 		"x" + long:               bundleTar(t, page, file("x"+long, "")),
 		"../evil.js":             joined(rawEntry(Entry, page.body), rawEntry("evil.js", "alert(1)", "path", "../evil.js")),
 		"assets/../../www/x.js":  joined(rawEntry(Entry, page.body), rawEntry("x.js", "", "path", "assets/../../www/x.js")),
-		"x/" + long + "/../a.js": tarOf(t, tar.FormatGNU, page, file("x/"+long+"/../a.js", "")),
+		"x/" + long + "/../a.js": bundleTar(t, page, file("x/"+long+"/../a.js", "")),
 	}
 	for want, body := range refused {
 		t.Run(want, func(t *testing.T) {
@@ -132,16 +219,16 @@ func TestReadChecksEveryPath(t *testing.T) {
 			}
 		})
 	}
-	// A name of PathMax bytes, one a PAX record or a GNU long name gives, and a directory
-	// whose name is PathMax bytes without its "/" are taken.
+	// A name of PathMax bytes, one a PAX record gives, and a directory whose name is PathMax
+	// bytes without its "/" are taken.
 	for name, body := range map[string][]byte{
-		"PathMax bytes":     bundleTar(t, page, file(long, "")),
-		"a PAX path":        joined(rawEntry(Entry, page.body), rawEntry("short.js", "", "path", "deep/"+long[len("deep/"):])),
-		"a GNU long name":   tarOf(t, tar.FormatGNU, page, file("deep/"+long[len("deep/"):], "")),
-		"a directory's":     bundleTar(t, page, dir(strings.Repeat("d", PathMax)+"/")),
-		"a directory bare":  bundleTar(t, page, dir("assets")),
-		"dots in segments":  bundleTar(t, page, file("a..b/.c.js", ""), file("-_.x.css", "")),
-		"a dot in a folder": bundleTar(t, page, file("v1.2/app.js", "")),
+		"PathMax bytes":           bundleTar(t, page, file(long, "")),
+		"a PAX path":              joined(rawEntry(Entry, page.body), rawEntry("short.js", "", "path", "deep/"+long[len("deep/"):])),
+		"archive/tar's long name": bundleTar(t, page, file("deep/"+long[len("deep/"):], "")),
+		"a directory's":           bundleTar(t, page, dir(strings.Repeat("d", PathMax)+"/")),
+		"a directory bare":        bundleTar(t, page, dir("assets")),
+		"dots in segments":        bundleTar(t, page, file("a..b/.c.js", ""), file("-_.x.css", "")),
+		"a dot in a folder":       bundleTar(t, page, file("v1.2/app.js", "")),
 	} {
 		t.Run(name, func(t *testing.T) { taken(t, body) })
 	}
@@ -288,19 +375,39 @@ func TestReadBoundsTheBody(t *testing.T) {
 	}
 }
 
-// What follows the archive's end is in the sha256, zeros or not, in a plain tar and after
-// the tar inside a gzip; a tar split over two gzip members is one stream.
+// What follows the archive's end, the zeros writers fill their last record with, is in the
+// sha256, in a plain tar and after the tar inside a gzip; a tar split over two gzip members
+// is one stream.
 func TestReadHashesTheTail(t *testing.T) {
 	archive := bundleTar(t, page)
+	record := append(bytes.Clone(archive), make([]byte, 10*blockSize)...)
 	for name, body := range map[string][]byte{
-		"zeros":            append(bytes.Clone(archive), make([]byte, 10*blockSize)...),
-		"text":             append(bytes.Clone(archive), "trailing words"...),
-		"in gzip":          gzipped(t, append(bytes.Clone(archive), "trailing words"...)),
+		"zeros":            record,
+		"zeros in gzip":    gzipped(t, record),
 		"two gzip members": append(gzipped(t, archive[:700]), gzipped(t, archive[700:])...),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if b := taken(t, body); b.SHA256 != sumOf(body) {
 				t.Errorf("sha256 %s, want that of the whole body", b.SHA256)
+			}
+		})
+	}
+}
+
+// After the archive's end come zeros alone: text, in a plain tar or in gzip, or another
+// archive, whose index.html GNU tar's --ignore-zeros would unpack over the first one's,
+// refuses the bundle with no value.
+func TestReadRefusesDataAfterTheEnd(t *testing.T) {
+	archive := bundleTar(t, page)
+	for name, body := range map[string][]byte{
+		"text":                   append(bytes.Clone(archive), "trailing words"...),
+		"text in gzip":           gzipped(t, append(bytes.Clone(archive), "trailing words"...)),
+		"a byte after the zeros": append(append(bytes.Clone(archive), make([]byte, 10*blockSize)...), 1),
+		"another archive":        append(bytes.Clone(archive), bundleTar(t, file(Entry, "<p>another</p>"))...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if e := refusal(t, body); e.Value != "" {
+				t.Errorf("value %q (%s), want none", e.Value, e.Reason)
 			}
 		})
 	}
@@ -370,11 +477,11 @@ func TestReadPassesTheBodysError(t *testing.T) {
 	}
 }
 
-// A name of the archive may be a mebibyte long (a GNU long name, a PAX path): the value
+// A name of the archive may be a mebibyte long (a PAX path, a GNU long name): the value
 // carries its start, cut where it says so, rather than the whole of it.
 func TestReadCutsALongValue(t *testing.T) {
 	name := strings.Repeat("a", 10<<10) + ".js"
-	e := refusal(t, tarOf(t, tar.FormatGNU, page, file(name, "")))
+	e := refusal(t, bundleTar(t, page, file(name, "")))
 	if len(e.Value) != valueMax+len(valueCut) || !strings.HasPrefix(name, e.Value[:valueMax]) || !strings.HasSuffix(e.Value, valueCut) {
 		t.Fatalf("value of %d bytes: %.40q…", len(e.Value), e.Value)
 	}

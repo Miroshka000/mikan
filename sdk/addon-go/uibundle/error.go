@@ -22,7 +22,8 @@ const (
 
 // Error refuses a bundle (bundle_invalid, §8.6). Value is errors[0].value: the path of the
 // entry at fault as the archive names it, or the rule the archive as a whole breaks (files,
-// size, Entry); "" when no entry is at fault, for a body that is no tar or is cut short.
+// size, Entry); "" when no entry is at fault, for a body that is no tar, is cut short or
+// broken, or holds more than zeros after the archive's end.
 // Reason says what is wrong, for the addon's author.
 type Error struct {
 	Value  string

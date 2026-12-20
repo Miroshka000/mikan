@@ -65,10 +65,13 @@ func readArchive(raw *bufio.Reader) (*Bundle, error) {
 	if err := w.walk(); err != nil {
 		return nil, err
 	}
-	// What follows the end-of-archive blocks counts in StreamMax: zeros of a record, another
-	// archive, anything a gzip of a few bytes unpacks to.
+	// What follows the end-of-archive blocks counts in StreamMax, as gzip may unpack a few
+	// bytes into gigabytes of zeros, and must be zeros.
 	if _, err := io.Copy(io.Discard, s); err != nil {
 		return nil, w.broken("", err)
+	}
+	if err := w.checkTail(); err != nil {
+		return nil, err
 	}
 	if !w.entry {
 		return nil, &Error{Value: Entry, Reason: "no " + Entry + " in the bundle's root: every page opens it"}

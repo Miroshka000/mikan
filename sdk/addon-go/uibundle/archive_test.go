@@ -72,7 +72,7 @@ func gzipped(t testing.TB, b []byte) []byte {
 }
 
 // The raw blocks below make what archive/tar refuses to write: a PAX record that renames
-// the next entry, the GNU sparse forms, a global header.
+// the next entry, the GNU sparse forms, a global header, headers other writers make.
 
 // rawHeader is a header block of name, type and size with its checksum: ustar, or GNU's
 // old form (magic "ustar  ") when gnu is true.
@@ -82,14 +82,36 @@ func rawHeader(name string, typ byte, size int64, gnu bool) []byte {
 	for _, f := range []struct{ at, width int }{{100, 8}, {108, 8}, {116, 8}, {136, 12}, {329, 8}, {337, 8}} {
 		copy(b[f.at:], fmt.Sprintf("%0*o\x00", f.width-1, 0))
 	}
-	copy(b[124:], fmt.Sprintf("%011o\x00", size))
-	b[156] = typ
+	copy(b[sizeField:], fmt.Sprintf("%011o\x00", size))
+	b[typeflagField] = typ
 	if gnu {
-		copy(b[257:], "ustar  \x00")
+		copy(b[magicField:], gnuMagic)
 	} else {
-		copy(b[257:], "ustar\x0000")
+		copy(b[magicField:], ustarMagic)
 	}
 	return b
+}
+
+// unameField is where a ustar header names the file's owner, in 32 bytes.
+const unameField = 265
+
+// with is header b with value written at offset at: a field another writer fills otherwise.
+func with(b []byte, at int, value string) []byte {
+	copy(b[at:], value)
+	return b
+}
+
+// paxHeader is a PAX header block ('x') named for name and its records kv.
+func paxHeader(name string, kv ...string) []byte {
+	records := paxRecords(kv...)
+	return append(sealed(rawHeader("PaxHeaders/"+name, tar.TypeXHeader, int64(len(records)), false)), padded(records)...)
+}
+
+// gnuLong is GNU's header of a long name (tar.TypeGNULongName) or link name
+// (tar.TypeGNULongLink) for the next entry, with the ustar magic: readers take it by its type.
+func gnuLong(typ byte, name string) []byte {
+	data := name + "\x00"
+	return append(sealed(rawHeader("././@LongLink", typ, int64(len(data)), false)), padded([]byte(data))...)
 }
 
 // sealed sets the header's checksum, after every other field.
@@ -127,9 +149,7 @@ func padded(data []byte) []byte {
 func rawEntry(name, body string, kv ...string) []byte {
 	var b []byte
 	if len(kv) > 0 {
-		records := paxRecords(kv...)
-		b = append(b, sealed(rawHeader("PaxHeaders/"+name, tar.TypeXHeader, int64(len(records)), false))...)
-		b = append(b, padded(records)...)
+		b = paxHeader(name, kv...)
 	}
 	b = append(b, sealed(rawHeader(name, tar.TypeReg, int64(len(body)), false))...)
 	return append(b, padded([]byte(body))...)

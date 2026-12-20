@@ -21,7 +21,11 @@ func FuzzRead(f *testing.F) {
 		joined(rawEntry(Entry, page.body), oldGNUSparse("x", "hello")),
 		bundleTar(f, page, entry{name: "x", typ: tar.TypeSymlink, link: Entry}),
 		append(bytes.Clone(plain), "tail"...),
+		append(bytes.Clone(plain), plain...),
 		plain[:len(plain)-blockSize],
+		joined(paxHeader("a.js", "path", "a.js"), rawEntry("b.js", "x", "path", Entry)),
+		joined(gnuLong(tar.TypeGNULongName, Entry), rawEntry("b.js", "x", "path", "a.js")),
+		joined(sealed(rawHeader("x/", '\x00', blockSize, false)), rawEntry(Entry, page.body)),
 	} {
 		f.Add(seed)
 	}

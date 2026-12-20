@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -15,10 +16,15 @@ const (
 	blockSize = 512
 	// endOfArchive are the bytes of the two zero blocks that end a tar.
 	endOfArchive = 2 * blockSize
-	// gnuSparsePrefix starts the PAX records of GNU's sparse files, whose holes unpack to
-	// more than the archive holds.
-	gnuSparsePrefix = "GNU.sparse."
+	// paxPath is the PAX record of an entry's name.
+	paxPath = "path"
 )
+
+// sparseRecords start the PAX records of sparse files in GNU's, star's and Solaris' forms: the
+// holes of a sparse file unpack to more than the archive holds, and a reader that knows a form
+// unpacks the entry otherwise than one that does not (bsdtar cuts a file of SCHILY.realsize to
+// that size, archive/tar unpacks all its data).
+var sparseRecords = []string{"GNU.sparse.", "SCHILY.realsize", "SUN.holesdata"}
 
 // typeNames name the types of entries a bundle cannot hold, for the author.
 var typeNames = map[byte]string{
@@ -46,6 +52,7 @@ type walker struct {
 // walk reads the entries to the archive's end.
 func (w *walker) walk() error {
 	for {
+		w.s.headers.start(w.end)
 		h, err := w.tr.Next()
 		if errors.Is(err, io.EOF) {
 			return w.checkEnd()
@@ -69,6 +76,9 @@ func (w *walker) take(h *tar.Header) error {
 	if err != nil {
 		return err
 	}
+	if err := w.checkHeaders(h); err != nil {
+		return err
+	}
 	path, ok := cleanPath(h.Name, dir)
 	if !ok {
 		return entryRefusal(h.Name, fmt.Sprintf("the path breaks the rules: segments of %s joined by %s, none of them %s, at most %d bytes",
@@ -85,19 +95,23 @@ func (w *walker) take(h *tar.Header) error {
 	return w.readFile(h, path)
 }
 
-// entryKind tells a directory from a regular file; any other entry refuses the bundle, as
-// does a regular file a GNU.sparse record makes sparse. archive/tar takes the old type '\x00'
-// as a file, or as a directory when its name ends with "/".
+// entryKind tells a directory from a regular file; any other entry refuses the bundle, as do
+// a regular file a sparse record makes sparse and a directory whose header claims data. GNU
+// tar skips that much after a directory of the old type '\x00' as it lists the archive or
+// picks a member, where archive/tar reads the next header at once. archive/tar takes the old
+// type '\x00' as a file, or as a directory when its name ends with "/".
 func entryKind(h *tar.Header) (dir bool, err error) {
 	for key := range h.PAXRecords {
-		if strings.HasPrefix(key, gnuSparsePrefix) {
+		if slices.ContainsFunc(sparseRecords, func(prefix string) bool { return strings.HasPrefix(key, prefix) }) {
 			return false, entryRefusal(h.Name, "a sparse file, by its "+key+" record: only regular files and directories are taken")
 		}
 	}
-	switch h.Typeflag {
-	case tar.TypeReg:
+	switch {
+	case h.Typeflag == tar.TypeReg:
 		return false, nil
-	case tar.TypeDir:
+	case h.Typeflag == tar.TypeDir && h.Size != 0:
+		return true, entryRefusal(h.Name, fmt.Sprintf("a directory with %d bytes of data: tar readers differ on whether they follow it", h.Size))
+	case h.Typeflag == tar.TypeDir:
 		return true, nil
 	}
 	name, ok := typeNames[h.Typeflag]
@@ -105,6 +119,24 @@ func entryKind(h *tar.Header) (dir bool, err error) {
 		name = fmt.Sprintf("an entry of type %q", h.Typeflag)
 	}
 	return false, entryRefusal(h.Name, name+": only regular files and directories are taken")
+}
+
+// checkHeaders holds entry h to the one reading every tar reader makes of it: header blocks
+// of ustar or PAX alone, at most one PAX header and no GNU long name (headerScan), and a PAX
+// record path that is the name archive/tar reads. The one it does not read is an empty path:
+// archive/tar keeps the header's name then, Python's tarfile takes none.
+func (w *walker) checkHeaders(h *tar.Header) error {
+	scan := &w.s.headers
+	switch {
+	case scan.fault != "":
+		return entryRefusal(h.Name, scan.fault)
+	case scan.end != w.s.n:
+		return entryRefusal(h.Name, "its headers could not be followed block by block")
+	}
+	if path, ok := h.PAXRecords[paxPath]; ok && path != h.Name {
+		return entryRefusal(h.Name, "its PAX record path is not its name: tar readers differ on which one names it")
+	}
+	return nil
 }
 
 // readFile reads a file whose path is checked: its type by the extension, its size by what
@@ -139,6 +171,16 @@ func (w *walker) readFile(h *tar.Header, path string) error {
 func (w *walker) checkEnd() error {
 	if w.s.n-w.end < endOfArchive || w.s.zeros < endOfArchive {
 		return &Error{Reason: "the archive ends without its two zero blocks: it is cut short"}
+	}
+	return nil
+}
+
+// checkTail holds what follows the last entry, once the stream is read to its end, to zeros:
+// the end-of-archive blocks and the padding of the last record writers fill. GNU tar's
+// --ignore-zeros reads on past the end, where another archive would unpack over this one.
+func (w *walker) checkTail() error {
+	if w.s.zeros < w.s.n-w.end {
+		return &Error{Reason: "bytes other than zeros follow the archive's end: a reader that goes on past it would take more files"}
 	}
 	return nil
 }
