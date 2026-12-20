@@ -58,8 +58,8 @@ type BumpAddonInstallEpochParams struct {
 
 // The last epoch the panel saw the host run the installation in: the panel holds the host's
 // state in memory alone, and an approval made after a restart, before the host reports again,
-// goes by this one (PutAddonGrantSlot). It never goes back, and the epoch it holds already, as at
-// every renewal of a token, writes nothing.
+// goes by this one (PutAddonGrantSlot). A bump never takes it back, and the epoch it holds
+// already, as at every renewal of a token, writes nothing.
 func (q *Queries) BumpAddonInstallEpoch(ctx context.Context, arg BumpAddonInstallEpochParams) error {
 	_, err := q.db.ExecContext(ctx, bumpAddonInstallEpoch, arg.Epoch, arg.Iid)
 	return err
@@ -253,7 +253,8 @@ func (q *Queries) PutAddonGrantSlot(ctx context.Context, arg PutAddonGrantSlotPa
 }
 
 const removeAddonInstall = `-- name: RemoveAddonInstall :exec
-UPDATE addon_installs SET state = 'removed', state_reason = '', removed_at = $1::BIGINT, updated_at = $1::BIGINT
+UPDATE addon_installs SET state = 'removed', state_reason = '', epoch = 0, removed_at = $1::BIGINT,
+  updated_at = $1::BIGINT
 WHERE iid = $2
 `
 
@@ -262,6 +263,9 @@ type RemoveAddonInstallParams struct {
 	Iid string
 }
 
+// The epochs the host ran the installation in go with it: no build of the pair that takes the
+// row back runs in them, and a later epoch kept would hold back the update of its very image
+// (PutAddonGrantSlot).
 func (q *Queries) RemoveAddonInstall(ctx context.Context, arg RemoveAddonInstallParams) error {
 	_, err := q.db.ExecContext(ctx, removeAddonInstall, arg.At, arg.Iid)
 	return err

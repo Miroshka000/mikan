@@ -73,8 +73,8 @@ WHERE iid = sqlc.arg(iid);
 -- name: BumpAddonInstallEpoch :exec
 -- The last epoch the panel saw the host run the installation in: the panel holds the host's
 -- state in memory alone, and an approval made after a restart, before the host reports again,
--- goes by this one (PutAddonGrantSlot). It never goes back, and the epoch it holds already, as at
--- every renewal of a token, writes nothing.
+-- goes by this one (PutAddonGrantSlot). A bump never takes it back, and the epoch it holds
+-- already, as at every renewal of a token, writes nothing.
 UPDATE addon_installs SET epoch = sqlc.arg(epoch) WHERE iid = sqlc.arg(iid) AND epoch < sqlc.arg(epoch);
 
 -- name: DeleteAddonGrantSlot :exec
@@ -112,7 +112,11 @@ WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = sqlc.arg(iid)),
 DELETE FROM addon_runtime r WHERE r.iid = sqlc.arg(iid);
 
 -- name: RemoveAddonInstall :exec
-UPDATE addon_installs SET state = 'removed', state_reason = '', removed_at = sqlc.arg(at)::BIGINT, updated_at = sqlc.arg(at)::BIGINT
+-- The epochs the host ran the installation in go with it: no build of the pair that takes the
+-- row back runs in them, and a later epoch kept would hold back the update of its very image
+-- (PutAddonGrantSlot).
+UPDATE addon_installs SET state = 'removed', state_reason = '', epoch = 0, removed_at = sqlc.arg(at)::BIGINT,
+  updated_at = sqlc.arg(at)::BIGINT
 WHERE iid = sqlc.arg(iid);
 
 -- name: LockAddonInstallOfPair :one

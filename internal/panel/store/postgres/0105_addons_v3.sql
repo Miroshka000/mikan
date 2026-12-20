@@ -46,9 +46,10 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- keeps its row, the key and its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to
 -- take back; then the sweep deletes them. publisher_fp has the manifests' one form of a
 -- fingerprint, of protocol 1 and 2 as well: step 10 writes a key of v2 in it, never its hex.
--- epoch is the last epoch the panel saw the host run the installation in, by a handshake, and
--- never goes back: the panel holds the host's state in memory alone, so an approval made after a
--- restart, before the host reports again, is of this epoch (approved_epoch).
+-- epoch is the last epoch the panel saw the host run the installation in, by a handshake: the
+-- panel holds the host's state in memory alone, so an approval made after a restart, before the
+-- host reports again, is of this epoch (approved_epoch). It never goes back but to 0 at a
+-- removal, as no build of the pair that takes the row back runs in the epochs before it.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),

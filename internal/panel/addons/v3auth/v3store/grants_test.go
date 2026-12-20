@@ -467,6 +467,11 @@ func TestRemove(t *testing.T) {
 		AND handle_key IS NOT NULL`, worldIID, worldStart.Unix()); n != 1 {
 		t.Error("the row is not removed with its key")
 	}
+	// The epochs the host ran the removed installation in are no build's of the pair that takes
+	// the row back: an approval of its update would be of the epoch before the removal.
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_installs WHERE iid = $1 AND epoch = 0`, worldIID); n != 1 {
+		t.Error("the removed row keeps the epoch of its last handshake")
+	}
 	if action, _ := w.lastAudit(); action != "addon.removed" {
 		t.Errorf("audit %s", action)
 	}
