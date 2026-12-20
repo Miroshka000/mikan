@@ -91,8 +91,15 @@ func (inst *install) firstWaiting(lane string) *waiter {
 // knowing whose the news is. In every installation with a poll of the lane one waiting poll
 // looks, and the news waits for the next look when none waits now. A poll reads its credential
 // again before it takes anything, and a source holds one batch of an installation at a time,
-// so a wake costs an installation one read and one look rather than one per poll.
+// so a wake costs an installation one read and one look rather than one per poll. A lane with
+// no source, as one in memory, has no news: Wake leaves it alone.
 func (d *Dispatcher) Wake(lane string) {
+	// Only a look at a source spends news: kept on a lane in memory, it would wake the lane's
+	// polls for nothing again and again, past their wait_ms. No panic: the source calls Wake from
+	// its own goroutine, where nothing recovers one.
+	if d.sources[lane] == nil {
+		return
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, inst := range d.installs {

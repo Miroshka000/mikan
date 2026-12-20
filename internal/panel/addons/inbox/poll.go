@@ -96,7 +96,8 @@ var errPollOver = errors.New("inbox: the poll was revoked or the panel stops")
 // items. Items there already go to the poll at once when its Grantee is fresh; an old one, and
 // any after a wait, is read again first, and a refusal then (401, 403 grant_suspended) is the
 // poll's answer, with no items. One poll more than the 8 an installation may hold is 429
-// rate_limited.
+// rate_limited. A panic of Grantees or of a source, which the server recovers, ends the poll
+// as an error does.
 func (d *Dispatcher) Poll(ctx context.Context, req PollRequest) ([]Item, error) {
 	if req.Grantee.Principal.IID == "" {
 		return nil, errors.New("inbox: a poll of no installation")
@@ -109,11 +110,15 @@ func (d *Dispatcher) Poll(ctx context.Context, req PollRequest) ([]Item, error) 
 	if err != nil {
 		return nil, err
 	}
+	// Deferred, as a poll that panicked would otherwise hold its place among the installation's
+	// polls and keep its lanes live for good; the closure reads answered as the poll ends.
+	answered := false
+	defer func() { d.endPoll(w, answered) }()
 	items, err := d.runPoll(ctx, w, req, stale)
 	if errors.Is(err, errPollOver) {
 		items, err = nil, nil
 	}
-	d.endPoll(w, err == nil)
+	answered = err == nil
 	if err != nil {
 		return nil, err
 	}
@@ -247,12 +252,20 @@ func (d *Dispatcher) recheck(ctx context.Context, w *waiter, req PollRequest) (G
 
 // collect leases what the poll's lanes hold now, in the order of the answer, up to room, and
 // hands it out: the lanes in memory under the lock, then the sources with the room left. A
-// failed source or an ended request puts the items taken from memory back, so nothing leaves
-// on a failed poll.
+// source that fails or panics, or an ended request, puts the items taken from memory back, so
+// nothing leaves on a failed poll.
 func (d *Dispatcher) collect(ctx context.Context, w *waiter, g Grantee, room int) ([]Item, error) {
 	w.drain()
 	var calls []*call // the lanes in memory come first in the order of the answer
 	var sourced []Item
+	// Deferred, so a panic of a source puts them back too: else they would stay leased to a
+	// poll that is gone until their deadline, and no other poll would get them.
+	handing := false
+	defer func() {
+		if !handing {
+			d.restore(calls)
+		}
+	}()
 	for _, lane := range w.lanes {
 		left := room - len(calls) - len(sourced)
 		if left == 0 {
@@ -264,11 +277,11 @@ func (d *Dispatcher) collect(ctx context.Context, w *waiter, g Grantee, room int
 		}
 		items, err := d.takeFrom(ctx, w, g, lane, left)
 		if err != nil {
-			d.restore(calls)
 			return nil, err
 		}
 		sourced = append(sourced, items...)
 	}
+	handing = true // handOut hands them out or puts them back itself
 	return d.handOut(ctx, w, calls, sourced)
 }
 
