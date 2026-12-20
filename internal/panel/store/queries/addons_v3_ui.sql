@@ -32,19 +32,29 @@ SELECT DISTINCT blob FROM addon_ui_files WHERE blob = ANY(sqlc.arg(blobs)::TEXT[
 -- name: PruneAddonUIFiles :execrows
 -- The files of bundles no slot of their installation's grant names, a batch at a time: the
 -- bundle of a version updated from, every bundle of an installation removed (its grant goes
--- at once, §9.4). The bundles themselves go after them (PruneAddonUIBundles).
+-- at once, §9.4). The bundles themselves go after them (PruneAddonUIBundles). A batch passes
+-- over an installation whose row a transaction holds, as an approval does before it writes a
+-- slot (LockAddonInstallV3), and holds the rows of the others until it ends: an approval that
+-- holds the row when the batch comes to it keeps the index of the bundle it names. Any other
+-- is as if after the batch, one that commits while the batch runs included (the batch reads
+-- the grants by its snapshot): its handshake asks for the bundle anew (ui_bundle.have).
 DELETE FROM addon_ui_files
 WHERE (iid, bundle, path) IN (
-  SELECT f.iid, f.bundle, f.path FROM addon_ui_bundles b
+  SELECT f.iid, f.bundle, f.path FROM addon_installs i
+  JOIN addon_ui_bundles b ON b.iid = i.iid
   JOIN addon_ui_files f ON f.iid = b.iid AND f.bundle = b.bundle
   WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle)
-  LIMIT sqlc.arg(batch)::INT);
+  LIMIT sqlc.arg(batch)::INT
+  FOR SHARE OF i SKIP LOCKED);
 
 -- name: PruneAddonUIBundles :execrows
--- Bundles no slot of the grant names whose files are gone.
+-- Bundles no slot of the grant names whose files are gone, passing over an installation a
+-- transaction holds as PruneAddonUIFiles does.
 DELETE FROM addon_ui_bundles
 WHERE (iid, bundle) IN (
-  SELECT b.iid, b.bundle FROM addon_ui_bundles b
+  SELECT b.iid, b.bundle FROM addon_installs i
+  JOIN addon_ui_bundles b ON b.iid = i.iid
   WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle)
     AND NOT EXISTS (SELECT 1 FROM addon_ui_files f WHERE f.iid = b.iid AND f.bundle = b.bundle)
-  LIMIT sqlc.arg(batch)::INT);
+  LIMIT sqlc.arg(batch)::INT
+  FOR SHARE OF i SKIP LOCKED);

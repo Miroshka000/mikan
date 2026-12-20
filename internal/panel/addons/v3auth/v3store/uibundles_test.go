@@ -204,6 +204,60 @@ func TestSweepDropsBundlesNoGrantNames(t *testing.T) {
 	}
 }
 
+// Sweep passes over the bundles of an installation whose row a transaction holds, as an
+// approval does before it writes a slot (LockAddonInstallV3), without waiting for it: an
+// approval that names a bundle no slot named finds its index whole, the files and the bundle
+// whose files went before. The bundles of the others go, and those of the installation go
+// the round after, but the one its grant names now.
+func TestSweepPassesOverTheBundlesOfAnInstallationAnApprovalHolds(t *testing.T) {
+	st := openStore(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, iid := range []string{"subs", "shop"} {
+		addInstall(t, st, iid, 3)
+		addGrant(t, st, iid, nil)
+	}
+	s, _ := openUIBundles(t, st)
+	named, bare := testBundle(1, map[string]string{"index.html": "named"}), testBundle(2, map[string]string{"index.html": "bare"})
+	save(t, s, "subs", named)
+	save(t, s, "subs", bare)
+	save(t, s, "shop", testBundle(3, map[string]string{"index.html": "shop"}))
+	exec(t, st, `DELETE FROM addon_ui_files WHERE bundle = $1`, bare.SHA256) // a batch before took its files
+	tx, err := st.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }() // committed by the test, or rolled back here
+	if _, err := st.Q.WithTx(tx).LockAddonInstallV3(ctx, "subs"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Sweep(ctx, st.Q, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := countRows(t, st, `SELECT count(*) FROM addon_ui_bundles WHERE iid = 'subs'`); got != 2 {
+		t.Errorf("the installation held keeps %d of its 2 bundles", got)
+	}
+	if got := countRows(t, st, `SELECT count(*) FROM addon_ui_files WHERE iid = 'subs'`); got != 1 {
+		t.Errorf("the installation held keeps %d of the 1 file of its bundles", got)
+	}
+	if got := countRows(t, st, `SELECT count(*) FROM addon_ui_bundles WHERE iid = 'shop'`); got != 0 {
+		t.Errorf("another installation keeps %d bundles no slot names", got)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE addon_grants_v3 SET ui_bundle = $1 WHERE iid = 'subs'`, named.SHA256); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Sweep(ctx, st.Q, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !have(t, s, "subs", named.SHA256) || countRows(t, st, `SELECT count(*) FROM addon_ui_bundles`) != 1 {
+		t.Fatal("want the bundle the approval named alone, whole")
+	}
+}
+
 // SweepFiles deletes a file no bundle refers to an hour after its write, with what a write or
 // a sweep stopped half way left; a file a bundle refers to, one written within the hour and
 // a name not the store's stay.
