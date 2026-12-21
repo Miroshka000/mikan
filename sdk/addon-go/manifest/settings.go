@@ -105,6 +105,7 @@ func (s *Settings) checkForm() *Error {
 		return e
 	}
 	patterns := patternBudget
+	defaults := formCheck{defaults: true}
 	for at, f := range s.All() {
 		cost, e := f.checkPattern(at, patterns)
 		if e != nil {
@@ -117,7 +118,7 @@ func (s *Settings) checkForm() *Error {
 		if e := f.checkMarks(at); e != nil {
 			return e
 		}
-		if e := f.checkValues(at); e != nil {
+		if e := f.checkValues(at, &defaults); e != nil {
 			return e
 		}
 	}
@@ -190,8 +191,9 @@ func (f *Field) checkMarks(at string) *Error {
 	return invalid(join(at, mark), "only a string of format url or host, or an array of such strings, has a host to open")
 }
 
-// checkValues wants the values the manifest writes itself to be values of the field.
-func (f *Field) checkValues(at string) *Error {
+// checkValues wants the values the manifest writes itself to be values of the field. defaults
+// checks those of the whole form, so what bounds a form bounds them together.
+func (f *Field) checkValues(at string, defaults *formCheck) *Error {
 	for i, v := range f.Enum {
 		if f.Type != "" && !fitsType(v, f.Type) {
 			return invalid(joinIndex(at+"/enum", i), "the value is not of type "+f.Type)
@@ -200,10 +202,9 @@ func (f *Field) checkValues(at string) *Error {
 	if f.Default == nil {
 		return nil
 	}
-	c := formCheck{defaults: true}
-	c.value("", f, f.Default, marks{})
-	if len(c.problems) > 0 {
-		p := c.problems[0]
+	defaults.value("", f, f.Default, marks{})
+	if len(defaults.problems) > 0 {
+		p := defaults.problems[0]
 		return invalid(at+"/default"+p.Pointer, "the default does not fit the field: "+p.Code)
 	}
 	return nil

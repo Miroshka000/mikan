@@ -6,7 +6,6 @@ import (
 	"math"
 	"net/mail"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"unicode/utf8"
@@ -98,6 +97,8 @@ type formCheck struct {
 	field string // the field of the form the values at hand lie in
 	// defaults: the values are the manifest's own, so what the panel cannot offer yet is no fault.
 	defaults bool
+	patterns matcher
+	enums    map[*Field]map[string]bool // the enum of each field met, by valueKey
 	problems []Problem
 	hosts    []OpenedHost
 	refs     []ObjectRef
@@ -180,7 +181,7 @@ func (c *formCheck) value(at string, f *Field, v any, around marks) {
 	case f.Type != "" && !fitsType(v, f.Type):
 		c.problem(at, ProblemType)
 		return
-	case len(f.Enum) > 0 && !slices.ContainsFunc(f.Enum, func(e any) bool { return valueKey(e) == valueKey(v) }):
+	case len(f.Enum) > 0 && !c.lists(f, v):
 		c.problem(at, ProblemEnum)
 		return
 	}
@@ -199,6 +200,22 @@ func (c *formCheck) value(at string, f *Field, v any, around marks) {
 	if m.ref != "" {
 		c.refs = append(c.refs, ObjectRef{Field: c.field, Pointer: at, Kind: m.ref, ID: v})
 	}
+}
+
+// lists says whether v is one of the enum of the field.
+func (c *formCheck) lists(f *Field, v any) bool {
+	values, met := c.enums[f]
+	if !met {
+		values = make(map[string]bool, len(f.Enum))
+		for _, e := range f.Enum {
+			values[valueKey(e)] = true
+		}
+		if c.enums == nil {
+			c.enums = map[*Field]map[string]bool{}
+		}
+		c.enums[f] = values
+	}
+	return values[valueKey(v)]
 }
 
 func (c *formCheck) list(at string, f *Field, list []any, m marks) {
@@ -237,7 +254,7 @@ func (c *formCheck) text(at string, f *Field, s string, m marks) {
 	case f.MaxLength != nil && n > *f.MaxLength:
 		c.problem(at, ProblemTooLong)
 		return
-	case f.Pattern != "" && !matches(f.Pattern, s):
+	case f.Pattern != "" && !c.patterns.matches(f.Pattern, s):
 		c.problem(at, ProblemPattern)
 		return
 	}
@@ -251,19 +268,12 @@ func (c *formCheck) text(at string, f *Field, s string, m marks) {
 	}
 }
 
-// matches looks for the pattern anywhere in s, as JSON Schema does; a pattern that does not
-// compile, which no manifest Parse took has, matches nothing.
-func matches(pattern, s string) bool {
-	re, err := regexp.Compile(pattern)
-	return err == nil && re.MatchString(s)
-}
-
 // readFormat checks a text by the format of its field and gives the host in it, or the code of
 // its problem.
 func readFormat(format, s string, m marks) (host, code string) {
 	switch format {
 	case FormatEmail:
-		if a, err := mail.ParseAddress(s); err != nil || a.Address != s {
+		if !isEmail(s) {
 			return "", ProblemEmail
 		}
 		return "", ""
@@ -273,6 +283,18 @@ func readFormat(format, s string, m marks) (host, code string) {
 		return readURL(s, m)
 	}
 	return "", ""
+}
+
+// maxEmail is the longest address mail goes to (RFC 5321, 4.5.3.1.3).
+const maxEmail = 254
+
+// isEmail says whether s is one address alone, without a name beside it.
+func isEmail(s string) bool {
+	if len(s) > maxEmail {
+		return false
+	}
+	a, err := mail.ParseAddress(s)
+	return err == nil && a.Address == s
 }
 
 func readHost(s string) (host, code string) {

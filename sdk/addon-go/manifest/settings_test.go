@@ -110,7 +110,7 @@ func TestPatternCostBoundsTheProgram(t *testing.T) {
 		if cost < len(prog.Inst) {
 			t.Errorf("%s: cost %d, the program has %d instructions", text, cost, len(prog.Inst))
 		}
-		if cost > 8*len(prog.Inst)+8 {
+		if cost > 3*len(prog.Inst) {
 			t.Errorf("%s: cost %d for a program of %d instructions: a form would be refused for nothing", text, cost, len(prog.Inst))
 		}
 	}
@@ -145,4 +145,40 @@ func TestPatternBudgetBoundsTheWork(t *testing.T) {
 		fields.WriteString(`"f` + number(i).String() + `": {"type": "string", "title": {"en": "F"}, "pattern": "^[a-z0-9-]{1,64}$"}`)
 	}
 	form(t, `{"type": "object", "properties": {`+fields.String()+`}}`)
+}
+
+// A manifest is a stranger's until the admin approves it: what it makes the panel do on
+// reading it stays bounded, whatever patterns, lists and defaults it puts together.
+func TestHostileFormsAreReadQuickly(t *testing.T) {
+	slow := strings.Repeat("(?:a?){1000}", 4) + "b" // a thread for every a? at every character
+	list := func(item string, n int) string {
+		return "[" + strings.TrimSuffix(strings.Repeat(item+", ", n), ", ") + "]"
+	}
+	enum := make([]string, 256)
+	for i := range enum {
+		enum[i] = number(i).String()
+	}
+	for name, field := range map[string]string{
+		"a slow pattern on a long default": `"type": "string", "pattern": "` + slow + `", "default": "` + strings.Repeat("a", 60000) + `"`,
+		"a slow pattern on many items":     `"type": "array", "items": {"type": "string", "pattern": "` + slow + `"}, "default": ` + list(`"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`, 1600),
+		"a large pattern on many items":    `"type": "array", "items": {"type": "string", "pattern": "^x|(` + strings.Repeat("a", 450) + `){40}"}, "default": ` + list(`"x"`, 12000),
+		"a long enum on many items":        `"type": "array", "items": {"enum": [` + strings.Join(enum, ", ") + `]}, "default": ` + list(`255`, 12000),
+		"a long address":                   `"type": "string", "format": "email", "default": "` + strings.Repeat("a ", 30000) + `"`,
+	} {
+		doc := decodeTree(t, readFixture(t, "valid/local-external.json")).(map[string]any)
+		doc["settings"] = decodeTree(t, []byte(oneField(field)))
+		body := encode(t, doc)
+		if len(body) > MaxBytes {
+			t.Fatalf("%s: %d bytes, over the limit", name, len(body))
+		}
+		started := time.Now()
+		_, err := Parse(body)
+		var e *Error
+		if err != nil && (!errors.As(err, &e) || !strings.HasPrefix(e.Pointer, "/settings/properties/x/default")) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if took := time.Since(started); took > 3*time.Second {
+			t.Errorf("%s: read in %v", name, took)
+		}
+	}
 }
