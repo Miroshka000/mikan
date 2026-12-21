@@ -59,9 +59,10 @@ var (
 // after the sweep's move, so it finds the file gone and writes it again. A sweep moves a file
 // aside under a name of its own, so that what it settles is the very file it moved: under a
 // name two sweeps shared, one could move the file a Save wrote over the other's old one, and
-// the other would delete it by its look at the old one. A file aside is settled by one rule whoever moved it, a sweep that
-// stopped after its move included: the next one takes it under a name of its own, then asks,
-// puts back what a bundle refers to or what was written within the hour and deletes the rest.
+// the other would delete it by its look at the old one. A file aside is settled by one rule
+// whoever moved it, a sweep that stopped after its move included: the next one takes it under
+// a name of its own, then asks, puts back what a bundle refers to or what was written within
+// the hour and deletes the rest.
 // While a file lies aside Have and File do not find it, and a handshake then asks for the
 // bundle again (ui_bundle.have), which Save takes as any other.
 type UIBundles struct {
