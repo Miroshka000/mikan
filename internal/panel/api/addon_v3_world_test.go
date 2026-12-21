@@ -148,8 +148,8 @@ func (w *v3World) install() {
 	w.exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
 		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), decode(repeat('00', 64), 'hex'), $2, '1.4.0', $3, 1)`,
 		`{"ref": "`+v3Ref+`"}`, v3Ref, v3PublisherFP)
-	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, epoch, created_at, updated_at)
-		SELECT $1, ref, publisher_fp, 'community', 3, '1.4.0', $2, sha256, 'registry', 'running', 1, 1, 1 FROM addon_manifests`, v3IID, v3Digest)
+	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+		SELECT $1, ref, publisher_fp, 'community', 3, '1.4.0', $2, sha256, 'registry', 'running', 1, 1 FROM addon_manifests`, v3IID, v3Digest)
 	w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
 		SELECT iid, 'current', 1, 'active', $2, manifest_sha256, repeat('c', 64), 1 FROM addon_installs WHERE iid = $1`, v3IID, v3Digest)
 	w.run(1)

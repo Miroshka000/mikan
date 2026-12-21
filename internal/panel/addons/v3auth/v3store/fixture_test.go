@@ -107,8 +107,8 @@ func addInstall(t *testing.T, st *store.Store, iid string, protocol int) {
 		manifest = addManifest(t, st, ref, "1.4.0")
 	}
 	exec(t, st, `INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, state, source_kind,
-			manifest_sha256, epoch, created_at, updated_at)
-		VALUES ($1, $2, $3, 'community', $4, '1.4.0', 'sha256:build', 'running', 'registry', $5, 1, 1, 1)`,
+			manifest_sha256, created_at, updated_at)
+		VALUES ($1, $2, $3, 'community', $4, '1.4.0', 'sha256:build', 'running', 'registry', $5, 1, 1)`,
 		iid, ref, publisherFP, protocol, manifest)
 }
 

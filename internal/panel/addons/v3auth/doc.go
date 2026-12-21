@@ -21,8 +21,8 @@
 //	    manifest_sha256 → addon_manifests (NULL for protocol 1 and 2 alone), source_kind
 //	    'catalog'|'registry'|'source'|'local', source_id → addon_sources SET NULL (of a source
 //	    alone; a removed one lets it go), state (the nine of §11.4 the panel stores: not
-//	    degraded), state_reason, epoch bigint, handle_key bytea NULL (32 bytes), created_at,
-//	    updated_at, removed_at (of a removed one alone), UNIQUE(ref, publisher_fp)). Protocol
+//	    degraded), state_reason, handle_key bytea NULL (32 bytes), created_at, updated_at,
+//	    removed_at (of a removed one alone), UNIQUE(ref, publisher_fp)). Protocol
 //	    3 takes its tier from source_kind (catalog official, registry community or verified,
 //	    source community, local local) and goes without a key as a local one of local/ alone.
 //	                                                                     §2.2, §2.5, §11.4, §16.6
@@ -89,11 +89,11 @@
 // Grants.AfterCommit), never inside it, and HostTable stays the host's to change. The
 // handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
 // the installation anew under the lock, makes an update's slot next current when the host
-// runs its build and an installing one running, and keeps its epoch in addon_installs.epoch,
-// which an approval goes by while a restart of the panel has emptied HostTable. The bot token
-// needs no handshake and goes by the slot the handshake of its epoch would take
-// (Install.HandshakeGrant). v3store.PickIID gives a new installation its iid (§2.2) among those
-// no installation and no addon of v1 or v2 holds.
+// runs its build and an installing one running. An update of the very image that runs is
+// approved in the epoch HostTable holds, and refused (ErrHostUnknown) while a restart of the
+// panel has emptied it. The bot token needs no handshake and goes by the slot the handshake of
+// its epoch would take (Install.HandshakeGrant). v3store.PickIID gives a new installation its
+// iid (§2.2) among those no installation and no addon of v1 or v2 holds.
 //
 // # The addon listener
 //

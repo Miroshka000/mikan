@@ -26,9 +26,10 @@ import (
 )
 
 const (
-	// historyDir holds the released contracts, one folder a minor, seen from the repository
-	// root.
-	historyDir = "spec/addons/history"
+	// historyName is the folder of the released contracts in spec/addons, one folder a minor.
+	historyName = "history"
+	// historyDir is that folder seen from the repository root.
+	historyDir = "spec/addons/" + historyName
 	// featuresFile names the contract's minor. It sits next to history/ in spec/addons, so a
 	// history folder without it is not the contract's.
 	featuresFile = "features.yaml"
@@ -103,18 +104,36 @@ func checkVersion(version, addonAPI, history string) error {
 }
 
 // isReleased says whether history holds snapshot. A missing snapshot reads as a minor not
-// released yet, so history must be the folder in spec/addons, next to features.yaml: looked
-// for anywhere else, from another directory or by a wrong -history, every minor would read as
-// not released and a candidate of a released one would pass. features.yaml is looked for in
-// history/.., not in filepath.Dir(history): Dir of "history/" or of "." is that folder itself,
-// and a released minor's folder holds a features.yaml of its own.
+// released yet, so history must be the history/ of spec/addons (checkHistory): looked for
+// anywhere else, every minor would read as not released and a candidate of a released one would
+// pass.
 func isReleased(history, snapshot string) (bool, error) {
-	if _, err := os.Stat(filepath.Join(history, "..", featuresFile)); err != nil {
-		return false, fmt.Errorf("-history %s is not the history/ of spec/addons, no %s next to it (%w): run from the repository root", history, featuresFile, err)
+	if err := checkHistory(history); err != nil {
+		return false, err
 	}
 	_, err := os.Stat(snapshot)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// checkHistory refuses a -history that is not the history/ of spec/addons, however it is
+// spelled ("history/", "history/." or "." inside it): the folder of that name next to
+// features.yaml. It is missing until the first minor is released, so it goes by its name, which
+// a misspelled folder does not have. A released minor's folder is a copy of spec/addons, with a
+// features.yaml of its own and no history/: a folder of that name in it is refused as well.
+func checkHistory(history string) error {
+	abs, err := filepath.Abs(history)
+	if err != nil {
+		return fmt.Errorf("-history %s: %w", history, err)
+	}
+	contract := filepath.Dir(abs)
+	if filepath.Base(abs) != historyName || filepath.Base(filepath.Dir(contract)) == historyName {
+		return fmt.Errorf("-history %s names %s, not the history/ of spec/addons: run from the repository root", history, abs)
+	}
+	if _, err := os.Stat(filepath.Join(contract, featuresFile)); err != nil {
+		return fmt.Errorf("-history %s is not the history/ of spec/addons, no %s next to it (%w): run from the repository root", history, featuresFile, err)
+	}
+	return nil
 }
