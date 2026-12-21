@@ -5,6 +5,24 @@ import (
 	"testing"
 )
 
+// A server without the bridge has no address of it: before Set (the first test of the file, so
+// before any), and after Set of the zero Prefix.
+func TestNoSubnet(t *testing.T) {
+	t.Cleanup(func() { Set(netip.Prefix{}) })
+	addon := netip.MustParseAddr("172.30.0.5")
+	if Contains(addon) {
+		t.Error("before Set")
+	}
+	Set(netip.MustParsePrefix("172.30.0.0/24"))
+	if !Contains(addon) {
+		t.Error("after Set")
+	}
+	Set(netip.Prefix{})
+	if Contains(addon) || Contains(netip.Addr{}) {
+		t.Error("after Set of the zero Prefix")
+	}
+}
+
 // Contains knows an address of the bridge however it is written, and none next to it.
 func TestContains(t *testing.T) {
 	t.Cleanup(func() { Set(netip.Prefix{}) })
@@ -32,22 +50,5 @@ func TestContains(t *testing.T) {
 	}
 	if Contains(netip.Addr{}) {
 		t.Error("the zero address is on the bridge")
-	}
-}
-
-// A server without the bridge has no address of it: before Set, and after one of the zero
-// Prefix.
-func TestNoSubnet(t *testing.T) {
-	addon := netip.MustParseAddr("172.30.0.5")
-	if Contains(addon) {
-		t.Error("before Set")
-	}
-	Set(netip.MustParsePrefix("172.30.0.0/24"))
-	if !Contains(addon) {
-		t.Error("after Set")
-	}
-	Set(netip.Prefix{})
-	if Contains(addon) || Contains(netip.Addr{}) {
-		t.Error("after Set of the zero Prefix")
 	}
 }

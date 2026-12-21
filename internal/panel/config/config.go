@@ -118,7 +118,7 @@ func FromEnv() (Config, error) {
 func (c Config) AddonListeners() []netip.AddrPort {
 	listen, err := netip.ParseAddrPort(c.AddonsListen)
 	if err != nil {
-		return nil // "": FromEnv lets no other word through that is no address
+		return nil // "", off: FromEnv keeps nothing else that does not parse
 	}
 	if listen.Addr().IsLoopback() {
 		return []netip.AddrPort{listen}
