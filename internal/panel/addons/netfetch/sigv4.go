@@ -103,8 +103,8 @@ func (d *draft) signedPath(service string) (string, error) {
 		return wire, d.setPath(wire)
 	}
 	clean := path.Clean(wire)
-	if strings.HasSuffix(wire, "/") && clean != "/" {
-		clean += "/"
+	if last := wire[strings.LastIndexByte(wire, '/')+1:]; clean != "/" && (last == "" || last == "." || last == "..") {
+		clean += "/" // it ends in a directory
 	}
 	return awsPath(clean), nil
 }

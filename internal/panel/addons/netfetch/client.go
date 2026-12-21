@@ -56,7 +56,7 @@ func (c *Client) Do(ctx context.Context, call *Call) (*Answer, Traffic, error) {
 // and judges each address as it is dialled. It is used without an http.Client, so no redirect is
 // followed, no cookie kept and no address put into an error.
 func (c *Client) transport(call *Call, t *trip) *http.Transport {
-	out := safefetch.Transport(t.judge(call.dial), egress.DialTimeout)
+	out := safefetch.Transport(t.judge(call.reach), egress.DialTimeout)
 	out.TLSClientConfig = &tls.Config{RootCAs: c.Roots, MinVersion: tls.VersionTLS12}
 	out.DisableCompression = true // read unpacks, so that it knows what it could not
 	dial := out.DialContext
@@ -65,6 +65,7 @@ func (c *Client) transport(call *Call, t *trip) *http.Transport {
 		if err != nil {
 			return nil, err
 		}
+		t.connected.Store(true)
 		return &counted{Conn: conn, trip: t}, nil
 	}
 	return out
@@ -86,9 +87,10 @@ func (c *Client) request(ctx context.Context, call *Call) *http.Request {
 
 // trip is what became of one call on its way.
 type trip struct {
-	up, down atomic.Int64
-	closed   atomic.Bool // an address was refused
-	noTLS    atomic.Bool // the handshake failed
+	up, down  atomic.Int64
+	closed    atomic.Bool // an address was refused
+	connected atomic.Bool // another one of the name's was not
+	noTLS     atomic.Bool // the handshake failed
 }
 
 var errClosedAddress = errors.New("netfetch: a closed address")
@@ -124,7 +126,7 @@ func (t *trip) failure(ctx, limited context.Context, call *Call, err error) erro
 	var dns *net.DNSError
 	code := egress.CodeConnect
 	switch {
-	case t.closed.Load():
+	case t.closed.Load() && !t.connected.Load():
 		return denied(egress.CodeAddress, call.Host, call.Port)
 	case errors.Is(err, errTooLarge):
 		code = egress.CodeTooLarge

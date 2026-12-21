@@ -66,3 +66,24 @@ func TestSignV4(t *testing.T) {
 		})
 	}
 }
+
+// S3 signs the path as it is on the wire, every other service the shortest one, encoded once more.
+func TestSignedPath(t *testing.T) {
+	for _, tt := range []struct{ service, path, signed, wire string }{
+		{"s3", "/a//b/../c%2Fd e", "/a//b/../c/d%20e", "/a//b/../c/d%20e"},
+		{"s3", "", "/", "/"},
+		{"sqs", "/a//b/../c%2Fd e", "/a/c%252Fd%2520e", "/a//b/../c%2Fd%20e"},
+		{"sqs", "/a/b/.", "/a/b/", "/a/b/."},
+		{"sqs", "/a/b/..", "/a/", "/a/b/.."},
+		{"sqs", "/a/b/", "/a/b/", "/a/b/"},
+		{"sqs", "", "/", ""},
+	} {
+		d := new(draft)
+		if err := d.setURL("https://" + apiHost + tt.path); err != nil {
+			t.Fatal(err)
+		}
+		if signed, err := d.signedPath(tt.service); err != nil || signed != tt.signed || d.url.EscapedPath() != tt.wire {
+			t.Errorf("%s %q: %q (%v) on the wire %q, want %q and %q", tt.service, tt.path, signed, err, d.url.EscapedPath(), tt.signed, tt.wire)
+		}
+	}
+}

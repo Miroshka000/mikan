@@ -35,8 +35,8 @@ type Way interface {
 	// Allow judges a host, as manifest.NormalizeHost gives it, and a port before any DNS query:
 	// egress.CodeOK, or the refusal.
 	Allow(host string, port uint16) egress.Code
-	// Dial judges an address a connection is about to be made to, as a safefetch.Policy.
-	Dial(addr netip.Addr) error
+	// AllowAddr judges an address a connection is about to be made to, as a safefetch.Policy.
+	AllowAddr(addr netip.Addr) error
 }
 
 // Call is a request ready to go out: its host is allowed and its secrets are in their places.
@@ -48,8 +48,8 @@ type Call struct {
 
 	*draft
 	timeout time.Duration
-	dial    func(netip.Addr) error
-	hidden  *redactor // nil: nothing in the answer to cut out
+	reach   func(netip.Addr) error // the Way's AllowAddr
+	hidden  *redactor              // nil: nothing in the answer to cut out
 }
 
 // Prepare checks a request and puts the secrets into it. It refuses with an *Error or, when the
@@ -85,7 +85,7 @@ func Prepare(ctx context.Context, r *Request, way Way, secrets Secrets, now time
 		return nil, err
 	}
 	return &Call{Host: d.host, Port: d.port, WithSecret: len(named) > 0,
-		draft: d, timeout: r.timeout(), dial: way.Dial, hidden: newRedactor(out)}, nil
+		draft: d, timeout: r.timeout(), reach: way.AllowAddr, hidden: newRedactor(out)}, nil
 }
 
 // draft is a request on its way to the wire: what the addon wrote, then the secrets in it.
@@ -126,7 +126,10 @@ func (r *Request) draft() (*draft, error) {
 	default:
 		d.body = r.BodyBase64
 	}
-	return d, d.headers(r.Headers)
+	if err := d.headers(r.Headers); err != nil {
+		return nil, err
+	}
+	return d, nil
 }
 
 func (r *Request) timeout() time.Duration {
@@ -227,7 +230,9 @@ func (d *draft) setURL(raw string) error {
 		}
 		d.port = uint16(port)
 	}
-	u.RawQuery = wireQuery(u.RawQuery)
+	// net/url writes a path with a character out of place anew, and %2F in it would become a slash.
+	u.RawPath = wireText(u.RawPath)
+	u.RawQuery = wireText(u.RawQuery)
 	d.url = u
 	return nil
 }
@@ -255,19 +260,24 @@ func (d *draft) addQuery(given string) error {
 	if !ok || strings.Contains(query, "#") || strings.ContainsFunc(query, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return misplaced("/url")
 	}
-	d.url.RawQuery = strings.Trim(d.url.RawQuery+"&"+wireQuery(query), "&")
+	d.url.RawQuery = strings.Trim(d.url.RawQuery+"&"+wireText(query), "&")
 	return nil
 }
 
-// wireQuery is a query as the request line can hold it: net/url takes one as it is written, and a
-// space in it would end the address there. What is no character of an address goes as %XX.
-func wireQuery(q string) string {
+// addressChars stand in a path or a query as they are, beside letters and digits; the brackets are
+// what everyone writes there, whatever RFC 3986 says.
+const addressChars = "-._~!$&'()*+,;=:@/?[]%"
+
+// wireText is a path or a query as the request line can hold it: what is no character of an address
+// goes as %XX, a space among them, which would end the address there.
+func wireText(s string) string {
 	var b strings.Builder
-	for i := range len(q) {
-		if c := q[i]; c <= ' ' || c >= 0x7f || strings.IndexByte("\"<>`", c) >= 0 {
-			fmt.Fprintf(&b, "%%%02X", c)
-		} else {
+	for i := range len(s) {
+		c := s[i]
+		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte(addressChars, c) >= 0 {
 			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
 		}
 	}
 	return b.String()

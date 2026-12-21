@@ -56,7 +56,7 @@ func TestSettingText(t *testing.T) {
 		value any
 		want  string
 	}{
-		{"AC1", "AC1"}, {json.Number("42"), "42"}, {json.Number("4.5"), ""}, {float64(42), "42"}, {float64(1e15), "1000000000000000"},
+		{"AC1", "AC1"}, {json.Number("42"), "42"}, {json.Number("4.5"), ""}, {json.Number("7.0"), "7"}, {json.Number("-0"), "0"}, {float64(42), "42"}, {float64(1e15), "1000000000000000"},
 		{4.5, ""}, {1e300, ""}, {true, ""}, {nil, ""}, {[]any{"a"}, ""},
 	} {
 		if got := settingText(tt.value); got != tt.want {

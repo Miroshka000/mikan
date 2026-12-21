@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/egress"
@@ -84,15 +85,27 @@ func settingText(v any) string {
 	case string:
 		return v
 	case json.Number:
-		if _, err := strconv.ParseInt(v.String(), 10, 64); err == nil {
-			return v.String()
+		if n, err := strconv.ParseInt(v.String(), 10, 64); err == nil {
+			return strconv.FormatInt(n, 10)
+		}
+		var x float64 // 7.0 is a whole number of the form too
+		if addontrust.DecodeStrict([]byte(v), len(v), &x) == nil {
+			return wholeText(x)
 		}
 	case float64:
-		if v == math.Trunc(v) && math.Abs(v) < 1<<53 {
-			return strconv.FormatFloat(v, 'f', -1, 64)
-		}
+		return wholeText(v)
 	}
 	return ""
+}
+
+// maxWhole bounds the whole numbers a float64 holds one by one.
+const maxWhole = 1 << 53
+
+func wholeText(x float64) string {
+	if x != math.Trunc(x) || math.Abs(x) >= maxWhole {
+		return ""
+	}
+	return strconv.FormatFloat(x, 'f', -1, 64)
 }
 
 // short: the value is too short to go out unseen. Cut out of an answer that lists all there are

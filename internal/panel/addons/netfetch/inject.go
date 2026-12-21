@@ -2,6 +2,7 @@ package netfetch
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -39,33 +40,44 @@ func hostDenied(name string) *Error {
 func secretPointer(i int) string { return "/secrets/" + strconv.Itoa(i) }
 
 // place puts the secrets into the draft and gives every text that went out in place of one, the
-// values themselves included: what the answer is searched for. A signature comes last, over
-// everything else.
+// values themselves included: what the answer is searched for.
 func (d *draft) place(named []Secret, now time.Time) ([]string, error) {
 	var out []string
-	signs := func(s *Secret) bool { return s.Inject != nil && s.Inject.SigV4 != nil }
-	for _, last := range []bool{false, true} {
-		for i := range named {
-			s := &named[i]
-			if signs(s) != last {
-				continue
-			}
-			if s.Inject == nil || s.Value == "" || len(s.Value) > egress.SecretValueMaxBytes || s.short() && !s.Delivered {
-				return nil, misplaced(secretPointer(i))
-			}
-			wire, err := d.inject(s.Inject, s.Value, now)
-			if errors.Is(err, errUnfit) {
-				return nil, misplaced(secretPointer(i))
-			}
-			if err != nil {
-				return nil, err
-			}
-			if !s.short() {
-				out = append(append(out, s.Value), wire...)
-			}
+	for _, i := range signedLast(named) {
+		wire, err := d.placeOne(&named[i], now)
+		if errors.Is(err, errUnfit) {
+			return nil, misplaced(secretPointer(i))
 		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, wire...)
 	}
 	return out, nil
+}
+
+// signedLast is the order the secrets go into the request in: a signature covers all the others.
+func signedLast(named []Secret) []int {
+	var first, last []int
+	for i := range named {
+		if in := named[i].Inject; in != nil && in.SigV4 != nil {
+			last = append(last, i)
+		} else {
+			first = append(first, i)
+		}
+	}
+	return append(first, last...)
+}
+
+func (d *draft) placeOne(s *Secret, now time.Time) ([]string, error) {
+	if s.Inject == nil || s.Value == "" || len(s.Value) > egress.SecretValueMaxBytes || s.short() && !s.Delivered {
+		return nil, errUnfit
+	}
+	wire, err := d.inject(s.Inject, s.Value, now)
+	if err != nil || s.short() {
+		return nil, err
+	}
+	return append(wire, s.Value), nil
 }
 
 // errUnfit: the secret itself does not fit: its value, what the settings gave its inject, or the
@@ -76,7 +88,7 @@ var errUnfit = errors.New("netfetch: the secret does not fit its place")
 func (d *draft) inject(in *manifest.Inject, value string, now time.Time) ([]string, error) {
 	switch {
 	case in.Header != "":
-		return nil, d.setHeader(in.Header, strings.Replace(in.Format, slot, value, 1))
+		return nil, d.setFormatted(in.Header, in.Format, value)
 	case in.Query != "":
 		wire := percent(value)
 		d.url.RawQuery = setParam(d.url.RawQuery, in.Query, wire)
@@ -104,6 +116,15 @@ func (d *draft) take(place string) error {
 	}
 	d.taken[place] = true
 	return nil
+}
+
+// setFormatted sets a header to the value inside of format, "" for the value alone.
+func (d *draft) setFormatted(name, format, value string) error {
+	before, after, ok := strings.Cut(cmp.Or(format, slot), slot)
+	if !ok {
+		return errUnfit
+	}
+	return d.setHeader(name, before+value+after)
 }
 
 // setHeader sets a header that is a secret's alone.
@@ -134,8 +155,11 @@ func (d *draft) setSegment(place, value string) ([]string, error) {
 	if err := d.take("path"); err != nil {
 		return nil, err
 	}
-	before, after, _ := strings.Cut(place, slot)
-	before, after = wirePath(before), wirePath(after)
+	before, after, ok := strings.Cut(place, slot)
+	if !ok {
+		return nil, errUnfit
+	}
+	before, after = wireText(before), wireText(after)
 	rest, ok := strings.CutPrefix(d.url.EscapedPath(), before+after)
 	if !ok {
 		return nil, misplaced("/url")
@@ -156,16 +180,6 @@ func (d *draft) setPath(wire string) error {
 		return errUnfit
 	}
 	return nil
-}
-
-// wirePath is a part of a path as net/url puts it on the wire: a text of the manifest is compared
-// with the request's path in one form.
-func wirePath(s string) string {
-	path, err := url.PathUnescape(s)
-	if err != nil {
-		return s
-	}
-	return (&url.URL{Path: path, RawPath: s}).EscapedPath()
 }
 
 // percent writes every byte of s but RFC 3986's unreserved ones as %XX.
@@ -253,30 +267,37 @@ func objectAt(dec *json.Decoder, path []string) (int, error) {
 		return -1, nil // a text or a number: nothing in it to go into
 	}
 	for i := 0; dec.More(); i++ {
-		key := strconv.Itoa(i)
-		if open == json.Delim('{') {
-			name, err := dec.Token()
-			if err != nil {
-				return -1, err
-			}
-			key, _ = name.(string)
+		key, err := memberKey(dec, open, i)
+		if err != nil {
+			return -1, err
 		}
 		if key != path[0] {
-			var skipped json.RawMessage
-			if err := dec.Decode(&skipped); err != nil {
-				return -1, err
-			}
-			continue
+			err = dec.Decode(new(json.RawMessage)) // not on the way
+		} else if at >= 0 || len(path) == 1 {
+			err = errMember
+		} else {
+			at, err = objectAt(dec, path[1:])
 		}
-		if at >= 0 || len(path) == 1 {
-			return -1, errMember
-		}
-		if at, err = objectAt(dec, path[1:]); err != nil {
+		if err != nil {
 			return -1, err
 		}
 	}
 	_, err = dec.Token() // the closing one
 	return at, err
+}
+
+// memberKey is what a pointer calls the i-th value inside of open: the key of an object's, which is
+// read here, the index of an array's.
+func memberKey(dec *json.Decoder, open json.Token, i int) (string, error) {
+	if open == json.Delim('[') {
+		return strconv.Itoa(i), nil
+	}
+	key, err := dec.Token()
+	if err != nil {
+		return "", err
+	}
+	name, _ := key.(string)
+	return name, nil
 }
 
 // jsonText is s as a text of JSON, with no more escapes than it needs.

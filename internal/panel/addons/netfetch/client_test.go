@@ -272,10 +272,32 @@ func TestAddressIsJudgedAtTheDial(t *testing.T) {
 	}
 }
 
+// A name with a closed address and an open one: what goes wrong on the open one is told as it is.
+func TestOneAddressOfTwo(t *testing.T) {
+	var way trip
+	judged := way.judge(func(a netip.Addr) error {
+		if a.IsPrivate() {
+			return errPrivate
+		}
+		return nil
+	})
+	call := &Call{Host: apiHost, Port: 443}
+	if judged(netip.MustParseAddr("10.0.0.1")) == nil || refusal(t, way.failure(t.Context(), t.Context(), call, io.EOF)).Value != "address" {
+		t.Error("a closed address alone")
+	}
+	if judged(netip.MustParseAddr("192.0.2.1")) != nil {
+		t.Error("the open one is refused")
+	}
+	way.connected.Store(true)
+	if e := refusal(t, way.failure(t.Context(), t.Context(), call, io.EOF)); e.Value != "connect" {
+		t.Errorf("after the open one: %+v", e)
+	}
+}
+
 // public judges addresses as the panel does.
 type public struct{ way }
 
-func (public) Dial(a netip.Addr) error { return safefetch.PublicOnly(a) }
+func (public) AllowAddr(a netip.Addr) error { return safefetch.PublicOnly(a) }
 
 // An installation suspended while its request is on the way: the call ends at once with the
 // caller's word for it.

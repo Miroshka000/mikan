@@ -181,7 +181,7 @@ func (w way) Allow(host string, port uint16) egress.Code {
 	return egress.CodeOK
 }
 
-func (w way) Dial(a netip.Addr) error {
+func (w way) AllowAddr(a netip.Addr) error {
 	if w.loopback && a == netip.MustParseAddr("127.0.0.1") {
 		return nil
 	}

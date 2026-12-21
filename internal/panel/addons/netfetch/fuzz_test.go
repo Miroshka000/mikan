@@ -192,7 +192,7 @@ func FuzzRedact(f *testing.F) {
 			}
 		}
 		for _, echo := range []string{inText, someEscapes(inText, dice)} {
-			doc := fmt.Sprintf(`{"a":%s,"echo":"%s","n":[1,"%s"]}`, jsonText(before), echo, someEscapes(value, dice))
+			doc := `{"a":` + jsonText(before) + `,"echo":"` + echo + `","n":[1,"` + someEscapes(value, dice) + `"]}`
 			if !json.Valid([]byte(doc)) {
 				t.Fatalf("the test's own document is no JSON: %s", doc)
 			}

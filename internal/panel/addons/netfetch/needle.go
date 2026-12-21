@@ -18,7 +18,7 @@ type alphabet [256]byte
 const noSymbol = 0x80
 
 var (
-	plainText  = newAlphabet(func(c byte) byte { return blank(c) })
+	plainText  = newAlphabet(blank)
 	anyCase    = newAlphabet(func(c byte) byte { return blank(lower(c)) })
 	hexDigits  = newAlphabet(func(c byte) byte { return digit("0123456789abcdef", lower(c)) })
 	base64Text = newAlphabet(func(c byte) byte {

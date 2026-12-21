@@ -67,6 +67,11 @@ func TestInjectOnTheWire(t *testing.T) {
 			secrets: vault{"s": ref("a/../b?c&d", manifest.Inject{Path: "/bot{}/"})},
 			line:    "GET /bota%2F%2E%2E%2Fb%3Fc%26d/send%2Fall/x?a=1 HTTP/1.1",
 		},
+		"path, with characters out of place": {
+			request: Request{Method: "GET", URL: "/x%2Fy z/send all%2Fnow"},
+			secrets: vault{"s": ref("s3cr3tT0ken", manifest.Inject{Path: "/x%2Fy z{}/"})},
+			line:    "GET /x%2Fy%20zs3cr3tT0ken/send%20all%2Fnow HTTP/1.1",
+		},
 		"path, at its end": {
 			request: Request{Method: "GET", URL: "/rest/1/"},
 			secrets: vault{"s": ref("s3cr3tT0ken", manifest.Inject{Path: "/rest/1/{}"})},

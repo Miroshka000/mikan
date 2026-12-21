@@ -1,6 +1,7 @@
 package netfetch
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"net/http"
@@ -96,47 +97,69 @@ func (r *redactor) headers(h http.Header) http.Header {
 // cutJSON puts the mark into the texts and the numbers of a document that spans touch and leaves
 // every other byte as it is.
 func cutJSON(doc []byte, spans []span) []byte {
-	out := make([]byte, 0, len(doc))
-	// touched says whether a part of the document is to be cut; the parts come in order.
-	touched := func(from, to int) bool {
-		for len(spans) > 0 && spans[0].to <= from {
-			spans = spans[1:]
-		}
-		return len(spans) > 0 && spans[0].from < to
-	}
+	c := &jsonCutter{doc: doc, spans: spans, out: make([]byte, 0, len(doc))}
 	for i := 0; i < len(doc); {
-		switch c := doc[i]; {
-		case c == '"':
-			out = append(out, c)
-			i++
-			for marked := false; doc[i] != '"'; {
-				next := i + 1
-				if doc[i] == '\\' {
-					next = escapeEnd(doc, i)
-				}
-				if !touched(i, next) {
-					out, marked = append(out, doc[i:next]...), false
-				} else if !marked {
-					out, marked = append(out, cutMark...), true
-				}
-				i = next
-			}
-			out = append(out, '"')
-			i++
-		case c == '-' || '0' <= c && c <= '9':
-			next := numberEnd(doc, i)
-			if touched(i, next) {
-				out = append(out, `"`+cutMark+`"`...)
-			} else {
-				out = append(out, doc[i:next]...)
-			}
-			i = next
+		switch b := doc[i]; {
+		case b == '"':
+			i = c.text(i)
+		case b == '-' || '0' <= b && b <= '9':
+			i = c.number(i)
 		default:
-			out = append(out, c)
+			c.out = append(c.out, b)
 			i++
 		}
 	}
-	return out
+	return c.out
+}
+
+// jsonCutter goes over a document of JSON and the parts to cut out of it together.
+type jsonCutter struct {
+	doc   []byte
+	spans []span // not passed yet
+	out   []byte
+}
+
+// touched says whether a part of the document is to be cut; the parts come in order.
+func (c *jsonCutter) touched(from, to int) bool {
+	for len(c.spans) > 0 && c.spans[0].to <= from {
+		c.spans = c.spans[1:]
+	}
+	return len(c.spans) > 0 && c.spans[0].from < to
+}
+
+// text writes the text that starts at i, whole escapes cut or left, and gives what is behind it.
+func (c *jsonCutter) text(i int) int {
+	c.out = append(c.out, '"')
+	i++
+	for marked := false; c.doc[i] != '"'; {
+		next := i + 1
+		if c.doc[i] == '\\' {
+			next = escapeEnd(c.doc, i)
+		}
+		if !c.touched(i, next) {
+			c.out, marked = append(c.out, c.doc[i:next]...), false
+		} else if !marked {
+			c.out, marked = append(c.out, cutMark...), true
+		}
+		i = next
+	}
+	c.out = append(c.out, '"')
+	return i + 1
+}
+
+// number writes the number that starts at i, or a text in place of one with a value in it, and
+// gives what is behind it.
+func (c *jsonCutter) number(i int) int {
+	next := i
+	for next < len(c.doc) && bytes.IndexByte([]byte("0123456789+-.eE"), c.doc[next]) >= 0 {
+		next++
+	}
+	if c.touched(i, next) {
+		c.out = append(c.out, `"`+cutMark+`"`...)
+	} else {
+		c.out = append(c.out, c.doc[i:next]...)
+	}
+	return next
 }
 
 // escapeEnd is behind the escape at i, a \uXXXX\uXXXX pair being one.
@@ -145,11 +168,4 @@ func escapeEnd(doc []byte, i int) int {
 		return r.next
 	}
 	return i + len(`\u0000`) // half of a pair alone, which is JSON all the same
-}
-
-func numberEnd(doc []byte, i int) int {
-	for i < len(doc) && (doc[i] >= '0' && doc[i] <= '9' || doc[i] == '-' || doc[i] == '+' || doc[i] == '.' || doc[i] == 'e' || doc[i] == 'E') {
-		i++
-	}
-	return i
 }
