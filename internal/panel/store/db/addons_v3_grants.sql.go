@@ -206,7 +206,7 @@ INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at
 SELECT i.iid, $1, $2, 'active', '', NULL, NULL, $3, m.sha256,
   $4, $5::TEXT::JSONB, $6::TEXT::JSONB, $7,
   $8::TEXT[], $9::TEXT::JSONB, $10::TEXT[], $11,
-  $12, $13, COALESCE($14::BIGINT, i.epoch), $15
+  $12, $13, $14, $15
 FROM addon_installs i
 JOIN addon_manifests m ON m.sha256 = $16 AND m.ref = i.ref
   AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY($17::TEXT[]))
@@ -234,7 +234,7 @@ type PutAddonGrantSlotParams struct {
 	UiBundle           string
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
-	RuntimeEpoch       sql.NullInt64
+	ApprovedEpoch      int64
 	DevUntil           sql.NullInt64
 	ManifestSha256     string
 	ChainFps           []string
@@ -245,11 +245,9 @@ type PutAddonGrantSlotParams struct {
 // is one of the installation's ref signed by its key, or by another key of the publisher's
 // chain of rotations the caller verified (§2.6, chain_fps), or nothing is written: a grant never
 // names another addon's manifest, and another key of the same ref is another addon (T9). An
-// unsigned local manifest has no key, as its installation has none. The slot is approved in the
-// epoch the host runs the installation in by the panel's memory (runtime_epoch), or, when it
-// holds none, as after a restart of the panel, in the one of the last handshake
-// (addon_installs.epoch). The host's word wins even below the epoch kept: a host that numbers
-// the epochs anew runs the installation in the lower one.
+// unsigned local manifest has no key, as its installation has none. approved_epoch is the epoch
+// the host runs the installation in by the panel's memory, 0 while it does not know it
+// (v3store.Grants.putSlot).
 func (q *Queries) PutAddonGrantSlot(ctx context.Context, arg PutAddonGrantSlotParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, putAddonGrantSlot,
 		arg.Slot,
@@ -265,7 +263,7 @@ func (q *Queries) PutAddonGrantSlot(ctx context.Context, arg PutAddonGrantSlotPa
 		arg.UiBundle,
 		arg.ApprovedBy,
 		arg.ApprovedAt,
-		arg.RuntimeEpoch,
+		arg.ApprovedEpoch,
 		arg.DevUntil,
 		arg.ManifestSha256,
 		pq.Array(arg.ChainFps),
@@ -278,8 +276,7 @@ func (q *Queries) PutAddonGrantSlot(ctx context.Context, arg PutAddonGrantSlotPa
 }
 
 const removeAddonInstall = `-- name: RemoveAddonInstall :exec
-UPDATE addon_installs SET state = 'removed', state_reason = '', epoch = 0, removed_at = $1::BIGINT,
-  updated_at = $1::BIGINT
+UPDATE addon_installs SET state = 'removed', state_reason = '', removed_at = $1::BIGINT, updated_at = $1::BIGINT
 WHERE iid = $2
 `
 
@@ -288,9 +285,6 @@ type RemoveAddonInstallParams struct {
 	Iid string
 }
 
-// The epochs the host ran the installation in go with it: no build of the pair that takes the
-// row back runs in them, and a later epoch kept would hold back the update of its very image
-// (PutAddonGrantSlot).
 func (q *Queries) RemoveAddonInstall(ctx context.Context, arg RemoveAddonInstallParams) error {
 	_, err := q.db.ExecContext(ctx, removeAddonInstall, arg.At, arg.Iid)
 	return err
@@ -384,25 +378,6 @@ func (q *Queries) SetAddonInstallBuild(ctx context.Context, arg SetAddonInstallB
 	var version string
 	err := row.Scan(&version)
 	return version, err
-}
-
-const setAddonInstallEpoch = `-- name: SetAddonInstallEpoch :exec
-UPDATE addon_installs SET epoch = $1 WHERE iid = $2 AND epoch <> $1
-`
-
-type SetAddonInstallEpochParams struct {
-	Epoch int64
-	Iid   string
-}
-
-// The epoch the host runs the installation in, by the last handshake made in it: the panel
-// holds the host's state in memory alone, and an approval made after a restart, before the
-// host reports again, goes by this one (PutAddonGrantSlot). It goes down as well, to the epoch
-// of a host that numbers them anew; the epoch it holds already, as at every renewal of a
-// token, writes nothing.
-func (q *Queries) SetAddonInstallEpoch(ctx context.Context, arg SetAddonInstallEpochParams) error {
-	_, err := q.db.ExecContext(ctx, setAddonInstallEpoch, arg.Epoch, arg.Iid)
-	return err
 }
 
 const setAddonInstallState = `-- name: SetAddonInstallState :exec

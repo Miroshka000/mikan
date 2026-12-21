@@ -120,7 +120,6 @@ type AddonInstall struct {
 	SourceID       sql.NullInt64
 	State          string
 	StateReason    string
-	Epoch          int64
 	HandleKey      []byte
 	CreatedAt      int64
 	UpdatedAt      int64

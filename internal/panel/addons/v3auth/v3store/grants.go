@@ -111,8 +111,8 @@ func approvedRun(ctx context.Context, q *db.Queries, inst v3auth.Install, a v3au
 // (v3auth.ErrHostUnknown) while the panel does not know the epoch: its memory of the host is
 // empty from a restart until the host reports, and approved in an older epoch, the update would
 // go to a process the host started anew meanwhile, at that process's next renewal. Another
-// approval then takes the epoch of the last handshake (the query). The manifest must be one of
-// the installation's ref and its publisher's key (Approval.ChainFPs).
+// approval does not go by the epoch, and is of epoch 0 then. The manifest must be one of the
+// installation's ref and its publisher's key (Approval.ChainFPs).
 func (s *Grants) putSlot(ctx context.Context, q *db.Queries, a v3auth.Approval, current *v3auth.GrantRecord, rev int64, now time.Time) error {
 	rt, known := s.host.Runtime(a.IID)
 	if !known && a.Slot == v3auth.SlotNext && current != nil && current.Digest == a.Grant.Digest {
@@ -123,7 +123,7 @@ func (s *Grants) putSlot(ctx context.Context, q *db.Queries, a v3auth.Approval, 
 		return err
 	}
 	if known {
-		params.RuntimeEpoch = sql.NullInt64{Int64: rt.Epoch, Valid: true}
+		params.ApprovedEpoch = rt.Epoch
 	}
 	written, err := q.PutAddonGrantSlot(ctx, params)
 	if err != nil {
