@@ -110,6 +110,8 @@ func breakingChanges(released, current *Contract) []string {
 	r.features(released.Features, current.Features)
 	r.inbox(released.Inbox, current.Inbox)
 	r.trust(released.Trust, current.Trust)
+	r.host(released.Host, current.Host)
+	r.egress(released.Egress, current.Egress)
 	r.schema(manifestSchemaFile, released.ManifestSchema, current.ManifestSchema)
 	for _, name := range slices.Sorted(maps.Keys(released.TrustSchemas)) {
 		cur, ok := current.TrustSchemas[name]
@@ -240,9 +242,9 @@ func (r *breakReport) operations(released, current map[string]operationRule) {
 		r.changed(where, "object", old.object, cur.object)
 		r.tightened(where, "idempotency", old.idempotency, cur.idempotency)
 		r.tightened(where, "interaction", old.interaction, cur.interaction)
-		// A protocol call that starts counting in mutations eats what the addon may change.
-		if old.rate == RateProtocol && cur.rate != RateProtocol {
-			r.addf("%s: rate protocol dropped", where)
+		// A call that starts counting in mutations eats what the addon may change.
+		if old.rate != "" && cur.rate == "" {
+			r.addf("%s: rate %s dropped", where, old.rate)
 		}
 	}
 }
@@ -560,6 +562,169 @@ func (r *breakReport) trustLimits(where string, released, current TrustDocument)
 	r.changed(where, "expires_max_days", strconv.Itoa(released.ExpiresMaxDays), strconv.Itoa(current.ExpiresMaxDays))
 }
 
+// host compares the files the panel and the host exchange and what a container is promised. The
+// two are of different releases for a while: the host comes first and reads what the panel before
+// it wrote, and after a failed update a panel left behind reads what a newer host writes. So a
+// file, a type, a field or a value that is gone or changed breaks one of them, and a new field
+// comes optional.
+func (r *breakReport) host(released, current HostFile) {
+	r.changed("host files", "file_format", strconv.Itoa(released.FileFormat), strconv.Itoa(current.FileFormat))
+	for _, name := range released.Files.Keys {
+		where := "host file " + name
+		cur, ok := current.Files.Get(name)
+		if !ok {
+			r.addf("%s: removed or renamed", where)
+			continue
+		}
+		old := released.Files.Items[name]
+		r.changed(where, "path", old.Path, cur.Path)
+		r.changed(where, "writer", old.Writer, cur.Writer)
+		r.changed(where, "type", old.Type, cur.Type)
+		r.lowered(where, "max_bytes", old.MaxBytes, cur.MaxBytes)
+	}
+	for _, name := range released.Enums.Keys {
+		cur, ok := current.Enums.Get(name)
+		if !ok {
+			r.addf("host enum %s: removed or renamed", name)
+			continue
+		}
+		r.narrowed("host enum "+name, released.Enums.Items[name].Values, cur.Values)
+	}
+	for _, name := range released.Types.Keys {
+		cur, ok := current.Types.Get(name)
+		if !ok {
+			r.addf("host type %s: removed or renamed", name)
+			continue
+		}
+		r.hostFields("host type "+name, released.Types.Items[name].Fields, cur.Fields)
+	}
+	r.changed("host external", "addr", released.External.Addr, current.External.Addr)
+	r.changed("host external", "digest_prefix", released.External.DigestPrefix, current.External.DigestPrefix)
+	r.container(released, current)
+}
+
+func (r *breakReport) hostFields(where string, released, current Ordered[HostField]) {
+	for _, name := range released.Keys {
+		cur, ok := current.Get(name)
+		if !ok {
+			r.addf("%s field %s: removed or renamed", where, name)
+			continue
+		}
+		old := released.Items[name]
+		r.changed(where+" field "+name, "type", old.Type, cur.Type)
+		if old.Optional && !cur.Optional {
+			r.addf("%s field %s: became required", where, name)
+		}
+	}
+	for _, name := range current.Keys {
+		if _, had := released.Get(name); !had && !current.Items[name].Optional {
+			r.addf("%s field %s: is new and required", where, name)
+		}
+	}
+}
+
+// container compares what an image is built to: the files and the variables it reads, its limits
+// and the time it has to shake hands.
+func (r *breakReport) container(released, current HostFile) {
+	const where = "host container"
+	r.changed(where, "credentials", released.Credentials.Dir, current.Credentials.Dir)
+	r.changed(where, "bootstrap", released.Credentials.Bootstrap, current.Credentials.Bootstrap)
+	r.changed(where, "bot_token", released.Credentials.BotToken, current.Credentials.BotToken)
+	r.changed(where, "credentials on the host", released.Credentials.HostDir, current.Credentials.HostDir)
+	old, cur := released.Container, current.Container
+	r.narrowed(where+" env", old.Env, cur.Env)
+	r.narrowed(where+" holder_env", old.HolderEnv, append(slices.Clone(cur.HolderEnv), cur.Env...))
+	r.lowered(where, "tmp_mib", old.TmpMiB, cur.TmpMiB)
+	r.lowered(where, "volume_mib", old.VolumeMiB, cur.VolumeMiB)
+	r.lowered(where, "shm_mib", old.ShmMiB, cur.ShmMiB)
+	r.lowered(where, "pids", old.Pids, cur.Pids)
+	r.lowered(where, "nofile", old.NoFile, cur.NoFile)
+	r.lowered(where, "image_max_mib", old.ImageMaxMiB, cur.ImageMaxMiB)
+	r.lowered("host start", "handshake_s", released.Start.HandshakeS, current.Start.HandshakeS)
+	r.lowered("host start", "attempts", released.Start.Attempts, current.Start.Attempts)
+	r.lowered("host health", "crashloop_restarts", released.Health.CrashloopRestarts, current.Health.CrashloopRestarts)
+	r.raised("host health", "window_min", released.Health.WindowMin, current.Health.WindowMin)
+}
+
+// egress compares what an addon counts on when it goes out: the hosts it may name, the limits, the
+// codes it reads and the forms of net/fetch and of a check. Telegram's lists are not compared:
+// they follow what Telegram publishes and close more in any release.
+func (r *breakReport) egress(released, current EgressFile) {
+	old, cur := released.Hosts, current.Hosts
+	r.changed("egress hosts", "mask", fmt.Sprint(old.Mask), fmt.Sprint(cur.Mask))
+	r.narrowed("egress hosts mask_tiers", old.MaskTiers, cur.MaskTiers)
+	r.changed("egress hosts", "default_port", strconv.Itoa(old.DefaultPort), strconv.Itoa(cur.DefaultPort))
+	for _, tier := range slices.Sorted(maps.Keys(cur.Max)) {
+		if had, ok := old.Max[tier]; !ok || cur.Max[tier] < had {
+			r.addf("egress hosts: max of %s is %d now", tier, cur.Max[tier])
+		}
+	}
+	r.lowered("egress gateway", "conns_per_address", released.Gateway.ConnsPerAddress, current.Gateway.ConnsPerAddress)
+	r.lowered("egress gateway", "listener_new_per_s", released.Gateway.ListenerNewPerS, current.Gateway.ListenerNewPerS)
+	r.lowered("egress gateway", "listener_new_burst", released.Gateway.ListenerNewBurst, current.Gateway.ListenerNewBurst)
+	r.egressProxy(released.Proxy, current.Proxy)
+	r.egressFetch(released.Fetch, current.Fetch)
+	r.egressCodes("egress failure", released.Failures, current.Failures)
+	r.lowered("egress secret_value", "max", released.SecretValue.Max, current.SecretValue.Max)
+	r.raised("egress secret_value", "min_with_hosts", released.SecretValue.MinWithHosts, current.SecretValue.MinWithHosts)
+	r.raised("egress redaction", "part_min", released.Redaction.PartMin, current.Redaction.PartMin)
+	r.narrowed("egress redaction forms", released.Redaction.Forms.Keys, current.Redaction.Forms.Keys)
+	r.narrowed("egress verify algs", released.Verify.Algs.Keys, current.Verify.Algs.Keys)
+	r.narrowed("egress verify mac_encodings", released.Verify.MACEncodings, current.Verify.MACEncodings)
+	r.changed("egress verify", "default mac_encoding", released.Verify.MACEncodings[0], current.Verify.MACEncodings[0])
+	r.lowered("egress verify", "failures", released.Verify.Failures.Max, current.Verify.Failures.Max)
+	r.changed("egress verify", "window of failures", released.Verify.Failures.Window, current.Verify.Failures.Window)
+	r.changed("egress verify", "limit_name", released.Verify.LimitName, current.Verify.LimitName)
+}
+
+func (r *breakReport) egressProxy(released, current EgressProxy) {
+	const where = "egress proxy"
+	r.lowered(where, "conns", released.Conns, current.Conns)
+	r.lowered(where, "conns_total", released.ConnsTotal, current.ConnsTotal)
+	r.lowered(where, "connects_per_s", released.ConnectsPerS, current.ConnectsPerS)
+	r.lowered(where, "mib_per_s", released.MiBPerS, current.MiBPerS)
+	r.sizeLowered(where, "connect max", released.Connect.Max, current.Connect.Max)
+	r.lowered(where, "connect timeout_ms", released.Connect.TimeoutMS, current.Connect.TimeoutMS)
+	r.sizeLowered(where, "hello max", released.Hello.Max, current.Hello.Max)
+	r.lowered(where, "hello timeout_ms", released.Hello.TimeoutMS, current.Hello.TimeoutMS)
+	r.lowered(where, "dial_timeout_ms", released.DialTimeoutMS, current.DialTimeoutMS)
+	r.lowered(where, "idle_timeout_ms", released.IdleTimeoutMS, current.IdleTimeoutMS)
+	r.changed(where, "refused_header", released.RefusedHeader, current.RefusedHeader)
+	r.egressCodes("egress refusal", released.Refusals, current.Refusals)
+	r.narrowed("egress hello refusals", released.HelloRefusals.Keys, current.HelloRefusals.Keys)
+}
+
+func (r *breakReport) egressFetch(released, current EgressFetch) {
+	const where = "egress fetch"
+	r.changed(where, "scheme_refusal", released.SchemeRefusal, current.SchemeRefusal)
+	r.narrowed(where+" methods", released.Methods, current.Methods)
+	r.lowered(where, "timeout_ms max", released.TimeoutMS.Max, current.TimeoutMS.Max)
+	r.raised(where, "timeout_ms min", released.TimeoutMS.Min, current.TimeoutMS.Min)
+	r.lowered(where, "timeout_ms default", released.TimeoutMS.Default, current.TimeoutMS.Default)
+	r.sizeLowered(where, "response_max", released.ResponseMax, current.ResponseMax)
+	r.narrowed(where+" unpacks", released.Unpacks, current.Unpacks)
+	r.lowered(where, "secrets_max", released.SecretsMax, current.SecretsMax)
+	r.lowered(where, "sigv4_max", released.Sigv4Max, current.Sigv4Max)
+	r.lowered(where, "concurrent install", released.Concurrent.Install, current.Concurrent.Install)
+	r.lowered(where, "concurrent panel", released.Concurrent.Panel, current.Concurrent.Panel)
+	r.changed(where, "limit_name", released.LimitName, current.LimitName)
+	r.deniedNow(where, "header", released.DeniedHeaders, current.DeniedHeaders)
+	r.deniedNow(where, "header prefix", released.DeniedHeaderPrefixes, current.DeniedHeaderPrefixes)
+	r.deniedNow(where, "header (dropped)", released.DroppedHeaders, current.DroppedHeaders)
+}
+
+func (r *breakReport) egressCodes(what string, released, current Ordered[EgressCode]) {
+	for _, code := range released.Keys {
+		where := what + " " + code
+		cur, ok := current.Get(code)
+		if !ok {
+			r.addf("%s: removed or renamed", where)
+			continue
+		}
+		r.changed(where, "status", strconv.Itoa(released.Items[code].Status), strconv.Itoa(cur.Status))
+	}
+}
+
 // ── the detector on edited copies of the contract ─────────────────────────────────
 
 // contractEdit edits a freshly loaded contract the way a change of the YAML would.
@@ -571,7 +736,7 @@ type contractEdit struct {
 
 func TestBreakingChangeDetectorFindsBreaks(t *testing.T) {
 	released := load(t)
-	for _, tc := range slices.Concat(breakingEdits(), trustBreaks(), bundleBreaks()) {
+	for _, tc := range slices.Concat(breakingEdits(), trustBreaks(), bundleBreaks(), hostBreaks(), egressBreaks()) {
 		t.Run(tc.name, func(t *testing.T) {
 			found := breakingChangesAfter(t, released, tc.edit)
 			if !slices.Contains(found, tc.want) {
@@ -680,6 +845,9 @@ func breakingEdits() []contractEdit {
 		{"protocol call counts in mutations", func(t *testing.T, c *Contract) {
 			editAddonOperation(t, c, "poll-addon-inbox", func(op *AddonAPIOperation) { op.Rate = "" })
 		}, "operation poll-addon-inbox: rate protocol dropped"},
+		{"read call counts in mutations", func(t *testing.T, c *Contract) {
+			editAddonOperation(t, c, "fetch-addon-net", func(op *AddonAPIOperation) { op.Rate = "" })
+		}, "operation fetch-addon-net: rate read dropped"},
 		{"host feature removed", func(t *testing.T, c *Contract) {
 			delete(c.HostFeatures.Features.Items, "egress")
 		}, "host feature egress: removed or renamed"},
@@ -840,6 +1008,88 @@ func bundleBreaks() []contractEdit {
 	}
 }
 
+// hostBreaks change the files the panel and the host exchange, or take from the container what an
+// image was built to.
+func hostBreaks() []contractEdit {
+	installField := func(edit func(o *Ordered[HostField])) func(*testing.T, *Contract) {
+		return func(t *testing.T, c *Contract) {
+			editItem(t, c.Host.Types, "want_install", func(typ *HostType) { edit(&typ.Fields) })
+		}
+	}
+	return []contractEdit{
+		{"host file moved", func(t *testing.T, c *Contract) {
+			editItem(t, c.Host.Files, "want", func(f *HostExchangeFile) { f.Path = "want.json" })
+		}, `host file want: path changed from "v3/want.json" to "want.json"`},
+		{"host file limit lowered", func(t *testing.T, c *Contract) {
+			editItem(t, c.Host.Files, "stop", func(f *HostExchangeFile) { f.MaxBytes = 1024 })
+		}, "host file stop: max_bytes lowered from 4096 to 1024"},
+		{"host enum narrowed", func(t *testing.T, c *Contract) {
+			editItem(t, c.Host.Enums, "status", func(e *HostEnum) { e.Values = without(e.Values, "failed") })
+		}, "host enum status narrowed: failed dropped"},
+		{"host type removed", func(t *testing.T, c *Contract) {
+			delete(c.Host.Types.Items, "fallback")
+		}, "host type fallback: removed or renamed"},
+		{"host field removed", installField(func(o *Ordered[HostField]) { delete(o.Items, "rev") }),
+			"host type want_install field rev: removed or renamed"},
+		{"host field type changed", installField(func(o *Ordered[HostField]) { o.Items["rev"] = HostField{Type: HostString} }),
+			`host type want_install field rev: type changed from "rev" to "string"`},
+		{"host field became required", installField(func(o *Ordered[HostField]) { o.Items["lift"] = HostField{Type: HostString} }),
+			"host type want_install field lift: became required"},
+		{"host field new and required", installField(func(o *Ordered[HostField]) {
+			o.Keys = append(o.Keys, "after")
+			o.Items["after"] = HostField{Type: HostIID}
+		}), "host type want_install field after: is new and required"},
+		{"container variable dropped", func(t *testing.T, c *Contract) {
+			c.Host.Container.Env = without(c.Host.Container.Env, "MIKAN_IID")
+		}, "host container env narrowed: MIKAN_IID dropped"},
+		{"container processes lowered", func(t *testing.T, c *Contract) {
+			c.Host.Container.Pids = 32
+		}, "host container: pids lowered from 64 to 32"},
+		{"bootstrap moved in the container", func(t *testing.T, c *Contract) {
+			c.Host.Credentials.Dir = "/run/addon"
+		}, `host container: credentials changed from "/run/mikan" to "/run/addon"`},
+		{"less time to shake hands", func(t *testing.T, c *Contract) {
+			c.Host.Start.HandshakeS = 30
+		}, "host start: handshake_s lowered from 60 to 30"},
+	}
+}
+
+// egressBreaks take from an addon a way out it was promised.
+func egressBreaks() []contractEdit {
+	return []contractEdit{
+		{"mask means more", func(t *testing.T, c *Contract) {
+			c.Egress.Hosts.Mask.Labels = 2
+		}, `egress hosts: mask changed from "{*. 1}" to "{*. 2}"`},
+		{"tier gets fewer hosts", func(t *testing.T, c *Contract) {
+			c.Egress.Hosts.Max["verified"] = 8
+		}, "egress hosts: max of verified is 8 now"},
+		{"proxy connections lowered", func(t *testing.T, c *Contract) {
+			c.Egress.Proxy.Conns = 16
+		}, "egress proxy: conns lowered from 32 to 16"},
+		{"refusal renamed", func(t *testing.T, c *Contract) {
+			delete(c.Egress.Proxy.Refusals.Items, "budget")
+		}, "egress refusal budget: removed or renamed"},
+		{"refusal status changed", func(t *testing.T, c *Contract) {
+			editItem(t, c.Egress.Proxy.Refusals, "limit", func(r *EgressCode) { r.Status = 503 })
+		}, `egress refusal limit: status changed from "429" to "503"`},
+		{"fetch method dropped", func(t *testing.T, c *Contract) {
+			c.Egress.Fetch.Methods = without(c.Egress.Fetch.Methods, "PATCH")
+		}, "egress fetch methods narrowed: PATCH dropped"},
+		{"fetch header denied", func(t *testing.T, c *Contract) {
+			c.Egress.Fetch.DeniedHeaders = append(c.Egress.Fetch.DeniedHeaders, "Cookie")
+		}, `egress fetch: header "Cookie" denied now`},
+		{"fetch answer lowered", func(t *testing.T, c *Contract) {
+			c.Egress.Fetch.ResponseMax = "512KiB"
+		}, "egress fetch: response_max lowered from 1MiB to 512KiB"},
+		{"form of a secret no longer cut out", func(t *testing.T, c *Contract) {
+			c.Egress.Redaction.Forms.Keys = without(c.Egress.Redaction.Forms.Keys, "hex")
+		}, "egress redaction forms narrowed: hex dropped"},
+		{"verify algorithm dropped", func(t *testing.T, c *Contract) {
+			c.Egress.Verify.Algs.Keys = without(c.Egress.Verify.Algs.Keys, "hmac-sha1")
+		}, "egress verify algs narrowed: hmac-sha1 dropped"},
+	}
+}
+
 // editTrustSchema edits one schema of trust/ of a freshly loaded contract.
 func editTrustSchema(t *testing.T, c *Contract, name string, edit func(root map[string]any)) {
 	t.Helper()
@@ -915,6 +1165,20 @@ func harmlessEdits() []contractEdit {
 			c.Features.Features.Items["inbox.ws"] = Feature{Side: FeatureSidePanel, Since: "3.1", Phase: 2}
 			c.Features.AddonAPI = "3.1"
 			editItem(t, c.Inbox.Lanes, "interactive", func(l *InboxLane) { l.InFlight = 64 })
+		}, ""},
+		{"host field and value added, a file grows", func(t *testing.T, c *Contract) {
+			editItem(t, c.Host.Types, "want_install", func(typ *HostType) {
+				typ.Fields.Keys = append(typ.Fields.Keys, "node")
+				typ.Fields.Items["node"] = HostField{Type: HostString, Optional: true}
+			})
+			editItem(t, c.Host.Enums, "status", func(e *HostEnum) { e.Values = append(e.Values, "migrating") })
+			editItem(t, c.Host.Files, "want", func(f *HostExchangeFile) { f.MaxBytes = 2 << 20 })
+		}, ""},
+		{"telegram closes more, egress lets more through", func(t *testing.T, c *Contract) {
+			c.Egress.Telegram.Networks = append(c.Egress.Telegram.Networks, "91.108.24.0/22")
+			c.Egress.Telegram.Suffixes = append(c.Egress.Telegram.Suffixes, "telegram.example")
+			c.Egress.Proxy.Conns, c.Egress.Fetch.TimeoutMS.Max = 64, 60000
+			delete(c.Egress.Hosts.Max, "local")
 		}, ""},
 		{"manifest limit raised", func(t *testing.T, c *Contract) {
 			editItem(t, c.Trust.Documents, "manifest", func(d *TrustDocument) { d.MaxBytes = 128 << 10 })

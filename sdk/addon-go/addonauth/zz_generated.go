@@ -45,7 +45,10 @@ const (
 	CodeChatDenied             Code = "chat_denied"
 	CodeChatNotOwned           Code = "chat_not_owned"
 	CodeConfirmationPending    Code = "confirmation_pending"
+	CodeEgressDenied           Code = "egress_denied"
 	CodeEpochStale             Code = "epoch_stale"
+	CodeFetchFailed            Code = "fetch_failed"
+	CodeFetchTimeout           Code = "fetch_timeout"
 	CodeGrantDigest            Code = "grant_digest"
 	CodeGrantSuspended         Code = "grant_suspended"
 	CodeHolderTaken            Code = "holder_taken"
@@ -53,6 +56,7 @@ const (
 	CodeIdempotencyInProgress  Code = "idempotency_in_progress"
 	CodeIdempotencyMismatch    Code = "idempotency_mismatch"
 	CodeIdempotencyRequired    Code = "idempotency_required"
+	CodeInjectInvalid          Code = "inject_invalid"
 	CodeInteractionExpired     Code = "interaction_expired"
 	CodeInteractionRequired    Code = "interaction_required"
 	CodeKVAnswerFull           Code = "kv_answer_full"
@@ -78,6 +82,11 @@ const (
 	CodeRateLimited            Code = "rate_limited"
 	CodeScopeDenied            Code = "scope_denied"
 	CodeScopeNever             Code = "scope_never"
+	CodeSecretHostDenied       Code = "secret_host_denied"
+	CodeSecretRefOnly          Code = "secret_ref_only"
+	CodeSecretUnknown          Code = "secret_unknown"
+	CodeSecretUnset            Code = "secret_unset"
+	CodeSecretsUnavailable     Code = "secrets_unavailable"
 	CodeSupportDenied          Code = "support_denied"
 	CodeTierDenied             Code = "tier_denied"
 	CodeTokenExpired           Code = "token_expired"
@@ -103,7 +112,10 @@ var errorStatus = map[Code]int{
 	CodeChatDenied:             403,
 	CodeChatNotOwned:           400,
 	CodeConfirmationPending:    202,
+	CodeEgressDenied:           403,
 	CodeEpochStale:             409,
+	CodeFetchFailed:            502,
+	CodeFetchTimeout:           504,
 	CodeGrantDigest:            403,
 	CodeGrantSuspended:         403,
 	CodeHolderTaken:            409,
@@ -111,6 +123,7 @@ var errorStatus = map[Code]int{
 	CodeIdempotencyInProgress:  409,
 	CodeIdempotencyMismatch:    422,
 	CodeIdempotencyRequired:    428,
+	CodeInjectInvalid:          422,
 	CodeInteractionExpired:     403,
 	CodeInteractionRequired:    403,
 	CodeKVAnswerFull:           413,
@@ -136,6 +149,11 @@ var errorStatus = map[Code]int{
 	CodeRateLimited:            429,
 	CodeScopeDenied:            403,
 	CodeScopeNever:             403,
+	CodeSecretHostDenied:       403,
+	CodeSecretRefOnly:          403,
+	CodeSecretUnknown:          404,
+	CodeSecretUnset:            409,
+	CodeSecretsUnavailable:     503,
 	CodeSupportDenied:          403,
 	CodeTierDenied:             403,
 	CodeTokenExpired:           401,
@@ -1205,6 +1223,11 @@ var operations = map[string]operationRule{
 		idempotency: true,
 		bodyBudgets: []string{"days", "months"},
 	},
+	"fetch-addon-net": {
+		method:    "POST",
+		path:      "/api/v1/addon/net/fetch",
+		addonOnly: true,
+	},
 	"get-account": {
 		method:      "GET",
 		path:        "/api/v1/accounts/{account}",
@@ -1247,6 +1270,11 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/addons/{id}/ui",
 		never:  "platform",
+	},
+	"get-addon-secret": {
+		method:    "GET",
+		path:      "/api/v1/addon/secrets/{name}",
+		addonOnly: true,
 	},
 	"get-addon-settings": {
 		method:    "GET",
@@ -1520,6 +1548,11 @@ var operations = map[string]operationRule{
 		fields:      []FieldClass{"pii", "credential"},
 		idempotency: true,
 		bodyBudgets: []string{"volume_bytes"},
+	},
+	"hmac-addon-secret": {
+		method:    "POST",
+		path:      "/api/v1/addon/secrets/{name}/hmac",
+		addonOnly: true,
 	},
 	"identity-providers": {
 		method: "GET",
@@ -2889,6 +2922,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/inbounds/validate",
 		never:  "node_keys",
 	},
+	"verify-addon-secret": {
+		method:    "POST",
+		path:      "/api/v1/addon/secrets/{name}/verify",
+		addonOnly: true,
+	},
 }
 
 // neverOperations are never.yaml with its tag rules expanded by openapi.json: operationId -> reason.
@@ -3112,7 +3150,7 @@ var budgets = map[string]budgetRule{
 	"egress_mib_per_day": {
 		unit:    "MiB",
 		window:  "1d",
-		counter: "tx",
+		counter: "meter",
 		applies: []string{"egress", "net/fetch"},
 	},
 	"identities_per_day": {

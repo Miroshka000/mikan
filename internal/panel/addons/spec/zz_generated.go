@@ -2,8 +2,9 @@
 
 // Package spec is the addon protocol v3 contract as the panel uses it: the scope catalogue,
 // the combination rules of danger, the budgets, the error codes, the field classes, the
-// extension points, the capabilities of the panel, the SDK and the host, the inbox and the
-// runtime limits, from spec/addons. Run `go run ./spec/addons/cmd/addongen` after a change there.
+// extension points, the capabilities of the panel, the SDK and the host, the inbox, the runtime
+// limits and the rules of a manifest's hosts and secrets, from spec/addons. Run
+// `go run ./spec/addons/cmd/addongen` after a change there.
 package spec
 
 // Danger is a danger level of §4.2; the zero value is no level.
@@ -934,9 +935,29 @@ var Errors = map[string]ErrorCode{
 	"confirmation_pending": {Code: "confirmation_pending", Status: 202, Value: "", Values: nil,
 		Text: Text{Ru: "Ждёт подтверждения подписчика", En: "Waiting for the subscriber's confirmation"},
 		Hint: Text{Ru: "Панель спросила владельца подписки. Итог придёт уведомлением account.transfer.confirmed или declined; без ответа за 1 час запрос гаснет", En: "The panel asked the subscription's owner. The result comes as account.transfer.confirmed or declined; with no answer in 1 hour the request lapses"}},
+	"egress_denied": {Code: "egress_denied", Status: 403, Value: "reason", Values: []ErrorValue{
+		{Name: "host", Text: Text{Ru: "Хоста нет в списке установки: его нет в egress манифеста, или админ ещё не одобрил хост из настроек. Так же отвечает IP-адрес вместо имени и любое закрытое имя вне списка", En: "The host is not on the installation's list: egress of the manifest does not have it, or the admin has not approved a host from the settings yet. An IP address in place of a name and any closed name off the list get the same"}},
+		{Name: "port", Text: Text{Ru: "Хост в списке есть, а этого порта у него нет: добавьте его в ports", En: "The host is on the list, this port of it is not: add it to ports"}},
+		{Name: "address", Text: Text{Ru: "Имя ведёт на закрытый адрес: частная сеть, loopback, метаданные облака, подсеть аддонов, этот сервер, нода или Telegram", En: "The name leads to a closed address: a private network, loopback, a cloud's metadata, the addons' subnet, this server, a node or Telegram"}},
+		{Name: "telegram", Text: Text{Ru: "Имя Telegram: в Telegram аддон ходит только через прокси Bot API", En: "A name of Telegram: an addon reaches Telegram through the Bot API proxy alone"}},
+		{Name: "panel", Text: Text{Ru: "Имя панели или ноды: к панели аддон ходит только через MIKAN_API", En: "A name of the panel or of a node: an addon reaches the panel through MIKAN_API alone"}},
+		{Name: "scheme", Text: Text{Ru: "Адрес не https", En: "The address is not https"}}},
+		Text: Text{Ru: "Этот адрес закрыт для аддона", En: "This address is closed to the addon"},
+		Hint: Text{Ru: "Панель не отправила запрос ({reason}). Наружу аддон ходит только по https и только на хосты и порты из egress манифеста и из настроек, которые одобрил админ", En: "The panel did not send the request ({reason}). An addon goes out over https alone, to the hosts and ports of the manifest's egress and of the settings the admin approved"}},
 	"epoch_stale": {Code: "epoch_stale", Status: 409, Value: "", Values: nil,
 		Text: Text{Ru: "Токен прошлой эпохи", En: "Token of a past epoch"},
 		Hint: Text{Ru: "Установку перезапустили или переустановили: пройдите рукопожатие заново с новым bootstrap", En: "The installation was restarted or reinstalled: do the handshake again with the new bootstrap"}},
+	"fetch_failed": {Code: "fetch_failed", Status: 502, Value: "reason", Values: []ErrorValue{
+		{Name: "dns", Text: Text{Ru: "Имя не нашлось в DNS", En: "The name was not found in DNS"}},
+		{Name: "connect", Text: Text{Ru: "Хост не принял соединение или оборвал его", En: "The host did not take the connection or broke it off"}},
+		{Name: "tls", Text: Text{Ru: "Сертификат хоста не прошёл проверку, или TLS не согласовался", En: "The host's certificate did not pass, or TLS was not agreed on"}},
+		{Name: "too_large", Text: Text{Ru: "Ответ больше 1 МиБ после распаковки", En: "The answer is over 1 MiB once unpacked"}},
+		{Name: "encoding", Text: Text{Ru: "В запросе был секрет, а ответ сжат тем, чего панель не распаковывает: вымарать секрет в нём нельзя. Панель распаковывает gzip и deflate", En: "The request had a secret and the answer is packed in a way the panel does not unpack, so the secret cannot be cut out of it. The panel unpacks gzip and deflate"}}},
+		Text: Text{Ru: "Запрос к хосту не удался", En: "The request to the host failed"},
+		Hint: Text{Ru: "Ответа хоста нет ({reason}). Хост мог получить запрос: повторяйте его, только если повтор безвреден", En: "There is no answer of the host ({reason}). The host may have got the request: repeat it only when a repeat does no harm"}},
+	"fetch_timeout": {Code: "fetch_timeout", Status: 504, Value: "", Values: nil,
+		Text: Text{Ru: "Хост не ответил вовремя", En: "The host did not answer in time"},
+		Hint: Text{Ru: "Хост не ответил за timeout_ms (по умолчанию 10 секунд, не больше 30). Он мог получить запрос: повторяйте его, только если повтор безвреден", En: "The host did not answer within timeout_ms (10 seconds unless set, at most 30). It may have got the request: repeat it only when a repeat does no harm"}},
 	"grant_digest": {Code: "grant_digest", Status: 403, Value: "", Values: nil,
 		Text: Text{Ru: "Нет согласия на эту сборку", En: "No consent for this build"},
 		Hint: Text{Ru: "Запущен образ с digest, на который админ не давал согласия. Обновление ждёт одобрения в панели", En: "The running image has a digest the admin did not consent to. The update waits for approval in the panel"}},
@@ -964,6 +985,9 @@ var Errors = map[string]ErrorCode{
 	"idempotency_required": {Code: "idempotency_required", Status: 428, Value: "", Values: nil,
 		Text: Text{Ru: "Нужен Idempotency-Key", En: "Idempotency-Key required"},
 		Hint: Text{Ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, itx:, job:)", En: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, itx:, job:)"}},
+	"inject_invalid": {Code: "inject_invalid", Status: 422, Value: "pointer", Values: nil,
+		Text: Text{Ru: "Запрос не подходит под inject", En: "The request does not fit inject"},
+		Hint: Text{Ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель", En: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself"}},
 	"interaction_expired": {Code: "interaction_expired", Status: 403, Value: "", Values: nil,
 		Text: Text{Ru: "Взаимодействие истекло", En: "Interaction expired"},
 		Hint: Text{Ru: "Взаимодействие живёт 30 минут после последнего апдейта (у уведомления — 10 минут). Дождитесь нового действия подписчика", En: "An interaction lives 30 minutes after the last update (10 minutes for a notice). Wait for the subscriber's next action"}},
@@ -1039,6 +1063,23 @@ var Errors = map[string]ErrorCode{
 	"scope_never": {Code: "scope_never", Status: 403, Value: "reason", Values: nil,
 		Text: Text{Ru: "Операция недоступна аддонам", En: "Operation is never open to addons"},
 		Hint: Text{Ru: "Эта операция закрыта для любого аддона ({reason}). Для разового действия админа используйте intent", En: "This operation is closed to every addon ({reason}). Use an intent for a one-off admin action"}},
+	"secret_host_denied": {Code: "secret_host_denied", Status: 403, Value: "secret", Values: nil,
+		Text: Text{Ru: "Секрет не для этого хоста", En: "The secret is not for this host"},
+		Hint: Text{Ru: "Хоста запроса нет в hosts секрета {secret}. Добавьте его туда; новый хост в hosts админ одобряет вместе с новой версией", En: "The request's host is not in hosts of the secret {secret}. Add it there; the admin approves a new host in hosts with the new version"}},
+	"secret_ref_only": {Code: "secret_ref_only", Status: 403, Value: "secret", Values: nil,
+		Text: Text{Ru: "Секрет доступен только по ссылке", En: "The secret is for use by reference only"},
+		Hint: Text{Ru: "Операция раскрыла бы значение секрета {secret}. Значение и /hmac есть только у секрета с delivery: value, equal в /verify — только у секрета без hosts. Подписывайте запросы через inject, а подпись вебхука проверяйте /verify", En: "The operation would give the value of the secret {secret} away. The value and /hmac are only for a secret with delivery: value, equal of /verify only for one without hosts. Sign requests with inject and check a webhook's signature with /verify"}},
+	"secret_unknown": {Code: "secret_unknown", Status: 404, Value: "secret", Values: nil,
+		Text: Text{Ru: "Такого секрета нет", En: "No such secret"},
+		Hint: Text{Ru: "Секрета {secret} нет в secrets манифеста той версии, которая сейчас работает", En: "The manifest of the version that runs now has no secret {secret}"}},
+	"secret_unset": {Code: "secret_unset", Status: 409, Value: "reason", Values: []ErrorValue{
+		{Name: "unset", Text: Text{Ru: "Админ не ввёл значение", En: "The admin has not entered the value"}},
+		{Name: "reenter", Text: Text{Ru: "Значение есть, но панель не может его расшифровать, например после восстановления копии на другом сервере. Админ видит у поля «введите заново»", En: "There is a value, but the panel cannot decrypt it, such as after a backup restored on another server. The admin sees “enter it again” at the field"}}},
+		Text: Text{Ru: "Секрет не задан", En: "The secret is not set"},
+		Hint: Text{Ru: "У секрета нет значения, которым можно воспользоваться ({reason}). Его вводит админ на странице настроек аддона, после сохранения приходит settings.changed", En: "The secret has no value to use ({reason}). The admin enters it on the addon's settings page; settings.changed comes after the save"}},
+	"secrets_unavailable": {Code: "secrets_unavailable", Status: 503, Value: "", Values: nil,
+		Text: Text{Ru: "Панель не может хранить секреты", En: "The panel cannot keep secrets"},
+		Hint: Text{Ru: "У панели нет ключа, которым она шифрует секреты аддонов: файла secrets/addon_master_key на сервере. Настройки без секретов сохраняются. Обновите mikan на сервере или восстановите каталог secrets из копии", En: "The panel has no key to encrypt the addons' secrets with: the file secrets/addon_master_key on the server. Settings without secrets are saved. Update mikan on the server or restore the secrets directory from a backup"}},
 	"support_denied": {Code: "support_denied", Status: 403, Value: "", Values: nil,
 		Text: Text{Ru: "Недоступно оператору поддержки", En: "Not available to a support operator"},
 		Hint: Text{Ru: "Это действие выполняет только собственная сессия админа: остановку аддонов, intents, выдачу чатов, страницы шире уровня оператора", En: "Only the admin's own session does this: stopping addons, intents, granting chats, pages above the operator's level"}},
@@ -2271,6 +2312,40 @@ var ProtocolOps = map[string]bool{
 	"poll-addon-inbox":     true,
 	"report-addon-status":  true,
 }
+
+// ReadOps are the calls that change nothing in the panel though most of them are POST, such as
+// net/fetch: they count in rps and never in mutations, and need no Idempotency-Key (§9.3).
+var ReadOps = map[string]bool{
+	"fetch-addon-net":     true,
+	"get-addon-secret":    true,
+	"hmac-addon-secret":   true,
+	"verify-addon-secret": true,
+}
+
+// EgressMaskPrefix starts a host of egress with a mask: "*.example.com" is one label over
+// example.com and never example.com itself (§10.4). What follows it is no public suffix.
+const EgressMaskPrefix = "*."
+
+// EgressMaskTiers are the tiers whose manifests may have masks.
+var EgressMaskTiers = []Tier{TierOfficial, TierVerified}
+
+// EgressHostsMax bounds the hosts of egress in a manifest; a tier that is not here has the schema's
+// limit alone.
+var EgressHostsMax = map[Tier]int{
+	TierCommunity: 16,
+	TierLocal:     16,
+}
+
+// TelegramSuffixes are closed as names of Telegram, each one and all below it, in egress and in the
+// hosts of secrets (§10.4).
+var TelegramSuffixes = []string{"telegram.org", "telegram.me", "t.me", "telegra.ph", "telesco.pe"}
+
+// DeniedInjectHeaders are the headers inject.header of a secret may not name, in lower case, and
+// DeniedInjectHeaderPrefixes what such a header starts with (§9.3).
+var (
+	DeniedInjectHeaders        = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive"}
+	DeniedInjectHeaderPrefixes = []string{"proxy-"}
+)
 
 // RuntimeTypes are the values of runtime.type (§11).
 var RuntimeTypes = []string{"container", "external", "wasm"}

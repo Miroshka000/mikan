@@ -125,25 +125,58 @@ func panelKindRange(r *addonspec.IntRange) string {
 	return panelRange(*r)
 }
 
-// writeProtocolOps writes the operations of the protocol itself (rate: protocol).
-func (w *panelWriter) writeProtocolOps(f addonspec.AddonAPIFile) error {
-	var ops []string
+// writeRatedOps writes the operations that count in rps alone whatever their method: those of the
+// protocol itself (rate: protocol) and those that change nothing in the panel (rate: read).
+func (w *panelWriter) writeRatedOps(f addonspec.AddonAPIFile) error {
+	byRate := map[string][]string{addonspec.RateProtocol: nil, addonspec.RateRead: nil}
 	for _, area := range f.Areas {
 		for _, op := range area.Operations {
-			switch op.Rate {
-			case addonspec.RateProtocol:
-				ops = append(ops, op.Op)
-			case "":
-			default:
+			if op.Rate == "" {
+				continue
+			}
+			if _, known := byRate[op.Rate]; !known {
 				return fmt.Errorf("%s: rate %q", op.Op, op.Rate)
 			}
+			byRate[op.Rate] = append(byRate[op.Rate], op.Op)
 		}
 	}
 	w.b.WriteString("\n// ProtocolOps are the calls of the protocol itself: they count in rps and never in mutations,\n// or a poll and an answer would eat what the addon may change (§6.5).\nvar ProtocolOps = map[string]bool{\n")
+	w.writeOpSet(byRate[addonspec.RateProtocol])
+	w.b.WriteString("\n// ReadOps are the calls that change nothing in the panel though most of them are POST, such as\n// net/fetch: they count in rps and never in mutations, and need no Idempotency-Key (§9.3).\nvar ReadOps = map[string]bool{\n")
+	w.writeOpSet(byRate[addonspec.RateRead])
+	return nil
+}
+
+// writeOpSet writes the entries of a set of operations and closes it.
+func (w *panelWriter) writeOpSet(ops []string) {
 	for _, op := range slices.Sorted(slices.Values(ops)) {
 		fmt.Fprintf(&w.b, "\t%q: true,\n", op)
 	}
 	w.b.WriteString("}\n")
+}
+
+// writeEgressRules writes what the check of a manifest needs of egress.yaml: masks, the hosts of a
+// tier, Telegram's names and the headers inject.header may not name (§3.2, §9.3, §10.4). The proxy
+// and net/fetch take the whole of it from internal/egress.
+func (w *panelWriter) writeEgressRules(e addonspec.EgressFile) error {
+	tiers, err := w.refs("Tier", e.Hosts.MaskTiers)
+	if err != nil {
+		return err
+	}
+	w.b.WriteString("\n// EgressMaskPrefix starts a host of egress with a mask: \"*.example.com\" is one label over\n// example.com and never example.com itself (§10.4). What follows it is no public suffix.\n")
+	fmt.Fprintf(&w.b, "const EgressMaskPrefix = %q\n\n// EgressMaskTiers are the tiers whose manifests may have masks.\nvar EgressMaskTiers = %s\n", e.Hosts.Mask.Prefix, tiers)
+	w.b.WriteString("\n// EgressHostsMax bounds the hosts of egress in a manifest; a tier that is not here has the schema's\n// limit alone.\nvar EgressHostsMax = map[Tier]int{\n")
+	for _, tier := range slices.Sorted(maps.Keys(e.Hosts.Max)) {
+		ref, err := w.ref("Tier", tier)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&w.b, "\t%s: %d,\n", ref, e.Hosts.Max[tier])
+	}
+	w.b.WriteString("}\n\n// TelegramSuffixes are closed as names of Telegram, each one and all below it, in egress and in the\n// hosts of secrets (§10.4).\n")
+	fmt.Fprintf(&w.b, "var TelegramSuffixes = %s\n", panelStrings(e.Telegram.Suffixes))
+	w.b.WriteString("\n// DeniedInjectHeaders are the headers inject.header of a secret may not name, in lower case, and\n// DeniedInjectHeaderPrefixes what such a header starts with (§9.3).\nvar (\n")
+	fmt.Fprintf(&w.b, "\tDeniedInjectHeaders = %s\n\tDeniedInjectHeaderPrefixes = %s\n)\n", panelStrings(lowerAll(e.Fetch.DeniedHeaders)), panelStrings(lowerAll(e.Fetch.DeniedHeaderPrefixes)))
 	return nil
 }
 

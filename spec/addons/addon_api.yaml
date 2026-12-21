@@ -1,5 +1,6 @@
 # Операции /api/v1, которые появляются в v3 только для аддонов: аккаунт собеседника, держатель
-# бота, сессия, очередь, KV и алерты (§4.7, §5.2, §8.2, §8.3, §8.5, §8.8, §8.9, §9.2, §12.3, §16.9.3).
+# бота, сессия, очередь, KV, алерты, запросы наружу и секреты (§4.7, §5.2, §8.2, §8.3, §8.5, §8.8,
+# §8.9, §9.2, §9.3, §12.3, §16.9.3).
 # reissue и unbind подписчика живут под /accounts/{account}/users/{id}: путь POST /users/{id}/reissue
 # занят админской операцией reissue-user (users:moderate), а у операции одна область (§6.2).
 # incr и пакет KV — на /kv-incr и /kv-batch: ключ может содержать «/», и /kv/{key}/incr был бы неоднозначен.
@@ -13,8 +14,12 @@ format: 1
 #   scope        the scope it needs; empty — any installation with a live token
 #   interaction  required — Mikan-Interaction of the account in the path (§4.7)
 #   idempotency  required — Idempotency-Key (§6.7)
+#   item         optional — the call takes the header Mikan-Item, the id of the configure item it is
+#                made for: it then sees the secrets the admin has entered and not saved yet (§12.5)
 #   rate         protocol — a call of the protocol itself: it counts in rps, never in mutations,
-#                so polls and answers do not eat the budget of the addon's own changes (§6.5)
+#                so polls and answers do not eat the budget of the addon's own changes (§6.5);
+#                read — a call that changes nothing in the panel though it is a POST: it counts in
+#                rps alone too and takes no Idempotency-Key
 #   ru           what it does, for the reference page
 #   request      example body
 #   response     example body of the success answer; status when not 200
@@ -491,3 +496,65 @@ areas:
         idempotency: required
         ru: "уведомление админу в панели и в его каналах алертов"
         request: {level: warn, text: "Касса не отвечает 5 минут"}
+
+  - name: net
+    title: {ru: "Запросы наружу и секреты", en: "Requests out and secrets"}
+    intro:
+      ru: >-
+        Запросы к хостам из egress с секретами, которые ввёл админ, и проверка подписей. Области эти
+        операции не требуют: что можно, решают egress и secrets манифеста той версии, которая работает.
+        В панели они ничего не меняют, поэтому считаются только в rps, а Idempotency-Key им не нужен:
+        повтор net/fetch — новый запрос к хосту. Заголовок Mikan-Item с id элемента configure берут
+        net/fetch и verify: с ним они видят секреты, которые админ ввёл в форму и ещё не сохранил, пока
+        аддон этот элемент проверяет. Пределы, причины отказов и формы вымарывания — в справочнике
+        выхода в сеть.
+    operations:
+      - op: fetch-addon-net
+        method: POST
+        path: /api/v1/addon/net/fetch
+        rate: read
+        item: optional
+        ru: >-
+          запрос к хосту из egress, в который панель подставляет секреты по inject манифеста. Поля: method
+          (GET, HEAD, POST, PUT, PATCH или DELETE), url (только https), headers {имя: значение}, body
+          текстом или body_base64 байтами, secrets — имена секретов, до 4, timeout_ms — от 1 до 30000, без
+          него 10000. Любой ответ хоста, 4xx и 5xx тоже, — это 200 с его status, headers {имя: [значения]}
+          и телом: body, если оно в UTF-8, иначе body_base64. Тело ответа — до 1 МиБ после распаковки,
+          редиректы панель не исполняет, значения секретов в ответе вымараны. Отказы: 403 egress_denied, 403
+          secret_host_denied, 404 secret_unknown, 409 secret_unset, 422 inject_invalid, 429 budget_exhausted,
+          429 rate_limited, 502 fetch_failed, 504 fetch_timeout
+        request: {method: POST, url: "https://api.acme.dev/v1/report", headers: {Content-Type: application/json}, body: "{\"day\":\"2026-12-13\"}", secrets: [partner_token], timeout_ms: 10000}
+        response: {status: 200, headers: {Content-Type: [application/json]}, body: "{\"id\":\"r_1042\",\"accepted\":true}"}
+      - op: verify-addon-secret
+        method: POST
+        path: "/api/v1/addon/secrets/{name}/verify"
+        rate: read
+        item: optional
+        ru: >-
+          проверить подпись, например вебхука партнёра, не получая значения секрета. data — подписанный
+          текст, или data_base64 — байты; mac — подпись, mac_encoding — hex (по умолчанию) или base64; alg —
+          hmac-sha256, hmac-sha1, hmac-sha512 или equal. equal сравнивает с самим значением data, без mac, и
+          есть только у секрета без hosts. Подпись не сошлась — 200 с valid: false; после 10 таких ответов
+          за час по одному секрету — 429 rate_limited со значением verify_failures. Другие отказы: 404
+          secret_unknown, 409 secret_unset, 403 secret_ref_only (equal у секрета с hosts)
+        request: {data: "{\"id\":\"r_1042\"}", mac: "0f6a2c7d5b1e4839a0c4d2f7e8b96135c1a7e0d94b58f3266d9e2b7a405c18f3", alg: hmac-sha256}
+        response: {valid: true}
+      - op: hmac-addon-secret
+        method: POST
+        path: "/api/v1/addon/secrets/{name}/hmac"
+        rate: read
+        ru: >-
+          подписать секретом data или data_base64: alg — hmac-sha256, hmac-sha1 или hmac-sha512,
+          mac_encoding — hex (по умолчанию) или base64. Подпись чего угодно равна выдаче значения, поэтому
+          операция есть только у секрета с delivery: value, у остальных — 403 secret_ref_only. Другие отказы:
+          404 secret_unknown, 409 secret_unset
+        request: {data: "1798272000.report", alg: hmac-sha256}
+        response: {mac: "7c1e90d3a4b5f6e8291c0d3b4a5f6e7d8c9b0a1f2e3d4c5b6a798897a6b5c4d3"}
+      - op: get-addon-secret
+        method: GET
+        path: "/api/v1/addon/secrets/{name}"
+        rate: read
+        ru: >-
+          значение секрета с delivery: value, например для токена внутри WebSocket. У остальных секретов —
+          403 secret_ref_only. Другие отказы: 404 secret_unknown, 409 secret_unset
+        response: {value: "wss_4f1c…"}

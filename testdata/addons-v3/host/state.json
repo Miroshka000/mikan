@@ -1,0 +1,125 @@
+{
+  "adapters": {
+    "yookassa": {
+      "version": "1.4.0",
+      "image": "ghcr.io/getmikan/adapter-yookassa",
+      "digest": "sha256:af6098f8bf22173247f65d0cf82ecba8fadaa4da8102bc68d3ea4c7730747345",
+      "listen": "127.0.0.1:41873",
+      "token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "protocol": 1,
+      "kind": "payment",
+      "mode": "http",
+      "status": "running",
+      "at": "2026-11-02T08:00:00Z"
+    }
+  },
+  "request": {
+    "id": "yookassa",
+    "action": "install",
+    "state": "done",
+    "at": "2026-11-02T08:00:03Z"
+  },
+  "host_version": "0.6.0.0",
+  "installs": {
+    "telegram": {
+      "runtime": "container",
+      "uid": 70002,
+      "addr": "172.30.0.2",
+      "epoch": 12,
+      "digest": "sha256:a846c3d8d96c1100ed7260babfa5092dd396b3b8d45a2281e75ef9f59066ad69",
+      "manifest_sha256": "d0566a546edd5d0cdb36c107c373630c0699940f2c85f1f24da18e87d10cf7a9",
+      "bootstrap_sha256": "8582d158551d950f974bc9d08d49f6f96a24ec2e5840befe6b51e46d4682b4a6",
+      "bot_token_sha256": "539097118d905230bf469dd9a82904fbc4a49d0fa8111df12d6f96aec3c5e90b",
+      "status": "running",
+      "last": {
+        "gen": 1797930900123,
+        "rev": 4,
+        "digest": "sha256:a846c3d8d96c1100ed7260babfa5092dd396b3b8d45a2281e75ef9f59066ad69",
+        "manifest_sha256": "d0566a546edd5d0cdb36c107c373630c0699940f2c85f1f24da18e87d10cf7a9",
+        "state": "done"
+      }
+    },
+    "referrals": {
+      "runtime": "container",
+      "uid": 70003,
+      "addr": "172.30.0.3",
+      "epoch": 9,
+      "digest": "sha256:783ff09e048ad8e94ffcbe10482f7b19ddb7e2a9b095a2c9572b21e3777d7aa8",
+      "manifest_sha256": "769a6ba753b0f272b2d7ec8263fcfd80e26b21bc7eaab965044045fe02cce7f9",
+      "bootstrap_sha256": "8309ea6da9108d70958f7e9cda79b3dc839925499dba8f119d243810c1286054",
+      "status": "starting",
+      "last": {
+        "gen": 1797930900123,
+        "rev": 8,
+        "digest": "sha256:4b8a08ed3a526b4a152ab40e2e8fe0425e80a0e63652a2d558e9fb09d3a13a20",
+        "manifest_sha256": "113911449d0ebf574e674092382c3d56170cd1c090c00ee482677d1cb2fe32ab",
+        "state": "failed",
+        "code": "no_handshake",
+        "error": "no handshake in 60 s, twice"
+      }
+    },
+    "crm": {
+      "runtime": "container",
+      "uid": 70004,
+      "addr": "172.30.0.4",
+      "epoch": 31,
+      "digest": "sha256:79764024493849ea4138e653e864c62df643adce3bce3caf4e992e6600ad2acd",
+      "manifest_sha256": "9fd47766337a55fa72f205435f771304286f02fa9c7710f2ec3815f11177ee52",
+      "bootstrap_sha256": "2b731fc1cf15df5fa25e097a7101cea7df2f64941765ece1016ee7125619f9c0",
+      "status": "crashloop"
+    },
+    "mailer": {
+      "runtime": "container",
+      "uid": 70005,
+      "addr": "172.30.0.5",
+      "epoch": 1,
+      "digest": "sha256:682050a2e25ef4e8e5ad204b8d3d983dcf1c063f34798fc74e5d56eb081d38a3",
+      "manifest_sha256": "5dc2d14d594c77fbea64713aad498bf4891264a768e19c25d157f8796c41ce25",
+      "status": "failed",
+      "last": {
+        "gen": 1797930900123,
+        "rev": 1,
+        "digest": "sha256:682050a2e25ef4e8e5ad204b8d3d983dcf1c063f34798fc74e5d56eb081d38a3",
+        "manifest_sha256": "5dc2d14d594c77fbea64713aad498bf4891264a768e19c25d157f8796c41ce25",
+        "state": "refused",
+        "code": "image_size",
+        "error": "the layers are 3.1 GiB, the limit is 2 GiB"
+      }
+    },
+    "exporter": {
+      "status": "failed",
+      "last": {
+        "gen": 1797930900123,
+        "state": "refused",
+        "code": "want_invalid",
+        "error": "unknown field region"
+      }
+    },
+    "own-bot": {
+      "runtime": "external",
+      "owner": "bot",
+      "addr": "127.0.0.1",
+      "epoch": 2,
+      "digest": "sha256:e00bf40896149da1a1f3e2723f2412da0e75fea71a8dee7d7f4c536a2b01bf77",
+      "manifest_sha256": "e00bf40896149da1a1f3e2723f2412da0e75fea71a8dee7d7f4c536a2b01bf77",
+      "bootstrap_sha256": "d08d7cbb588628a0a835a57a37e9b8457684447e9c6f9e78c91f409a849657be",
+      "status": "stopped"
+    }
+  },
+  "host_features": [
+    "addons-v3",
+    "bridge-subnet",
+    "nft",
+    "stop",
+    "uid",
+    "egress"
+  ],
+  "bridge": {
+    "subnet": "172.30.0.0/24",
+    "gateway": "172.30.0.1",
+    "stub": "172.30.0.254",
+    "listen_port": 41990,
+    "egress_port": 41991
+  },
+  "want_gen": 1797930900123
+}
