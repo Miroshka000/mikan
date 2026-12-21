@@ -125,7 +125,7 @@ fn valid_component(c: &str) -> bool {
 }
 
 /// An unprivileged port, written as a number is (no sign, no leading zero).
-fn port_ok(p: &str) -> bool {
+pub fn port_ok(p: &str) -> bool {
     p.parse::<u16>().is_ok_and(|n| n >= 1024 && n.to_string() == p)
 }
 

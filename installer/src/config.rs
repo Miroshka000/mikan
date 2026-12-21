@@ -18,6 +18,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
+use crate::addon::port_ok;
+use crate::addon::v3::Subnet;
+use crate::release::is_sha256_hex;
+
 /// The plain settings.
 pub const FILE: &str = "config.json";
 /// The secrets' directory.
@@ -32,22 +36,26 @@ pub struct Secret {
     owner: u32,
     /// Only a panel (or only a node) has it.
     panel: bool,
+    /// Its file is there only with a value in it, and a save without the value leaves it alone.
+    /// Any other secret gets an empty file: compose wants every file it mounts.
+    lasting: bool,
 }
 
 /// The containers' user (compose.yaml) and PostgreSQL's in its Alpine image.
 const APP_UID: u32 = 65532;
 const POSTGRES_UID: u32 = 70;
 
-pub const SECRET_KEYS: [Secret; 3] = [
-    Secret { key: "MIKAN_POSTGRES_PASSWORD", file: "postgres_password", owner: POSTGRES_UID, panel: true },
-    Secret { key: "MIKAN_DATABASE_URL", file: "database_url", owner: APP_UID, panel: true },
-    Secret { key: "MIKAN_NODE_JOIN", file: "node_join", owner: APP_UID, panel: false },
+pub const SECRET_KEYS: [Secret; 4] = [
+    Secret { key: "MIKAN_POSTGRES_PASSWORD", file: "postgres_password", owner: POSTGRES_UID, panel: true, lasting: false },
+    Secret { key: "MIKAN_DATABASE_URL", file: "database_url", owner: APP_UID, panel: true, lasting: false },
+    Secret { key: "MIKAN_NODE_JOIN", file: "node_join", owner: APP_UID, panel: false, lasting: false },
+    Secret { key: ADDON_MASTER_KEY, file: "addon_master_key", owner: APP_UID, panel: true, lasting: true },
 ];
 
 /// Every setting this installer reads or writes. A restore takes these from an archive and
 /// no other key: the archive may be somebody else's file. A setting added to the installer
 /// goes here too, or a restore leaves it out.
-pub const KEYS: [&str; 14] = [
+pub const KEYS: [&str; 19] = [
     "MIKAN_MODE",
     "MIKAN_IMAGE",
     "MIKAN_VERSION",
@@ -59,14 +67,51 @@ pub const KEYS: [&str; 14] = [
     "MIKAN_AUTO_UPDATE",
     "MIKAN_UPDATE_CHANNEL",
     LOCAL_NODE,
+    ADDONS_V3,
+    ADDONS_SUBNET,
+    ADDONS_PORT,
+    EGRESS_PORT,
     "MIKAN_POSTGRES_PASSWORD",
     "MIKAN_DATABASE_URL",
     "MIKAN_NODE_JOIN",
+    ADDON_MASTER_KEY,
 ];
 
 /// The setting of a panel without its own node on this server: "off" (`mikan install
 /// --panel-only`). No key, or any other value, is a panel with its node beside it.
 pub const LOCAL_NODE: &str = "MIKAN_LOCAL_NODE";
+
+/// The switch of addons v3: "on" (addon::v3::enabled). No key, or any other value, is a server
+/// without them.
+pub const ADDONS_V3: &str = "MIKAN_ADDONS_V3";
+/// The subnet of the bridge of addons v3, when it is not the usual one.
+pub const ADDONS_SUBNET: &str = "MIKAN_ADDONS_SUBNET";
+/// The port of the panel's listener for addons v3, on the bridge's gateway and on 127.0.0.1.
+pub const ADDONS_PORT: &str = "MIKAN_ADDONS_PORT";
+/// The port of the addons' egress proxy, on the bridge's gateway.
+pub const EGRESS_PORT: &str = "MIKAN_EGRESS_PORT";
+/// The key the panel encrypts the addons' secrets with. A new one cannot read what the one
+/// before it wrote, so it is made once and no save drops it.
+pub const ADDON_MASTER_KEY: &str = "MIKAN_ADDON_MASTER_KEY";
+
+/// A setting that takes less than any plain value (check): whoever reads it may count on its form.
+struct Form {
+    key: &'static str,
+    takes: fn(&str) -> bool,
+    /// What a value has to be, for the error about one that is not.
+    what: &'static str,
+}
+
+const FORMS: [Form; 4] = [
+    Form {
+        key: ADDONS_SUBNET,
+        takes: |value| Subnet::parse(value).is_ok(),
+        what: "a private IPv4 network of /24 to /28, such as 172.30.0.0/24",
+    },
+    Form { key: ADDONS_PORT, takes: port_ok, what: "a port from 1024 to 65535" },
+    Form { key: EGRESS_PORT, takes: port_ok, what: "a port from 1024 to 65535" },
+    Form { key: ADDON_MASTER_KEY, takes: is_sha256_hex, what: "64 lower-case hex digits" },
+];
 
 /// What a server runs, as its settings say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,7 +268,8 @@ impl Config {
 
     /// Writes config.json and the secrets of this kind of server (a panel's, with or without its
     /// node, or a node's): each secret a file even when unset, as compose wants every file it
-    /// mounts. .env stays until retire_legacy.
+    /// mounts, but for a lasting one (Secret::lasting), whose file an unset value neither makes
+    /// nor empties. .env stays until retire_legacy.
     pub fn save(&self) -> Result<()> {
         let node = self.kind() == Kind::Node;
         let plain: BTreeMap<&str, &str> =
@@ -242,7 +288,11 @@ impl Config {
                 let _ = fs::remove_file(&path);
                 continue;
             }
-            write_secret(&path, self.get(s.key).unwrap_or_default().as_bytes(), s.owner)?;
+            let value = self.get(s.key).unwrap_or_default();
+            if value.is_empty() && s.lasting {
+                continue;
+            }
+            write_secret(&path, value.as_bytes(), s.owner)?;
         }
         write_private(&self.root.join(FILE), json.as_bytes())
     }
@@ -294,9 +344,10 @@ fn read_secrets(dir: &Path, values: &mut BTreeMap<String, String>) -> Result<()>
 }
 
 /// Whether key=value goes into .env and compose.yaml as written: the key a variable's name,
-/// the value plain (the database's address plain_dsn). What is read back from a file is
-/// held to it like what is set here: a line break in a value would add a line of its own to
-/// .env, a later MIKAN_IMAGE that wins over the one before it.
+/// the value plain (the database's address plain_dsn) and of the key's own form (FORMS). What
+/// is read back from a file is held to it like what is set here: a line break in a value would
+/// add a line of its own to .env, a later MIKAN_IMAGE that wins over the one before it. No
+/// error repeats the value: it may be a secret.
 fn check(key: &str, value: &str) -> Result<()> {
     let name = key.bytes().next().is_some_and(|b| !b.is_ascii_digit()) && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     if !name {
@@ -306,7 +357,10 @@ fn check(key: &str, value: &str) -> Result<()> {
     if !fits {
         bail!("{key}: the value has characters that cannot go into compose.yaml ($, quotes, spaces, #, line breaks)");
     }
-    Ok(())
+    match FORMS.iter().find(|form| form.key == key) {
+        Some(form) if !value.is_empty() && !(form.takes)(value) => bail!("{key}: the value is not {}", form.what),
+        _ => Ok(()),
+    }
 }
 
 /// A value compose.yaml takes as it stands.
@@ -437,6 +491,126 @@ mod tests {
         c.save().unwrap();
         assert_eq!(Config::load(&d).unwrap().get("MIKAN_NODE_JOIN"), Some("mk1.abcdef"));
         assert!(!d.join(SECRETS).join("database_url").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    const MASTER_KEY: &str = "8f3c2b1a09e7d6c5b4a3928170f6e5d4c3b2a1908f7e6d5c4b3a29180716f5e4";
+
+    /// The names in secrets/ below root, sorted.
+    fn secret_files(root: &Path) -> Vec<String> {
+        let mut names: Vec<String> =
+            fs::read_dir(root.join(SECRETS)).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
+    // The master key outlives every save: one that does not know it (a rollback to settings from
+    // before the key) leaves its file as it is, and a server without the key gets no empty file,
+    // which the panel would take for a key.
+    #[test]
+    fn a_save_never_empties_the_master_key() {
+        let d = tmpdir("master-key");
+        let mut c = Config::new(&d);
+        c.set("PANEL_PORT", "2053").unwrap();
+        c.save().unwrap();
+        assert_eq!(secret_files(&d), ["database_url", "postgres_password"], "no key, no file");
+        c.set(ADDON_MASTER_KEY, MASTER_KEY).unwrap();
+        c.save().unwrap();
+        let path = d.join(SECRETS).join("addon_master_key");
+        let is_the_key = || {
+            let meta = fs::metadata(&path).unwrap();
+            assert_eq!((fs::read_to_string(&path).unwrap().as_str(), meta.mode() & 0o777), (MASTER_KEY, 0o400));
+            if rustix::process::geteuid().is_root() {
+                assert_eq!((meta.uid(), meta.gid()), (APP_UID, APP_UID));
+            }
+        };
+        is_the_key();
+        assert!(!fs::read_to_string(d.join(FILE)).unwrap().contains(MASTER_KEY), "a secret is no plain setting");
+        // settings of before the key: a rollback saves them as they were
+        let before = Config::from_env_text(&d, "PANEL_PORT=2053\n").unwrap();
+        before.save().unwrap();
+        is_the_key();
+        // set to nothing and taken out are unset too
+        for unset in [|c: &mut Config| c.set(ADDON_MASTER_KEY, "").unwrap(), |c: &mut Config| c.remove(ADDON_MASTER_KEY)] {
+            let mut c = Config::load(&d).unwrap();
+            assert_eq!(c.get(ADDON_MASTER_KEY), Some(MASTER_KEY));
+            unset(&mut c);
+            c.save().unwrap();
+            is_the_key();
+        }
+        // the other secrets are written as ever
+        assert_eq!(fs::read_to_string(d.join(SECRETS).join("database_url")).unwrap(), "");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The master key is the panel's secret: it stays out of compose.yaml, it is cleaned from what
+    // leaves the server, it goes along in the .env a rollback writes, and a node has none.
+    #[test]
+    fn the_master_key_is_a_secret_of_the_panel() {
+        let d = tmpdir("master-key-secret");
+        let mut c = Config::new(&d);
+        c.set(ADDON_MASTER_KEY, MASTER_KEY).unwrap();
+        assert_eq!(c.compose_value(ADDON_MASTER_KEY), None);
+        assert_eq!(c.secret_values(), [MASTER_KEY]);
+        assert_eq!(c.to_env_text().unwrap(), format!("{ADDON_MASTER_KEY}={MASTER_KEY}\n"));
+        c.set("MIKAN_MODE", "node").unwrap();
+        c.save().unwrap();
+        assert_eq!(secret_files(&d), ["node_join"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // A server without addons v3 keeps the files it had: the same settings, the same secrets.
+    #[test]
+    fn without_addons_v3_the_files_are_as_before() {
+        let d = tmpdir("no-v3");
+        let mut c = Config::new(&d);
+        for (key, value) in [("MIKAN_IMAGE", "ghcr.io/x@sha256:ab"), ("PANEL_PORT", "2053"), ("MIKAN_POSTGRES_PASSWORD", "pw123456")] {
+            c.set(key, value).unwrap();
+        }
+        c.save().unwrap();
+        assert_eq!(
+            fs::read_to_string(d.join(FILE)).unwrap(),
+            "{\n  \"MIKAN_IMAGE\": \"ghcr.io/x@sha256:ab\",\n  \"PANEL_PORT\": \"2053\"\n}\n"
+        );
+        assert_eq!(secret_files(&d), ["database_url", "postgres_password"]);
+        let mut node = Config::new(&d);
+        node.set("MIKAN_MODE", "node").unwrap();
+        node.save().unwrap();
+        assert_eq!(secret_files(&d), ["node_join"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // What reads the settings of addons v3 counts on their form, so nothing else gets into the
+    // settings, from an archive or from a hand that edits config.json; and no error shows a value
+    // that may be a secret.
+    #[test]
+    fn the_settings_of_addons_v3_have_a_form() {
+        let mut c = Config::new("x");
+        for (key, good, bad) in [
+            (ADDONS_SUBNET, "172.30.0.0/24", &["172.30.0.0/16", "172.30.0.1/24", "203.0.113.0/24", "fd00::/24", "172.30.0.0"][..]),
+            (ADDONS_PORT, "41990", &["0", "80", "1023", "65536", "+41990", "041990", "x"]),
+            (EGRESS_PORT, "1024", &["443", "-1", "4e4"]),
+            (ADDON_MASTER_KEY, MASTER_KEY, &["x", &MASTER_KEY[1..], &MASTER_KEY.to_uppercase()]),
+        ] {
+            c.set(key, good).unwrap();
+            for value in bad {
+                let e = format!("{:#}", c.set(key, value).unwrap_err());
+                assert!(e.starts_with(&format!("{key}: the value is not ")), "{e}");
+                assert!(key != ADDON_MASTER_KEY || value.len() == 1 || !e.contains(value), "{e}");
+                assert_eq!(c.get(key), Some(good), "{value}: the good value stays");
+            }
+            c.set(key, "").unwrap();
+            assert_eq!(c.get(key), None, "nothing is no value");
+        }
+        let d = tmpdir("v3-form");
+        fs::write(d.join(FILE), r#"{"MIKAN_ADDONS_V3":"on","MIKAN_ADDONS_SUBNET":"0.0.0.0/0"}"#).unwrap();
+        let e = format!("{:#}", Config::load(&d).err().unwrap());
+        assert!(e.contains("config.json") && e.contains("MIKAN_ADDONS_SUBNET: the value is not a private IPv4 network"), "{e}");
+        fs::write(d.join(FILE), "{}").unwrap();
+        fs::create_dir(d.join(SECRETS)).unwrap();
+        fs::write(d.join(SECRETS).join("addon_master_key"), "half of a k").unwrap();
+        let e = format!("{:#}", Config::load(&d).err().unwrap());
+        assert!(e.contains("addon_master_key") && e.contains(ADDON_MASTER_KEY) && !e.contains("half of a k"), "{e}");
         fs::remove_dir_all(&d).unwrap();
     }
 

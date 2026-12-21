@@ -9,7 +9,8 @@
 //!                        with "image" and "digest" or "url", "kind", "mode", "permissions",
 //!                        "mem_mb"; taken oldest first
 //!   addons/state.json    this: what runs where, with its tokens, the addresses of the panel's
-//!                        API for addons, and how the last request went
+//!                        API for addons, and how the last request went; with addons of
+//!                        protocol 3 their keys as well (addon/v3/state.rs)
 //!
 //! An addon comes from the signed catalog (official: ghcr.io/getmikan/, the host's network,
 //! loopback), is an image the admin named by its digest (custom: on the bridge network
@@ -25,6 +26,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::config::Config;
 use crate::lock::{self, Wait};
 use crate::panelfs::Dir;
 use crate::{clock, docker, panelfs, setup};
@@ -35,12 +37,13 @@ mod firewall;
 mod r#gen;
 mod project;
 mod queue;
-mod v3;
+pub mod v3;
 mod validate;
 
 pub use archive::load;
 pub use firewall::{allow_command, door, parse_doors};
 pub use queue::pending;
+pub use validate::port_ok;
 
 use catalog::catalog;
 use firewall::sync_firewall;
@@ -61,8 +64,8 @@ const EXTERNAL: &str = "external";
 /// requests from there, through panelfs, and keeps its own copy of the state.
 const PANEL_DIR: &str = "data/panel/addons";
 const COMPOSE_DIR: &str = "/opt/mikan/addons";
-/// The state root trusts: the panel cannot see or change it.
-const ROOT_STATE: &str = "/opt/mikan/addons/state.json";
+/// The state root trusts, below DIR: the panel cannot see or change it.
+const ROOT_STATE: &str = "addons/state.json";
 const PROJECT: &str = "mikan-addons";
 /// The bridge network of custom addons, also the name of its interface (≤ 15 characters).
 const NETWORK: &str = "mikan-addons";
@@ -142,11 +145,15 @@ pub struct State {
     /// The version of mikan that wrote this state: the panel holds back what needs a newer host.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub host_version: String,
+    /// The keys of addons v3 as the file has them: carried along, so that a change to an addon of
+    /// protocol 1 or 2 loses none of them. addon::v3::state reads and changes them.
+    #[serde(flatten)]
+    v3: v3::state::FileKeys,
 }
 
 /// The adapters as root keeps them: only entries that pass sound() survive.
 pub fn load_state() -> Result<State> {
-    load_from(Path::new(ROOT_STATE))
+    load_from(&Path::new(crate::DIR).join(ROOT_STATE))
 }
 
 fn load_from(root_state: &Path) -> Result<State> {
@@ -183,12 +190,27 @@ fn load_from(root_state: &Path) -> Result<State> {
     Ok(s)
 }
 
-/// root's copy first, then the panel's, which holds the tokens it calls adapters with.
+/// Writes the state in both copies (write_state). The keys of addons v3 are written only where
+/// the switch of v3 is on: a server it was turned off on, or one that restored the state of
+/// another, tells the panel of no addon and no feature it does not have.
 fn save_state(s: &mut State) -> Result<()> {
+    save_in(Path::new(crate::DIR), s)
+}
+
+fn save_in(root: &Path, s: &mut State) -> Result<()> {
+    if s.v3 != v3::state::FileKeys::default() && !v3::enabled(&Config::load(root)?) {
+        s.v3 = v3::state::FileKeys::default();
+    }
+    write_state(root, s)
+}
+
+/// root's copy first, then the panel's, which holds the tokens it calls adapters with. Nothing
+/// else writes either copy.
+fn write_state(root: &Path, s: &mut State) -> Result<()> {
     s.host_version = crate::version().to_owned();
     let data = serde_json::to_string_pretty(s)?;
-    panelfs::write_root(Path::new(ROOT_STATE), data.as_bytes())?;
-    let dir = panel_dir(true)?.context("the panel's directory for the adapters is not there")?;
+    panelfs::write_root(&root.join(ROOT_STATE), data.as_bytes())?;
+    let dir = Dir::open(root, PANEL_DIR, true)?.context("the panel's directory for the adapters is not there")?;
     dir.write("state.json", data.as_bytes(), 0o600)
 }
 
@@ -584,6 +606,117 @@ mod tests {
         let written = serde_json::to_value(&s).unwrap();
         assert_eq!(written["adapters"]["yookassa"]["protocol"], 1);
         assert!(written["adapters"]["loaded"].get("image_id").is_none());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A server's files below root: its settings, and the directory the panel has made.
+    fn server(root: &Path, settings: &str) {
+        crate::testdir::file(root, crate::config::FILE, settings);
+        fs::create_dir_all(root.join("data/panel")).unwrap();
+    }
+
+    /// Both copies of the state, which are always one text.
+    fn both_copies(root: &Path) -> String {
+        let text = fs::read_to_string(root.join(ROOT_STATE)).unwrap();
+        assert_eq!(fs::read_to_string(root.join(PANEL_DIR).join("state.json")).unwrap(), text);
+        text
+    }
+
+    const STATE_WITH_V3: &str = include_str!("../../testdata/addons-v3/host/state.json");
+
+    // Without the switch of addons v3 the state is, to the byte, the one mikan has always written:
+    // the panel reads it, and an update may still go back to a mikan that knows no other.
+    #[test]
+    fn without_addons_v3_the_state_is_written_as_before() {
+        let d = tmpdir("no-v3");
+        server(&d, r#"{"PANEL_PORT":"2053"}"#);
+        let mut s = State { panel_api: "127.0.0.1:41990".into(), panel_api_bridge: "172.18.0.1:41990".into(), ..Default::default() };
+        s.adapters.insert(
+            "crm".into(),
+            Installed {
+                listen: "127.0.0.1:41873".into(),
+                token: "t".into(),
+                protocol: PROTOCOL_2,
+                status: "running".into(),
+                ..Default::default()
+            },
+        );
+        s.request =
+            Some(LastRequest { id: "crm".into(), action: "install".into(), state: "done".into(), error: String::new(), at: "x".into() });
+        save_in(&d, &mut s).unwrap();
+        let version = crate::version();
+        assert_eq!(
+            both_copies(&d),
+            format!(
+                r#"{{
+  "adapters": {{
+    "crm": {{
+      "version": "",
+      "image": "",
+      "digest": "",
+      "listen": "127.0.0.1:41873",
+      "token": "t",
+      "protocol": 2,
+      "kind": "",
+      "mode": "",
+      "status": "running",
+      "at": ""
+    }}
+  }},
+  "request": {{
+    "id": "crm",
+    "action": "install",
+    "state": "done",
+    "at": "x"
+  }},
+  "panel_api": "127.0.0.1:41990",
+  "panel_api_bridge": "172.18.0.1:41990",
+  "host_version": "{version}"
+}}"#
+            )
+        );
+        let mut empty = State::default();
+        save_in(&d, &mut empty).unwrap();
+        assert_eq!(both_copies(&d), format!("{{\n  \"adapters\": {{}},\n  \"host_version\": \"{version}\"\n}}"));
+        assert!(!d.join("addons/v3").exists(), "nothing of v3 is made");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // A change to an addon of protocol 1 or 2 carries the keys of v3 along as they were, with an
+    // entry this host cannot read among them.
+    #[test]
+    fn the_keys_of_addons_v3_are_carried_along() {
+        let d = tmpdir("v3-carried");
+        server(&d, r#"{"MIKAN_ADDONS_V3":"on"}"#);
+        let mut before: serde_json::Value = serde_json::from_str(STATE_WITH_V3).unwrap();
+        before["installs"]["from-tomorrow"] = serde_json::json!({"status": "hibernating", "addr": "172.30.0.9", "nap": {"at": 1.5}});
+        crate::testdir::file(&d, ROOT_STATE, &before.to_string());
+        let mut s = load_from(&d.join(ROOT_STATE)).unwrap();
+        assert!(s.adapters.remove("yookassa").is_some());
+        save_in(&d, &mut s).unwrap();
+        before["adapters"] = serde_json::json!({});
+        before["host_version"] = crate::version().into();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&both_copies(&d)).unwrap(), before);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The switch is off, on a server that had it on or that restored the state of one that has:
+    // neither copy keeps a key of v3, the rest stays.
+    #[test]
+    fn without_the_switch_no_key_of_addons_v3_is_written() {
+        let d = tmpdir("v3-off");
+        for settings in ["{}", r#"{"MIKAN_ADDONS_V3":"off"}"#, r#"{"MIKAN_ADDONS_V3":"on","MIKAN_MODE":"node"}"#] {
+            server(&d, settings);
+            crate::testdir::file(&d, ROOT_STATE, STATE_WITH_V3);
+            let mut s = load_from(&d.join(ROOT_STATE)).unwrap();
+            save_in(&d, &mut s).unwrap();
+            let mut want: serde_json::Value = serde_json::from_str(STATE_WITH_V3).unwrap();
+            for key in ["installs", "host_features", "bridge", "want_gen"] {
+                assert!(want.as_object_mut().unwrap().remove(key).is_some(), "{key} is in the example");
+            }
+            want["host_version"] = crate::version().into();
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&both_copies(&d)).unwrap(), want, "{settings}");
+        }
         fs::remove_dir_all(&d).unwrap();
     }
 
