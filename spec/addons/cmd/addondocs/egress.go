@@ -82,7 +82,7 @@ func egressFetch(p *page, e addonspec.EgressFile) {
 	p.heading("Запросы net/fetch")
 	p.table([]string{"Правило", "Значение"}, [][]string{
 		{"Методы", codes(f.Methods)},
-		{"Адрес", "только `https`, хост и порт из списка установки"},
+		{"Адрес", "только `https`, иначе 403 `egress_denied` со значением " + code(f.SchemeRefusal) + "; хост и порт из списка установки"},
 		{"`timeout_ms`", fmt.Sprintf("от %d до %d, по умолчанию %d", f.TimeoutMS.Min, f.TimeoutMS.Max, f.TimeoutMS.Default)},
 		{"Тело ответа", "до " + sizeText(f.ResponseMax) + " после распаковки; панель распаковывает " + codes(f.Unpacks)},
 		{"Секретов в запросе", fmt.Sprintf("до %d, из них с `sigv4` — %d", f.SecretsMax, f.Sigv4Max)},

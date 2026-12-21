@@ -163,8 +163,11 @@ var Statuses = map[Code]int{
 	CodeTimeout:  504,
 }
 
-// The limits of net/fetch (§9.3).
+// The refusal net/fetch has besides the proxy's, and its limits (§9.3).
 const (
+	// FetchScheme is the reason of egress_denied for a URL that is not https; its other reasons are
+	// codes of Refusals. No row of the journal has it.
+	FetchScheme Code = "scheme"
 	// FetchTimeoutMin, FetchTimeoutMax and FetchTimeoutDefault bound timeout_ms.
 	FetchTimeoutMin     = 1 * time.Millisecond
 	FetchTimeoutMax     = 30 * time.Second

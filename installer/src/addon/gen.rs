@@ -325,14 +325,14 @@ fn is_unset<T: Default + PartialEq>(value: &T) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Want {
-    /// file_format
+    /// the format of the file: file_format of host.yaml
     pub format: u32,
     /// when the snapshot was made; never goes back, so the host tells a new one from the one it has
     /// applied (want_gen)
     pub r#gen: u64,
     /// every installation of protocol 3 but the removed ones. Required: read as empty, a file
-    /// without it would stop them all
-    pub installs: BTreeMap<String, WantInstall>,
+    /// without it would stop them all. Each is a WantInstall, to be read on its own
+    pub installs: BTreeMap<String, serde_json::Value>,
     /// installations the admin removed, for the 30 days their row lives: the host takes away the
     /// container, the credentials, the mark of a stop and the address
     #[serde(default, skip_serializing_if = "is_unset")]
@@ -355,7 +355,7 @@ pub struct WantInstall {
     /// the third-party source, with source_kind source alone
     #[serde(default, skip_serializing_if = "is_unset")]
     pub source: Option<WantSource>,
-    /// the build: the image's digest, or for an external process the digest of external below
+    /// the build: the image's digest, or for an external process sha256: and manifest_sha256
     pub digest: String,
     /// the approved manifest, a file of v3/manifests
     pub manifest_sha256: String,
@@ -436,11 +436,13 @@ pub struct StateV3 {
 }
 
 /// One installation of state.json. The host writes it before it starts the container, so the panel
-/// knows the epoch and the credentials by the first handshake.
+/// knows the epoch and the credentials by the first handshake. One the host refused before it gave
+/// it an address has none: status failed and last say why, and the other fields are absent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StateInstall {
     /// container or external
-    pub runtime: RuntimeType,
+    #[serde(default, skip_serializing_if = "is_unset")]
+    pub runtime: Option<RuntimeType>,
     /// UID of the container, its own for each installation; none for external
     #[serde(default, skip_serializing_if = "is_unset")]
     pub uid: u32,
@@ -449,13 +451,18 @@ pub struct StateInstall {
     #[serde(default, skip_serializing_if = "is_unset")]
     pub owner: String,
     /// the address the installation calls the panel from: its own in the bridge's subnet, 127.0.0.1
-    /// for external and for no other
+    /// for external and for no other. An entry with an address has runtime, epoch, digest and
+    /// manifest_sha256 as well
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub addr: String,
-    /// the epoch of the credentials below
+    /// the epoch of the credentials below, from 1 on
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub epoch: u64,
-    /// the build the host runs, or ran last
+    /// the build of that epoch: the one the host runs, ran last or was about to start
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub digest: String,
     /// the manifest of that build: an update of the manifest alone keeps the digest
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub manifest_sha256: String,
     /// sha256 of the whole bootstrap token, mab_ included; none for external before mikan addon
     /// credentials
@@ -476,11 +483,15 @@ pub struct StateInstall {
 pub struct Last {
     /// gen of the want.json that asked for the build
     pub r#gen: u64,
-    /// rev of want_install
+    /// rev of want_install. It, digest and manifest_sha256 are absent only with want_invalid, when
+    /// the entry did not give them in their form
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub rev: u64,
     /// the build that was asked for, not the one the host went back to
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub digest: String,
     /// its manifest
+    #[serde(default, skip_serializing_if = "is_unset")]
     pub manifest_sha256: String,
     /// how it went
     pub state: Outcome,
@@ -514,7 +525,7 @@ pub struct Bridge {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StopRequest {
-    /// file_format
+    /// the format of the file: file_format of host.yaml
     pub format: u32,
     /// id of the request, random; the first one becomes the id of the mark
     pub id: String,
@@ -526,7 +537,7 @@ pub struct StopRequest {
 /// reboot or by a restore.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stops {
-    /// file_format
+    /// the format of the file: file_format of host.yaml
     pub format: u32,
     /// the marks by installation
     pub stops: BTreeMap<String, Stop>,
@@ -560,7 +571,7 @@ pub struct Stop {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Handshake {
-    /// file_format
+    /// the format of the file: file_format of host.yaml
     pub format: u32,
     /// epoch of the bootstrap
     pub epoch: u64,
@@ -575,9 +586,9 @@ pub struct Handshake {
 /// The health of the containers (v3/health.json).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Health {
-    /// file_format
+    /// the format of the file: file_format of host.yaml
     pub format: u32,
-    /// when it was taken; one older than stale_min of health below is not counted
+    /// when it was taken; one older than health.stale_min of host.yaml is not counted
     pub at: u64,
     /// the bridge and its nftables tables
     pub net: HealthNet,
@@ -752,14 +763,23 @@ mod tests {
         for (key, value) in written.as_object().unwrap() {
             assert_eq!(Some(value), example.get(key), "{key}");
         }
-        let kept = example.as_object().unwrap().keys().filter(|key| written.get(key).is_none());
-        assert!(kept.clone().all(|key| ["adapters", "request", "host_version"].contains(&key.as_str())), "lost {kept:?}");
+        let mut lost = example.as_object().unwrap().keys().filter(|key| written.get(key).is_none());
+        assert!(lost.all(|key| ["adapters", "request", "host_version"].contains(&key.as_str())));
+    }
+
+    fn entries_read_and_write<T: Serialize + serde::de::DeserializeOwned>(example: &str, field: &str) {
+        let example: serde_json::Value = serde_json::from_str(example).unwrap();
+        for (iid, entry) in example[field].as_object().unwrap() {
+            let read: T = serde_json::from_value(entry.clone()).unwrap();
+            assert_eq!(&serde_json::to_value(&read).unwrap(), entry, "{iid}");
+        }
     }
 
     // The panel reads and writes the same files (internal/panel/addons/v3host).
     #[test]
     fn the_examples_of_the_files_read_and_write() {
         reads_and_writes::<Want>(include_str!("../../../testdata/addons-v3/host/want.json"));
+        entries_read_and_write::<WantInstall>(include_str!("../../../testdata/addons-v3/host/want.json"), "installs");
         reads_and_writes::<StateV3>(include_str!("../../../testdata/addons-v3/host/state.json"));
         reads_and_writes::<StopRequest>(include_str!("../../../testdata/addons-v3/host/stop.json"));
         reads_and_writes::<Stops>(include_str!("../../../testdata/addons-v3/host/stops.json"));

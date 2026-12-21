@@ -109,9 +109,10 @@ func writeRustHostEnum(b *bytes.Buffer, name string, e addonspec.HostEnum) error
 	return nil
 }
 
-// writeRustHostType writes one object. strict refuses an unknown field: the panel wrote the file,
-// and the host, which is never older than the panel, knows all a panel writes.
-func writeRustHostType(b *bytes.Buffer, h addonspec.HostFile, name string, strict bool) error {
+// writeRustHostType writes one object. foreign is one the panel writes and the host reads: an
+// unknown field in it is refused, as the host, which is never older than the panel, knows all a
+// panel writes, and its entries by installation are raw, to be read one by one.
+func writeRustHostType(b *bytes.Buffer, h addonspec.HostFile, name string, foreign bool) error {
 	t := h.Types.Items[name]
 	derive := "Debug, Clone, "
 	if ok, err := rustHasDefault(h, name); err != nil {
@@ -122,7 +123,7 @@ func writeRustHostType(b *bytes.Buffer, h addonspec.HostFile, name string, stric
 	b.WriteString("\n")
 	writeComment(b, rustDoc, t.Doc)
 	fmt.Fprintf(b, "#[derive(%sPartialEq, Eq, Serialize, Deserialize)]\n", derive)
-	if strict {
+	if foreign {
 		b.WriteString("#[serde(deny_unknown_fields)]\n")
 	}
 	fmt.Fprintf(b, "pub struct %s {\n", rustVariantName(name))
@@ -132,11 +133,15 @@ func writeRustHostType(b *bytes.Buffer, h addonspec.HostFile, name string, stric
 		if err != nil {
 			return fmt.Errorf("%s: %w", field, err)
 		}
-		writeComment(b, rustIndent+rustDoc, f.Doc)
+		typ, doc := rustHostType(ref, f.Optional), f.Doc
+		if foreign && hostEntries(ref) {
+			typ, doc = "BTreeMap<String, serde_json::Value>", doc+". Each is a "+rustVariantName(ref.Elem.Name)+", to be read on its own"
+		}
+		writeComment(b, rustIndent+rustDoc, doc)
 		if f.Optional {
 			b.WriteString(rustIndent + "#[serde(default, skip_serializing_if = \"is_unset\")]\n")
 		}
-		fmt.Fprintf(b, "%spub %s: %s,\n", rustIndent, rustFieldName(field), rustHostType(ref, f.Optional))
+		fmt.Fprintf(b, "%spub %s: %s,\n", rustIndent, rustFieldName(field), typ)
 	}
 	b.WriteString("}\n")
 	return nil
@@ -149,20 +154,22 @@ func rustFieldName(field string) string {
 	return field
 }
 
-// rustHostType is the Rust type of a field; an optional object is an Option.
+// rustHostType is the Rust type of a field; an optional object or enum is an Option, as it has no
+// zero value of its own.
 func rustHostType(ref addonspec.HostTypeRef, optional bool) string {
+	typ := rustVariantName(ref.Name)
 	switch ref.Kind {
 	case addonspec.HostKindScalar:
-		return rustHostScalars[ref.Name]
+		typ = rustHostScalars[ref.Name]
 	case addonspec.HostKindList:
 		return "Vec<" + rustHostType(*ref.Elem, false) + ">"
 	case addonspec.HostKindMap:
 		return "BTreeMap<String, " + rustHostType(*ref.Elem, false) + ">"
 	}
-	if optional {
-		return "Option<" + rustVariantName(ref.Name) + ">"
+	if optional && (ref.Kind != addonspec.HostKindScalar || ref.Name == addonspec.HostRuntimeType) {
+		return "Option<" + typ + ">"
 	}
-	return rustVariantName(ref.Name)
+	return typ
 }
 
 // rustHasDefault says whether every field of a type has a default: an enum has none, and an object
@@ -175,9 +182,10 @@ func rustHasDefault(h addonspec.HostFile, name string) (bool, error) {
 			return false, fmt.Errorf("%s: %w", field, err)
 		}
 		switch {
+		case f.Optional:
 		case ref.Kind == addonspec.HostKindEnum, ref.Name == addonspec.HostRuntimeType:
 			return false, nil
-		case ref.Kind == addonspec.HostKindObject && !f.Optional:
+		case ref.Kind == addonspec.HostKindObject:
 			if ok, err := rustHasDefault(h, ref.Name); !ok || err != nil {
 				return false, err
 			}
@@ -269,7 +277,17 @@ func writeRustHostTests(b *bytes.Buffer, h addonspec.HostFile) {
 		if f.Type == "" {
 			continue
 		}
-		fmt.Fprintf(b, "        reads_and_writes::<%s>(include_str!(\"../../../testdata/addons-v3/host/%s.json\"));\n", rustVariantName(f.Type), name)
+		file := fmt.Sprintf("include_str!(\"../../../testdata/addons-v3/host/%s.json\")", name)
+		fmt.Fprintf(b, "        reads_and_writes::<%s>(%s);\n", rustVariantName(f.Type), file)
+		if f.Writer != addonspec.HostWriterPanel {
+			continue
+		}
+		fields := h.Types.Items[f.Type].Fields
+		for _, field := range fields.Keys {
+			if ref, err := h.TypeRef(fields.Items[field].Type); err == nil && hostEntries(ref) {
+				fmt.Fprintf(b, "        entries_read_and_write::<%s>(%s, %q);\n", rustVariantName(ref.Elem.Name), file, field)
+			}
+		}
 	}
 	b.WriteString("    }\n}\n")
 }
@@ -288,8 +306,16 @@ mod tests {
         for (key, value) in written.as_object().unwrap() {
             assert_eq!(Some(value), example.get(key), "{key}");
         }
-        let kept = example.as_object().unwrap().keys().filter(|key| written.get(key).is_none());
-        assert!(kept.clone().all(|key| ["adapters", "request", "host_version"].contains(&key.as_str())), "lost {kept:?}");
+        let mut lost = example.as_object().unwrap().keys().filter(|key| written.get(key).is_none());
+        assert!(lost.all(|key| ["adapters", "request", "host_version"].contains(&key.as_str())));
+    }
+
+    fn entries_read_and_write<T: Serialize + serde::de::DeserializeOwned>(example: &str, field: &str) {
+        let example: serde_json::Value = serde_json::from_str(example).unwrap();
+        for (iid, entry) in example[field].as_object().unwrap() {
+            let read: T = serde_json::from_value(entry.clone()).unwrap();
+            assert_eq!(&serde_json::to_value(&read).unwrap(), entry, "{iid}");
+        }
     }
 
     // The panel reads and writes the same files (internal/panel/addons/v3host).

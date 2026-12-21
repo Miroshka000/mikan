@@ -9,6 +9,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3host"
 )
 
@@ -16,25 +17,61 @@ import (
 // the types of installer/src/addon/gen.rs.
 const examples = "../../../../testdata/addons-v3/host"
 
-// Each example reads strictly into its type, with no field left over, and comes back the same:
-// a field of another name or an optional one that is always written would show here.
+// Each example reads strictly into its type, with no field left over, and comes back the same: a
+// field of another name or an optional one that is always written would show here. The entries of
+// a file of the host are read one by one, as the panel reads them.
 func TestExamplesReadAndWrite(t *testing.T) {
+	var (
+		want      v3host.Want
+		stop      v3host.StopRequest
+		stops     v3host.Stops
+		handshake v3host.Handshake
+		health    v3host.Health
+	)
 	for name, form := range map[string]struct {
 		into any
 		max  int
 	}{
-		"want.json":      {&v3host.Want{}, v3host.WantMaxBytes},
-		"stop.json":      {&v3host.StopRequest{}, v3host.StopMaxBytes},
-		"stops.json":     {&v3host.Stops{}, v3host.StopsMaxBytes},
-		"handshake.json": {&v3host.Handshake{}, v3host.HandshakeMaxBytes},
-		"health.json":    {&v3host.Health{}, v3host.HealthMaxBytes},
+		"want.json":      {&want, v3host.WantMaxBytes},
+		"stop.json":      {&stop, v3host.StopMaxBytes},
+		"stops.json":     {&stops, v3host.StopsMaxBytes},
+		"handshake.json": {&handshake, v3host.HandshakeMaxBytes},
+		"health.json":    {&health, v3host.HealthMaxBytes},
 	} {
 		raw := example(t, name)
 		if err := addontrust.DecodeStrict(raw, form.max, form.into); err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
+			t.Fatalf("%s: %v", name, err)
 		}
 		sameJSON(t, name, form.into, raw)
+	}
+	for name, format := range map[string]int{"want": want.Format, "stop": stop.Format, "stops": stops.Format, "handshake": handshake.Format, "health": health.Format} {
+		if format != v3host.FileFormat {
+			t.Errorf("%s.json: format %d, want %d", name, format, v3host.FileFormat)
+		}
+	}
+	if marks := entries[v3host.Stop](t, "stops.json", stops.Stops); marks["own-bot"].By != v3host.StoppedByCLI {
+		t.Errorf("stops.json own-bot: %+v", marks["own-bot"])
+	}
+	if checked := entries[v3host.HealthInstall](t, "health.json", health.Installs); checked["crm"].Restarts10m != v3host.CrashloopRestarts {
+		t.Errorf("health.json crm: %+v", checked["crm"])
+	}
+}
+
+// The panel's kinds of a source are the file's: want.json shows an installation of each, and the
+// host refuses an entry of any other.
+func TestSourceKindsOfWant(t *testing.T) {
+	var want v3host.Want
+	if err := addontrust.DecodeStrict(example(t, "want.json"), v3host.WantMaxBytes, &want); err != nil {
+		t.Fatal(err)
+	}
+	shown := map[v3auth.SourceKind]bool{}
+	for _, in := range want.Installs {
+		shown[in.SourceKind] = true
+	}
+	for _, kind := range []v3auth.SourceKind{v3auth.SourceCatalog, v3auth.SourceRegistry, v3auth.SourceThirdParty, v3auth.SourceLocal} {
+		if !shown[kind] {
+			t.Errorf("want.json: no installation from %s", kind)
+		}
 	}
 }
 
@@ -72,10 +109,34 @@ func TestStateExampleReadsAndWrites(t *testing.T) {
 	for key, value := range back {
 		sameJSON(t, "state.json "+key, value, keys[key])
 	}
-	external := state.Installs["own-bot"]
+	installs := entries[v3host.StateInstall](t, "state.json", state.Installs)
+	external := installs["own-bot"]
 	if external.Addr != v3host.ExternalAddr || external.Digest != v3host.ExternalDigestPrefix+external.ManifestSHA256 {
 		t.Errorf("the external installation has addr %s and digest %s", external.Addr, external.Digest)
 	}
+	// Refused before it got an address: nothing that goes with one, but the outcome.
+	if refused := installs["exporter"]; refused.Addr != "" || refused.Epoch != 0 || refused.Last == nil || refused.Last.Code != v3host.CodeWantInvalid {
+		t.Errorf("the refused installation is %+v", refused)
+	}
+}
+
+// entries reads each entry of a file of the host strictly into T and holds what T writes to it.
+func entries[T any](t *testing.T, name string, raw map[string]json.RawMessage) map[string]T {
+	t.Helper()
+	if len(raw) == 0 {
+		t.Fatalf("%s: no entries", name)
+	}
+	out := make(map[string]T, len(raw))
+	for iid, entry := range raw {
+		var v T
+		if err := addontrust.DecodeStrict(entry, v3host.StateMaxBytes, &v); err != nil {
+			t.Errorf("%s %s: %v", name, iid, err)
+			continue
+		}
+		sameJSON(t, name+" "+iid, v, entry)
+		out[iid] = v
+	}
+	return out
 }
 
 func example(t *testing.T, name string) []byte {

@@ -3,6 +3,7 @@
 package v3host
 
 import (
+	"encoding/json"
 	"time"
 
 	"mikan/internal/panel/addons/spec"
@@ -127,7 +128,7 @@ var CodeTexts = map[string]spec.Text{
 // installation missing here is stopped at most, its container and data stay. Only removed takes an
 // installation away.
 type Want struct {
-	// file_format
+	// the format of the file: file_format of host.yaml
 	Format int `json:"format"`
 	// when the snapshot was made; never goes back, so the host tells a new one from the one it has
 	// applied (want_gen)
@@ -153,7 +154,7 @@ type WantInstall struct {
 	SourceKind v3auth.SourceKind `json:"source_kind"`
 	// the third-party source, with source_kind source alone
 	Source *WantSource `json:"source,omitempty"`
-	// the build: the image's digest, or for an external process the digest of external below
+	// the build: the image's digest, or for an external process sha256: and manifest_sha256
 	Digest string `json:"digest"`
 	// the approved manifest, a file of v3/manifests
 	ManifestSHA256 string `json:"manifest_sha256"`
@@ -208,8 +209,9 @@ type WantDoc struct {
 // StateV3: the keys addons v3 add to state.json. Without the v3 gate of the host none of them is
 // written.
 type StateV3 struct {
-	// the installations of protocol 3 the host keeps, stopped ones too
-	Installs map[string]StateInstall `json:"installs,omitempty"`
+	// the installations of protocol 3 the host keeps, stopped ones too, each a StateInstall to be read
+	// on its own
+	Installs map[string]json.RawMessage `json:"installs,omitempty"`
 	// names of host_features.yaml the host found to hold on this server; addons-v3 comes only with all
 	// it requires
 	HostFeatures []string `json:"host_features,omitempty"`
@@ -220,24 +222,27 @@ type StateV3 struct {
 }
 
 // StateInstall: one installation of state.json. The host writes it before it starts the container,
-// so the panel knows the epoch and the credentials by the first handshake.
+// so the panel knows the epoch and the credentials by the first handshake. One the host refused
+// before it gave it an address has none: status failed and last say why, and the other fields are
+// absent.
 type StateInstall struct {
 	// container or external
-	Runtime RuntimeType `json:"runtime"`
+	Runtime RuntimeType `json:"runtime,omitempty"`
 	// UID of the container, its own for each installation; none for external
 	UID uint32 `json:"uid,omitempty"`
 	// for external: the user the credentials are for, as --owner of mikan addon credentials gave it, a
 	// UID or a name
 	Owner string `json:"owner,omitempty"`
 	// the address the installation calls the panel from: its own in the bridge's subnet, 127.0.0.1 for
-	// external and for no other
-	Addr string `json:"addr"`
-	// the epoch of the credentials below
-	Epoch int64 `json:"epoch"`
-	// the build the host runs, or ran last
-	Digest string `json:"digest"`
+	// external and for no other. An entry with an address has runtime, epoch, digest and
+	// manifest_sha256 as well
+	Addr string `json:"addr,omitempty"`
+	// the epoch of the credentials below, from 1 on
+	Epoch int64 `json:"epoch,omitempty"`
+	// the build of that epoch: the one the host runs, ran last or was about to start
+	Digest string `json:"digest,omitempty"`
 	// the manifest of that build: an update of the manifest alone keeps the digest
-	ManifestSHA256 string `json:"manifest_sha256"`
+	ManifestSHA256 string `json:"manifest_sha256,omitempty"`
 	// sha256 of the whole bootstrap token, mab_ included; none for external before mikan addon
 	// credentials
 	BootstrapSHA256 string `json:"bootstrap_sha256,omitempty"`
@@ -253,12 +258,13 @@ type StateInstall struct {
 type Last struct {
 	// gen of the want.json that asked for the build
 	Gen int64 `json:"gen"`
-	// rev of want_install
-	Rev int64 `json:"rev"`
+	// rev of want_install. It, digest and manifest_sha256 are absent only with want_invalid, when the
+	// entry did not give them in their form
+	Rev int64 `json:"rev,omitempty"`
 	// the build that was asked for, not the one the host went back to
-	Digest string `json:"digest"`
+	Digest string `json:"digest,omitempty"`
 	// its manifest
-	ManifestSHA256 string `json:"manifest_sha256"`
+	ManifestSHA256 string `json:"manifest_sha256,omitempty"`
 	// how it went
 	State Outcome `json:"state"`
 	// why it failed or was refused: a name of outcome_codes or, for the chain of trust, a code of
@@ -286,7 +292,7 @@ type Bridge struct {
 // StopRequest: the panel's request for an emergency stop (stop/<iid>): the drop first, then docker
 // stop, without the host's shared lock (§4.9).
 type StopRequest struct {
-	// file_format
+	// the format of the file: file_format of host.yaml
 	Format int `json:"format"`
 	// id of the request, random; the first one becomes the id of the mark
 	ID string `json:"id"`
@@ -297,10 +303,10 @@ type StopRequest struct {
 // Stops: the marks of stops (v3/stops.json): an installation with a mark is not started by apply,
 // by a reboot or by a restore.
 type Stops struct {
-	// file_format
+	// the format of the file: file_format of host.yaml
 	Format int `json:"format"`
-	// the marks by installation
-	Stops map[string]Stop `json:"stops"`
+	// the marks by installation, each a Stop to be read on its own
+	Stops map[string]json.RawMessage `json:"stops"`
 }
 
 // Stop: the mark of a stop. Root keeps the same form, one file an installation.
@@ -326,7 +332,7 @@ type Stop struct {
 // Handshake: the panel's word that a build has shaken hands (v3/handshakes/<iid>.json): written
 // once the handshake committed, once an epoch.
 type Handshake struct {
-	// file_format
+	// the format of the file: file_format of host.yaml
 	Format int `json:"format"`
 	// epoch of the bootstrap
 	Epoch int64 `json:"epoch"`
@@ -340,14 +346,14 @@ type Handshake struct {
 
 // Health: the health of the containers (v3/health.json).
 type Health struct {
-	// file_format
+	// the format of the file: file_format of host.yaml
 	Format int `json:"format"`
-	// when it was taken; one older than stale_min of health below is not counted
+	// when it was taken; one older than health.stale_min of host.yaml is not counted
 	At int64 `json:"at"`
 	// the bridge and its nftables tables
 	Net HealthNet `json:"net"`
-	// the containers
-	Installs map[string]HealthInstall `json:"installs"`
+	// the containers, each a HealthInstall to be read on its own
+	Installs map[string]json.RawMessage `json:"installs"`
 }
 
 // HealthNet: whether the isolation of the bridge holds.

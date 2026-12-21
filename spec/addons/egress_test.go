@@ -227,13 +227,17 @@ func checkEgressTexts(t *testing.T, where, ru, en string) {
 func TestEgressErrorsMatchTheCodes(t *testing.T) {
 	c := load(t)
 	denied, _ := c.Errors.Errors.Get("egress_denied")
-	if want := []string{"host", "port", "address", "telegram", "panel", "scheme"}; !slices.Equal(denied.Values.Keys, want) {
+	scheme := c.Egress.Fetch.SchemeRefusal
+	if want := []string{"host", "port", "address", "telegram", "panel", scheme}; !slices.Equal(denied.Values.Keys, want) {
 		t.Errorf("egress_denied values %v, want %v", denied.Values.Keys, want)
 	}
-	for _, v := range denied.Values.Keys {
-		if r, ok := c.Egress.Proxy.Refusals.Get(v); v != "scheme" && (!ok || r.Status != denied.Status) {
+	for _, v := range without(denied.Values.Keys, scheme) {
+		if r, ok := c.Egress.Proxy.Refusals.Get(v); !ok || r.Status != denied.Status {
 			t.Errorf("egress_denied %s: %d, the proxy refuses with %+v", v, denied.Status, r)
 		}
+	}
+	if slices.Contains(c.Egress.Results(), scheme) {
+		t.Errorf("fetch.scheme_refusal %q is a result of the journal too", scheme)
 	}
 	failed, _ := c.Errors.Errors.Get("fetch_failed")
 	if want := without(c.Egress.Failures.Keys, "timeout"); !slices.Equal(failed.Values.Keys, want) {

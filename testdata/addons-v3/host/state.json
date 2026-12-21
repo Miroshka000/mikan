@@ -86,6 +86,15 @@
         "error": "the layers are 3.1 GiB, the limit is 2 GiB"
       }
     },
+    "exporter": {
+      "status": "failed",
+      "last": {
+        "gen": 1797930900123,
+        "state": "refused",
+        "code": "want_invalid",
+        "error": "unknown field region"
+      }
+    },
     "own-bot": {
       "runtime": "external",
       "owner": "bot",

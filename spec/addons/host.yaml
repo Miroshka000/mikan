@@ -12,10 +12,11 @@ format: 1
 #     over max_bytes and an unknown top-level field refuse the whole file: the host changes
 #     nothing. An unknown field or a bad value of one installation of want.json refuses that
 #     installation alone (want_invalid), the others go on;
-#   - what the host writes the panel checks entry by entry: a bad entry is passed over, a field the
-#     panel does not know is ignored;
-#   - an optional field that is absent reads as its zero value, and a zero value is not written.
-#
+#   - what the host writes the panel checks entry by entry: a bad entry is passed over. A field the
+#     panel does not know is ignored, and a value of an enum it does not know makes no entry bad:
+#     the host may be newer. So the types generated for a reader hold the entries of the other side
+#     as raw JSON, to be read one by one;
+#   - an optional field that is absent reads as its zero value, and a zero value is not written;
 #   - every file but state.json carries file_format. Another number is a file of a form the reader
 #     does not know: it is read no further, as broken JSON is.
 file_format: 1
@@ -108,7 +109,7 @@ types:
   want:
     doc: "What the panel wants the host to run (v3/want.json). A stop needs an entry that says so: an installation missing here is stopped at most, its container and data stay. Only removed takes an installation away."
     fields:
-      format: {type: format, doc: "file_format"}
+      format: {type: format, doc: "the format of the file: file_format of host.yaml"}
       gen: {type: unix_ms, doc: "when the snapshot was made; never goes back, so the host tells a new one from the one it has applied (want_gen)"}
       installs: {type: map<want_install>, doc: "every installation of protocol 3 but the removed ones. Required: read as empty, a file without it would stop them all"}
       removed: {type: list<iid>, optional: true, doc: "installations the admin removed, for the 30 days their row lives: the host takes away the container, the credentials, the mark of a stop and the address"}
@@ -121,7 +122,7 @@ types:
       tier: {type: tier, doc: "the installation's trust tier"}
       source_kind: {type: source_kind, doc: "where the installation came from; anything but local passes the chain of trust on the host as well"}
       source: {type: want_source, optional: true, doc: "the third-party source, with source_kind source alone"}
-      digest: {type: digest, doc: "the build: the image's digest, or for an external process the digest of external below"}
+      digest: {type: digest, doc: "the build: the image's digest, or for an external process sha256: and manifest_sha256"}
       manifest_sha256: {type: sha256, doc: "the approved manifest, a file of v3/manifests"}
       rev: {type: rev, doc: "rev of the grant's slot the build runs under. A build whose last outcome is failed or refused is not tried again under the same manifest_sha256 and rev, unless want.json asked in between not to run it"}
       holder: {type: bool, doc: "the grant has bot:holder: the build gets the bot token and MIKAN_BOT_API"}
@@ -158,15 +159,15 @@ types:
       want_gen: {type: unix_ms, optional: true, doc: "gen of the last want.json the host has applied"}
 
   state_install:
-    doc: "One installation of state.json. The host writes it before it starts the container, so the panel knows the epoch and the credentials by the first handshake."
+    doc: "One installation of state.json. The host writes it before it starts the container, so the panel knows the epoch and the credentials by the first handshake. One the host refused before it gave it an address has none: status failed and last say why, and the other fields are absent."
     fields:
-      runtime: {type: runtime_type, doc: "container or external"}
+      runtime: {type: runtime_type, optional: true, doc: "container or external"}
       uid: {type: uid, optional: true, doc: "UID of the container, its own for each installation; none for external"}
       owner: {type: string, optional: true, doc: "for external: the user the credentials are for, as --owner of mikan addon credentials gave it, a UID or a name"}
-      addr: {type: ipv4, doc: "the address the installation calls the panel from: its own in the bridge's subnet, 127.0.0.1 for external and for no other"}
-      epoch: {type: epoch, doc: "the epoch of the credentials below"}
-      digest: {type: digest, doc: "the build the host runs, or ran last"}
-      manifest_sha256: {type: sha256, doc: "the manifest of that build: an update of the manifest alone keeps the digest"}
+      addr: {type: ipv4, optional: true, doc: "the address the installation calls the panel from: its own in the bridge's subnet, 127.0.0.1 for external and for no other. An entry with an address has runtime, epoch, digest and manifest_sha256 as well"}
+      epoch: {type: epoch, optional: true, doc: "the epoch of the credentials below, from 1 on"}
+      digest: {type: digest, optional: true, doc: "the build of that epoch: the one the host runs, ran last or was about to start"}
+      manifest_sha256: {type: sha256, optional: true, doc: "the manifest of that build: an update of the manifest alone keeps the digest"}
       bootstrap_sha256: {type: sha256, optional: true, doc: "sha256 of the whole bootstrap token, mab_ included; none for external before mikan addon credentials"}
       bot_token_sha256: {type: sha256, optional: true, doc: "sha256 of the whole bot token; only the holder has one"}
       status: {type: status, doc: "what the host runs of it"}
@@ -176,9 +177,9 @@ types:
     doc: "How the last build of want.json went: what the panel closes an update by."
     fields:
       gen: {type: unix_ms, doc: "gen of the want.json that asked for the build"}
-      rev: {type: rev, doc: "rev of want_install"}
-      digest: {type: digest, doc: "the build that was asked for, not the one the host went back to"}
-      manifest_sha256: {type: sha256, doc: "its manifest"}
+      rev: {type: rev, optional: true, doc: "rev of want_install. It, digest and manifest_sha256 are absent only with want_invalid, when the entry did not give them in their form"}
+      digest: {type: digest, optional: true, doc: "the build that was asked for, not the one the host went back to"}
+      manifest_sha256: {type: sha256, optional: true, doc: "its manifest"}
       state: {type: outcome, doc: "how it went"}
       code: {type: string, optional: true, doc: "why it failed or was refused: a name of outcome_codes or, for the chain of trust, a code of errors.yaml"}
       error: {type: string, optional: true, doc: "one line for the admin and the log, without tokens"}
@@ -195,14 +196,14 @@ types:
   stop_request:
     doc: "The panel's request for an emergency stop (stop/<iid>): the drop first, then docker stop, without the host's shared lock (§4.9)."
     fields:
-      format: {type: format, doc: "file_format"}
+      format: {type: format, doc: "the format of the file: file_format of host.yaml"}
       id: {type: string, doc: "id of the request, random; the first one becomes the id of the mark"}
       at: {type: unix_ms, doc: "when the panel asked"}
 
   stops:
     doc: "The marks of stops (v3/stops.json): an installation with a mark is not started by apply, by a reboot or by a restore."
     fields:
-      format: {type: format, doc: "file_format"}
+      format: {type: format, doc: "the format of the file: file_format of host.yaml"}
       stops: {type: map<stop>, doc: "the marks by installation"}
 
   stop:
@@ -219,7 +220,7 @@ types:
   handshake:
     doc: "The panel's word that a build has shaken hands (v3/handshakes/<iid>.json): written once the handshake committed, once an epoch."
     fields:
-      format: {type: format, doc: "file_format"}
+      format: {type: format, doc: "the format of the file: file_format of host.yaml"}
       epoch: {type: epoch, doc: "epoch of the bootstrap"}
       digest: {type: digest, doc: "the build"}
       manifest_sha256: {type: sha256, doc: "its manifest"}
@@ -228,8 +229,8 @@ types:
   health:
     doc: "The health of the containers (v3/health.json)."
     fields:
-      format: {type: format, doc: "file_format"}
-      at: {type: unix_ms, doc: "when it was taken; one older than stale_min of health below is not counted"}
+      format: {type: format, doc: "the format of the file: file_format of host.yaml"}
+      at: {type: unix_ms, doc: "when it was taken; one older than health.stale_min of host.yaml is not counted"}
       net: {type: health_net, doc: "the bridge and its nftables tables"}
       installs: {type: map<health_install>, doc: "the containers"}
 

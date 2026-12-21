@@ -696,6 +696,7 @@ func (r *breakReport) egressProxy(released, current EgressProxy) {
 
 func (r *breakReport) egressFetch(released, current EgressFetch) {
 	const where = "egress fetch"
+	r.changed(where, "scheme_refusal", released.SchemeRefusal, current.SchemeRefusal)
 	r.narrowed(where+" methods", released.Methods, current.Methods)
 	r.lowered(where, "timeout_ms max", released.TimeoutMS.Max, current.TimeoutMS.Max)
 	r.raised(where, "timeout_ms min", released.TimeoutMS.Min, current.TimeoutMS.Min)

@@ -172,7 +172,8 @@ func (w *egressWriter) code(code, meaning string) {
 }
 
 func (w *egressWriter) fetch(f addonspec.EgressFetch) {
-	w.block("The limits of net/fetch (§9.3).", func() {
+	w.block("The refusal net/fetch has besides the proxy's, and its limits (§9.3).", func() {
+		w.text("FetchScheme is the reason of egress_denied for a URL that is not https; its other reasons are codes of Refusals. No row of the journal has it.", "FetchScheme Code", f.SchemeRefusal)
 		w.duration("FetchTimeoutMin, FetchTimeoutMax and FetchTimeoutDefault bound timeout_ms.", "FetchTimeoutMin", f.TimeoutMS.Min)
 		w.duration("", "FetchTimeoutMax", f.TimeoutMS.Max)
 		w.duration("", "FetchTimeoutDefault", f.TimeoutMS.Default)

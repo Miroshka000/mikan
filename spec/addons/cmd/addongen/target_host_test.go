@@ -32,8 +32,9 @@ func TestHostTargetsRefuseAnUnknownType(t *testing.T) {
 }
 
 // The host refuses an unknown field in what the panel writes and passes over one in its own files;
-// a type has a default when all its fields have one, which State of addon.rs needs of the v3 keys;
-// a field named by a keyword of Rust keeps its name in the file.
+// it reads the installations of the panel's files one by one, so they come raw; a type has a
+// default when all its fields have one, which State of addon.rs needs of the v3 keys; a field
+// named by a keyword of Rust keeps its name in the file.
 func TestRustHostTypes(t *testing.T) {
 	var b bytes.Buffer
 	if err := writeRustHost(&b, contract(t).Host); err != nil {
@@ -42,14 +43,38 @@ func TestRustHostTypes(t *testing.T) {
 	for _, want := range []string{
 		"#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]\n#[serde(deny_unknown_fields)]\npub struct WantInstall {",
 		"#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]\npub struct StateV3 {",
-		"#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]\npub struct StateInstall {",
+		"#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]\npub struct Last {",
 		"    pub r#ref: String,\n",
 		"    pub r#gen: u64,\n",
+		"    pub installs: BTreeMap<String, serde_json::Value>,\n",
+		"    pub installs: BTreeMap<String, StateInstall>,\n",
+		"    #[serde(default, skip_serializing_if = \"is_unset\")]\n    pub runtime: Option<RuntimeType>,\n",
 		"    #[serde(default, skip_serializing_if = \"is_unset\")]\n    pub last: Option<Last>,\n",
 		"pub const HANDSHAKE_DIR: &str = \"v3/handshakes\";\n",
 		"pub const HANDSHAKE_EXT: &str = \".json\";\n",
 	} {
 		if !strings.Contains(b.String(), want) {
+			t.Errorf("no %q", want)
+		}
+	}
+}
+
+// The panel reads the installations of the host's files one by one too, and writes its own typed.
+func TestGoHostTypes(t *testing.T) {
+	files, err := renderHostGo(contract(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(files[hostGoFile])
+	for _, want := range []string{
+		"Installs map[string]WantInstall `json:\"installs\"`",
+		"Installs map[string]json.RawMessage `json:\"installs,omitempty\"`",
+		"Stops map[string]json.RawMessage `json:\"stops\"`",
+		"Tier spec.Tier `json:\"tier\"`",
+		"SourceKind v3auth.SourceKind `json:\"source_kind\"`",
+		"Fallback *Fallback `json:\"fallback,omitempty\"`",
+	} {
+		if !strings.Contains(src, want) {
 			t.Errorf("no %q", want)
 		}
 	}

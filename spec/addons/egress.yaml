@@ -158,8 +158,11 @@ failures:
     en: "The request had a secret and the answer is packed in a way the panel does not unpack, so the secret cannot be cut out of it"
 
 # POST /api/v1/addon/net/fetch (§9.3). The host and the port go by the same list and the same
-# refusals as the proxy's; a URL that is not https is scheme.
+# refusals as the proxy's.
 fetch:
+  # errors[0].value of egress_denied for a URL that is not https; its other values are names of
+  # refusals. No row of the journal has it: the rule is of the request, not of a host.
+  scheme_refusal: scheme
   methods: [GET, HEAD, POST, PUT, PATCH, DELETE]
   timeout_ms: {min: 1, max: 30000, default: 10000}
   response_max: 1MiB          # once unpacked
