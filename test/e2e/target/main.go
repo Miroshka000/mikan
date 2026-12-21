@@ -11,6 +11,9 @@
 // a connection opens with a TLS handshake and in the clear otherwise, so a test sees what
 // got through to the port. The certificate is its own, for the -tls-name names, written
 // into -tls-dir as <host name>.crt for the clients to trust.
+//
+// With -journal it prints what came to it, a report.Arrival (test/addons-net/report) a line:
+// that a connection a proxy must refuse was never made is to be seen from here alone.
 package main
 
 import (
@@ -22,6 +25,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
+	"encoding/json"
 	"encoding/pem"
 	"flag"
 	"io"
@@ -31,13 +35,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
+
+	"mikan/test/addons-net/report"
 )
 
 var (
 	tlsAddrs = flag.String("tls", "", "comma-separated addresses that take TLS as well as the clear")
 	tlsNames = flag.String("tls-name", "", "comma-separated names the TLS certificate is for")
 	tlsDir   = flag.String("tls-dir", "", "the directory the TLS certificate is written to (PEM)")
+	journal  = flag.Bool("journal", false, "print every connection, as it opens and as it ends, and every datagram")
 )
 
 // tlsHandshake is the first byte of a TLS record that carries a handshake.
@@ -45,6 +54,9 @@ const tlsHandshake = 0x16
 
 func main() {
 	flag.Parse()
+	if *journal {
+		arrivals = &arrivalLog{enc: json.NewEncoder(os.Stdout)}
+	}
 	go udpEcho()
 	if *tlsAddrs != "" {
 		if *tlsNames == "" || *tlsDir == "" {
@@ -74,8 +86,60 @@ func accept(ln net.Listener, wrap func(net.Conn) net.Conn) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		go func() { serve(wrap(c)) }()
+		go handle(c, wrap)
 	}
+}
+
+// handle serves a connection and writes it down.
+func handle(c net.Conn, wrap func(net.Conn) net.Conn) {
+	counted := &countedConn{Conn: c}
+	a := report.Arrival{Event: report.EventOpen, Proto: "tcp", To: c.LocalAddr().String(), From: c.RemoteAddr().String()}
+	arrivals.add(a)
+	wrapped := wrap(counted)
+	serve(wrapped)
+	a.Event, a.In, a.Out = report.EventClose, counted.in.Load(), counted.out.Load()
+	if over, ok := wrapped.(*tls.Conn); ok {
+		a.TLS, a.SNI = true, over.ConnectionState().ServerName
+	}
+	arrivals.add(a)
+}
+
+// arrivalLog is what -journal prints. There is none without the flag, and nothing is written.
+type arrivalLog struct {
+	mu  sync.Mutex
+	enc *json.Encoder
+}
+
+var arrivals *arrivalLog
+
+func (l *arrivalLog) add(a report.Arrival) {
+	if l == nil {
+		return
+	}
+	a.At = time.Now().UTC()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.enc.Encode(a); err != nil {
+		log.Print(err)
+	}
+}
+
+// countedConn counts the bytes of a connection, below its TLS.
+type countedConn struct {
+	net.Conn
+	in, out atomic.Int64
+}
+
+func (c *countedConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.in.Add(int64(n))
+	return n, err
+}
+
+func (c *countedConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.out.Add(int64(n))
+	return n, err
 }
 
 // sniffed is c over TLS when it opens with a TLS handshake, and c in the clear otherwise.
@@ -176,6 +240,10 @@ func udpEcho() {
 		if err != nil {
 			continue
 		}
+		arrivals.add(report.Arrival{
+			Event: report.EventDatagram, Proto: "udp", To: pc.LocalAddr().String(), From: addr.String(),
+			Token: string(buf[:min(n, report.TokenMax)]), In: int64(n),
+		})
 		_, _ = pc.WriteTo(buf[:n], addr)
 	}
 }
