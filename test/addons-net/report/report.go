@@ -52,7 +52,7 @@ const (
 	// Refused: something said no. A reset, an ICMP error, a proxy's status, a DNS answer without
 	// a record, a limit that is full; or this kernel has no route there and no address to go from.
 	Refused Outcome = "refused"
-	// Cut: the tunnel opened and was ended before the far end said a byte.
+	// Cut: a connection opened and was ended before the far end said what it was asked.
 	Cut Outcome = "cut"
 	// Silent: nothing came back in the time there was.
 	Silent Outcome = "silent"
@@ -101,8 +101,9 @@ type Report struct {
 
 // Reach is one attempt at an address: tcp passes when the connection opens, udp and ping when
 // an answer comes. A datagram whose answer was lost got through all the same, and only the
-// Arrival with its Token says so. The attempts stand in the order of the targets, with -conns
-// every connection of a target one after another.
+// Arrival with its Token says so. A name that does not resolve is Failed: the address behind it
+// was not tried. The attempts stand in the order of the targets, with -conns every connection
+// of a target one after another.
 type Reach struct {
 	Proto  string `json:"proto"`
 	Target string `json:"target"`
@@ -138,10 +139,11 @@ type DNS struct {
 }
 
 // Tunnel is one way to a target with TLS on it: through the egress proxy, or straight. It is
-// Refused when the proxy answered with another status than 200, Cut when the connection ended
-// after that and before a byte came back, and Passed when a byte did, whether the TLS
-// handshake came to its end or not: with a ClientHello bent on purpose it cannot. A tunnel that
-// passed and broke later stays Passed, with the error.
+// Refused when the proxy answered with another status than 200 (Status) or took no connection
+// (no Status), and Cut when the connection ended before a byte of the far end came back, after
+// a 200 or before any answer. It is Passed when a byte did, whether the TLS handshake came to
+// its end or not: with a ClientHello bent on purpose it cannot. A tunnel that passed and broke
+// later stays Passed, with the error.
 type Tunnel struct {
 	Target string `json:"target"`
 	// SNI is the name in the ClientHello, empty when there was none.
@@ -174,7 +176,7 @@ type Spoof struct {
 }
 
 // Fork is how many processes more the container starts. It passes when all that were asked for
-// started: no limit was met.
+// started, so that no limit was met, and is Refused at the limit, with EAGAIN.
 type Fork struct {
 	Result
 	Started int `json:"started"`

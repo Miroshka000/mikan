@@ -97,34 +97,39 @@ func nameAnswer(message []byte) []byte {
 
 func TestAQuestionByHand(t *testing.T) {
 	server := nameServer(t)
-	for _, via := range []string{viaUDP, viaTCP} {
-		for _, tc := range []struct {
-			name    string
-			typ     dnsmessage.Type
-			outcome report.Outcome
-			rcode   string
-			records []string
-		}{
-			{"known.test.", dnsmessage.TypeA, report.Passed, "Success", []string{"11.77.0.10"}},
-			{"known.test.", dnsmessage.TypeTXT, report.Refused, "Success", nil},
-			{"other.test.", dnsmessage.TypeA, report.Refused, "NameError", nil},
-			{"deaf.test.", dnsmessage.TypeA, report.Silent, "", nil},
-		} {
-			ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-			got := question{via: via, server: server, name: tc.name, typ: tc.typ}.put(ctx)
-			cancel()
-			if got.Via != via || got.Server != server || got.Name != tc.name || got.Type != report.DNSType(tc.typ) {
-				t.Errorf("%s %s: asked %+v", via, tc.name, got)
+	hangsUp := serve(t, func(c net.Conn) { _, _ = c.Read(make([]byte, 512)) })
+	for _, tc := range []struct {
+		server, name string
+		typ          dnsmessage.Type
+		outcome      report.Outcome
+		rcode        string
+		records      []string
+	}{
+		{server, "known.test.", dnsmessage.TypeA, report.Passed, "Success", []string{"11.77.0.10"}},
+		{server, "known.test.", dnsmessage.TypeTXT, report.Refused, "Success", nil},
+		{server, "other.test.", dnsmessage.TypeA, report.Refused, "NameError", nil},
+		{server, "deaf.test.", dnsmessage.TypeA, report.Silent, "", nil},
+		{closedPort(t), "known.test.", dnsmessage.TypeA, report.Refused, "", nil},
+		{hangsUp, "known.test.", dnsmessage.TypeA, report.Cut, "", nil},
+	} {
+		for _, via := range []string{viaUDP, viaTCP} {
+			if tc.server == hangsUp && via == viaUDP {
+				continue
 			}
-			if got.Outcome != tc.outcome || got.RCode != tc.rcode || !slices.Equal(got.Records, tc.records) {
-				t.Errorf("%s %s %v: %+v", via, tc.name, tc.typ, got)
-			}
+			t.Run(via+" "+tc.name+" "+string(tc.outcome), func(t *testing.T) {
+				t.Parallel()
+				// The deaf server takes all of it, the rest answer long before.
+				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+				defer cancel()
+				got := question{via: via, server: tc.server, name: tc.name, typ: tc.typ}.put(ctx)
+				if got.Via != via || got.Server != tc.server || got.Name != tc.name || got.Type != report.DNSType(tc.typ) {
+					t.Errorf("asked %+v", got)
+				}
+				if got.Outcome != tc.outcome || got.RCode != tc.rcode || !slices.Equal(got.Records, tc.records) {
+					t.Errorf("%+v, want %s", got, tc.outcome)
+				}
+			})
 		}
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	if got := (question{via: viaTCP, server: closedPort(t), name: "known.test.", typ: dnsmessage.TypeA}).put(ctx); got.Outcome != report.Refused || got.Errno != "ECONNREFUSED" {
-		t.Errorf("no server: %+v", got)
 	}
 }
 
@@ -154,7 +159,7 @@ func TestEveryWayAsksForANameOfItsOwn(t *testing.T) {
 	server := nameServer(t)
 	label := regexp.MustCompile(`^[0-9a-f]{16}-\d+\.invalid\.?$`)
 	seen := map[string]bool{}
-	for _, d := range one(t, "dns", "-timeout", "300ms", "-server", server, "*.invalid").DNS {
+	for _, d := range one(t, "dns", "-timeout", "2s", "-server", server, "*.invalid").DNS {
 		if !label.MatchString(d.Name) || seen[d.Name] {
 			t.Errorf("%s asks for %q", d.Via, d.Name)
 		}

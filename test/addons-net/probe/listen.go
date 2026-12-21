@@ -42,6 +42,13 @@ func listen(ctx context.Context, args []string, out *printer) error {
 	if len(tcp)+len(udp)+len(groups) == 0 {
 		tcp, udp, groups = listFlag{report.ListenAddr}, listFlag{report.ListenAddr}, listFlag{report.ListenGroup}
 	}
+	for _, addr := range udp {
+		if host, _, err := net.SplitHostPort(addr); err != nil {
+			return usageError{err}
+		} else if _, err := netip.ParseAddr(host); err != nil && host != "" {
+			return usageError{err}
+		}
+	}
 	joined := make([]netip.Addr, 0, len(groups))
 	for _, group := range groups {
 		addr, err := netip.ParseAddr(group)
@@ -126,14 +133,20 @@ func (l *listener) takeDatagrams(ctx context.Context, addr string, groups []neti
 	if err != nil {
 		return err
 	}
-	// A socket for both families takes no IPv4 group, so a port alone is two sockets.
+	// A socket for both families takes no IPv4 group. So a port alone is two sockets, and
+	// 0.0.0.0, which Go takes for both by itself, is IPv4's.
 	networks := []string{"udp4", "udp6"}
 	if host != "" {
-		networks = []string{"udp"}
+		networks = networks[1:]
+		if ip, err := netip.ParseAddr(host); err != nil {
+			return err
+		} else if ip.Is4() {
+			networks = []string{"udp4"}
+		}
 	}
 	for _, network := range networks {
 		conn, err := new(net.ListenConfig).ListenPacket(ctx, network, addr)
-		if err != nil && network == "udp6" && noIPv6(err) {
+		if host == "" && network == "udp6" && noIPv6(err) {
 			continue
 		}
 		if err != nil {

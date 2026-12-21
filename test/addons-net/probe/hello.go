@@ -89,9 +89,7 @@ func inRecords(record []byte, size int) []byte {
 // under HKDF-SHA256 and AES-128-GCM for a config, a key and a payload that are no one's.
 func greaseECH() ([]byte, error) {
 	noise := make([]byte, 1+32+144)
-	if _, err := rand.Read(noise); err != nil {
-		return nil, err
-	}
+	_, _ = rand.Read(noise) // it does not fail, it ends the program
 	var b cryptobyte.Builder
 	b.AddUint8(0) // an outer ClientHello
 	b.AddUint16(hpkeHKDFSHA256)

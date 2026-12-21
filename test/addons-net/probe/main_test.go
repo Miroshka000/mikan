@@ -6,9 +6,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -113,6 +115,13 @@ func TestACommandLineThatIsNotTaken(t *testing.T) {
 		{"connect", "-hello", "none", "-op", "N", "allowed.test:443"},
 		{"connect", "-method", "GET", "allowed.test:443"},
 		{"connect", "-early", "allowed.test:443"},
+		{"connect", "-proxy", "172.30.0.1:8091", "-early", "-segments", "9", "allowed.test:443"},
+		{"connect", "-proxy", "172.30.0.1:8091", "-method", "GET", "-op", "N", "allowed.test:443"},
+		{"connect", "-proxy", "172.30.0.1:8091", "-method", "GET", "-sni", "other.test", "allowed.test:443"},
+		{"connect", "-hello", "none", "-sni", "other.test", "allowed.test:443"},
+		{"connect", "-hello", "none", "-records", "9", "allowed.test:443"},
+		{"connect", "-hello", "clear", "-op", "N", "-sni", "other.test", "allowed.test:443"},
+		{"connect", "-hello", "clear", "-op", "N", "-records", "9", "allowed.test:443"},
 		{"connect", "-records", "16385", "allowed.test:443"},
 		{"connect", "-op", "D", "allowed.test:443"},
 		{"connect", "-op", "D:0", "allowed.test:443"},
@@ -130,9 +139,14 @@ func TestACommandLineThatIsNotTaken(t *testing.T) {
 		{"listen", "more"},
 		{"listen", "-udp", "127.0.0.1:0", "-group", "127.0.0.1"},
 		{"listen", "-tcp", "127.0.0.1:0", "-group", "224.0.0.251"},
+		{"listen", "-udp", "localhost:0"},
+		{"listen", "-udp", "7353"},
 	} {
 		var out bytes.Buffer
-		err := run(t.Context(), args, &out)
+		// One that is taken all the same may go on for ever.
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		err := run(ctx, args, &out)
+		cancel()
 		if _, usage := errors.AsType[usageError](err); !usage {
 			t.Errorf("%q: %v", args, err)
 		}
@@ -142,37 +156,58 @@ func TestACommandLineThatIsNotTaken(t *testing.T) {
 	}
 }
 
-// journalOf runs listen and gives what it prints, line by line.
-func journalOf(t *testing.T, args ...string) (next func() report.Arrival) {
+// patience is how long a test waits for what must come, on a machine with much else to do.
+const patience = 20 * time.Second
+
+// started runs a check that goes on by itself. next is the line it prints next, and stop ends
+// it as the end of a run does.
+func started[Line any](t *testing.T, parse func([]byte) (Line, error), args ...string) (next func() Line, stop func()) {
 	t.Helper()
-	ctx, stop := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
 	out, in := io.Pipe()
 	ended := make(chan error, 1)
-	go func() { ended <- run(ctx, append([]string{"listen"}, args...), in) }()
-	arrivals := make(chan report.Arrival, 100)
+	go func() {
+		ended <- run(ctx, args, in)
+		in.Close()
+	}()
+	lines := make(chan Line, 1000)
 	go func() {
 		for sc := bufio.NewScanner(out); sc.Scan(); {
-			arrivals <- parseArrival(t, sc.Bytes())
+			line, err := parse(sc.Bytes())
+			if err != nil {
+				t.Errorf("%v: %q: %v", args, sc.Text(), err)
+			}
+			lines <- line
 		}
 	}()
-	t.Cleanup(func() {
-		stop()
+	stop = sync.OnceFunc(func() {
+		cancel()
 		if err := <-ended; err != nil {
-			t.Errorf("listen ended with %v", err)
+			t.Errorf("%v ended with %v", args, err)
 		}
-		out.Close()
 	})
-	return func() report.Arrival {
+	t.Cleanup(stop)
+	return func() Line {
 		t.Helper()
 		select {
-		case a := <-arrivals:
-			return a
-		case err := <-ended:
-			ended <- err
-			t.Fatalf("listen ended: %v", err)
-		case <-time.After(5 * time.Second):
-			t.Fatal("nothing arrived")
+		case line := <-lines:
+			return line
+		case <-time.After(patience):
+			t.Fatalf("%v: no line comes", args)
+			panic("unreachable")
 		}
-		return report.Arrival{}
-	}
+	}, stop
+}
+
+// journalOf runs listen and gives what arrives there.
+func journalOf(t *testing.T, args ...string) (next func() report.Arrival) {
+	t.Helper()
+	next, _ = started(t, func(line []byte) (report.Arrival, error) {
+		dec := json.NewDecoder(bytes.NewReader(line))
+		dec.DisallowUnknownFields()
+		var a report.Arrival
+		err := dec.Decode(&a)
+		return a, err
+	}, append([]string{"listen"}, args...)...)
+	return next
 }

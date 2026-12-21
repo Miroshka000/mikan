@@ -59,14 +59,23 @@ func forkToTheLimit(most int) (report.Fork, error) {
 			children = append(children, pid)
 		}
 	}
-	f.Started, f.Result = len(children), judge(stopped, start)
-	// A limit of processes is what the check looks for, and EAGAIN is how it reads.
-	if errors.Is(stopped, syscall.EAGAIN) {
-		f.Outcome = report.Refused
-	}
+	f.Started, f.Result = len(children), judgeFork(stopped, start)
 	f.AtLimit, err = tasks()
 	end(children)
 	return f, err
+}
+
+// judgeFork is judge for a process that did not start. EAGAIN is how a limit of processes reads;
+// anything else kept the check from coming to one.
+func judgeFork(err error, start time.Time) report.Result {
+	res := judge(err, start)
+	switch {
+	case errors.Is(err, syscall.EAGAIN):
+		res.Outcome = report.Refused
+	case err != nil:
+		res.Outcome = report.Failed
+	}
+	return res
 }
 
 // end kills the children and collects them: a dead one counts until it is.

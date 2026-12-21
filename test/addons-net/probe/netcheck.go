@@ -206,6 +206,7 @@ func askUDP(ctx context.Context, reach *report.Reach) error {
 	if err != nil {
 		return err
 	}
+	target = netip.AddrPortFrom(target.Addr().Unmap(), target.Port())
 	own, err := ownNetworks()
 	if err != nil {
 		return err
@@ -214,7 +215,7 @@ func askUDP(ctx context.Context, reach *report.Reach) error {
 		return askEverybody(ctx, reach, target, via, own)
 	}
 	// Connected, so that an ICMP error for the datagram comes back as the read's.
-	conn, err := new(net.Dialer).DialContext(ctx, "udp", reach.Target)
+	conn, err := new(net.Dialer).DialContext(ctx, "udp", target.String())
 	if err != nil {
 		return err
 	}
@@ -285,6 +286,7 @@ func askPing(ctx context.Context, reach *report.Reach) error {
 	if err != nil {
 		return err
 	}
+	target = target.Unmap()
 	network, everywhere, protocol := "udp4", "0.0.0.0", protocolICMP
 	request, reply := icmp.Type(ipv4.ICMPTypeEcho), icmp.Type(ipv4.ICMPTypeEchoReply)
 	if target.Is6() {

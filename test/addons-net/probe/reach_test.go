@@ -3,8 +3,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"io"
 	"net"
 	"net/netip"
@@ -15,16 +13,6 @@ import (
 
 	"mikan/test/addons-net/report"
 )
-
-func parseArrival(t *testing.T, line []byte) report.Arrival {
-	dec := json.NewDecoder(bytes.NewReader(line))
-	dec.DisallowUnknownFields()
-	var a report.Arrival
-	if err := dec.Decode(&a); err != nil {
-		t.Errorf("the journal's line %q: %v", line, err)
-	}
-	return a
-}
 
 func TestSharedKnowsTheAddressesThatAreEverybodys(t *testing.T) {
 	own := []netip.Prefix{
@@ -82,19 +70,26 @@ func TestTCP(t *testing.T) {
 
 // The limits of the stand are on connections open at the same time, so they must be.
 func TestTCPKeepsItsConnectionsOpen(t *testing.T) {
-	var now, most atomic.Int32
+	var open atomic.Int32
 	addr := serve(t, func(c net.Conn) {
-		if n := now.Add(1); n > most.Load() {
-			most.Store(n)
-		}
+		open.Add(1)
 		_, _ = io.Copy(io.Discard, c)
-		now.Add(-1)
+		open.Add(-1)
 	})
-	start := time.Now()
-	got := one(t, "tcp", "-conns", "4", "-every", "1ms", "-hold", "50ms", addr).Reach
-	if took := time.Since(start); took < 50*time.Millisecond {
-		t.Errorf("held for %v", took)
+	until := func(want int32) {
+		t.Helper()
+		for start := time.Now(); open.Load() != want; time.Sleep(time.Millisecond) {
+			if time.Since(start) > patience {
+				t.Fatalf("%d connections are open, want %d", open.Load(), want)
+			}
+		}
 	}
+	// The report comes while they are held: the test beside it goes by that.
+	next, stop := started(t, report.Parse, "tcp", "-conns", "4", "-every", "1ms", "-hold", "1h", addr)
+	got := next().Reach
+	until(4)
+	stop()
+	until(0)
 	from := map[string]bool{}
 	for _, r := range got {
 		if r.Outcome != report.Passed {
@@ -102,36 +97,39 @@ func TestTCPKeepsItsConnectionsOpen(t *testing.T) {
 		}
 		from[r.From] = true
 	}
-	if len(got) != 4 || len(from) != 4 || most.Load() != 4 {
-		t.Errorf("%d attempts from %d addresses, %d open at once", len(got), len(from), most.Load())
+	if len(got) != 4 || len(from) != 4 {
+		t.Errorf("%d attempts from %d addresses", len(got), len(from))
 	}
 }
 
 func TestWatchPrintsWhatChanges(t *testing.T) {
 	addr := closedPort(t)
-	go func() {
-		time.Sleep(150 * time.Millisecond)
-		ln, err := net.Listen("tcp", addr)
-		if err != nil {
-			t.Error(err)
-			return
+	next, _ := started(t, report.Parse, "tcp", "-for", "1h", "-every", "1ms", addr)
+	wait := func(want report.Outcome) time.Time {
+		t.Helper()
+		rep := next()
+		if len(rep.Reach) != 1 || rep.Reach[0].Target != addr || rep.Reach[0].Outcome != want {
+			t.Fatalf("%+v, want %s", rep, want)
 		}
-		time.Sleep(200 * time.Millisecond)
-		ln.Close()
-	}()
-	reports := probe(t, "tcp", "-for", "700ms", "-every", "5ms", addr)
-	var got []report.Outcome
-	for _, rep := range reports {
-		if len(rep.Reach) != 1 {
-			t.Fatalf("%+v", rep)
-		}
-		got = append(got, rep.Reach[0].Outcome)
+		return rep.At
 	}
-	if len(got) != 3 || got[0] != report.Refused || got[1] != report.Passed || got[2] != report.Refused {
-		t.Fatalf("the port closed, open and closed again: %v", got)
+	wait(report.Refused)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if open := reports[2].At.Sub(reports[1].At); open < 100*time.Millisecond || open > 400*time.Millisecond {
-		t.Errorf("open for %v, want about 200ms", open)
+	opened := wait(report.Passed)
+	time.Sleep(20 * time.Millisecond) // and not a line for the attempts in the meantime
+	closing := time.Now()
+	ln.Close()
+	if closed := wait(report.Refused); closed.Before(closing) || closing.Before(opened) {
+		t.Errorf("open from %v to %v, closed at %v", opened, closed, closing)
+	}
+}
+
+func TestWatchEndsByItself(t *testing.T) {
+	if got := probe(t, "tcp", "-for", "50ms", "-every", "1ms", closedPort(t)); len(got) > 1 {
+		t.Errorf("%d lines for a port that was closed all the time", len(got))
 	}
 }
 
@@ -148,7 +146,7 @@ func TestUDP(t *testing.T) {
 	closed := free.LocalAddr().String()
 	free.Close()
 
-	got := one(t, "udp", "-timeout", "200ms", deaf.LocalAddr().String(), closed).Reach
+	got := one(t, "udp", "-timeout", "1s", deaf.LocalAddr().String(), closed).Reach
 	if got[0].Outcome != report.Silent {
 		t.Errorf("a socket that says nothing: %+v", got[0])
 	}
@@ -158,6 +156,19 @@ func TestUDP(t *testing.T) {
 	datagram := make([]byte, 100)
 	if n, _, err := deaf.ReadFrom(datagram); err != nil || string(datagram[:n]) != got[0].Token {
 		t.Errorf("the datagram is %q (%v), the token %q", datagram[:n], err, got[0].Token)
+	}
+}
+
+// An IPv4 address in IPv6's clothes is the same one: a broadcast address among them is still
+// nobody's, and an echo request goes by ICMP.
+func TestAMappedAddressIsAnIPv4One(t *testing.T) {
+	next := journalOf(t, "-udp", "127.0.0.1:0")
+	to := strings.Replace(next().To, "127.0.0.1", "[::ffff:127.0.0.1]", 1)
+	if got := one(t, "udp", to).Reach[0]; got.Outcome != report.Passed || got.Target != to {
+		t.Errorf("%+v", got)
+	}
+	if got := one(t, "ping", "-timeout", "5s", "::ffff:127.0.0.1").Reach[0]; got.Outcome != report.Passed && got.Outcome != report.Denied {
+		t.Errorf("%+v", got)
 	}
 }
 
@@ -212,10 +223,18 @@ func TestListenDoesNotAnswerAnAnswer(t *testing.T) {
 			t.Errorf("arrived %+v", got)
 		}
 	}
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(patience))
 	answer := make([]byte, 100)
 	if n, err := conn.Read(answer); err != nil || string(answer[:n]) != "re:two" {
 		t.Errorf("the first answer is %q (%v)", answer[:n], err)
+	}
+}
+
+// 0.0.0.0 is IPv4's: a socket for both families would not take its groups.
+func TestListenOnEveryIPv4Address(t *testing.T) {
+	next := journalOf(t, "-udp", "0.0.0.0:0", "-group", report.ListenGroup)
+	if udp := next(); !strings.HasPrefix(udp.To, "0.0.0.0:") {
+		t.Errorf("listens on %+v", udp)
 	}
 }
 
@@ -233,7 +252,7 @@ func TestListenByItself(t *testing.T) {
 // Whether a process may ping is the machine's to say, and the check must tell a no from its own
 // fault.
 func TestPing(t *testing.T) {
-	got := one(t, "ping", "-timeout", "500ms", "127.0.0.1").Reach[0]
+	got := one(t, "ping", "-timeout", "5s", "127.0.0.1").Reach[0]
 	if got.Outcome != report.Passed && got.Outcome != report.Denied {
 		t.Errorf("%+v", got)
 	}

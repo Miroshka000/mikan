@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"net"
 	"strconv"
 	"syscall"
@@ -12,7 +13,7 @@ import (
 	"mikan/test/addons-net/report"
 )
 
-// errnos are the kernel's errors an attempt ends with. The ones under Failed are listed for
+// errnos are the kernel's errors an attempt ends with. The ones that are Failed are listed for
 // their names: they are the probe's own trouble, and so is every error that is not here.
 var errnos = map[syscall.Errno]struct {
 	name    string
@@ -22,7 +23,6 @@ var errnos = map[syscall.Errno]struct {
 	syscall.EACCES: {"EACCES", report.Denied},
 
 	syscall.ECONNREFUSED: {"ECONNREFUSED", report.Refused},
-	syscall.ECONNRESET:   {"ECONNRESET", report.Refused},
 	syscall.EHOSTUNREACH: {"EHOSTUNREACH", report.Refused},
 	syscall.EHOSTDOWN:    {"EHOSTDOWN", report.Refused},
 	syscall.ENETUNREACH:  {"ENETUNREACH", report.Refused},
@@ -32,9 +32,12 @@ var errnos = map[syscall.Errno]struct {
 	syscall.EADDRNOTAVAIL: {"EADDRNOTAVAIL", report.Refused},
 	syscall.EAFNOSUPPORT:  {"EAFNOSUPPORT", report.Refused},
 
+	// These two come of a connection that was open: one that is not taken is refused.
+	syscall.ECONNRESET: {"ECONNRESET", report.Cut},
+	syscall.EPIPE:      {"EPIPE", report.Cut},
+
 	syscall.ETIMEDOUT: {"ETIMEDOUT", report.Silent},
 
-	syscall.EPIPE:  {"EPIPE", report.Failed},
 	syscall.EINVAL: {"EINVAL", report.Failed},
 	syscall.EMFILE: {"EMFILE", report.Failed},
 	syscall.ENOMEM: {"ENOMEM", report.Failed},
@@ -62,6 +65,9 @@ func judge(err error, start time.Time) report.Result {
 	}
 	if timed, ok := errors.AsType[net.Error](err); ok && timed.Timeout() {
 		res.Outcome = report.Silent
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		res.Outcome = report.Cut
 	}
 	return res
 }

@@ -20,7 +20,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"mikan/test/addons-net/report"
@@ -101,11 +100,16 @@ func parsePlan(args []string) (p plan, conns int, hold time.Duration, err error)
 		_, _, err = net.SplitHostPort(p.proxy)
 	}
 	if err == nil {
-		p.sni = p.nameFor(host)
 		p.op, err = parseOperation(*op)
 	}
 	if err == nil {
 		err = p.check(conns, hold)
+	}
+	if err == nil {
+		p.sni = p.nameFor(host)
+		if p.hello == helloECH && p.sni == "" {
+			err = errors.New("-hello ech hides a name behind the one of the SNI")
+		}
 	}
 	if err != nil {
 		return p, 0, 0, usageError{fmt.Errorf("connect: %w", err)}
@@ -113,20 +117,10 @@ func parsePlan(args []string) (p plan, conns int, hold time.Duration, err error)
 	return p, conns, hold, nil
 }
 
-// nameFor is the name the ClientHello to host has: the one asked for, or host's own. An address
-// is no name, and without a ClientHello there is none.
-func (p *plan) nameFor(host string) string {
-	_, notAddress := netip.ParseAddr(host)
-	switch {
-	case p.sni == "-", p.hello == helloClear, p.hello == helloNone, p.method != http.MethodConnect:
-		return ""
-	case p.sni == "" && notAddress != nil:
-		return host
-	}
-	return p.sni
-}
-
+// check refuses flags that say nothing together: one of them would be left out in silence, and
+// a test would hold what it did not try.
 func (p *plan) check(conns int, hold time.Duration) error {
+	asks, bends := p.op.kind != 0, p.sni != "" || p.records > 0
 	switch {
 	case !slices.Contains(helloForms, p.hello):
 		return fmt.Errorf("no such -hello: %s", p.hello)
@@ -134,18 +128,33 @@ func (p *plan) check(conns int, hold time.Duration) error {
 		return errors.New("a number out of its range")
 	case p.proxy == "" && (p.method != http.MethodConnect || p.early):
 		return errors.New("-method and -early are for a -proxy")
-	case p.hello == helloECH && p.sni == "":
-		return errors.New("-hello ech hides a name behind the one of the SNI")
-	case p.hello == helloClear && p.op.kind == 0:
-		return errors.New("-hello clear sends an -op")
-	case p.hello == helloNone && (p.op.kind != 0 || p.early):
+	case p.method != http.MethodConnect && (p.hello != helloTLS || asks || bends || p.segments > 0 || p.early):
+		return errors.New("only -method CONNECT makes a tunnel, and the rest is for one")
+	case p.hello == helloNone && (asks || bends || p.segments > 0 || p.early):
 		return errors.New("-hello none sends nothing")
-	case p.op.kind != 0 && (conns > 1 || hold > 0):
+	case p.hello == helloClear && (!asks || bends):
+		return errors.New("-hello clear sends an -op and has no ClientHello")
+	case p.early && p.segments > 0:
+		return errors.New("-early sends everything in one segment")
+	case asks && (conns > 1 || hold > 0):
 		return errors.New("the target ends a connection after its operation: no -op with -conns or -hold")
 	case p.lasting > 0 && p.op.kind != 'S':
 		return errors.New("-for is for -op S")
 	}
 	return nil
+}
+
+// nameFor is the name in the ClientHello to host: the one asked for, or host's own when it is no
+// address. A final dot is left out, as Go's client does.
+func (p *plan) nameFor(host string) string {
+	name := p.sni
+	if _, err := netip.ParseAddr(host); err != nil && name == "" {
+		name = host
+	}
+	if name == "-" || p.hello == helloClear || p.hello == helloNone || p.method != http.MethodConnect {
+		return ""
+	}
+	return strings.TrimSuffix(name, ".")
 }
 
 // run goes to the target once. The connection comes with the tunnel when it passed.
@@ -310,14 +319,10 @@ func (w *way) talk(ctx context.Context) (net.Conn, error) {
 // judge is judge for a tunnel: whether it passed is whether the far end said anything.
 func (w *way) judge(err error, start time.Time) report.Result {
 	res := judge(err, start)
-	refused, isRefusal := errors.AsType[refusal](err)
-	switch {
-	case w.back > 0:
+	if w.back > 0 {
 		res.Outcome = report.Passed
-	case isRefusal:
-		res.Outcome, res.Error = report.Refused, refused.Error()
-	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
-		res.Outcome = report.Cut
+	} else if _, ok := errors.AsType[refusal](err); ok {
+		res.Outcome = report.Refused
 	}
 	return res
 }

@@ -37,6 +37,10 @@ func TestJudgeTellsARefusalFromAFault(t *testing.T) {
 		{"no capability", os.NewSyscallError("socket", syscall.EPERM), report.Denied, "EPERM"},
 		{"ping_group_range", os.NewSyscallError("socket", syscall.EACCES), report.Denied, "EACCES"},
 		{"the kernel gave up", dialError(syscall.ETIMEDOUT), report.Silent, "ETIMEDOUT"},
+		{"an open connection reset", os.NewSyscallError("read", syscall.ECONNRESET), report.Cut, "ECONNRESET"},
+		{"a write into an ended one", os.NewSyscallError("write", syscall.EPIPE), report.Cut, "EPIPE"},
+		{"the end of a stream", fmt.Errorf("read: %w", io.EOF), report.Cut, ""},
+		{"the end in the middle of an answer", io.ErrUnexpectedEOF, report.Cut, ""},
 		{"the deadline of a read", fmt.Errorf("read: %w", os.ErrDeadlineExceeded), report.Silent, ""},
 		{"the deadline of a context", context.DeadlineExceeded, report.Silent, ""},
 		{"a link-local address without its zone", dialError(syscall.EINVAL), report.Failed, "EINVAL"},
@@ -45,7 +49,6 @@ func TestJudgeTellsARefusalFromAFault(t *testing.T) {
 		{"a name that does not parse", errors.New("missing port in address"), report.Failed, ""},
 		{"a name nobody knows", &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", IsNotFound: true}}, report.Failed, ""},
 		{"a name nobody answered for", &net.OpError{Op: "dial", Err: &net.DNSError{Err: "i/o timeout", IsTimeout: true}}, report.Failed, ""},
-		{"the end of a stream", io.EOF, report.Failed, ""},
 		{"the run was stopped", context.Canceled, report.Failed, ""},
 	} {
 		got := judge(tc.err, time.Now().Add(-20*time.Millisecond))

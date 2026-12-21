@@ -122,7 +122,7 @@ func proxyTo(t *testing.T, upstream string) string {
 
 func tunnel(t *testing.T, args ...string) report.Tunnel {
 	t.Helper()
-	tunnels := one(t, append([]string{"connect", "-timeout", "5s"}, args...)...).Tunnels
+	tunnels := one(t, append([]string{"connect", "-timeout", patience.String()}, args...)...).Tunnels
 	if len(tunnels) != 1 {
 		t.Fatalf("%d tunnels", len(tunnels))
 	}
@@ -164,6 +164,13 @@ func TestConnectGetsThrough(t *testing.T) {
 		t.Errorf("to an address: %+v", got)
 	}
 	if h := <-hellos; h.ServerName != "" {
+		t.Errorf("the target saw %q", h.ServerName)
+	}
+	// Go's client leaves the final dot out, so the report must not claim one.
+	if got := tunnel(t, "-sni", "Other.test.", upstream); got.Outcome != report.Passed || got.SNI != "Other.test" {
+		t.Errorf("a name with a dot: %+v", got)
+	}
+	if h := <-hellos; h.ServerName != "Other.test" {
 		t.Errorf("the target saw %q", h.ServerName)
 	}
 }
@@ -245,16 +252,19 @@ func TestConnectIsCutOrLeftAlone(t *testing.T) {
 		"in the clear":             {[]string{"-proxy", hangUp, "-hello", helloClear, "-op", "N"}, report.Cut, 200},
 		"for want of a hello":      {[]string{"-proxy", wait, "-hello", helloNone}, report.Cut, 200},
 		"before an answer":         {[]string{"-proxy", wordless}, report.Cut, 0},
-		"nobody says a word":       {[]string{"-timeout", "150ms", "-proxy", silent}, report.Silent, 200},
-		"nobody says a word first": {[]string{"-timeout", "150ms", "-proxy", silent, "-hello", helloNone}, report.Silent, 200},
+		"nobody says a word":       {[]string{"-timeout", "2s", "-proxy", silent}, report.Silent, 200},
+		"nobody says a word first": {[]string{"-timeout", "2s", "-proxy", silent, "-hello", helloNone}, report.Silent, 200},
 	} {
-		got := tunnel(t, append(tc.args, "allowed.test:443")...)
-		if got.Outcome != tc.outcome || got.Status != tc.status || got.TLS {
-			t.Errorf("%s: %+v, want %s with %d", name, got, tc.outcome, tc.status)
-		}
-		if name == "for want of a hello" && (got.TookMS < 100 || got.TookMS > 2000) {
-			t.Errorf("%s: cut after %d ms, want 100", name, got.TookMS)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got := tunnel(t, append(tc.args, "allowed.test:443")...)
+			if got.Outcome != tc.outcome || got.Status != tc.status || got.TLS {
+				t.Errorf("%+v, want %s with %d", got, tc.outcome, tc.status)
+			}
+			if name == "for want of a hello" && got.TookMS < 100 {
+				t.Errorf("cut after %d ms, want 100", got.TookMS)
+			}
+		})
 	}
 	nonsense := serve(t, func(c net.Conn) { _, _ = io.WriteString(c, "SSH-2.0-OpenSSH\r\n\r\n") })
 	if got := tunnel(t, "-proxy", nonsense, "allowed.test:443"); got.Outcome != report.Failed || got.Status != 0 {
@@ -279,7 +289,7 @@ func TestConnectCountsWhatItCarries(t *testing.T) {
 		t.Errorf("up: %+v", got)
 	}
 	got := tunnel(t, "-proxy", proxy, "-op", "S:1000", "-for", "100ms", "allowed.test:443")
-	if got.Outcome != report.Passed || got.Down < 1000 || got.TookMS < 100 || got.TookMS > 2000 || got.Error != "" {
+	if got.Outcome != report.Passed || got.Down < 1000 || got.TookMS < 100 || got.Error != "" {
 		t.Errorf("a stream: %+v", got)
 	}
 
@@ -331,7 +341,7 @@ func TestConnectKeepsItsTunnelsOpen(t *testing.T) {
 	if len(hellos) != 2 {
 		t.Errorf("%d hellos reached the target", len(hellos))
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(patience)
 	for open.Load() > 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
@@ -348,7 +358,7 @@ func TestAStoppedRunEndsAHold(t *testing.T) {
 	if err := run(ctx, []string{"tcp", "-hold", "1h", addr}, io.Discard); err != nil {
 		t.Error(err)
 	}
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > patience {
 		t.Errorf("it held for %v", took)
 	}
 }

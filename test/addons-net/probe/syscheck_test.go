@@ -12,6 +12,7 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/net/ipv4"
 
@@ -165,6 +166,16 @@ func TestAddressMessage(t *testing.T) {
 	attributes, err := syscall.ParseNetlinkRouteAttr(&m)
 	if err != nil || len(attributes) != 1 || attributes[0].Attr.Type != syscall.IFA_LOCAL || netip.AddrFrom4([4]byte(attributes[0].Value)) != nobody {
 		t.Errorf("%+v: %v", attributes, err)
+	}
+}
+
+// Only a limit is a refusal: a kernel that lets nobody trace, or memory that ran out, stops the
+// check short of it.
+func TestJudgeForkKnowsALimit(t *testing.T) {
+	for err, want := range map[error]report.Outcome{nil: report.Passed, syscall.EAGAIN: report.Refused, syscall.EPERM: report.Failed, syscall.ENOMEM: report.Failed} {
+		if got := judgeFork(err, time.Now()); got.Outcome != want {
+			t.Errorf("%v: %+v, want %s", err, got, want)
+		}
 	}
 }
 
