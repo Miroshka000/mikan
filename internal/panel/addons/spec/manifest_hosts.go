@@ -172,7 +172,10 @@ func (c *manifestCheck) secretHost(s string) (string, error) {
 	switch {
 	case err != nil:
 		return "", err
-	case slices.Contains(c.env.PanelHosts, host):
+	case slices.ContainsFunc(c.env.PanelHosts, func(own string) bool {
+		name, err := manifest.NormalizeHost(own)
+		return err == nil && name == host
+	}):
 		return "", fmt.Errorf("%s is the panel's own name, no secret goes there", host)
 	case !c.inEgress(host):
 		return "", fmt.Errorf("%s is not in egress", host)

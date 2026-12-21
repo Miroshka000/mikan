@@ -178,6 +178,15 @@ func TestCheckManifestNamespaces(t *testing.T) {
 	}
 }
 
+// Parse holds an unsigned manifest to local/<name>, and the check does not lean on it.
+func TestCheckManifestRefusesAnUnsignedManifestOfOthers(t *testing.T) {
+	m := manifestWith(t, installs["local"], "")
+	m.Ref = "acme/tool"
+	if _, e := CheckManifest(m, installs["local"].env()); verdict(e) != "manifest_signature" {
+		t.Errorf("got %v", e)
+	}
+}
+
 // x is one character, which the schema's ns does not allow: the check refuses it all the same.
 func TestCheckManifestRefusesTheNamespaceX(t *testing.T) {
 	m := manifestWith(t, installs["community"], "")

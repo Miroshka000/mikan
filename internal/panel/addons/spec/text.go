@@ -99,7 +99,7 @@ func CleanLine(s string, limit int) string {
 	if utf8.RuneCountInString(out) <= limit {
 		return out
 	}
-	kept := []rune(out)[:limit-utf8.RuneCountInString(textCut)]
+	kept := []rune(out)[:max(0, limit-utf8.RuneCountInString(textCut))]
 	return strings.TrimRight(string(kept), " ") + textCut
 }
 
@@ -111,8 +111,8 @@ func hidden(r rune) bool {
 	return r == utf8.RuneError || unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point)
 }
 
-// shown says whether a cleaned text has something to read in ru or en, one of which every text
-// the schema requires has: a why of invisible characters explains nothing.
+// shown says whether a text has something to read in ru or en, one of which every text the schema
+// requires has: a why of invisible characters explains nothing.
 func shown(t manifest.Text) bool {
 	return readable(t["ru"]) || readable(t["en"])
 }
@@ -122,6 +122,6 @@ const blankPattern = '\u2800'
 
 func readable(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool {
-		return r != blankPattern && unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.S)
+		return unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.S) && r != blankPattern && !hidden(r)
 	})
 }

@@ -36,7 +36,7 @@ func TestCleanLineCuts(t *testing.T) {
 		limit int
 		want  string
 	}{
-		{"ёжик", 4, "ёжик"},
+		{"ёжик", 4, "ёжик"}, {"ёжик", 1, "…"}, {"ёжик", 0, "…"}, {"", 0, ""},
 		{"ёжики", 4, "ёжи…"},
 		{"one two", 5, "one…"},
 		{strings.Repeat("я", 501), 500, strings.Repeat("я", 499) + "…"},
@@ -100,6 +100,10 @@ func TestCheckManifestWords(t *testing.T) {
 		{"a page's title", `"contributes": {"ui": {"bundle": "sha256:` + strings.Repeat("ab", 32) + `", "pages": [{"id": "a", "title": {"en": "A"}}, {"id": "b", "title": ` + nothing + `}]}}`,
 			"manifest_invalid /contributes/ui/pages/1/title"},
 		{"a field of the form", `"settings": {"type": "object", "properties": {"a": {"type": "string", "title": ` + nothing + `}}}`, "manifest_invalid /settings/properties/a/title"},
+		{"a command of a later phase", `"contributes": {"bot": {"commands": [{"command": "a", "description": ` + nothing + `}]}}`, "manifest_invalid /contributes/bot/commands/0/description"},
+		{"a button of the menu", `"contributes": {"bot": {"menu": [{"id": "a", "text": ` + nothing + `}]}}`, "manifest_invalid /contributes/bot/menu/0/text"},
+		{"a channel", `"contributes": {"notify": {"channels": [{"id": "a", "title": ` + nothing + `, "address": "email"}]}}`, "manifest_invalid /contributes/notify/channels/0/title"},
+		{"a name of a filler that is a letter", `"name": {"en": "\u3164"}`, "manifest_invalid /name"},
 		{"a name of an emoji", `"name": {"en": "🎁"}`, ""},
 	})
 }

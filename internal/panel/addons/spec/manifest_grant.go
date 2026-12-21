@@ -56,8 +56,8 @@ func namespaceOf(ref string) string {
 func (c *manifestCheck) publisher() *InstallError {
 	ns, official := c.asked.Namespace, c.env.Tier == TierOfficial
 	switch {
-	case c.m.Publisher == nil && c.env.Tier != TierLocal:
-		return &InstallError{Code: manifest.CodeSignature, Reason: "only an addon the admin uploads goes unsigned"}
+	case c.m.Publisher == nil && (c.env.Tier != TierLocal || ns != localNamespace):
+		return &InstallError{Code: manifest.CodeSignature, Reason: "only local/<name>, which the admin uploads, goes unsigned"}
 	case slices.Contains(closedNamespaces, ns), ns == officialNamespace && !official, ns == localNamespace && c.m.Publisher != nil:
 		return &InstallError{Code: CodeNSReserved, Value: ns, Reason: "the namespace is not for an addon that comes this way"}
 	case ns != officialNamespace && official:

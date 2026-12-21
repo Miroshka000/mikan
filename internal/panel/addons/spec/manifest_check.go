@@ -96,9 +96,9 @@ func invalid(pointer, format string, args ...any) *InstallError {
 //  4. phases, which refuse nothing: what this panel opens later goes to Grant.Inactive;
 //  5. what the open rest needs of the host, 409 host_outdated.
 //
-// It asks nothing of the network and does not change m, so one parsed manifest may be checked
-// by many requests at once. The registry of the image is judged by its name; whoever has the
-// image pulled looks the name up right before.
+// The signature is the caller's to verify, before. The check asks nothing of the network and does
+// not change m, so one parsed manifest may be checked by many requests at once. It judges the
+// registry of the image by its name: whoever has the image pulled looks the name up right before.
 func CheckManifest(m *manifest.Manifest, env CheckEnv) (Checked, *InstallError) {
 	c := &manifestCheck{m: m, env: env, devMode: inDevMode(env.Tier, env.DevMode, m.Runtime.Type), texts: TextsOf(m)}
 	c.asked.Namespace = namespaceOf(m.Ref)
@@ -159,37 +159,56 @@ func (c *manifestCheck) panelFeatures() *InstallError {
 	return nil
 }
 
-// words wants every text the schema requires, and the why of contacts, to show something: what
-// hides is gone from the texts by now, so a name of invisible characters is none.
+// words wants every text the schema requires to show something: a name of invisible characters
+// is none.
 func (c *manifestCheck) words() *InstallError {
-	texts := map[string]manifest.Text{"/name": c.texts.Name, "/description": c.texts.Description}
-	if c.m.Contacts.Why != nil {
-		texts["/contacts/why"] = c.texts.Contacts
-	}
-	for i, p := range c.m.Permissions {
-		if p.Why != nil {
-			texts[fmt.Sprintf("/permissions/%d/why", i)] = c.texts.Why[p.Scope]
-		}
-	}
-	for name, s := range c.texts.Secrets {
-		texts["/secrets/"+name+"/title"] = s.Title
-	}
-	if ui := c.m.Contributes.UI; ui != nil {
-		for i, p := range ui.Pages {
-			texts[fmt.Sprintf("/contributes/ui/pages/%d/title", i)] = c.texts.Pages[p.ID]
-		}
-	}
-	for at, f := range c.m.Settings.All() {
-		if f.Title != nil {
-			texts[at+"/title"] = CleanText(f.Title, titleMax)
-		}
-	}
+	texts := requiredTexts(c.m)
 	for _, at := range slices.Sorted(maps.Keys(texts)) {
 		if !shown(texts[at]) {
 			return invalid(at, "the text shows nothing in ru or en")
 		}
 	}
 	return nil
+}
+
+// requiredTexts are the texts of a manifest with ru or en by the schema, those of a later phase
+// too, by their JSON pointers.
+func requiredTexts(m *manifest.Manifest) map[string]manifest.Text {
+	texts := map[string]manifest.Text{"/name": m.Name, "/description": m.Description}
+	add := func(t manifest.Text, at string, args ...any) {
+		if t != nil { // left out, where the schema lets it be
+			texts[fmt.Sprintf(at, args...)] = t
+		}
+	}
+	add(m.Contacts.Why, "/contacts/why")
+	for i, p := range m.Permissions {
+		add(p.Why, "/permissions/%d/why", i)
+	}
+	for name, s := range m.Secrets {
+		add(s.Title, "/secrets/%s/title", name)
+	}
+	for at, f := range m.Settings.All() {
+		add(f.Title, "%s/title", at)
+	}
+	if bot := m.Contributes.Bot; bot != nil {
+		for i, command := range bot.Commands {
+			add(command.Description, "/contributes/bot/commands/%d/description", i)
+		}
+		for i, item := range bot.Menu {
+			add(item.Text, "/contributes/bot/menu/%d/text", i)
+		}
+	}
+	if ui := m.Contributes.UI; ui != nil {
+		for i, page := range ui.Pages {
+			add(page.Title, "/contributes/ui/pages/%d/title", i)
+		}
+	}
+	if notify := m.Contributes.Notify; notify != nil {
+		for i, channel := range notify.Channels {
+			add(channel.Title, "/contributes/notify/channels/%d/title", i)
+		}
+	}
+	return texts
 }
 
 // asksScope says whether the grant has a permission of the scope.

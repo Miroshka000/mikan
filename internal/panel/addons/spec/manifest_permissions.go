@@ -32,7 +32,7 @@ func (c *manifestCheck) permissions() *InstallError {
 			return e
 		}
 		danger := permissionDanger(scope, objectsOf(scope, asked), asked.Fields, c.env.Tier, c.devMode)
-		if danger >= DangerSens && !shown(c.texts.Why[p.Scope]) {
+		if danger >= DangerSens && !shown(p.Why) {
 			return invalid(at+"/why", "%s is %s here, so say in ru or en why the addon needs it", p.Scope, danger)
 		}
 		c.asked.Permissions = append(c.asked.Permissions, asked)

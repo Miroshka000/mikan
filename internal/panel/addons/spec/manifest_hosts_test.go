@@ -85,7 +85,7 @@ func TestCheckManifestSecrets(t *testing.T) {
 		{"the base of a mask", `"egress": [{"host": "*.acme.dev"}], "secrets": {"key": {"title": {"en": "Key"}, "hosts": ["acme.dev"]` + inQuery + `}}`, host},
 	})
 	env := installs["community"].env()
-	env.PanelHosts = []string{"panel.example.com", "api.acme.dev"}
+	env.PanelHosts = []string{"203.0.113.7", "panel.example.com", "API.acme.dev."}
 	if _, e := CheckManifest(manifestWith(t, installs["community"], to(`"api.acme.dev"`)), env); verdict(e) != host {
 		t.Errorf("a secret to the panel's own name: %v", e)
 	}

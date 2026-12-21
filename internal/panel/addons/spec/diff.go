@@ -85,12 +85,13 @@ func (e DiffEntry) String() string {
 
 // Diff compares the grant a version asks with the one the version before asked, on every axis
 // of §4.8: scope, selector, field, limit, contacts window, host, a settings field that adds a
-// host and where that opens, link host, secret with its inject, hosts and delivery, contribution, runtime,
-// publisher, and a payment adapter's api_hosts and checkout_hosts. A contribution compares by
-// its path; what within a path opens data or a way out is an axis of its own where the grant
-// carries it: the hosts of bot.links, and a payment adapter's hosts and capabilities, which
-// give it the buyer's Telegram ID or e-mail. Limits compare with the tier's defaults
-// (WithDefaults). An inactive contribution or scope is none: opening its phase adds it (§3.4).
+// host and where the host opens, link host, secret with its inject, hosts and delivery,
+// contribution, runtime, publisher, and a payment adapter's api_hosts and checkout_hosts. A
+// contribution compares by its path; what within a path opens data or a way out is an axis of its
+// own where the grant carries it: the hosts of bot.links, and a payment adapter's hosts and
+// capabilities, which give it the buyer's Telegram ID or e-mail. Limits compare with the tier's
+// defaults (WithDefaults). An inactive contribution or scope is none: opening its phase adds it
+// (§3.4).
 //
 // Both grants are as the manifests ask them: the admin's choices (a denied optional scope, a
 // lower number, a narrower selector, the segment, lists, ranges and the contacts window) carry
