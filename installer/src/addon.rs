@@ -72,8 +72,8 @@ const NETWORK: &str = "mikan-addons";
 
 /// The panel's side of the exchange, opened without following a link; None while the
 /// panel has not made it.
-fn panel_dir(create: bool) -> Result<Option<Dir>> {
-    Dir::open(Path::new(crate::DIR), PANEL_DIR, create)
+fn panel_dir() -> Result<Option<Dir>> {
+    Dir::open(Path::new(crate::DIR), PANEL_DIR, false)
 }
 
 /// An addon this host runs. `token` is what the panel calls the addon with; `panel_token`
@@ -190,23 +190,19 @@ fn load_from(root_state: &Path) -> Result<State> {
     Ok(s)
 }
 
-/// Writes the state in both copies (write_state). The keys of addons v3 are written only where
-/// the switch of v3 is on: a server it was turned off on, or one that restored the state of
-/// another, tells the panel of no addon and no feature it does not have.
+/// Writes the state of this server (save_in).
 fn save_state(s: &mut State) -> Result<()> {
     save_in(Path::new(crate::DIR), s)
 }
 
+/// The one place that writes the state, of every protocol: root's copy below root first, then the
+/// panel's, which holds the tokens it calls adapters with. The keys of addons v3 are written
+/// only where their switch is on: a server it was turned off on, or one that restored the
+/// state of another, tells the panel of no addon and no feature it does not have.
 fn save_in(root: &Path, s: &mut State) -> Result<()> {
     if s.v3 != v3::state::FileKeys::default() && !v3::enabled(&Config::load(root)?) {
         s.v3 = v3::state::FileKeys::default();
     }
-    write_state(root, s)
-}
-
-/// root's copy first, then the panel's, which holds the tokens it calls adapters with. Nothing
-/// else writes either copy.
-fn write_state(root: &Path, s: &mut State) -> Result<()> {
     s.host_version = crate::version().to_owned();
     let data = serde_json::to_string_pretty(s)?;
     panelfs::write_root(&root.join(ROOT_STATE), data.as_bytes())?;
@@ -412,7 +408,7 @@ pub fn apply_here(say: &mut dyn FnMut(&str)) -> Result<()> {
 /// Does what the panel asked for and tells it how each request went.
 pub fn apply(panel: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
     let _lock = lock::acquire(Wait::Block, say)?;
-    let Some(dir) = panel_dir(false)? else { return Ok(()) };
+    let Some(dir) = panel_dir()? else { return Ok(()) };
     let queue = match queue_dir() {
         Ok(q) => q,
         Err(e) => {
@@ -493,7 +489,7 @@ pub fn touch(say: &mut dyn FnMut(&str)) {
     let run = || -> Result<()> {
         let _lock = lock::acquire(Wait::Block, &mut |_| {})?;
         let mut state = load_state()?;
-        if state.host_version == crate::version() && panel_dir(false)?.is_some_and(|d| d.exists("state.json")) {
+        if state.host_version == crate::version() && panel_dir()?.is_some_and(|d| d.exists("state.json")) {
             return Ok(());
         }
         save_state(&mut state)

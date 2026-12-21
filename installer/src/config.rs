@@ -1,8 +1,9 @@
 //! The server's settings. The plain ones are in /opt/mikan/config.json; the secret ones
-//! (the database's password and address, a node's join key) are files of their own in
-//! /opt/mikan/secrets (0700), each readable by the container user that needs it (0400),
-//! which compose mounts as /run/secrets/<name>. Nothing secret is in an environment variable
-//! of a container: `docker inspect` and /proc/<pid>/environ show the files' paths only.
+//! (the database's password and address, the master key of the addons' secrets, a node's join
+//! key) are files of their own in /opt/mikan/secrets (0700), each readable by the container
+//! user that needs it (0400), which compose mounts as /run/secrets/<name>. Nothing secret is in
+//! an environment variable of a container: `docker inspect` and /proc/<pid>/environ show the
+//! files' paths only.
 //!
 //! Servers set up before kept everything in /opt/mikan/.env. While it is there it is what
 //! the server runs on (an update's rollback to an older mikan puts it back), and `mikan

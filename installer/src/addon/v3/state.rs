@@ -22,7 +22,7 @@ use super::sound::{one_line, sound_v3};
 use super::{Net, enabled};
 use crate::addon::r#gen::{EXTERNAL_ADDR, StateInstall, StateV3};
 use crate::addon::validate::valid_id;
-use crate::addon::{ROOT_STATE, load_from, write_state};
+use crate::addon::{ROOT_STATE, load_from, save_in};
 use crate::config::{ADDONS_V3, Config};
 
 /// The keys of v3 in state.json, each as the file has it: one that does not read, or an entry of a
@@ -58,7 +58,7 @@ pub struct HostState {
 }
 
 /// The state of the server at root (DIR) for the bridge net. An entry that is not sound there is
-/// said on stderr and kept out of installs.
+/// said on stderr and kept out of installs: its addon has none until it is started anew.
 pub fn load(root: &Path, net: &Net) -> Result<HostState> {
     let file = load_from(&root.join(ROOT_STATE))?.v3;
     let mut host = HostState {
@@ -93,7 +93,7 @@ pub fn save(host: &mut HostState) -> Result<()> {
     host.floor.save(&host.root)?;
     let mut file = load_from(&host.root.join(ROOT_STATE))?;
     file.v3 = host.file_keys()?;
-    write_state(&host.root, &mut file)
+    save_in(&host.root, &mut file)
 }
 
 impl HostState {

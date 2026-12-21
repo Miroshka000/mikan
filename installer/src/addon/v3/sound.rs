@@ -39,7 +39,7 @@ pub fn sound_v3(net: &Net, iid: &str, entry: &StateInstall) -> Result<(), Fault>
         sound_outcome(last)?;
     }
     if entry.addr.is_empty() {
-        return hold(is_refusal(entry), "it has no address, which only a refused one lacks, with nothing but the refusal");
+        return hold(is_refusal(entry), "only a refused installation has no address, and nothing but the refusal with it");
     }
     sound_build(entry)?;
     match entry.runtime {
@@ -259,7 +259,7 @@ mod tests {
     fn an_id_goes_into_paths_and_names() {
         let entry = examples().remove("telegram").unwrap();
         for iid in ["", "-a", "A", "../x", "a/b", "a\nb", &"a".repeat(33)] {
-            assert!(fault(iid, &entry).contains("id"), "{iid:?}");
+            assert_eq!(fault(iid, &entry), "this is no addon's id", "{iid:?}");
         }
     }
 
