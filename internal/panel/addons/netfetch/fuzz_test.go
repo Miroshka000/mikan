@@ -1,16 +1,23 @@
 package netfetch
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math/rand/v2"
+	"net/http"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/egress"
 )
@@ -198,4 +205,138 @@ func FuzzRedact(f *testing.F) {
 			}
 		}
 	})
+}
+
+// FuzzInject: whatever the addon writes around it and whatever the value is, the request on the
+// wire is one, to the host it was allowed for, with the value in its place alone and the rest as
+// the addon wrote it; and a host that gives all of it back does not give the value away.
+func FuzzInject(f *testing.F) {
+	for form := range uint8(8) {
+		f.Add(form, token, "/bot/send%2Fall", "a=1&key=x&b=%20", `{"a":{"n":1.5},"k":[]}`)
+		f.Add(form, "a/../b?c&d=e#f%2F+\"\\", "/bot//..//x", "key&key=2;c=%zz&%6bey=3", "key=1&&a=b c&%6bey")
+		f.Add(form, "ключ \U0001F511 \u2028<&>", "/bot/%d0%", "?&=", " \t{ \"a\" :{ } } ")
+	}
+	secretHost := []string{apiHost}
+	open := way{hosts: map[string]uint16{apiHost: 443}}
+	f.Fuzz(func(t *testing.T, form uint8, value, path, query, body string) {
+		if !utf8.ValidString(value) || utf8.RuneCountInString(value) < egress.SecretValueMinWithHosts || len(value) > 512 || len(path)+len(query)+len(body) > 4096 {
+			t.Skip()
+		}
+		s := Secret{Value: value, Hosts: secretHost}
+		r := Request{Method: "POST", URL: "https://" + apiHost + path + "?" + query, Body: body, Secrets: []string{"s"}, Headers: map[string]string{"X-Mine": "1"}}
+		switch form % 8 {
+		case 0:
+			s.Inject = &manifest.Inject{Header: "X-Key", Format: "Key {}"}
+		case 1:
+			s.Inject = &manifest.Inject{Query: "key"}
+		case 2:
+			s.Inject = &manifest.Inject{Body: "/a/key"}
+		case 3:
+			s.Inject = &manifest.Inject{Basic: &manifest.Basic{User: constant("me")}}
+		case 4:
+			s.Inject = &manifest.Inject{Path: "/bot{}/"}
+		case 5:
+			s.Inject = &manifest.Inject{Form: "key"}
+		case 6:
+			s.Inject, s.Value, r.URL = &manifest.Inject{URL: true}, "https://"+apiHost+"/hook/"+url.PathEscape(value), "?"+query
+		case 7:
+			s.Inject = &manifest.Inject{SigV4: &manifest.SigV4{Service: []string{"s3", "sqs"}[len(body)%2], Region: constant("eu"), KeyID: constant("AK")}}
+		}
+		call, err := Prepare(t.Context(), &r, open, vault{"s": s}, signedAt)
+		if err != nil {
+			return // refused, and nothing goes out
+		}
+		var wire bytes.Buffer
+		if err := new(Client).request(t.Context(), call).Write(&wire); err != nil {
+			t.Fatalf("net/http does not send it: %v", err)
+		}
+		raw := bytes.Clone(wire.Bytes())
+		from := bufio.NewReader(&wire)
+		got, err := http.ReadRequest(from)
+		if err != nil {
+			t.Fatalf("no request on the wire: %v: %q", err, raw)
+		}
+		sent, err := io.ReadAll(got.Body)
+		if err != nil || from.Buffered() > 0 || got.Host != apiHost || got.Method != "POST" {
+			t.Fatalf("not one request to the host: %v: %q", err, raw)
+		}
+		checkInjected(t, form%8, value, &r, got, sent)
+		for name, echo := range map[string][]byte{
+			"as it came":     raw,
+			"in base64":      []byte(base64.StdEncoding.EncodeToString(raw)),
+			"in hex":         []byte(hex.EncodeToString(raw)),
+			"in JSON":        []byte(`{"echo":` + jsonText(string(raw)) + `}`),
+			"in an address":  []byte("/?next=" + url.QueryEscape(string(raw))),
+			"the value only": []byte(value),
+		} {
+			if cut := call.hidden.body(echo); leaks(cut, value) {
+				t.Fatalf("form %d, given back %s: %q", form%8, name, cut)
+			}
+		}
+	})
+}
+
+// checkInjected compares what the host reads with what the addon asked for and the value in its
+// place.
+func checkInjected(t *testing.T, form uint8, value string, asked *Request, got *http.Request, body []byte) {
+	t.Helper()
+	address, err := url.Parse(asked.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantQuery, wantPath, wantBody := address.Query(), address.EscapedPath(), asked.Body
+	allowed := []string{"Accept-Encoding", "Content-Length", "User-Agent", "X-Mine"}
+	switch form {
+	case 0:
+		allowed = append(allowed, "X-Key")
+		if key := got.Header.Get("X-Key"); key != strings.TrimRight("Key "+value, " \t") {
+			t.Fatalf("the header has %q for %q", key, value)
+		}
+	case 1:
+		wantQuery["key"] = []string{value}
+	case 2:
+		var was, is map[string]any
+		if json.Unmarshal([]byte(asked.Body), &was) != nil || json.Unmarshal(body, &is) != nil {
+			t.Fatalf("%q was no JSON, or %q is none", asked.Body, body)
+		}
+		was["a"].(map[string]any)["key"] = value
+		if !reflect.DeepEqual(was, is) {
+			t.Fatalf("%q became %q", asked.Body, body)
+		}
+		wantBody = string(body)
+	case 3:
+		allowed = append(allowed, "Authorization")
+		if user, pass, ok := got.BasicAuth(); !ok || user != "me" || pass != value {
+			t.Fatalf("signed in as %q with %q for %q", user, pass, value)
+		}
+	case 4:
+		rest, ok := strings.CutPrefix(got.URL.EscapedPath(), "/bot")
+		segment, rest, _ := strings.Cut(rest, "/")
+		read, err := url.PathUnescape(segment)
+		if !ok || err != nil || read != value || strings.Contains(segment, "..") || "/bot/"+rest != wantPath {
+			t.Fatalf("%q became %q for %q", wantPath, got.URL.EscapedPath(), value)
+		}
+		wantPath = got.URL.EscapedPath()
+	case 5:
+		allowed = append(allowed, "Content-Type")
+		was, _ := url.ParseQuery(asked.Body)
+		was["key"] = []string{value}
+		if is, _ := url.ParseQuery(string(body)); !reflect.DeepEqual(was, is) {
+			t.Fatalf("%q became %q", asked.Body, body)
+		}
+		wantBody = string(body)
+	case 6:
+		wantPath = "/hook/" + url.PathEscape(value)
+	case 7:
+		allowed = append(allowed, "Authorization", "X-Amz-Date", "X-Amz-Content-Sha256")
+		wantPath, wantQuery = got.URL.EscapedPath(), got.URL.Query()
+	}
+	if string(body) != wantBody || got.URL.EscapedPath() != wantPath && wantPath != "" || !reflect.DeepEqual(got.URL.Query(), wantQuery) {
+		t.Fatalf("form %d: %q %q\nbecame %q %q", form, asked.URL, asked.Body, got.URL, body)
+	}
+	for name := range got.Header {
+		if !slices.Contains(allowed, name) {
+			t.Fatalf("a header nobody set: %s: %q", name, got.Header[name])
+		}
+	}
 }
