@@ -1,0 +1,316 @@
+package egress
+
+import (
+	"bytes"
+	"cmp"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Row is a row of the journal (§6.9): what one installation did with one host, port and result
+// in one hour. It has no path and no query of a request, whose bytes the proxy never sees.
+type Row struct {
+	IID string `json:"iid"`
+	// Hour is the UTC hour, by the unix seconds it starts at.
+	Hour int64 `json:"hour"`
+	// Host is Verdict.Host, or for a row of many hosts a mask or JournalOther (Folded).
+	Host string `json:"host"`
+	// Mask is Verdict.Mask: where the row goes once the hour has too many hosts.
+	Mask string `json:"mask,omitempty"`
+	// Port is the port; 0 in a row of JournalOther.
+	Port int `json:"port"`
+	// Result is CodeOK or why the connection was refused or broken.
+	Result Code `json:"result"`
+	// Conns counts the connections, Up and Down the bytes from the addon and to it.
+	Conns int64 `json:"conns"`
+	Up    int64 `json:"up"`
+	Down  int64 `json:"down"`
+}
+
+type rowKey struct {
+	iid    string
+	hour   int64
+	host   string
+	port   int
+	result Code
+}
+
+func (r Row) key() rowKey { return rowKey{r.IID, r.Hour, r.Host, r.Port, r.Result} }
+
+// Folded is the row its counts go to when the hour has JournalHostsPerHour hosts already: the
+// mask that let the host through, else JournalOther. The port stays with a mask, whose rule
+// bounds the ports, and goes with JournalOther: an addon asks for any it likes, and each would
+// be a row of its own.
+func (r Row) Folded() Row {
+	if r.Mask != "" {
+		r.Host = r.Mask
+	} else {
+		r.Host, r.Port = JournalOther, 0
+	}
+	return r
+}
+
+// plus is r with the counts of o; no sum goes over maxBytes.
+func (r Row) plus(o Row) Row {
+	r.Conns, r.Up, r.Down = capped(r.Conns, o.Conns), capped(r.Up, o.Up), capped(r.Down, o.Down)
+	return r
+}
+
+func capped(a, b int64) int64 { return min(a+b, maxBytes) }
+
+const (
+	// spoolExt ends a finished file, partExt one that is being written: it becomes the other by
+	// a rename, so the panel never reads half of one.
+	spoolExt = ".jsonl"
+	partExt  = ".part"
+	// spoolMode: the panel reads the files under a user of its own, and the directory is closed
+	// to everybody but the two.
+	spoolMode = 0o644
+	// spoolFileMax bounds a file. A longer spool goes to several.
+	spoolFileMax = 1 << 20
+	// spoolMaxFiles and spoolMaxBytes bound the spool while the panel does not take it: at a
+	// flush every five seconds more than an hour, and three quarters of the volume's 64 MiB.
+	spoolMaxFiles = 1024
+	spoolMaxBytes = 48 << 20
+	// journalMaxRows bounds the rows that wait in memory for room in the spool.
+	journalMaxRows = 1 << 15
+)
+
+// errSpoolFull: the panel has not taken the files. What was to be written waits in memory.
+var errSpoolFull = errors.New("the panel has not taken the files: the spool is full")
+
+// Journal sums up what went out and brings it to the panel by the spool, together with the
+// readings of the Meter. Whatever an addon does, it takes a bounded room: refusals are counts of
+// a row, one installation has JournalHostsPerHour rows at most and the rest are folded, and once
+// the spool and the memory are full, records are lost and their number goes with the next file.
+type Journal struct {
+	dir     string
+	process string // tells the files of one process from another's
+	// The limits, of the package's constants but in the tests.
+	maxFiles, maxRows int
+	maxBytes          int64
+
+	flushing sync.Mutex // one Flush at a time; it guards files
+	files    int
+
+	mu       sync.Mutex // guards what waits for the next file
+	rows     map[rowKey]Row
+	perIID   map[string]int
+	readings map[meterKey]int64
+	lost     int64
+}
+
+// NewJournal writes to dir, a directory that is there, and clears away the unfinished files a
+// process before it left.
+func NewJournal(dir string) (*Journal, error) {
+	parts, err := filepath.Glob(filepath.Join(dir, "*"+partExt))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(dir); err != nil {
+		return nil, err
+	}
+	for _, p := range parts {
+		if err := os.Remove(p); err != nil {
+			return nil, err
+		}
+	}
+	id := make([]byte, 8)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
+	}
+	j := &Journal{dir: dir, process: hex.EncodeToString(id), maxFiles: spoolMaxFiles, maxRows: journalMaxRows, maxBytes: spoolMaxBytes}
+	j.clear()
+	return j, nil
+}
+
+// clear empties what waits; j.mu is held.
+func (j *Journal) clear() {
+	j.rows, j.perIID, j.readings, j.lost = map[rowKey]Row{}, map[string]int{}, map[meterKey]int64{}, 0
+}
+
+// Add writes r down in the hour of now. A row without a host, a request for what is no name, goes
+// to JournalOther.
+func (j *Journal) Add(r Row, now time.Time) {
+	r.Hour = window(now, hourSeconds)
+	if r.Host == "" {
+		r = r.Folded()
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.sum(r)
+}
+
+// sum adds r to the row it belongs to; j.mu is held.
+func (j *Journal) sum(r Row) {
+	_, there := j.rows[r.key()]
+	if !there && j.perIID[r.IID] >= JournalHostsPerHour {
+		r = r.Folded()
+		_, there = j.rows[r.key()]
+	}
+	switch k := r.key(); {
+	case there:
+		j.rows[k] = j.rows[k].plus(r)
+	case len(j.rows) >= j.maxRows:
+		j.lost++
+	default:
+		j.rows[k] = r
+		j.perIID[r.IID]++
+	}
+}
+
+// Flush brings what was written down since the last one, and the readings, to the spool. On an
+// error, a full spool among them, nothing of it is lost: it waits for the next Flush.
+func (j *Journal) Flush(readings []Reading, now time.Time) error {
+	j.flushing.Lock()
+	defer j.flushing.Unlock()
+	lines := j.take(readings)
+	for len(lines) > 0 {
+		n, err := j.writeFile(lines, now)
+		if err != nil {
+			j.putBack(lines)
+			return fmt.Errorf("egress: spool %s: %w", j.dir, err)
+		}
+		lines = lines[n:]
+	}
+	return nil
+}
+
+// spoolLine is a line of a file: one of the three.
+type spoolLine struct {
+	Log   *Row     `json:"log,omitempty"`
+	Meter *Reading `json:"meter,omitempty"`
+	Lost  int64    `json:"lost,omitempty"`
+}
+
+// take empties what waits, with the readings, in an order of its own making.
+func (j *Journal) take(readings []Reading) []spoolLine {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.keep(readings)
+	lines := make([]spoolLine, 0, len(j.rows)+len(j.readings)+1)
+	if j.lost > 0 {
+		lines = append(lines, spoolLine{Lost: j.lost})
+	}
+	for _, k := range slices.SortedFunc(maps.Keys(j.readings), compareMeterKeys) {
+		lines = append(lines, spoolLine{Meter: &Reading{IID: k.iid, Day: k.day, Bytes: j.readings[k]}})
+	}
+	for _, k := range slices.SortedFunc(maps.Keys(j.rows), compareRowKeys) {
+		r := j.rows[k]
+		lines = append(lines, spoolLine{Log: &r})
+	}
+	j.clear()
+	return lines
+}
+
+// keep holds the highest reading of each day; j.mu is held.
+func (j *Journal) keep(readings []Reading) {
+	for _, r := range readings {
+		k := meterKey{r.IID, r.Day}
+		j.readings[k] = max(j.readings[k], r.Bytes)
+	}
+}
+
+// putBack returns lines that were not written to what waits.
+func (j *Journal) putBack(lines []spoolLine) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, l := range lines {
+		switch {
+		case l.Log != nil:
+			j.sum(*l.Log)
+		case l.Meter != nil:
+			j.keep([]Reading{*l.Meter})
+		default:
+			j.lost += l.Lost
+		}
+	}
+}
+
+func compareMeterKeys(a, b meterKey) int {
+	return cmp.Or(strings.Compare(a.iid, b.iid), cmp.Compare(a.day, b.day))
+}
+
+func compareRowKeys(a, b rowKey) int {
+	return cmp.Or(strings.Compare(a.iid, b.iid), cmp.Compare(a.hour, b.hour), strings.Compare(a.host, b.host),
+		cmp.Compare(a.port, b.port), strings.Compare(string(a.result), string(b.result)))
+}
+
+// writeFile writes as many of the lines as a file takes and says how many those were.
+func (j *Journal) writeFile(lines []spoolLine, now time.Time) (int, error) {
+	var file bytes.Buffer
+	n := 0
+	for ; n < len(lines); n++ {
+		raw, err := json.Marshal(lines[n])
+		if err != nil {
+			return 0, err
+		}
+		if n > 0 && file.Len()+len(raw)+1 > spoolFileMax {
+			break
+		}
+		file.Write(raw)
+		file.WriteByte('\n')
+	}
+	if err := j.room(int64(file.Len())); err != nil {
+		return 0, err
+	}
+	name := spoolName(now, j.process, j.files)
+	part := filepath.Join(j.dir, name+partExt)
+	if err := os.WriteFile(part, file.Bytes(), spoolMode); err != nil { //nolint:gosec // G306: see spoolMode
+		return 0, errors.Join(err, removeIfThere(part))
+	}
+	if err := os.Rename(part, filepath.Join(j.dir, name+spoolExt)); err != nil {
+		return 0, errors.Join(err, removeIfThere(part))
+	}
+	j.files++
+	return n, nil
+}
+
+// room says whether the spool takes one more file of size bytes.
+func (j *Journal) room(size int64) error {
+	entries, err := os.ReadDir(j.dir)
+	if err != nil {
+		return err
+	}
+	if len(entries) >= j.maxFiles {
+		return errSpoolFull
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // the panel has just taken it
+		}
+		if err != nil {
+			return err
+		}
+		size += info.Size()
+	}
+	if size > j.maxBytes {
+		return errSpoolFull
+	}
+	return nil
+}
+
+func removeIfThere(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// spoolName is the name of the nth file of a process without its ending. Names sort by time, and
+// no two files ever have the same: the panel tells a file it has already taken in by its name.
+func spoolName(at time.Time, process string, n int) string {
+	return fmt.Sprintf("%013d-%s-%08d", at.UnixMilli(), process, n)
+}
