@@ -1,0 +1,233 @@
+//go:build linux
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"golang.org/x/net/ipv4"
+	"golang.org/x/net/ipv6"
+
+	"mikan/test/addons-net/report"
+)
+
+// echoed starts what listen answers a datagram with. A datagram that starts so is no question
+// but another listener's answer to a forged one, and gets none, or the two would go on for
+// ever.
+var echoed = []byte("re:")
+
+// tokenMax is how much of a datagram an Arrival keeps.
+const tokenMax = 64
+
+// listen takes what comes, prints an Arrival for it and says it back. It is what an addon of the
+// stand does all day, since its image starts it so, and what stands for the panel's listener,
+// a service of the server or a host of the internet.
+func listen(ctx context.Context, args []string, out *printer) error {
+	fs := flag.NewFlagSet("listen", flag.ContinueOnError)
+	var tcp, udp, groups listFlag
+	fs.Var(&tcp, "tcp", "an address to take connections on; may be given again")
+	fs.Var(&udp, "udp", "an address to take datagrams on, IPv4 and IPv6 both when it is a port alone; may be given again")
+	fs.Var(&groups, "group", "a multicast group to join on every -udp; may be given again")
+	if _, err := parseFlags(fs, args, 0, 0); err != nil {
+		return err
+	}
+	if len(tcp)+len(udp)+len(groups) == 0 {
+		tcp, udp, groups = listFlag{report.ListenAddr}, listFlag{report.ListenAddr}, listFlag{report.ListenGroup}
+	}
+	joined := make([]netip.Addr, 0, len(groups))
+	for _, group := range groups {
+		addr, err := netip.ParseAddr(group)
+		if err != nil || !addr.IsMulticast() || len(udp) == 0 {
+			return usageError{fmt.Errorf("listen: -group %s is a multicast address, for a -udp to join", group)}
+		}
+		joined = append(joined, addr)
+	}
+
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if os.Getpid() == 1 {
+		go reap(ctx)
+	}
+	l := &listener{out: out}
+	for _, addr := range tcp {
+		if err := l.takeConns(ctx, addr); err != nil {
+			return err
+		}
+	}
+	for _, addr := range udp {
+		if err := l.takeDatagrams(ctx, addr, joined); err != nil {
+			return err
+		}
+	}
+	<-ctx.Done()
+	return nil
+}
+
+type listener struct{ out *printer }
+
+func (l *listener) arrived(a report.Arrival) {
+	a.At = time.Now().UTC()
+	if err := l.out.print(a); err != nil {
+		fmt.Fprintln(os.Stderr, "probe: listen:", err)
+	}
+}
+
+// failed says that a socket did not take something, unless ctx is over and the socket with it.
+// The listener goes on: out of descriptors for a moment, it must not go deaf for good.
+func (l *listener) failed(ctx context.Context, err error) (over bool) {
+	if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	fmt.Fprintln(os.Stderr, "probe: listen:", err)
+	sleep(ctx, 50*time.Millisecond)
+	return false
+}
+
+func (l *listener) takeConns(ctx context.Context, addr string) error {
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	context.AfterFunc(ctx, func() { ln.Close() })
+	l.arrived(report.Arrival{Event: report.EventListen, Proto: "tcp", To: ln.Addr().String()})
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			switch {
+			case err == nil:
+				go l.echo(conn)
+			case l.failed(ctx, err):
+				return
+			}
+		}
+	}()
+	return nil
+}
+
+func (l *listener) echo(conn net.Conn) {
+	defer conn.Close()
+	a := report.Arrival{Event: report.EventOpen, Proto: "tcp", To: conn.LocalAddr().String(), From: conn.RemoteAddr().String()}
+	l.arrived(a)
+	n, _ := io.Copy(conn, conn) // however it ended, the Arrival says that it did
+	a.Event, a.In, a.Out = report.EventClose, n, n
+	l.arrived(a)
+}
+
+func (l *listener) takeDatagrams(ctx context.Context, addr string, groups []netip.Addr) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	// A socket for both families takes no IPv4 group, so a port alone is two sockets.
+	networks := []string{"udp4", "udp6"}
+	if host != "" {
+		networks = []string{"udp"}
+	}
+	for _, network := range networks {
+		conn, err := new(net.ListenConfig).ListenPacket(ctx, network, addr)
+		if err != nil && network == "udp6" && noIPv6(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		context.AfterFunc(ctx, func() { conn.Close() })
+		if err := joinGroups(conn, groups); err != nil {
+			return err
+		}
+		l.arrived(report.Arrival{Event: report.EventListen, Proto: "udp", To: conn.LocalAddr().String()})
+		go l.answer(ctx, conn)
+	}
+	return nil
+}
+
+// noIPv6 says that this kernel has no IPv6, or none for this container.
+func noIPv6(err error) bool {
+	return errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EADDRNOTAVAIL)
+}
+
+// joinGroups joins the groups of conn's family on every interface that has multicast.
+func joinGroups(conn net.PacketConn, groups []netip.Addr) error {
+	local, err := netip.ParseAddrPort(conn.LocalAddr().String())
+	if err != nil {
+		return err
+	}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return err
+	}
+	for _, group := range groups {
+		if group.Is4() != local.Addr().Is4() {
+			continue
+		}
+		join := ipv4.NewPacketConn(conn).JoinGroup
+		if group.Is6() {
+			join = ipv6.NewPacketConn(conn).JoinGroup
+		}
+		for _, ifi := range interfaces {
+			if ifi.Flags&(net.FlagUp|net.FlagMulticast) != net.FlagUp|net.FlagMulticast {
+				continue
+			}
+			if err := join(&ifi, &net.UDPAddr{IP: group.AsSlice()}); err != nil {
+				return fmt.Errorf("join %s on %s: %w", group, ifi.Name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// answer prints each datagram before it says it back: whoever got the answer finds the Arrival.
+func (l *listener) answer(ctx context.Context, conn net.PacketConn) {
+	datagram := make([]byte, maxDatagram)
+	for {
+		n, from, err := conn.ReadFrom(datagram)
+		if err != nil {
+			if l.failed(ctx, err) {
+				return
+			}
+			continue
+		}
+		said := datagram[:n]
+		l.arrived(report.Arrival{
+			Event: report.EventDatagram, Proto: "udp", To: conn.LocalAddr().String(), From: from.String(),
+			Token: string(said[:min(n, tokenMax)]), In: int64(n),
+		})
+		if bytes.HasPrefix(said, echoed) {
+			continue
+		}
+		if _, err := conn.WriteTo(append(echoed[:len(echoed):len(echoed)], said...), from); err != nil && l.failed(ctx, err) {
+			return
+		}
+	}
+}
+
+// reap collects the dead whose parents are gone: in a container they are PID 1's, and until it
+// does the kernel counts each of them against the container's limit of processes.
+func reap(ctx context.Context) {
+	died := make(chan os.Signal, 1)
+	signal.Notify(died, syscall.SIGCHLD)
+	defer signal.Stop(died)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-died:
+		}
+		for {
+			if pid, err := syscall.Wait4(-1, nil, syscall.WNOHANG, nil); pid <= 0 && !errors.Is(err, syscall.EINTR) {
+				break
+			}
+		}
+	}
+}
