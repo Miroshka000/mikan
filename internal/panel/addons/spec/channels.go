@@ -86,9 +86,9 @@ var (
 // scopeFlows place every scope whose name does not end in :read, which hands the addon data
 // and is no channel. A test holds this table to Scopes, so a new scope waits for its author.
 var scopeFlows = map[string]scopeFlow{
-	// Changes seen outside the panel (§4.2) whose operations answer the addon no object, or
-	// that have no operation yet. An operation of one that answers an object fails
-	// TestAddonAnswersReadByTheirScope (api) until the scope moves to the reads below.
+	// Changes seen outside the panel (§4.2) whose operations answer the addon nothing, or that
+	// have no operation yet. An operation of one that answers data (an object, an image, a
+	// text) fails TestAddonAnswersReadByTheirScope (api) until the scope moves to the reads below.
 	"users:annotate": flowChange, "users.fields:write": flowChange, "users:delete": flowChange,
 	"accounts:act": flowChange, "accounts:link": flowChange, "accounts:identity": flowChange,
 	"billing:invoice": flowChange, "balance:credit": flowChange,

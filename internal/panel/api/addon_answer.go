@@ -69,12 +69,19 @@ func projectable(op *huma.Operation, status int, body []byte) bool {
 	if status < http.StatusOK || status >= http.StatusMultipleChoices || len(bytes.TrimSpace(body)) == 0 {
 		return false
 	}
+	return !answersAsIs(op, status)
+}
+
+// answersAsIs: op documents its answer with status as a body that is not JSON (an image, a
+// file, a text). Such a body has no fields to cut and reaches the addon in full, so the scope
+// of op reads (TestAddonAnswersReadByTheirScope holds spec.ScopeReads to it).
+func answersAsIs(op *huma.Operation, status int) bool {
 	resp, ok := op.Responses[strconv.Itoa(status)]
 	if !ok || resp == nil || len(resp.Content) == 0 {
-		return true
+		return false
 	}
 	_, json := resp.Content["application/json"]
-	return json
+	return !json
 }
 
 func (h *handlers) writeAnswer(ctx huma.Context, body []byte) {
