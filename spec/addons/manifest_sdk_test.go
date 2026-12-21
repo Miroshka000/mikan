@@ -57,8 +57,9 @@ const (
 	bothWays    = 10
 )
 
-// What the schema refuses the package refuses, and what the package takes the schema takes:
-// for the tables of refusals and for manifests a random edit or three away from a valid one.
+// What the schema refuses the package refuses, and what the package takes the schema takes,
+// but for the optional contributions the package does not know and leaves out (§3.4): for the
+// tables of refusals and for manifests a random edit or three away from a valid one.
 func TestManifestPackageAgreesWithSchema(t *testing.T) {
 	s := parseSchema(t, manifestSchemaFile, load(t).ManifestSchema)
 	for _, name := range []string{"schema.json", "rules.json"} {
@@ -76,8 +77,13 @@ func TestManifestPackageAgreesWithSchema(t *testing.T) {
 	counts := map[string]int{}
 	for i := range randomEdits {
 		doc, trail := edits.next(i)
+		m, err := manifest.Parse(encodeDoc(t, doc))
+		if err == nil {
+			for _, key := range m.Contributes.Unsupported {
+				doc = editAt(doc, []string{"contributes", key}, nil, true)
+			}
+		}
 		errs := s.validate(doc, "")
-		_, err := manifest.Parse(encodeDoc(t, doc))
 		counts[fmt.Sprintf("schema %t, package %t", len(errs) == 0, err == nil)]++
 		if err == nil && len(errs) > 0 {
 			t.Fatalf("%s: the package takes what the schema refuses: %q", trail, errs)
