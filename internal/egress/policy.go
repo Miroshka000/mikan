@@ -46,7 +46,7 @@ type Installation struct {
 	Budget Budget `json:"budget"`
 }
 
-// Policy is a Doc that New has checked. It does not change, so many goroutines may ask it; a nil
+// Policy is a Doc that NewPolicy has checked. It does not change, so many goroutines may ask it; a nil
 // one lets nothing out.
 type Policy struct {
 	seq      int64
@@ -59,10 +59,10 @@ type Policy struct {
 // validIID is the host's grammar of ids (§2.2).
 var validIID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
-// New checks doc and makes a Policy of it. subnet is the addons' bridge: every address of an
+// NewPolicy checks doc and makes a Policy of it. subnet is the addons' bridge: every address of an
 // installation lies in it, and no two have the same one, as the address is all the proxy knows
 // a request by.
-func New(doc Doc, subnet netip.Prefix) (*Policy, error) {
+func NewPolicy(doc Doc, subnet netip.Prefix) (*Policy, error) {
 	if doc.Format != PolicyFormat || doc.Seq < 1 {
 		return nil, fmt.Errorf("egress: a policy of format %d with seq %d", doc.Format, doc.Seq)
 	}
@@ -142,7 +142,7 @@ func parse(raw []byte, subnet netip.Prefix) (*Policy, error) {
 			return nil, fmt.Errorf("egress: installation %q has no address", in.IID)
 		}
 	}
-	return New(doc, subnet)
+	return NewPolicy(doc, subnet)
 }
 
 // Write replaces the policy's file, so that the proxy reads the old one or the whole new one. It

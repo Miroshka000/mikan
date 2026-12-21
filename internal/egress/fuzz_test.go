@@ -68,7 +68,7 @@ func FuzzHostMatch(f *testing.F) {
 	f.Fuzz(func(t *testing.T, ruleHost, host string, port uint16, ip []byte) {
 		doc := testDoc
 		doc.Installs = []Installation{{IID: "crm", Addr: "172.30.0.7", Rules: []Rule{{Host: ruleHost, Ports: []int{443, 8443}}}}, {IID: "idle", Addr: "172.30.0.8"}}
-		p, err := New(doc, testSubnet)
+		p, err := NewPolicy(doc, testSubnet)
 		if err != nil {
 			return // no rule of the list, so no policy
 		}

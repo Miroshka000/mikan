@@ -51,6 +51,17 @@ func TestLocalReadsInterfacesAgain(t *testing.T) {
 	})
 }
 
+// The addons' bridge is closed by its subnet, whatever addresses that has: those of the default
+// one are private and closed twice.
+func TestLocalSubnet(t *testing.T) {
+	policy := AddrPolicy(mustPolicy(t, testDoc), NewLocal(Options{Subnet: netip.MustParsePrefix("11.78.0.0/24"), Interfaces: ifaces("11.78.0.1/24")}))
+	for addr, closed := range map[string]bool{"11.78.0.5": true, "::ffff:11.78.0.5": true, "64:ff9b::b4e:5": true, "11.78.1.5": false} {
+		if err := policy(netip.MustParseAddr(addr)); (err != nil) != closed {
+			t.Errorf("%s: %v, want closed=%v", addr, err, closed)
+		}
+	}
+}
+
 // Every form of an interface's address counts, and one of no form at all closes nothing else.
 func TestLocalInterfaceForms(t *testing.T) {
 	l := testLocal(Options{Interfaces: func() ([]net.Addr, error) {
@@ -105,7 +116,7 @@ func (r *resolver) lookup(_ context.Context, name string) ([]netip.Addr, error) 
 func TestLocalResolvesThePanelsNames(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var r resolver
-		r.set("panel.example.net", "198.41.1.1", "2a01:4f8:9::1")
+		r.set("panel.example.net", "198.41.1.1", "2a01:4f8:9::1", "64:ff9b::c629:105") // the last by a DNS64
 		r.set("old.example.net", "198.41.1.2")
 		names := []string{"panel.example.net", "old.example.net", "sub.example.net"}
 		var mu sync.Mutex
@@ -128,7 +139,7 @@ func TestLocalResolvesThePanelsNames(t *testing.T) {
 		done := make(chan struct{})
 		go func() { defer close(done); l.Run(ctx) }()
 		synctest.Wait()
-		closed(map[string]bool{"198.41.1.1": true, "2a01:4f8:9::1": true, "198.41.1.2": true, "64:ff9b::c629:101": true, "198.41.1.3": false})
+		closed(map[string]bool{"198.41.1.1": true, "2a01:4f8:9::1": true, "198.41.1.2": true, "64:ff9b::c629:101": true, "198.41.1.5": true, "198.41.1.3": false})
 
 		r.set("panel.example.net", "198.41.1.3")
 		r.set("old.example.net")

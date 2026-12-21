@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -87,8 +88,12 @@ func TestReadSpoolPassesOverBadLines(t *testing.T) {
 			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
-	big := strings.Repeat(row+"\n", spoolFileMax/len(row)+2)
-	if got, err := ReadSpool(dir, writeSpool(t, dir, 1, big), noon); err != nil || got.Bad != 1 || len(got.Rows) != 1 {
+	// The limit falls between two lines of 128 bytes.
+	big := strings.Repeat(fmt.Sprintf("%-127s\n", `{"lost":1}`), spoolFileMax/128)
+	if got, err := ReadSpool(dir, writeSpool(t, dir, 1, big), noon); err != nil || got.Bad != 0 || got.Lost != spoolFileMax/128 {
+		t.Errorf("a file at the limit: %+v %v", got, err)
+	}
+	if got, err := ReadSpool(dir, writeSpool(t, dir, 1, big+row+"\n"), noon); err != nil || got.Bad != 1 || got.Lost != spoolFileMax/128 || len(got.Rows) != 0 {
 		t.Errorf("a file over the limit: %+v %v", got, err)
 	}
 	if got, err := ReadSpool(dir, writeSpool(t, dir, 1, ""), noon); err != nil || got.Bad != 0 || len(got.Rows) != 0 {

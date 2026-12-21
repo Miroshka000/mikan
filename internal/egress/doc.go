@@ -5,7 +5,7 @@
 //
 // # What may go out
 //
-// The panel builds a Doc of what the host runs, New checks it, and the Policy answers. The panel
+// The panel builds a Doc of what the host runs, NewPolicy checks it, and the Policy answers. The panel
 // keeps it for net/fetch and writes it to a file for the proxy (Policy.Write, Load); the file
 // lies on tmpfs, so after a reboot nothing goes out until the panel has written it again. A
 // request passes in this order, and the first rule it breaks names its Code:

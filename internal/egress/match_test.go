@@ -14,7 +14,7 @@ var testDoc = Doc{
 	Closed: Closed{
 		Panel: []string{"panel.example.net", "Sub.Example.NET.", "old.example.net"},
 		Nodes: []string{"n1.example.net"},
-		Addrs: []string{"203.0.114.7", "2a01:4f8:1:2::7"},
+		Addrs: []string{"203.0.114.7", "2a01:4f8:1:2::7", "::ffff:203.0.114.10", "2002:cb00:720b::1"},
 	},
 	Installs: []Installation{
 		{IID: "crm", Addr: "172.30.0.7", Budget: Budget{Limit: 1 << 28}, Rules: []Rule{
@@ -32,7 +32,7 @@ var testDoc = Doc{
 
 func mustPolicy(t testing.TB, doc Doc) *Policy {
 	t.Helper()
-	p, err := New(doc, testSubnet)
+	p, err := NewPolicy(doc, testSubnet)
 	if err != nil {
 		t.Fatal(err)
 	}

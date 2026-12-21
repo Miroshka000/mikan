@@ -65,6 +65,7 @@ func TestAddrPolicy(t *testing.T) {
 		"172.30.0.1": "the gateway", "172.30.0.7": "a neighbour", "::ffff:172.30.0.7": "a neighbour", "64:ff9b::ac1e:7": "a neighbour",
 		// Nodes and the panel's public address.
 		"203.0.114.7": "a node", "::ffff:203.0.114.7": "a node", "64:ff9b::cb00:7207": "a node", "2002:cb00:7207::1": "a node", "2a01:4f8:1:2::7": "a node",
+		"203.0.114.10": "a node the policy has as a mapped address", "203.0.114.11": "a node the policy has as a 6to4 one",
 		// Telegram.
 		"149.154.167.220": "Telegram", "91.108.56.1": "Telegram", "185.76.151.1": "Telegram", "2001:67c:4e8:f004::9": "Telegram", "2a0a:f280::1": "Telegram",
 		"::ffff:149.154.167.220": "Telegram", "64:ff9b::959a:a7dc": "Telegram", "2002:959a:a7dc::1": "Telegram",

@@ -64,19 +64,16 @@ type Batch struct {
 }
 
 // ReadSpool reads one file of the spool, a name of SpoolFiles. The proxy reads what addons send,
-// so the panel takes nothing on its word: the file is a regular one of the directory and no
-// larger than the journal writes, and a line that is not right in every field is counted and
-// passed over. An error is a file that could not be read, and none of what it holds.
+// so the panel takes nothing on its word: the file is a regular one of the directory, read up to
+// the size the journal writes, and a line that is not right in every field, the one cut at that
+// size among them, is counted and passed over. An error is a file that could not be read, and
+// none of what it holds.
 func ReadSpool(dir, name string, now time.Time) (Batch, error) {
 	raw, err := readSpoolFile(dir, name)
 	if err != nil {
 		return Batch{}, fmt.Errorf("egress: spool %s: %w", dir, err)
 	}
 	b := batcher{rows: map[rowKey]int{}, readings: map[meterKey]int{}}
-	if len(raw) > spoolFileMax {
-		raw = raw[:bytes.LastIndexByte(raw[:spoolFileMax], '\n')+1]
-		b.Bad++
-	}
 	for line := range bytes.Lines(raw) {
 		l, err := parseSpoolLine(bytes.TrimSuffix(line, []byte{'\n'}), now)
 		if err != nil {
@@ -88,8 +85,9 @@ func ReadSpool(dir, name string, now time.Time) (Batch, error) {
 	return b.Batch, nil
 }
 
-// readSpoolFile reads one byte more than a file may have. A link does not lead out of dir, and a
-// pipe is not waited for.
+// readSpoolFile reads what a file may have and one byte more: in a file over the limit that byte
+// is a line cut short, so what is left out does not go unnoticed. A link does not lead out of
+// dir, and a pipe is not waited for.
 func readSpoolFile(dir, name string) ([]byte, error) {
 	if !spoolFile.MatchString(name) {
 		return nil, fmt.Errorf("%q is no file of it", name)
