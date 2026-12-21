@@ -159,14 +159,16 @@ pub struct Config {
 
 impl Config {
     /// The settings of the install in root: .env while it is there, else config.json and the
-    /// secrets. A missing install is an io NotFound (Install::load tells it apart). Every
-    /// value is held to what set() takes: the files may come from an archive.
+    /// secrets; a lasting secret .env does not name comes from its file even so. A missing
+    /// install is an io NotFound (Install::load tells it apart). Every value is held to what
+    /// set() takes: the files may come from an archive.
     pub fn load(root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
         let legacy = root.join(LEGACY);
         match fs::read_to_string(&legacy) {
             Ok(text) => {
-                let read = Self::from_env_text(&root, &text).with_context(|| legacy.display().to_string())?;
+                let mut read = Self::from_env_text(&root, &text).with_context(|| legacy.display().to_string())?;
+                read_lasting(&root.join(SECRETS), &mut read.values)?;
                 return Ok(Self { legacy: true, ..read });
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -330,18 +332,37 @@ fn read_plain(path: &Path) -> Result<BTreeMap<String, String>> {
 /// The secrets' files in dir, those that are there and not empty, into values.
 fn read_secrets(dir: &Path, values: &mut BTreeMap<String, String>) -> Result<()> {
     for s in &SECRET_KEYS {
-        let file = dir.join(s.file);
-        match fs::read_to_string(&file) {
-            Ok(v) if !v.trim().is_empty() => {
-                check(s.key, v.trim()).with_context(|| file.display().to_string())?;
-                values.insert(s.key.to_owned(), v.trim().to_owned());
-            }
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
+        if let Some(value) = read_secret(dir, s)? {
+            values.insert(s.key.to_owned(), value);
         }
     }
     Ok(())
+}
+
+/// The lasting secrets' files in dir into values that do not name them: such a secret taken for
+/// unset, beside a .env from before it, would be made anew over its file.
+fn read_lasting(dir: &Path, values: &mut BTreeMap<String, String>) -> Result<()> {
+    for s in SECRET_KEYS.iter().filter(|s| s.lasting) {
+        if !values.contains_key(s.key)
+            && let Some(value) = read_secret(dir, s)?
+        {
+            values.insert(s.key.to_owned(), value);
+        }
+    }
+    Ok(())
+}
+
+/// What the file of s in dir holds; None when it is not there or empty.
+fn read_secret(dir: &Path, s: &Secret) -> Result<Option<String>> {
+    let file = dir.join(s.file);
+    let text = match fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
+    };
+    let value = text.trim();
+    check(s.key, value).with_context(|| file.display().to_string())?;
+    Ok(Some(value.to_owned()).filter(|value| !value.is_empty()))
 }
 
 /// Whether key=value goes into .env and compose.yaml as written: the key a variable's name,
@@ -543,6 +564,32 @@ mod tests {
         }
         // the other secrets are written as ever
         assert_eq!(fs::read_to_string(d.join(SECRETS).join("database_url")).unwrap(), "");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // A rollback may put back a .env from before the master key: the key in its file is the
+    // server's still, or the next update would make another over it. One .env names wins.
+    #[test]
+    fn a_legacy_env_does_not_hide_the_master_key() {
+        let (d, key) = (tmpdir("master-key-legacy"), master_key());
+        let path = d.join(SECRETS).join("addon_master_key");
+        let mut c = Config::new(&d);
+        c.set(ADDON_MASTER_KEY, &key).unwrap();
+        c.set("MIKAN_POSTGRES_PASSWORD", "from-the-file").unwrap();
+        c.save().unwrap();
+        fs::write(d.join(LEGACY), "MIKAN_POSTGRES_PASSWORD=from-env\n").unwrap();
+        let mut c = Config::load(&d).unwrap();
+        assert!(c.legacy());
+        assert_eq!((c.get(ADDON_MASTER_KEY), c.get("MIKAN_POSTGRES_PASSWORD")), (Some(key.as_str()), Some("from-env")));
+        c.save().unwrap();
+        c.retire_legacy().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), key);
+        let named = "6b".repeat(32);
+        fs::write(d.join(LEGACY), format!("{ADDON_MASTER_KEY}={named}\n")).unwrap();
+        assert_eq!(Config::load(&d).unwrap().get(ADDON_MASTER_KEY), Some(named.as_str()));
+        fs::write(d.join(LEGACY), "PANEL_PORT=2053\n").unwrap();
+        fs::remove_file(&path).unwrap();
+        assert_eq!(Config::load(&d).unwrap().get(ADDON_MASTER_KEY), None, "none to find");
         fs::remove_dir_all(&d).unwrap();
     }
 
