@@ -24,9 +24,9 @@ pub fn parse(text: &str) -> Result<Signature> {
     Ok(Signature::from_bytes(raw))
 }
 
-/// Reads a .sig file next to a document: the signature as parse reads it, and after it
-/// spaces, tabs, CR and LF, which are dropped. str::trim_end would drop more, such as a no-break
-/// space, and take a file the panel refuses.
+/// Reads a .sig file next to a document: the signature as parse reads it, and after it spaces,
+/// tabs, CR and LF, which are dropped. str::trim_end would drop more, such as a no-break space,
+/// and take a file the panel refuses.
 pub fn parse_file(bytes: &[u8]) -> Result<Signature> {
     let text = std::str::from_utf8(bytes).context("the signature is not text")?;
     parse(text.trim_end_matches(SIG_FILE_END))

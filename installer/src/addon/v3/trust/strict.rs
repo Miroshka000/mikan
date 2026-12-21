@@ -56,8 +56,8 @@ fn check_bytes(doc: &[u8], limit: usize) -> Result<&str> {
     std::str::from_utf8(doc).map_err(|_| de::Error::custom("the document is not valid UTF-8"))
 }
 
-/// A document decode refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A document decode refused. Its text may quote a key or a string of the document whole.
+#[derive(Debug)]
 pub struct DecodeError {
     /// The JSON pointer (RFC 6901) of the value or member at fault, such as
     /// /permissions/2/limits; empty or None for a fault of the document as a whole.
@@ -293,9 +293,8 @@ mod tests {
         assert_eq!(refused.to_string(), r#"at "/1": missing field `type`"#);
     }
 
-    // The nearest float, as strconv.ParseFloat gives the panel, whatever the number's length:
-    // serde_json rounds twice without its float_roundtrip, and str::parse gives up on an exponent
-    // past 65536.
+    // The nearest float, as the panel reads it, whatever the number's length: serde_json rounds
+    // twice without its float_roundtrip, and str::parse gives up on an exponent past 65536.
     #[test]
     fn a_float_is_the_nearest_to_the_number() {
         for text in [
