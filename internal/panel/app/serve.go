@@ -25,6 +25,7 @@ import (
 	"mikan/internal/nodeapi"
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
+	"mikan/internal/panel/addons/v3net"
 	"mikan/internal/panel/autotune"
 	"mikan/internal/panel/config"
 	"mikan/internal/panel/dnscheck"
@@ -91,6 +92,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	// Behind a proxy the client's address is read from X-Forwarded-For, of the proxies on
 	// this server and its private networks and of those named in MIKAN_TRUSTED_PROXIES.
 	server.SetTrustedProxies(cfg.TrustedProxies)
+	v3net.Set(cfg.AddonsSubnet) // the private network that is no proxy's: the addons' bridge
 	if cfg.TrustProxy {
 		logger.Info("X-Forwarded-For is read from proxies on this server, on its private networks and in MIKAN_TRUSTED_PROXIES", "networks", len(cfg.TrustedProxies))
 	}
