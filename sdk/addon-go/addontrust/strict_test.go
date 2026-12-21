@@ -3,6 +3,7 @@ package addontrust
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -283,6 +284,49 @@ func TestDecodeStrictNumber(t *testing.T) {
 		var de *DecodeError
 		if !errors.As(err, &de) || de.Pointer == "" {
 			t.Errorf("%s: %v, want a refusal at the field", doc, err)
+		}
+	}
+}
+
+// A float is the nearest to the number, as the host reads it, whatever the length of its zeros
+// and its exponent: strconv.ParseFloat keeps five digits of an exponent, so 9999 zeros after the
+// point and an exponent of 100000 would make 1.
+func TestDecodeStrictReadsTheNearestFloat(t *testing.T) {
+	zeros := func(n int) string { return strings.Repeat("0", n) }
+	for _, c := range []struct {
+		text string
+		want float64
+	}{
+		{"0.1", 0.1},
+		{"-93.31137037688033", -93.31137037688033},
+		{"123456789012345678901234567890", 123456789012345678901234567890},
+		{"9007199254740993.00000000000000000001", 9007199254740994},
+		{"2.5E+2", 250},
+		{"1e-400", 0},
+		{"-0", math.Copysign(0, -1)},
+		{"-0.00e+7", math.Copysign(0, -1)},
+		{"0e99999999999999999999", 0},
+		{"1e-99999999999999999999", 0},
+		{"0." + zeros(9999) + "1e10000", 1},
+		{"0." + zeros(699999) + "1e700000", 1},
+		{"-25" + zeros(100000) + "e-100002", -0.25},
+		{"1" + zeros(10000) + "e-100000", 0},
+	} {
+		var v struct{ F float64 }
+		if err := DecodeStrict([]byte(`{"F":`+c.text+`}`), 1<<20, &v); err != nil {
+			t.Errorf("%.40s (%d characters): %v", c.text, len(c.text), err)
+			continue
+		}
+		if math.Float64bits(v.F) != math.Float64bits(c.want) {
+			t.Errorf("%.40s (%d characters): %v, want %v", c.text, len(c.text), v.F, c.want)
+		}
+	}
+	for _, text := range []string{"-1e309", "1e99999999999999999999", "0." + zeros(9999) + "1e100000"} {
+		var v struct{ F float64 }
+		err := DecodeStrict([]byte(`{"F":`+text+`}`), 1<<20, &v)
+		var de *DecodeError
+		if !errors.As(err, &de) || de.Pointer != "/F" {
+			t.Errorf("%.40s (%d characters): %v read as %v, want a number out of range", text, len(text), err, v.F)
 		}
 	}
 }

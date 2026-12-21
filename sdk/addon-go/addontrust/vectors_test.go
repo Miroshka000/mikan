@@ -47,20 +47,32 @@ type strictVectors struct {
 }
 
 type strictCase struct {
-	Name    string  `json:"name"`
-	Target  string  `json:"target"`
-	Max     int     `json:"max"`
-	Doc     *string `json:"doc"`
-	DocHex  string  `json:"doc_hex"`
-	Error   bool    `json:"error"`
-	Pointer *string `json:"pointer"`
+	Name    string        `json:"name"`
+	Target  string        `json:"target"`
+	Max     int           `json:"max"`
+	Doc     *string       `json:"doc"`
+	DocHex  string        `json:"doc_hex"`
+	Repeat  *strictRepeat `json:"repeat"`
+	Error   bool          `json:"error"`
+	Pointer *string       `json:"pointer"`
+}
+
+// strictRepeat stands for a document too long to show: the byte of doc at At is there Times
+// times.
+type strictRepeat struct {
+	At    int `json:"at"`
+	Times int `json:"times"`
 }
 
 // bytes is the document: doc as its text, or doc_hex for bytes no JSON string holds.
 func (c strictCase) bytes(t testing.TB) []byte {
 	t.Helper()
 	if c.Doc != nil {
-		return []byte(*c.Doc)
+		doc := *c.Doc
+		if r := c.Repeat; r != nil {
+			doc = doc[:r.At] + strings.Repeat(doc[r.At:r.At+1], r.Times) + doc[r.At+1:]
+		}
+		return []byte(doc)
 	}
 	b, err := hex.DecodeString(c.DocHex)
 	if err != nil {
