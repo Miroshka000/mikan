@@ -10,8 +10,8 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 )
 
-// ErrNotListed: the root has no such addon, or the addon's doc no such version. Whether an addon
-// that is gone from its root is revoked says Verdict.
+// ErrNotListed: the root has no such addon, or the addon's doc no such version. That an addon
+// installed from the root is gone from it, and so revoked, says Verdict.
 var ErrNotListed = errors.New("v3trust: not listed")
 
 // Document is the verified doc of an addon (§2.4): its versions and what is revoked of it. It is
@@ -62,7 +62,7 @@ func VerifyDocument(root *Root, ref string, b []byte) (*Document, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: %s in root %d of the %s", ErrNotListed, ref, root.Seq, root.Origin.Kind)
 	}
-	if err := checkNamespace(ref, root.Origin.Kind); err != nil {
+	if err := CheckNamespace(ref, root.Origin.Kind); err != nil {
 		return nil, err
 	}
 	if sha := hexSHA256(b); sha != entry.DocSHA256 {

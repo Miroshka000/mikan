@@ -43,7 +43,8 @@ type Entry struct {
 	verified bool
 }
 
-// Revocation is why and when a root or a doc revoked something.
+// Revocation is why and when a root or a doc revoked something. It holds as long as it is listed,
+// whatever At says.
 type Revocation struct {
 	Reason string
 	At     time.Time

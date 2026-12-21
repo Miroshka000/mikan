@@ -17,7 +17,7 @@ const day = 24 * time.Hour
 
 // formatV3 is the format of every document but the manifest. A new shape comes with a new format
 // in a new file (trust.yaml, strict_json), so another number here is no document of this panel's.
-const formatV3 = json.Number("3")
+const formatV3 = "3"
 
 // kind is a kind of document of trust v3, as trust.yaml has it.
 type kind struct {
@@ -56,15 +56,15 @@ func (k kind) verify(b, sig []byte, keys ...ed25519.PublicKey) error {
 // first, so a document of another one is told as that and not by the fields it has besides. No
 // field of these documents is null: a pointer of form is nil for a field left out alone.
 func (k kind) decode(b []byte, form any) error {
-	var doc map[string]any
-	if err := addontrust.DecodeStrict(b, k.maxBytes, &doc); err != nil {
+	var fields map[string]json.RawMessage
+	if err := addontrust.DecodeStrict(b, k.maxBytes, &fields); err != nil {
 		return k.fault(ErrMalformed, "%v", err)
 	}
-	if doc["format"] != formatV3 {
+	if string(fields["format"]) != formatV3 {
 		return k.fault(ErrFormat, "this panel reads format %s alone", formatV3)
 	}
-	if at, found := nullIn(doc); found {
-		return k.fault(ErrMalformed, "at %q: null is no value here", at)
+	if hasNull(b) {
+		return k.fault(ErrMalformed, "a null stands in it, and no field of it takes one")
 	}
 	if err := addontrust.DecodeStrict(b, k.maxBytes, form); err != nil {
 		return k.fault(ErrMalformed, "%v", err)
@@ -72,25 +72,21 @@ func (k kind) decode(b []byte, form any) error {
 	return nil
 }
 
-// nullIn is the JSON pointer of a null in v, if there is one.
-func nullIn(v any) (string, bool) {
-	switch v := v.(type) {
-	case nil:
-		return "", true
-	case map[string]any:
-		for key, item := range v {
-			if at, found := nullIn(item); found {
-				return "/" + key + at, true
-			}
-		}
-	case []any:
-		for i, item := range v {
-			if at, found := nullIn(item); found {
-				return "/" + strconv.Itoa(i) + at, true
-			}
+// hasNull says whether b, which is JSON, has a null in it: of the words that stand outside of
+// strings no other has an n.
+func hasNull(b []byte) bool {
+	inString := false
+	for i := 0; i < len(b); i++ {
+		switch {
+		case b[i] == '"':
+			inString = !inString
+		case inString && b[i] == '\\':
+			i++ // what it escapes, a quote too
+		case !inString && b[i] == 'n':
+			return true
 		}
 	}
-	return "", false
+	return false
 }
 
 // malformed is the fault of a document that breaks its schema or a rule of the contract, nil for

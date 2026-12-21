@@ -125,7 +125,7 @@ func LinkLocal(body, sig []byte) (Verified, error) {
 	if err != nil {
 		return Verified{}, err
 	}
-	if err := checkNamespace(m.Ref, v3auth.SourceLocal); err != nil {
+	if err := CheckNamespace(m.Ref, v3auth.SourceLocal); err != nil {
 		return Verified{}, err
 	}
 	v.PublisherFP = addontrust.Fingerprint(v.Signer)

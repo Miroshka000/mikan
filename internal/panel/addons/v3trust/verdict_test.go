@@ -1,6 +1,7 @@
 package v3trust_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -8,6 +9,16 @@ import (
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
 )
+
+// verdict is Verdict where every doc is at hand.
+func verdict(t *testing.T, b v3trust.Build, at time.Time, indexes ...*v3trust.Index) v3trust.Decision {
+	t.Helper()
+	d, err := v3trust.Verdict(b, at, indexes...)
+	if err != nil {
+		t.Errorf("%+v: %v", b, err)
+	}
+	return d
+}
 
 // indexes are the fixtures' indexes after each was changed by its function, nil for none.
 func indexes(t *testing.T, catalog, registry, source func(r *v3trusttest.Release)) []*v3trust.Index {
@@ -42,7 +53,7 @@ func builds() map[string]v3trust.Build {
 func TestVerdictOfGoodBuilds(t *testing.T) {
 	all := indexes(t, nil, nil, nil)
 	for name, b := range builds() {
-		if d := v3trust.Verdict(b, now, all...); d != (v3trust.Decision{}) || d.Refusal() != nil {
+		if d := verdict(t, b, now, all...); d != (v3trust.Decision{}) || d.Refusal() != nil {
 			t.Errorf("%s: %+v", name, d)
 		}
 	}
@@ -53,7 +64,7 @@ func TestVerdictOfGoodBuilds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if d := v3trust.Verdict(v.Build(), now, all...); d.Reason != "" {
+			if d := verdict(t, v.Build(), now, all...); d.Reason != "" {
 				t.Errorf("%s: %s %s: %+v", name, a.Ref, latest, d)
 			}
 		}
@@ -78,10 +89,10 @@ func TestWhoseRevocationHolds(t *testing.T) {
 			key.RevokedKeys = []v3trusttest.Revoked{{What: b.SignerFP, Reason: "stolen", At: now.Add(-time.Hour)}}
 			ref.RevokedRefs = []v3trusttest.Revoked{{What: b.Ref, Reason: "steals", At: now.Add(-time.Hour)}}
 			if b.SignerFP != "" {
-				check(t, by+"'s key of "+name, v3trust.Verdict(b, now, key.Index(t, now)), want, v3trust.Decision{
+				check(t, by+"'s key of "+name, verdict(t, b, now, key.Index(t, now)), want, v3trust.Decision{
 					Reason: v3auth.SuspendKeyRevoked, By: r.Kind, Note: "stolen", At: now.Add(-time.Hour)})
 			}
-			check(t, by+"'s ref of "+name, v3trust.Verdict(b, now, ref.Index(t, now)), want, v3trust.Decision{
+			check(t, by+"'s ref of "+name, verdict(t, b, now, ref.Index(t, now)), want, v3trust.Decision{
 				Reason: v3auth.SuspendRevoked, By: r.Kind, Note: "steals", At: now.Add(-time.Hour)})
 		}
 	}
@@ -129,7 +140,7 @@ func TestVerdictOfVersions(t *testing.T) {
 	} {
 		// The source is not the fixtures' one, which would miss the ref.
 		b := v3trust.Build{Kind: c.kind, Ref: c.ref, Version: c.version, SignerFP: v3trusttest.Fingerprint(v3trusttest.Key("x"))}
-		if got := v3trust.Verdict(b, now, all...); got != c.decision {
+		if got := verdict(t, b, now, all...); got != c.decision {
 			t.Errorf("%s %s from the %s: %+v, want %+v", c.ref, c.version, c.kind, got, c.decision)
 		}
 	}
@@ -147,14 +158,14 @@ func TestGoneFromTheRoot(t *testing.T) {
 		"registry": {indexes(t, nil, drop, nil), v3auth.SourceRegistry},
 		"source":   {indexes(t, nil, nil, drop), v3auth.SourceThirdParty},
 	} {
-		if got := v3trust.Verdict(builds()[name], now, c.indexes...); got != (v3trust.Decision{Reason: v3auth.SuspendRevoked, By: c.by}) {
+		if got := verdict(t, builds()[name], now, c.indexes...); got != (v3trust.Decision{Reason: v3auth.SuspendRevoked, By: c.by}) {
 			t.Errorf("gone from the %s: %+v", name, got)
 		}
 		for other, b := range builds() {
 			if other == name {
 				continue
 			}
-			if got := v3trust.Verdict(b, now, c.indexes...); got != (v3trust.Decision{}) {
+			if got := verdict(t, b, now, c.indexes...); got != (v3trust.Decision{}) {
 				t.Errorf("gone from the %s, a build from the %s: %+v", name, other, got)
 			}
 		}
@@ -163,19 +174,19 @@ func TestGoneFromTheRoot(t *testing.T) {
 	// The same ref from a source stays when the registry drops it, and the other way round.
 	fromSource := builds()["source"]
 	fromSource.Ref, fromSource.Version = v3trusttest.Referrals, "1.4.1"
-	if got := v3trust.Verdict(fromSource, now, indexes(t, nil, drop, nil)...); got != (v3trust.Decision{}) {
+	if got := verdict(t, fromSource, now, indexes(t, nil, drop, nil)...); got != (v3trust.Decision{}) {
 		t.Errorf("the registry dropped the ref of a source's: %+v", got)
 	}
 	withReason := func(r *v3trusttest.Release) {
 		drop(r)
 		r.RevokedRefs = append(r.RevokedRefs, v3trusttest.Revoked{What: v3trusttest.Referrals, Reason: "sold to somebody", At: now})
 	}
-	got := v3trust.Verdict(builds()["registry"], now, indexes(t, nil, withReason, nil)...)
+	got := verdict(t, builds()["registry"], now, indexes(t, nil, withReason, nil)...)
 	if want := (v3trust.Decision{Reason: v3auth.SuspendRevoked, By: v3auth.SourceRegistry, Note: "sold to somebody", At: now}); got != want {
 		t.Errorf("gone with a reason: %+v, want %+v", got, want)
 	}
 	// The official one a source has dropped or never had is not the source's to revoke.
-	if got := v3trust.Verdict(builds()["another source"], now, indexes(t, nil, nil, drop)...); got != (v3trust.Decision{}) {
+	if got := verdict(t, builds()["another source"], now, indexes(t, nil, nil, drop)...); got != (v3trust.Decision{}) {
 		t.Errorf("the index of one source on the addon of another: %+v", got)
 	}
 }
@@ -194,19 +205,19 @@ func TestStaleAndUnreadableRevokeNothing(t *testing.T) {
 	}
 	all := indexes(t, everything, everything, everything)
 	for name, b := range builds() {
-		if d := v3trust.Verdict(b, now, all...); d.Reason == "" {
+		if d := verdict(t, b, now, all...); d.Reason == "" {
 			t.Fatalf("%s: the documents in force say nothing, the test proves nothing", name)
 		}
 		// 7 days of the catalog's freshness and of the registry are over, 30 of the source too.
 		late := now.AddDate(0, 0, 40)
-		if d := v3trust.Verdict(b, late, all...); d != (v3trust.Decision{}) || d.Refusal() != nil {
+		if d := verdict(t, b, late, all...); d != (v3trust.Decision{}) || d.Refusal() != nil {
 			t.Errorf("%s by documents out of date: %+v", name, d)
 		}
 		withoutFreshness := &v3trust.Index{Root: all[0].Root, Docs: all[0].Docs}
-		if d := v3trust.Verdict(b, now, withoutFreshness, nil); d != (v3trust.Decision{}) {
+		if d := verdict(t, b, now, withoutFreshness, nil, &v3trust.Index{}); d != (v3trust.Decision{}) {
 			t.Errorf("%s by a catalog without its freshness: %+v", name, d)
 		}
-		if d := v3trust.Verdict(b, now); d != (v3trust.Decision{}) {
+		if d := verdict(t, b, now); d != (v3trust.Decision{}) {
 			t.Errorf("%s by nothing: %+v", name, d)
 		}
 	}
@@ -214,10 +225,10 @@ func TestStaleAndUnreadableRevokeNothing(t *testing.T) {
 	// A doc of its addon out of date says nothing either.
 	old := v3trust.Build{Kind: v3auth.SourceRegistry, Ref: v3trusttest.Notes, Version: "1.9.0"}
 	x := v3trusttest.Registry(now).Index(t, now)
-	if v3trust.Verdict(old, now, x).Reason != v3auth.SuspendOutdated {
+	if verdict(t, old, now, x).Reason != v3auth.SuspendOutdated {
 		t.Fatal("the version is not below the safe one, the test proves nothing")
 	}
-	if d := v3trust.Verdict(old, now.AddDate(0, 0, 8), x); d != (v3trust.Decision{}) {
+	if d := verdict(t, old, now.AddDate(0, 0, 8), x); d != (v3trust.Decision{}) {
 		t.Errorf("a doc out of date: %+v", d)
 	}
 
@@ -250,13 +261,25 @@ func TestVerdictTakesTheDocsOfItsRootAlone(t *testing.T) {
 	next.Addons[1].MinSafe, next.Addons[1].Revoked = "", nil
 	later := next.Index(t, now)
 	old := v3trust.Build{Kind: v3auth.SourceRegistry, Ref: v3trusttest.Notes, Version: "1.9.0"}
-	mixed := &v3trust.Index{Root: later.Root, Docs: x.Docs}
-	if d := v3trust.Verdict(old, now, mixed); d != (v3trust.Decision{}) {
-		t.Errorf("by the doc of the root before: %+v", d)
-	}
-	mixed.Docs = map[string]*v3trust.Document{v3trusttest.Notes: later.Docs[v3trusttest.Referrals]}
-	if d := v3trust.Verdict(old, now, mixed); d != (v3trust.Decision{}) {
-		t.Errorf("by the doc of another addon: %+v", d)
+	for name, docs := range map[string]map[string]*v3trust.Document{
+		"the doc of the root before": x.Docs,
+		"the doc of another addon":   {v3trusttest.Notes: later.Docs[v3trusttest.Referrals]},
+		"no doc":                     nil,
+	} {
+		mixed := &v3trust.Index{Root: later.Root, Docs: docs}
+		d, err := v3trust.Verdict(old, now, mixed)
+		if d != (v3trust.Decision{}) || !errors.Is(err, v3trust.ErrIncomplete) {
+			t.Errorf("by %s: %+v, %v", name, d, err)
+		}
+		// What the root itself says needs no doc, and an index out of date needs none either.
+		gone := old
+		gone.Ref = "beta/gone"
+		if d := verdict(t, gone, now, mixed); d.Reason != v3auth.SuspendRevoked {
+			t.Errorf("gone from the root, with %s: %+v", name, d)
+		}
+		if d := verdict(t, old, now.AddDate(0, 0, 8), mixed); d != (v3trust.Decision{}) {
+			t.Errorf("out of date, by %s: %+v", name, d)
+		}
 	}
 }
 
@@ -281,7 +304,7 @@ func TestTheHardestReasonCounts(t *testing.T) {
 		"and its key by the registry": {[]*v3trust.Index{ref.Index(t, now), key.Index(t, now)}, v3auth.SuspendKeyRevoked, v3auth.SourceRegistry, "publisher_revoked", ""},
 	} {
 		for range 2 {
-			d := v3trust.Verdict(b, now, c.indexes...)
+			d := verdict(t, b, now, c.indexes...)
 			if d.Reason != c.reason || d.By != c.by {
 				t.Errorf("%s: %+v", name, d)
 			}

@@ -70,8 +70,10 @@ func TierOf(origin v3auth.SourceKind) addonauth.Tier {
 // what the admin uploads unsigned, the rest are nobody's.
 var reservedNS = []string{"getmikan", "mikan", "core", "local", "legacy", "x"}
 
-// checkNamespace refuses a ref in a reserved namespace, but the catalog's own.
-func checkNamespace(ref string, origin v3auth.SourceKind) error {
+// CheckNamespace refuses a ref in a reserved namespace with ns_reserved, but the catalog's own. A
+// root of the registry or a source may list one, and its other addons are none the worse: a list
+// of addons leaves such an entry out, and VerifyDocument refuses it.
+func CheckNamespace(ref string, origin v3auth.SourceKind) error {
 	ns := namespaceOf(ref)
 	if v3auth.OfficialRef(ref, origin) || !slices.Contains(reservedNS, ns) {
 		return nil

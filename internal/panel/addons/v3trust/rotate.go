@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
-
-	"mikan/internal/panel/addons/v3auth"
 )
 
 // VerifyRotation follows doc's publisher from the key from to its key now (§2.6) and gives the
@@ -31,15 +29,22 @@ func VerifyRotation(doc *Document, from ed25519.PublicKey, now time.Time, indexe
 	if err := checkOwnIndex(doc, now, indexes); err != nil {
 		return nil, err
 	}
-	o := doc.Root.Origin
+	speak := inForce(doc.build(), now, indexes)
 	return doc.successors(from, func(fp string) bool {
-		return Verdict(Build{Kind: o.Kind, SourceID: o.SourceID, Ref: doc.Entry.Ref, SignerFP: fp}, now, indexes...).Reason == v3auth.SuspendKeyRevoked
+		return slices.ContainsFunc(speak, func(x *Index) bool { _, revoked := x.Root.RevokedKeys[fp]; return revoked })
 	})
+}
+
+// build is any build of the doc's addon, as far as whose documents have a say on it goes.
+func (d *Document) build() Build {
+	return Build{Kind: d.Root.Origin.Kind, SourceID: d.Root.Origin.SourceID, Ref: d.Entry.Ref}
 }
 
 // checkOwnIndex wants the index doc is of among indexes and in force at now.
 func checkOwnIndex(doc *Document, now time.Time, indexes []*Index) error {
-	own := slices.IndexFunc(indexes, func(x *Index) bool { return x != nil && x.Root.SHA256 == doc.Root.SHA256 })
+	own := slices.IndexFunc(indexes, func(x *Index) bool {
+		return x != nil && x.Root != nil && x.Root.SHA256 == doc.Root.SHA256 && x.Root.Origin.owns(doc.build())
+	})
 	if own < 0 {
 		return doc.Root.Origin.kind().fault(ErrIncomplete, "the index of %s has not been given", doc.Entry.Ref)
 	}

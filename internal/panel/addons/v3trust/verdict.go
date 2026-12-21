@@ -45,18 +45,35 @@ type Decision struct {
 // Only an index in force speaks (Index.CheckFresh). One out of date, a nil one, or a document
 // that was not verified says nothing: it neither revokes nor clears. So an install wants the
 // index of its own origin in force besides.
-func Verdict(b Build, now time.Time, indexes ...*Index) Decision {
+//
+// The error is ErrIncomplete: an index in force lists the addon, and its doc is not at hand
+// (Index.Docs), so what it may say of the version is not known. The Decision beside it is what is
+// known: the scanner goes by it, and an install does not go on.
+func Verdict(b Build, now time.Time, indexes ...*Index) (Decision, error) {
 	var worst Decision
-	for _, x := range indexes {
-		if x == nil || !x.Root.Origin.rules(b) || x.CheckFresh(now) != nil {
-			continue
+	var incomplete error
+	for _, x := range inForce(b, now, indexes) {
+		d, err := x.judge(b)
+		if err != nil {
+			incomplete = err
 		}
-		if d := x.judge(b); weight(d.Reason) > weight(worst.Reason) {
+		if weight(d.Reason) > weight(worst.Reason) {
 			d.By = x.Root.Origin.Kind
 			worst = d
 		}
 	}
-	return worst
+	return worst, incomplete
+}
+
+// inForce are the indexes that have a say on b and are not out of date at now.
+func inForce(b Build, now time.Time, indexes []*Index) []*Index {
+	var speak []*Index
+	for _, x := range indexes {
+		if x != nil && x.Root != nil && x.Root.Origin.rules(b) && x.CheckFresh(now) == nil {
+			speak = append(speak, x)
+		}
+	}
+	return speak
 }
 
 // rules says whether the documents of o have a say on b (В6).
@@ -76,27 +93,30 @@ func (o Origin) rules(b Build) bool {
 func (o Origin) owns(b Build) bool { return o.Kind == b.Kind && o.SourceID == b.SourceID }
 
 // judge is what the documents of one index say against b, the weightiest first.
-func (x *Index) judge(b Build) Decision {
+func (x *Index) judge(b Build) (Decision, error) {
 	if r, revoked := x.Root.RevokedKeys[b.SignerFP]; revoked {
-		return Decision{Reason: v3auth.SuspendKeyRevoked, Note: r.Reason, At: r.At}
+		return Decision{Reason: v3auth.SuspendKeyRevoked, Note: r.Reason, At: r.At}, nil
 	}
 	if r, revoked := x.Root.RevokedRefs[b.Ref]; revoked {
-		return Decision{Reason: v3auth.SuspendRevoked, Note: r.Reason, At: r.At}
+		return Decision{Reason: v3auth.SuspendRevoked, Note: r.Reason, At: r.At}, nil
 	}
-	if _, listed := x.Root.Entry(b.Ref); !listed && x.Root.Origin.owns(b) {
-		return Decision{Reason: v3auth.SuspendRevoked}
+	if _, listed := x.Root.Entry(b.Ref); !listed {
+		if x.Root.Origin.owns(b) {
+			return Decision{Reason: v3auth.SuspendRevoked}, nil
+		}
+		return Decision{}, nil
 	}
 	doc := x.doc(b.Ref)
 	if doc == nil {
-		return Decision{}
+		return Decision{}, kindAddonDoc.fault(ErrIncomplete, "the %s lists %s, and its doc is not at hand", x.Root.Origin.Kind, b.Ref)
 	}
 	if r, revoked := doc.Revoked[b.Version]; revoked {
-		return Decision{Reason: v3auth.SuspendRevoked, Note: r.Reason, At: r.At}
+		return Decision{Reason: v3auth.SuspendRevoked, Note: r.Reason, At: r.At}, nil
 	}
 	if doc.MinSafeVersion != "" && compareVersions(b.Version, doc.MinSafeVersion) < 0 {
-		return Decision{Reason: v3auth.SuspendOutdated, MinSafeVersion: doc.MinSafeVersion}
+		return Decision{Reason: v3auth.SuspendOutdated, MinSafeVersion: doc.MinSafeVersion}, nil
 	}
-	return Decision{}
+	return Decision{}, nil
 }
 
 // weight orders the reasons by how hard they are to lift (v3auth.SuspendReason).
@@ -117,9 +137,9 @@ func weight(r v3auth.SuspendReason) int {
 func (d Decision) Refusal() error {
 	switch d.Reason {
 	case v3auth.SuspendKeyRevoked:
-		return refuse(CodePublisherRevoked, "", "the %s revoked the key that signed it: %s", d.By, d.Note)
+		return refuse(CodePublisherRevoked, "", "the %s revoked the key that signed it: %q", d.By, d.Note)
 	case v3auth.SuspendRevoked:
-		return refuse(CodeAddonRevoked, "", "the %s revoked it: %s", d.By, d.Note)
+		return refuse(CodeAddonRevoked, "", "the %s revoked it: %q", d.By, d.Note)
 	case v3auth.SuspendOutdated:
 		return refuse(CodeVersionUnsafe, d.MinSafeVersion, "the %s lets no version below %s run", d.By, d.MinSafeVersion)
 	}

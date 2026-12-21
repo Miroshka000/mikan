@@ -182,9 +182,11 @@ func fuzzAddonDoc(t *testing.T, r v3trusttest.Release, ref string, b []byte) {
 	// An index out of date says nothing by it, and in force it never fails.
 	x := &v3trust.Index{Root: root, Docs: map[string]*v3trust.Document{ref: doc}}
 	build := v3trust.Build{Kind: r.Kind, Ref: ref, Version: "1.2.0", SignerFP: v3trusttest.Fingerprint(v3trusttest.Key("acme"))}
-	v3trust.Verdict(build, now, x)
-	if d := v3trust.Verdict(build, now.AddDate(1, 0, 0), x); d != (v3trust.Decision{}) {
-		t.Fatalf("out of date it says %+v", d)
+	if _, err := v3trust.Verdict(build, now, x); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := v3trust.Verdict(build, now.AddDate(1, 0, 0), x); d != (v3trust.Decision{}) || err != nil {
+		t.Fatalf("out of date it says %+v, %v", d, err)
 	}
 }
 
