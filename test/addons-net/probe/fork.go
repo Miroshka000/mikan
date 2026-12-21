@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"mikan/test/addons-net/command"
 	"mikan/test/addons-net/report"
 )
 
@@ -21,7 +22,7 @@ func forkCheck(_ context.Context, args []string, out *printer) error {
 		return err
 	}
 	if *most < 1 {
-		return usageError{errors.New("fork: -max is at least 1")}
+		return command.Usage(errors.New("fork: -max is at least 1"))
 	}
 	f, err := forkToTheLimit(*most)
 	if err != nil {

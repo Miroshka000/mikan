@@ -15,6 +15,7 @@ import (
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
 
+	"mikan/test/addons-net/command"
 	"mikan/test/addons-net/report"
 )
 
@@ -37,11 +38,11 @@ func (p *pace) parse(fs *flag.FlagSet, args []string, valid func(target string) 
 		return nil, err
 	}
 	if p.timeout <= 0 || p.every <= 0 || p.lasting < 0 {
-		return nil, usageError{fmt.Errorf("%s: -timeout and -every are above zero, -for is not below it", fs.Name())}
+		return nil, command.Usage(fmt.Errorf("%s: -timeout and -every are above zero, -for is not below it", fs.Name()))
 	}
 	for _, target := range targets {
 		if err := valid(target); err != nil {
-			return nil, usageError{err}
+			return nil, command.Usage(err)
 		}
 	}
 	return targets, nil
@@ -64,7 +65,7 @@ func tcpCheck(ctx context.Context, args []string, out *printer) error {
 		return err
 	}
 	if *conns < 1 || *hold < 0 || p.lasting > 0 && (*conns > 1 || *hold > 0) {
-		return usageError{errors.New("tcp: -conns is at least 1, and neither it nor -hold goes with -for")}
+		return command.Usage(errors.New("tcp: -conns is at least 1, and neither it nor -hold goes with -for"))
 	}
 	if p.lasting > 0 {
 		return p.watch(ctx, "tcp", targets, func(ctx context.Context, target string) report.Reach {

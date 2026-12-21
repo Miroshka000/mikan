@@ -19,6 +19,7 @@ import (
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
 
+	"mikan/test/addons-net/command"
 	"mikan/test/addons-net/report"
 )
 
@@ -32,7 +33,7 @@ var echoed = []byte("re:")
 // a service of the server or a host of the internet.
 func listen(ctx context.Context, args []string, out *printer) error {
 	fs := flag.NewFlagSet("listen", flag.ContinueOnError)
-	var tcp, udp, groups listFlag
+	var tcp, udp, groups command.List
 	fs.Var(&tcp, "tcp", "an address to take connections on; may be given again")
 	fs.Var(&udp, "udp", "an address to take datagrams on, IPv4 and IPv6 both when it is a port alone; may be given again")
 	fs.Var(&groups, "group", "a multicast group to join on every -udp; may be given again")
@@ -40,20 +41,20 @@ func listen(ctx context.Context, args []string, out *printer) error {
 		return err
 	}
 	if len(tcp)+len(udp)+len(groups) == 0 {
-		tcp, udp, groups = listFlag{report.ListenAddr}, listFlag{report.ListenAddr}, listFlag{report.ListenGroup}
+		tcp, udp, groups = command.List{report.ListenAddr}, command.List{report.ListenAddr}, command.List{report.ListenGroup}
 	}
 	for _, addr := range udp {
 		if host, _, err := net.SplitHostPort(addr); err != nil {
-			return usageError{err}
+			return command.Usage(err)
 		} else if _, err := netip.ParseAddr(host); err != nil && host != "" {
-			return usageError{err}
+			return command.Usage(err)
 		}
 	}
 	joined := make([]netip.Addr, 0, len(groups))
 	for _, group := range groups {
 		addr, err := netip.ParseAddr(group)
 		if err != nil || !addr.IsMulticast() || len(udp) == 0 {
-			return usageError{fmt.Errorf("listen: -group %s is a multicast address, for a -udp to join", group)}
+			return command.Usage(fmt.Errorf("listen: -group %s is a multicast address, for a -udp to join", group))
 		}
 		joined = append(joined, addr)
 	}

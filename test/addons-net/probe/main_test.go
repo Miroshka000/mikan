@@ -7,13 +7,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"sync"
 	"testing"
 	"time"
 
+	"mikan/test/addons-net/command"
 	"mikan/test/addons-net/report"
 )
 
@@ -147,7 +147,7 @@ func TestACommandLineThatIsNotTaken(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		err := run(ctx, args, &out)
 		cancel()
-		if _, usage := errors.AsType[usageError](err); !usage {
+		if !command.IsUsage(err) {
 			t.Errorf("%q: %v", args, err)
 		}
 		if out.Len() > 0 {

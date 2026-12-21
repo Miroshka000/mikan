@@ -31,42 +31,30 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"mikan/test/addons-net/command"
 )
 
-func main() {
-	err := run(context.Background(), os.Args[1:], os.Stdout)
-	if err == nil {
-		return
-	}
-	fmt.Fprintln(os.Stderr, "dnsauth:", err)
-	if _, usage := errors.AsType[usageError](err); usage {
-		os.Exit(2)
-	}
-	os.Exit(1)
-}
-
-// usageError is a command line dnsauth does not take.
-type usageError struct{ error }
+func main() { command.Main("dnsauth", run) }
 
 func run(ctx context.Context, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("dnsauth", flag.ContinueOnError)
 	name := fs.String("zone", "", "the zone to answer for")
-	var addrs, records listFlag
+	var addrs, records command.List
 	fs.Var(&addrs, "listen", "an IP:PORT to take questions on; may be given again")
 	fs.Var(&records, "rr", "a record: NAME TTL TYPE ADDRESS[,ADDRESS] [| ADDRESS…]; may be given again")
 	if err := fs.Parse(args); err != nil {
-		return usageError{err}
+		return command.Usage(err)
 	}
 	if fs.NArg() > 0 || len(addrs) == 0 {
-		return usageError{errors.New("-listen is needed, and there are flags alone")}
+		return command.Usage(errors.New("-listen is needed, and there are flags alone"))
 	}
 	z, err := newZone(*name, records)
 	if err != nil {
-		return usageError{err}
+		return command.Usage(err)
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -77,16 +65,6 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		}
 	}
 	<-ctx.Done()
-	return nil
-}
-
-// listFlag is a flag that may be given more than once.
-type listFlag []string
-
-func (l *listFlag) String() string { return strings.Join(*l, " ") }
-
-func (l *listFlag) Set(value string) error {
-	*l = append(*l, value)
 	return nil
 }
 

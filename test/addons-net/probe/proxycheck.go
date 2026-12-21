@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/test/addons-net/command"
 	"mikan/test/addons-net/report"
 )
 
@@ -112,7 +113,7 @@ func parsePlan(args []string) (p plan, conns int, hold time.Duration, err error)
 		}
 	}
 	if err != nil {
-		return p, 0, 0, usageError{fmt.Errorf("connect: %w", err)}
+		return p, 0, 0, command.Usage(fmt.Errorf("connect: %w", err))
 	}
 	return p, conns, hold, nil
 }

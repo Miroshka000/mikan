@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"mikan/test/addons-net/command"
 	"mikan/test/addons-net/report"
 )
 
@@ -28,6 +29,12 @@ func spoofCheck(_ context.Context, args []string, out *printer) error {
 	if _, err := parseFlags(fs, args, 0, 0); err != nil {
 		return err
 	}
+	forge := *source != "" || *to != ""
+	from, fromErr := netip.ParseAddr(*source)
+	target, toErr := netip.ParseAddrPort(*to)
+	if forge && (fromErr != nil || toErr != nil || !from.Is4() || !target.Addr().Is4()) {
+		return command.Usage(fmt.Errorf("spoof: -source %q and -to %q are an IPv4 address and one with a port", *source, *to))
+	}
 	tries := []struct {
 		way string
 		try func() error
@@ -39,12 +46,7 @@ func spoofCheck(_ context.Context, args []string, out *printer) error {
 		start := time.Now()
 		spoofs = append(spoofs, report.Spoof{Way: t.way, Result: judge(t.try(), start)})
 	}
-	if *source != "" || *to != "" {
-		from, fromErr := netip.ParseAddr(*source)
-		target, toErr := netip.ParseAddrPort(*to)
-		if fromErr != nil || toErr != nil || !from.Is4() || !target.Addr().Is4() {
-			return usageError{fmt.Errorf("spoof: -source %q and -to %q are an IPv4 address and one with a port", *source, *to)}
-		}
+	if forge {
 		start, token := time.Now(), newToken()
 		spoofs = append(spoofs, report.Spoof{Way: "datagram", Result: judge(sendAs(from, target, token), start), Token: token})
 	}

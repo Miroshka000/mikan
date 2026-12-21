@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/test/addons-net/command"
 	"mikan/test/addons-net/report"
 )
 
@@ -129,7 +130,7 @@ func TestTheCommandLine(t *testing.T) {
 		"an argument":          {"-zone", "addons-net.test", "-listen", "127.0.0.1:0", "more"},
 		"an unknown flag":      {"-port", "53"},
 	} {
-		if _, usage := errors.AsType[usageError](run(ctx, args, io.Discard)); !usage {
+		if !command.IsUsage(run(ctx, args, io.Discard)) {
 			t.Errorf("%s: taken", what)
 		}
 	}

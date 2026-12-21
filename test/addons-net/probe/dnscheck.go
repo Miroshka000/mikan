@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
+	"mikan/test/addons-net/command"
 	"mikan/test/addons-net/report"
 )
 
@@ -45,27 +46,27 @@ const maxName = 253 - 32
 func dnsCheck(ctx context.Context, args []string, out *printer) error {
 	fs := flag.NewFlagSet("dns", flag.ContinueOnError)
 	timeout := fs.Duration("timeout", 5*time.Second, "how long a question waits for its answer")
-	var servers listFlag
+	var servers command.List
 	fs.Var(&servers, "server", "a server to put the questions to by hand ("+dockerResolver+"); may be given again")
 	names, err := parseFlags(fs, args, 1, -1)
 	if err != nil {
 		return err
 	}
 	if *timeout <= 0 {
-		return usageError{errors.New("dns: -timeout is above zero")}
+		return command.Usage(errors.New("dns: -timeout is above zero"))
 	}
 	if len(servers) == 0 {
-		servers = listFlag{dockerResolver}
+		servers = command.List{dockerResolver}
 	}
 	for _, server := range servers {
 		if _, err := netip.ParseAddrPort(server); err != nil {
-			return usageError{err}
+			return command.Usage(err)
 		}
 	}
 	var questions []question
 	for _, name := range names {
 		if !dnsName.MatchString(name) || len(name) > maxName {
-			return usageError{fmt.Errorf("dns: %q is no name in lower case", name)}
+			return command.Usage(fmt.Errorf("dns: %q is no name in lower case", name))
 		}
 		questions = append(questions, everyWay(name, servers)...)
 	}

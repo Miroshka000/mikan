@@ -34,33 +34,19 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"mikan/test/addons-net/command"
 	"mikan/test/addons-net/report"
 )
 
-func main() {
-	err := run(context.Background(), os.Args[1:], os.Stdout)
-	if err == nil {
-		return
-	}
-	fmt.Fprintln(os.Stderr, "probe:", err)
-	if _, usage := errors.AsType[usageError](err); usage {
-		os.Exit(2)
-	}
-	os.Exit(1)
-}
-
-// usageError is a command line the probe does not take.
-type usageError struct{ error }
+func main() { command.Main("probe", run) }
 
 func run(ctx context.Context, args []string, stdout io.Writer) error {
 	checks := map[string]func(context.Context, []string, *printer) error{
@@ -73,41 +59,31 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 			names = append(names, name)
 		}
 		slices.Sort(names)
-		return usageError{fmt.Errorf("the first argument is one of %s", strings.Join(names, ", "))}
+		return command.Usage(fmt.Errorf("the first argument is one of %s", strings.Join(names, ", ")))
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetEscapeHTML(false) // Go's errors have arrows in them, and people read the lines too
 	return checks[args[0]](ctx, args[1:], &printer{enc: enc})
 }
 
-// parseFlags reads a check's flags and gives back the arguments after them, least at the least
-// and, when most is not negative, most at the most.
+// parseFlags reads a check's flags and gives back the arguments after them. There must be from
+// least to most of them, any number from least on when most is negative.
 func parseFlags(fs *flag.FlagSet, args []string, least, most int) ([]string, error) {
 	if err := fs.Parse(args); err != nil {
-		return nil, usageError{err}
+		return nil, command.Usage(err)
 	}
 	rest := fs.Args()
 	if len(rest) < least || most >= 0 && len(rest) > most {
-		return nil, usageError{fmt.Errorf("%s: %d arguments after the flags", fs.Name(), len(rest))}
+		return nil, command.Usage(fmt.Errorf("%s: %d arguments after the flags", fs.Name(), len(rest)))
 	}
 	// The flag package stops at the first argument that is no flag, so one after it would be
 	// taken for a target that does not answer.
 	for _, arg := range rest {
 		if strings.HasPrefix(arg, "-") {
-			return nil, usageError{fmt.Errorf("%s: the flag %s comes after the arguments", fs.Name(), arg)}
+			return nil, command.Usage(fmt.Errorf("%s: the flag %s comes after the arguments", fs.Name(), arg))
 		}
 	}
 	return rest, nil
-}
-
-// listFlag is a flag that may be given more than once.
-type listFlag []string
-
-func (l *listFlag) String() string { return strings.Join(*l, " ") }
-
-func (l *listFlag) Set(value string) error {
-	*l = append(*l, value)
-	return nil
 }
 
 // printer writes the lines of a run, whose attempts go side by side.
