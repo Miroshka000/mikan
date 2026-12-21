@@ -6,8 +6,9 @@ import (
 )
 
 // Manifest is a mikan.addon.json of protocol 3 (§3). The types of this package mirror
-// manifest.schema.json: json.Marshal of a manifest Parse read gives one Parse reads the same.
-// What a field left out means is filled in, so nobody who reads a Manifest repeats a default.
+// manifest.schema.json: json.Marshal of a Manifest gives a manifest Parse reads the same, less
+// the contributions it did not know. Parse fills in what a field left out means, so nobody who
+// reads a Manifest repeats a default.
 type Manifest struct {
 	Protocol    int    `json:"manifest"`
 	Ref         string `json:"ref"` // <ns>/<name>

@@ -75,8 +75,8 @@ func (s *Settings) ValidateValues(values map[string]any) []Problem {
 	return s.checkForValues(values).problems
 }
 
-// OpenedHosts are the hosts the values open, each read by the same rules ValidateValues
-// checks it by; a value with a problem opens nothing.
+// OpenedHosts are the hosts the values open, by the reading ValidateValues checks them by.
+// Values with a problem are not the form's: of them it gives only hosts without one of their own.
 func (s *Settings) OpenedHosts(values map[string]any) []OpenedHost {
 	return s.checkForValues(values).hosts
 }
@@ -86,8 +86,12 @@ func (s *Settings) ObjectRefs(values map[string]any) []ObjectRef {
 	return s.checkForValues(values).refs
 }
 
+// checkForValues takes a nil s for an addon without a form, which has no field for any value.
 func (s *Settings) checkForValues(values map[string]any) *formCheck {
 	c := new(formCheck)
+	if s == nil {
+		s = new(Settings)
+	}
 	c.object("", s.Properties, s.Required, values)
 	return c
 }
@@ -263,7 +267,7 @@ func (c *formCheck) text(at string, f *Field, s string, m marks) {
 		c.problem(at, code)
 		return
 	}
-	if m.egress || m.links {
+	if host != "" && (m.egress || m.links) {
 		c.hosts = append(c.hosts, OpenedHost{Field: c.field, Host: host, Egress: m.egress, Ports: m.ports, Links: m.links})
 	}
 }

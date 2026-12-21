@@ -151,4 +151,12 @@ func TestUnions(t *testing.T) {
 			t.Errorf("%+v is written %s, want %s", tc.into, got, tc.text)
 		}
 	}
+	for _, bad := range []struct {
+		text string
+		into any
+	}{{`"phone"`, new(Address)}, {`5`, new(Address)}, {`5`, new(Value)}, {`true`, new(Limit)}, {`1.5`, new(Limit)}} {
+		if err := json.Unmarshal([]byte(bad.text), bad.into); err == nil {
+			t.Errorf("%s: read as %+v", bad.text, bad.into)
+		}
+	}
 }

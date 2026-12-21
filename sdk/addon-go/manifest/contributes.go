@@ -1,6 +1,9 @@
 package manifest
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // Contributes is what the addon adds to the panel (§3.4). A nil field is a key the manifest
 // leaves out.
@@ -184,6 +187,10 @@ func (a Address) MarshalJSON() ([]byte, error) {
 func (a *Address) UnmarshalJSON(b []byte) error {
 	*a = Address{}
 	if isJSONString(b) {
+		var name string
+		if err := json.Unmarshal(b, &name); err != nil || name != addressEmail {
+			return fmt.Errorf("manifest: an address is %q, or the identity or the field it is in", addressEmail)
+		}
 		a.Email = true
 		return nil
 	}

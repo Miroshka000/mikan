@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,13 +25,22 @@ import (
 // manifestFixtures are the manifests sdk/addon-go/manifest is tested on.
 const manifestFixtures = "../../testdata/addons-v3/manifests"
 
-// The codes of a refusal and the limit of a manifest are the contract's.
+// The codes of a refusal and of a form's problems and the limit of a manifest are the contract's.
 func TestManifestCodesAreTheContracts(t *testing.T) {
 	c := load(t)
 	for code, status := range map[string]int{manifest.CodeInvalid: 422, manifest.CodePanelOutdated: 409, manifest.CodeSignature: 403} {
 		e, ok := c.Errors.Errors.Get(code)
 		if !ok || e.Status != status || !slices.Contains(e.Where, "install") {
 			t.Errorf("%s: %+v, want an install refusal with status %d", code, e, status)
+		}
+	}
+	code := regexp.MustCompile(c.Inbox.Problems.Code)
+	for _, p := range []string{manifest.ProblemRequired, manifest.ProblemUnknown, manifest.ProblemType, manifest.ProblemEnum,
+		manifest.ProblemTooSmall, manifest.ProblemTooBig, manifest.ProblemTooShort, manifest.ProblemTooLong, manifest.ProblemTooFew,
+		manifest.ProblemTooMany, manifest.ProblemPattern, manifest.ProblemEmail, manifest.ProblemURL, manifest.ProblemHost,
+		manifest.ProblemHTTPS, manifest.ProblemPort, manifest.ProblemUnavailable} {
+		if !code.MatchString(p) {
+			t.Errorf("%q is no code of a problem by inbox.yaml", p)
 		}
 	}
 	if got := c.Trust.Documents.Items["manifest"].MaxBytes; got != manifest.MaxBytes {
@@ -209,7 +219,7 @@ func newManifestEdits(t *testing.T) *manifestEdits {
 
 // next is the i-th edited manifest, the same on every run, with what was done to it.
 func (e *manifestEdits) next(i int) (doc any, trail string) {
-	rnd := rand.New(rand.NewPCG(3, uint64(i))) //nolint:gosec // repeatable on purpose
+	rnd := rand.New(rand.NewPCG(3, uint64(i)))
 	doc = readDoc(e.t, e.bases[rnd.IntN(len(e.bases))])
 	for range 1 + rnd.IntN(3) {
 		all := places(doc, nil)

@@ -21,8 +21,9 @@ const pointerContributes = "/contributes"
 //  3. engines.addon-api is a range the contract allows, and the addon API of this package is
 //     in it;
 //  4. contributes has no key this package does not know, but for optional ones;
-//  5. the rest of the schema, then the rules the schema cannot say: see Settings.ValidateSchema
-//     and checkRules.
+//  5. the rest of the schema, then what the schema cannot say: ref lies in the publisher's
+//     namespace, no id repeats in its list, a slot names a page there is, the form is sound
+//     (Settings.ValidateSchema), and a secret takes its values from fields the form has.
 //
 // So a manifest that needs a newer panel is refused as that, not for the fields only the newer
 // panel knows. A refusal is an *Error, the first in one order for one file.
@@ -125,8 +126,8 @@ func takeUnsupported(doc map[string]any) ([]string, *Error) {
 	return unsupported, nil
 }
 
-// checkSchema holds doc to the schema. A manifest without publisher is an unsigned one, which
-// the panel answers for as for any other signature it does not take.
+// checkSchema holds doc to the schema. A manifest without publisher is an unsigned one, so
+// outside of local/ it is refused as a signature is (errors.yaml, manifest_signature).
 func checkSchema(doc map[string]any) *Error {
 	f := schema.check(doc, "")
 	if f == nil {

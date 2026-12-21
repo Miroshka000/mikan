@@ -113,6 +113,8 @@ func TestProblemCodes(t *testing.T) {
 		checkProblems(t, s, `{"x": `+tc.value+`}`, "/x "+tc.want)
 	}
 	checkProblems(t, form(t, oneField(`"type": "string"`)), `{"y": 1}`, "/y unknown")
+	checkProblems(t, nil, `{"y": 1}`, "/y unknown") // an addon without a form
+	checkProblems(t, nil, `{}`)
 }
 
 // The address of a field that opens its host: https to a DNS name, with egress on a port of
