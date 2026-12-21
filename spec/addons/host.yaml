@@ -1,0 +1,346 @@
+# Файлы, которыми обмениваются панель и хост аддонов v3, и пределы, которые держат оба (§4.9,
+# §5.1, §10.1, §11, §12.4, §14.3). Формы для Go (addons/v3host) и Rust (installer/src/addon/gen.rs)
+# генерирует addongen: руками их не пишут ни там, ни там. Общие примеры — testdata/addons-v3/host.
+# Порядок версий: хост обновляется раньше панели. Поэтому поле, которое добавляет панель, хост уже
+# знает, а новое поле хоста панель, оставшаяся прежней после отказа обновления, пропускает.
+format: 1
+
+# How the files are read:
+#   - every time is unix milliseconds, every sha256 lower-case hex without a prefix, a digest
+#     sha256: and that hex;
+#   - what the panel writes the host reads strictly (trust.yaml strict_json). Broken JSON, a file
+#     over max_bytes and an unknown top-level field refuse the whole file: the host changes
+#     nothing. An unknown field or a bad value of one installation of want.json refuses that
+#     installation alone (want_invalid), the others go on;
+#   - what the host writes the panel checks entry by entry: a bad entry is passed over, a field the
+#     panel does not know is ignored;
+#   - an optional field that is absent reads as its zero value, and a zero value is not written.
+#
+#   - every file but state.json carries file_format. Another number is a file of a form the reader
+#     does not know: it is read no further, as broken JSON is.
+file_format: 1
+
+# File fields:
+#   path       below addons/ of the panel's data directory: /opt/mikan/data/panel/addons for the
+#              host, /data/panel/addons for the panel; <iid> and <sha256> are filled in
+#   writer     panel or host; the other side only reads
+#   type       the type of the JSON inside, one of types; none for bytes kept as they came
+#   max_bytes  a larger file is not read
+files:
+  want:
+    path: v3/want.json
+    writer: panel
+    type: want
+    max_bytes: 1048576
+    doc: "what the panel wants to run: a snapshot of every installation, not a queue"
+  manifest:
+    path: "v3/manifests/<sha256>"
+    writer: panel
+    max_bytes: 65536   # trust.yaml documents.manifest
+    doc: "a signed manifest of want.json by the sha256 of its bytes; the host reads runtime alone"
+  doc:
+    path: "v3/docs/<sha256>"
+    writer: panel
+    max_bytes: 1048576   # the largest document of trust.yaml
+    doc: "a document of trust that docs of want.json names, by the sha256 of its bytes"
+  state:
+    path: state.json
+    writer: host
+    type: state_v3
+    max_bytes: 1048576
+    doc: "the host's state; protocols 1 and 2 keep their keys in the same file until step 12 of §19"
+  stop:
+    path: "stop/<iid>"
+    writer: panel
+    type: stop_request
+    max_bytes: 4096
+    doc: "the emergency stop of one installation; it comes by a rename from stop.tmp/, so no half of a file wakes the host's unit"
+  stops:
+    path: v3/stops.json
+    writer: host
+    type: stops
+    max_bytes: 1048576
+    doc: "the marks of the installations the host holds stopped, as root keeps them"
+  handshake:
+    path: "v3/handshakes/<iid>.json"
+    writer: panel
+    type: handshake
+    max_bytes: 4096
+    doc: "the handshake of a build, once an epoch: the host waits for it after a start"
+  health:
+    path: v3/health.json
+    writer: host
+    type: health
+    max_bytes: 1048576
+    doc: "the containers' health, once a minute"
+
+# Closed lists. The type of runtime is manifest.schema.json's runtime.type.
+enums:
+  tier:
+    doc: "The trust tier the source gave the installation (§2.5): a tier of points.yaml but core, which has no host."
+    values: [official, verified, community, local]
+  source_kind:
+    doc: "Where the installation came from (§2.4)."
+    values: [catalog, registry, source, local]
+  status:
+    doc: "What the host runs of an installation (§11.4)."
+    values: [starting, running, stopped, crashloop, failed]
+  outcome:
+    doc: "How the last build of want.json went: done is a start with its handshake, failed a start without one, refused a build the host would not start."
+    values: [done, failed, refused]
+  stopped_by:
+    doc: "Who stopped an installation: the panel's request, mikan addon stop on the server, or five restarts in ten minutes."
+    values: [panel, cli, health]
+
+# Scalar types of a field:
+#   string, bool, count (a small whole number), port, uid
+#   format     the file's format, file_format
+#   rev        rev of a grant's slot
+#   epoch      the epoch of an installation: +1 with each container the host creates, never back
+#   unix_ms    a time, unix milliseconds
+#   iid        [a-z0-9][a-z0-9-]{0,31}
+#   sha256     64 lower-case hex digits
+#   digest     sha256: and 64 lower-case hex digits
+#   ipv4, cidr an IPv4 address, an IPv4 network
+#   runtime_type  runtime.type of manifest.schema.json
+#   a name of enums or of types; list<…> of one of these; map<…> by iid
+types:
+  want:
+    doc: "What the panel wants the host to run (v3/want.json). A stop needs an entry that says so: an installation missing here is stopped at most, its container and data stay. Only removed takes an installation away."
+    fields:
+      format: {type: format, doc: "file_format"}
+      gen: {type: unix_ms, doc: "when the snapshot was made; never goes back, so the host tells a new one from the one it has applied (want_gen)"}
+      installs: {type: map<want_install>, doc: "every installation of protocol 3 but the removed ones. Required: read as empty, a file without it would stop them all"}
+      removed: {type: list<iid>, optional: true, doc: "installations the admin removed, for the 30 days their row lives: the host takes away the container, the credentials, the mark of a stop and the address"}
+
+  want_install:
+    doc: "One installation of want.json: the build to run and whether to run it."
+    fields:
+      ref: {type: string, doc: "<ns>/<name>"}
+      version: {type: string, doc: "version of the manifest"}
+      tier: {type: tier, doc: "the installation's trust tier"}
+      source_kind: {type: source_kind, doc: "where the installation came from; anything but local passes the chain of trust on the host as well"}
+      source: {type: want_source, optional: true, doc: "the third-party source, with source_kind source alone"}
+      digest: {type: digest, doc: "the build: the image's digest, or for an external process the digest of external below"}
+      manifest_sha256: {type: sha256, doc: "the approved manifest, a file of v3/manifests"}
+      rev: {type: rev, doc: "rev of the grant's slot the build runs under. A build whose last outcome is failed or refused is not tried again under the same manifest_sha256 and rev, unless want.json asked in between not to run it"}
+      holder: {type: bool, doc: "the grant has bot:holder: the build gets the bot token and MIKAN_BOT_API"}
+      run: {type: bool, doc: "false: stopped, the container and the data stay"}
+      lift: {type: string, optional: true, doc: "id of the mark of a stop that the admin's Start or Resume takes off; a mark of another id stays"}
+      fallback: {type: fallback, optional: true, doc: "the build to go back to when this one does not start: the current one, while its grant is active and its version is not revoked and not below min_safe_version. Without it the installation is left stopped"}
+      docs: {type: list<want_doc>, optional: true, doc: "the documents of the chain of trust of this version (§2.4); none for local"}
+
+  want_source:
+    doc: "The third-party source an installation came from. The host pins the key by the index address at the first installation it verifies; another key later is refused as source_key_changed."
+    fields:
+      url: {type: string, doc: "address of the source's index.v3.json"}
+      key: {type: string, doc: "the key the panel pinned for the source: ed25519: and base64 of the SubjectPublicKeyInfo DER"}
+
+  fallback:
+    doc: "The build an update goes back to."
+    fields:
+      digest: {type: digest, doc: "as in want_install"}
+      manifest_sha256: {type: sha256, doc: "as in want_install"}
+
+  want_doc:
+    doc: "A document of the chain of trust, whose bytes are a file of v3/docs. The host verifies it with its own keys and its own seq, whatever the panel found."
+    fields:
+      doc: {type: string, doc: "the kind of document: a name of trust.yaml documents"}
+      sha256: {type: sha256, doc: "the file of v3/docs"}
+      sig: {type: string, optional: true, doc: "the signature of a signed document: the base64 alone, as in a document's field; none for a document a hash holds"}
+
+  state_v3:
+    doc: "The keys addons v3 add to state.json. Without the v3 gate of the host none of them is written."
+    fields:
+      installs: {type: map<state_install>, optional: true, doc: "the installations of protocol 3 the host keeps, stopped ones too"}
+      host_features: {type: list<string>, optional: true, doc: "names of host_features.yaml the host found to hold on this server; addons-v3 comes only with all it requires"}
+      bridge: {type: bridge, optional: true, doc: "the bridge of addons v3"}
+      want_gen: {type: unix_ms, optional: true, doc: "gen of the last want.json the host has applied"}
+
+  state_install:
+    doc: "One installation of state.json. The host writes it before it starts the container, so the panel knows the epoch and the credentials by the first handshake."
+    fields:
+      runtime: {type: runtime_type, doc: "container or external"}
+      uid: {type: uid, optional: true, doc: "UID of the container, its own for each installation; none for external"}
+      owner: {type: string, optional: true, doc: "for external: the user the credentials are for, as --owner of mikan addon credentials gave it, a UID or a name"}
+      addr: {type: ipv4, doc: "the address the installation calls the panel from: its own in the bridge's subnet, 127.0.0.1 for external and for no other"}
+      epoch: {type: epoch, doc: "the epoch of the credentials below"}
+      digest: {type: digest, doc: "the build the host runs, or ran last"}
+      manifest_sha256: {type: sha256, doc: "the manifest of that build: an update of the manifest alone keeps the digest"}
+      bootstrap_sha256: {type: sha256, optional: true, doc: "sha256 of the whole bootstrap token, mab_ included; none for external before mikan addon credentials"}
+      bot_token_sha256: {type: sha256, optional: true, doc: "sha256 of the whole bot token; only the holder has one"}
+      status: {type: status, doc: "what the host runs of it"}
+      last: {type: last, optional: true, doc: "how the last build of want.json went"}
+
+  last:
+    doc: "How the last build of want.json went: what the panel closes an update by."
+    fields:
+      gen: {type: unix_ms, doc: "gen of the want.json that asked for the build"}
+      rev: {type: rev, doc: "rev of want_install"}
+      digest: {type: digest, doc: "the build that was asked for, not the one the host went back to"}
+      manifest_sha256: {type: sha256, doc: "its manifest"}
+      state: {type: outcome, doc: "how it went"}
+      code: {type: string, optional: true, doc: "why it failed or was refused: a name of outcome_codes or, for the chain of trust, a code of errors.yaml"}
+      error: {type: string, optional: true, doc: "one line for the admin and the log, without tokens"}
+
+  bridge:
+    doc: "The bridge of addons v3 on this server (§10.1)."
+    fields:
+      subnet: {type: cidr, doc: "its subnet"}
+      gateway: {type: ipv4, doc: "the first address: the panel's listener and the egress proxy"}
+      stub: {type: ipv4, doc: "the last address before the broadcast one: the containers' DNS server that nobody answers at (§10.3)"}
+      listen_port: {type: port, doc: "the panel's listener for addons, on the gateway and on 127.0.0.1"}
+      egress_port: {type: port, doc: "the egress proxy, on the gateway"}
+
+  stop_request:
+    doc: "The panel's request for an emergency stop (stop/<iid>): the drop first, then docker stop, without the host's shared lock (§4.9)."
+    fields:
+      format: {type: format, doc: "file_format"}
+      id: {type: string, doc: "id of the request, random; the first one becomes the id of the mark"}
+      at: {type: unix_ms, doc: "when the panel asked"}
+
+  stops:
+    doc: "The marks of stops (v3/stops.json): an installation with a mark is not started by apply, by a reboot or by a restore."
+    fields:
+      format: {type: format, doc: "file_format"}
+      stops: {type: map<stop>, doc: "the marks by installation"}
+
+  stop:
+    doc: "The mark of a stop. Root keeps the same form, one file an installation."
+    fields:
+      id: {type: string, doc: "id of the mark: of the request that made it, or the host's own. A second request does not change it, and lift of want.json names it"}
+      by: {type: stopped_by, doc: "who stopped the installation"}
+      at: {type: unix_ms, doc: "when the mark was made"}
+      nft: {type: bool, doc: "the drop on the installation's address is in place; never for external, which has no address of its own"}
+      container: {type: bool, doc: "the container has stopped; never for external, whose process is the admin's"}
+      req: {type: string, optional: true, doc: "id of the last request the host has done"}
+      req_at: {type: unix_ms, optional: true, doc: "at of that request: a request not later than it is done as well"}
+
+  handshake:
+    doc: "The panel's word that a build has shaken hands (v3/handshakes/<iid>.json): written once the handshake committed, once an epoch."
+    fields:
+      format: {type: format, doc: "file_format"}
+      epoch: {type: epoch, doc: "epoch of the bootstrap"}
+      digest: {type: digest, doc: "the build"}
+      manifest_sha256: {type: sha256, doc: "its manifest"}
+      at: {type: unix_ms, doc: "when it was"}
+
+  health:
+    doc: "The health of the containers (v3/health.json)."
+    fields:
+      format: {type: format, doc: "file_format"}
+      at: {type: unix_ms, doc: "when it was taken; one older than stale_min of health below is not counted"}
+      net: {type: health_net, doc: "the bridge and its nftables tables"}
+      installs: {type: map<health_install>, doc: "the containers"}
+
+  health_net:
+    doc: "Whether the isolation of the bridge holds."
+    fields:
+      ok: {type: bool, doc: "every table is in place; when one cannot be put back, the host stops the containers"}
+      error: {type: string, optional: true, doc: "what is missing"}
+
+  health_install:
+    doc: "The health of one container."
+    fields:
+      status: {type: status, doc: "what the host runs of it"}
+      restarts_10m: {type: count, doc: "restarts in the last ten minutes"}
+      oom_10m: {type: count, doc: "how many of them were out of memory"}
+      started_at: {type: unix_ms, optional: true, doc: "when the container started; none while it does not run"}
+
+# Codes of last.code that are the host's own. A refusal by the chain of trust has the panel's code
+# of errors.yaml instead (addon_revoked, publisher_revoked, version_unsafe, catalog_stale,
+# manifest_signature, publisher_mismatch). The list is open: a code the panel does not know it shows
+# with last.error.
+outcome_codes:
+  no_handshake:
+    ru: "Сборка запустилась, но рукопожатия не было за отведённое время"
+    en: "The build started and did not shake hands in time"
+  start_failed:
+    ru: "Контейнер не запустился"
+    en: "The container did not start"
+  want_invalid:
+    ru: "Запись установки в want.json не прошла проверку хоста: обновите mikan"
+    en: "The installation's entry of want.json did not pass the host's checks: update mikan"
+  manifest_mismatch:
+    ru: "Манифест не читается, или его байты не те, что одобрил админ"
+    en: "The manifest cannot be read, or its bytes are not the ones the admin approved"
+  runtime_unsupported:
+    ru: "Этот хост такой рантайм не запускает"
+    en: "This host does not run this runtime"
+  chain_unchecked:
+    ru: "Этот хост ещё не проверяет цепочку доверия и ставит только свои аддоны (local)"
+    en: "This host does not verify the chain of trust yet and runs the admin's own addons (local) only"
+  source_key_changed:
+    ru: "Источник подписан не тем ключом, который хост закрепил за ним при первой установке"
+    en: "The source is signed with another key than the one the host pinned for it at the first installation"
+  iid_taken:
+    ru: "Под этим id на хосте уже работает аддон протокола 1 или 2"
+    en: "An addon of protocol 1 or 2 already runs under this id on the host"
+  subnet_full:
+    ru: "В подсети моста аддонов не осталось адресов"
+    en: "The subnet of the addons' bridge has no address left"
+  image_unavailable:
+    ru: "Образ не скачался по digest"
+    en: "The image could not be pulled by its digest"
+  image_size:
+    ru: "Образ больше предела, или на диске мало места для него"
+    en: "The image is over the limit, or the disk has too little room for it"
+
+# An installation of runtime external has no image, no container and no address on the bridge (§11.3).
+external:
+  addr: 127.0.0.1
+  digest_prefix: "sha256:"
+  doc: "The digest of an external process, for the panel and the host alike, is sha256: and manifest_sha256 of the manifest the admin approved: a new manifest is a new build"
+
+# The bridge (§10.1). The name is the network's and the interface's at once, 15 bytes at most. A
+# container's UID and GID are uid_base and the number of its address in the subnet.
+network:
+  name: mikan-addons-v3
+  subnet: 172.30.0.0/24
+  subnet_bits: {min: 24, max: 28}
+  uid_base: 70000
+  egress_uid: 65533
+
+# The credentials' files (§5.1), on tmpfs: <host_dir>/<iid> on the host, dir in the container.
+credentials:
+  host_dir: /run/mikan-addons
+  dir: /run/mikan
+  bootstrap: bootstrap
+  bot_token: bot_token
+
+# The container (§11.1): memory and CPU are the manifest's (manifest.schema.json), the rest is the
+# same for all. Sizes are in MiB.
+container:
+  tmp_mib: 16          # /tmp, on tmpfs
+  volume_mib: 16       # tmpfs over each VOLUME of the image, out of the container's memory
+  shm_mib: 16
+  pids: 64
+  nofile: 1024         # the soft and the hard limit
+  oom_score_adj: 1000
+  ping_group_range: "1 0"   # nobody may ping without a raw socket
+  log_mib: 5
+  log_files: 2
+  stop_grace_s: 10     # docker stop, then docker kill
+  image_max_mib: 2048  # the compressed layers together
+  # Free disk before a pull: the compressed layers times disk_factor, and disk_spare_mib.
+  disk_factor: 3
+  disk_spare_mib: 1024
+  env: [MIKAN_API, MIKAN_IID, HTTPS_PROXY, NO_PROXY, NODE_USE_ENV_PROXY]
+  holder_env: [MIKAN_BOT_API]
+  # Every key a service of the compose file may have: a key that is not here is a mistake of the
+  # host. So no network_mode, ports, cap_add, privileged, devices, volumes_from, pid or ipc.
+  service_keys: [container_name, image, pull_policy, restart, user, cap_drop, security_opt, read_only, tmpfs, mem_limit, memswap_limit, cpus, pids_limit, ulimits, shm_size, oom_score_adj, sysctls, healthcheck, logging, labels, environment, dns, networks, volumes]
+
+# After a start the host waits for the handshake; without one it starts the build once more with a
+# new epoch, then goes back to fallback (§11.5).
+start:
+  handshake_s: 60
+  attempts: 2
+
+# health.json and what follows from it (§12.4).
+health:
+  period_s: 60
+  window_min: 10
+  crashloop_restarts: 5   # in the window: the host stops the container
+  degraded_restarts: 2    # in the window: the panel shows degraded, as it does after one out of memory
+  stale_min: 3            # an older health.json is not counted
