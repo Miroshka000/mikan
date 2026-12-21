@@ -8,11 +8,10 @@ import (
 	"mikan/internal/egress"
 )
 
-// What the server said to the first ClientHello.
+// What the server said to the first ClientHello; 0 is nothing yet.
 const (
-	unanswered int32 = iota
 	// retried is a HelloRetryRequest: the client sends one more ClientHello.
-	retried
+	retried int32 = iota + 1
 	// agreed is any other ServerHello: no ClientHello comes in the clear any more.
 	agreed
 )
@@ -88,6 +87,7 @@ func (t *tunnel) watchClient() error {
 		return err
 	}
 	t.up.held, t.up.open = t.second.raw, true
+	t.second = message{}
 	return nil
 }
 
@@ -114,6 +114,7 @@ func (t *tunnel) watchServer() error {
 	// Before the client gets the answer, so that its reply finds it.
 	t.answer.Store(answer)
 	t.down.held, t.down.open = t.reply.raw, true
+	t.reply = message{}
 	return nil
 }
 

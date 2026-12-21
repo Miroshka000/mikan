@@ -269,6 +269,29 @@ func TestADeadlineLosesNothing(t *testing.T) {
 	}
 }
 
+// A reader may give its last bytes and its end in one: neither takes the other away.
+func TestTheEndWithTheLastBytes(t *testing.T) {
+	large := clientHelloOf(t, &tls.Config{ServerName: host})
+	p := takeApart(t, large)
+	p.add(21, make([]byte, 9000)) // longer than what is read ahead
+	large = p.record()
+	early := record(applicationData, make([]byte, 9000))
+	for what, stream := range map[string][]byte{
+		"a ClientHello": large, "early data": join(large, early), "a second ClientHello": join(large, early, large),
+	} {
+		up, down, err := Open(source{iotest.DataErrReader(bytes.NewReader(stream))}, iotest.DataErrReader(bytes.NewReader(answerOf(retryRandom, 3))), host)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if got, err := io.ReadAll(down); err != nil || !bytes.Equal(got, answerOf(retryRandom, 3)) {
+			t.Errorf("%s: the client got %d bytes (%v)", what, len(got), err)
+		}
+		if sent, err := io.ReadAll(up); err != nil || !bytes.Equal(sent, stream) {
+			t.Errorf("%s: %d bytes went out (%v), want %d", what, len(sent), err, len(stream))
+		}
+	}
+}
+
 // After a refusal nothing more of the stream comes, whoever reads on.
 func TestARefusalIsFinal(t *testing.T) {
 	hello := clientHelloOf(t, &tls.Config{ServerName: host})

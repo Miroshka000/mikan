@@ -162,7 +162,7 @@ func echConfigList(t *testing.T, publicName string) []byte {
 		b.AddUint16(extECH)
 		b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
 			b.AddUint8(1)       // the config's id
-			b.AddUint16(0x0020) // DHKEM(X25519, HKDF-SHA256)
+			b.AddUint16(0x0020) // the key is of X25519
 			b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) { b.AddBytes(key.PublicKey().Bytes()) })
 			b.AddUint16LengthPrefixed(func(b *cryptobyte.Builder) {
 				b.AddUint16(1) // HKDF-SHA256

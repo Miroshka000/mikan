@@ -24,18 +24,23 @@ func (f *flow) Read(b []byte) (int, error) {
 		switch {
 		case len(f.held) > 0:
 			n := copy(b, f.held)
-			f.held = f.held[n:]
+			if f.held = f.held[n:]; len(f.held) == 0 {
+				f.held = nil // the tunnel may live for long
+			}
 			return n, nil
 		case f.open:
 			return f.src.Read(b)
 		case f.passing > 0:
 			n, err := f.src.Read(b[:min(len(b), f.passing)])
-			f.passing -= n
-			return n, midway(err)
+			if f.passing -= n; n > 0 {
+				return n, nil // an error that came with bytes comes again without them
+			}
+			return 0, midway(err)
 		}
 		if err := f.step(); err != nil {
-			if refusal := (*Refusal)(nil); errors.As(err, &refusal) {
-				f.refused = err
+			var refusal *Refusal
+			if errors.As(err, &refusal) {
+				f.refused = refusal
 			}
 			return 0, err
 		}

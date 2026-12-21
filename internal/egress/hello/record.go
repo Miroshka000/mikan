@@ -32,19 +32,19 @@ func (h header) isTLS() bool   { return h[1] == versionMajor }
 func (h header) size() int     { return int(h[3])<<8 | int(h[4]) }
 
 // nextHeader looks at the header of the next record and leaves it in r, so that no part of it is
-// lost when the rest does not come before a deadline.
+// lost when the rest does not come before a deadline. io.EOF is the end between two records.
 func nextHeader(r *bufio.Reader) (header, error) {
 	b, err := r.Peek(headerLen)
-	if err != nil {
-		if len(b) > 0 {
-			err = midway(err)
-		}
-		return header{}, err
+	if err == nil {
+		return header(b), nil
 	}
-	return header(b), nil
+	if len(b) > 0 {
+		err = midway(err)
+	}
+	return header{}, err
 }
 
-// midway is err where a connection may not end: io.EOF would pass for its proper end.
+// midway is err where a connection may not end yet: io.EOF would pass for its proper end.
 func midway(err error) error {
 	if errors.Is(err, io.EOF) {
 		return io.ErrUnexpectedEOF
@@ -72,27 +72,32 @@ type message struct {
 // error of the connection the next call goes on where this one stopped.
 func (m *message) readRecord(r *bufio.Reader, most int, ok func(header) error) error {
 	if m.left == 0 {
-		h, err := nextHeader(r)
-		if err != nil {
-			if len(m.raw) > 0 {
-				err = midway(err)
-			}
+		if err := m.readHeader(r, ok); err != nil {
 			return err
 		}
-		if err := ok(h); err != nil {
-			return err
-		}
-		if _, err := r.Discard(headerLen); err != nil {
-			return err
-		}
-		m.raw, m.left = append(m.raw, h[:]...), h.size()
 	}
 	at := len(m.raw)
 	m.raw = append(m.raw, make([]byte, min(m.left, most))...)
 	n, err := r.Read(m.raw[at:])
 	m.raw, m.left = m.raw[:at+n], m.left-n
 	m.body = append(m.body, m.raw[at:]...)
+	if n > 0 {
+		return nil // an error that came with bytes comes again without them
+	}
 	return midway(err)
+}
+
+func (m *message) readHeader(r *bufio.Reader, ok func(header) error) error {
+	h, err := nextHeader(r)
+	if err != nil {
+		return midway(err)
+	}
+	if err := ok(h); err != nil {
+		return err
+	}
+	m.raw, m.left = append(m.raw, h[:]...), h.size()
+	_, err = r.Discard(headerLen)
+	return err
 }
 
 // readClientHello reads on until the message is a whole ClientHello and the last record of it
