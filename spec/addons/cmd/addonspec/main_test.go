@@ -126,8 +126,10 @@ func TestHistoryOutsideSpecAddonsIsRefused(t *testing.T) {
 }
 
 // -history names its folder however it is spelled: with a trailing separator or as "." it is
-// still the history/ of spec/addons, and the folder of a released minor, which holds a frozen
-// features.yaml of its own, is still not one, else a candidate of that minor would pass.
+// still the history/ of spec/addons. No other folder is one, else a candidate of a released
+// minor would pass, as the folder holds no minor: a misspelled one next to it, the folder of a
+// released minor, which holds a frozen features.yaml of its own, a folder in that one, and a
+// history/ in that one, which no snapshot has.
 func TestHistoryWhateverItsSpelling(t *testing.T) {
 	minor, history := contractMinor(t), specHistory(t)
 	snapshot := filepath.Join(history, minor)
@@ -138,7 +140,9 @@ func TestHistoryWhateverItsSpelling(t *testing.T) {
 			t.Errorf("-history %s: the final asset refused: %v", spelled, err)
 		}
 	}
-	for _, spelled := range []string{snapshot + sep, snapshot + sep + "."} {
+	misspelled := filepath.Join(filepath.Dir(history), "histroy")
+	for _, spelled := range []string{snapshot + sep, snapshot + sep + ".", misspelled, misspelled + sep,
+		filepath.Join(snapshot, "trust"), filepath.Join(snapshot, "history")} {
 		if err := checkVersion(minor+"-rc.2", minor, spelled); err == nil {
 			t.Errorf("-history %s: a candidate of a released minor accepted", spelled)
 		}
@@ -147,9 +151,13 @@ func TestHistoryWhateverItsSpelling(t *testing.T) {
 	if err := checkVersion(minor, minor, "."); err != nil {
 		t.Errorf("-history . in history/: the final asset refused: %v", err)
 	}
-	t.Chdir(minor)
-	if err := checkVersion(minor+"-rc.2", minor, "."); err == nil {
-		t.Errorf("-history . in history/%s: a candidate of a released minor accepted", minor)
+	in := history
+	for _, dir := range []string{minor, "trust"} {
+		in = filepath.Join(in, dir)
+		t.Chdir(dir)
+		if err := checkVersion(minor+"-rc.2", minor, "."); err == nil {
+			t.Errorf("-history . in %s: a candidate of a released minor accepted", in)
+		}
 	}
 }
 
