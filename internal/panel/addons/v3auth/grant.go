@@ -112,6 +112,10 @@ var (
 	// ErrStale: the grant in force is no longer the one of Change.BaseRev, so the change was
 	// decided for another grant; the admin looks at the grant anew.
 	ErrStale = errors.New("v3auth: the grant changed since it was read")
+	// ErrHostUnknown: an update of the very image that runs is approved in the epoch the host
+	// runs the installation in (Install.RunsNext), and the panel does not know that epoch, as
+	// between its restart and the host's next report. The caller retries once the host reports.
+	ErrHostUnknown = errors.New("v3auth: the host has not reported the epoch it runs the installation in")
 	// ErrVerdict: a suspension for a reason of builds (SuspendReason.OfBuilds) is a Verdict that
 	// names the builds it holds for, and a verdict has no other reason.
 	ErrVerdict = errors.New("v3auth: a verdict names a reason of builds and the builds it holds for")

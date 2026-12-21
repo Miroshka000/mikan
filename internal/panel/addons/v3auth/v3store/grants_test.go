@@ -327,34 +327,95 @@ func TestBotTokenGoesByTheBuildOfItsEpoch(t *testing.T) {
 	})
 }
 
-// The panel's memory of the host (HostTable) is empty after a restart until the host reports
-// again, so the panel keeps the epoch of the last handshake (addon_installs.epoch), and an update
-// of the very image approved meanwhile is of that epoch (§11.5): the process before, reported
-// again in it, renews its token by its own grant, or is refused by a suspension the update would
-// lift, and the image started anew takes the update.
-func TestUpdateOfTheSameImageApprovedWhileTheHostIsUnknown(t *testing.T) {
+// An update of the very image that runs takes over in an epoch past the one it is approved in
+// (§11.5), the epoch the host runs the installation in now. The panel holds it in memory alone,
+// empty from a restart of the panel until the host reports again: an update of the very image
+// approved meanwhile is refused (v3auth.ErrHostUnknown) before anything is written, for the
+// caller to retry once the host reports. The build in force approved again and an update of
+// another image do not go by the epoch, and pass.
+func TestUpdateOfTheSameImageWaitsForTheHost(t *testing.T) {
+	w := newGrantWorld(t)
+	w.session(1)
+	w.host.Stop(worldIID)
+	update := v3auth.Approval{IID: worldIID, Slot: v3auth.SlotNext, Grant: v3auth.GrantRecord{Digest: worldBuild,
+		ManifestSHA256: addManifest(t, w.st, worldRef, "1.4.1"), ConsentSHA256: strings.Repeat("c", 64), Permissions: readAll()}}
+	lines := countRows(t, w.st, `SELECT count(*) FROM audit_log`)
+	var refused error
+	// The transaction commits whatever the refused approval wrote.
+	if err := w.tx(func(q *db.Queries) error {
+		_, refused = w.grants.Approve(context.Background(), q, update)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(refused, v3auth.ErrHostUnknown) {
+		t.Fatalf("an update of the very image while the host is unknown: %v", refused)
+	}
+	if slots, n := w.slots(), countRows(t, w.st, `SELECT count(*) FROM audit_log`); len(slots) != 1 || n != lines {
+		t.Fatalf("the refusal wrote: slots %+v, %d lines of the journal, want %d", slots, n, lines)
+	}
+	if err := w.tryApprove(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0")); err != nil {
+		t.Fatalf("an update of another image while the host is unknown: %v", err)
+	}
+	if err := w.tryApprove(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0"))); err != nil {
+		t.Fatalf("the build in force approved again while the host is unknown: %v", err)
+	}
+}
+
+// After a restart of the panel the host reports a process of the very image it started anew
+// meanwhile, without a handshake, in an epoch past the last handshake's. That process ran before
+// the update is approved, so the update is of the epoch the host reports: the process's bot token
+// and handshake keep the grant in force, or its suspension the update would lift, and the image
+// the host starts anew in a later epoch takes the update (§5.1, §11.5).
+func TestUpdateOfTheSameImageGoesByTheEpochTheHostReports(t *testing.T) {
 	for _, suspended := range []bool{false, true} {
 		t.Run(fmt.Sprintf("suspended %t", suspended), func(t *testing.T) {
 			w := newGrantWorld(t)
-			exec(t, w.st, `UPDATE addon_installs SET epoch = 0 WHERE iid = $1`, worldIID)
+			current := w.approve(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0")), holderGrant()).Rev
 			w.session(1)
 			if suspended {
 				w.suspend(v3auth.SuspendAdmin)
 			}
+			// keepsCurrent: the process of epoch acts by the grant in force, its bot token as its
+			// handshake.
+			keepsCurrent := func(epoch int) {
+				t.Helper()
+				p, botErr := w.authenticateBot(epoch)
+				s, err := w.handshake(epoch)
+				if suspended {
+					v3authtest.WantSuspended(t, botErr, v3auth.SuspendAdmin)
+					v3authtest.WantSuspended(t, err, v3auth.SuspendAdmin)
+					return
+				}
+				if botErr != nil || p.GrantRev != current {
+					t.Fatalf("the bot token of epoch %d acts by %+v, %v; want rev %d", epoch, p, botErr, current)
+				}
+				if err != nil || s.Principal.Version != "1.4.0" || s.Principal.GrantRev != current {
+					t.Fatalf("the handshake of epoch %d: %+v, %v", epoch, s.Principal, err)
+				}
+			}
 			w.host.Stop(worldIID)
-			w.approve(v3auth.SlotNext, worldBuild, addManifest(t, w.st, worldRef, "1.4.1"), readAll())
-			if g := w.slots()[v3auth.SlotNext]; g.ApprovedEpoch != 1 {
-				t.Fatalf("the update is approved in epoch %d, want 1", g.ApprovedEpoch)
-			}
-			w.run(1, worldBuild)
-			if suspended {
-				_, err := w.handshake(1)
-				v3authtest.WantSuspended(t, err, v3auth.SuspendAdmin)
-			} else if s := w.session(1); s.Principal.Version != "1.4.0" || len(w.slots()) != 2 {
-				t.Fatalf("the process before renewed its token as %+v, slots %+v", s.Principal, w.slots())
-			}
+			update := v3auth.Approval{IID: worldIID, Slot: v3auth.SlotNext, Grant: v3auth.GrantRecord{Digest: worldBuild,
+				ManifestSHA256: addManifest(t, w.st, worldRef, "1.4.1"), ConsentSHA256: strings.Repeat("c", 64), Permissions: holderGrant()}}
+			err := w.tx(func(q *db.Queries) error {
+				_, err := w.grants.Approve(context.Background(), q, update)
+				return err
+			})
 			w.run(2, worldBuild)
-			if s := w.session(2); s.Principal.Version != "1.4.1" || s.Principal.GrantRev != 3 {
+			keepsCurrent(2)
+			if !errors.Is(err, v3auth.ErrHostUnknown) {
+				t.Fatalf("approved while the host is unknown: %v", err)
+			}
+			next := w.approve(v3auth.SlotNext, worldBuild, update.Grant.ManifestSHA256, holderGrant()).Rev
+			if g := w.slots()[v3auth.SlotNext]; g.ApprovedEpoch != 2 {
+				t.Fatalf("the update is approved in epoch %d while the host runs epoch 2", g.ApprovedEpoch)
+			}
+			keepsCurrent(2)
+			w.run(3, worldBuild)
+			if p, err := w.authenticateBot(3); err != nil || p.GrantRev != next {
+				t.Fatalf("the bot token of the image started anew acts by %+v, %v; want rev %d", p, err, next)
+			}
+			if s := w.session(3); s.Principal.Version != "1.4.1" || s.Principal.GrantRev != next+1 {
 				t.Fatalf("the image started anew acts by %+v", s.Principal)
 			}
 		})
@@ -363,35 +424,24 @@ func TestUpdateOfTheSameImageApprovedWhileTheHostIsUnknown(t *testing.T) {
 
 // The host may number the epochs of an installation anew, its state lost or moved to another
 // server with a backup of the panel: an update of the very image approved then is of the epoch
-// the host runs now, whether the panel knows the host or a restart has emptied its memory, not
-// of a later one the host ran before (§11.5). Else the image the host starts anew for the update
-// acts by the build before until the host outgrows the old epoch.
+// the host runs now, not of a later one the host ran before (§11.5). Else the image the host
+// starts anew for the update acts by the build before until the host outgrows the old epoch.
 func TestUpdateOfTheSameImageAfterTheHostStartedOver(t *testing.T) {
-	for _, known := range []bool{true, false} {
-		t.Run(fmt.Sprintf("the host known %t", known), func(t *testing.T) {
-			w := newGrantWorld(t)
-			w.run(5, worldBuild)
-			w.session(5)
-			w.run(1, worldBuild)
-			w.session(1)
-			if !known {
-				w.host.Stop(worldIID)
-			}
-			w.approve(v3auth.SlotNext, worldBuild, addManifest(t, w.st, worldRef, "1.4.1"), readAll())
-			if g := w.slots()[v3auth.SlotNext]; g.ApprovedEpoch != 1 {
-				t.Fatalf("the update is approved in epoch %d while the host runs epoch 1", g.ApprovedEpoch)
-			}
-			if !known {
-				w.run(1, worldBuild)
-			}
-			if s := w.session(1); s.Principal.Version != "1.4.0" {
-				t.Fatalf("the process before renewed its token as %+v", s.Principal)
-			}
-			w.run(2, worldBuild)
-			if s := w.session(2); s.Principal.Version != "1.4.1" || s.Principal.GrantRev != 3 {
-				t.Fatalf("the image started anew acts by %+v", s.Principal)
-			}
-		})
+	w := newGrantWorld(t)
+	w.run(5, worldBuild)
+	w.session(5)
+	w.run(1, worldBuild)
+	w.session(1)
+	w.approve(v3auth.SlotNext, worldBuild, addManifest(t, w.st, worldRef, "1.4.1"), readAll())
+	if g := w.slots()[v3auth.SlotNext]; g.ApprovedEpoch != 1 {
+		t.Fatalf("the update is approved in epoch %d while the host runs epoch 1", g.ApprovedEpoch)
+	}
+	if s := w.session(1); s.Principal.Version != "1.4.0" {
+		t.Fatalf("the process before renewed its token as %+v", s.Principal)
+	}
+	w.run(2, worldBuild)
+	if s := w.session(2); s.Principal.Version != "1.4.1" || s.Principal.GrantRev != 3 {
+		t.Fatalf("the image started anew acts by %+v", s.Principal)
 	}
 }
 

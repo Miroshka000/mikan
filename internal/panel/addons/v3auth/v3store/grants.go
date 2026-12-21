@@ -51,9 +51,10 @@ func NewGrants(hooks v3auth.Hooks, host HostState, now func() time.Time) *Grants
 // a revoked key, the version revoked or outdated approved again in current), or a verdict of the
 // trust scanner on either slot that holds for the build approved as well (checkVerdicts): written
 // active, the slot would bring that build back. An update to a build no verdict holds for goes to
-// next. That the version approved is safe by the documents of trust (revoked[], revoked_keys,
-// min_safe_version) the caller checks by Р34 (Ч11): Approve goes by what its slots are suspended
-// for alone.
+// next. An update of the very image that runs is refused with v3auth.ErrHostUnknown while the
+// panel does not know the epoch the host runs the installation in (putSlot). That the version
+// approved is safe by the documents of trust (revoked[], revoked_keys, min_safe_version) the
+// caller checks by Р34 (Ч11): Approve goes by what its slots are suspended for alone.
 func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) (v3auth.Approved, error) {
 	if err := a.Check(); err != nil {
 		return v3auth.Approved{}, err
@@ -69,7 +70,7 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 		return v3auth.Approved{}, err
 	}
 	now, rev := s.now(), slots.nextRev()
-	if err := s.putSlot(ctx, q, a, rev, now); err != nil {
+	if err := s.putSlot(ctx, q, a, slots.current, rev, now); err != nil {
 		return v3auth.Approved{}, err
 	}
 	details := map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256}
@@ -105,17 +106,23 @@ func approvedRun(ctx context.Context, q *db.Queries, inst v3auth.Install, a v3au
 }
 
 // putSlot writes the slot of the approval a with rev, by the epoch the host runs the
-// installation in now. The panel's memory of the host is empty after a restart until the host
-// reports again, and then the query takes the epoch of the last handshake: an approval of epoch
-// 0 would let the process before, reported again, take an update of its very image at its next
-// renewal (v3auth.Install.RunsNext). The manifest must be one of the installation's ref and its
-// publisher's key (Approval.ChainFPs).
-func (s *Grants) putSlot(ctx context.Context, q *db.Queries, a v3auth.Approval, rev int64, now time.Time) error {
+// installation in now. An update of the very image the build in force (current) runs takes over
+// only in an epoch past that one (v3auth.Install.RunsNext), so it is refused
+// (v3auth.ErrHostUnknown) while the panel does not know the epoch: its memory of the host is
+// empty from a restart until the host reports, and approved in an older epoch, the update would
+// go to a process the host started anew meanwhile, at that process's next renewal. Another
+// approval then takes the epoch of the last handshake (the query). The manifest must be one of
+// the installation's ref and its publisher's key (Approval.ChainFPs).
+func (s *Grants) putSlot(ctx context.Context, q *db.Queries, a v3auth.Approval, current *v3auth.GrantRecord, rev int64, now time.Time) error {
+	rt, known := s.host.Runtime(a.IID)
+	if !known && a.Slot == v3auth.SlotNext && current != nil && current.Digest == a.Grant.Digest {
+		return v3auth.ErrHostUnknown
+	}
 	params, err := slotParams(a, rev, now)
 	if err != nil {
 		return err
 	}
-	if rt, ok := s.host.Runtime(a.IID); ok {
+	if known {
 		params.RuntimeEpoch = sql.NullInt64{Int64: rt.Epoch, Valid: true}
 	}
 	written, err := q.PutAddonGrantSlot(ctx, params)
