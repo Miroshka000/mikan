@@ -301,7 +301,7 @@ impl<'a> Scanner<'a> {
         DecodeError { pointer: Some(self.pointer()), reason: reason.into() }
     }
 
-    /// Puts the refusal of the type itself, which knows no place, at the value the scanner reads.
+    /// Puts the refusal of a type, which knows no place, at the value the scanner stopped at.
     pub(super) fn locate(&self, refused: DecodeError) -> DecodeError {
         DecodeError { pointer: refused.pointer.or_else(|| Some(self.pointer())), reason: refused.reason }
     }

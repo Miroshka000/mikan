@@ -2,16 +2,15 @@
 //! so what is left to refuse is a value the type does not take, and a type that would loosen the
 //! rules: such a type asks for a method that is not here, and gets nothing read.
 
-use serde::de::value::StringDeserializer;
-use serde::de::{DeserializeSeed, Deserializer, Error, IntoDeserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, Deserializer, IntoDeserializer, MapAccess, SeqAccess, Visitor};
 use serde::forward_to_deserialize_any;
 
 use super::scanner::Scanner;
 use super::{DecodeError, RAW, Result};
 
 /// The type is at fault, not the document. A flattened struct skips unknown fields, an untagged
-/// enum takes the first variant that fits, serde_json::Value rounds numbers and f32 rounds twice;
-/// Raw and IgnoredAny take a value of any type as it is.
+/// enum takes the first variant that fits and serde_json::Value rounds numbers: all three ask
+/// for a value of any type, which only Raw and IgnoredAny get.
 const UNREADABLE: &str = "strict::decode does not fill this type";
 
 impl<'a> Scanner<'a> {
@@ -180,7 +179,7 @@ impl<'de> SeqAccess<'de> for Elements<'_, 'de> {
             return Ok(None);
         }
         self.index += 1;
-        seed.deserialize(&mut *self.scanner).map(Some).map_err(|e| self.scanner.locate(e))
+        seed.deserialize(&mut *self.scanner).map(Some)
     }
 }
 
@@ -202,50 +201,13 @@ impl<'de> MapAccess<'de> for Members<'_, 'de> {
             return Ok(None);
         };
         self.first = false;
-        let read = match self.fields {
-            None => seed.deserialize(MapKey(key)),
-            Some(fields) if fields.contains(&key.as_str()) => seed.deserialize(key.into_deserializer()),
-            Some(_) => Err(self.scanner.fail("unknown field")),
-        };
-        read.map(Some).map_err(|e| self.scanner.locate(e))
+        if self.fields.is_some_and(|fields| !fields.contains(&key.as_str())) {
+            return Err(self.scanner.fail("unknown field"));
+        }
+        seed.deserialize(key.into_deserializer()).map(Some)
     }
 
     fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value> {
-        seed.deserialize(&mut *self.scanner).map_err(|e| self.scanner.locate(e))
-    }
-}
-
-/// A map's key: a string or a newtype of one. A struct with a flattened field reads its members
-/// as a map and asks for an identifier, which is refused here.
-struct MapKey(String);
-
-impl MapKey {
-    fn text(self) -> StringDeserializer<DecodeError> {
-        self.0.into_deserializer()
-    }
-}
-
-impl<'de> Deserializer<'de> for MapKey {
-    type Error = DecodeError;
-
-    fn deserialize_any<V: Visitor<'de>>(self, _visitor: V) -> Result<V::Value> {
-        Err(DecodeError::custom(UNREADABLE))
-    }
-
-    fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
-        self.text().deserialize_str(visitor)
-    }
-
-    fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
-        self.text().deserialize_string(visitor)
-    }
-
-    fn deserialize_newtype_struct<V: Visitor<'de>>(self, _name: &'static str, visitor: V) -> Result<V::Value> {
-        visitor.visit_newtype_struct(self)
-    }
-
-    forward_to_deserialize_any! {
-        bool i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 char bytes byte_buf option unit unit_struct
-        seq tuple tuple_struct map struct enum identifier ignored_any
+        seed.deserialize(&mut *self.scanner)
     }
 }

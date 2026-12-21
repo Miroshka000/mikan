@@ -129,7 +129,7 @@ impl<'de> Deserialize<'de> for Raw {
 mod tests {
     use std::collections::BTreeMap;
 
-    use serde::de::IgnoredAny;
+    use serde::de::{IgnoredAny, MapAccess, SeqAccess};
 
     use super::*;
     use crate::addon::r#gen::RuntimeType;
@@ -347,10 +347,13 @@ mod tests {
         assert_eq!(records["b"].decode::<Runtime>().unwrap_err().to_string(), r#"at "/mem": unknown field"#);
         assert_eq!(records["c"].decode::<Runtime>().unwrap_err().pointer.as_deref(), Some("/mem_mb"));
         assert_eq!(records["d"], Raw("1e400".into()));
+        assert!(serde_json::from_str::<Raw>("1").is_err(), "a value nobody has checked");
     }
 
     #[derive(Debug, Deserialize)]
     struct Flattened {
+        #[serde(rename = "ref")]
+        _ref: String,
         #[serde(flatten)]
         _inner: Inner,
     }
@@ -367,12 +370,52 @@ mod tests {
     // panel reads, so no such type is filled.
     #[test]
     fn a_type_that_loosens_the_rules_is_not_filled() {
-        assert!(decode::<Flattened>(br#"{"id":1}"#, 64).is_err());
+        assert!(decode::<Flattened>(br#"{"ref":"a","id":1}"#, 64).is_err());
+        assert!(decode::<Flattened>(br#"{"ref":"a","nope":1}"#, 64).is_err());
         assert!(decode::<Untagged>(b"1", 64).is_err());
         assert!(decode::<serde_json::Value>(b"{}", 64).is_err());
         assert!(decode::<Vec<f32>>(b"[1e300]", 64).is_err());
         assert!(decode::<(i64, i64)>(b"[1,2]", 64).is_err());
         assert!(decode::<BTreeMap<u64, i64>>(br#"{"1":1}"#, 64).is_err());
+    }
+
+    /// Reads the first element of an array, or the first member of an object, and stops there.
+    #[derive(Debug)]
+    struct First<const MEMBER: bool>;
+
+    impl<'de, const MEMBER: bool> Visitor<'de> for First<MEMBER> {
+        type Value = Self;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("one item")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut elements: A) -> std::result::Result<Self, A::Error> {
+            elements.next_element::<IgnoredAny>()?;
+            Ok(self)
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut members: A) -> std::result::Result<Self, A::Error> {
+            members.next_entry::<String, IgnoredAny>()?;
+            Ok(self)
+        }
+    }
+
+    impl<'de, const MEMBER: bool> Deserialize<'de> for First<MEMBER> {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+            if MEMBER { deserializer.deserialize_map(Self) } else { deserializer.deserialize_seq(Self) }
+        }
+    }
+
+    // What follows would be read as items of the array or the object around it.
+    #[test]
+    fn a_type_that_stops_halfway_is_not_filled() {
+        for doc in ["[[1],2]", "[[1,2]]"] {
+            assert!(decode::<Vec<First<false>>>(doc.as_bytes(), 64).is_err(), "{doc}");
+        }
+        for doc in [r#"{"a":{"b":1}}"#, r#"{"a":{"b":1,"c":2}}"#, r#"{"a":{"b":1,"c":{"d":2}}}"#] {
+            assert!(decode::<BTreeMap<String, First<true>>>(doc.as_bytes(), 64).is_err(), "{doc}");
+        }
     }
 
     // Keys and strings of a document may hold line breaks, escape sequences of a terminal and
@@ -385,5 +428,6 @@ mod tests {
         assert_eq!(refused(r#"{"x\u001b":1,"X\u001b":2}"#), r#"at "/X\u{1b}": the key repeats "x\u{1b}" in another case"#);
         assert_eq!(refused("[1\u{9b}]"), "at \"/0\": the value runs into '\\u{9b}'");
         assert_eq!(refused("[]x"), "text after the JSON value");
+        assert_eq!(refused("\u{feff}{}"), "the document starts with a byte-order mark");
     }
 }
