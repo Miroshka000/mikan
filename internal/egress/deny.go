@@ -22,33 +22,46 @@ type Closed struct {
 	Addrs []string `json:"addrs,omitempty"`
 }
 
-// closedSet is Closed as it is asked: names normalized, addresses as plain gives them.
+// closedSet is Closed as it is asked.
 type closedSet struct {
-	panel []string
+	lists Closed // names normalized, addresses as plain gives them
 	names map[string]bool
 	addrs map[netip.Addr]bool
 }
 
 func (c Closed) compile() (closedSet, error) {
 	set := closedSet{names: map[string]bool{}, addrs: map[netip.Addr]bool{}}
-	for i, name := range slices.Concat(c.Panel, c.Nodes) {
-		host, err := manifest.NormalizeHost(name)
-		if err != nil {
-			return closedSet{}, fmt.Errorf("the closed name %q: %w", name, err)
-		}
-		set.names[host] = true
-		if i < len(c.Panel) {
-			set.panel = append(set.panel, host)
-		}
+	var err error
+	if set.lists.Panel, err = set.addNames(c.Panel); err != nil {
+		return closedSet{}, err
+	}
+	if set.lists.Nodes, err = set.addNames(c.Nodes); err != nil {
+		return closedSet{}, err
 	}
 	for _, s := range c.Addrs {
 		a, err := netip.ParseAddr(s)
 		if err != nil {
 			return closedSet{}, fmt.Errorf("the closed address %q: %w", s, err)
 		}
-		set.addrs[plain(a)] = true
+		a = plain(a)
+		set.addrs[a] = true
+		set.lists.Addrs = append(set.lists.Addrs, a.String())
 	}
 	return set, nil
+}
+
+// addNames closes the names and gives them normalized.
+func (s closedSet) addNames(names []string) ([]string, error) {
+	var out []string
+	for _, name := range names {
+		host, err := manifest.NormalizeHost(name)
+		if err != nil {
+			return nil, fmt.Errorf("the closed name %q: %w", name, err)
+		}
+		s.names[host] = true
+		out = append(out, host)
+	}
+	return out, nil
 }
 
 // name says whether a normalized name is closed, and to whom it belongs.

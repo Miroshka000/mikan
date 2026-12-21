@@ -20,8 +20,8 @@
 //     and the connection changes nothing: an address on the internet, and none of this server's,
 //     the addons' bridge's, the panel's names', a node's or Telegram's.
 //
-// The kernel holds the proxy to the same addresses once more by its UID (§10.2), in case this
-// code is wrong.
+// The kernel closes this server's own and the private addresses to the proxy once more, by its
+// UID (§10.2), in case this code is wrong.
 //
 // # What went out
 //

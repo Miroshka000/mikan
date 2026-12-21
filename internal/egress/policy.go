@@ -51,7 +51,6 @@ type Installation struct {
 type Policy struct {
 	seq      int64
 	closed   closedSet
-	closedBy Closed
 	installs []Installation // rules normalized
 	byIID    map[string]*Installation
 	byAddr   map[netip.Addr]*Installation
@@ -71,7 +70,7 @@ func New(doc Doc, subnet netip.Prefix) (*Policy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("egress: %w", err)
 	}
-	p := &Policy{seq: doc.Seq, closed: closed, closedBy: doc.Closed, installs: make([]Installation, len(doc.Installs)),
+	p := &Policy{seq: doc.Seq, closed: closed, installs: make([]Installation, len(doc.Installs)),
 		byIID: make(map[string]*Installation, len(doc.Installs)), byAddr: make(map[netip.Addr]*Installation, len(doc.Installs))}
 	for i, in := range doc.Installs {
 		if err := p.add(i, in, subnet); err != nil {
@@ -84,7 +83,7 @@ func New(doc Doc, subnet netip.Prefix) (*Policy, error) {
 func (p *Policy) add(i int, in Installation, subnet netip.Prefix) error {
 	switch {
 	case !validIID.MatchString(in.IID):
-		return errors.New("the iid is none")
+		return errors.New("no iid has this form")
 	case p.byIID[in.IID] != nil:
 		return errors.New("the iid is repeated")
 	}
@@ -149,7 +148,7 @@ func parse(raw []byte, subnet netip.Prefix) (*Policy, error) {
 // Write replaces the policy's file, so that the proxy reads the old one or the whole new one. It
 // leaves out the installations without an address on the bridge.
 func (p *Policy) Write(path string) error {
-	doc := Doc{Format: PolicyFormat, Seq: p.seq, Closed: p.closedBy, Installs: []Installation{}}
+	doc := Doc{Format: PolicyFormat, Seq: p.seq, Closed: p.closed.lists, Installs: []Installation{}}
 	for _, in := range p.installs {
 		if in.Addr != "" {
 			doc.Installs = append(doc.Installs, in)
@@ -178,7 +177,7 @@ func (p *Policy) PanelNames() []string {
 	if p == nil {
 		return nil
 	}
-	return p.closed.panel
+	return p.closed.lists.Panel
 }
 
 // Installs are the installations of the policy, in its order; they are not to be changed.

@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 const spoolProcess = "0123456789abcdef"
@@ -145,5 +144,4 @@ func TestRowFolded(t *testing.T) {
 	if got := r.Folded(); got != want || got.Folded() != want {
 		t.Errorf("%+v", got)
 	}
-	_ = time.Second
 }

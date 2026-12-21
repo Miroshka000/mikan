@@ -145,6 +145,15 @@ func TestLocalResolvesThePanelsNames(t *testing.T) {
 		if n := r.asked["panel.example.net"]; n != 3 {
 			t.Errorf("asked for the panel's name %d times in two minutes", n)
 		}
+
+		// A name a policy has just brought does not wait for the minute.
+		r.set("new.example.net", "198.41.1.4")
+		mu.Lock()
+		names = []string{"panel.example.net", "new.example.net"}
+		mu.Unlock()
+		time.Sleep(newNamesEvery)
+		synctest.Wait()
+		closed(map[string]bool{"198.41.1.3": true, "198.41.1.4": true})
 		cancel()
 		<-done
 	})

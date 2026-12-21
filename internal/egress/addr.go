@@ -35,25 +35,32 @@ func plain(a netip.Addr) netip.Addr {
 // AddrPolicy judges the addresses a name of p leads to as they are dialled (safefetch.Dialer,
 // safefetch.Transport). It lets an address on the internet through, and none that is this
 // server's by l, closed by p or Telegram's: ErrAddress for the rest, and for every address
-// without a policy, when nobody knows the nodes.
+// without a policy, when nobody knows the nodes. Why is in the error's text, for the log of the
+// server: an addon gets CodeAddress alone.
 func AddrPolicy(p *Policy, l *Local) safefetch.Policy {
 	return func(a netip.Addr) error {
-		switch {
-		case p == nil:
-			return fmt.Errorf("%w: there is no policy", ErrAddress)
-		case a.Zone() != "":
-			return fmt.Errorf("%w: with a zone", ErrAddress)
+		if p == nil {
+			return closedBecause("there is no policy")
+		}
+		if a.Zone() != "" {
+			return closedBecause("it has a zone")
 		}
 		a = plain(a)
-		if l.allowed(a) {
+		switch {
+		case l.allowed(a):
 			return nil
-		}
-		if !global(a) || p.closed.addrs[a] || telegramAddr(a) {
-			return ErrAddress
+		case !global(a):
+			return closedBecause("it is not on the internet")
+		case p.closed.addrs[a]:
+			return closedBecause("it is a node's or the panel's")
+		case telegramAddr(a):
+			return closedBecause("it is Telegram's")
 		}
 		return l.check(a)
 	}
 }
+
+func closedBecause(why string) error { return fmt.Errorf("%w: %s", ErrAddress, why) }
 
 // global: a, in its plain form, is an address of a host on the internet and no cloud's metadata.
 func global(a netip.Addr) bool {

@@ -41,11 +41,11 @@ type Budget struct {
 func (b Budget) check() error {
 	for _, n := range []int64{b.Limit, b.Fetched, b.Metered} {
 		if n < 0 || n > maxBytes {
-			return errors.New("the budget has a number of no bytes")
+			return errors.New("a number of bytes of the budget is out of range")
 		}
 	}
 	if b.Day < 0 || b.Day%daySeconds != 0 {
-		return errors.New("the budget's day is none")
+		return errors.New("the budget's day does not start a day")
 	}
 	return nil
 }
@@ -130,19 +130,19 @@ func (m *Meter) odometer(k meterKey) *odometer {
 func (m *Meter) Changed(now time.Time) []Reading {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	today := Day(now)
 	var out []Reading
-	for k, o := range m.days {
-		if o.bytes > o.reported {
+	for _, k := range slices.SortedFunc(maps.Keys(m.days), compareMeterKeys) {
+		if o := m.days[k]; o.bytes > o.reported {
 			out = append(out, Reading{IID: k.iid, Day: k.day, Bytes: o.bytes})
 			o.reported = o.bytes
 		}
+		if k.day < Day(now) {
+			delete(m.days, k)
+		}
 	}
-	maps.DeleteFunc(m.days, func(k meterKey, _ *odometer) bool { return k.day < today })
-	slices.SortFunc(out, compareReadings)
 	return out
 }
 
-func compareReadings(a, b Reading) int {
-	return cmp.Or(strings.Compare(a.IID, b.IID), cmp.Compare(a.Day, b.Day))
+func compareMeterKeys(a, b meterKey) int {
+	return cmp.Or(strings.Compare(a.iid, b.iid), cmp.Compare(a.day, b.day))
 }

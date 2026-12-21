@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 )
@@ -14,9 +15,11 @@ import (
 const (
 	// interfacesEvery is how old the list of this server's addresses may be at a connection.
 	interfacesEvery = 5 * time.Second
-	// namesEvery is how often the panel's names are resolved, nameTimeout how long one may take.
-	namesEvery  = time.Minute
-	nameTimeout = 5 * time.Second
+	// namesEvery is how often the panel's names are resolved, newNamesEvery how soon one that has
+	// just come with a policy is, nameTimeout how long a name may take.
+	namesEvery    = time.Minute
+	newNamesEvery = 5 * time.Second
+	nameTimeout   = 5 * time.Second
 )
 
 // Options are what a Local is built with.
@@ -74,12 +77,15 @@ func lookupRooted(ctx context.Context, name string) ([]netip.Addr, error) {
 	return net.DefaultResolver.LookupNetIP(ctx, "ip", name+".")
 }
 
-// Run resolves the panel's names, at once and then every minute, until ctx ends.
+// Run resolves the panel's names until ctx ends: at once, then every minute, and within
+// newNamesEvery when a policy brings one that was not there.
 func (l *Local) Run(ctx context.Context) {
-	t := time.NewTicker(namesEvery)
+	t := time.NewTicker(newNamesEvery)
 	defer t.Stop()
-	for {
-		l.resolveNames(ctx)
+	for tick := 0; ; tick++ {
+		if names := l.o.Names(); tick%int(namesEvery/newNamesEvery) == 0 || l.hasNew(names) {
+			l.resolveNames(ctx, names)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -88,11 +94,18 @@ func (l *Local) Run(ctx context.Context) {
 	}
 }
 
+// hasNew says whether names has one nobody has asked DNS for yet.
+func (l *Local) hasNew(names []string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(names, func(name string) bool { _, asked := l.named[name]; return !asked })
+}
+
 // resolveNames asks for every name of the panel. One that does not resolve keeps its last
 // answer: an outage of DNS must not open an address that was closed.
-func (l *Local) resolveNames(ctx context.Context) {
+func (l *Local) resolveNames(ctx context.Context, names []string) {
 	named, failing := map[string][]netip.Addr{}, map[string]bool{}
-	for _, name := range l.o.Names() {
+	for _, name := range names {
 		addrs, err := l.lookup(ctx, name)
 		if ctx.Err() != nil {
 			return
@@ -138,7 +151,7 @@ func (l *Local) allowed(a netip.Addr) bool { return l.o.Allowed != nil && l.o.Al
 // cannot be read.
 func (l *Local) check(a netip.Addr) error {
 	if l.o.Subnet.Contains(a) {
-		return fmt.Errorf("%w: on the addons' bridge", ErrAddress)
+		return closedBecause("it is on the addons' bridge")
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -146,13 +159,11 @@ func (l *Local) check(a netip.Addr) error {
 		return fmt.Errorf("%w: this server's own addresses are not known: %w", ErrAddress, err)
 	}
 	if l.own[a] {
-		return fmt.Errorf("%w: this server's own", ErrAddress)
+		return closedBecause("it is this server's own")
 	}
 	for _, addrs := range l.named {
-		for _, n := range addrs {
-			if n == a {
-				return fmt.Errorf("%w: the panel's", ErrAddress)
-			}
+		if slices.Contains(addrs, a) {
+			return closedBecause("a name of the panel leads to it")
 		}
 	}
 	return nil

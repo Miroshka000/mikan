@@ -87,13 +87,15 @@ const (
 	journalMaxRows = 1 << 15
 )
 
-// errSpoolFull: the panel has not taken the files. What was to be written waits in memory.
-var errSpoolFull = errors.New("the panel has not taken the files: the spool is full")
+// ErrSpoolFull is a Flush that found no room: the panel does not take the files. It is worth one
+// line of the log, not one a flush.
+var ErrSpoolFull = errors.New("the spool is full: the panel does not take its files")
 
 // Journal sums up what went out and brings it to the panel by the spool, together with the
 // readings of the Meter. Whatever an addon does, it takes a bounded room: refusals are counts of
-// a row, one installation has JournalHostsPerHour rows at most and the rest are folded, and once
-// the spool and the memory are full, records are lost and their number goes with the next file.
+// a row, past JournalHostsPerHour rows between two flushes those of one installation are folded,
+// and once the spool and the memory are full, records are lost and their number goes with the
+// next file.
 type Journal struct {
 	dir     string
 	process string // tells the files of one process from another's
@@ -114,15 +116,15 @@ type Journal struct {
 // NewJournal writes to dir, a directory that is there, and clears away the unfinished files a
 // process before it left.
 func NewJournal(dir string) (*Journal, error) {
-	parts, err := filepath.Glob(filepath.Join(dir, "*"+partExt))
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(dir); err != nil {
-		return nil, err
-	}
-	for _, p := range parts {
-		if err := os.Remove(p); err != nil {
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), partExt) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
 			return nil, err
 		}
 	}
@@ -141,7 +143,7 @@ func (j *Journal) clear() {
 }
 
 // Add writes r down in the hour of now. A row without a host, a request for what is no name, goes
-// to JournalOther.
+// to JournalOther. A request refused with CodeSource is nobody's and has no row.
 func (j *Journal) Add(r Row, now time.Time) {
 	r.Hour = window(now, hourSeconds)
 	if r.Host == "" {
@@ -194,7 +196,7 @@ type spoolLine struct {
 	Lost  int64    `json:"lost,omitempty"`
 }
 
-// take empties what waits, with the readings, in an order of its own making.
+// take empties what waits, the readings with it, and gives it as lines in a fixed order.
 func (j *Journal) take(readings []Reading) []spoolLine {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -236,10 +238,6 @@ func (j *Journal) putBack(lines []spoolLine) {
 			j.lost += l.Lost
 		}
 	}
-}
-
-func compareMeterKeys(a, b meterKey) int {
-	return cmp.Or(strings.Compare(a.iid, b.iid), cmp.Compare(a.day, b.day))
 }
 
 func compareRowKeys(a, b rowKey) int {
@@ -284,7 +282,7 @@ func (j *Journal) room(size int64) error {
 		return err
 	}
 	if len(entries) >= j.maxFiles {
-		return errSpoolFull
+		return ErrSpoolFull
 	}
 	for _, e := range entries {
 		info, err := e.Info()
@@ -297,7 +295,7 @@ func (j *Journal) room(size int64) error {
 		size += info.Size()
 	}
 	if size > j.maxBytes {
-		return errSpoolFull
+		return ErrSpoolFull
 	}
 	return nil
 }

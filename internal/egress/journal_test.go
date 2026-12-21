@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -138,8 +139,8 @@ func TestJournalSpoolLimit(t *testing.T) {
 		j.Add(Row{IID: "a0", Host: "api.acme.dev", Port: 443, Result: CodeOK, Conns: 1}, noon) // sums up, whatever the limit
 	}
 	for range 2 {
-		if err := j.Flush([]Reading{{"crm", Day(noon), 7}}, noon); err == nil {
-			t.Fatal("written over the limit")
+		if err := j.Flush([]Reading{{"crm", Day(noon), 7}}, noon); !errors.Is(err, ErrSpoolFull) {
+			t.Fatalf("over the limit: %v", err)
 		}
 	}
 	if got := drain(t, dir, noon); len(got.Rows) != 3 || got.Lost != 0 || len(got.Readings) != 0 {
@@ -164,8 +165,8 @@ func TestJournalSpoolBytes(t *testing.T) {
 	j.Add(Row{IID: "crm", Host: "api.acme.dev", Port: 443, Result: CodeOK, Conns: 1}, noon)
 	flush(t, j, noon)
 	j.Add(Row{IID: "crm", Host: "api.acme.dev", Port: 443, Result: CodeOK, Conns: 1}, noon)
-	if err := j.Flush(nil, noon); err == nil {
-		t.Error("written over the limit")
+	if err := j.Flush(nil, noon); !errors.Is(err, ErrSpoolFull) {
+		t.Errorf("over the limit: %v", err)
 	}
 	if got := drain(t, dir, noon); len(got.Rows) != 1 {
 		t.Errorf("%+v", got)
