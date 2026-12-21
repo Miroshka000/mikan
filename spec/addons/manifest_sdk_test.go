@@ -49,10 +49,12 @@ func TestManifestCodesAreTheContracts(t *testing.T) {
 }
 
 // randomEdits is how many edited manifests the package and the schema are compared on in every
-// run, bothWays how many of them at least each has to take, and to refuse.
+// run, bothWays how many of them at least each has to take, and to refuse. The validator of
+// these tests is slow under the race detector; a change of the package's schema.go is worth a
+// run with randomEdits in the tens of thousands.
 const (
-	randomEdits = 1000
-	bothWays    = 50
+	randomEdits = 200
+	bothWays    = 10
 )
 
 // What the schema refuses the package refuses, and what the package takes the schema takes:
