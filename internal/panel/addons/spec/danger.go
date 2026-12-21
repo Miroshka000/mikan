@@ -139,14 +139,26 @@ func checkTierLimits(g Grant, tier Tier, devMode bool, out []Channel) error {
 	}
 	for _, path := range g.Contributes {
 		if contributionNoOutputChannels(path, tier, devMode) {
-			held = append(held, "contributes "+path)
+			held = append(held, contributesPrefix+path)
 		}
 	}
 	if len(held) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%s: %s may hold them only without output channels, the grant has %s",
-		strings.Join(held, ", "), tier, channelNames(out))
+	return &outputChannelsError{held: held, tier: tier, out: out}
+}
+
+// outputChannelsError is a grant with ways out of the panel that holds what its tier has only
+// without them: held are the scopes and the contributions as contributes.<path>, never none.
+type outputChannelsError struct {
+	held []string
+	tier Tier
+	out  []Channel
+}
+
+func (e *outputChannelsError) Error() string {
+	return fmt.Sprintf("%s: %s may hold them only without output channels, the grant has %s",
+		strings.Join(e.held, ", "), e.tier, channelNames(e.out))
 }
 
 // noOutputChannels says whether the tier holds the scope only in a grant without output channels.
