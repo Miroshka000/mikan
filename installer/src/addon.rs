@@ -35,6 +35,7 @@ mod firewall;
 mod r#gen;
 mod project;
 mod queue;
+mod v3;
 mod validate;
 
 pub use archive::load;
