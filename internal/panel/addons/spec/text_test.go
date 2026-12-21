@@ -99,6 +99,7 @@ func TestCheckManifestWords(t *testing.T) {
 		{"a secret's title", `"secrets": {"key": {"title": ` + nothing + `}}`, "manifest_invalid /secrets/key/title"},
 		{"a page's title", `"contributes": {"ui": {"bundle": "sha256:` + strings.Repeat("ab", 32) + `", "pages": [{"id": "a", "title": {"en": "A"}}, {"id": "b", "title": ` + nothing + `}]}}`,
 			"manifest_invalid /contributes/ui/pages/1/title"},
+		{"a field of the form", `"settings": {"type": "object", "properties": {"a": {"type": "string", "title": ` + nothing + `}}}`, "manifest_invalid /settings/properties/a/title"},
 		{"a name of an emoji", `"name": {"en": "🎁"}`, ""},
 	})
 }

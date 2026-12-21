@@ -42,8 +42,7 @@ func reachableHost(s string) (string, error) {
 	return name, nil
 }
 
-// egress takes the hosts the addon goes to (§10.4) and the extensions of the settings fields
-// that add some (§3.3).
+// egress takes the hosts the addon goes to (§10.4): the manifest's and those of the settings.
 func (c *manifestCheck) egress() *InstallError {
 	if most, ok := EgressHostsMax[c.env.Tier]; ok && len(c.m.Egress) > most {
 		return invalid("/egress", "the tier %s has at most %d hosts of egress", c.env.Tier, most)
@@ -55,16 +54,34 @@ func (c *manifestCheck) egress() *InstallError {
 		}
 		c.asked.Egress = append(c.asked.Egress, EgressRule{Host: host, Ports: slices.Clone(r.Ports)})
 	}
-	for _, f := range c.m.Settings.All() {
-		if f.Egress && !slices.Contains(c.asked.SettingsExtensions, ExtensionEgress) {
-			c.asked.SettingsExtensions = append(c.asked.SettingsExtensions, ExtensionEgress)
+	c.settingsHosts()
+	return nil
+}
+
+// settingsHosts takes the extensions of the settings fields that add a host the admin enters
+// (§3.3), with the ports of those that add one to egress.
+func (c *manifestCheck) settingsHosts() {
+	ports := map[string][]int{}
+	for at, f := range c.m.Settings.All() { // goes by the fields of the form in order
+		field, _, _ := strings.Cut(strings.TrimPrefix(at, "/settings/properties/"), "/")
+		if f.Egress {
+			ports[field] = append(ports[field], f.EgressPorts...)
 		}
-		if f.Links && !slices.Contains(c.asked.SettingsExtensions, ExtensionLinks) {
-			c.asked.SettingsExtensions = append(c.asked.SettingsExtensions, ExtensionLinks)
+		if f.Links && !slices.Contains(c.asked.SettingsLinks, field) {
+			c.asked.SettingsLinks = append(c.asked.SettingsLinks, field)
 		}
 	}
-	slices.Sort(c.asked.SettingsExtensions)
-	return nil
+	for field, open := range ports {
+		slices.Sort(open)
+		ports[field] = slices.Compact(open)
+	}
+	if len(ports) > 0 {
+		c.asked.SettingsPorts = ports
+		c.asked.SettingsExtensions = append(c.asked.SettingsExtensions, ExtensionEgress)
+	}
+	if len(c.asked.SettingsLinks) > 0 {
+		c.asked.SettingsExtensions = append(c.asked.SettingsExtensions, ExtensionLinks)
+	}
 }
 
 // egressHost reads a host of egress, for some tiers with a mask, which stands for one label over

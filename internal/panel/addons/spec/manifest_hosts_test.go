@@ -157,6 +157,43 @@ func TestCheckManifestSecretsInTheGrant(t *testing.T) {
 	}
 }
 
+// §3.3, §4.8: the grant knows where each field of the form opens the admin's hosts, so a version
+// that opens more of a field the admin has filled in widens it.
+func TestCheckManifestSettingsHosts(t *testing.T) {
+	form := func(crm, site string) string {
+		return `"settings": {"type": "object", "properties": {
+			"crm": {"type": "string", "format": "host", "x-mikan-egress": true` + crm + `, "title": {"en": "CRM"}},
+			"site": {"type": "string", "format": "url"` + site + `, "title": {"en": "Site"}},
+			"mail": {"type": "object", "title": {"en": "Mail"}, "properties": {
+				"in": {"type": "string", "format": "host", "x-mikan-egress": true, "x-mikan-egress-ports": [993, 465], "title": {"en": "In"}},
+				"out": {"type": "string", "format": "host", "x-mikan-egress": true, "x-mikan-egress-ports": [465], "title": {"en": "Out"}}}},
+			"sites": {"type": "array", "items": {"type": "string", "format": "url"}, "x-mikan-links": true, "title": {"en": "Sites"}},
+			"tariff": {"type": "integer", "x-mikan-ref": "tariff", "title": {"en": "Tariff"}}}}`
+	}
+	old, e := checkWith(t, installs["community"], form("", ""))
+	if e != "" || !slices.Equal(old.Grant.SettingsExtensions, []string{ExtensionEgress, ExtensionLinks}) ||
+		fmt.Sprint(old.Grant.SettingsPorts, old.Grant.SettingsLinks) != "map[crm:[443] mail:[465 993]] [sites]" {
+		t.Errorf("%q: extensions %v, ports %v, links %v", e, old.Grant.SettingsExtensions, old.Grant.SettingsPorts, old.Grant.SettingsLinks)
+	}
+	if want := "Connect to the hosts you set in the settings: ports 443, 465, 993"; !slices.Equal(EgressLines(old.Grant, LangEn), []string{want}) {
+		t.Errorf("the consent says %q, want %q", EgressLines(old.Grant, LangEn), want)
+	}
+	for name, tc := range map[string]struct{ crm, site, opened string }{
+		"a new port":                        {crm: `, "x-mikan-egress-ports": [443, 8443]`, opened: "crm:8443"},
+		"egress to the host of a url field": {site: `, "x-mikan-egress": true`, opened: "site:443"},
+		"links to the host of a url field":  {site: `, "x-mikan-links": true`, opened: "site:links"},
+	} {
+		next, e := checkWith(t, installs["community"], form(tc.crm, tc.site))
+		want := []DiffEntry{{Axis: DiffSettingsHosts, Item: tc.opened}}
+		if d := Diff(old.Grant, next.Grant, TierCommunity); e != "" || !slices.Equal(d.Added, want) || len(d.Widened) != 0 {
+			t.Errorf("%s: %q %+v, want added %+v", name, e, d, want)
+		}
+		if d := Diff(next.Grant, old.Grant, TierCommunity); d.Widens() || !slices.Equal(d.Removed, want) {
+			t.Errorf("%s taken back: %+v, want removed %+v", name, d, want)
+		}
+	}
+}
+
 func TestPublicRegistry(t *testing.T) {
 	for image, want := range map[string]bool{
 		"acme/tool": true, "ghcr.io/acme/tool": true, "registry.example.com:5000/acme/tool": true, "203.0.113.9:5000/tool": true,

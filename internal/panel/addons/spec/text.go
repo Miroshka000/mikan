@@ -11,10 +11,12 @@ import (
 )
 
 // The most characters of the author's words the panel shows in one place: of a name or a title,
-// and of a paragraph such as a description or a why. A longer text is cut, and textCut says so.
+// of the addon's description or a why, and of the help beside a field of the form, as long as
+// the schema lets it be. A longer text is cut, and textCut says so.
 const (
-	titleMax     = 80
+	titleMax     = 120
 	paragraphMax = 500
+	helpMax      = 2000
 	textCut      = "…"
 )
 
@@ -54,7 +56,7 @@ func TextsOf(m *manifest.Manifest) Texts {
 		t.Why[p.Scope] = CleanText(p.Why, paragraphMax)
 	}
 	for name, s := range m.Secrets {
-		t.Secrets[name] = SecretTexts{Title: CleanText(s.Title, titleMax), Description: CleanText(s.Description, paragraphMax)}
+		t.Secrets[name] = SecretTexts{Title: CleanText(s.Title, titleMax), Description: CleanText(s.Description, helpMax)}
 	}
 	if ui := m.Contributes.UI; ui != nil {
 		t.Pages = make(map[string]manifest.Text, len(ui.Pages))

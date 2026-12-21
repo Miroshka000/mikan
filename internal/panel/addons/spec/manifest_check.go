@@ -179,6 +179,11 @@ func (c *manifestCheck) words() *InstallError {
 			texts[fmt.Sprintf("/contributes/ui/pages/%d/title", i)] = c.texts.Pages[p.ID]
 		}
 	}
+	for at, f := range c.m.Settings.All() {
+		if f.Title != nil {
+			texts[at+"/title"] = CleanText(f.Title, titleMax)
+		}
+	}
 	for _, at := range slices.Sorted(maps.Keys(texts)) {
 		if !shown(texts[at]) {
 			return invalid(at, "the text shows nothing in ru or en")
