@@ -46,8 +46,8 @@ type Installation struct {
 	Budget Budget `json:"budget"`
 }
 
-// Policy is a Doc that NewPolicy has checked. It does not change, so many goroutines may ask it; a nil
-// one lets nothing out.
+// Policy is a Doc that NewPolicy has checked. It does not change, so many goroutines may ask it;
+// a nil one lets nothing out.
 type Policy struct {
 	seq      int64
 	closed   closedSet

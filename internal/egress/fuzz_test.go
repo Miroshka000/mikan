@@ -1,9 +1,12 @@
 package egress
 
 import (
+	"bytes"
 	"errors"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -166,7 +169,7 @@ func FuzzPolicy(f *testing.F) {
 		if p.Seq() < 1 || len(p.byIID) != len(p.installs) || len(p.byAddr) != len(p.installs) {
 			t.Fatalf("seq %d, %d installations, %d ids, %d addresses", p.Seq(), len(p.installs), len(p.byIID), len(p.byAddr))
 		}
-		path := t.TempDir() + "/policy.json"
+		path := filepath.Join(t.TempDir(), "policy.json")
 		if err := p.Write(path); err != nil {
 			t.Fatalf("not to be written again: %v", err)
 		}
@@ -205,4 +208,46 @@ func checkInstall(t *testing.T, p, again *Policy, in Installation) {
 			t.Fatalf("%s: %s", host, code)
 		}
 	}
+}
+
+// FuzzSpool: whatever a proxy that was broken into writes, the panel gets rows and readings that
+// are right in every field, one of a key, and sums that a bigint holds.
+func FuzzSpool(f *testing.F) {
+	for _, raw := range []string{
+		`{"log":{"iid":"crm","hour":1797940800,"host":"a.acme.dev","mask":"*.acme.dev","port":443,"result":"ok","conns":1,"up":2,"down":3}}` + "\n",
+		`{"meter":{"iid":"crm","day":1797897600,"bytes":5}}` + "\n" + `{"lost":3}` + "\n" + `{"meter":{"iid":"crm","day":1797897600,"bytes":1125899906842624}}`,
+		`{"log":{"iid":"crm","hour":1797940800,"host":"other","port":0,"result":"host","conns":1125899906842624,"up":0,"down":0}}` + "\n" +
+			`{"log":{"iid":"crm","hour":1797940800,"host":"other","port":0,"result":"host","conns":1125899906842624,"up":0,"down":0}}` + "\n",
+		"\n\n{}\n", `{"lost":-1}`,
+	} {
+		f.Add([]byte(raw))
+	}
+	dir := f.TempDir()
+	name := spoolName(noon, spoolProcess, 1) + spoolExt
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		b, err := ReadSpool(dir, name, noon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := bytes.Count(raw, []byte{'\n'}) + 1; b.Bad+len(b.Rows)+len(b.Readings) > lines || b.Lost < 0 || b.Lost > maxBytes {
+			t.Fatalf("%d lines gave %+v", lines, b)
+		}
+		rows, readings := map[rowKey]bool{}, map[meterKey]bool{}
+		for _, r := range b.Rows {
+			if !r.valid(noon) || rows[r.key()] {
+				t.Fatalf("%+v", r)
+			}
+			rows[r.key()] = true
+		}
+		for _, r := range b.Readings {
+			k := meterKey{r.IID, r.Day}
+			if !r.valid(noon) || readings[k] {
+				t.Fatalf("%+v", r)
+			}
+			readings[k] = true
+		}
+	})
 }
