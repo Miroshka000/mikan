@@ -3,6 +3,7 @@ package spec
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
@@ -53,8 +54,10 @@ func cleanWords(raw json.RawMessage, limit int) (json.RawMessage, error) {
 // stay in their order, which a map would lose.
 func rewriteMembers(object json.RawMessage, rewrite func(key string, value json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(object))
-	if brace, err := dec.Token(); err != nil || brace != json.Delim('{') {
-		return nil, fmt.Errorf("want an object, not %v (%v)", brace, err)
+	if brace, err := dec.Token(); err != nil {
+		return nil, err
+	} else if brace != json.Delim('{') {
+		return nil, errors.New("want an object")
 	}
 	out := []byte{'{'}
 	for dec.More() {

@@ -15,7 +15,7 @@ import (
 
 // errTelegramHost: with the bot's own token and a way out an addon would pass by the panel's
 // proxy of the Bot API and its rules (§10.4).
-var errTelegramHost = errors.New("Telegram is closed to addons: the holder of the bot goes through the panel's proxy of the Bot API")
+var errTelegramHost = errors.New("the names of Telegram are closed: the holder of the bot goes through the panel's proxy of the Bot API")
 
 // hostNames reads the hosts of a list at the pointer.
 func hostNames(at string, hosts []string, read func(string) (string, error)) ([]string, *InstallError) {

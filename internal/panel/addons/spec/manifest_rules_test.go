@@ -2,6 +2,7 @@ package spec
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -306,8 +307,8 @@ func TestParseRefusal(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = manifest.Parse(b)
-		refused, ok := err.(*manifest.Error)
-		if !ok {
+		var refused *manifest.Error
+		if !errors.As(err, &refused) {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		if got := ParseRefusal(refused); verdict(got) != tc.want || got.Reason == "" {
@@ -362,7 +363,7 @@ func TestCheckManifestOfTheReferralsExample(t *testing.T) {
 // fixtureManifest reads a manifest of testdata/addons-v3/manifests/valid.
 func fixtureManifest(t *testing.T, name string) *manifest.Manifest {
 	t.Helper()
-	return readManifest(t, filepath.Join("../../../../testdata/addons-v3/manifests/valid", name+".json"))
+	return readManifest(t, "../../../../testdata/addons-v3/manifests/valid/"+name+".json")
 }
 
 func readManifest(t *testing.T, path string) *manifest.Manifest {
