@@ -73,6 +73,10 @@ func ReadSpool(dir, name string, now time.Time) (Batch, error) {
 	if err != nil {
 		return Batch{}, fmt.Errorf("egress: spool %s: %w", dir, err)
 	}
+	return parseSpool(raw, now), nil
+}
+
+func parseSpool(raw []byte, now time.Time) Batch {
 	b := batcher{rows: map[rowKey]int{}, readings: map[meterKey]int{}}
 	for line := range bytes.Lines(raw) {
 		l, err := parseSpoolLine(bytes.TrimSuffix(line, []byte{'\n'}), now)
@@ -82,7 +86,7 @@ func ReadSpool(dir, name string, now time.Time) (Batch, error) {
 		}
 		b.add(l)
 	}
-	return b.Batch, nil
+	return b.Batch
 }
 
 // readSpoolFile reads what a file may have and one byte more: in a file over the limit that byte

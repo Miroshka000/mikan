@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -222,16 +221,8 @@ func FuzzSpool(f *testing.F) {
 	} {
 		f.Add([]byte(raw))
 	}
-	dir := f.TempDir()
-	name := spoolName(noon, spoolProcess, 1) + spoolExt
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		b, err := ReadSpool(dir, name, noon)
-		if err != nil {
-			t.Fatal(err)
-		}
+		b := parseSpool(raw, noon)
 		if lines := bytes.Count(raw, []byte{'\n'}) + 1; b.Bad+len(b.Rows)+len(b.Readings) > lines || b.Lost < 0 || b.Lost > maxBytes {
 			t.Fatalf("%d lines gave %+v", lines, b)
 		}
