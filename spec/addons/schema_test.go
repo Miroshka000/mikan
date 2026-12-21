@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 )
@@ -393,7 +394,7 @@ func checkString(kw string, arg, v any, at string) []string {
 	case "maxLength":
 		return checkMax(arg, utf8.RuneCountInString(s), at, "characters")
 	}
-	re, err := regexp.Compile(arg.(string))
+	re, err := compilePattern(arg.(string))
 	if err != nil {
 		return []string{fmt.Sprintf("%s: pattern %q: %v", at, arg, err)}
 	}
@@ -401,6 +402,21 @@ func checkString(kw string, arg, v any, at string) []string {
 		return []string{fmt.Sprintf("%s: %q does not match %s", at, s, arg)}
 	}
 	return nil
+}
+
+// compiledPatterns keeps the patterns the validator has met: a schema has a few, and some
+// tests hold thousands of documents to them.
+var compiledPatterns sync.Map // string -> *regexp.Regexp
+
+func compilePattern(text string) (*regexp.Regexp, error) {
+	if re, ok := compiledPatterns.Load(text); ok {
+		return re.(*regexp.Regexp), nil
+	}
+	re, err := regexp.Compile(text)
+	if err == nil {
+		compiledPatterns.Store(text, re)
+	}
+	return re, err
 }
 
 // checkBound compares a number with minimum (sign -1) or maximum (sign 1).
@@ -634,12 +650,15 @@ func TestManifestSchemaPublisher(t *testing.T) {
 		if errs := s.validate(doc, ""); (len(errs) == 0) != wantWithout {
 			t.Errorf("%s without publisher: valid %t, want %t (%q)", ref, len(errs) == 0, wantWithout, errs)
 		}
-		doc["publisher"] = map[string]any{"ns": "acme", "key": "ed25519:MCowBQYDK2VwAyEA2Ms8lqKe/oZm3IE5CoD2uJxTPbLoCRKlr6kJYrFnDDI="}
+		doc["publisher"] = map[string]any{"ns": "acme", "key": exampleKey}
 		if errs := s.validate(doc, ""); len(errs) > 0 {
 			t.Errorf("%s with publisher: %q", ref, errs)
 		}
 	}
 }
+
+// exampleKey is the publisher's key of the SDK examples, whose private part nobody has.
+const exampleKey = "ed25519:MCowBQYDK2VwAyEA2Ms8lqKe/oZm3IE5CoD2uJxTPbLoCRKlr6kJYrFnDDI="
 
 // minimalManifest is a manifest of the required fields alone, without publisher.
 func minimalManifest(t *testing.T, ref string) map[string]any {
