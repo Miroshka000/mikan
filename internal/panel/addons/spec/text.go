@@ -80,13 +80,25 @@ func CleanText(t manifest.Text, limit int) manifest.Text {
 	return out
 }
 
+// marksMax is how many marks one letter carries: scripts put a few over and under it, and a pile
+// of them is drawn over the lines around.
+const marksMax = 4
+
 // CleanLine is CleanText of a text in one language.
 func CleanLine(s string, limit int) string {
 	words := strings.FieldsFunc(s, unicode.IsSpace)
 	line := make([]string, 0, len(words))
 	for _, w := range words {
+		marks := 0
 		w = strings.Map(func(r rune) rune {
-			if hidden(r) {
+			switch {
+			case hidden(r):
+				return -1
+			case !unicode.IsMark(r):
+				marks = 0
+				return r
+			}
+			if marks++; marks > marksMax {
 				return -1
 			}
 			return r

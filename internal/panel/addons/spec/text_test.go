@@ -21,6 +21,8 @@ func TestCleanLine(t *testing.T) {
 		{"control characters", "a\x00\x1b[31mb\x7f\u0085c", "a[31mb c"},
 		{"what was no text", "a\ufffdb", "ab"},
 		{"lines and spaces", "  one\r\n\ttwo\u2028three\u00a0 \u3000four ", "one two three four"},
+		{"a pile of marks", "a" + strings.Repeat("\u0301", 9) + "b" + strings.Repeat("\u0301\u200d", 9), "a" + strings.Repeat("\u0301", 4) + "b" + strings.Repeat("\u0301", 4)},
+		{"marks of a script", "ที่ผู้", "ที่ผู้"},
 		{"nothing to show", "\u200b \u202e\u3164", ""},
 		{"an emoji", "Gift 🎁", "Gift 🎁"},
 	} {
