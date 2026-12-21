@@ -2,6 +2,7 @@ package v3store
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -31,14 +32,19 @@ const uiFileKeep = time.Hour
 const uiFileMode = 0o644
 
 // The names in the folder of the bundles besides their files: what a write that stopped half
-// way left (fsutil.WriteFileAtomic) and a file a sweep moved aside until it settles it.
+// way left (fsutil.WriteFileAtomic) and a file a sweep moved aside until it settles it, named
+// <sha256>.swept.<a token of that sweep's own> (rand.Text).
 const (
 	uiTempPrefix, uiTempSuffix = ".", ".tmp"
-	uiAsideSuffix              = ".swept"
+	uiAsideMark                = ".swept."
 )
 
-// uiBlobName is the name of a file of the bundles: the hex sha256 of its contents.
-var uiBlobName = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var (
+	// uiBlobName is the name of a file of the bundles: the hex sha256 of its contents.
+	uiBlobName = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// uiAsideName is the name of a file a sweep moved aside; its group is the file's own name.
+	uiAsideName = regexp.MustCompile(`^([0-9a-f]{64})` + regexp.QuoteMeta(uiAsideMark) + `[A-Z2-7]{26}$`)
+)
 
 // UIBundles keeps the bundles of the addons' pages (§8.6): their index in addon_ui_bundles and
 // addon_ui_files, their files on disk in one folder by the hex sha256 of the contents. A name
@@ -50,11 +56,15 @@ var uiBlobName = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // whether a bundle refers to it; Save commits its index and only then looks that each of its
 // files is in place. Whichever looks second sees what the other did: a sweep that asks after
 // the commit puts the file back, and a Save whose index commits after the sweep asked looks
-// after the sweep's move, so it finds the file gone and writes it again. A file aside is
-// settled by one rule whoever moved it, a sweep that stopped after its move included: the next
-// one puts back what a bundle refers to or what was written within the hour and deletes the
-// rest. While a file lies aside Have and File do not find it, and a handshake then asks for
-// the bundle again (ui_bundle.have), which Save takes as any other.
+// after the sweep's move, so it finds the file gone and writes it again. A sweep moves a file
+// aside under a name of its own, so that what it settles is the very file it moved: under a
+// name two sweeps shared, one could move the file a Save wrote over the other's old one, and
+// the other would delete it by its look at the old one. A file aside is settled by one rule
+// whoever moved it, a sweep that stopped after its move included: the next one takes it under
+// a name of its own, then asks, puts back what a bundle refers to or what was written within
+// the hour and deletes the rest.
+// While a file lies aside Have and File do not find it, and a handshake then asks for the
+// bundle again (ui_bundle.have), which Save takes as any other.
 type UIBundles struct {
 	st  *store.Store
 	dir string
@@ -229,7 +239,8 @@ func (s *UIBundles) SweepFiles(ctx context.Context) error {
 	found := s.scan(entries, cutoff)
 	errs := found.errs
 	for batch := range slices.Chunk(found.aside, sweepBatch) {
-		errs = append(errs, s.settle(ctx, batch, cutoff))
+		taken, err := s.moveAside(batch)
+		errs = append(errs, err, s.settle(ctx, taken, cutoff))
 	}
 	for batch := range slices.Chunk(found.old, sweepBatch) {
 		errs = append(errs, s.drop(ctx, batch, cutoff))
@@ -241,8 +252,31 @@ func (s *UIBundles) SweepFiles(ctx context.Context) error {
 // those a sweep before left aside, of any age, and how the deletion of what a stopped write
 // left went.
 type uiSweepable struct {
-	old, aside []string
-	errs       []error
+	old   []string
+	aside []uiEntry
+	errs  []error
+}
+
+// uiEntry is a file of the bundles in the folder: blob, the sha256 its contents are named by in
+// their place, and name, its name now, blob itself or a name aside.
+type uiEntry struct{ blob, name string }
+
+// inPlace are the files of blobs in their place.
+func inPlace(blobs []string) []uiEntry {
+	files := make([]uiEntry, len(blobs))
+	for i, blob := range blobs {
+		files[i] = uiEntry{blob: blob, name: blob}
+	}
+	return files
+}
+
+// blobsOf are the sha256 of files.
+func blobsOf(files []uiEntry) []string {
+	blobs := make([]string, len(files))
+	for i, f := range files {
+		blobs[i] = f.blob
+	}
+	return blobs
 }
 
 // scan sorts entries into uiSweepable, deleting on the way what a stopped write left before
@@ -251,8 +285,8 @@ func (s *UIBundles) scan(entries []fs.DirEntry, cutoff time.Time) uiSweepable {
 	var found uiSweepable
 	for _, e := range entries {
 		name := e.Name()
-		if blob, ok := strings.CutSuffix(name, uiAsideSuffix); ok && uiBlobName.MatchString(blob) {
-			found.aside = append(found.aside, blob)
+		if m := uiAsideName.FindStringSubmatch(name); m != nil {
+			found.aside = append(found.aside, uiEntry{blob: m[1], name: name})
 			continue
 		}
 		blob := uiBlobName.MatchString(name)
@@ -281,7 +315,7 @@ func (s *UIBundles) drop(ctx context.Context, names []string, cutoff time.Time) 
 	if err != nil {
 		return err
 	}
-	moved, err := s.moveAside(chosen)
+	moved, err := s.moveAside(inPlace(chosen))
 	return errors.Join(err, s.settle(ctx, moved, cutoff))
 }
 
@@ -307,43 +341,43 @@ func (s *UIBundles) referenced(ctx context.Context, names []string) (map[string]
 	return referred, nil
 }
 
-// moveAside moves the file of each of names aside and gives those it moved: a file gone
-// already another sweep deleted.
-func (s *UIBundles) moveAside(names []string) ([]string, error) {
-	moved := make([]string, 0, len(names))
+// moveAside moves each of files, in its place or aside, aside under a name of this sweep's own
+// and gives them so moved: no other sweep moves a file to that name, so what it then settles
+// is the very file it moved. A file gone already another sweep took.
+func (s *UIBundles) moveAside(files []uiEntry) ([]uiEntry, error) {
+	moved := make([]uiEntry, 0, len(files))
 	var errs []error
-	for _, name := range names {
-		path := s.blobPath(name)
-		if err := os.Rename(path, path+uiAsideSuffix); err != nil {
+	for _, f := range files {
+		aside := uiEntry{blob: f.blob, name: f.blob + uiAsideMark + rand.Text()}
+		if err := os.Rename(s.blobPath(f.name), s.blobPath(aside.name)); err != nil {
 			errs = append(errs, ignoreGone(err))
 			continue
 		}
-		moved = append(moved, name)
+		moved = append(moved, aside)
 	}
 	return moved, errors.Join(errs...)
 }
 
-// settle decides the files of names that lie aside by the index asked now, after their move: a
-// file a bundle refers to goes back, and so does one written since cutoff; the others are
-// deleted. When the index cannot be asked, each goes back: a bundle may have come to refer to
-// it, and the next round asks again.
-func (s *UIBundles) settle(ctx context.Context, names []string, cutoff time.Time) error {
-	if len(names) == 0 {
+// settle decides files, which this sweep moved aside, by the index asked now, after their
+// move: a file a bundle refers to goes back, and so does one written since cutoff; the others
+// are deleted. When the index cannot be asked, each goes back: a bundle may have come to refer
+// to it, and the next round asks again.
+func (s *UIBundles) settle(ctx context.Context, files []uiEntry, cutoff time.Time) error {
+	if len(files) == 0 {
 		return nil
 	}
-	referred, err := s.referenced(ctx, names)
+	referred, err := s.referenced(ctx, blobsOf(files))
 	errs := []error{err}
-	for _, name := range names {
-		errs = append(errs, s.settleFile(name, err != nil || referred[name], cutoff))
+	for _, f := range files {
+		errs = append(errs, s.settleFile(f, err != nil || referred[f.blob], cutoff))
 	}
 	return errors.Join(errs...)
 }
 
-// settleFile puts the file of name back from aside when keep or when it was written since
-// cutoff, and deletes it otherwise. A file no longer aside another sweep settled.
-func (s *UIBundles) settleFile(name string, keep bool, cutoff time.Time) error {
-	path := s.blobPath(name)
-	aside := path + uiAsideSuffix
+// settleFile puts f back from aside when keep or when it was written since cutoff, and deletes
+// it otherwise. A file no longer aside a sweep that found it there took.
+func (s *UIBundles) settleFile(f uiEntry, keep bool, cutoff time.Time) error {
+	aside := s.blobPath(f.name)
 	if !keep {
 		info, err := os.Stat(aside)
 		if err != nil {
@@ -353,7 +387,7 @@ func (s *UIBundles) settleFile(name string, keep bool, cutoff time.Time) error {
 	}
 	if keep {
 		// Over the file a Save may have written meanwhile: the same contents, by their sha256.
-		return ignoreGone(os.Rename(aside, path))
+		return ignoreGone(os.Rename(aside, s.blobPath(f.blob)))
 	}
 	return ignoreGone(os.Remove(aside))
 }

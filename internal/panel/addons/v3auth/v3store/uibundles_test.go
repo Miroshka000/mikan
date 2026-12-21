@@ -2,6 +2,7 @@ package v3store
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"io/fs"
@@ -268,12 +269,12 @@ func TestSweepFilesDropsWhatNoBundleRefersTo(t *testing.T) {
 	save(t, s, "subs", testBundle(1, map[string]string{"index.html": "kept"}))
 	hour := time.Now().Add(-uiFileKeep - time.Minute)
 	files := map[string]bool{ // name -> it stays
-		sha256Hex([]byte("kept")):                  true,
-		sha256Hex([]byte("orphan")):                false,
-		sha256Hex([]byte("fresh")):                 true,
-		"." + sha256Hex([]byte("half")) + ".1.tmp": false,
-		".fresh.2.tmp":                             true,
-		sha256Hex([]byte("moved")) + uiAsideSuffix: false,
+		sha256Hex([]byte("kept")):                              true,
+		sha256Hex([]byte("orphan")):                            false,
+		sha256Hex([]byte("fresh")):                             true,
+		"." + sha256Hex([]byte("half")) + ".1.tmp":             false,
+		".fresh.2.tmp":                                         true,
+		sha256Hex([]byte("moved")) + uiAsideMark + rand.Text(): false,
 		"README": true,
 	}
 	for name := range files {
