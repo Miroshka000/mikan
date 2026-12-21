@@ -1,0 +1,236 @@
+package v3trust_test
+
+import (
+	"crypto/ed25519"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
+
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3trust"
+	"mikan/internal/panel/addons/v3trust/v3trusttest"
+)
+
+// The documents come from the network and from strangers. The fuzz targets sign whatever bytes
+// they are given, so the reader behind the signature gets them: nothing may panic, and what is
+// taken keeps the rules the rest of the panel goes by.
+
+// refusalKinds are what a document is refused as, one of them always.
+var refusalKinds = []error{v3trust.ErrSignature, v3trust.ErrFormat, v3trust.ErrMalformed, v3trust.ErrRolledBack, v3trust.ErrTerm,
+	v3trust.ErrHash, v3trust.ErrOtherRoot, v3trust.ErrIncomplete}
+
+func checkFault(t *testing.T, err error) {
+	t.Helper()
+	var fault *v3trust.DocumentError
+	var refusal *v3trust.Refusal
+	switch {
+	case errors.As(err, &refusal):
+		return
+	case !errors.As(err, &fault):
+		t.Fatalf("%v is neither a fault of a document nor a refusal", err)
+	case len(fault.Reason) > 600:
+		t.Fatalf("a reason of %d bytes", len(fault.Reason))
+	}
+	for _, kind := range refusalKinds {
+		if errors.Is(err, kind) {
+			return
+		}
+	}
+	t.Fatalf("%v is of no kind", err)
+}
+
+var fuzzOrigins = []struct {
+	kind    v3auth.SourceKind
+	context addontrust.Context
+	term    time.Duration
+}{
+	{v3auth.SourceCatalog, addontrust.ContextCatalogIndex, 180 * 24 * time.Hour},
+	{v3auth.SourceRegistry, addontrust.ContextCommunityIndex, 7 * 24 * time.Hour},
+	{v3auth.SourceThirdParty, addontrust.ContextSourceIndex, 30 * 24 * time.Hour},
+}
+
+// FuzzVerifyRoot reads any bytes as the root of each origin, and as the catalog's freshness.
+func FuzzVerifyRoot(f *testing.F) {
+	for _, r := range releases() {
+		files := r.Files()
+		f.Add(files[v3trusttest.RootFile], false)
+		if stamp := files[v3trusttest.TimestampFile]; stamp != nil {
+			f.Add(stamp, true)
+		}
+	}
+	key, freshKey := v3trusttest.Key("catalog"), v3trusttest.Key("catalog freshness")
+	catalog, err := verifyRoot(v3trusttest.Catalog(now))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, b []byte, freshness bool) {
+		if freshness {
+			sig := []byte(v3trusttest.SigText(addontrust.ContextCatalogTimestamp, freshKey, b))
+			stamp, err := v3trust.VerifyTimestamp(catalog, b, sig, v3trust.Seen{}, now)
+			if err != nil {
+				checkFault(t, err)
+				return
+			}
+			if stamp.Seq < 1 || stamp.Expires.After(now.AddDate(0, 0, 7).Add(skew)) {
+				t.Fatalf("taken: %+v", stamp)
+			}
+			return
+		}
+		for _, o := range fuzzOrigins {
+			origin := v3trust.Origin{Kind: o.kind, SourceID: 1, Key: v3trusttest.Public(key)}
+			sig := []byte(v3trusttest.SigText(o.context, key, b))
+			root, err := v3trust.VerifyRoot(origin, b, sig, v3trust.Seen{}, now)
+			if err != nil {
+				if root != nil {
+					t.Fatal("a root beside the error")
+				}
+				checkFault(t, err)
+				continue
+			}
+			checkRoot(t, root, o.term)
+			if _, err := v3trust.VerifyRoot(origin, b, sig, root.Seen(), now); err != nil {
+				t.Fatalf("the same bytes again: %v", err)
+			}
+		}
+	})
+}
+
+// checkRoot is what the panel counts on in a root it has taken.
+func checkRoot(t *testing.T, root *v3trust.Root, term time.Duration) {
+	t.Helper()
+	if root.Seq < 1 || root.Expires.After(now.Add(term+skew)) {
+		t.Fatalf("seq %d, expires %s", root.Seq, root.Expires)
+	}
+	refs, iids := map[string]bool{}, map[string]bool{}
+	for _, e := range root.Entries {
+		official := strings.HasPrefix(e.Ref, "getmikan/")
+		if refs[e.Ref] || iids[e.IID] || len(e.DocSHA256) != 64 || strings.ContainsAny(e.Doc, "/\\") ||
+			(root.Origin.Kind == v3auth.SourceCatalog) != (e.IID != "") || root.Origin.Kind == v3auth.SourceCatalog && !official {
+			t.Fatalf("entry %+v", e)
+		}
+		refs[e.Ref] = true
+		if e.IID != "" {
+			iids[e.IID] = true
+		}
+		if got, ok := root.Entry(e.Ref); !ok || got.Doc != e.Doc {
+			t.Fatalf("the entry of %s is %+v", e.Ref, got)
+		}
+	}
+}
+
+// FuzzVerifyDocument reads any bytes as the doc of an addon, of its publisher or as a rotation
+// inside it, each held by what stands above it, and judges a build by whatever was taken.
+func FuzzVerifyDocument(f *testing.F) {
+	for _, name := range []string{v3trusttest.Referrals, v3trusttest.Notes} {
+		doc, files, err := document(v3trusttest.Registry(now), name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(files[doc.Entry.Doc], byte(0))
+		if doc.PublisherDoc != "" {
+			f.Add(files[doc.PublisherDoc], byte(1))
+		}
+	}
+	official, files, err := document(v3trusttest.Catalog(now), v3trusttest.Telegram)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(files[official.Entry.Doc], byte(3))
+	f.Add(v3trusttest.Write(v3trusttest.Doc{"format": 3, "ns": "acme", "old_fp": v3trusttest.Fingerprint(v3trusttest.Key("acme")),
+		"new_key": v3trusttest.KeyText(v3trusttest.Key("acme 2")), "seq": 1, "at": v3trusttest.Time(now)}), byte(2))
+	f.Fuzz(func(t *testing.T, b []byte, level byte) {
+		switch level % 4 {
+		case 0:
+			fuzzAddonDoc(t, v3trusttest.Registry(now), v3trusttest.Referrals, b)
+		case 1:
+			fuzzPublisherDoc(t, func([]byte) []byte { return b })
+		case 2:
+			fuzzPublisherDoc(t, func(current []byte) []byte { return rotationInside(current, b) })
+		case 3:
+			fuzzAddonDoc(t, v3trusttest.Catalog(now), v3trusttest.Telegram, b)
+		}
+	})
+}
+
+// fuzzAddonDoc puts b in the place of the doc of ref in r.
+func fuzzAddonDoc(t *testing.T, r v3trusttest.Release, ref string, b []byte) {
+	r.Edit = func(kind, _ string, doc v3trusttest.Doc) {
+		if entries, isRoot := doc["addons"].([]v3trusttest.Doc); isRoot && kind != "addon_doc" {
+			for _, e := range entries {
+				if e["ref"] == ref {
+					e["doc_sha256"] = v3trusttest.SHA256(b)
+				}
+			}
+		}
+	}
+	root, err := verifyRoot(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := v3trust.VerifyDocument(root, ref, b)
+	if err != nil {
+		checkFault(t, err)
+		return
+	}
+	if doc.Entry.Ref != ref || doc.Key == nil || len(doc.Versions) == 0 || (doc.PublisherDoc == "") != (doc.PublisherSHA256 == "") ||
+		strings.ContainsAny(doc.PublisherDoc, "/\\") {
+		t.Fatalf("taken: %+v", doc)
+	}
+	// An index out of date says nothing by it, and in force it never fails.
+	x := &v3trust.Index{Root: root, Docs: map[string]*v3trust.Document{ref: doc}}
+	build := v3trust.Build{Kind: r.Kind, Ref: ref, Version: "1.2.0", SignerFP: v3trusttest.Fingerprint(v3trusttest.Key("acme"))}
+	v3trust.Verdict(build, now, x)
+	if d := v3trust.Verdict(build, now.AddDate(1, 0, 0), x); d != (v3trust.Decision{}) {
+		t.Fatalf("out of date it says %+v", d)
+	}
+}
+
+// rotationInside is a publisher's doc of one rotation, b, signed by the first key of acme.
+func rotationInside(current, b []byte) []byte {
+	sig := v3trusttest.SigText(addontrust.ContextPublisherRotate, v3trusttest.Key("acme"), b)
+	return v3trusttest.Write(v3trusttest.Doc{"format": 3, "ns": "acme", "key": v3trusttest.KeyText(v3trusttest.Key("acme 3")),
+		"rotations": []v3trusttest.Doc{{"doc": b, "sig": sig}}, "owner_id": len(current)})
+}
+
+// fuzzPublisherDoc puts what change makes of the publisher's doc in its place.
+func fuzzPublisherDoc(t *testing.T, change func(current []byte) []byte) {
+	r := v3trusttest.Registry(now)
+	files := r.Files()
+	b := change(files["publisher.acme.json"])
+	r.Edit = func(kind, id string, doc v3trusttest.Doc) {
+		if kind == "addon_doc" && id == v3trusttest.Referrals {
+			doc["publisher"].(v3trusttest.Doc)["doc_sha256"] = v3trusttest.SHA256(b)
+		}
+	}
+	files = r.Files()
+	root, err := verifyRoot(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, _ := root.Entry(v3trusttest.Referrals)
+	doc, err := v3trust.VerifyDocument(root, v3trusttest.Referrals, files[entry.Doc])
+	if err != nil {
+		t.Fatal(err)
+	}
+	known, err := v3trust.VerifyPublisher(doc, b, now)
+	if err != nil {
+		checkFault(t, err)
+		return
+	}
+	// Whoever the chain leads from, it leads to the doc's own key, and nobody but the holder of a
+	// key before it can have made it so.
+	x := &v3trust.Index{Root: root, Docs: map[string]*v3trust.Document{v3trusttest.Referrals: known}}
+	for _, from := range []ed25519.PublicKey{public("acme"), public("acme 2"), public("evil")} {
+		fps, err := v3trust.VerifyRotation(known, from, now, x)
+		if err != nil {
+			checkFault(t, err)
+			continue
+		}
+		if fps[0] != addontrust.Fingerprint(from) || fps[len(fps)-1] != addontrust.Fingerprint(known.Key) {
+			t.Fatalf("from %s: %v", addontrust.Fingerprint(from), fps)
+		}
+	}
+}

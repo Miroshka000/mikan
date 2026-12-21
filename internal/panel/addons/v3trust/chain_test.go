@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -402,4 +403,88 @@ func TestReservedNamespaces(t *testing.T) {
 	if _, err := verifyRoot(r); !errors.Is(err, v3trust.ErrMalformed) {
 		t.Errorf("another author in the catalog: %v", err)
 	}
+}
+
+// Some fields are one origin's alone: the catalog names keys of freshness, iids and what the bot
+// gets by itself, the registry the author's repository. In the documents of another origin they
+// are unknown fields, however well they are formed.
+func TestFieldsOfOneOriginAlone(t *testing.T) {
+	keys := []string{v3trusttest.KeyText(v3trusttest.Key("catalog freshness"))}
+	auto := v3trusttest.Doc{"scopes": []any{"bot:holder"}}
+	for name, c := range map[string]struct {
+		kind  string
+		id    string
+		field string
+		value any
+		entry bool // the field is of the first entry of the root
+		has   []string
+	}{
+		"timestamp_keys": {kind: "root", field: "timestamp_keys", value: keys, has: []string{"catalog"}},
+		"iid":            {kind: "root", field: "iid", value: "own", entry: true, has: []string{"catalog"}},
+		"tier":           {kind: "root", field: "tier", value: "community", entry: true, has: []string{"registry"}},
+		"auto_install":   {kind: "addon_doc", field: "auto_install", value: auto, has: []string{"catalog"}},
+		"repo":           {kind: "addon_doc", field: "repo", value: "github.com/acme/referrals", has: []string{"registry"}},
+		"repo_id":        {kind: "addon_doc", field: "repo_id", value: 5, has: []string{"registry"}},
+		"owner_id":       {kind: "addon_doc", field: "owner_id", value: 5, has: []string{"registry"}},
+		"publisher's id": {kind: "publisher_doc", field: "owner_id", value: 5, has: []string{"registry"}},
+	} {
+		roots := map[string]string{"catalog": "catalog_index", "registry": "community_index", "source": "source_index"}
+		refs := map[string]string{"catalog": v3trusttest.Telegram, "registry": v3trusttest.Referrals, "source": v3trusttest.Referrals}
+		for origin, r := range releases() {
+			kind, id := c.kind, refs[origin]
+			switch kind {
+			case "root":
+				kind, id = roots[origin], ""
+			case "publisher_doc":
+				id, _, _ = strings.Cut(id, "/")
+			}
+			_, _, err := document(edited(r, kind, id, func(doc v3trusttest.Doc) {
+				if c.entry {
+					doc = doc["addons"].([]v3trusttest.Doc)[0]
+				}
+				doc[c.field] = c.value
+			}), refs[origin])
+			has := false
+			for _, o := range c.has {
+				has = has || o == origin
+			}
+			if has && err != nil {
+				t.Errorf("%s of the %s: %v", name, origin, err)
+			}
+			if !has {
+				wantFault(t, err, kind, v3trust.ErrMalformed)
+			}
+		}
+	}
+}
+
+// The largest documents the schemas allow are read, and one byte over the limit of trust.yaml is
+// refused before anything else of it.
+func TestLargestDocuments(t *testing.T) {
+	r := v3trusttest.Source(now)
+	pad := func(size int) v3trusttest.Release {
+		return edited(r, "source_index", "", func(doc v3trusttest.Doc) {
+			revoked := func(entries int) int {
+				list := make([]v3trusttest.Doc, entries)
+				for i := range list {
+					list[i] = v3trusttest.Doc{"ref": "evil/stealer", "reason": strings.Repeat("x", 500), "at": v3trusttest.Time(now)}
+				}
+				doc["revoked_refs"] = list
+				return len(v3trusttest.Write(doc))
+			}
+			one := revoked(1)
+			spare := size - revoked(1+(size-one)/(revoked(2)-one))
+			text := doc["addons"].([]v3trusttest.Doc)[0]["summary"].(v3trusttest.Doc)["description"].(v3trusttest.Doc)
+			text["en"] = text["en"].(string) + strings.Repeat("x", spare)
+		})
+	}
+	const limit = 1 << 20
+	if body := pad(limit).Files()[v3trusttest.RootFile]; len(body) != limit {
+		t.Fatalf("%d bytes, want %d", len(body), limit)
+	}
+	if _, err := verifyRoot(pad(limit)); err != nil {
+		t.Errorf("a megabyte: %v", err)
+	}
+	_, err := verifyRoot(pad(limit + 1))
+	wantFault(t, err, "source_index", v3trust.ErrMalformed)
 }

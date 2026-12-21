@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,10 +22,18 @@ import (
 	"mikan/internal/panel/addons/v3trust"
 )
 
+// madeKeys are the keys Key has made, by name: a test makes a release thousands of times.
+var madeKeys sync.Map
+
 // Key is the test key of a name: anybody can make it, and nothing outside of tests trusts it.
 func Key(name string) ed25519.PrivateKey {
+	if key, made := madeKeys.Load(name); made {
+		return key.(ed25519.PrivateKey)
+	}
 	seed := sha256.Sum256([]byte("mikan addons v3 test key: " + name))
-	return ed25519.NewKeyFromSeed(seed[:])
+	key := ed25519.NewKeyFromSeed(seed[:])
+	madeKeys.Store(name, key)
+	return key
 }
 
 // Public is the public half of key.
@@ -59,7 +68,8 @@ type Release struct {
 	RevokedKeys []Revoked // What is a fingerprint
 	RevokedRefs []Revoked // What is a ref
 	// Edit changes a document before it is hashed and signed: kind is its name in trust.yaml, id
-	// its addon's ref, with @<version> for a manifest and @<i> for a rotation, "" for a root.
+	// the ref of an addon's doc, <ref>@<version> of a manifest, the namespace of a publisher's
+	// doc, <ns>@<i> of its rotation i, and "" of a root and its freshness.
 	Edit func(kind, id string, doc Doc)
 }
 
@@ -161,7 +171,7 @@ func (r Release) addon(files map[string][]byte, a Addon) Doc {
 	publisher := Doc{"ns": ns, "key": KeyText(current)}
 	if len(a.Keys) > 1 {
 		file := "publisher." + ns + ".json"
-		files[file] = r.write("publisher_doc", a.Ref, r.publisher(a, ns))
+		files[file] = r.write("publisher_doc", ns, r.publisher(a, ns))
 		publisher["doc"], publisher["doc_sha256"] = file, SHA256(files[file])
 	}
 	versions := make([]Doc, 0, len(a.Versions))
@@ -198,7 +208,7 @@ func (r Release) addon(files map[string][]byte, a Addon) Doc {
 func (r Release) publisher(a Addon, ns string) Doc {
 	rotations := make([]Doc, 0, len(a.Keys)-1)
 	for i, old := range a.Keys[:len(a.Keys)-1] {
-		body := r.write("publisher_rotate", fmt.Sprintf("%s@%d", a.Ref, i), Doc{"format": 3, "ns": ns, "old_fp": Fingerprint(old),
+		body := r.write("publisher_rotate", fmt.Sprintf("%s@%d", ns, i), Doc{"format": 3, "ns": ns, "old_fp": Fingerprint(old),
 			"new_key": KeyText(a.Keys[i+1]), "seq": i + 1, "at": Time(published.AddDate(0, i, 0))})
 		rotations = append(rotations, Doc{"doc": base64.StdEncoding.EncodeToString(body), "sig": SigText(addontrust.ContextPublisherRotate, old, body)})
 	}

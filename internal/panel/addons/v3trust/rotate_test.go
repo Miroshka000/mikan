@@ -66,7 +66,7 @@ func TestVerifyRotation(t *testing.T) {
 // Two rotations of one key, A to B and A to C, cannot stand in one chain; and an installation
 // that went to B does not go over to C when the publisher's doc tells the other way.
 func TestRotationForks(t *testing.T) {
-	_, _, err := document(edited(v3trusttest.Registry(now), "publisher_rotate", v3trusttest.Referrals+"@1", func(doc v3trusttest.Doc) {
+	_, _, err := document(edited(v3trusttest.Registry(now), "publisher_rotate", "acme@1", func(doc v3trusttest.Doc) {
 		doc["old_fp"] = v3trusttest.Fingerprint(v3trusttest.Key("acme"))
 	}), v3trusttest.Referrals)
 	wantFault(t, err, "publisher_rotate", v3trust.ErrMalformed)
@@ -83,7 +83,7 @@ func TestRotationForks(t *testing.T) {
 // of that key goes along.
 func TestForgedRotations(t *testing.T) {
 	forge := func(i int, sig func(body []byte) string) v3trusttest.Release {
-		return edited(v3trusttest.Registry(now), "publisher_doc", v3trusttest.Referrals, func(doc v3trusttest.Doc) {
+		return edited(v3trusttest.Registry(now), "publisher_doc", "acme", func(doc v3trusttest.Doc) {
 			r := doc["rotations"].([]v3trusttest.Doc)[i]
 			body, err := base64.StdEncoding.DecodeString(r["doc"].(string))
 			if err != nil {
@@ -117,10 +117,10 @@ func TestForgedRotations(t *testing.T) {
 // What a chain of rotations may not be, besides a forged one.
 func TestRotationRules(t *testing.T) {
 	rotate := func(i string, change func(doc v3trusttest.Doc)) v3trusttest.Release {
-		return edited(v3trusttest.Registry(now), "publisher_rotate", v3trusttest.Referrals+"@"+i, change)
+		return edited(v3trusttest.Registry(now), "publisher_rotate", "acme@"+i, change)
 	}
 	publisher := func(change func(doc v3trusttest.Doc)) v3trusttest.Release {
-		return edited(v3trusttest.Registry(now), "publisher_doc", v3trusttest.Referrals, change)
+		return edited(v3trusttest.Registry(now), "publisher_doc", "acme", change)
 	}
 	back := v3trusttest.Registry(now)
 	back.Addons[0].Keys = []ed25519.PrivateKey{v3trusttest.Key("acme"), v3trusttest.Key("acme 2"), v3trusttest.Key("acme")}
@@ -158,7 +158,7 @@ func TestRotationRules(t *testing.T) {
 		t.Errorf("a rotation within the clock's hour: %v", err)
 	}
 	// An empty chain is that of a key which never changed.
-	r := edited(v3trusttest.Registry(now), "publisher_doc", v3trusttest.Referrals, func(d v3trusttest.Doc) { d["rotations"] = []v3trusttest.Doc{} })
+	r := edited(v3trusttest.Registry(now), "publisher_doc", "acme", func(d v3trusttest.Doc) { d["rotations"] = []v3trusttest.Doc{} })
 	if doc, _, err := document(r, v3trusttest.Referrals); err != nil || !doc.Key.Equal(public("acme 3")) {
 		t.Errorf("no rotations: %v", err)
 	}
@@ -312,7 +312,7 @@ func TestTheBuildsOrigins(t *testing.T) {
 
 // A rotation is signed as its author wrote it, on one line or on many.
 func TestRotationDocsAreSignedAsTheyAre(t *testing.T) {
-	r := edited(v3trusttest.Registry(now), "publisher_doc", v3trusttest.Referrals, func(doc v3trusttest.Doc) {
+	r := edited(v3trusttest.Registry(now), "publisher_doc", "acme", func(doc v3trusttest.Doc) {
 		first := doc["rotations"].([]v3trusttest.Doc)[0]
 		body, _ := base64.StdEncoding.DecodeString(first["doc"].(string))
 		var rotation v3trusttest.Doc
