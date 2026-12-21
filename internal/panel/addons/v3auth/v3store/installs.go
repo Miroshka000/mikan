@@ -172,6 +172,7 @@ func grantOf(row db.GetAddonInstallV3Row) (v3auth.GrantRecord, error) {
 		Events:             row.Events,
 		UIBundle:           row.UiBundle.String,
 		ApprovedBy:         row.ApprovedBy.Int64,
+		ApprovedEpoch:      row.ApprovedEpoch.Int64,
 		DevUntil:           timeOf(row.DevUntil),
 	}
 	if err := setPermissions(&g, row.Permissions); err != nil {

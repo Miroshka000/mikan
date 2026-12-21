@@ -74,12 +74,41 @@ func TestProblemWithoutValue(t *testing.T) {
 
 // The session limit names itself in the refusal, so its hint is filled too.
 func TestSessionRefusalNamesItsLimit(t *testing.T) {
-	err := rateLimited(SessionsLimit, 0)
+	err := RateLimited(SessionsLimit, 0)
 	var p *Problem
 	if !errors.As(err, &p) {
 		t.Fatalf("refusal %T", err)
 	}
 	if hint := hintOf(t, p); !strings.Contains(hint, SessionsLimit) {
 		t.Fatalf("hint %q", hint)
+	}
+}
+
+// A refusal names its value in errors[0] under the name errors.yaml gives it: the reason of
+// grant_suspended, which the hint shows as well.
+func TestProblemWithValue(t *testing.T) {
+	p := NewProblem(addonauth.CodeGrantSuspended, spec.LangEn).WithValue(string(SuspendRevoked))
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Errors []struct {
+			Location string `json:"location"`
+			Message  string `json:"message"`
+			Value    string `json:"value"`
+		} `json:"errors"`
+		Hint string `json:"hint"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Errors) != 1 || got.Errors[0].Location != "reason" || got.Errors[0].Message != "grant_suspended" ||
+		got.Errors[0].Value != "revoked" || !strings.Contains(got.Hint, "grant (revoked). Work resumes") {
+		t.Fatalf("refusal %s", raw)
+	}
+	none := NewProblem(addonauth.CodeGrantSuspended, spec.LangEn).WithValue("")
+	if hint := hintOf(t, none); len(none.Errors) != 0 || !strings.Contains(hint, "grant. Work resumes") {
+		t.Fatalf("no value: errors %v, hint %q", none.Errors, hint)
 	}
 }

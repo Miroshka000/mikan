@@ -103,7 +103,9 @@ type Install struct {
 	CredentialEpoch int64
 	// Grant is the grant of the build the host runs: the slot approved for RunningDigest,
 	// current first. With neither it is current, or next without a current, and its digest
-	// refuses the build (grant_digest). nil when the installation has no grant.
+	// refuses the build (grant_digest). nil when the installation has no grant. The requests
+	// with a mat_ go by it; the handshake and the bot token go by HandshakeGrant, next for an
+	// update of the very image from the epoch after its approval.
 	Grant *GrantRecord
 	// Next is the slot next: the grant of an update's build the host has not started yet, nil
 	// without one. Once the host runs that build, Grant is Next.
@@ -140,6 +142,11 @@ type GrantRecord struct {
 	// UIBundle is the sha256:… of the bundle of the manifest's pages, "" without one (§8.6).
 	UIBundle   string
 	ApprovedBy int64
+	// ApprovedEpoch is the epoch the host ran the installation in when the slot was approved, by
+	// the panel's memory of the host; 0 when it held none, as from a restart of the panel until
+	// the host reports again. An update of the very image that runs takes over in a later epoch
+	// alone (Install.RunsNext), so it is never approved without one (ErrHostUnknown).
+	ApprovedEpoch int64
 	// DevUntil is the end of the owner's developer mode the grant was approved in (§2.8):
 	// the installation acts in developer mode until then. Zero when approved outside of it.
 	DevUntil time.Time
@@ -206,15 +213,28 @@ type AccessRecord struct {
 	ExpiresAt time.Time
 }
 
-// TokenStore keeps the session tokens.
+// TokenStore keeps the session tokens. A change of a grant drops them in its own transaction
+// (v3store.Grants), so a suspension and its tokens' end commit together.
 type TokenStore interface {
 	// IssueAccess stores rec and deletes the oldest tokens of (rec.IID, rec.Epoch) beyond
-	// keep, in one short transaction.
-	IssueAccess(ctx context.Context, rec AccessRecord, keep int) error
+	// keep, in one short transaction after within ran in it: an error of within stores
+	// nothing and comes back wrapped.
+	IssueAccess(ctx context.Context, rec AccessRecord, keep int, within func(q *db.Queries) error) error
 	AccessByHash(ctx context.Context, hash string) (AccessRecord, error)
-	// DeleteInstallTokens drops the installation's tokens and interactions; the number of
-	// tokens dropped goes to the audit line of the suspension.
-	DeleteInstallTokens(ctx context.Context, iid string) (int64, error)
+}
+
+// Handshake is the grant's side of a handshake (§11.5, §12.2), in the transaction that issues
+// its session token.
+type Handshake interface {
+	// Exchange reads inst's installation anew in q, its row locked until q ends, so that a
+	// suspension, a stop or a removal that committed meanwhile is seen; the host's part of
+	// inst (epoch, running digest, address, the credential's epoch) stays. It checks the
+	// installation again by CheckHandshake at now, then the build that runs takes its grant:
+	// next becomes current when it is that build's (Install.RunsNext), with a rev past both
+	// slots', so the grant in force never goes back to a rev the addon has seen; and an
+	// installation installing runs. The answer is the installation as the session's principal
+	// sees it, its Grant the slot in force.
+	Exchange(ctx context.Context, q *db.Queries, inst Install, now time.Time) (Install, error)
 }
 
 // InteractionSource is what opened an interaction (§4.7, §7.5).

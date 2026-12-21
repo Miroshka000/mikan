@@ -27,9 +27,9 @@ const (
 
 // maintain forgets what is too old to matter (daily traffic, the subscriptions' request log
 // and the apps' problem reports by their retention settings, the audit journal, what the
-// tables of addons v3 keep past its term, devices nobody has used for 90 days: their keys
-// burn), folds each client's rows of connection changes into one (sub_conn_users) and moves
-// the subscriptions' lifecycle on.
+// tables of addons v3 keep past its term and the files of page bundles nothing refers to,
+// devices nobody has used for 90 days: their keys burn), folds each client's rows of
+// connection changes into one (sub_conn_users) and moves the subscriptions' lifecycle on.
 func (p *Panel) maintain(ctx context.Context) {
 	now := p.now()
 	if err := p.st.Q.PrunePaymentAccessTraffic(ctx, now.Add(-paymentTrafficKeep).Unix()); err != nil {
@@ -73,6 +73,11 @@ func (p *Panel) maintain(ctx context.Context) {
 	// Last, as a backlog of the sweep after a long stop must not hold the lifecycle back.
 	if err := v3store.Sweep(ctx, p.st.Q, now); err != nil {
 		p.log.Error("sweep the addons v3 tables", "err", err)
+	}
+	if p.addonUI != nil {
+		if err := p.addonUI.SweepFiles(ctx); err != nil {
+			p.log.Error("sweep the files of the addons' page bundles", "err", err)
+		}
 	}
 }
 

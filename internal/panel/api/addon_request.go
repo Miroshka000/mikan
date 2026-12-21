@@ -44,9 +44,7 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 		return
 	}
 	if limit, wait := h.d.AddonGate.Limits.Allow(p.IID, p.Epoch, mutates(ctx.Operation().Method), h.d.Now()); limit != "" {
-		refusal := v3auth.NewProblem(addonauth.CodeRateLimited, addonLang(ctx))
-		refusal.Errors = []*huma.ErrorDetail{{Message: string(addonauth.CodeRateLimited), Value: limit}}
-		h.addonRefuse(ctx, refusal, wait)
+		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
 		return
 	}
 	h.addonCall(ctx, next, p)
@@ -132,13 +130,18 @@ func (h *handlers) addonFail(ctx huma.Context, what string, err error) {
 // addonRefuse writes the RFC 9457 answer; wait > 0 adds Retry-After in whole seconds.
 func (h *handlers) addonRefuse(ctx huma.Context, p *v3auth.Problem, wait time.Duration) {
 	if wait > 0 {
-		ctx.SetHeader("Retry-After", strconv.Itoa(max(1, int((wait+time.Second-1)/time.Second))))
+		ctx.SetHeader("Retry-After", retryAfter(wait))
 	}
 	ctx.SetHeader("Content-Type", "application/problem+json")
 	ctx.SetStatus(p.Status)
 	if err := json.NewEncoder(ctx.BodyWriter()).Encode(p); err != nil {
 		h.d.Log.Debug("addon refusal not written", "err", err)
 	}
+}
+
+// retryAfter is wait as Retry-After gives it: in whole seconds, rounded up, at least one.
+func retryAfter(wait time.Duration) string {
+	return strconv.Itoa(max(1, int((wait+time.Second-1)/time.Second)))
 }
 
 // decisionProblem is the Problem of Decide's answer: its status (404 for an object out of reach)

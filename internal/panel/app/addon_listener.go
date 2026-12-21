@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,6 +22,10 @@ const addonAPIPrefix = "/api/v1/"
 
 // addonListenerShutdown is how long the requests in flight get when the panel stops.
 const addonListenerShutdown = 5 * time.Second
+
+// addonUIDir is the folder of the files of the addons' page bundles in the data directory
+// (§8.6: data/panel/addons/v3/ui on the host), each by the sha256 of its contents.
+const addonUIDir = "addons/v3/ui"
 
 // addonListener serves the API's handler to addons on addr: the very handlers of /api/v1,
 // with the request marked so that the API's middleware takes the addon's branch. A browser's
@@ -84,13 +89,17 @@ func serveAddonListener(ctx context.Context, addr string, api http.Handler) erro
 
 // addonsV3 wires what the addon listener checks an addon of protocol v3 against (spec §5, §6):
 // its tokens and rate, the objects of its grant, the idempotency keys and budgets of its
-// mutations. The host of addons v3 tells the panel what it runs through Panel.AddonHost.
+// mutations. The host of addons v3 tells the panel what it runs through Panel.AddonHost. The
+// grants change through Panel.AddonGrants; its hooks tell the inbox and the host of a change
+// once it commits, and stay empty until they run: a suspension ends in the database then,
+// which every request and handshake reads.
 func (w *wiring) addonsV3() {
 	st, now := w.st, w.o.Now
 	limiter := v3auth.NewLimiter()
 	w.p.AddonHost = v3store.NewHostTable()
+	w.p.AddonGrants = v3store.NewGrants(v3auth.Hooks{}, w.p.AddonHost, now)
 	installs := v3store.NewInstalls(st.Q, w.p.AddonHost)
-	w.p.AddonTokens = v3auth.NewTokens(installs, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
+	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
 	feed := v3store.ClosedFeed{}
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{
 		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now), Events: feed, Chats: feed,
@@ -98,5 +107,9 @@ func (w *wiring) addonsV3() {
 	w.deps.AddonGate = &api.AddonGate{
 		Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
 		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+	}
+	if w.o.DataDir != "" {
+		w.p.addonUI = v3store.NewUIBundles(st, filepath.Join(w.o.DataDir, addonUIDir), now)
+		w.deps.AddonGate.UIBundles = w.p.addonUI
 	}
 }

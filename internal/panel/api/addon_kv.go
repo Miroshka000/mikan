@@ -171,14 +171,14 @@ func (h *handlers) registerAddonKV() {
 			"значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя."), kv.list)
 	get := kvOperation("get-addon-kv", http.MethodGet, kvKeyPath, "Значение KV",
 		"Значение — байты, как их записали, версия — в `ETag`. Нет ключа или истёк срок — 404.")
-	get.Responses = map[string]*huma.Response{"200": {Description: "Значение", Content: kvBytes()}}
+	get.Responses = map[string]*huma.Response{"200": {Description: "Значение", Content: octetStream()}}
 	huma.Register(h.api, get, kv.get)
 	put := kvOperation("put-addon-kv", http.MethodPut, kvKeyPath, "Записать значение KV",
 		"Тело — значение до 64 КиБ, больше — 413 `kv_value_too_large`. `?if_absent=1` пишет, только если живого значения нет; "+
 			"`If-Match` — только поверх этой версии. Условие не выполнено — 412 `kv_version_mismatch`, квота занята — 507 `kv_quota_exceeded`. "+
 			"Ключ занимает в квоте свои байты, байты значения и ещё 80 байт. Версия растёт, пока у ключа есть значение; удалённый ключ начинает версии с 1.")
 	// The handler reads the body itself (addonKVPutInput.Resolve), so huma documents none.
-	put.RequestBody = &huma.RequestBody{Description: "Значение, до 64 КиБ", Content: kvBytes()}
+	put.RequestBody = &huma.RequestBody{Description: "Значение, до 64 КиБ", Content: octetStream()}
 	huma.Register(h.api, put, kv.put)
 	del := kvOperation("delete-addon-kv", http.MethodDelete, kvKeyPath, "Удалить ключ KV",
 		"С `If-Match` — только эту версию, иначе 412 `kv_version_mismatch`. Ключа нет — тоже 204. Следующая запись ключа начинает версии с 1.")
@@ -201,8 +201,9 @@ func kvOperation(id, method, path, summary, description string) huma.Operation {
 		Tags: []string{"addon"}, Security: []map[string][]string{{}}}
 }
 
-// kvBytes is a value as a body: bytes, with the schema the SDK generators need to see them so.
-func kvBytes() map[string]*huma.MediaType {
+// octetStream is a body of bytes the handler reads or writes itself, a KV value or a bundle's
+// archive: application/octet-stream, with the schema the SDK generators need to see bytes in it.
+func octetStream() map[string]*huma.MediaType {
 	return map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}}
 }
 

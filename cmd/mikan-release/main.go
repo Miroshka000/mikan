@@ -1,5 +1,6 @@
 // mikan-release makes the signed manifest of a release and the signed release index (used
-// by .github/workflows/release.yml), and makes the release signing key.
+// by .github/workflows/release.yml), signs the addon spec asset (addon-spec.yml), and makes
+// the release signing key.
 //
 //	mikan-release keygen -out release-signing.pem
 //	RELEASE_SIGNING_KEY="$(cat key.pem)" mikan-release manifest -version 0.3.9 \
@@ -9,6 +10,8 @@
 //	mikan-release verify dist/manifest.json
 //	RELEASE_SIGNING_KEY="$(cat key.pem)" mikan-release index -version 0.5.0.1 \
 //	    -from-file .github/upgrade-from -in updates/index.json -out dist
+//	RELEASE_SIGNING_KEY="$(cat key.pem)" mikan-release sign -in dist/addon-spec-3.0-rc.1.tgz \
+//	    -sum spec/addons/asset.sha256
 //
 // index and goals carry on only an index signed by the key they sign with. Before the first
 // release of another key (a spare one trusted ahead, or the one left when a key is retired),
@@ -57,7 +60,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: mikan-release keygen|manifest|verify|index|goals …")
+		return errors.New("usage: mikan-release keygen|manifest|verify|index|goals|sign …")
 	}
 	switch args[0] {
 	case "keygen":
@@ -70,6 +73,8 @@ func run(args []string) error {
 		return makeIndex(args[1:])
 	case "goals":
 		return makeGoals(args[1:])
+	case "sign":
+		return signArchive(args[1:])
 	}
 	return fmt.Errorf("unknown command %q", args[0])
 }

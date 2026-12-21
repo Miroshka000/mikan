@@ -489,21 +489,23 @@ type Point struct {
 // BundleRules are what PUT /api/v1/addon/ui/bundle takes (§8.6). Sizes are strings such as
 // 16MiB: UnpackedMax bounds the files' contents, StreamMax the whole tar stream after gunzip.
 // EntriesMax counts files and directories. Name is the RE2 pattern of each path, a
-// directory's checked without one DirSuffix. Types map a lower-case extension to the
-// Content-Type the file is served with, and no other extension is taken.
+// directory's checked without one DirSuffix; SegmentsDenied and SegmentPrefixesDenied keep
+// out segments it lets through. Types map a lower-case extension to the Content-Type the
+// file is served with, and no other extension is taken.
 type BundleRules struct {
-	Formats        []string        `yaml:"formats"`
-	BodyMax        string          `yaml:"body_max"`
-	UnpackedMax    string          `yaml:"unpacked_max"`
-	StreamMax      string          `yaml:"stream_max"`
-	FilesMax       int             `yaml:"files_max"`
-	EntriesMax     int             `yaml:"entries_max"`
-	PathMax        int             `yaml:"path_max"`
-	Name           string          `yaml:"name"`
-	DirSuffix      string          `yaml:"dir_suffix"`
-	SegmentsDenied []string        `yaml:"segments_denied"`
-	Entry          string          `yaml:"entry"`
-	Types          Ordered[string] `yaml:"types"`
+	Formats               []string        `yaml:"formats"`
+	BodyMax               string          `yaml:"body_max"`
+	UnpackedMax           string          `yaml:"unpacked_max"`
+	StreamMax             string          `yaml:"stream_max"`
+	FilesMax              int             `yaml:"files_max"`
+	EntriesMax            int             `yaml:"entries_max"`
+	PathMax               int             `yaml:"path_max"`
+	Name                  string          `yaml:"name"`
+	DirSuffix             string          `yaml:"dir_suffix"`
+	SegmentsDenied        []string        `yaml:"segments_denied"`
+	SegmentPrefixesDenied []string        `yaml:"segment_prefixes_denied"`
+	Entry                 string          `yaml:"entry"`
+	Types                 Ordered[string] `yaml:"types"`
 }
 
 // Phase is when a point opens: one phase, or one per part.
@@ -893,6 +895,13 @@ type OfficialCheck struct {
 // Load parses the embedded contract.
 func Load() (*Contract, error) {
 	return LoadFS(files)
+}
+
+// Files are the files of the contract by their slash paths in spec/addons, as the checkout
+// holds them: every YAML file, manifest.schema.json and trust/*.schema.json. The spec asset
+// for the marketplace packs them (WriteAsset), and history/3.N is a copy of them.
+func Files() fs.FS {
+	return files
 }
 
 // LoadFS parses a contract laid out like spec/addons; tests pass a modified copy.

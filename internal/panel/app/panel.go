@@ -76,9 +76,14 @@ type Panel struct {
 	Addons    *addons.Manager
 	AddonsAPI *panelapi.Server
 	// AddonHost is what the host of addons v3 runs, as it tells the panel; AddonTokens checks
-	// and revokes the addons' tokens against it (spec §5).
+	// the addons' tokens against it (spec §5). AddonGrants changes the grants and the states of
+	// the installations, their tokens dropped in the same transaction (§4.9, §11.4).
 	AddonHost   *v3store.HostTable
 	AddonTokens *v3auth.Tokens
+	AddonGrants *v3store.Grants
+	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
+	// without a data directory.
+	addonUI *v3store.UIBundles
 	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
 	addonsAPI http.Handler
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them

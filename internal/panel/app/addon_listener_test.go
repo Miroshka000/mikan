@@ -12,6 +12,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/secure"
+	"mikan/internal/panel/store/db"
 )
 
 // The addon listener hands the API only its own requests, marked: a browser's, another
@@ -68,7 +69,9 @@ func TestAddonListenerHostSpellings(t *testing.T) {
 }
 
 // NewPanel wires the gate: an installation the host runs makes a session on the addon
-// listener, reads what its grant opens, and its token is no good on the main listener.
+// listener, reads what its grant opens, and its token is no good on the main listener. A
+// suspension through Panel.AddonGrants holds from the next request, and the handshake names
+// its reason.
 func TestAddonListenerServesThePanelsGate(t *testing.T) {
 	const addr, peer = "127.0.0.1:9311", "127.0.0.1:40000"
 	h := newHarness(t)
@@ -76,8 +79,8 @@ func TestAddonListenerServesThePanelsGate(t *testing.T) {
 	for _, q := range []string{
 		`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
 			VALUES (encode(sha256('{}'::bytea), 'hex'), '{}', 'local/inst1', '1.0.0', 1)`,
-		`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, epoch, created_at, updated_at)
-			VALUES ('inst1', 'local/inst1', 'local', 3, '1.0.0', 'sha256:b', encode(sha256('{}'::bytea), 'hex'), 'local', 'running', 1, 1, 1)`,
+		`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+			VALUES ('inst1', 'local/inst1', 'local', 3, '1.0.0', 'sha256:b', encode(sha256('{}'::bytea), 'hex'), 'local', 'running', 1, 1)`,
 		`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, permissions, approved_at)
 			VALUES ('inst1', 'current', 1, 'active', 'sha256:b', encode(sha256('{}'::bytea), 'hex'), repeat('c', 64),
 				'{"users:read": {"objects": ["all"]}}', 1)`,
@@ -112,5 +115,18 @@ func TestAddonListenerServesThePanelsGate(t *testing.T) {
 	if got := send(h.p.addonsAPI, http.MethodGet, "/api/v1/users", "", "Bearer "+session.Token); got.Code != http.StatusUnauthorized ||
 		!strings.Contains(got.Body.String(), "wrong_listener") {
 		t.Errorf("token on the main listener: %d %s", got.Code, got.Body)
+	}
+	if err := h.st.Tx(ctx, func(q *db.Queries) error {
+		_, err := h.p.AddonGrants.Suspend(ctx, q, "inst1", v3auth.SuspendAdmin, 0)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := send(listener, http.MethodGet, "/api/v1/users", "", "Bearer "+session.Token); got.Code != http.StatusUnauthorized {
+		t.Errorf("token after the suspension: %d %s", got.Code, got.Body)
+	}
+	got = send(listener, http.MethodPost, "/api/v1/addon/session", `{"sdk":"go","addon_api":["3.0"]}`, v3auth.BootstrapScheme+bootstrap)
+	if got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), `"value":"admin"`) {
+		t.Errorf("handshake after the suspension: %d %s", got.Code, got.Body)
 	}
 }

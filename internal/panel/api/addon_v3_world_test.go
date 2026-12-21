@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -34,6 +35,8 @@ const (
 	v3Peer   = "172.30.0.5:40000"
 	v3Other  = "172.30.0.9:40000"
 	v3Node   = 1 // the node every slot of w.online is reported by
+	// v3PublisherFP is the fingerprint of the publisher's key, in the one form of §2.3.
+	v3PublisherFP = "SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ"
 )
 
 var v3Start = time.Unix(1_800_000_000, 0)
@@ -44,6 +47,7 @@ type v3World struct {
 	handler  http.Handler
 	host     *v3store.HostTable
 	tokens   *v3auth.Tokens
+	grants   *v3store.Grants
 	users    *domain.Users
 	clock    atomic.Int64 // unix seconds: every request moves it on by one, past the rate's window
 	cookie   string       // the admin's session
@@ -51,6 +55,7 @@ type v3World struct {
 	token    string       // the installation's mat_
 	keyCount atomic.Int64
 	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
+	uiDir    string                                    // where the files of the pages' bundles lie
 }
 
 func newV3World(t *testing.T) *v3World {
@@ -93,10 +98,13 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	set := settings.New(st.Q)
 	limiter := v3auth.NewLimiter()
 	w.host = v3store.NewHostTable()
-	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
+	w.grants = v3store.NewGrants(v3auth.Hooks{}, w.host, w.now)
+	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
 		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.ClosedFeed{}, Chats: v3store.ClosedFeed{}}, w.now)
 	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx}
+	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
+	gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
 	log := slog.New(slog.DiscardHandler)
 	handler, _, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
@@ -138,10 +146,10 @@ func v3Bootstrap(epoch int) string {
 // and runs it in epoch 1.
 func (w *v3World) install() {
 	w.exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
-		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), decode(repeat('00', 64), 'hex'), $2, '1.4.0', 'SHA256:fp', 1)`,
-		`{"ref": "`+v3Ref+`"}`, v3Ref)
-	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, epoch, created_at, updated_at)
-		SELECT $1, ref, publisher_fp, 'community', 3, '1.4.0', $2, sha256, 'registry', 'running', 1, 1, 1 FROM addon_manifests`, v3IID, v3Digest)
+		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), decode(repeat('00', 64), 'hex'), $2, '1.4.0', $3, 1)`,
+		`{"ref": "`+v3Ref+`"}`, v3Ref, v3PublisherFP)
+	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+		SELECT $1, ref, publisher_fp, 'community', 3, '1.4.0', $2, sha256, 'registry', 'running', 1, 1 FROM addon_manifests`, v3IID, v3Digest)
 	w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
 		SELECT iid, 'current', 1, 'active', $2, manifest_sha256, repeat('c', 64), 1 FROM addon_installs WHERE iid = $1`, v3IID, v3Digest)
 	w.run(1)

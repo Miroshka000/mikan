@@ -42,6 +42,9 @@ type Principal struct {
 	Segments map[string]Segment
 	// ContactsWindow is how far back a contact opens the account (§4.1, contacts.window_days).
 	ContactsWindow time.Duration
+	// UIBundle is the sha256:… of the bundle of pages the manifest approved for this build
+	// names, the one it uploads (§8.6); "" without pages.
+	UIBundle string
 	// OwnerAdminID is the admin who approved the grant: the one told of exhausted budgets and
 	// whose developer mode DevMode is. It is never the request's session (sessionOf stays zero).
 	OwnerAdminID int64
@@ -65,7 +68,8 @@ type Segment struct {
 
 // Empty: the predicate has no list with anything in it and no annotation, {} and
 // {"tariffs": []} alike. A list left empty does not narrow, so an empty predicate would open
-// every subscription: migration 0105 refuses to store one.
+// every subscription: a grant refuses one (Approval.Check, Narrowed), migration 0105 refuses
+// to store one, and the resolver opens nothing by one (§4.1).
 func (s Segment) Empty() bool {
 	return len(s.Tariffs) == 0 && len(s.Groups) == 0 && len(s.Folders) == 0 && len(s.Tags) == 0 &&
 		len(s.States) == 0 && len(s.Annotations) == 0

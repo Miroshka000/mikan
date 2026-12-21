@@ -88,6 +88,7 @@ type AddonGrantsV3 struct {
 	UiBundle           string
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
+	ApprovedEpoch      int64
 	DevUntil           sql.NullInt64
 }
 
@@ -119,7 +120,6 @@ type AddonInstall struct {
 	SourceID       sql.NullInt64
 	State          string
 	StateReason    string
-	Epoch          int64
 	HandleKey      []byte
 	CreatedAt      int64
 	UpdatedAt      int64
@@ -207,6 +207,22 @@ type AddonToken struct {
 	Addr      string
 	CreatedAt int64
 	ExpiresAt int64
+}
+
+type AddonUiBundle struct {
+	Iid       string
+	Bundle    string
+	Files     int32
+	Bytes     int64
+	CreatedAt int64
+}
+
+type AddonUiFile struct {
+	Iid         string
+	Bundle      string
+	Path        string
+	Blob        string
+	ContentType string
 }
 
 type AddonUpdate struct {

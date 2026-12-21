@@ -182,6 +182,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon/ui/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Загрузить бандл страниц
+         * @description Только на слушателе аддонов. Тело — tar (ustar или PAX) или tar в gzip до 16 МиБ, его sha256 равен `contributes.ui.bundle` манифеста запущенной сборки. Правила файла — в разделе «Бандл страниц» справочника очереди. Бандл с этим sha256 у панели уже есть — 204, тело не разбирается; `Idempotency-Key` не нужен. Отказы: 413 `body_too_large`, с `Content-Length` больше 16 МиБ — сразу, тело не читается; 422 `bundle_invalid` с путём записи или правилом в `errors[0].value` (без значения — архив целиком, например битый или обрезанный), ничего не записано; 429 `rate_limited` со значением `ui_bundle_uploads` и `Retry-After`, пока идёт другая загрузка этой установки или две загрузки панели, а после отказа в этом бандле (413, 422, оборванное тело или сбой панели при записи, 500) — 30 секунд, за каждый следующий отказ подряд вдвое дольше, до 10 минут. В паузе 429 получает любая загрузка этого бандла, с `Content-Length` больше 16 МиБ тоже.
+         */
+        put: operations["put-addon-ui-bundle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addons": {
         parameters: {
             query?: never;
@@ -13311,6 +13331,38 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AddonSessionOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-addon-ui-bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Архив бандла до 16 МиБ: tar или tar в gzip. Вид архива панель узнаёт по первым байтам, `Content-Type` не проверяет */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

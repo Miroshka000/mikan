@@ -19,6 +19,8 @@ combos:
     self_writable:
       users:annotate: ["x.<ns>.*"]
       users:write: [tags, folder]
+      # delete-group отпускает своих участников группы в группу их тарифа (ON DELETE CASCADE в user_group_members).
+      org:write: [group]
     then: {treat_objects_as: all}
   K3:
     when: {secret: {delivery_any: [value, hmac]}}
@@ -32,6 +34,11 @@ combos:
         - {permission: {scope: bot:holder}}
         - {permission: {scope: users:read, fields_any: [pii]}}
     then: {danger: crit}
+  K6:
+    # Секрет по ссылке с хостами даёт аддону любые запросы к ним от имени админа (§9.3).
+    # Без хостов секрет только сверяет подписи (/verify) и уровня не поднимает.
+    when: {secret: {delivery_any: [ref], with_hosts: true}}
+    then: {danger_min: sens}
 
 scopes:
   # ── Подписчики ──────────────────────────────────────────────────────────────
@@ -735,7 +742,7 @@ scopes:
       en: "Change folders, groups and subscription templates: up to {changes_per_day} changes a day"
     objects: {allowed: [], default: null}
     fields: {base: public}
-    danger: {base: crit}
+    danger: {base: crit, combos: [K2]}
     tiers: [core, official, verified, community, local]
     limits:
       changes_per_day: {default: 0, max: 1000}

@@ -7,61 +7,19 @@ import (
 	"strings"
 )
 
-// Permission is one permission of a grant (§4.1) with what the admin chose at consent.
-type Permission struct {
-	Scope string
-	// Objects is the selector; empty means the scope's default.
-	Objects Selector
-	// Fields are the classes asked above the scope's base.
-	Fields []FieldClass
-	// SegmentFields are the fields the segment predicate filters on: tariff, group, folder,
-	// tags, state or x.<ns>.<key>.
-	SegmentFields []string
-	// Refs are the addons whose events events.x:read reads (§7.4).
-	Refs []string
-	// Limits are numeric budgets; an unset one is the scope's default.
-	Limits map[string]int64
-	// Lists are allowlist budgets such as tariffs.
-	Lists map[string][]int64
-	// Ranges are range budgets such as price_per_30d_bounds, one range a currency.
-	Ranges map[string][]PriceRange
-}
-
-// PriceRange bounds a price in minor units of one currency.
-type PriceRange struct {
-	Currency string
-	Min, Max int64
-}
-
-// Grant is what an installation asks or holds: its permissions, how its secrets are
-// delivered, the extensions of its settings fields and what else of the manifest can carry
-// data out of the panel.
-type Grant struct {
-	// Namespace is the publisher's namespace, the <ns> of its own annotations x.<ns>.*.
-	Namespace          string
-	Permissions        []Permission
-	SecretDeliveries   []string
-	SettingsExtensions []string
-	// Egress are the hosts of the manifest's egress.
-	Egress []string
-	// Contributes are the manifest's contributions by point (bot.commands, routes, ui.pages
-	// and so on); events are given as events.subscribe and events.publish.
-	Contributes []string
-}
-
-// outputExtensions are the settings extensions that name a host data goes to (§4.2, K4).
-var outputExtensions = []string{"x-mikan-egress", "x-mikan-links"}
-
-// quietContributions carry nothing out of the panel: the hook itself, jobs and events read.
-var quietContributions = []string{"hooks", "jobs", "events.subscribe"}
-
 // Assessment is the danger of a grant for one tier.
 type Assessment struct {
 	Tier        Tier
 	Danger      Danger
 	Permissions []AssessedPermission
+	// Contributions are the grant's contributions that work, each with its own level.
+	Contributions []AssessedContribution
+	// Channels are the ways data leaves the panel under the grant (§4.2), each once.
+	Channels []Channel
 	// Combos are the rules that changed the grant, in the order of Combos.
 	Combos []string
+	// Inactive is the grant's: what waits without a level of its own (§3.4).
+	Inactive []Inactive
 }
 
 // AssessedPermission is one permission with the selector it counts as and its own level.
@@ -72,40 +30,74 @@ type AssessedPermission struct {
 }
 
 // Assess computes the danger of a grant by §4.2: each permission is the max of its base, its
-// selector and its fields, the grant is the max of its permissions, and then the combination
-// rules apply. Thresholds of limits are not computed: scopes.yaml defines none. devMode is the
-// owner's developer mode (§2.8); it matters for the local tier only.
+// selector and its fields, each contribution has the level of its point for the tier
+// (points.yaml), the grant is the max of them all, and then the combination rules apply.
+// Thresholds of limits are not computed: scopes.yaml defines none. devMode is the owner's
+// developer mode (§2.8); it matters for the local tier only. What is inactive counts in no
+// level: it does not work until a consent opens it (§3.4).
 func Assess(g Grant, tier Tier, devMode bool) (Assessment, error) {
-	a := Assessment{Tier: tier}
-	seen := map[string]bool{}
-	for _, p := range g.Permissions {
-		// One permission a scope (§4.1): two would each stay below K1, for example {subject,
-		// pii} and {all}, while the grant opens pii of all once the panel holds them by scope.
-		if seen[p.Scope] {
-			return Assessment{}, fmt.Errorf("%s: the scope repeats", p.Scope)
-		}
-		seen[p.Scope] = true
-		scope, err := checkPermission(p)
-		if err != nil {
-			return Assessment{}, err
-		}
-		objects := p.Objects
-		if objects == "" {
-			objects = scope.DefaultObjects
-		}
-		a.Permissions = append(a.Permissions, AssessedPermission{Permission: p, Objects: objects})
+	a := Assessment{Tier: tier, Inactive: slices.Clone(g.Inactive)}
+	if err := a.addPermissions(g.Permissions); err != nil {
+		return Assessment{}, err
 	}
-	if err := checkTierLimits(g, tier, devMode); err != nil {
+	if err := a.addContributions(g.Contributes, devMode); err != nil {
 		return Assessment{}, err
 	}
 	a.applySelectorCombos(g)
+	a.Channels = channels(g, a.Permissions, tier, devMode)
+	if err := checkTierLimits(g, tier, devMode, a.Channels); err != nil {
+		return Assessment{}, err
+	}
 	for i := range a.Permissions {
 		ap := &a.Permissions[i]
 		ap.Danger = permissionDanger(Scopes[ap.Scope], ap.Objects, ap.Fields, tier, devMode)
 		a.Danger = max(a.Danger, ap.Danger)
 	}
+	for _, c := range a.Contributions {
+		a.Danger = max(a.Danger, c.Danger)
+	}
 	a.applyDangerCombos(g)
 	return a, nil
+}
+
+// addPermissions checks each permission against the catalogue and takes it with the selector
+// it asks or its scope's default.
+func (a *Assessment) addPermissions(perms []Permission) error {
+	seen := map[string]bool{}
+	for _, p := range perms {
+		// One permission a scope (§4.1): two would each stay below K1, for example {subject,
+		// pii} and {all}, while the grant opens pii of all once the panel holds them by scope.
+		if seen[p.Scope] {
+			return fmt.Errorf("%s: the scope repeats", p.Scope)
+		}
+		seen[p.Scope] = true
+		scope, err := checkPermission(p)
+		if err != nil {
+			return err
+		}
+		a.Permissions = append(a.Permissions, AssessedPermission{Permission: p, Objects: objectsOf(scope, p)})
+	}
+	return nil
+}
+
+// addContributions assesses each contribution by its path of contributes.
+func (a *Assessment) addContributions(paths []string, devMode bool) error {
+	for _, path := range paths {
+		c, err := assessContribution(path, a.Tier, devMode)
+		if err != nil {
+			return err
+		}
+		a.Contributions = append(a.Contributions, c)
+	}
+	return nil
+}
+
+// objectsOf is the selector a permission asks, its scope's default when it names none.
+func objectsOf(s Scope, p Permission) Selector {
+	if p.Objects == "" {
+		return s.DefaultObjects
+	}
+	return p.Objects
 }
 
 // checkPermission refuses a scope, selector or field class the catalogue does not allow.
@@ -132,43 +124,29 @@ func checkPermission(p Permission) (Scope, error) {
 	return scope, nil
 }
 
-// checkTierLimits refuses a grant whose scope the tier may hold only without output
-// channels while the grant has one: the tier's milder level assumes the data stays (§7.6).
-func checkTierLimits(g Grant, tier Tier, devMode bool) error {
+// checkTierLimits refuses a grant whose scope or contribution the tier may hold only without
+// output channels while the grant has some: the tier's milder level assumes the data stays
+// (§7.6), for the contribution of hooks as for the scopes of its hooks.
+func checkTierLimits(g Grant, tier Tier, devMode bool, out []Channel) error {
+	if len(out) == 0 {
+		return nil
+	}
+	var held []string
 	for _, p := range g.Permissions {
-		if !noOutputChannels(Scopes[p.Scope], tier, devMode) {
-			continue
-		}
-		if channel := outputChannel(g, tier, devMode); channel != "" {
-			return fmt.Errorf("%s: %s may hold it only without output channels, the grant has %s", p.Scope, tier, channel)
+		if noOutputChannels(Scopes[p.Scope], tier, devMode) {
+			held = append(held, p.Scope)
 		}
 	}
-	return nil
-}
-
-// outputChannel names an output channel of the grant, "" when there is none. Channels are
-// more than can be listed (§4.2), so a permission other than a read or a scope held to the
-// same rule counts as one.
-func outputChannel(g Grant, tier Tier, devMode bool) string {
-	if len(g.Egress) > 0 {
-		return "egress " + g.Egress[0]
-	}
-	for _, ext := range g.SettingsExtensions {
-		if slices.Contains(outputExtensions, ext) {
-			return "settings " + ext
+	for _, path := range g.Contributes {
+		if contributionNoOutputChannels(path, tier, devMode) {
+			held = append(held, "contributes "+path)
 		}
 	}
-	for _, c := range g.Contributes {
-		if !slices.Contains(quietContributions, c) {
-			return "contributes " + c
-		}
+	if len(held) == 0 {
+		return nil
 	}
-	for _, p := range g.Permissions {
-		if !strings.HasSuffix(p.Scope, ":read") && !noOutputChannels(Scopes[p.Scope], tier, devMode) {
-			return "scope " + p.Scope
-		}
-	}
-	return ""
+	return fmt.Errorf("%s: %s may hold them only without output channels, the grant has %s",
+		strings.Join(held, ", "), tier, channelNames(out))
 }
 
 // noOutputChannels says whether the tier holds the scope only in a grant without output channels.
@@ -217,7 +195,8 @@ func (a *Assessment) applySelectorCombos(g Grant) {
 	}
 }
 
-// applyDangerCombos runs the rules that lift the grant's level (K1, K3, K4, K5).
+// applyDangerCombos runs the rules that lift the grant's level (K1, K3–K6) and the levels of
+// the permissions they are over.
 func (a *Assessment) applyDangerCombos(g Grant) {
 	for _, c := range Combos {
 		if c.Then.DangerAtLeast == 0 || !a.holds(c, g) {
@@ -225,6 +204,21 @@ func (a *Assessment) applyDangerCombos(g Grant) {
 		}
 		a.Combos = append(a.Combos, c.ID)
 		a.Danger = max(a.Danger, c.Then.DangerAtLeast)
+		a.liftMatched(c, g)
+	}
+}
+
+// liftMatched raises the permissions a rule's conditions name to the rule's level, so a line
+// of the window shows the level of its scope with the rules over it, and a change of the scope
+// asks the password by it (Р10). A rule over secrets or settings lifts the grant alone.
+func (a *Assessment) liftMatched(c Combo, g Grant) {
+	for i := range a.Permissions {
+		ap := &a.Permissions[i]
+		if slices.ContainsFunc(c.When, func(cond Condition) bool {
+			return cond.On == ConditionPermission && matchesPermission(cond, c, *ap, g)
+		}) {
+			ap.Danger = max(ap.Danger, c.Then.DangerAtLeast)
+		}
 	}
 }
 
@@ -238,7 +232,9 @@ func (a *Assessment) holds(c Combo, g Grant) bool {
 				return matchesPermission(cond, c, ap, g)
 			})
 		case ConditionSecret:
-			ok = anyIn(g.SecretDeliveries, cond.DeliveryAny)
+			ok = slices.ContainsFunc(g.Secrets, func(s Secret) bool {
+				return slices.Contains(cond.DeliveryAny, s.delivery()) && (!cond.WithHosts || s.hasHosts())
+			})
 		case ConditionSettingsField:
 			ok = anyIn(g.SettingsExtensions, cond.ExtensionsAny)
 		}
@@ -267,10 +263,11 @@ func matchesPermission(cond Condition, c Combo, ap AssessedPermission, g Grant) 
 
 // usesSelfWritable says whether the segment filters on a field the grant lets the addon write.
 func usesSelfWritable(ap AssessedPermission, selfWritable map[string][]string, g Grant) bool {
+	fields := ap.Segment.Fields()
 	for _, p := range g.Permissions {
 		for _, pattern := range selfWritable[p.Scope] {
 			pattern = strings.ReplaceAll(pattern, "<ns>", g.Namespace)
-			if slices.ContainsFunc(ap.SegmentFields, func(f string) bool { return fieldMatches(pattern, f) }) {
+			if slices.ContainsFunc(fields, func(f string) bool { return fieldMatches(pattern, f) }) {
 				return true
 			}
 		}

@@ -44,27 +44,29 @@ type Session struct {
 type TokenService interface {
 	// Exchange takes a bootstrap mab_ for a mat_ (§5.2, §12.2): the installation by the
 	// bootstrap's sha256, then peer = its address, its epoch the host's, its grant active and
-	// for the running digest. Refusals: 401 bootstrap_invalid, 403 not_approved,
-	// grant_suspended, grant_digest, 409 epoch_stale, 429 rate_limited past SessionsPerMinute.
-	// The new token is stored with the oldest past LiveAccessPerEpoch dropped, in one
-	// transaction.
+	// for the running digest, the installation neither stopped nor removed. Refusals: 401
+	// bootstrap_invalid, 403 not_approved, grant_suspended with the reason in errors[0].value,
+	// grant_digest, 409 epoch_stale, 429 rate_limited past SessionsPerMinute. The new token is
+	// stored with the oldest past LiveAccessPerEpoch dropped, in the one transaction of the
+	// handshake, which makes the grant of the build that runs current (Handshake).
 	Exchange(ctx context.Context, bootstrap string, peer netip.Addr) (Session, error)
 	// Authenticate checks a mat_ on every request, in this order: known by sha256 (401
 	// unauthorized), not expired (401 token_expired), peer = the installation's address (401
 	// unauthorized), epoch current (409 epoch_stale), a grant (403 not_approved) that is
-	// active (403 grant_suspended) and for the running digest (403 grant_digest). The token
-	// holds no rights: they come from the grant read now (T5).
+	// active (403 grant_suspended with the reason), not past the developer mode it was
+	// approved in (403 grant_suspended dev_mode) and for the running digest (403
+	// grant_digest), the installation neither stopped nor removed (401 unauthorized). The
+	// token holds no rights: they come from the grant read now (T5).
 	Authenticate(ctx context.Context, token string, peer netip.Addr) (Principal, error)
-	// AuthenticateBot checks the holder's <n>:mbt_ the same way, against the host's state,
-	// and wants bot:holder in the grant (step 7 serves the proxy behind it).
+	// AuthenticateBot checks the holder's <n>:mbt_ the same way, against the host's state, by
+	// the grant of the build of its epoch, the slot the handshake of that epoch takes
+	// (Install.HandshakeGrant): an update of the very image that runs acts by its own grant from
+	// the epoch the host starts it in, before any handshake. It wants bot:holder in that grant
+	// (step 7 serves the proxy behind it).
 	AuthenticateBot(ctx context.Context, token string, peer netip.Addr) (Principal, error)
 	// Interaction checks an itx_ of p's installation: 403 interaction_required when
 	// unknown, interaction_expired when past its time. Issuing them is step 7's.
 	Interaction(ctx context.Context, p Principal, token string) (Interaction, error)
-	// RevokeInstall drops every token of the installation: a suspension, a stop or a new
-	// epoch takes effect on the next request (§4.9). The number of tokens dropped goes to
-	// the audit line of the suspension.
-	RevokeInstall(ctx context.Context, iid string) (int64, error)
 }
 
 // RateLimiter counts the calls of an installation in the panel's memory, by installation and

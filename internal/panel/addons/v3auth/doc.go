@@ -14,14 +14,15 @@
 //
 //	addon_manifests(sha256 text PK (hex of body), body bytea (64 KiB at most), sig bytea NULL
 //	    (64 bytes; NULL with publisher_fp '' alone: an unsigned one, of local/<name> alone),
-//	    ref, version, publisher_fp, created_at), UNIQUE (ref, publisher_fp, version) of signed
-//	    ones, kept for good; INDEX of unsigned ones for the sweep                     §2.1, §3.2
+//	    ref, version, publisher_fp (SHA256: and the unpadded base64 of 32 bytes, or ''),
+//	    created_at), UNIQUE (ref, publisher_fp, version) of signed ones, kept for good; INDEX of
+//	    unsigned ones for the sweep                                             §2.1, §2.3, §3.2
 //	addon_installs(iid text PK, ref, publisher_fp, tier, protocol smallint, version, digest,
 //	    manifest_sha256 → addon_manifests (NULL for protocol 1 and 2 alone), source_kind
 //	    'catalog'|'registry'|'source'|'local', source_id → addon_sources SET NULL (of a source
 //	    alone; a removed one lets it go), state (the nine of §11.4 the panel stores: not
-//	    degraded), state_reason, epoch bigint, handle_key bytea NULL (32 bytes), created_at,
-//	    updated_at, removed_at (of a removed one alone), UNIQUE(ref, publisher_fp)). Protocol
+//	    degraded), state_reason, handle_key bytea NULL (32 bytes), created_at, updated_at,
+//	    removed_at (of a removed one alone), UNIQUE(ref, publisher_fp)). Protocol
 //	    3 takes its tier from source_kind (catalog official, registry community or verified,
 //	    source community, local local) and goes without a key as a local one of local/ alone.
 //	                                                                     §2.2, §2.5, §11.4, §16.6
@@ -50,13 +51,22 @@
 //	    migrate_failures, last_session_at, sdk, features text[], reported_status,
 //	    reported_code, reported_message jsonb, reported_at, check_status, check_problems
 //	    jsonb, check_at, refused_code, refused_at)                        §12.2, §12.4, §12.5
+//	addon_ui_bundles(iid → addon_installs ON DELETE CASCADE, bundle (sha256:<hex> of the body
+//	    uploaded), files int, bytes bigint, created_at, PK (iid, bundle))               §8.6
+//	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
+//	    name, a key alone), blob (hex sha256 of the contents: the file's name on disk),
+//	    content_type, PK (iid, bundle, path)), INDEX (blob) for the sweep of the files    §8.6
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
 // day ago, tokens and interactions an hour after their end, objects an interaction or a slot
-// opened, installations removed 30 days ago with their KV (§9.4), unsigned manifests nothing
-// refers to: a signed one stays, so a version keeps its bytes for good. A budget's counter is
-// its scope's, as its limit is the grant's for the scope.
+// opened, the bundles of pages no slot of a grant names, installations removed 30 days ago
+// with their KV (§9.4), unsigned manifests nothing refers to: a signed one stays, so a version
+// keeps its bytes for good. A budget's counter is its scope's, as its limit is the grant's for
+// the scope. The files of the bundles lie on disk (data/panel/addons/v3/ui), each by the sha256
+// of its contents, a name of the archive never on the file system: v3store.UIBundles writes
+// them before the index and, by app.maintain too, deletes those no bundle refers to an hour
+// after their last write.
 //
 // Objects an installation created are rows of addon_object_access with source own rather than
 // a created_by_iid column on every table of objects (§4.7 names the column): one index serves
@@ -66,6 +76,24 @@
 // v3store.HostTable holds that state in the panel's memory; the host of addons v3 (step 6)
 // fills it through app.Panel.AddonHost. The event feed and the chats of bot:chats come with
 // the bot's step: until then v3store.ClosedFeed opens no object by event or granted.
+//
+// # Grants and states
+//
+// v3store.Grants is the one writer of addon_grants_v3 and of the states of protocol 3 (§4.8,
+// §4.9, §11.4, §11.5): Approve writes a slot, Narrow and Raise a new form of the scopes (rev+1),
+// Suspend and Resume by the reasons of grant_suspended (SuspendReason), the trust scanner's
+// through SuspendBuilds for the builds its verdict names alone (Verdict), Stop and Start the
+// admin's stop, Remove what §9.4 deletes at once. Each runs in the caller's transaction with
+// its line of the journal (audit.Write) and the drop of the tokens it ends, after the lock of
+// the installation's row; the inbox and the host are told after the commit (Hooks, through
+// Grants.AfterCommit), never inside it, and HostTable stays the host's to change. The
+// handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
+// the installation anew under the lock, makes an update's slot next current when the host
+// runs its build and an installing one running. An update of the very image that runs is
+// approved in the epoch HostTable holds, and refused (ErrHostUnknown) while a restart of the
+// panel has emptied it. The bot token needs no handshake and goes by the slot the handshake of
+// its epoch would take (Install.HandshakeGrant). v3store.PickIID gives a new installation its
+// iid (§2.2) among those no installation and no addon of v1 or v2 holds.
 //
 // # The addon listener
 //
