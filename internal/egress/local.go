@@ -78,7 +78,7 @@ func lookupRooted(ctx context.Context, name string) ([]netip.Addr, error) {
 }
 
 // Run resolves the panel's names until ctx ends: at once, then every minute, and within
-// newNamesEvery when a policy brings one that was not there.
+// newNamesEvery when a policy brings one that was not there. It is run once.
 func (l *Local) Run(ctx context.Context) {
 	t := time.NewTicker(newNamesEvery)
 	defer t.Stop()

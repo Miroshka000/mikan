@@ -35,8 +35,7 @@ func plain(a netip.Addr) netip.Addr {
 // AddrPolicy judges the addresses a name of p leads to as they are dialled (safefetch.Dialer,
 // safefetch.Transport). It lets an address on the internet through, and none that is this
 // server's by l, closed by p or Telegram's: ErrAddress for the rest, and for every address
-// without a policy, when nobody knows the nodes. Why is in the error's text, for the log of the
-// server: an addon gets CodeAddress alone.
+// without a policy, when nobody knows the nodes.
 func AddrPolicy(p *Policy, l *Local) safefetch.Policy {
 	return func(a netip.Addr) error {
 		if p == nil {

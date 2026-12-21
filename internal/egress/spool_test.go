@@ -112,7 +112,15 @@ func TestReadSpoolReadsFilesAlone(t *testing.T) {
 	if _, err := ReadSpool(dir, name, noon); err == nil {
 		t.Error("a directory is read")
 	}
-	for _, bad := range []string{"../" + name, "x.jsonl", "", spoolName(noon, spoolProcess, 1) + partExt} {
+	for _, bad := range []string{"x.jsonl", spoolName(noon, spoolProcess, 3) + partExt} {
+		if err := os.WriteFile(filepath.Join(dir, bad), []byte(`{"lost":1}`+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ReadSpool(dir, bad, noon); err == nil {
+			t.Errorf("%q is read: %+v", bad, got)
+		}
+	}
+	for _, bad := range []string{"../" + name, "", "."} {
 		if _, err := ReadSpool(dir, bad, noon); err == nil {
 			t.Errorf("%q is read", bad)
 		}

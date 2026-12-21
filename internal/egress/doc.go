@@ -5,9 +5,9 @@
 //
 // # What may go out
 //
-// The panel builds a Doc of what the host runs, NewPolicy checks it, and the Policy answers. The panel
-// keeps it for net/fetch and writes it to a file for the proxy (Policy.Write, Load); the file
-// lies on tmpfs, so after a reboot nothing goes out until the panel has written it again. A
+// The panel builds a Doc of what the host runs, NewPolicy checks it, and the Policy answers. The
+// panel keeps it for net/fetch and writes it to a file for the proxy (Policy.Write, Load); the
+// file lies on tmpfs, so after a reboot nothing goes out until the panel has written it again. A
 // request passes in this order, and the first rule it breaks names its Code:
 //
 //  1. Policy.Source, the proxy's alone: the installation by the address it comes from.
@@ -20,8 +20,9 @@
 //     and the connection changes nothing: an address on the internet, and none of this server's,
 //     the addons' bridge's, the panel's names', a node's or Telegram's.
 //
-// The kernel closes this server's own and the private addresses to the proxy once more, by its
-// UID (§10.2), in case this code is wrong.
+// An addon gets the Code of a refusal alone: the errors say where a name leads and why that is
+// closed, for the log of the server. The kernel closes this server's own and the private
+// addresses to the proxy once more, by its UID (§10.2), in case this code is wrong.
 //
 // # What went out
 //
