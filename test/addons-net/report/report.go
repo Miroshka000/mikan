@@ -40,6 +40,9 @@ const ListenAddr = ":7353"
 // range every bridge floods to all its ports.
 const ListenGroup = "224.0.0.251"
 
+// TokenMax is how much of a datagram an Arrival keeps, more than any token is long.
+const TokenMax = 64
+
 // Outcome is how an attempt to get through ended.
 type Outcome string
 
@@ -278,7 +281,7 @@ type Arrival struct {
 	// To is the address the socket listens on, for a connection the one it came to.
 	To   string `json:"to"`
 	From string `json:"from,omitempty"`
-	// Token is what the datagram carried, the first 64 bytes of it.
+	// Token is what the datagram carried, up to TokenMax bytes.
 	Token string `json:"token,omitempty"`
 	// TLS says the connection opened with a TLS handshake, and SNI is the name it asked for
 	// (target).

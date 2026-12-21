@@ -317,8 +317,8 @@ func askPing(ctx context.Context, reach *report.Reach) error {
 			return err
 		}
 		if echo, ok := got.Body.(*icmp.Echo); ok && got.Type == reply && string(echo.Data) == reach.Token {
-			reach.Answer = from.String()
-			return nil
+			reach.Answer, _, err = net.SplitHostPort(from.String()) // of an address with a port of 0
+			return err
 		}
 	}
 }

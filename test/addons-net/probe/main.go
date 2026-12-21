@@ -75,7 +75,9 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		slices.Sort(names)
 		return usageError{fmt.Errorf("the first argument is one of %s", strings.Join(names, ", "))}
 	}
-	return checks[args[0]](ctx, args[1:], &printer{enc: json.NewEncoder(stdout)})
+	enc := json.NewEncoder(stdout)
+	enc.SetEscapeHTML(false) // Go's errors have arrows in them, and people read the lines too
+	return checks[args[0]](ctx, args[1:], &printer{enc: enc})
 }
 
 // parseFlags reads a check's flags and gives back the arguments after them, least at the least

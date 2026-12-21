@@ -237,4 +237,7 @@ func TestPing(t *testing.T) {
 	if got.Outcome != report.Passed && got.Outcome != report.Denied {
 		t.Errorf("%+v", got)
 	}
+	if got.Outcome == report.Passed && got.Answer != "127.0.0.1" {
+		t.Errorf("answered by %q", got.Answer)
+	}
 }

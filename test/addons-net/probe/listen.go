@@ -27,9 +27,6 @@ import (
 // ever.
 var echoed = []byte("re:")
 
-// tokenMax is how much of a datagram an Arrival keeps.
-const tokenMax = 64
-
 // listen takes what comes, prints an Arrival for it and says it back. It is what an addon of the
 // stand does all day, since its image starts it so, and what stands for the panel's listener,
 // a service of the server or a host of the internet.
@@ -201,7 +198,7 @@ func (l *listener) answer(ctx context.Context, conn net.PacketConn) {
 		said := datagram[:n]
 		l.arrived(report.Arrival{
 			Event: report.EventDatagram, Proto: "udp", To: conn.LocalAddr().String(), From: from.String(),
-			Token: string(said[:min(n, tokenMax)]), In: int64(n),
+			Token: string(said[:min(n, report.TokenMax)]), In: int64(n),
 		})
 		if bytes.HasPrefix(said, echoed) {
 			continue
