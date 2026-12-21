@@ -1,0 +1,46 @@
+{
+  "addons": [
+    {
+      "doc": "addon.acme.referrals.json",
+      "doc_sha256": "8112585ee7ba798c3b11990efb87f675cce1f086be88847903c199601b561f17",
+      "ref": "acme/referrals",
+      "summary": {
+        "description": {
+          "en": "For the tests"
+        },
+        "name": {
+          "en": "Addon referrals",
+          "ru": "Аддон referrals"
+        },
+        "version": "1.4.0"
+      },
+      "tier": "community"
+    },
+    {
+      "doc": "addon.beta.notes.json",
+      "doc_sha256": "829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a",
+      "ref": "beta/notes",
+      "summary": {
+        "description": {
+          "en": "For the tests"
+        },
+        "name": {
+          "en": "Addon notes",
+          "ru": "Аддон notes"
+        },
+        "version": "2.0.0"
+      },
+      "tier": "community"
+    }
+  ],
+  "expires": "2026-12-21T12:00:00Z",
+  "format": 3,
+  "revoked_refs": [
+    {
+      "at": "2026-06-01T10:00:00Z",
+      "reason": "sends subscription links away",
+      "ref": "evil/stealer"
+    }
+  ],
+  "seq": 1077
+}

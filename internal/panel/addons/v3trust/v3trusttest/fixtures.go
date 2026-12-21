@@ -74,3 +74,30 @@ func Source(now time.Time) Release {
 		},
 	}
 }
+
+// fixturesComment opens origins.json of testdata/addons-v3/chains.
+const fixturesComment = "What the catalog, the registry of community addons and a source the admin added publish (spec §2.4), each in its folder as its release has it, signed with test keys. The panel (internal/panel/addons/v3trust) and the host check the same bytes: origins has the key that signs each root and, of the catalog, the key of getmikan pinned in the build; now is the time the documents are of. The seed of a test key is the sha256 of the text «mikan addons v3 test key: » and its name. Written by go test ./internal/panel/addons/v3trust -run TestFixturesAreCurrent -update. The bytes are signed: no reader or editor may change a line ending in them."
+
+// fixtureKeys are the names of the test keys the fixtures are signed with.
+var fixtureKeys = []string{"catalog", "catalog freshness", "getmikan", "getmikan 2", "registry", "acme", "acme 2", "acme 3", "beta", "source", "solo"}
+
+// FixtureFiles are the files of testdata/addons-v3/chains by their slash path there.
+func FixtureFiles() map[string][]byte {
+	origins, files := Doc{}, map[string][]byte{}
+	for name, r := range map[string]Release{"catalog": Catalog(Now), "registry": Registry(Now), "source": Source(Now)} {
+		origin := Doc{"key": KeyText(r.Key)}
+		if r.Publisher != nil {
+			origin["publisher"] = KeyText(r.Publisher)
+		}
+		origins[name] = origin
+		for file, body := range r.Files() {
+			files[name+"/"+file] = body
+		}
+	}
+	testKeys := Doc{}
+	for _, name := range fixtureKeys {
+		testKeys[name] = Doc{"key": KeyText(Key(name)), "fp": Fingerprint(Key(name))}
+	}
+	files["origins.json"] = Write(Doc{"_comment": fixturesComment, "now": Time(Now), "origins": origins, "keys": testKeys})
+	return files
+}

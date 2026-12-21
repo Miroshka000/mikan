@@ -1,0 +1,23 @@
+{
+  "description": {
+    "en": "For the tests"
+  },
+  "engines": {
+    "addon-api": "\u003e=3.0 \u003c4"
+  },
+  "manifest": 3,
+  "name": {
+    "en": "Addon telegram"
+  },
+  "publisher": {
+    "key": "ed25519:MCowBQYDK2VwAyEAZtIlzk6HB90z8VFsdEuK2al5VTItnANjuO2Sbk8dN5s=",
+    "ns": "getmikan"
+  },
+  "ref": "getmikan/telegram",
+  "runtime": {
+    "digest": "sha256:fd87cb396cafcf481d1d7f11d9a0c68ad3d51fd6852cfa89ea26159490c090ea",
+    "image": "ghcr.io/getmikan/telegram",
+    "type": "container"
+  },
+  "version": "3.0.1"
+}
