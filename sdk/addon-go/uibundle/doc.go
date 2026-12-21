@@ -18,12 +18,13 @@
 //     the first bytes of the archive, in which bsdtar and Python's tarfile look for a
 //     compressed or uuencoded stream before tar; each number (mode, uid, gid, size, mtime,
 //     checksum, the device numbers unless NULs alone) octal digits between spaces and NULs,
-//     or base-256 after 0x80 or 0xff as GNU tar writes it, the checksum in octal alone;
-//   - at most one PAX header before an entry, its records as POSIX writes them (each key
-//     once, each length in decimal digits alone) and zeros after them to the end of their
-//     block, none of them empty, each key of at most 500 bytes and with no space or tab at
-//     its start, its size record in decimal digits alone without a zero before them and its
-//     path record, if any, the entry's name;
+//     or base-256 after 0x80 or 0xff as GNU tar writes it, the mode and the checksum in
+//     octal alone;
+//   - at most one PAX header before an entry, of at least one record, its records as POSIX
+//     writes them (each key once, each length in decimal digits alone) and zeros after them
+//     to the end of their block, none of them empty, each key of at most 500 bytes and with
+//     no space or tab at its start, its size record in decimal digits alone without a zero
+//     before them and its path record, if any, the entry's name;
 //   - only regular files and directories, neither with a link name: no link, device, FIFO,
 //     sparse file or PAX record of a sparse file (GNU.sparse.*, SCHILY.realsize,
 //     SUN.holesdata), no global PAX header, no directory whose header claims data;

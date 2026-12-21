@@ -207,7 +207,9 @@ func TestReadRefusesAnEntryOfTwoNames(t *testing.T) {
 // checksum (archive/tar skips it, Python's tarfile and bsdtar read 0, GNU tar skips one NUL
 // alone), on a checksum field of more than octal digits, spaces and NULs (bsdtar calls the
 // header damaged and reads the next block as a header) and on a number in base-256 that
-// begins with neither 0x80 nor 0xff (Python's tarfile ends the archive there without a word).
+// begins with neither 0x80 nor 0xff (Python's tarfile ends the archive there without a word),
+// and on a PAX header of no records (bsdtar stops the archive at it with an error and unpacks
+// no file after it).
 func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 	const x, evil = "x.js", "evil()"
 	app := rawEntry("app.js", evil)
@@ -269,6 +271,7 @@ func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 		"a byte at the padding's end":    {bundle(paxPadded(x, named, lastByte), rawEntry(x, evil)), x},
 		"a uid in base-256 after 0x81":   {bundle(appWith(uidField, "\x81\x00\x00\x00\x00\x00\x00\x00"), rawEntry("other.js", evil)), "app.js"},
 		"a mode in base-256 after 0xc0":  {bundle(appWith(modeField, "\xc0\x00\x00\x00\x00\x00\x01\xa4"), rawEntry("other.js", evil)), "app.js"},
+		"a PAX header of no records":     {bundle(paxData(x, nil), rawEntry(x, evil)), x},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if e := refusal(t, c.body); e.Value != c.want {
@@ -341,9 +344,10 @@ func TestReadRefusesAnotherFormatAtTheStart(t *testing.T) {
 // base-256. A byte after the NUL that ends the digits, which archive/tar skips, a NUL before
 // them, where Python's tarfile and bsdtar read 0, and a field of no digits refuse the bundle
 // by the entry: libarchive's tar bidder takes a first block with such a field for no tar, and
-// bsdtar unpacks a zip found in the archive instead. Device numbers of NULs alone, as GNU tar
-// and Python's tarfile leave them for a file, digits after spaces and a mode in base-256 are
-// taken.
+// bsdtar unpacks a zip found in the archive instead. So does a mode in base-256, which no
+// writer puts and Python's tarfile fails to set on the file it wrote, unpacking nothing after
+// it. Device numbers of NULs alone, as GNU tar and Python's tarfile leave them for a file, and
+// digits after spaces are taken.
 func TestReadRefusesNumbersWritersDoNotWrite(t *testing.T) {
 	const evil = "evil()"
 	// first is a bundle whose first entry, app.js, has value at field of its header, the
@@ -364,6 +368,7 @@ func TestReadRefusesNumbersWritersDoNotWrite(t *testing.T) {
 		"a mode of NULs":                first(modeField, strings.Repeat("\x00", 8)),
 		"a mode of spaces":              first(modeField, strings.Repeat(" ", 8)),
 		"a zip after a mode of junk":    first(modeField, "000644\x00X", rawEntry("z.txt", string(benign))),
+		"a mode in base-256":            first(modeField, "\x80\x00\x00\x00\x00\x00\x01\xa4"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if e := refusal(t, body); e.Value != "app.js" {
@@ -374,7 +379,6 @@ func TestReadRefusesNumbersWritersDoNotWrite(t *testing.T) {
 	for name, body := range map[string][]byte{
 		"device numbers of NULs": first(devmajorField, strings.Repeat("\x00", 16)),
 		"digits after spaces":    first(modeField, "  000644"),
-		"a mode in base-256":     first(modeField, "\x80\x00\x00\x00\x00\x00\x01\xa4"),
 	} {
 		t.Run(name, func(t *testing.T) { taken(t, body) })
 	}

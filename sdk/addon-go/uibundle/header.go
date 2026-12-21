@@ -24,20 +24,22 @@ const (
 
 // numberFields are the numbers of a header block, each in octal or in GNU's base-256. Every
 // writer fills mode, uid, gid, size and mtime; GNU tar and Python's tarfile leave the device
-// numbers of a file as NULs alone. The checksum, which archive/tar reads in octal alone,
-// stands apart.
+// numbers of a file as NULs alone. No writer puts the mode in base-256, and Python's tarfile,
+// which fails to set such a mode on the file it wrote, unpacks nothing after it, so the mode
+// is octal alone. The checksum, which archive/tar reads in octal alone, stands apart.
 var numberFields = []struct {
 	name    string
 	at, end int
 	blank   bool // NULs alone stand for no number
+	octal   bool // no base-256
 }{
-	{"mode", modeField, uidField, false},
-	{"uid", uidField, gidField, false},
-	{"gid", gidField, sizeField, false},
-	{"size", sizeField, sizeFieldEnd, false},
-	{"mtime", mtimeField, mtimeFieldEnd, false},
-	{"devmajor", devmajorField, devminorField, true},
-	{"devminor", devminorField, devFieldsEnd, true},
+	{"mode", modeField, uidField, false, true},
+	{"uid", uidField, gidField, false, false},
+	{"gid", gidField, sizeField, false, false},
+	{"size", sizeField, sizeFieldEnd, false, false},
+	{"mtime", mtimeField, mtimeFieldEnd, false, false},
+	{"devmajor", devmajorField, devminorField, true, false},
+	{"devminor", devminorField, devFieldsEnd, true, false},
 }
 
 // The magic and version of ustar, which PAX's headers carry too. GNU tar's own format writes
@@ -151,6 +153,8 @@ func (h *headerScan) inspect() {
 			h.fault = "two PAX headers before one entry: tar readers differ on which of them names it"
 		case !ok:
 			h.fault = "the size of its PAX header is no octal number within the bounds of the stream"
+		case size == 0:
+			h.fault = "a PAX header of no records: bsdtar stops the archive at it with an error and unpacks no file after it"
 		default:
 			h.records = size
 			h.padFrom = h.next + blockSize + size
@@ -199,7 +203,8 @@ func blockFormat(b []byte) string {
 func numbersFault(b []byte) string {
 	for _, f := range numberFields {
 		field := b[f.at:f.end]
-		if !headerNumber(field) && !(f.blank && allZero(field)) {
+		written := octalText(field) || (!f.octal && base256(field)) || (f.blank && allZero(field))
+		if !written {
 			return fmt.Sprintf(reasonNumberField, f.name)
 		}
 	}
@@ -215,11 +220,11 @@ func nameField(field []byte) bool {
 	return len(name) > 0 && len(bytes.Trim(name, nameBytes)) == 0 && allZero(pad)
 }
 
-// headerNumber tells a number field as writers fill it: octalText, or GNU's base-256 after
-// 0x80 or 0xff. archive/tar and bsdtar read any first byte with the mark as base-256,
-// Python's tarfile ends the archive at one other than those two.
-func headerNumber(field []byte) bool {
-	return field[0] == base256Mark || field[0] == base256Negative || octalText(field)
+// base256 tells a number field in GNU's base-256, after 0x80 or 0xff. archive/tar and bsdtar
+// read any first byte with the mark as base-256, Python's tarfile ends the archive at one
+// other than those two.
+func base256(field []byte) bool {
+	return field[0] == base256Mark || field[0] == base256Negative
 }
 
 // octalText tells octal digits between spaces and NULs, as writers put a number. archive/tar
