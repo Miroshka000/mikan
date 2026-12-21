@@ -64,15 +64,14 @@ func (t *tunnel) begin() error {
 func (t *tunnel) watchClient() error {
 	if len(t.second.raw) == 0 {
 		h, err := nextHeader(t.up.src)
-		if err != nil {
-			return err
-		}
 		// The answer is looked at after the record came: what it is a reply to is known by then.
 		answer := t.answer.Load()
 		switch {
-		case answer == agreed:
+		case answer == agreed: // the bytes that came, and an error too, are read again as they are
 			t.up.open = true
 			return nil
+		case err != nil:
+			return err
 		case h.content() == handshake && answer == retried: // the second ClientHello
 		case h.isTLS() && h.size() <= contentMax &&
 			slices.Contains([]byte{changeCipherSpec, alert, applicationData}, h.content()):

@@ -120,6 +120,7 @@ func TestWhatFollowsTheClientHello(t *testing.T) {
 		// A Finished of TLS 1.2 is encrypted in a handshake record and may begin with any byte.
 		"what looks like a ClientHello after the answer": {agree, bad.record(), bad.record(), ""},
 		"anything after the answer":                      {agree, []byte("\x16\x03\x03 any"), []byte("\x16\x03\x03 any"), ""},
+		"half a header after the answer":                 {agree, []byte{0x17, 3}, []byte{0x17, 3}, ""},
 	} {
 		t.Run(what, func(t *testing.T) {
 			sent, got, upErr, downErr := drive(t, c.answer, c.rest)

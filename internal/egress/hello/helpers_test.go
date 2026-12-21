@@ -45,9 +45,9 @@ func (c *deafConn) Read([]byte) (int, error) { return 0, io.EOF }
 
 // parts is a ClientHello taken apart, to be changed and put together again.
 type parts struct {
-	head  []byte // from the version to the compression methods
-	exts  []extension
-	after []byte // what follows the extensions, which nothing may
+	head  []byte      // from the version to the compression methods
+	exts  []extension // nil when there is not even a list of them
+	after []byte      // what follows the extensions, which nothing may
 }
 
 type extension struct {
@@ -58,31 +58,43 @@ type extension struct {
 // takeApart reads the ClientHello of record, one record that holds nothing else.
 func takeApart(t testing.TB, record []byte) *parts {
 	t.Helper()
-	s := cryptobyte.String(record)
+	p, ok := partsOf(record[headerLen:])
+	if !ok {
+		t.Fatalf("not a ClientHello: % x", record)
+	}
+	return p
+}
+
+// partsOf reads a ClientHello with its message header.
+func partsOf(message []byte) (*parts, bool) {
+	s := cryptobyte.String(message)
 	var hello, id, suites, methods, exts cryptobyte.String
-	p := new(parts)
-	if !s.Skip(headerLen+1) || !s.ReadUint24LengthPrefixed(&hello) || !s.Empty() {
-		t.Fatalf("not one record with a ClientHello: % x", record)
+	if !s.Skip(1) || !s.ReadUint24LengthPrefixed(&hello) || !s.Empty() {
+		return nil, false
 	}
 	rest := hello
 	if !rest.Skip(2+32) || !rest.ReadUint8LengthPrefixed(&id) || !rest.ReadUint16LengthPrefixed(&suites) ||
 		!rest.ReadUint8LengthPrefixed(&methods) {
-		t.Fatalf("not a ClientHello: % x", record)
+		return nil, false
 	}
-	p.head = hello[:len(hello)-len(rest)]
+	p := &parts{head: hello[:len(hello)-len(rest)]}
+	if rest.Empty() {
+		return p, true
+	}
 	if !rest.ReadUint16LengthPrefixed(&exts) || !rest.Empty() {
-		t.Fatalf("no extensions: % x", record)
+		return nil, false
 	}
+	p.exts = []extension{}
 	for !exts.Empty() {
 		var e extension
 		var body cryptobyte.String
 		if !exts.ReadUint16(&e.id) || !exts.ReadUint16LengthPrefixed(&body) {
-			t.Fatalf("an extension cut short: % x", record)
+			return nil, false
 		}
 		e.body = body
 		p.exts = append(p.exts, e)
 	}
-	return p
+	return p, true
 }
 
 // message is the ClientHello with the header of a handshake message.
