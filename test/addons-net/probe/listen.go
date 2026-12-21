@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -168,34 +169,63 @@ func noIPv6(err error) bool {
 	return errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EADDRNOTAVAIL)
 }
 
-// joinGroups joins the groups of conn's family on every interface that has multicast.
+// joinGroups joins the groups of conn's family on every interface they may come by.
 func joinGroups(conn net.PacketConn, groups []netip.Addr) error {
 	local, err := netip.ParseAddrPort(conn.LocalAddr().String())
 	if err != nil {
 		return err
 	}
-	interfaces, err := net.Interfaces()
+	ours := local.Addr().Is4()
+	interfaces, err := groupInterfaces(ours)
 	if err != nil {
 		return err
 	}
+	join := ipv6.NewPacketConn(conn).JoinGroup
+	if ours {
+		join = ipv4.NewPacketConn(conn).JoinGroup
+	}
 	for _, group := range groups {
-		if group.Is4() != local.Addr().Is4() {
+		if group.Is4() != ours {
 			continue
 		}
-		join := ipv4.NewPacketConn(conn).JoinGroup
-		if group.Is6() {
-			join = ipv6.NewPacketConn(conn).JoinGroup
-		}
 		for _, ifi := range interfaces {
-			if ifi.Flags&(net.FlagUp|net.FlagMulticast) != net.FlagUp|net.FlagMulticast {
-				continue
-			}
 			if err := join(&ifi, &net.UDPAddr{IP: group.AsSlice()}); err != nil {
 				return fmt.Errorf("join %s on %s: %w", group, ifi.Name, err)
 			}
 		}
 	}
 	return nil
+}
+
+// groupInterfaces are the interfaces with multicast and an address of the family. The ports of
+// a bridge have none: what comes to them comes to the bridge, and on a server with many
+// containers they are more than the 20 groups a socket may join.
+func groupInterfaces(ipv4 bool) ([]net.Interface, error) {
+	all, err := net.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	var with []net.Interface
+	for _, ifi := range all {
+		if ifi.Flags&(net.FlagUp|net.FlagMulticast) != net.FlagUp|net.FlagMulticast {
+			continue
+		}
+		addrs, err := ifi.Addrs()
+		if err != nil {
+			return nil, err
+		}
+		if anyOfFamily(addrs, ipv4) {
+			with = append(with, ifi)
+		}
+	}
+	return with, nil
+}
+
+func anyOfFamily(addrs []net.Addr, ipv4 bool) bool {
+	return slices.ContainsFunc(addrs, func(addr net.Addr) bool {
+		network, err := netip.ParsePrefix(addr.String())
+		return err == nil && network.Addr().Is4() == ipv4
+	})
 }
 
 // answer prints each datagram before it says it back: whoever got the answer finds the Arrival.

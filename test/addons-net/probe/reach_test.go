@@ -238,6 +238,20 @@ func TestListenOnEveryIPv4Address(t *testing.T) {
 	}
 }
 
+func TestAPortOfABridgeHasNoAddressToJoinWith(t *testing.T) {
+	network := func(cidr string) net.Addr {
+		ip, n, err := net.ParseCIDR(cidr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &net.IPNet{IP: ip, Mask: n.Mask}
+	}
+	port, bridge := []net.Addr{network("fe80::1/64")}, []net.Addr{network("fe80::2/64"), network("172.30.0.1/24")}
+	if anyOfFamily(nil, true) || anyOfFamily(port, true) || !anyOfFamily(port, false) || !anyOfFamily(bridge, true) || !anyOfFamily(bridge, false) {
+		t.Error("the family of an interface's addresses")
+	}
+}
+
 // The image starts the probe without a word, on a port of every address.
 func TestListenByItself(t *testing.T) {
 	next := journalOf(t)
