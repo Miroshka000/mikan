@@ -726,6 +726,18 @@ func breakingEdits() []contractEdit {
 				delete(schemaNode(t, root, "$defs", "settingField", "properties"), "maxItems")
 			})
 		}, "manifest.schema.json /properties/settings/properties/properties/additionalProperties/properties/maxItems: takes nothing now"},
+		{"manifest condition changed", func(t *testing.T, c *Contract) {
+			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {
+				schemaNode(t, root, "else")["required"] = []any{"publisher", "homepage"}
+			})
+		}, `manifest.schema.json /: else became {"required":["publisher","homepage"]} (was {"required":["publisher"]})`},
+		{"manifest condition added", func(t *testing.T, c *Contract) {
+			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {
+				permission := schemaNode(t, root, "$defs", "permission")
+				permission["if"] = map[string]any{"required": []any{"limits"}}
+				permission["then"] = map[string]any{"required": []any{"why"}}
+			})
+		}, `manifest.schema.json /properties/permissions/items: then became {"required":["why"]} (was nothing)`},
 		{"trust schema removed", func(t *testing.T, c *Contract) {
 			delete(c.TrustSchemas, "trust/publisher_doc.schema.json")
 		}, "trust/publisher_doc.schema.json: removed or renamed"},
@@ -927,6 +939,12 @@ func harmlessEdits() []contractEdit {
 			editItem(t, c.Points.Points, "payment.provider", func(p *Point) {
 				p.Contributes = &path
 				editItem(t, p.Parts, "lane", func(part *PointPart) { part.Contributes = nil })
+			})
+		}, ""},
+		{"manifest condition dropped", func(t *testing.T, c *Contract) {
+			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {
+				delete(root, "if")
+				delete(root, "else")
 			})
 		}, ""},
 		{"manifest relaxed", func(t *testing.T, c *Contract) {

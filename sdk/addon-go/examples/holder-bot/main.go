@@ -1,12 +1,12 @@
-// Command holder-bot is an example Mikan addon v3 bot holder written with the
-// standard library only, so authors can read the whole protocol in one place
-// before the Go SDK exists.
+// Command holder-bot is an example Mikan addon v3 bot holder. It calls the panel
+// with the standard library alone, so authors can read the whole protocol in one
+// place before the Go SDK exists; of the SDK it takes only the package that reads
+// the manifest as the panel does.
 package main
 
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +14,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 )
 
 // The signed manifest is the only source of ref and version: the panel compares
@@ -23,8 +25,8 @@ import (
 var manifestJSON []byte
 
 type manifestIdentity struct {
-	Ref     string `json:"ref"`
-	Version string `json:"version"`
+	Ref     string
+	Version string
 }
 
 func main() {
@@ -52,13 +54,12 @@ func main() {
 	}
 }
 
+// readManifestIdentity refuses a manifest the panel would refuse, so a mistake in it shows
+// at the first --dry-run and not at the install.
 func readManifestIdentity() (manifestIdentity, error) {
-	var id manifestIdentity
-	if err := json.Unmarshal(manifestJSON, &id); err != nil {
-		return id, fmt.Errorf("embedded manifest: %w", err)
+	m, err := manifest.Parse(manifestJSON)
+	if err != nil {
+		return manifestIdentity{}, fmt.Errorf("embedded mikan.addon.json: %w", err)
 	}
-	if id.Ref == "" || id.Version == "" {
-		return id, errors.New("embedded manifest: ref and version are required")
-	}
-	return id, nil
+	return manifestIdentity{Ref: m.Ref, Version: m.Version}, nil
 }
