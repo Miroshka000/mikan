@@ -52,7 +52,8 @@ func (e *DecodeError) Error() string {
 // keys, structs by their exported fields and json tags (embedded fields and the ,string
 // option are not supported), empty interfaces, json.RawMessage, which gets the value's bytes
 // as they are, and json.Number, which gets a number's text as it is and no string. An empty
-// interface gets map[string]any, []any, string, json.Number, bool or nil. A type with an
+// interface gets map[string]any, []any, string, json.Number, bool or nil. A float gets the
+// value nearest to the number, however long its digits and its exponent are. A type with an
 // UnmarshalJSON, UnmarshalText or UnmarshalJSONFrom of its own, as time.Time and netip.Addr
 // have, is not supported: DecodeStrict calls none of them, so a check written there would be
 // skipped, and calling one would let a type loosen the rules.
