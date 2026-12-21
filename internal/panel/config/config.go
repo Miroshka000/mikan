@@ -49,8 +49,12 @@ type Config struct {
 	// (the installer's "panel only"): no node 1 is made or run, and there is no socket.
 	LocalNodeOff bool
 	// AddonsListen is the addon listener of protocol v3 (MIKAN_ADDONS_LISTEN, host:port): the
-	// bridge gateway or a loopback address, never a public one (spec §5.3, §6.1). "": off.
+	// gateway of the addons' bridge, inside AddonsSubnet, or a loopback address in development
+	// (spec §5.3, §6.1). "": off. AddonListeners are the addresses it takes.
 	AddonsListen string
+	// AddonsSubnet is the subnet of the addons' bridge (MIKAN_ADDONS_SUBNET, spec §10.1), whose
+	// addresses get none of the trust a private one has (addons/v3net). The zero Prefix: none.
+	AddonsSubnet netip.Prefix
 }
 
 func FromEnv() (Config, error) {
@@ -96,13 +100,30 @@ func FromEnv() (Config, error) {
 	if c.NodeSocket == "off" || c.LocalNodeOff {
 		c.NodeSocket = ""
 	}
-	if c.AddonsListen, err = addonsListenEnv("MIKAN_ADDONS_LISTEN"); err != nil {
+	if c.AddonsSubnet, err = addonsSubnetEnv("MIKAN_ADDONS_SUBNET"); err != nil {
+		return c, err
+	}
+	if c.AddonsListen, err = addonsListenEnv("MIKAN_ADDONS_LISTEN", c.AddonsSubnet); err != nil {
 		return c, err
 	}
 	if c.Dev && !loopback(c.Listen) {
 		return c, fmt.Errorf("MIKAN_DEV=1 allowed only with a loopback MIKAN_PANEL_LISTEN, got %q", c.Listen)
 	}
 	return c, nil
+}
+
+// AddonListeners are the addresses the addon listener takes: AddonsListen and, when that is the
+// bridge's gateway, 127.0.0.1 on the same port, for the addons that run on the server itself
+// (spec §5.3). nil: off.
+func (c Config) AddonListeners() []netip.AddrPort {
+	listen, err := netip.ParseAddrPort(c.AddonsListen)
+	if err != nil {
+		return nil // "": FromEnv lets no other word through that is no address
+	}
+	if listen.Addr().IsLoopback() {
+		return []netip.AddrPort{listen}
+	}
+	return []netip.AddrPort{listen, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), listen.Port())}
 }
 
 func env(key, def string) string {
@@ -159,20 +180,43 @@ func loopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// addonsListenEnv reads the addon listener's address: an IP literal with a port on a
-// loopback or private network. A wildcard or a public address would put the addons' API, and
-// its tokens bound to the socket's address, on the internet.
-func addonsListenEnv(key string) (string, error) {
+// The addons' bridge is a network of /24 to /28, as the host makes it.
+const (
+	addonsSubnetMinBits = 24
+	addonsSubnetMaxBits = 28
+)
+
+// addonsSubnetEnv reads the subnet of the addons' bridge: one private IPv4 network of the size
+// the host gives it. A wider one would take the trust of a private address from the admin's own
+// networks as well: from a proxy in front of the panel, from a receiver of its webhooks.
+func addonsSubnetEnv(key string) (netip.Prefix, error) {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return netip.Prefix{}, nil
+	}
+	p, err := netip.ParsePrefix(v)
+	if err != nil || !p.Addr().Is4() || !p.Addr().IsPrivate() || p.Bits() < addonsSubnetMinBits || p.Bits() > addonsSubnetMaxBits {
+		return netip.Prefix{}, fmt.Errorf("%s: want a private IPv4 network of /%d to /%d, got %q", key, addonsSubnetMinBits, addonsSubnetMaxBits, v)
+	}
+	return p.Masked(), nil
+}
+
+// addonsListenEnv reads the addon listener's address: an IPv4 literal with a port, loopback or
+// inside subnet, the addons' bridge. A wildcard or a public address would put the addons' API,
+// and its tokens bound to the socket's address, on the internet; the gateway of a bridge whose
+// subnet the panel does not know would let addons in with the trust of a private address.
+func addonsListenEnv(key string, subnet netip.Prefix) (string, error) {
 	v := strings.TrimSpace(os.Getenv(key))
 	if v == "" {
 		return "", nil
 	}
 	ap, err := netip.ParseAddrPort(v)
-	if err != nil {
+	if err != nil || ap.Port() == 0 {
 		return "", fmt.Errorf("%s: want an address and a port, got %q", key, v)
 	}
-	if ip := ap.Addr().Unmap(); !ip.IsLoopback() && !ip.IsPrivate() {
-		return "", fmt.Errorf("%s: %s is no loopback or private address", key, ip)
+	ip := ap.Addr().Unmap()
+	if !ip.Is4() || !ip.IsLoopback() && !subnet.Contains(ip) {
+		return "", fmt.Errorf("%s: %s is neither a loopback IPv4 address nor one inside MIKAN_ADDONS_SUBNET", key, ip)
 	}
-	return ap.String(), nil
+	return netip.AddrPortFrom(ip, ap.Port()).String(), nil
 }
