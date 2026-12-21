@@ -3,6 +3,7 @@ package webhooks
 import (
 	"context"
 	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/dns/dnsmessage"
+
+	"mikan/internal/panel/addons/v3net"
 	"mikan/internal/panel/safefetch"
 )
 
@@ -214,15 +218,7 @@ func TestClientChecksTheAddressANameLeadsTo(t *testing.T) {
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	// localhost is what a name leads to 127.0.0.1 through; any name would do the same.
 	target := "http://localhost:" + port + "/"
-	do := func(c *http.Client) error {
-		req, _ := http.NewRequest(http.MethodPost, target, strings.NewReader("{}"))
-		resp, err := c.Do(req)
-		if err == nil {
-			resp.Body.Close()
-		}
-		return err
-	}
-	err := do(newClient(false, requestTimeout))
+	err := deliver(newClient(false, requestTimeout), target)
 	if failure(err) != FailLocal || hits.Load() != 0 {
 		t.Fatalf("a name that leads to 127.0.0.1 went through: %v (%d hits)", err, hits.Load())
 	}
@@ -231,7 +227,7 @@ func TestClientChecksTheAddressANameLeadsTo(t *testing.T) {
 	if _, err := newClient(false, requestTimeout).Do(req); failure(err) != FailLocal || !strings.Contains(err.Error(), "127.0.0.1") {
 		t.Fatalf("the literal 127.0.0.1: %v", err)
 	}
-	if err := do(newClient(true, requestTimeout)); err != nil || hits.Load() != 1 {
+	if err := deliver(newClient(true, requestTimeout), target); err != nil || hits.Load() != 1 {
 		t.Fatalf("an endpoint that allows local targets: %v (%d hits)", err, hits.Load())
 	}
 	// Even those never reach the metadata service: the dialer refuses the address before it
@@ -241,6 +237,100 @@ func TestClientChecksTheAddressANameLeadsTo(t *testing.T) {
 	if _, err := newClient(true, requestTimeout).Do(req); failure(err) != FailBlocked || time.Since(start) > 2*time.Second {
 		t.Fatalf("169.254.169.254 with allow_local: %v after %v", err, time.Since(start))
 	}
+}
+
+// The addons' bridge gets no delivery, whatever the endpoint allows (spec §10.5): neither to an
+// address of it the admin typed nor to one a name leads to. The rest of the server's network is
+// allow_local's to open, as before.
+func TestNoDeliveryToTheAddonsBridge(t *testing.T) {
+	t.Cleanup(func() { v3net.Set(netip.Prefix{}) })
+	v3net.Set(netip.MustParsePrefix("172.30.0.0/24"))
+	for _, local := range []bool{false, true} {
+		for _, addr := range []string{
+			"http://172.30.0.7/hook", "http://172.30.0.7:8080/hook", "http://172.30.0.1:9311/api/v1/users",
+			"http://[::ffff:172.30.0.7]:8080/hook", "http://[64:ff9b::ac1e:7]/hook", "http://[64:ff9b::ac1e:7%25eth0]/hook",
+		} {
+			if err := CheckURL(addr, local); !errors.Is(err, ErrBlockedAddress) {
+				t.Errorf("saving %s, allowLocal=%v: %v", addr, local, err)
+			}
+		}
+	}
+	if err := CheckURL("http://172.30.1.7/hook", true); err != nil {
+		t.Errorf("an address next to the bridge: %v", err)
+	}
+	if err := CheckURL("http://172.30.1.7/hook", false); !errors.Is(err, ErrLocalAddress) {
+		t.Errorf("an address next to the bridge, nothing local allowed: %v", err)
+	}
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	t.Cleanup(srv.Close)
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	resolveNames(t, map[string]string{"addon.example.": "172.30.0.7", "receiver.example.": "127.0.0.1"})
+	for _, host := range []string{"172.30.0.7", "::ffff:172.30.0.7", "addon.example"} {
+		for _, local := range []bool{false, true} {
+			err := deliver(newClient(local, requestTimeout), "http://"+net.JoinHostPort(host, port)+"/hook")
+			if failure(err) != FailBlocked || !strings.Contains(err.Error(), "172.30.0.7") {
+				t.Errorf("sending to %s, allowLocal=%v: %v", host, local, err)
+			}
+		}
+	}
+	// The same way with a name that leads to this server: the names do resolve, and allow_local
+	// does let the client out.
+	if err := deliver(newClient(true, requestTimeout), "http://receiver.example:"+port+"/hook"); err != nil || hits.Load() != 1 {
+		t.Errorf("sending to a name of this server: %v (%d hits)", err, hits.Load())
+	}
+}
+
+// deliver posts an empty event to target.
+func deliver(c *http.Client, target string) error {
+	resp, err := c.Post(target, "application/json", strings.NewReader("{}"))
+	if err == nil {
+		resp.Body.Close()
+	}
+	return err
+}
+
+// resolveNames answers the panel's look-ups for the length of the test: each name, written with
+// its last dot, with its IPv4 address, any other with none.
+func resolveNames(t *testing.T, names map[string]string) {
+	t.Helper()
+	before := net.DefaultResolver
+	t.Cleanup(func() { net.DefaultResolver = before })
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+		go answerDNS(server, names)
+		return client, nil
+	}}
+}
+
+// answerDNS answers one query as a DNS server over TCP does, its length before each message.
+func answerDNS(conn net.Conn, names map[string]string) {
+	defer conn.Close()
+	var size uint16
+	if binary.Read(conn, binary.BigEndian, &size) != nil {
+		return
+	}
+	query := make([]byte, size)
+	if _, err := io.ReadFull(conn, query); err != nil {
+		return
+	}
+	var m dnsmessage.Message
+	if m.Unpack(query) != nil || len(m.Questions) != 1 {
+		return
+	}
+	q := m.Questions[0]
+	reply := dnsmessage.Message{Header: dnsmessage.Header{ID: m.ID, Response: true, Authoritative: true}, Questions: m.Questions}
+	if addr, ok := names[q.Name.String()]; ok && q.Type == dnsmessage.TypeA {
+		reply.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Class: q.Class},
+			Body: &dnsmessage.AResource{A: netip.MustParseAddr(addr).As4()}}}
+	}
+	packed, err := reply.AppendPack(make([]byte, 2))
+	if err != nil {
+		return
+	}
+	binary.BigEndian.PutUint16(packed, uint16(len(packed)-2))
+	_, _ = conn.Write(packed)
 }
 
 // A redirect is the answer, not something to follow: the POST would be sent on to a place the

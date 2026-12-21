@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/netip"
 	"testing"
+
+	"mikan/internal/panel/addons/v3net"
 )
 
 func TestClientIP(t *testing.T) {
@@ -38,6 +40,44 @@ func TestClientIP(t *testing.T) {
 		}
 		if got := ClientIP(h, c.remote, c.trust); got != c.want {
 			t.Errorf("%+v: %q", c, got)
+		}
+	}
+}
+
+// What an addon on the bridge writes in X-Forwarded-For is its own word (spec §10.5): the
+// client is the socket's address, however it is written and whatever MIKAN_TRUSTED_PROXIES
+// names. The other private networks are a proxy's as before, and on a server without the bridge
+// its range is one of them.
+func TestClientIPFromTheAddonsBridge(t *testing.T) {
+	t.Cleanup(func() {
+		SetTrustedProxies(nil)
+		v3net.Set(netip.Prefix{})
+	})
+	const forged = "203.0.113.5"
+	bridge, docker := netip.MustParsePrefix("172.30.0.0/24"), netip.MustParsePrefix("172.16.0.0/12")
+	for _, c := range []struct {
+		name    string
+		bridge  netip.Prefix
+		proxies []netip.Prefix
+		remote  string
+		want    string
+	}{
+		{"an addon", bridge, nil, "172.30.0.5:40000", "172.30.0.5"},
+		{"on a dual-stack socket", bridge, nil, "[::ffff:172.30.0.5]:40000", "172.30.0.5"},
+		{"in a network of proxies", bridge, []netip.Prefix{docker}, "172.30.0.5:40000", "172.30.0.5"},
+		{"both", bridge, []netip.Prefix{docker}, "[::ffff:172.30.0.5]:40000", "172.30.0.5"},
+		{"the bridge named itself", bridge, []netip.Prefix{bridge}, "172.30.0.5:40000", "172.30.0.5"},
+		{"another Docker network", bridge, nil, "172.18.0.5:40000", forged},
+		{"another Docker network, named", bridge, []netip.Prefix{docker}, "172.18.0.5:40000", forged},
+		{"next to the bridge", bridge, nil, "172.30.1.5:40000", forged},
+		{"loopback", bridge, nil, "127.0.0.1:40000", forged},
+		{"a local socket", bridge, nil, "unix-socket", forged},
+		{"no bridge", netip.Prefix{}, nil, "172.30.0.5:40000", forged},
+	} {
+		v3net.Set(c.bridge)
+		SetTrustedProxies(c.proxies)
+		if got := ClientIP(http.Header{"X-Forwarded-For": {forged}}, c.remote, true); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }

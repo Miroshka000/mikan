@@ -97,12 +97,16 @@
 //
 // # The addon listener
 //
-// MIKAN_ADDONS_LISTEN (config.Config.AddonsListen: a loopback or private address with a port,
-// "" by default: off) starts an http.Server of its own in app.Serve (app/addon_listener.go). It
-// serves only /api/v1/ with the very http.Handler api.New returns, refuses a request with
-// Origin (403) or another Host (421), and marks the request's context by WithAddonListener.
-// Off, nothing changes for the admin, mk_ keys or support. The listeners of addons/panelapi
-// (v2) go with v2 in step 12.
+// MIKAN_ADDONS_LISTEN (config.Config.AddonsListen: with a port, the gateway of the addons'
+// bridge, inside MIKAN_ADDONS_SUBNET, or a loopback address; "" by default: off) starts an
+// http.Server of its own in app.Serve (app/addon_listener.go). It serves only /api/v1/ with the
+// very http.Handler api.New returns, refuses a request with Origin (403) or another Host (421),
+// and marks the request's context by WithAddonListener. Off, nothing changes for the admin, mk_
+// keys or support. The listeners of addons/panelapi (v2) go with v2 in step 12.
+//
+// An address of the bridge has none of the trust of a private network anywhere else in the
+// panel (addons/v3net, §10.5): the main listener reads no X-Forwarded-For from it, and no
+// webhook of the admin's goes to it, allow_local or not.
 //
 // # The branch in api.middleware
 //

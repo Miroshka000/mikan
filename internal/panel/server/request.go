@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"mikan/internal/netaddr"
+	"mikan/internal/panel/addons/v3net"
 )
 
 // proxies are the networks of the proxies in front of the panel that are not on its own
@@ -30,8 +31,12 @@ func SetTrustedProxies(nets []netip.Prefix) {
 // one on the server itself or on its private network (nginx, HAProxy, a Docker network, a
 // tunnel), or one of the networks named with SetTrustedProxies. A client that reaches the
 // panel straight from the internet is not: what it writes in X-Forwarded-For is its own
-// word.
+// word. Nor is an addon on the addons' bridge (v3net), whichever of those networks the bridge
+// lies in.
 func trustedProxy(peer netip.Addr) bool {
+	if v3net.Contains(peer) {
+		return false
+	}
 	switch netaddr.Classify(peer) {
 	case netaddr.Loopback, netaddr.Private, netaddr.Shared, netaddr.LinkLocal:
 		return true
