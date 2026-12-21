@@ -18,15 +18,18 @@ const (
 	// Entry is the file every page of the addon opens, in the bundle's root.
 	Entry = "index.html"
 	// namePattern is the pattern of each path, a directory's taken without one dirSuffix.
-	namePattern = "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
+	namePattern = "^[A-Za-z0-9._-]*[A-Za-z0-9_-](/[A-Za-z0-9._-]*[A-Za-z0-9_-])*$"
 	dirSuffix   = "/"
 	// The formats taken: a plain tar (ustar or PAX) and a tar in gzip, which its first bytes tell.
 	formatTar     = true
 	formatTarGzip = true
 )
 
-// segmentsDenied are the segments the name pattern lets through and a path never has.
+// segmentsDenied are the segments a path never has, whatever the name pattern lets through.
 var segmentsDenied = []string{".", ".."}
+
+// segmentPrefixesDenied start no segment of a path, whatever the name pattern lets through.
+var segmentPrefixesDenied = []string{"._"}
 
 // contentTypes are the only extensions a file may have, in lower case, with the Content-Type each is served with.
 var contentTypes = map[string]string{

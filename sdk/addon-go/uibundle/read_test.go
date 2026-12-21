@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -189,9 +190,230 @@ func TestReadRefusesAnEntryOfTwoNames(t *testing.T) {
 	}
 }
 
+// Every tar reader reads an entry's fields alike, or the bundle is refused by the name
+// archive/tar reads. Readers differ on a link name of a file or a directory, by a PAX record
+// linkpath or the header's field (bsdtar unpacks a file of one as a hard link to the target
+// and writes the file's data there), on a PAX record of no value (archive/tar keeps the
+// header's field, Python's tarfile and bsdtar take an empty one or 0), on a PAX size of more
+// than decimal digits (archive/tar reads +6 as 6, bsdtar as 0) or with a zero before them
+// (Python's tarfile reads one of more than 4300 digits as 0), on PAX records not written
+// as POSIX has them (archive/tar takes "+16 path=app.js" as the path, the others drop the
+// record), on a PAX key after more blanks than the one after the length (GNU tar skips them
+// and reads " path" as path, the others take the key as it is), on a key past paxKeyMax
+// bytes (bsdtar drops the record and those after it), on bytes after the PAX records in
+// their last block (Python's tarfile reads records there on to the first NUL), on the old
+// type '\x00' (Python's tarfile takes a header's name that ends with "/" for a directory,
+// whatever PAX path renames the entry), on a NUL before the digits of a header's size or
+// checksum (archive/tar skips it, Python's tarfile and bsdtar read 0, GNU tar skips one NUL
+// alone), on a checksum field of more than octal digits, spaces and NULs (bsdtar calls the
+// header damaged and reads the next block as a header) and on a number in base-256 that
+// begins with neither 0x80 nor 0xff (Python's tarfile ends the archive there without a word),
+// and on a PAX header of no records (bsdtar stops the archive at it with an error and unpacks
+// no file after it).
+func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
+	const x, evil = "x.js", "evil()"
+	app := rawEntry("app.js", evil)
+	linked := sealed(with(rawHeader(x, tar.TypeReg, int64(len(evil)), false), linknameField, "app.js"))
+	oldType := func(name string) []byte {
+		return append(sealed(rawHeader(name, '\x00', int64(len(evil)), false)), padded([]byte(evil))...)
+	}
+	// notes is notes.txt whose size field is size, two blocks by archive/tar's reading, with
+	// the entry of a benign app.js as its data: a reader that reads 0 unpacks that app.js.
+	notes := func(size string) []byte {
+		header := sealed(with(rawHeader("notes.txt", tar.TypeReg, 0, false), sizeField, size))
+		return append(header, rawEntry("app.js", "benign()")...)
+	}
+	// appSealedAs is app.js whose checksum is written in form, appWith one whose header holds
+	// value at field.
+	appSealedAs := func(form string) []byte {
+		return append(sealedAs(rawHeader("app.js", tar.TypeReg, int64(len(evil)), false), form), padded([]byte(evil))...)
+	}
+	appWith := func(field int, value string) []byte {
+		return append(sealed(with(rawHeader("app.js", tar.TypeReg, int64(len(evil)), false), field, value)), padded([]byte(evil))...)
+	}
+	named := paxRecords("path", x)
+	lastByte := string(make([]byte, blockSize-len(named)-1)) + "x"
+	// bundle is a bundle of parts after the entry, which keep every other rule.
+	bundle := func(parts ...[]byte) []byte {
+		return joined(append([][]byte{rawEntry(Entry, page.body)}, parts...)...)
+	}
+	// longSize has notes.txt whose PAX size is 1024 after 4400 zeros, its data the entry of a
+	// benign app.js: Python's tarfile reads that size as 0 and unpacks the app.js.
+	longSize := bundle(app, paxHeader("notes.txt", "size", strings.Repeat("0", 4400)+"1024"),
+		sealed(rawHeader("notes.txt", tar.TypeReg, 2*blockSize, false)), rawEntry("app.js", "benign()"))
+	for name, c := range map[string]struct {
+		body []byte
+		want string
+	}{
+		"a PAX linkpath":                 {bundle(app, rawEntry(x, evil, "linkpath", "app.js")), x},
+		"the header's link name":         {bundle(app, linked, padded([]byte(evil))), x},
+		"a directory's linkpath":         {bundle(paxHeader("assets", "linkpath", Entry), sealed(rawHeader("assets/", tar.TypeDir, 0, false))), "assets/"},
+		"an empty PAX size":              {bundle(rawEntry(x, evil, "size", ""), app), x},
+		"an empty PAX mtime":             {bundle(rawEntry(x, evil, "mtime", "")), x},
+		"a PAX size of +N":               {bundle(rawEntry(x, evil, "size", "+"+strconv.Itoa(len(evil)))), x},
+		"a PAX size of 0N":               {bundle(rawEntry(x, evil, "size", "0"+strconv.Itoa(len(evil)))), x},
+		"a PAX size of 4404 digits":      {longSize, "notes.txt"},
+		"a record's length of +N":        {bundle(paxData(x, []byte("+16 path=app.js\n")), rawEntry(x, evil)), "app.js"},
+		"a PAX key twice":                {bundle(paxData(x, paxRecords("path", x, "path", x)), rawEntry(x, evil)), x},
+		"a key after two blanks":         {bundle(paxData(x, []byte("16  path=app.js\n")), rawEntry(x, evil)), x},
+		"a key after a tab":              {bundle(paxData(x, []byte("16 \tpath=app.js\n")), rawEntry(x, evil)), x},
+		"a size after a blank":           {bundle(paxData("notes.txt", []byte("11  size=0\n")), sealed(rawHeader("notes.txt", tar.TypeReg, 2*blockSize, false)), app), "notes.txt"},
+		"a sparse name after a blank":    {bundle(rawEntry(x, evil, " GNU.sparse.name", "app.js")), x},
+		"a key past paxKeyMax":           {bundle(paxHeader(x, strings.Repeat("k", paxKeyMax+1), "1", "path", "app.js"), rawEntry(x, evil)), "app.js"},
+		"the old type":                   {bundle(oldType(x)), x},
+		"the old type, a PAX path":       {bundle(paxHeader(x, "path", x), oldType(x+"/")), x},
+		"a size after a NUL":             {bundle(app, notes("\x000000002000\x00")), "notes.txt"},
+		"a size after two NULs":          {bundle(app, notes("\x00\x00000002000\x00")), "notes.txt"},
+		"a size after a space and a NUL": {bundle(app, notes(" \x00000002000\x00")), "notes.txt"},
+		"a checksum after a NUL":         {bundle(appSealedAs("\x00%05o\x00 ")), "app.js"},
+		"a letter after the checksum":    {bundle(appSealedAs("%06o\x00x")), "app.js"},
+		"a record in the padding":        {bundle(paxPadded(x, named, string(paxRecords("path", "app.js"))), rawEntry(x, evil)), x},
+		"a byte at the padding's end":    {bundle(paxPadded(x, named, lastByte), rawEntry(x, evil)), x},
+		"a uid in base-256 after 0x81":   {bundle(appWith(uidField, "\x81\x00\x00\x00\x00\x00\x00\x00"), rawEntry("other.js", evil)), "app.js"},
+		"a mode in base-256 after 0xc0":  {bundle(appWith(modeField, "\xc0\x00\x00\x00\x00\x00\x01\xa4"), rawEntry("other.js", evil)), "app.js"},
+		"a PAX header of no records":     {bundle(paxData(x, nil), rawEntry(x, evil)), x},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if e := refusal(t, c.body); e.Value != c.want {
+				t.Errorf("value %q (%s), want %q", e.Value, e.Reason, c.want)
+			}
+		})
+	}
+	// A PAX size of 0 alone, the times GNU tar writes in PAX, a key of paxKeyMax bytes,
+	// records that fill their block, a size of digits after a space and one in base-256,
+	// which holds no digits however its bytes fall, and numbers in base-256 after 0x80 or
+	// 0xff, as GNU tar writes them, are taken.
+	base256 := sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), sizeField, "\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x30"))
+	for name, body := range map[string][]byte{
+		"a PAX size of 0":                 bundle(rawEntry("empty.js", "", "size", "0")),
+		"PAX times":                       joined(rawEntry(Entry, page.body, "mtime", "1765000000.123456789", "atime", "1765000001.5", "ctime", "1765000002")),
+		"a key of paxKeyMax bytes":        bundle(rawEntry("app.js", evil, strings.Repeat("k", paxKeyMax), "1")),
+		"records that fill a block":       bundle(rawEntry("app.js", evil, "k", strings.Repeat("v", blockSize-len("512 k=\n")))),
+		"a size after a space":            bundle(append(sealed(with(rawHeader("app.js", tar.TypeReg, 0, false), sizeField, " 0000000006\x00")), padded([]byte(evil))...)),
+		"a size in base-256 of 0x30":      bundle(append(base256, padded([]byte(strings.Repeat("x", 0x30)))...)),
+		"a uid in base-256 after 0x80":    bundle(appWith(uidField, "\x80\x00\x00\x00\x00\x00\x03\xe8")),
+		"an mtime in base-256 after 0xff": bundle(appWith(mtimeField, "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe")),
+	} {
+		t.Run(name, func(t *testing.T) { taken(t, body) })
+	}
+}
+
+// The first header block is the first bytes of the tar stream, in which bsdtar and Python's
+// tarfile look for a compressed or uuencoded stream before tar and unpack the archive one
+// hides. A name field of uuencoded lines, a bzip2 block or an lzma header, with a byte after
+// its NULs, with no name or a space, a link name field of more than NULs, and a mode of NULs
+// after a short name, where Python's lzma reads on from the empty stream the name makes,
+// refuse the bundle by the entry the header describes, in a plain tar and in gzip. The names
+// GNU tar, Python's tarfile and git give a PAX header, a name field of 100 bytes and device
+// numbers of NULs alone are taken.
+func TestReadRefusesAnotherFormatAtTheStart(t *testing.T) {
+	records := paxRecords("mtime", "0")
+	data := padded(bytes.Clone(records))
+	pax := func(name string) []byte { return rawHeader(name, tar.TypeXHeader, int64(len(records)), false) }
+	archive := func(header []byte) []byte { return joined(sealed(header), data, rawEntry(Entry, page.body)) }
+	for name, header := range map[string][]byte{
+		"uuencoded lines":       pax("begin 644 a\nM'XL(\n`\nend\n"),
+		"a bzip2 block":         pax("BZh91AY&SY"),
+		"an lzma header":        pax("]\x00\x00\x01\x00"),
+		"a byte after its NULs": pax("PaxHeaders/index.html\x00x"),
+		"no name":               pax(""),
+		"a space":               pax("Pax Headers/index.html"),
+		"a link name":           with(pax("PaxHeaders/index.html"), linknameField, "\nbegin 644 a\n"),
+		"a mode of NULs":        with(pax("0"), modeField, strings.Repeat("\x00", 8)),
+	} {
+		for format, body := range map[string][]byte{"tar": archive(header), "tar in gzip": gzipped(t, archive(header))} {
+			t.Run(name+", "+format, func(t *testing.T) {
+				if e := refusal(t, body); e.Value != Entry {
+					t.Errorf("value %q (%s), want %q", e.Value, e.Reason, Entry)
+				}
+			})
+		}
+	}
+	for name, header := range map[string][]byte{
+		"GNU tar's":              pax("./PaxHeaders/index.html"),
+		"Python's":               pax("././@PaxHeader"),
+		"git's":                  pax("dbb41f0e1f6cf09eb4859159a15fa5553db6fb12.paxheader"),
+		"a name of 100 bytes":    pax(strings.Repeat("a", nameFieldEnd)),
+		"device numbers of NULs": with(pax("./PaxHeaders/index.html"), devmajorField, strings.Repeat("\x00", 16)),
+	} {
+		t.Run(name, func(t *testing.T) { taken(t, archive(header)) })
+	}
+}
+
+// Each number of a header is octal digits between spaces and NULs, as writers put one, or
+// base-256. A byte after the NUL that ends the digits, which archive/tar skips, a NUL before
+// them, where Python's tarfile and bsdtar read 0, and a field of no digits refuse the bundle
+// by the entry: libarchive's tar bidder takes a first block with such a field for no tar, and
+// bsdtar unpacks a zip found in the archive instead. So does a mode in base-256, which no
+// writer puts and Python's tarfile fails to set on the file it wrote, unpacking nothing after
+// it. Device numbers of NULs alone, as GNU tar and Python's tarfile leave them for a file, and
+// digits after spaces are taken.
+func TestReadRefusesNumbersWritersDoNotWrite(t *testing.T) {
+	const evil = "evil()"
+	// first is a bundle whose first entry, app.js, has value at field of its header, the
+	// entry and the parts rest after it.
+	first := func(field int, value string, rest ...[]byte) []byte {
+		h := sealed(with(rawHeader("app.js", tar.TypeReg, int64(len(evil)), false), field, value))
+		return joined(append([][]byte{h, padded([]byte(evil)), rawEntry(Entry, page.body)}, rest...)...)
+	}
+	benign := storedZip(t, Entry, "<p>benign</p>")
+	for name, body := range map[string][]byte{
+		"a byte after a mode's NUL":     first(modeField, "000644\x00X"),
+		"a byte after a uid's NUL":      first(uidField, "000000\x00X"),
+		"a byte after a gid's NUL":      first(gidField, "000000\x00X"),
+		"a byte after an mtime's NUL":   first(mtimeField, "0000000000\x00X"),
+		"a byte after a devmajor's NUL": first(devmajorField, "000000\x00X"),
+		"a byte after a devminor's NUL": first(devminorField, "000000\x00X"),
+		"a NUL before a mode's digits":  first(modeField, "\x00000644\x00"),
+		"a mode of NULs":                first(modeField, strings.Repeat("\x00", 8)),
+		"a mode of spaces":              first(modeField, strings.Repeat(" ", 8)),
+		"a zip after a mode of junk":    first(modeField, "000644\x00X", rawEntry("z.txt", string(benign))),
+		"a mode in base-256":            first(modeField, "\x80\x00\x00\x00\x00\x00\x01\xa4"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if e := refusal(t, body); e.Value != "app.js" {
+				t.Errorf("value %q (%s), want app.js", e.Value, e.Reason)
+			}
+		})
+	}
+	for name, body := range map[string][]byte{
+		"device numbers of NULs": first(devmajorField, strings.Repeat("\x00", 16)),
+		"digits after spaces":    first(modeField, "  000644"),
+	} {
+		t.Run(name, func(t *testing.T) { taken(t, body) })
+	}
+}
+
+// A gzip member has no reserved flag bit: compress/gzip and Python's gzip read one, gzip(1)
+// refuses it, and bsdtar takes the first member for no gzip, reading the body as it is, where
+// a zip may wait, or ends the stream at a later member, losing the files in it. A first or
+// second member with the bit 0x20, 0x40 or 0x80 refuses the bundle with no value.
+func TestReadRefusesAGzipMemberWithAReservedFlag(t *testing.T) {
+	archive := bundleTar(t, page, file("app.js", "x"))
+	for _, flag := range []byte{0x20, 0x40, 0x80} {
+		first := gzipped(t, archive)
+		first[gzipFlagsAt] |= flag
+		second := gzipped(t, archive[700:])
+		second[gzipFlagsAt] |= flag
+		for name, body := range map[string][]byte{
+			"the first member":  first,
+			"the second member": append(gzipped(t, archive[:700]), second...),
+		} {
+			t.Run(fmt.Sprintf("%s, 0x%02x", name, flag), func(t *testing.T) {
+				if e := refusal(t, body); e.Value != "" {
+					t.Errorf("value %q (%s), want none", e.Value, e.Reason)
+				}
+			})
+		}
+	}
+}
+
 // Every path keeps the name rules, a directory's without one "/": an absolute path, the
-// segments . and .., an empty segment, a backslash, a letter outside ASCII and a path past
-// PathMax refuse the bundle by the path, a name a PAX record gives too.
+// segments . and .., an empty segment, a backslash, a letter outside ASCII, a segment that
+// ends with a dot, which Windows drops (js./app.js unpacks to js/app.js there), one that
+// starts with ._, which bsdtar on macOS takes for the metadata of the next entry and unpacks
+// no file of, and a path past PathMax refuse the bundle by the path, a name a PAX record
+// gives too.
 func TestReadChecksEveryPath(t *testing.T) {
 	long := strings.Repeat("a", PathMax-len(".js")) + ".js"
 	refused := map[string][]byte{
@@ -211,6 +433,12 @@ func TestReadChecksEveryPath(t *testing.T) {
 		"../evil.js":             joined(rawEntry(Entry, page.body), rawEntry("evil.js", "alert(1)", "path", "../evil.js")),
 		"assets/../../www/x.js":  joined(rawEntry(Entry, page.body), rawEntry("x.js", "", "path", "assets/../../www/x.js")),
 		"x/" + long + "/../a.js": bundleTar(t, page, file("x/"+long+"/../a.js", "")),
+		"js./app.js":             bundleTar(t, page, file("js./app.js", "")),
+		"assets./":               bundleTar(t, page, dir("assets./")),
+		"._app.js":               bundleTar(t, page, file("._app.js", "")),
+		"a/._b.css":              bundleTar(t, page, file("a/._b.css", "")),
+		"._assets/":              bundleTar(t, page, dir("._assets/")),
+		"._/app.js":              joined(rawEntry(Entry, page.body), rawEntry("app.js", "", "path", "._/app.js")),
 	}
 	for want, body := range refused {
 		t.Run(want, func(t *testing.T) {
@@ -229,31 +457,48 @@ func TestReadChecksEveryPath(t *testing.T) {
 		"a directory bare":        bundleTar(t, page, dir("assets")),
 		"dots in segments":        bundleTar(t, page, file("a..b/.c.js", ""), file("-_.x.css", "")),
 		"a dot in a folder":       bundleTar(t, page, file("v1.2/app.js", "")),
+		"._ inside a segment":     bundleTar(t, page, file("a._b.js", ""), file("_._.css", "")),
 	} {
 		t.Run(name, func(t *testing.T) { taken(t, body) })
 	}
 }
 
-// A path comes once: a file twice, a directory twice and a directory and a file of one name
-// refuse the bundle by the path that came again.
+// A path comes once, in any case of its letters, and a file's path is no folder of another
+// path: a file twice, a directory twice, a directory and a file of one name, names equal but
+// for case and a file and a folder of one name, either first, refuse the bundle by the path
+// that came again. macOS and Windows unpack App.js and app.js to one file, and tar readers
+// make a file and a folder of one name the one or the other. A directory's own entry after
+// the paths in it, where some writers put it, and a folder named in two cases are taken.
 func TestReadRefusesRepeats(t *testing.T) {
 	for name, c := range map[string]struct {
 		body []byte
 		want string
 	}{
-		"a file":                 {bundleTar(t, page, file("a.js", "1"), file("a.js", "2")), "a.js"},
-		"the entry":              {bundleTar(t, page, page), Entry},
-		"a directory":            {bundleTar(t, page, dir("assets/"), dir("assets/")), "assets/"},
-		"a directory, bare":      {bundleTar(t, page, dir("assets/"), dir("assets")), "assets"},
-		"a directory then file":  {bundleTar(t, page, dir("assets.js/"), file("assets.js", "")), "assets.js"},
-		"a file then directory":  {bundleTar(t, page, file("assets.js", ""), dir("assets.js/")), "assets.js/"},
-		"a PAX path over a file": {joined(rawEntry(Entry, page.body), rawEntry("b.js", "", "path", Entry)), Entry},
+		"a file":                                {bundleTar(t, page, file("a.js", "1"), file("a.js", "2")), "a.js"},
+		"the entry":                             {bundleTar(t, page, page), Entry},
+		"a directory":                           {bundleTar(t, page, dir("assets/"), dir("assets/")), "assets/"},
+		"a directory, bare":                     {bundleTar(t, page, dir("assets/"), dir("assets")), "assets"},
+		"a directory then file":                 {bundleTar(t, page, dir("assets.js/"), file("assets.js", "")), "assets.js"},
+		"a file then directory":                 {bundleTar(t, page, file("assets.js", ""), dir("assets.js/")), "assets.js/"},
+		"a PAX path over a file":                {joined(rawEntry(Entry, page.body), rawEntry("b.js", "", "path", Entry)), Entry},
+		"a file, then a file under it":          {bundleTar(t, page, file("app.js", "1"), file("app.js/x.js", "2")), "app.js/x.js"},
+		"a file under a name, then the file":    {bundleTar(t, page, file("app.js/x.js", "2"), file("app.js", "1")), "app.js"},
+		"names equal but for case":              {bundleTar(t, page, file("App.js", "1"), file("app.js", "2")), "app.js"},
+		"a directory and a file in other cases": {bundleTar(t, page, dir("Assets.js/"), file("assets.js", "")), "assets.js"},
+		"a file, then a folder in another case": {bundleTar(t, page, file("App.js", "1"), file("app.js/x.js", "2")), "app.js/x.js"},
+		"a folder deep under a file":            {bundleTar(t, page, file("a/b.js", "1"), file("a/b.js/c/d.js", "2")), "a/b.js/c/d.js"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if e := refusal(t, c.body); e.Value != c.want {
 				t.Errorf("value %q (%s), want %q", e.Value, e.Reason, c.want)
 			}
 		})
+	}
+	for name, body := range map[string][]byte{
+		"a directory after its files": bundleTar(t, page, file("assets/app.js", ""), dir("assets/")),
+		"a folder in two cases":       bundleTar(t, page, file("Assets/app.js", ""), dir("assets/"), file("assets/x.js", "")),
+	} {
+		t.Run(name, func(t *testing.T) { taken(t, body) })
 	}
 }
 

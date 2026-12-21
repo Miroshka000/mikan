@@ -66,13 +66,24 @@ func writeUIBundleRules(b *bytes.Buffer, r *addonspec.BundleRules) error {
 	fmt.Fprintf(b, "\tdirSuffix = %q\n", r.DirSuffix)
 	b.WriteString(formats)
 	b.WriteString(")\n")
-	fmt.Fprintf(b, "\n// segmentsDenied are the segments the name pattern lets through and a path never has.\nvar segmentsDenied = %s\n", panelStrings(r.SegmentsDenied))
+	writeUIBundleStrings(b, "segmentsDenied", "are the segments a path never has, whatever the name pattern lets through.", r.SegmentsDenied)
+	writeUIBundleStrings(b, "segmentPrefixesDenied", "start no segment of a path, whatever the name pattern lets through.", r.SegmentPrefixesDenied)
 	b.WriteString("\n// contentTypes are the only extensions a file may have, in lower case, with the Content-Type each is served with.\nvar contentTypes = map[string]string{\n")
 	for _, ext := range slices.Sorted(slices.Values(r.Types.Keys)) {
 		fmt.Fprintf(b, "\t%q: %q,\n", ext, r.Types.Items[ext])
 	}
 	b.WriteString("}\n")
 	return nil
+}
+
+// writeUIBundleStrings declares the list name of values with its doc, a nil list for none:
+// panelStrings writes nil, which a var cannot take untyped.
+func writeUIBundleStrings(b *bytes.Buffer, name, doc string, values []string) {
+	if len(values) == 0 {
+		fmt.Fprintf(b, "\n// %s %s\nvar %s []string\n", name, doc, name)
+		return
+	}
+	fmt.Fprintf(b, "\n// %s %s\nvar %s = %s\n", name, doc, name, panelStrings(values))
 }
 
 // writeUIBundleSizes writes the limits of sizes in bytes, the contract's form beside each.

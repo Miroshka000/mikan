@@ -2,9 +2,11 @@ package uibundle
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"fmt"
+	"io"
 	"strconv"
 	"testing"
 )
@@ -71,6 +73,25 @@ func gzipped(t testing.TB, b []byte) []byte {
 	return out.Bytes()
 }
 
+// storedZip is a zip of one file, stored: its bytes stand in a tar as they are, where a zip
+// reader that looks for a zip's end anywhere in a file finds them.
+func storedZip(t testing.TB, name, body string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	f, err := w.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(f, body); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
 // The raw blocks below make what archive/tar refuses to write: a PAX record that renames
 // the next entry, the GNU sparse forms, a global header, headers other writers make.
 
@@ -92,7 +113,8 @@ func rawHeader(name string, typ byte, size int64, gnu bool) []byte {
 	return b
 }
 
-// unameField is where a ustar header names the file's owner, in 32 bytes.
+// unameField is where a ustar header holds the file's owner, in 32 bytes: a field a test
+// fills as another writer would.
 const unameField = 265
 
 // with is header b with value written at offset at: a field another writer fills otherwise.
@@ -103,8 +125,20 @@ func with(b []byte, at int, value string) []byte {
 
 // paxHeader is a PAX header block ('x') named for name and its records kv.
 func paxHeader(name string, kv ...string) []byte {
-	records := paxRecords(kv...)
-	return append(sealed(rawHeader("PaxHeaders/"+name, tar.TypeXHeader, int64(len(records)), false)), padded(records)...)
+	return paxData(name, paxRecords(kv...))
+}
+
+// paxData is a PAX header block ('x') named for name with records written as they come, not
+// necessarily as POSIX has them.
+func paxData(name string, records []byte) []byte {
+	return paxPadded(name, records, "")
+}
+
+// paxPadded is paxData with tail written after the records, in the padding of their last
+// block: the header's size covers the records alone.
+func paxPadded(name string, records []byte, tail string) []byte {
+	data := padded(append(bytes.Clone(records), tail...))
+	return append(sealed(rawHeader("PaxHeaders/"+name, tar.TypeXHeader, int64(len(records)), false)), data...)
 }
 
 // gnuLong is GNU's header of a long name (tar.TypeGNULongName) or link name
@@ -114,14 +148,20 @@ func gnuLong(typ byte, name string) []byte {
 	return append(sealed(rawHeader("././@LongLink", typ, int64(len(data)), false)), padded([]byte(data))...)
 }
 
-// sealed sets the header's checksum, after every other field.
+// sealed sets the header's checksum, after every other field, as tar writers write it.
 func sealed(b []byte) []byte {
-	copy(b[148:156], "        ")
+	return sealedAs(b, "%06o\x00 ")
+}
+
+// sealedAs sets the header's checksum, after every other field, in form, which fills the
+// field's 8 bytes with the sum: another writer's form.
+func sealedAs(b []byte, form string) []byte {
+	copy(b[chksumField:chksumFieldEnd], "        ")
 	sum := 0
 	for _, c := range b {
 		sum += int(c)
 	}
-	copy(b[148:156], fmt.Sprintf("%06o\x00 ", sum))
+	copy(b[chksumField:chksumFieldEnd], fmt.Sprintf(form, sum))
 	return b
 }
 

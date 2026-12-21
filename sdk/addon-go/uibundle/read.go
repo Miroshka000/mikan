@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -53,15 +52,15 @@ func Read(r io.Reader) (*Bundle, error) {
 }
 
 // readArchive reads the archive of raw and what follows it to the end of raw. A gzip reads
-// raw to its end by itself: it takes every member there is, and refuses bytes after the last
-// one that begin no member.
+// raw to its end by itself: it takes every member there is, each checked before it is read,
+// and refuses bytes after the last one that begin no member.
 func readArchive(raw *bufio.Reader) (*Bundle, error) {
 	unpacked, err := tarStream(raw)
 	if err != nil {
 		return nil, err
 	}
 	s := &stream{r: unpacked}
-	w := &walker{tr: tar.NewReader(s), s: s, seen: map[string]bool{}}
+	w := &walker{tr: tar.NewReader(s), s: s, seen: map[string]pathKind{}}
 	if err := w.walk(); err != nil {
 		return nil, err
 	}
@@ -92,9 +91,9 @@ func tarStream(raw *bufio.Reader) (io.Reader, error) {
 	if !formatTarGzip {
 		return nil, &Error{Reason: "a tar in gzip is not taken: send a plain tar"}
 	}
-	z, err := gzip.NewReader(raw)
+	members, err := newGzipMembers(raw)
 	if err != nil {
-		return nil, &Error{Reason: "the gzip is broken: " + err.Error()}
+		return nil, err
 	}
-	return z, nil
+	return members, nil
 }

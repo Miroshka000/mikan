@@ -16,8 +16,6 @@ const (
 	blockSize = 512
 	// endOfArchive are the bytes of the two zero blocks that end a tar.
 	endOfArchive = 2 * blockSize
-	// paxPath is the PAX record of an entry's name.
-	paxPath = "path"
 )
 
 // sparseRecords start the PAX records of sparse files in GNU's, star's and Solaris' forms: the
@@ -38,8 +36,9 @@ var typeNames = map[byte]string{
 type walker struct {
 	tr *tar.Reader
 	s  *stream
-	// seen are the paths of the files and directories so far.
-	seen    map[string]bool
+	// seen are the paths of the files and directories so far and of the folders they are in,
+	// in lower case.
+	seen    map[string]pathKind
 	files   []File
 	entries int
 	size    int64
@@ -81,13 +80,12 @@ func (w *walker) take(h *tar.Header) error {
 	}
 	path, ok := cleanPath(h.Name, dir)
 	if !ok {
-		return entryRefusal(h.Name, fmt.Sprintf("the path breaks the rules: segments of %s joined by %s, none of them %s, at most %d bytes",
-			namePattern, pathSeparator, strings.Join(segmentsDenied, " or "), PathMax))
+		return entryRefusal(h.Name, fmt.Sprintf("the path breaks the rules of names: the pattern %s (spec/addons/points.yaml, ui.pages), no segment %s, none that starts with %s, at most %d bytes",
+			namePattern, strings.Join(segmentsDenied, " or "), strings.Join(segmentPrefixesDenied, " or "), PathMax))
 	}
-	if w.seen[path] {
-		return entryRefusal(h.Name, "the path comes twice: a directory and a file of one name too")
+	if err := w.claim(h.Name, path, dir); err != nil {
+		return err
 	}
-	w.seen[path] = true
 	if dir {
 		w.end = w.s.n
 		return nil
@@ -122,9 +120,11 @@ func entryKind(h *tar.Header) (dir bool, err error) {
 }
 
 // checkHeaders holds entry h to the one reading every tar reader makes of it: header blocks
-// of ustar or PAX alone, at most one PAX header and no GNU long name (headerScan), and a PAX
-// record path that is the name archive/tar reads. The one it does not read is an empty path:
-// archive/tar keeps the header's name then, Python's tarfile takes none.
+// of ustar or PAX alone whose numbers every reader reads alike, at most one PAX header with
+// zeros after its records, no GNU long name and no old type (headerScan), no link name, and
+// PAX records as POSIX writes them, each key once, of at most paxKeyMax bytes and with no
+// blank at its start, each with a value and a size of decimal digits alone. A PAX record path
+// is then the name archive/tar, GNU tar, bsdtar and Python's tarfile read.
 func (w *walker) checkHeaders(h *tar.Header) error {
 	scan := &w.s.headers
 	switch {
@@ -132,9 +132,13 @@ func (w *walker) checkHeaders(h *tar.Header) error {
 		return entryRefusal(h.Name, scan.fault)
 	case scan.end != w.s.n:
 		return entryRefusal(h.Name, "its headers could not be followed block by block")
+	case h.Linkname != "":
+		return entryRefusal(h.Name, "a link name, by a PAX record linkpath or in its header: bsdtar unpacks a file of one as a hard link to the target and writes the file's data there")
+	case paxRecordsSize(h.PAXRecords) != scan.records:
+		return entryRefusal(h.Name, `its PAX records are not written as POSIX has them, each key once and each length in decimal digits alone: archive/tar reads "+16 path=app.js" as a path, the other readers drop the record`)
 	}
-	if path, ok := h.PAXRecords[paxPath]; ok && path != h.Name {
-		return entryRefusal(h.Name, "its PAX record path is not its name: tar readers differ on which one names it")
+	if reason := paxRecordsFault(h.PAXRecords); reason != "" {
+		return entryRefusal(h.Name, reason)
 	}
 	return nil
 }
@@ -186,12 +190,16 @@ func (w *walker) checkTail() error {
 }
 
 // broken is the refusal of an archive that cannot be read on, at the entry name when one was
-// being read: past StreamMax, or no tar or gzip there.
+// being read: past StreamMax, a gzip member the stream refused as it came, or no tar or gzip
+// there.
 func (w *walker) broken(name string, err error) error {
-	if w.s.over {
+	var refused *Error
+	switch {
+	case w.s.over:
 		return &Error{Value: valueSize, Reason: fmt.Sprintf("the tar stream unpacks to more than %d bytes", StreamMax)}
-	}
-	if name == "" {
+	case errors.As(err, &refused):
+		return refused
+	case name == "":
 		return &Error{Reason: "no tar or tar in gzip, or one cut short or broken: " + err.Error()}
 	}
 	return entryRefusal(name, "the archive is cut short or broken inside it: "+err.Error())

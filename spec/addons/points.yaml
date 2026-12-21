@@ -320,13 +320,40 @@ points:
     # What PUT /api/v1/addon/ui/bundle takes (§8.6). sha256 is over the body as uploaded, so
     # contributes.ui.bundle is the sha256 of the .tar or .tar.gz file itself. Every tar reader
     # must unpack the archive to the files the panel took, so the panel holds it to the reading
-    # they share: every header ustar or PAX by its magic, not GNU tar's own format (its
-    # default), a GNU long name or link name, star's format or a tar older than ustar; at most
-    # one PAX header before an entry, its path record, if any, the entry's name; no global PAX
-    # header (git archive of a commit writes one, of a tree none); no directory whose header
-    # claims data and no PAX record of a sparse file (GNU.sparse.*, SCHILY.realsize,
-    # SUN.holesdata); the two zero blocks at the archive's end and only zeros after them, and
-    # nothing after the last member of a gzip. A Content-Length past body_max is refused unread.
+    # they share, each field of a header as writers fill it:
+    # - every header ustar or PAX by its magic, not GNU tar's own format (its default), a GNU
+    #   long name or link name, star's format or a tar older than ustar;
+    # - the name field of every header, a PAX header's too, of ASCII letters, digits and
+    #   . _ - / @ up to NULs alone, and its link name field of NULs alone: bsdtar and Python's
+    #   tarfile look in the first bytes of an archive for a compressed or uuencoded stream
+    #   before tar (uuencoded lines, a bzip2 block, an lzma header) and unpack the archive such
+    #   bytes hide;
+    # - each number of a header (mode, uid, gid, size, mtime, checksum, the device numbers
+    #   unless NULs alone) octal digits between spaces and NULs, or base-256 after 0x80 or
+    #   0xff as GNU tar writes it, the mode and the checksum in octal alone: archive/tar skips
+    #   a NUL before the digits and a byte after the NUL that ends them, Python's tarfile and
+    #   bsdtar stop at the first NUL, Python ends the archive at another base-256 and fails to
+    #   set a mode in base-256, and bsdtar takes a first header with another field for no tar
+    #   and may unpack a zip found in the archive instead;
+    # - a file of the type '0', not the old '\0' (Python's tarfile takes one whose header's
+    #   name ends with "/" for a directory); no link name on a file or a directory, by a PAX
+    #   record linkpath or the header's field (bsdtar unpacks such a file as a hard link);
+    # - at most one PAX header before an entry, of at least one record (bsdtar stops the
+    #   archive at an empty one), its records as POSIX writes them (each key once, each length
+    #   in decimal digits alone) and zeros after them to the end of their block (Python's
+    #   tarfile reads records there), none of them empty, each key of at most
+    #   500 bytes (bsdtar drops a record of a longer one and every record after it) and with no
+    #   space or tab at its start (GNU tar skips them after the length and reads " path" as
+    #   path), its size record in decimal digits alone without a zero before them (Python's
+    #   tarfile reads a size of more than 4300 digits as 0) and its path record, if any, the
+    #   entry's name;
+    # - no global PAX header (git archive of a commit writes one, of a tree none); no directory
+    #   whose header claims data and no PAX record of a sparse file (GNU.sparse.*,
+    #   SCHILY.realsize, SUN.holesdata);
+    # - the two zero blocks at the archive's end and only zeros after them; the members of a
+    #   gzip with no reserved flag bit (gzip(1) refuses one, bsdtar takes it for no gzip or for
+    #   the end of the stream) and nothing after the last one.
+    # A Content-Length past body_max is refused unread.
     bundle:
       formats: [tar, tar+gzip]     # ustar or PAX; the panel tells gzip by its first bytes 1f 8b
       body_max: 16MiB
@@ -342,11 +369,22 @@ points:
       path_max: 256                # bytes of one path, as it is checked
       # Each path, of a file or a directory. tar writes a directory's name with a trailing "/"
       # (assets/): a directory's name is checked without one dir_suffix, then the entry is
-      # skipped; a file's name never ends with it. A path comes once: a repeat, also of a
-      # directory and a file of one name after the suffix is cut, refuses the bundle.
-      name: '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$'
+      # skipped; a file's name never ends with it. No segment ends with a dot, which Windows
+      # drops: js./app.js would unpack over js/app.js there. A path comes once, in any case of
+      # its letters, as macOS and Windows unpack App.js and app.js to one file: a repeat, also
+      # of a directory and a file of one name after the suffix is cut, refuses the bundle. The
+      # folders of a path count too: a file of a folder's name (app.js and app.js/x.js, either
+      # first) refuses the bundle, while a directory's own entry may follow the paths in it.
+      name: '^[A-Za-z0-9._-]*[A-Za-z0-9_-](/[A-Za-z0-9._-]*[A-Za-z0-9_-])*$'
       dir_suffix: "/"
-      segments_denied: [".", ".."]   # the name pattern lets them through, so they are refused apart
+      # Segments a path never has. The name pattern refuses them already, as no segment ends
+      # with a dot; the rule stands apart from the pattern so a looser one keeps them out.
+      segments_denied: [".", ".."]
+      # What no segment starts with. bsdtar on macOS, its tar, takes a file whose name starts
+      # with ._ for the AppleDouble metadata of the next entry and unpacks no file of it, while
+      # the panel would serve it. It writes such entries itself for files with extended
+      # attributes: a bundle is packed there with COPYFILE_DISABLE=1 or --no-mac-metadata.
+      segment_prefixes_denied: ["._"]
       entry: index.html            # every page opens it and learns its page from the bridge's init
       # The only extensions, matched in lower case after the last dot of the file name; any
       # other refuses the bundle. No wasm (the frame's CSP has no wasm-unsafe-eval), xml, xhtml.
@@ -375,7 +413,7 @@ points:
         contributes: ui.bundle
         contract: "sha256 бандла, с которым пришли страницы; правила файла — bundle выше."
     measures:
-      - "разбор tar (ustar или PAX) или tar в gzip потоком в памяти: только обычные файлы и каталоги, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .., имя каталога — без завершающего /, повтор пути — отказ; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
+      - "разбор tar (ustar или PAX) или tar в gzip потоком в памяти: только обычные файлы и каталоги без имени ссылки, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .., без сегментов, начинающихся с ._, и без точки в конце сегмента, имя каталога — без завершающего /, повтор пути без учёта регистра и файл с именем папки — отказ; поле имени каждого заголовка — латинские буквы, цифры и ._-/@, затем только NUL, поле имени ссылки — только NUL; каждое число заголовка — восьмеричные цифры между пробелами и NUL или, кроме режима и контрольной суммы, base-256 с первым байтом 0x80 или 0xFF; записи PAX как пишет POSIX, хотя бы одна, после них до конца блока нули, без пустых значений, ключ до 500 байт без пробела и табуляции в начале, size только из цифр без нуля в начале; члены gzip без зарезервированных битов флагов; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
       - "файлы хранятся по sha256 содержимого, имя из tar на файловую систему не попадает; Content-Type из закрытой таблицы, nosniff"
       - "iframe sandbox=allow-scripts, CSP sandbox с connect-src 'none', Referrer-Policy: no-referrer"
       - "порт моста только первой загрузке кадра; чужая загрузка уничтожает кадр и пишется в аудит"

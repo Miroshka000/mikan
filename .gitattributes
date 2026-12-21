@@ -7,3 +7,5 @@ internal/panel/model/testdata/* text eol=lf
 # Golden files of the subscription profiles (subtest.Golden): -update writes them with LF,
 # so a CRLF checkout would show every file as changed after a run.
 internal/sub/*/testdata/golden/* text eol=lf
+# Archives tar writers made, which sdk/addon-go/uibundle reads in its tests: bytes, never text.
+sdk/addon-go/uibundle/testdata/** binary

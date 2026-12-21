@@ -12,8 +12,8 @@ const pathSeparator = "/"
 var nameRule = regexp.MustCompile(namePattern)
 
 // cleanPath is the path an entry's name stands for, a directory's without one dirSuffix; ok
-// is false when it breaks the rules of names: the pattern, a denied segment the pattern lets
-// through, more than PathMax bytes.
+// is false when it breaks the rules of names: the pattern, a denied segment or one that starts
+// with a denied prefix, which the pattern lets through, more than PathMax bytes.
 func cleanPath(name string, dir bool) (path string, ok bool) {
 	path = name
 	if dir {
@@ -23,11 +23,16 @@ func cleanPath(name string, dir bool) (path string, ok bool) {
 		return path, false
 	}
 	for segment := range strings.SplitSeq(path, pathSeparator) {
-		if slices.Contains(segmentsDenied, segment) {
+		if slices.Contains(segmentsDenied, segment) || deniedPrefix(segment) {
 			return path, false
 		}
 	}
 	return path, true
+}
+
+// deniedPrefix tells a segment that starts with one of segmentPrefixesDenied.
+func deniedPrefix(segment string) bool {
+	return slices.ContainsFunc(segmentPrefixesDenied, func(prefix string) bool { return strings.HasPrefix(segment, prefix) })
 }
 
 // typeOf is the Content-Type of a file by the extension of its name: what follows the last
