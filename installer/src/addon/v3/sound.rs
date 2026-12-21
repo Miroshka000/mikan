@@ -18,7 +18,7 @@ use crate::text;
 type Fault = &'static str;
 
 /// A number that is there: 0 stands for none, and the panel reads one into an int64.
-const NUMBER: RangeInclusive<u64> = 1..=i64::MAX.unsigned_abs();
+pub(super) const NUMBER: RangeInclusive<u64> = 1..=i64::MAX.unsigned_abs();
 
 /// The longest error of an outcome and the longest name of an external's user, in bytes.
 const ERROR_MAX: usize = 300;

@@ -156,10 +156,10 @@ impl HostState {
         Ok(keys)
     }
 
-    /// The address iid has on the bridge or was given for it; that of an unsound entry is not its.
+    /// The address given for iid, or the one in its entry; that of an unsound entry is not its.
     pub(super) fn address_of(&self, iid: &str) -> Option<Ipv4Addr> {
-        let written = self.v3.installs.get(iid).and_then(|entry| entry.addr.parse().ok());
-        written.or_else(|| self.given.get(iid).copied())
+        let given = self.given.get(iid).copied();
+        given.or_else(|| self.v3.installs.get(iid).and_then(|entry| entry.addr.parse().ok()))
     }
 
     /// The addresses that are of the others: in their entries, sound or not, and given.

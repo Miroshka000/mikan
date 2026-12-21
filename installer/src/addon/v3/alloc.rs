@@ -17,6 +17,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::Subnet;
+use super::sound::NUMBER;
 use super::state::HostState;
 use crate::addon::r#gen::CONTAINER_UID_BASE;
 use crate::panelfs;
@@ -114,10 +115,12 @@ impl Floor {
         panelfs::write_root(&root.join(FLOOR), serde_json::to_string_pretty(self)?.as_bytes())
     }
 
-    /// Takes note of an epoch iid has had.
+    /// Takes note of an epoch iid has had; 0 is none, as in an entry without an address.
     pub(super) fn raise(&mut self, iid: &str, epoch: u64) {
-        let last = self.epochs.entry(iid.to_owned()).or_default();
-        *last = epoch.max(*last);
+        if NUMBER.contains(&epoch) {
+            let last = self.epochs.entry(iid.to_owned()).or_default();
+            *last = epoch.max(*last);
+        }
     }
 }
 
@@ -146,7 +149,7 @@ mod tests {
         let (root, net) = server("round", "10.7.0.16/28");
         let mut host = state::load(&root, &net).unwrap();
         assert_eq!(assign(&mut host, "a").unwrap(), Place { addr: ip("10.7.0.18"), uid: 70002 });
-        assert_eq!(assign(&mut host, "b").unwrap(), Place { addr: ip("10.7.0.19"), uid: 70003 }, "a has no entry yet and holds its own");
+        assert_eq!(assign(&mut host, "b").unwrap(), Place { addr: ip("10.7.0.19"), uid: 70003 }, "a's is a's before it has an entry");
         assert_eq!(put(&mut host, "b"), ip("10.7.0.19"), "asked twice, the same");
         release(&mut host, "b");
         let rest: Vec<Ipv4Addr> = (4..14).map(|n| put(&mut host, &format!("x{n}"))).collect();
@@ -240,16 +243,20 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    // The last epoch there is does not wrap round to the first; the state refuses the one past it.
+    // Past the last epoch the panel can hold there is an error, not the first one again; and a
+    // number no epoch can be, in an entry of a state, does not count as one.
     #[test]
     fn epochs_end_and_do_not_begin_again() {
         let (root, net) = server("last-epoch", "172.30.0.0/24");
         let mut host = state::load(&root, &net).unwrap();
+        for none in [0, u64::MAX] {
+            host.floor.raise("a", none);
+            assert!(host.floor.epochs.is_empty(), "{none}");
+        }
         host.floor.raise("a", i64::MAX.unsigned_abs());
         put(&mut host, "a");
-        assert!(state::save(&mut host).unwrap_err().to_string().contains("epoch"));
-        host.floor.raise("a", u64::MAX);
-        assert_eq!(next_epoch(&mut host, "a"), u64::MAX);
+        let e = state::save(&mut host).unwrap_err().to_string();
+        assert!(e.contains("its epoch is out of range"), "{e}");
         fs::remove_dir_all(&root).unwrap();
     }
 

@@ -494,7 +494,10 @@ mod tests {
         fs::remove_dir_all(&d).unwrap();
     }
 
-    const MASTER_KEY: &str = "8f3c2b1a09e7d6c5b4a3928170f6e5d4c3b2a1908f7e6d5c4b3a29180716f5e4";
+    /// A key in the form of the real one.
+    fn master_key() -> String {
+        "5a".repeat(32)
+    }
 
     /// The names in secrets/ below root, sorted.
     fn secret_files(root: &Path) -> Vec<String> {
@@ -505,27 +508,26 @@ mod tests {
     }
 
     // The master key outlives every save: one that does not know it (a rollback to settings from
-    // before the key) leaves its file as it is, and a server without the key gets no empty file,
-    // which the panel would take for a key.
+    // before the key) leaves its file as it is. A server without the key gets no file for it.
     #[test]
     fn a_save_never_empties_the_master_key() {
-        let d = tmpdir("master-key");
+        let (d, key) = (tmpdir("master-key"), master_key());
         let mut c = Config::new(&d);
         c.set("PANEL_PORT", "2053").unwrap();
         c.save().unwrap();
         assert_eq!(secret_files(&d), ["database_url", "postgres_password"], "no key, no file");
-        c.set(ADDON_MASTER_KEY, MASTER_KEY).unwrap();
+        c.set(ADDON_MASTER_KEY, &key).unwrap();
         c.save().unwrap();
         let path = d.join(SECRETS).join("addon_master_key");
         let is_the_key = || {
             let meta = fs::metadata(&path).unwrap();
-            assert_eq!((fs::read_to_string(&path).unwrap().as_str(), meta.mode() & 0o777), (MASTER_KEY, 0o400));
+            assert_eq!((fs::read_to_string(&path).unwrap(), meta.mode() & 0o777), (key.clone(), 0o400));
             if rustix::process::geteuid().is_root() {
                 assert_eq!((meta.uid(), meta.gid()), (APP_UID, APP_UID));
             }
         };
         is_the_key();
-        assert!(!fs::read_to_string(d.join(FILE)).unwrap().contains(MASTER_KEY), "a secret is no plain setting");
+        assert!(!fs::read_to_string(d.join(FILE)).unwrap().contains(&key), "a secret is no plain setting");
         // settings of before the key: a rollback saves them as they were
         let before = Config::from_env_text(&d, "PANEL_PORT=2053\n").unwrap();
         before.save().unwrap();
@@ -533,7 +535,7 @@ mod tests {
         // set to nothing and taken out are unset too
         for unset in [|c: &mut Config| c.set(ADDON_MASTER_KEY, "").unwrap(), |c: &mut Config| c.remove(ADDON_MASTER_KEY)] {
             let mut c = Config::load(&d).unwrap();
-            assert_eq!(c.get(ADDON_MASTER_KEY), Some(MASTER_KEY));
+            assert_eq!(c.get(ADDON_MASTER_KEY), Some(key.as_str()));
             unset(&mut c);
             c.save().unwrap();
             is_the_key();
@@ -547,12 +549,12 @@ mod tests {
     // leaves the server, it goes along in the .env a rollback writes, and a node has none.
     #[test]
     fn the_master_key_is_a_secret_of_the_panel() {
-        let d = tmpdir("master-key-secret");
+        let (d, key) = (tmpdir("master-key-secret"), master_key());
         let mut c = Config::new(&d);
-        c.set(ADDON_MASTER_KEY, MASTER_KEY).unwrap();
+        c.set(ADDON_MASTER_KEY, &key).unwrap();
         assert_eq!(c.compose_value(ADDON_MASTER_KEY), None);
-        assert_eq!(c.secret_values(), [MASTER_KEY]);
-        assert_eq!(c.to_env_text().unwrap(), format!("{ADDON_MASTER_KEY}={MASTER_KEY}\n"));
+        assert_eq!(c.secret_values(), [key.as_str()]);
+        assert_eq!(c.to_env_text().unwrap(), format!("{ADDON_MASTER_KEY}={key}\n"));
         c.set("MIKAN_MODE", "node").unwrap();
         c.save().unwrap();
         assert_eq!(secret_files(&d), ["node_join"]);
@@ -585,18 +587,19 @@ mod tests {
     // that may be a secret.
     #[test]
     fn the_settings_of_addons_v3_have_a_form() {
+        let master = master_key();
         let mut c = Config::new("x");
         for (key, good, bad) in [
             (ADDONS_SUBNET, "172.30.0.0/24", &["172.30.0.0/16", "172.30.0.1/24", "203.0.113.0/24", "fd00::/24", "172.30.0.0"][..]),
             (ADDONS_PORT, "41990", &["0", "80", "1023", "65536", "+41990", "041990", "x"]),
             (EGRESS_PORT, "1024", &["443", "-1", "4e4"]),
-            (ADDON_MASTER_KEY, MASTER_KEY, &["x", &MASTER_KEY[1..], &MASTER_KEY.to_uppercase()]),
+            (ADDON_MASTER_KEY, &master, &["key", &master[1..], &master.to_uppercase()]),
         ] {
             c.set(key, good).unwrap();
             for value in bad {
                 let e = format!("{:#}", c.set(key, value).unwrap_err());
                 assert!(e.starts_with(&format!("{key}: the value is not ")), "{e}");
-                assert!(key != ADDON_MASTER_KEY || value.len() == 1 || !e.contains(value), "{e}");
+                assert!(!e.contains(&format!("{value:?}")) && (key != ADDON_MASTER_KEY || !e.contains(value)), "{e}");
                 assert_eq!(c.get(key), Some(good), "{value}: the good value stays");
             }
             c.set(key, "").unwrap();
@@ -608,9 +611,9 @@ mod tests {
         assert!(e.contains("config.json") && e.contains("MIKAN_ADDONS_SUBNET: the value is not a private IPv4 network"), "{e}");
         fs::write(d.join(FILE), "{}").unwrap();
         fs::create_dir(d.join(SECRETS)).unwrap();
-        fs::write(d.join(SECRETS).join("addon_master_key"), "half of a k").unwrap();
+        fs::write(d.join(SECRETS).join("addon_master_key"), "half-of-a-key").unwrap();
         let e = format!("{:#}", Config::load(&d).err().unwrap());
-        assert!(e.contains("addon_master_key") && e.contains(ADDON_MASTER_KEY) && !e.contains("half of a k"), "{e}");
+        assert!(e.contains("addon_master_key") && e.contains(ADDON_MASTER_KEY) && !e.contains("half-of-a-key"), "{e}");
         fs::remove_dir_all(&d).unwrap();
     }
 
