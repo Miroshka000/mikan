@@ -74,15 +74,16 @@ func (c *Client) transport(call *Call, t *trip) *http.Transport {
 
 // request is the call as net/http sends it.
 func (c *Client) request(ctx context.Context, call *Call) *http.Request {
-	r := &http.Request{Method: call.method, URL: call.url, Host: call.url.Host, Header: call.header.Clone(),
+	d := call.out
+	r := &http.Request{Method: d.method, URL: d.url, Host: d.url.Host, Header: d.header.Clone(),
 		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1}
-	if len(call.body) > 0 {
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(call.body)), int64(len(call.body))
+	if len(d.body) > 0 {
+		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(d.body)), int64(len(d.body))
 	}
 	if c.Agent != "" && r.Header.Get("User-Agent") == "" {
 		r.Header.Set("User-Agent", c.Agent)
 	}
-	r.Header.Set("Accept-Encoding", acceptEncoding(call))
+	r.Header.Set("Accept-Encoding", acceptEncoding(r.Header))
 	return r.WithContext(ctx)
 }
 

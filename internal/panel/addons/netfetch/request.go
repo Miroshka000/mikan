@@ -46,7 +46,7 @@ type Call struct {
 	Port       uint16
 	WithSecret bool
 
-	*draft
+	out     *draft
 	timeout time.Duration
 	reach   func(netip.Addr) error // the Way's AllowAddr
 	hidden  *redactor              // nil: nothing in the answer to cut out
@@ -85,7 +85,7 @@ func Prepare(ctx context.Context, r *Request, way Way, secrets Secrets, now time
 		return nil, err
 	}
 	return &Call{Host: d.host, Port: d.port, WithSecret: len(named) > 0,
-		draft: d, timeout: r.timeout(), reach: way.AllowAddr, hidden: newRedactor(out)}, nil
+		out: d, timeout: r.timeout(), reach: way.AllowAddr, hidden: newRedactor(out)}, nil
 }
 
 // draft is a request on its way to the wire: what the addon wrote, then the secrets in it.
@@ -294,10 +294,11 @@ func wireText(s string) string {
 
 // Size is how many bytes the request takes inside TLS, for the budget to reserve.
 func (c *Call) Size() int64 {
-	size := len(c.method) + len(c.url.RequestURI()) + len(" "+" HTTP/1.1\r\n") + len("Host: "+"\r\n"+"\r\n") + len(c.url.Host) + len(c.body)
-	for name, values := range c.header {
+	d := c.out
+	size := len(d.method+" "+d.url.RequestURI()+" HTTP/1.1\r\nHost: "+d.url.Host+"\r\n\r\n") + len(d.body)
+	for name, values := range d.header {
 		for _, v := range values {
-			size += len(name) + len(v) + len(": "+"\r\n")
+			size += len(name + ": " + v + "\r\n")
 		}
 	}
 	return int64(size)

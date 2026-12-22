@@ -31,6 +31,10 @@ func TestInjectOnTheWire(t *testing.T) {
 			request: Request{Method: "GET", URL: "/v1/rates?a=1&b=x y&c=%d0", Headers: map[string]string{"X-Day": "13", "Accept-Encoding": "br", "User-Agent": "mine/1"}},
 			line:    "GET /v1/rates?a=1&b=x%20y&c=%d0 HTTP/1.1", headers: []string{"User-Agent: mine/1", "X-Day: 13"},
 		},
+		"a range, not packed": {
+			request: Request{Method: "GET", URL: "/file", Headers: map[string]string{"range": "bytes=0-9"}},
+			line:    "GET /file HTTP/1.1", headers: []string{"Accept-Encoding: identity", "Range: bytes=0-9"},
+		},
 		"header": {
 			request: Request{Method: "POST", URL: "/v1/report", Headers: json, Body: `{"day":"13"}`},
 			secrets: vault{"s": ref("s3cr3t+T0ken", manifest.Inject{Header: "authorization", Format: "Bearer {}"})},
@@ -132,9 +136,12 @@ func TestInjectOnTheWire(t *testing.T) {
 			}
 			head, body, _ := strings.Cut(h.request(t), "\r\n\r\n")
 			lines := strings.Split(head, "\r\n")
-			want := append([]string{"Host: " + apiHost + ":" + strconv.Itoa(int(h.port)), "Accept-Encoding: gzip, deflate", "Connection: close"}, tt.headers...)
-			if !slices.ContainsFunc(want, func(s string) bool { return strings.HasPrefix(s, "User-Agent") }) {
-				want = append(want, "User-Agent: mikan-test")
+			want := append([]string{"Host: " + apiHost + ":" + strconv.Itoa(int(h.port)), "Connection: close"}, tt.headers...)
+			for _, line := range []string{"User-Agent: mikan-test", "Accept-Encoding: gzip, deflate"} {
+				name, _, _ := strings.Cut(line, ":")
+				if !slices.ContainsFunc(want, func(s string) bool { return strings.HasPrefix(s, name) }) {
+					want = append(want, line)
+				}
 			}
 			if tt.body != "" || r.Method != "GET" {
 				want = append(want, "Content-Length: "+strconv.Itoa(len(tt.body)))

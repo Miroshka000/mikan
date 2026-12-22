@@ -39,8 +39,8 @@ const encodingIdentity = "identity"
 
 // acceptEncoding is what the panel asks the host for. A part of a packed body does not unpack, so
 // a request for a range takes it as it is.
-func acceptEncoding(call *Call) string {
-	if call.header.Get("Range") != "" {
+func acceptEncoding(request http.Header) string {
+	if request.Get("Range") != "" {
 		return encodingIdentity
 	}
 	return strings.Join(egress.FetchUnpacks, ", ")
