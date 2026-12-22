@@ -28,6 +28,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon-installs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Установленные аддоны v3
+         * @description Состояние каждой установки, её права кратко, одобренное обновление и здоровье. Аддонов v1 и v2 здесь нет.
+         */
+        get: operations["list-addon-installs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Карточка установки аддона v3
+         * @description Права работающей версии и, если одобрено обновление, права его версии с разницей между ними: каждая область с текстом окна согласия, уровнем и тем, сколько из запрошенного манифестом дано. Здоровье — по опросам и отчётам аддона, пока он сам не прошёл рукопожатие, его нет. Удалённая установка — 404.
+         */
+        get: operations["get-addon-install"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Изменить права аддона
+         * @description Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`. Держателя бота так не сменить: 409 `scope_exclusive`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. Отвечает карточкой установки.
+         */
+        patch: operations["update-addon-grant"];
+        trace?: never;
+    };
     "/api/v1/addon-installs/{iid}/grant-requests": {
         parameters: {
             query?: never;
@@ -43,6 +103,106 @@ export interface paths {
          * @description «Дать» выдаёт право ровно так, как его просит манифест и показывает список просьб: сузить его можно потом. Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`; почему ещё право нельзя дать этим ответом, говорит `refused` в списке. Ответ можно менять, пока права у аддона нет; просьбы нет — 404.
          */
         post: operations["answer-addon-grant-request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Удалить аддон
+         * @description Права, секреты, настройки и журнал ключей идемпотентности стираются сразу. Хранилище (KV) ждёт 30 дней: его вернёт повторная установка того же аддона с тем же ключом издателя.
+         */
+        post: operations["remove-addon-install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Вернуть приостановленный аддон
+         * @description Возвращает приостановленное админом и аварийным стопом. Отозванную версию — 409 `addon_revoked` — и версию ниже безопасной — 409 `version_unsafe` — возвращает только обновление, с отозванным ключом издателя — 409 `publisher_revoked` — аддон можно только удалить, права режима разработчика — 409 `grant_suspended` — вернёт новое одобрение. Права уровня `crit` возвращаются с паролем и кодом 2FA. Аддон, который админ остановил раньше, остаётся остановленным.
+         */
+        post: operations["resume-addon-install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Запустить остановленный аддон
+         * @description Запускает с теми правами, что есть, а если одобрено обновление — его версию. Не принял сервер — 409 `host_outdated` или 500 `host_failed`, и аддон остаётся остановленным.
+         */
+        post: operations["start-addon-install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Остановить аддон
+         * @description Права остаются, токены гаснут. Аддону дают до 10 секунд, чтобы закончить начатое. Запустить его снова можно без нового согласия.
+         */
+        post: operations["stop-addon-install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Приостановить аддон или остановить аварийно
+         * @description Права, токены и взаимодействия аддона гаснут сразу, следующий его запрос получает 401. Сервер останавливает контейнер вне общей очереди; ответ ждёт его до 10 секунд, а если он не ответил, приходит предупреждение, а не отказ. Данные целы. Вернуть может только админ.
+         */
+        post: operations["suspend-addon-install"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4877,6 +5037,13 @@ export interface components {
             /** @description https://…/index.v3.json, https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз). Панель с аддонами v3 сначала ищет index.v3.json рядом с этим файлом */
             url: string;
         };
+        AddonActionResult: {
+            /** @enum {string} */
+            state: "pending_consent" | "installing" | "running" | "suspended" | "stopped" | "crashloop" | "revoked" | "outdated" | "removed";
+            state_reason?: string;
+            /** @description host_not_stopped — сервер не подтвердил, что остановил аддон: права у него уже отобраны, но процесс может ещё работать; bot_holder — аддон держал бота, и бот молчит, пока он не работает; payment_adapter — аддон принимал оплату, и его способ оплаты пока недоступен */
+            warnings: ("host_not_stopped" | "bot_holder" | "payment_adapter")[];
+        };
         AddonAskWords: {
             en?: string;
             ru?: string;
@@ -4897,6 +5064,25 @@ export interface components {
             /** @description Установлен, а в каталоге другая сборка */
             update: boolean;
             version: string;
+        };
+        AddonCheckView: {
+            /** Format: date-time */
+            at: string;
+            problems: components["schemas"]["AddonProblemView"][];
+            /** @enum {string} */
+            status: "ok" | "warn" | "fail";
+        };
+        AddonContactsView: {
+            /**
+             * Format: int64
+             * @description Сколько просит манифест: больше не дать
+             */
+            max_days?: number;
+            /**
+             * Format: int64
+             * @description Сколько дней после обращения человек остаётся контактом аддона
+             */
+            window_days: number;
         };
         AddonDevModeInputBody: {
             /** @description Пароль админа */
@@ -4956,6 +5142,11 @@ export interface components {
             /** @description Текущее значение, кроме секретов */
             value?: unknown;
         };
+        AddonFieldView: {
+            /** @enum {string} */
+            class: "pii" | "credential";
+            given: boolean;
+        };
         AddonGrantAnswerInputBody: {
             /**
              * @description granted — дать право, как его просит манифест; denied — отказать, аддон может попросить снова через 7 дней после просьбы; never — не спрашивать больше
@@ -4999,6 +5190,43 @@ export interface components {
              */
             state: "pending" | "granted" | "never";
         };
+        AddonGrantChange: {
+            /** @description Что изменилось: scope, objects, segment, fields, limit, list, range, contacts, egress, settings, links, secret, contribution, runtime, publisher и их части */
+            axis: string;
+            /** @description Что именно: бюджет, хост, секрет, путь contributes */
+            item?: string;
+            new?: string;
+            old?: string;
+            scope?: string;
+        };
+        AddonGrantDiff: {
+            added: components["schemas"]["AddonGrantChange"][];
+            narrowed: components["schemas"]["AddonGrantChange"][];
+            removed: components["schemas"]["AddonGrantChange"][];
+            widened: components["schemas"]["AddonGrantChange"][];
+        };
+        AddonGrantEditInputBody: {
+            /**
+             * Format: int64
+             * @description Окно контактов в днях; 0 — не менять
+             */
+            contacts_window_days?: number;
+            /** @description Пароль админа, если права расширяются и уровень того, что даётся, — crit */
+            password?: string;
+            /**
+             * Format: int64
+             * @description rev прав из карточки. Права с тех пор изменились — 409 permissions_changed
+             */
+            rev: number;
+            /** @description Области, которые изменить или дать. Чего нет, остаётся как было */
+            scopes?: {
+                [key: string]: components["schemas"]["AddonScopeEdit"];
+            };
+            /** @description Области, которые забрать */
+            take?: string[];
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+        };
         AddonGrantRequestView: {
             /** Format: date-time */
             answered_at?: string;
@@ -5025,6 +5253,176 @@ export interface components {
              * @description rev гранта, по которому решает админ: с ним идёт ответ «дать»
              */
             rev: number;
+        };
+        AddonGrantView: {
+            /** Format: date-time */
+            approved_at: string;
+            contacts: components["schemas"]["AddonContactsView"];
+            /** @enum {string} */
+            danger: "low" | "sens" | "crit";
+            /**
+             * Format: date-time
+             * @description Права одобрены в режиме разработчика и действуют до этого времени
+             */
+            dev_until?: string;
+            digest: string;
+            /** @description Типы событий, которые получает аддон */
+            events: string[];
+            /** @description Что есть в манифесте, но пока не работает */
+            inactive: components["schemas"]["AddonInactiveView"][];
+            /** @enum {string} */
+            reason?: "admin" | "emergency_stop" | "revoked" | "key_revoked" | "outdated" | "dev_mode";
+            /** @description Код, с которым эта версия панели не принимает манифест. Права тогда можно только сузить: сколько просит манифест, неизвестно */
+            refused?: string;
+            /** @description Вернуть приостановленное — с паролем и кодом 2FA, если она включена */
+            requires_reauth: boolean;
+            /**
+             * Format: int64
+             * @description rev прав: с ним идёт их изменение
+             */
+            rev: number;
+            /** @description Все области, которые просит манифест: данные (given) и нет */
+            scopes: components["schemas"]["AddonScopeView"][];
+            /** @enum {string} */
+            state: "active" | "suspended";
+            /** Format: date-time */
+            suspended_at?: string;
+            version: string;
+        };
+        AddonHealthView: {
+            /** @description Итог последней проверки настроек */
+            check?: components["schemas"]["AddonCheckView"];
+            /** @description Общие возможности панели и аддона */
+            features: string[];
+            /** @description Полосы очереди, в которых аддона ждут */
+            lanes: components["schemas"]["AddonLaneView"][];
+            /** @description Перенос данных аддона после обновления, пока он не закончен */
+            migration?: components["schemas"]["AddonMigrationView"];
+            /** @description Последний отказ в рукопожатии */
+            refusal?: components["schemas"]["AddonRefusalView"];
+            /** @description Что аддон сообщил о себе сам */
+            report?: components["schemas"]["AddonReportView"];
+            /** @description На чём написан, по слову аддона */
+            sdk?: string;
+            /**
+             * Format: date-time
+             * @description Последнее рукопожатие: аддон повторяет его каждые 10–15 минут
+             */
+            session_at?: string;
+            /**
+             * Format: date-time
+             * @description С какого времени аддон не прочитал события
+             */
+            unread_since?: string;
+        };
+        AddonInactiveView: {
+            point?: string;
+            /** @enum {string} */
+            reason: "phase" | "unsupported";
+            scope?: string;
+        };
+        AddonInstallBrief: {
+            /**
+             * @description Уровень всех прав вместе. crit и тогда, когда панель не может его узнать (refused)
+             * @enum {string}
+             */
+            danger?: "low" | "sens" | "crit";
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер */
+            degraded: string[];
+            /** @description Аддон — держатель бота: пока он не работает, бот молчит */
+            holder: boolean;
+            iid: string;
+            /** @description Название из манифеста, слова автора; пусто — эта версия панели манифест уже не принимает */
+            name: components["schemas"]["AddonWords"];
+            /** @description Аддон принимает оплату: пока он не работает, его способ оплаты недоступен */
+            payment: boolean;
+            /** @description Отпечаток ключа издателя; нет — свой аддон без подписи */
+            publisher_fp?: string;
+            /** @description Издатель и имя: <ns>/<имя> */
+            ref: string;
+            /** @description Название источника, который добавил админ */
+            source?: string;
+            /**
+             * @description Откуда установка: каталог mikan, реестр сообщества, источник админа или свой аддон
+             * @enum {string}
+             */
+            source_kind: "catalog" | "registry" | "source" | "local";
+            /**
+             * @description degraded — работает с ошибками, почему — в degraded
+             * @enum {string}
+             */
+            state: "pending_consent" | "installing" | "running" | "degraded" | "suspended" | "stopped" | "crashloop" | "revoked" | "outdated";
+            /** @description Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin или причина сервера */
+            state_reason?: string;
+            /** @enum {string} */
+            tier: "official" | "verified" | "community" | "local";
+            /** @description Одобренное обновление, которое сервер ещё не запустил */
+            update?: components["schemas"]["AddonUpdateBrief"];
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Версия, которая работает или ставится */
+            version: string;
+        };
+        AddonInstallView: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description Уровень всех прав вместе. crit и тогда, когда панель не может его узнать (refused)
+             * @enum {string}
+             */
+            danger?: "low" | "sens" | "crit";
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер */
+            degraded: string[];
+            /** @description Описание из манифеста, слова автора */
+            description: components["schemas"]["AddonWords"];
+            /** @description Чем права обновления отличаются от нынешних */
+            diff?: components["schemas"]["AddonGrantDiff"];
+            /** @description Права работающей версии */
+            grant?: components["schemas"]["AddonGrantView"];
+            /** @description Нет — аддон ещё не прошёл рукопожатие */
+            health?: components["schemas"]["AddonHealthView"];
+            /** @description Аддон — держатель бота: пока он не работает, бот молчит */
+            holder: boolean;
+            homepage?: string;
+            iid: string;
+            /** @description Название из манифеста, слова автора; пусто — эта версия панели манифест уже не принимает */
+            name: components["schemas"]["AddonWords"];
+            /** @description Права одобренного обновления: заменят grant, когда новая версия заработает */
+            next_grant?: components["schemas"]["AddonGrantView"];
+            /** @description Чем кончился последний запуск, о котором панель просила сервер */
+            outcome?: components["schemas"]["AddonOutcomeView"];
+            /** @description Аддон принимает оплату: пока он не работает, его способ оплаты недоступен */
+            payment: boolean;
+            /** @description Отпечаток ключа издателя; нет — свой аддон без подписи */
+            publisher_fp?: string;
+            /** @description Издатель и имя: <ns>/<имя> */
+            ref: string;
+            /** @description Название источника, который добавил админ */
+            source?: string;
+            /**
+             * @description Откуда установка: каталог mikan, реестр сообщества, источник админа или свой аддон
+             * @enum {string}
+             */
+            source_kind: "catalog" | "registry" | "source" | "local";
+            /**
+             * @description degraded — работает с ошибками, почему — в degraded
+             * @enum {string}
+             */
+            state: "pending_consent" | "installing" | "running" | "degraded" | "suspended" | "stopped" | "crashloop" | "revoked" | "outdated";
+            /** @description Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin или причина сервера */
+            state_reason?: string;
+            /** @enum {string} */
+            tier: "official" | "verified" | "community" | "local";
+            /** @description Одобренное обновление, которое сервер ещё не запустил */
+            update?: components["schemas"]["AddonUpdateBrief"];
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Версия, которая работает или ставится */
+            version: string;
+        };
+        AddonInstallsOutputBody: {
+            /** @description Установки по их id. Удалённых нет: их данные хранятся 30 дней для повторной установки */
+            installs: components["schemas"]["AddonInstallBrief"][];
         };
         AddonKVBatchInputBody: {
             ops: components["schemas"]["AddonKVOp"][];
@@ -5126,11 +5524,64 @@ export interface components {
              */
             version?: number;
         };
+        AddonLaneView: {
+            lane: string;
+            /** @description Аддон забирает из неё работу */
+            works: boolean;
+        };
+        AddonLimitView: {
+            /**
+             * Format: int64
+             * @description Сколько просит манифест: больше не дать
+             */
+            max?: number;
+            name: string;
+            /** @description Единица из справочника бюджетов: bytes — байты, minor_currency — сотые валюты баланса */
+            unit: string;
+            /**
+             * Format: int64
+             * @description Сколько дано, в единице unit; 0 — ничего
+             */
+            value: number;
+            /**
+             * @description За какое время считается; нет — предел одного действия
+             * @enum {string}
+             */
+            window?: "1s" | "1m" | "1h" | "1d";
+        };
+        AddonListView: {
+            chosen: number[];
+            name: string;
+        };
+        AddonMigrationView: {
+            /** @description Код последнего сбоя: свой у аддона или addon_timeout */
+            code?: string;
+            /** @description true — аддон больше не пробует, до следующего обновления */
+            failed: boolean;
+            /** Format: int64 */
+            failures: number;
+            from: string;
+            to: string;
+        };
         AddonOption: {
             label: {
                 [key: string]: string;
             };
             value: string;
+        };
+        AddonOutcomeView: {
+            code?: string;
+            /** @description Строка сервера о сбое */
+            error?: string;
+            /**
+             * @description done — новая сборка прошла рукопожатие; failed — не запустилась, сервер вернул прежнюю или остановил аддон; refused — сервер отказался её запускать
+             * @enum {string}
+             */
+            state: "done" | "failed" | "refused";
+            /** @description Что значит code */
+            text: components["schemas"]["AddonWords"];
+            /** @description Версия этой сборки; нет — её прав у установки уже нет */
+            version?: string;
         };
         AddonPageView: {
             /**
@@ -5144,6 +5595,12 @@ export interface components {
             };
             /** @description Адрес страницы относительно адреса админки (addons-ui/<id>/<подпись>/…); подпись действует 10 минут */
             url: string;
+        };
+        AddonProblemView: {
+            code: string;
+            /** @description Поле настроек; нет — о форме целиком */
+            field?: string;
+            message: components["schemas"]["AddonWords"];
         };
         AddonRPCInputBody: {
             /** @description Любой JSON для аддона */
@@ -5170,6 +5627,27 @@ export interface components {
              */
             status: number;
         };
+        AddonRangeView: {
+            /** @description По валютам, в минимальных единицах */
+            chosen: {
+                [key: string]: components["schemas"]["PriceBounds"];
+            };
+            name: string;
+        };
+        AddonRefusalView: {
+            /** Format: date-time */
+            at: string;
+            code: string;
+            text: components["schemas"]["AddonWords"];
+        };
+        AddonReportView: {
+            /** Format: date-time */
+            at: string;
+            code?: string;
+            message: components["schemas"]["AddonWords"];
+            /** @enum {string} */
+            status: "ok" | "degraded";
+        };
         AddonRequest: {
             /** @enum {string} */
             action: "install" | "remove";
@@ -5187,6 +5665,34 @@ export interface components {
             /** @enum {string} */
             state: "done" | "failed";
         };
+        AddonResumeInputBody: {
+            /** @description Пароль админа, если уровень прав — crit (requires_reauth в карточке) */
+            password?: string;
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+        };
+        AddonScopeEdit: {
+            /** @description Классы полей, которые дать; пустой список — ни одного */
+            fields?: string[];
+            /** @description Бюджеты с числом, которые изменить */
+            limits?: {
+                [key: string]: number;
+            };
+            /** @description Списки целиком: пустой ничего не разрешает */
+            lists?: {
+                [key: string]: number[];
+            };
+            /** @description Селектор из selectors карточки. Другой селектор сбрасывает условия сегмента */
+            objects?: string;
+            /** @description Границы цен целиком, по валютам, в минимальных единицах */
+            ranges?: {
+                [key: string]: {
+                    [key: string]: components["schemas"]["PriceBounds"];
+                };
+            };
+            /** @description Условия сегмента, хотя бы одно; только с objects segment */
+            segment?: components["schemas"]["Segment"];
+        };
         AddonScopeOffer: {
             /** @enum {string} */
             danger: "low" | "sens" | "crit";
@@ -5198,6 +5704,37 @@ export interface components {
             text: components["schemas"]["AddonWords"];
             title: components["schemas"]["AddonWords"];
             /** @description Зачем право аддону, из манифеста: слова автора */
+            why: components["schemas"]["AddonWords"];
+        };
+        AddonScopeView: {
+            /** @description Как право считается на деле: сегмент по полю, которое аддон меняет сам, — это all */
+            counts_as?: string;
+            /** @enum {string} */
+            danger?: "low" | "sens" | "crit";
+            /** @description Классы полей сверх базового */
+            fields?: components["schemas"]["AddonFieldView"][];
+            /** @description false — у аддона права нет; остальное тогда говорит, каким оно было бы */
+            given: boolean;
+            limits?: components["schemas"]["AddonLimitView"][];
+            /** @description Списки, которые задаёт админ: пустой ничего не разрешает */
+            lists?: components["schemas"]["AddonListView"][];
+            /** @description Чьи объекты открывает право (селектор); нет — у области объектов нет */
+            objects?: string;
+            /** @description false — без права аддон не работает, как считает автор; забрать его всё равно можно */
+            optional: boolean;
+            /** @description Границы цен, которые задаёт админ: валюты нет — цен в ней аддон не ставит */
+            ranges?: components["schemas"]["AddonRangeView"][];
+            /** @description Почему право сейчас не дать: dev_mode_off, scope_exclusive, tier_denied; segment_required — сначала задать условия сегмента */
+            refused?: string;
+            scope: string;
+            /** @description Условия сегмента */
+            segment?: components["schemas"]["Segment"];
+            /** @description Из чего можно выбрать objects */
+            selectors?: string[];
+            /** @description Что право даёт аддону, как в окне согласия */
+            text: components["schemas"]["AddonWords"];
+            title: components["schemas"]["AddonWords"];
+            /** @description Зачем право аддону, слова автора */
             why: components["schemas"]["AddonWords"];
         };
         AddonSessionAddon: {
@@ -5256,6 +5793,21 @@ export interface components {
             limit_mib: number;
             /** @description Без лимита: аддон может занять весь диск сервера */
             unlimited: boolean;
+        };
+        AddonSuspendInputBody: {
+            /**
+             * @description admin — приостановить; emergency_stop — аварийный стоп: то же самое, и повтор снова просит сервер остановить аддон
+             * @default admin
+             * @enum {string}
+             */
+            reason: "admin" | "emergency_stop";
+        };
+        AddonUpdateBrief: {
+            /** @enum {string} */
+            reason?: "admin" | "emergency_stop" | "revoked" | "key_revoked" | "outdated" | "dev_mode";
+            /** @enum {string} */
+            state: "active" | "suspended";
+            version: string;
         };
         AddonView: {
             /** @description Принимает оплату прямо сейчас: включён, настроен, работает */
@@ -9948,6 +10500,12 @@ export interface components {
             /** @description Что получит пользователь со всеми подключениями: профиль Clash (YAML), конфиг sing-box или список конфигов Xray (JSON); ключи — заглушки */
             profile: string;
         };
+        PriceBounds: {
+            /** Format: int64 */
+            max: number;
+            /** Format: int64 */
+            min: number;
+        };
         ProbeView: {
             /** Format: date-time */
             checked_at: string;
@@ -10899,6 +11457,16 @@ export interface components {
         SeedNodeDefaultsOutputBody: {
             created: components["schemas"]["InboundView"][];
             node: components["schemas"]["NodeInfo"];
+        };
+        Segment: {
+            annotations?: {
+                [key: string]: string;
+            };
+            folders?: number[];
+            groups?: number[];
+            states?: string[];
+            tags?: string[];
+            tariffs?: number[];
         };
         Servers: {
             auto?: string;
@@ -13158,6 +13726,101 @@ export interface operations {
             };
         };
     };
+    "list-addon-installs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonInstallsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-addon-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonInstallView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-addon-grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonGrantEditInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonInstallView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-addon-grant-requests": {
         parameters: {
             query?: never;
@@ -13211,6 +13874,169 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonGrantAnswerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-addon-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonActionResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "resume-addon-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonResumeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonActionResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "start-addon-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonActionResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "stop-addon-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonActionResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "suspend-addon-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonSuspendInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonActionResult"];
                 };
             };
             /** @description Error */

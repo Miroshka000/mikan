@@ -56,6 +56,7 @@ type v3World struct {
 	keyCount atomic.Int64
 	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
 	uiDir    string                                    // where the files of the pages' bundles lie
+	outside  *addonOutside                             // what follows the admin's changes outside the database
 }
 
 func newV3World(t *testing.T) *v3World {
@@ -98,7 +99,8 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	set := settings.New(st.Q)
 	limiter := v3auth.NewLimiter()
 	w.host = v3store.NewHostTable()
-	w.grants = v3store.NewGrants(v3auth.Hooks{}, w.host, w.now)
+	w.outside = &addonOutside{}
+	w.grants = v3store.NewGrants(w.outside.hooks(), w.host, w.now)
 	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
 		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{}}, w.now)
@@ -116,6 +118,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
 		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true,
+		AddonInstalls: w.outside.installs(),
 	})
 	if err != nil {
 		w.t.Fatal(err)

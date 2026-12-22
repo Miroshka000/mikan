@@ -9,6 +9,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
+	"mikan/internal/panel/api"
 )
 
 const (
@@ -48,6 +49,16 @@ func (p *Panel) addonHooks() v3auth.Hooks {
 		hooks.Host = p.addonV3Host
 	}
 	return hooks
+}
+
+// addonInstalls is what the admin's API of the installations asks outside the database, of the parts of
+// addons v3 that run here (api.AddonInstalls).
+func (p *Panel) addonInstalls() api.AddonInstalls {
+	var installs api.AddonInstalls
+	if p.addonV3Host != nil {
+		installs.Host, installs.Last = p.addonV3Host, p.addonReader.Last
+	}
+	return installs
 }
 
 // readAddonHost looks at the host's files every addonHostEvery until ctx ends.

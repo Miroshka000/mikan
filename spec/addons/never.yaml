@@ -165,6 +165,19 @@
       - answer-addon-grant-request
   reason: platform
 
+# Аддоны v3: установки, их права, остановка и удаление (§4.8, §4.9, §11.4)
+- match:
+    ops:
+      - list-addon-installs
+      - get-addon-install
+      - update-addon-grant
+      - suspend-addon-install
+      - resume-addon-install
+      - stop-addon-install
+      - start-addon-install
+      - remove-addon-install
+  reason: platform
+
 # Запросы панели по адресу из ввода
 - match:
     ops:
