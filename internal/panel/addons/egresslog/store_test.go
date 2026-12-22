@@ -26,7 +26,7 @@ func TestRecordFetch(t *testing.T) {
 	w.ingest()
 	w.record("crm", Fetch{Host: "api.acme.dev", Port: 443, Result: egress.CodeOK, WithSecret: true, Up: 10, Down: 100})
 	w.record("crm", Fetch{Host: "api.acme.dev", Port: 443, Result: egress.CodeOK, WithSecret: true, Up: 1, Down: 2})
-	w.record("crm", Fetch{Host: "api.acme.dev", Port: 443, Result: egress.CodeOK, Up: 3, Down: 4})
+	w.record("crm", Fetch{Host: "api.acme.dev", Port: 443, Up: 3, Down: 4}) // the addon hung up: it had gone out all the same
 	w.record("crm", Fetch{Host: "api.acme.dev", Port: 443, Result: egress.CodeTooLarge, Up: 5, Down: 6})
 	w.record("crm", Fetch{Port: 8443, Result: egress.CodeHost})
 	w.record("none", Fetch{Host: "api.acme.dev", Port: 443, Result: egress.CodeOK})

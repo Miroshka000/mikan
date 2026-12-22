@@ -206,9 +206,15 @@ func TestRoundWritesAFileInOneInsert(t *testing.T) {
 	if _, err := NewIngester(NewStore(traced, w.log.now), w.spool, w.in.log).Round(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"MarkAddonEgressFile", "LockAddonEgressInstalls", "LookUpAddonEgressHours", "AddAddonEgressLog", "RaiseAddonEgressMeters"}
+	// Between two notes of a long tunnel a file has the readings alone.
+	w.flush(egress.Reading{IID: "crm", Day: egress.Day(w.now), Bytes: 2})
+	if _, err := NewIngester(NewStore(traced, w.log.now), w.spool, w.in.log).Round(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"MarkAddonEgressFile", "LockAddonEgressInstalls", "LookUpAddonEgressHours", "AddAddonEgressLog", "RaiseAddonEgressMeters",
+		"MarkAddonEgressFile", "LockAddonEgressInstalls", "RaiseAddonEgressMeters"}
 	if !slices.Equal(statements, want) {
-		t.Errorf("the statements of a file are %q, want %q", statements, want)
+		t.Errorf("the statements of two files are %q, want %q", statements, want)
 	}
 }
 

@@ -50,27 +50,33 @@ func (s *Store) Budgets(ctx context.Context, limits map[string]int64) (map[strin
 	return out, nil
 }
 
-// Reservation is what a request of net/fetch took of its installation's day before it went out.
+// Claim is what a request of net/fetch asks of its installation's day before it goes out.
+type Claim struct {
+	IID string
+	// Limit is what the installation has a day (Limit), Bytes the most the request may cost.
+	Limit, Bytes int64
+}
+
+// Reservation is a Claim that was granted, until Settle.
 type Reservation struct {
 	iid   string
 	day   int64
 	bytes int64
 }
 
-// Reserve takes bytes, the most a request of net/fetch may cost, of what is left today of limit, the
-// bytes iid has a day (Limit). false: there is less left and nothing is taken, or the installation is
-// removed; the budget is whole again at the next midnight UTC. Whoever got a Reservation settles it,
-// however the request ends; one a stopping panel leaves stays spent.
-func (s *Store) Reserve(ctx context.Context, iid string, limit, bytes int64) (Reservation, bool, error) {
-	if bytes <= 0 {
-		return Reservation{}, false, fmt.Errorf("egresslog: %q reserves %d bytes", iid, bytes)
+// Reserve takes the bytes of c from what is left of today's budget. false: less is left and nothing is
+// taken, or the installation is removed; the budget is whole again at the next midnight UTC. Whoever
+// got a Reservation settles it, however the request ends; one a stopping panel leaves stays spent.
+func (s *Store) Reserve(ctx context.Context, c Claim) (Reservation, bool, error) {
+	if c.Bytes <= 0 {
+		return Reservation{}, false, fmt.Errorf("egresslog: %q claims %d bytes", c.IID, c.Bytes)
 	}
-	r := Reservation{iid: iid, day: egress.Day(s.now()), bytes: bytes}
+	r := Reservation{iid: c.IID, day: egress.Day(s.now()), bytes: c.Bytes}
 	n, err := s.st.Q.ReserveAddonEgress(ctx, db.ReserveAddonEgressParams{
-		Iid: iid, FetchScope: scopeFetch, MeterScope: scopeProxy, Budget: spec.BudgetEgress, Day: r.day, Amount: bytes, BudgetLimit: limit,
+		Iid: c.IID, FetchScope: scopeFetch, MeterScope: scopeProxy, Budget: spec.BudgetEgress, Day: r.day, Amount: c.Bytes, BudgetLimit: c.Limit,
 	})
 	if err != nil {
-		return Reservation{}, false, fmt.Errorf("egresslog: reserve of %q: %w", iid, err)
+		return Reservation{}, false, fmt.Errorf("egresslog: reserve for %q: %w", c.IID, err)
 	}
 	if n == 0 {
 		return Reservation{}, false, nil

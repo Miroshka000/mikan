@@ -22,7 +22,7 @@ func ok(up, down int64) Fetch {
 
 func (w *world) reserve(iid string, limit, bytes int64) (Reservation, bool) {
 	w.t.Helper()
-	r, ok, err := w.log.Reserve(context.Background(), iid, limit, bytes)
+	r, ok, err := w.log.Reserve(context.Background(), Claim{IID: iid, Limit: limit, Bytes: bytes})
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestReserveStopsAtTheLimitOfBoth(t *testing.T) {
 		t.Error("there is no such installation")
 	}
 	for _, bytes := range []int64{0, -1} {
-		if _, fits, err := w.log.Reserve(context.Background(), "crm", 100, bytes); err == nil || fits {
+		if _, fits, err := w.log.Reserve(context.Background(), Claim{IID: "crm", Limit: 100, Bytes: bytes}); err == nil || fits {
 			t.Errorf("%d bytes: %v %v", bytes, fits, err)
 		}
 	}
@@ -131,7 +131,7 @@ func TestReserveAtOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 12 {
 		wg.Go(func() {
-			_, fits, err := w.log.Reserve(context.Background(), "crm", 7, 1)
+			_, fits, err := w.log.Reserve(context.Background(), Claim{IID: "crm", Limit: 7, Bytes: 1})
 			if err != nil {
 				t.Error(err)
 			}

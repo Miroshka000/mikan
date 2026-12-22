@@ -1,6 +1,7 @@
 package egresslog
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -25,7 +26,8 @@ type Fetch struct {
 	// Mask the mask that let it through, "" for none.
 	Host, Mask string
 	Port       int
-	// Result is egress.CodeOK, or why there is no answer of the host's.
+	// Result is why the host's answer did not come; "" is egress.CodeOK: it came, or the addon gave up a
+	// request that was on its way.
 	Result egress.Code
 	// WithSecret says that a secret went with it.
 	WithSecret bool
@@ -36,7 +38,7 @@ type Fetch struct {
 // entry is the row f counts in, in the hour of now.
 func (f Fetch) entry(iid string, now time.Time) entry {
 	e := entry{Row: egress.Row{IID: iid, Hour: now.Truncate(time.Hour).Unix(), Host: f.Host, Mask: f.Mask, Port: f.Port,
-		Result: f.Result, Conns: 1, Up: f.Up, Down: f.Down}}
+		Result: cmp.Or(f.Result, egress.CodeOK), Conns: 1, Up: f.Up, Down: f.Down}}
 	if f.Host == "" {
 		e.Row = e.Folded()
 	}
@@ -68,6 +70,9 @@ func addFetch(ctx context.Context, q *db.Queries, e entry) error {
 
 // add writes rows of kind into the journal in q's transaction, which holds their installations.
 func add(ctx context.Context, q *db.Queries, kind string, rows []entry) error {
+	if len(rows) == 0 {
+		return nil // the usual file between two notes of a long tunnel: it has its bytes alone
+	}
 	look := db.LookUpAddonEgressHoursParams{Kind: kind, Ok: string(egress.CodeOK)}
 	for _, e := range rows {
 		look.Iids, look.Hours = append(look.Iids, e.IID), append(look.Hours, e.Hour)
@@ -112,6 +117,9 @@ func (s *Store) addFile(ctx context.Context, name string, b egress.Batch) (fresh
 		if err := add(ctx, q, egress.JournalProxy, rows); err != nil {
 			return err
 		}
+		if len(readings.Iids) == 0 {
+			return nil
+		}
 		return q.RaiseAddonEgressMeters(ctx, readings)
 	})
 	return fresh, unknown, err
@@ -129,7 +137,7 @@ func iidsOf(b egress.Batch) []string {
 	return iids
 }
 
-// ofInstalls is what of a file is of the installations iids.
+// ofInstalls gives the rows and the readings of a file that are of the installations iids.
 func ofInstalls(b egress.Batch, iids []string) ([]entry, db.RaiseAddonEgressMetersParams) {
 	known := make(map[string]bool, len(iids))
 	for _, iid := range iids {
