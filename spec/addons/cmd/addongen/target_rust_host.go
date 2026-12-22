@@ -230,6 +230,7 @@ func writeRustHostLimits(b *bytes.Buffer, h addonspec.HostFile) error {
 		u32("How many times a build is started, each with an epoch of its own, before it has failed.", "START_ATTEMPTS", h.Start.Attempts),
 		{"Seconds between two health.json (§12.4).", "HEALTH_PERIOD_SECS", "u64", fmt.Sprint(h.Health.PeriodS)},
 		{"The minutes restarts are counted over.", "HEALTH_WINDOW_MINS", "u64", fmt.Sprint(h.Health.WindowMin)},
+		{"Minutes after which a health.json says nothing of the present.", "HEALTH_STALE_MINS", "u64", fmt.Sprint(h.Health.StaleMin)},
 		u32("Restarts in the window that make a crashloop: the host stops the container.", "CRASHLOOP_RESTARTS", h.Health.CrashloopRestarts),
 	})
 	return writeRustHostLists(b, k)

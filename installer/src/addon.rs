@@ -41,7 +41,7 @@ pub mod v3;
 mod validate;
 
 pub use archive::load;
-pub use firewall::{allow_command, door, parse_doors};
+pub use firewall::{Door, door, parse_doors};
 pub use queue::pending;
 pub use validate::port_ok;
 

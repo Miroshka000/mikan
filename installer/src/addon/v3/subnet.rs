@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use anyhow::{Context, Result};
 
+use super::Addresses;
 use crate::addon::r#gen::BRIDGE_SUBNET_BITS;
 
 /// A private IPv4 network of /24 to /28, the ones the panel takes too (MIKAN_ADDONS_SUBNET,
@@ -39,6 +40,11 @@ impl Subnet {
     /// How many addresses it has, with those no container gets.
     pub(super) fn size(self) -> u32 {
         1 << (32 - u32::from(self.bits))
+    }
+
+    /// All of its addresses.
+    pub fn addresses(self) -> Addresses {
+        Addresses { first: u32::from(self.address(0)), last: u32::from(self.address(self.size() - 1)) }
     }
 
     /// The address of a number below size.
@@ -89,6 +95,7 @@ mod tests {
         assert_eq!((given.len(), given[0], given[251]), (252, ip("172.30.0.2"), ip("172.30.0.253")));
         let small = Subnet::parse("192.168.7.240/28").unwrap();
         assert_eq!((small.gateway(), small.stub()), (ip("192.168.7.241"), ip("192.168.7.254")));
+        assert_eq!(small.addresses(), Addresses::parse("192.168.7.240-192.168.7.255").unwrap());
         let given: Vec<Ipv4Addr> = small.containers().map(|n| small.address(n)).collect();
         assert_eq!((given.len(), given[0], given[11]), (12, ip("192.168.7.242"), ip("192.168.7.253")));
     }

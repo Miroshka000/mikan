@@ -10,6 +10,7 @@
 //!
 //!   enabled         the switch
 //!   Net, Subnet     the bridge: its subnet, the gateway, the two ports on it, from the settings
+//!   bridge          the same in Docker: made once, and held to what mikan makes at every use
 //!   state           the installations this host keeps, with the other keys of v3 in state.json
 //!   alloc           the address, the user and the epoch of an installation
 //!   creds           its tokens, and the files it reads them from
@@ -19,13 +20,17 @@
 //!   engine          Docker, as far as the containers need it
 //!   nft             the nftables tables that isolate the bridge
 //!   stops           the installations held stopped: their marks, and the drops of the marks
+//!   health          what the host's own check of every minute found, for the panel and mikan doctor
+//!   support         what a server has to have for addons v3
 //!   trust           the signed documents
 //!
 //! What must not wait for the shared lock (crate::lock), an emergency stop first of all, goes by a
-//! narrow one, stops::LOCK. A build is started under the shared one, and the state is written before
-//! the container is: the panel must know the epoch and the credentials by the first handshake.
+//! narrow one, stops::LOCK. A build is started under the shared one, on the bridge that has just
+//! been held to what mikan makes, and the state is written before the container is: the panel must
+//! know the epoch and the credentials by the first handshake.
 //!
 //!   let net = Net::from_config(&config)?;
+//!   bridge::ensure(&net)?;
 //!   let mut host = state::load(Path::new(DIR), &net)?;
 //!   let place = alloc::assign(&mut host, iid)?;
 //!   let epoch = alloc::next_epoch(&mut host, iid);
@@ -37,13 +42,16 @@
 
 use crate::config::{ADDONS_V3, Config, Kind};
 
+mod addresses;
 pub mod alloc;
+pub mod bridge;
 pub mod compose;
 pub mod creds;
 pub mod engine;
 mod faults;
 #[cfg(test)]
-mod fixture;
+pub mod fixture;
+pub mod health;
 pub mod image;
 mod net;
 pub mod nft;
@@ -51,9 +59,11 @@ mod sound;
 pub mod state;
 pub mod stops;
 mod subnet;
+pub mod support;
 mod trust;
 pub mod want;
 
+pub use addresses::Addresses;
 pub use net::Net;
 pub use subnet::Subnet;
 

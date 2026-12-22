@@ -709,6 +709,9 @@ pub const HEALTH_PERIOD_SECS: u64 = 60;
 /// The minutes restarts are counted over.
 pub const HEALTH_WINDOW_MINS: u64 = 10;
 
+/// Minutes after which a health.json says nothing of the present.
+pub const HEALTH_STALE_MINS: u64 = 3;
+
 /// Restarts in the window that make a crashloop: the host stops the container.
 pub const CRASHLOOP_RESTARTS: u32 = 5;
 
