@@ -933,6 +933,7 @@
       "scope_not_offered": "Nothing to give: the addon has the permission already, or does not ask for it",
       "segment_required": "This permission needs a segment: give it in the addon's permissions and pick the subscriptions",
       "scope_exclusive": "The panel has one bot holder, and it is changed apart",
+      "scope_needs_another": "This permission does nothing without another one the addon does not have: the bot's notices, for example, go to its holder alone",
       "grant_suspended": "The addon's permissions are suspended: resume them or approve the addon again first",
       "addon_state": "The addon is in another state by now: reload the page",
       "update_waiting": "The approved update does not run yet and has permissions of its own. Change them once it runs; a permission can be taken away whole right now",

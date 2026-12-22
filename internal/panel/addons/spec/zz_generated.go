@@ -47,8 +47,11 @@ type Scope struct {
 	Danger         ScopeDanger
 	Limits         []ScopeLimit
 	// TierLimits narrow the scope for a tier: the anti-fraud hooks of community (§7.6).
-	TierLimits     map[Tier]TierLimit
-	Title, Consent Text
+	TierLimits map[Tier]TierLimit
+	// Requires are the scopes this one does nothing without (§4.3): the notices of the bot are its
+	// holder's alone. RequiresInPhase1 are those until phase 2 opens another way to use the scope.
+	Requires, RequiresInPhase1 []string
+	Title, Consent             Text
 }
 
 // TierLimit narrows a scope for one tier. Decisions are the only answers the host takes from
@@ -424,8 +427,9 @@ var Scopes = map[string]Scope{
 		Limits: []ScopeLimit{
 			{Name: "messages_per_day", Default: Amount{N: 1000, Set: true}, Max: Amount{N: 100000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
-		Title:      Text{Ru: "Публикация в выданные чаты", En: "Posting to granted chats"},
-		Consent:    Text{Ru: "Публиковать в чаты и каналы, которые вы выдадите аддону на его странице: до {messages_per_day} сообщений в сутки", En: "Post to chats and channels you grant to the add-on on its page: up to {messages_per_day} messages a day"}},
+		Requires:   nil, RequiresInPhase1: []string{"bot:holder"},
+		Title:   Text{Ru: "Публикация в выданные чаты", En: "Posting to granted chats"},
+		Consent: Text{Ru: "Публиковать в чаты и каналы, которые вы выдадите аддону на его странице: до {messages_per_day} сообщений в сутки", En: "Post to chats and channels you grant to the add-on on its page: up to {messages_per_day} messages a day"}},
 	"bot:holder": {Name: "bot:holder", Phase: "1", Resource: "account", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: true,
 		Objects: []Selector{SelectorBotContacts}, DefaultObjects: SelectorBotContacts, BaseFields: FieldPii, OptionalFields: nil,
 		Danger: ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: []string{"K5"}},
@@ -439,8 +443,9 @@ var Scopes = map[string]Scope{
 		Danger:     ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
 		Limits:     nil,
 		TierLimits: nil,
-		Title:      Text{Ru: "Уведомления бота", En: "Bot notices"},
-		Consent:    Text{Ru: "Видеть оплаты и сроки подписчиков, которые писали боту: сумма, тариф, Telegram ID", En: "See payments and expiry of subscribers who wrote to the bot: amount, tariff, Telegram ID"}},
+		Requires:   []string{"bot:holder"}, RequiresInPhase1: nil,
+		Title:   Text{Ru: "Уведомления бота", En: "Bot notices"},
+		Consent: Text{Ru: "Видеть оплаты и сроки подписчиков, которые писали боту: сумма, тариф, Telegram ID", En: "See payments and expiry of subscribers who wrote to the bot: amount, tariff, Telegram ID"}},
 	"bot:send": {Name: "bot:send", Phase: "2", Resource: "account", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorSubject, SelectorContacts}, DefaultObjects: SelectorSubject, BaseFields: FieldPublic, OptionalFields: nil,
 		Danger: ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},

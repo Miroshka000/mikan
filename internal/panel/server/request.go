@@ -54,11 +54,13 @@ func trustedProxy(peer netip.Addr) bool {
 
 // ClientIP is the address a request came from: the last X-Forwarded-For entry (the one the
 // proxy appended) when the panel sits behind a proxy (trustProxy, MIKAN_TRUST_PROXY) and
-// the connection comes from one it believes (trustedProxy), else the peer. The header of a
-// connection that came straight from the internet is not read: anyone could name any
-// address in it, to the rate limits, the log and the devices of a subscription alike. An
-// IPv4 address comes as IPv4 even when the socket is dual-stack (::ffff:a.b.c.d), so it
-// reads the same to rate limits, to the nodes and to a provider's address list.
+// the connection comes from one it believes (trustedProxy), else the peer. HAProxy appends
+// its entry as a line of its own, so h is to hold every line of the header: what stands
+// before the last entry may be the client's own word. The header of a connection that came
+// straight from the internet is not read: anyone could name any address in it, to the rate
+// limits, the log and the devices of a subscription alike. An IPv4 address comes as IPv4
+// even when the socket is dual-stack (::ffff:a.b.c.d), so it reads the same to rate limits,
+// to the nodes and to a provider's address list.
 func ClientIP(h http.Header, remoteAddr string, trustProxy bool) string {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
@@ -67,17 +69,23 @@ func ClientIP(h http.Header, remoteAddr string, trustProxy bool) string {
 	peer, perr := netip.ParseAddr(host)
 	// A peer with no address is a local socket: a proxy on this server.
 	if trustProxy && (perr != nil || trustedProxy(peer)) {
-		if xff := h.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			if ip, err := netip.ParseAddr(strings.TrimSpace(parts[len(parts)-1])); err == nil {
-				return ip.Unmap().String()
-			}
+		if ip, err := netip.ParseAddr(lastEntry(h.Values("X-Forwarded-For"))); err == nil {
+			return ip.Unmap().String()
 		}
 	}
 	if perr == nil {
 		return peer.Unmap().String()
 	}
 	return host
+}
+
+// lastEntry is the last entry of a header whose lines each list entries by commas, "" for none.
+func lastEntry(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	last := lines[len(lines)-1]
+	return strings.TrimSpace(last[strings.LastIndexByte(last, ',')+1:])
 }
 
 // Site is where a browser says a request comes from.

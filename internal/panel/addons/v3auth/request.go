@@ -41,6 +41,9 @@ var (
 	// ErrExclusive: the scope has one holder on the panel (bot:holder), which changes hands apart
 	// (Р37): given by a mere yes, it would have two.
 	ErrExclusive = errors.New("v3auth: the scope has one holder on the panel")
+	// ErrNeedsScope: the scope does nothing without another one, which the grant does not hold
+	// (spec.MissingScope), as bot:notices without bot:holder.
+	ErrNeedsScope = errors.New("v3auth: the scope needs another one the grant does not hold")
 )
 
 // AskedTooSoonError refuses a request for a scope the installation asked for less than

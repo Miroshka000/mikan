@@ -61,6 +61,9 @@ func checkSoundGrant(t *testing.T, name string, env CheckEnv, m *manifest.Manife
 		if p.Scope == "users.link:read" && env.Tier == TierLocal && !got.DevMode {
 			t.Errorf("%s holds %s beyond the developer mode", name, p.Scope)
 		}
+		if needed := MissingScope(p.Scope, func(scope string) bool { return asksScope(g, scope) }); needed != "" {
+			t.Errorf("%s holds %s without %s", name, p.Scope, needed)
+		}
 	}
 	for _, path := range g.Contributes {
 		if contributionPhase(path, env.Tier) > OpenPhase {

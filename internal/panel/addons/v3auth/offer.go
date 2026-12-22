@@ -36,7 +36,7 @@ type ScopeOffer struct {
 	// the author says of it in the manifest, both by language.
 	Text, Why manifest.Text
 	// Refused is why the admin cannot give it by a yes now, nil when he can: ErrDevModeOff for one
-	// that takes his developer mode, ErrSegmentWanted or ErrExclusive.
+	// that takes his developer mode, ErrSegmentWanted, ErrExclusive or ErrNeedsScope.
 	Refused error
 	// Change is the raise of the grant in force that gives the scope (v3store.Grants.Raise).
 	Change Change
@@ -117,6 +117,8 @@ func (o *ScopeOffers) Of(scope string) (ScopeOffer, error) {
 	switch {
 	case spec.Scopes[scope].Exclusive:
 		offer.Refused = ErrExclusive
+	case spec.MissingScope(scope, o.grant.holds) != "":
+		offer.Refused = ErrNeedsScope
 	case asked.Objects == spec.SelectorSegment:
 		offer.Refused = ErrSegmentWanted
 	case inMode && o.devUntil.IsZero():

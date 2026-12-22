@@ -44,6 +44,31 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
+// A proxy adds its entry to the client's line, as nginx does, or as a line of its own after the
+// client's, as HAProxy's option forwardfor does: the last entry of the last line is the proxy's,
+// and what stands before it may be the client's own word.
+func TestClientIPOfAHeaderInLines(t *testing.T) {
+	const client, forged = "198.51.100.7", "203.0.113.66"
+	for name, c := range map[string]struct {
+		lines []string
+		want  string
+	}{
+		"the client's line, then the proxy's":    {[]string{forged, client}, client},
+		"lists in both lines":                    {[]string{forged + ", 10.0.0.1", "203.0.113.67, " + client}, client},
+		"several lines of the client's":          {[]string{forged, "127.0.0.1", "", client}, client},
+		"a line of the client's that is no list": {[]string{"not-an-ip,,", client}, client},
+		"the proxy's line is no address":         {[]string{forged, "unknown"}, "127.0.0.1"},
+		"the proxy's line is empty":              {[]string{forged, ""}, "127.0.0.1"},
+	} {
+		if got := ClientIP(http.Header{"X-Forwarded-For": c.lines}, "127.0.0.1:1", true); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	if got := ClientIP(http.Header{"X-Forwarded-For": {forged, client}}, "192.0.2.9:1", true); got != "192.0.2.9" {
+		t.Errorf("straight from the internet: %q, want the peer", got)
+	}
+}
+
 // What an addon on the bridge writes in X-Forwarded-For is its own word (spec §10.5): the
 // client is the socket's address, however it is written and whatever MIKAN_TRUSTED_PROXIES
 // names. The other private networks are a proxy's as before, and on a server without the bridge

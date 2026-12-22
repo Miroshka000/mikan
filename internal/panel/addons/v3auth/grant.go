@@ -2,6 +2,8 @@ package v3auth
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -145,12 +147,32 @@ type SuspendedError struct {
 
 func (e *SuspendedError) Error() string { return "v3auth: the grant is suspended: " + string(e.Reason) }
 
-// Check refuses an approval of no slot or with an empty segment before anything is written.
+// Check refuses an approval of no slot, of a scope without the one it needs or with an empty
+// segment before anything is written.
 func (a Approval) Check() error {
 	if a.Slot != SlotCurrent && a.Slot != SlotNext {
 		return ErrSlot
 	}
+	if err := a.Grant.checkNeeds(); err != nil {
+		return err
+	}
 	return checkSegments(a.Grant.Segments)
+}
+
+// checkNeeds refuses a grant with a scope that does nothing without another one g does not hold
+// (spec.MissingScope): the admin gives the two together.
+func (g GrantRecord) checkNeeds() error {
+	for _, scope := range slices.Sorted(maps.Keys(g.Permissions)) {
+		if needed := spec.MissingScope(scope, g.holds); needed != "" {
+			return fmt.Errorf("%w: %s without %s", ErrNeedsScope, scope, needed)
+		}
+	}
+	return nil
+}
+
+func (g GrantRecord) holds(scope string) bool {
+	_, held := g.Permissions[scope]
+	return held
 }
 
 // checkSegments refuses an empty predicate, which the migration's check refuses as well: a

@@ -187,6 +187,8 @@ func (r *breakReport) scopes(released, current Ordered[Scope]) {
 		r.narrowed(where+" field classes", grantableClasses(old.Fields), grantableClasses(cur.Fields))
 		r.narrowed(where+" tiers", old.Tiers, cur.Tiers)
 		r.phaseRaised(where, old.Phase, cur.Phase)
+		r.deniedNow(where, "a grant without", old.Requires, cur.Requires)
+		r.deniedNow(where, "a grant of phase 1 without", old.RequiresInPhase1, cur.RequiresInPhase1)
 	}
 }
 
@@ -784,6 +786,12 @@ func breakingEdits() []contractEdit {
 		{"scope phase raised", func(t *testing.T, c *Contract) {
 			editItem(t, c.Scopes.Scopes, "users:read", func(s *Scope) { s.Phase = "2" })
 		}, "scope users:read: phase raised from 1 to 2"},
+		{"scope requires another", func(t *testing.T, c *Contract) {
+			editItem(t, c.Scopes.Scopes, "users:read", func(s *Scope) { s.Requires = []string{"accounts:read"} })
+		}, `scope users:read: a grant without "accounts:read" denied now`},
+		{"scope requires another in phase 1", func(t *testing.T, c *Contract) {
+			editItem(t, c.Scopes.Scopes, "users:read", func(s *Scope) { s.RequiresInPhase1 = []string{"accounts:read"} })
+		}, `scope users:read: a grant of phase 1 without "accounts:read" denied now`},
 		{"operation renamed", func(t *testing.T, c *Contract) {
 			editOperation(t, c, "get-user", func(op *Operation) { op.Op = "fetch-user" })
 		}, "operation get-user: removed or renamed"},
@@ -1136,6 +1144,10 @@ func harmlessEdits() []contractEdit {
 		{"scope added", func(t *testing.T, c *Contract) {
 			c.Scopes.Scopes.Keys = append(c.Scopes.Scopes.Keys, "reports:read")
 			c.Scopes.Scopes.Items["reports:read"] = Scope{Phase: "3"}
+		}, ""},
+		{"scope requires no other", func(t *testing.T, c *Contract) {
+			editItem(t, c.Scopes.Scopes, "bot:notices", func(s *Scope) { s.Requires = nil })
+			editItem(t, c.Scopes.Scopes, "bot:chats", func(s *Scope) { s.RequiresInPhase1 = nil })
 		}, ""},
 		{"operation added", func(t *testing.T, c *Contract) {
 			c.Operations[0].Operations = append(c.Operations[0].Operations, Operation{Op: "get-report", Scope: "reports:read"})

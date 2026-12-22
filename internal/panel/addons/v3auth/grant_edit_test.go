@@ -321,6 +321,10 @@ func TestEditOfWhatIsNotHisToGive(t *testing.T) {
 	if _, err := editTerms(t).Edit(scopeEdit("bot:holder", v3auth.ScopeEdit{}), nil); !errors.Is(err, v3auth.ErrExclusive) {
 		t.Errorf("the bot's holder: %v", err)
 	}
+	notices := offerManifest(t, false, editMore+`, {"scope": "bot:notices", "optional": true, "why": {"en": "Tell of payments"}}`)
+	if _, err := terms(t, editInstall(addonauth.TierCommunity, editGrant()), notices, time.Time{}).Edit(scopeEdit("bot:notices", v3auth.ScopeEdit{}), nil); !errors.Is(err, v3auth.ErrNeedsScope) {
+		t.Errorf("the notices of a bot it does not hold: %v", err)
+	}
 	until := time.Unix(1_900_000_000, 0)
 	inst := editInstall(addonauth.TierLocal, editGrant())
 	body := offerManifest(t, true, editMore+editLink)

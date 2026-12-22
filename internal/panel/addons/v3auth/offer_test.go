@@ -249,13 +249,18 @@ func TestOfferInDevMode(t *testing.T) {
 }
 
 // What a yes alone does not give: a scope over a segment, whose predicate the admin picks and an
-// empty one is never granted (Р7), and one with a single holder on the panel, which changes hands
-// apart (Р37). The admin reads what it is all the same.
+// empty one is never granted (Р7), one with a single holder on the panel, which changes hands
+// apart (Р37), and what that holder alone may do, without it. The admin reads what it is all the
+// same.
 func TestOfferThatTakesMoreThanAYes(t *testing.T) {
 	const more = `, {"scope": "traffic:read", "objects": "segment", "optional": true, "why": {"en": "Count"}},
-		{"scope": "bot:holder", "optional": true, "why": {"en": "Hold the bot"}}`
-	o := offers(t, offeredTo(addonauth.TierCommunity), offerManifest(t, false, more), time.Time{})
-	for scope, want := range map[string]error{"traffic:read": v3auth.ErrSegmentWanted, "bot:holder": v3auth.ErrExclusive} {
+		{"scope": "bot:holder", "optional": true, "why": {"en": "Hold the bot"}},
+		{"scope": "bot:notices", "optional": true, "why": {"en": "Tell of payments"}},
+		{"scope": "bot:chats", "optional": true, "why": {"en": "Post the news"}}`
+	inst := offeredTo(addonauth.TierCommunity)
+	o := offers(t, inst, offerManifest(t, false, more), time.Time{})
+	for scope, want := range map[string]error{"traffic:read": v3auth.ErrSegmentWanted, "bot:holder": v3auth.ErrExclusive,
+		"bot:notices": v3auth.ErrNeedsScope, "bot:chats": v3auth.ErrNeedsScope} {
 		got, err := o.Of(scope)
 		if err != nil || !errors.Is(got.Refused, want) || got.Text["ru"] == "" || got.Danger == 0 {
 			t.Errorf("%s: %+v, %v", scope, got, err)
@@ -263,5 +268,12 @@ func TestOfferThatTakesMoreThanAYes(t *testing.T) {
 	}
 	if got, err := o.Of("users:moderate"); err != nil || got.Refused != nil {
 		t.Errorf("a scope a yes gives: %v, %v", got.Refused, err)
+	}
+	inst.Grant.Permissions["bot:holder"] = addonauth.Permission{}
+	o = offers(t, inst, offerManifest(t, false, more), time.Time{})
+	for _, scope := range []string{"bot:notices", "bot:chats"} {
+		if got, err := o.Of(scope); err != nil || got.Refused != nil {
+			t.Errorf("%s of the holder: %v, %v", scope, got.Refused, err)
+		}
 	}
 }
