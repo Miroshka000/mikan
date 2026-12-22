@@ -13,29 +13,29 @@ import (
 )
 
 const getAddonRunningSettings = `-- name: GetAddonRunningSettings :one
-SELECT m.body, COALESCE(s.rev, 0)::BIGINT AS rev, COALESCE(s.values::TEXT, '{}')::TEXT AS saved_values,
+SELECT g.manifest_sha256, COALESCE(s.rev, 0)::BIGINT AS rev, COALESCE(s.values::TEXT, '{}')::TEXT AS saved_values,
   COALESCE(s.verified, 'unchecked')::TEXT AS verified
 FROM addon_grants_v3 g
-JOIN addon_manifests m ON m.sha256 = g.manifest_sha256
 LEFT JOIN addon_settings_v3 s ON s.iid = g.iid
 WHERE g.iid = $1 AND g.slot = 'current'
 `
 
 type GetAddonRunningSettingsRow struct {
-	Body        []byte
-	Rev         int64
-	SavedValues string
-	Verified    string
+	ManifestSha256 string
+	Rev            int64
+	SavedValues    string
+	Verified       string
 }
 
 // What the addon of iid reads of its settings: the values saved, of rev 0 when none are, and the
-// manifest of the build in force, whose form says which of them it has. No row for an installation
-// without a grant: it is removed, or nothing of it was approved.
+// manifest of the build in force, whose form says which of them it has. The manifest is named, not
+// read: the panel remembers what it made of it. No row for an installation without a grant: it is
+// removed, or nothing of it was approved.
 func (q *Queries) GetAddonRunningSettings(ctx context.Context, iid string) (GetAddonRunningSettingsRow, error) {
 	row := q.db.QueryRowContext(ctx, getAddonRunningSettings, iid)
 	var i GetAddonRunningSettingsRow
 	err := row.Scan(
-		&i.Body,
+		&i.ManifestSha256,
 		&i.Rev,
 		&i.SavedValues,
 		&i.Verified,

@@ -4,12 +4,12 @@ SELECT * FROM addon_settings_v3 WHERE iid = $1;
 
 -- name: GetAddonRunningSettings :one
 -- What the addon of iid reads of its settings: the values saved, of rev 0 when none are, and the
--- manifest of the build in force, whose form says which of them it has. No row for an installation
--- without a grant: it is removed, or nothing of it was approved.
-SELECT m.body, COALESCE(s.rev, 0)::BIGINT AS rev, COALESCE(s.values::TEXT, '{}')::TEXT AS saved_values,
+-- manifest of the build in force, whose form says which of them it has. The manifest is named, not
+-- read: the panel remembers what it made of it. No row for an installation without a grant: it is
+-- removed, or nothing of it was approved.
+SELECT g.manifest_sha256, COALESCE(s.rev, 0)::BIGINT AS rev, COALESCE(s.values::TEXT, '{}')::TEXT AS saved_values,
   COALESCE(s.verified, 'unchecked')::TEXT AS verified
 FROM addon_grants_v3 g
-JOIN addon_manifests m ON m.sha256 = g.manifest_sha256
 LEFT JOIN addon_settings_v3 s ON s.iid = g.iid
 WHERE g.iid = $1 AND g.slot = 'current';
 

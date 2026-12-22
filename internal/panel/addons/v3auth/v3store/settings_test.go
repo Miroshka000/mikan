@@ -147,16 +147,18 @@ func TestSettingsGoByTheBuildInForce(t *testing.T) {
 func TestRunningSettings(t *testing.T) {
 	w := newGrantWorld(t)
 	ctx, s := context.Background(), NewSettings(w.st.Q, w.clock)
-	want := v3auth.SavedSettings{Values: map[string]any{}, Verified: v3auth.VerifiedUnchecked}
-	if got, manifest, err := s.Running(ctx, worldIID); err != nil || !reflect.DeepEqual(got, want) || string(manifest) != string(manifestBody(worldRef, "1.4.0")) {
-		t.Fatalf("before the first save %+v, %s, %v", got, manifest, err)
+	want := RunningSettings{Values: "{}", Verified: v3auth.VerifiedUnchecked, ManifestSHA256: inForce()}
+	if got, err := s.Running(ctx, worldIID); err != nil || got != want {
+		t.Fatalf("before the first save %+v, %v", got, err)
 	}
-	values := map[string]any{"id": json.Number("9007199254740993")}
-	if _, err := w.saveSettings(SettingsSave{Values: values, Verified: v3auth.VerifiedUnchecked}); err != nil {
+	if body, err := s.Manifest(ctx, want.ManifestSHA256); err != nil || string(body) != string(manifestBody(worldRef, "1.4.0")) {
+		t.Fatalf("its manifest %s, %v", body, err)
+	}
+	if _, err := w.saveSettings(SettingsSave{Values: map[string]any{"id": json.Number("9007199254740993")}, Verified: v3auth.VerifiedForced}); err != nil {
 		t.Fatal(err)
 	}
-	want = v3auth.SavedSettings{Rev: 1, Values: values, Verified: v3auth.VerifiedUnchecked}
-	if got, _, err := s.Running(ctx, worldIID); err != nil || !reflect.DeepEqual(got, want) {
+	want = RunningSettings{Rev: 1, Values: `{"id": 9007199254740993}`, Verified: v3auth.VerifiedForced, ManifestSHA256: inForce()}
+	if got, err := s.Running(ctx, worldIID); err != nil || got != want {
 		t.Fatalf("saved %+v, %v", got, err)
 	}
 	addInstall(t, w.st, "legacy", 2)
@@ -164,7 +166,7 @@ func TestRunningSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, iid := range []string{worldIID, "legacy", "none"} {
-		if _, _, err := s.Running(ctx, iid); !errors.Is(err, v3auth.ErrNotFound) {
+		if _, err := s.Running(ctx, iid); !errors.Is(err, v3auth.ErrNotFound) {
 			t.Errorf("the addon %s: %v", iid, err)
 		}
 		if _, err := s.State(ctx, iid); !errors.Is(err, v3auth.ErrNotFound) {

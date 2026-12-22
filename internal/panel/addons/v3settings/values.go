@@ -137,27 +137,6 @@ func pathOf(pointer string) string {
 	return path
 }
 
-// fitting are the values form takes, field by field: of values saved under another version's form,
-// a field that is gone or bound otherwise since is left out.
-func fitting(form *manifest.Settings, values map[string]any) map[string]any {
-	kept := map[string]any{}
-	if form == nil {
-		return kept
-	}
-	for name, v := range values {
-		field := form.Properties[name]
-		if field == nil {
-			continue
-		}
-		// The form of this field alone: what is wrong with another is no problem of its value.
-		alone := &manifest.Settings{Properties: map[string]*manifest.Field{name: field}}
-		if len(alone.ValidateValues(map[string]any{name: v})) == 0 {
-			kept[name] = v
-		}
-	}
-	return kept
-}
-
 // wholeNumbers is values with each number that has no fraction written as an integer. JSON has one
 // kind of number, and the form takes 7.0 for a whole one, but an addon reads a field of type integer
 // into an integer of its language, which 7.0 is not.

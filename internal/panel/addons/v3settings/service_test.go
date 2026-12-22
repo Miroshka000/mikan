@@ -9,10 +9,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/store/storetest"
 )
 
 const (
@@ -234,6 +236,43 @@ func TestSettingsUnderAnotherForm(t *testing.T) {
 	if got, err := w.settings.Running(t.Context(), iid); err != nil || text(t, got.Values) != `{"fresh":"new","tags":[]}` {
 		t.Errorf("saved under the update's form: %+v, %v", got, err)
 	}
+}
+
+// What an addon reads is worked out once for a save and a build, however often it asks, and anew for
+// another of either: the manifest is read from the database only then.
+func TestRunningSettingsAreWorkedOutOnce(t *testing.T) {
+	w := newWorld(t, daysField)
+	manifests := 0
+	watched, err := storetest.WithFault(t.Context(), w.st, func(query string) error {
+		if strings.HasPrefix(query, "-- name: GetAddonGrantManifest ") {
+			manifests++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watched.Close()
+	s := New(watched, nil, nil, func() time.Time { return start })
+	reads := func(want string, worked int) {
+		t.Helper()
+		manifests = 0
+		for range 3 {
+			if got, err := s.Running(t.Context(), iid); err != nil || text(t, got.Values) != want {
+				t.Fatalf("the addon reads %+v, %v, want %s", got, err, want)
+			}
+		}
+		if manifests != worked {
+			t.Errorf("%s: the manifest was read %d times, want %d", want, manifests, worked)
+		}
+	}
+	reads(`{}`, 1)
+	w.mustSave(`{"days": 21}`)
+	reads(`{"days":21}`, 1)
+	w.slot(v3auth.SlotNext, "1.5.0", w.manifest("1.5.0", formOf(`"days": {"type": "integer", "maximum": 14, "title": {"en": "Days"}}`)), 8)
+	reads(`{"days":21}`, 0)
+	w.takeOver()
+	reads(`{}`, 1)
 }
 
 // Before the first save nobody reads a value: a default is the form's to show.

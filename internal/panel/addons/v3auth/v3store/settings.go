@@ -59,33 +59,48 @@ func (s *Settings) State(ctx context.Context, iid string) (FormState, error) {
 	}
 	inst.Grant, inst.Next = slots.current, slots.next
 	state := FormState{Install: inst}
-	if state.Manifest, err = s.q.GetAddonGrantManifest(ctx, slots.current.ManifestSHA256); err != nil {
-		return FormState{}, fmt.Errorf("v3store: the manifest of %q: %w", iid, err)
+	if state.Manifest, err = s.Manifest(ctx, slots.current.ManifestSHA256); err != nil {
+		return FormState{}, err
 	}
 	if slots.next != nil {
-		if state.NextManifest, err = s.q.GetAddonGrantManifest(ctx, slots.next.ManifestSHA256); err != nil {
-			return FormState{}, fmt.Errorf("v3store: the manifest of the update of %q: %w", iid, err)
+		if state.NextManifest, err = s.Manifest(ctx, slots.next.ManifestSHA256); err != nil {
+			return FormState{}, err
 		}
 	}
 	state.Saved, err = savedSettings(ctx, s.q, iid)
 	return state, err
 }
 
-// Running is what the addon of iid reads: the values saved, with the manifest of the build in force,
-// in one read. v3auth.ErrNotFound: iid is removed, or has no grant.
-func (s *Settings) Running(ctx context.Context, iid string) (v3auth.SavedSettings, []byte, error) {
+// RunningSettings are what the addon of an installation goes by: what is saved, of rev 0 and
+// unchecked before the first save, and the form that says what of it the addon has.
+type RunningSettings struct {
+	Rev      int64
+	Verified v3auth.Verified
+	// Values is the JSON of the values as the database has it, "{}" for none.
+	Values string
+	// ManifestSHA256 names the manifest of the build in force (Manifest).
+	ManifestSHA256 string
+}
+
+// Running reads what the addon of iid goes by. v3auth.ErrNotFound: iid is removed, or has no grant.
+func (s *Settings) Running(ctx context.Context, iid string) (RunningSettings, error) {
 	row, err := s.q.GetAddonRunningSettings(ctx, iid)
 	if errors.Is(err, sql.ErrNoRows) {
-		return v3auth.SavedSettings{}, nil, v3auth.ErrNotFound
+		return RunningSettings{}, v3auth.ErrNotFound
 	}
 	if err != nil {
-		return v3auth.SavedSettings{}, nil, fmt.Errorf("v3store: the settings %q runs by: %w", iid, err)
+		return RunningSettings{}, fmt.Errorf("v3store: the settings %q runs by: %w", iid, err)
 	}
-	saved := v3auth.SavedSettings{Rev: row.Rev, Verified: v3auth.Verified(row.Verified)}
-	if saved.Values, err = valuesOf([]byte(row.SavedValues)); err != nil {
-		return v3auth.SavedSettings{}, nil, fmt.Errorf("v3store: the settings %q runs by: %w", iid, err)
+	return RunningSettings{Rev: row.Rev, Verified: v3auth.Verified(row.Verified), Values: row.SavedValues, ManifestSHA256: row.ManifestSha256}, nil
+}
+
+// Manifest is the manifest a slot of a grant names by its hex sha256.
+func (s *Settings) Manifest(ctx context.Context, sha256 string) ([]byte, error) {
+	body, err := s.q.GetAddonGrantManifest(ctx, sha256)
+	if err != nil {
+		return nil, fmt.Errorf("v3store: the manifest %s: %w", sha256, err)
 	}
-	return saved, row.Body, nil
+	return body, nil
 }
 
 // SettingsSave is a save of the form of an installation, its values checked by its caller.
@@ -170,7 +185,7 @@ func savedSettings(ctx context.Context, q *db.Queries, iid string) (v3auth.Saved
 		return v3auth.SavedSettings{}, fmt.Errorf("v3store: the settings of %q: %w", iid, err)
 	}
 	saved := v3auth.SavedSettings{Rev: row.Rev, GrantRev: row.GrantRev, Verified: v3auth.Verified(row.Verified), SavedAt: time.Unix(row.UpdatedAt, 0)}
-	if saved.Values, err = valuesOf(row.Values); err != nil {
+	if saved.Values, err = FormValues(row.Values); err != nil {
 		return v3auth.SavedSettings{}, fmt.Errorf("v3store: the settings of %q: %w", iid, err)
 	}
 	if err := json.Unmarshal(row.Problems, &saved.Problems); err != nil {
@@ -179,9 +194,9 @@ func savedSettings(ctx context.Context, q *db.Queries, iid string) (v3auth.Saved
 	return saved, nil
 }
 
-// valuesOf reads the values of a form with their numbers as they are written: a float64 holds no id
+// FormValues reads the values of a form with their numbers as they are written: a float64 holds no id
 // past 2^53.
-func valuesOf(raw []byte) (map[string]any, error) {
+func FormValues(raw []byte) (map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var values map[string]any

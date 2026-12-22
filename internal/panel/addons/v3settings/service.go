@@ -8,6 +8,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
@@ -50,6 +51,10 @@ type Service struct {
 	settings *v3store.Settings
 	grants   *v3store.Grants
 	addon    Addon
+
+	// fits are what each addon reads of its settings, by iid (fit).
+	fitsMu sync.Mutex
+	fits   map[string]fitted
 }
 
 // New keeps the settings in st and raises the grants through grants. addon is nil while the panel
@@ -58,7 +63,7 @@ func New(st *store.Store, grants *v3store.Grants, addon Addon, now func() time.T
 	if addon == nil {
 		addon = nobody{}
 	}
-	return &Service{store: st, settings: v3store.NewSettings(st.Q, now), grants: grants, addon: addon}
+	return &Service{store: st, settings: v3store.NewSettings(st.Q, now), grants: grants, addon: addon, fits: map[string]fitted{}}
 }
 
 // ErrNoSettings: the manifest of the installation asks its admin for nothing, neither a form nor a
@@ -120,7 +125,7 @@ func (s *Service) Read(ctx context.Context, iid string) (View, error) {
 		return View{}, err
 	}
 	view := View{Saved: state.Saved}
-	view.Saved.Values = fitting(builds[0].manifest.Settings, state.Saved.Values)
+	view.Saved.Values = builds[0].manifest.Settings.Fitting(state.Saved.Values)
 	if view.Form, err = spec.FormOf(builds[0].manifest.Settings); err != nil {
 		return View{}, fmt.Errorf("v3settings: the form of %q: %w", iid, err)
 	}
@@ -133,17 +138,50 @@ func (s *Service) Read(ctx context.Context, iid string) (View, error) {
 }
 
 // Running is what the addon of iid works with: the values saved that the form of its build takes.
-// A manifest this panel no longer reads, as its rules are stricter than those of the panel that took
-// it, has no say in them: they are the values as they were saved.
+// v3auth.ErrNotFound: iid is removed, or has no grant.
 func (s *Service) Running(ctx context.Context, iid string) (v3auth.SavedSettings, error) {
-	saved, body, err := s.settings.Running(ctx, iid)
+	running, err := s.settings.Running(ctx, iid)
 	if err != nil {
 		return v3auth.SavedSettings{}, err
 	}
-	if m, err := manifest.Parse(body); err == nil {
-		saved.Values = fitting(m.Settings, saved.Values)
+	values, err := s.fit(ctx, iid, running)
+	return v3auth.SavedSettings{Rev: running.Rev, Verified: running.Verified, Values: values}, err
+}
+
+// fitted is what an addon reads of values under the form of a manifest.
+type fitted struct {
+	manifest string         // the hex sha256
+	saved    string         // the values as the database has them
+	values   map[string]any // those the form takes; read alone, as many answers may hold it at once
+}
+
+// fit is what the addon of iid reads of running. It is worked out once for a save and a build: to
+// read a manifest and match the patterns of its author takes tens of milliseconds at worst, and the
+// addon may ask twenty times a second.
+func (s *Service) fit(ctx context.Context, iid string, running v3store.RunningSettings) (map[string]any, error) {
+	s.fitsMu.Lock()
+	was, ok := s.fits[iid]
+	s.fitsMu.Unlock()
+	if ok && was.manifest == running.ManifestSHA256 && was.saved == running.Values {
+		return was.values, nil
 	}
-	return saved, nil
+	values, err := v3store.FormValues([]byte(running.Values))
+	if err != nil {
+		return nil, fmt.Errorf("v3settings: the values of %q: %w", iid, err)
+	}
+	body, err := s.settings.Manifest(ctx, running.ManifestSHA256)
+	if err != nil {
+		return nil, err
+	}
+	// A manifest this panel no longer reads, as its rules are stricter than those of the panel that
+	// took it, has no say in the values: the addon runs on with them as they were saved.
+	if m, err := manifest.Parse(body); err == nil {
+		values = m.Settings.Fitting(values)
+	}
+	s.fitsMu.Lock()
+	defer s.fitsMu.Unlock()
+	s.fits[iid] = fitted{manifest: running.ManifestSHA256, saved: running.Values, values: values}
+	return values, nil
 }
 
 // Proposal is a change of the settings as an admin sends it.

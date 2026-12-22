@@ -1,14 +1,11 @@
 package v3settings
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/panel/addons/credscan"
 	"mikan/internal/panel/addons/spec"
@@ -172,25 +169,5 @@ func TestPathOfAPointer(t *testing.T) {
 		if got := pathOf(pointer); got != want {
 			t.Errorf("%q: %q, want %q", pointer, got, want)
 		}
-	}
-}
-
-// What is wrong with one field empties no other, however many the form has.
-func TestFittingGoesFieldByField(t *testing.T) {
-	form := &manifest.Settings{Type: "object", Properties: map[string]*manifest.Field{}}
-	values := map[string]any{}
-	for i := range 60 {
-		name := fmt.Sprintf("f%d", i)
-		form.Properties[name] = &manifest.Field{Type: "integer"}
-		form.Properties["r"+name] = &manifest.Field{Type: "string"}
-		form.Required = append(form.Required, "r"+name)
-		values[name] = "not a number"
-	}
-	values["f59"], values["gone"] = json.Number("7"), "x"
-	if got := fitting(form, values); !reflect.DeepEqual(got, map[string]any{"f59": json.Number("7")}) {
-		t.Errorf("kept %v", got)
-	}
-	if got := fitting(nil, values); got == nil || len(got) != 0 {
-		t.Errorf("no form keeps %v", got)
 	}
 }
