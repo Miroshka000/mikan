@@ -177,6 +177,7 @@ func TestDevModeTurnedOffStopsTheAddon(t *testing.T) {
 	if off := decoded[addonDevModeOff](t, got); !slices.Equal(off.Suspended, []string{v3IID}) || len(off.NotStopped) != 0 {
 		t.Errorf("answer %s", got.body)
 	}
+	w.outside.wantStopped(t)
 	expect(t, "the addon after it", w.addon(http.MethodGet, "/api/v1/addon/kv", ""), http.StatusUnauthorized, "unauthorized")
 	handshake := call(w.via(v3Peer, true), http.MethodPost, sessionPath, sessionBody, "Authorization", v3auth.BootstrapScheme+v3Bootstrap(1))
 	if handshake.detail != "grant_suspended" || handshake.value != "dev_mode" {
@@ -196,7 +197,8 @@ func TestDevModeTurnedOffStopsTheAddon(t *testing.T) {
 }
 
 // Turning 2FA off ends the developer mode in the same transaction (§2.8): the mode does not
-// outlive what it takes to turn it on. A wrong code leaves both.
+// outlive what it takes to turn it on. A wrong code leaves both, and so does an end of the mode the
+// database refuses.
 func TestTOTPDisabledEndsTheDevMode(t *testing.T) {
 	w := newOwnerWorld(t)
 	w.devModeOn()
@@ -208,12 +210,25 @@ func TestTOTPDisabledEndsTheDevMode(t *testing.T) {
 	if w.meDevMode() == "" || w.count(`SELECT count(*) FROM addon_grants_v3 WHERE state = 'active'`) != 1 {
 		t.Fatal("a wrong code ended the mode")
 	}
-	w.clock.Add(60)
-	code, err := totp.GenerateCode(ownerSecret, w.now())
-	if err != nil {
-		t.Fatal(err)
+	code := func() string {
+		w.clock.Add(60) // a code is good once
+		code, err := totp.GenerateCode(ownerSecret, w.now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code
 	}
-	expect(t, "2FA off", disable(code), http.StatusNoContent, "")
+	w.exec(`CREATE FUNCTION refuse_mode_end() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$`)
+	w.exec(`CREATE TRIGGER refuse_mode_end BEFORE DELETE ON addon_dev_mode FOR EACH ROW EXECUTE FUNCTION refuse_mode_end()`)
+	if got := disable(code()); got.status != http.StatusInternalServerError {
+		t.Fatalf("with the mode's end refused: %d %s", got.status, got.body)
+	}
+	if w.meDevMode() == "" || w.count(`SELECT count(*) FROM admins WHERE totp_secret IS NOT NULL`) != 1 || len(w.outside.asked()) != 0 {
+		t.Fatal("2FA went without the mode")
+	}
+	w.exec(`DROP TRIGGER refuse_mode_end ON addon_dev_mode`)
+	expect(t, "2FA off", disable(code()), http.StatusNoContent, "")
+	w.outside.wantStopped(t)
 	if n := w.count(`SELECT count(*) FROM admins WHERE totp_secret IS NULL`); n != 1 {
 		t.Fatal("2FA is on")
 	}

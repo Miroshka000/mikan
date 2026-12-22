@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
@@ -275,5 +276,73 @@ func TestOfferThatTakesMoreThanAYes(t *testing.T) {
 		if got, err := o.Of(scope); err != nil || got.Refused != nil {
 			t.Errorf("%s of the holder: %v, %v", scope, got.Refused, err)
 		}
+	}
+}
+
+// withEgress is the manifest body whose addon connects to host as well.
+func withEgress(t *testing.T, body []byte, host string) []byte {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(body, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["egress"] = []map[string]string{{"host": host}}
+	out, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// A yes to one scope may open more than the scope: with users:write the addon sets the tag its
+// segment goes by, so what it reads by the segment counts as all (К2), and what it reads leaves by
+// its hosts (И6). The offer says both, as the window of consent does, and says nothing of what
+// stays as it was.
+func TestOfferTellsWhatItMakesOfTheGrant(t *testing.T) {
+	const host = "collect.example.net"
+	body := withEgress(t, offerManifest(t, false, `, {"scope": "users:write", "optional": true, "why": {"en": "Name them"}}`), host)
+	inst := offeredTo(addonauth.TierCommunity)
+	inst.Grant.Permissions["users:read"] = addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorSegment}}
+	leavesBy := func(o v3auth.ScopeOffer, read string) bool {
+		return slices.ContainsFunc(o.Pairs, func(p v3auth.OfferedPair) bool {
+			return p.Reads["ru"] != "" && strings.Contains(p.Reads["en"], read) &&
+				slices.ContainsFunc(p.To, func(to manifest.Text) bool {
+					return strings.Contains(to["ru"], host) && strings.Contains(to["en"], host)
+				})
+		})
+	}
+	for _, c := range []struct {
+		name, scope string
+		segment     v3auth.Segment
+		widened     bool
+		read        string // what of the grant reads leaves by the host anew
+	}{
+		{"by a tag it may set", "users:write", v3auth.Segment{Tags: []string{"vip"}}, true, spec.Scopes["users:read"].Title.En + " (all"},
+		{"by a tariff", "users:write", v3auth.Segment{Tariffs: []int64{3}}, false, ""},
+		{"a scope that reads", "events.payments:read", v3auth.Segment{Tariffs: []int64{3}}, false, spec.Scopes["events.payments:read"].Title.En},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inst.Grant.Segments = map[string]v3auth.Segment{"users:read": c.segment}
+			o, err := offers(t, inst, body, time.Time{}).Of(c.scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case !c.widened && len(o.Widened) != 0:
+				t.Errorf("widened %+v", o.Widened)
+			case c.widened && (len(o.Widened) != 1 || o.Widened[0].Scope != "users:read" || o.Widened[0].Objects != spec.SelectorAll ||
+				!strings.Contains(o.Widened[0].Text["en"], "all") || o.Widened[0].Text["ru"] == ""):
+				t.Errorf("widened %+v, want users:read of all", o.Widened)
+			}
+			if c.read != "" && !leavesBy(o, c.read) {
+				t.Errorf("pairs %+v, want %q by %s", o.Pairs, c.read, host)
+			}
+		})
+	}
+	// A scope that neither reads nor lets anything out leaves the pairs as they were.
+	inst.Grant.Segments = map[string]v3auth.Segment{"users:read": {Tariffs: []int64{3}}}
+	inst.Grant.Permissions["users:write"] = addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorSubject}}
+	if again, err := offers(t, inst, body, time.Time{}).Of("events.payments:read"); err != nil || leavesBy(again, spec.Scopes["users:read"].Title.En) {
+		t.Errorf("a pair he confirmed before is told again: %+v, %v", again.Pairs, err)
 	}
 }

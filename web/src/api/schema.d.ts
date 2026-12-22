@@ -5868,6 +5868,10 @@ export interface components {
             from: string;
             to: string;
         };
+        AddonOfferPair: {
+            reads: components["schemas"]["AddonWords"];
+            to: components["schemas"]["AddonWords"][];
+        };
         AddonOption: {
             label: {
                 [key: string]: string;
@@ -6089,8 +6093,15 @@ export interface components {
         AddonScopeOffer: {
             /** @enum {string} */
             danger: "low" | "sens" | "crit";
+            /**
+             * Format: date-time
+             * @description До этого времени проработает весь грант, а не только это право: с ним грант кончается вместе с режимом разработчика
+             */
+            dev_until?: string;
             /** @description Чьи объекты открывает право (селектор); нет — у области объектов нет */
             objects?: string;
+            /** @description Что аддон сможет читать и куда отправить: пары, которых без этого права нет */
+            pairs: components["schemas"]["AddonOfferPair"][];
             /** @description Право критичное: ответ «дать» идёт с паролем и кодом 2FA, если она включена */
             requires_reauth: boolean;
             /** @description Что право даёт аддону, как в окне согласия */
@@ -6098,6 +6109,8 @@ export interface components {
             title: components["schemas"]["AddonWords"];
             /** @description Зачем право аддону, из манифеста: слова автора */
             why: components["schemas"]["AddonWords"];
+            /** @description Права, которые у аддона уже есть и которые это право расширит: аддон, который сам меняет теги, читает по тегам всех */
+            widens: components["schemas"]["AddonWidenedScope"][];
         };
         AddonScopeView: {
             /** @description Как право считается на деле: сегмент по полю, которое аддон меняет сам, — это all */
@@ -6396,6 +6409,16 @@ export interface components {
             version: string;
             /** @description Адрес для уведомлений в кабинете провайдера */
             webhook_url: string;
+        };
+        AddonWidenedScope: {
+            /** @enum {string} */
+            danger: "low" | "sens" | "crit";
+            /** @description Чьи объекты право откроет теперь; нет — у области объектов нет */
+            objects?: string;
+            scope: string;
+            /** @description Что право даст аддону теперь */
+            text: components["schemas"]["AddonWords"];
+            title: components["schemas"]["AddonWords"];
         };
         AddonWords: {
             en?: string;

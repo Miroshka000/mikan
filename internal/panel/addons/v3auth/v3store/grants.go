@@ -172,9 +172,10 @@ func (s *Grants) putSlot(ctx context.Context, q *db.Queries, a v3auth.Approval, 
 // it (v3auth.Narrowed), from the next request on (§4.9). The caller decided that c narrows by
 // the rules of addons/spec from the grant of c.BaseRev; a grant that changed since is refused
 // (v3auth.ErrStale), and so is what gives more than the grant holds (a scope, an event type, a
-// longer window, developer mode longer) or an empty segment.
+// longer window, developer mode longer) or an empty segment. A slot approved in the developer mode
+// that holds nothing of it any more no longer ends with it (leaveDevMode).
 func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth.Change) (int64, error) {
-	slots, err := lockChange(ctx, q, iid, c.BaseRev)
+	inst, slots, err := lockChange(ctx, q, iid, c.BaseRev)
 	if err != nil {
 		return 0, err
 	}
@@ -183,6 +184,11 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 		return 0, err
 	}
 	now, rev := s.now(), slots.nextRev()
+	for _, g := range []*v3auth.GrantRecord{&current, next} {
+		if err := leaveDevMode(ctx, q, inst, g, now); err != nil {
+			return 0, err
+		}
+	}
 	if err := setScopes(ctx, q, iid, current, rev, sql.NullInt64{}, sql.NullInt64{}); err != nil {
 		return 0, err
 	}
@@ -192,7 +198,30 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 		}
 	}
 	details := map[string]any{"rev": rev, "denied_optional": current.DeniedOptional, "next": next != nil}
+	if current.DevUntil.IsZero() && !slots.current.DevUntil.IsZero() {
+		details["left_dev_mode"] = true
+	}
 	return rev, writeAudit(ctx, q, now, c.By, "addon.grant_narrowed", iid, withTold(details, c.Told))
+}
+
+// leaveDevMode takes the end of the developer mode off g, a slot of inst just narrowed or nil, once it
+// holds nothing of the mode by its own manifest (v3auth.GrantRecord.OutlivesDevMode).
+func leaveDevMode(ctx context.Context, q *db.Queries, inst v3auth.Install, g *v3auth.GrantRecord, now time.Time) error {
+	if g == nil || g.DevUntil.IsZero() {
+		return nil
+	}
+	body, err := q.GetAddonGrantManifest(ctx, g.ManifestSHA256)
+	if err != nil {
+		return fmt.Errorf("v3store: the manifest of the %s grant of %q: %w", g.Slot, inst.IID, err)
+	}
+	outlives, err := g.OutlivesDevMode(inst, body, now)
+	if err != nil {
+		return err
+	}
+	if outlives {
+		g.DevUntil = time.Time{}
+	}
+	return nil
 }
 
 // Raise makes the grant of the build that runs c, a wider one the admin approved within what
@@ -204,7 +233,7 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 // admin's mode, which goes by the owner, it would be missed. One whose mode ended is a
 // SuspendedError (v3auth.GrantRecord.DevEnded): a new approval alone brings it back.
 func (s *Grants) Raise(ctx context.Context, q *db.Queries, iid string, c v3auth.Change) (int64, error) {
-	slots, err := lockChange(ctx, q, iid, c.BaseRev)
+	_, slots, err := lockChange(ctx, q, iid, c.BaseRev)
 	if err != nil {
 		return 0, err
 	}
@@ -398,15 +427,15 @@ func lockGranted(ctx context.Context, q *db.Queries, iid string) (v3auth.Install
 // grant of baseRev. Every write of the scopes of current takes a new rev, the handshake that
 // makes next current too, so another rev is another grant: the change is refused rather than
 // laid over it, where a narrowing of the build before could widen the update's grant.
-func lockChange(ctx context.Context, q *db.Queries, iid string, baseRev int64) (grantSlots, error) {
-	_, slots, err := lockGranted(ctx, q, iid)
+func lockChange(ctx context.Context, q *db.Queries, iid string, baseRev int64) (v3auth.Install, grantSlots, error) {
+	inst, slots, err := lockGranted(ctx, q, iid)
 	switch {
 	case err != nil:
-		return grantSlots{}, err
+		return v3auth.Install{}, grantSlots{}, err
 	case slots.current.Rev != baseRev:
-		return grantSlots{}, v3auth.ErrStale
+		return v3auth.Install{}, grantSlots{}, v3auth.ErrStale
 	}
-	return slots, nil
+	return inst, slots, nil
 }
 
 // slotParams is the row of the slot an approval writes.
