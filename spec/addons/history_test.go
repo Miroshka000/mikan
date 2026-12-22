@@ -200,7 +200,8 @@ func grantableClasses(f FieldsSpec) []string {
 // addon_api.yaml share one index: an addon-only operation moves to operations/ once the
 // panel routes it, and the move alone breaks nobody.
 type operationRule struct {
-	endpoint, scope, never, object, idempotency, interaction, rate string
+	endpoint, scope, never, object, lists, idempotency, interaction, rate string
+	bodyScopes                                                            map[string]string
 }
 
 func operationRules(c *Contract) map[string]operationRule {
@@ -208,13 +209,13 @@ func operationRules(c *Contract) map[string]operationRule {
 	for _, op := range c.AllOperations() {
 		rules[op.Op] = operationRule{
 			endpoint: op.Method + " " + op.Path, scope: op.Scope, never: op.Never,
-			object: objectKey(op.Object), idempotency: op.Idempotency,
+			object: objectKey(op.Object), lists: op.Lists, idempotency: op.Idempotency, bodyScopes: op.BodyScopes,
 		}
 	}
 	for _, area := range c.AddonAPI.Areas {
 		for _, op := range area.Operations {
 			rules[op.Op] = operationRule{
-				endpoint: op.Method + " " + op.Path, scope: op.Scope,
+				endpoint: op.Method + " " + op.Path, scope: op.Scope, lists: op.Lists,
 				idempotency: op.Idempotency, interaction: op.Interaction, rate: op.Rate,
 			}
 		}
@@ -241,6 +242,10 @@ func (r *breakReport) operations(released, current map[string]operationRule) {
 		r.changed(where, "scope", old.scope, cur.scope)
 		r.changed(where, "never", old.never, cur.never)
 		r.changed(where, "object", old.object, cur.object)
+		r.changed(where, "lists", old.lists, cur.lists)
+		for _, field := range slices.Sorted(maps.Keys(old.bodyScopes)) {
+			r.changed(where, "scope of "+field, old.bodyScopes[field], cur.bodyScopes[field])
+		}
 		r.tightened(where, "idempotency", old.idempotency, cur.idempotency)
 		r.tightened(where, "interaction", old.interaction, cur.interaction)
 		// A call that starts counting in mutations eats what the addon may change.
@@ -800,6 +805,14 @@ func breakingEdits() []contractEdit {
 		{"operation object changed", func(t *testing.T, c *Contract) {
 			editOperation(t, c, "get-user", func(op *Operation) { op.Object.Name = "tg_id" })
 		}, `operation get-user: object changed from "path id (user)" to "path tg_id (user)"`},
+		{"operation list closed below all", func(t *testing.T, c *Contract) {
+			editOperation(t, c, "list-users", func(op *Operation) { op.Lists = ListsAll })
+		}, `operation list-users: lists changed from "users" to "all"`},
+		{"operation body field scope changed", func(t *testing.T, c *Contract) {
+			editOperation(t, c, "update-user", func(op *Operation) {
+				op.BodyScopes = map[string]string{"custom_fields": "users.fields:write", "disabled": "org:write", "group_id": "org:write"}
+			})
+		}, `operation update-user: scope of disabled changed from "users:moderate" to "org:write"`},
 		{"idempotency required", func(t *testing.T, c *Contract) {
 			editOperation(t, c, "get-user", func(op *Operation) { op.Idempotency = "required" })
 		}, `operation get-user: idempotency became "required" (was "")`},

@@ -278,6 +278,59 @@ description: "Каждая операция /api/v1 панели для аддо
 {"enabled": true, "limit": 1, "days": 7, "left": 0, "next_at": "2026-12-20T10:00:00Z"}
 ```
 
+## Подписки, пометки и баланс
+
+Чтение подписок пачкой, свои пометки аддона на подписках и начисление на баланс. Взаимодействие этим операциям не нужно: подписки и аккаунты открывает селектор права.
+
+| Метод и путь | Область | Mikan-Interaction | Ключ | Считается | Что делает |
+|---|---|---|---|---|---|
+| `POST /api/v1/users/batch-get` | `users:read` | — | — | `rps` | подписки по id, до 100 за раз: items — те же карточки, что в GET /api/v1/users, по порядку id. Подписки вне селектора права и те, которых нет, в ответ не попадают; кого из них нет, а кто закрыт, ответ не говорит. Больше 100 id — 422 |
+| `GET /api/v1/users/{id}/annotations` | `users:annotate` | — | — | `rps` | свои пометки аддона на подписке. Пометок других аддонов в ответе нет; своих нет — пустой объект |
+| `PUT /api/v1/users/{id}/annotations` | `users:annotate` | — | да | `rps`, `mutations` | заменить весь набор своих пометок: ключ, которого нет в теле, удаляется. До 20 ключей из a-z, 0-9 и _ длиной до 32 знаков, значение — строка до 256 байт, иначе 422. В сегменте ключ tier — это x.&lt;ns&gt;.tier |
+| `POST /api/v1/balances/{account}/credits` | `balance:credit` | — | да | `rps`, `mutations` | начислить деньги на баланс. account — ручка acc_ этой установки: чужая ручка, tg_id и число — 404 с кодом object_denied. Сумма больше нуля и в валюте баланса, иначе 422; она тратит бюджет credit_minor_per_day. Баланс выключен — 409. Нового остатка в ответе нет: его чтение — отдельное право. Подписчик видит в истории имя аддона, reason — только админ в журнале |
+
+### `POST /api/v1/users/batch-get`
+
+Тело запроса:
+
+```json
+{"ids": [1042, 1043]}
+```
+
+Ответ 200:
+
+```json
+{"items": [{"id": 1042, "name": "Телефон", "tags": ["vip"], "state": "active", "tariff_id": 3, "folder_id": null, "expires_at": "2027-01-16T19:40:07Z", "traffic_limit": 107374182400, "used_down": 12079595520, "used_up": 805306368}]}
+```
+
+### `GET /api/v1/users/{id}/annotations`
+
+Ответ 200:
+
+```json
+{"annotations": {"tier": "gold", "ref_code": "a7f3"}}
+```
+
+### `PUT /api/v1/users/{id}/annotations`
+
+Тело запроса:
+
+```json
+{"annotations": {"tier": "gold", "ref_code": "a7f3"}}
+```
+
+Ответ: 204 без тела.
+
+### `POST /api/v1/balances/{account}/credits`
+
+Тело запроса:
+
+```json
+{"amount": {"minor": 5000, "currency": "RUB", "exp": 2}, "reason": "Бонус за отзыв"}
+```
+
+Ответ: 204 без тела.
+
 ## Бот сервиса и держатель
 
 Настройки бота, выданные чаты и ссылка подписки. Сами сообщения держатель шлёт через прокси Bot API.
@@ -587,8 +640,8 @@ description: "Каждая операция /api/v1 панели для аддо
 
 Колонки таблиц:
 
-- **Область** — что нужно в манифесте; [справочник областей](/mikan/addons-v3/reference/scopes/).
-- **Объект** — откуда панель берёт объект операции. Его она сверяет с охватом права: чужая подписка вне охвата даёт 404, как несуществующая.
+- **Область** — что нужно в манифесте; [справочник областей](/mikan/addons-v3/reference/scopes/). Поле тела с пометкой «поле» открывает своя область вместо общей.
+- **Объект** — откуда панель берёт объект операции. Его она сверяет с охватом права: чужая подписка вне охвата даёт 404, как несуществующая. Из списка остаются только объекты в охвате; при `subject` и `event` списки закрыты, а операция «только при `all`» закрыта при любом другом охвате: 403 `object_denied`.
 - **Поля** — класс полей сверх базового, без которого эти поля в ответе не придут или запрос не пройдёт.
 - **Бюджет** — поля запроса, которые панель сверяет с бюджетом области, например с границами цены.
 - **Ключ** — обязателен заголовок `Idempotency-Key`; без него 428 `idempotency_required`.
@@ -653,7 +706,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `install-external-addon` | `POST /api/v1/marketplace/external` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `install-marketplace` | `POST /api/v1/marketplace/{id}/install` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `remove-marketplace` | `POST /api/v1/marketplace/{id}/remove` | никогда: аддоны, бот и вебхуки | — | — | — | — |
-| `list-payments` | `GET /api/v1/payments` | `billing.payments:read` | — | `pii` | — | — |
+| `list-payments` | `GET /api/v1/payments` | `billing.payments:read` | список: только открытые платежи | `pii` | — | — |
 | `get-payment-settings` | `GET /api/v1/payments/settings` | никогда: деньги | — | — | — | — |
 | `update-payment-settings` | `PATCH /api/v1/payments/settings` | никогда: деньги | — | — | — | — |
 | `refund-payment` | `POST /api/v1/payments/{id}/refund` | никогда: деньги | — | — | — | — |
@@ -669,7 +722,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `telegram-infrastructure-disconnect` | `DELETE /api/v1/telegram/infrastructure/connect` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `telegram-infrastructure-connect` | `POST /api/v1/telegram/infrastructure/connect` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `telegram-preview` | `POST /api/v1/telegram/preview` | `service:read` | — | — | — | — |
-| `list-topups` | `GET /api/v1/topups` | `billing.topups:read` | — | `pii` | — | — |
+| `list-topups` | `GET /api/v1/topups` | `billing.topups:read` | список: только открытые пополнения | `pii` | — | — |
 | `decide-topup` | `POST /api/v1/topups/{id}/decide` | никогда: деньги | — | — | — | — |
 | `get-topup-photo` | `GET /api/v1/topups/{id}/photo` | никогда: деньги | — | — | — | — |
 | `unlink-telegram` | `DELETE /api/v1/users/{id}/telegram` | никогда: аддоны, бот и вебхуки | — | — | — | — |
@@ -686,7 +739,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 | Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
 |---|---|---|---|---|---|---|
-| `list-campaigns` | `GET /api/v1/campaigns` | `campaigns:read` | — | — | — | — |
+| `list-campaigns` | `GET /api/v1/campaigns` | `campaigns:read` | список: только открытые кампании | — | — | — |
 | `create-campaign` | `POST /api/v1/campaigns` | `campaigns:write` | — | — | — | да |
 | `delete-campaign` | `DELETE /api/v1/campaigns/{id}` | `campaigns:write` | `id` из пути: кампания | — | — | да |
 | `update-campaign` | `PATCH /api/v1/campaigns/{id}` | `campaigns:write` | `id` из пути: кампания | — | — | да |
@@ -694,10 +747,10 @@ description: "Каждая операция /api/v1 панели для аддо
 | `create-package` | `POST /api/v1/packages` | `catalog:write` | — | — | `price_rub`, `price_stars` | да |
 | `archive-package` | `DELETE /api/v1/packages/{id}` | `catalog:write` | `id` из пути: пакет | — | — | да |
 | `update-package` | `PUT /api/v1/packages/{id}` | `catalog:write` | `id` из пути: пакет | — | `price_rub`, `price_stars` | да |
-| `list-promocodes` | `GET /api/v1/promocodes` | `promo:read` | — | — | — | — |
+| `list-promocodes` | `GET /api/v1/promocodes` | `promo:read` | список: только открытые промокоды | — | — | — |
 | `create-promocode` | `POST /api/v1/promocodes` | `promo:write` | — | — | `value`, `max_uses` | да |
-| `list-promocode-redemptions` | `GET /api/v1/promocodes/redemptions` | `promo:read` | — | `pii` | — | — |
-| `promocode-stats` | `GET /api/v1/promocodes/stats` | `promo:read` | — | — | — | — |
+| `list-promocode-redemptions` | `GET /api/v1/promocodes/redemptions` | `promo:read` | список: только открытые промокоды | `pii` | — | — |
+| `promocode-stats` | `GET /api/v1/promocodes/stats` | `promo:read` | список: только открытые промокоды | — | — | — |
 | `delete-promocode` | `DELETE /api/v1/promocodes/{id}` | `promo:write` | `id` из пути: промокод | — | — | да |
 | `update-promocode` | `PUT /api/v1/promocodes/{id}` | `promo:write` | `id` из пути: промокод | — | `value`, `max_uses` | да |
 | `enable-promocode` | `POST /api/v1/promocodes/{id}/enabled` | `promo:write` | `id` из пути: промокод | — | — | да |
@@ -735,7 +788,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `update-sub-template` | `PATCH /api/v1/sub-templates/{id}` | `traffic-control:write` | — | — | — | да |
 | `list-tariffs` | `GET /api/v1/tariffs` | `catalog:read` | — | — | — | — |
 | `create-tariff` | `POST /api/v1/tariffs` | `catalog:write` | — | — | `price_rub`, `price_stars`, `terms`, `extra_devices` | да |
-| `order-tariffs` | `PUT /api/v1/tariffs/order` | `catalog:write` | — | — | — | да |
+| `order-tariffs` | `PUT /api/v1/tariffs/order` | `catalog:write` | всё сразу: только при `all` | — | — | да |
 | `archive-tariff` | `DELETE /api/v1/tariffs/{id}` | `catalog:write` | `id` из пути: тариф | — | — | да |
 | `update-tariff` | `PUT /api/v1/tariffs/{id}` | `catalog:write` | `id` из пути: тариф | — | `price_rub`, `price_stars`, `terms`, `extra_devices` | да |
 | `apply-tariff` | `POST /api/v1/tariffs/{id}/apply` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
@@ -839,9 +892,9 @@ description: "Каждая операция /api/v1 панели для аддо
 | `renew-node-certificate` | `POST /api/v1/nodes/{id}/certificate/renew` | никогда: ключи и сертификаты нод и панели | — | — | — | — |
 | `check-node` | `POST /api/v1/nodes/{id}/check` | `nodes.check:run` | `id` из пути: нода | — | — | да |
 | `check-node-russia` | `POST /api/v1/nodes/{id}/check-russia` | `nodes.check:run` | `id` из пути: нода | — | — | да |
-| `node-clients` | `GET /api/v1/nodes/{id}/clients` | `traffic.detail:read` | `id` из пути: нода | `pii` | — | — |
+| `node-clients` | `GET /api/v1/nodes/{id}/clients` | `traffic.detail:read` | список: только открытые подписки | `pii` | — | — |
 | `seed-node-defaults` | `POST /api/v1/nodes/{id}/defaults` | никогда: ключи и сертификаты нод и панели | — | — | — | — |
-| `node-device-reports` | `GET /api/v1/nodes/{id}/device-reports` | `traffic.detail:read` | `id` из пути: нода | — | — | — |
+| `node-device-reports` | `GET /api/v1/nodes/{id}/device-reports` | `traffic.detail:read` | всё сразу: только при `all` | — | — | — |
 | `doctor-node` | `POST /api/v1/nodes/{id}/doctor` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `check-node-geo` | `POST /api/v1/nodes/{id}/geo` | `nodes.check:run` | `id` из пути: нода | — | — | да |
 | `rekey-node` | `POST /api/v1/nodes/{id}/key` | никогда: ключи и сертификаты нод и панели | — | — | — | — |
@@ -849,7 +902,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `restart-node` | `POST /api/v1/nodes/{id}/restart` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `run-node-speedtest` | `POST /api/v1/nodes/{id}/speedtest` | `nodes.check:run` | `id` из пути: нода | — | — | да |
 | `list-node-speedtests` | `GET /api/v1/nodes/{id}/speedtests` | `nodes:read` | `id` из пути: нода | — | — | — |
-| `node-traffic` | `GET /api/v1/nodes/{id}/traffic` | `traffic:read` | `id` из пути: нода | — | — | — |
+| `node-traffic` | `GET /api/v1/nodes/{id}/traffic` | `traffic:read` | всё сразу: только при `all` | — | — | — |
 | `update-node-version` | `POST /api/v1/nodes/{id}/update` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `delete-node-warp` | `DELETE /api/v1/nodes/{id}/warp` | никогда: ключи и сертификаты нод и панели | — | — | — | — |
 | `get-node-warp` | `GET /api/v1/nodes/{id}/warp` | никогда: ключи и сертификаты нод и панели | — | — | — | — |
@@ -861,7 +914,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `stats-traffic` | `GET /api/v1/stats/traffic` | `stats:read` | — | — | — | — |
 | `get-torrent` | `GET /api/v1/torrent` | `traffic-control:write` | — | `pii` | — | — |
 | `update-torrent` | `PATCH /api/v1/torrent` | `traffic-control:write` | — | — | — | да |
-| `list-torrent-hits` | `GET /api/v1/torrent/hits` | `traffic.detail:read` | — | `pii` | — | — |
+| `list-torrent-hits` | `GET /api/v1/torrent/hits` | `traffic.detail:read` | список: только открытые подписки | `pii` | — | — |
 
 ## Настройки и система
 
@@ -955,12 +1008,12 @@ description: "Каждая операция /api/v1 панели для аддо
 | `order-custom-fields` | `PUT /api/v1/custom-fields/order` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `delete-custom-field` | `DELETE /api/v1/custom-fields/{id}` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `update-custom-field` | `PATCH /api/v1/custom-fields/{id}` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
-| `list-folders` | `GET /api/v1/folders` | `users:read` | — | — | — | — |
+| `list-folders` | `GET /api/v1/folders` | `users:read` | список: только открытые подписки | — | — | — |
 | `create-folder` | `POST /api/v1/folders` | `org:write` | — | — | — | да |
 | `order-folders` | `PUT /api/v1/folders/order` | `org:write` | — | — | — | да |
 | `delete-folder` | `DELETE /api/v1/folders/{id}` | `org:write` | — | — | — | да |
 | `update-folder` | `PATCH /api/v1/folders/{id}` | `org:write` | — | — | — | да |
-| `list-groups` | `GET /api/v1/groups` | `users:read` | — | — | — | — |
+| `list-groups` | `GET /api/v1/groups` | `users:read` | список: только открытые подписки | — | — | — |
 | `create-group` | `POST /api/v1/groups` | `org:write` | — | — | — | да |
 | `order-groups` | `PUT /api/v1/groups/order` | `org:write` | — | — | — | да |
 | `delete-group` | `DELETE /api/v1/groups/{id}` | `org:write` | — | — | — | да |
@@ -978,14 +1031,14 @@ description: "Каждая операция /api/v1 панели для аддо
 | `create-user-template` | `POST /api/v1/user-templates` | `org:write` | — | — | — | да |
 | `delete-user-template` | `DELETE /api/v1/user-templates/{id}` | `org:write` | — | — | — | да |
 | `update-user-template` | `PUT /api/v1/user-templates/{id}` | `org:write` | — | — | — | да |
-| `list-users` | `GET /api/v1/users` | `users:read` | — | `pii`, `credential` | — | — |
-| `create-user` | `POST /api/v1/users` | `users:create` | — | `pii`, `credential` | — | да |
+| `list-users` | `GET /api/v1/users` | `users:read` | список: только открытые подписки | `pii`, `credential` | — | — |
+| `create-user` | `POST /api/v1/users` | `users:create`; поле `custom_fields` — `users.fields:write` | — | `pii`, `credential` | — | да |
 | `create-users-batch` | `POST /api/v1/users/batch` | `users:create` | — | `credential` | `count` | да |
 | `bulk-users` | `POST /api/v1/users/bulk` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `bulk-users-preview` | `POST /api/v1/users/bulk/preview` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `delete-user` | `DELETE /api/v1/users/{id}` | `users:delete` | `id` из пути: подписка | — | — | да |
 | `get-user` | `GET /api/v1/users/{id}` | `users:read` | `id` из пути: подписка | `pii`, `credential` | — | — |
-| `update-user` | `PATCH /api/v1/users/{id}` | `users:write` | `id` из пути: подписка | `pii`, `credential` | — | да |
+| `update-user` | `PATCH /api/v1/users/{id}` | `users:write`; поле `custom_fields` — `users.fields:write`; поле `disabled` — `users:moderate`; поле `group_id` — `org:write` | `id` из пути: подписка | `pii`, `credential` | — | да |
 | `user-app-reports` | `GET /api/v1/users/{id}/app-reports` | `traffic.detail:read` | `id` из пути: подписка | `pii` | — | — |
 | `revoke-user-boost` | `DELETE /api/v1/users/{id}/boost` | `users:moderate` | `id` из пути: подписка | `pii`, `credential` | — | да |
 | `grant-user-boost` | `POST /api/v1/users/{id}/boost` | `users:grant` | `id` из пути: подписка | `pii`, `credential` | `volume_bytes` | да |

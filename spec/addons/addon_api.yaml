@@ -1,6 +1,6 @@
 # Операции /api/v1, которые появляются в v3 только для аддонов: аккаунт собеседника, держатель
-# бота, сессия, очередь, KV, алерты, запросы наружу и секреты (§4.7, §5.2, §8.2, §8.3, §8.5, §8.8,
-# §8.9, §9.2, §9.3, §12.3, §16.9.3).
+# бота, чтение подписок пачкой, пометки и начисление на баланс, сессия, очередь, KV, алерты, запросы
+# наружу и секреты (§4.7, §5.2, §8.2, §8.3, §8.5, §8.8, §8.9, §9.2, §9.3, §12.3, §16.9.3).
 # reissue и unbind подписчика живут под /accounts/{account}/users/{id}: путь POST /users/{id}/reissue
 # занят админской операцией reissue-user (users:moderate), а у операции одна область (§6.2).
 # incr и пакет KV — на /kv-incr и /kv-batch: ключ может содержать «/», и /kv/{key}/incr был бы неоднозначен.
@@ -12,6 +12,10 @@ format: 1
 # Fields of an operation:
 #   op           unique id, never one of operations/*.yaml
 #   scope        the scope it needs; empty — any installation with a live token
+#   lists        what a call that names no object reaches, by the kinds of operations/*.yaml (contract.go,
+#                ListKinds): required under a scope with selectors, unless the interaction fixes the account
+#   budget       the body fields the panel spends budgets by, as in operations/*.yaml: such a call is
+#                closed until its handler reckons them
 #   interaction  required — Mikan-Interaction of the account in the path (§4.7)
 #   idempotency  required — Idempotency-Key (§6.7)
 #   item         optional — the call takes the header Mikan-Item, the id of the configure item it is
@@ -19,7 +23,7 @@ format: 1
 #   rate         protocol — a call of the protocol itself: it counts in rps, never in mutations,
 #                so polls and answers do not eat the budget of the addon's own changes (§6.5);
 #                read — a call that is no change of the panel's though it is no GET: a request out,
-#                a check of a signature, the state of the bot's own screen. It counts in rps alone
+#                a check of a signature, a read by a list of ids, the state of the bot's own screen. It counts in rps alone
 #                too and takes no Idempotency-Key: a PUT of the same body is the same call
 #   ru           what it does, for the reference page
 #   request      example body
@@ -329,6 +333,62 @@ areas:
           откроется следующий, null — можно сейчас
         response: {enabled: true, limit: 1, days: 7, left: 0, next_at: "2026-12-20T10:00:00Z"}
 
+  - name: users
+    title: {ru: "Подписки, пометки и баланс", en: "Subscriptions, annotations and balance"}
+    intro:
+      ru: >-
+        Чтение подписок пачкой, свои пометки аддона на подписках и начисление на баланс. Взаимодействие
+        этим операциям не нужно: подписки и аккаунты открывает селектор права.
+    operations:
+      - op: batch-get-users
+        method: POST
+        path: /api/v1/users/batch-get
+        scope: users:read
+        lists: users
+        rate: read
+        ru: >-
+          подписки по id, до 100 за раз: items — те же карточки, что в GET /api/v1/users, по порядку id.
+          Подписки вне селектора права и те, которых нет, в ответ не попадают; кого из них нет, а кто
+          закрыт, ответ не говорит. Больше 100 id — 422
+        request: {ids: [1042, 1043]}
+        response:
+          items:
+            - {id: 1042, name: "Телефон", tags: [vip], state: active, tariff_id: 3, folder_id: null, expires_at: "2027-01-16T19:40:07Z", traffic_limit: 107374182400, used_down: 12079595520, used_up: 805306368}
+      - op: get-user-annotations
+        method: GET
+        path: "/api/v1/users/{id}/annotations"
+        scope: users:annotate
+        object: {from: path, name: id, resource: user}
+        ru: >-
+          свои пометки аддона на подписке. Пометок других аддонов в ответе нет; своих нет — пустой объект
+        response: {annotations: {tier: gold, ref_code: a7f3}}
+      - op: put-user-annotations
+        method: PUT
+        path: "/api/v1/users/{id}/annotations"
+        scope: users:annotate
+        object: {from: path, name: id, resource: user}
+        idempotency: required
+        ru: >-
+          заменить весь набор своих пометок: ключ, которого нет в теле, удаляется. До 20 ключей из
+          a-z, 0-9 и _ длиной до 32 знаков, значение — строка до 256 байт, иначе 422. В сегменте ключ
+          tier — это x.<ns>.tier
+        request: {annotations: {tier: gold, ref_code: a7f3}}
+        status: 204
+      - op: credit-account-balance
+        method: POST
+        path: "/api/v1/balances/{account}/credits"
+        scope: balance:credit
+        object: {from: path, name: account, resource: account}
+        budget: [amount]
+        idempotency: required
+        ru: >-
+          начислить деньги на баланс. account — ручка acc_ этой установки: чужая ручка, tg_id и число —
+          404 с кодом object_denied. Сумма больше нуля и в валюте баланса, иначе 422; она тратит бюджет
+          credit_minor_per_day. Баланс выключен — 409. Нового остатка в ответе нет: его чтение — отдельное
+          право. Подписчик видит в истории имя аддона, reason — только админ в журнале
+        request: {amount: {minor: 5000, currency: RUB, exp: 2}, reason: "Бонус за отзыв"}
+        status: 204
+
   - name: bot
     title: {ru: "Бот сервиса и держатель", en: "The service bot and its holder"}
     intro:
@@ -340,6 +400,7 @@ areas:
         method: GET
         path: /api/v1/bot/config
         scope: bot:holder
+        lists: none
         ru: >-
           настройки бота со страницы «Telegram», без токенов. menu — кнопки по порядку: action — sub,
           devices, connect, renew, support, app, url (адрес в url) или page (текст в page), row — в одном
@@ -375,6 +436,7 @@ areas:
         method: GET
         path: /api/v1/bot/chats
         scope: bot:chats
+        lists: none
         ru: "чаты и каналы, которые админ выдал установке"
         response:
           items:
@@ -383,6 +445,7 @@ areas:
         method: POST
         path: /api/v1/bot/subscription-link
         scope: bot:holder
+        lists: none
         idempotency: required
         ru: >-
           панель сама отправляет владельцу сообщение со ссылкой подписки; аддон ссылку не видит. Не чаще

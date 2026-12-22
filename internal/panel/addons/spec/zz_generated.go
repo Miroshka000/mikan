@@ -1020,6 +1020,9 @@ var Errors = map[string]ErrorCode{
 	"host_unknown": {Code: "host_unknown", Status: 409, Value: "", Values: nil,
 		Text: Text{Ru: "Хост ещё не доложил, что запустил", En: "The host has not reported what it runs"},
 		Hint: Text{Ru: "Панель ещё не знает, какую сборку аддона запустил хост: так бывает первые секунды после её перезапуска. Повторите после Retry-After; если не помогает, проверьте сервер командой mikan doctor", En: "The panel does not know yet which build of the addon the host runs, as in the first seconds after its restart. Retry after Retry-After; if that does not help, check the server with mikan doctor"}},
+	"idempotency_answer_lost": {Code: "idempotency_answer_lost", Status: 409, Value: "", Values: nil,
+		Text: Text{Ru: "Действие выполнено, ответ не сохранён", En: "The action is done, its answer is not kept"},
+		Hint: Text{Ru: "Запрос с этим ключом уже выполнен, второй раз панель его не выполнит. Ответ был слишком большим или потерялся при сбое: прочитайте итог обычным запросом. Новый ключ повторит действие", En: "The request with this key is done, and the panel will not run it again. Its answer was too large or was lost in a failure: read the outcome with a usual request. A new key would repeat the action"}},
 	"idempotency_in_progress": {Code: "idempotency_in_progress", Status: 409, Value: "", Values: nil,
 		Text: Text{Ru: "Запрос с этим ключом ещё выполняется", En: "A request with this key is still running"},
 		Hint: Text{Ru: "Повторите позже с тем же ключом: получите сохранённый ответ", En: "Retry later with the same key to get the stored answer"}},
@@ -1058,7 +1061,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Аренды нет, она чужая или уже истекла: элемент ушёл по дедлайну или вернулся в очередь. Ответ не дошёл; возьмите элемент следующим опросом", En: "The lease does not exist, belongs to another installation or has expired: the item ran out of its deadline or went back to the queue. The answer was not taken; get the item with the next poll"}},
 	"link_host_denied": {Code: "link_host_denied", Status: 403, Value: "host", Values: nil,
 		Text: Text{Ru: "Ссылка на неразрешённый хост", En: "Link to a host not allowed"},
-		Hint: Text{Ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}", En: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder"}},
+		Hint: Text{Ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога от аддона ссылок не бывает: поле — в errors[0].location", En: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog written by an add-on carry no links: the field is in errors[0].location"}},
 	"manifest_invalid": {Code: "manifest_invalid", Status: 422, Value: "pointer", Values: nil,
 		Text: Text{Ru: "Манифест не прошёл проверку", En: "The manifest failed the check"},
 		Hint: Text{Ru: "Манифест нарушает схему или правило панели в {pointer}; пустое значение — весь файл: до 64 КиБ, UTF-8 без BOM, без повторов ключей и текста после JSON. Исправьте манифест и опубликуйте новую версию", En: "The manifest breaks the schema or a panel rule at {pointer}; an empty value means the whole file: at most 64 KiB, UTF-8 without BOM, no repeated keys and no text after the JSON. Fix the manifest and publish a new version"}},
@@ -1076,7 +1079,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Пространство {ns} зарезервировано: getmikan — только каталог, local — только неподписанные установки админа, mikan, core, legacy и x — никому. Возьмите своё", En: "The namespace {ns} is reserved: getmikan is the catalog's, local is for the admin's unsigned installs, mikan, core, legacy and x are nobody's. Take your own"}},
 	"object_denied": {Code: "object_denied", Status: 403, Value: "", Values: nil,
 		Text: Text{Ru: "Объект или список вне доступа гранта", En: "Object or list out of the grant's reach"},
-		Hint: Text{Ru: "404: объекта нет или он вне селекторов гранта. 403: списку нужен селектор all, или операция не принимает селектор гранта (own у get-balance)", En: "404: no such object, or it is outside the grant's selectors. 403: a list needs the all selector, or the operation does not take the grant's selector (own for get-balance)"}},
+		Hint: Text{Ru: "404: объекта нет или он вне селекторов гранта. 403: списки не открываются по subject и event, общим счётчикам и порядку каталога нужен all, или операция не принимает селектор гранта (own у get-balance)", En: "404: no such object, or it is outside the grant's selectors. 403: subject and event open no lists, totals and the catalog order need all, or the operation does not take the grant's selector (own for get-balance)"}},
 	"panel_outdated": {Code: "panel_outdated", Status: 409, Value: "feature", Values: nil,
 		Text: Text{Ru: "Панель не умеет нужного", En: "The panel lacks a required feature"},
 		Hint: Text{Ru: "Нужна возможность панели {feature} или версия addon-api новее: обновите mikan", En: "The panel feature {feature} or a newer addon-api is required: update mikan"}},
@@ -2363,6 +2366,7 @@ var ProtocolOps = map[string]bool{
 // ReadOps are the calls that change nothing in the panel though most of them are POST, such as
 // net/fetch: they count in rps and never in mutations, and need no Idempotency-Key (§9.3).
 var ReadOps = map[string]bool{
+	"batch-get-users":     true,
 	"fetch-addon-net":     true,
 	"get-addon-secret":    true,
 	"hmac-addon-secret":   true,
