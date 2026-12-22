@@ -10,12 +10,12 @@ import (
 	"mikan/internal/panel/settings"
 )
 
-// The addons' domain (addons v3, spec §8.6, §8.7): the name the addons' admin pages are to be
-// served from, apart from the panel's own names, so that an addon's code never runs on the
-// admin panel's origin. It has a certificate of its own (acme.AddonsDomain); while it has none
-// trusted, the pages stay on the panel's own address. Until the panel serves the pages there,
-// its requests get the plain 404 (app.subDomainRouter). It is saved as the panel keeps names
-// (settings.FormerName): lower-case, without the final dot.
+// The addons' domain (addons v3, spec §8.6, §8.7): the name the addons' admin pages are served
+// from, apart from the panel's own names, so that an addon's code never runs on the admin
+// panel's origin; it has nothing else (app.subDomainRouter). It has a certificate of its own
+// (acme.AddonsDomain): while browsers trust none at it, the pages stay on the panel's own
+// address (app.addonsOrigins). It is saved as the panel keeps names (settings.FormerName):
+// lower-case, without the final dot.
 
 // mayGiveAddonsDomain refuses an addons' domain to a panel that does not run the addons of
 // protocol v3 (Deps.AddonsV3): until they are released, nothing of theirs is set up there.
