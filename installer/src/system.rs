@@ -5,8 +5,12 @@ use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use anyhow::Context;
 
 use crate::config::Kind;
+use crate::docker;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
@@ -61,6 +65,16 @@ pub fn succeeds(cmd: &str, args: &[&str]) -> bool {
 pub fn output(cmd: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(cmd).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Runs a command, its program first, for up to limit and gives what it wrote to stdout; when it
+/// fails the error names it and says why, as run_quiet's does.
+pub fn ask(command: &[&str], limit: Duration) -> anyhow::Result<String> {
+    let [program, args @ ..] = command else { anyhow::bail!("no command to run") };
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    let out = docker::check(docker::output_within(cmd, limit)?).with_context(|| command.join(" "))?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 pub fn is_root() -> bool {

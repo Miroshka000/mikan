@@ -27,8 +27,9 @@
 use crate::config::{ADDONS_V3, Config, Kind};
 
 pub mod alloc;
+pub mod bridge;
 #[cfg(test)]
-mod fixture;
+pub mod fixture;
 mod net;
 mod sound;
 pub mod state;

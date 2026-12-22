@@ -4,7 +4,7 @@
 
 use std::fmt;
 use std::net::Ipv4Addr;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 use anyhow::{Context, Result};
 
@@ -41,6 +41,12 @@ impl Subnet {
     /// How many addresses it has, with those no container gets.
     fn size(self) -> u32 {
         1 << (32 - u32::from(self.bits))
+    }
+
+    /// All of them, as numbers of IPv4.
+    pub(super) fn addresses(self) -> RangeInclusive<u32> {
+        let first = u32::from(self.network);
+        first..=first + (self.size() - 1)
     }
 
     /// The address of a number below size.
@@ -91,6 +97,7 @@ mod tests {
         assert_eq!((given.len(), given[0], given[251]), (252, ip("172.30.0.2"), ip("172.30.0.253")));
         let small = Subnet::parse("192.168.7.240/28").unwrap();
         assert_eq!((small.gateway(), small.stub()), (ip("192.168.7.241"), ip("192.168.7.254")));
+        assert_eq!(small.addresses(), u32::from(ip("192.168.7.240"))..=u32::from(ip("192.168.7.255")));
         let given: Vec<Ipv4Addr> = small.containers().map(|n| small.address(n)).collect();
         assert_eq!((given.len(), given[0], given[11]), (12, ip("192.168.7.242"), ip("192.168.7.253")));
     }
