@@ -916,6 +916,7 @@
       "setting_too_long": "The text is too long",
       "setting_too_few": "Too few values in the list",
       "setting_too_many": "Too many values in the list",
+      "setting_too_much": "The texts in the form are too long: the addon asks to match them with its patterns, and together they are past the limit. Shorten the longest",
       "setting_pattern": "The value does not fit the format of this field",
       "setting_email": "This is not an email address",
       "setting_url": "Enter the whole address, such as https://example.com",
