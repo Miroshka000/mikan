@@ -31,7 +31,7 @@ UPDATE addon_runtime r SET migrate_code = $1,
   migrate_failures = LEAST(r.migrate_failures + $2::INT, $3::INT)
 FROM addon_installs i
 WHERE r.iid = $4 AND r.migrate_from = $5 AND i.iid = r.iid AND i.version = $6
-  AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = r.iid AND n.slot = 'next')
+  AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = r.iid AND n.slot = 'next' AND n.state = 'active')
 RETURNING r.migrate_failures
 `
 
@@ -85,7 +85,7 @@ FROM (
     (CASE WHEN g.rev > r.grant_rev_seen THEN g.rev ELSE 0 END)::BIGINT AS grant_rev,
     r.settings_rev_due AS settings_rev,
     (CASE WHEN r.migrate_from <> i.version AND r.migrate_failures < $1::INT
-        AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = i.iid AND n.slot = 'next')
+        AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = i.iid AND n.slot = 'next' AND n.state = 'active')
       THEN r.migrate_from ELSE '' END)::TEXT AS migrate_from
   FROM addon_runtime r
   JOIN addon_installs i ON i.iid = r.iid
@@ -114,8 +114,9 @@ type ListAddonControlDueRow struct {
 // settings_rev, that of its settings when they were saved since it was told of them, and
 // migrate_from, the version its data are of when the build that runs has to move them; 0 and an
 // empty version for nothing. A build an approved update is about to replace moves no data: the
-// host may stop it half way, and the update moves them from the same version. approved_at is when
-// the build that runs was approved, which tells one move of the data from another.
+// host may stop it half way, and the update moves them from the same version; an update suspended
+// before it took over replaces nothing. approved_at is when the build that runs was approved,
+// which tells one move of the data from another.
 func (q *Queries) ListAddonControlDue(ctx context.Context, arg ListAddonControlDueParams) ([]ListAddonControlDueRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAddonControlDue, arg.FailuresMax, pq.Array(arg.Iids))
 	if err != nil {

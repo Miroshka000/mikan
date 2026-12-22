@@ -357,6 +357,23 @@ func TestUpdateTakesOverAnUnfinishedMigration(t *testing.T) {
 	wantMove(t, s, "1.6.0", "1.7.0")
 }
 
+// An update the trust scanner stopped before it took over replaces nothing: the build that runs
+// goes on moving the data, and its failures count.
+func TestSuspendedUpdateHoldsUpNoMigration(t *testing.T) {
+	w := newGrantWorld(t)
+	s := NewRuntimes(w.st.Q)
+	approveUpdate(t, w, s, "1.5.0")
+	takeOver(t, w, "1.5.0", 2)
+	approveUpdate(t, w, s, "1.6.0")
+	wantMove(t, s, "", "")
+	w.judge(verdictOn(v3auth.SuspendRevoked, "1.6.0"))
+	wantMove(t, s, "1.4.0", "1.5.0")
+	failure := v3auth.MigrationFailure{IID: worldIID, From: "1.4.0", To: "1.5.0", Code: "db_locked"}
+	if n, err := s.MigrationFailed(context.Background(), failure); err != nil || n != 1 {
+		t.Fatalf("a failure of the build that goes on running: %d, %v", n, err)
+	}
+}
+
 // A rollback to the very version the data are of has nothing to move, and so has the build that
 // goes on running when the host did not start its update.
 func TestNoMigrationToTheVersionOfTheData(t *testing.T) {
