@@ -14,6 +14,8 @@ import { Button, Field, Pill, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { same } from "../../lib/draft";
 import { ago } from "../../lib/format";
+import { SecretsFields } from "./addon-secrets-v3";
+import { declaredSecrets, secretsToSend, withSecret, type EnteredSecrets } from "./addon-secrets-v3-model";
 import { SettingsFields } from "./addon-settings-v3-fields";
 import {
   draftOfSettings,
@@ -27,6 +29,7 @@ import {
   problemText,
   readForm,
   refusalOf,
+  secretPath,
   titleOf,
   withDraft,
   type AddonSettings,
@@ -62,13 +65,14 @@ function SettingsForm({ iid, view }: { iid: string; view: AddonSettings }) {
   const readOnly = useSupportMode() !== undefined;
   const form = useSettingsForm(iid, view);
   const { of, draft, errors, saving } = form;
-  const hasFields = fieldsOf(of).length > 0;
+  const secrets = Object.keys(view.secrets);
+  const hasFields = fieldsOf(of).length > 0 || secrets.length > 0;
   const box = useFocusOnWrong(form.refusedTimes);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     form.submit();
   };
-  const part = { id, errors, disabled: readOnly || saving, change: form.change };
+  const part = { id, errors, disabled: readOnly || saving };
   return (
     <>
       <SavedState iid={iid} view={view} dirty={form.dirty} readOnly={readOnly} />
@@ -81,8 +85,9 @@ function SettingsForm({ iid, view }: { iid: string; view: AddonSettings }) {
         </div>
       ) : null}
       <form ref={box} onSubmit={submit} noValidate>
-        <Refusals list={looseOf(of, draft, errors)} />
-        <SettingsFields form={part} of={of} draft={draft} />
+        <Refusals list={looseOf(of, secrets, draft, errors)} />
+        <SettingsFields form={{ ...part, change: form.change }} of={of} draft={draft} />
+        <SecretsFields form={{ ...part, view, entered: form.entered, change: form.changeSecret }} />
         {hasFields ? null : <p className="muted">{t("addonSettings.noFields")}</p>}
         {form.refused ? (
           <div className="banner warn mb-4" role="alert">
@@ -174,7 +179,7 @@ function useSettingsForm(iid: string, view: AddonSettings) {
     const { values, errors } = readForm(filled.of, filled.draft);
     if (Object.keys(errors).length > 0) return refusal.wrong(errors);
     filled.setErrors({});
-    const body = { values, rev: filled.base.rev, approve_hosts: [...new Set(hosts.map((h) => h.host))], force, password: reauth?.password || undefined, totp: reauth?.totp || undefined };
+    const body = { values, rev: filled.base.rev, secrets: secretsToSend(filled.entered), approve_hosts: [...new Set(hosts.map((h) => h.host))], force, password: reauth?.password || undefined, totp: reauth?.totp || undefined };
     save.mutate(body, {
       onSuccess: (saved) => {
         refusal.clear();
@@ -182,6 +187,7 @@ function useSettingsForm(iid: string, view: AddonSettings) {
         toast.ok(t(`addonSettings.saved.${saved.verified}`));
       },
       onError: (e) => refusal.note(e, { hosts, force }),
+      onSettled: save.reset, // forgets the body it sent, the secrets and the password in it
     });
   };
   /** Saves over the addon's problems. The password that approved new hosts on the way is not kept: they are asked about again. */
@@ -206,6 +212,10 @@ function useSettingsForm(iid: string, view: AddonSettings) {
       refusal.setRefused(null);
       filled.change(way, value);
     },
+    changeSecret: (name: string, value: string | null) => {
+      refusal.setRefused(null);
+      filled.changeSecret(name, value);
+    },
     loadAnew: () => {
       refusal.clear();
       filled.load(view);
@@ -221,19 +231,23 @@ function useSettingsForm(iid: string, view: AddonSettings) {
 function useFilledForm(view: AddonSettings) {
   const [base, setBase] = useState(view);
   const [draft, setDraft] = useState<DraftFields>(() => draftOfSettings(view));
+  /** Only until they are saved: a load drops them. */
+  const [entered, setEntered] = useState<EnteredSecrets>({});
   const [errors, setErrors] = useState<FormErrors>({});
   const load = (next: AddonSettings) => {
     setBase(next);
     setDraft(draftOfSettings(next));
+    setEntered({});
     setErrors({});
   };
-  const dirty = !same(draft, draftOfSettings(base));
-  const isOther = view.rev !== base.rev || !same(view.form, base.form);
+  const dirty = !same(draft, draftOfSettings(base)) || Object.keys(entered).length > 0;
+  const isOther = view.rev !== base.rev || !same(view.form, base.form) || !same(declaredSecrets(view), declaredSecrets(base));
   if (isOther && !dirty) load(view); // while rendering, as useDraft does
   return {
     base,
     of: formOf(base) ?? NO_FIELDS,
     draft,
+    entered,
     errors,
     setErrors,
     dirty,
@@ -242,6 +256,10 @@ function useFilledForm(view: AddonSettings) {
     change: (way: Way, value: Draft) => {
       setDraft((cur) => withDraft(cur, way, value) as DraftFields);
       setErrors((cur) => errorsAfter(cur, pathOf(way)));
+    },
+    changeSecret: (name: string, value: string | null) => {
+      setEntered((cur) => withSecret(cur, name, value));
+      setErrors((cur) => errorsAfter(cur, secretPath(name)));
     },
   };
 }

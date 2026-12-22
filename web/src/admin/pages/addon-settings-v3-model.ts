@@ -161,6 +161,9 @@ type ProblemCode = "required" | "type" | "too_small" | "too_big" | "too_short" |
 /** What is wrong with values, by their paths, in words. */
 export type FormErrors = Record<string, string>;
 
+/** Where the error of a secret stands among those of the form: a path no field of the form has. */
+export const secretPath = (name: string): string => `secret:${name}`;
+
 /** The error at a path. */
 export const errorOf = (errors: Readonly<FormErrors>, path: string): string | undefined => own(errors, path);
 
@@ -272,9 +275,9 @@ export function errorsAfter(errors: Readonly<FormErrors>, path: string): FormErr
   return Object.fromEntries(Object.entries(errors).filter(([at]) => at !== "" && !under(at, path) && !under(path, at)));
 }
 
-/** The errors no control of the form shows: of the form as a whole, or of a field it has not. */
-export function looseOf(of: SettingFields, draft: DraftFields, errors: Readonly<FormErrors>): string[] {
-  const shown = new Set<string>();
+/** The errors no control of the form shows: of the form as a whole, or of a field or a secret (their names) it has not. */
+export function looseOf(of: SettingFields, secrets: readonly string[], draft: DraftFields, errors: Readonly<FormErrors>): string[] {
+  const shown = new Set<string>(secrets.map(secretPath));
   const visit = (f: SettingField, at: Draft, way: Way) => {
     shown.add(pathOf(way));
     const kind = kindOf(f);
@@ -300,6 +303,13 @@ export type Refusal = {
 };
 
 const VALUES = "values";
+const SECRETS = "secrets";
+
+/** The place in the form of a field of the save's body, undefined for one that is neither a value nor a secret. */
+function placeOf(field: string): string | undefined {
+  if (under(field, VALUES)) return field.slice(VALUES.length).replace(/^\./, "");
+  return under(field, SECRETS) ? secretPath(field.slice(SECRETS.length + 1)) : undefined;
+}
 
 export function refusalOf(e: unknown): Refusal {
   const refusal: Refusal = { errors: {}, hosts: [], byAddon: false, reauth: {}, changed: false };
@@ -307,8 +317,8 @@ export function refusalOf(e: unknown): Refusal {
   refusal.changed = e.detail === "settings_changed";
   for (const { field, code, value, text } of e.refusals) {
     if (field === "password" || field === "totp") refusal.reauth[field] = text;
-    if (!under(field, VALUES)) continue;
-    const path = field.slice(VALUES.length).replace(/^\./, "");
+    const path = placeOf(field);
+    if (path === undefined) continue;
     if (code === "host_not_approved" && typeof value === "string") refusal.hosts.push({ field: path, host: value });
     if (code === "addon_problem") refusal.byAddon = true;
     const said = code === "addon_problem" ? problemText(value as AddonProblem | undefined) : text;
