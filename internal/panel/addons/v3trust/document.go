@@ -112,6 +112,9 @@ type rotation struct {
 // key to the one the addon's doc names, each signed by the key before it, with a growing seq and
 // no key twice. Of the first key the chain has the fingerprint alone, so its own signature is
 // checked once somebody brings the key (VerifyRotation, Link).
+//
+// The author makes the rotations, and what is wrong with them is his: doc goes on as it is when they
+// are refused, and stays among the docs of its index (Index.Docs).
 func VerifyPublisher(doc *Document, b []byte, now time.Time) (*Document, error) {
 	k := kindPublisherDoc
 	if sha := hexSHA256(b); sha != doc.PublisherSHA256 {

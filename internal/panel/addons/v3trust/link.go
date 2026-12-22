@@ -16,7 +16,7 @@ import (
 )
 
 // Verified is a version of an addon whose chain holds down to its manifest. It says who vouches
-// for the version, not that it may be installed: what is revoked says Verdict, and what the
+// for the version, not that it may be installed: what is revoked says InstallVerdict, and what the
 // manifest asks the check of the panel (§4.5).
 type Verified struct {
 	// Kind is where it comes from, and SourceID the source an admin added, 0 for any other.
@@ -47,7 +47,7 @@ type Verified struct {
 	Doc *Document
 }
 
-// Build is the version as Verdict judges it.
+// Build is the version as InstallVerdict judges it.
 func (v Verified) Build() Build {
 	return Build{Kind: v.Kind, SourceID: v.SourceID, Ref: v.Ref, Version: v.Version, SignerFP: v.PublisherFP}
 }
@@ -174,17 +174,10 @@ func (d *Document) checkSigner(signer ed25519.PublicKey) error {
 
 // checkOfficialSigner wants signer to be the key of getmikan the build pins, or one after it.
 func (d *Document) checkOfficialSigner(signer ed25519.PublicKey) error {
-	pinned := d.Root.Origin.Publisher
-	if len(pinned) == 0 {
-		return refuse(spec.CodePublisherMismatch, "", "this build of mikan pins no key of getmikan yet")
-	}
-	if pinned.Equal(signer) {
+	if pinned := d.Root.Origin.Publisher; len(pinned) > 0 && pinned.Equal(signer) {
 		return nil
 	}
-	fps, err := d.successors(pinned, func(fp string) bool {
-		_, revoked := d.Root.RevokedKeys[fp]
-		return revoked
-	})
+	fps, err := d.officialKeys(revokedBy([]*Index{{Root: d.Root}}))
 	if err != nil {
 		return err
 	}
@@ -232,10 +225,15 @@ func buildDigest(m *manifest.Manifest, manifestSHA256 string) string {
 // CheckPin refuses a version of a source in a namespace the registry has given to another key
 // (§2.1, В7) with publisher_mismatch. The key that signed the version must be the registry's for
 // the namespace, a former one of its chain, or one the registry's key rotated to by the source's
-// chain. registry is the registry's index with the doc of an addon of the namespace
-// (Root.Namespace) and of its publisher; nil when the panel has never had one, and then nothing
-// is pinned. A root that is out of date pins as well: it takes nothing from an installed addon.
-func CheckPin(v Verified, registry *Index) error {
+// chain. A key on that way that the registry, the catalog or the source itself revokes is
+// publisher_revoked: whoever took it signs a rotation to his own and lists it where the registry
+// does not look.
+//
+// registry is the registry's index with the doc of an addon of the namespace (Root.Namespace) and
+// of its publisher; nil when the panel has never had one, and then nothing is pinned. catalog is the
+// catalog's, nil for none. A root of either that is out of date pins and revokes as well: it takes
+// nothing from an installed addon. Whether the signer itself is revoked says InstallVerdict.
+func CheckPin(v Verified, registry, catalog *Index) error {
 	if v.Kind != v3auth.SourceThirdParty || registry == nil || registry.Root == nil {
 		return nil
 	}
@@ -245,16 +243,15 @@ func CheckPin(v Verified, registry *Index) error {
 		return nil
 	}
 	for _, e := range entries {
-		pinned := registry.doc(e.Ref)
-		if pinned == nil {
-			continue
+		if pinned := registry.doc(e.Ref); pinned != nil {
+			own := &Index{Root: v.Doc.Root}
+			return checkPinned(v, pinned, revokedBy(ruling(v.Build(), []*Index{registry, catalog, own})))
 		}
-		return checkPinned(v, pinned)
 	}
 	return kindAddonDoc.fault(ErrIncomplete, "the registry lists %s, and no doc of its addons has been given", ns)
 }
 
-func checkPinned(v Verified, pinned *Document) error {
+func checkPinned(v Verified, pinned *Document, revoked func(fp string) bool) error {
 	if pinned.Key.Equal(v.Signer) {
 		return nil
 	}
@@ -263,11 +260,13 @@ func checkPinned(v Verified, pinned *Document) error {
 		return nil
 	}
 	// The source may know of a rotation the registry has not taken yet.
-	later, ahead := v.Doc.successors(pinned.Key, func(string) bool { return false })
-	if ahead == nil && slices.Contains(later, v.PublisherFP) {
+	later, ahead := v.Doc.successors(pinned.Key, revoked)
+	switch {
+	case ahead == nil && slices.Contains(later, v.PublisherFP):
 		return nil
-	}
-	if errors.Is(former, ErrIncomplete) {
+	case refusedWith(ahead, CodePublisherRevoked), errors.Is(ahead, ErrIncomplete):
+		return ahead
+	case errors.Is(former, ErrIncomplete):
 		return former
 	}
 	return refuse(spec.CodePublisherMismatch, "", "the registry gives %s to %s, and %s signed this version",

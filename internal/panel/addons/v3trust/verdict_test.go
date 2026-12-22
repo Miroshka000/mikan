@@ -1,10 +1,12 @@
 package v3trust_test
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"testing"
 	"time"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
@@ -36,6 +38,21 @@ func indexes(t *testing.T, catalog, registry, source func(r *v3trusttest.Release
 	return out
 }
 
+// own is the fixtures' index of the origin the build of a name came from, as it is at a time: nil for
+// the admin's own.
+func own(t *testing.T, build string, at time.Time) *v3trust.Index {
+	t.Helper()
+	switch build {
+	case "catalog":
+		return v3trusttest.Catalog(at).Index(t, at)
+	case "registry":
+		return v3trusttest.Registry(at).Index(t, at)
+	case "source":
+		return v3trusttest.Source(at).Index(t, at)
+	}
+	return nil
+}
+
 func builds() map[string]v3trust.Build {
 	fp := func(name string) string { return v3trusttest.Fingerprint(v3trusttest.Key(name)) }
 	return map[string]v3trust.Build{
@@ -49,12 +66,19 @@ func builds() map[string]v3trust.Build {
 	}
 }
 
-// Nothing speaks against what the fixtures list as it is.
+// Nothing speaks against what the fixtures list as it is, and it installs.
 func TestVerdictOfGoodBuilds(t *testing.T) {
 	all := indexes(t, nil, nil, nil)
+	mirror := v3trusttest.Release{Kind: v3auth.SourceThirdParty, SourceID: v3trusttest.SourceID + 1, Key: v3trusttest.Key("mirror"), Seq: 1,
+		Expires: now.AddDate(0, 0, 25), Addons: []v3trusttest.Addon{{Ref: "acme/other", Keys: []ed25519.PrivateKey{v3trusttest.Key("acme 3")},
+			Versions: []v3trusttest.Version{{Version: "1.0.0"}}}}}
+	all = append(all, mirror.Index(t, now))
 	for name, b := range builds() {
 		if d := verdict(t, b, now, all...); d != (v3trust.Decision{}) || d.Refusal() != nil {
 			t.Errorf("%s: %+v", name, d)
+		}
+		if d, err := v3trust.InstallVerdict(b, now, all...); d != (v3trust.Decision{}) || err != nil {
+			t.Errorf("%s to install: %+v, %v", name, d, err)
 		}
 	}
 	for name, r := range releases() {
@@ -64,8 +88,8 @@ func TestVerdictOfGoodBuilds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if d := verdict(t, v.Build(), now, all...); d.Reason != "" {
-				t.Errorf("%s: %s %s: %+v", name, a.Ref, latest, d)
+			if d, err := v3trust.InstallVerdict(v.Build(), now, all...); d.Reason != "" || err != nil {
+				t.Errorf("%s: %s %s: %+v, %v", name, a.Ref, latest, d, err)
 			}
 		}
 	}
@@ -191,18 +215,20 @@ func TestGoneFromTheRoot(t *testing.T) {
 	}
 }
 
+// everything is r with all the builds revoked: their keys, their refs, and none of them listed.
+func everything(r *v3trusttest.Release) {
+	r.Addons = nil
+	for _, b := range builds() {
+		r.RevokedRefs = append(r.RevokedRefs, v3trusttest.Revoked{What: b.Ref, Reason: "gone"})
+		if b.SignerFP != "" {
+			r.RevokedKeys = append(r.RevokedKeys, v3trusttest.Revoked{What: b.SignerFP, Reason: "gone"})
+		}
+	}
+}
+
 // A document out of date, of an unknown format or broken revokes nothing: whatever it says, what
 // is installed runs on (§2.4, §2.7).
 func TestStaleAndUnreadableRevokeNothing(t *testing.T) {
-	everything := func(r *v3trusttest.Release) {
-		r.Addons = nil
-		for _, b := range builds() {
-			r.RevokedRefs = append(r.RevokedRefs, v3trusttest.Revoked{What: b.Ref, Reason: "gone"})
-			if b.SignerFP != "" {
-				r.RevokedKeys = append(r.RevokedKeys, v3trusttest.Revoked{What: b.SignerFP, Reason: "gone"})
-			}
-		}
-	}
 	all := indexes(t, everything, everything, everything)
 	for name, b := range builds() {
 		if d := verdict(t, b, now, all...); d.Reason == "" {
@@ -248,6 +274,105 @@ func TestStaleAndUnreadableRevokeNothing(t *testing.T) {
 			if root, err := verifyRoot(edited(r, kinds[name], "", change)); err == nil || root != nil {
 				t.Errorf("%s, %s: taken", name, what)
 			}
+		}
+	}
+}
+
+// What a root has revoked stays closed to an install after the root is out of date, though it
+// suspends nothing any more: keys, addons, versions, what is below the safe one and what is gone
+// from its own root. The install is told besides that the index is out of date (§2.4).
+func TestRevokedStaysClosedToAnInstall(t *testing.T) {
+	late := now.AddDate(0, 0, 40)
+	documents := map[string]string{"catalog": "catalog_timestamp", "registry": "community_index", "source": "source_index"}
+	version := func(r *v3trusttest.Release) {
+		r.Addons[0].Revoked = []v3trusttest.Revoked{{What: "1.4.0", Reason: "lost data"}}
+	}
+	safe := func(r *v3trusttest.Release) { r.Addons[0].MinSafe = "1.5.0" }
+	drop := func(r *v3trusttest.Release) { r.Addons = r.Addons[1:] }
+	for name, c := range map[string]struct {
+		build, by   string // of builds, and whose index speaks
+		change      func(r *v3trusttest.Release)
+		code, value string
+	}{
+		"the catalog on its own":         {"catalog", "catalog", everything, "publisher_revoked", ""},
+		"the registry on its own":        {"registry", "registry", everything, "publisher_revoked", ""},
+		"a source on its own":            {"source", "source", everything, "publisher_revoked", ""},
+		"the catalog on the registry's":  {"registry", "catalog", everything, "publisher_revoked", ""},
+		"the catalog on the admin's own": {"local", "catalog", everything, "publisher_revoked", ""},
+		"the catalog on an unsigned one": {"unsigned", "catalog", everything, "addon_revoked", ""},
+		"the registry on a source's":     {"source", "registry", everything, "publisher_revoked", ""},
+		"a version":                      {"registry", "registry", version, "addon_revoked", ""},
+		"a version below the safe one":   {"registry", "registry", safe, "version_unsafe", "1.5.0"},
+		"an addon that is gone from it":  {"registry", "registry", drop, "addon_revoked", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, by := builds()[c.build], releases()[c.by]
+			c.change(&by)
+			x := by.Index(t, now)
+			with := func(at time.Time) []*v3trust.Index {
+				if c.build == c.by {
+					return []*v3trust.Index{x}
+				}
+				return []*v3trust.Index{x, own(t, c.build, at)}
+			}
+			want := verdict(t, b, now, x)
+			if want.Reason == "" {
+				t.Fatal("the index in force says nothing, the test proves nothing")
+			}
+			if d, err := v3trust.InstallVerdict(b, now, with(now)...); d != want || err != nil {
+				t.Errorf("in force: %+v, %v, want %+v", d, err, want)
+			}
+			if d := verdict(t, b, late, with(late)...); d != (v3trust.Decision{}) {
+				t.Errorf("out of date it suspends: %+v", d)
+			}
+			d, err := v3trust.InstallVerdict(b, late, with(late)...)
+			if d != want {
+				t.Errorf("out of date: %+v, want %+v", d, want)
+			}
+			wantRefusal(t, d.Refusal(), c.code, c.value)
+			wantRefusal(t, err, "catalog_stale", documents[c.by])
+		})
+	}
+}
+
+// An index out of date does not know what was revoked since, so an install is told of each that has
+// a say, whatever the Decision (§2.4): of its own origin's first, as whoever may go on without
+// another's never does without its own. What is not at hand at all is told before that.
+func TestInstallVerdictTellsWhatIsNotKnown(t *testing.T) {
+	late := now.AddDate(0, 0, 8) // the catalog's freshness and the registry are over, the source is not
+	catalog, registry, source := v3trusttest.Catalog(now).Index(t, now), v3trusttest.Registry(now).Index(t, now), v3trusttest.Source(now).Index(t, now)
+	freshCatalog, freshRegistry := v3trusttest.Catalog(late).Index(t, late), v3trusttest.Registry(late).Index(t, late)
+	stale := func(document string) func(error) bool {
+		return func(err error) bool {
+			var e *spec.InstallError
+			return errors.As(err, &e) && e.Code == v3trust.CodeCatalogStale && e.Value == document
+		}
+	}
+	incomplete := func(err error) bool { return errors.Is(err, v3trust.ErrIncomplete) }
+	known := func(err error) bool { return err == nil }
+	for name, c := range map[string]struct {
+		build   string
+		indexes []*v3trust.Index
+		want    func(error) bool
+	}{
+		"all in force":                              {"registry", []*v3trust.Index{freshCatalog, freshRegistry}, known},
+		"the catalog out of date":                   {"registry", []*v3trust.Index{catalog, freshRegistry}, stale("catalog_timestamp")},
+		"its own out of date":                       {"registry", []*v3trust.Index{freshCatalog, registry}, stale("community_index")},
+		"its own and the catalog":                   {"registry", []*v3trust.Index{catalog, registry}, stale("community_index")},
+		"the same in another order":                 {"registry", []*v3trust.Index{registry, catalog}, stale("community_index")},
+		"the registry on a source's":                {"source", []*v3trust.Index{freshCatalog, registry, source}, stale("community_index")},
+		"the catalog's":                             {"catalog", []*v3trust.Index{catalog, freshRegistry}, stale("catalog_timestamp")},
+		"what has no say":                           {"catalog", []*v3trust.Index{freshCatalog, registry}, known},
+		"the admin's own, by a catalog out of date": {"local", []*v3trust.Index{catalog, registry}, stale("catalog_timestamp")},
+		"the admin's own, by a catalog in force":    {"local", []*v3trust.Index{freshCatalog, registry}, known},
+		"the admin's own, and no catalog yet":       {"unsigned", nil, known},
+		"its own not given":                         {"registry", []*v3trust.Index{freshCatalog, nil, {}}, incomplete},
+		"another source's in its place":             {"another source", []*v3trust.Index{freshCatalog, freshRegistry, source}, incomplete},
+		"a doc not at hand":                         {"registry", []*v3trust.Index{freshCatalog, {Root: freshRegistry.Root}}, incomplete},
+		"a doc not at hand, all out of date":        {"registry", []*v3trust.Index{catalog, {Root: registry.Root}}, incomplete},
+	} {
+		if d, err := v3trust.InstallVerdict(builds()[c.build], late, c.indexes...); d != (v3trust.Decision{}) || !c.want(err) {
+			t.Errorf("%s: %+v, %v", name, d, err)
 		}
 	}
 }

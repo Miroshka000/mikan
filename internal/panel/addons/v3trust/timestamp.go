@@ -55,16 +55,20 @@ func VerifyTimestamp(root *Root, b, sig []byte, seen Seen, now time.Time) (*Time
 func (t *Timestamp) Seen() Seen { return Seen{Seq: t.Seq, SHA256: t.SHA256} }
 
 // Index is a root with what goes along with it: for the catalog its freshness, and the docs of
-// its addons the panel has at hand, by ref.
+// its addons the panel has at hand.
 type Index struct {
 	Root      *Root
 	Timestamp *Timestamp // the catalog's alone
-	Docs      map[string]*Document
+	// Docs are by ref. The doc of an addon whose publisher's VerifyPublisher refuses is one of them,
+	// as VerifyDocument gave it: the root holds it, and without it the versions it revokes would run
+	// on for a mistake of their author. Only what needs a former key of the publisher waits then
+	// (ErrIncomplete).
+	Docs map[string]*Document
 }
 
 // CheckFresh refuses an index that is out of date at now with catalog_stale, naming the document
-// that ended (§2.4). Nothing is installed or updated by such an index, and it revokes nothing;
-// what is installed runs on.
+// that ended (§2.4). Nothing is installed or updated by such an index, and it suspends nothing:
+// what is installed runs on. What it has revoked stays closed to an install (InstallVerdict).
 func (x *Index) CheckFresh(now time.Time) error {
 	if ended(x.Root.Expires, now) {
 		return stale(x.Root.Origin.kind(), x.Root.Expires, now)
