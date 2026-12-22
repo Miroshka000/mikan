@@ -332,6 +332,10 @@ type handlers struct {
 	// pageManifests are the manifests the pages of the addons are opened by, by iid
 	// (addonManifest).
 	pageManifests once.Latest[readManifest]
+	// pageCalls counts the calls of the addons' pages a second, by installation, and pageScans bounds
+	// how many of them are looked through at once (callAddonPageRPC).
+	pageCalls *v3auth.Limiter
+	pageScans chan struct{}
 
 	// speedCooldown spaces the speed tests of a node.
 	speedCooldown speedCooldown
@@ -418,6 +422,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 		return nil, nil, err
 	}
 	h := &handlers{d: d, api: api, dummyHash: dummy, hashSem: make(chan struct{}, 4), pending: map[int64]pendingTOTP{},
+		pageCalls: v3auth.NewLimiter(), pageScans: make(chan struct{}, pageCallScans),
 		passkeyAdd: map[int64]passkeyCeremony{}, passkeyLogins: map[string]passkeyCeremony{},
 		githubStates: map[string]githubState{}, identityTickets: map[string]identityTicket{}, telegramLinks: map[int64]time.Time{}, telegramUsed: map[string]time.Time{}}
 	api.UseMiddleware(h.middleware)
