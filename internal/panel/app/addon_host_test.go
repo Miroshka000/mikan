@@ -17,8 +17,8 @@ import (
 	"mikan/internal/panel/secure"
 )
 
-// hostAddr is the addon listener of the tests of the host's files, for a process of the admin's.
-const hostAddr = "127.0.0.1:9311"
+// addonHostAddr is the addon listener of the tests of the host's files, for a process of the admin's.
+const addonHostAddr = "127.0.0.1:9311"
 
 // hostedAddon is own-bot, the admin's own process, installed in the panel of a test and kept by a host
 // that is the test: it writes its files in dir. Its build is the manifest the admin approved, {}.
@@ -56,8 +56,8 @@ func newHostedAddon(t *testing.T, on bool) *hostedAddon {
 	return a
 }
 
-// bootstrapOf is the bootstrap the host issued in epoch.
-func bootstrapOf(epoch int) string {
+// addonHostBootstrap is the bootstrap the host issued in epoch.
+func addonHostBootstrap(epoch int) string {
 	return v3auth.BootstrapPrefix + strings.Repeat(string(rune('A'+epoch)), v3auth.TokenChars-1) + "A"
 }
 
@@ -74,17 +74,17 @@ func (a *hostedAddon) runs(epoch int) {
 	a.t.Helper()
 	a.says("state.json", fmt.Sprintf(`{"adapters": {}, "host_features": ["addons-v3"], "installs": {"own-bot": {"runtime": "external", "owner": "bot",
 		"addr": "127.0.0.1", "epoch": %d, "digest": "sha256:%s", "manifest_sha256": "%s", "bootstrap_sha256": "%s", "status": "running"}}}`,
-		epoch, a.build, a.build, secure.SHA256Hex(bootstrapOf(epoch))))
+		epoch, a.build, a.build, secure.SHA256Hex(addonHostBootstrap(epoch))))
 }
 
 // handshake is own-bot asking for a session with the bootstrap of epoch.
 func (a *hostedAddon) handshake(epoch int) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(http.MethodPost, "http://"+hostAddr+"/api/v1/addon/session", strings.NewReader(`{"sdk":"go","addon_api":["3.0"]}`))
+	r := httptest.NewRequest(http.MethodPost, "http://"+addonHostAddr+"/api/v1/addon/session", strings.NewReader(`{"sdk":"go","addon_api":["3.0"]}`))
 	r.RemoteAddr = "127.0.0.1:40000"
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Authorization", v3auth.BootstrapScheme+bootstrapOf(epoch))
+	r.Header.Set("Authorization", v3auth.BootstrapScheme+addonHostBootstrap(epoch))
 	w := httptest.NewRecorder()
-	addonListener(netip.MustParseAddrPort(hostAddr), a.p.addonsAPI).ServeHTTP(w, r)
+	addonListener(netip.MustParseAddrPort(addonHostAddr), a.p.addonsAPI).ServeHTTP(w, r)
 	return w
 }
 

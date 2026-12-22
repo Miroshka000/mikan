@@ -10,18 +10,18 @@ import (
 
 var loopbackAddr = netip.MustParseAddr("127.0.0.1")
 
-// reported is an installation of a host's report: a build in epoch at addr, with a bootstrap and a
+// hostEntryOf is an installation of a host's report: a build in epoch at addr, with a bootstrap and a
 // bot token named after iid and the epoch.
-func reported(iid string, epoch int64, addr netip.Addr) HostEntry {
+func hostEntryOf(iid string, epoch int64, addr netip.Addr) HostEntry {
 	return HostEntry{HostRuntime: HostRuntime{Epoch: epoch, RunningDigest: worldBuild, ManifestSHA256: "m", Addr: addr},
 		BootstrapSHA256: fmt.Sprintf("b-%s-%d", iid, epoch), BotTokenSHA256: fmt.Sprintf("t-%s-%d", iid, epoch)}
 }
 
-// report is a host's report of iids at addresses of their own on the bridge, all in epoch.
-func report(epoch int64, iids ...string) map[string]HostEntry {
+// hostReport is a host's report of iids at addresses of their own on the bridge, all in epoch.
+func hostReport(epoch int64, iids ...string) map[string]HostEntry {
 	out := map[string]HostEntry{}
 	for i, iid := range iids {
-		out[iid] = reported(iid, epoch, netip.AddrFrom4([4]byte{172, 30, 0, byte(i + 2)}))
+		out[iid] = hostEntryOf(iid, epoch, netip.AddrFrom4([4]byte{172, 30, 0, byte(i + 2)}))
 	}
 	return out
 }
@@ -39,14 +39,14 @@ func wantCredential(t *testing.T, find func(string) (HostCredential, bool), hash
 // A report takes the place of the one before whole (§5.1): what the host no longer tells of has no
 // address and no credential, those of the epoch before included, and a report of nothing leaves
 // nothing.
-func TestSyncReplacesTheReport(t *testing.T) {
+func TestHostTableTakesTheReportWhole(t *testing.T) {
 	host := NewHostTable()
-	host.Sync(report(1, "a", "gone"))
-	host.Sync(report(2, "a", "gone"))
+	host.Sync(hostReport(1, "a", "gone"))
+	host.Sync(hostReport(2, "a", "gone"))
 	if n := len(host.Snapshot()); n != 2 {
 		t.Fatalf("%d installations, want 2", n)
 	}
-	host.Sync(report(2, "a"))
+	host.Sync(hostReport(2, "a"))
 	if _, ok := host.Runtime("gone"); ok {
 		t.Error("an installation the host no longer tells of still runs")
 	}
@@ -57,7 +57,7 @@ func TestSyncReplacesTheReport(t *testing.T) {
 		wantCredential(t, host.Bootstrap, hash, "", 0)
 	}
 	wantCredential(t, host.BotToken, "t-gone-2", "", 0)
-	if rt, ok := host.Runtime("a"); !ok || rt != report(2, "a")["a"].HostRuntime {
+	if rt, ok := host.Runtime("a"); !ok || rt != hostReport(2, "a")["a"].HostRuntime {
 		t.Errorf("the other one is %+v %t", rt, ok)
 	}
 	host.Sync(nil)
@@ -69,18 +69,18 @@ func TestSyncReplacesTheReport(t *testing.T) {
 // The credentials of the epoch just before stay, so that a late handshake with them answers
 // epoch_stale rather than an unknown bootstrap (§12.2), and no older ones do. A report of the same
 // epoch keeps them, and takes no credential of its own epoch from the report before.
-func TestSyncKeepsTheEpochBefore(t *testing.T) {
+func TestHostTableSyncKeepsTheEpochBefore(t *testing.T) {
 	host := NewHostTable()
-	host.Sync(report(1, "a"))
-	host.Sync(report(2, "a"))
+	host.Sync(hostReport(1, "a"))
+	host.Sync(hostReport(2, "a"))
 	for range 2 {
 		wantCredential(t, host.Bootstrap, "b-a-1", "a", 1)
 		wantCredential(t, host.BotToken, "t-a-1", "a", 1)
 		wantCredential(t, host.Bootstrap, "b-a-2", "a", 2)
-		again := report(2, "a", "b") // another installation came
+		again := hostReport(2, "a", "b") // another installation came
 		host.Sync(again)
 	}
-	reissued := report(2, "a")
+	reissued := hostReport(2, "a")
 	e := reissued["a"]
 	e.BootstrapSHA256, e.BotTokenSHA256 = "b-other", ""
 	reissued["a"] = e
@@ -88,7 +88,7 @@ func TestSyncKeepsTheEpochBefore(t *testing.T) {
 	wantCredential(t, host.Bootstrap, "b-other", "a", 2)
 	wantCredential(t, host.Bootstrap, "b-a-2", "", 0)
 	wantCredential(t, host.BotToken, "t-a-2", "", 0)
-	host.Sync(report(3, "a"))
+	host.Sync(hostReport(3, "a"))
 	wantCredential(t, host.Bootstrap, "b-a-1", "", 0)
 	wantCredential(t, host.Bootstrap, "b-other", "a", 2)
 }
@@ -96,12 +96,12 @@ func TestSyncKeepsTheEpochBefore(t *testing.T) {
 // The host may number the epochs of an installation anew, its state lost or moved to another
 // server. A credential of the old numbering is nobody's then, and does not come back to life when
 // the new numbering reaches its epoch.
-func TestSyncForgetsTheOldNumbering(t *testing.T) {
+func TestHostTableForgetsTheOldNumbering(t *testing.T) {
 	host := NewHostTable()
-	host.Sync(report(2, "a"))
-	host.Sync(report(3, "a"))
+	host.Sync(hostReport(2, "a"))
+	host.Sync(hostReport(3, "a"))
 	fresh := func(epoch int64) map[string]HostEntry {
-		e := reported("new", epoch, bridgeAddr)
+		e := hostEntryOf("new", epoch, bridgeAddr)
 		return map[string]HostEntry{"a": e}
 	}
 	for epoch := int64(1); epoch <= 4; epoch++ {
@@ -117,13 +117,13 @@ func TestSyncForgetsTheOldNumbering(t *testing.T) {
 // An address of the bridge is one installation's (§10.1): the table tells whose, before anything is
 // read from the database (§16.12), and that the host holds it stopped, which leaves the address its.
 // Processes of the admin's are all at 127.0.0.1, so their address tells nothing.
-func TestByAddr(t *testing.T) {
+func TestHostTableByAddr(t *testing.T) {
 	host := NewHostTable()
-	reports := report(4, "a", "b")
+	reports := hostReport(4, "a", "b")
 	stopped := reports["b"]
 	stopped.Stopped = true
 	reports["b"] = stopped
-	reports["own-bot"], reports["own-crm"] = reported("own-bot", 2, loopbackAddr), reported("own-crm", 5, loopbackAddr)
+	reports["own-bot"], reports["own-crm"] = hostEntryOf("own-bot", 2, loopbackAddr), hostEntryOf("own-crm", 5, loopbackAddr)
 	reports["refused"] = HostEntry{} // the host gave it no address
 	if left := host.Sync(reports); len(left) != 0 {
 		t.Fatalf("left out: %q", left)
@@ -154,12 +154,12 @@ func TestByAddr(t *testing.T) {
 
 // One address of the bridge at two installations opens neither (§10.1): whose it is nobody can
 // tell, so a token of one would do at the other's. Both are left out whole, and told of.
-func TestSharedAddressOpensNobody(t *testing.T) {
+func TestHostTableSharedAddressOpensNobody(t *testing.T) {
 	host := NewHostTable()
-	host.Sync(report(1, "a", "b", "c"))
-	shared := report(2, "a", "b", "c")
+	host.Sync(hostReport(1, "a", "b", "c"))
+	shared := hostReport(2, "a", "b", "c")
 	for _, iid := range []string{"b", "c"} {
-		shared[iid] = reported(iid, 2, bridgeAddr)
+		shared[iid] = hostEntryOf(iid, 2, bridgeAddr)
 	}
 	given := maps.Clone(shared)
 	if left := host.Sync(shared); !slices.Equal(left, []string{"b", "c"}) {
@@ -186,7 +186,7 @@ func TestSharedAddressOpensNobody(t *testing.T) {
 
 // Changed is closed by a report that changes the table, for every one who waits, and the first
 // report changes it whatever it tells: the table is loaded then. A report of the same leaves it.
-func TestChanged(t *testing.T) {
+func TestHostTableChanged(t *testing.T) {
 	host := NewHostTable()
 	closed := func(c <-chan struct{}) bool {
 		select {
@@ -205,21 +205,21 @@ func TestChanged(t *testing.T) {
 		t.Fatalf("after the first report: loaded %t, changed %t %t", host.Loaded(), closed(first), closed(second))
 	}
 	for name, next := range map[string]func(map[string]HostEntry){
-		"an installation": func(r map[string]HostEntry) { r["b"] = reported("b", 1, loopbackAddr) },
-		"an epoch":        func(r map[string]HostEntry) { r["a"] = reported("a", 2, bridgeAddr) },
+		"an installation": func(r map[string]HostEntry) { r["b"] = hostEntryOf("b", 1, loopbackAddr) },
+		"an epoch":        func(r map[string]HostEntry) { r["a"] = hostEntryOf("a", 2, bridgeAddr) },
 		"the mark of a stop": func(r map[string]HostEntry) {
 			e := r["a"]
 			e.Stopped = true
 			r["a"] = e
 		},
 	} {
-		host.Sync(report(1, "a"))
+		host.Sync(hostReport(1, "a"))
 		waiting := host.Changed()
-		host.Sync(report(1, "a"))
+		host.Sync(hostReport(1, "a"))
 		if closed(waiting) {
 			t.Fatalf("%s: the same report changed the table", name)
 		}
-		changed := report(1, "a")
+		changed := hostReport(1, "a")
 		next(changed)
 		host.Sync(changed)
 		if !closed(waiting) {
@@ -231,13 +231,13 @@ func TestChanged(t *testing.T) {
 // The host writes an installation down before it starts it, and the first request may come before
 // the panel's next look at the host's files (§5.1): what the table does not find it finds after a
 // look anew. What it finds costs no look.
-func TestMissLooksAgain(t *testing.T) {
+func TestHostTableMissLooksAgain(t *testing.T) {
 	host := NewHostTable()
-	host.Sync(report(1, "a"))
+	host.Sync(hostReport(1, "a"))
 	looks := 0
 	host.OnMiss(func() {
 		looks++
-		host.Sync(report(2, "a", "b"))
+		host.Sync(hostReport(2, "a", "b"))
 	})
 	wantCredential(t, host.Bootstrap, "b-a-1", "a", 1)
 	if _, ok := host.ByAddr(netip.MustParseAddr("172.30.0.2")); !ok || looks != 0 {
@@ -247,9 +247,9 @@ func TestMissLooksAgain(t *testing.T) {
 	if looks != 1 {
 		t.Fatalf("%d looks, want 1", looks)
 	}
-	host.Sync(report(1, "a"))
+	host.Sync(hostReport(1, "a"))
 	wantCredential(t, host.BotToken, "t-a-2", "a", 2)
-	host.Sync(report(1, "a"))
+	host.Sync(hostReport(1, "a"))
 	if p, ok := host.ByAddr(netip.MustParseAddr("172.30.0.3")); !ok || p.IID != "b" || looks != 3 {
 		t.Fatalf("the address: %+v %t, %d looks", p, ok, looks)
 	}
@@ -267,9 +267,9 @@ func TestMissLooksAgain(t *testing.T) {
 }
 
 // Snapshot is the caller's to keep: neither changes the other.
-func TestSnapshotIsACopy(t *testing.T) {
+func TestHostTableSnapshotIsACopy(t *testing.T) {
 	host := NewHostTable()
-	host.Sync(report(1, "a"))
+	host.Sync(hostReport(1, "a"))
 	snapshot := host.Snapshot()
 	delete(snapshot, "a")
 	snapshot["b"] = HostRuntime{Epoch: 1}
