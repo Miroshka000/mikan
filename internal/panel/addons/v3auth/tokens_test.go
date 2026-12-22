@@ -492,6 +492,10 @@ func (s failingInstalls) InstallByIID(context.Context, string) (v3auth.Install, 
 	return v3auth.Install{}, s.err
 }
 
+func (s failingInstalls) BootstrapOwner(string) (string, netip.Addr, bool) {
+	return testIID, addonAddr, true
+}
+
 func (s failingInstalls) InstallByBootstrap(context.Context, string) (v3auth.Install, error) {
 	return v3auth.Install{}, s.err
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -64,7 +65,7 @@ func (a *inboxAddon) serve() {
 	a.url = "http://" + addr
 	ctx, cancel := context.WithCancel(context.Background())
 	served, worked := make(chan error, 1), make(chan struct{})
-	go func() { served <- serveAddonListener(ctx, addr, a.p.addonsAPI, a.p.AddonInbox.Close) }()
+	go func() { served <- a.p.addonServer([]netip.AddrPort{netip.MustParseAddrPort(addr)}).run(ctx) }()
 	go func() {
 		defer close(worked)
 		runAll(ctx, a.p.addonV3Workers...)

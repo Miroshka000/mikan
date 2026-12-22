@@ -21,6 +21,7 @@ type HostTable struct {
 	bootstraps map[string]HostCredential
 	botTokens  map[string]HostCredential
 	byAddr     map[netip.Addr]string
+	externals  int
 	loaded     bool
 	// onMiss looks at the host's files anew; nil without them.
 	onMiss  func()
@@ -104,11 +105,14 @@ func (h *HostTable) Stop(iid string) {
 func (h *HostTable) replace(entries map[string]HostEntry) {
 	h.bootstraps = credentialsOf(entries, h.bootstraps, func(e HostEntry) string { return e.BootstrapSHA256 })
 	h.botTokens = credentialsOf(entries, h.botTokens, func(e HostEntry) string { return e.BotTokenSHA256 })
-	h.byAddr = map[netip.Addr]string{}
+	h.byAddr, h.externals = map[netip.Addr]string{}, 0
 	shared := sharedAddrs(entries)
 	for iid, e := range entries {
 		if onBridge(e.Addr) && !shared[e.Addr] {
 			h.byAddr[e.Addr] = iid
+		}
+		if e.Addr.IsLoopback() {
+			h.externals++
 		}
 	}
 	h.entries = entries
@@ -208,6 +212,14 @@ func (h *HostTable) ByAddr(addr netip.Addr) (HostPeer, bool) {
 		e := h.entries[iid]
 		return HostPeer{IID: iid, Epoch: e.Epoch, Stopped: e.Stopped}, true
 	})
+}
+
+// Externals is how many processes of the admin's the host tells of: they share 127.0.0.1, and what
+// an address is allowed they are allowed each.
+func (h *HostTable) Externals() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.externals
 }
 
 // Snapshot is how the host runs its installations, by iid: a copy. Who follows the table takes

@@ -167,10 +167,13 @@
 //
 // MIKAN_ADDONS_LISTEN (config.Config.AddonsListen: with a port, the gateway of the addons'
 // bridge, inside MIKAN_ADDONS_SUBNET, or a loopback address; "" by default: off) starts an
-// http.Server of its own in app.Serve (app/addon_listener.go). It serves only /api/v1/ with the
-// very http.Handler api.New returns, refuses a request with Origin (403) or another Host (421),
-// and marks the request's context by WithAddonListener. Off, nothing changes for the admin, mk_
-// keys or support. The listeners of addons/panelapi (v2) go with v2 in step 12.
+// http.Server of its own in app.Serve (app/addon_listen.go), at the gateway and at 127.0.0.1 for the
+// addons that run on the server itself. An address that cannot be taken, as the gateway before the
+// host has made the bridge, is tried again and holds up nothing else. One address of a client gets
+// egress.GatewayConnsPerAddress connections at once. It serves only /api/v1/ with the very
+// http.Handler api.New returns, refuses a request with Origin (403) or a Host other than one of its
+// addresses (421), and marks the request's context by WithAddonListener. Off, nothing changes for the
+// admin, mk_ keys or support. The listeners of addons/panelapi (v2) go with v2 in step 12.
 //
 // An address of the bridge has none of the trust of a private network anywhere else in the
 // panel (addons/v3net, §10.5): the main listener reads no X-Forwarded-For from it, and no
@@ -190,9 +193,16 @@
 //     caller, the admin's session too. Nothing else changes: TestAccessDecisionsSnapshot keeps
 //     its rows, as addon-only operations are left out of it.
 //
-// After TokenService.Authenticate: RateLimiter (Limiter, in memory), which counts a call of the
-// protocol itself, such as a poll of the inbox, and one the contract has for a read in rps alone
-// (rate of addon_api.yaml), then Mikan-Interaction through TokenService.Interaction when the
+// Before anything reads the database the host's state in memory (v3store.HostTable) tells who calls:
+// an address of nobody's answers 401 (bootstrap_invalid to a handshake), and so does a mat_ from the
+// address of an installation the host holds stopped. RateLimiter (Limiter, in memory) counts the call
+// next, by the installation of the address; those from 127.0.0.1, which the admin's own processes
+// share, count together, and each by its installation once the token has told it. A handshake counts
+// by the installation of its bootstrap (InstallStore.BootstrapOwner). A call of the protocol itself,
+// such as a poll of the inbox, and one the contract has for a read count in rps alone (rate of
+// addon_api.yaml).
+//
+// After TokenService.Authenticate: Mikan-Interaction through TokenService.Interaction when the
 // mark wants it, then ObjectResolver.Match for the mark's object, then addonauth.Decide. A call
 // of many objects (a list, an order) under a grant without all is refused object_denied until the
 // handlers filter their SQL by ObjectResolver.ListFilter. The principal goes into the context

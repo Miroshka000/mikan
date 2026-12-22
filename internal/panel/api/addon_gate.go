@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -15,6 +16,9 @@ import (
 // installation's rate, the objects, idempotency keys and budgets. nil in Deps: no addon gets
 // in, every request on that listener answers 401 unauthorized.
 type AddonGate struct {
+	// Peers says who calls from an address before anything reads the database (§10.1); without it
+	// nobody is known, and no addon gets in.
+	Peers       AddonPeers
 	Tokens      v3auth.TokenService
 	Limits      v3auth.RateLimiter
 	Objects     v3auth.ObjectResolver
@@ -41,6 +45,39 @@ type AddonGate struct {
 	// panel is one process, as the rate counters of §4.6 are.
 	inFlightMu sync.Mutex
 	inFlight   map[string]bool
+}
+
+// AddonPeers is the addresses of the addons as the host told them, in the panel's memory
+// (v3store.HostTable).
+type AddonPeers interface {
+	// ByAddr is the installation at an address of the addons' bridge.
+	ByAddr(addr netip.Addr) (v3store.HostPeer, bool)
+	// Externals is how many installations share 127.0.0.1, the admin's own processes (§11.3).
+	Externals() int
+}
+
+// localAddons is the one address off the bridge an addon calls from.
+var localAddons = netip.AddrFrom4([4]byte{127, 0, 0, 1})
+
+// peer is who calls from addr: the installation of an address of the bridge, or, with no IID, one of
+// the admin's own processes, whose credential alone tells which. false: nobody the host knows.
+func (g *AddonGate) peer(addr netip.Addr) (v3store.HostPeer, bool) {
+	switch {
+	case g == nil || g.Peers == nil:
+		return v3store.HostPeer{}, false
+	case addr == localAddons:
+		return v3store.HostPeer{}, true
+	}
+	return g.Peers.ByAddr(addr)
+}
+
+// count counts a call of from before anything reads the database (§4.6): among the installation's own,
+// or among all from 127.0.0.1, whose own count follows once the token has told whose it is.
+func (g *AddonGate) count(from v3store.HostPeer, mutating bool, now time.Time) (string, time.Duration) {
+	if from.IID == "" {
+		return g.Limits.AllowLocal(g.Peers.Externals(), now)
+	}
+	return g.Limits.Allow(from.IID, from.Epoch, mutating, now)
 }
 
 // readTime is when the credential of a request is read, by the clock of the inbox, which tells by it
