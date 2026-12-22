@@ -14,8 +14,8 @@ import (
 // take.
 type decoder struct {
 	scanner
-	// fields are the field tables of the struct types in the target, by type.
-	fields map[reflect.Type]map[string]int
+	// structs are the plans of the struct types in the target, by type.
+	structs map[reflect.Type]structPlan
 }
 
 // value reads the value at the scanner into v.
@@ -130,14 +130,25 @@ func (d *decoder) structValue(v reflect.Value) error {
 	if d.peek() != '{' {
 		return d.fail("want an object")
 	}
-	fields := d.fields[v.Type()]
-	return d.object(func(key string) error {
-		i, ok := fields[key]
+	plan := d.structs[v.Type()]
+	filled := make([]bool, v.NumField())
+	err := d.object(func(key string) error {
+		i, ok := plan.index[key]
 		if !ok {
 			return d.fail("unknown field")
 		}
+		filled[i] = true
 		return d.value(v.Field(i))
 	})
+	if err != nil {
+		return err
+	}
+	for _, name := range plan.required {
+		if !filled[plan.index[name]] {
+			return d.fail("the field " + name + " is required")
+		}
+	}
+	return nil
 }
 
 func (d *decoder) mapValue(v reflect.Value) error {

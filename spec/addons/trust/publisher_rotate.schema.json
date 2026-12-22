@@ -3,7 +3,7 @@
   "$id": "https://getmikan.dev/spec/addons/3/trust/publisher_rotate.schema.json",
   "title": "Mikan publisher key rotation v3",
   "description": "mikan.publisher.rotate.json (§2.6): the publisher's old key signs the new one in the context \"mikan publisher rotate v3\\n\", at most 4 KiB (trust.yaml). The registry or the source carries it on in the publisher doc. Parsed strictly.",
-  "$comment": "Rules in code: the signature verifies with the key whose fingerprint is old_fp; that key is not revoked; seq grows by ns; at is not ahead of the server's clock beyond the skew of trust.yaml. Without such a document a new key is a new publisher: a new installation with a new consent (§2.6).",
+  "$comment": "Rules in code: the signature verifies with the key whose fingerprint is old_fp; that key is not revoked; new_key is no key the chain has had before; seq grows by ns; at is a time the calendar has, not ahead of the server's clock beyond the skew of trust.yaml. Without such a document a new key is a new publisher: a new installation with a new consent (§2.6).",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "ns", "old_fp", "new_key", "seq", "at"],

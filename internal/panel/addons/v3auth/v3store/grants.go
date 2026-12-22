@@ -69,7 +69,7 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 	if err != nil {
 		return v3auth.Approved{}, err
 	}
-	if err := slots.approvable(a.Slot); err != nil {
+	if err := slots.approvable(inst, a.Slot); err != nil {
 		return v3auth.Approved{}, err
 	}
 	if err := checkVerdicts(ctx, q, slots, a.Grant.ManifestSHA256); err != nil {
@@ -278,14 +278,14 @@ func (s *Grants) AfterStop(ctx context.Context, iid string) error {
 	return s.hooks.Revoked(ctx, iid)
 }
 
-// approvable: slot takes a new approval. An update wants a grant to update, and a suspension
-// a new approval does not lift holds it back.
-func (s grantSlots) approvable(slot v3auth.GrantSlot) error {
+// approvable: slot of inst takes a new approval. An update wants a grant to update, and a
+// suspension a new approval does not lift holds it back.
+func (s grantSlots) approvable(inst v3auth.Install, slot v3auth.GrantSlot) error {
 	cur := s.current
 	switch {
 	case cur == nil && slot == v3auth.SlotNext:
 		return v3auth.ErrNotFound
-	case cur != nil && cur.State == v3auth.GrantSuspended && !cur.Reason.ApprovalLifts(slot):
+	case cur != nil && cur.State == v3auth.GrantSuspended && !inst.ApprovalLifts(cur.Reason, slot):
 		return &v3auth.SuspendedError{Reason: cur.Reason}
 	}
 	return nil
@@ -294,7 +294,8 @@ func (s grantSlots) approvable(slot v3auth.GrantSlot) error {
 // checkVerdicts refuses the approval of the build of manifest when a verdict of the trust scanner
 // that holds a slot of the installation suspended, whichever slot, holds for that build as well
 // (holdsFor; §2.7, §4.9). The approval writes its slot active, so the build would run past the
-// verdict, which only an update to a safe version lifts, or for a revoked key the removal alone.
+// verdict, which only an update to a safe version lifts, or for a revoked key the removal alone,
+// of an official addon an update another key signed (v3auth.Install.ApprovalLifts).
 func checkVerdicts(ctx context.Context, q *db.Queries, slots grantSlots, manifest string) error {
 	judged := slices.DeleteFunc(slots.held(), func(g *v3auth.GrantRecord) bool {
 		return g.State != v3auth.GrantSuspended || !g.Reason.OfBuilds()

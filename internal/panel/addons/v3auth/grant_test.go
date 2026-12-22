@@ -91,6 +91,39 @@ func TestApprovalLifts(t *testing.T) {
 	}
 }
 
+// An official addon is getmikan's whatever the key (§2.4), so an update lifts a revoked key of its
+// own, as removal does of any other. Its build in force stays revoked, approved again or not, and
+// what lifts the other reasons is the same for all.
+func TestApprovalLiftsARevokedKeyOfAnOfficialAddon(t *testing.T) {
+	official := v3auth.Install{Ref: "getmikan/telegram", SourceKind: v3auth.SourceCatalog}
+	if !official.ApprovalLifts(v3auth.SuspendKeyRevoked, v3auth.SlotNext) || official.ApprovalLifts(v3auth.SuspendKeyRevoked, v3auth.SlotCurrent) {
+		t.Error("of an official addon a revoked key is lifted by an update, and by an update alone")
+	}
+	others := map[string]v3auth.Install{
+		"of the registry":                {Ref: "acme/telegram", SourceKind: v3auth.SourceRegistry},
+		"of a source":                    {Ref: "acme/telegram", SourceKind: v3auth.SourceThirdParty},
+		"the admin's own":                {Ref: "acme/telegram", SourceKind: v3auth.SourceLocal},
+		"getmikan's by its name alone":   {Ref: "getmikan/telegram", SourceKind: v3auth.SourceThirdParty},
+		"of the catalog and no getmikan": {Ref: "acme/telegram", SourceKind: v3auth.SourceCatalog},
+	}
+	for name, inst := range others {
+		if inst.ApprovalLifts(v3auth.SuspendKeyRevoked, v3auth.SlotNext) {
+			t.Errorf("%s: an update lifts a revoked key", name)
+		}
+	}
+	others["official"] = official
+	for name, inst := range others {
+		for _, reason := range []v3auth.SuspendReason{v3auth.SuspendAdmin, v3auth.SuspendEmergencyStop, v3auth.SuspendDevMode, v3auth.SuspendRevoked,
+			v3auth.SuspendOutdated} {
+			for _, slot := range []v3auth.GrantSlot{v3auth.SlotCurrent, v3auth.SlotNext} {
+				if got, want := inst.ApprovalLifts(reason, slot), reason.ApprovalLifts(slot); got != want {
+					t.Errorf("%s, %s in %s: %t, want %t", name, reason, slot, got, want)
+				}
+			}
+		}
+	}
+}
+
 // A grant keeps the reason harder to lift: a suspension the admin could lift never takes the
 // place of a revocation, which he could then resume.
 func TestSuspendReasonReplacesWhatIsNoHarderToLift(t *testing.T) {

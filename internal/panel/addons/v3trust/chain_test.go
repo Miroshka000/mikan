@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -541,6 +545,64 @@ func TestLargestDocuments(t *testing.T) {
 	}
 	_, err := verifyRoot(pad(limit + 1))
 	wantFault(t, err, "source_index", v3trust.ErrMalformed)
+}
+
+// A list of entries that hold nothing is refused at the first of them, not read whole: an entry of
+// two bytes would take a hundred of memory, and a source gives many such documents at once.
+func TestEmptyEntriesAreRefusedAtTheFirst(t *testing.T) {
+	const size, allocated = 1 << 20, 8 << 20
+	r := v3trusttest.Source(now)
+	root, err := verifyRoot(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, files := root.Entries[0].Ref, r.Files()
+	doc, index := files[root.Entries[0].Doc], files[v3trusttest.RootFile]
+	verifyDocument := func(b []byte) error {
+		root.Entries[0].DocSHA256 = v3trusttest.SHA256(b)
+		_, err := v3trust.VerifyDocument(root, ref, b)
+		return err
+	}
+	verifyIndex := func(b []byte) error {
+		sig := v3trusttest.SigText(addontrust.ContextSourceIndex, r.Key, b)
+		_, err := v3trust.VerifyRoot(r.Origin(), b, []byte(sig), v3trust.Seen{}, now)
+		return err
+	}
+	for _, c := range []struct {
+		kind                  string
+		body                  []byte
+		field, value, pointer string
+		verify                func(b []byte) error
+	}{
+		{"addon_doc", doc, "versions", `[%s]`, "/versions/0", verifyDocument},
+		{"addon_doc", doc, "revoked", `[%s]`, "/revoked/0", verifyDocument},
+		{"addon_doc", doc, "auto_install", `{"scopes":[%s]}`, "/auto_install", verifyDocument},
+		{"source_index", index, "addons", `[%s]`, "/addons/0", verifyIndex},
+		{"source_index", index, "revoked_keys", `[%s]`, "/revoked_keys/0", verifyIndex},
+		{"source_index", index, "revoked_refs", `[%s]`, "/revoked_refs/0", verifyIndex},
+	} {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(c.body, &fields); err != nil {
+			t.Fatal(err)
+		}
+		entries := strings.Repeat("{},", (size-len(c.body)-100)/3) + "{}"
+		fields[c.field] = json.RawMessage(fmt.Sprintf(c.value, entries))
+		b, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		err = c.verify(b)
+		runtime.ReadMemStats(&after)
+		wantFault(t, err, c.kind, v3trust.ErrMalformed)
+		if !strings.Contains(fmt.Sprint(err), strconv.Quote(c.pointer)) {
+			t.Errorf("%s: %v, want the refusal at %s", c.field, err, c.pointer)
+		}
+		if got := after.TotalAlloc - before.TotalAlloc; got > allocated {
+			t.Errorf("%s: %d bytes of it took %d of memory, want at most %d", c.field, len(b), got, allocated)
+		}
+	}
 }
 
 // The rules of the $comment of the trust schemas, which no schema holds: what a document says

@@ -55,17 +55,47 @@ func VerifyTimestamp(root *Root, b, sig []byte, seen Seen, now time.Time) (*Time
 func (t *Timestamp) Seen() Seen { return Seen{Seq: t.Seq, SHA256: t.SHA256} }
 
 // Index is a root with what goes along with it: for the catalog its freshness, and the docs of
-// its addons the panel has at hand, by ref.
+// its addons the panel has at hand. One without a root is that of a place the panel has none of,
+// though the place has published it (Unread).
 type Index struct {
 	Root      *Root
 	Timestamp *Timestamp // the catalog's alone
-	Docs      map[string]*Document
+	// Docs are by ref. The doc of an addon whose publisher's VerifyPublisher refuses is one of them,
+	// as VerifyDocument gave it: the root holds it, and without it the versions it revokes would run
+	// on for a mistake of their author. Only what needs a former key of the publisher waits then
+	// (ErrIncomplete).
+	Docs map[string]*Document
+
+	// unread is whose index it is when there is no root.
+	unread *Origin
+}
+
+// Unread stands for the index of o where none is at hand and there may be one: it could not be
+// read, or what was kept does not go with this build. It is never in force (CheckFresh), so it
+// suspends nothing, and an install or another key of a publisher waits for the one that is not here:
+// what that one revokes nobody knows. A place that has published no index yet has none to wait for,
+// and nil or nothing stands for it.
+func Unread(o Origin) *Index { return &Index{unread: &o} }
+
+// origin is whose index x is, nil for nobody's.
+func (x *Index) origin() *Origin {
+	switch {
+	case x == nil:
+		return nil
+	case x.Root != nil:
+		return &x.Root.Origin
+	}
+	return x.unread
 }
 
 // CheckFresh refuses an index that is out of date at now with catalog_stale, naming the document
-// that ended (§2.4). Nothing is installed or updated by such an index, and it revokes nothing;
-// what is installed runs on.
+// that ended (§2.4). Nothing is installed or updated by such an index, and it suspends nothing:
+// what is installed runs on. What it has revoked stays closed to an install (InstallVerdict). Of one
+// that is Unread it names the root.
 func (x *Index) CheckFresh(now time.Time) error {
+	if x.Root == nil {
+		return refuse(CodeCatalogStale, x.unread.kind().name, "none has been read")
+	}
 	if ended(x.Root.Expires, now) {
 		return stale(x.Root.Origin.kind(), x.Root.Expires, now)
 	}
@@ -91,8 +121,11 @@ func stale(k kind, expires, now time.Time) error {
 }
 
 // FreshUntil is when the index goes out of date by its documents, for the admin's page: the zero
-// time for a root of the catalog without its freshness.
+// time for a root of the catalog without its freshness, and for one that is Unread.
 func (x *Index) FreshUntil() time.Time {
+	if x.Root == nil {
+		return time.Time{}
+	}
 	if x.Root.Origin.Kind != v3auth.SourceCatalog {
 		return x.Root.Expires
 	}
