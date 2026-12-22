@@ -51,17 +51,17 @@ func (c cutOff) Error() string { return "proxy: cut off: " + string(c) }
 // ways run until each has come to its end, or one of them breaks. The code is why the proxy did
 // not go along with the handshake; CodeOK: it did.
 func (s *Server) carry(ctx context.Context, c *client, ahead []byte, t *tunnel, host net.Conn) egress.Code {
-	if _, err := io.WriteString(c, established); err != nil {
+	if _, err := io.WriteString(c.conn, established); err != nil {
 		return egress.CodeOK // nobody is there any more
 	}
-	up, down, err := hello.Open(&stream{Conn: c.Conn, ahead: ahead}, host, t.to.Host)
+	up, down, err := hello.Open(&stream{Conn: c.conn, ahead: ahead}, host, t.to.Host)
 	if err != nil {
 		return helloCode(err)
 	}
 	t.open = true
 	ended := make(chan error, 2)
 	go func() { ended <- s.pump(ctx, t, way{&t.up, c.peer.up}, host, up) }()
-	go func() { ended <- s.pump(ctx, t, way{&t.down, c.peer.down}, c, down) }()
+	go func() { ended <- s.pump(ctx, t, way{&t.down, c.peer.down}, c.conn, down) }()
 	code := egress.CodeOK
 	for range cap(ended) {
 		err := <-ended

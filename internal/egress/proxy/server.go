@@ -144,7 +144,7 @@ func (s *Server) accept(ctx context.Context, ln net.Listener, clients *sync.Wait
 			pace.Sleep(ctx, acceptPause)
 			continue
 		}
-		c := &client{Conn: conn, addr: addrOf(conn.RemoteAddr())}
+		c := &client{conn: conn, addr: addrOf(conn.RemoteAddr())}
 		var ok bool
 		if c.pass, ok = s.gate.enter(c.addr); !ok {
 			conn.Close()
@@ -159,7 +159,7 @@ func (s *Server) accept(ctx context.Context, ln net.Listener, clients *sync.Wait
 
 // client is a connection to the proxy.
 type client struct {
-	net.Conn
+	conn net.Conn
 	addr netip.Addr
 	pass
 }
@@ -173,19 +173,19 @@ func addrOf(a net.Addr) netip.Addr {
 // serve takes a connection from its first byte to its end: one request, and the tunnel it asks
 // for or its refusal.
 func (s *Server) serve(ctx context.Context, c *client) {
-	defer c.Close()
+	defer c.conn.Close()
 	ctx, cut := context.WithCancelCause(ctx)
 	defer cut(nil)
-	defer context.AfterFunc(ctx, func() { c.Close() })()
+	defer context.AfterFunc(ctx, func() { c.conn.Close() })()
 
-	if c.SetReadDeadline(time.Now().Add(egress.ConnectTimeout)) != nil {
+	if c.conn.SetReadDeadline(time.Now().Add(egress.ConnectTimeout)) != nil {
 		return
 	}
-	r, err := readRequest(c)
+	r, err := readRequest(c.conn)
 	if err != nil {
 		// Who hung up, or did not come to the end of a request in time, waits for no answer.
 		if bad, ok := errors.AsType[badRequest](err); ok {
-			hangUp(c, answer(int(bad), http.Header{}))
+			hangUp(c.conn, answer(int(bad), http.Header{}))
 		}
 		return
 	}
@@ -197,7 +197,7 @@ func (s *Server) serve(ctx context.Context, c *client) {
 	}
 	if code != egress.CodeOK {
 		s.finish(ctx, t, code)
-		hangUp(c, refusal(code, time.Now()))
+		hangUp(c.conn, refusal(code, time.Now()))
 		return
 	}
 	defer host.Close()
