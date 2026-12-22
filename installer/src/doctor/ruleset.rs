@@ -13,7 +13,6 @@ pub const TABLES: [&str; 4] = ["inet mikan_addons", "bridge mikan_addons", "inet
 const RULE_MAX: usize = 120;
 
 pub struct Ruleset<'a> {
-    tables: Vec<&'a str>,
     chains: Vec<Chain<'a>>,
 }
 
@@ -27,31 +26,34 @@ struct Chain<'a> {
 
 impl<'a> Ruleset<'a> {
     pub fn parse(text: &'a str) -> Self {
-        let mut found = Self { tables: Vec::new(), chains: Vec::new() };
         let opens = |line: &'a str, what: &str| line.strip_prefix(what).and_then(|rest| rest.strip_suffix(" {"));
+        let mut chains: Vec<Chain> = Vec::new();
+        let mut table = "";
         // A set or a map of a table has lines too, which are no rules.
         let mut in_chain = false;
         for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
-            if let Some(table) = opens(line, "table ") {
-                found.tables.push(table);
-            } else if let (Some(name), Some(table)) = (opens(line, "chain "), found.tables.last()) {
-                found.chains.push(Chain { table, name, hook: None, rules: Vec::new() });
+            if let Some(name) = opens(line, "table ") {
+                table = name;
+            } else if let Some(name) = opens(line, "chain ") {
+                chains.push(Chain { table, name, hook: None, rules: Vec::new() });
                 in_chain = true;
             } else if line == "}" {
                 in_chain = false;
-            } else if let (true, Some(chain)) = (in_chain, found.chains.last_mut()) {
+            } else if let (true, Some(chain)) = (in_chain, chains.last_mut()) {
                 match line.strip_prefix("type ") {
                     Some(kind) => chain.hook = after(kind, &["hook"]).next(),
                     None => chain.rules.push(line),
                 }
             }
         }
-        found
+        Self { chains }
     }
 
-    /// The tables of addons v3 that are not there.
+    /// The tables of addons v3 that are not there, or that were flushed: one without a rule forbids
+    /// nothing.
     pub fn missing(&self) -> Vec<&'static str> {
-        TABLES.into_iter().filter(|table| !self.tables.contains(table)).collect()
+        let holds = |table: &str| self.chains.iter().any(|chain| chain.table == table && !chain.rules.is_empty());
+        TABLES.into_iter().filter(|table| !holds(table)).collect()
     }
 
     /// The rules other programs have for the bridge, where a packet passes before the routing and
@@ -149,6 +151,9 @@ mod tests {
                 assert_eq!(Ruleset::parse(&text).missing(), [table], "{other}");
             }
         }
+        // nft flush table bridge mikan_addons
+        let flushed = RULESET.replace("\t\tmeta ibrname \"mikan-addons-v3\" drop\n", "");
+        assert_eq!(Ruleset::parse(&flushed).missing(), ["bridge mikan_addons"]);
     }
 
     #[test]

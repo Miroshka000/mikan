@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddrV4;
 use std::path::Path;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use super::ruleset::{Ruleset, TABLES};
 use super::{Item, capture};
@@ -16,7 +16,7 @@ use crate::addon::v3::bridge::{self, Attached, Found};
 use crate::addon::v3::{self, Net, container_name, health, state, support};
 use crate::docker::{ASK_LIMIT, Service};
 use crate::ops::Install;
-use crate::{DIR, system};
+use crate::{DIR, clock, system};
 
 /// What a command printed, or why it did not.
 type Answer = Result<String, String>;
@@ -70,8 +70,8 @@ pub(super) fn addons(install: &Install, engine: bool, services: Option<&[Service
     let mut is_active = Command::new("systemctl");
     is_active.arg("is-active").args(UNITS);
     items.push(units_item(&capture(is_active, ASK_LIMIT).unwrap_or_default()));
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or_default();
-    items.push(health_item(health::last(Path::new(DIR)).map_err(|e| format!("{e:#}")), now * 1000));
+    let now = u64::try_from(clock::unix(SystemTime::now())).unwrap_or_default() * 1000;
+    items.push(health_item(health::last(Path::new(DIR)).map_err(|e| format!("{e:#}")), now));
     items
 }
 
@@ -80,19 +80,18 @@ fn ask(command: &[&str]) -> Answer {
 }
 
 fn docker_items(net: &Net) -> Vec<Item> {
-    let mut items = vec![seccomp_item(ask(&["docker", "info", "--format", "{{json .SecurityOptions}}"]))];
-    let found = match bridge::look() {
-        Ok(found) => found,
-        Err(e) => {
-            items.push(Item::error("Addons bridge", format!("cannot tell how it is: {e:#}"), "docker network ls"));
-            return items;
+    let mut items = match bridge::look() {
+        Ok(found) => {
+            let mut items = bridge_items(net, &found);
+            items.extend(match state::load(Path::new(DIR), net) {
+                Ok(host) => strangers_item(net, &found, &host.v3.installs),
+                Err(e) => Some(Item::error("Addons state", format!("cannot be read: {e:#}"), "look at the files below /opt/mikan/addons")),
+            });
+            items
         }
+        Err(e) => vec![Item::error("Addons bridge", format!("cannot tell how it is: {e:#}"), "docker network ls")],
     };
-    items.extend(bridge_items(net, &found));
-    match state::load(Path::new(DIR), net) {
-        Ok(host) => items.extend(strangers_item(net, &found, &host.v3.installs)),
-        Err(e) => items.push(Item::error("Addons state", format!("cannot be read: {e:#}"), "look at the files below /opt/mikan/addons")),
-    }
+    items.push(seccomp_item(ask(&["docker", "info", "--format", "{{json .SecurityOptions}}"])));
     items
 }
 
@@ -102,7 +101,7 @@ fn seccomp_item(options: Answer) -> Item {
         Ok(true) => Item::ok(LABEL, "Docker confines the containers with it"),
         Ok(false) => Item::error(
             LABEL,
-            "Docker runs containers without it: an addon may ask the kernel for anything",
+            "Docker runs containers without it: nothing limits what an addon asks of the kernel",
             "take seccomp-profile out of /etc/docker/daemon.json and restart docker; on a kernel without seccomp addons cannot run",
         ),
         Err(e) => Item::warn(LABEL, format!("cannot tell whether Docker uses it: {e}"), "docker info"),
@@ -159,7 +158,7 @@ fn nft_items(net: &Net, ruleset: Answer) -> Vec<Item> {
     let mut items = vec![if missing.is_empty() {
         Item::ok(LABEL, format!("all {} tables are in place", TABLES.len()))
     } else {
-        let detail = format!("not in place: {}: addons are not held to the panel and the egress proxy", missing.join(", "));
+        let detail = format!("not in place: {}; what they forbid is open", missing.join(", "));
         Item::error(LABEL, detail, "mikan addon net up --tables; journalctl -u mikan-addons-watch -n 20")
     }];
     let foreign = ruleset.foreign(net);
@@ -289,7 +288,7 @@ LISTEN 0      4096      172.30.0.1:41991      0.0.0.0:*    users:(("mikan-egress
 LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=901,fd=7))
 "#;
 
-    /// now of a check at ago minutes and a second before it.
+    /// When the host's last check was, in unix milliseconds.
     const AT: u64 = 1_797_930_960_123;
 
     fn net() -> Net {
@@ -333,9 +332,9 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
     /// Every item of a server where all is well.
     fn sound() -> Vec<Item> {
         let sockets = Ok(SOCKETS.to_owned());
-        let mut items = vec![seccomp_item(Ok(r#"["name=apparmor","name=seccomp,profile=builtin"]"#.into()))];
-        items.extend(bridge_items(&net(), &found(INSPECTED)));
+        let mut items = bridge_items(&net(), &found(INSPECTED));
         items.extend(strangers_item(&net(), &found(INSPECTED), &installs(&[("crm", "172.30.0.2")])));
+        items.push(seccomp_item(Ok(r#"["name=apparmor","name=seccomp,profile=builtin"]"#.into())));
         items.extend(nft_items(&net(), Ok(RULESET.to_owned())));
         items.push(listener_item(&net(), &sockets));
         items.extend(egress(&services("running"), SOCKETS, "65533:65533"));
@@ -349,13 +348,13 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
         let items = sound();
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
         let want =
-            ["Addons seccomp", "Addons bridge", "Addons nftables", "Addons listener", "Addons egress", "Addons units", "Addons health"];
+            ["Addons bridge", "Addons seccomp", "Addons nftables", "Addons listener", "Addons egress", "Addons units", "Addons health"];
         assert_eq!(labels, want);
         for item in &items {
             assert_eq!((item.level, &item.fix), (Level::Ok, &None), "{item:?}");
             assert!(item.label.len() <= 16, "the details stand in one column: {}", item.label);
         }
-        assert_eq!(items[1].detail, "mikan-addons-v3, 172.30.0.0/24: no way out and no traffic between addons");
+        assert_eq!(items[0].detail, "mikan-addons-v3, 172.30.0.0/24: no way out and no traffic between addons");
         assert_eq!(items[4].detail, "runs as the user 65533 and answers addons at 172.30.0.1:41991");
     }
 
@@ -429,7 +428,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
             Ok(RULESET.replace("table bridge mikan_addons {", "table bridge other {").replace("inet mikan_egress", "inet x")),
         );
         assert_eq!((lost.len(), lost[0].level), (1, Level::Error));
-        assert!(lost[0].detail.starts_with("not in place: bridge mikan_addons, inet mikan_egress:"), "{}", lost[0].detail);
+        assert_eq!(lost[0].detail, "not in place: bridge mikan_addons, inet mikan_egress; what they forbid is open");
         assert!(lost[0].fix.as_deref().unwrap().starts_with("mikan addon net up --tables"));
         let none = nft_items(&net(), Err("run nft -s -t list ruleset: No such file or directory (os error 2)".into()));
         assert_eq!((none.len(), none[0].level), (1, Level::Error));

@@ -11,8 +11,9 @@ use crate::addon::v3::Net;
 
 pub const DRIVER: &str = "bridge";
 
-/// The options mikan gives the bridge: its interface has the network's name, which the nftables
-/// and ufw's doors go by, no container reaches another, and none leaves under the server's address.
+/// The options mikan gives the bridge: its interface has the network's name, which the tables of
+/// nftables and ufw's doors go by, no container reaches another, and none leaves under the
+/// server's address.
 pub const OPTIONS: [(&str, &str); 3] = [
     ("com.docker.network.bridge.name", BRIDGE_NAME),
     ("com.docker.network.bridge.enable_icc", "false"),
