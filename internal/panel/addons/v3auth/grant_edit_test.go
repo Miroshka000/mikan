@@ -131,6 +131,9 @@ func TestEditTakesAway(t *testing.T) {
 	if len(c.Told) != 4 {
 		t.Errorf("told %q", c.Told)
 	}
+	if kept, err := editTerms(t).Edit(v3auth.GrantEdit{Take: []string{"users:create"}}, nil); err != nil || kept.Change.Events != nil {
+		t.Errorf("events %q of a grant that reads them as before, %v", kept.Change.Events, err)
+	}
 }
 
 // What gives more takes the level of the scope as it becomes (Р10), and is held to what the
@@ -368,5 +371,21 @@ func TestEditLeavesTheGrantAlone(t *testing.T) {
 	edited, err := got.Edit(v3auth.GrantEdit{}, editTariffs)
 	if err != nil || !edited.Nothing() {
 		t.Errorf("a second edit sees the first: %q, %v", edited.Change.Told, err)
+	}
+}
+
+// Every number of a scope has a default, by which an edit and the card know it for one of the scope's
+// (spec.WithDefaults): a budget without one could be neither read nor changed.
+func TestEveryNumberOfAScopeHasADefault(t *testing.T) {
+	for name, scope := range spec.Scopes {
+		for _, tier := range scope.Tiers {
+			numbers := spec.WithDefaults(spec.Permission{Scope: name}, tier).Limits
+			for _, l := range scope.Limits {
+				kind, binds := spec.Budgets[l.Name].Kind, len(l.Tiers) == 0 || slices.Contains(l.Tiers, tier)
+				if _, ok := numbers[l.Name]; !ok && binds && kind != v3auth.BudgetList && kind != v3auth.BudgetRange {
+					t.Errorf("%s of %s has no default for %s", l.Name, name, tier)
+				}
+			}
+		}
 	}
 }
