@@ -29,7 +29,7 @@ func (p *Panel) tellAdminOfAddonSecrets(ctx context.Context, trouble string, unr
 // what the admin does.
 type addonSecretsWords struct {
 	otherKey, noKey                  string
-	addons, more                     string // the list of addons, and how many it leaves out
+	whose, more                      string // the secrets with their addons, and the addons past the list
 	enterAgain, restoreKey, renewKey string
 }
 
@@ -39,7 +39,7 @@ var (
 			"Они зашифрованы другим ключом: так бывает после восстановления из копии в Telegram и после переезда без каталога secrets.",
 		noKey: "🔑 <b>Секреты аддонов недоступны</b>\n" +
 			"У панели нет ключа, которым она их шифрует: файла secrets/addon_master_key на сервере.",
-		addons:     "Аддоны, которые работают без них: %s.",
+		whose:      "Секретов: %d. Аддоны, которые пока работают без них: %s.",
 		more:       " и ещё %d",
 		enterAgain: "Введите секреты в настройках этих аддонов.",
 		restoreKey: "Верните этот файл из копии сервера. Если копии нет, обновите mikan на сервере и введите секреты заново.",
@@ -50,7 +50,7 @@ var (
 			"Another key encrypted them, as after a restore from the copy in Telegram or a move without the secrets directory.",
 		noKey: "🔑 <b>The addons' secrets are unavailable</b>\n" +
 			"The panel has no key to encrypt them with: the file secrets/addon_master_key on the server.",
-		addons:     "Addons that work without them: %s.",
+		whose:      "Secrets: %d. Addons that work without them for now: %s.",
 		more:       " and %d more",
 		enterAgain: "Enter the secrets in the settings of these addons.",
 		restoreKey: "Bring the file back from a backup of the server. If there is none, update mikan on the server and enter the secrets again.",
@@ -73,22 +73,20 @@ func addonSecretsText(lang string, hasKey bool, unreadable map[string]int64) str
 	}
 	lines := []string{wrong}
 	if len(unreadable) > 0 {
-		lines = append(lines, fmt.Sprintf(w.addons, addonCounts(unreadable, w.more)))
+		var secrets int64
+		for _, n := range unreadable {
+			secrets += n
+		}
+		lines = append(lines, fmt.Sprintf(w.whose, secrets, addonList(slices.Sorted(maps.Keys(unreadable)), w.more)))
 	}
 	return strings.Join(append(lines, todo), "\n")
 }
 
-// addonCounts lists the addons by iid, each with the number of its secrets: addonsInNotice of
-// them, and more with how many are left out.
-func addonCounts(secrets map[string]int64, more string) string {
-	iids := slices.Sorted(maps.Keys(secrets))
-	left := max(0, len(iids)-addonsInNotice)
-	named := make([]string, 0, addonsInNotice)
-	for _, iid := range iids[:len(iids)-left] {
-		named = append(named, fmt.Sprintf("%s (%d)", html.EscapeString(iid), secrets[iid]))
-	}
-	list := strings.Join(named, ", ")
-	if left > 0 {
+// addonList names addonsInNotice of iids and tells by more how many others there are.
+func addonList(iids []string, more string) string {
+	named := iids[:min(len(iids), addonsInNotice)]
+	list := html.EscapeString(strings.Join(named, ", "))
+	if left := len(iids) - len(named); left > 0 {
 		list += fmt.Sprintf(more, left)
 	}
 	return list

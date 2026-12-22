@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3secrets"
@@ -32,20 +33,20 @@ func TestAddonSecretsText(t *testing.T) {
 	}{
 		{"another key", "ru", true, two, "🔑 <b>Секреты аддонов нужно ввести заново</b>\n" +
 			"Они зашифрованы другим ключом: так бывает после восстановления из копии в Telegram и после переезда без каталога secrets.\n" +
-			"Аддоны, которые работают без них: crm (2), sms (1).\nВведите секреты в настройках этих аддонов."},
+			"Секретов: 3. Аддоны, которые пока работают без них: crm, sms.\nВведите секреты в настройках этих аддонов."},
 		{"no key", "ru", false, two, "🔑 <b>Секреты аддонов недоступны</b>\n" +
 			"У панели нет ключа, которым она их шифрует: файла secrets/addon_master_key на сервере.\n" +
-			"Аддоны, которые работают без них: crm (2), sms (1).\n" +
+			"Секретов: 3. Аддоны, которые пока работают без них: crm, sms.\n" +
 			"Верните этот файл из копии сервера. Если копии нет, обновите mikan на сервере и введите секреты заново."},
 		{"no key and no secrets", "ru", false, nil, "🔑 <b>Секреты аддонов недоступны</b>\n" +
 			"У панели нет ключа, которым она их шифрует: файла secrets/addon_master_key на сервере.\n" +
 			"Пока его нет, секрет в настройках аддона не сохранить. Обновите mikan на сервере."},
 		{"another key", "en", true, two, "🔑 <b>Enter the addons' secrets again</b>\n" +
 			"Another key encrypted them, as after a restore from the copy in Telegram or a move without the secrets directory.\n" +
-			"Addons that work without them: crm (2), sms (1).\nEnter the secrets in the settings of these addons."},
+			"Secrets: 3. Addons that work without them for now: crm, sms.\nEnter the secrets in the settings of these addons."},
 		{"no key", "en", false, two, "🔑 <b>The addons' secrets are unavailable</b>\n" +
 			"The panel has no key to encrypt them with: the file secrets/addon_master_key on the server.\n" +
-			"Addons that work without them: crm (2), sms (1).\n" +
+			"Secrets: 3. Addons that work without them for now: crm, sms.\n" +
 			"Bring the file back from a backup of the server. If there is none, update mikan on the server and enter the secrets again."},
 		{"no key and no secrets", "en", false, nil, "🔑 <b>The addons' secrets are unavailable</b>\n" +
 			"The panel has no key to encrypt them with: the file secrets/addon_master_key on the server.\n" +
@@ -60,10 +61,10 @@ func TestAddonSecretsText(t *testing.T) {
 	for i := range addonsInNotice + 3 {
 		many["addon-"+string(rune('a'+i))] = 1
 	}
-	if got := addonSecretsText("ru", true, many); !strings.Contains(got, "addon-j (1) и ещё 3.") || strings.Contains(got, "addon-k") {
+	if got := addonSecretsText("ru", true, many); !strings.Contains(got, "addon-j и ещё 3.") || strings.Contains(got, "addon-k") {
 		t.Errorf("a long list:\n%s", got)
 	}
-	if got := addonSecretsText("en", true, many); !strings.Contains(got, "addon-j (1) and 3 more.") {
+	if got := addonSecretsText("en", true, many); !strings.Contains(got, "addon-j and 3 more.") {
 		t.Errorf("a long list:\n%s", got)
 	}
 }
@@ -154,18 +155,20 @@ func (h *secretsHarness) enter(keys *v3secrets.Keyring, iid string, names ...str
 	}
 }
 
-// start runs what the panel runs for the addons v3 as it starts and gives the notices of their
-// secrets it queued. The queue is empty after it, as when they went out.
+// start is the panel's look at the secrets as it starts: the notices it queued. The queue is empty
+// after it, as when they went out.
 func (h *secretsHarness) start() []string {
 	h.t.Helper()
-	ctx := context.Background()
-	if len(h.p.addonV3Workers) == 0 {
-		h.t.Fatal("the panel does not look at the addons' secrets")
-	}
-	for _, run := range h.p.addonV3Workers {
-		run(ctx)
-	}
-	raw, err := h.st.Q.GetInfrastructureAlertState(ctx, "monitor")
+	h.p.checkAddonSecrets(context.Background())
+	notices := h.notices()
+	h.exec(`DELETE FROM infrastructure_alert_state`)
+	return notices
+}
+
+// notices are those of the addons' secrets in the alerts' queue.
+func (h *secretsHarness) notices() []string {
+	h.t.Helper()
+	raw, err := h.st.Q.GetInfrastructureAlertState(context.Background(), "monitor")
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	} else if err != nil {
@@ -183,8 +186,28 @@ func (h *secretsHarness) start() []string {
 			notices = append(notices, d.Text)
 		}
 	}
-	h.exec(`DELETE FROM infrastructure_alert_state`)
 	return notices
+}
+
+// Run looks at the addons' secrets while addons v3 are on, and runs nothing of theirs while they
+// are off.
+func TestRunLooksAtTheAddonsSecrets(t *testing.T) {
+	h := newSecretsHarness(t, nil)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	var running sync.WaitGroup
+	running.Go(func() { runAll(ctx, h.p.addonV3Workers...) })
+	for deadline := time.Now().Add(10 * time.Second); len(h.notices()) == 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	stop()
+	running.Wait()
+	if got := h.notices(); len(got) != 1 {
+		t.Errorf("notices of a panel without a master key: %q", got)
+	}
+	if off := newHarness(t); len(off.p.addonV3Workers) != 0 {
+		t.Errorf("%d workers of addons v3 while they are off", len(off.p.addonV3Workers))
+	}
 }
 
 // A panel started with another master key than the secrets were entered under, as one restored
@@ -199,7 +222,7 @@ func TestStartTellsOnceOfSecretsToEnterAgain(t *testing.T) {
 	h.enter(mine, "sms", "sender")
 
 	notices := h.start()
-	if len(notices) != 1 || !strings.Contains(notices[0], "Секреты аддонов нужно ввести заново") || !strings.Contains(notices[0], "crm (2), sms (1)") {
+	if len(notices) != 1 || !strings.Contains(notices[0], "Секреты аддонов нужно ввести заново") || !strings.Contains(notices[0], "Секретов: 3. Аддоны, которые пока работают без них: crm, sms.") {
 		t.Fatalf("notices of the first start: %q", notices)
 	}
 	if again := h.start(); len(again) != 0 {
@@ -219,7 +242,7 @@ func TestStartTellsOnceOfSecretsToEnterAgain(t *testing.T) {
 		t.Errorf("told of secrets entered again: %q", after)
 	}
 	h.enter(before, "crm", "api_key")
-	if anew := h.start(); len(anew) != 1 || !strings.Contains(anew[0], "crm (1)") {
+	if anew := h.start(); len(anew) != 1 || !strings.Contains(anew[0], "Секретов: 1. Аддоны, которые пока работают без них: crm.") {
 		t.Errorf("notices of a second restore: %q", anew)
 	}
 }
@@ -252,16 +275,13 @@ func TestStartTellsOnceOfNoMasterKey(t *testing.T) {
 	}
 }
 
-// A panel whose key fits its secrets, and one without addons v3, tell nothing.
+// A panel whose key fits its secrets tells nothing.
 func TestStartWithTheKeyOfTheSecretsTellsNothing(t *testing.T) {
 	mine := addonKeys(t, "0a")
 	h := newSecretsHarness(t, mine)
 	h.enter(mine, "crm", "api_key")
 	if notices := h.start(); len(notices) != 0 || strings.Contains(h.log.String(), "secrets") {
 		t.Errorf("notices %q, log:\n%s", notices, h.log.String())
-	}
-	if off := newHarness(t); len(off.p.addonV3Workers) != 0 {
-		t.Errorf("%d workers of addons v3 while they are off", len(off.p.addonV3Workers))
 	}
 }
 

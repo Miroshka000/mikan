@@ -84,7 +84,7 @@ type Panel struct {
 	AddonGrants *v3store.Grants
 	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
 	AddonSecrets *v3secrets.Service
-	// addonV3Workers are what Run runs for the addons of protocol v3: none while they are off.
+	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
 	addonV3Workers []func(context.Context)
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.

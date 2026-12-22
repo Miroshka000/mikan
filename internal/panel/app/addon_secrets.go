@@ -34,7 +34,7 @@ func loadAddonKeys(log *slog.Logger) *v3secrets.Keyring {
 		keys, err = v3secrets.NewKeyring(masterKey)
 	}
 	if err != nil {
-		log.Error("the addons' secrets can be neither kept nor read", "err", err)
+		log.Error("the addons' secrets can be neither kept nor read", "variable", masterKeyEnv, "err", err)
 		return nil
 	}
 	return keys
