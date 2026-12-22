@@ -462,6 +462,44 @@ func TestRaiseOfADevGrantTakesTheMode(t *testing.T) {
 	}
 }
 
+// A grant past the mode's end counts as suspended for dev_mode before the housekeeping writes it
+// (§2.8): neither a raise in a mode turned on anew, nor the admin's Resume or Start, brings it back.
+// Only a new approval of the build does.
+func TestNothingButAnApprovalBringsAnOverdueGrantBack(t *testing.T) {
+	overdue := func(t *testing.T, before func(w *grantWorld)) *grantWorld {
+		t.Helper()
+		w := newDevWorld(t)
+		w.devMode(1)
+		w.approveInDevMode()
+		before(w)
+		w.wait(v3auth.DevModeTerm)
+		w.devMode(1)
+		return w
+	}
+	t.Run("a raise", func(t *testing.T) {
+		w := overdue(t, func(*grantWorld) {})
+		end := w.devUntilOf(v3auth.SlotCurrent)
+		_, err := w.change(true, w.slots()[v3auth.SlotCurrent].Rev, holderGrant())
+		wantSuspendedError(t, err, v3auth.SuspendDevMode)
+		if got := w.devUntilOf(v3auth.SlotCurrent); got != end {
+			t.Fatalf("dev_until moved from %d to %d", end, got)
+		}
+	})
+	t.Run("a resume", func(t *testing.T) {
+		w := overdue(t, func(w *grantWorld) { w.suspend(v3auth.SuspendAdmin) })
+		err := w.tx(func(q *db.Queries) error {
+			_, err := w.grants.Resume(context.Background(), q, worldIID, 1)
+			return err
+		})
+		wantSuspendedError(t, err, v3auth.SuspendDevMode)
+	})
+	t.Run("a start", func(t *testing.T) {
+		w := overdue(t, func(w *grantWorld) { w.stop() })
+		_, err := w.start()
+		wantSuspendedError(t, err, v3auth.SuspendDevMode)
+	})
+}
+
 // An approval in the mode and the mode's end cannot both commit (§2.8): turned off between the
 // approval and its commit, the mode leaves no grant behind.
 func TestDevModeTurnedOffDuringAnApproval(t *testing.T) {

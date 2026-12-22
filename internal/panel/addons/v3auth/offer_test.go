@@ -171,11 +171,11 @@ func TestOfferInDevMode(t *testing.T) {
 	inst := offeredTo(addonauth.TierLocal)
 	inst.Ref = "local/subs"
 	body := offerManifest(t, true, link)
-	if _, err := offers(t, inst, body, time.Time{}).Of("users.link:read"); !errors.Is(err, v3auth.ErrDevModeOff) {
-		t.Fatalf("an ov scope while the mode is off: %v", err)
+	if o, err := offers(t, inst, body, time.Time{}).Of("users.link:read"); err != nil || !errors.Is(o.Refused, v3auth.ErrDevModeOff) || o.Text["en"] == "" {
+		t.Fatalf("an ov scope while the mode is off: %+v, %v", o, err)
 	}
 	o, err := offers(t, inst, body, until).Of("users.link:read")
-	if err != nil || o.Danger != spec.DangerCrit || !o.Change.DevUntil.Equal(until) {
+	if err != nil || o.Refused != nil || o.Danger != spec.DangerCrit || !o.Change.DevUntil.Equal(until) {
 		t.Fatalf("an ov scope in the mode: %+v, %v", o, err)
 	}
 	if o, err := offers(t, inst, body, until).Of("users:moderate"); err != nil || !o.Change.DevUntil.IsZero() {
@@ -185,7 +185,25 @@ func TestOfferInDevMode(t *testing.T) {
 	if o, err := offers(t, inst, body, until).Of("users:moderate"); err != nil || !o.Change.DevUntil.Equal(until) {
 		t.Fatalf("another scope of a grant of the mode: %+v, %v", o.Change, err)
 	}
-	if _, err := offers(t, inst, body, time.Time{}).Of("users:moderate"); !errors.Is(err, v3auth.ErrDevModeOff) {
-		t.Fatalf("another scope of a grant of the mode while it is off: %v", err)
+	if o, err := offers(t, inst, body, time.Time{}).Of("users:moderate"); err != nil || !errors.Is(o.Refused, v3auth.ErrDevModeOff) {
+		t.Fatalf("another scope of a grant of the mode while it is off: %+v, %v", o, err)
+	}
+}
+
+// What a yes alone does not give: a scope over a segment, whose predicate the admin picks and an
+// empty one is never granted (Р7), and one with a single holder on the panel, which changes hands
+// apart (Р37). The admin reads what it is all the same.
+func TestOfferThatTakesMoreThanAYes(t *testing.T) {
+	const more = `, {"scope": "traffic:read", "objects": "segment", "optional": true, "why": {"en": "Count"}},
+		{"scope": "bot:holder", "optional": true, "why": {"en": "Hold the bot"}}`
+	o := offers(t, offeredTo(addonauth.TierCommunity), offerManifest(t, false, more), time.Time{})
+	for scope, want := range map[string]error{"traffic:read": v3auth.ErrSegmentWanted, "bot:holder": v3auth.ErrExclusive} {
+		got, err := o.Of(scope)
+		if err != nil || !errors.Is(got.Refused, want) || got.Text["ru"] == "" || got.Danger == 0 {
+			t.Errorf("%s: %+v, %v", scope, got, err)
+		}
+	}
+	if got, err := o.Of("users:moderate"); err != nil || got.Refused != nil {
+		t.Errorf("a scope a yes gives: %v, %v", got.Refused, err)
 	}
 }

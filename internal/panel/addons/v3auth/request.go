@@ -31,9 +31,17 @@ type GrantRequest struct {
 	AnsweredAt time.Time
 }
 
-// ErrNotOffered: a scope the admin has nothing to say of. The manifest does not ask it, or he
-// gave it, or it waits for a later phase of the panel (§3.4).
-var ErrNotOffered = errors.New("v3auth: the scope is none the admin did not give")
+var (
+	// ErrNotOffered: a scope the admin has nothing to say of. The manifest does not ask it, or he
+	// gave it, or it waits for a later phase of the panel (§3.4).
+	ErrNotOffered = errors.New("v3auth: the scope is none the admin did not give")
+	// ErrSegmentWanted: the scope is over a segment, whose predicate the admin picks: he gives it by
+	// a change of the grant, as a segment without one is never granted (Р7).
+	ErrSegmentWanted = errors.New("v3auth: the scope wants a segment")
+	// ErrExclusive: the scope has one holder on the panel (bot:holder), which changes hands apart
+	// (Р37): given by a mere yes, it would have two.
+	ErrExclusive = errors.New("v3auth: the scope has one holder on the panel")
+)
 
 // AskedTooSoonError refuses a request for a scope the installation asked for less than
 // GrantRequestEvery ago, whatever the admin answered: Wait is how long it is to wait.

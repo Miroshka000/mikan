@@ -179,6 +179,8 @@ func (s *Grants) Resume(ctx context.Context, q *db.Queries, iid string, by int64
 		return nil, &v3auth.StateError{State: inst.State}
 	case !cur.Reason.Resumable():
 		return nil, &v3auth.SuspendedError{Reason: cur.Reason}
+	case cur.DevOver(s.now()):
+		return nil, &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
 	}
 	resumable := reasonNames([]v3auth.SuspendReason{v3auth.SuspendAdmin, v3auth.SuspendEmergencyStop})
 	if _, err := q.ResumeAddonGrant(ctx, db.ResumeAddonGrantParams{Iid: iid, Reasons: resumable}); err != nil {
@@ -255,6 +257,8 @@ func (s *Grants) Start(ctx context.Context, q *db.Queries, iid string, by int64)
 		return v3auth.HostApply{}, v3auth.ErrNotFound
 	case run.State == v3auth.GrantSuspended:
 		return v3auth.HostApply{}, &v3auth.SuspendedError{Reason: run.Reason}
+	case run.DevOver(s.now()):
+		return v3auth.HostApply{}, &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
 	}
 	apply, err := buildApply(ctx, q, inst, *run)
 	if err != nil {

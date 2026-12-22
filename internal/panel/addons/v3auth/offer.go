@@ -35,6 +35,9 @@ type ScopeOffer struct {
 	// Text is what the scope lets the addon do, as the window of consent says it, and Why what
 	// the author says of it in the manifest, both by language.
 	Text, Why manifest.Text
+	// Refused is why the admin cannot give it by a yes now, nil when he can: ErrDevModeOff for one
+	// that takes his developer mode, ErrSegmentWanted or ErrExclusive.
+	Refused error
 	// Change is the raise of the grant in force that gives the scope (v3store.Grants.Raise).
 	Change Change
 }
@@ -63,9 +66,8 @@ func OffersOf(inst Install, body []byte, devUntil time.Time) (*ScopeOffers, erro
 	return &ScopeOffers{grant: *inst.Grant, tier: tier, runtime: m.Runtime.Type, checked: checked, devUntil: devUntil}, nil
 }
 
-// Of is the offer of scope: ErrNotOffered when the grant holds it, the manifest does not ask it
-// or its phase is not open, ErrDevModeOff when it takes the developer mode and the mode is off,
-// and an *spec.InstallError when the tier does not hold it at all.
+// Of is the offer of scope: ErrNotOffered when the grant holds it, the manifest does not ask it or
+// its phase is not open, and an *spec.InstallError when the tier does not hold it at all.
 func (o *ScopeOffers) Of(scope string) (ScopeOffer, error) {
 	i := slices.IndexFunc(o.checked.Grant.Permissions, func(p spec.Permission) bool { return p.Scope == scope })
 	if _, held := o.grant.Permissions[scope]; held || i < 0 {
@@ -75,14 +77,24 @@ func (o *ScopeOffers) Of(scope string) (ScopeOffer, error) {
 	if err := spec.Eligible(asked, o.tier, true, o.runtime); err != nil {
 		return ScopeOffer{}, &spec.InstallError{Code: spec.CodeTierDenied, Value: scope, Reason: err.Error()}
 	}
+	// The mode is the whole grant's: one that holds a scope of it takes the mode for any other too.
 	inMode := !o.grant.DevUntil.IsZero() || spec.Eligible(asked, o.tier, false, o.runtime) != nil
-	if inMode && o.devUntil.IsZero() {
-		return ScopeOffer{}, ErrDevModeOff
-	}
 	before := o.held()
 	after := before
 	after.Permissions = append(slices.Clone(before.Permissions), asked)
-	return o.assess(before, after, asked, inMode)
+	offer, err := o.assess(before, after, asked, inMode)
+	if err != nil {
+		return ScopeOffer{}, err
+	}
+	switch {
+	case spec.Scopes[scope].Exclusive:
+		offer.Refused = ErrExclusive
+	case asked.Objects == spec.SelectorSegment:
+		offer.Refused = ErrSegmentWanted
+	case inMode && o.devUntil.IsZero():
+		offer.Refused = ErrDevModeOff
+	}
+	return offer, nil
 }
 
 // held is the grant in force as addons/spec reads one: all the manifest asks but for the

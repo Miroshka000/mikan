@@ -79,8 +79,8 @@ type AddonGrantRequestView struct {
 	Why         AddonWords       `json:"why" doc:"Слова аддона в просьбе"`
 	RequestedAt time.Time        `json:"requested_at"`
 	AnsweredAt  *time.Time       `json:"answered_at,omitempty"`
-	Offer       *AddonScopeOffer `json:"offer,omitempty" doc:"Что получит аддон, если дать право. Нет поля — право уже есть или дать его сейчас нельзя (refused)"`
-	Refused     string           `json:"refused,omitempty" doc:"Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — права режима разработчика, а он выключен; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели"`
+	Offer       *AddonScopeOffer `json:"offer,omitempty" doc:"Что получит аддон, если дать право. Нет поля — право уже есть или панель не может о нём сказать (refused)"`
+	Refused     string           `json:"refused,omitempty" doc:"Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели"`
 }
 
 type addonGrantRequestsInput struct {
@@ -124,7 +124,8 @@ func (h *handlers) registerAddonGrantRequests() {
 	huma.Register(h.api, op("list-addon-grant-requests", http.MethodGet, grantRequestsPath, "Просьбы аддона о правах", 0), h.listAddonGrantRequests)
 	answer := op("answer-addon-grant-request", http.MethodPost, grantRequestsPath, "Ответить на просьбу аддона о праве", 0)
 	answer.Description = "«Дать» выдаёт право ровно так, как его просит манифест и показывает список просьб: сузить его можно потом. " +
-		"Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`. " +
+		"Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`; " +
+		"почему ещё право нельзя дать этим ответом, говорит `refused` в списке. " +
 		"Ответ можно менять, пока права у аддона нет; просьбы нет — 404."
 	huma.Register(h.api, answer, h.answerAddonGrantRequest)
 }
@@ -187,8 +188,8 @@ func (h *handlers) listAddonGrantRequests(ctx context.Context, in *addonGrantReq
 	return out, nil
 }
 
-// viewOffer is what the admin would give of scope, or the code the panel refuses him with: for the
-// whole manifest (refused, offers nil then), or for the scope.
+// viewOffer is what the admin would give of scope and the code the panel would refuse him with, ""
+// for none: for the whole installation (refused, offers nil then), or for the scope.
 func viewOffer(offers *v3auth.ScopeOffers, refused error, scope string) (*AddonScopeOffer, string, error) {
 	var offer v3auth.ScopeOffer
 	if refused == nil {
@@ -201,8 +202,9 @@ func viewOffer(offers *v3auth.ScopeOffers, refused error, scope string) (*AddonS
 		return nil, "", refused
 	}
 	title := spec.Scopes[scope].Title
+	_, code := giveRefusal(offer.Refused)
 	return &AddonScopeOffer{Title: AddonWords{Ru: title.Ru, En: title.En}, Text: addonWords(offer.Text), Why: addonWords(offer.Why),
-		Objects: string(offer.Objects), Danger: offer.Danger.String(), RequiresReauth: offer.Danger >= spec.DangerCrit}, "", nil
+		Objects: string(offer.Objects), Danger: offer.Danger.String(), RequiresReauth: offer.Danger >= spec.DangerCrit}, code, nil
 }
 
 // addonRequests reads the requests of iid, 404 for an installation that is not there.
@@ -212,8 +214,11 @@ func (h *handlers) addonRequests(ctx context.Context, iid string) (v3store.Grant
 }
 
 // scopeOffers are what the admin of the request may give the installation, in his developer mode
-// while it is on.
+// while it is on. A grant past the end of the mode it was approved in is none to add to.
 func (h *handlers) scopeOffers(ctx context.Context, asked v3store.GrantRequests) (*v3auth.ScopeOffers, error) {
+	if asked.Install.Grant.DevOver(h.d.Now()) {
+		return nil, &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
+	}
 	until, err := h.d.AddonGrants.DevModeUntil(ctx, h.d.Store.Q, sessionOf(ctx).AdminID)
 	if err != nil {
 		return nil, err
@@ -264,6 +269,9 @@ func (h *handlers) giveRequestedScope(ctx context.Context, in *addonGrantAnswerI
 		return 0, err
 	}
 	offer, err := offers.Of(in.Body.Scope)
+	if err == nil {
+		err = offer.Refused
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -291,6 +299,7 @@ func (h *handlers) giveRequestedScope(ctx context.Context, in *addonGrantAnswerI
 // an error that is no refusal.
 func giveRefusal(err error) (status int, code string) {
 	var refused *spec.InstallError
+	var suspended *v3auth.SuspendedError
 	switch {
 	case errors.Is(err, v3auth.ErrNotFound):
 		return http.StatusNotFound, "not_found"
@@ -300,6 +309,12 @@ func giveRefusal(err error) (status int, code string) {
 		return http.StatusConflict, "scope_not_offered"
 	case errors.Is(err, v3auth.ErrDevModeOff):
 		return http.StatusConflict, "dev_mode_off"
+	case errors.Is(err, v3auth.ErrSegmentWanted):
+		return http.StatusConflict, "segment_required"
+	case errors.Is(err, v3auth.ErrExclusive):
+		return http.StatusConflict, "scope_exclusive"
+	case errors.As(err, &suspended):
+		return http.StatusConflict, string(addonauth.CodeGrantSuspended)
 	case errors.As(err, &refused):
 		return spec.Errors[refused.Code].Status, refused.Code
 	}

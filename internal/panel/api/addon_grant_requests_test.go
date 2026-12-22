@@ -158,13 +158,38 @@ func TestAdminReadsTheRequests(t *testing.T) {
 		!strings.Contains(crit.Offer.Text.En, "up to 20 actions a day") {
 		t.Errorf("users:moderate %+v", crit.Offer)
 	}
-	if dev.Offer != nil || dev.Refused != "dev_mode_off" {
-		t.Errorf("users.link:read %+v", dev)
+	if dev.Refused != "dev_mode_off" || dev.Offer == nil || dev.Offer.Danger != "crit" || dev.Offer.Text.Ru == "" {
+		t.Errorf("users.link:read %+v, offer %+v", dev, dev.Offer)
 	}
 	w.devModeOn()
-	if _, asked := w.requests(); asked["users.link:read"].Offer == nil || !asked["users.link:read"].Offer.RequiresReauth {
+	if _, asked := w.requests(); asked["users.link:read"].Refused != "" || asked["users.link:read"].Offer == nil {
 		t.Errorf("users.link:read in the mode %+v", asked["users.link:read"])
 	}
+}
+
+// A grant past the end of the developer mode counts as suspended before the housekeeping writes it:
+// nothing is given to it, in a mode turned on anew as well (§2.8).
+func TestNothingIsGivenToAnOverdueGrant(t *testing.T) {
+	w := newAskWorld(t)
+	w.ask("catalog:read")
+	w.exec(`UPDATE addon_grants_v3 SET dev_until = $1, approved_by = (SELECT id FROM admins)`, w.now().Unix())
+	w.devModeOn()
+	if _, asked := w.requests(); asked["catalog:read"].Refused != "grant_suspended" {
+		t.Errorf("request %+v", asked["catalog:read"])
+	}
+	expect(t, "given", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusConflict, "grant_suspended")
+}
+
+// A manifest a later panel no longer takes is named so to the admin, who may still refuse.
+func TestRequestsOfAManifestThePanelRefuses(t *testing.T) {
+	w := newV3World(t) // its manifest is no manifest of the contract
+	w.exec(`UPDATE addon_grants_v3 SET denied_optional = '{catalog:read}'`)
+	w.ask("catalog:read")
+	if _, asked := w.requests(); asked["catalog:read"].Refused != "manifest_invalid" || asked["catalog:read"].Offer != nil {
+		t.Errorf("request %+v", asked["catalog:read"])
+	}
+	expect(t, "given", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusUnprocessableEntity, "manifest_invalid")
+	expect(t, "refused", w.answer("catalog:read", "denied", ""), http.StatusOK, "")
 }
 
 // Given, the scope works from the addon's next request (§4.9). A critical one takes the password and
