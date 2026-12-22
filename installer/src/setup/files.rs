@@ -84,7 +84,7 @@ pub fn postgres_env(env: &mut Config) -> Result<()> {
     Ok(())
 }
 
-/// The digits of the master key: 256 bits, an AES-256 key.
+/// The hex digits of the master key, 256 bits: the panel's cipher is AES-256.
 const MASTER_KEY_DIGITS: usize = 64;
 
 /// The key the panel encrypts the addons' secrets with, on a server that runs addons v3 and has

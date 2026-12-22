@@ -559,9 +559,11 @@ rm "$tmp/schema"
 "$bin" post-update >>"$tmp/output" 2>&1
 "$bin" restart >>"$tmp/output" 2>&1
 same_key 'a restart'
-# Nobody is told the key: not the admin, not docker, and no file has it but its own.
-if grep -rq -- "$key" "$tmp/output" "$tmp/trace" /opt/mikan/data /opt/mikan/*.json /opt/mikan/compose.yaml*; then
-  echo 'the master key of addons v3 is where it should not be' >&2
+# Nobody is told the key: of all these updates said, asked of docker and wrote, its own file alone
+# has it.
+holders=$(grep -rl -- "$key" /opt/mikan "$tmp")
+if [ "$holders" != "$master" ]; then
+  echo "the master key of addons v3 is where it should not be: $holders" >&2
   exit 1
 fi
 strict

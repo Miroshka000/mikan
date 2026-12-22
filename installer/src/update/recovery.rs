@@ -395,7 +395,7 @@ mod tests {
                 let previous = previous_env(&d, &now, old).unwrap();
                 assert_eq!(previous.to_env_text().unwrap(), old_with_key);
                 put_previous(&previous, compose).unwrap();
-                assert_eq!(Config::load(&d).unwrap().to_env_text().unwrap(), old_with_key, "{compose}, written: {written}");
+                assert_eq!(Config::load(&d).unwrap().to_env_text().unwrap(), old_with_key, "{compose:?}, written: {written}");
                 assert_eq!(fs::read_to_string(d.join(crate::config::SECRETS).join("addon_master_key")).unwrap(), key);
                 fs::remove_dir_all(&d).unwrap();
             }
