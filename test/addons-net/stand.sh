@@ -122,7 +122,8 @@ stand_wait() {
 }
 
 # The hosts of the internet, one program on all of its addresses, and the DNS of the zone. Both
-# write down what comes to them.
+# write down what comes to them. No name that is allowed leads where the panel's does: the proxy
+# closes that address too.
 stand_internet() {
   names=''
   for name in allowed other panel private metadata mixed rebind; do names="$names${names:+,}$name.$STAND_ZONE"; done
@@ -131,7 +132,7 @@ stand_internet() {
   stand_far "$STAND_PROGRAMS/probe" listen -udp "$STAND_INTERNET:443" >/dev/null &
   echo $! >"$STAND_RUN/quic.pid"
   stand_far "$STAND_PROGRAMS/dnsauth" -zone "$STAND_ZONE" -listen "$STAND_DNS:53" \
-    -rr "allowed 0 A $STAND_INTERNET" -rr "other 0 A $STAND_OTHER" -rr "panel 0 A $STAND_INTERNET" \
+    -rr "allowed 0 A $STAND_INTERNET" -rr "other 0 A $STAND_OTHER" -rr "panel 0 A $STAND_OTHER" \
     -rr 'private 0 A 10.77.0.10' -rr 'metadata 0 A 169.254.169.254' -rr 'loop 0 A 127.0.0.1' \
     -rr "server 0 A $STAND_SERVER" -rr "server6 0 AAAA $STAND_SERVER6" -rr "gateway 0 A $STAND_GATEWAY" \
     -rr 'telegram4 0 A 149.154.167.220' -rr 'telegram6 0 AAAA 2001:b28:f23d:f001::a' \

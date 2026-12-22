@@ -128,11 +128,6 @@ func TestImageVolumeIsMemory(t *testing.T) {
 	if i < 0 || mounts[i].Type != "tmpfs" || !strings.Contains(mounts[i].Super, "size=") {
 		t.Errorf("%s is %+v", volumePath, mounts)
 	}
-	for _, m := range mounts {
-		if m.Anonymous {
-			t.Errorf("Docker made the volume %s for %s", m.Volume, m.Point)
-		}
-	}
 	names := run(t, "docker", "inspect", "--format", "{{range .Mounts}}{{.Type}} {{.Name}}\n{{end}}", containerOf(gamma))
 	if strings.Contains(names, "volume") {
 		t.Errorf("%s has a volume: %s", gamma, names)

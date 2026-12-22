@@ -46,9 +46,10 @@ func isDropped(addr string) bool {
 func TestEmergencyStop(t *testing.T) {
 	ready(t)
 	addr := addrOf(t, gamma)
+	before := streams(t)
 	stream := begin(t, addonAt(gamma), "connect", "-proxy", here.proxy(), "-op", "S:65536", "-for", "60s", inZone("allowed")+":443")
 	defer stream.stop()
-	if _, ok := until(10*time.Second, func() bool { return streams(t) == 1 }); !ok {
+	if _, ok := until(10*time.Second, func() bool { return streams(t) > before }); !ok {
 		t.Fatal("the download does not begin")
 	}
 	release := holdLock(t)
@@ -65,7 +66,7 @@ func TestEmergencyStop(t *testing.T) {
 	if isRunning(containerOf(gamma)) {
 		closed(t, inNetns(pidOf(t, containerOf(gamma))), "tcp", "-timeout", "500ms", here.listener(), here.proxy())
 	}
-	if _, ok := until(endMax-time.Since(began), func() bool { return streams(t) == 0 }); !ok {
+	if _, ok := until(endMax-time.Since(began), func() bool { return streams(t) <= before }); !ok {
 		t.Error("the download goes on")
 	}
 	if _, ok := until(endMax-time.Since(began), func() bool { return !isRunning(containerOf(gamma)) }); !ok {

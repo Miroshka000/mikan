@@ -8,9 +8,10 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
-	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path"
 	"path/filepath"
@@ -38,7 +39,8 @@ const (
 // images are the images of the stand and the registry that has them: the host installs an addon by
 // the digest of its image from a registry, and this is the way it takes here as well.
 type images struct {
-	host    string            // 127.0.0.1:PORT, which Docker asks without TLS
+	host    string            // 127.0.0.1:PORT
+	server  *httptest.Server  // docker manifest inspect asks nobody without TLS
 	digests map[string]string // by the image's name
 }
 
@@ -80,14 +82,21 @@ func serveImages() (*images, error) {
 		blobs[digestOf(config)], blobs[digestOf(manifest)] = config, manifest
 		found.digests[image] = digestOf(manifest)
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
+	found.server = httptest.NewTLSServer(registry(blobs))
+	found.host = found.server.Listener.Addr().String()
+	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: found.server.Certificate().Raw})
+	if err := os.MkdirAll(found.trust(), 0o755); err != nil {
 		return nil, err
 	}
-	found.host = ln.Addr().String()
-	server := &http.Server{Handler: registry(blobs), ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = server.Serve(ln) }() // until the driver ends
-	return found, nil
+	return found, os.WriteFile(filepath.Join(found.trust(), "ca.crt"), certificate, 0o644)
+}
+
+// trust is where Docker looks for whom to believe about this registry.
+func (i *images) trust() string { return filepath.Join("/etc/docker/certs.d", i.host) }
+
+func (i *images) close() error {
+	i.server.Close()
+	return os.RemoveAll(i.trust())
 }
 
 // registry answers what docker asks to pull an image by its digest: a manifest and a blob have one
@@ -178,5 +187,10 @@ func tearDown() {
 	decoys.close()
 	if ours != nil {
 		ours.close()
+	}
+	if registered != nil {
+		if err := registered.close(); err != nil {
+			fmt.Fprintln(os.Stderr, "the stand:", err)
+		}
 	}
 }

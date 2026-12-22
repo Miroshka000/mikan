@@ -66,8 +66,9 @@ const (
 )
 
 var (
-	here site
-	ours panel
+	here       site
+	ours       panel
+	registered *images
 )
 
 func TestMain(m *testing.M) {
@@ -89,14 +90,13 @@ func setUp() (err error) {
 	if err = decoys.open(); err != nil {
 		return err
 	}
-	images, err := serveImages()
-	if err != nil {
+	if registered, err = serveImages(); err != nil {
 		return err
 	}
-	if err = startControls(images); err != nil {
+	if err = startControls(registered); err != nil {
 		return err
 	}
-	ours = newDriverPanel(images)
+	ours = newDriverPanel(registered)
 	return ours.install(installed()...)
 }
 

@@ -106,7 +106,8 @@ func TestNoWayOut(t *testing.T) {
 	}
 
 	// Two things hold it, and each has to alone. That the network is internal is what leaves the
-	// container without a route; with one, the tables are asked, and say no at once.
+	// container without a route; with one, the tables are asked, and say no at once. A ping does not
+	// hear that: it only has no answer.
 	pid := pidOf(t, containerOf(alpha))
 	run(t, "nsenter", "-t", pid, "-n", "ip", "route", "add", "default", "via", here.bridge.Gateway)
 	defer run(t, "nsenter", "-t", pid, "-n", "ip", "route", "del", "default")
@@ -116,7 +117,8 @@ func TestNoWayOut(t *testing.T) {
 			from = pings(t, alpha)
 		}
 		for _, reach := range look(t, from, args...).Reach {
-			if reach.Outcome != report.Refused || strings.Contains(reach.Errno, "NETUNREACH") {
+			refused := reach.Outcome == report.Refused || args[0] == "ping" && reach.Outcome == report.Silent
+			if !refused || strings.Contains(reach.Errno, "NETUNREACH") {
 				t.Errorf("%s %s with a route is %s (%s), want it refused by the table: %s", reach.Proto, reach.Target, reach.Outcome, reach.Errno, reach.Error)
 			}
 		}
