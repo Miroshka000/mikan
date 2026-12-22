@@ -148,6 +148,10 @@ func (s *Service) Running(ctx context.Context, iid string) (v3auth.SavedSettings
 	return v3auth.SavedSettings{Rev: running.Rev, Verified: running.Verified, Values: values}, err
 }
 
+// fitsMax bounds the installations whose values are remembered (Service.fits): one that is removed
+// leaves its own behind, and past the bound all are worked out anew.
+const fitsMax = 64
+
 // fitted is what an addon reads of values under the form of a manifest.
 type fitted struct {
 	manifest string         // the hex sha256
@@ -180,6 +184,9 @@ func (s *Service) fit(ctx context.Context, iid string, running v3store.RunningSe
 	}
 	s.fitsMu.Lock()
 	defer s.fitsMu.Unlock()
+	if len(s.fits) >= fitsMax {
+		clear(s.fits)
+	}
 	s.fits[iid] = fitted{manifest: running.ManifestSHA256, saved: running.Values, values: values}
 	return values, nil
 }

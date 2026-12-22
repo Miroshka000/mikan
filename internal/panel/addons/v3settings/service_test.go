@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -273,6 +274,14 @@ func TestRunningSettingsAreWorkedOutOnce(t *testing.T) {
 	reads(`{"days":21}`, 0)
 	w.takeOver()
 	reads(`{}`, 1)
+	for i := range fitsMax {
+		s.fits[fmt.Sprint(i)] = fitted{}
+	}
+	delete(s.fits, iid)
+	reads(`{}`, 1)
+	if len(s.fits) > fitsMax {
+		t.Errorf("%d installations are remembered", len(s.fits))
+	}
 }
 
 // Before the first save nobody reads a value: a default is the form's to show.
