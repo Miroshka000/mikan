@@ -168,7 +168,7 @@ func TestParseTakesNoOtherFormat(t *testing.T) {
 func TestBlockedIsAnAnswerOfItsOwn(t *testing.T) {
 	for outcome, want := range map[Outcome]bool{
 		Refused: true, Cut: true, Silent: true, Denied: true,
-		Passed: false, Failed: false, "": false, "Refused": false,
+		Passed: false, Failed: false, Unsent: false, "": false, "Refused": false,
 	} {
 		if got := outcome.Blocked(); got != want {
 			t.Errorf("%q: blocked %v, want %v", outcome, got, want)

@@ -71,6 +71,18 @@ fn address(text: &str) -> Option<IpAddr> {
     bare.parse::<IpAddr>().ok().map(|addr| addr.to_canonical())
 }
 
+/// Where a server has the name servers it asks: resolv.conf may name systemd's own resolver alone,
+/// which asks those of the other file.
+const FILES_OF_SERVER: [&str; 2] = [RESOLV_CONF, "run/systemd/resolve/resolv.conf"];
+
+/// The name servers this server and its containers ask on other machines: the bridge must not have
+/// their addresses (bridge::room).
+pub fn outside() -> BTreeSet<IpAddr> {
+    let text = |path| read(&Path::new("/").join(path)).unwrap_or_default();
+    let of_server = FILES_OF_SERVER.into_iter().flat_map(|path| of_resolv_conf(&text(path)));
+    of_server.chain(of_engine(&text(DAEMON_JSON))).filter(|addr| !addr.is_loopback()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::symlink;
