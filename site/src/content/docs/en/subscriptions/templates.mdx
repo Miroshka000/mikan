@@ -166,6 +166,7 @@ One Xray config without servers. The panel makes a list of it: a config for each
 - A server's config is named after the server with its section's prefix, when the section sets one, and `filter` and the balancers see the name without the prefix.
 - A balancer with `"choice": true` also gets a config of its own at the head of the list, where it stands in for `proxy`. That is how Happ and INCY get an automatic choice entry.
 - A balancer without servers leads to the `blackhole`.
+- A rule without `mikan` goes in every config of the list (from 0.5.4.0). `"mikan": {"in": "choices"}` keeps it in the automatic choice configs alone, `"servers"` in the servers' configs alone, and the tag of a balancer with `"choice": true` in that balancer's config alone; give several as a list. So `{"domain": ["geosite:openai"], "balancerTag": "Germany", "mikan": {"in": "choices"}}` sends OpenAI through the German servers in the automatic choice, while a server picked by hand gets that traffic too.
 - The tags beginning with `proxy` are the panel's: don't name yours so.
 - Direct routes to the addresses of the panel and nodes go ahead of your rules.
-- Saving checks the JSON, the tags of outbounds and balancers, and where the rules lead. A rule needs an `outboundTag` or a `balancerTag`.
+- Saving checks the JSON, the tags of outbounds and balancers, where the rules lead and their `in`. A rule needs an `outboundTag` or a `balancerTag`.

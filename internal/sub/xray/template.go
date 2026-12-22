@@ -22,8 +22,11 @@ import (
 // proxy-1, proxy-2… (a selector or an observatory subject "proxy" takes them all), and its
 // selector lists them. One with "choice": true in its mikan also gets a config of its own at
 // the head of the list, named by its tag, in which it stands for proxy. A balancer left with
-// no servers selects the blackhole: closed, not open. The panel's and the nodes' hosts go
-// direct ahead of the template's rules. The tags beginning with proxy are the panel's.
+// no servers selects the blackhole: closed, not open. A rule of routing.rules goes in every
+// config, unless its "mikan": {"in": …} names the ones it goes in (ruleScope): the servers'
+// (servers), the choices' (choices) or those of the choices it names by their tags. The
+// panel's and the nodes' hosts go direct ahead of the template's rules. The tags beginning
+// with proxy are the panel's.
 
 // proxyTag is the outbound of a config's own server in an own template: the user's choice.
 const proxyTag = "proxy"
@@ -39,8 +42,9 @@ func Template(p profile.Profile, src string) ([]byte, error) {
 
 // CheckTemplate finds what would break the configs made of src for p: JSON that does not
 // parse, outbounds or balancers without a tag or with one tag twice, a tag of the panel's,
-// a balancer that asks for servers in a way the panel does not read, and a rule or a
-// balancer that names an outbound or a balancer that is not there.
+// a balancer that asks for servers in a way the panel does not read, a rule or a balancer
+// that names an outbound or a balancer that is not there, and a rule's mikan that names the
+// configs it goes in in a way the panel does not read.
 func CheckTemplate(p profile.Profile, src string) error {
 	_, err := templateConfigs(p, src)
 	return err
@@ -50,7 +54,7 @@ func CheckTemplate(p profile.Profile, src string) error {
 type frame struct {
 	cfg     map[string]any // the template, without outbounds and routing
 	routing map[string]any // without rules and balancers
-	rules   []any
+	rules   []ownRule      // the panel's direct hosts, then the template's
 	// balancers are the template's, in its order, their servers filled in; servers are the
 	// outbounds of each one's servers, by its tag.
 	balancers []map[string]any
@@ -117,7 +121,8 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 	if !ok && cfg["routing"] != nil {
 		return frame{}, model.TemplateErr("template_shape", "routing")
 	}
-	if f.rules, ok = rt["rules"].([]any); !ok && rt["rules"] != nil {
+	rawRules, ok := rt["rules"].([]any)
+	if !ok && rt["rules"] != nil {
 		return frame{}, model.TemplateErr("template_shape", "routing.rules")
 	}
 	rawBalancers, ok := rt["balancers"].([]any)
@@ -125,7 +130,8 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 		return frame{}, model.TemplateErr("template_shape", "routing.balancers")
 	}
 	balancers := map[string]bool{}
-	var closed []map[string]any // left with no servers: they select the blackhole
+	choosable := map[string]bool{} // the balancers with "choice": true, servers or none
+	var closed []map[string]any    // left with no servers: they select the blackhole
 	for i, x := range rawBalancers {
 		b, _ := x.(map[string]any)
 		tag := text(b["tag"])
@@ -151,6 +157,7 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 			if !ok || err != nil {
 				return frame{}, model.TemplateErr("template_ask", tag)
 			}
+			choosable[tag] = choice
 			selector, ok := words(b["selector"])
 			if !ok {
 				return frame{}, model.TemplateErr("template_shape", tag+".selector")
@@ -180,7 +187,8 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 	for _, b := range closed {
 		b["selector"] = []string{blackhole}
 	}
-	for i, x := range f.rules {
+	rules := make([]ownRule, 0, len(rawRules))
+	for i, x := range rawRules {
 		r, ok := x.(map[string]any)
 		if !ok {
 			return frame{}, model.TemplateErr("template_rule_object", strconv.Itoa(i+1))
@@ -194,9 +202,17 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 		case bal != "" && !balancers[bal]:
 			return frame{}, model.TemplateErr("template_rule_target", fmt.Sprintf("%d (%s)", i+1, bal))
 		}
+		in, err := ruleScope(r, i+1, choosable)
+		if err != nil {
+			return frame{}, err
+		}
+		if in.set {
+			r = maps.Clone(r)
+			delete(r, "mikan") // the panel's word, not xray's
+		}
+		rules = append(rules, ownRule{r: r, in: in})
 	}
 	// The panel's and the nodes' hosts go direct before anything the admin wrote.
-	var head []any
 	for _, r := range routing.HostRules(p.Direct) {
 		for _, fl := range fields(r.When, routing.Common) {
 			if freedom == "" {
@@ -204,10 +220,10 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 				tags[freedom] = true
 				f.own = append(f.own, map[string]any{"tag": freedom, "protocol": "freedom"})
 			}
-			head = append(head, withRef(fl, Ref{Tag: freedom}))
+			f.rules = append(f.rules, ownRule{r: withRef(fl, Ref{Tag: freedom})})
 		}
 	}
-	f.rules = append(head, f.rules...)
+	f.rules = append(f.rules, rules...)
 	f.routing = maps.Clone(rt)
 	if f.routing == nil {
 		f.routing = map[string]any{}
@@ -225,7 +241,10 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 func (f frame) config(name string, choice *tagged, balancer string) map[string]any {
 	rules := make([]map[string]any, 0, len(f.rules)+1)
 	for _, x := range f.rules {
-		r := x.(map[string]any)
+		if !x.in.has(balancer) {
+			continue
+		}
+		r := x.r
 		if balancer != "" && text(r["outboundTag"]) == proxyTag {
 			r = maps.Clone(r)
 			delete(r, "outboundTag")
@@ -277,6 +296,68 @@ func (f frame) config(name string, choice *tagged, balancer string) map[string]a
 	cfg := maps.Clone(f.cfg)
 	cfg["remarks"], cfg["outbounds"], cfg["routing"] = name, outbounds, rt
 	return cfg
+}
+
+// ownRule is a rule of the template, without its mikan, and the configs it goes in.
+type ownRule struct {
+	r  map[string]any
+	in scope
+}
+
+// scope is the configs of the list a rule goes in, as its mikan names them (set): the
+// servers' if servers, every choice's if choices, and those of the choices in named. The
+// zero scope, of a rule that names none, is every config.
+type scope struct {
+	set, servers, choices bool
+	named                 map[string]bool
+}
+
+// has tells whether the config of the choice balancer, the one standing for proxy in it, or
+// of a server when balancer is "", takes the rule.
+func (s scope) has(balancer string) bool {
+	switch {
+	case !s.set:
+		return true
+	case balancer == "":
+		return s.servers
+	}
+	return s.choices || s.named[balancer]
+}
+
+// ruleScope reads the configs rule n goes in from its "mikan": {"in": …}, a word or a list
+// of them: servers (the servers' configs), choices (every choice's) or the tag of a balancer
+// with "choice": true (its own config). Such a balancer left with no servers has no config,
+// so for one user the rule may go in none.
+func ruleScope(r map[string]any, n int, choosable map[string]bool) (scope, error) {
+	v, asks := r["mikan"]
+	if !asks {
+		return scope{}, nil
+	}
+	m, _ := v.(map[string]any)
+	var in []string
+	switch x := m["in"].(type) {
+	case string:
+		in = []string{x}
+	case []any:
+		in, _ = words(x)
+	}
+	if len(m) != 1 || len(in) == 0 {
+		return scope{}, model.TemplateErr("template_rule_in", strconv.Itoa(n))
+	}
+	s := scope{set: true, named: map[string]bool{}}
+	for _, w := range in {
+		switch {
+		case w == "servers":
+			s.servers = true
+		case w == "choices":
+			s.choices = true
+		case choosable[w]:
+			s.named[w] = true
+		default:
+			return scope{}, model.TemplateErr("template_rule_in", fmt.Sprintf("%d (%s)", n, w))
+		}
+	}
+	return s, nil
 }
 
 // firstOf is have, or v when there is none yet: the first of its kind.
