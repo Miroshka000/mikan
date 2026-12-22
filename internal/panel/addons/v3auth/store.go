@@ -37,7 +37,8 @@ const (
 // SuspendReason is why a grant is suspended (§4.9), the value of grant_suspended. It says
 // what brings the grant back: the admin resumes admin and emergency_stop; revoked and outdated
 // pass with an update to a version neither revoked nor below min_safe_version; key_revoked
-// passes with removal alone; dev_mode with a new approval in developer mode.
+// passes with removal alone, an official addon's with an update another key of getmikan signed
+// (Install.ApprovalLifts); dev_mode with a new approval in developer mode.
 type SuspendReason string
 
 const (
