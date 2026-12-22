@@ -44,7 +44,7 @@ func TestSignedDocCallerLeaves(t *testing.T) {
 	}
 }
 
-// A failure of the network is kept for docRetry, so the pages do not wait on GitHub each
+// A failure of the network is kept for DocRetry, so the pages do not wait on GitHub each
 // time; the copy at hand, once there is one, stands in for the document meanwhile.
 func TestSignedDocFailureKept(t *testing.T) {
 	var d SignedCache[int]
@@ -59,12 +59,12 @@ func TestSignedDocFailureKept(t *testing.T) {
 		}
 	}
 	if n := fetches.Load(); n != 1 {
-		t.Fatalf("fetched again within docRetry: %d", n)
+		t.Fatalf("fetched again within DocRetry: %d", n)
 	}
-	if v, err := d.Get(context.Background(), now.Add(docRetry), ok); err != nil || v != 7 {
-		t.Fatalf("after docRetry: %d %v", v, err)
+	if v, err := d.Get(context.Background(), now.Add(DocRetry), ok); err != nil || v != 7 {
+		t.Fatalf("after DocRetry: %d %v", v, err)
 	}
-	if v, err := d.Get(context.Background(), now.Add(docRetry+docFresh), fail); err != nil || v != 7 {
+	if v, err := d.Get(context.Background(), now.Add(DocRetry+DocFresh), fail); err != nil || v != 7 {
 		t.Fatalf("the copy at hand: %d %v", v, err)
 	}
 }
@@ -129,7 +129,7 @@ func TestSignedDocPutFromBeforeARestart(t *testing.T) {
 	if v, err := d.Get(context.Background(), now, func(context.Context) (int, error) { return 0, errors.New("down") }); err != nil || v != 5 {
 		t.Fatalf("while the network is down: %d %v", v, err)
 	}
-	later := now.Add(docRetry)
+	later := now.Add(DocRetry)
 	if v, err := d.Get(context.Background(), later, func(context.Context) (int, error) { return 7, nil }); err != nil || v != 7 {
 		t.Fatalf("it is not fetched anew: %d %v", v, err)
 	}

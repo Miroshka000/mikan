@@ -474,6 +474,65 @@ func (n slowNet) SourceGet(ctx context.Context, url string, limit int64) ([]byte
 	return n.world.SourceGet(ctx, url, limit)
 }
 
+// A doc is read for all who wait for it: when the one who asked first leaves, the others get it by
+// the same request. One who has left already starts no read.
+func TestDocIsReadForAllWhoWait(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publish(catalogAt, v3trusttest.Catalog(w.now))
+	x := w.open()
+	c, err := x.current(t.Context(), x.catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, release := catalogAt+"addon.getmikan.telegram.json", make(chan struct{})
+	asked := make(chan struct{}, 1)
+	x.net = heldNet{w, doc, asked, release}
+	first, leave := context.WithCancel(t.Context())
+	left, got := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := x.document(first, x.catalog, c, v3trusttest.Telegram); left <- err }()
+	<-asked
+	go func() { _, err := x.document(t.Context(), x.catalog, c, v3trusttest.Telegram); got <- err }()
+	leave()
+	if err := <-left; !errors.Is(err, context.Canceled) {
+		t.Errorf("the one who left: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond) // the read has seen that he left, if it can
+	close(release)
+	if err := <-got; err != nil {
+		t.Errorf("the one who waited: %v", err)
+	}
+	if n := count(w.requests(), doc); n != 1 {
+		t.Errorf("the doc was asked for %d times", n)
+	}
+	if _, err := x.document(first, x.catalog, c, v3trusttest.YooKassa); !errors.Is(err, context.Canceled) {
+		t.Errorf("one who had left: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if asked := w.requests(); len(asked) > 0 {
+		t.Errorf("read for nobody: %v", asked)
+	}
+}
+
+// heldNet tells when url is asked for and answers it once released, or not at all when the read is
+// given up.
+type heldNet struct {
+	*world
+	url            string
+	asked, release chan struct{}
+}
+
+func (n heldNet) SourceGet(ctx context.Context, url string, limit int64) ([]byte, int, error) {
+	if url == n.url {
+		n.asked <- struct{}{}
+		select {
+		case <-n.release:
+		case <-ctx.Done():
+		}
+	}
+	return n.world.SourceGet(ctx, url, limit)
+}
+
 // The reads that go on without their callers end with the panel, and are no fault of the places.
 func TestReadsEndWithThePanel(t *testing.T) {
 	t.Parallel()

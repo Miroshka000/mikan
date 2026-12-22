@@ -79,11 +79,11 @@ func (x *Index) freshness(p *place, now time.Time) PlaceFreshness {
 // await waits until each of places has been read or has failed to, as long as ctx lets it: what
 // comes of it is at hand after, and in the freshness.
 func (x *Index) await(ctx context.Context, places ...*place) {
-	x.each(len(places), func(i int) { _, _ = x.current(ctx, places[i]) })
+	each(len(places), func(i int) { _, _ = x.current(ctx, places[i]) })
 }
 
 // each runs f for every number below n, all at once.
-func (x *Index) each(n int, f func(i int)) {
+func each(n int, f func(i int)) {
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Go(func() { f(i) })

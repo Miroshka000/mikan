@@ -222,7 +222,7 @@ func (s SourceState) Code() string {
 // for as long as a page may wait.
 func (x *Index) SourceStates(ctx context.Context, rows []db.AddonSource) map[int64]SourceState {
 	states := make([]SourceState, len(rows))
-	x.each(len(rows), func(i int) {
+	each(len(rows), func(i int) {
 		p, err := x.sourcePlace(rows[i])
 		if err != nil {
 			states[i] = SourceState{PlaceFreshness: PlaceFreshness{Place: Place{Kind: v3auth.SourceThirdParty, SourceID: rows[i].ID}, State: StateUnread, Err: err}}

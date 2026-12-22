@@ -68,7 +68,7 @@ func (x *Index) List(ctx context.Context) ([]Entry, Freshness, error) {
 	defer cancel()
 	x.await(wait, places...)
 	offered := make([][]Entry, len(places))
-	x.each(len(places), func(i int) {
+	each(len(places), func(i int) {
 		switch c := places[i].atHand(); {
 		case c == nil:
 		case places[i].isSource():

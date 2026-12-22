@@ -17,11 +17,11 @@ import (
 // sources): one cache for them all.
 
 const (
-	// docFresh is how long a document is used before it is fetched again.
-	docFresh = 10 * time.Minute
-	// docRetry is how long after a failed fetch the network is left alone: the copy at hand
+	// DocFresh is how long a document is used before it is fetched again.
+	DocFresh = 10 * time.Minute
+	// DocRetry is how long after a failed fetch the network is left alone: the copy at hand
 	// is used meanwhile, and the pages that read it do not wait on GitHub each time.
-	docRetry = time.Minute
+	DocRetry = time.Minute
 )
 
 // Within says whether at and now are less than d apart. now may be a moment before at, that of a
@@ -62,11 +62,11 @@ func (d *SignedCache[T]) Get(ctx context.Context, now time.Time, fetch func(cont
 	for {
 		d.mu.Lock()
 		switch {
-		case d.val != nil && Within(docFresh, d.at, now):
+		case d.val != nil && Within(DocFresh, d.at, now):
 			v := *d.val
 			d.mu.Unlock()
 			return v, nil
-		case d.err != nil && Within(docRetry, d.failAt, now):
+		case d.err != nil && Within(DocRetry, d.failAt, now):
 			v, err := d.stale()
 			d.mu.Unlock()
 			return v, err
@@ -108,7 +108,7 @@ func (d *SignedCache[T]) fly(ctx context.Context, now time.Time, fetch func(cont
 }
 
 // refresh runs one fetch for whoever waits on done and keeps how it went: the document, or
-// the failure, which the copy at hand covers for docRetry.
+// the failure, which the copy at hand covers for DocRetry.
 func (d *SignedCache[T]) refresh(ctx context.Context, now time.Time, fetch func(context.Context) (T, error), done chan struct{}) {
 	v, err := fetch(ctx)
 	if err == nil && d.Order != nil {

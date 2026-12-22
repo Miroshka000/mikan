@@ -170,7 +170,7 @@ func (x *Index) Snapshot(ctx context.Context, refs ...string) ([]*v3trust.Index,
 		return nil, err
 	}
 	indexes := make([]*v3trust.Index, len(places))
-	x.each(len(places), func(i int) { indexes[i] = x.look(ctx, places[i], refs) })
+	each(len(places), func(i int) { indexes[i] = x.look(ctx, places[i], refs) })
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}

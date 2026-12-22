@@ -16,10 +16,10 @@ import (
 
 const (
 	// Every is how often the indexes are read while the panel runs.
-	Every = 10 * time.Minute
+	Every = addons.DocFresh
 	// RetryAfter is how soon an install refused with catalog_stale is worth another try: a read
 	// that failed is not repeated sooner.
-	RetryAfter = time.Minute
+	RetryAfter = addons.DocRetry
 	// readTimeout bounds one read of a place, all its requests together; each of them has the
 	// limit of the way out besides (addons.SourceTimeout).
 	readTimeout = 30 * time.Second
