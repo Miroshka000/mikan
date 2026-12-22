@@ -34,14 +34,14 @@ use crate::{clock, docker, panelfs, setup};
 mod archive;
 mod catalog;
 mod firewall;
-mod r#gen;
+pub mod r#gen;
 mod project;
 mod queue;
 pub mod v3;
 mod validate;
 
 pub use archive::load;
-pub use firewall::{allow_command, door, parse_doors};
+pub use firewall::{Door, door, parse_doors};
 pub use queue::pending;
 pub use validate::port_ok;
 

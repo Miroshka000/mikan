@@ -1,23 +1,16 @@
 //! Where on this server a bridge has room. Its subnet must be in no other network of Docker's and
 //! in no route: one of the two would lose its packets to the other.
 
-use std::net::Ipv4Addr;
-use std::ops::RangeInclusive;
-
 use super::network::Network;
 use crate::addon::r#gen::BRIDGE_NAME;
-use crate::addon::v3::Subnet;
-
-/// The widest private network, 10.0.0.0/8, has this many addresses. A wider route leads everywhere:
-/// the default one, or the halves a VPN cuts it into. The bridge's own is always the narrower.
-const WIDEST: u32 = 1 << 24;
+use crate::addon::v3::{Addresses, Subnet};
 
 /// Addresses something else on this server has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Taken {
     /// Whose they are, for a sentence: the Docker network shop_default (172.19.0.0/16).
     pub by: String,
-    addresses: RangeInclusive<u32>,
+    addresses: Addresses,
 }
 
 /// What the networks and the routes of this server have, but for the bridge and its own routes.
@@ -27,15 +20,16 @@ pub fn taken(networks: &[Network], routes: &str) -> Vec<Taken> {
     let others = networks.iter().filter(|network| network.name != BRIDGE_NAME);
     let by_docker = others.flat_map(|network| {
         let whose = |subnet: &str| format!("the Docker network {} ({subnet})", network.name);
-        // One of IPv6 is no range of IPv4 addresses.
-        network.subnets().filter_map(move |subnet| Some(Taken { by: whose(subnet), addresses: addresses(subnet)? }))
+        // A subnet of IPv6 has none of the bridge's addresses.
+        network.subnets().filter_map(move |subnet| Some(Taken { by: whose(subnet), addresses: Addresses::parse(subnet)? }))
     });
     by_docker.chain(routes.lines().filter_map(route)).collect()
 }
 
-/// What a line of the routes has: `[type] <network> … dev <interface> …`. None for the bridge's
-/// own and for one that leads everywhere; a line that leads nowhere (unreachable, blackhole,
-/// prohibit, throw) keeps addresses from leaving the server, which is no network of it.
+/// What a line of the routes has: `[type] <network> … dev <interface> …`. None for the bridge's own
+/// and for one that leads everywhere, which the bridge's, the narrower, goes before; one that leads
+/// nowhere (unreachable, blackhole, prohibit, throw) keeps addresses from leaving the server, and
+/// is no network of it.
 fn route(line: &str) -> Option<Taken> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let to = match words.first()? {
@@ -46,15 +40,14 @@ fn route(line: &str) -> Option<Taken> {
     if dev == Some(&BRIDGE_NAME) {
         return None;
     }
-    let addresses = addresses(to).filter(|range| range.end() - range.start() < WIDEST)?;
+    let addresses = Addresses::parse(to).filter(|addresses| !addresses.are_everywhere())?;
     let by = dev.map_or_else(|| format!("the route {to}"), |dev| format!("the route {to} dev {dev}"));
     Some(Taken { by, addresses })
 }
 
 /// What has an address of subnet as well, the first of it.
 pub fn in_the_way(subnet: Subnet, taken: &[Taken]) -> Option<&Taken> {
-    let own = subnet.addresses();
-    taken.iter().find(|other| other.addresses.start() <= own.end() && own.start() <= other.addresses.end())
+    taken.iter().find(|other| other.addresses.meet(subnet.addresses()))
 }
 
 /// The first place where nothing is in the way: below the usual one, then in 10.0.0.0/8 from its
@@ -63,15 +56,6 @@ pub fn free_subnet(taken: &[Taken]) -> Option<Subnet> {
     let near = (16..30).rev().map(|n| format!("172.{n}.0.0/24"));
     let far = (0..=255).rev().map(|n| format!("10.{n}.0.0/24"));
     near.chain(far).filter_map(|text| Subnet::parse(&text).ok()).find(|subnet| in_the_way(*subnet, taken).is_none())
-}
-
-/// The addresses of an IPv4 network as Docker and ip write it, or of a single address.
-fn addresses(text: &str) -> Option<RangeInclusive<u32>> {
-    let (addr, bits) = text.split_once('/').unwrap_or((text, "32"));
-    let addr = u32::from(addr.parse::<Ipv4Addr>().ok()?);
-    let bits = bits.parse::<u32>().ok().filter(|bits| *bits <= u32::BITS)?;
-    let hosts = u32::MAX.checked_shr(bits).unwrap_or_default();
-    Some(addr & !hosts..=addr | hosts)
 }
 
 #[cfg(test)]
@@ -86,27 +70,6 @@ mod tests {
 
     fn by_routes(routes: &str) -> Vec<Taken> {
         taken(&[], routes)
-    }
-
-    #[test]
-    fn an_ipv4_network_is_a_range_of_addresses() {
-        let range = |first: [u8; 4], last: [u8; 4]| Some(u32::from(Ipv4Addr::from(first))..=u32::from(Ipv4Addr::from(last)));
-        for (text, want) in [
-            ("172.30.0.0/24", range([172, 30, 0, 0], [172, 30, 0, 255])),
-            ("10.0.0.0/8", range([10, 0, 0, 0], [10, 255, 255, 255])),
-            ("10.20.0.7", range([10, 20, 0, 7], [10, 20, 0, 7])),
-            ("10.20.0.7/32", range([10, 20, 0, 7], [10, 20, 0, 7])),
-            ("172.19.0.5/16", range([172, 19, 0, 0], [172, 19, 255, 255])),
-            ("0.0.0.0/0", range([0, 0, 0, 0], [255, 255, 255, 255])),
-            ("172.30.0.0/33", None),
-            ("172.30.0.0/", None),
-            ("172.30.0/24", None),
-            ("fd00:30::/64", None),
-            ("default", None),
-            ("", None),
-        ] {
-            assert_eq!(addresses(text), want, "{text}");
-        }
     }
 
     // The bridge is in Docker's list and in the routes too: it is not in its own way.

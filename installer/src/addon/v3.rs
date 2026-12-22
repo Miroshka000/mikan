@@ -10,14 +10,19 @@
 //!
 //!   enabled         the switch
 //!   Net, Subnet     the bridge: its subnet, the gateway, the two ports on it, from the settings
+//!   bridge          the same in Docker: made once, and held to what mikan makes at every use
 //!   state           the installations this host keeps, with the other keys of v3 in state.json
 //!   alloc           the address, the user and the epoch of an installation
+//!   health          what the host's own check of every minute found, for the panel and mikan doctor
+//!   support         what a server has to have for addons v3
 //!   trust           the signed documents
 //!
-//! A build is started under the shared lock (crate::lock), and the state is written before the
-//! container is: the panel must know the epoch and the credentials by the first handshake.
+//! A build is started under the shared lock (crate::lock), on the bridge that has just been held
+//! to what mikan makes, and the state is written before the container is: the panel must know the
+//! epoch and the credentials by the first handshake.
 //!
 //!   let net = Net::from_config(&config)?;
+//!   bridge::ensure(&net)?;
 //!   let mut host = state::load(Path::new(DIR), &net)?;
 //!   let place = alloc::assign(&mut host, iid)?;
 //!   let epoch = alloc::next_epoch(&mut host, iid);
@@ -26,16 +31,20 @@
 
 use crate::config::{ADDONS_V3, Config, Kind};
 
+mod addresses;
 pub mod alloc;
 pub mod bridge;
 #[cfg(test)]
 pub mod fixture;
+pub mod health;
 mod net;
 mod sound;
 pub mod state;
 mod subnet;
+pub mod support;
 mod trust;
 
+pub use addresses::Addresses;
 pub use net::Net;
 pub use subnet::Subnet;
 
@@ -43,6 +52,11 @@ pub use subnet::Subnet;
 /// whose MIKAN_ADDONS_V3 is "on". Any other value is off, and a node has no addons.
 pub fn enabled(config: &Config) -> bool {
     config.kind() != Kind::Node && config.get(ADDONS_V3) == Some("on")
+}
+
+/// The name of an installation's container (§11.1).
+pub fn container_name(iid: &str) -> String {
+    format!("mikan-addon-{iid}")
 }
 
 #[cfg(test)]

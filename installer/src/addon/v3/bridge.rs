@@ -7,8 +7,6 @@
 //! and the egress proxy are. The tables of nftables (§10.2) forbid the same and more; this is what
 //! holds while they are gone, after a flush of the ruleset or before they are in at a boot.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "the bridge is made by later parts of step 6 (§19)"))]
-
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -22,7 +20,9 @@ pub mod fixture;
 mod network;
 mod room;
 
-use network::{DRIVER, Network, OPTIONS, STUB};
+pub use network::{Attached, Network};
+
+use network::{DRIVER, OPTIONS, STUB};
 use room::Taken;
 
 /// How long one command may take. Docker answers at once but while it starts, and it changes the
@@ -39,6 +39,7 @@ fn on_this_server(command: &[&str]) -> Result<String> {
 /// Makes sure that the bridge of net is there and is the one mikan makes, before a container is
 /// started on it. Where there is none it is made, unless something else on this server has its
 /// addresses (choose_subnet finds others). The caller holds the shared lock.
+#[expect(dead_code, reason = "addons v3 are switched on by a later part of step 6 (§19)")]
 pub fn ensure(net: &Net) -> Result<()> {
     ensure_by(net, &mut on_this_server)
 }
@@ -46,11 +47,13 @@ pub fn ensure(net: &Net) -> Result<()> {
 /// The subnet for the bridge: wanted while the bridge is there with it, or while nothing else on
 /// this server has an address of it; else the next free one, which is said. The caller writes it
 /// into the settings, and everything of addons v3 is made by those.
+#[expect(dead_code, reason = "addons v3 are switched on by a later part of step 6 (§19)")]
 pub fn choose_subnet(wanted: Subnet, say: &mut dyn FnMut(&str)) -> Result<Subnet> {
     choose_by(wanted, &mut on_this_server, say)
 }
 
 /// Takes the bridge away once no container is on it; one that is not there is gone already.
+#[expect(dead_code, reason = "addons v3 are switched on by a later part of step 6 (§19)")]
 pub fn remove() -> Result<()> {
     remove_by(&mut on_this_server)
 }
@@ -59,8 +62,23 @@ pub fn remove() -> Result<()> {
 pub struct Found {
     /// The network of the bridge's name, whatever it is (Network::faults); None: there is none.
     pub bridge: Option<Network>,
-    /// The addresses of the other networks and of the routes (Net::subnet should be in none).
-    pub taken: Vec<Taken>,
+    /// The addresses of the other networks and of the routes.
+    taken: Vec<Taken>,
+}
+
+impl Found {
+    /// Reads what `docker network inspect --format '{{json .}}'` prints of every network and
+    /// `ip -4 route show table all` of the routes.
+    pub fn read(networks: &str, routes: &str) -> Result<Self> {
+        let networks = network::parse(networks)?;
+        let taken = room::taken(&networks, routes);
+        Ok(Self { bridge: networks.into_iter().find(|network| network.name == BRIDGE_NAME), taken })
+    }
+
+    /// What else on this server has an address of subnet, in words.
+    pub fn in_the_way(&self, subnet: Subnet) -> Option<&str> {
+        room::in_the_way(subnet, &self.taken).map(|other| other.by.as_str())
+    }
 }
 
 /// Looks at the bridge and changes nothing: for mikan doctor, and for whoever tells the panel what
@@ -77,8 +95,8 @@ fn ensure_by(net: &Net, run: Run) -> Result<()> {
         }
         return Ok(());
     }
-    if let Some(other) = room::in_the_way(net.subnet, &look_by(run)?.taken) {
-        bail!("{} of the addons' bridge is also in {}: mikan addon v3 on takes another", net.subnet, other.by);
+    if let Some(other) = look_by(run)?.in_the_way(net.subnet) {
+        bail!("{} of the addons' bridge is also in {other}: mikan addon v3 on takes another", net.subnet);
     }
     make(net, run)
 }
@@ -112,12 +130,12 @@ fn command_to_make(net: &Net) -> Vec<String> {
 
 fn choose_by(wanted: Subnet, run: Run, say: &mut dyn FnMut(&str)) -> Result<Subnet> {
     let found = look_by(run)?;
-    let is_there = found.bridge.is_some_and(|bridge| bridge.subnets().any(|subnet| subnet == wanted.to_string()));
-    let Some(other) = room::in_the_way(wanted, &found.taken).filter(|_| !is_there) else { return Ok(wanted) };
+    let is_there = found.bridge.as_ref().is_some_and(|bridge| bridge.subnets().any(|subnet| subnet == wanted.to_string()));
+    let Some(other) = found.in_the_way(wanted).filter(|_| !is_there) else { return Ok(wanted) };
     let free = room::free_subnet(&found.taken).with_context(|| {
-        format!("{wanted} is also in {}, and mikan finds no free /24: set {ADDONS_SUBNET} in {} to a free one", other.by, config::FILE)
+        format!("{wanted} is also in {other}, and mikan finds no free /24: set {ADDONS_SUBNET} in {} to a free one", config::FILE)
     })?;
-    say(&format!("{wanted} is also in {}: the addons' bridge gets {free} instead", other.by));
+    say(&format!("{wanted} is also in {other}: the addons' bridge gets {free} instead"));
     Ok(free)
 }
 
@@ -130,16 +148,14 @@ fn remove_by(run: Run) -> Result<()> {
 
 fn look_by(run: Run) -> Result<Found> {
     let ids: Vec<String> = list(run)?.into_iter().map(|(id, _)| id).collect();
-    let networks = inspect(&ids, run)?;
-    let taken = room::taken(&networks, &run(&["ip", "-4", "route", "show", "table", "all"])?);
-    Ok(Found { bridge: networks.into_iter().find(|network| network.name == BRIDGE_NAME), taken })
+    Found::read(&inspect(&ids, run)?, &run(&["ip", "-4", "route", "show", "table", "all"])?)
 }
 
 /// The network of the bridge's name, found by the whole name: a filter of Docker's takes a part
 /// of one, and its error for a missing network is that of a daemon that does not answer.
 fn bridge(run: Run) -> Result<Option<Network>> {
     let Some((id, _)) = list(run)?.into_iter().find(|(_, name)| name == BRIDGE_NAME) else { return Ok(None) };
-    Ok(inspect(&[id], run)?.pop())
+    Ok(network::parse(&inspect(&[id], run)?)?.pop())
 }
 
 /// Every network of Docker by its id and name.
@@ -148,9 +164,9 @@ fn list(run: Run) -> Result<Vec<(String, String)>> {
     Ok(text.lines().filter_map(|line| line.split_once(' ')).map(|(id, name)| (id.to_owned(), name.to_owned())).collect())
 }
 
-fn inspect(ids: &[String], run: Run) -> Result<Vec<Network>> {
+fn inspect(ids: &[String], run: Run) -> Result<String> {
     let command = ["docker", "network", "inspect", "--format", "{{json .}}"];
-    network::parse(&run(&command.into_iter().chain(ids.iter().map(String::as_str)).collect::<Vec<_>>())?)
+    run(&command.into_iter().chain(ids.iter().map(String::as_str)).collect::<Vec<_>>())
 }
 
 #[cfg(test)]
