@@ -114,20 +114,20 @@ func TestPanelRefusesWhatTheTrustSchemasDo(t *testing.T) {
 	schemas := contractSchemas(t, load(t))
 	unseen := map[string][]string{} // fields no sample of a kind has: some are one origin's alone
 	for name, s := range trustSamples() {
+		schema, base := schemas["trust/"+s.kind+".schema.json"], s.base(t)
+		if errs := schema.validate(base, ""); len(errs) > 0 {
+			t.Fatalf("%s: the sample does not pass its schema: %q", name, errs)
+		}
+		if err := s.verify(base.(map[string]any)); err != nil {
+			t.Fatalf("%s: the panel refuses the sample: %v", name, err)
+		}
+		missing := fieldsWithout(t, schema, base)
+		if others, met := unseen[s.kind]; met {
+			missing = slices.DeleteFunc(missing, func(field string) bool { return !slices.Contains(others, field) })
+		}
+		unseen[s.kind] = missing
 		t.Run(name, func(t *testing.T) {
-			schema := schemas["trust/"+s.kind+".schema.json"]
-			base := s.base(t)
-			if errs := schema.validate(base, ""); len(errs) > 0 {
-				t.Fatalf("the sample does not pass its schema: %q", errs)
-			}
-			if err := s.verify(base.(map[string]any)); err != nil {
-				t.Fatalf("the panel refuses the sample: %v", err)
-			}
-			missing := fieldsWithout(t, schema, base)
-			if others, met := unseen[s.kind]; met {
-				missing = slices.DeleteFunc(missing, func(field string) bool { return !slices.Contains(others, field) })
-			}
-			unseen[s.kind] = missing
+			t.Parallel()
 			refused, taken := 0, 0
 			for _, e := range trustEdits(t, base) {
 				doc, isObject := e.doc.(map[string]any)
@@ -160,26 +160,27 @@ func TestPanelAgreesWithTheTrustSchemas(t *testing.T) {
 	const editsPerDocument = 100
 	schemas := contractSchemas(t, load(t))
 	for name, s := range trustSamples() {
-		schema, base := schemas["trust/"+s.kind+".schema.json"], s.base(t)
-		all := trustEdits(t, base)
-		for i := range editsPerDocument {
-			rnd := rand.New(rand.NewPCG(5, uint64(i)))
-			doc, trail := readDoc(t, encodeDoc(t, base)), ""
-			for range 1 + rnd.IntN(3) {
-				e := all[rnd.IntN(len(all))]
-				doc, trail = editAt(doc, e.path, e.value, e.drop), trail+e.trail+"; "
+		schema := schemas["trust/"+s.kind+".schema.json"]
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			base := s.base(t)
+			all := trustEdits(t, base)
+			for i := range editsPerDocument {
+				rnd := rand.New(rand.NewPCG(5, uint64(i)))
+				doc, trail := readDoc(t, encodeDoc(t, base)), ""
+				for range 1 + rnd.IntN(3) {
+					e := all[rnd.IntN(len(all))]
+					doc, trail = editAt(doc, e.path, e.value, e.drop), trail+e.trail+"; "
+				}
+				obj, isObject := doc.(map[string]any)
+				if !isObject || s.verify(obj) != nil {
+					continue
+				}
+				if errs := schema.validate(obj, ""); len(errs) > 0 {
+					t.Errorf("%s: the panel takes what the schema refuses: %q", trail, errs)
+				}
 			}
-			obj, isObject := doc.(map[string]any)
-			if !isObject {
-				continue
-			}
-			if s.verify(obj) != nil {
-				continue
-			}
-			if errs := schema.validate(obj, ""); len(errs) > 0 {
-				t.Errorf("%s, %s: the panel takes what the schema refuses: %q", name, trail, errs)
-			}
-		}
+		})
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -274,14 +275,38 @@ func put(files map[string][]byte, name string, body []byte, ctx addontrust.Conte
 	files[name+v3trust.SignatureSuffix] = []byte(SigText(ctx, key, body) + "\n")
 }
 
+// madeSigs are the signatures SigText has made, by the hash of what goes into them: of a release
+// a test changes one document in, the others are signed once. A fuzzer never asks for the same
+// ones again, so past madeSigsMax they start over.
+var (
+	madeSigs      sync.Map
+	madeSigsCount atomic.Int32
+)
+
+const madeSigsMax = 4096
+
 // SigText is the signature of body in ctx by key, as a field of a document has it. It panics on
 // a context that is none of the contract's.
 func SigText(ctx addontrust.Context, key ed25519.PrivateKey, body []byte) string {
+	h := sha256.New()
+	h.Write(key)
+	h.Write([]byte(ctx))
+	h.Write(body)
+	of := [sha256.Size]byte(h.Sum(nil))
+	if sig, made := madeSigs.Load(of); made {
+		return sig.(string)
+	}
 	sig, err := addontrust.Sign(ctx, key, body)
 	if err != nil {
 		panic(err)
 	}
-	return base64.StdEncoding.EncodeToString(sig)
+	if madeSigsCount.Add(1) > madeSigsMax {
+		madeSigs.Clear()
+		madeSigsCount.Store(0)
+	}
+	text := base64.StdEncoding.EncodeToString(sig)
+	madeSigs.Store(of, text)
+	return text
 }
 
 func addRevoked(doc Doc, field, what string, revoked []Revoked) {
