@@ -215,9 +215,10 @@ ALTER TABLE addon_events ADD COLUMN subject_state JSONB
   CHECK (subject_state IS NULL OR COALESCE(jsonb_typeof(subject_state->'subscriptions'), '') = 'array');
 
 -- How far the feed is pruned: pruned_upto is the id of the newest event the housekeeping
--- deleted. An installation whose cursor stands below it lost events it had not read, and its
--- lane tells it so (gap); the feed alone cannot, as an emit that repeats a dedupe_key burns an
--- id and leaves a hole like a pruned event's. One row, moved by the statement that prunes.
+-- deleted. An installation whose cursor stands below it may have lost events it had not read,
+-- and its lane tells it so (gap); the feed alone cannot, as an emit that repeats a dedupe_key
+-- burns an id and leaves a hole like a pruned event's. One row, moved by the statement that
+-- prunes.
 CREATE TABLE addon_feed_state (
   id          SMALLINT PRIMARY KEY CHECK (id = 1),
   pruned_upto BIGINT   NOT NULL CHECK (pruned_upto >= 0)
@@ -227,10 +228,10 @@ INSERT INTO addon_feed_state (id, pruned_upto) SELECT 1, COALESCE(min(id) - 1, 0
 -- How far each installation has read the feed (§7.3, §12.3). Everything up to acked_id it has
 -- handled or was never its own, and every look starts there; it only moves forward, never
 -- below floor_id, the end of the feed as its grant began. delivered_id is as far as a look has
--- given or passed over events, and an ack goes no further. A batch is out under one lease, by
--- the hex sha256 of it: lease_upto is the id of its last item, which an ack of ends the lease
--- with, and leased_at when it went out, which bounds the extensions. A batch the lease of which
--- ran out comes again from acked_id.
+-- given or passed over events, and an ack goes no further. A batch is out under one lease, kept
+-- by its hex sha256: an ack up to lease_upto, the id of the batch's last item, ends it, and
+-- leased_at, when it went out, bounds its extensions. A batch whose lease ran out comes again,
+-- from acked_id.
 CREATE TABLE addon_event_cursors (
   iid              TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   floor_id         BIGINT NOT NULL CHECK (floor_id >= 0),

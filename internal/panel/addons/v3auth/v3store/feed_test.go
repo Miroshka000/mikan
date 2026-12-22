@@ -223,6 +223,22 @@ func TestFeedComesBackInSmallerBatches(t *testing.T) {
 	wantBatch(t, "the look after it", w.take(w.look(everything(paid))), ids[2:]...)
 }
 
+// A batch that comes again comes by the grant of now: what the admin took away meanwhile is not in
+// it any more, and the cursor goes past it. A batch with nothing left is over.
+func TestFeedComesBackByTheGrantOfNow(t *testing.T) {
+	w := newFeedWorld(t)
+	w.start()
+	kept, taken := w.emit(paid, 0, 1), w.emit(created, 0, 2)
+	wantBatch(t, "the first look", w.take(w.look(everything(paid, created))), kept, taken)
+	w.now = w.now.Add(time.Minute)
+	wantBatch(t, "a look with a type taken away", w.take(w.look(everything(paid))), kept)
+	w.now = w.now.Add(time.Minute)
+	wantBatch(t, "a look with both taken away", w.take(w.look(everything(topup))))
+	if c := w.cursor(); c.Lease.Valid || c.AckedID != taken {
+		t.Fatalf("the cursor after it is %+v, want past %d with no lease", c, taken)
+	}
+}
+
 // The cursor of an installation starts at the end of the feed: what came before its grant it
 // never gets, also in a feed pruned empty, where it finds no gap.
 func TestFeedStartsAtItsEnd(t *testing.T) {
