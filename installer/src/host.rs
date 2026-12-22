@@ -509,7 +509,7 @@ pub fn install_units(panel: bool) -> Result<()> {
     install_in(Path::new(UNIT_DIR), Server::read(Path::new(crate::DIR), panel), &mut systemctl)
 }
 
-fn need_systemd() -> Result<()> {
+pub fn need_systemd() -> Result<()> {
     if !Path::new("/run/systemd/system").exists() {
         bail!("no systemd");
     }
@@ -587,7 +587,6 @@ fn write_files(dir: &Path, units: Vec<(&'static str, String)>) -> Result<usize> 
 
 /// Installs the units of addons v3 and touches no other: an update that switches them on may still
 /// go back, and the rest is then as the version before left it.
-#[expect(dead_code, reason = "a later part of step 6 (§19) switches addons v3 on")]
 pub fn install_v3_units() -> Result<()> {
     need_systemd()?;
     install_v3_in(Path::new(UNIT_DIR), &mut systemctl)
@@ -601,7 +600,6 @@ fn install_v3_in(dir: &Path, systemctl: Systemctl) -> Result<()> {
 /// Takes the units of addons v3 away and touches no other. It comes before the tables and the
 /// bridge are taken away, as the watch and the health check put them back. After an error the units
 /// are still there, for another try; where there are none it does nothing.
-#[expect(dead_code, reason = "a later part of step 6 (§19) switches addons v3 off")]
 pub fn remove_v3_units() -> Result<()> {
     remove_v3_in(Path::new(UNIT_DIR), &mut systemctl)
 }

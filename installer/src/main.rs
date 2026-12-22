@@ -294,6 +294,13 @@ enum AddonCmd {
         /// The addon's id, from its page in the panel
         iid: String,
     },
+    /// Switch addons of protocol 3 on or off on this server: their network, the firewall tables, the
+    /// egress proxy and the units. Run again, on puts back what is gone of these
+    #[command(hide = true)]
+    V3 {
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -455,7 +462,14 @@ fn addon_cmd(c: AddonCmd) -> anyhow::Result<()> {
         AddonCmd::Stop { iid: None, .. } => addon::v3::stop::requested(&mut say),
         AddonCmd::Credentials { iid, owner } => addon::v3::creds::credentials(&iid, &owner, &mut say),
         AddonCmd::Rotate { iid } => addon::v3::rotate::rotate(&iid, &mut say),
+        AddonCmd::V3 { state } if state == "on" => addon::v3::enable::switch_on(&mut say),
+        AddonCmd::V3 { .. } => addon::v3::enable::switch_off(&mut say),
     }
+}
+
+/// Whether this mikan takes a command, written as after its name in a unit.
+pub fn takes_command(command: &str) -> bool {
+    Cli::try_parse_from(std::iter::once("mikan").chain(command.split_whitespace())).is_ok()
 }
 
 fn passthrough(cmd: &str, args: &[String]) -> anyhow::Result<()> {
@@ -582,6 +596,25 @@ mod tests {
         let Ok(Some(Cmd::Addon(AddonCmd::Rotate { iid }))) = parse(&["addon", "rotate", "crm"]) else { panic!("no rotate") };
         assert_eq!(iid, "crm");
         assert!(parse(&["addon", "rotate"]).is_err() && parse(&["addon", "rotate", "crm", "mailer"]).is_err());
+    }
+
+    #[test]
+    fn addons_v3_are_switched_by_on_and_off_alone() {
+        for word in ["on", "off"] {
+            assert!(matches!(parse(&["addon", "v3", word]), Ok(Some(Cmd::Addon(AddonCmd::V3 { state }))) if state == word));
+        }
+        assert!(parse(&["addon", "v3"]).is_err() && parse(&["addon", "v3", "status"]).is_err());
+    }
+
+    // The watch, the network and the health check come together, in one part of step 6 (§19). Until
+    // they do, the switch does not go on (addon::v3::enable), so no unit runs a command that is missing.
+    #[test]
+    fn the_units_of_addons_v3_run_commands_of_this_mikan() {
+        let commands = host::addon_units::commands();
+        assert_eq!(commands.len(), 5, "{commands:?}");
+        let missing: Vec<&str> = commands.iter().map(String::as_str).filter(|command| !takes_command(command)).collect();
+        let later = ["addon net up", "addon net up --tables", "addon net watch", "addon health --requested"];
+        assert!(missing.is_empty() || missing == later, "{missing:?}");
     }
 
     // The admin names the addon; the units name none, as the panel does that in files. Neither is a

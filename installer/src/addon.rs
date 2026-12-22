@@ -507,19 +507,27 @@ pub fn drop_network() {
 
 /// Writes this command's version into the state the panel reads when it is not there yet:
 /// the panel offers addons of protocol 2 only to a host that says it runs them, and a host
-/// that never installed one would otherwise never say so.
+/// that never installed one would otherwise never say so. Where addons v3 are on it writes what
+/// this host was seen to do of them as well, and where they are off nothing of theirs stays.
 pub fn touch(say: &mut dyn FnMut(&str)) {
-    let run = || -> Result<()> {
+    let run = |say: &mut dyn FnMut(&str)| -> Result<()> {
         let _lock = lock::acquire(Wait::Block, &mut |_| {})?;
-        let mut state = load_state()?;
-        if state.host_version == crate::version() && panel_dir()?.is_some_and(|d| d.exists("state.json")) {
-            return Ok(());
-        }
-        save_state(&mut state)
+        let root = Path::new(crate::DIR);
+        tell_version(root)?;
+        v3::features::tell(root, say)
     };
-    if let Err(e) = run() {
-        say(&format!("Addons: the panel is not told this host's version: {e:#}"));
+    if let Err(e) = run(say) {
+        say(&format!("Addons: the panel is not told what this host can do: {e:#}"));
     }
+}
+
+fn tell_version(root: &Path) -> Result<()> {
+    let mut state = load_from(&root.join(ROOT_STATE))?;
+    let off = state.v3 != v3::state::FileKeys::default() && !v3::enabled(&Config::load(root)?);
+    if !off && state.host_version == crate::version() && Dir::open(root, PANEL_DIR, false)?.is_some_and(|d| d.exists("state.json")) {
+        return Ok(());
+    }
+    save_in(root, &mut state)
 }
 
 /// Rebuild compose from validated state after restore; never run a compose file supplied
@@ -737,6 +745,25 @@ mod tests {
             want["host_version"] = crate::version().into();
             assert_eq!(serde_json::from_str::<serde_json::Value>(&both_copies(&d)).unwrap(), want, "{settings}");
         }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The switch off, the host says its version, and nothing of v3 is left in what it wrote before.
+    #[test]
+    fn the_version_is_told_once_and_without_the_keys_of_v3() {
+        let d = tmpdir("touch");
+        server(&d, r#"{"MIKAN_ADDONS_V3":"on"}"#);
+        crate::testdir::file(&d, ROOT_STATE, STATE_WITH_V3);
+        tell_version(&d).unwrap();
+        let with = both_copies(&d);
+        assert!(with.contains("\"installs\"") && with.contains(crate::version()), "{with}");
+        server(&d, "{}");
+        tell_version(&d).unwrap();
+        let without = both_copies(&d);
+        assert!(!without.contains("\"installs\"") && !without.contains("host_features") && without.contains("yookassa"), "{without}");
+        crate::testdir::file(&d, ROOT_STATE, &format!("{without}\n"));
+        tell_version(&d).unwrap();
+        assert!(fs::read_to_string(d.join(ROOT_STATE)).unwrap().ends_with("}\n"), "nothing new to tell: nothing is written");
         fs::remove_dir_all(&d).unwrap();
     }
 

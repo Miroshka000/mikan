@@ -291,6 +291,19 @@ pub fn free_tcp_port(candidates: impl IntoIterator<Item = u16>) -> Option<u16> {
     candidates.into_iter().find(|p| *p != 0 && !used.contains(p))
 }
 
+/// Whether program is what listens at an address, by the text of `ss -Hltnp`; the error says what is
+/// so instead. An ss that names no process is believed.
+pub fn listens(sockets: &str, at: std::net::SocketAddrV4, program: &str) -> Result<(), String> {
+    let at = at.to_string();
+    let Some(socket) = sockets.lines().find(|line| line.split_whitespace().nth(3) == Some(at.as_str())) else {
+        return Err(format!("nothing listens at {at}"));
+    };
+    match process_name(socket) {
+        Some(other) if other != program => Err(format!("{other} listens at {at}")),
+        _ => Ok(()),
+    }
+}
+
 /// The first process of a line of `ss -p`.
 pub fn process_name(ss: &str) -> Option<String> {
     let start = ss.find("users:((\"")? + 9;
