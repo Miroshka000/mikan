@@ -29,7 +29,8 @@ type RuntimeSession struct {
 	// Features are the capabilities both sides have, Lanes the lanes of the inbox the answer gave
 	// (inbox.lanes).
 	Features, Lanes []string
-	// GrantRev is the rev of the grant the answer told, so grant.changed for it is not due.
+	// GrantRev is the rev of the grant the answer told, so grant.changed for it is not due; of a
+	// session read back, the latest one the addon has seen.
 	GrantRev int64
 }
 
