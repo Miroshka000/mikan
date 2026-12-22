@@ -116,7 +116,7 @@ func (w *egressWriter) hosts(e addonspec.EgressFile) {
 func (w *egressWriter) names(d addonspec.EgressDNS) {
 	w.block("How the names of hosts are asked for (Names).", func() {
 		w.number("NameAddrsMax bounds the addresses of an answer that count.", "NameAddrsMax", d.AddrsMax)
-		w.duration("NameHold is how long an answer stands, whatever its TTL.", "NameHold", d.HoldMS)
+		w.duration("NameHold is how long an answer stands, whatever its TTL. One that led to this server, the panel or a node stands until the UTC day ends.", "NameHold", d.HoldMS)
 		w.number("NameRefusalsMax is how many answers of an installation in a UTC day may lead to this server, the panel or a node: from then on the names they were for are closed until the day ends.", "NameRefusalsMax", d.RefusalsMax)
 	})
 }

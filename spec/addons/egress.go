@@ -29,8 +29,8 @@ type EgressHosts struct {
 }
 
 // EgressDNS bounds what the owner of a host's name learns by its answers: AddrsMax addresses of
-// each count, one stands for HoldMS, and after RefusalsMax of an installation
-// in a day that led to addresses addons may not know their names are closed.
+// each count, and one stands for HoldMS, or until the UTC day ends once it has led to an address
+// addons may not know. After RefusalsMax such of an installation in a day their names are closed.
 type EgressDNS struct {
 	AddrsMax    int `yaml:"addrs_max"`
 	HoldMS      int `yaml:"hold_ms"`

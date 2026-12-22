@@ -57,7 +57,8 @@ func SpoolFiles(dir string) ([]string, error) {
 type Batch struct {
 	Rows     []Row
 	Readings []Reading
-	// Closed are the names that were closed for the day (Names), none twice: the admin hears of them.
+	// Closed are the names that led to an address no addon may know (Names), none twice: the admin
+	// hears of them.
 	Closed []ClosedName
 	// Lost is how many records the proxy had no room for since the file before.
 	Lost int64

@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -45,63 +46,79 @@ func probed(o *owner, closed func(ClosedName)) (*Names, *[]string) {
 	return n, &reached
 }
 
-// Who owns a name of an installation cannot find the nodes by leading it to one address after
-// another: an answer stands for NameHold, and once NameRefusalsMax of a day have hit something
-// hidden, the name is closed without a look at DNS until the day ends.
+// Who owns a name of an installation cannot find the nodes, the panel or this server by leading it
+// to one address after another: the first answer that hits one is the last of its day, and the admin
+// hears of it.
 func TestNamesEndTheSearchForNodes(t *testing.T) {
+	var panel resolver
+	panel.set("panel.example.net", "203.0.115.9")
+	for what, hidden := range map[string]string{"a node": "203.0.114.7", "this server": "203.0.117.8", "the panel's name": "203.0.115.9"} {
+		t.Run(what, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				toMidnight()
+				at := netip.MustParseAddr(hidden).As4()
+				dns := &owner{next: func(n int) []netip.Addr {
+					return []netip.Addr{netip.AddrFrom4([4]byte{at[0], at[1], at[2], byte(n)}), netip.MustParseAddr("203.0.116.1")}
+				}}
+				var told []ClosedName
+				n, reached := probed(dns, func(c ClosedName) { told = append(told, c) })
+				local := testLocal(Options{Interfaces: ifaces("203.0.117.8/24"), Lookup: panel.lookup})
+				local.resolveNames(t.Context(), []string{"panel.example.net"})
+				policy := AddrPolicy(mustPolicy(t, testDoc), local)
+				for range int((24*time.Hour)/NameHold) - 2 {
+					for range 2 * NameRefusalsMax { // to dial an answer again tells nothing new
+						_, _ = n.Dial(t.Context(), "crm", Verdict{Host: "x.evil.example"}, 443, policy)
+					}
+					time.Sleep(NameHold)
+				}
+				if want := (ClosedName{"crm", "x.evil.example"}); dns.asked != int(at[3])+1 || !slices.Equal(told, []ClosedName{want}) {
+					t.Errorf("%d questions, the admin heard of %v", dns.asked, told)
+				}
+				if slices.Contains(*reached, hidden) || (*reached)[len(*reached)-1] != "203.0.116.1" {
+					t.Errorf("the hidden address was dialled, or the open one of its answer was not: %v", (*reached)[len(*reached)-1])
+				}
+				time.Sleep(2 * NameHold) // midnight is over
+				if _, _ = n.Dial(t.Context(), "crm", Verdict{Host: "x.evil.example"}, 443, policy); dns.asked != int(at[3])+2 {
+					t.Error("the next day the name is not asked for again")
+				}
+			})
+		})
+	}
+}
+
+// Once NameRefusalsMax answers of an installation have hit something hidden, the names and masks
+// they were for are closed for the day without a look at DNS; other installations' are not.
+func TestNamesCloseForTheDay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		now := time.Now()
-		time.Sleep(time.Unix(Day(now)+daySeconds, 0).Sub(now)) // to the start of a day
-		// 203.0.114.7, .10 and .11 are nodes of testDoc; every other address of the network answers.
-		dns := &owner{next: func(n int) []netip.Addr { return addrs(fmt.Sprintf("203.0.114.%d", n%12)) }}
-		var closed []ClosedName
-		n, reached := probed(dns, func(c ClosedName) { closed = append(closed, c) })
+		toMidnight()
+		dns := &owner{next: func(int) []netip.Addr { return addrs("203.0.114.7", "203.0.116.1") }}
+		var told []ClosedName
+		n, reached := probed(dns, func(c ClosedName) { told = append(told, c) })
 		policy := AddrPolicy(mustPolicy(t, testDoc), testLocal(Options{}))
-		probe := func(host, mask string) error {
-			_, err := n.Dial(t.Context(), "crm", Verdict{Host: host, Mask: mask}, 443, policy)
-			return err
-		}
-		for range 256 {
-			if err := probe("x.evil.example", ""); errors.Is(err, ErrAddress) {
-				t.Fatal(err)
-			}
-		}
-		if dns.asked != 1 {
-			t.Fatalf("%d questions at once", dns.asked)
-		}
-		hits := 0
-		for range int((24*time.Hour)/NameHold) - 2 {
-			time.Sleep(NameHold)
-			if asked := dns.asked; errors.Is(probe("x.evil.example", ""), ErrAddress) && dns.asked > asked {
-				hits++
-			}
-		}
-		if want := (ClosedName{"crm", "x.evil.example"}); hits != NameRefusalsMax || !slices.Equal(closed, []ClosedName{want}) || dns.asked != 12 {
-			t.Errorf("%d addresses were found by %d questions, closed %v", hits, dns.asked, closed)
-		}
-		if slices.Contains(*reached, "203.0.114.7") {
-			t.Error("a node was dialled")
-		}
-		// The rest of the day a mask is closed by its first name that hits, and with it all others.
-		dns.next = func(int) []netip.Addr { return addrs("203.0.114.7") }
-		asked := dns.asked
-		for i := range 20 {
-			if err := probe(fmt.Sprintf("a%d.example.com", i), "*.example.com"); !errors.Is(err, ErrAddress) {
+		mask := func(i int) Verdict { return Verdict{Host: fmt.Sprintf("a%d.example.com", i), Mask: "*.example.com"} }
+		for i := range NameRefusalsMax + 20 {
+			if _, err := n.Dial(t.Context(), "crm", mask(i), 443, policy); !errors.Is(err, ErrAddress) {
 				t.Errorf("a name under the mask: %v", err)
 			}
 		}
-		if dns.asked != asked+1 {
-			t.Errorf("%d names of a mask were asked for", dns.asked-asked)
+		if dns.asked != NameRefusalsMax || len(*reached) != NameRefusalsMax-1 || !slices.Equal(told, []ClosedName{{"crm", "*.example.com"}}) {
+			t.Errorf("%d names of a mask were asked for, %v dialled, the admin heard of %v", dns.asked, *reached, told)
 		}
-		if _, err := n.Dial(t.Context(), "shop", Verdict{Host: "x.evil.example"}, 443, policy); !errors.Is(err, ErrAddress) || dns.asked != asked+2 {
+		if _, err := n.Dial(t.Context(), "shop", mask(0), 443, policy); !errors.Is(err, ErrAddress) || dns.asked != NameRefusalsMax+1 {
 			t.Errorf("another installation: %v", err)
 		}
-		time.Sleep(2 * NameHold) // midnight is over
+		time.Sleep(24 * time.Hour)
 		dns.next = func(int) []netip.Addr { return addrs("1.1.1.1") }
-		if err := probe("x.evil.example", ""); errors.Is(err, ErrAddress) {
+		if _, err := n.Dial(t.Context(), "crm", mask(0), 443, policy); errors.Is(err, ErrAddress) {
 			t.Errorf("the next day: %v", err)
 		}
 	})
+}
+
+// toMidnight sleeps to the start of a UTC day.
+func toMidnight() {
+	now := time.Now()
+	time.Sleep(time.Unix(Day(now)+daySeconds, 0).Sub(now))
 }
 
 // What everybody knows to be closed tells nothing: a host that leads to a private address or to
@@ -120,31 +137,79 @@ func TestNamesCountHiddenAddressesAlone(t *testing.T) {
 	})
 }
 
-// Look-ups that run at the same time do not get an answer each: the first one stands for all.
-func TestNamesKeepOneAnswerOfMany(t *testing.T) {
+// A name is asked for once however many wait for it, and its answer counts even when they have all
+// hung up by then: an answer of thousands of addresses costs the resolver of Go a tenth of a second
+// of a core. A failure stands for a while as well.
+func TestNamesAskOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dns := &owner{next: func(n int) []netip.Addr { return addrs(fmt.Sprintf("203.0.115.%d", n)) }}
 		n, reached := probed(dns, nil)
+		var fail error
 		n.o.Lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
-			defer time.Sleep(time.Second)
-			return dns.lookup(ctx, name)
+			time.Sleep(time.Second)
+			got, _ := dns.lookup(ctx, name)
+			return got, cmp.Or(ctx.Err(), fail)
 		}
-		var mu sync.Mutex
-		dial := n.dial
-		n.dial = func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			return dial(ctx, policy, address)
+		dial := func(ctx context.Context, host string) error {
+			_, err := n.Dial(ctx, "crm", Verdict{Host: host}, 443, func(netip.Addr) error { return nil })
+			return err
 		}
+		ctx, hangUp := context.WithTimeout(t.Context(), 70*time.Millisecond)
+		defer hangUp()
 		var all sync.WaitGroup
 		for range ConnectsPerSecond {
 			all.Go(func() {
-				_, _ = n.Dial(t.Context(), "crm", Verdict{Host: "api.acme.dev"}, 443, func(netip.Addr) error { return nil })
+				if start := time.Now(); !isDNS(dial(ctx, "api.acme.dev")) || time.Since(start) != 70*time.Millisecond {
+					t.Error("a client that hung up is waited for")
+				}
 			})
 		}
 		all.Wait()
-		if got := slices.Compact(*reached); dns.asked != ConnectsPerSecond || len(got) != 1 {
-			t.Errorf("%d questions at once led to %v", dns.asked, got)
+		_ = dial(t.Context(), "api.acme.dev")
+		if dns.asked != 1 || !slices.Equal(*reached, []string{"203.0.115.0"}) {
+			t.Errorf("%d questions led to %v", dns.asked, *reached)
+		}
+
+		fail = &net.DNSError{Err: "server misbehaving", Name: "b.acme.dev"}
+		for range 2 {
+			if err := dial(t.Context(), "b.acme.dev"); !isDNS(err) || dns.asked != 2 {
+				t.Errorf("a failure: %v after %d questions", err, dns.asked)
+			}
+		}
+		fail = nil
+		time.Sleep(failureHold)
+		if err := dial(t.Context(), "b.acme.dev"); isDNS(err) || dns.asked != 3 {
+			t.Errorf("after a failure: %v after %d questions", err, dns.asked)
+		}
+	})
+}
+
+// Questions nobody waits for any more are bounded as connections are: a mask has names without end.
+func TestNamesBoundTheQuestions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dns := &owner{next: func(int) []netip.Addr { return addrs("203.0.115.1") }}
+		n, _ := probed(dns, nil)
+		n.o.Lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
+			got, _ := dns.lookup(ctx, name)
+			<-ctx.Done()
+			return got, ctx.Err()
+		}
+		ctx, hangUp := context.WithCancel(t.Context())
+		hangUp()
+		for i := range 2 * InstallConns {
+			_, err := n.Dial(ctx, "crm", Verdict{Host: fmt.Sprintf("a%d.example.com", i), Mask: "*.example.com"}, 443, func(netip.Addr) error { return nil })
+			if !isDNS(err) {
+				t.Errorf("%v", err)
+			}
+		}
+		synctest.Wait()
+		if dns.asked != InstallConns {
+			t.Errorf("%d questions at once", dns.asked)
+		}
+		time.Sleep(DialTimeout)
+		synctest.Wait()
+		if asking := n.installs["crm"].asking; asking != 0 {
+			t.Errorf("%d questions have no end", asking)
 		}
 	})
 }

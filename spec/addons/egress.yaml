@@ -28,7 +28,9 @@ hosts:
 dns:
   addrs_max: 8         # of an answer, IPv4 and IPv6 together; the rest is not looked at
   hold_ms: 300000      # how long an answer stands, whatever its TTL
-  refusals_max: 3      # answers of one installation in a UTC day that led to this server, the panel or a node; from then on the names they were for are closed until the day ends, and the admin gets a notice
+  # An answer that led to this server, the panel or a node is the name's last: it stands until the UTC
+  # day ends, and the admin gets a notice of the first one.
+  refusals_max: 3      # answers of one installation in a UTC day that led to this server, the panel or a node; from then on the names they were for are closed until the day ends
 
 # Telegram is closed to every addon (§10.4): with the bot's own token and a way out an addon would
 # pass by the panel's proxy of the Bot API and its rules. By name wherever a host is named, and by

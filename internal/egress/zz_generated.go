@@ -43,7 +43,8 @@ var TelegramNetworks = []netip.Prefix{
 const (
 	// NameAddrsMax bounds the addresses of an answer that count.
 	NameAddrsMax = 8
-	// NameHold is how long an answer stands, whatever its TTL.
+	// NameHold is how long an answer stands, whatever its TTL. One that led to this server, the panel
+	// or a node stands until the UTC day ends.
 	NameHold = 5 * time.Minute
 	// NameRefusalsMax is how many answers of an installation in a UTC day may lead to this server, the
 	// panel or a node: from then on the names they were for are closed until the day ends.

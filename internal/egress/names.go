@@ -19,21 +19,27 @@ const (
 	heldNames = 1024
 	// addrDialMin is the least time an address of several gets to take the connection.
 	addrDialMin = 2 * time.Second
+	// failureHold is how long a name DNS had no address for is not asked for again.
+	failureHold = 5 * time.Second
 )
 
-// ClosedName is a name of an installation's list that is closed until the end of the UTC day:
-// it led to addresses no addon may know too often. Host is the rule of the list, a name or a mask.
+// ClosedName is a name of an installation's list that led to an address no addon may know. A host in
+// good faith does not, so it is closed to new answers of DNS until the end of the UTC day. Host is
+// the rule of the list, a name or a mask.
 type ClosedName struct {
 	IID  string `json:"iid"`
 	Host string `json:"host"`
 }
 
+// errNameClosed refuses a name that is closed for the day.
+var errNameClosed = closedBecause("the name led to hidden addresses too often today")
+
 // NamesOptions are what a Names is built with.
 type NamesOptions struct {
 	// Lookup resolves a name; nil: the system's resolver.
 	Lookup func(ctx context.Context, name string) ([]netip.Addr, error)
-	// Closed takes each name as it is closed, for the admin to hear of; nil: nobody does. It is
-	// called from Dial and must not wait.
+	// Closed takes a name the first time in a day it leads there, for the admin to hear of; nil:
+	// nobody does. It is called from Dial and must not wait.
 	Closed func(ClosedName)
 }
 
@@ -42,8 +48,13 @@ type NamesOptions struct {
 // Who owns a host answers for it in DNS, and a refusal with CodeAddress tells the addon that the
 // address is closed. Asked anew for each connection, the owner would go through the internet's
 // addresses and learn those of the nodes, which the contract keeps from addons. So an answer is
-// kept for NameHold however short its TTL, NameAddrsMax of its addresses count, and a name that
-// goes on leading to such addresses is closed for the day, without a look at DNS.
+// kept for NameHold however short its TTL, and NameAddrsMax of its addresses count. One that led to
+// such an address is the name's last until the day ends: a name finds one a day, and the admin hears
+// of the first. After NameRefusalsMax of them in an installation, the names they were for are closed
+// with all their addresses.
+//
+// A question to DNS goes on when the client that asked it hangs up: the answer may have cost a lot of
+// the processor, and it is to be there for the next.
 type Names struct {
 	o    NamesOptions
 	dial func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error)
@@ -54,17 +65,25 @@ type Names struct {
 
 // installNames is what Names knows of an installation.
 type installNames struct {
-	held map[string]*answer // by the name
-	// Of the UTC day alone: the rules of the list whose names led to a hidden address, one for each
-	// answer that did, and those that are closed for it.
-	day    int64
-	led    []string
-	closed map[string]bool
+	held   map[string]*answer // by the name
+	asking int                // the questions to DNS under way
+	// The rules of the list whose names led to a hidden address on the UTC day, one for each answer
+	// that did.
+	day int64
+	led []string
 }
 
-// answer is what DNS said of a name.
+// closed says whether rule is closed for the day.
+func (in *installNames) closed(rule string) bool {
+	return len(in.led) >= NameRefusalsMax && slices.Contains(in.led, rule)
+}
+
+// answer is what DNS said of a name, or is about to say.
 type answer struct {
+	came  chan struct{} // closed once addrs and err are there, which do not change after
 	addrs []netip.Addr
+	err   error
+	// Guarded by Names.mu.
 	until time.Time
 	led   bool // one of addrs was refused as a hidden one, and counted
 }
@@ -97,9 +116,12 @@ func (n *Names) Dial(ctx context.Context, iid string, to Verdict, port int, poli
 	}
 	var refused, failed error
 	judge := func(addr netip.Addr) error {
-		err := policy(addr)
-		if errors.Is(err, errHidden) {
-			n.count(iid, rule, a)
+		err := n.stillOpen(iid, rule) // another of its names may have closed the mask meanwhile
+		if err == nil {
+			err = policy(addr)
+		}
+		if errors.Is(err, errHidden) && n.lead(iid, rule, to.Host, a) {
+			n.o.Closed(ClosedName{IID: iid, Host: rule})
 		}
 		if err != nil {
 			refused = err
@@ -126,41 +148,72 @@ func (n *Names) dialOne(ctx context.Context, policy safefetch.Policy, address st
 	return n.dial(ctx, policy, address)
 }
 
-// lookup gives the answer that is kept for host, or DNS's.
+// lookup gives the answer that is kept for host, or waits for DNS's.
 func (n *Names) lookup(ctx context.Context, iid, rule, host string) (*answer, error) {
-	if a, err := n.kept(iid, rule, host, nil); a != nil || err != nil {
-		return a, err
-	}
-	addrs, err := n.o.Lookup(ctx, host)
+	a, err := n.kept(ctx, iid, rule, host)
 	if err != nil {
 		return nil, err
 	}
-	if addrs = pick(addrs); len(addrs) == 0 {
-		return nil, &net.DNSError{Err: "no address", Name: host, IsNotFound: true}
+	select {
+	case <-a.came:
+		return a, a.err
+	case <-ctx.Done():
+		return nil, &net.DNSError{Err: ctx.Err().Error(), Name: host, IsTimeout: errors.Is(ctx.Err(), context.DeadlineExceeded)}
 	}
-	return n.kept(iid, rule, host, addrs)
 }
 
-// kept gives the answer that is kept for host, or keeps fresh when there is none: of several
-// look-ups at once the first one counts for all.
-func (n *Names) kept(iid, rule, host string, fresh []netip.Addr) (*answer, error) {
+// kept gives the answer that is kept for host, or one DNS is being asked for from now on: of several
+// look-ups at once the first one asks for all.
+func (n *Names) kept(ctx context.Context, iid, rule, host string) (*answer, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	now := time.Now()
 	in := n.of(iid, now)
-	if in.closed[rule] {
-		return nil, closedBecause("the name led to closed addresses too often today")
+	if in.closed(rule) {
+		return nil, errNameClosed
 	}
 	if a := in.held[host]; a != nil && now.Before(a.until) {
 		return a, nil
 	}
-	if fresh == nil {
-		return nil, nil
+	if in.asking >= InstallConns { // most of them for clients that hung up
+		return nil, &net.DNSError{Err: "too many names are asked for at once", Name: host, IsTemporary: true}
 	}
 	in.makeRoom(now)
-	a := &answer{addrs: fresh, until: now.Add(NameHold)}
+	a := &answer{came: make(chan struct{}), until: now.Add(NameHold)}
 	in.held[host] = a
+	in.asking++
+	go n.ask(context.WithoutCancel(ctx), in, host, a)
 	return a, nil
+}
+
+// ask brings what DNS says of host into a.
+func (n *Names) ask(ctx context.Context, in *installNames, host string, a *answer) {
+	ctx, cancel := context.WithTimeout(ctx, DialTimeout)
+	defer cancel()
+	addrs, err := n.o.Lookup(ctx, host)
+	addrs = pick(addrs)
+	hold := NameHold
+	if err == nil && len(addrs) == 0 {
+		err = &net.DNSError{Err: "no address", Name: host, IsNotFound: true}
+	}
+	if err != nil {
+		hold = failureHold
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	in.asking--
+	a.addrs, a.err, a.until = addrs, err, time.Now().Add(hold)
+	close(a.came)
+}
+
+// stillOpen refuses a rule that is closed for the day.
+func (n *Names) stillOpen(iid, rule string) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.of(iid, time.Now()).closed(rule) {
+		return errNameClosed
+	}
+	return nil
 }
 
 // of is what is known of iid in the day of now; n.mu is held.
@@ -171,7 +224,7 @@ func (n *Names) of(iid string, now time.Time) *installNames {
 		n.installs[iid] = in
 	}
 	if day := Day(now); in.day != day {
-		in.day, in.led, in.closed = day, nil, map[string]bool{}
+		in.day, in.led = day, nil
 	}
 	return in
 }
@@ -195,36 +248,25 @@ func (in *installNames) makeRoom(now time.Time) {
 	}
 }
 
-// count notes that a, an answer for a name by rule, led to an address no addon may know: once an
-// answer, as asking for it again tells nothing new. From the NameRefusalsMax-th such answer of a
-// day on, the rules that led there are closed.
-func (n *Names) count(iid, rule string, a *answer) {
-	for _, host := range n.lead(iid, rule, a) {
-		n.o.Closed(ClosedName{IID: iid, Host: host})
-	}
-}
-
-// lead is count without the word to the admin: it gives the rules that are closed now.
-func (n *Names) lead(iid, rule string, a *answer) []string {
+// lead notes that a, the answer for host by rule, led to an address no addon may know: once an
+// answer, as asking for it again tells nothing new. From then on a stands for the rest of the day. It
+// says whether rule led there for the first time today.
+func (n *Names) lead(iid, rule, host string, a *answer) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if a.led {
-		return nil
+		return false
 	}
 	a.led = true
-	in := n.of(iid, time.Now())
+	now := time.Now()
+	in := n.of(iid, now)
+	if dayEnd := time.Unix(in.day+daySeconds, 0); a.until.Before(dayEnd) {
+		a.until = dayEnd
+	}
+	in.held[host] = a // it may have run out while it was dialled, and another have come
+	first := !slices.Contains(in.led, rule)
 	in.led = append(in.led, rule)
-	if len(in.led) < NameRefusalsMax {
-		return nil
-	}
-	var closed []string
-	for _, host := range in.led {
-		if !in.closed[host] {
-			in.closed[host] = true
-			closed = append(closed, host)
-		}
-	}
-	return closed
+	return first
 }
 
 // pick takes NameAddrsMax of the addresses, those of the two families in turn and IPv4 first: a
@@ -234,9 +276,9 @@ func pick(addrs []netip.Addr) []netip.Addr {
 	for _, a := range addrs {
 		switch a = a.Unmap(); {
 		case slices.Contains(four, a) || slices.Contains(six, a):
-		case a.Is4():
+		case a.Is4() && len(four) < NameAddrsMax:
 			four = append(four, a)
-		default:
+		case a.Is6() && len(six) < NameAddrsMax:
 			six = append(six, a)
 		}
 	}
