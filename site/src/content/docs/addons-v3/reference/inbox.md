@@ -73,7 +73,7 @@ error.code — код аддона по правилам problems ниже, retr
 | `bot.start` | `interactive` | 2 | `contributes.bot.deeplinks` | Ссылка /start |
 | `bot.text` | `interactive` | 2 | `contributes.bot.input` | Свободный текст |
 | `bot.miniapp` | `interactive` | 2 | `contributes.bot.miniapp` | Вызов Mini App |
-| `ui.rpc` | `interactive` | 1 | `contributes.ui.pages` | Вызов страницы админки. Вызов кадра страницы мостом. Контекст кладёт панель: страница или слот, объект карточки, вызывающий админ (непрозрачная ручка admin_ref, роль owner или support, язык). Дедлайн по умолчанию 10 секунд, кадр может попросить до 15. Тело вызова проходит проверку на учётные данные панели |
+| `ui.rpc` | `interactive` | 1 | `contributes.ui.pages` | Вызов страницы админки. Вызов кадра страницы мостом. method — до 64 знаков [A-Za-z0-9_.-], params — любой JSON, без него {}. Контекст кладёт панель: страница или слот, объект карточки, вызывающий админ (непрозрачная ручка admin_ref, роль owner или support, язык). У оператора поддержки роль support и своя admin_ref на каждый выданный ему доступ. Дедлайн по умолчанию 10 секунд, кадр может попросить до 15. Тело вызова проходит проверку на учётные данные панели |
 | `route.request` | `interactive` | 2 | `contributes.routes` | Запрос маршрута |
 | `hook` | `interactive` | 3 | `contributes.hooks` | Хук before.* |
 | `event` | `events` | 1 | `contributes.events.subscribe` | Событие. Тело — конверт события (справочник событий). Приходят только типы из contributes.events.subscribe, на которые у гранта есть область группы, и только по объектам гранта; доставка не делает подписчика контактом |

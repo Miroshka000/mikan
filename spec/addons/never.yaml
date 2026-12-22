@@ -165,6 +165,15 @@
       - answer-addon-grant-request
   reason: platform
 
+# Аддоны v3: страницы в админке (§8.6). Их открывает и вызывает сама админка, аддон получает вызов
+# элементом ui.rpc
+- match:
+    ops:
+      - get-addon-pages
+      - call-addon-page-rpc
+      - report-addon-page-left
+  reason: platform
+
 # Запросы панели по адресу из ввода
 - match:
     ops:

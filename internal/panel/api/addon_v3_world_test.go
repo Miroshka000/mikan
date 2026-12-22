@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/auth"
@@ -24,6 +25,7 @@ import (
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
+	"mikan/internal/panel/support"
 )
 
 // The panel as it serves addons v3: the real API over PostgreSQL with the gate of
@@ -56,6 +58,9 @@ type v3World struct {
 	keyCount atomic.Int64
 	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
 	uiDir    string                                    // where the files of the pages' bundles lie
+	origins  *pageOrigins                              // the domains of the pages, none at first
+	inbox    *inbox.Dispatcher                         // takes the calls of the pages
+	support  *support.Service
 }
 
 func newV3World(t *testing.T) *v3World {
@@ -105,7 +110,11 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
 	gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
+	w.inbox = inbox.New(inbox.SystemClock{}, worldGrantees{w}, nil)
+	w.t.Cleanup(w.inbox.Close)
+	gate.Inbox = w.inbox
 	log := slog.New(slog.DiscardHandler)
+	w.support = support.New(st, w.now, log)
 	handler, _, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
@@ -116,6 +125,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
 		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true,
+		AddonPages: w.addonPages(set, log), Support: w.support,
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -153,6 +163,21 @@ func (w *v3World) install() {
 	w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
 		SELECT iid, 'current', 1, 'active', $2, manifest_sha256, repeat('c', 64), 1 FROM addon_installs WHERE iid = $1`, v3IID, v3Digest)
 	w.run(1)
+}
+
+// localManifest makes the installation the admin's own process local/tool of manifest; what its
+// grant holds stays.
+func (w *v3World) localManifest(manifest map[string]any) {
+	w.t.Helper()
+	body, err := json.Marshal(manifest)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.exec(`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
+		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), 'local/tool', '1.4.0', 1)`, string(body))
+	w.exec(`UPDATE addon_installs SET ref = 'local/tool', publisher_fp = '', tier = 'local', source_kind = 'local',
+		manifest_sha256 = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, string(body))
+	w.exec(`UPDATE addon_grants_v3 SET manifest_sha256 = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, string(body))
 }
 
 // run is the host starting the container anew in epoch.
