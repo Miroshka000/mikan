@@ -9,7 +9,6 @@ import (
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
-	"mikan/internal/panel/promo"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/store/db"
 )
@@ -293,13 +292,13 @@ func (s *Service) refundTrial(ctx context.Context, p db.Payment) error {
 		return nil
 	}
 	var refundErr error
-	switch err := s.validatePromoProvider(ctx, cur.Provider); {
-	case errors.Is(err, promo.ErrRefundUnsupported):
-		return s.trialByHand(ctx, cur)
+	switch can, err := s.method(cur.Provider).refunds(ctx); {
 	case err != nil:
 		// The adapter did not say what it can do (not answering now): not a refund by
 		// hand, the next pass asks again.
 		return err
+	case !can:
+		return s.trialByHand(ctx, cur)
 	case !cur.ExternalID.Valid || cur.ExternalID.String == "":
 		refundErr = errors.New("the payment carries no provider id to refund")
 	default:

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"mikan/internal/pace"
-	"mikan/internal/panel/addons"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/promo"
 	"mikan/internal/panel/store/db"
@@ -120,8 +119,7 @@ func (s *Service) checkOpenInvoices(ctx context.Context, now time.Time) bool {
 			continue
 		}
 		s.d.Log.Warn("billing: invoice check", "payment", p.ID, "provider", p.Provider, "err", err)
-		var ae *addons.Error
-		if !errors.As(err, &ae) || ae.Status >= 500 {
+		if _, refused := adapterRefusal(err); !refused {
 			down[p.Provider] = true
 		}
 	}

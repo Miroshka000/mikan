@@ -151,7 +151,10 @@ func (s *Service) tariffOrder(ctx context.Context, userID, tariffID int64, days 
 }
 
 // promoGuard refuses a promo code before anything is opened: codes are off, or the
-// provider takes none. Invoice and PackageInvoice both ask it.
+// provider takes none. A discounted payment can arrive after its promo reservation expired:
+// only a method that gives money back takes a code, so the panel can return the money without
+// issuing service for a discount that is no longer reserved. Invoice and PackageInvoice both
+// ask it.
 func (s *Service) promoGuard(ctx context.Context, provider, code string) error {
 	if strings.TrimSpace(code) == "" {
 		return nil
@@ -159,7 +162,11 @@ func (s *Service) promoGuard(ctx context.Context, provider, code string) error {
 	if s.d.Promo == nil {
 		return promo.ErrUnavailable
 	}
-	return s.validatePromoProvider(ctx, provider)
+	can, err := s.method(provider).refunds(ctx)
+	if err == nil && !can {
+		err = promo.ErrRefundUnsupported
+	}
+	return err
 }
 
 // discount reserves a promo code's discount for the payment p just created, in the same
@@ -331,7 +338,7 @@ func (s *Service) openPayment(ctx context.Context, p db.Payment, title, desc str
 		}
 		return q.GetPayment(ctx, p.ID)
 	}
-	ext, url, err := s.openInvoice(ctx, p, title, desc)
+	ext, url, err := s.method(p.Provider).open(ctx, p, title, desc)
 	return s.recordInvoice(ctx, p, ext, url, err)
 }
 
@@ -371,22 +378,4 @@ func (s *Service) recordInvoice(ctx context.Context, p db.Payment, ext sql.NullS
 	}
 	p.ExternalID, p.PayUrl = ext, url
 	return p, nil
-}
-
-// openInvoice asks the provider for the invoice: its id (none for Stars until paid) and
-// the URL the buyer pays at.
-func (s *Service) openInvoice(ctx context.Context, p db.Payment, title, desc string) (sql.NullString, string, error) {
-	switch p.Provider {
-	case Stars:
-		tg := s.telegram()
-		if tg == nil {
-			return sql.NullString{}, "", ErrProviderOff
-		}
-		url, err := tg.InvoiceLink(ctx, title, desc, p.Payload, p.Amount)
-		return sql.NullString{}, url, err
-	}
-	if model.AddonID(p.Provider) != "" {
-		return s.openAddonInvoice(ctx, p, title+" — "+desc, "", "")
-	}
-	return sql.NullString{}, "", ErrProviderOff
 }
