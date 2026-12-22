@@ -17,7 +17,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"mikan/internal/fsutil"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
@@ -45,14 +44,18 @@ func newHostFiles(t *testing.T) *hostFiles {
 	return h
 }
 
-// write puts data at name as the host does: whole, by a rename.
+// write puts data at name as the host does: whole, by a rename. It does not wait for the disk as
+// fsutil.WriteFileAtomic does: that takes most of the time of a hundred writes.
 func (h *hostFiles) write(name string, data []byte) {
 	h.t.Helper()
 	path := filepath.Join(h.dir, filepath.FromSlash(name))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		h.t.Fatal(err)
 	}
-	if err := fsutil.WriteFileAtomic(path, data, 0o600); err != nil {
+	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.Rename(path+".tmp", path); err != nil {
 		h.t.Fatal(err)
 	}
 }
