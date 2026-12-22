@@ -1,0 +1,169 @@
+package netfetch
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+)
+
+// redactor cuts the values that went out with a request out of its answer, in every form of
+// spec/addons/egress.yaml's redaction. %XX and the escapes of JSON are ways to read a text
+// (readings), so they are seen in each of the other forms too, on some characters or on all.
+type redactor struct {
+	texts *needles
+	names *needles // for the names of headers, whose letters net/http puts into a case of its own
+	mark  string   // stands for what was cut out
+}
+
+// newRedactor looks for values; nil for none.
+func newRedactor(values []string) *redactor {
+	if len(values) == 0 {
+		return nil
+	}
+	slices.Sort(values)
+	values = slices.Compact(values)
+	var texts, names []pattern
+	for _, v := range values {
+		hexed := inHex(v)
+		texts = append(texts, writtenAs(plainText, v), hexed, inBase64(v, 0), inBase64(v, 1), inBase64(v, 2))
+		names = append(names, writtenAs(anyCase, v), hexed)
+	}
+	return &redactor{texts: newNeedles(texts), names: newNeedles(names), mark: markFor(values)}
+}
+
+// markFor is three of a sign that no value has, an asterisk if it can be: what is left around a
+// mark never makes up a value together with it, so one search of a text is enough.
+func markFor(values []string) string {
+	sign := '*'
+	taken := func(v string) bool { return strings.ContainsRune(v, sign) }
+	for next := '█'; slices.ContainsFunc(values, taken); next++ {
+		sign = next
+	}
+	return strings.Repeat(string(sign), 3)
+}
+
+// clean cuts the values out of an answer. When that is too much work, there is no answer: what
+// cannot be searched is not passed on.
+func (r *redactor) clean(h http.Header, body []byte) (http.Header, []byte, error) {
+	body, h = r.body(body), r.headers(h)
+	if r.texts.tired() || r.names.tired() {
+		return nil, nil, errEncoding
+	}
+	return h, body, nil
+}
+
+// cut puts the mark in place of parts of a text.
+func (r *redactor) cut(text []byte, spans []span) []byte {
+	if len(spans) == 0 {
+		return text
+	}
+	var out []byte
+	from := 0
+	for _, s := range spans {
+		out = append(append(out, text[from:s.from]...), r.mark...)
+		from = s.to
+	}
+	return append(out, text[from:]...)
+}
+
+// body cuts a body. JSON stays JSON: what is cut lies in its texts and numbers, and a number with
+// a value in it becomes a text.
+func (r *redactor) body(b []byte) []byte {
+	spans := r.texts.find(b)
+	if len(spans) > 0 && json.Valid(b) {
+		b = cutJSON(b, spans, r.mark)
+		spans = r.texts.find(b) // what is left lies across the texts and numbers
+	}
+	return r.cut(b, spans)
+}
+
+// headers cuts the names and the values of the headers.
+func (r *redactor) headers(h http.Header) http.Header {
+	out := make(http.Header, len(h))
+	for name, values := range h {
+		name = string(r.cut([]byte(name), r.names.find([]byte(name))))
+		for _, v := range values {
+			out[name] = append(out[name], string(r.cut([]byte(v), r.texts.find([]byte(v)))))
+		}
+	}
+	return out
+}
+
+// cutJSON puts the mark into the texts and the numbers of a document that spans touch and leaves
+// every other byte as it is.
+func cutJSON(doc []byte, spans []span, mark string) []byte {
+	c := &jsonCutter{doc: doc, spans: spans, mark: mark, out: make([]byte, 0, len(doc))}
+	for i := 0; i < len(doc); {
+		switch b := doc[i]; {
+		case b == '"':
+			i = c.text(i)
+		case b == '-' || '0' <= b && b <= '9':
+			i = c.number(i)
+		default:
+			c.out = append(c.out, b)
+			i++
+		}
+	}
+	return c.out
+}
+
+// jsonCutter goes over a document of JSON and the parts to cut out of it together.
+type jsonCutter struct {
+	doc   []byte
+	spans []span // not passed yet
+	mark  string
+	out   []byte
+}
+
+// touched says whether a part of the document is to be cut; the parts come in order.
+func (c *jsonCutter) touched(from, to int) bool {
+	for len(c.spans) > 0 && c.spans[0].to <= from {
+		c.spans = c.spans[1:]
+	}
+	return len(c.spans) > 0 && c.spans[0].from < to
+}
+
+// text writes the text that starts at i, whole escapes cut or left, and gives what is behind it.
+func (c *jsonCutter) text(i int) int {
+	c.out = append(c.out, '"')
+	i++
+	for marked := false; c.doc[i] != '"'; {
+		next := i + 1
+		if c.doc[i] == '\\' {
+			next = escapeEnd(c.doc, i)
+		}
+		if !c.touched(i, next) {
+			c.out, marked = append(c.out, c.doc[i:next]...), false
+		} else if !marked {
+			c.out, marked = append(c.out, c.mark...), true
+		}
+		i = next
+	}
+	c.out = append(c.out, '"')
+	return i + 1
+}
+
+// number writes the number that starts at i, or a text in place of one with a value in it, and
+// gives what is behind it.
+func (c *jsonCutter) number(i int) int {
+	next := i
+	for next < len(c.doc) && bytes.IndexByte([]byte("0123456789+-.eE"), c.doc[next]) >= 0 {
+		next++
+	}
+	if c.touched(i, next) {
+		c.out = append(c.out, `"`+c.mark+`"`...)
+	} else {
+		c.out = append(c.out, c.doc[i:next]...)
+	}
+	return next
+}
+
+// escapeEnd is behind the escape at i, a \uXXXX\uXXXX pair being one.
+func escapeEnd(doc []byte, i int) int {
+	if r, ok := unescape(plainChar, doc, i); ok {
+		return r.next
+	}
+	return i + len(`\u0000`) // half of a pair alone, which is JSON all the same
+}

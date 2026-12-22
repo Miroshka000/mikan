@@ -192,7 +192,7 @@ description: Файл mikan.addon.json аддона v3. Поля, права, н
 
 **Как панель подставляет значение.** Это место аддон в запросе не заполняет, иначе 422 `inject_invalid`.
 
-- `header`: заголовок целиком — это `format`, где `{}` заменён значением. Заголовки `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive` и `Proxy-*` панель ставит сама, в `inject.header` они дают 422 `manifest_invalid`, как и управляющие символы в `format`.
+- `header`: заголовок целиком — это `format`, где `{}` заменён значением. Заголовки `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive`, `Accept-Encoding` и `Proxy-*` панель ставит сама, в `inject.header` они дают 422 `manifest_invalid`, как и управляющие символы в `format`.
 - `query` и `form`: параметр ставится, а если он уже есть, заменяется. Для `form` тело запроса — `application/x-www-form-urlencoded`.
 - `path`: путь в запросе начинается с текста до `{}`, сразу за ним идёт текст после него. С `{"path": "/bot{}/"}` запрос на `https://api.partner.example/bot/send` уходит на `/bot<секрет>/send`. Знаки `/`, `?`, `&` и другие в значении кодируются.
 - `body`: тело — JSON-объект. Объект, в который ведёт указатель, уже есть, значение ставится строкой.

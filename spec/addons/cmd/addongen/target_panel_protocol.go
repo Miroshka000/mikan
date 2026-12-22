@@ -175,8 +175,8 @@ func (w *panelWriter) writeEgressRules(e addonspec.EgressFile) error {
 	}
 	w.b.WriteString("}\n\n// TelegramSuffixes are closed as names of Telegram, each one and all below it, in egress and in the\n// hosts of secrets (§10.4).\n")
 	fmt.Fprintf(&w.b, "var TelegramSuffixes = %s\n", panelStrings(e.Telegram.Suffixes))
-	w.b.WriteString("\n// DeniedInjectHeaders are the headers inject.header of a secret may not name, in lower case, and\n// DeniedInjectHeaderPrefixes what such a header starts with (§9.3).\nvar (\n")
-	fmt.Fprintf(&w.b, "\tDeniedInjectHeaders = %s\n\tDeniedInjectHeaderPrefixes = %s\n)\n", panelStrings(lowerAll(e.Fetch.DeniedHeaders)), panelStrings(lowerAll(e.Fetch.DeniedHeaderPrefixes)))
+	w.b.WriteString("\n// DeniedInjectHeaders are the headers inject.header of a secret may not name, in lower case, those\n// net/fetch refuses and those it drops, and DeniedInjectHeaderPrefixes what such a header starts\n// with (§9.3).\nvar (\n")
+	fmt.Fprintf(&w.b, "\tDeniedInjectHeaders = %s\n\tDeniedInjectHeaderPrefixes = %s\n)\n", panelStrings(lowerAll(slices.Concat(e.Fetch.DeniedHeaders, e.Fetch.DroppedHeaders))), panelStrings(lowerAll(e.Fetch.DeniedHeaderPrefixes)))
 	return nil
 }
 

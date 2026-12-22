@@ -88,7 +88,7 @@ func egressFetch(p *page, e addonspec.EgressFile) {
 		{"Секретов в запросе", fmt.Sprintf("до %d, из них с `sigv4` — %d", f.SecretsMax, f.Sigv4Max)},
 		{"Запросов одновременно", fmt.Sprintf("%d у установки, %d у панели; больше — 429 `rate_limited` со значением %s", f.Concurrent.Install, f.Concurrent.Panel, code(f.LimitName))},
 		{"Заголовки, которые ставит панель", codes(f.DeniedHeaders) + " и все " + code(f.DeniedHeaderPrefixes[0]+"*") + ": в запросе аддона — 422 `inject_invalid`, в `inject.header` манифеста — 422 `manifest_invalid`"},
-		{"Заголовки, которые панель убирает", codes(f.DroppedHeaders)},
+		{"Заголовки, которые панель убирает", codes(f.DroppedHeaders) + ": в запросе аддона — без отказа, в `inject.header` манифеста — 422 `manifest_invalid`"},
 	})
 	p.para(sentence(f.Note["ru"]))
 }

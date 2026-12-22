@@ -188,7 +188,7 @@ func (w *egressWriter) fetch(f addonspec.EgressFetch) {
 	w.list("FetchUnpacks are the encodings of an answer the panel unpacks itself.", "FetchUnpacks", f.Unpacks)
 	w.list("DeniedHeaders are the headers of a request, in lower case, that neither the addon nor inject.header of a manifest sets: they frame the request on the wire.", "DeniedHeaders", lowerAll(f.DeniedHeaders))
 	w.list("DeniedHeaderPrefixes start, in lower case, the headers that speak to a proxy: closed as DeniedHeaders are.", "DeniedHeaderPrefixes", lowerAll(f.DeniedHeaderPrefixes))
-	w.list("DroppedHeaders are left out of the addon's request, in lower case, without a refusal.", "DroppedHeaders", lowerAll(f.DroppedHeaders))
+	w.list("DroppedHeaders are left out of the addon's request, in lower case, without a refusal; inject.header of a manifest names none of them.", "DroppedHeaders", lowerAll(f.DroppedHeaders))
 }
 
 // lowerAll are the names in lower case: headers are compared so.

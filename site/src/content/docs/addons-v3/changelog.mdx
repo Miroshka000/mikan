@@ -56,7 +56,7 @@ description: Что менялось в документации аддонов 
 **Секреты** ([манифест](/mikan/addons-v3/manifest/#секреты)):
 
 - Для каждой формы `inject` написано, что панель ставит и чего ждёт от запроса. Место секрета аддон не заполняет: 422 `inject_invalid`.
-- `inject.header` не может быть `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive` или `Proxy-*`, в `format` нет управляющих символов: 422 `manifest_invalid`.
+- `inject.header` не может быть `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive`, `Accept-Encoding` или `Proxy-*`, в `format` нет управляющих символов: 422 `manifest_invalid`.
 - `hosts` и `inject` у секрета по ссылке стоят вместе, один без другого — 422 `manifest_invalid`. Секрет без обоих нужен для `/verify`.
 - Значение — до 8192 байт, у секрета по ссылке с `hosts` — не короче 8 знаков.
 - `hosts` и `inject` берутся из манифеста версии, которая сейчас работает. После обновления, которое их меняет, вводить значение заново не нужно.

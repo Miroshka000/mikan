@@ -2340,10 +2340,11 @@ var EgressHostsMax = map[Tier]int{
 // hosts of secrets (§10.4).
 var TelegramSuffixes = []string{"telegram.org", "telegram.me", "t.me", "telegra.ph", "telesco.pe"}
 
-// DeniedInjectHeaders are the headers inject.header of a secret may not name, in lower case, and
-// DeniedInjectHeaderPrefixes what such a header starts with (§9.3).
+// DeniedInjectHeaders are the headers inject.header of a secret may not name, in lower case, those
+// net/fetch refuses and those it drops, and DeniedInjectHeaderPrefixes what such a header starts
+// with (§9.3).
 var (
-	DeniedInjectHeaders        = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive"}
+	DeniedInjectHeaders        = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive", "accept-encoding"}
 	DeniedInjectHeaderPrefixes = []string{"proxy-"}
 )
 

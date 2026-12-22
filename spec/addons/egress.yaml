@@ -175,7 +175,8 @@ fetch:
   # the request on the wire or speak to a proxy. Names are compared in lower case.
   denied_headers: [Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive]
   denied_header_prefixes: [Proxy-]
-  # Left out of the request without a refusal: the panel unpacks the answer itself.
+  # Left out of the addon's request without a refusal: the panel unpacks the answer itself. No
+  # inject.header of a manifest names one either.
   dropped_headers: [Accept-Encoding]
   note:
     ru: "Редиректы панель не исполняет никогда: ответ 3xx возвращается аддону. Без секрета `Location` приходит как есть, с секретом его значение вымарано"

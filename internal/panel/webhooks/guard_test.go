@@ -3,7 +3,6 @@ package webhooks
 import (
 	"context"
 	"crypto/tls"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -19,8 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/net/dns/dnsmessage"
-
+	"mikan/internal/dnstest"
 	"mikan/internal/panel/addons/v3net"
 	"mikan/internal/panel/safefetch"
 )
@@ -266,7 +264,7 @@ func TestNoDeliveryToTheAddonsBridge(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
 	t.Cleanup(srv.Close)
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
-	resolveNames(t, map[string]string{"addon.example.": "172.30.0.7", "receiver.example.": "127.0.0.1"})
+	dnstest.Resolve(t, map[string]string{"addon.example": "172.30.0.7", "receiver.example": "127.0.0.1"})
 	for _, host := range []string{"172.30.0.7", "::ffff:172.30.0.7", "addon.example"} {
 		for _, local := range []bool{false, true} {
 			err := deliver(newClient(local, requestTimeout), "http://"+net.JoinHostPort(host, port)+"/hook")
@@ -289,48 +287,6 @@ func deliver(c *http.Client, target string) error {
 		resp.Body.Close()
 	}
 	return err
-}
-
-// resolveNames answers the panel's look-ups for the length of the test: each name, written with
-// its last dot, with its IPv4 address, any other with none.
-func resolveNames(t *testing.T, names map[string]string) {
-	t.Helper()
-	before := net.DefaultResolver
-	t.Cleanup(func() { net.DefaultResolver = before })
-	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
-		client, server := net.Pipe()
-		go answerDNS(server, names)
-		return client, nil
-	}}
-}
-
-// answerDNS answers one query as a DNS server over TCP does, its length before each message.
-func answerDNS(conn net.Conn, names map[string]string) {
-	defer conn.Close()
-	var size uint16
-	if binary.Read(conn, binary.BigEndian, &size) != nil {
-		return
-	}
-	query := make([]byte, size)
-	if _, err := io.ReadFull(conn, query); err != nil {
-		return
-	}
-	var m dnsmessage.Message
-	if m.Unpack(query) != nil || len(m.Questions) != 1 {
-		return
-	}
-	q := m.Questions[0]
-	reply := dnsmessage.Message{Header: dnsmessage.Header{ID: m.ID, Response: true, Authoritative: true}, Questions: m.Questions}
-	if addr, ok := names[q.Name.String()]; ok && q.Type == dnsmessage.TypeA {
-		reply.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Class: q.Class},
-			Body: &dnsmessage.AResource{A: netip.MustParseAddr(addr).As4()}}}
-	}
-	packed, err := reply.AppendPack(make([]byte, 2))
-	if err != nil {
-		return
-	}
-	binary.BigEndian.PutUint16(packed, uint16(len(packed)-2))
-	_, _ = conn.Write(packed)
 }
 
 // A redirect is the answer, not something to follow: the POST would be sent on to a place the

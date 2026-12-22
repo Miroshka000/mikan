@@ -198,7 +198,8 @@ var DeniedHeaders = []string{"host", "content-length", "transfer-encoding", "con
 // DeniedHeaders are.
 var DeniedHeaderPrefixes = []string{"proxy-"}
 
-// DroppedHeaders are left out of the addon's request, in lower case, without a refusal.
+// DroppedHeaders are left out of the addon's request, in lower case, without a refusal;
+// inject.header of a manifest names none of them.
 var DroppedHeaders = []string{"accept-encoding"}
 
 // The rules of secrets (§9.3).
