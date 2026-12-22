@@ -117,7 +117,7 @@ func (w *world) SourceGet(ctx context.Context, url string, limit int64) ([]byte,
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, 0, fmt.Errorf("%w: %v", addons.ErrSourceUnreachable, err)
+		return nil, 0, fmt.Errorf("%w: %s", addons.ErrSourceUnreachable, err.Error())
 	}
 	b, ok := w.files[url]
 	switch {

@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -251,6 +252,52 @@ func TestSourceOfAnotherKeyInARegistrysNamespace(t *testing.T) {
 	}
 }
 
+// An image is pulled by the root host from wherever its registry's name leads when the install is
+// asked, not when the source was read. A version of a source is found whatever its image names, and
+// the look at the registry (addons.CheckRegistry) comes right before the host is asked: one that
+// leads into the server's network, to the metadata service or nowhere is refused then.
+func TestRegistryOfAnImageIsLookedUpBeforeThePull(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	registries := map[string]string{"inside": "internal.attacker.example", "meta": "metadata.attacker.example", "nowhere": "gone.attacker.example", "fine": "registry.example.com"}
+	r := v3trusttest.Source(w.now)
+	r.Addons = nil
+	for name := range registries {
+		r.Addons = append(r.Addons, v3trusttest.Addon{Ref: "solo/" + name, Keys: keysOf("solo"), Versions: []v3trusttest.Version{{Version: "1.0.0"}}})
+	}
+	r.Edit = func(kind, id string, doc v3trusttest.Doc) {
+		if name, of := strings.CutPrefix(strings.TrimSuffix(id, "@1.0.0"), "solo/"); of && kind == "manifest" {
+			doc["runtime"].(v3trusttest.Doc)["image"] = registries[name] + "/solo/" + name
+		}
+	}
+	w.publish(sourceAt, r)
+	w.rows.add(sourceRow())
+	looked := 0
+	resolve := func(_ context.Context, host string) ([]netip.Addr, error) {
+		looked++
+		switch host {
+		case "internal.attacker.example":
+			return []netip.Addr{netip.MustParseAddr("10.0.0.5")}, nil
+		case "metadata.attacker.example":
+			return []netip.Addr{netip.MustParseAddr("169.254.169.254")}, nil
+		case "registry.example.com":
+			return []netip.Addr{netip.MustParseAddr("198.51.100.7")}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	x := w.open()
+	for name, want := range map[string]string{"inside": "source_address_refused", "meta": "source_address_refused", "nowhere": "source_unreachable", "fine": ""} {
+		v, err := x.Lookup(t.Context(), "solo/"+name, "")
+		if err != nil || looked != 0 {
+			t.Fatalf("%s: %v, %d look-ups before the pull", name, err, looked)
+		}
+		if got := SourceCode(addons.CheckRegistry(t.Context(), v.Manifest.Runtime.Image, resolve)); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+		looked = 0
+	}
+}
+
 // Many who ask at once cost one request a document, and one who leaves takes nothing from the rest.
 func TestLookupsAtOnce(t *testing.T) {
 	t.Parallel()
@@ -376,7 +423,7 @@ type endlessNet struct{ *world }
 
 func (endlessNet) SourceGet(ctx context.Context, _ string, _ int64) ([]byte, int, error) {
 	<-ctx.Done()
-	return nil, 0, fmt.Errorf("%w: %v", addons.ErrSourceUnreachable, ctx.Err())
+	return nil, 0, fmt.Errorf("%w: %s", addons.ErrSourceUnreachable, ctx.Err().Error())
 }
 
 func count(all []string, one string) int {
