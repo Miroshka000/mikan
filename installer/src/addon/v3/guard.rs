@@ -107,7 +107,8 @@ impl<'a> Guard<'a> {
         faults.take::<()>(Err(why));
         let containers = faults.take(self.engine.inspect()).unwrap_or_default();
         let up: Vec<&str> = containers.iter().filter(|container| container.running).map(|container| container.iid.as_str()).collect();
-        let stop = |iid: &str| self.engine.stop(iid, STOP_GRACE).or_else(|_| self.engine.kill(iid));
+        let engine = self.engine;
+        let stop = |iid: &str| engine.stop(iid, STOP_GRACE).or_else(|_| engine.kill(iid));
         for (iid, e) in at_once(&up, stop) {
             faults.take::<()>(Err(e.context(format!("stop {iid}"))));
         }
