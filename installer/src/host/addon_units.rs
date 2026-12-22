@@ -58,8 +58,8 @@ WantedBy=multi-user.target
 
 const WATCH_TEXT: &str = "[Unit]
 Description=mikan: put the firewall tables of addons v3 back when they are gone
-# systemd gives a service up after five failures in ten seconds. Never this one: while a flushed
-# table is gone, the addons reach this server and the network.
+# systemd gives up a service it has started five times in ten seconds. Never this one: while a
+# flushed table is gone, the addons reach this server and the network.
 StartLimitIntervalSec=0
 
 [Service]
@@ -101,8 +101,8 @@ WantedBy=paths.target
 const HEALTH_TEXT: &str = "[Unit]
 Description=mikan: look at the containers and the firewall tables of addons v3
 After=docker.service
-# What has to be up all the time: one that failed comes back, and the first after a stop of
-# nftables.service.
+# These have to be up all the time: one that failed, or was stopped with nftables.service, comes
+# back within a minute.
 Wants=mikan-addons-net.service mikan-addons-watch.service mikan-addon-stop.path mikan-addon-stop.timer
 
 [Service]
