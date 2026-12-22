@@ -9348,12 +9348,16 @@ export interface components {
             /** @description Домен для ссылок подписки, отдельный от домена панели; пусто — убрать. Старые ссылки продолжают работать */
             sub_domain?: string;
             sub_external?: boolean;
+            /** @description Как sub_move_host, другой адрес; пусто — убрать */
+            sub_fallback_host?: string;
             sub_group_auto?: string;
             sub_group_main?: string;
             sub_inactive_server?: boolean;
             sub_inactive_text?: string;
             /** Format: int64 */
             sub_log_days?: number;
+            /** @description Домен или публичный IP, через двоеточие порт: sub.example.com, sub.example.com:8443; пусто — убрать */
+            sub_move_host?: string;
             sub_payment_access?: components["schemas"]["PaymentAccess"];
             /**
              * Format: int64
@@ -10899,6 +10903,8 @@ export interface components {
             sub_domain: string;
             /** @description Домен подписки обслуживает внешний mikan-sub */
             sub_external: boolean;
+            /** @description Запасной адрес подписок, в той же форме: эти приложения запоминают ссылку на нём (X-Subscription-Fallback-Url) и переходят на неё, когда их адрес перестал отвечать, например его заблокировали; пусто — нет */
+            sub_fallback_host: string;
             /** @description Группа автовыбора самого быстрого подключения */
             sub_group_auto: string;
             /** @description Главная группа в Clash-приложениях */
@@ -10914,6 +10920,8 @@ export interface components {
              * @description Сколько дней хранится журнал запросов подписок: время, адрес, приложение, сработавшее правило, ответ; 0 — журнал выключен
              */
             sub_log_days: number;
+            /** @description Новый адрес подписок: домен или публичный IP, через двоеточие порт, если не порт ссылок. Mikan, Kabosu и ClashFest получают ссылку пользователя на нём (заголовок X-Subscription-Url) и переходят на неё, когда она отдаёт подписку; пусто — нет */
+            sub_move_host: string;
             sub_payment_access: components["schemas"]["PaymentAccess"];
             /**
              * Format: int64

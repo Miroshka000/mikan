@@ -12073,6 +12073,11 @@
           "sub_external": {
             "type": "boolean"
           },
+          "sub_fallback_host": {
+            "description": "Как sub_move_host, другой адрес; пусто — убрать",
+            "maxLength": 260,
+            "type": "string"
+          },
           "sub_group_auto": {
             "maxLength": 200,
             "type": "string"
@@ -12093,6 +12098,11 @@
             "maximum": 90,
             "minimum": 0,
             "type": "integer"
+          },
+          "sub_move_host": {
+            "description": "Домен или публичный IP, через двоеточие порт: sub.example.com, sub.example.com:8443; пусто — убрать",
+            "maxLength": 260,
+            "type": "string"
           },
           "sub_payment_access": {
             "$ref": "#/components/schemas/PaymentAccess"
@@ -16350,6 +16360,10 @@
             "description": "Домен подписки обслуживает внешний mikan-sub",
             "type": "boolean"
           },
+          "sub_fallback_host": {
+            "description": "Запасной адрес подписок, в той же форме: эти приложения запоминают ссылку на нём (X-Subscription-Fallback-Url) и переходят на неё, когда их адрес перестал отвечать, например его заблокировали; пусто — нет",
+            "type": "string"
+          },
           "sub_group_auto": {
             "description": "Группа автовыбора самого быстрого подключения",
             "type": "string"
@@ -16374,6 +16388,10 @@
             "description": "Сколько дней хранится журнал запросов подписок: время, адрес, приложение, сработавшее правило, ответ; 0 — журнал выключен",
             "format": "int64",
             "type": "integer"
+          },
+          "sub_move_host": {
+            "description": "Новый адрес подписок: домен или публичный IP, через двоеточие порт, если не порт ссылок. Mikan, Kabosu и ClashFest получают ссылку пользователя на нём (заголовок X-Subscription-Url) и переходят на неё, когда она отдаёт подписку; пусто — нет",
+            "type": "string"
           },
           "sub_payment_access": {
             "$ref": "#/components/schemas/PaymentAccess"
@@ -16441,6 +16459,8 @@
           "sub_announce",
           "sub_announce_url",
           "app_branding",
+          "sub_move_host",
+          "sub_fallback_host",
           "sub_payment_access",
           "sub_inactive_server",
           "sub_inactive_text",
