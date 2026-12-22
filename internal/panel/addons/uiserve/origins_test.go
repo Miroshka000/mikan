@@ -82,13 +82,19 @@ func TestDomainHasNothingElse(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"/", "/secret-admin/", "/secret-admin/api/v1/auth/me", "/secret-sub/token", "/ui", "/ui/", "/ui/subs/", files,
-		files + "missing.js", files + "index.html/", files + "%00", files + "%ff", "/ui/shop/" + strings.TrimPrefix(files, "/ui/subs/") + "index.html",
-		"/ui/SUBS/" + strings.TrimPrefix(files, "/ui/subs/") + "index.html", "/x" + files + "index.html", w.file("index.html"),
-		"/ui/" + strings.Repeat("a", 4096) + strings.TrimPrefix(files, "/ui/subs") + "index.html"} {
+		files + "%00", files + "%ff", "/ui/subs/hash/index.html", "/ui/SUBS/" + strings.TrimPrefix(files, "/ui/subs/") + "index.html",
+		"/ui/" + strings.Repeat("a", 4096) + strings.TrimPrefix(files, "/ui/subs") + "index.html", "/x" + files + "index.html", w.file("index.html")} {
 		refused(path, w.domain(http.MethodGet, path, "iframe"))
 	}
 	for _, name := range []string{"index.html", "logo.svg", "assets/app.js"} {
 		refused(name+" in a tab of its own", w.domain(http.MethodGet, files+name, "document"))
+	}
+	if w.installs.asked != 0 || w.bundles.asked != 0 {
+		t.Errorf("the installations asked %d times, the bundles %d", w.installs.asked, w.bundles.asked)
+	}
+	for _, path := range []string{files + "missing.js", files + "index.html/", "/ui/shop/" + strings.TrimPrefix(files, "/ui/subs/") + "index.html",
+		"/ui/subs/" + strings.Repeat("0", 64) + "/index.html"} {
+		refused(path, w.domain(http.MethodGet, path, "iframe"))
 	}
 	if got := w.domain(http.MethodPost, files+"index.html", "iframe"); got.Code != http.StatusMethodNotAllowed || got.Header().Get("Allow") != "GET, HEAD" {
 		t.Errorf("POST: %d\n%s", got.Code, flat(got.Header()))

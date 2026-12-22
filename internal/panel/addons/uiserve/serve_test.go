@@ -1,8 +1,10 @@
 package uiserve
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -91,7 +93,7 @@ func TestFallbackAnswersByTheDestination(t *testing.T) {
 // store is asked of it: neither an installation nor a bundle can be guessed at.
 func TestFallbackAnswersNothingButItsAddresses(t *testing.T) {
 	w := newWorld(t)
-	w.bundles.add(t, "shop", testBundle, "index.html", "text/html; charset=utf-8", page)
+	w.bundles.add("shop", testBundle, "index.html", "text/html; charset=utf-8", page)
 	entry := w.file("index.html")
 	k, rest, _ := strings.Cut(strings.TrimPrefix(entry, "/_a/"), "/")
 	other := "A" + k[1:]
@@ -112,8 +114,8 @@ func TestFallbackAnswersNothingButItsAddresses(t *testing.T) {
 	for _, path := range []string{"", "%00", "index.html%00", "%ff%fe", "a%0ab", "a%20b.html", strings.Repeat("a", 257)} {
 		w.unknown("the file "+path, w.get(w.file(path), "iframe"))
 	}
-	if w.bundles.asked != 0 {
-		t.Errorf("the bundles asked %d times", w.bundles.asked)
+	if w.installs.asked != 0 || w.bundles.asked != 0 {
+		t.Errorf("the installations asked %d times, the bundles %d", w.installs.asked, w.bundles.asked)
 	}
 	for _, path := range []string{"missing.html", "index.html/", "assets", "assets/", "help", "INDEX.HTML", strings.Repeat("a", 256)} {
 		w.unknown("the file "+path, w.get(w.file(path), "iframe"))
@@ -209,5 +211,16 @@ func TestFallbackFailure(t *testing.T) {
 	}
 	if log := w.log.String(); !strings.Contains(log, "connection refused") || !strings.Contains(log, "iid=subs") {
 		t.Errorf("logged: %q", log)
+	}
+	// A browser that went away ends what is read for it, which is no failure.
+	w.log.Reset()
+	w.bundles.err = context.Canceled
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	r := httptest.NewRequestWithContext(gone, http.MethodGet, address, nil)
+	r.Header.Set("Sec-Fetch-Dest", "iframe")
+	w.panel.ServeHTTP(httptest.NewRecorder(), r)
+	if w.log.Len() != 0 {
+		t.Errorf("logged of a browser that went away: %s", w.log.String())
 	}
 }

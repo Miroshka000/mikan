@@ -124,7 +124,7 @@ func TestFallbackWithoutTheKey(t *testing.T) {
 	w.keys = &fakeKeys{}
 	w.pages = w.restart()
 	w.panel.SetAddonPages(w.pages)
-	for _, path := range []string{"/", "/_a/", "/_a/x", "/_a/x/subs/index.html", "/_a/x/UP/" + strings.Repeat("0", 64) + "/index.html"} {
+	for _, path := range []string{"/", "/_a/", "/_a/x", "/_a/x/subs/index.html", "/_a/x/subs/hash/index.html", "/_a/x/UP/" + strings.Repeat("0", 64) + "/index.html"} {
 		w.get(path, "iframe")
 	}
 	if w.keys.asked != 0 {

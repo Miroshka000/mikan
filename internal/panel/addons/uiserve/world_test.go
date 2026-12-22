@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -34,7 +35,7 @@ const (
 // world is a panel with the pages of one running installation, and what the tests change of it.
 type world struct {
 	t        *testing.T
-	installs *v3authtest.Installs
+	installs *fakeInstalls
 	bundles  *fakeBundles
 	keys     *fakeKeys
 	origins  *fakeOrigins
@@ -46,7 +47,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, installs: v3authtest.NewInstalls(), bundles: &fakeBundles{dir: t.TempDir(), files: map[string]v3store.UIFile{}},
+	w := &world{t: t, installs: &fakeInstalls{Installs: v3authtest.NewInstalls()}, bundles: &fakeBundles{t: t, dir: t.TempDir(), files: map[string]v3store.UIFile{}},
 		keys: &fakeKeys{}, origins: &fakeOrigins{}, now: time.Unix(1_800_000_000, 0)}
 	for path, file := range map[string]struct{ contentType, data string }{
 		"index.html":     {"text/html; charset=utf-8", page},
@@ -57,11 +58,12 @@ func newWorld(t *testing.T) *world {
 		"inter.woff2":    {"font/woff2", "wOF2"},
 		"data.json":      {"application/json", "{}"},
 	} {
-		w.bundles.add(t, testIID, testBundle, path, file.contentType, file.data)
+		w.bundles.add(testIID, testBundle, path, file.contentType, file.data)
 	}
 	w.installs.Put(v3auth.Install{IID: testIID, State: v3auth.InstallRunning, Epoch: 1, RunningDigest: "sha256:build",
 		Grant: &v3auth.GrantRecord{Slot: v3auth.SlotCurrent, State: v3auth.GrantActive, Digest: "sha256:build", UIBundle: testBundle}})
 	w.pages = w.restart()
+	t.Cleanup(w.bundles.allClosed)
 	nobody := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 	w.panel = server.New(nobody, nobody)
 	w.panel.SetPaths(settings.Paths{Admin: "secret-admin", Sub: "secret-sub"})
@@ -140,21 +142,43 @@ func sha256Hex(data string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// fakeBundles is the store of the bundles with the files of the tests on disk.
-type fakeBundles struct {
-	dir   string
-	files map[string]v3store.UIFile // by iid, bundle and path; File is nil, opened by File
-	err   error
+// fakeInstalls are the installations, which count what they are asked.
+type fakeInstalls struct {
+	*v3authtest.Installs
 	asked int
 }
 
-func (b *fakeBundles) add(t *testing.T, iid, bundle, path, contentType, data string) {
-	t.Helper()
+func (s *fakeInstalls) InstallByIID(ctx context.Context, iid string) (v3auth.Install, error) {
+	s.asked++
+	return s.Installs.InstallByIID(ctx, iid)
+}
+
+// fakeBundles is the store of the bundles with the files of the tests on disk.
+type fakeBundles struct {
+	t      *testing.T
+	dir    string
+	files  map[string]v3store.UIFile // by iid, bundle and path, each without its File
+	opened []*os.File
+	err    error
+	asked  int
+}
+
+func (b *fakeBundles) add(iid, bundle, path, contentType, data string) {
+	b.t.Helper()
 	sum := sha256Hex(data)
 	if err := os.WriteFile(filepath.Join(b.dir, sum), []byte(data), 0o600); err != nil {
-		t.Fatal(err)
+		b.t.Fatal(err)
 	}
 	b.files[iid+"|"+bundle+"|"+path] = v3store.UIFile{ContentType: contentType, SHA256: sum}
+}
+
+// allClosed fails the test over a file that was opened for a request and stayed open after it.
+func (b *fakeBundles) allClosed() {
+	for _, f := range b.opened {
+		if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
+			b.t.Errorf("%s stayed open", f.Name())
+		}
+	}
 }
 
 func (b *fakeBundles) File(_ context.Context, iid, bundle, path string) (v3store.UIFile, error) {
@@ -170,7 +194,7 @@ func (b *fakeBundles) File(_ context.Context, iid, bundle, path string) (v3store
 	if err != nil {
 		return v3store.UIFile{}, err
 	}
-	file.File = f
+	file.File, b.opened = f, append(b.opened, f)
 	return file, nil
 }
 
