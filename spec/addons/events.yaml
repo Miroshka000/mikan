@@ -23,7 +23,7 @@ envelope:
     type: {type: string, class: public}
     v: {type: int, class: public}           # shape version of data for this type
     at: {type: time, class: public}
-    subject:
+    subject:                                # {} for an event of no subscriber (nodes)
       user: {type: int64, class: public}    # subscription id; absent when the event has none
       account: {type: handle, class: public}
       tg_id: {type: int64, class: pii}      # only with fields: [pii]
@@ -101,7 +101,7 @@ groups:
 fieldsets:
   user_state:
     state: {type: enum, values: [active, expiring, limited, expired, off], class: public}
-    tariff: {type: int64, class: public}
+    tariff: {type: int64, class: public, optional: true}        # absent: no tariff, as after its deletion
     expires_at: {type: time, class: public, optional: true}     # absent: no end
     traffic_limit: {type: bytes, class: public, optional: true} # absent: no limit
     name: {type: string, class: pii}

@@ -105,9 +105,9 @@ func (w *wiring) addonsV3() {
 	if w.p.addonV3Host != nil {
 		w.p.AddonTokens.ObserveHandshakes(w.p.addonV3Host)
 	}
-	feed := v3store.ClosedFeed{}
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{
-		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now), Events: feed, Chats: feed,
+		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now),
+		Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{},
 	}, now)
 	w.deps.AddonGate = &api.AddonGate{
 		Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,

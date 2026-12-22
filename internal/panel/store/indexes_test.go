@@ -33,6 +33,8 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		removedKV       = "DELETE FROM addon_kv WHERE (addon_id, key) IN (SELECT k.addon_id, k.key FROM addon_installs i JOIN addon_kv k ON k.addon_id = i.iid WHERE i.removed_at <= 1 LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		unusedManifests = "DELETE FROM addon_manifests WHERE sha256 IN (SELECT m.sha256 FROM addon_manifests m WHERE m.publisher_fp = '' AND NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256) AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.manifest_sha256 = m.sha256) LIMIT 1000 FOR UPDATE SKIP LOCKED)"
 		unnamedUIFiles  = "DELETE FROM addon_ui_files WHERE (iid, bundle, path) IN (SELECT f.iid, f.bundle, f.path FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid JOIN addon_ui_files f ON f.iid = b.iid AND f.bundle = b.bundle WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
+		eventSubjects   = "SELECT u.id FROM users u WHERE u.id = ANY(ARRAY(SELECT unnest(ARRAY[1]::BIGINT[]) UNION SELECT a.user_id FROM tg_links a WHERE a.tg_id = ANY(ARRAY[1]::BIGINT[]))) ORDER BY u.id"
+		prunedEvents    = "WITH pruned AS (DELETE FROM addon_events WHERE created_at < 1 RETURNING id), marked AS (UPDATE addon_feed_state SET pruned_upto = GREATEST(pruned_upto, (SELECT max(id) FROM pruned)) WHERE EXISTS (SELECT 1 FROM pruned)) SELECT count(*) FROM pruned"
 		emptyUIBundles  = "DELETE FROM addon_ui_bundles WHERE (iid, bundle) IN (SELECT b.iid, b.bundle FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) AND NOT EXISTS (SELECT 1 FROM addon_ui_files f WHERE f.iid = b.iid AND f.bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		secretManifests = "SELECT s.iid, s.names, m.sha256, m.body FROM (SELECT iid, array_agg(name) AS names FROM addon_secrets WHERE iid > '' AND set_at <= 1 GROUP BY iid ORDER BY iid LIMIT 50) AS s LEFT JOIN LATERAL (SELECT i.manifest_sha256 AS sha256 FROM addon_installs i WHERE i.iid = s.iid AND i.state <> 'removed' UNION SELECT g.manifest_sha256 FROM addon_grants_v3 g WHERE g.iid = s.iid) AS d ON TRUE LEFT JOIN addon_manifests m ON m.sha256 = d.sha256 ORDER BY s.iid"
 		addonsWanted    = "SELECT i.iid, i.ref, i.tier, i.source_kind, i.state, COALESCE(r.host_stop_seen, '')::TEXT, g.slot, g.rev, g.state, g.digest, g.manifest_sha256, m.version, (g.permissions -> 'bot:holder' IS NOT NULL)::BOOLEAN FROM addon_installs i LEFT JOIN addon_runtime r ON r.iid = i.iid LEFT JOIN addon_grants_v3 g ON g.iid = i.iid LEFT JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 WHERE i.protocol = 3 ORDER BY i.iid, g.slot"
@@ -103,6 +105,14 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{secretManifests, "addon_grants_v3", "addon_grants_v3_pkey"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
 		{"SELECT iid, count(*) FROM addon_secrets WHERE key_id < 'a' OR key_id > 'a' GROUP BY iid ORDER BY iid", "addon_secrets", "addon_secrets_key_id"},
+		// The feed of events: the round that prunes it (feed.Prune), the deliveries each event takes
+		// along by its foreign key, and where the looks of the events lane find its end.
+		{prunedEvents, "addon_events", "addon_events_created"},
+		{"DELETE FROM addon_event_deliveries WHERE event_id = 1", "addon_event_deliveries", "addon_event_deliveries_event"},
+		{"SELECT max(id) FROM addon_events", "addon_events", "addon_events_pkey"},
+		// Whom an event is about, read with every event written (feed.SubjectOf).
+		{eventSubjects, "users", "users_pkey"},
+		{eventSubjects, "tg_links", "tg_links_tg"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {

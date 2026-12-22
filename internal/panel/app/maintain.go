@@ -6,6 +6,7 @@ import (
 
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/subsrc"
 )
@@ -20,13 +21,16 @@ const (
 	auditKeep = 180 * 24 * time.Hour
 	// paymentTrafficKeep outlasts the longest renewal window (domain.PaymentAccessMaxDays).
 	paymentTrafficKeep = 30 * 24 * time.Hour
+	// addonUpdatesKeep: Telegram keeps an update no bot took for a day itself.
+	addonUpdatesKeep = 24 * time.Hour
 	// removalsPerRound bounds the inactive subscriptions one round removes: rules turned on
 	// over years of them go over a few rounds, each removal a short transaction of its own.
 	removalsPerRound = 200
 )
 
 // maintain forgets what is too old to matter (daily traffic, the subscriptions' request log
-// and the apps' problem reports by their retention settings, the audit journal, what the
+// and the apps' problem reports by their retention settings, the audit journal, the feed of
+// events with the addons' expired values and the bot's updates no addon took, what the
 // tables of addons v3 keep past its term and the files of page bundles nothing refers to,
 // devices nobody has used for 90 days: their keys burn), folds each client's rows of
 // connection changes into one (sub_conn_users) and moves the subscriptions' lifecycle on.
@@ -70,7 +74,8 @@ func (p *Panel) maintain(ctx context.Context) {
 		p.log.Error("compact the clients' counts of connection changes", "err", err)
 	}
 	p.lifecycle(ctx)
-	// Last, as a backlog of the sweep after a long stop must not hold the lifecycle back.
+	// Last, as a backlog after a long stop must not hold the lifecycle back.
+	p.pruneAddonData(ctx, now)
 	if err := v3store.Sweep(ctx, p.st.Q, now); err != nil {
 		p.log.Error("sweep the addons v3 tables", "err", err)
 	}
@@ -78,6 +83,21 @@ func (p *Panel) maintain(ctx context.Context) {
 		if err := p.addonUI.SweepFiles(ctx); err != nil {
 			p.log.Error("sweep the files of the addons' page bundles", "err", err)
 		}
+	}
+}
+
+// pruneAddonData forgets what addons of every protocol leave: the values of their store past
+// their term, which reads skip already, the bot's updates no addon took and the events of the
+// feed older than a week.
+func (p *Panel) pruneAddonData(ctx context.Context, now time.Time) {
+	if _, err := p.addonKV.Prune(ctx); err != nil {
+		p.log.Error("prune the addons' values", "err", err)
+	}
+	if _, err := p.st.Q.PruneAddonUpdates(ctx, now.Add(-addonUpdatesKeep).Unix()); err != nil {
+		p.log.Error("prune the bot's updates no addon took", "err", err)
+	}
+	if _, err := feed.Prune(ctx, p.st.Q, now); err != nil {
+		p.log.Error("prune the feed of events", "err", err)
 	}
 }
 

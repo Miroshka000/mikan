@@ -205,6 +205,64 @@ CREATE TABLE addon_account_refs (
   UNIQUE (iid, tg_id)
 );
 
+-- The feed of events (migration 0027) as the events lane reads it (§7.3, §12.3). subject_state
+-- is what the subject of an event looked like as the event was written, in one transaction
+-- with it (events.SubjectState): the subscription with its tariff, group, folder, tags and
+-- state, or every subscription of the account when the event is an account's alone. A
+-- permission of a segment goes by it: an event is judged by the moment it tells of, a
+-- subscription deleted since included. NULL for an event of no subscriber, and for one of
+-- before this migration: no segment takes it.
+ALTER TABLE addon_events ADD COLUMN subject_state JSONB
+  CHECK (subject_state IS NULL OR COALESCE(jsonb_typeof(subject_state->'subscriptions'), '') = 'array');
+
+-- How far the feed is pruned: pruned_upto is the id of the newest event the housekeeping
+-- deleted. An installation whose cursor stands below it may have lost events it had not read,
+-- and its lane tells it so (gap); the feed alone cannot, as an emit that repeats a dedupe_key
+-- burns an id and leaves a hole like a pruned event's. One row, moved by the statement that
+-- prunes.
+CREATE TABLE addon_feed_state (
+  id          SMALLINT PRIMARY KEY CHECK (id = 1),
+  pruned_upto BIGINT   NOT NULL CHECK (pruned_upto >= 0)
+);
+INSERT INTO addon_feed_state (id, pruned_upto) SELECT 1, COALESCE(min(id) - 1, 0) FROM addon_events;
+
+-- How far each installation has read the feed (§7.3, §12.3). Everything up to acked_id it has
+-- handled or was never its own, and every look starts there; it only moves forward, never
+-- below floor_id, the end of the feed as its grant began. delivered_id is as far as a look has
+-- given or passed over events, and an ack goes no further. A batch is out under one lease, kept
+-- by its hex sha256: an ack up to lease_upto, the id of the batch's last item, ends it, and
+-- leased_at, when it went out, bounds its extensions. A batch whose lease ran out comes again,
+-- from acked_id.
+CREATE TABLE addon_event_cursors (
+  iid              TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  floor_id         BIGINT NOT NULL CHECK (floor_id >= 0),
+  acked_id         BIGINT NOT NULL,
+  delivered_id     BIGINT NOT NULL,
+  lease            TEXT   CHECK (lease ~ '^[0-9a-f]{64}$'),
+  lease_upto       BIGINT,
+  leased_at        BIGINT,
+  lease_expires_at BIGINT,
+  updated_at       BIGINT NOT NULL,
+  CONSTRAINT addon_event_cursors_acked CHECK (acked_id >= floor_id),
+  CONSTRAINT addon_event_cursors_delivered CHECK (delivered_id >= acked_id),
+  CONSTRAINT addon_event_cursors_lease CHECK (num_nonnulls(lease, lease_upto, leased_at, lease_expires_at) IN (0, 4)),
+  CONSTRAINT addon_event_cursors_lease_upto CHECK (lease_upto > acked_id AND lease_upto <= delivered_id),
+  CONSTRAINT addon_event_cursors_lease_expires CHECK (lease_expires_at > leased_at)
+);
+
+-- The events an installation got, kept while its grant has a permission that acts on an
+-- event's object (the selector event, §4.1): scope is the events.*:read it got the event by.
+-- An action named by evt:<event id>:0 opens the object of such an event alone. A row lives as
+-- long as the event is in the feed, seven days, and goes with it by the index on event_id.
+CREATE TABLE addon_event_deliveries (
+  iid      TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  event_id BIGINT NOT NULL REFERENCES addon_events(id) ON DELETE CASCADE,
+  scope    TEXT   NOT NULL,
+  at       BIGINT NOT NULL,
+  PRIMARY KEY (iid, event_id)
+);
+CREATE INDEX addon_event_deliveries_event ON addon_event_deliveries (event_id);
+
 -- The answer of an action that happened under its Idempotency-Key (§6.7): a 2xx only, as a
 -- refusal changed nothing and leaves its key free. The sweep goes by expires_at alone.
 CREATE TABLE addon_idempotency (
@@ -322,6 +380,10 @@ DROP TABLE IF EXISTS addon_ui_bundles;
 DROP TABLE IF EXISTS addon_runtime;
 DROP TABLE IF EXISTS addon_budget_use;
 DROP TABLE IF EXISTS addon_idempotency;
+DROP TABLE IF EXISTS addon_event_deliveries;
+DROP TABLE IF EXISTS addon_event_cursors;
+DROP TABLE IF EXISTS addon_feed_state;
+ALTER TABLE addon_events DROP COLUMN IF EXISTS subject_state;
 DROP TABLE IF EXISTS addon_account_refs;
 DROP TABLE IF EXISTS addon_contacts;
 DROP TABLE IF EXISTS addon_object_access;

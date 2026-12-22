@@ -191,6 +191,9 @@ func TestRemoveInactive(t *testing.T) {
 		if e.UserID.Int64 == ids["seen long ago"] && r.OnlineAt != now.Unix()-35*day {
 			t.Errorf("the last connection is not told: %+v", r)
 		}
+		if kept := stateOf(t, e).Subscriptions; len(kept) != 1 || kept[0].ID != e.UserID.Int64 || kept[0].State != StateExpired || kept[0].Tariff == 0 {
+			t.Errorf("the event keeps %+v of the subscription removed", kept)
+		}
 	}
 	// What is kept stays kept round after round.
 	if n, err := users.RemoveInactive(ctx, rules, 100); err != nil || n != 0 {

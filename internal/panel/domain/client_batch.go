@@ -184,7 +184,7 @@ func (s *Users) createClients(ctx context.Context, q *db.Queries, names []string
 	out := make([]db.User, 0, len(names))
 	for _, name := range names {
 		in.Name = name
-		u, err := s.createOfTariff(ctx, q, in, own)
+		u, err := s.makeOfTariff(ctx, q, in, own)
 		if err != nil {
 			return nil, err
 		}
@@ -192,6 +192,12 @@ func (s *Users) createClients(ctx context.Context, q *db.Queries, names []string
 	}
 	if err := s.place(ctx, q, out, spec); err != nil {
 		return nil, err
+	}
+	// Told once they are in their folder and group, which the events keep of them.
+	for _, u := range out {
+		if err := s.toldCreated(ctx, q, u, in.TgID); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

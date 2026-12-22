@@ -39,9 +39,8 @@ const SlotKey = "addons.bot"
 const AutoBotKey = "addons.bot_auto"
 
 const (
-	maxBuffered = 2000           // updates kept for an addon that does not read them
-	keepUpdates = 24 * time.Hour // as long as Telegram keeps them itself
-	maxCall     = 1 << 20        // a call that carries no file
+	maxBuffered = 2000    // updates kept for an addon that does not read them
+	maxCall     = 1 << 20 // a call that carries no file
 	maxUpload   = tgapi.MaxDocument + 1<<20
 )
 
@@ -422,13 +421,6 @@ func (s *Server) checkButtons(ctx context.Context, p map[string]string) error {
 		}
 	}
 	return nil
-}
-
-// pruneUpdates drops what no addon took for a day: Telegram would not have kept it either.
-func (s *Server) pruneUpdates(ctx context.Context) {
-	if _, err := s.d.Store.Q.PruneAddonUpdates(ctx, s.d.Now().Add(-keepUpdates).Unix()); err != nil && ctx.Err() == nil {
-		s.d.Log.Warn("addons api: prune updates", "err", err)
-	}
 }
 
 // jsonObject reads a JSON object's members, refusing one given twice: the checks here would
