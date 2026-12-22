@@ -144,6 +144,21 @@ func TestAdminReadsTheAddonsPages(t *testing.T) {
 	fallback("at the address of the panel", w.pages("203.0.113.7:2053"))
 }
 
+// The manifest of the pages is parsed once for a build, as a page may call without end: what is in the
+// database under the same sha256 is not looked at again, and another build's is.
+func TestManifestOfThePagesIsParsedOnce(t *testing.T) {
+	w := newPagesWorld(t)
+	const host = "panel.example.com"
+	w.pages(host)
+	w.exec(`ALTER TABLE addon_manifests DROP CONSTRAINT addon_manifests_sha256`)
+	w.exec(`UPDATE addon_manifests SET body = '{}'`)
+	w.pages(host)
+	w.localManifest(pagesManifest(map[string]any{"bot": map[string]any{"links": []string{"shop.dev"}}}))
+	if got := w.pages(host).Links; !slices.Equal(got, []string{"shop.dev"}) {
+		t.Errorf("another build links to %q", got)
+	}
+}
+
 // A build that does not act by its grant has pages nobody can open: the frame would meet an unknown
 // path (uiserve), so the answer says so and gives no address.
 func TestPagesOfAnAddonThatDoesNotRun(t *testing.T) {

@@ -367,4 +367,32 @@ func TestErrorText(t *testing.T) {
 	if len(e.Error()) > 4*textMax {
 		t.Errorf("an error of %d bytes", len(e.Error()))
 	}
+	// The reason has the key as well when it repeats in another case.
+	e = refusal(t, []byte(`{"a`+long+`": 1, "A`+long+`": 1}`))
+	if len(e.Reason) > textMax+len(textCut) || !strings.HasSuffix(e.Reason, textCut) {
+		t.Errorf("a reason of %d bytes: %.80s…", len(e.Reason), e.Reason)
+	}
+}
+
+// A text is measured in characters, not in bytes.
+func TestTextOfTheLongestLength(t *testing.T) {
+	const longest = 2000 // maxLength of a text of i18n
+	doc := decodeTree(t, readFixture(t, "valid/full.json")).(map[string]any)
+	description := doc["description"].(map[string]any)
+	description["ru"] = strings.Repeat("я", longest)
+	mustParse(t, encode(t, doc))
+	description["ru"] = strings.Repeat("я", longest+1)
+	if e := refusal(t, encode(t, doc)); e.Pointer != "/description/ru" {
+		t.Errorf("%+v", e)
+	}
+}
+
+// A minus zero is an integer to JSON Schema and none to every reader of a signed document
+// (trust.yaml, strict_json), so no vector of the schema has it.
+func TestIntegerOfMinusZero(t *testing.T) {
+	doc := decodeTree(t, readFixture(t, "valid/full.json")).(map[string]any)
+	doc["settings"].(map[string]any)["properties"].(map[string]any)["contact"].(map[string]any)["maxLength"] = json.Number("-0")
+	if e := refusal(t, encode(t, doc)); e.Pointer != "/settings/properties/contact/maxLength" {
+		t.Errorf("%+v", e)
+	}
 }

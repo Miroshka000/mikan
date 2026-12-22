@@ -18,6 +18,7 @@ import (
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/once"
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -326,6 +327,10 @@ type handlers struct {
 	telegramUsed    map[string]time.Time
 
 	metricsCache metricsCache
+
+	// pageManifests are the manifests the pages of the addons are opened by, by iid
+	// (addonManifest).
+	pageManifests once.Latest[readManifest]
 
 	// speedCooldown spaces the speed tests of a node.
 	speedCooldown speedCooldown

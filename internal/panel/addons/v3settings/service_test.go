@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -274,13 +276,44 @@ func TestRunningSettingsAreWorkedOutOnce(t *testing.T) {
 	reads(`{"days":21}`, 0)
 	w.takeOver()
 	reads(`{}`, 1)
-	for i := range fitsMax {
-		s.fits[fmt.Sprint(i)] = fitted{}
+}
+
+// An addon that asks many times at once right after a save, or a restart of the panel, has its values
+// worked out once: matching them with the patterns of its form is long.
+func TestRunningSettingsAreWorkedOutTogether(t *testing.T) {
+	const together = 20
+	w := newWorld(t, daysField)
+	w.mustSave(`{"days": 21}`)
+	var asked, manifests atomic.Int32
+	all := make(chan struct{})
+	watched, err := storetest.WithFault(t.Context(), w.st, func(query string) error {
+		switch {
+		case strings.HasPrefix(query, "-- name: GetAddonRunningSettings "):
+			if asked.Add(1) == together {
+				close(all)
+			}
+		case strings.HasPrefix(query, "-- name: GetAddonGrantManifest "):
+			manifests.Add(1)
+			<-all
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	delete(s.fits, iid)
-	reads(`{}`, 1)
-	if len(s.fits) > fitsMax {
-		t.Errorf("%d installations are remembered", len(s.fits))
+	defer watched.Close()
+	s := New(watched, nil, nil, func() time.Time { return start })
+	var asking sync.WaitGroup
+	for range together {
+		asking.Go(func() {
+			if got, err := s.Running(t.Context(), iid); err != nil || fmt.Sprint(got.Values) != "map[days:21]" {
+				t.Errorf("the addon reads %+v, %v", got, err)
+			}
+		})
+	}
+	asking.Wait()
+	if n := manifests.Load(); n != 1 {
+		t.Errorf("the values were worked out %d times", n)
 	}
 }
 
