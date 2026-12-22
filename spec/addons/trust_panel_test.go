@@ -134,18 +134,17 @@ func TestPanelRefusesWhatTheTrustSchemasDo(t *testing.T) {
 				if !isObject {
 					continue
 				}
-				errs, err := schema.validate(doc, ""), s.verify(doc)
-				switch {
-				case len(errs) > 0 && err == nil:
-					t.Errorf("%s: the panel takes what the schema refuses: %q", e.trail, errs)
-				case len(errs) > 0:
+				if s.verify(doc) != nil {
 					refused++
-				case err == nil:
-					taken++
+					continue
+				}
+				taken++
+				if errs := schema.validate(doc, ""); len(errs) > 0 {
+					t.Errorf("%s: the panel takes what the schema refuses: %q", e.trail, errs)
 				}
 			}
 			if refused < 80 || taken < 3 {
-				t.Errorf("%d documents refused by both, %d taken by both: the edits prove little", refused, taken)
+				t.Errorf("the panel refused %d documents and took %d: the edits prove little", refused, taken)
 			}
 		})
 	}
@@ -174,7 +173,10 @@ func TestPanelAgreesWithTheTrustSchemas(t *testing.T) {
 			if !isObject {
 				continue
 			}
-			if errs := schema.validate(obj, ""); len(errs) > 0 && s.verify(obj) == nil {
+			if s.verify(obj) != nil {
+				continue
+			}
+			if errs := schema.validate(obj, ""); len(errs) > 0 {
 				t.Errorf("%s, %s: the panel takes what the schema refuses: %q", name, trail, errs)
 			}
 		}
