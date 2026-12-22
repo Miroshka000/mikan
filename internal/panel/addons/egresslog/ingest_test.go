@@ -32,7 +32,7 @@ func TestRoundCountsAFileOnce(t *testing.T) {
 
 	for _, met := range []string{"first", "again"} {
 		w.write(name, raw)
-		if got := w.ingest(); got != (Taken{Files: 1}) {
+		if got := w.ingest(); got != (taken{files: 1}) {
 			t.Errorf("%s: %+v", met, got)
 		}
 		w.wantJournal("crm 0 api.acme.dev:443 proxy ok 2 10 100 0", "crm 0 n1.example.net:8443 proxy host 3 0 0 0", "shop 0 api.acme.dev:443 proxy ok 1 1 2 0")
@@ -72,7 +72,7 @@ func TestRoundPassesOverWhatIsNotOurs(t *testing.T) {
 	stranger := strings.NewReplacer("crm", "gone")
 	w.put(1, strings.Join([]string{"", `{"log":{"iid":"crm"`, stranger.Replace(row), row, strings.Replace(row, `"port":443`, `"port":-1`, 1),
 		stranger.Replace(reading), reading, `{"lost":4}`}, "\n")+"\n")
-	if got := w.ingest(); got != (Taken{Files: 1, Bad: 3, Unknown: 2, Lost: 4}) {
+	if got := w.ingest(); got != (taken{files: 1, bad: 3, unknown: 2, lost: 4}) {
 		t.Errorf("%+v", got)
 	}
 	w.wantJournal("crm 0 api.acme.dev:443 proxy ok 1 2 3 0")
@@ -87,7 +87,7 @@ func TestRoundTakesFinishedFilesAlone(t *testing.T) {
 	w.ingest()
 	w.write(part, []byte(`{"lost":1}`+"\n"))
 	w.write("notes.txt", []byte("x"))
-	if got := w.ingest(); got != (Taken{}) {
+	if got := w.ingest(); got != (taken{}) {
 		t.Errorf("%+v", got)
 	}
 	w.wantFiles(part, "notes.txt")
@@ -107,7 +107,7 @@ func TestRoundRemovesAFileItCannotRead(t *testing.T) {
 		}
 		return read(dir, name, now)
 	}
-	if got, err := w.in.Round(context.Background()); got != (Taken{Files: 1, Unread: 1}) || !errors.Is(err, unreadable) {
+	if got, err := w.in.round(context.Background()); got != (taken{files: 1, unread: 1}) || !errors.Is(err, unreadable) {
 		t.Errorf("%+v %v", got, err)
 	}
 	w.wantJournal("crm 0 api.acme.dev:443 proxy ok 1 0 0 0")
@@ -136,15 +136,15 @@ func TestRoundAgainAfterTheDatabaseFails(t *testing.T) {
 	}
 	defer faulty.Close()
 	in := NewIngester(NewStore(faulty, w.log.now), w.spool, w.in.log)
-	if taken, err := in.Round(context.Background()); !errors.Is(err, down) || taken != (Taken{}) {
-		t.Fatalf("%+v %v", taken, err)
+	if got, err := in.round(context.Background()); !errors.Is(err, down) || got != (taken{}) {
+		t.Fatalf("%+v %v", got, err)
 	}
 	w.wantJournal()
 	w.wantFiles(files...)
 
 	failing = false
-	if taken, err := in.Round(context.Background()); err != nil || taken != (Taken{Files: 2}) {
-		t.Fatalf("%+v %v", taken, err)
+	if got, err := in.round(context.Background()); err != nil || got != (taken{files: 2}) {
+		t.Fatalf("%+v %v", got, err)
 	}
 	w.wantJournal("crm 0 api.acme.dev:443 proxy ok 2 0 0 0")
 	w.wantUsed("crm 0 egress 9")
@@ -167,7 +167,7 @@ func TestRoundCountsAFileThatStaysOnce(t *testing.T) {
 	w.proxy.Add(egress.Row{IID: "crm", Host: "api.acme.dev", Port: 443, Result: egress.CodeOK, Conns: 10}, w.now)
 	w.flush()
 	for round := range 8 {
-		if _, err := w.in.Round(context.Background()); !errors.Is(err, readOnly) {
+		if _, err := w.in.round(context.Background()); !errors.Is(err, readOnly) {
 			t.Fatalf("round %d: %v", round, err)
 		}
 		w.now = w.now.Add(10 * time.Hour)
@@ -185,13 +185,13 @@ func TestRoundTakesABoundedNumberOfFiles(t *testing.T) {
 	for n := range filesPerRound + 3 {
 		w.put(n, fmt.Sprintf(`{"log":{"iid":"crm","hour":%d,"host":"h%03d.acme.dev","port":443,"result":"ok","conns":1,"up":0,"down":0}}`+"\n", hour, n))
 	}
-	if got := w.ingest(); got != (Taken{Files: filesPerRound}) {
+	if got := w.ingest(); got != (taken{files: filesPerRound}) {
 		t.Errorf("the first round: %+v", got)
 	}
 	if left := w.files(); len(left) != 3 || !strings.HasSuffix(left[0], fmt.Sprintf("-%08d.jsonl", filesPerRound)) {
 		t.Errorf("it leaves %q", left)
 	}
-	if got := w.ingest(); got != (Taken{Files: 3}) {
+	if got := w.ingest(); got != (taken{files: 3}) {
 		t.Errorf("the second round: %+v", got)
 	}
 }
@@ -213,12 +213,12 @@ func TestRoundWritesAFileInOneInsert(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer traced.Close()
-	if _, err := NewIngester(NewStore(traced, w.log.now), w.spool, w.in.log).Round(context.Background()); err != nil {
+	if _, err := NewIngester(NewStore(traced, w.log.now), w.spool, w.in.log).round(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	// Between two notes of a long tunnel a file has the readings alone.
 	w.flush(egress.Reading{IID: "crm", Day: egress.Day(w.now), Bytes: 2})
-	if _, err := NewIngester(NewStore(traced, w.log.now), w.spool, w.in.log).Round(context.Background()); err != nil {
+	if _, err := NewIngester(NewStore(traced, w.log.now), w.spool, w.in.log).round(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"MarkAddonEgressFile", "LockAddonEgressInstalls", "LookUpAddonEgressHours", "AddAddonEgressLog", "RaiseAddonEgressMeters",
@@ -254,7 +254,7 @@ func TestRoundOfARemovedInstallation(t *testing.T) {
 	w.exec(`UPDATE addon_installs SET state = 'removed', removed_at = $1`, w.now.Unix())
 	w.proxy.Add(egress.Row{IID: "crm", Host: "api.acme.dev", Port: 443, Result: egress.CodeOK, Conns: 1, Up: 1}, w.now)
 	w.flush(egress.Reading{IID: "crm", Day: egress.Day(w.now), Bytes: 1})
-	if got := w.ingest(); got != (Taken{Files: 1}) {
+	if got := w.ingest(); got != (taken{files: 1}) {
 		t.Errorf("%+v", got)
 	}
 	w.wantJournal("crm 0 api.acme.dev:443 proxy ok 1 1 0 0")
@@ -264,7 +264,7 @@ func TestRoundOfARemovedInstallation(t *testing.T) {
 // The spool may not be there at all.
 func TestRoundWithoutASpool(t *testing.T) {
 	w := newWorld(t)
-	if _, err := NewIngester(w.log, w.spool+"/none", w.in.log).Round(context.Background()); err == nil {
+	if _, err := NewIngester(w.log, w.spool+"/none", w.in.log).round(context.Background()); err == nil {
 		t.Error("no spool and no error")
 	}
 }
@@ -278,7 +278,7 @@ func TestRoundTakesTheHighestCounts(t *testing.T) {
 		w.put(n, fmt.Sprintf(`{"log":{"iid":"crm","hour":%d,"host":"api.acme.dev","port":443,"result":"ok","conns":%d,"up":%d,"down":%d}}`+"\n"+`{"meter":{"iid":"crm","day":%d,"bytes":%d}}`+"\n",
 			hour, most, most, most, egress.Day(noon), most))
 	}
-	if got := w.ingest(); got != (Taken{Files: 3}) {
+	if got := w.ingest(); got != (taken{files: 3}) {
 		t.Errorf("%+v", got)
 	}
 	w.wantJournal(fmt.Sprintf("crm 0 api.acme.dev:443 proxy ok %d %d %d 0", most, most, most))
@@ -309,31 +309,31 @@ func TestRoundsThatMissSomethingAreLogged(t *testing.T) {
 	}
 	w.proxy.Add(egress.Row{IID: "crm", Host: "api.acme.dev", Port: 443, Result: egress.CodeOK, Conns: 1}, w.now)
 	w.flush()
-	w.in.round(context.Background())
+	w.in.tick(context.Background())
 	lines()
 
 	w.put(1, "no line of ours\n"+`{"lost":2}`+"\n")
-	w.in.round(context.Background())
+	w.in.tick(context.Background())
 	lines("unread_files=0 bad_lines=1 of_no_installation=0 lost_by_the_proxy=2")
 	for n := range 3 {
 		w.put(2+n, `{"lost":5}`+"\n")
-		w.in.round(context.Background())
+		w.in.tick(context.Background())
 	}
 	lines()
 	w.now = w.now.Add(relogEvery)
-	w.in.round(context.Background())
+	w.in.tick(context.Background())
 	lines("lost_by_the_proxy=15")
 	w.now = w.now.Add(relogEvery)
-	w.in.round(context.Background())
+	w.in.tick(context.Background())
 	lines()
 
 	w.in.dir += "/none"
-	w.in.round(context.Background())
-	w.in.round(context.Background())
+	w.in.tick(context.Background())
+	w.in.tick(context.Background())
 	lines("err=\"egresslog: the spool: open")
 	stopped, stop := context.WithCancel(context.Background())
 	stop()
 	w.now = w.now.Add(relogEvery)
-	w.in.round(stopped)
+	w.in.tick(stopped)
 	lines()
 }

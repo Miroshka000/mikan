@@ -123,13 +123,13 @@ func (w *world) flush(readings ...egress.Reading) {
 }
 
 // ingest is a round of the panel that must not fail.
-func (w *world) ingest() Taken {
+func (w *world) ingest() taken {
 	w.t.Helper()
-	taken, err := w.in.Round(context.Background())
+	got, err := w.in.round(context.Background())
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return taken
+	return got
 }
 
 // files are the names in the spool, whatever they are.

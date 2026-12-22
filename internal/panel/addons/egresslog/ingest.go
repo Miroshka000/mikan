@@ -35,7 +35,7 @@ type Ingester struct {
 	remove func(path string) error
 
 	// What the rounds since the last line of the log did not take in, and when that line was.
-	missed Taken
+	missed taken
 	why    error
 	logged time.Time
 }
@@ -45,40 +45,39 @@ func NewIngester(s *Store, dir string, log *slog.Logger) *Ingester {
 	return &Ingester{store: s, dir: dir, log: log, read: egress.ReadSpool, remove: os.Remove}
 }
 
-// Taken is what became of the files of a round.
-type Taken struct {
-	// Files is how many are in and gone from the spool, Unread how many could not be read and are
-	// gone too.
-	Files, Unread int
-	// Bad counts the lines that were not the journal's, Unknown the rows and readings of no
-	// installation, Lost the records the proxy itself had no room for.
-	Bad, Unknown int
-	Lost         int64
+// taken is what became of the files of a round.
+type taken struct {
+	// files is how many are in, unread how many could not be read.
+	files, unread int
+	// bad counts the lines that were not the journal's, unknown the rows and readings of no
+	// installation, lost the records the proxy itself had no room for.
+	bad, unknown int
+	lost         int64
 }
 
-func (t *Taken) add(o Taken) {
-	t.Files, t.Unread = t.Files+o.Files, t.Unread+o.Unread
-	t.Bad, t.Unknown, t.Lost = t.Bad+o.Bad, t.Unknown+o.Unknown, t.Lost+o.Lost
+func (t *taken) add(o taken) {
+	t.files, t.unread = t.files+o.files, t.unread+o.unread
+	t.bad, t.unknown, t.lost = t.bad+o.bad, t.unknown+o.unknown, t.lost+o.lost
 }
 
 // whole says that nothing is missing from what the files held.
-func (t *Taken) whole() bool { return t.Unread == 0 && t.Bad == 0 && t.Unknown == 0 && t.Lost == 0 }
+func (t *taken) whole() bool { return t.unread == 0 && t.bad == 0 && t.unknown == 0 && t.lost == 0 }
 
 // Run takes the spool in every roundEvery until ctx ends, now to begin with: what the proxy wrote
 // while the panel was down waits there.
 func (in *Ingester) Run(ctx context.Context) {
-	in.round(ctx)
-	pace.Tick(ctx, roundEvery, in.round)
+	in.tick(ctx)
+	pace.Tick(ctx, roundEvery, in.tick)
 }
 
-// round is a round of Run. What is not in the journal goes to the log, a line every relogEvery at
-// most with the counts since the line before it.
-func (in *Ingester) round(ctx context.Context) {
-	taken, err := in.Round(ctx)
+// tick is a round of Run. What is not in the journal goes to the log, a line every relogEvery at most
+// with the counts since the line before it.
+func (in *Ingester) tick(ctx context.Context) {
+	t, err := in.round(ctx)
 	if ctx.Err() != nil {
 		return // the panel stops: the file it was at waits in the spool
 	}
-	in.missed.add(taken)
+	in.missed.add(t)
 	if err != nil {
 		in.why = err
 	}
@@ -90,49 +89,50 @@ func (in *Ingester) round(ctx context.Context) {
 	if in.why != nil {
 		log = log.With("err", in.why)
 	}
-	log.Warn("addons v3: not everything the egress proxy wrote down is in the journal", "unread_files", in.missed.Unread,
-		"bad_lines", in.missed.Bad, "of_no_installation", in.missed.Unknown, "lost_by_the_proxy", in.missed.Lost)
-	in.missed, in.why, in.logged = Taken{}, nil, now
+	log.Warn("addons v3: not everything the egress proxy wrote down is in the journal", "unread_files", in.missed.unread,
+		"bad_lines", in.missed.bad, "of_no_installation", in.missed.unknown, "lost_by_the_proxy", in.missed.lost)
+	in.missed, in.why, in.logged = taken{}, nil, now
 }
 
-// Round takes in the finished files of the spool, the oldest first, filesPerRound at most: each in a
+// round takes in the finished files of the spool, the oldest first, filesPerRound at most: each in a
 // transaction of its own that knows it by its name, so that a file met again adds nothing, and removes
 // it then. A file that cannot be read is removed as well, or it would lie there for good. The error is
 // the first one of a file that could not be read or removed, which holds up no other, or the
 // database's, which ends the round: its file waits with the rest for the next one.
-func (in *Ingester) Round(ctx context.Context) (Taken, error) {
-	var taken Taken
+func (in *Ingester) round(ctx context.Context) (taken, error) {
+	var t taken
 	names, err := egress.SpoolFiles(in.dir)
 	if err != nil {
-		return taken, fmt.Errorf("egresslog: the spool: %w", err)
+		return t, fmt.Errorf("egresslog: the spool: %w", err)
 	}
 	var fileErr error
 	for _, name := range names[:min(len(names), filesPerRound)] {
 		batch, err := in.read(in.dir, name, in.store.now())
 		if err != nil {
-			taken.Unread++
+			t.unread++
 			fileErr = cmp.Or(fileErr, err)
-		} else if err := in.take(ctx, name, batch, &taken); err != nil {
-			return taken, fmt.Errorf("egresslog: the file %s: %w", name, err)
+		} else if err := in.take(ctx, name, batch, &t); err != nil {
+			return t, fmt.Errorf("egresslog: the file %s: %w", name, err)
 		}
 		if err := in.remove(filepath.Join(in.dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			fileErr = cmp.Or(fileErr, err)
 		}
 	}
 	if fileErr != nil {
-		return taken, fmt.Errorf("egresslog: the spool: %w", fileErr)
+		return t, fmt.Errorf("egresslog: the spool: %w", fileErr)
 	}
-	return taken, nil
+	return t, nil
 }
 
-func (in *Ingester) take(ctx context.Context, name string, b egress.Batch, taken *Taken) error {
+// take brings what the file name holds into the database and counts it in t.
+func (in *Ingester) take(ctx context.Context, name string, b egress.Batch, t *taken) error {
 	fresh, unknown, err := in.store.addFile(ctx, name, b)
 	if err != nil {
 		return err
 	}
-	taken.Files++
+	t.files++
 	if fresh {
-		taken.add(Taken{Bad: b.Bad, Unknown: unknown, Lost: b.Lost})
+		t.add(taken{bad: b.Bad, unknown: unknown, lost: b.Lost})
 	}
 	return nil
 }
