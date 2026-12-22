@@ -94,10 +94,10 @@ func (s *Server) Offsets() []int64 {
 	return append([]int64(nil), s.offsets...)
 }
 
-// Handled waits for the bot to confirm an update: a bot that takes its updates one by one is
-// done with this one then. false when d has passed.
-func (s *Server) Handled(update int64, d time.Duration) bool {
-	return s.wait(d, func() bool { return s.confirmed > update })
+// Idle waits for the bot to confirm every update there is: a bot that takes them one by one is
+// done with them then. false when d has passed.
+func (s *Server) Idle(d time.Duration) bool {
+	return s.wait(d, func() bool { return len(s.updates) == 0 })
 }
 
 func (s *Server) record(call Call, refused *Refusal) {

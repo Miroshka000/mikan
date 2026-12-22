@@ -41,11 +41,12 @@ type update struct {
 	raw json.RawMessage
 }
 
-// Sent says where what a person did went: the update that tells the bot of it, and the message
-// it made, 0 without one.
+// Sent is what a person did as it reached the bot: the update that tells of it, whole as
+// getUpdates has it, and the message it is about, 0 without one.
 type Sent struct {
 	Update  int64
 	Message int64
+	Raw     json.RawMessage
 }
 
 var (
@@ -115,6 +116,7 @@ func (s *Server) push(fields map[string]any) Sent {
 	if err != nil {
 		panic("telegram fake: an update of JSON values does not encode: " + err.Error())
 	}
+	sent.Raw = raw
 	s.updates = append(s.updates, update{id: s.lastUpdate, raw: raw})
 	s.wake()
 	return sent
@@ -201,7 +203,6 @@ func (s *Server) poll(ctx context.Context, call Call) (any, *Refusal) {
 	}
 	s.mu.Lock()
 	s.offsets = append(s.offsets, offset)
-	s.confirmed = max(s.confirmed, offset)
 	s.updates = after(s.updates, offset)
 	s.wake()
 	s.mu.Unlock()

@@ -107,14 +107,14 @@ func TestUpdatesUntilConfirmed(t *testing.T) {
 			t.Fatalf("a command's entity: %+v", e)
 		}
 	}
-	if w.Handled(first.Update, 0) {
-		t.Fatal("handled before its offset came")
+	if w.Idle(0) {
+		t.Fatal("done with updates it did not confirm")
 	}
 	ups, err := w.c.Updates(ctx, first.Update+1)
 	if err != nil || len(ups) != 1 || ups[0].UpdateID != second.Update {
 		t.Fatalf("after the first: %+v %v", ups, err)
 	}
-	if !w.Handled(first.Update, 0) || w.Handled(second.Update, 0) {
+	if w.Idle(0) {
 		t.Fatal("the offset confirms the updates before it alone")
 	}
 	got := make(chan []tgapi.Update, 1)
@@ -130,7 +130,7 @@ func TestUpdatesUntilConfirmed(t *testing.T) {
 	if o := w.Offsets(); len(o) != 4 || o[3] != second.Update+1 {
 		t.Fatalf("offsets: %v", o)
 	}
-	if ups, err := w.c.Updates(ctx, w.lastUpdate+1); err != nil || len(ups) != 0 {
+	if ups, err := w.c.Updates(ctx, w.lastUpdate+1); err != nil || len(ups) != 0 || !w.Idle(0) {
 		t.Fatalf("nothing new: %+v %v", ups, err)
 	}
 	if n := w.Count(); n != 0 {
@@ -235,16 +235,17 @@ func TestEditAndDelete(t *testing.T) {
 	}
 	kb := &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: "b", CallbackData: "m"}}}}
 	must(t, w.c.Edit(ctx, anna.ID, own.MessageID, "two", kb))
-	if m, ok := w.Message(anna.ID, own.MessageID); !ok || m["text"] != "two" || m["entities"] != nil || m["reply_markup"] == nil {
-		t.Fatalf("edited: %v", m)
+	chat := w.Messages(anna.ID)
+	if len(chat) != 2 || chat[0]["text"] != "hi" || chat[1]["text"] != "two" || chat[1]["entities"] != nil || chat[1]["reply_markup"] == nil {
+		t.Fatalf("edited: %v", chat)
 	}
 	if m := w.result("editMessageReplyMarkup", `{"chat_id":555,"message_id":`+jsonOf(own.MessageID)+`}`); m["text"] != "two" || m["reply_markup"] != nil {
 		t.Fatalf("the keyboard taken off: %v", m)
 	}
 	must(t, w.c.Delete(ctx, anna.ID, theirs.Message))
 	refused(t, w.c.Delete(ctx, anna.ID, theirs.Message), 400, "message to delete not found")
-	if _, there := w.Message(anna.ID, theirs.Message); there {
-		t.Fatal("a deleted message is still there")
+	if chat := w.Messages(anna.ID); len(chat) != 1 || chat[0]["text"] != "two" {
+		t.Fatalf("a deleted message is still there: %v", chat)
 	}
 	w.now = w.now.Add(deletable + time.Second)
 	refused(t, w.c.Delete(ctx, anna.ID, own.MessageID), 400, "message can't be deleted")
@@ -257,8 +258,8 @@ func TestEditAndDelete(t *testing.T) {
 	if a := w.call("deleteMessages", `{"chat_id":-5,"message_ids":[`+jsonOf(mine["message_id"])+`,`+jsonOf(inGroup.Message)+`]}`); a["result"] != true {
 		t.Fatalf("deleteMessages: %v", a)
 	}
-	if _, there := w.Message(-5, inGroup.Message); !there {
-		t.Fatal("somebody else's message is gone")
+	if chat := w.Messages(-5); len(chat) != 1 || chat[0]["from"].(map[string]any)["id"] != 9.0 {
+		t.Fatalf("the bot's message goes, somebody else's stays: %v", chat)
 	}
 }
 

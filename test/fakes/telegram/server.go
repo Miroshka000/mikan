@@ -73,7 +73,6 @@ type Server struct {
 	updates    []update // not confirmed yet
 	lastUpdate int64
 	offsets    []int64
-	confirmed  int64 // the highest offset asked for
 
 	chats       map[int64]*chat
 	messages    map[messageKey]*message

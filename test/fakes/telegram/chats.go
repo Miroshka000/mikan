@@ -1,6 +1,8 @@
 package telegram
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -75,16 +77,21 @@ func (s *Server) Migrate(from, to int64) {
 	s.push(map[string]any{"message": map[string]any{"chat": s.chats[to].fields, "migrate_from_chat_id": from}})
 }
 
-// Message is a message of a chat as Telegram shows it now; false once it is deleted. The map
-// is the fake's own: read it, do not change it.
-func (s *Server) Message(chatID, id int64) (map[string]any, bool) {
+// Messages are the messages of a chat as Telegram shows them now, the oldest first: edited,
+// without the deleted ones. The maps are the fake's own: read them, do not change them.
+func (s *Server) Messages(chatID int64) []map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m := s.messages[messageKey{chatID, id}]
-	if m == nil {
-		return nil, false
+	var out []map[string]any
+	for key, m := range s.messages {
+		if key.chat == chatID {
+			out = append(out, m.fields)
+		}
 	}
-	return m.fields, true
+	slices.SortFunc(out, func(a, b map[string]any) int {
+		return cmp.Compare(integerOf(a["message_id"]), integerOf(b["message_id"]))
+	})
+	return out
 }
 
 // Menu is the menu button as setChatMenuButton left it, nil: never set. SetMenu sets it past

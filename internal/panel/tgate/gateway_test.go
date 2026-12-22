@@ -9,6 +9,7 @@ import (
 
 	"mikan/internal/panel/settings"
 	"mikan/internal/tgapi"
+	"mikan/test/fakes/telegram"
 )
 
 func TestInfrastructureAdminLinkIsOneTime(t *testing.T) {
@@ -19,14 +20,7 @@ func TestInfrastructureAdminLinkIsOneTime(t *testing.T) {
 	}
 	code := strings.TrimPrefix(link, "https://t.me/mikan_test_bot?start=infra_")
 	e.say(555, "/start infra_"+code)
-	e.tg.until(t, 0, func(cs []call) bool {
-		for _, c := range cs {
-			if c.method == "sendMessage" && c.body["chat_id"] == float64(555) && strings.Contains(text(c), "подключён") {
-				return true
-			}
-		}
-		return false
-	})
+	e.tg.until(t, 0, func(cs []telegram.Call) bool { return told(cs, 555, "подключён") })
 	if id, ok, err := e.gate.InfrastructureAdminChat(e.ctx); err != nil || !ok || id != 555 {
 		t.Fatalf("connected admin: %d %v %v", id, ok, err)
 	}
@@ -46,13 +40,11 @@ func TestBotTokenConflict(t *testing.T) {
 	if err := settings.Set(e.ctx, e.set, KeyInfraAdminChat, int64(4242)); err != nil {
 		t.Fatal(err)
 	}
-	from := len(e.tg.calls)
-	e.tg.mu.Lock()
-	e.tg.conflict = true
-	e.tg.mu.Unlock()
+	from := e.tg.Count()
+	e.tg.Refuse("getUpdates", telegram.Conflict, 0)
 	sent := e.tg.wait(t, from, "sendMessage")
-	if c := sent[len(sent)-1]; c.body["chat_id"] != float64(4242) || !strings.Contains(c.body["text"].(string), "BotFather") {
-		t.Fatalf("the admin was told %+v", c.body)
+	if c := sent[len(sent)-1]; c.Int("chat_id") != 4242 || !strings.Contains(c.Str("text"), "BotFather") {
+		t.Fatalf("the admin was told %v", c)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for e.gate.Status().Error != "token_conflict" {
@@ -61,9 +53,7 @@ func TestBotTokenConflict(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	e.tg.mu.Lock()
-	e.tg.conflict = false
-	e.tg.mu.Unlock()
+	e.tg.Allow("getUpdates")
 	deadline = time.Now().Add(5 * time.Second)
 	for e.gate.Status().Error != "" {
 		if time.Now().After(deadline) {
@@ -89,16 +79,9 @@ func TestGatewayWithoutScreens(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.say(555, "/start infra_"+strings.TrimPrefix(link, "https://t.me/mikan_test_bot?start=infra_"))
-	e.tg.until(t, 0, func(cs []call) bool {
-		for _, c := range cs {
-			if c.method == "sendMessage" && c.body["chat_id"] == float64(555) && strings.Contains(text(c), "подключён") {
-				return true
-			}
-		}
-		return false
-	})
+	e.tg.until(t, 0, func(cs []telegram.Call) bool { return told(cs, 555, "подключён") })
 	e.say(777, "привет")
-	e.tg.push(tgapi.Update{Message: &tgapi.Message{MessageID: 9, From: &tgapi.User{ID: 777}, Chat: tgapi.Chat{ID: 777, Type: "private"},
+	e.tg.push(t, tgapi.Update{Message: &tgapi.Message{MessageID: 9, From: &tgapi.User{ID: 777}, Chat: tgapi.Chat{ID: 777, Type: "private"},
 		SuccessfulPayment: &tgapi.SuccessfulPayment{Currency: "XTR", TotalAmount: 10, InvoicePayload: "p", ChargeID: "ch1"}}})
 	until(t, "the payment is taken", func() bool { return paid.Load() == 1 })
 	until(t, "every update is acknowledged", func() bool {
@@ -119,12 +102,12 @@ func TestGatewayWithoutScreens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := e.tg.count()
+	n := e.tg.Count()
 	if _, err := c.Send(e.ctx, 555, "alert", nil, false); err != nil {
 		t.Fatal(err)
 	}
-	if send, _ := find(e.tg.wait(t, n, "sendMessage"), "sendMessage"); text(send) != "alert" {
-		t.Fatalf("sent %q", text(send))
+	if send, _ := find(e.tg.wait(t, n, "sendMessage"), "sendMessage"); send.Str("text") != "alert" {
+		t.Fatalf("sent %q", send.Str("text"))
 	}
 }
 
@@ -133,30 +116,22 @@ func TestGatewayWithoutScreens(t *testing.T) {
 func TestMoveMenuButton(t *testing.T) {
 	e := setup(t)
 	from, to := "https://old.example.com:2053/s3cret", "https://new.example.com:2053/s3cret"
-	e.tg.mu.Lock()
-	e.tg.menu = map[string]any{"type": "web_app", "text": "Open", "web_app": map[string]any{"url": from + "/app?start=1"}}
-	e.tg.mu.Unlock()
+	e.tg.SetMenu(map[string]any{"type": "web_app", "text": "Open", "web_app": map[string]any{"url": from + "/app?start=1"}})
 	if moved, err := e.gate.MoveMenuButton(e.ctx, from, to); err != nil || !moved {
 		t.Fatalf("moved %v: %v", moved, err)
 	}
-	e.tg.mu.Lock()
-	menu, _ := e.tg.menu.(map[string]any)
-	e.tg.mu.Unlock()
+	menu, _ := e.tg.Menu().(map[string]any)
 	app, _ := menu["web_app"].(map[string]any)
 	if menu["text"] != "Open" || app["url"] != to+"/app?start=1" {
 		t.Fatalf("the button: %+v", menu)
 	}
 	for _, url := range []string{"https://shop.example.com/app", from + "x/app"} {
-		e.tg.mu.Lock()
-		e.tg.menu = map[string]any{"type": "web_app", "text": "Open", "web_app": map[string]any{"url": url}}
-		e.tg.mu.Unlock()
+		e.tg.SetMenu(map[string]any{"type": "web_app", "text": "Open", "web_app": map[string]any{"url": url}})
 		if moved, err := e.gate.MoveMenuButton(e.ctx, from, to); err != nil || moved {
 			t.Fatalf("%s: moved %v, %v", url, moved, err)
 		}
 	}
-	e.tg.mu.Lock()
-	e.tg.menu = nil
-	e.tg.mu.Unlock()
+	e.tg.SetMenu(nil)
 	if moved, err := e.gate.MoveMenuButton(e.ctx, from, to); err != nil || moved {
 		t.Fatalf("the command list: moved %v, %v", moved, err)
 	}
@@ -164,15 +139,11 @@ func TestMoveMenuButton(t *testing.T) {
 
 func TestMoveMenuButtonRecognizesExplicitDefaultPort(t *testing.T) {
 	e := setup(t)
-	e.tg.mu.Lock()
-	e.tg.menu = map[string]any{"type": "web_app", "text": "Open", "web_app": map[string]any{"url": "https://sub.example:443/secret/tg?start=1"}}
-	e.tg.mu.Unlock()
+	e.tg.SetMenu(map[string]any{"type": "web_app", "text": "Open", "web_app": map[string]any{"url": "https://sub.example:443/secret/tg?start=1"}})
 	if moved, err := e.gate.MoveMenuButton(e.ctx, "https://sub.example/secret", "https://sub.example:2054/secret"); err != nil || !moved {
 		t.Fatalf("port move: %v %v", moved, err)
 	}
-	e.tg.mu.Lock()
-	defer e.tg.mu.Unlock()
-	menu := e.tg.menu.(map[string]any)
+	menu := e.tg.Menu().(map[string]any)
 	app := menu["web_app"].(map[string]any)
 	if app["url"] != "https://sub.example:2054/secret/tg?start=1" {
 		t.Fatal(app)
@@ -190,10 +161,10 @@ func TestEmojiCodes(t *testing.T) {
 	answer := func(chat int64, from int) string {
 		t.Helper()
 		var got string
-		e.tg.until(t, from, func(cs []call) bool {
+		e.tg.until(t, from, func(cs []telegram.Call) bool {
 			for _, c := range cs {
-				if c.method == "sendMessage" && c.body["chat_id"] == float64(chat) {
-					got = text(c)
+				if c.Method == "sendMessage" && c.Int("chat_id") == chat {
+					got = c.Str("text")
 					return true
 				}
 			}
@@ -201,8 +172,8 @@ func TestEmojiCodes(t *testing.T) {
 		})
 		return got
 	}
-	n := e.tg.count()
-	e.tg.push(tgapi.Update{Message: &tgapi.Message{MessageID: 41, From: &tgapi.User{ID: 555}, Chat: tgapi.Chat{ID: 555, Type: "private"}, Text: "/emoji 👍 🔥",
+	n := e.tg.Count()
+	e.tg.push(t, tgapi.Update{Message: &tgapi.Message{MessageID: 41, From: &tgapi.User{ID: 555}, Chat: tgapi.Chat{ID: 555, Type: "private"}, Text: "/emoji 👍 🔥",
 		Entities: []tgapi.MessageEntity{{Type: "bot_command", Length: 6}, {Type: "custom_emoji", Offset: 7, Length: 2, CustomEmojiID: "5368324170671202286"},
 			{Type: "custom_emoji", Offset: 10, Length: 2, CustomEmojiID: "5379748062124056162"}}}})
 	got := answer(555, n)
@@ -214,17 +185,17 @@ func TestEmojiCodes(t *testing.T) {
 			t.Fatalf("the codes %q, want %q in them", got, want)
 		}
 	}
-	n = e.tg.count()
+	n = e.tg.Count()
 	e.say(555, "/emoji@mikan_test_bot")
 	if got := answer(555, n); !strings.Contains(got, "Пришлите /emoji") {
 		t.Fatalf("no emoji: %q", got)
 	}
-	n = e.tg.count()
+	n = e.tg.Count()
 	e.say(777, "/emoji")
 	if got := answer(777, n); got != "menu" {
 		t.Fatalf("a subscriber's /emoji: %q", got)
 	}
-	n = e.tg.count()
+	n = e.tg.Count()
 	e.say(555, "/emojis")
 	if got := answer(555, n); got != "menu" {
 		t.Fatalf("another command: %q", got)
