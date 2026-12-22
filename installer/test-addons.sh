@@ -138,6 +138,7 @@ if os.path.exists(stand + "/hold-up"):
 
 shake = {"format": 1, "at": int(time.time() * 1000), **{key: entry[key] for key in ("epoch", "digest", "manifest_sha256")}}
 place = f"/opt/mikan/data/panel/addons/v3/handshakes/{iid}.json"
+os.makedirs(os.path.dirname(place), exist_ok=True)
 with open(place + ".tmp", "w") as file:
     json.dump(shake, file)
 os.rename(place + ".tmp", place)
@@ -185,9 +186,12 @@ server() {
   mkdir -p "$panel/stop" "$panel/stop.tmp" "$panel/v3/manifests" "$panel/v3/handshakes" /opt/mikan/secrets
   chown -R 65532:65532 /opt/mikan/data/panel
   echo '{"MIKAN_IMAGE":"registry.test/mikan","MIKAN_VERSION":"0.6.0.0","PANEL_PORT":"21355"}' >/opt/mikan/config.json
+  # That of the release before: any command that brings it up to date writes the current one.
+  printf 'services:\n  panel:\n  postgres:\n' >/opt/mikan/compose.yaml
   echo 'postgresql://mikan:livepassword@localhost/mikan?host=/run/postgresql' >/opt/mikan/secrets/database_url
   echo livepassword >/opt/mikan/secrets/postgres_password
-  : >"$tmp/docker/services/panel"
+  echo running >"$tmp/docker/services/panel"
+  echo running >"$tmp/docker/services/postgres"
 }
 
 # with_addons IID...: a server whose addons v3 are on, and these run.
@@ -364,28 +368,98 @@ if mikan update nothing-there; then die 'there is no such image'; fi
 mv "$tmp/nft-taken" "$tmp/bin/nft"
 in_state '["bridge-subnet", "uid"]' host_features
 
-say '8. addons v3 off'
+# nothing_left: of the bridge, the tables, the units and the containers. They went in this order: the
+# units, which put back what is gone, then all that runs, and only then what holds it.
+nothing_left() {
+  in_order '^systemctl disable --now .*mikan-addons-watch.service' '^docker stop -t 10 mikan-addon-'
+  in_order '^docker .*mikan-addon-' '^nft: delete table'
+  in_order "$1" '^nft: delete table'
+  in_order '^nft: delete table' '^docker network rm mikan-addons-v3'
+  for left in "$tmp/docker/addons" "$tmp/nft/tables" "$tmp/units"; do
+    [ -z "$(ls -A "$left")" ] || die "left there: $(ls -A "$left")"
+  done
+  [ ! -e "$tmp/docker/networks/mikan-addons-v3" ] || die 'the bridge is there still'
+  for unit in /etc/systemd/system/mikan-addon*; do [ ! -e "$unit" ] || die "$unit is there still"; done
+  is none /opt/mikan/config.json MIKAN_ADDONS_V3
+}
+master_key=/opt/mikan/secrets/addon_master_key
+# has_key KEY WHEN
+has_key() { [ "$(cat "$master_key")" = "$1" ] || die "the master key is another one $2"; }
+
+say '8. addons v3 off and on again'
 with_addons crm mailer
-key=$(cat /opt/mikan/secrets/addon_master_key)
+key=$(cat "$master_key")
 forget_trace
 mikan addon v3 off || die 'addons v3 did not go off'
-in_order '^systemctl disable' '^docker stop'
-in_order '^docker .*mikan-addon-' '^nft: delete table'
-in_order '^docker rm --force service-egress' '^nft: delete table'
-in_order '^nft: delete table' '^docker network rm'
-for left in "$tmp/docker/addons" "$tmp/nft/tables" "$tmp/units"; do
-  [ -z "$(ls -A "$left")" ] || die "left there: $(ls -A "$left")"
-done
-[ ! -e "$tmp/docker/networks/mikan-addons-v3" ] || die 'the bridge is there still'
-for unit in /etc/systemd/system/mikan-addon*; do [ ! -e "$unit" ] || die "$unit is there still"; done
-is none /opt/mikan/config.json MIKAN_ADDONS_V3
+nothing_left '^docker rm --force service-egress'
 in_state none installs
 in_state none host_features
 if grep -q 'egress' /opt/mikan/compose.yaml; then die 'compose.yaml has the proxy still'; fi
 mikan addon v3 on || die 'addons v3 did not go on again'
-[ "$(cat /opt/mikan/secrets/addon_master_key)" = "$key" ] || die 'the master key is another one'
+has_key "$key" 'after off and on'
 mikan addon apply || die 'the apply failed'
 runs crm || die 'crm does not run again'
 
+say '   the end of mikan on this server'
+mikan addon stop mailer || die 'the stop failed'
+forget_trace
+mikan uninstall -y || die 'the uninstall failed'
+nothing_left '^docker compose --project-directory /opt/mikan down'
+for left in "$tmp/docker/services" "$tmp/docker/volumes"; do
+  [ -z "$(ls -A "$left")" ] || die "left there: $(ls -A "$left")"
+done
+for left in /run/mikan-addons /opt/mikan/addons/v3/stops; do [ ! -e "$left" ] || die "$left is there still"; done
+has_key "$key" 'after the uninstall: the data stay'
+
+say '   a backup of before addons v3, on a server that has them'
+server
+mikan backup || die 'the backup failed'
+mv /opt/mikan/backups/mikan-*.tar.gz "$tmp/before-v3.tar.gz"
+mikan addon v3 on || die 'addons v3 did not go on'
+want crm
+mikan addon apply || die 'the apply failed'
+key=$(cat "$master_key")
+cp /opt/mikan/config.json "$tmp/config-before"
+epoch=$(field "$root_state" installs crm epoch)
+forget_trace
+mikan restore -y "$tmp/before-v3.tar.gz" || die 'the restore failed'
+grep -q '^docker compose .* panel database restore ' "$tmp/trace" || die 'the database is not restored'
+cmp -s /opt/mikan/config.json "$tmp/config-before" || die 'the settings of addons v3 are not those of this server'
+is on /opt/mikan/config.json MIKAN_ADDONS_V3
+has_key "$key" 'after the restore'
+[ "$(cat "$tmp/docker/services/egress")" = running ] || die 'the proxy does not run'
+[ "$(find "$tmp/nft/tables" -type f | wc -l)" = 4 ] || die 'a table is gone'
+in_state '["addons-v3", "bridge-subnet", "nft", "stop", "uid", "egress"]' host_features
+# The panel of the backup knows no addon; once it wants one, no epoch is given twice.
+mkdir -p "$panel/v3/manifests"
+want crm
+mikan addon apply || die 'the apply failed'
+in_state $((epoch + 1)) installs crm epoch
+
+say '   a backup with addons v3, on a new server'
+with_addons crm mailer
+mikan addon stop mailer || die 'the stop failed'
+want crm mailer="$(field "$panel/v3/stops.json" stops mailer id)"
+mikan backup || die 'the backup failed'
+mv /opt/mikan/backups/mikan-*.tar.gz "$tmp/with-v3.tar.gz"
+key=$(cat "$master_key")
+server
+mikan restore -y "$tmp/with-v3.tar.gz" || die 'the restore failed'
+is on /opt/mikan/config.json MIKAN_ADDONS_V3
+has_key "$key" 'after the restore'
+in_state '["addons-v3", "bridge-subnet", "nft", "stop", "uid", "egress"]' host_features
+for iid in crm mailer; do runs "$iid" || die "$iid does not run on the new server"; done
+
+say '   ...and on one without nft'
+server
+mv "$tmp/bin/nft" "$tmp/nft-taken"
+mikan restore -y "$tmp/with-v3.tar.gz" || die 'the restore failed'
+mv "$tmp/nft-taken" "$tmp/bin/nft"
+[ "$(cat "$tmp/docker/services/panel")" = running ] || die 'the panel does not run'
+is none /opt/mikan/config.json MIKAN_ADDONS_V3
+has_key "$key" 'after the restore'
+never '^docker compose -p mikan-addons-v3'
+[ ! -e "$tmp/docker/networks/mikan-addons-v3" ] || die 'a bridge without its tables'
+
 fakes_strict
-echo 'host of addons v3: 64 stops past a held lock by one script of nft, a stop in the middle of a start, no start of what is stopped but the admin'"'"'s, new tokens, junk among the requests, no token outside of its file, a server without nft, addons v3 off and on again'
+echo 'host of addons v3: 64 stops past a held lock by one script of nft, a stop in the middle of a start, no start of what is stopped but the admin'"'"'s, new tokens, junk among the requests, no token outside of its file, a server without nft, addons v3 off and on again, mikan uninstalled, backups of before and after addons v3 restored'

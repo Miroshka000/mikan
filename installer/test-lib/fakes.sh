@@ -9,8 +9,8 @@
 #   . test-lib/fakes.sh
 #   fakes_install DIR      the stand-ins into DIR/bin, TEST_STATE=DIR
 #   fakes_reset            the server of before the first command: no container, no table, no unit
-#   fakes_run COMMAND...   a command whose PATH has the stand-ins and nothing else of the server; one
-#                          that hangs is ended after five minutes
+#   fakes_run COMMAND...   a command whose PATH has the stand-ins and no other tool that changes a
+#                          server; one that hangs is ended after five minutes
 #   fakes_strict           fails when a stand-in was asked for what it does not know
 #
 # What a test may put or look for in TEST_STATE:
@@ -18,7 +18,9 @@
 #   on-up                      a program that is run with the id of an addon where docker compose up
 #                              is about to start its container; when it fails the container does not
 #   docker/addons/<iid>/       a container of addons v3: running (while it does), epoch, restart
-#   docker/services/<name>     a service of mikan's own compose.yaml that runs
+#   docker/services/<name>     a service of mikan's own compose.yaml: running or exited
+#   docker/database            what is in the database: a dump is a copy of it
+#   docker/volumes/<name>      a volume of that compose.yaml, of the egress proxy's
 #   docker/networks/<name>     a network, as docker network inspect prints it
 #   docker/images              the images that are here
 #   nft/tables/<family name>   a table of nftables with its text
@@ -34,15 +36,16 @@ fakes_install() {
     "fake_$fake" >"$TEST_STATE/bin/$fake"
     chmod +x "$TEST_STATE/bin/$fake"
   done
-  # mikan limits the memory of a docker command through it.
-  ln -sf /bin/sh "$TEST_STATE/bin/sh"
+  # The real tools mikan works with: it limits the memory of a docker command, and packs a backup.
+  for tool in sh tar gzip; do ln -sf "$(command -v "$tool")" "$TEST_STATE/bin/$tool"; done
 }
 
 fakes_reset() {
   rm -rf "${TEST_STATE:?}/docker" "${TEST_STATE:?}/nft" "${TEST_STATE:?}/units" "${TEST_STATE:?}/unexpected"
-  mkdir -p "$TEST_STATE/docker/addons" "$TEST_STATE/docker/services" "$TEST_STATE/docker/networks" "$TEST_STATE/nft/tables" \
-    "$TEST_STATE/units"
+  mkdir -p "$TEST_STATE/docker/addons" "$TEST_STATE/docker/services" "$TEST_STATE/docker/networks" "$TEST_STATE/docker/volumes" \
+    "$TEST_STATE/nft/tables" "$TEST_STATE/units"
   : >"$TEST_STATE/docker/images"
+  : >"$TEST_STATE/docker/database"
   : >"$TEST_STATE/nft/stopped"
   : >"$TEST_STATE/trace"
   echo '{"Name":"bridge","Driver":"bridge","Internal":false,"EnableIPv6":false,"IPAM":{"Driver":"default","Config":[{"Subnet":"172.17.0.0/16","Gateway":"172.17.0.1"}]},"Options":{},"Containers":{}}' \
@@ -154,21 +157,47 @@ up_addon() {
   : >"$state/addons/$1/running"
 }
 
+# start_services NAME...: services of mikan's own compose.yaml.
+start_services() {
+  for service in "$@"; do
+    grep -qx "  $service:" /opt/mikan/compose.yaml || fail "no such service: $service"
+    echo running >"$state/services/$service"
+    [ "$service" != egress ] || : >"$state/volumes/mikan_egress-policy"
+    [ "$service" != egress ] || : >"$state/volumes/mikan_egress-spool"
+  done
+}
+
+runs() { [ "$(cat "$state/services/$1" 2>/dev/null)" = running ]; }
+
 # compose for mikan's own project, the panel and what is beside it.
 compose_mikan() {
   case "$*" in
     'ps --all --format json')
       for service in "$state"/services/*; do
         [ -e "$service" ] || continue
-        printf '{"ID":"service-%s","Service":"%s","State":"running"}\n' "${service##*/}" "${service##*/}"
+        printf '{"ID":"service-%s","Service":"%s","State":"%s"}\n' "${service##*/}" "${service##*/}" "$(cat "$service")"
       done ;;
     'up -d --no-deps '*)
       shift 3
-      for service in "$@"; do
-        grep -qx "  $service:" /opt/mikan/compose.yaml || fail "no such service: $service"
-        : >"$state/services/$service"
+      start_services "$@" ;;
+    'up -d --wait --wait-timeout 120 postgres') start_services postgres ;;
+    # shellcheck disable=SC2046 # a service's name has no space
+    'up -d') start_services $(sed -n 's/^  \([a-z]*\):$/\1/p' /opt/mikan/compose.yaml) ;;
+    'stop')
+      for service in "$state"/services/*; do
+        [ ! -e "$service" ] || echo exited >"$service"
       done ;;
-    'exec -T panel mikan health') [ -e "$state/services/panel" ] ;;
+    'down')
+      for service in "$state"/services/*; do
+        [ ! -e "$service" ] || rm "${state:?}/services/${service##*/}"
+      done ;;
+    'exec -T panel mikan health') runs panel ;;
+    'run --rm --no-deps -T --name mikan-database-'*' panel database backup /data/panel/backup.dump')
+      runs postgres || fail 'the database does not run'
+      cp "$state/database" /opt/mikan/data/panel/backup.dump ;;
+    'run --rm --no-deps -T --name mikan-database-'*' panel database restore /data/panel/restore.dump')
+      runs postgres || fail 'the database does not run'
+      cp /opt/mikan/data/panel/restore.dump "$state/database" ;;
     *) unexpected "docker compose $*" ;;
   esac
 }
@@ -186,7 +215,11 @@ case "$*" in
   'network create '*)
     shift 2
     create_network "$@" ;;
-  'network rm mikan-addons-v3') remove_network "$3" ;;
+  'network rm mikan-addons' | 'network rm mikan-addons-v3') remove_network "$3" ;;
+  'volume inspect --format {{.Mountpoint}} mikan_pg-data') fail 'Error response from daemon: get mikan_pg-data: no such volume' ;;
+  'volume rm --force mikan_egress-policy mikan_egress-spool')
+    [ ! -e "$state/services/egress" ] || fail 'Error response from daemon: remove mikan_egress-policy: volume is in use'
+    rm -f "${state:?}/volumes/$4" "${state:?}/volumes/$5" ;;
   # An image is of a few megabytes and has no VOLUME.
   'manifest inspect '*) echo '{"schemaVersion":2,"layers":[{"size":4194304}]}' ;;
   'image inspect --format {{json .Config}} '*)
@@ -333,7 +366,7 @@ fake_ss() {
 #!/bin/sh
 . "$TEST_STATE/common"
 [ "$*" = '-Hltnp' ] || unexpected "ss $*"
-[ -e "$TEST_STATE/docker/services/egress" ] || exit 0
+[ "$(cat "$TEST_STATE/docker/services/egress" 2>/dev/null)" = running ] || exit 0
 listen=$(sed -n 's/.*MIKAN_EGRESS_LISTEN: "\(.*\)"/\1/p' /opt/mikan/compose.yaml)
 echo "LISTEN 0 4096 $listen 0.0.0.0:* users:((\"mikan-egress\",pid=77,fd=5))"
 SS
