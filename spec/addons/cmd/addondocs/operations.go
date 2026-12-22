@@ -13,6 +13,8 @@ var areaTitles = map[string]string{
 	"network":  "Маршрутизация и сеть",
 	"nodes":    "Ноды и инбаунды",
 	"settings": "Настройки и система",
+
+	"addon_devmode": "Аддоны v3: режим разработчика и просьбы прав",
 }
 
 //nolint:gosec // G101 reads the reason code admin_credentials as a secret; these are never.yaml codes and their titles.

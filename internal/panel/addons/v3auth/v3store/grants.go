@@ -53,9 +53,12 @@ func NewGrants(hooks v3auth.Hooks, host HostState, now func() time.Time) *Grants
 // trust scanner on either slot that holds for the build approved as well (checkVerdicts): written
 // active, the slot would bring that build back. An update to a build no verdict holds for goes to
 // next. An update of the very image that runs is refused with v3auth.ErrHostUnknown while the
-// panel does not know the epoch the host runs the installation in (putSlot). That the version
-// approved is safe by the documents of trust (revoked[], revoked_keys, min_safe_version) the
-// caller checks by Р34 (Ч11): Approve goes by what its slots are suspended for alone.
+// panel does not know the epoch the host runs the installation in (putSlot). An approval in the
+// developer mode (DevUntil not zero) goes by the mode of a.By as q sees it: refused with
+// v3auth.ErrDevModeOff while it is off, and it ends with the mode, whatever end the caller read
+// (§2.8). That the version approved is safe by the documents of trust (revoked[], revoked_keys,
+// min_safe_version) the caller checks by Р34 (Ч11): Approve goes by what its slots are suspended
+// for alone.
 func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) (v3auth.Approved, error) {
 	if err := a.Check(); err != nil {
 		return v3auth.Approved{}, err
@@ -69,6 +72,11 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 	}
 	if err := checkVerdicts(ctx, q, slots, a.Grant.ManifestSHA256); err != nil {
 		return v3auth.Approved{}, err
+	}
+	if !a.Grant.DevUntil.IsZero() {
+		if a.Grant.DevUntil, err = s.inDevMode(ctx, q, a.By); err != nil {
+			return v3auth.Approved{}, err
+		}
 	}
 	now, rev := s.now(), slots.nextRev()
 	if err := s.putSlot(ctx, q, a, slots.current, rev, now); err != nil {
@@ -173,10 +181,22 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 // the manifest of the grant of c.BaseRev asks (§4.8); the caller asked for the password where
 // the danger wants it. A grant that changed since is refused (v3auth.ErrStale): the build of
 // another manifest may run by now. An approved update keeps the consent it was approved with.
+// c.By becomes the owner of the whole grant, so one that holds scopes of the developer mode, or
+// gets them now, is raised in his own mode alone, as Approve does (§2.8): by the end of another
+// admin's mode, which goes by the owner, it would be missed. One whose mode ended is a
+// SuspendedError (v3auth.GrantRecord.DevEnded): a new approval alone brings it back.
 func (s *Grants) Raise(ctx context.Context, q *db.Queries, iid string, c v3auth.Change) (int64, error) {
 	slots, err := lockChange(ctx, q, iid, c.BaseRev)
 	if err != nil {
 		return 0, err
+	}
+	if slots.current.DevEnded(s.now()) {
+		return 0, &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
+	}
+	if !c.DevUntil.IsZero() || !slots.current.DevUntil.IsZero() {
+		if c.DevUntil, err = s.inDevMode(ctx, q, c.By); err != nil {
+			return 0, err
+		}
 	}
 	current, err := v3auth.Raised(*slots.current, c)
 	if err != nil {

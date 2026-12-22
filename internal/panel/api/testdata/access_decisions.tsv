@@ -4,6 +4,7 @@ add-addon-source	session_only	session_only	support_extended	support_read_only	su
 add-inbound-host	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 add-passkey	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 adjust-balance	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
+answer-addon-grant-request	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 apply-node-profile	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 apply-security-preset	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 apply-tariff	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
@@ -90,8 +91,10 @@ delete-user	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 delete-user-template	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 delete-webhook	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 device-bans	ok	ok	ok	ok	ok	ok	ok	ok
+disable-addon-dev-mode	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 doctor-node	read_only_key	ok	ok	ok	ok	ok	ok	ok
 doctor-server	read_only_key	ok	ok	ok	ok	ok	ok	ok
+enable-addon-dev-mode	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 enable-promocode	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 extend-user	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 get-addon-page	session_only	session_only	ok	ok	ok	ok	ok	ok
@@ -149,6 +152,7 @@ install-external-addon	session_only	session_only	support_extended	support_read_o
 install-marketplace	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 lift-torrent-ban	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 link-telegram	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+list-addon-grant-requests	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-sources	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addons	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-api-keys	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
