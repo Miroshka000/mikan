@@ -92,22 +92,28 @@ func (s *Tokens) Refuse(ctx context.Context, bootstrap string, peer netip.Addr, 
 }
 
 // knock is the installation that asks for a session at now: the bootstrap is its own, and it asks
-// from its address. The rate of sessions is counted only then: a stranger cannot spend its
-// allowance. A stranger, and an installation past the rate, get the refusal alone.
+// from its address. Both the host's state in memory tells, and the rate of sessions is counted by it
+// before the first read of the database: a stranger cannot spend the installation's allowance, and
+// neither he nor an installation past its rate costs a read. They get the refusal alone.
 func (s *Tokens) knock(ctx context.Context, bootstrap string, peer netip.Addr, now time.Time) (Install, error) {
 	hash, ok := credentialHash(bootstrap, BootstrapPrefix)
 	if !ok {
 		return Install{}, refuse(addonauth.CodeBootstrapInvalid)
 	}
+	iid, addr, ok := s.installs.BootstrapOwner(hash)
+	if !ok || !sameAddr(peer, addr) {
+		return Install{}, refuse(addonauth.CodeBootstrapInvalid)
+	}
+	if limit, wait := s.limiter.AllowSession(iid, now); limit != "" {
+		return Install{}, RateLimited(limit, wait)
+	}
 	inst, err := s.installs.InstallByBootstrap(ctx, hash)
 	if err != nil {
 		return Install{}, refuseMissing(err, addonauth.CodeBootstrapInvalid, "installation by bootstrap")
 	}
+	// The host may have moved the installation since.
 	if !sameAddr(peer, inst.Addr) {
 		return Install{}, refuse(addonauth.CodeBootstrapInvalid)
-	}
-	if limit, wait := s.limiter.AllowSession(inst.IID, now); limit != "" {
-		return Install{}, RateLimited(limit, wait)
 	}
 	return inst, nil
 }

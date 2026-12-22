@@ -119,7 +119,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	grantees.Tokens = w.tokens
 	w.runtimes = v3store.NewRuntimes(st.Q)
 	w.control = inbox.NewControl(w.inbox, w.runtimes, wokenClock{}, log)
-	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+	gate := &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
 		Inbox: w.inbox, Runtimes: w.runtimes}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
 	gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)

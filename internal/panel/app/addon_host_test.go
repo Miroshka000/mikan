@@ -87,7 +87,7 @@ func (a *hostedAddon) handshake(epoch int) *httptest.ResponseRecorder {
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", v3auth.BootstrapScheme+addonHostBootstrap(epoch))
 	w := httptest.NewRecorder()
-	addonListener(netip.MustParseAddrPort(addonHostAddr), a.p.addonsAPI).ServeHTTP(w, r)
+	addonListener([]netip.AddrPort{netip.MustParseAddrPort(addonHostAddr)}, a.p.addonsAPI).ServeHTTP(w, r)
 	return w
 }
 
