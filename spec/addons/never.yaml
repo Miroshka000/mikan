@@ -206,6 +206,13 @@
       - install-addon-version
   reason: platform
 
+# Аддоны v3: свой аддон админа по загруженному манифесту (§2.5, §4.8)
+- match:
+    ops:
+      - preview-local-addon
+      - install-local-addon
+  reason: platform
+
 # Запросы панели по адресу из ввода
 - match:
     ops:

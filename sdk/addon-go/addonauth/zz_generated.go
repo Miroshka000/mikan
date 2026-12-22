@@ -1656,6 +1656,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/marketplace/external",
 		never:  "platform",
 	},
+	"install-local-addon": {
+		method: "POST",
+		path:   "/api/v1/addon-installs",
+		never:  "platform",
+	},
 	"install-marketplace": {
 		method: "POST",
 		path:   "/api/v1/marketplace/{id}/install",
@@ -2108,6 +2113,11 @@ var operations = map[string]operationRule{
 	"preview-addon-consent": {
 		method: "POST",
 		path:   "/api/v1/marketplace/{ns}/{name}/consent",
+		never:  "platform",
+	},
+	"preview-local-addon": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/consent",
 		never:  "platform",
 	},
 	"preview-sub-template": {
@@ -3130,6 +3140,7 @@ var neverOperations = map[string]string{
 	"install-addon":                      "money",
 	"install-addon-version":              "platform",
 	"install-external-addon":             "platform",
+	"install-local-addon":                "platform",
 	"install-marketplace":                "platform",
 	"link-telegram":                      "admin_credentials",
 	"list-addon-catalog":                 "platform",
@@ -3163,6 +3174,7 @@ var neverOperations = map[string]string{
 	"passkey-login-begin":                "admin_credentials",
 	"plan-security-preset":               "server",
 	"preview-addon-consent":              "platform",
+	"preview-local-addon":                "platform",
 	"probe-node-routing":                 "egress_bypass",
 	"put-app-report-settings":            "server",
 	"refresh-addon-source":               "platform",

@@ -156,6 +156,7 @@ import-status	session_only	session_only	ok	ok	ok	ok	ok	ok
 install-addon	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 install-addon-version	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 install-external-addon	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
+install-local-addon	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 install-marketplace	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 lift-torrent-ban	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 link-telegram	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
@@ -235,6 +236,7 @@ passkey-login	ok	ok	ok	ok	ok	ok	ok	ok
 passkey-login-begin	ok	ok	ok	ok	ok	ok	ok	ok
 plan-security-preset	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 preview-addon-consent	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+preview-local-addon	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 preview-sub-template	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 probe-node-routing	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 promocode-stats	ok	ok	ok	ok	ok	ok	ok	ok

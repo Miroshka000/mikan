@@ -121,8 +121,12 @@ func (s *Service) writeNew(ctx context.Context, q *db.Queries, o Order, hostIDs 
 		return fmt.Errorf("v3install: the removed %q: %w", w.iid, err)
 	}
 	w.removed = &row
-	// Its KV is of the version it had, so the plan comes before the row takes another.
-	if err := v3store.NewRuntimes(q).PlanMigration(ctx, q, w.iid); err != nil {
+	if o.Kept.Discard {
+		if err := q.DiscardAddonKept(ctx, w.iid); err != nil {
+			return fmt.Errorf("v3install: discard the data of %q: %w", w.iid, err)
+		}
+	} else if err := v3store.NewRuntimes(q).PlanMigration(ctx, q, w.iid); err != nil {
+		// Its KV is of the version it had, so the plan comes before the row takes another.
 		return err
 	}
 	err = q.TakeBackAddonInstall(ctx, db.TakeBackAddonInstallParams{Iid: w.iid, Tier: string(v.Tier), Version: v.Version, Digest: v.Digest,
@@ -190,6 +194,9 @@ func (s *Service) journal(ctx context.Context, q *db.Queries, w *written, o Orde
 		"manifest_sha256": v.ManifestSHA256, "danger": danger.String(), "ack": o.Ack}
 	if v.SourceID != 0 {
 		details["source_id"] = v.SourceID
+	}
+	if w.removed != nil {
+		details["kept_data"] = o.Kept.outcome()
 	}
 	action := "addon.installed"
 	if !w.isNew() {

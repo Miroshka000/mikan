@@ -527,6 +527,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonSettings()
 	h.registerAddonInstalls()
 	h.registerAddonMarketV3()
+	h.registerAddonLocal()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()

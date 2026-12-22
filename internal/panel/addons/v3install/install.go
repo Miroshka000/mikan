@@ -71,6 +71,8 @@ type Order struct {
 	// ConsentSHA256 is the hash of the window he saw, and Ack his word on code mikan has not looked at.
 	ConsentSHA256 string
 	Ack           bool
+	// Kept is what he decides on the data his addon left when it was removed (kept.go).
+	Kept KeptData
 	// Confirm asks what the level of the approval wants, his password for crit (Р10). Its error is
 	// the refusal.
 	Confirm func(ctx context.Context, danger spec.Danger) error
@@ -170,6 +172,9 @@ func (s *Service) approve(ctx context.Context, q *db.Queries, o Order) (approval
 		return approval{}, v3auth.ErrStale
 	case w.RequiresAck && !o.Ack:
 		return approval{}, ErrNotAcknowledged
+	}
+	if err := s.checkKept(ctx, q, o, l.target); err != nil {
+		return approval{}, err
 	}
 	a := approval{look: l}
 	a.record, a.danger, err = v3consent.Apply(w)

@@ -18,10 +18,12 @@
 //
 // Install refuses before it changes anything, in this order: a host without addons v3, the verdict of
 // the documents of trust (Р34) and the rules of the manifest, a window that is no longer the one the
-// admin saw (v3auth.ErrStale), code mikan has not looked at without his word (ErrNotAcknowledged), his
-// password (Order.Confirm) and the registry of the image. One transaction then looks at the version
+// admin saw (v3auth.ErrStale), code mikan has not looked at without his word (ErrNotAcknowledged), the
+// data an unsigned addon of his left behind without his decision on them (KeptDataError), his password
+// (Order.Confirm) and the registry of the image. One transaction then looks at the version
 // anew, as the verdict and the installation may have changed while he typed, and writes all of it: the
 // manifest, the installation, the slot of its grant and the journal. The host is asked once it commits;
 // what the host does not take is undone by a transaction of its own (compensate.go), and nothing of it
 // stays but its lines in the journal and the signed manifest, which holds its version for good (Р26).
+// Data the admin told it to discard do not come back either.
 package v3install

@@ -124,13 +124,14 @@ func (h *handlers) installAddonVersion(ctx context.Context, in *addonApproveInpu
 	if err != nil {
 		return nil, err
 	}
-	return h.approveAddon(ctx, r, in.Body.AddonApprovalBody)
+	return h.approveAddon(ctx, r, in.Body.AddonApprovalBody, v3install.KeptData{})
 }
 
-// approveAddon carries out the admin's approval of r and answers with the installation.
-func (h *handlers) approveAddon(ctx context.Context, r v3install.Request, a AddonApprovalBody) (*addonInstallOutput, error) {
+// approveAddon carries out the admin's approval of r, with his decision on the data the addon left
+// when it was removed, and answers with the installation.
+func (h *handlers) approveAddon(ctx context.Context, r v3install.Request, a AddonApprovalBody, kept v3install.KeptData) (*addonInstallOutput, error) {
 	r.Choices = a.Choices
-	done, err := h.d.AddonInstaller.Install(ctx, v3install.Order{Request: r, ConsentSHA256: a.ConsentSHA256, Ack: a.Ack,
+	done, err := h.d.AddonInstaller.Install(ctx, v3install.Order{Request: r, ConsentSHA256: a.ConsentSHA256, Ack: a.Ack, Kept: kept,
 		Confirm: func(ctx context.Context, danger spec.Danger) error {
 			return h.confirmDanger(ctx, danger, a.Password, a.TOTP)
 		}})
@@ -193,6 +194,7 @@ func (h *handlers) approvalErr(err error) error {
 	var choice *v3consent.ChoiceError
 	var elsewhere *v3install.ElsewhereError
 	var installed *v3store.InstalledError
+	var kept *v3install.KeptDataError
 	switch {
 	case errors.As(err, &choice):
 		return fieldErr("body.choices."+choice.Field, choice.Code)
@@ -202,6 +204,8 @@ func (h *handlers) approvalErr(err error) error {
 		return addonInstalledErr(installed.IID)
 	case errors.Is(err, v3install.ErrNotAcknowledged):
 		return fieldErr("body.ack", "addon_not_confirmed")
+	case errors.As(err, &kept):
+		return keptDataErr(kept)
 	case errors.Is(err, v3install.ErrUpdateWaits):
 		return answerRefusal(errUpdateWaits)
 	case errors.Is(err, v3store.ErrIIDTaken):

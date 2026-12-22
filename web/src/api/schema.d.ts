@@ -61,7 +61,31 @@ export interface paths {
          */
         get: operations["list-addon-installs"];
         put?: never;
-        post?: never;
+        /**
+         * Одобрить свой аддон v3: установить, обновить или откатить
+         * @description Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.
+         */
+        post: operations["install-local-addon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Окно согласия на свой аддон v3
+         * @description Ничего не меняет: проверяет загруженный манифест и показывает, что он просит, а у установленного — что изменится. Без подписи — только `local/<имя>`, иначе 403 `manifest_signature`; занятое пространство имён — 403 `ns_reserved`; манифест не по правилам — 422 `manifest_invalid`; право не для своих аддонов — 403 `tier_denied`.
+         */
+        post: operations["preview-local-addon"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6025,6 +6049,38 @@ export interface components {
         AddonListView: {
             chosen: number[];
             name: string;
+        };
+        AddonLocalInstallInputBody: {
+            /** @description Админ подтвердил, что код не проверен mikan (requires_ack) */
+            ack?: boolean;
+            /** @description Выбор, с которым окно дало этот хэш */
+            choices?: components["schemas"]["ConsentChoices"];
+            /** @description Хэш из окна, которое видел админ. Окно с тех пор другое — 409 permissions_changed */
+            consent_sha256: string;
+            /** @description Удалить данные удалённой установки до первого запуска. Необратимо, даже если сервер затем не примет запрос */
+            discard_data?: boolean;
+            /** @description Установка, которую обновить или откатить; другого аддона — 404. Нет — панель сама находит установку этого ref и ключа, а если её нет, ставит новую */
+            iid?: string;
+            /** @description Файл mikan.addon.json как есть, до 64 КиБ: подпись и хэш считаются по его байтам */
+            manifest: string;
+            /** @description Пароль админа, если окно его просит (requires_reauth) */
+            password?: string;
+            /** @description Файл mikan.addon.json.sig как есть. Без подписи ставится только local/<имя> без publisher */
+            sig?: string;
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+            /** @description id удалённой установки, данные которой передать аддону */
+            transfer_data?: string;
+        };
+        AddonLocalPreviewInputBody: {
+            /** @description Что выбрал админ */
+            choices?: components["schemas"]["ConsentChoices"];
+            /** @description Установка, которую обновить или откатить; другого аддона — 404. Нет — панель сама находит установку этого ref и ключа, а если её нет, ставит новую */
+            iid?: string;
+            /** @description Файл mikan.addon.json как есть, до 64 КиБ: подпись и хэш считаются по его байтам */
+            manifest: string;
+            /** @description Файл mikan.addon.json.sig как есть. Без подписи ставится только local/<имя> без publisher */
+            sig?: string;
         };
         AddonMenuPage: {
             iid: string;
@@ -14871,6 +14927,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonInstallsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "install-local-addon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonLocalInstallInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonInstallView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "preview-local-addon": {
+        parameters: {
+            query?: {
+                /** @description Язык текстов окна */
+                lang?: "ru" | "en";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonLocalPreviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentWindow"];
                 };
             };
             /** @description Error */
