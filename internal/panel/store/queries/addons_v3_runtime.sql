@@ -1,10 +1,14 @@
 -- name: ListAddonRuntimes :many
 -- What the panel knows of the processes of iids, with the state and version of each, in one read
 -- for a whole list of their health (§12.4). An installation has a row from its first handshake
--- on, or from what the panel has to tell it before.
-SELECT i.state, i.version, sqlc.embed(r)
+-- on, or from what the panel has to tell it before. unread_since is when the oldest event of the
+-- feed past its cursor came, 0 for none and for an installation without the events lane, whose
+-- cursor nothing moves. The cursor passes over events that are not the installation's as it polls.
+SELECT i.state, i.version, COALESCE(u.created_at, 0)::BIGINT AS unread_since, sqlc.embed(r)
 FROM addon_runtime r
 JOIN addon_installs i ON i.iid = r.iid
+LEFT JOIN addon_event_cursors c ON c.iid = r.iid AND 'events' = ANY(r.lanes)
+LEFT JOIN LATERAL (SELECT e.created_at FROM addon_events e WHERE e.id > c.acked_id ORDER BY e.id LIMIT 1) u ON true
 WHERE r.iid = ANY(sqlc.arg(iids)::TEXT[]) AND i.protocol = 3;
 
 -- name: ListAddonControlDue :many

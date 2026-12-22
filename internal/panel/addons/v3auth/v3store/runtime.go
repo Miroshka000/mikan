@@ -49,9 +49,10 @@ func runtimeOf(row db.ListAddonRuntimesRow) (v3auth.Runtime, error) {
 		State: v3auth.InstallState(row.State),
 		Session: v3auth.RuntimeSession{At: unixOrZero(r.LastSessionAt), Epoch: r.SessionEpoch, SDK: r.Sdk,
 			Features: r.Features, Lanes: r.Lanes, GrantRev: r.GrantRevSeen},
-		Report:  v3auth.AddonReport{Status: v3auth.ReportStatus(r.ReportedStatus), Code: r.ReportedCode, At: unixOrZero(r.ReportedAt)},
-		Check:   v3auth.CheckOutcome{Status: v3auth.CheckStatus(r.CheckStatus), At: unixOrZero(r.CheckAt)},
-		Refusal: v3auth.HandshakeRefusal{Code: r.RefusedCode, At: unixOrZero(r.RefusedAt)},
+		Report:      v3auth.AddonReport{Status: v3auth.ReportStatus(r.ReportedStatus), Code: r.ReportedCode, At: unixOrZero(r.ReportedAt)},
+		Check:       v3auth.CheckOutcome{Status: v3auth.CheckStatus(r.CheckStatus), At: unixOrZero(r.CheckAt)},
+		Refusal:     v3auth.HandshakeRefusal{Code: r.RefusedCode, At: unixOrZero(r.RefusedAt)},
+		UnreadSince: unixOrZero(row.UnreadSince),
 	}
 	// The version the data are of is the running one's again once they were moved to it.
 	if r.MigrateFrom != "" && r.MigrateFrom != row.Version {

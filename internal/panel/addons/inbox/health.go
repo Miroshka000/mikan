@@ -133,7 +133,8 @@ func (h *Healths) of(rt v3auth.Runtime, now time.Time) Health {
 
 // lanes are the lanes of the installation the panel keeps in memory, in which a caller waits for
 // the addon: a payment adapter has payments and no interactive. The events lane is not among
-// them: an addon may take its time over a batch, and what it has not read waits for it.
+// them: an addon may take its time over a batch, and what it has not read waits for it
+// (Runtime.UnreadSince).
 func (h *Healths) lanes(rt v3auth.Runtime) []LaneHealth {
 	var lanes []LaneHealth
 	for _, lane := range spec.LaneOrder {

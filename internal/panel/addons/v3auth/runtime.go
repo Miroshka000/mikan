@@ -16,6 +16,9 @@ type Runtime struct {
 	Check     CheckOutcome
 	Refusal   HandshakeRefusal
 	Migration Migration
+	// UnreadSince is when the oldest event of the feed came that the installation has not read
+	// (§7.3): how far behind it is. Zero for one that has read them all or has no events lane.
+	UnreadSince time.Time
 }
 
 // RuntimeSession is a handshake of an installation that went through (§12.2).

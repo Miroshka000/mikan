@@ -101,6 +101,8 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// What the addons that poll the control lane are to be told, looked for every 5 seconds.
 		{controlDue, "addon_runtime", "addon_runtime_pkey"},
 		{controlDue, "addon_grants_v3", "addon_grants_v3_pkey"},
+		// The oldest event past the cursor of each installation of a list, for its health.
+		{"SELECT u.created_at FROM addon_event_cursors c LEFT JOIN LATERAL (SELECT e.created_at FROM addon_events e WHERE e.id > c.acked_id ORDER BY e.id LIMIT 1) u ON true WHERE c.iid = ANY(ARRAY['subs'])", "addon_events", "addon_events_pkey"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {

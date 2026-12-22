@@ -131,6 +131,47 @@ func TestRuntimesOfThoseThePanelKnows(t *testing.T) {
 	}
 }
 
+// How far behind the feed an installation is shows from the oldest event past its cursor, and for
+// one that was given the events lane alone: nothing moves the cursor of another.
+func TestRuntimeTellsHowFarTheFeedIsRead(t *testing.T) {
+	w := newFeedWorld(t)
+	ctx := context.Background()
+	s := NewRuntimes(w.st.Q)
+	for _, iid := range []string{feedIID, "other"} {
+		if err := StartEventCursor(ctx, w.st.Q, iid, w.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveSession(t, w.st, feedIID, v3auth.RuntimeSession{At: w.now, Epoch: 1, Lanes: []string{"events", "control"}})
+	saveSession(t, w.st, "other", v3auth.RuntimeSession{At: w.now, Epoch: 1, Lanes: []string{"control"}})
+	unread := func() time.Time {
+		t.Helper()
+		if rt := runtimeOnly(t, s, "other"); !rt.UnreadSince.IsZero() {
+			t.Fatalf("an installation without the events lane is behind since %v", rt.UnreadSince)
+		}
+		return runtimeOnly(t, s, feedIID).UnreadSince
+	}
+	if since := unread(); !since.IsZero() {
+		t.Fatalf("at the end of the feed it is behind since %v", since)
+	}
+	first := w.now
+	w.emit("payment.paid", 1, 0)
+	w.now = w.now.Add(time.Hour)
+	second := w.now
+	last := w.emit("payment.paid", 1, 0)
+	if since := unread(); !since.Equal(first) {
+		t.Fatalf("behind since %v, want the first event's %v", since, first)
+	}
+	exec(t, w.st, `UPDATE addon_event_cursors SET acked_id = $1, delivered_id = $1 WHERE iid = $2`, last-1, feedIID)
+	if since := unread(); !since.Equal(second) {
+		t.Fatalf("behind since %v, want the second event's %v", since, second)
+	}
+	exec(t, w.st, `UPDATE addon_event_cursors SET acked_id = $1, delivered_id = $1 WHERE iid = $2`, last, feedIID)
+	if since := unread(); !since.IsZero() {
+		t.Fatalf("with every event read it is behind since %v", since)
+	}
+}
+
 // The health of a page of installations costs one query, whatever their number (§12.4).
 func TestRuntimesOfManyAreOneQuery(t *testing.T) {
 	st := openStore(t)

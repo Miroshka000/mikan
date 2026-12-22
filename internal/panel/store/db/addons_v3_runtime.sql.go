@@ -148,21 +148,26 @@ func (q *Queries) ListAddonControlDue(ctx context.Context, arg ListAddonControlD
 }
 
 const listAddonRuntimes = `-- name: ListAddonRuntimes :many
-SELECT i.state, i.version, r.iid, r.grant_rev_seen, r.settings_rev_due, r.migrate_from, r.migrate_failures, r.migrate_code, r.last_session_at, r.session_epoch, r.sdk, r.features, r.lanes, r.reported_status, r.reported_code, r.reported_message, r.reported_at, r.check_status, r.check_problems, r.check_at, r.refused_code, r.refused_at
+SELECT i.state, i.version, COALESCE(u.created_at, 0)::BIGINT AS unread_since, r.iid, r.grant_rev_seen, r.settings_rev_due, r.migrate_from, r.migrate_failures, r.migrate_code, r.last_session_at, r.session_epoch, r.sdk, r.features, r.lanes, r.reported_status, r.reported_code, r.reported_message, r.reported_at, r.check_status, r.check_problems, r.check_at, r.refused_code, r.refused_at
 FROM addon_runtime r
 JOIN addon_installs i ON i.iid = r.iid
+LEFT JOIN addon_event_cursors c ON c.iid = r.iid AND 'events' = ANY(r.lanes)
+LEFT JOIN LATERAL (SELECT e.created_at FROM addon_events e WHERE e.id > c.acked_id ORDER BY e.id LIMIT 1) u ON true
 WHERE r.iid = ANY($1::TEXT[]) AND i.protocol = 3
 `
 
 type ListAddonRuntimesRow struct {
 	State        string
 	Version      string
+	UnreadSince  int64
 	AddonRuntime AddonRuntime
 }
 
 // What the panel knows of the processes of iids, with the state and version of each, in one read
 // for a whole list of their health (§12.4). An installation has a row from its first handshake
-// on, or from what the panel has to tell it before.
+// on, or from what the panel has to tell it before. unread_since is when the oldest event of the
+// feed past its cursor came, 0 for none and for an installation without the events lane, whose
+// cursor nothing moves. The cursor passes over events that are not the installation's as it polls.
 func (q *Queries) ListAddonRuntimes(ctx context.Context, iids []string) ([]ListAddonRuntimesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAddonRuntimes, pq.Array(iids))
 	if err != nil {
@@ -175,6 +180,7 @@ func (q *Queries) ListAddonRuntimes(ctx context.Context, iids []string) ([]ListA
 		if err := rows.Scan(
 			&i.State,
 			&i.Version,
+			&i.UnreadSince,
 			&i.AddonRuntime.Iid,
 			&i.AddonRuntime.GrantRevSeen,
 			&i.AddonRuntime.SettingsRevDue,
