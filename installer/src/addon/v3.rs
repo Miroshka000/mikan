@@ -45,9 +45,11 @@ use crate::config::{ADDONS_V3, Config, Kind};
 mod addresses;
 pub mod alloc;
 pub mod bridge;
+mod build;
 pub mod compose;
 pub mod creds;
 pub mod engine;
+mod failure;
 mod faults;
 #[cfg(test)]
 pub mod fixture;

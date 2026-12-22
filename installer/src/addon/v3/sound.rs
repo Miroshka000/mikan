@@ -23,7 +23,7 @@ const ERROR_MAX: usize = 300;
 const OWNER_MAX: usize = 64;
 
 /// The outcome of an entry of want.json that was not in its form: its build may be unknown.
-const WANT_INVALID: &str = "want_invalid";
+pub(super) const WANT_INVALID: &str = "want_invalid";
 
 fn hold(sound: bool, fault: Fault) -> Result<(), Fault> {
     if sound { Ok(()) } else { Err(fault) }
