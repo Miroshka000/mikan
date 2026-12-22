@@ -17,6 +17,7 @@ import (
 	"mikan/internal/nodeapi"
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
@@ -516,6 +517,8 @@ func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
 		next(ctx)
 		return
 	}
+	// Whoever gets in below, with a session, an API key or a support grant, acts for the admin.
+	ctx = huma.WithContext(ctx, action.With(ctx.Context(), action.Call{Actor: action.Admin}))
 	if ctx.Header("Authorization") != "" {
 		h.bearer(ctx, next, mutating)
 		return
