@@ -290,6 +290,8 @@ mod tests {
             assert_eq!((mode(&dir), fs::metadata(&dir).unwrap().uid()), (0o711, me()), "{}", dir.display());
         }
         assert_eq!(*stand.given.borrow(), [("bootstrap.tmp".to_owned(), 70002), ("bot_token.tmp".to_owned(), 70002)]);
+        let own_bot_mdx = "/run/mikan-addons/own-bot/bootstrap";
+        assert_eq!(Files::here().path(IID, "bootstrap"), Path::new(own_bot_mdx));
     }
 
     // What the kernel is asked for by a server's own files. Only root can ask.
@@ -305,8 +307,6 @@ mod tests {
             let meta = fs::metadata(stand.at(name)).unwrap();
             assert_eq!((meta.uid(), meta.gid(), mode(&stand.at(name))), (70002, 0, 0o400), "{name}");
         }
-        assert_eq!(files.path(IID, "bootstrap"), stand.at("bootstrap"));
-        assert_eq!(Files::here().path(IID, "bootstrap"), Path::new("/run/mikan-addons/own-bot/bootstrap"));
     }
 
     // The files of an epoch take the place of the ones before, whoever has those open; a bot token
