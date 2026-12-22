@@ -3,15 +3,15 @@
   "$id": "https://getmikan.dev/spec/addons/3/trust/catalog_timestamp.schema.json",
   "title": "Mikan catalog freshness v3",
   "description": "timestamp.v3.json of the catalog (§2.4): signed daily by a key of the root's timestamp_keys in the context \"mikan catalog timestamp v3\\n\", expires at most 7 days ahead (trust.yaml). Parsed strictly.",
-  "$comment": "Rules in code: index_seq and index_sha256 name the root in hand (sha256 of its bytes); seq never goes back. With an expired freshness new installs and updates are closed and installed addons run; nothing is revoked or restored by an expired document.",
+  "$comment": "Rules in code: index_seq and index_sha256 name the root in hand (sha256 of its bytes); seq is when the document was signed, in unix seconds: it never goes back, and one ahead of the reader's clock by more than clock_skew_s of trust.yaml is refused. With an expired freshness new installs and updates are closed and installed addons run; nothing is revoked or restored by an expired document.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "seq", "expires", "index_seq", "index_sha256"],
   "properties": {
     "format": {"const": 3},
-    "seq": {"$ref": "#/$defs/seq"},
+    "seq": {"$ref": "#/$defs/seq", "description": "when it was signed, unix seconds; refused when it is ahead of the reader's clock by more than clock_skew_s of trust.yaml"},
     "expires": {"$ref": "#/$defs/time"},
-    "index_seq": {"$ref": "#/$defs/seq"},
+    "index_seq": {"$ref": "#/$defs/seq", "description": "seq of the root"},
     "index_sha256": {"$ref": "#/$defs/sha256hex"}
   },
 
@@ -22,7 +22,7 @@
   },
 
   "examples": [
-    {"format": 3, "seq": 9031, "expires": "2026-12-20T00:00:00Z", "index_seq": 412,
+    {"format": 3, "seq": 1797120000, "expires": "2026-12-20T00:00:00Z", "index_seq": 412,
      "index_sha256": "1bc04b5291c26a46d918139138b992d2de976d6851d0893b0476b85bfbdfc6e6"}
   ]
 }

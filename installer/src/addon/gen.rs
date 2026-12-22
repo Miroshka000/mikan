@@ -108,7 +108,8 @@ pub const FINGERPRINT_PREFIX: &str = "SHA256:";
 /// The DER of a key before its 32 raw bytes.
 pub const KEY_SPKI_PREFIX: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
 
-/// The tolerance for the server's clock when `expires` or `at` is checked.
+/// The tolerance for the server's clock when `expires`, `at` or the `seq` of the catalog's
+/// freshness is checked.
 pub const CLOCK_SKEW_SECS: u64 = 3600;
 
 /// Version manifest.

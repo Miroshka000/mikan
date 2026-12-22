@@ -9,3 +9,5 @@ internal/panel/model/testdata/* text eol=lf
 internal/sub/*/testdata/golden/* text eol=lf
 # Archives tar writers made, which sdk/addon-go/uibundle reads in its tests: bytes, never text.
 sdk/addon-go/uibundle/testdata/** binary
+# Documents of trust v3 signed with test keys: their hashes and signatures are over the bytes.
+testdata/addons-v3/chains/** -text
