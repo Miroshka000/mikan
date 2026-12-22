@@ -1,6 +1,7 @@
 package v3store
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -31,7 +32,7 @@ func TestInstallCard(t *testing.T) {
 	if inst.Grant == nil || inst.Grant.Slot != v3auth.SlotCurrent || inst.Grant.Digest != worldBuild || inst.Next == nil || inst.Next.Rev != 2 {
 		t.Fatalf("grant %+v, next %+v", inst.Grant, inst.Next)
 	}
-	if card.Current == nil || card.Current.Version != "1.4.0" || string(card.Current.Manifest) != string(manifestBody(worldRef, "1.4.0")) ||
+	if card.Current == nil || card.Current.Version != "1.4.0" || !bytes.Equal(card.Current.Manifest, manifestBody(worldRef, "1.4.0")) ||
 		!card.Current.ApprovedAt.Equal(worldStart) || card.Next == nil || card.Next.Version != "1.5.0" {
 		t.Errorf("builds %+v, %+v", card.Current, card.Next)
 	}

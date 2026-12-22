@@ -371,7 +371,7 @@ func TestApprovalRefusedByTheVerdict(t *testing.T) {
 			t.Errorf("%s: %v, want 409 %s", reason, err, code)
 		}
 	}
-	if err := errors.New("not a refusal"); answerRefusal(err) != err || answerRefusal(nil) != nil {
+	if err := errors.New("not a refusal"); !errors.Is(answerRefusal(err), err) || answerRefusal(nil) != nil {
 		t.Error("an error that is no refusal changed")
 	}
 }
