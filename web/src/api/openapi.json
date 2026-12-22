@@ -695,6 +695,84 @@
         ],
         "type": "object"
       },
+      "AddonFetchAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "Тело, если оно в UTF-8",
+            "type": "string"
+          },
+          "body_base64": {
+            "contentEncoding": "base64",
+            "description": "Любое другое тело",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "status": {
+            "description": "Статус ответа хоста",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "headers"
+        ],
+        "type": "object"
+      },
+      "AddonFetchInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "body": {
+            "description": "Тело текстом",
+            "type": "string"
+          },
+          "body_base64": {
+            "contentEncoding": "base64",
+            "description": "Тело байтами, вместо body",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "method": {
+            "description": "GET, HEAD, POST, PUT, PATCH или DELETE",
+            "type": "string"
+          },
+          "secrets": {
+            "description": "Имена секретов из манифеста, до 4",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "timeout_ms": {
+            "description": "Сколько ждать хост, от 1 до 30000 мс; без поля 10000",
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "description": "Адрес, только https. У секрета с inject url адрес даёт секрет, а здесь пусто или ?параметры",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "url"
+        ],
+        "type": "object"
+      },
       "AddonField": {
         "additionalProperties": false,
         "properties": {
@@ -2786,6 +2864,44 @@
         ],
         "type": "object"
       },
+      "AddonSecretHMACInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "alg": {
+            "description": "hmac-sha256, hmac-sha1 или hmac-sha512",
+            "type": "string"
+          },
+          "data": {
+            "description": "Подписанный текст",
+            "type": "string"
+          },
+          "data_base64": {
+            "contentEncoding": "base64",
+            "description": "Подписанные байты, вместо data",
+            "type": "string"
+          },
+          "mac_encoding": {
+            "description": "hex, он же без поля, или base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alg"
+        ],
+        "type": "object"
+      },
+      "AddonSecretHMACOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "mac": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mac"
+        ],
+        "type": "object"
+      },
       "AddonSecretMark": {
         "additionalProperties": false,
         "properties": {
@@ -2801,6 +2917,60 @@
         },
         "required": [
           "set"
+        ],
+        "type": "object"
+      },
+      "AddonSecretOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "AddonSecretVerifyInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "alg": {
+            "description": "hmac-sha256, hmac-sha1, hmac-sha512 или equal: equal сравнивает data с самим значением",
+            "type": "string"
+          },
+          "data": {
+            "description": "Подписанный текст",
+            "type": "string"
+          },
+          "data_base64": {
+            "contentEncoding": "base64",
+            "description": "Подписанные байты, вместо data",
+            "type": "string"
+          },
+          "mac": {
+            "description": "Подпись. У equal её нет",
+            "type": "string"
+          },
+          "mac_encoding": {
+            "description": "hex, он же без поля, или base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alg"
+        ],
+        "type": "object"
+      },
+      "AddonSecretVerifyOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid"
         ],
         "type": "object"
       },
@@ -26630,6 +26800,236 @@
           {}
         ],
         "summary": "Записать значение KV",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true
+      }
+    },
+    "/api/v1/addon/net/fetch": {
+      "post": {
+        "description": "Только на слушателе аддонов. Хост — из egress манифеста, секреты панель ставит на места из `inject`. Любой ответ хоста — 200 с его статусом внутри, редиректы не исполняются, значения секретов вымараны. Тело ответа — до 1 МиБ после распаковки.",
+        "operationId": "fetch-addon-net",
+        "parameters": [
+          {
+            "description": "id элемента configure: секреты и поля формы берутся те, что админ сейчас сохраняет",
+            "in": "header",
+            "name": "Mikan-Item",
+            "schema": {
+              "description": "id элемента configure: секреты и поля формы берутся те, что админ сейчас сохраняет",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonFetchInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonFetchAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Запрос к хосту с секретами аддона",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true
+      }
+    },
+    "/api/v1/addon/secrets/{name}": {
+      "get": {
+        "description": "Только на слушателе аддонов. Только у секрета с `delivery: value`, у остальных — 403 `secret_ref_only`.",
+        "operationId": "get-addon-secret",
+        "parameters": [
+          {
+            "description": "Имя секрета из манифеста",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Имя секрета из манифеста",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonSecretOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Значение секрета аддона",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true
+      }
+    },
+    "/api/v1/addon/secrets/{name}/hmac": {
+      "post": {
+        "description": "Только на слушателе аддонов. Только у секрета с `delivery: value`, у остальных — 403 `secret_ref_only`.",
+        "operationId": "hmac-addon-secret",
+        "parameters": [
+          {
+            "description": "Имя секрета из манифеста",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Имя секрета из манифеста",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonSecretHMACInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonSecretHMACOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Подписать секретом аддона",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true
+      }
+    },
+    "/api/v1/addon/secrets/{name}/verify": {
+      "post": {
+        "description": "Только на слушателе аддонов. Подпись не сошлась — 200 с `valid: false`; после 10 таких ответов за час по одному секрету — 429 `rate_limited` со значением `verify_failures`.",
+        "operationId": "verify-addon-secret",
+        "parameters": [
+          {
+            "description": "Имя секрета из манифеста",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Имя секрета из манифеста",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id элемента configure: проверяется секрет, который админ сейчас сохраняет",
+            "in": "header",
+            "name": "Mikan-Item",
+            "schema": {
+              "description": "id элемента configure: проверяется секрет, который админ сейчас сохраняет",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonSecretVerifyInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonSecretVerifyOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Проверить подпись секретом аддона",
         "tags": [
           "addon"
         ],

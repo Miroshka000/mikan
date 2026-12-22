@@ -591,6 +591,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon/net/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Запрос к хосту с секретами аддона
+         * @description Только на слушателе аддонов. Хост — из egress манифеста, секреты панель ставит на места из `inject`. Любой ответ хоста — 200 с его статусом внутри, редиректы не исполняются, значения секретов вымараны. Тело ответа — до 1 МиБ после распаковки.
+         */
+        post: operations["fetch-addon-net"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Значение секрета аддона
+         * @description Только на слушателе аддонов. Только у секрета с `delivery: value`, у остальных — 403 `secret_ref_only`.
+         */
+        get: operations["get-addon-secret"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/secrets/{name}/hmac": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Подписать секретом аддона
+         * @description Только на слушателе аддонов. Только у секрета с `delivery: value`, у остальных — 403 `secret_ref_only`.
+         */
+        post: operations["hmac-addon-secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/secrets/{name}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Проверить подпись секретом аддона
+         * @description Только на слушателе аддонов. Подпись не сошлась — 200 с `valid: false`; после 10 таких ответов за час по одному секрету — 429 `rate_limited` со значением `verify_failures`.
+         */
+        post: operations["verify-addon-secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon/session": {
         parameters: {
             query?: never;
@@ -5522,6 +5602,42 @@ export interface components {
              */
             deadline_ms: number;
         };
+        AddonFetchAnswer: {
+            /** @description Тело, если оно в UTF-8 */
+            body?: string;
+            /** @description Любое другое тело */
+            body_base64?: string;
+            headers: {
+                [key: string]: string[];
+            };
+            /**
+             * Format: int64
+             * @description Статус ответа хоста
+             */
+            status: number;
+        };
+        AddonFetchInputBody: {
+            /** @description Тело текстом */
+            body?: string;
+            /** @description Тело байтами, вместо body */
+            body_base64?: string;
+            headers?: {
+                [key: string]: string;
+            };
+            /** @description GET, HEAD, POST, PUT, PATCH или DELETE */
+            method: string;
+            /** @description Имена секретов из манифеста, до 4 */
+            secrets?: string[];
+            /**
+             * Format: int64
+             * @description Сколько ждать хост, от 1 до 30000 мс; без поля 10000
+             */
+            timeout_ms?: number;
+            /** @description Адрес, только https. У секрета с inject url адрес даёт секрет, а здесь пусто или ?параметры */
+            url: string;
+        } & {
+            [key: string]: unknown;
+        };
         AddonField: {
             /** @description Подсказка в пустом поле; панель его не сохраняет, адаптер применяет сам */
             default?: unknown;
@@ -6331,6 +6447,21 @@ export interface components {
             state: "set" | "unset" | "reenter";
             title: components["schemas"]["AddonWords"];
         };
+        AddonSecretHMACInputBody: {
+            /** @description hmac-sha256, hmac-sha1 или hmac-sha512 */
+            alg: string;
+            /** @description Подписанный текст */
+            data?: string;
+            /** @description Подписанные байты, вместо data */
+            data_base64?: string;
+            /** @description hex, он же без поля, или base64 */
+            mac_encoding?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonSecretHMACOutputBody: {
+            mac: string;
+        };
         AddonSecretMark: {
             /** @description Админ ввёл значение, и панель может его расшифровать */
             set: boolean;
@@ -6339,6 +6470,26 @@ export interface components {
              * @description Когда ввёл. Есть только при set: true
              */
             set_at?: string;
+        };
+        AddonSecretOutputBody: {
+            value: string;
+        };
+        AddonSecretVerifyInputBody: {
+            /** @description hmac-sha256, hmac-sha1, hmac-sha512 или equal: equal сравнивает data с самим значением */
+            alg: string;
+            /** @description Подписанный текст */
+            data?: string;
+            /** @description Подписанные байты, вместо data */
+            data_base64?: string;
+            /** @description Подпись. У equal её нет */
+            mac?: string;
+            /** @description hex, он же без поля, или base64 */
+            mac_encoding?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonSecretVerifyOutputBody: {
+            valid: boolean;
         };
         AddonSessionAddon: {
             /** Format: int64 */
@@ -15907,6 +16058,149 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "fetch-addon-net": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description id элемента configure: секреты и поля формы берутся те, что админ сейчас сохраняет */
+                "Mikan-Item"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonFetchInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonFetchAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-addon-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Имя секрета из манифеста */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSecretOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "hmac-addon-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Имя секрета из манифеста */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonSecretHMACInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSecretHMACOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "verify-addon-secret": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description id элемента configure: проверяется секрет, который админ сейчас сохраняет */
+                "Mikan-Item"?: string;
+            };
+            path: {
+                /** @description Имя секрета из манифеста */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonSecretVerifyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSecretVerifyOutputBody"];
+                };
             };
             /** @description Error */
             default: {

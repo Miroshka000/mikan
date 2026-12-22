@@ -37,7 +37,7 @@ type Principal struct {
 	// requests are the ones it declares (§9.3).
 	ManifestSHA256 string
 	GrantRev       int64
-	Grant    addonauth.Grant
+	Grant          addonauth.Grant
 	// Allowlists are the ids an allowlist budget of a scope lets through, by scope and budget
 	// (users:create: tariffs). A list the admin left empty, or none, lets nothing through.
 	Allowlists map[string]map[string][]int64
