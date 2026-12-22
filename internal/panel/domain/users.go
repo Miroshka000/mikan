@@ -497,19 +497,10 @@ func EncodeTags(tags []string) (string, error) {
 	return string(raw), err
 }
 
-func DecodeTags(raw string) []string {
-	var t []string
-	_ = json.Unmarshal([]byte(raw), &t)
-	if t == nil {
-		t = []string{}
-	}
-	return t
-}
-
 // HasTag: the labels raw (EncodeTags) hold tag, in any letter case.
 func HasTag(raw, tag string) bool {
 	tag = strings.TrimSpace(tag)
-	return slices.ContainsFunc(DecodeTags(raw), func(t string) bool { return strings.EqualFold(t, tag) })
+	return slices.ContainsFunc(model.DecodeTags(raw), func(t string) bool { return strings.EqualFold(t, tag) })
 }
 
 func DecodeInbounds(raw sql.NullString) []int64 {

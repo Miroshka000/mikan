@@ -52,20 +52,16 @@ func SubjectOf(ctx context.Context, q *db.Queries, now time.Time, userID, tgID i
 func subscriptionState(r db.ListEventSubjectsRow, now time.Time) events.SubscriptionState {
 	u := model.User{Status: r.Status, ExpiresAt: r.ExpiresAt, TrafficLimit: r.TrafficLimit, UsedUp: r.UsedUp, UsedDown: r.UsedDown}
 	state := events.SubscriptionState{ID: r.ID, Name: r.Name, State: model.State(u, r.GrantsLeft, now), Tariff: r.TariffID, Group: r.GroupID,
-		Folder: r.FolderID, Tags: tagsOf(r.Tags), ExpiresAt: r.ExpiresAt.Int64}
+		Folder: r.FolderID, Tags: withoutNUL(model.DecodeTags(r.Tags)), ExpiresAt: r.ExpiresAt.Int64}
 	if r.TrafficLimit.Valid {
 		state.TrafficLimit = &r.TrafficLimit.Int64
 	}
 	return state
 }
 
-// tagsOf are the tags of a users row. One with a NUL in it is left out: jsonb takes none, and
-// the event would fail the change it tells of; no segment names such a tag either.
-func tagsOf(raw string) []string {
-	var tags []string
-	if err := json.Unmarshal([]byte(raw), &tags); err != nil || tags == nil {
-		return []string{}
-	}
+// withoutNUL is tags without those that have a NUL in them: jsonb takes none, and the event
+// would fail the change it tells of; no segment names such a tag either.
+func withoutNUL(tags []string) []string {
 	return slices.DeleteFunc(tags, func(t string) bool { return strings.ContainsRune(t, 0) })
 }
 
