@@ -402,11 +402,41 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     write_as(path, data, 0o600, None)
 }
 
+/// write_private for who cannot wait for the disk: everybody reads the new file at once. Until
+/// sync_file a power cut may still leave the one before it there, or an empty one.
+pub fn write_unsynced(path: &Path, data: &[u8]) -> Result<()> {
+    replace(path, data, 0o600, None, false)
+}
+
+/// Waits until path is on the disk as it is now, a file that is gone too.
+pub fn sync_file(path: &Path) -> Result<()> {
+    match fs::File::open(path) {
+        Ok(file) => file.sync_all().with_context(|| format!("sync {}", path.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e).with_context(|| format!("sync {}", path.display())),
+    }
+    sync_directory(path);
+    Ok(())
+}
+
 /// Replaces path at once with a file of data: a new file under its own name (never a
 /// leftover one, never through a link) gets owner (uid, gid) when given and mode before its
 /// first byte, is synced, then renamed over path. A write that fails half way (a full disk)
 /// leaves path as it was.
 pub fn write_as(path: &Path, data: &[u8], mode: u32, owner: Option<(u32, u32)>) -> Result<()> {
+    replace(path, data, mode, owner, true)?;
+    sync_directory(path);
+    Ok(())
+}
+
+/// A rename is only as durable as its directory.
+fn sync_directory(path: &Path) {
+    if let Some(dir) = path.parent().and_then(|d| fs::File::open(d).ok()) {
+        let _ = dir.sync_all();
+    }
+}
+
+fn replace(path: &Path, data: &[u8], mode: u32, owner: Option<(u32, u32)>, synced: bool) -> Result<()> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let tmp = path.with_file_name(format!(".{name}.{}.{nanos}.tmp", std::process::id()));
@@ -424,16 +454,14 @@ pub fn write_as(path: &Path, data: &[u8], mode: u32, owner: Option<(u32, u32)>) 
         // Set, not given at creation, where the umask would take bits off.
         f.set_permissions(fs::Permissions::from_mode(mode))?;
         f.write_all(data)?;
-        f.sync_all()?;
+        if synced {
+            f.sync_all()?;
+        }
         fs::rename(&tmp, path)
     })();
     if let Err(e) = written {
         let _ = fs::remove_file(&tmp);
         return Err(e).with_context(|| format!("write {}", path.display()));
-    }
-    // The rename is only as durable as its directory.
-    if let Some(dir) = path.parent().and_then(|d| fs::File::open(d).ok()) {
-        let _ = dir.sync_all();
     }
     Ok(())
 }
@@ -766,6 +794,21 @@ mod tests {
         assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
         assert_eq!(fs::read_to_string(&f).unwrap(), "A=3\n");
         assert_eq!(fs::read_dir(&d).unwrap().count(), 2, "no temporary file stays");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // Written without waiting for the disk it is the same file: root's alone, whole, under its name.
+    #[test]
+    fn an_unsynced_file_is_there_at_once() {
+        let d = tmpdir("unsynced");
+        let f = d.join("mark");
+        write_unsynced(&f, b"1").unwrap();
+        write_unsynced(&f, b"2").unwrap();
+        assert_eq!((fs::read(&f).unwrap(), fs::metadata(&f).unwrap().mode() & 0o777), (b"2".to_vec(), 0o600));
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "no temporary file stays");
+        sync_file(&f).unwrap();
+        fs::remove_file(&f).unwrap();
+        sync_file(&f).unwrap();
         fs::remove_dir_all(&d).unwrap();
     }
 

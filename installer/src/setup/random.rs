@@ -55,6 +55,7 @@ pub fn token(n: usize, alphabet: &[u8]) -> Result<String> {
 pub(super) const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 pub(super) const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
 pub(super) const LOWER_DIGITS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+pub(super) const HEX: &[u8] = b"0123456789abcdef";
 
 #[cfg(test)]
 mod tests {

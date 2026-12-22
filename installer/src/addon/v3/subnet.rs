@@ -39,7 +39,7 @@ impl Subnet {
     }
 
     /// How many addresses it has, with those no container gets.
-    fn size(self) -> u32 {
+    pub(super) fn size(self) -> u32 {
         1 << (32 - u32::from(self.bits))
     }
 

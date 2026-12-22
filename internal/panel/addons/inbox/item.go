@@ -1,6 +1,8 @@
 package inbox
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -80,6 +82,10 @@ type Request struct {
 	// inbox.yaml, with the refusal the addon gets: the lease lives on until the deadline, so a
 	// fixed answer may follow. Nil takes any answer.
 	Check func(Answer) error
+	// Yields: the item gives its place in a full queue to one that does not, and its caller gets
+	// ErrUnavailable and puts it in again later. What the panel tells an addon by itself yields
+	// to what an admin waits for.
+	Yields bool
 }
 
 // prepared is r as its lane takes it: the deadline within its bounds, no body as {}.
@@ -117,7 +123,8 @@ type Answer struct {
 	Error  *AnswerError    `json:"error,omitempty"`
 }
 
-// AnswerError is the addon's failure of an item.
+// AnswerError is the addon's failure of an item, {ok: false, error} in its answer, and the error
+// of a call that wants more of the addon than an answer (Control).
 type AnswerError struct {
 	_ struct{} `additionalProperties:"true"`
 	// Code is the addon's own, under the rules of inbox.yaml problems.code: the admin sees it.
@@ -128,11 +135,28 @@ type AnswerError struct {
 	Retry bool `json:"retry,omitempty"`
 }
 
+func (e *AnswerError) Error() string { return "inbox: the addon failed the item: " + e.Code }
+
 // answerCode is what a code the addon shows the admin looks like.
 var answerCode = regexp.MustCompile(spec.InboxCodePattern)
 
 // errorCodePointer is where a failure keeps its code, for a refusal of the code.
 const errorCodePointer = "/error/code"
+
+// itemIDPrefix and itemIDBytes make the id of an item that names nothing else.
+const (
+	itemIDPrefix = "item_"
+	itemIDBytes  = 16
+)
+
+// NewItemID is an id for an item of a call of its own, such as an admin's configure: no other
+// item ever has it, so neither has an idempotency key relay builds from it (§12.6).
+func NewItemID() string {
+	b := make([]byte, itemIDBytes)
+	// crypto/rand.Read does not return an error since Go 1.24: it crashes the program instead.
+	_, _ = rand.Read(b)
+	return itemIDPrefix + hex.EncodeToString(b)
+}
 
 // checked is a without the half its ok does not take, or the refusal of a failure without a
 // code the admin may see: 422 problems_invalid at /error/code.

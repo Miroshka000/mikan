@@ -156,6 +156,8 @@ func runtimeCases() []schemaCase {
 	return []schemaCase{
 		{"a rev seen below zero", `UPDATE addon_runtime SET grant_rev_seen = -1`, nil, "addon_runtime_grant_rev_seen_check"},
 		{"failures below zero", `UPDATE addon_runtime SET migrate_failures = -1`, nil, "addon_runtime_migrate_failures_check"},
+		{"settings of a rev below zero", `UPDATE addon_runtime SET settings_rev_due = -1`, nil, "addon_runtime_settings_rev_due_check"},
+		{"a status no addon reports", `UPDATE addon_runtime SET reported_status = 'warn'`, nil, "addon_runtime_reported_status_check"},
 		{"a message not by language", `UPDATE addon_runtime SET reported_message = '[]'`, nil, "addon_runtime_reported_message_check"},
 		{"a check of no outcome", `UPDATE addon_runtime SET check_status = 'maybe'`, nil, "addon_runtime_check_status_check"},
 		{"problems not a list", `UPDATE addon_runtime SET check_problems = '{}'`, nil, "addon_runtime_check_problems_check"},

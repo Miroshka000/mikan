@@ -17,6 +17,7 @@ mod hostreq;
 mod localnode;
 mod lock;
 mod net;
+mod nft;
 mod ops;
 mod panelfs;
 mod panelip;

@@ -220,7 +220,7 @@ func (d *Dispatcher) enqueue(iid string, r Request) (*call, error) {
 	if inst == nil {
 		return nil, ErrUnavailable
 	}
-	if err := inst.admits(r, now); err != nil {
+	if err := d.admit(inst, r, now); err != nil {
 		return nil, err
 	}
 	c := &call{iid: iid, req: r, state: queued, deadline: now.Add(r.Deadline), result: make(chan outcome, 1)}
@@ -229,6 +229,22 @@ func (d *Dispatcher) enqueue(iid string, r Request) (*call, error) {
 	c.timer = d.clock.AfterFunc(r.Deadline, func() { d.expire(c) })
 	inst.wakeOne(r.Lane)
 	return c, nil
+}
+
+// admit refuses r, which comes at now, unless its lane takes it (admits). A full queue takes it in
+// the place of an item that yields, whose caller gets ErrUnavailable. Under d.mu.
+func (d *Dispatcher) admit(inst *install, r Request, now time.Time) error {
+	err := inst.admits(r, now)
+	if r.Yields || !errors.Is(err, errQueueFull) {
+		return err
+	}
+	queue := inst.lanes[r.Lane].queue
+	i := slices.IndexFunc(queue, func(c *call) bool { return c.req.Yields })
+	if i < 0 {
+		return err
+	}
+	d.finish(queue[i], outcome{err: errQueueFull})
+	return nil
 }
 
 // expire ends c at its deadline: unavailable when no poll handed it out, a timeout when the
@@ -356,13 +372,42 @@ func (d *Dispatcher) Close() {
 }
 
 // Live: a poll of the installation iid serves lane now, or the last one ended less than 5
-// seconds ago (§12.4). The installation's health asks it of interactive and control, billing
-// of payments before it shows a payment method.
+// seconds ago (§12.4). Billing asks it of payments before it shows a payment method.
 func (d *Dispatcher) Live(iid, lane string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	inst := d.installs[iid]
 	return inst != nil && inst.live(lane, d.clock.Now())
+}
+
+// LiveOn are the installations whose lane is live now, in no order: what the panel has for them
+// in it reaches them.
+func (d *Dispatcher) LiveOn(lane string) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.clock.Now()
+	var live []string
+	for iid, inst := range d.installs {
+		if inst.live(lane, now) {
+			live = append(live, iid)
+		}
+	}
+	return live
+}
+
+// Works: the installation iid takes work of lane or has some in hand: the lane is live, or an
+// item of it is in flight. The installation's health asks it: an addon that takes a lane one
+// item at a time polls no more of it until it has answered, for minutes when it moves its data
+// (lifecycle.migrate), and is well all the same.
+func (d *Dispatcher) Works(iid, lane string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	inst := d.installs[iid]
+	if inst == nil {
+		return false
+	}
+	l := inst.lanes[lane]
+	return l != nil && (l.inFlight > 0 || l.live(d.clock.Now()))
 }
 
 // refuse is the refusal of code; value, when given, is its errors[0].value. The dispatcher does
