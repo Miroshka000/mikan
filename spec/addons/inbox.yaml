@@ -182,8 +182,8 @@ kinds:
     body: {method: summary, params: {}}
     result: {total: 12}
     note:
-      ru: "Вызов кадра страницы мостом. Контекст кладёт панель: страница или слот, объект карточки, вызывающий админ (непрозрачная ручка admin_ref, роль owner или support, язык). Дедлайн по умолчанию 10 секунд, кадр может попросить до 15. Тело вызова проходит проверку на учётные данные панели"
-      en: "A call of the page's frame through the bridge. The panel sets the context: the page or slot, the card's object, the calling admin (an opaque admin_ref handle, role owner or support, language). The deadline is 10 seconds by default, the frame may ask for up to 15. The call's body is checked for panel credentials"
+      ru: "Вызов кадра страницы мостом. method — до 64 знаков [A-Za-z0-9_.-], params — любой JSON, без него {}. Контекст кладёт панель: страница или слот, объект карточки, вызывающий админ (непрозрачная ручка admin_ref, роль owner или support, язык). У оператора поддержки роль support и своя admin_ref на каждый выданный ему доступ. Дедлайн по умолчанию 10 секунд, кадр может попросить до 15. Тело вызова проходит проверку на учётные данные панели"
+      en: "A call of the page's frame through the bridge. method is up to 64 characters of [A-Za-z0-9_.-], params any JSON, {} without it. The panel sets the context: the page or slot, the card's object, the calling admin (an opaque admin_ref handle, role owner or support, language). A support operator has the role support and an admin_ref of its own for each access it was given. The deadline is 10 seconds by default, the frame may ask for up to 15. The call's body is checked for panel credentials"
   route.request:
     lane: interactive
     since: "3.0"

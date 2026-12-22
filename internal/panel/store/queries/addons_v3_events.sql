@@ -146,7 +146,7 @@ WHERE d.iid = $1 AND d.event_id = $2 AND e.created_at > sqlc.arg(since)::BIGINT;
 SELECT handle_key FROM addon_installs WHERE iid = $1;
 
 -- name: MakeAddonHandleKey :one
--- The key of the installation's account handles, made once: no row when it has one already.
+-- The key of the installation's handles, made once: no row when it has one already.
 UPDATE addon_installs SET handle_key = sqlc.arg(handle_key)::BYTEA WHERE iid = sqlc.arg(iid) AND handle_key IS NULL
 RETURNING handle_key;
 

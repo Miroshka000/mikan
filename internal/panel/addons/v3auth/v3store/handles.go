@@ -11,8 +11,9 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-// Handles are the installations' handles of accounts acc_… (§4.7): each installation's are made
-// with a key of its own, made with the first of them, and the panel keeps whose each one is.
+// Handles are the installations' handles of accounts acc_… (§4.7) and of those who open their pages
+// adm_… (§8.6): each installation's are made with a key of its own, made with the first of them.
+// Whose an account's one is the panel keeps, to turn it back; no addon sends back the other.
 type Handles struct {
 	q *db.Queries
 }
@@ -46,6 +47,24 @@ func (h *Handles) Account(ctx context.Context, iid, handle string) (int64, error
 		return 0, fmt.Errorf("v3store: an account of %q by its handle: %w", iid, err)
 	}
 	return tgID, nil
+}
+
+// Admin is the handle the admin of id has in iid.
+func (h *Handles) Admin(ctx context.Context, iid string, id int64) (string, error) {
+	key, err := handleKey(ctx, h.q, iid)
+	if err != nil {
+		return "", err
+	}
+	return v3auth.AdminHandle(key, id), nil
+}
+
+// Operator is the handle a support operator has in iid by the access he was given.
+func (h *Handles) Operator(ctx context.Context, iid string, access int64) (string, error) {
+	key, err := handleKey(ctx, h.q, iid)
+	if err != nil {
+		return "", err
+	}
+	return v3auth.OperatorHandle(key, access), nil
 }
 
 // handleKey is the key of iid's handles, made now when it has none: of two that make it at once
