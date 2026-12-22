@@ -230,16 +230,18 @@ func TestRedactCutsAnEncodedStretchWhole(t *testing.T) {
 // format's there, and hides no credential.
 func TestRedactKeepsTheLengthOfBinary(t *testing.T) {
 	w := newWorld(t)
-	key := apiKeyPrefix + secure.Token(apiKeyLen)
+	key, bot := apiKeyPrefix+secure.Token(apiKeyLen), botToken()
 	drawn := Marker + strings.Repeat(" ", len(key)-len(Marker))
 	short := Marker[:len(w.subToken)]
 	for name, v := range map[string]struct{ value, want string }{
 		// {"panel_key": key, "n": 65} by pickle of protocol 2, whose q puts a string by.
-		"pickle":           {"\x80\x02}q\x00(X\x09\x00\x00\x00panel_keyq\x01X\x2b\x00\x00\x00" + key + "q\x02X\x01\x00\x00\x00nq\x03KAu.", "\x80\x02}q\x00(X\x09\x00\x00\x00panel_keyq\x01X\x2b\x00\x00\x00" + drawn + "q\x02X\x01\x00\x00\x00nq\x03KAu."},
-		"pickle, a token":  {"\x80\x02X\x18\x00\x00\x00" + w.subToken + "q\x00.", "\x80\x02X\x18\x00\x00\x00" + short + "q\x00."},
-		"msgpack":          {"\x93\xb8" + w.subToken + "A\xd9\x2b" + key + "z", "\x93\xb8" + short + "A\xd9\x2b" + drawn + "z"},
-		"protobuf":         {"\x0a\x2b" + key + "2\x18" + w.subToken + "\x38\x01", "\x0a\x2b" + drawn + "2\x18" + short + "\x38\x01"},
-		"a row of SQLite":  {"\x04\x2f\x3d\x01panel_key" + key + "\x07ivan" + w.subToken + "\x01", "\x04\x2f\x3d\x01panel_key" + drawn + "\x07ivan" + short + "\x01"},
+		"pickle":          {"\x80\x02}q\x00(X\x09\x00\x00\x00panel_keyq\x01X\x2b\x00\x00\x00" + key + "q\x02X\x01\x00\x00\x00nq\x03KAu.", "\x80\x02}q\x00(X\x09\x00\x00\x00panel_keyq\x01X\x2b\x00\x00\x00" + drawn + "q\x02X\x01\x00\x00\x00nq\x03KAu."},
+		"pickle, a token": {"\x80\x02X\x18\x00\x00\x00" + w.subToken + "q\x00.", "\x80\x02X\x18\x00\x00\x00" + short + "q\x00."},
+		"msgpack":         {"\x93\xb8" + w.subToken + "A\xd9\x2b" + key + "z", "\x93\xb8" + short + "A\xd9\x2b" + drawn + "z"},
+		"protobuf":        {"\x0a\x2b" + key + "2\x18" + w.subToken + "\x38\x01", "\x0a\x2b" + drawn + "2\x18" + short + "\x38\x01"},
+		"a row of SQLite": {"\x04\x2f\x3d\x01panel_key" + key + "\x07ivan" + w.subToken + "\x01", "\x04\x2f\x3d\x01panel_key" + drawn + "\x07ivan" + short + "\x01"},
+		// The addon's own bot: its token is somebody's too. A number and a hash after a colon are none.
+		"pickle, a bot":    {"\x80\x02X\x2e\x00\x00\x00" + bot + "q\x00X\x4a\x00\x00\x00123456789:" + strings.Repeat("ab", 32) + "q\x01.", "\x80\x02X\x2e\x00\x00\x00" + fit("", "", len(bot)) + "q\x00X\x4a\x00\x00\x00123456789:" + strings.Repeat("ab", 32) + "q\x01."},
 		"in color":         {"\x1b[32m" + key + "\x1b[0m", "\x1b[32m" + drawn + "\x1b[0m"},
 		"an address":       {"\xff https://203.0.113.7/" + w.subPath + "/xq\x01", "\xff " + fit("", "", len("https://203.0.113.7/"+w.subPath)) + "/xq\x01"},
 		"JSON of Latin-1":  {`{"name":"Caf` + "\xe9" + `","key":"\u0020` + key + `"}`, `{"name":"Caf` + "\xe9" + `","key":"\u0020` + drawn + `"}`},

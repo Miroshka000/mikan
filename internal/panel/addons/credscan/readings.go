@@ -100,9 +100,8 @@ func (r *reading) layers(percentOnly bool) iter.Seq[*reading] {
 	}
 }
 
-// written yields what the runs of base64 and hex in r encode, a text of them by its layers; and
-// the same of r with its lines joined, that text first, as base64 and a long key are broken into
-// lines. Nothing tells there where a line begins: a letter beside a credential may be the next
+// written yields what the runs of base64 and hex in r encode, by its layers; and the same of r
+// with its lines joined, that text first, as base64 and a long key are broken into lines. Nothing tells there where a line begins: a letter beside a credential may be the next
 // line's.
 func (r *reading) written() iter.Seq[*reading] {
 	return func(yield func(*reading) bool) {
@@ -115,7 +114,7 @@ func (r *reading) written() iter.Seq[*reading] {
 		}
 		for _, lines := range []*reading{r, joined} {
 			for encoded := range lines.runs() {
-				for layer := range encoded.layers(encoded.binary) {
+				for layer := range encoded.layers(false) {
 					if !yield(layer) {
 						return
 					}

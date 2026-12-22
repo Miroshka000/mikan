@@ -88,7 +88,8 @@ const (
 
 // botTokens yields where text holds a Telegram bot's token. The id is a whole run of digits
 // after no token character, so the letters of a Bot API address ("bot123:…") leave the panel's
-// own token to be found by its value.
+// own token to be found by its value. In the bytes of a format (binary) what goes on past the
+// token as Telegram mints it is taken for the format's.
 func botTokens(text string, binary bool) iter.Seq[span] {
 	return func(yield func(span) bool) {
 		for colon := range occurrences(text, ":") {
@@ -98,14 +99,13 @@ func botTokens(text string, binary bool) iter.Seq[span] {
 			}
 			before := colon.from - id
 			secret := base64url.lead(text[colon.to:], maxBotSecret+1)
-			alone := id <= maxBotID && secret <= maxBotSecret && (before == 0 || !base64url[text[before-1]])
-			if id < minBotID || secret < minBotSecret || !alone && !binary {
+			if id < minBotID || id > maxBotID || secret < minBotSecret || secret > maxBotSecret || before > 0 && base64url[text[before-1]] {
 				continue
 			}
 			if binary {
-				id, secret = min(id, maxBotID), min(secret, mintedBotSecret)
+				secret = min(secret, mintedBotSecret)
 			}
-			if !yield(span{colon.from - id, colon.to + secret}) {
+			if !yield(span{before, colon.to + secret}) {
 				return
 			}
 		}
