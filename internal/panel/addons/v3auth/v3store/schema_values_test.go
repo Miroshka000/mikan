@@ -40,6 +40,7 @@ func TestSchemaTakesTheValuesGoNames(t *testing.T) {
 		{"addon_grants_v3_suspend_reason_check", "store.go", "SuspendAdmin", []string{""}, nil},
 		{"addon_runtime_reported_status_check", "runtime.go", "ReportOK", []string{""}, nil},
 		{"addon_runtime_check_status_check", "runtime.go", "CheckOK", []string{""}, nil},
+		{"addon_settings_v3_verified_check", "settings.go", "VerifiedOK", nil, nil},
 	} {
 		taken := slices.DeleteFunc(checkValues(t, st, c.constraint), func(v string) bool { return slices.Contains(c.schemaOnly, v) })
 		named := slices.DeleteFunc(declaredValues(t, "../"+c.file, c.first), func(v string) bool { return slices.Contains(c.goOnly, v) })

@@ -81,14 +81,16 @@ WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = $1),
   cursors AS (DELETE FROM addon_event_cursors e WHERE e.iid = $1),
   deliveries AS (DELETE FROM addon_event_deliveries d WHERE d.iid = $1),
   objects AS (DELETE FROM addon_object_access o WHERE o.iid = $1),
-  requests AS (DELETE FROM addon_grant_requests n WHERE n.iid = $1)
+  requests AS (DELETE FROM addon_grant_requests n WHERE n.iid = $1),
+  settings AS (DELETE FROM addon_settings_v3 v WHERE v.iid = $1)
 DELETE FROM addon_runtime r WHERE r.iid = $1
 `
 
 // What a removal deletes at once (§9.4) besides the tokens and the interactions: both
 // slots of the grant, the secrets, the kept answers, the budgets spent, the contacts, the
-// objects opened, the requests for scopes, the event cursor with the events delivered and the
-// runtime. The KV, the key of the handles and their refs stay with the row 30 days.
+// objects opened, the requests for scopes, the settings, the event cursor with the events
+// delivered and the runtime. The KV, the key of the handles and their refs stay with the row 30
+// days.
 func (q *Queries) DeleteAddonInstallData(ctx context.Context, iid string) error {
 	_, err := q.db.ExecContext(ctx, deleteAddonInstallData, iid)
 	return err
@@ -207,21 +209,21 @@ func (q *Queries) MakeAddonGrantNextCurrent(ctx context.Context, arg MakeAddonGr
 const putAddonGrantSlot = `-- name: PutAddonGrantSlot :execrows
 INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256,
   consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle,
-  approved_by, approved_at, approved_epoch, dev_until)
+  payment_provider, approved_by, approved_at, approved_epoch, dev_until)
 SELECT i.iid, $1, $2, 'active', '', NULL, NULL, $3, m.sha256,
   $4, $5::TEXT::JSONB, $6::TEXT::JSONB, $7,
   $8::TEXT[], $9::TEXT::JSONB, $10::TEXT[], $11,
-  $12, $13, $14, $15
+  $12, $13, $14, $15, $16
 FROM addon_installs i
-JOIN addon_manifests m ON m.sha256 = $16 AND m.ref = i.ref
-  AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY($17::TEXT[]))
-WHERE i.iid = $18
+JOIN addon_manifests m ON m.sha256 = $17 AND m.ref = i.ref
+  AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY($18::TEXT[]))
+WHERE i.iid = $19
 ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, state = 'active', suspend_reason = '', suspended_at = NULL,
   suspended_by = NULL, digest = EXCLUDED.digest, manifest_sha256 = EXCLUDED.manifest_sha256,
   consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions, segments = EXCLUDED.segments,
   contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
   inactive = EXCLUDED.inactive, events = EXCLUDED.events, ui_bundle = EXCLUDED.ui_bundle,
-  approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch,
+  payment_provider = EXCLUDED.payment_provider, approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch,
   dev_until = EXCLUDED.dev_until
 `
 
@@ -237,6 +239,7 @@ type PutAddonGrantSlotParams struct {
 	Inactive           string
 	Events             []string
 	UiBundle           string
+	PaymentProvider    bool
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
 	ApprovedEpoch      int64
@@ -266,6 +269,7 @@ func (q *Queries) PutAddonGrantSlot(ctx context.Context, arg PutAddonGrantSlotPa
 		arg.Inactive,
 		pq.Array(arg.Events),
 		arg.UiBundle,
+		arg.PaymentProvider,
 		arg.ApprovedBy,
 		arg.ApprovedAt,
 		arg.ApprovedEpoch,

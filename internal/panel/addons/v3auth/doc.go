@@ -31,7 +31,8 @@
 //	    suspended_by → admins, digest, manifest_sha256 → addon_manifests, consent_sha256,
 //	    permissions jsonb, segments jsonb (Segment's own keys, each a list or, annotations,
 //	    an object; no empty predicate), contacts_window_days int,
-//	    denied_optional text[], inactive jsonb, events text[], ui_bundle, approved_by bigint
+//	    denied_optional text[], inactive jsonb, events text[], ui_bundle, payment_provider bool
+//	    (the manifest's contributes.payment: ProvidesPayments), approved_by bigint
 //	    NULL → admins, approved_at, dev_until bigint NULL, PK (iid, slot))      §4.1, §4.9, §11.5
 //	addon_tokens(hash text PK, seq identity, iid → addon_installs ON DELETE CASCADE, epoch,
 //	    digest, addr text, created_at, expires_at), INDEX (iid, epoch, seq),
@@ -60,7 +61,8 @@
 //	    migrate_from, migrate_failures, migrate_code, last_session_at, session_epoch, sdk,
 //	    features text[], lanes text[], reported_status ('' | 'ok' | 'degraded'),
 //	    reported_code, reported_message jsonb, reported_at, check_status, check_problems
-//	    jsonb, check_at, refused_code, refused_at): v3store.Runtimes writes it  §12.2–§12.5
+//	    jsonb, check_at, refused_code, refused_at: v3store.Runtimes writes it;
+//	    host_stop_seen: the host's mark of a stop the states already tell of)  §4.9, §12.2–§12.5
 //	addon_ui_bundles(iid → addon_installs ON DELETE CASCADE, bundle (sha256:<hex> of the body
 //	    uploaded), files int, bytes bigint, created_at, PK (iid, bundle))               §8.6
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
@@ -74,6 +76,10 @@
 //	addon_grant_requests(iid → addon_installs ON DELETE CASCADE, scope, why jsonb (by language),
 //	    requested_at, answer 'pending'|'granted'|'denied'|'never', answered_at (of an answer
 //	    alone), answered_by bigint NULL → admins, PK (iid, scope))                         §4.8
+//	addon_settings_v3(iid PK → addon_installs ON DELETE CASCADE, rev, values jsonb (by the
+//	    field of the form), grant_rev, verified 'ok'|'unchecked'|'forced', problems jsonb (of a
+//	    forced one alone), updated_by bigint NULL → admins, updated_at): v3store.Settings
+//	    writes it                                                                  §3.3, §12.5
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
@@ -122,16 +128,24 @@
 // it. What an addon asks for beyond its grant (§4.8) it keeps too: RequestScope, RefuseRequest and
 // GrantRequest, a raise by what the manifest asks (OffersOf). Each runs in the caller's
 // transaction with its line of the journal (audit.Write) and the drop of the tokens it ends,
-// after the lock of the installation's row; the inbox and the host are told after the commit
-// (Hooks, through Grants.AfterCommit), never inside it, and HostTable stays the host's to change.
+// after the lock of the installation's row; what is outside the database, the policy of egress,
+// the inbox, the requests in flight and the host, is told after the commit (Hooks, through
+// Grants.AfterSuspend, AfterDevModeEnd and AfterStop), never inside it, and HostTable stays the
+// host's to change. A suspension of the build in force stops the installation, and one of the
+// approved update alone only has the host give the update up.
 //
 // The handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
 // the installation anew under the lock, makes an update's slot next current when the host
-// runs its build and an installing one running. An update of the very image that runs is
-// approved in the epoch HostTable holds, and refused (ErrHostUnknown) while a restart of the
-// panel has emptied it. The bot token needs no handshake and goes by the slot the handshake of
-// its epoch would take (Install.HandshakeGrant). v3store.PickIID gives a new installation its
-// iid (§2.2) among those no installation and no addon of v1 or v2 holds.
+// runs its build and an installing one running, and once it committed the host hears of it
+// (HandshakeObserver). An update of the very image that runs is approved in the epoch HostTable
+// holds, and refused (ErrHostUnknown) while a restart of the panel has emptied it. The bot token
+// needs no handshake and goes by the slot the handshake of its epoch would take
+// (Install.HandshakeGrant). v3store.PickIID gives a new installation its iid (§2.2) among those no
+// installation and no addon of v1 or v2 holds.
+//
+// What the host is to run follows from the states and the grants alone, of every installation at
+// once (v3store.Installs.Wanted): v3host.Host writes it down for the host, at the callers' word
+// (Host) and by itself.
 //
 // Which build runs the host says by its image and its manifest (Install.RunsNext): an update of
 // the manifest alone keeps the image, and one that did not start gives way to the build before.
@@ -167,12 +181,14 @@
 //     caller, the admin's session too. Nothing else changes: TestAccessDecisionsSnapshot keeps
 //     its rows, as addon-only operations are left out of it.
 //
-// After TokenService.Authenticate: RateLimiter (Limiter, in memory), then Mikan-Interaction
-// through TokenService.Interaction when the mark wants it, then ObjectResolver.Match for the
-// mark's object, then addonauth.Decide. A call of many objects (a list, an order) under a
-// grant without all is refused object_denied until the handlers filter their SQL by
-// ObjectResolver.ListFilter. The principal goes into the context with WithPrincipal and the
-// answer through Projector.Project, by ResponseSchema of the operation and the status.
+// After TokenService.Authenticate: RateLimiter (Limiter, in memory), which counts a call of the
+// protocol itself, such as a poll of the inbox, and one the contract has for a read in rps alone
+// (rate of addon_api.yaml), then Mikan-Interaction through TokenService.Interaction when the
+// mark wants it, then ObjectResolver.Match for the mark's object, then addonauth.Decide. A call
+// of many objects (a list, an order) under a grant without all is refused object_denied until the
+// handlers filter their SQL by ObjectResolver.ListFilter. The principal goes into the context
+// with WithPrincipal and the answer through Projector.Project, by ResponseSchema of the operation
+// and the status.
 //
 // # sessionOf, audit, the session operation
 //
@@ -183,8 +199,10 @@
 // audit.AddonActor), with addon_ref and addon_version beside it (§6.9).
 //
 // POST /api/v1/addon/session (create-addon-session of spec/addons/addon_api.yaml) is
-// registered in internal/panel/api like any operation, tag "addon". addonauth.Mark needs an
-// AddonOnly flag from the generator so markForAddons takes an addon-only operation without a
-// scope, and TestAddonOperationTableCoversRegisteredOps accepts a registered operation found
-// in addon_api.yaml as well as in operations/.
+// registered in internal/panel/api like any operation, tag "addon". Its handler answers by
+// Session, the token with the grant in force, and keeps the session in addon_runtime, or the code
+// a known installation was refused with (HandshakeError). addonauth.Mark needs an AddonOnly flag
+// from the generator so markForAddons takes an addon-only operation without a scope, and
+// TestAddonOperationTableCoversRegisteredOps accepts a registered operation found in
+// addon_api.yaml as well as in operations/.
 package v3auth

@@ -87,6 +87,9 @@ func New(clock Clock, grantees Grantees, sources map[string]LaneSource) *Dispatc
 		installs: map[string]*install{}, leases: map[string]*call{}, revoked: map[string]time.Time{}}
 }
 
+// Now is the time by the clock of the inbox: PollRequest.ReadAt is of it.
+func (d *Dispatcher) Now() time.Time { return d.clock.Now() }
+
 // install is the installation iid, made on first use.
 func (d *Dispatcher) install(iid string) *install {
 	inst := d.installs[iid]

@@ -41,10 +41,21 @@ type sessionWindow struct {
 	count  int
 }
 
-// NewLimiter counts by the defaults of budgets.yaml for rps and mutations and SessionsPerMinute.
+// Rates are the calls an installation may make a second (§4.6): RPS of them in all, Mutations of
+// those changing something.
+type Rates struct{ RPS, Mutations int }
+
+// CallRates are what a Limiter counts every installation by, the defaults of budgets.yaml: the
+// handshake tells the addon of them. The holder of the bot gets rates of its own with step 7 (§8.2).
+func CallRates() Rates {
+	return Rates{RPS: int(spec.Budgets[budgetRPS].Default.N), Mutations: int(spec.Budgets[budgetMutations].Default.N)}
+}
+
+// NewLimiter counts by CallRates and SessionsPerMinute.
 func NewLimiter() *Limiter {
+	rates := CallRates()
 	return &Limiter{
-		rps: int(spec.Budgets[budgetRPS].Default.N), mutations: int(spec.Budgets[budgetMutations].Default.N),
+		rps: rates.RPS, mutations: rates.Mutations,
 		sessions: SessionsPerMinute, callWindows: map[string]*callWindow{}, sessionWindows: map[string]*sessionWindow{},
 	}
 }

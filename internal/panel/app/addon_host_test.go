@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,9 @@ import (
 
 	"mikan/internal/fsutil"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/secure"
+	"mikan/internal/panel/store/db"
 )
 
 // addonHostAddr is the addon listener of the tests of the host's files, for a process of the admin's.
@@ -166,4 +169,86 @@ func TestAddonWorkersFollowTheHost(t *testing.T) {
 		return rt.Epoch == 3 && rt.Stopped
 	})
 	a.wantHandshake(3, http.StatusUnauthorized, "bootstrap_invalid")
+}
+
+// hears waits for the panel to write its file name so that accept takes it, and gives what it says. The
+// wake of the host is outside of the directory of the addons.
+func hears[T any](a *hostedAddon, name string, accept func(T) bool) T {
+	a.t.Helper()
+	var said T
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		var form T
+		data, err := os.ReadFile(filepath.Join(a.dir, filepath.FromSlash(name)))
+		if err == nil && json.Unmarshal(data, &form) == nil {
+			if said = form; accept(said) {
+				return said
+			}
+		}
+	}
+	a.t.Fatalf("%s says %+v", name, said)
+	return said
+}
+
+// The panel asks the host for what the grants say (§4.9, §11.5): own-bot is in want.json as the panel
+// starts, with its manifest beside it and the host woken, and its handshake is told of. Suspended, it
+// is asked to stop by a request of its own, which the suspension waits for; resumed, it is started
+// again in spite of the mark that stop has left.
+func TestPanelAsksTheAddonHost(t *testing.T) {
+	a := newHostedAddon(t, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		runAll(ctx, a.p.addonV3Workers...)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-stopped
+	})
+	runs := func(run bool, lift string) func(v3host.Want) bool {
+		return func(w v3host.Want) bool {
+			in, there := w.Installs["own-bot"]
+			return there && in.Run == run && in.Lift == lift && in.ManifestSHA256 == a.build && in.Tier == "local"
+		}
+	}
+	hears(a, v3host.WantFile, runs(true, ""))
+	if manifest, err := os.ReadFile(filepath.Join(a.dir, filepath.FromSlash(v3host.ManifestDir), a.build)); err != nil || string(manifest) != "{}" {
+		t.Errorf("its manifest is %q, %v", manifest, err)
+	}
+	hears(a, "../update/request", func(request map[string]string) bool { return request["do"] == "addons" })
+	a.wantHandshake(1, http.StatusOK, v3auth.AccessPrefix)
+	hears(a, v3host.HandshakeDir+"/own-bot.json", func(h v3host.Handshake) bool { return h.Epoch == 1 && h.ManifestSHA256 == a.build })
+
+	change := func(fn func(q *db.Queries) error) {
+		t.Helper()
+		if err := a.st.Tx(ctx, fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var done v3auth.Suspension
+	change(func(q *db.Queries) (err error) {
+		done, err = a.p.AddonGrants.Suspend(ctx, q, "own-bot", v3auth.SuspendEmergencyStop, 0)
+		return err
+	})
+	answer := make(chan error, 1)
+	go func() { answer <- a.p.AddonGrants.AfterSuspend(ctx, "own-bot", done) }()
+	request := hears(a, v3host.StopDir+"/own-bot", func(r v3host.StopRequest) bool { return r.ID != "" })
+	hears(a, v3host.WantFile, runs(false, ""))
+	a.says(v3host.StopsFile, fmt.Sprintf(`{"format": 1, "stops": {"own-bot": {"id": %q, "by": "panel", "at": %d, "nft": false, "container": false, "req": %q, "req_at": %d}}}`,
+		request.ID, request.At, request.ID, request.At))
+	if err := <-answer; err != nil {
+		t.Fatalf("the host has stopped it: %v", err)
+	}
+
+	var apply *v3auth.HostApply
+	change(func(q *db.Queries) (err error) {
+		apply, err = a.p.AddonGrants.Resume(ctx, q, "own-bot", 0)
+		return err
+	})
+	if err := a.p.addonV3Host.Apply(ctx, *apply); err != nil {
+		t.Fatal(err)
+	}
+	if want := hears(a, v3host.WantFile, runs(true, request.ID)); want.Gen <= request.At {
+		t.Errorf("the start is of %d, the stop of %d", want.Gen, request.At)
+	}
 }

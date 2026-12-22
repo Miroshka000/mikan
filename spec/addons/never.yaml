@@ -165,6 +165,37 @@
       - answer-addon-grant-request
   reason: platform
 
+# Аддоны v3: страницы в админке (§8.6). Их открывает и вызывает сама админка, аддон получает вызов
+# элементом ui.rpc
+- match:
+    ops:
+      - get-addon-pages
+      - call-addon-page-rpc
+      - report-addon-page-left
+  reason: platform
+
+# Аддоны v3: настройки (§3.3, §12.5). Их вводит и одобряет админ, аддон читает свои через
+# GET /api/v1/addon/settings
+- match:
+    ops:
+      - get-addon-install-settings
+      - update-addon-install-settings
+      - check-addon-install
+  reason: platform
+
+# Аддоны v3: установки, их права, остановка и удаление (§4.8, §4.9, §11.4)
+- match:
+    ops:
+      - list-addon-installs
+      - get-addon-install
+      - update-addon-grant
+      - suspend-addon-install
+      - resume-addon-install
+      - stop-addon-install
+      - start-addon-install
+      - remove-addon-install
+  reason: platform
+
 # Запросы панели по адресу из ввода
 - match:
     ops:

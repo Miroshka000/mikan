@@ -12,8 +12,8 @@ poll:
   # batch of events, then the synchronous lanes, then the queued ones.
   order: [control, interactive, payments, events, jobs]
   note:
-    ru: "Полосу, которой панель не знает, и полосу, которой нет в гранте, опрос пропускает: суженный грант и новый SDK опрос не ломают. Если не осталось ни одной полосы, опрос ждёт wait_ms и отвечает {\"items\": []}. Полосы установки приходят в рукопожатии (inbox.lanes) и меняются вместе с grant.changed. После ожидания панель заново проверяет токен и грант: приостановленная установка элементов не получает"
-    en: "A lane the panel does not know and a lane the grant does not give are skipped: a narrowed grant or a newer SDK breaks no poll. With no lane left the poll waits wait_ms and answers {\"items\": []}. The installation's lanes come in the handshake (inbox.lanes) and change with grant.changed. After the wait the panel checks the token and the grant again: a suspended installation gets no items"
+    ru: "Полосу, которой панель не знает, и полосу, которой нет в гранте, опрос пропускает: суженный грант и новый SDK опрос не ломают. Если не осталось ни одной полосы, опрос ждёт wait_ms и отвечает {\"items\": []}. Полосы установки приходят в рукопожатии (inbox.lanes) и меняются вместе с grant.changed: control есть у каждой, interactive — у установки со страницами админки (contributes.ui), events — у той, чья подписка вместе с областями групп даёт хоть один тип событий. После ожидания панель заново проверяет токен и грант: приостановленная установка элементов не получает"
+    en: "A lane the panel does not know and a lane the grant does not give are skipped: a narrowed grant or a newer SDK breaks no poll. With no lane left the poll waits wait_ms and answers {\"items\": []}. The installation's lanes come in the handshake (inbox.lanes) and change with grant.changed: control is every installation's, interactive comes with pages in the admin panel (contributes.ui), events with a subscription that has the group scope of at least one of its types. After the wait the panel checks the token and the grant again: a suspended installation gets no items"
 
 # The fields of an item of a poll's answer.
 item:
@@ -182,8 +182,8 @@ kinds:
     body: {method: summary, params: {}}
     result: {total: 12}
     note:
-      ru: "Вызов кадра страницы мостом. Контекст кладёт панель: страница или слот, объект карточки, вызывающий админ (непрозрачная ручка admin_ref, роль owner или support, язык). Дедлайн по умолчанию 10 секунд, кадр может попросить до 15. Тело вызова проходит проверку на учётные данные панели"
-      en: "A call of the page's frame through the bridge. The panel sets the context: the page or slot, the card's object, the calling admin (an opaque admin_ref handle, role owner or support, language). The deadline is 10 seconds by default, the frame may ask for up to 15. The call's body is checked for panel credentials"
+      ru: "Вызов кадра страницы мостом. method — до 64 знаков [A-Za-z0-9_.-], params — любой JSON, без него {}. Контекст кладёт панель: страница или слот, объект карточки, вызывающий админ (непрозрачная ручка admin_ref, роль owner или support, язык). У оператора поддержки роль support и своя admin_ref на каждый выданный ему доступ. Дедлайн по умолчанию 10 секунд, кадр может попросить до 15. Тело вызова проходит проверку на учётные данные панели"
+      en: "A call of the page's frame through the bridge. method is up to 64 characters of [A-Za-z0-9_.-], params any JSON, {} without it. The panel sets the context: the page or slot, the card's object, the calling admin (an opaque admin_ref handle, role owner or support, language). A support operator has the role support and an admin_ref of its own for each access it was given. The deadline is 10 seconds by default, the frame may ask for up to 15. The call's body is checked for panel credentials"
   route.request:
     lane: interactive
     since: "3.0"

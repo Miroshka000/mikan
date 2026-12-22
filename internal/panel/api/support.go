@@ -55,12 +55,16 @@ const (
 // and the balances, the bot, an addon from outside mikan's catalog, the page every subscriber
 // opens): the extended mode only. A new sessionOnly operation stays closed until it is named
 // here. Inside an operation let through, requireSession keeps the same line field by field:
-// a node's address and domain, an addon's settings, another author's code.
+// a node's address and domain, an addon's settings, another author's code. An addon of v3 answers
+// its pages by its own grant, so their handlers open them to an operator only while that grant is
+// no wider than his level (supportOpensPages).
 var (
 	supportDeniedTags = sessionOnlyTags // the tags no API key reaches either
 	supportDeniedOps  = []string{"list-audit", "reset-admin-path", "get-telegram-backup", "update-telegram-backup", "send-telegram-backup", "telegram-broadcast",
 		"update-telegram", "telegram-infrastructure-connect", "telegram-infrastructure-disconnect",
-		"enable-addon-dev-mode", "disable-addon-dev-mode", "answer-addon-grant-request"}
+		"enable-addon-dev-mode", "disable-addon-dev-mode", "answer-addon-grant-request",
+		"update-addon-install-settings", "check-addon-install",
+		"update-addon-grant", "suspend-addon-install", "resume-addon-install", "stop-addon-install", "start-addon-install", "remove-addon-install"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",
 		"update-node", "update-node-cascade", "register-node-warp", "order-nodes", "delete-node",
@@ -73,6 +77,9 @@ var (
 		"get-addon-storage", "set-addon-storage", "get-addon-page", "call-addon-page",
 		"get-bot-addon", "get-payment-settings",
 		"list-addon-grant-requests",
+		"get-addon-install-settings",
+		"get-addon-pages", "call-addon-page-rpc", "report-addon-page-left",
+		"list-addon-installs", "get-addon-install",
 	}
 )
 
