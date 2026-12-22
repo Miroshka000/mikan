@@ -425,6 +425,12 @@ func TestVocabularies(t *testing.T) {
 		}
 		checkItemFields(t, w+" invoice_fields", p.InvoiceFields)
 		checkItemFields(t, w+" item_common_fields", p.ItemCommonFields)
+		for _, kind := range p.BodyFields.Keys {
+			checkItemFields(t, w+" body_fields "+kind, p.BodyFields.Items[kind])
+		}
+		for _, kind := range p.ResultFields.Keys {
+			checkItemFields(t, w+" result_fields "+kind, p.ResultFields.Items[kind])
+		}
 	}
 	for _, name := range c.Events.Groups.Keys {
 		g, w := c.Events.Groups.Items[name], "events.yaml group "+name

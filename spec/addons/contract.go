@@ -503,6 +503,13 @@ type Point struct {
 	ItemCommonFields Ordered[ItemField]  `yaml:"item_common_fields"`
 	Bundle           *BundleRules        `yaml:"bundle"`
 	Parts            Ordered[PointPart]  `yaml:"parts"`
+
+	// The rest of the contract of payment.provider: the types are in payment.go.
+	BodyFields   Ordered[Ordered[ItemField]] `yaml:"body_fields"`
+	ResultFields Ordered[Ordered[ItemField]] `yaml:"result_fields"`
+	Errors       Ordered[PaymentError]       `yaml:"errors"`
+	Webhook      *PaymentWebhook             `yaml:"webhook"`
+	Verify       *PaymentVerify              `yaml:"verify"`
 }
 
 // BundleRules are what PUT /api/v1/addon/ui/bundle takes (§8.6). Sizes are strings such as
@@ -647,9 +654,12 @@ type Hook struct {
 	Batch             bool     `yaml:"batch"`
 }
 
-// ItemField is a field of a point's item, such as payment.invoice.
+// ItemField is a field of a point's item, such as payment.invoice, or of the result of its answer.
+// Values are the values of an enum, Pattern the RE2 pattern of a string.
 type ItemField struct {
 	Type      string             `yaml:"type"`
+	Values    []string           `yaml:"values"`
+	Pattern   string             `yaml:"pattern"`
 	Class     string             `yaml:"class"`
 	Required  bool               `yaml:"required"`
 	Format    string             `yaml:"format"`
@@ -885,8 +895,10 @@ func LoadFS(fsys fs.FS) (*Contract, error) {
 	if c.ManifestSchema, err = loadSchema(fsys, manifestSchemaFile); err != nil {
 		return nil, err
 	}
-	c.TrustSchemas, err = loadTrustSchemas(fsys)
-	return c, err
+	if c.TrustSchemas, err = loadTrustSchemas(fsys); err != nil {
+		return nil, err
+	}
+	return c, c.checkPaymentAlgs()
 }
 
 func loadOperations(fsys fs.FS) ([]OperationsFile, error) {

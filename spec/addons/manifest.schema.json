@@ -245,7 +245,7 @@
           "minItems": 1,
           "maxItems": 16,
           "items": {"oneOf": [{"$ref": "#/$defs/hostname"}, {"$ref": "#/$defs/settingRef"}]},
-          "description": "where the secret may be sent: hosts of egress or a settings field with x-mikan-egress; never Telegram or the panel (§9.3)"
+          "description": "where the secret may be sent: hosts of egress, api_hosts of a payment adapter or a settings field with x-mikan-egress; never Telegram or the panel (§9.3)"
         },
         "inject": {"$ref": "#/$defs/inject"},
         "delivery": {
@@ -809,6 +809,10 @@
               "uniqueItems": true,
               "items": {"$ref": "#/$defs/hostname"},
               "description": "hosts a pay_url may point to (Р2)"
+            },
+            "help": {
+              "$ref": "#/$defs/i18n",
+              "description": "where the admin finds the keys and enters the address of notifications, shown on the method's card"
             }
           }
         }

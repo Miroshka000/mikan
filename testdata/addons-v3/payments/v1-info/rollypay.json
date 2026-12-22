@@ -1,0 +1,64 @@
+{
+  "id": "rollypay",
+  "protocol": 1,
+  "version": "1.0.8",
+  "name": {
+    "en": "RollyPay",
+    "ru": "RollyPay"
+  },
+  "currencies": [
+    "RUB"
+  ],
+  "capabilities": [
+    "webhook"
+  ],
+  "settings": [
+    {
+      "key": "api_key",
+      "label": {
+        "en": "Terminal API key",
+        "ru": "API-ключ кассы"
+      },
+      "type": "string",
+      "secret": true,
+      "required": true,
+      "pattern": "^[!-~]{1,200}$"
+    },
+    {
+      "key": "signing_secret",
+      "label": {
+        "en": "Webhook signing secret",
+        "ru": "Секрет подписи вебхуков"
+      },
+      "type": "string",
+      "secret": true,
+      "required": true,
+      "pattern": "^[!-~]{1,200}$"
+    },
+    {
+      "key": "method",
+      "label": {
+        "en": "Payment method (empty: the payer picks)",
+        "ru": "Способ оплаты (пусто: выбирает плательщик)"
+      },
+      "type": "string",
+      "secret": false,
+      "required": false,
+      "pattern": "^(sbp|card|intl_card|crypto)?$"
+    },
+    {
+      "key": "test",
+      "label": {
+        "en": "Sandbox",
+        "ru": "Тестовый режим"
+      },
+      "type": "bool",
+      "secret": false,
+      "required": false
+    }
+  ],
+  "help": {
+    "en": "The API key and the signing secret are in the RollyPay dashboard → terminal settings. Set the panel's notification URL there as callback_url. Payment method: sbp, card, intl_card, crypto; empty lets the payer choose. Sandbox creates payments without real money.",
+    "ru": "API-ключ и секрет подписи — в личном кабинете RollyPay → Настройки кассы. Там же задайте адрес вебхуков (callback_url) из панели. Способ оплаты: sbp, card, intl_card, crypto; пусто — плательщик выберет сам. «Тестовый режим» создаёт платежи в песочнице без реальных денег."
+  }
+}

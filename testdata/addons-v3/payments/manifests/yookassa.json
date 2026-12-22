@@ -1,0 +1,109 @@
+{
+  "manifest": 3,
+  "ref": "getmikan/yookassa",
+  "version": "3.0.0",
+  "name": {
+    "ru": "ЮKassa",
+    "en": "YooKassa"
+  },
+  "description": {
+    "ru": "Банковские карты и СБП",
+    "en": "Bank cards and SBP"
+  },
+  "homepage": "https://github.com/getmikan/marketplace/tree/main/addons/payments/yookassa",
+  "source": {
+    "repo": "github.com/getmikan/marketplace",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "publisher": {
+    "ns": "getmikan",
+    "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
+  },
+  "engines": {
+    "addon-api": ">=3.0 <4"
+  },
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/getmikan/adapter-yookassa",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "mem_mb": 64,
+    "cpus": 0.25
+  },
+  "secrets": {
+    "secret_key": {
+      "title": {
+        "ru": "Секретный ключ",
+        "en": "Secret key"
+      },
+      "hosts": [
+        "api.yookassa.ru"
+      ],
+      "inject": {
+        "basic": {
+          "user": {
+            "setting": "shop_id"
+          }
+        }
+      }
+    }
+  },
+  "settings": {
+    "type": "object",
+    "properties": {
+      "shop_id": {
+        "type": "string",
+        "pattern": "^[0-9]{1,20}$",
+        "title": {
+          "ru": "shopId",
+          "en": "Shop ID"
+        }
+      },
+      "receipt_vat_code": {
+        "type": "string",
+        "enum": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9",
+          "10",
+          "11",
+          "12"
+        ],
+        "title": {
+          "ru": "Код НДС для чеков с сайта",
+          "en": "VAT code for website receipts"
+        }
+      }
+    },
+    "required": [
+      "shop_id"
+    ]
+  },
+  "contributes": {
+    "payment": {
+      "currencies": [
+        "RUB"
+      ],
+      "capabilities": [
+        "webhook",
+        "refund",
+        "receipt_email"
+      ],
+      "api_hosts": [
+        "api.yookassa.ru"
+      ],
+      "checkout_hosts": [
+        "yoomoney.ru"
+      ],
+      "help": {
+        "ru": "shopId и секретный ключ — в личном кабинете ЮKassa → Интеграция → Ключи API. Адрес для уведомлений из панели укажите там же, в разделе HTTP-уведомления, с событиями payment.succeeded и payment.canceled.",
+        "en": "The shop ID and the secret key are in the YooKassa dashboard → Integration → API keys. Enter the panel's notification URL under Integration → HTTP notifications, with the events payment.succeeded and payment.canceled."
+      }
+    }
+  }
+}

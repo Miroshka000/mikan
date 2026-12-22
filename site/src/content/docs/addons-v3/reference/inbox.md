@@ -107,7 +107,7 @@ error.code — код аддона по правилам problems ниже, retr
 Тело:
 
 ```json
-{"id": 81234, "type": "payment.paid", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "acc_Q5TZ2M4K7W3C9R1B6N0D"}, "data": {"amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "method": "yookassa", "offer": "t_month"}}
+{"id": 81234, "type": "payment.paid", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "acc_Q5TZ2M4K7W3C9R1B6N0D"}, "data": {"amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "method": "yookassa", "offer": "t_3_30"}}
 ```
 
 ### `gap`

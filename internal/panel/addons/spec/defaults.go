@@ -62,7 +62,8 @@ func BudgetDefault(name string, tier Tier) (int64, bool) {
 // InstallBudgets are the numbers of the budgets that bind the whole installation for the
 // tier, with their defaults (§4.6): the request rates always, egress with a host to go to, and
 // those of the points its contributions run that are no scope's, a point no path declares
-// with the point it requires.
+// with the point it requires. A payment adapter gets the most egress there is: the panel polls each
+// unpaid invoice for a day, so by the default a few buyers' invoices would stop every payment.
 func InstallBudgets(g Grant, tier Tier) map[string]int64 {
 	names := slices.Clone(installBudgets)
 	if len(g.Egress) > 0 || len(g.Payment.API) > 0 || slices.Contains(g.SettingsExtensions, ExtensionEgress) {
@@ -80,6 +81,9 @@ func InstallBudgets(g Grant, tier Tier) map[string]int64 {
 		if n, ok := BudgetDefault(name, tier); ok {
 			out[name] = n
 		}
+	}
+	if len(g.Payment.API) > 0 {
+		out[budgetEgress] = Budgets[budgetEgress].Max.N
 	}
 	return out
 }
