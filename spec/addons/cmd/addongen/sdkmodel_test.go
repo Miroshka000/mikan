@@ -74,7 +74,6 @@ func TestSDKModelRefuses(t *testing.T) {
 		"a choice":                 {`"tags": {"type": "array", "items": {"type": "string"}}, "till"`, `"tags": {"oneOf": [{"type": "string"}]}, "till"`, "Create-thingRequest.tags"},
 		"two types":                {`"type": ["string", "null"], "format": "date-time"}, "state"`, `"type": ["string", "integer"]}, "state"`, "Thing.till"},
 		"an object without a name": {`"part": {"$ref": "#/components/schemas/Part"}}},`, `"part": {"type": "object", "properties": {"a": {"type": "string"}}}}},`, "Create-thingRequest.part"},
-		"another path":             {`"/things/{id}/grant"`, `"/things/{id}/grants"`, "grant-thing"},
 		"two tags":                 {`"tags": ["accounts"]`, `"tags": ["accounts", "bot"]`, "act-account"},
 	} {
 		changed := strings.Replace(string(doc), c.old, c.now, 1)
@@ -87,7 +86,7 @@ func TestSDKModelRefuses(t *testing.T) {
 	}
 }
 
-// An operation the contract has closed since the document was written is not in the clients: the
+// An operation the contract has closed or moved since the document was written is not in the clients: the
 // document is made from the tables this generator writes, so it follows a run later.
 func TestSDKModelFollowsTheContract(t *testing.T) {
 	doc, err := os.ReadFile(sdkTestDoc)
@@ -98,17 +97,18 @@ func TestSDKModelFollowsTheContract(t *testing.T) {
 	ops := c.Operations[0].Operations
 	ops[0].Scope, ops[0].Lists, ops[0].Never = "", "", "server"
 	c.Operations[0].Operations = slices.DeleteFunc(ops, func(op addonspec.Operation) bool { return op.Op == "get-thing" })
+	c.Operations[0].Operations[1].Path = "/things/new"
 	m, err := buildSDKModel(c, doc, fstest.MapFS{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, op := range m.Operations {
-		if op.Op == "list-things" || op.Op == "get-thing" {
+		if op.Op == "list-things" || op.Op == "get-thing" || op.Op == "create-thing" {
 			t.Errorf("%s is open", op.Op)
 		}
 	}
-	if len(m.Operations) != 8 { // of ten
-		t.Errorf("%d operations, want 8", len(m.Operations))
+	if len(m.Operations) != 7 {
+		t.Errorf("%d operations of ten, want 7", len(m.Operations))
 	}
 }
 

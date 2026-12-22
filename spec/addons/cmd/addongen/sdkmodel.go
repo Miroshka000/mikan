@@ -182,11 +182,11 @@ func buildSDKModel(c *addonspec.Contract, doc []byte, released fs.FS) (*sdkModel
 	for path, item := range d.Paths {
 		for method, op := range item {
 			mark := marks[op.ID]
-			if since[op.ID] == "" {
-				continue // the contract has closed it since the document was written
-			}
-			if mark.Path != path || !strings.EqualFold(mark.Method, method) {
-				return nil, fmt.Errorf("%s: the contract has it as %s %s", op.ID, mark.Method, mark.Path)
+			// The contract has closed or moved it since the document was written. A refusal here would
+			// keep back the tables the next document is made with; the panel's tests hold the routes
+			// to the contract.
+			if since[op.ID] == "" || mark.Path != path || !strings.EqualFold(mark.Method, method) {
+				continue
 			}
 			out := sdkOperation{addonAuthOperation: mark, Since: since[op.ID],
 				Event: slices.Contains(c.Scopes.Scopes.Items[mark.Scope].Objects.Allowed, "event")}
