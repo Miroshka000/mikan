@@ -12,7 +12,7 @@ import (
 	"mikan/internal/panel/addons/spec"
 )
 
-// The rights of the official bot 3.x: the least its screens need (§16.3).
+// botRights are the permissions the official bot 3.x asks: its ceiling, all of it (§16.3).
 var botRights = []string{
 	`"scope": "bot:holder"`, `"scope": "bot:notices"`,
 	`"scope": "accounts:read"`, `"scope": "accounts:act"`, `"scope": "accounts:link"`,
@@ -21,8 +21,8 @@ var botRights = []string{
 	`"scope": "devices:read", "objects": "subject", "fields": ["pii"]`,
 }
 
-// botAsking is the check of a manifest of the official bot with permissions, each the members of one
-// without its braces.
+// botAsking is the check of a manifest of the official bot with permissions, bot:holder among them,
+// each the members of one without its braces.
 func botAsking(t *testing.T, permissions ...string) spec.Checked {
 	t.Helper()
 	list := make([]string, len(permissions))
@@ -33,7 +33,7 @@ func botAsking(t *testing.T, permissions ...string) spec.Checked {
 	m, err := manifest.Parse(fmt.Appendf(nil, `{"manifest": 3, "ref": %q, "version": "3.0.0", "name": {"en": "Bot"}, "description": {"en": "The official bot"},
 		"publisher": {"ns": "getmikan", "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="},
 		"engines": {"addon-api": ">=3.0 <4"}, "runtime": {"type": "container", "image": %q, "digest": "sha256:%s"},
-		"permissions": [%s]}`, bot.Ref, bot.Image, strings.Repeat("ab", 32), strings.Join(list, ", ")))
+		"contributes": {"bot": {"holder": true}}, "permissions": [%s]}`, bot.Ref, bot.Image, strings.Repeat("ab", 32), strings.Join(list, ", ")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,8 +110,8 @@ func TestTheOfficialBotGoesOverWhole(t *testing.T) {
 		"billing:invoice{subject}", "service:read", "catalog:read",
 		"users:read{subject pii}", "devices:read{subject pii}",
 	}
-	if !slices.Equal(lines(got.Granted), want) {
-		t.Errorf("given %q, want %q", lines(got.Granted), want)
+	if !slices.Equal(lines(got.Granted), want) || len(want) != len(spec.OfficialBotCeiling) {
+		t.Errorf("given %q, want %q, all %d of the ceiling", lines(got.Granted), want, len(spec.OfficialBotCeiling))
 	}
 	if len(got.Missing)+len(got.Withheld)+len(got.Unknown) > 0 {
 		t.Errorf("missing %q, withheld %q, unknown %q", got.Missing, told(got.Withheld), got.Unknown)

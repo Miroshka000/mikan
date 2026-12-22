@@ -13,8 +13,8 @@ type Official struct {
 	Secrets []string
 }
 
-// officials are the seven, those of testdata/addons-v3/migrate/official-v2.json: the host holds its
-// own table to the same file.
+// officials are the seven. A test holds them to testdata/addons-v3/migrate/official-v2.json, the one
+// table for the panel and the host.
 var officials = []Official{
 	{ID: "cardlink", Image: "ghcr.io/getmikan/adapter-cardlink", Protocol: 1, Secrets: []string{"api_token"}},
 	{ID: "cryptobot", Image: "ghcr.io/getmikan/adapter-cryptobot", Protocol: 1, Secrets: []string{"token"}},
