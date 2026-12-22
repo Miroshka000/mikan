@@ -22,9 +22,14 @@ const (
 	readBudget = 1_000_000
 	// defaultsMatchBudget and valuesMatchBudget bound the matching in instructions visited, 15 ns
 	// each and up to 60 in a wide class: of the defaults, which are the stranger's as well, and of
-	// the values the admin enters, long texts and lists among them.
+	// the values the admin enters, long texts and lists among them. A save matches these several
+	// times over, so they take a fraction of a second.
 	defaultsMatchBudget = 5_000_000
-	valuesMatchBudget   = 100_000_000
+	valuesMatchBudget   = 20_000_000
+	// maxGroups bounds the groups of one pattern. Matching keeps the place of each for every
+	// instruction of the program, 16 bytes a group: the hundreds that fit into a pattern would take
+	// 50 MiB, and with this many a form takes at most 7.
+	maxGroups = 20
 )
 
 // patternBudget is what the patterns of one form may still take.
@@ -42,9 +47,12 @@ func (b *patternBudget) take(text string) (size int, err error) {
 	if b.read -= readCost(text); b.read < 0 {
 		return 0, fmt.Errorf(`the patterns of the form are too large: together they may have %d classes \p, and fewer beside wide ranges under (?i)`, readBudget/unicodeClassCost)
 	}
-	size, err = patternCost(text)
+	size, groups, err := patternCost(text)
 	if err != nil {
 		return 0, fmt.Errorf("not a pattern of RE2: %w", err)
+	}
+	if groups > maxGroups {
+		return 0, fmt.Errorf("the pattern has %d groups, over %d: write (?:…) for those that only hold their part together", groups, maxGroups)
 	}
 	if b.program -= size; b.program < 0 {
 		return 0, fmt.Errorf("the patterns of the form are too large: together they may compile to %d instructions", programBudget)
@@ -101,18 +109,18 @@ func rangeEnd(hex, literal string) int {
 // whose first instruction is the ^; this empty group is one before it and matches nothing else.
 const notOnePass = "()"
 
-// patternCost bounds the instructions a pattern compiles to from above, without compiling it;
-// an error is a pattern that is not RE2.
-func patternCost(text string) (int, error) {
+// patternCost bounds the instructions a pattern compiles to from above, without compiling it, and
+// counts its groups, (?:…) not among them; an error is a pattern that is not RE2.
+func patternCost(text string) (size, groups int, err error) {
 	re, err := syntax.Parse(text, syntax.Perl)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	const (
 		matchAndFail = 2
 		emptyGroup   = 3 // notOnePass
 	)
-	return programSize(re) + matchAndFail + emptyGroup, nil
+	return programSize(re) + matchAndFail + emptyGroup, re.MaxCap(), nil
 }
 
 // programSize bounds the instructions of one node of a pattern. syntax.Parse has bounded the
@@ -137,7 +145,8 @@ func programSize(re *syntax.Regexp) int {
 	return 1 // a class, an assertion, nothing
 }
 
-// matcher matches the texts of a form with the patterns of its fields.
+// matcher matches the texts of a form with the patterns of its fields. newMatcher makes one: the zero
+// matcher has no budget and matches nothing.
 type matcher struct {
 	patterns patternBudget
 	programs map[string]program // by pattern, each compiled once
@@ -158,7 +167,7 @@ type program struct {
 // check looks for the pattern anywhere in s, as JSON Schema does, and returns the problem of s,
 // "" for none. Past the budget it neither compiles nor matches: ProblemTooMuch says nothing of s.
 func (m *matcher) check(pattern, s string) string {
-	if m.visits < 0 {
+	if m.visits <= 0 {
 		return ProblemTooMuch
 	}
 	p, met := m.programs[pattern]

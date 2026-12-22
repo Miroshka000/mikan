@@ -13,7 +13,7 @@ import (
 // in the author's order, but for the words and the patterns. Each title and description is
 // CleanText's. A pattern is left out: it is the syntax of RE2, which a browser's RegExp reads
 // otherwise, refuses or, for a pattern that is quick here, backtracks over for minutes. The
-// server alone matches it (manifest.Settings.ValidateValues). nil stands for an addon without a
+// server alone matches it (manifest.Settings.Check). nil stands for an addon without a
 // form.
 func FormOf(s *manifest.Settings) (json.RawMessage, error) {
 	if s == nil {

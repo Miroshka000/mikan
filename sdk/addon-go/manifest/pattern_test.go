@@ -98,6 +98,25 @@ func TestWideClassesAreKeptOnce(t *testing.T) {
 	}
 }
 
+// Each thread of regexp keeps the place of every group of its pattern, so what matching allocates is
+// the program times the groups: a pattern has a few of them, and all of those cost little.
+func TestGroupsOfAPatternAreBounded(t *testing.T) {
+	withGroups := func(n int) string {
+		return oneField(`"type": "string", "pattern": "^` + strings.Repeat("()", n) + `(?:.?.?.?.?.?.?){1000}$", "default": "` + strings.Repeat("a", 240) + `"`)
+	}
+	body := localWith(t, withGroups(maxGroups))
+	if used := allocated(func() {
+		if _, err := Parse(body); err != nil {
+			t.Error(err)
+		}
+	}); used > maxCost {
+		t.Errorf("%d groups: read for %d MiB", maxGroups, used)
+	}
+	if e := refusal(t, localWith(t, withGroups(maxGroups+1))); e.Pointer != "/settings/properties/x/pattern" || !strings.Contains(e.Reason, "groups") {
+		t.Errorf("%d groups: %+v", maxGroups+1, e)
+	}
+}
+
 // Reading a pattern may take longer than its program tells: a class of Unicode is thousands of
 // characters in a few, and (?i) goes over each character of a range.
 func TestReadingOfPatternsIsBounded(t *testing.T) {
@@ -160,4 +179,17 @@ func TestLongValuesAgainstPatterns(t *testing.T) {
 	const host = `"mail-relay-01.eu-west.example.com"`
 	checkProblems(t, hosts, `{"x": `+listOf(400, host)+`}`)
 	checkProblems(t, hosts, `{"x": `+listOf(20000, host)+`}`, " too_much")
+
+	// The callers match a form several times over, so one text a form asks for stays far from what
+	// takes seconds.
+	heavy := form(t, oneField(`"type": "string", "minLength": 1000, "pattern": "^(?:.?.?.?.?.?.?){1000}$"`))
+	checkProblems(t, heavy, `{"x": "`+strings.Repeat("a", 1000)+`"}`)
+	checkProblems(t, heavy, `{"x": "`+strings.Repeat("a", 4800)+`"}`, " too_much")
+}
+
+// A matcher nobody gave a budget has none: it says so instead of matching.
+func TestMatcherWithoutABudget(t *testing.T) {
+	if code := new(matcher).check("^a$", "a"); code != ProblemTooMuch {
+		t.Errorf("%q, want %s", code, ProblemTooMuch)
+	}
 }

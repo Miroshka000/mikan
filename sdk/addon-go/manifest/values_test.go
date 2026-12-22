@@ -237,7 +237,7 @@ func TestFitting(t *testing.T) {
 
 	const wide = `"type": "string", "pattern": "^(?:[a-z]{1,50}|[0-9]{1,50}|x[A-Z]{2,50})+$", "title": {"en": "W"}`
 	heavy := form(t, `{"type": "object", "properties": {"a": {`+wide+`}, "b": {`+wide+`}, "plain": {"type": "string", "title": {"en": "P"}}}}`)
-	long := strings.Repeat("abc", 10_000)
+	long := strings.Repeat("abc", 40_000)
 	if got := heavy.Fitting(map[string]any{"a": long, "b": "abc", "plain": "p"}); !reflect.DeepEqual(got, map[string]any{"plain": "p"}) {
 		t.Errorf("past the budget of the patterns: %d fields kept", len(got))
 	}

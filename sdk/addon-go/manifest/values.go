@@ -68,26 +68,42 @@ type ObjectRef struct {
 	ID      any    // the value as it came
 }
 
-// ValidateValues checks the values of a form and returns its problems, none for values the
-// form takes, at most as many as an answer to configure may have. The values are as
-// encoding/json reads an object, its numbers float64 or json.Number.
+// Checked is what a form makes of values.
+type Checked struct {
+	// Problems are none for values the form takes, and at most as many as an answer to configure
+	// may have.
+	Problems []Problem
+	// Hosts are those the values open. Values with a problem are not the form's: of them these are
+	// only the hosts without one of their own.
+	Hosts []OpenedHost
+	// Refs are the objects of the panel the values name.
+	Refs []ObjectRef
+}
+
+// Check goes over the values of a form once. The values are as encoding/json reads an object, its
+// numbers float64 or json.Number. A nil s is of an addon without a form, which has no field for any
+// value.
 //
 // It knows nothing of the panel: whether the object of an ObjectRef is there, and whether an
 // OpenedHost may be opened, is the caller's to check.
-func (s *Settings) ValidateValues(values map[string]any) []Problem {
-	return s.checkForValues(values).problems
+func (s *Settings) Check(values map[string]any) Checked {
+	c := newFormCheck(valuesMatchBudget)
+	if s == nil {
+		s = new(Settings)
+	}
+	c.object("", s.Properties, s.Required, values)
+	return Checked{Problems: c.problems, Hosts: c.hosts, Refs: c.refs}
 }
 
-// OpenedHosts are the hosts the values open, by the reading ValidateValues checks them by.
-// Values with a problem are not the form's: of them it gives only hosts without one of their own.
-func (s *Settings) OpenedHosts(values map[string]any) []OpenedHost {
-	return s.checkForValues(values).hosts
-}
+// ValidateValues are the Problems of Check. This and the two below match the whole form each time:
+// who needs more than one of them calls Check.
+func (s *Settings) ValidateValues(values map[string]any) []Problem { return s.Check(values).Problems }
 
-// ObjectRefs are the objects of the panel the values name.
-func (s *Settings) ObjectRefs(values map[string]any) []ObjectRef {
-	return s.checkForValues(values).refs
-}
+// OpenedHosts are the Hosts of Check.
+func (s *Settings) OpenedHosts(values map[string]any) []OpenedHost { return s.Check(values).Hosts }
+
+// ObjectRefs are the Refs of Check.
+func (s *Settings) ObjectRefs(values map[string]any) []ObjectRef { return s.Check(values).Refs }
 
 // Fitting are the values the form takes, field by field: of values saved under the form of another
 // version, those of a field that is gone, of another type or out of its new bounds are left out, and
@@ -109,16 +125,6 @@ func (s *Settings) Fitting(values map[string]any) map[string]any {
 		}
 	}
 	return kept
-}
-
-// checkForValues takes a nil s for an addon without a form, which has no field for any value.
-func (s *Settings) checkForValues(values map[string]any) *formCheck {
-	c := newFormCheck(valuesMatchBudget)
-	if s == nil {
-		s = new(Settings)
-	}
-	c.object("", s.Properties, s.Required, values)
-	return c
 }
 
 // formCheck goes over the values of a form once and collects what its callers ask of them.

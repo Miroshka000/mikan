@@ -94,7 +94,7 @@ func TestPatternCostBoundsTheProgram(t *testing.T) {
 		`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`,
 		`(abc){1000}`, `\Qa.b`, `^a|^b`, `x{0,1000}`, `(a{10}b{10}){100}`, `(?:a*)*`, `(a|)+`, `[^\x00-\x{10FFFF}]`, `(?s).{500}`, `a{0}`, `(a|b){0,3}c{2}`,
 	} {
-		cost, err := patternCost(text)
+		cost, _, err := patternCost(text)
 		if err != nil {
 			t.Errorf("%s: %v", text, err)
 			continue
