@@ -21,6 +21,7 @@ type AddonBudgetUse struct {
 	Budget      string
 	WindowStart int64
 	Used        int64
+	NotifiedAt  sql.NullInt64
 }
 
 type AddonCommunity struct {

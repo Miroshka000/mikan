@@ -3,7 +3,9 @@ package egresslog
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -77,6 +79,34 @@ func TestReserveStopsAtTheLimitOfBoth(t *testing.T) {
 		if _, fits, err := w.log.Reserve(context.Background(), Claim{IID: "crm", Limit: 100, Bytes: bytes}); err == nil || fits {
 			t.Errorf("%d bytes: %v %v", bytes, fits, err)
 		}
+	}
+}
+
+// Whoever tells the admin hears of a request that did not fit in the day's budget and of a connection
+// the proxy refused for it today: not of one that went through, was refused for another reason or
+// belongs to a day that is over.
+func TestOnExhausted(t *testing.T) {
+	w := newWorld(t, "crm", "shop")
+	var told []string
+	w.log.OnExhausted(func(_ context.Context, x Exhaustion) {
+		told = append(told, fmt.Sprint(x.IIDs, " ", x.Day.Format(time.DateOnly)))
+	})
+	w.reserve("crm", 100, 60)
+	w.reserve("crm", 100, 60)
+	for _, r := range []egress.Row{
+		{IID: "shop", Host: "a.acme.dev", Port: 443, Result: egress.CodeBudget, Conns: 1}, {IID: "shop", Host: "b.acme.dev", Port: 443, Result: egress.CodeBudget, Conns: 1},
+		{IID: "crm", Host: "a.acme.dev", Port: 443, Result: egress.CodeHost, Conns: 1},
+	} {
+		w.proxy.Add(r, w.now)
+	}
+	w.flush()
+	w.ingest()
+	w.proxy.Add(egress.Row{IID: "crm", Host: "a.acme.dev", Port: 443, Result: egress.CodeBudget, Conns: 1}, w.now)
+	w.flush()
+	w.now = w.now.Add(24 * time.Hour)
+	w.ingest()
+	if want := []string{"[crm] 2026-12-22", "[shop] 2026-12-22"}; !slices.Equal(told, want) {
+		t.Errorf("told of %q, want %q", told, want)
 	}
 }
 

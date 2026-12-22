@@ -9,5 +9,6 @@ func (w *wiring) addonEgressLog() {
 		return
 	}
 	journal := egresslog.NewStore(w.st, w.o.Now)
+	journal.OnExhausted(w.p.addonEgressExhausted)
 	w.p.addonV3Workers = append(w.p.addonV3Workers, egresslog.NewIngester(journal, w.o.EgressSpool, w.o.Log).Run)
 }

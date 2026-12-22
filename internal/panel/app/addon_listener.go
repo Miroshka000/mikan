@@ -112,7 +112,7 @@ func (w *wiring) addonsV3() {
 	}, now)
 	w.deps.AddonGate = &api.AddonGate{
 		Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
-		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Exhausted: w.p.addonCallExhausted, Tx: st.Tx,
 	}
 	w.addonEgressLog()
 	if w.o.DataDir != "" {

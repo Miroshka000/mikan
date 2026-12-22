@@ -17,6 +17,9 @@ type AddonGate struct {
 	Objects     v3auth.ObjectResolver
 	Idempotency v3auth.IdempotencyStore
 	Budgets     v3auth.BudgetStore
+	// Exhausted is told of a call answered 429 budget_exhausted, of each one: it tells the admin once
+	// a window (§4.6). nil: nobody is told.
+	Exhausted func(ctx context.Context, s v3auth.BudgetSpend)
 	// Tx is the panel's store.Tx: the short transactions of the idempotency key and the
 	// budget before the action and of the kept answer after it.
 	Tx func(ctx context.Context, fn func(q *db.Queries) error) error

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"mikan/internal/egress"
@@ -134,5 +135,21 @@ func (in *Ingester) take(ctx context.Context, name string, b egress.Batch, t *ta
 	if fresh {
 		t.add(taken{bad: b.Bad, unknown: unknown, lost: b.Lost})
 	}
+	// A file taken in before is told of as well: the panel may have stopped between the two.
+	today := egress.Day(in.store.now())
+	in.store.tellExhausted(ctx, today, refusedByBudget(b, today)...)
 	return nil
+}
+
+// refusedByBudget are the installations the proxy cut off on the day that begins at today, as their
+// budget was used up. A day that is over has a whole budget after it: nothing is left to tell.
+func refusedByBudget(b egress.Batch, today int64) []string {
+	var iids []string
+	for _, r := range b.Rows {
+		if r.Result == egress.CodeBudget && egress.Day(time.Unix(r.Hour, 0)) == today {
+			iids = append(iids, r.IID)
+		}
+	}
+	slices.Sort(iids)
+	return slices.Compact(iids)
 }
