@@ -4508,6 +4508,7 @@
     "tgNoSubTitle": "No subscription connected",
     "tgNoSubText": "Open your subscription link in a browser and tap “Open in Telegram”, or send the link to the bot.",
     "tgFailed": "Could not sign in with Telegram. Close the page and open it again.",
+    "tgOpenFromBot": "Could not sign in with Telegram. Close the page and open the app from the bot.",
     "tgBrowser": "A browser opens, then the app",
     "shop": "Renew",
     "shopNew": "Buy a subscription",
