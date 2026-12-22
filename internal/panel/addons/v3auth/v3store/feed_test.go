@@ -361,15 +361,18 @@ func TestFeedPrunedUnderALook(t *testing.T) {
 	}
 }
 
+// tenThousand is the part of the feed one look goes through (Р39), whatever lookWindow says.
+const tenThousand = 10_000
+
 // An installation behind ten thousand events of others gets its own by its second look, and no
 // statement of a look goes through more of the feed than its part.
 func TestFeedGoesPastOthersEventsInParts(t *testing.T) {
 	w := newFeedWorld(t)
 	exec(t, w.st, `INSERT INTO addon_contacts (iid, tg_id, first_at, last_at) VALUES ('subs', 100, 1, 2)`)
 	w.start()
-	w.foreign(lookWindow)
+	w.foreign(tenThousand)
 	own := w.emit(paid, 0, 100)
-	w.foreign(2 * lookWindow)
+	w.foreign(2 * tenThousand)
 	exec(t, w.st, `ANALYZE addon_events`)
 	filter := v3auth.EventFilter{Contacts: []string{paid}, ContactsSince: time.Unix(1, 0)}
 

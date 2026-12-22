@@ -378,6 +378,49 @@ func TestFollowEventsGathersTheNews(t *testing.T) {
 	})
 }
 
+// clockWatch is a clock that tells the test when it is read.
+type clockWatch struct {
+	*fakeClock
+	onNow func()
+}
+
+func (c *clockWatch) Now() time.Time {
+	if c.onNow != nil {
+		c.onNow()
+	}
+	return c.fakeClock.Now()
+}
+
+// An event that comes while the polls are being woken for the ones before it wakes them once more.
+func TestFollowEventsHearsOfAnEventDuringTheWake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		clock, g := &clockWatch{fakeClock: newFakeClock()}, subscriber()
+		d := New(clock, &fakeGrantees{g: g}, map[string]LaneSource{laneEvents: newLane(&fakeFeed{}, clock)})
+		t.Cleanup(d.Close)
+		// An installation whose poll just ended is still remembered: each wake reads the clock for it.
+		if _, err := d.Poll(t.Context(), PollRequest{Grantee: g, ReadAt: clock.Now(), Credential: testCredential, Lanes: []string{laneEvents}, Max: 1}); err != nil {
+			t.Fatal(err)
+		}
+		hub, wakes := events.NewHub(), 0
+		clock.onNow = func() {
+			if wakes++; wakes == 1 {
+				hub.Kick()
+			}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { FollowEvents(ctx, d, hub); close(done) }()
+		synctest.Wait()
+		hub.Kick()
+		time.Sleep(3 * newsGap)
+		cancel()
+		<-done
+		if wakes != 2 {
+			t.Errorf("%d wakes for two events, the second during the first wake", wakes)
+		}
+	})
+}
+
 // A panel with no hub, or one that stops while the news gather, leaves the follower to end.
 func TestFollowEventsEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

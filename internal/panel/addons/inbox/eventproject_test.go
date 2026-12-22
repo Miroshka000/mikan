@@ -85,7 +85,7 @@ func TestEnvelope(t *testing.T) {
 		pii   string // what pii adds to the subject and the data
 	}{
 		{"payment.paid", feedEvent(t, events.PaymentPaid, events.Payment{PaymentID: 7, Kind: "new", Provider: "addon:yookassa", Amount: 19900, Currency: "RUB",
-			TariffID: 2, TariffName: "Month", TermDays: 30, Created: true}),
+			TariffID: 2, TariffName: "Month", TermDays: 30, Created: true, Disabled: true}), // disabled is no field of a payment that went through
 			`{"id": 81234, "type": "payment.paid", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "` + testAccount + `"},
 			  "data": {"payment": 7, "kind": "new", "amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "method": "yookassa", "tariff": 2, "term_days": 30, "created": true}}`,
 			`{"subject": {"tg_id": 5550123}}`},

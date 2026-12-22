@@ -180,7 +180,7 @@ func TestOthersEventsDoNotHoldAnAddonsOwn(t *testing.T) {
 	crowd := func() {
 		t.Helper()
 		exec(t, w.st, `INSERT INTO addon_events (type, user_id, tg_id, data, created_at) SELECT 'payment.paid', 8, 777, '{}', $1 FROM generate_series(1, $2::INT)`,
-			w.clock().Unix(), lookWindow)
+			w.clock().Unix(), tenThousand)
 		w.pay(7, 555)
 	}
 	crowd()
