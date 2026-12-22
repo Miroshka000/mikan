@@ -232,6 +232,17 @@ func TestUpdateKeepsListsLessWhatIsGone(t *testing.T) {
 	if got := g.Allowlists["users:create"]["tariffs"]; !slices.Equal(got, []int64{1}) || !slices.Equal(texts(w.Diff.Narrowed), []string{"Subscriptions: create. Tariff 5"}) {
 		t.Errorf("tariffs %v, narrowed %q", got, texts(w.Diff.Narrowed))
 	}
+
+	d = asking(t, `"scope": "catalog:write", "limits": {"changes_per_day": 10}`)
+	was := installed(t, v3auth.SourceRegistry, d, `{"scopes": {"catalog:write": {"ranges": {"price_per_30d_bounds": {"RUB": {"min": 1, "max": 2}}}}}}`)
+	was.Grant.Ranges["catalog:write"]["price_per_30d_bounds"]["USD"] = v3auth.PriceBounds{Min: 3, Max: 4}
+	in = update(t, v3auth.SourceRegistry, was, d)
+	w = build(t, in)
+	g, _ = approve(t, in)
+	if got := g.Ranges["catalog:write"]["price_per_30d_bounds"]; len(got) != 1 || got["RUB"] != (v3auth.PriceBounds{Min: 1, Max: 2}) ||
+		!slices.Equal(texts(w.Diff.Narrowed), []string{"Catalog: write. Price per 30 days: USD 3–4"}) {
+		t.Errorf("prices %v, narrowed %q", got, texts(w.Diff.Narrowed))
+	}
 }
 
 // What waited for its phase is new once the panel opens it, though both manifests ask it (§3.4).

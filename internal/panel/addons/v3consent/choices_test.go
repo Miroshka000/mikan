@@ -305,6 +305,19 @@ func TestDeniedScopeGoesWithAllOfIt(t *testing.T) {
 	}
 }
 
+// A scope denied shows as the admin would give it, by his choice, and asks for nothing: it waits
+// for no list while it is not given.
+func TestDeniedScopeShowsTheChoice(t *testing.T) {
+	in := lookAt(t, v3auth.SourceRegistry, asking(t, `"scope": "users:moderate", "optional": true`, `"scope": "users:create", "optional": true`))
+	w := build(t, choosing(t, in, `{"denied": ["users:moderate", "users:create"], "scopes": {"users:moderate": {"limits": {"actions_per_day": 7}}}}`))
+	if s := scopeOf(t, w, "users:moderate"); s.Limits[0].Value != 7 || !strings.Contains(s.Text, "up to 7 actions") {
+		t.Errorf("limits %+v, text %q", s.Limits, s.Text)
+	}
+	if s := scopeOf(t, w, "users:create"); len(s.Needs) != 0 || s.Note != "" || len(s.Lists) != 1 {
+		t.Errorf("needs %q, note %q, lists %+v", s.Needs, s.Note, s.Lists)
+	}
+}
+
 // The holder of the bot is one by its scope: without it the contribution does nothing.
 func TestDeniedHolderIsNoContribution(t *testing.T) {
 	in := lookAt(t, v3auth.SourceRegistry, asking(t, `"scope": "bot:holder", "optional": true`).with(t, `"contributes": {"bot": {"holder": true}}`))

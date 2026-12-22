@@ -128,25 +128,35 @@ func (s *scopeOffer) choose(field string, c ScopeChoice) error {
 		}
 		s.given.Fields = fieldsOf(classes)
 	}
+	strange := slices.Concat(strangers(c.Limits, s.asked.Limits), strangers(c.Lists, s.asked.Lists), strangers(c.Ranges, s.asked.Ranges))
+	if len(strange) > 0 {
+		return refuseChoice(field, CodeNotOffered, "the scope has no such budget: %q", strange[0])
+	}
 	for name, n := range c.Limits {
 		s.given.Limits = put(s.given.Limits, name, n)
 	}
 	for name, ids := range c.Lists {
-		if _, ok := s.asked.Lists[name]; !ok {
-			return refuseChoice(field, CodeNotOffered, "no list %q", name)
-		}
 		s.given.Lists = put(s.given.Lists, name, listOf(ids))
 	}
 	for name, bounds := range c.Ranges {
-		if _, ok := s.asked.Ranges[name]; !ok {
-			return refuseChoice(field, CodeNotOffered, "no range %q", name)
-		}
 		s.given.Ranges = put(s.given.Ranges, name, rangesOf(bounds))
 	}
 	if err := s.narrows(); err != nil {
 		return refuseChoice(field, CodeNotOffered, "%v", err)
 	}
 	return nil
+}
+
+// strangers are the budgets a choice names that the scope is not asked by, sorted.
+func strangers[C, A any](chosen map[string]C, asked map[string]A) []string {
+	var out []string
+	for name := range chosen {
+		if _, ok := asked[name]; !ok {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // narrows is nil when what is given is no more than what is asked. A segment without conditions,
