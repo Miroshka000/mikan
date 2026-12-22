@@ -16,14 +16,31 @@ import (
 	"mikan/internal/panel/store/storetest"
 )
 
-func openCompanionStore(t *testing.T) *store.Store {
-	t.Helper()
-	st, err := storetest.Open(context.Background(), t.TempDir())
+func TestCompanion(t *testing.T) {
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return st
+	for _, tt := range []struct {
+		name string
+		test func(t *testing.T, st *store.Store)
+	}{
+		{"commits with the action", companionCommitsWithTheAction},
+		{"waits for the action to succeed", companionWaitsForTheActionToSucceed},
+		{"leaves after the first commit", companionLeavesAfterTheFirstCommit},
+		{"is left to the action", companionIsLeftToTheAction},
+		{"stays with the outer transaction", companionStaysWithTheOuterTransaction},
+		{"is not told of a failed commit", companionIsNotToldOfAFailedCommit},
+		{"starts over on a conflict", companionStartsOverOnAConflict},
+		{"has the action run again on its own conflict", companionConflictRunsTheActionAgain},
+	} {
+		if _, err := st.DB.ExecContext(ctx, "DELETE FROM settings"); err != nil {
+			t.Fatal(err)
+		}
+		t.Run(tt.name, func(t *testing.T) { tt.test(t, st) })
+	}
 }
 
 // told fails unless c began and was told of a commit so many times.
@@ -50,8 +67,7 @@ func kept(t *testing.T, st *store.Store, key string) string {
 
 // The companion writes in the transaction of the action, Tx and TxRC alike: both are kept, and
 // when the companion refuses, neither is and the call gets its error as it is.
-func TestCompanionCommitsWithTheAction(t *testing.T) {
-	st := openCompanionStore(t)
+func companionCommitsWithTheAction(t *testing.T, st *store.Store) {
 	refused := errors.New("refused")
 	for name, tx := range map[string]func(context.Context, func(*db.Queries) error) error{"Tx": st.Tx, "TxRC": st.TxRC} {
 		t.Run(name, func(t *testing.T) {
@@ -84,8 +100,7 @@ func TestCompanionCommitsWithTheAction(t *testing.T) {
 
 // An action that fails never gets to the companion's Commit, and its next try in the same call
 // (after the slots are topped up, on a row changed meanwhile) takes the companion along.
-func TestCompanionWaitsForTheActionToSucceed(t *testing.T) {
-	st := openCompanionStore(t)
+func companionWaitsForTheActionToSucceed(t *testing.T, st *store.Store) {
 	failed := errors.New("failed")
 	commits := 0
 	c := &storetest.Companion{OnCommit: func(context.Context, *db.Queries) error { commits++; return nil }}
@@ -117,8 +132,7 @@ func TestCompanionWaitsForTheActionToSucceed(t *testing.T) {
 
 // Only the first transaction of a call to commit is its action: what the call writes after it
 // (a refund, a message told as sent) goes without the companion.
-func TestCompanionLeavesAfterTheFirstCommit(t *testing.T) {
-	st := openCompanionStore(t)
+func companionLeavesAfterTheFirstCommit(t *testing.T, st *store.Store) {
 	c := &storetest.Companion{}
 	ctx := store.WithCompanion(context.Background(), c)
 	if err := st.Tx(ctx, func(q *db.Queries) error { return put(ctx, q, "action", "v") }); err != nil {
@@ -133,8 +147,7 @@ func TestCompanionLeavesAfterTheFirstCommit(t *testing.T) {
 
 // A transaction that is not the action goes on WithoutCompanion, and leaves the companion to
 // the action after it.
-func TestWithoutCompanionLeavesItToTheAction(t *testing.T) {
-	st := openCompanionStore(t)
+func companionIsLeftToTheAction(t *testing.T, st *store.Store) {
 	c := &storetest.Companion{}
 	ctx := store.WithCompanion(context.Background(), c)
 	if err := st.TxRC(store.WithoutCompanion(ctx), func(q *db.Queries) error { return put(ctx, q, "slots", "v") }); err != nil {
@@ -149,8 +162,7 @@ func TestWithoutCompanionLeavesItToTheAction(t *testing.T) {
 
 // One transaction at a time has the companion: one opened inside another's callback commits
 // first and must not pass for the action.
-func TestCompanionStaysWithTheOuterTransaction(t *testing.T) {
-	st := openCompanionStore(t)
+func companionStaysWithTheOuterTransaction(t *testing.T, st *store.Store) {
 	c := &storetest.Companion{OnCommit: func(context.Context, *db.Queries) error {
 		if kept(t, st, "inner") == "" {
 			t.Error("the companion went with the inner transaction")
@@ -172,8 +184,7 @@ func TestCompanionStaysWithTheOuterTransaction(t *testing.T) {
 }
 
 // A transaction that fails at COMMIT itself was no action: the companion is not told of one.
-func TestCompanionIsNotToldOfAFailedCommit(t *testing.T) {
-	st := openCompanionStore(t)
+func companionIsNotToldOfAFailedCommit(t *testing.T, st *store.Store) {
 	call, leave := context.WithCancel(context.Background())
 	defer leave()
 	// The client leaves between the companion's writing and COMMIT.
@@ -194,8 +205,7 @@ func TestCompanionIsNotToldOfAFailedCommit(t *testing.T) {
 // Two calls that each read what the other writes: PostgreSQL lets one commit and fails the
 // other at its COMMIT, after its companion wrote. The action runs again, and what it spends is
 // counted once.
-func TestConflictIsReckonedOnce(t *testing.T) {
-	st := openCompanionStore(t)
+func companionStartsOverOnAConflict(t *testing.T, st *store.Store) {
 	for _, k := range []string{"a", "b"} {
 		if err := put(context.Background(), st.Q, k, "0"); err != nil {
 			t.Fatal(err)
@@ -250,8 +260,7 @@ func TestConflictIsReckonedOnce(t *testing.T) {
 
 // A conflict of the companion's own statements runs the action again, as one of the action's
 // does.
-func TestCompanionConflictRetriesTheAction(t *testing.T) {
-	st := openCompanionStore(t)
+func companionConflictRunsTheActionAgain(t *testing.T, st *store.Store) {
 	runs := 0
 	c := &storetest.Companion{}
 	c.OnCommit = func(context.Context, *db.Queries) error {

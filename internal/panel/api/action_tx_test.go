@@ -30,7 +30,7 @@ type actionCall struct {
 	Case   string            `json:"case"` // tells the calls of one operation apart
 	Path   map[string]string `json:"path"`
 	Body   any               `json:"body"`
-	Status int               `json:"status"`
+	Status int               `json:"status"` // 4xx: a call refused by what the panel holds
 	// Transactions is how many the call commits when it is not one, and Why says why.
 	Transactions *int   `json:"transactions"`
 	Why          string `json:"why"`
@@ -38,8 +38,13 @@ type actionCall struct {
 
 func (c actionCall) name() string { return strings.TrimSuffix(c.Op+"/"+c.Case, "/") }
 
+func (c actionCall) refused() bool { return c.Status >= http.StatusBadRequest }
+
 func (c actionCall) transactions() int {
-	if c.Transactions == nil {
+	switch {
+	case c.refused():
+		return 0
+	case c.Transactions == nil:
 		return 1
 	}
 	return *c.Transactions
@@ -76,10 +81,14 @@ func TestActionCallsCoverTheContract(t *testing.T) {
 		if seen[c.name()] {
 			t.Errorf("%s: twice in the table", c.name())
 		}
-		seen[c.name()], inTable[c.Op] = true, true
+		seen[c.name()] = true
 		if (c.Transactions == nil) != (c.Why == "") {
 			t.Errorf("%s: transactions and why go together", c.name())
 		}
+		if c.refused() {
+			continue
+		}
+		inTable[c.Op] = true
 		if c.transactions() == 0 {
 			without[c.Op] = true
 		}
@@ -128,8 +137,11 @@ func TestActionIsOneTransaction(t *testing.T) {
 	for _, c := range calls {
 		t.Run(c.name(), func(t *testing.T) {
 			a := w.prepare(t, c)
+			for _, path := range a.missing {
+				a.isRefused(t, path)
+			}
 			if c.transactions() > 0 {
-				a.refused(t)
+				a.isTakenBack(t)
 			}
 			a.happens(t)
 		})
@@ -155,22 +167,29 @@ type preparedCall struct {
 	c            actionCall
 	method, path string
 	body         any
+	missing      []string // the path with each of its parameters in turn naming nothing there is
 }
 
 func (w *actionWorld) prepare(t *testing.T, c actionCall) preparedCall {
 	t.Helper()
 	f := &actionFixtures{w: w, t: t, made: map[string]any{}}
 	mark := mustMark(t, c.Op)
-	return preparedCall{w: w, c: c, method: mark.Method, path: f.path(mark.Path, c.Path), body: f.fill(c.Body)}
+	a := preparedCall{w: w, c: c, method: mark.Method, path: f.path(mark.Path, c.Path), body: f.fill(c.Body)}
+	for param := range c.Path {
+		others := maps.Clone(c.Path)
+		others[param] = "999999999"
+		a.missing = append(a.missing, f.path(mark.Path, others))
+	}
+	return a
 }
 
-// run makes the call with companion: what it answered, the transactions it committed and what
-// it wrote outside any.
-func (a preparedCall) run(t *testing.T, companion store.Companion) (status int, answer string, committed [][]storetest.Statement, writes []string) {
+// run makes the call on path with companion: what it answered, the transactions it committed
+// and what it wrote outside any.
+func (a preparedCall) run(t *testing.T, path string, companion store.Companion) (status int, answer string, committed [][]storetest.Statement, writes []string) {
 	t.Helper()
 	a.w.clock.Add(int64(speedTestCooldown / time.Second)) // the speed test of a node waits that long after another
 	a.w.trace.Take()
-	got := a.w.send(store.WithCompanion(context.Background(), companion), t, a.method, a.path, a.body)
+	got := a.w.send(store.WithCompanion(context.Background(), companion), t, a.method, path, a.body)
 	committed, outside := a.w.trace.Take()
 	for _, s := range outside {
 		if s.Writes {
@@ -180,11 +199,25 @@ func (a preparedCall) run(t *testing.T, companion store.Companion) (status int, 
 	return got.Code, got.Body.String(), committed, writes
 }
 
-// refused: a companion that refuses leaves nothing of the change, so that the very same call
-// may be made again, and the operation does not pass the refusal for a success.
-func (a preparedCall) refused(t *testing.T) {
+// isRefused: a call the operation refuses commits nothing, not even a transaction that changed
+// nothing: the companion would keep the call as one that happened. An operation may take what
+// is not there for nothing to do and succeed.
+func (a preparedCall) isRefused(t *testing.T, path string) {
 	t.Helper()
-	status, answer, committed, writes := a.run(t, &storetest.Companion{OnCommit: func(context.Context, *db.Queries) error { return errors.New("refused") }})
+	status, answer, committed, writes := a.run(t, path, markingCompanion())
+	if status >= http.StatusInternalServerError {
+		t.Errorf("%s: answered %d %s", path, status, answer)
+	}
+	if status >= http.StatusBadRequest && (len(committed) != 0 || len(writes) != 0) {
+		t.Errorf("%s: refused with %d %s, committed %v and wrote %v", path, status, answer, committed, writes)
+	}
+}
+
+// isTakenBack: a companion that refuses leaves nothing of the change, so that the very same
+// call may be made again, and the operation does not pass the refusal for a success.
+func (a preparedCall) isTakenBack(t *testing.T) {
+	t.Helper()
+	status, answer, committed, writes := a.run(t, a.path, &storetest.Companion{OnCommit: func(context.Context, *db.Queries) error { return errors.New("refused") }})
 	if status != http.StatusInternalServerError {
 		t.Errorf("refused by the companion, answered %d %s", status, answer)
 	}
@@ -196,12 +229,12 @@ func (a preparedCall) refused(t *testing.T) {
 	}
 }
 
-// happens: the call succeeds with as many transactions as the table says, the first of them
-// with the companion.
+// happens: the call answers and commits as the table says, the first transaction with the
+// companion.
 func (a preparedCall) happens(t *testing.T) {
 	t.Helper()
 	companion := markingCompanion()
-	status, answer, committed, writes := a.run(t, companion)
+	status, answer, committed, writes := a.run(t, a.path, companion)
 	if status != a.c.Status {
 		t.Fatalf("answered %d %s, want %d", status, answer, a.c.Status)
 	}
@@ -224,7 +257,7 @@ func (a preparedCall) happens(t *testing.T) {
 func (a preparedCall) happensAfterSlots(t *testing.T) {
 	t.Helper()
 	companion := markingCompanion()
-	status, answer, committed, _ := a.run(t, companion)
+	status, answer, committed, _ := a.run(t, a.path, companion)
 	if status != a.c.Status {
 		t.Fatalf("answered %d %s, want %d", status, answer, a.c.Status)
 	}
