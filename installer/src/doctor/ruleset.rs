@@ -246,7 +246,7 @@ mod tests {
 	}
 
 	set private {
-		type ipv4_addr
+		typeof ip saddr
 		flags interval
 		elements = { 10.0.0.0/8, 172.16.0.0/12 }
 	}
