@@ -98,7 +98,10 @@ fn external<'h>(host: &'h HostState, iid: &str) -> Result<&'h StateInstall> {
         Some(RuntimeType::Container | RuntimeType::Wasm) => {
             bail!("{iid} runs in a container, which gets its credentials from mikan: only an external addon has an owner")
         }
-        None => bail!("{iid} is not installed, this server has refused it: {}", entry.last.as_ref().map_or("", |last| &last.error)),
+        None => {
+            let why = entry.last.as_ref().map_or("", |last| if last.error.is_empty() { &last.code } else { &last.error });
+            bail!("{iid} is not installed, this server has refused it: {why}")
+        }
     }
 }
 
