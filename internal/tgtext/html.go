@@ -208,7 +208,7 @@ func (p *htmlReader) close(tag htmlTag) error {
 		if tag.value != "" {
 			e, ok = linkTo(tag.value)
 		} else {
-			e, ok = linkToItself(p.text.String()[tag.start:])
+			e, ok = p.linkToItself(tag.start)
 		}
 		if !ok {
 			return nil
@@ -298,8 +298,11 @@ func (p *htmlReader) number(begin int) string {
 		base, isDigit = 16, hexDigit
 	}
 	digits := p.word(func(c byte) bool { return !isDigit(c) })
+	if digits == "" || p.i-begin > maxReference {
+		return ""
+	}
 	n, err := strconv.ParseUint(digits, base, 32)
-	if err != nil || n == 0 || n >= 0x10FFFF || p.i-begin > maxReference {
+	if err != nil || n == 0 || n >= 0x10FFFF {
 		return ""
 	}
 	if utf16.IsSurrogate(rune(n)) {

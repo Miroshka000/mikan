@@ -175,7 +175,7 @@ func (p *markdownV2Reader) end() error {
 				e, ok = linkTo(address)
 			}
 		} else {
-			e, ok = linkToItself(p.text.String()[mark.start:])
+			e, ok = p.linkToItself(mark.start)
 		}
 		if err != nil || !ok {
 			return err

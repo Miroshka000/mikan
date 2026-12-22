@@ -2,7 +2,6 @@ package tgtext
 
 import (
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -214,24 +213,5 @@ func TestHTMLReadsAsInABrowser(t *testing.T) {
 	// Every sample that is no refusal, but for the few that Telegram reads in its own way.
 	if compared < 65 {
 		t.Errorf("only %d samples were compared", compared)
-	}
-}
-
-// The text of a link is its address only as far as an address may go: links one in another
-// would have it read again and again.
-func TestLinkToItsLongText(t *testing.T) {
-	long := "a.example/" + strings.Repeat("a", maxOwnAddress-len("a.example/"))
-	for mode, markup := range map[Mode][2]string{HTML: {"<a>", "</a>"}, MarkdownV2: {"[", "]"}, Markdown: {"[", "]"}} {
-		text := long
-		if mode == MarkdownV2 {
-			text = strings.Replace(text, ".", `\.`, 1)
-		}
-		got, err := Parse(mode, markup[0]+text+markup[1])
-		if err != nil || !slices.Equal(shown(got.Entities), []string{"text_link 0 " + strconv.Itoa(maxOwnAddress) + " http://" + long}) {
-			t.Errorf("%s: %.60q (%v)", mode, shown(got.Entities), err)
-		}
-		if got, err = Parse(mode, markup[0]+text+"a"+markup[1]); mode != Markdown && (err != nil || got.Entities != nil) {
-			t.Errorf("%s, longer: %.60q (%v)", mode, shown(got.Entities), err)
-		}
 	}
 }

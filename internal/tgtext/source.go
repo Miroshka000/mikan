@@ -62,6 +62,7 @@ type output struct {
 	text     strings.Builder
 	length   int // of the text in UTF-16 units
 	entities []Entity
+	asked    int // how much of the text linkToItself has read, in bytes
 }
 
 func (o *output) write(s string) {
@@ -75,6 +76,18 @@ func (o *output) mark(e Entity, offset int) {
 		e.Offset, e.Length = offset, o.length-offset
 		o.entities = append(o.entities, e)
 	}
+}
+
+// linkToItself is the entity of a link that names no address: its text, from start on in bytes,
+// is one, or it is no link. Links one in another would have the innermost text read once for
+// each of them, so all such reading stops at eight times the text: no more than eight links
+// deep there is always enough.
+func (o *output) linkToItself(start int) (e Entity, ok bool) {
+	text := o.text.String()
+	if o.asked += len(text) - start; o.asked > 8*len(text) {
+		return Entity{}, false
+	}
+	return linkTo(text[start:])
 }
 
 // character is the size in bytes of the character s starts with.

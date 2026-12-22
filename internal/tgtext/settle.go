@@ -33,19 +33,48 @@ func (t Type) layer() layer {
 	return solidLayer
 }
 
-// styles are the types of styleLayer.
-var styles = []Type{Bold, Italic, Underline, Strikethrough, Spoiler}
-
 // outward orders the entities of one range from the outer to the inner, as TDLib does
 // (get_type_priority): so code around a whole link, or in it, is the one of them that stays.
+// The last place is for a type that is none of these.
 var outward = []Type{Blockquote, ExpandableBlockquote, Pre, Code, TextLink, TextMention, DateTime,
-	Bold, Italic, Underline, Strikethrough, Spoiler, CustomEmoji}
+	Bold, Italic, Underline, Strikethrough, Spoiler, CustomEmoji, ""}
 
-func byPlace(a, b Entity) int {
-	if c := cmp.Or(cmp.Compare(a.Offset, b.Offset), cmp.Compare(b.Length, a.Length)); c != 0 {
-		return c
+// span is an entity while it is being settled: where it lies, its type by the place in outward,
+// and where in the list it came from the rest of it is. A text may bring thousands, and these
+// are light to sort.
+type span struct {
+	start, end int // in UTF-16 units
+	kind       int
+	from       int
+}
+
+func spansOf(entities []Entity) []span {
+	out := make([]span, len(entities))
+	for i := range entities {
+		e := &entities[i]
+		kind := slices.Index(outward, e.Type)
+		if kind < 0 {
+			kind = len(outward) - 1
+		}
+		out[i] = span{start: e.Offset, end: e.Offset + e.Length, kind: kind, from: i}
 	}
-	return cmp.Compare(slices.Index(outward, a.Type), slices.Index(outward, b.Type))
+	return out
+}
+
+func entitiesAt(spans []span, entities []Entity) []Entity {
+	var out []Entity
+	for _, s := range spans {
+		e := entities[s.from]
+		e.Offset, e.Length = s.start, s.end-s.start
+		out = append(out, e)
+	}
+	return out
+}
+
+func (s span) layer() layer { return outward[s.kind].layer() }
+
+func byPlace(a, b span) int {
+	return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end), cmp.Compare(a.kind, b.kind), cmp.Compare(a.from, b.from))
 }
 
 // settle brings entities to the form Telegram gives them itself (TDLib, fix_entities), so that
@@ -56,21 +85,22 @@ func byPlace(a, b Entity) int {
 // common character holds the other. Past maxEntities styles go first, the last of them before
 // the others: they are looks alone.
 func settle(entities []Entity) []Entity {
-	slices.SortStableFunc(entities, byPlace)
-	var quotes, solid, styled []Entity
-	for _, e := range entities {
-		switch e.Type.layer() {
+	spans := spansOf(entities)
+	slices.SortFunc(spans, byPlace)
+	var quotes, solid, styled []span
+	for _, s := range spans {
+		switch s.layer() {
 		case quoteLayer:
-			quotes = addApart(quotes, e)
+			quotes = addApart(quotes, s)
 		case solidLayer:
-			solid = addApart(solid, e)
+			solid = addApart(solid, s)
 		case styleLayer:
-			styled = append(styled, e)
+			styled = append(styled, s)
 		}
 	}
-	solid = slices.DeleteFunc(solid, func(e Entity) bool { return crossesAny(e, quotes) })
+	solid = slices.DeleteFunc(solid, func(s span) bool { return crossesAny(s, quotes) })
 	kept := slices.Concat(quotes, solid)
-	slices.SortStableFunc(kept, byPlace)
+	slices.SortFunc(kept, byPlace)
 	kept = kept[:min(len(kept), maxEntities)]
 	runs := joined(styled, kept)
 	runs = runs[:min(len(runs), maxEntities-len(kept))]
@@ -79,30 +109,30 @@ func settle(entities []Entity) []Entity {
 		runs = runs[:len(runs)-1]
 		out = cut(kept, runs)
 	}
-	return out
+	return entitiesAt(out, entities)
 }
 
-// addApart adds e to entities in order unless it shares a character with the last of them.
-func addApart(entities []Entity, e Entity) []Entity {
-	if n := len(entities); n > 0 && e.Offset < entities[n-1].end() {
-		return entities
+// addApart adds s to spans in order unless it shares a character with the last of them.
+func addApart(spans []span, s span) []span {
+	if n := len(spans); n > 0 && s.start < spans[n-1].end {
+		return spans
 	}
-	return append(entities, e)
+	return append(spans, s)
 }
 
-// crossesAny: e stands partly in one of the quotes, given in order, or holds one.
-func crossesAny(e Entity, quotes []Entity) bool {
-	i := after(quotes, e.Offset)
-	if i == len(quotes) || quotes[i].Offset >= e.end() {
+// crossesAny: s stands partly in one of the quotes, which are in order and apart, or holds one.
+func crossesAny(s span, quotes []span) bool {
+	i := after(quotes, s.start)
+	if i == len(quotes) || quotes[i].start >= s.end {
 		return false
 	}
-	return quotes[i].Offset > e.Offset || quotes[i].end() < e.end()
+	return quotes[i].start > s.start || quotes[i].end < s.end
 }
 
-// after is the first of entities, which are in order and apart, that ends behind offset.
-func after(entities []Entity, offset int) int {
-	i, _ := slices.BinarySearchFunc(entities, offset, func(e Entity, offset int) int {
-		if e.end() > offset {
+// after is the first of spans, which are in order and apart, that ends behind offset.
+func after(spans []span, offset int) int {
+	i, _ := slices.BinarySearchFunc(spans, offset, func(s span, offset int) int {
+		if s.end > offset {
 			return 1
 		}
 		return -1
@@ -112,79 +142,78 @@ func after(entities []Entity, offset int) int {
 
 // joined are the styles, given in order, as the longest runs each of them covers outside of the
 // code among others, in order as well.
-func joined(styled, others []Entity) []Entity {
-	var out []Entity
-	code := slices.DeleteFunc(slices.Clone(others), func(e Entity) bool { return e.Type != Code && e.Type != Pre })
-	for _, style := range styles {
-		var run Entity
-		for _, e := range styled {
-			if e.Type != style {
-				continue
-			}
-			if run.Length > 0 && e.Offset <= run.end() {
-				run.Length = max(run.end(), e.end()) - run.Offset
-				continue
-			}
-			out = addOutside(out, run, code)
-			run = e
+func joined(styled, others []span) []span {
+	code := slices.DeleteFunc(slices.Clone(others), func(s span) bool {
+		return outward[s.kind] != Code && outward[s.kind] != Pre
+	})
+	open := make([]span, len(outward)) // the run of every style that is not over yet
+	var out []span
+	for _, s := range styled {
+		run := &open[s.kind]
+		if run.end > 0 && s.start <= run.end {
+			run.end = max(run.end, s.end)
+			continue
 		}
+		out = addOutside(out, *run, code)
+		*run = s
+	}
+	for _, run := range open {
 		out = addOutside(out, run, code)
 	}
-	slices.SortStableFunc(out, byPlace)
+	slices.SortFunc(out, byPlace)
 	return out
 }
 
-// addOutside adds to entities the parts of run outside of code, which is in order and apart.
-func addOutside(entities []Entity, run Entity, code []Entity) []Entity {
-	for i := after(code, run.Offset); run.Length > 0; i++ {
-		part := run
-		if i == len(code) || code[i].Offset >= run.end() {
-			return append(entities, part)
+// addOutside adds to spans the parts of run outside of code, which is in order and apart.
+func addOutside(spans []span, run span, code []span) []span {
+	for i := after(code, run.start); run.start < run.end; i++ {
+		if i == len(code) || code[i].start >= run.end {
+			return append(spans, run)
 		}
-		if part.Length = code[i].Offset - run.Offset; part.Length > 0 {
-			entities = append(entities, part)
+		if part := run; run.start < code[i].start {
+			part.end = code[i].start
+			spans = append(spans, part)
 		}
-		run.Offset, run.Length = code[i].end(), run.end()-code[i].end()
+		run.start = code[i].end
 	}
-	return entities
+	return spans
 }
 
 // cut cuts the runs of styles where one of them begins and where one of the others begins or
 // ends, and puts all in order.
-func cut(others, runs []Entity) []Entity {
+func cut(others, runs []span) []span {
 	var borders []int
-	for _, e := range others {
-		borders = append(borders, e.Offset, e.end())
+	for _, s := range others {
+		borders = append(borders, s.start, s.end)
 	}
-	for _, e := range runs {
-		borders = append(borders, e.Offset)
+	for _, s := range runs {
+		borders = append(borders, s.start)
 	}
 	slices.Sort(borders)
 	out := slices.Clone(others)
-	for _, e := range runs {
+	for _, s := range runs {
 		for _, border := range borders {
-			if e.Offset < border && border < e.end() {
-				head := e
-				head.Length = border - e.Offset
+			if head := s; s.start < border && border < s.end {
+				head.end = border
 				out = append(out, head)
-				e.Offset, e.Length = border, e.end()-border
+				s.start = border
 			}
 		}
-		out = append(out, e)
+		out = append(out, s)
 	}
-	slices.SortStableFunc(out, byPlace)
+	slices.SortFunc(out, byPlace)
 	return out
 }
 
 // uncut puts the pieces of every style together again.
 func uncut(entities []Entity) []Entity {
-	var others, styled []Entity
-	for _, e := range entities {
-		if e.Type.layer() == styleLayer {
-			styled = append(styled, e)
+	var others, styled []span
+	for _, s := range spansOf(entities) {
+		if s.layer() == styleLayer {
+			styled = append(styled, s)
 		} else {
-			others = append(others, e)
+			others = append(others, s)
 		}
 	}
-	return append(others, joined(styled, nil)...)
+	return entitiesAt(append(others, joined(styled, nil)...), entities)
 }

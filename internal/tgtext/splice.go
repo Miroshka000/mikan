@@ -50,10 +50,11 @@ func NewEdit(plain string, at []Replacement) *Edit {
 
 // inOrder are the replacements from the first to the last, those that overlap made one.
 func inOrder(at []Replacement) []Replacement {
+	byStart := func(a, b Replacement) int { return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End)) }
 	at = slices.Clone(at)
-	slices.SortStableFunc(at, func(a, b Replacement) int {
-		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End))
-	})
+	if !slices.IsSortedFunc(at, byStart) {
+		slices.SortStableFunc(at, byStart)
+	}
 	out := at[:0]
 	for _, r := range at {
 		if n := len(out); n > 0 && r.Start < out[n-1].End {
@@ -105,16 +106,17 @@ func (e *Edit) moved(n int) int {
 	return e.pieces[n-1].end - e.pieces[n-1].to
 }
 
-// move are the entities where their text went, less those with nothing of it left.
+// move puts the entities where their text went, in place, and drops those with nothing of it
+// left.
 func (e *Edit) move(entities []Entity) []Entity {
-	var out []Entity
+	left := entities[:0]
 	for _, x := range entities {
 		var ok bool
 		if x.Offset, x.Length, ok = e.Range(x.Offset, x.Length); ok {
-			out = append(out, x)
+			left = append(left, x)
 		}
 	}
-	return out
+	return left
 }
 
 // Splice is a text Parse or FromEntities gave with pieces of it replaced, its entities moved

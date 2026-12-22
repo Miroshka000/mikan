@@ -23,18 +23,6 @@ func linkTo(address string) (e Entity, ok bool) {
 	return Entity{Type: TextLink, URL: url}, ok
 }
 
-// maxOwnAddress is the longest text taken for an address itself. Without a limit links one in
-// another, each to its own text, would have the innermost text read once for every one of them.
-const maxOwnAddress = 2048
-
-// linkToItself is the entity of a link that names no address: its text is one, or it is no link.
-func linkToItself(text string) (e Entity, ok bool) {
-	if len(text) > maxOwnAddress {
-		return Entity{}, false
-	}
-	return linkTo(text)
-}
-
 // appLink reads a link into Telegram's app, tg://<host>?a=b&c=d or without the slashes: the
 // parameters of it.
 func appLink(address, host string) (params string, ok bool) {

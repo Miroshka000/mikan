@@ -1,6 +1,7 @@
 package tgtext
 
 import (
+	"cmp"
 	"maps"
 	"math"
 	"slices"
@@ -168,7 +169,9 @@ func spliced(t *testing.T, text Text, at []Replacement) {
 			wantOthers = append(wantOthers, *e)
 		}
 	}
-	slices.SortStableFunc(wantOthers, byPlace)
+	slices.SortStableFunc(wantOthers, func(a, b Entity) int {
+		return cmp.Or(cmp.Compare(a.Offset, b.Offset), cmp.Compare(b.Length, a.Length))
+	})
 	gotOthers := slices.DeleteFunc(slices.Clone(got.Entities), func(e Entity) bool { return isStyle(e.Type) })
 	if got.Plain != plain || !slices.Equal(gotOthers, wantOthers) {
 		t.Fatalf("%q with %q, %+v\nis %q with %q,\nwant %q with %q", text.Plain, shown(text.Entities), at, got.Plain, shown(gotOthers), plain, shown(wantOthers))
