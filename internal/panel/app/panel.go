@@ -95,6 +95,9 @@ type Panel struct {
 	// addonReader reads what the host of addons v3 says through its files and fills AddonHost; it has
 	// read nothing where addons v3 are off, so it tells of no feature of the host.
 	addonReader *v3host.Reader
+	// addonV3Host asks that host to act: to run what the grants approve and to stop an installation at
+	// once; nil where addons v3 are off, or without a data directory.
+	addonV3Host *v3host.Host
 	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
 	AddonSecrets *v3secrets.Service
 	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.

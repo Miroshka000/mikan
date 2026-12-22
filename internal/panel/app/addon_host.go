@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"mikan/internal/pace"
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
 )
 
@@ -19,20 +21,33 @@ const (
 	addonEpochsAgain = 10 * time.Second
 )
 
-// addonHost has the host of addons v3 fill Panel.AddonHost through its files (v3host.Reader), when
+// addonHost has the host of addons v3 fill Panel.AddonHost through its files (v3host.Reader), and the
+// panel ask it by files of its own to run what the grants of installs approve (v3host.Host), when
 // addons v3 are on and there is a data directory to meet the host in. The first look comes now, before
 // the listener opens: the table is empty after a restart of the panel, and an addon let to knock at it
 // would be refused as one nobody knows (§12.2). The later ones are a worker's, and the table's own when
 // it does not find what it is asked for.
-func (w *wiring) addonHost() {
-	p := w.p
-	p.addonReader = v3host.NewReader(filepath.Join(w.o.DataDir, addonHostDir), p.AddonHost, w.o.Log)
+func (w *wiring) addonHost(installs *v3store.Installs) {
+	p, dir := w.p, filepath.Join(w.o.DataDir, addonHostDir)
+	p.addonReader = v3host.NewReader(dir, p.AddonHost, w.o.Log)
 	if !w.o.AddonsV3 || w.o.DataDir == "" {
 		return
 	}
 	p.AddonHost.OnMiss(p.addonReader.Refresh)
 	p.addonReader.Refresh()
-	p.addonV3Workers = append(p.addonV3Workers, p.readAddonHost, p.followAddonEpochs)
+	p.addonV3Host = v3host.NewHost(v3host.HostOptions{Dir: dir, Grants: installs, Reader: p.addonReader, Wake: w.deps.Host.WakeAddons,
+		Log: w.o.Log, Now: w.o.Now})
+	p.addonV3Workers = append(p.addonV3Workers, p.readAddonHost, p.followAddonEpochs, p.addonV3Host.Run)
+}
+
+// addonHooks are what follows a change of a grant outside the database, of the parts of addons v3 that
+// run here.
+func (p *Panel) addonHooks() v3auth.Hooks {
+	hooks := v3auth.Hooks{Inbox: p.AddonInbox}
+	if p.addonV3Host != nil {
+		hooks.Host = p.addonV3Host
+	}
+	return hooks
 }
 
 // readAddonHost looks at the host's files every addonHostEvery until ctx ends.

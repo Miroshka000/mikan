@@ -119,6 +119,9 @@ var (
 	// runs the installation in (Install.RunsNext), and the panel does not know that epoch, as
 	// between its restart and the host's next report. The caller retries once the host reports.
 	ErrHostUnknown = errors.New("v3auth: the host has not reported the epoch it runs the installation in")
+	// ErrHostOutdated: the host of this server runs no addons v3, as it lacks their capability
+	// (host_features.yaml, addons-v3) or has not reported yet: nobody would take the request.
+	ErrHostOutdated = errors.New("v3auth: the host does not run addons v3")
 	// ErrVerdict: a suspension for a reason of builds (SuspendReason.OfBuilds) is a Verdict that
 	// names the builds it holds for, and a verdict has no other reason.
 	ErrVerdict = errors.New("v3auth: a verdict names a reason of builds and the builds it holds for")

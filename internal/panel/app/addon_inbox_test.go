@@ -14,6 +14,7 @@ import (
 
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store/db"
 )
@@ -254,20 +255,29 @@ func TestAddonWorksThroughItsInbox(t *testing.T) {
 	}
 
 	p = a.poll("control")
-	a.change(func(ctx context.Context, q *db.Queries) error {
-		_, err := a.p.AddonGrants.Suspend(ctx, q, "own-bot", v3auth.SuspendAdmin, 0)
+	var done v3auth.Suspension
+	a.change(func(ctx context.Context, q *db.Queries) (err error) {
+		done, err = a.p.AddonGrants.Suspend(ctx, q, "own-bot", v3auth.SuspendAdmin, 0)
 		return err
 	})
-	// The host of the test answers no stop, which is a warning to the admin and nothing to the inbox.
-	_ = a.p.AddonGrants.AfterCommit(ctx, "own-bot")
+	stopped := make(chan error, 1)
+	go func() { stopped <- a.p.AddonGrants.AfterSuspend(ctx, "own-bot", done) }()
 	select {
 	case got := <-p:
 		a.want(got, http.StatusUnauthorized)
+	case err := <-stopped:
+		t.Fatalf("the host answered before the poll ended: %v", err)
 	case <-time.After(20 * time.Second):
 		t.Fatal("the poll outlives the suspension")
 	}
 	if a.p.AddonInbox.Live("own-bot", "control") {
 		t.Error("a suspended installation takes work")
+	}
+	request := hears(a.hostedAddon, v3host.StopDir+"/own-bot", func(r v3host.StopRequest) bool { return r.ID != "" })
+	a.says(v3host.StopsFile, fmt.Sprintf(`{"format": 1, "stops": {"own-bot": {"id": %q, "by": "panel", "at": %d, "nft": false, "container": false, "req": %q, "req_at": %d}}}`,
+		request.ID, request.At, request.ID, request.At))
+	if err := <-stopped; err != nil {
+		t.Errorf("the host has stopped it: %v", err)
 	}
 }
 

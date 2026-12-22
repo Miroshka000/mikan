@@ -246,13 +246,14 @@ func TestAddonPollEndsWithASuspension(t *testing.T) {
 	w.withPages()
 	p := w.polling(`{"lanes": ["interactive", "control"], "max": 8, "wait_ms": 25000}`)
 	w.served("interactive")
-	if err := w.st.Tx(context.Background(), func(q *db.Queries) error {
-		_, err := w.grants.Suspend(context.Background(), q, v3IID, v3auth.SuspendAdmin, 0)
+	var done v3auth.Suspension
+	if err := w.st.Tx(context.Background(), func(q *db.Queries) (err error) {
+		done, err = w.grants.Suspend(context.Background(), q, v3IID, v3auth.SuspendAdmin, 0)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.grants.AfterCommit(context.Background(), v3IID); err != nil {
+	if err := w.grants.AfterSuspend(context.Background(), v3IID, done); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, "the poll", within(t, p), http.StatusUnauthorized, "unauthorized")
