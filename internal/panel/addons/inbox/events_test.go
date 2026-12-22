@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -123,6 +124,43 @@ func TestEventLaneTake(t *testing.T) {
 	}
 	if look.IID != testIID || look.Room != 100 || look.LeaseFor != time.Minute || !look.Now.Equal(clock.Now()) || look.Deliveries {
 		t.Errorf("the look is %+v", look)
+	}
+}
+
+// What the installation had not read when its grant came to give more goes out by the rights of before
+// as well: by them the feed asks which events pass, and by them their fields are cut.
+func TestEventLaneGoesByTheRightsOfBefore(t *testing.T) {
+	const payments = "events.payments:read"
+	g := subscriber()
+	g.Principal.ContactsWindow = 90 * 24 * time.Hour
+	g.Principal.Grant[payments] = addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorAll}, Fields: []addonauth.FieldClass{addonauth.ClassPII}}
+	before := []v3auth.EventRights{v3auth.GrantRecord{Events: g.Principal.Events, ContactsWindowDays: 30,
+		Permissions: addonauth.Grant{payments: objects(addonauth.SelectorContacts)}}.EventRights()}
+	linked := paidEvent(5)
+	linked.TgID, linked.Account = 555, "acc_x"
+	feed := &fakeFeed{}
+	feed.give(v3auth.EventBatch{Events: []v3auth.FeedEvent{linked}, Earlier: before}, v3auth.EventBatch{Events: []v3auth.FeedEvent{linked}})
+	lane := newLane(feed, newFakeClock())
+	for _, c := range []struct {
+		name string
+		tgID bool
+	}{{"an event of before", false}, {"an event of now", true}} {
+		items, err := lane.Take(t.Context(), g, 10)
+		if err != nil || len(items) != 1 || !strings.Contains(string(items[0].Body), `"account":"acc_x"`) {
+			t.Fatalf("%s: %+v, %v", c.name, items, err)
+		}
+		if got := strings.Contains(string(items[0].Body), `"tg_id":555`); got != c.tgID {
+			t.Errorf("%s goes as %s", c.name, items[0].Body)
+		}
+	}
+	look := feed.looks[0]
+	filter, err := look.Earlier(before)
+	want := v3auth.EventFilter{Contacts: []string{events.PaymentPaid}, ContactsSince: filterNow.Add(-30 * 24 * time.Hour)}
+	if err != nil || !reflect.DeepEqual(filter, want) {
+		t.Errorf("the events of before go by %+v, %v; want %+v", filter, err, want)
+	}
+	if want := (v3auth.EventFilter{All: []string{events.PaymentPaid}}); !reflect.DeepEqual(look.Filter, want) {
+		t.Errorf("those of now go by %+v, want %+v", look.Filter, want)
 	}
 }
 

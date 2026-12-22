@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	"github.com/lib/pq"
 )
@@ -91,6 +92,29 @@ func (q *Queries) AddAddonEventDeliveries(ctx context.Context, arg AddAddonEvent
 	return err
 }
 
+const boundAddonEvents = `-- name: BoundAddonEvents :exec
+UPDATE addon_event_cursors c SET updated_at = $1,
+  earlier = COALESCE((SELECT jsonb_agg(b.v ORDER BY b.n) FROM jsonb_array_elements(c.earlier) WITH ORDINALITY AS b(v, n)
+      WHERE (b.v->>'upto')::BIGINT > c.acked_id), '[]')
+    || jsonb_build_array(jsonb_build_object('upto', n.id, 'rights', $2::TEXT::JSONB))
+FROM (SELECT GREATEST((SELECT max(e.id) FROM addon_events e), (SELECT f.pruned_upto FROM addon_feed_state f), 0)::BIGINT AS id) n
+WHERE c.iid = $3 AND c.acked_id < n.id
+`
+
+type BoundAddonEventsParams struct {
+	Now    int64
+	Rights string
+	Iid    string
+}
+
+// The grant of an installation comes to give more of the feed than rights, the ones it gave
+// until now: what the feed has by now and the installation did not read stays bound by them. The
+// bounds its cursor is past are over. A cursor at the end of the feed has nothing to bound.
+func (q *Queries) BoundAddonEvents(ctx context.Context, arg BoundAddonEventsParams) error {
+	_, err := q.db.ExecContext(ctx, boundAddonEvents, arg.Now, arg.Rights, arg.Iid)
+	return err
+}
+
 const extendAddonEventLease = `-- name: ExtendAddonEventLease :one
 UPDATE addon_event_cursors SET updated_at = $1,
   lease_expires_at = GREATEST(lease_expires_at, LEAST($2::BIGINT, leased_at + $3::BIGINT))
@@ -138,7 +162,7 @@ func (q *Queries) GetAddonAccountRef(ctx context.Context, arg GetAddonAccountRef
 }
 
 const getAddonEventCursor = `-- name: GetAddonEventCursor :one
-SELECT iid, floor_id, acked_id, delivered_id, lease, lease_upto, leased_at, lease_expires_at, updated_at FROM addon_event_cursors WHERE iid = $1
+SELECT iid, floor_id, acked_id, delivered_id, earlier, lease, lease_upto, leased_at, lease_expires_at, updated_at FROM addon_event_cursors WHERE iid = $1
 `
 
 func (q *Queries) GetAddonEventCursor(ctx context.Context, iid string) (AddonEventCursor, error) {
@@ -149,6 +173,7 @@ func (q *Queries) GetAddonEventCursor(ctx context.Context, iid string) (AddonEve
 		&i.FloorID,
 		&i.AckedID,
 		&i.DeliveredID,
+		&i.Earlier,
 		&i.Lease,
 		&i.LeaseUpto,
 		&i.LeasedAt,
@@ -284,7 +309,7 @@ func (q *Queries) ListEventSubjects(ctx context.Context, arg ListEventSubjectsPa
 }
 
 const lockAddonEventCursor = `-- name: LockAddonEventCursor :one
-SELECT c.acked_id, c.lease_expires_at, i.handle_key,
+SELECT c.acked_id, c.earlier, c.lease_expires_at, i.handle_key,
   COALESCE((SELECT max(e.id) FROM addon_events e), 0)::BIGINT AS end_id,
   COALESCE((SELECT f.pruned_upto FROM addon_feed_state f), 0)::BIGINT AS pruned_upto
 FROM addon_installs i
@@ -296,6 +321,7 @@ FOR UPDATE OF c
 
 type LockAddonEventCursorRow struct {
 	AckedID        int64
+	Earlier        json.RawMessage
 	LeaseExpiresAt sql.NullInt64
 	HandleKey      []byte
 	EndID          int64
@@ -310,6 +336,7 @@ func (q *Queries) LockAddonEventCursor(ctx context.Context, iid string) (LockAdd
 	var i LockAddonEventCursorRow
 	err := row.Scan(
 		&i.AckedID,
+		&i.Earlier,
 		&i.LeaseExpiresAt,
 		&i.HandleKey,
 		&i.EndID,
@@ -516,7 +543,7 @@ FROM addon_installs i
 CROSS JOIN (SELECT GREATEST((SELECT max(e.id) FROM addon_events e), (SELECT f.pruned_upto FROM addon_feed_state f), 0)::BIGINT AS id) n
 WHERE i.iid = $2 AND i.state <> 'removed'
 ON CONFLICT (iid) DO UPDATE SET floor_id = EXCLUDED.floor_id, acked_id = EXCLUDED.acked_id, delivered_id = EXCLUDED.delivered_id,
-  lease = NULL, lease_upto = NULL, leased_at = NULL, lease_expires_at = NULL, updated_at = EXCLUDED.updated_at
+  earlier = '[]', lease = NULL, lease_upto = NULL, leased_at = NULL, lease_expires_at = NULL, updated_at = EXCLUDED.updated_at
 WHERE $3::BOOLEAN
 `
 
@@ -529,7 +556,8 @@ type StartAddonEventCursorParams struct {
 // The cursor of an installation at the end of the feed: what came before its grant never
 // reaches it (§7.3). The end is past the newest event pruned as well, or an empty feed would
 // start it at 0 and tell it of a gap at once. restart moves a cursor that is there to the end,
-// its lease dropped, for a grant that begins to give events; without it one that is there stays.
+// its lease dropped and the rights of before with it, for a grant that begins to give events;
+// without it one that is there stays.
 func (q *Queries) StartAddonEventCursor(ctx context.Context, arg StartAddonEventCursorParams) error {
 	_, err := q.db.ExecContext(ctx, startAddonEventCursor, arg.Now, arg.Iid, arg.Restart)
 	return err

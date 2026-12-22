@@ -64,6 +64,7 @@ type AddonEventCursor struct {
 	FloorID        int64
 	AckedID        int64
 	DeliveredID    int64
+	Earlier        json.RawMessage
 	Lease          sql.NullString
 	LeaseUpto      sql.NullInt64
 	LeasedAt       sql.NullInt64
