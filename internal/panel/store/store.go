@@ -281,16 +281,30 @@ func schemaLock(ctx context.Context, q queryRower, purpose string) (schema strin
 	return schema, int64(h.Sum64()), nil
 }
 
+// migrationLock is the lock the migrations of the current schema run under: one process
+// migrates it at a time, the others wait.
+func migrationLock(ctx context.Context, q queryRower) (lock.SessionLocker, error) {
+	_, id, err := schemaLock(ctx, q, "goose")
+	if err != nil {
+		return nil, err
+	}
+	return lock.NewPostgresSessionLocker(lock.WithLockID(id))
+}
+
+// postgresProvider is goose over conn's schema and fsys's migrations; it takes the migrations'
+// lock for each thing it does.
 func postgresProvider(ctx context.Context, conn *sql.DB, fsys fs.FS) (*goose.Provider, error) {
-	_, lockID, err := schemaLock(ctx, conn, "goose")
+	locker, err := migrationLock(ctx, conn)
 	if err != nil {
 		return nil, err
 	}
-	locker, err := lock.NewPostgresSessionLocker(lock.WithLockID(lockID))
-	if err != nil {
-		return nil, err
-	}
-	p, err := goose.NewProvider(goose.DialectPostgres, conn, fsys, goose.WithSessionLocker(locker), goose.WithGoMigrations(goMigrations()...))
+	return newProvider(ctx, conn, fsys, goose.WithSessionLocker(locker))
+}
+
+// newProvider is postgresProvider with the lock left to the caller: in opts, or held already
+// (migrateUp). It refuses a schema newer than fsys's migrations.
+func newProvider(ctx context.Context, conn *sql.DB, fsys fs.FS, opts ...goose.ProviderOption) (*goose.Provider, error) {
+	p, err := goose.NewProvider(goose.DialectPostgres, conn, fsys, append(opts, goose.WithGoMigrations(goMigrations()...))...)
 	if err != nil {
 		return nil, fmt.Errorf("PostgreSQL migrations: %w", err)
 	}
