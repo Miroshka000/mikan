@@ -6,6 +6,7 @@ import (
 	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/api"
 )
@@ -34,6 +35,7 @@ func (w *wiring) addonsV3() {
 	}, now)
 	grantees := w.addonInbox(feed, objects, runtimes)
 	w.addonEgress()
+	w.addonNetFetch()
 	w.p.AddonGrants = v3store.NewGrants(w.p.addonHooks(), w.p.AddonHost, now)
 	w.deps.AddonGrants = w.p.AddonGrants
 	w.addonSecrets()
@@ -47,7 +49,8 @@ func (w *wiring) addonsV3() {
 	w.deps.AddonGate = &api.AddonGate{
 		Peers: w.p.AddonHost, Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
 		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
-		Inbox: w.p.AddonInbox, Runtimes: runtimes,
+		Inbox: w.p.AddonInbox, Runtimes: runtimes, NetFetch: w.p.addonFetches,
+		Secrets: v3secrets.NewUses(w.p.AddonSecrets, w.deps.AddonSettings, now, w.p.tellAdminOfFailedChecks),
 	}
 	w.addonEgressLog()
 	if w.o.DataDir != "" {

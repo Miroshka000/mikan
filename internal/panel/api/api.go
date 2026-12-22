@@ -520,6 +520,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonSession()
 	h.registerAddonInbox()
 	h.registerAddonStatus()
+	h.registerAddonNetFetch()
 	h.registerAddonKV()
 	h.registerAddonUIBundle()
 	h.registerAddonDevMode()

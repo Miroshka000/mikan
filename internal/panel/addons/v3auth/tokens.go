@@ -280,7 +280,8 @@ func principalOf(inst Install, via Credential, now time.Time) Principal {
 	g := inst.Grant
 	return Principal{
 		IID: inst.IID, Ref: inst.Ref, Version: inst.Version, Epoch: inst.Epoch, Tier: inst.Tier,
-		DevMode: now.Before(g.DevUntil), Digest: inst.RunningDigest, GrantRev: g.Rev, Grant: g.Permissions, Allowlists: g.Allowlists,
+		DevMode: now.Before(g.DevUntil), Digest: inst.RunningDigest, ManifestSHA256: g.ManifestSHA256,
+		GrantRev: g.Rev, Grant: g.Permissions, Allowlists: g.Allowlists,
 		Segments: g.Segments, ContactsWindow: time.Duration(g.ContactsWindowDays) * 24 * time.Hour,
 		Events: g.Events, OwnerAdminID: g.ApprovedBy, Via: via,
 		UIBundle: g.UIBundle, PaymentProvider: g.PaymentProvider,

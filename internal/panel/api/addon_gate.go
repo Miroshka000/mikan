@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/netfetch"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/store/db"
 )
 
@@ -36,6 +38,11 @@ type AddonGate struct {
 	// Runtimes keeps what the panel knows of the addons' processes (§12.2, §12.4): their last
 	// handshake, the code of the last one refused and what they report of themselves.
 	Runtimes *v3store.Runtimes
+	// NetFetch makes the requests of the addons (§9.3), Secrets are the secrets they use.
+	NetFetch *netfetch.Runner
+	Secrets  *v3secrets.Uses
+	// reads are the secrets the addons have read, for the journal (get-addon-secret).
+	reads secretReads
 
 	// uploads are the bundles read now (put-addon-ui-bundle).
 	uploads uploadSlots

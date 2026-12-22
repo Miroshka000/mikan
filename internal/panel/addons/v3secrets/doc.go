@@ -25,6 +25,10 @@
 // offered to the addon as a draft it uses by reference alone (Service.Offer), and written in the
 // transaction of the settings it came with (v3settings).
 //
-// A value leaves the package by Service.Values and Service.ByReference alone. It is in no error, no
-// line of a log and no line of the journal, whose lines name the secret.
+// What an addon does with its secrets is Uses: a request of net/fetch, a check of a signature, and a
+// value or a signature for the secrets its manifest lets it read. Checks that fail are bounded, or a
+// secret would be guessed by them.
+//
+// A value leaves the package by Service.Values, Service.ByReference and Uses alone. It is in no error,
+// no line of a log and no line of the journal, whose lines name the secret.
 package v3secrets
