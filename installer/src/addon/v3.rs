@@ -44,6 +44,7 @@ use crate::config::{ADDONS_V3, Config, Kind};
 
 mod addresses;
 pub mod alloc;
+pub mod apply;
 pub mod bridge;
 mod build;
 pub mod compose;
@@ -53,10 +54,15 @@ mod failure;
 mod faults;
 #[cfg(test)]
 pub mod fixture;
+mod handshake;
 pub mod health;
 pub mod image;
+pub mod list;
 mod net;
 pub mod nft;
+pub mod resume;
+pub mod rotate;
+mod runner;
 mod sound;
 pub mod state;
 pub mod stops;

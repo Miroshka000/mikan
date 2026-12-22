@@ -1,0 +1,319 @@
+//! The installations of addons v3 taken down and brought up again as they are: for a restore, a move to
+//! another server and the end of mikan on this one. No build is chosen here, and none is gone back
+//! from: that is for an apply of want.json.
+
+use anyhow::Result;
+
+use super::apply::{apply, at_rest};
+use super::build::Build;
+use super::enabled;
+use super::engine::cli::Docker;
+use super::engine::{Container, Engine};
+use super::failure::Failure;
+use super::faults::Faults;
+use super::runner::{self, Launch, Runner, STOP_GRACE, Trouble, at_once, holds_bot};
+use crate::DIR;
+use crate::addon::r#gen::{RuntimeType, StateInstall, Status};
+use crate::config::Config;
+
+/// Brings the installations back after a restore, or after one that came to nothing. The marks are
+/// root's own and no archive has them: they come first, and the panel is told of them. What the state
+/// does not bring up, such as a container of another subnet than this server's, want.json does.
+pub fn resume(say: &mut dyn FnMut(&str)) -> Result<()> {
+    runner::here(|runner| bring_back(runner, say))
+}
+
+fn bring_back(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
+    runner.tools.marks.reassert()?;
+    // The state of an archive may have no key of v3, and the panel waits for them.
+    runner.save_anyway();
+    let raised = raise(runner, say);
+    let applied = apply(runner, say);
+    raised.and(applied)
+}
+
+/// Brings up every installation that is to run, by the state, and does not: each in a new epoch, with
+/// the build it had. An external process gets the files of its tokens. What does not come up is said,
+/// and left to the next apply.
+pub fn raise(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
+    let containers = runner.containers()?;
+    let to_run = runner.host.v3.installs.iter().filter(|(_, entry)| is_to_run(entry)).map(|(iid, _)| iid.clone());
+    let mut faults = Faults::default();
+    for iid in to_run.collect::<Vec<_>>() {
+        let status = match raise_one(runner, &iid, containers.get(&iid), say) {
+            Ok(true) => Status::Running,
+            Ok(false) => at_rest(runner.tools.marks.mark(&iid).as_ref()),
+            Err(Trouble::Server(e)) => {
+                faults.take::<()>(Err(e.context(format!("start {iid}"))));
+                continue;
+            }
+            Err(Trouble::Build(failure)) => {
+                say(&format!("{iid} did not start again: {}", failure.error));
+                Status::Failed
+            }
+        };
+        runner.set_status(&iid, status);
+    }
+    faults.take(runner.save());
+    faults.settle()
+}
+
+/// Whether the state says that an installation runs, or was about to.
+pub fn is_to_run(entry: &StateInstall) -> bool {
+    matches!(entry.status, Status::Running | Status::Starting)
+}
+
+/// Whether iid runs now; a stop may hold it.
+fn raise_one(runner: &mut Runner, iid: &str, container: Option<&Container>, say: &mut dyn FnMut(&str)) -> Result<bool, Trouble> {
+    let Some(entry) = runner.entry(iid).cloned() else { return Ok(false) };
+    if runner.held(iid) {
+        return Ok(false);
+    }
+    if entry.runtime == Some(RuntimeType::External) {
+        // The process is the admin's, and runs or not whatever becomes of its files.
+        if let Err(e) = runner.reissue(iid) {
+            say(&format!("{iid} has no tokens until mikan addon credentials gives it new ones: {e:#}"));
+        }
+        return Ok(true);
+    }
+    let up = container.is_some_and(|container| container.running && container.epoch == entry.epoch);
+    if up && runner.tools.files.current(iid, &entry).map_err(|e| Failure::of_start(&e))?.is_some() {
+        return Ok(true);
+    }
+    let build = Build::read(runner.root, &entry.digest, &entry.manifest_sha256)?;
+    runner.start(&Launch { iid, build: &build, holder: holds_bot(&entry), last: entry.last.clone() }, say)
+}
+
+/// Takes every container of addons v3 off this server. The state and all else stay, for a resume.
+pub fn down(say: &mut dyn FnMut(&str)) {
+    let off = Config::load(DIR).is_ok_and(|config| !enabled(&config));
+    if off {
+        return;
+    }
+    if let Err(e) = take_down(&Docker::default()) {
+        say(&format!("The addons are not all stopped: {e:#}"));
+    }
+}
+
+/// Stops the containers of addons v3 and takes them away; nothing else of the server is changed.
+pub fn take_down(engine: &dyn Engine) -> Result<()> {
+    let containers = engine.inspect()?;
+    let iids: Vec<&str> = containers.iter().map(|container| container.iid.as_str()).collect();
+    let mut faults = Faults::default();
+    for (iid, e) in at_once(&iids, |iid| engine.stop(iid, STOP_GRACE).and_then(|()| engine.rm(iid))) {
+        faults.take::<()>(Err(e.context(format!("stop {iid}"))));
+    }
+    faults.settle()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::time::Duration;
+
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::addon::r#gen::{Last, Outcome};
+    use crate::addon::v3::fixture::net;
+    use crate::addon::v3::runner::stand::Stand;
+    use crate::addon::{PANEL_DIR, ROOT_STATE};
+    use crate::testdir::file;
+
+    /// A stand where crm runs the build a and mailer the build b, and whose panel answers both.
+    #[track_caller]
+    fn with_two(name: &str) -> (Stand, Value, Value) {
+        let stand = Stand::new(name);
+        let (a, b) = (stand.wanted("a", 1), stand.wanted("b", 1));
+        stand.answers(&a);
+        stand.answers(&b);
+        stand.want(&[("crm", &a), ("mailer", &b)]);
+        stand.applied();
+        stand.docker.calls();
+        stand.said();
+        (stand, a, b)
+    }
+
+    /// The state in both copies, as a restore puts it there.
+    fn put_state(stand: &Stand, state: &Value) {
+        for path in [ROOT_STATE.to_owned(), format!("{PANEL_DIR}/state.json")] {
+            file(&stand.root, &path, &serde_json::to_string_pretty(state).unwrap());
+        }
+    }
+
+    // The archive has the state of an earlier day and none of the tokens; the containers were taken down for
+    // it. Every installation that ran runs again, with tokens and an epoch nobody has had, and with the
+    // build it had: a restore chooses none.
+    #[test]
+    fn a_restore_brings_back_what_ran() {
+        let (stand, a, b) = with_two("restore");
+        let archived = stand.state();
+        for rev in 2..5 {
+            stand.want(&[
+                ("crm", &{
+                    let mut wanted = a.clone();
+                    wanted["holder"] = json!(rev % 2 == 0);
+                    wanted
+                }),
+                ("mailer", &b),
+            ]);
+            stand.applied();
+        }
+        assert_eq!(stand.is("crm"), "running 4 a");
+        stand.stop("mailer", "r1", 5);
+        stand.docker.clear();
+        stand.docker.calls();
+        fs::remove_dir_all(stand.credentials()).unwrap();
+        put_state(&stand, &archived);
+        fs::remove_file(stand.root.join(PANEL_DIR).join("v3/stops.json")).unwrap();
+        fs::remove_file(stand.root.join(PANEL_DIR).join("v3/want.json")).unwrap();
+        let began = stand.time.passed();
+        stand.run(bring_back).unwrap();
+        assert_eq!((stand.is("crm"), stand.is("mailer")), ("running 5 a".into(), "stopped 1 b".into()));
+        assert_eq!((stand.docker.calls(), stand.docker.containers()), (vec!["up crm 5".to_owned()], vec!["crm 5 up".to_owned()]));
+        assert_eq!(stand.marks()["mailer"], "r1", "the mark is root's own, and the panel is told of it again");
+        assert_eq!(stand.time.passed(), began, "there is no other build, so nobody waits for the handshake");
+        assert_eq!(stand.last("crm").state, Outcome::Done, "what the panel was told of the last build stays");
+    }
+
+    // What want.json asks for beyond that an apply does right after: here for containers of another subnet,
+    // whose places are none on this server's bridge.
+    #[test]
+    fn another_subnet_gives_new_places() {
+        let (stand, ..) = with_two("moved");
+        stand.docker.clear();
+        stand.docker.calls();
+        stand.net.set(net("172.29.0.0/24"));
+        stand.run(bring_back).unwrap();
+        assert_eq!((stand.is("crm"), stand.is("mailer")), ("running 2 a".into(), "running 2 b".into()));
+        assert_eq!((stand.entry("crm").unwrap().addr, stand.entry("mailer").unwrap().addr), ("172.29.0.2".into(), "172.29.0.3".into()));
+        assert_eq!(stand.state()["bridge"]["subnet"], "172.29.0.0/24");
+    }
+
+    // A state without a key of v3 is one the panel takes for no report at all, and waits.
+    #[test]
+    fn the_panel_is_told_of_a_server_without_addons() {
+        let stand = Stand::new("empty");
+        put_state(&stand, &json!({"adapters": {}}));
+        stand.run(bring_back).unwrap();
+        assert_eq!(stand.state()["bridge"]["subnet"], "172.30.0.0/24");
+    }
+
+    #[test]
+    fn what_runs_with_its_tokens_is_left_alone() {
+        let (stand, ..) = with_two("untouched");
+        let state = stand.state();
+        stand.run(raise).unwrap();
+        assert_eq!((stand.state(), stand.docker.calls()), (state, vec![]));
+        // a reboot takes the files, and Docker does not start a container without them
+        fs::remove_dir_all(stand.credentials().join("crm")).unwrap();
+        stand.docker.change("crm", |container| container.running = false);
+        stand.run(raise).unwrap();
+        assert_eq!(
+            (stand.is("crm"), stand.is("mailer"), stand.docker.calls()),
+            ("running 2 a".into(), "running 1 b".into(), vec!["up crm 2".into()])
+        );
+        // files that are another epoch's are none
+        file(&stand.credentials(), "mailer/x", "");
+        fs::remove_file(stand.credentials().join("mailer/bootstrap")).unwrap();
+        stand.run(raise).unwrap();
+        assert_eq!((stand.is("mailer"), stand.docker.calls()), ("running 2 b".into(), vec!["stop mailer".into(), "up mailer 2".into()]));
+    }
+
+    // The update that did not come up is not forgotten: the panel may not have dropped it yet.
+    #[test]
+    fn the_build_that_ran_is_brought_back_and_not_the_one_that_did_not() {
+        let (stand, a, b) = with_two("no-choice");
+        let mut c = stand.wanted("c", 7);
+        c["fallback"] = json!({"digest": a["digest"], "manifest_sha256": a["manifest_sha256"]});
+        stand.want(&[("crm", &c), ("mailer", &b)]);
+        stand.applied();
+        stand.docker.clear();
+        stand.docker.calls();
+        let last = stand.last("crm");
+        assert_eq!((stand.is("crm"), last.state), ("running 4 a".into(), Outcome::Failed));
+        stand.run(bring_back).unwrap();
+        assert_eq!(
+            (stand.is("crm"), stand.last("crm"), stand.docker.calls()),
+            ("running 5 a".into(), last, vec!["up crm 5".to_owned(), "up mailer 2".into()])
+        );
+    }
+
+    // One that does not come up holds up no other; what it lacks the apply that follows tells the panel.
+    #[test]
+    fn one_that_does_not_start_holds_up_no_other() {
+        let (stand, a, _) = with_two("one-fails");
+        stand.docker.clear();
+        stand.docker.calls();
+        stand.docker.fail("up crm 2", 1, "docker compose up: no space left on device");
+        stand.run(bring_back).unwrap();
+        assert_eq!((stand.is("crm"), stand.is("mailer")), ("running 3 a".into(), "running 2 b".into()));
+        assert_eq!(stand.said()[0], "crm did not start again: docker compose up: no space left on device");
+        let manifest = stand.root.join(PANEL_DIR).join("v3/manifests").join(a["manifest_sha256"].as_str().unwrap());
+        fs::remove_file(manifest).unwrap();
+        stand.docker.clear();
+        stand.run(bring_back).unwrap();
+        assert_eq!((stand.entry("crm").unwrap().status, stand.is("mailer")), (Status::Failed, "running 3 b".into()));
+        let Last { state, code, .. } = stand.last("crm");
+        assert_eq!((state, code.as_str()), (Outcome::Refused, "manifest_mismatch"));
+    }
+
+    #[test]
+    fn nothing_comes_up_without_its_isolation() {
+        let (stand, ..) = with_two("no-ground");
+        stand.docker.clear();
+        stand.docker.calls();
+        stand.no_bridge.set(Some("no bridge"));
+        let e = format!("{:#}", stand.run(raise).unwrap_err());
+        assert_eq!(e, "start crm: no bridge; start mailer: no bridge");
+        assert_eq!((stand.is("crm"), stand.docker.calls()), ("running 1 a".into(), vec![]), "it is to run still");
+        stand.no_bridge.set(None);
+        stand.run(raise).unwrap();
+        assert_eq!((stand.is("crm"), stand.is("mailer")), ("running 2 a".into(), "running 2 b".into()));
+    }
+
+    // The admin's process gets new files for the user it runs as, when it had some; nobody else is given any.
+    #[test]
+    fn an_external_process_gets_its_files_back() {
+        let stand = Stand::new("external");
+        let (own, other) = (stand.wanted_external("a", 1), stand.wanted_external("b", 1));
+        stand.want(&[("other-bot", &other), ("own-bot", &own)]);
+        stand.applied();
+        let mut state = stand.state();
+        state["installs"]["own-bot"]["owner"] = json!("1001");
+        for key in ["bootstrap_sha256", "bot_token_sha256"] {
+            state["installs"]["own-bot"][key] = json!("c".repeat(64));
+        }
+        put_state(&stand, &state);
+        stand.run(bring_back).unwrap();
+        let entry = stand.entry("own-bot").unwrap();
+        assert_eq!((entry.status, entry.epoch, entry.owner.as_str()), (Status::Running, 2, "1001"));
+        for name in ["bootstrap", "bot_token"] {
+            assert!(stand.credentials().join("own-bot").join(name).exists(), "{name}");
+        }
+        assert!(entry.bootstrap_sha256 != "c".repeat(64) && entry.bot_token_sha256 != "c".repeat(64));
+        assert_eq!((stand.entry("other-bot").unwrap().epoch, stand.credentials().join("other-bot").exists()), (1, false));
+        // a user this server does not have is told of, and holds up nobody
+        state["installs"]["own-bot"]["owner"] = json!("no-such-user-here");
+        put_state(&stand, &state);
+        stand.said();
+        stand.run(bring_back).unwrap();
+        let said = stand.said().join("\n");
+        assert!(said.contains("own-bot has no tokens until mikan addon credentials gives it new ones: this server has no user"), "{said}");
+        assert_eq!(stand.entry("own-bot").unwrap().status, Status::Running);
+    }
+
+    // uninstall, a restore and a move take all containers away, whatever the state says of them; the state
+    // is what they come back by.
+    #[test]
+    fn every_container_is_taken_down() {
+        let (stand, ..) = with_two("down");
+        let state = stand.state();
+        stand.docker.fail("stop crm", 1, "Cannot connect to the Docker daemon");
+        let e = format!("{:#}", take_down(&stand.docker).unwrap_err());
+        assert_eq!((e.as_str(), stand.docker.containers()), ("stop crm: Cannot connect to the Docker daemon", vec!["crm 1 up".to_owned()]));
+        take_down(&stand.docker).unwrap();
+        assert_eq!((stand.docker.containers(), stand.state(), stand.time.passed() < Duration::from_secs(1)), (vec![], state, true));
+        take_down(&stand.docker).unwrap();
+    }
+}

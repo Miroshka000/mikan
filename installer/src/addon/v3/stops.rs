@@ -158,6 +158,11 @@ impl<'a> Marks<'a> {
         self.file(iid).map_or(true, |file| mark::read(&file).is_some())
     }
 
+    /// The mark that holds iid, for who asks which it is. It takes no lock either.
+    pub fn mark(&self, iid: &str) -> Option<Stop> {
+        mark::read(&self.file(iid).ok()?)
+    }
+
     /// The addresses of the installations that have a mark.
     pub fn stopped_ips(&self) -> Result<BTreeSet<Ipv4Addr>> {
         self.dropped(&state::addresses(self.root)?, None)

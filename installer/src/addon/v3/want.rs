@@ -65,6 +65,11 @@ impl Want {
         Ok(Some(want))
     }
 
+    /// Whether it says anything of iid, in its form or not.
+    pub fn names(&self, iid: &str) -> bool {
+        self.installs.contains_key(iid)
+    }
+
     /// What is wanted of every installation that is not removed, by its id.
     pub fn installs(&self) -> impl Iterator<Item = (&str, Result<WantInstall, Invalid>)> {
         self.installs.iter().map(|(iid, entry)| (iid.as_str(), read(entry)))

@@ -49,7 +49,12 @@ pub fn sound_v3(net: &Net, iid: &str, entry: &StateInstall) -> Result<(), Fault>
 
 /// An installation refused before it got an address: the entry says that and nothing else.
 fn is_refusal(entry: &StateInstall) -> bool {
-    let refusal = StateInstall {
+    entry.last.is_some() && *entry == refusal(entry.last.clone())
+}
+
+/// The entry of an installation that has nothing here, but for how its last build went.
+pub(super) fn refusal(last: Option<Last>) -> StateInstall {
+    StateInstall {
         runtime: None,
         uid: 0,
         owner: String::new(),
@@ -60,9 +65,8 @@ fn is_refusal(entry: &StateInstall) -> bool {
         bootstrap_sha256: String::new(),
         bot_token_sha256: String::new(),
         status: Status::Failed,
-        last: entry.last.clone(),
-    };
-    entry.last.is_some() && *entry == refusal
+        last,
+    }
 }
 
 fn sound_build(entry: &StateInstall) -> Result<(), Fault> {

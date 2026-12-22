@@ -278,6 +278,12 @@ enum AddonCmd {
         #[arg(long, value_name = "USER")]
         owner: String,
     },
+    /// Give an addon of protocol 3 new tokens. Those before are void at once: its container is
+    /// made anew, a process of your own is yours to restart
+    Rotate {
+        /// The addon's id, from its page in the panel
+        iid: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -432,6 +438,7 @@ fn addon_cmd(c: AddonCmd) -> anyhow::Result<()> {
         AddonCmd::Load { tar, id } => addon::load(&tar, id.as_deref(), &panel, &mut say),
         AddonCmd::Apply => addon::apply(&panel, &mut say),
         AddonCmd::Credentials { iid, owner } => addon::v3::creds::credentials(&iid, &owner, &mut say),
+        AddonCmd::Rotate { iid } => addon::v3::rotate::rotate(&iid, &mut say),
     }
 }
 
@@ -551,6 +558,14 @@ mod tests {
         {
             assert!(parse(&[&["addon", "credentials"][..], bad].concat()).is_err(), "{bad:?}");
         }
+    }
+
+    // The tokens of one addon at a time: a slip of the pen voids no others.
+    #[test]
+    fn new_tokens_are_one_addons() {
+        let Ok(Some(Cmd::Addon(AddonCmd::Rotate { iid }))) = parse(&["addon", "rotate", "crm"]) else { panic!("no rotate") };
+        assert_eq!(iid, "crm");
+        assert!(parse(&["addon", "rotate"]).is_err() && parse(&["addon", "rotate", "crm", "mailer"]).is_err());
     }
 
     // on and off as before; the terminal only with a time of a week at most, and only for on.
