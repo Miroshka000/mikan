@@ -95,6 +95,8 @@ type Change struct {
 	ConsentSHA256 string
 	// DevUntil ends a raise approved in the owner's developer mode (§2.8); zero keeps it.
 	DevUntil time.Time
+	// Told is what the change does, an entry of spec.GrantDiff a line, for the journal.
+	Told []string
 	// By is the admin who approved it.
 	By int64
 }
