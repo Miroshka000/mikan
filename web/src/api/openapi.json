@@ -1019,20 +1019,17 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "Код самого аддона",
             "type": "string"
           },
           "field": {
-            "description": "Поле формы; пусто — форма целиком",
+            "description": "Поле настроек; нет — о форме целиком",
             "type": "string"
           },
           "message": {
-            "$ref": "#/components/schemas/AddonWords",
-            "description": "Слова аддона, простой текст"
+            "$ref": "#/components/schemas/AddonWords"
           }
         },
         "required": [
-          "field",
           "code",
           "message"
         ],

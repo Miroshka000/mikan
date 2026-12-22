@@ -200,7 +200,7 @@ func TestSettingsTheAddonLooksAt(t *testing.T) {
 	refused := w.save(0, `{"days": 20}`, "")
 	expect(t, "problems", refused, http.StatusUnprocessableEntity, "validation")
 	want := map[string]string{"body.values.days": `addon_problem {"code":"too_big","field":"days","message":{"ru":"Не больше 14"}}`,
-		"body.values": `addon_problem {"code":"odd","field":"","message":{}}`}
+		"body.values": `addon_problem {"code":"odd","message":{}}`}
 	if at := refusalDetails(t, refused); !maps.Equal(at, want) {
 		t.Errorf("refused %v, want %v", at, want)
 	}
@@ -309,6 +309,31 @@ func TestSettingsAreTheOwnersToSave(t *testing.T) {
 	}
 }
 
+// An operator who is not shown the subscribers reads the values without what the API hides of a
+// person, and the form as its author wrote it, whatever its fields are named and in their order: the
+// names of a form are not the API's.
+func TestOperatorReadsTheFormWhole(t *testing.T) {
+	w := newSettingsWorld(t)
+	m := toolManifest()
+	const fields = `{"telegram":{"type":"boolean","title":{"en":"Telegram"}},"tg_id":{"type":"integer","title":{"en":"Chat"}},"contact":{"type":"string","title":{"en":"Contact"}},"ip":{"type":"string","title":{"en":"IP"}}}`
+	m["settings"] = json.RawMessage(`{"type": "object", "properties": ` + fields + `}`)
+	w.localManifest(m)
+	const values = `{"contact":"owner@acme.dev","ip":"192.0.2.1","telegram":true,"tg_id":77}`
+	expect(t, "the save", w.save(0, values, ""), http.StatusOK, "")
+	for _, c := range []struct {
+		in   support.CreateInput
+		want string
+	}{
+		{support.CreateInput{Level: support.LevelView}, `{"contact":"","ip":"","telegram":true,"tg_id":0}`},
+		{support.CreateInput{Level: support.LevelView, ShowPeople: true}, values},
+	} {
+		got := w.operator(c.in)(http.MethodGet, v3SettingsPath, "")
+		if got.status != http.StatusOK || !strings.Contains(got.body, `"properties":`+fields) || !strings.Contains(got.body, `"values":`+c.want) {
+			t.Errorf("shown the subscribers %v: %d %s, want the values %s", c.in.ShowPeople, got.status, got.body, c.want)
+		}
+	}
+}
+
 // apiKey calls the panel with an API key of scope.
 func (w *v3World) apiKey(scope string) caller {
 	w.t.Helper()
@@ -333,7 +358,7 @@ func TestAdminChecksTheAddon(t *testing.T) {
 	}
 	w.reviewer.err = &inbox.AnswerError{Code: "partner_down", Retry: true}
 	got = w.admin(http.MethodPost, v3CheckPath, "")
-	if want := `{"status":"fail","problems":[{"field":"","code":"partner_down","message":{}}]}` + "\n"; got.status != http.StatusOK || got.body != want {
+	if want := `{"status":"fail","problems":[{"code":"partner_down","message":{}}]}` + "\n"; got.status != http.StatusOK || got.body != want {
 		t.Errorf("a failure of the addon's %d %s, want %s", got.status, got.body, want)
 	}
 	w.reviewer.err = inbox.ErrUnavailable

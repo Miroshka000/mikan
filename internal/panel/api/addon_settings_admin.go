@@ -39,11 +39,11 @@ type addonInstallInput struct {
 	IID string `path:"iid" pattern:"^[a-z0-9-]{1,32}$"`
 }
 
-// AddonProblemView is a problem an addon has with its settings, in its own words.
+// AddonProblemView is what an addon says of a field of its settings.
 type AddonProblemView struct {
-	Field   string     `json:"field" doc:"Поле формы; пусто — форма целиком"`
-	Code    string     `json:"code" doc:"Код самого аддона"`
-	Message AddonWords `json:"message" doc:"Слова аддона, простой текст"`
+	Field   string     `json:"field,omitempty" doc:"Поле настроек; нет — о форме целиком"`
+	Code    string     `json:"code"`
+	Message AddonWords `json:"message"`
 }
 
 func problemViews(problems []v3auth.AddonProblem) []AddonProblemView {
@@ -136,6 +136,9 @@ func (h *handlers) getAddonInstallSettings(ctx context.Context, in *addonInstall
 	view := AddonSettingsView{Form: read.Form, AddonSavedSettings: savedView(read.Saved), Values: read.Saved.Values, Secrets: map[string]AddonSecretMark{}}
 	if read.HostDanger > 0 {
 		view.HostApproval = &AddonHostApproval{Danger: read.HostDanger.String(), RequiresReauth: read.HostDanger >= spec.DangerCrit}
+	}
+	if maskedHere(ctx) { // the form is its author's, and a field of it may be named telegram
+		view.Values = maskObject(view.Values, "values")
 	}
 	return &addonSettingsViewOutput{Body: view}, nil
 }

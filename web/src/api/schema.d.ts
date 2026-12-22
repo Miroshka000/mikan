@@ -5345,11 +5345,9 @@ export interface components {
             role: "owner" | "support";
         };
         AddonProblemView: {
-            /** @description Код самого аддона */
             code: string;
-            /** @description Поле формы; пусто — форма целиком */
-            field: string;
-            /** @description Слова аддона, простой текст */
+            /** @description Поле настроек; нет — о форме целиком */
+            field?: string;
             message: components["schemas"]["AddonWords"];
         };
         AddonRPCInputBody: {
