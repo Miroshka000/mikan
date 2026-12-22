@@ -64,7 +64,7 @@ func (w *wiring) addonOutcomes() {
 // addonHooks are what follows a change of a grant outside the database, of the parts of addons v3 that
 // run here.
 func (p *Panel) addonHooks() v3auth.Hooks {
-	hooks := v3auth.Hooks{Inbox: p.AddonInbox}
+	hooks := v3auth.Hooks{Inbox: p.AddonInbox, Fetches: p.addonFetches}
 	if p.addonV3Host != nil {
 		hooks.Host = p.watchedHost()
 	}

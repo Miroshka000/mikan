@@ -37,10 +37,15 @@ type settingsReviewer struct {
 	err     error
 	check   v3auth.CheckOutcome
 	offered int
+	// during runs while the addon looks at a proposal.
+	during func(inbox.Proposal)
 }
 
-func (r *settingsReviewer) Configure(context.Context, string, inbox.Proposal) (inbox.Verdict, error) {
+func (r *settingsReviewer) Configure(_ context.Context, _ string, p inbox.Proposal) (inbox.Verdict, error) {
 	r.offered++
+	if r.during != nil {
+		r.during(p)
+	}
 	return r.verdict, r.err
 }
 

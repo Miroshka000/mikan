@@ -176,6 +176,20 @@ func (s *Service) Running(ctx context.Context, iid string) (Running, error) {
 	return running, err
 }
 
+// Build is the build of iid that has the manifest manifestSHA256, with the saved values its form
+// takes: what the secrets of a request of its addon go by (v3secrets.Builds). It is the build whose
+// token the request came with, and the manifest one this panel no longer reads is as if empty: it
+// declares no secret. v3auth.ErrNotFound: iid is removed, or has no grant.
+func (s *Service) Build(ctx context.Context, iid, manifestSHA256 string) (v3secrets.Build, error) {
+	saved, err := s.settings.Running(ctx, iid)
+	if err != nil {
+		return v3secrets.Build{}, err
+	}
+	saved.ManifestSHA256 = manifestSHA256
+	fits, err := s.fit(ctx, iid, saved)
+	return v3secrets.Build{Manifest: fits.read, Values: fits.values}, err
+}
+
 // fitsMax bounds the installations whose values are remembered (Service.fits): one that is removed
 // leaves its own behind, and past the bound all are worked out anew.
 const fitsMax = 64
@@ -186,6 +200,7 @@ type fitted struct {
 	saved    string         // the values as the database has them
 	values   map[string]any // those the form takes; read alone, as many answers may hold it at once
 	secrets  []string       // the names of the manifest's, in order
+	read     *manifest.Manifest
 }
 
 // fit is what the addon of iid reads of running. It is worked out once for a save and a build: to
@@ -206,11 +221,11 @@ func (s *Service) fit(ctx context.Context, iid string, running v3store.RunningSe
 	if err != nil {
 		return fitted{}, err
 	}
-	now := fitted{manifest: running.ManifestSHA256, saved: running.Values, values: values}
+	now := fitted{manifest: running.ManifestSHA256, saved: running.Values, values: values, read: &manifest.Manifest{}}
 	// A manifest this panel no longer reads, as its rules are stricter than those of the panel that
 	// took it, has no say in the values: the addon runs on with them as they were saved.
 	if m, err := manifest.Parse(body); err == nil {
-		now.values, now.secrets = m.Settings.Fitting(values), slices.Sorted(maps.Keys(m.Secrets))
+		now.values, now.secrets, now.read = m.Settings.Fitting(values), slices.Sorted(maps.Keys(m.Secrets)), m
 	}
 	s.fitsMu.Lock()
 	defer s.fitsMu.Unlock()

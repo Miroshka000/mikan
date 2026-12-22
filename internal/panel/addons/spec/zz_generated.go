@@ -1287,6 +1287,12 @@ var FieldClasses = map[string]map[string]FieldClass{
 	"openapi.AddonExtendOutputBody": {
 		"deadline_ms": FieldPublic,
 	},
+	"openapi.AddonFetchAnswer": {
+		"body":        FieldPublic,
+		"body_base64": FieldPublic,
+		"headers":     FieldPublic,
+		"status":      FieldPublic,
+	},
 	"openapi.AddonGrantAskOutputBody": {
 		"scope": FieldPublic,
 		"state": FieldPublic,
@@ -1332,9 +1338,18 @@ var FieldClasses = map[string]map[string]FieldClass{
 	"openapi.AddonPollOutputBody": {
 		"items": FieldPublic,
 	},
+	"openapi.AddonSecretHMACOutputBody": {
+		"mac": FieldPublic,
+	},
 	"openapi.AddonSecretMark": {
 		"set":    FieldPublic,
 		"set_at": FieldPublic,
+	},
+	"openapi.AddonSecretOutputBody": {
+		"value": FieldPublic,
+	},
+	"openapi.AddonSecretVerifyOutputBody": {
+		"valid": FieldPublic,
 	},
 	"openapi.AddonSessionAddon": {
 		"epoch":   FieldPublic,

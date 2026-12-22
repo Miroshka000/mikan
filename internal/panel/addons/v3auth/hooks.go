@@ -37,7 +37,7 @@ type Hooks struct {
 	Egress EgressPolicy
 	// Inbox is nil until the inbox of addons v3 runs.
 	Inbox InboxRevoker
-	// Fetches is nil until the panel makes requests for addons (step 6 of §19).
+	// Fetches makes the requests of net/fetch; nil where nothing does.
 	Fetches FetchCanceler
 	// Host is nil where addons v3 are off.
 	Host Host

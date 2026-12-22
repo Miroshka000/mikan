@@ -21,6 +21,7 @@ import (
 	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/addons/egresspolicy"
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/netfetch"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
@@ -102,6 +103,9 @@ type Panel struct {
 	addonV3Host *v3host.Host
 	// addonEgress keeps what the addons may reach outside; nil where addons v3 are off.
 	addonEgress *egresspolicy.Keeper
+	// addonFetches makes the requests the addons ask the panel for (spec §9.3); a change of a grant
+	// ends those of its installation.
+	addonFetches *netfetch.Runner
 	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
 	AddonSecrets *v3secrets.Service
 	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
