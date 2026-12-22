@@ -19,8 +19,8 @@ type addonOutside struct {
 	last    map[string]v3host.Last
 	// applyErr, stopErr and controlErr are the answers of the host to Apply and to Stop and of the addon.
 	applyErr, stopErr, controlErr error
-	// onApply runs while the host is asked to run a build.
-	onApply func()
+	// onApply runs while the host is asked to run a build, onStop while the addon is asked to stop.
+	onApply, onStop func()
 }
 
 func (o *addonOutside) hooks() v3auth.Hooks {
@@ -93,6 +93,9 @@ type outsideControl struct{ *addonOutside }
 
 func (o outsideControl) Stop(_ context.Context, iid string, reason inbox.StopReason) error {
 	o.record("addon.Stop " + iid + " " + string(reason))
+	if o.onStop != nil {
+		o.onStop()
+	}
 	return o.controlErr
 }
 

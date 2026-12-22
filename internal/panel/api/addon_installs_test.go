@@ -681,6 +681,24 @@ func TestStopAndStartAddon(t *testing.T) {
 	expect(t, "a revoked one", w.do("start", ""), http.StatusConflict, "addon_revoked")
 }
 
+// A stop the admin asked for goes on when his connection is gone (§4.9): the addon was told to exit, and
+// an emergency stop is not to be lost with a page he closed.
+func TestStopOutlivesTheRequest(t *testing.T) {
+	w := newInstallsWorld(t)
+	h := &handlers{d: Deps{Store: w.st, AddonGrants: w.grants, AddonInstalls: w.outside.installs(), Now: w.now, Log: slog.New(slog.DiscardHandler)}}
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), keySession, db.Session{AdminID: w.count(`SELECT id FROM admins`)}))
+	defer cancel()
+	w.outside.onStop = cancel
+	if got, err := h.stopAddonInstall(ctx, &addonInstallInput{IID: v3IID}); err != nil || got.Body.State != "stopped" || w.installState() != "stopped(admin)" {
+		t.Errorf("a stop: %+v, %v", got, err)
+	}
+	suspend := &addonSuspendInput{IID: v3IID}
+	suspend.Body.Reason = "emergency_stop"
+	if got, err := h.suspendAddonInstall(ctx, suspend); err != nil || w.count(`SELECT count(*) FROM addon_grants_v3 WHERE suspend_reason = 'emergency_stop'`) != 1 {
+		t.Errorf("an emergency stop: %+v, %v", got, err)
+	}
+}
+
 // Removed, an installation is gone from the admin's API with all it could do; its row waits 30 days for
 // the same pair (§9.4).
 func TestRemoveAddon(t *testing.T) {
