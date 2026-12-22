@@ -699,6 +699,7 @@
 .support-bar.warn { background: var(--honey-50); color: var(--honey-600); border-bottom-color: color-mix(in srgb, var(--honey-600) 22%, transparent); }
 .support-bar.info { background: var(--lagoon-50); color: var(--lagoon-600); border-bottom-color: color-mix(in srgb, var(--lagoon-600) 22%, transparent); }
 .dev-mode-bar { top: var(--support-bar-h, 0px); background: var(--berry-600); color: var(--on-danger); }
+.dev-mode-bar .btn-glass:not(:hover) { background: var(--surface-solid); }
 .support-bar-link { flex: none; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; border-radius: 6px; }
 .support-bar-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .support-bar-tag { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 500; background: color-mix(in srgb, currentColor 12%, transparent); }
