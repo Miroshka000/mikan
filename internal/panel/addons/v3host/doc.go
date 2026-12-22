@@ -44,12 +44,30 @@
 // when they say something new.
 //
 // The host holds an installation it stopped by a mark, and a start takes the mark off: want.json names
-// it (lift). The mark of a stop the panel asked for goes with the first start after it. The host makes
-// marks by itself too, for mikan addon stop on the server and for a container that keeps crashing: such
-// a mark goes only once the states of the panel tell of it (addon_runtime.host_stop_seen), so that no
-// start undoes a stop the admin has not heard of. A stop asked for once more after a want.json keeps
-// its mark in spite of it: the gen of the file and the time of the request are stamps of one clock that
-// never goes back (Host.stamp).
+// it (lift), once the states of the panel tell of the mark (addon_runtime.host_stop_seen). Until they do
+// a state that lets the addon run may be of before the stop, and no start is to undo a stop the admin
+// has not heard of. A stop asked for once more after a want.json keeps its mark in spite of it: the gen
+// of the file and the time of the request are stamps of one clock that never goes back (Host.stamp).
+//
+// # What the panel takes in
+//
+// Reconciler takes what the host has done by itself into the states and the grants (§4.9, §11.4, §11.5),
+// before the addon listener opens and each time the host says something new:
+//
+//	an update that did not come up      it is given up, and the build in force goes on
+//	the build in force did not          the installation is stopped (start_failed, host_refused); one
+//	                                    that runs on, as the host would not start it anew, is not
+//	a mark by health                    crashloop: the container was started over five times
+//	a mark by cli                       the emergency stop, on the server: the grant is suspended
+//	a mark by panel                     the state changed before the panel asked for the stop, so there is
+//	                                    nothing to take in but the mark. A database a restore brought back
+//	                                    may be of before the stop: then the installation is stopped (host)
+//
+// The files say the same for as long as they stand, and each word of theirs is taken in once. The state
+// tells of a mark by its id. Of a build that did not come up no slot keeps the rev: the outcome then
+// names none, and the host, which tries no build again under the rev it failed with, tries the one that
+// is asked for next, whatever it has read of want.json in between. The admin hears of what he did not
+// wait for himself (Notice): a stop on the server, a crashloop and an update given up.
 //
 // # What is believed
 //

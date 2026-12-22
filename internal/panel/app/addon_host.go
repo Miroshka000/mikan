@@ -40,6 +40,22 @@ func (w *wiring) addonHost(installs *v3store.Installs) {
 	p.addonV3Workers = append(p.addonV3Workers, p.readAddonHost, p.followAddonEpochs, p.addonV3Host.Run)
 }
 
+// addonOutcomes has what the host of addons v3 did by itself taken into the grants and the states
+// (v3host.Reconciler). The first look comes now, before the listener opens, so an addon somebody stopped
+// on the server while the panel was down gets the reason at its first knock. A worker takes in the rest.
+func (w *wiring) addonOutcomes() {
+	p := w.p
+	if p.addonV3Host == nil {
+		return
+	}
+	outcomes := v3host.NewReconciler(v3host.ReconcilerOptions{Host: p.addonV3Host, Grants: p.AddonGrants, Tx: w.st.Tx,
+		Notify: p.tellAdminOfAddonHost, Log: w.o.Log})
+	if err := outcomes.First(context.Background()); err != nil {
+		w.o.Log.Error("addons v3: what the host did before the panel started is not taken in yet", "err", err)
+	}
+	p.addonV3Workers = append(p.addonV3Workers, outcomes.Run)
+}
+
 // addonHooks are what follows a change of a grant outside the database, of the parts of addons v3 that
 // run here.
 func (p *Panel) addonHooks() v3auth.Hooks {

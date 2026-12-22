@@ -15,7 +15,7 @@ import (
 // host's wakes up on any file there, and half a request would be taken for one.
 const stagedStops = StopDir + ".tmp"
 
-// stopIDBytes is the randomness of the id of a request to stop.
+// stopIDBytes is the length of the id of a request to stop. The first half is the panel process's own.
 const stopIDBytes = 16
 
 // Stop implements v3auth.Host. The host takes the request (StopDir) by a unit of its own, not behind an
@@ -26,7 +26,7 @@ func (h *Host) Stop(ctx context.Context, iid string) error {
 	if !model.ValidAddonID(iid) {
 		return fmt.Errorf("v3host: stop %q: this is no id of an installation", iid)
 	}
-	request := StopRequest{Format: FileFormat, ID: newStopID(), At: h.stamp()}
+	request := StopRequest{Format: FileFormat, ID: h.newStopID(), At: h.stamp()}
 	err := h.putStop(iid, request)
 	want := h.ask()
 	if err != nil {
@@ -83,9 +83,13 @@ func (h *Host) cutOff(iid string, mark Stop) bool {
 	return mark.NFT || mark.Container || !runtime.Addr.IsValid() || runtime.Addr.IsLoopback()
 }
 
-// newStopID is a random id in the form of the host's own (stops.json).
-func newStopID() string {
-	b := make([]byte, stopIDBytes)
+// newStopID is a random id in the form of the host's own (stops.json), by whose first half this process
+// knows its requests again in the marks.
+func (h *Host) newStopID() string { return h.requests + randomHex(stopIDBytes-stopIDBytes/2) }
+
+// randomHex is n random bytes in hex.
+func randomHex(n int) string {
+	b := make([]byte, n)
 	_, _ = rand.Read(b) // never fails since Go 1.24
 	return hex.EncodeToString(b)
 }
