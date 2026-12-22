@@ -45,7 +45,10 @@ func (w *wiring) addonHost(installs *v3store.Installs) {
 func (p *Panel) addonHooks() v3auth.Hooks {
 	hooks := v3auth.Hooks{Inbox: p.AddonInbox}
 	if p.addonV3Host != nil {
-		hooks.Host = p.addonV3Host
+		hooks.Host = p.watchedHost()
+	}
+	if p.addonEgress != nil {
+		hooks.Egress = p.addonEgress
 	}
 	return hooks
 }

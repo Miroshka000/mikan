@@ -148,16 +148,22 @@ func parse(raw []byte, subnet netip.Prefix) (*Policy, error) {
 	return NewPolicy(doc, subnet)
 }
 
-// Write replaces the policy's file, so that the proxy reads the old one or the whole new one. It
-// leaves out the installations without an address on the bridge.
-func (p *Policy) Write(path string) error {
+// Doc is the policy as its file holds it, without the installations that have no address on the
+// bridge: the proxy knows an installation by nothing else. Nothing of it is to be changed in place.
+func (p *Policy) Doc() Doc {
 	doc := Doc{Format: PolicyFormat, Seq: p.seq, Closed: p.closed.lists, Installs: []Installation{}}
 	for _, in := range p.installs {
 		if in.Addr != "" {
 			doc.Installs = append(doc.Installs, in)
 		}
 	}
-	raw, err := json.Marshal(doc)
+	return doc
+}
+
+// Write replaces the policy's file with its Doc, so that the proxy reads the old one or the whole
+// new one.
+func (p *Policy) Write(path string) error {
+	raw, err := json.Marshal(p.Doc())
 	if err != nil {
 		return err
 	}

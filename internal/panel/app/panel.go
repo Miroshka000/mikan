@@ -19,6 +19,7 @@ import (
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/addonkv"
+	"mikan/internal/panel/addons/egresspolicy"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/addons/uiserve"
@@ -99,6 +100,8 @@ type Panel struct {
 	// addonV3Host asks that host to act: to run what the grants approve and to stop an installation at
 	// once; nil where addons v3 are off, or without a data directory.
 	addonV3Host *v3host.Host
+	// addonEgress keeps what the addons may reach outside; nil where addons v3 are off.
+	addonEgress *egresspolicy.Keeper
 	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
 	AddonSecrets *v3secrets.Service
 	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
@@ -198,6 +201,10 @@ type Options struct {
 	// EgressSpool is where the egress proxy of addons v3 writes down what they send out
 	// (config.EgressDirs), for the panel to take in; "": the panel takes nothing (tests).
 	EgressSpool string
+	// EgressPolicy is where the panel puts the policy that proxy goes by (config.EgressDirs), and
+	// AddonsSubnet the subnet of the addons' bridge; "": the panel makes none (tests).
+	EgressPolicy string
+	AddonsSubnet netip.Prefix
 	// Releases finds the release to update to; nil never checks.
 	Releases updates.Source
 	// WarpAPI is Cloudflare's WARP client API; "" is the real one.

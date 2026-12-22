@@ -117,7 +117,8 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	nodesDir := filepath.Join(tlsDir, "nodes")
 	nodeCerts := tlscert.NewNodeStore(filepath.Join(tlsDir, "custom-nodes"), time.Now)
 	opts.NodeCerts = nodeCerts
-	_, opts.EgressSpool = config.EgressDirs()
+	opts.EgressPolicy, opts.EgressSpool = config.EgressDirs()
+	opts.AddonsSubnet = cfg.AddonsSubnet
 	set := settings.New(st.Q)
 	var (
 		certs       *acme.Manager
