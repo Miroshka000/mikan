@@ -295,8 +295,24 @@ func TestStopThatCannotBeWritten(t *testing.T) {
 		if err := a.host.Stop(context.Background(), "subs"); err == nil || len(a.names(v3host.StopDir)) != 0 {
 			t.Errorf("a request that could not be written whole: %v, the requests are %q", err, a.names(v3host.StopDir))
 		}
-		if err := a.host.Stop(context.Background(), "../subs"); err == nil || strings.Contains(err.Error(), "directory") {
-			t.Errorf("a name that leaves the directory: %v", err)
+	})
+}
+
+// The request is a file called by the id of the installation, so nothing but an id is taken: no name
+// leads out of the directory of the requests.
+func TestStopTakesAnIDAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newRunning(t, "172.30.0.7")
+		before := a.names("")
+		ended, cancel := context.WithCancel(context.Background())
+		cancel() // no answer is waited for
+		for _, iid := range []string{"", ".", "../subs", "a/b", "A", "-a", strings.Repeat("a", 33)} {
+			if err := a.host.Stop(ended, iid); err == nil || errors.Is(err, context.Canceled) {
+				t.Errorf("%q is asked to stop: %v", iid, err)
+			}
+		}
+		if got := a.names(""); !slices.Equal(got, before) {
+			t.Errorf("the files are %q, were %q", got, before)
 		}
 	})
 }
