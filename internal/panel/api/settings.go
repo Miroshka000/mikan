@@ -45,8 +45,10 @@ type SettingsView struct {
 	FormerDomains []acme.FormerStatus `json:"former_domains" doc:"Прежние домены панели и подписок (и адрес панели, у которой не было домена): старые ссылки, вебхуки и ключи нод работают через них, пока имя ведёт на сервер"`
 	// AddonsDomain is the name the addons' pages are served from (settings.KeyAddonsDomain).
 	AddonsDomain string `json:"addons_domain" doc:"Домен страниц аддонов: отдельный от доменов панели и подписки, чтобы код аддона не работал на адресе админки; пусто — страницы открываются на адресе панели"`
+	// AddonsDomainReady: the addons' pages open on the addons' domain now (Deps.AddonsDomainReady).
+	AddonsDomainReady bool `json:"addons_domain_ready" doc:"Страницы аддонов открываются с домена аддонов: браузеры доверяют его сертификату (или сертификату панели, если тот подходит и этому домену), и у панели есть свой домен. false — страницы открываются на адресе панели"`
 	// AddonsCertificate is the addons' domain's own certificate; absent in development.
-	AddonsCertificate *acme.Status `json:"addons_certificate,omitempty" doc:"Сертификат домена аддонов: kind off — домен не задан. Пока сертификата нет, страницы аддонов открываются на адресе панели"`
+	AddonsCertificate *acme.Status `json:"addons_certificate,omitempty" doc:"Сертификат домена аддонов: kind off — домен не задан. Открываются ли страницы с домена — addons_domain_ready"`
 	// SubCertificate is the subscription domain's own certificate; absent in development.
 	SubCertificate  *acme.Status   `json:"sub_certificate,omitempty" doc:"Сертификат домена подписки: kind off — домен не задан"`
 	PanelPort       int            `json:"panel_port"`

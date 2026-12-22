@@ -3895,7 +3895,7 @@
       "useHint": "First point the A record of {domain} at this server. The panel gets the certificate itself.",
       "field": "Domain for addon pages",
       "hint": "Points to this server; not the panel's domain, not the subscription domain and not a former name of the panel.",
-      "hintNoDomain": "The panel has no domain of its own: enter a name that points to this server.",
+      "hintNoDomain": "A name that points to this server. Addon pages open from it once the panel has a domain of its own; until then they open on the panel's address.",
       "note": "This domain opens addon pages only: the admin panel and subscriptions stay on their own addresses.",
       "certWaiting": "The panel is getting the certificate for the domain: up to a minute.",
       "certOrdering": "The certificate for the domain is still being ordered. Try again in a minute.",
@@ -3904,6 +3904,7 @@
       "off": "Remove the domain",
       "cert": "Addons domain certificate",
       "certNone": "No certificate yet: addon pages open on the panel's address.",
+      "certPanels": "The domain has no certificate of its own yet, but the panel's covers it: addon pages open from the domain.",
       "certPending": "No certificate"
     },
     "paymentAccess": {
