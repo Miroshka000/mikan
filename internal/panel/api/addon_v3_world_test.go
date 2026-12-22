@@ -115,7 +115,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  gate,
+		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true,
 	})
 	if err != nil {
 		w.t.Fatal(err)

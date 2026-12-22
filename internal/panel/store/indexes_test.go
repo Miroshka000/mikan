@@ -107,6 +107,10 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// Whom an event is about, read with every event written (feed.SubjectOf).
 		{eventSubjects, "users", "users_pkey"},
 		{eventSubjects, "tg_links", "tg_links_tg"},
+		// The housekeeping's round of the developer modes over finds their grants by dev_until,
+		// which few grants have (v3store.Grants.ExpireDevModes).
+		{"SELECT i.iid FROM addon_installs i WHERE i.iid IN (SELECT g.iid FROM addon_grants_v3 g WHERE g.dev_until IS NOT NULL AND (g.approved_by = NULL OR g.dev_until <= 1)) ORDER BY i.iid FOR UPDATE", "addon_grants_v3", "addon_grants_v3_dev_until"},
+		{"UPDATE addon_grants_v3 g SET state = 'suspended', suspend_reason = 'dev_mode', suspended_at = 1 WHERE g.dev_until IS NOT NULL AND (g.approved_by = NULL OR g.dev_until <= 1) AND g.state = 'active'", "addon_grants_v3", "addon_grants_v3_dev_until"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {

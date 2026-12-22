@@ -180,6 +180,18 @@
         ],
         "type": "object"
       },
+      "AddonAskWords": {
+        "additionalProperties": true,
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "ru": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AddonCatalogEntry": {
         "additionalProperties": false,
         "properties": {
@@ -221,6 +233,64 @@
           "homepage",
           "installed",
           "update"
+        ],
+        "type": "object"
+      },
+      "AddonDevModeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "description": "Пароль админа",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код 2FA из приложения. Без включённой 2FA режима нет: 403 totp_required",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "AddonDevModeOff": {
+        "additionalProperties": false,
+        "properties": {
+          "not_stopped": {
+            "description": "Те из них, которые сервер не подтвердил остановленными: права у них уже отобраны, но процесс может ещё работать",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "suspended": {
+            "description": "Установки, у которых приостановлены права, одобренные в режиме: вернёт их только новое одобрение в режиме",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "suspended",
+          "not_stopped"
+        ],
+        "type": "object"
+      },
+      "AddonDevModeOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "until": {
+            "description": "Когда режим выключится сам: через 7 дней после включения или последнего продления",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until"
         ],
         "type": "object"
       },
@@ -304,6 +374,180 @@
           "secret",
           "required",
           "set"
+        ],
+        "type": "object"
+      },
+      "AddonGrantAnswerInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "granted — дать право, как его просит манифест; denied — отказать, аддон может попросить снова через 7 дней после просьбы; never — не спрашивать больше",
+            "enum": [
+              "granted",
+              "denied",
+              "never"
+            ],
+            "type": "string"
+          },
+          "password": {
+            "description": "granted у критичного права (requires_reauth): пароль админа",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "rev": {
+            "description": "granted: rev из списка просьб. Грант с тех пор изменился — 409 permissions_changed",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "scope": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "totp": {
+            "description": "granted у критичного права: код из приложения, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "answer"
+        ],
+        "type": "object"
+      },
+      "AddonGrantAnswerOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "rev": {
+            "description": "granted: новый rev гранта",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "granted",
+              "denied",
+              "never"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "state"
+        ],
+        "type": "object"
+      },
+      "AddonGrantAskInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "scope": {
+            "description": "Необязательное право манифеста, которое админ не дал: оно в denied_optional рукопожатия",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/AddonAskWords",
+            "description": "Зачем право сейчас, для админа: простой текст на ru или en. Длиннее 500 знаков панель обрезает"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "type": "object"
+      },
+      "AddonGrantAskOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "state": {
+            "description": "pending — просьба записана и ждёт админа, granted — право уже есть, never — админ попросил не спрашивать, просьба не записана",
+            "enum": [
+              "pending",
+              "granted",
+              "never"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "state"
+        ],
+        "type": "object"
+      },
+      "AddonGrantRequestView": {
+        "additionalProperties": false,
+        "properties": {
+          "answered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "offer": {
+            "$ref": "#/components/schemas/AddonScopeOffer",
+            "description": "Что получит аддон, если дать право. Нет поля — право уже есть или панель не может о нём сказать (refused)"
+          },
+          "refused": {
+            "description": "Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "state": {
+            "description": "pending — ждёт ответа, granted — право у аддона есть, denied — отказ, never — больше не спрашивать",
+            "enum": [
+              "pending",
+              "granted",
+              "denied",
+              "never"
+            ],
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Слова аддона в просьбе"
+          }
+        },
+        "required": [
+          "scope",
+          "state",
+          "why",
+          "requested_at"
+        ],
+        "type": "object"
+      },
+      "AddonGrantRequestsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "requests": {
+            "description": "Последняя просьба на каждую область, новые сверху",
+            "items": {
+              "$ref": "#/components/schemas/AddonGrantRequestView"
+            },
+            "type": "array"
+          },
+          "rev": {
+            "description": "rev гранта, по которому решает админ: с ним идёт ответ «дать»",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "requests"
         ],
         "type": "object"
       },
@@ -691,6 +935,46 @@
         ],
         "type": "object"
       },
+      "AddonScopeOffer": {
+        "additionalProperties": false,
+        "properties": {
+          "danger": {
+            "enum": [
+              "low",
+              "sens",
+              "crit"
+            ],
+            "type": "string"
+          },
+          "objects": {
+            "description": "Чьи объекты открывает право (селектор); нет — у области объектов нет",
+            "type": "string"
+          },
+          "requires_reauth": {
+            "description": "Право критичное: ответ «дать» идёт с паролем и кодом 2FA, если она включена",
+            "type": "boolean"
+          },
+          "text": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Что право даёт аддону, как в окне согласия"
+          },
+          "title": {
+            "$ref": "#/components/schemas/AddonWords"
+          },
+          "why": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Зачем право аддону, из манифеста: слова автора"
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "why",
+          "danger",
+          "requires_reauth"
+        ],
+        "type": "object"
+      },
       "AddonSessionAddon": {
         "additionalProperties": false,
         "properties": {
@@ -895,6 +1179,18 @@
           "settings",
           "webhook_url"
         ],
+        "type": "object"
+      },
+      "AddonWords": {
+        "additionalProperties": false,
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "ru": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "AddonsView": {
@@ -8821,6 +9117,11 @@
       "MeBody": {
         "additionalProperties": false,
         "properties": {
+          "addon_dev_mode_until": {
+            "description": "До какого времени включён режим разработчика аддонов v3 (PUT /api/v1/addon-dev-mode): всё это время в админке висит предупреждение. Нет поля — режим выключен",
+            "format": "date-time",
+            "type": "string"
+          },
           "addons_v3": {
             "description": "Панель работает с аддонами v3: их слушатель включён (MIKAN_ADDONS_LISTEN). false: настроек и разделов v3 нет, домен аддонов не принимается (409 addons_v3_off)",
             "type": "boolean"
@@ -21284,6 +21585,179 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/addon-dev-mode": {
+      "delete": {
+        "description": "Права, одобренные в режиме, приостанавливаются сразу. Пароль не нужен: прав становится меньше. То же происходит, когда админ выключает 2FA или срок режима истёк.",
+        "operationId": "disable-addon-dev-mode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonDevModeOff"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Выключить режим разработчика аддонов",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      },
+      "put": {
+        "description": "На 7 дней от запроса, с паролем и кодом 2FA; без включённой 2FA — 403 `totp_required`. В режиме свой аддон (`local` с рантаймом `external`) может получить области, которые иначе есть только у официальных и проверенных. Продление до конца срока продлевает и права, одобренные в режиме; приостановленные возвращает только новое одобрение. Без аддонов v3 на панели — 409 `addons_v3_off`.",
+        "operationId": "enable-addon-dev-mode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonDevModeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonDevModeOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Включить или продлить режим разработчика аддонов",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/grant-requests": {
+      "get": {
+        "operationId": "list-addon-grant-requests",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonGrantRequestsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Просьбы аддона о правах",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      },
+      "post": {
+        "description": "«Дать» выдаёт право ровно так, как его просит манифест и показывает список просьб: сузить его можно потом. Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`; почему ещё право нельзя дать этим ответом, говорит `refused` в списке. Ответ можно менять, пока права у аддона нет; просьбы нет — 404.",
+        "operationId": "answer-addon-grant-request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonGrantAnswerInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonGrantAnswerOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Ответить на просьбу аддона о праве",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/addon-sources": {
       "get": {
         "operationId": "list-addon-sources",
@@ -21532,6 +22006,53 @@
         ],
         "x-mikan-never": "platform",
         "x-session-only": true
+      }
+    },
+    "/api/v1/addon/grant/requests": {
+      "post": {
+        "description": "Только на слушателе аддонов. Просить можно право из `denied_optional`: другое — 403 `scope_denied`. Одна просьба на область раз в 7 дней, считая от просьбы, — раньше 429 `rate_limited` со значением `grant_requests` и `Retry-After`, что бы админ ни ответил. Выданное право приходит элементом `grant.changed`.",
+        "operationId": "request-addon-grant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonGrantAskInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonGrantAskOutputBody"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Попросить у админа необязательное право",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required"
       }
     },
     "/api/v1/addon/kv": {

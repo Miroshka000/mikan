@@ -300,9 +300,9 @@ errors:
       en: "The installation hit the limit {limit}. Retry after Retry-After"
     value: limit
     note:
-      ru: "Значение — предел: например, rps и mutations — частота запросов (budgets.yaml), ui_bundle_uploads — загрузки бандла UI: у панели не больше двух разом, у установки одна, а после отказа в бандле (413, 422, оборванное тело) или сбоя панели при его записи (500) — пауза; net_fetch — запросы net/fetch в пути: у установки не больше 8, у панели 64; verify_failures — неудачные проверки /verify: 10 в час на один секрет установки"
-      en: "The value is the limit: rps and mutations, for one, are the request rate (budgets.yaml), ui_bundle_uploads the uploads of UI bundles: at most two at a time for the panel and one for an installation, and a pause after a bundle is refused (413, 422, a body broken off) or the panel fails to save it (500); net_fetch is the requests of net/fetch on their way: at most 8 for an installation and 64 for the panel; verify_failures the failed checks of /verify: 10 an hour for one secret of an installation"
-    refs: ["§4.6", "§6.5", "§8.6", "§9.3"]
+      ru: "Значение — предел: например, rps и mutations — частота запросов (budgets.yaml), ui_bundle_uploads — загрузки бандла UI: у панели не больше двух разом, у установки одна, а после отказа в бандле (413, 422, оборванное тело) или сбоя панели при его записи (500) — пауза; grant_requests — просьбы о правах: одна на область раз в 7 дней; net_fetch — запросы net/fetch в пути: у установки не больше 8, у панели 64; verify_failures — неудачные проверки /verify: 10 в час на один секрет установки"
+      en: "The value is the limit: rps and mutations, for one, are the request rate (budgets.yaml), ui_bundle_uploads the uploads of UI bundles: at most two at a time for the panel and one for an installation, and a pause after a bundle is refused (413, 422, a body broken off) or the panel fails to save it (500); grant_requests the requests for scopes: one for a scope in 7 days; net_fetch is the requests of net/fetch on their way: at most 8 for an installation and 64 for the panel; verify_failures the failed checks of /verify: 10 an hour for one secret of an installation"
+    refs: ["§4.6", "§4.8", "§6.5", "§8.6", "§9.3"]
   budget_exhausted:
     status: 429
     since: "3.0"

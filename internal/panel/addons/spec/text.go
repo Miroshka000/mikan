@@ -53,7 +53,7 @@ func TextsOf(m *manifest.Manifest) Texts {
 		t.Homepage = m.Homepage
 	}
 	for _, p := range m.Permissions {
-		t.Why[p.Scope] = CleanText(p.Why, paragraphMax)
+		t.Why[p.Scope] = CleanWhy(p.Why)
 	}
 	for name, s := range m.Secrets {
 		t.Secrets[name] = SecretTexts{Title: CleanText(s.Title, titleMax), Description: CleanText(s.Description, helpMax)}
@@ -79,6 +79,10 @@ func CleanText(t manifest.Text, limit int) manifest.Text {
 	}
 	return out
 }
+
+// CleanWhy is what an addon says of a scope it wants, fit to be shown as the why of a manifest is
+// (Texts.Why).
+func CleanWhy(t manifest.Text) manifest.Text { return CleanText(t, paragraphMax) }
 
 // marksMax is how many marks one letter carries: scripts put a few over and under it, and a pile
 // of them is drawn over the lines around.

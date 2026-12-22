@@ -367,9 +367,42 @@ CREATE TABLE addon_secrets (
 );
 CREATE INDEX addon_secrets_key_id ON addon_secrets (key_id);
 
+-- The owner's developer mode of an admin (§2.8): on since enabled_at, when the admin turned it on
+-- or extended it last by his password and a code of 2FA, until until, 7 days later at most. A row
+-- past until is a mode that is over, and the housekeeping deletes it; the admin who turns the
+-- mode or his 2FA off deletes it at once. A grant approved in the mode has the admin in
+-- approved_by and the mode's end in dev_until: what ends the mode suspends those grants in the
+-- same transaction, and finds the ones past their end by the index.
+CREATE TABLE addon_dev_mode (
+  admin_id   BIGINT PRIMARY KEY REFERENCES admins(id) ON DELETE CASCADE,
+  enabled_at BIGINT NOT NULL,
+  until      BIGINT NOT NULL,
+  CONSTRAINT addon_dev_mode_term CHECK (until > enabled_at AND until - enabled_at <= 604800)
+);
+CREATE INDEX addon_grants_v3_dev_until ON addon_grants_v3 (dev_until) WHERE dev_until IS NOT NULL;
+
+-- What an installation asked the admin for (§4.8): an optional scope of its manifest he did not
+-- give, asked at most once in 7 days, and his answer; never stops the asking. A row is the last
+-- request for the scope. why is what the addon said of it, by language, clean enough to be shown.
+-- Whether the installation holds the scope is its grant's to say, not the answer's.
+CREATE TABLE addon_grant_requests (
+  iid          TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  scope        TEXT   NOT NULL CHECK (scope <> ''),
+  why          JSONB  NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(why) = 'object'),
+  requested_at BIGINT NOT NULL,
+  answer       TEXT   NOT NULL DEFAULT 'pending' CHECK (answer IN ('pending', 'granted', 'denied', 'never')),
+  answered_at  BIGINT,
+  answered_by  BIGINT REFERENCES admins(id) ON DELETE SET NULL,
+  PRIMARY KEY (iid, scope),
+  CONSTRAINT addon_grant_requests_answered_at CHECK ((answer = 'pending') = (answered_at IS NULL)),
+  CONSTRAINT addon_grant_requests_answered_by CHECK (answer <> 'pending' OR answered_by IS NULL)
+);
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_grant_requests;
+DROP TABLE IF EXISTS addon_dev_mode;
 DROP TABLE IF EXISTS addon_secrets;
 DROP TABLE IF EXISTS addon_ui_files;
 DROP TABLE IF EXISTS addon_ui_bundles;

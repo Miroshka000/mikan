@@ -188,8 +188,9 @@ func (r SuspendReason) Resumable() bool {
 }
 
 // OfBuilds: a suspension for r is the trust scanner's verdict on builds (§2.7): their version
-// revoked or below min_safe_version, or their key revoked. The admin's own reasons and the end
-// of developer mode hold for the installation, both slots of its grant.
+// revoked or below min_safe_version, or their key revoked. The admin's own reasons hold for the
+// installation, both slots of its grant, and the end of a developer mode for the slots approved
+// in it (GrantRecord.DevUntil).
 func (r SuspendReason) OfBuilds() bool {
 	switch r {
 	case SuspendRevoked, SuspendOutdated, SuspendKeyRevoked:
@@ -244,6 +245,14 @@ func (r SuspendReason) InstallState() InstallState {
 // it holds, whatever its grant, until it starts anew.
 func (s InstallState) Halted() bool {
 	return s == InstallStopped || s == InstallCrashloop || s == InstallRemoved
+}
+
+// DevEnded: the grant was approved in the owner's developer mode and that mode ended by now
+// (§2.8), whether the panel suspended the grant for it, by its term or by the admin turning it
+// off, or is yet to (DevOver). A new approval in the mode alone brings it back, and writes it
+// whole: nothing is added to it until then.
+func (g GrantRecord) DevEnded(now time.Time) bool {
+	return g.Reason == SuspendDevMode || g.DevOver(now)
 }
 
 // DevOver: the grant was approved in the owner's developer mode and the mode is over at now
