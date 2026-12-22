@@ -187,6 +187,16 @@ type AddonRuntime struct {
 	RefusedAt       int64
 }
 
+type AddonSecret struct {
+	Iid        string
+	Name       string
+	KeyID      string
+	Nonce      []byte
+	Ciphertext []byte
+	SetAt      int64
+	SetBy      sql.NullInt64
+}
+
 type AddonSource struct {
 	ID        int64
 	Url       string

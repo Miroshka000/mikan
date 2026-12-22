@@ -1,0 +1,132 @@
+package v3secrets
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/store/db"
+)
+
+// State is what the panel has of a secret, told in place of its value.
+type State string
+
+const (
+	StateSet     State = "set"     // the admin entered a value, and it opens
+	StateUnset   State = "unset"   // the admin entered none
+	StateReenter State = "reenter" // there is one that does not open: the admin enters it again
+)
+
+// Status is a secret as its form shows it.
+type Status struct {
+	State State
+	// SetAt is when the value was entered, zero for none.
+	SetAt time.Time
+}
+
+// UnsetError is a secret without a value to use: the admin has not entered one (StateUnset), or it
+// does not open (StateReenter) for the reason it wraps, an error of Keyring.Open.
+type UnsetError struct {
+	Name  string
+	State State
+	cause error
+}
+
+func (e *UnsetError) Error() string {
+	text := fmt.Sprintf("v3secrets: secret %q: %s", e.Name, e.State)
+	if e.cause != nil {
+		text += ": " + e.cause.Error()
+	}
+	return text
+}
+
+func (e *UnsetError) Unwrap() error { return e.cause }
+
+// Service keeps the secrets of the installations: it seals what the admin enters and opens it for
+// a use. It goes by the names it is asked for and knows no manifest: which secrets there are,
+// who may see a value and where it goes are the caller's, by the manifest of the running build.
+type Service struct {
+	keys  *Keyring
+	store *v3store.Secrets
+}
+
+// NewService keeps the secrets in store under keys, nil for a panel without its master key.
+func NewService(keys *Keyring, store *v3store.Secrets) *Service {
+	return &Service{keys: keys, store: store}
+}
+
+// KeyID names the panel's master key, "" without one.
+func (s *Service) KeyID() string { return s.keys.KeyID() }
+
+// State tells of each of names what the panel has of it for iid. It opens each value, so a secret
+// told to be set is one Values gives.
+func (s *Service) State(ctx context.Context, iid string, names []string) (map[string]Status, error) {
+	sealed, err := s.store.Sealed(ctx, iid, names)
+	if err != nil {
+		return nil, err
+	}
+	states := make(map[string]Status, len(names))
+	for _, name := range names {
+		states[name] = Status{State: StateUnset}
+	}
+	for _, x := range sealed {
+		state := StateSet
+		if _, err := s.keys.Open(iid, x); err != nil {
+			state = StateReenter
+		}
+		states[x.Name] = Status{State: state, SetAt: x.SetAt}
+	}
+	return states, nil
+}
+
+// Values are the values of the secrets of iid that names names, in its order: all of them, or an
+// *UnsetError for the first there is none to give for. They are for the very use they are asked
+// for: whoever takes them keeps them out of logs, answers and errors.
+func (s *Service) Values(ctx context.Context, iid string, names []string) ([]string, error) {
+	sealed, err := s.store.Sealed(ctx, iid, names)
+	if err != nil {
+		return nil, err
+	}
+	values := make([]string, len(names))
+	for i, name := range names {
+		at := slices.IndexFunc(sealed, func(x v3store.SealedSecret) bool { return x.Name == name })
+		if at < 0 {
+			return nil, &UnsetError{Name: name, State: StateUnset}
+		}
+		if values[i], err = s.keys.Open(iid, sealed[at]); err != nil {
+			return nil, &UnsetError{Name: name, State: StateReenter, cause: err}
+		}
+	}
+	return values, nil
+}
+
+// Put keeps values, by the names of their secrets, for iid in the caller's transaction q, with
+// their line of the journal (v3store.Secrets.Put): whoever saves them writes no line of its own.
+// The caller has checked what the manifest and the contract want of each. ErrUnavailable: the
+// panel has no master key, and nothing is written; no values at all need none.
+func (s *Service) Put(ctx context.Context, q *db.Queries, iid string, values map[string]string, by int64) error {
+	sealed := make([]v3store.SealedSecret, 0, len(values))
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		x, err := s.keys.Seal(iid, name, values[name])
+		if err != nil {
+			return fmt.Errorf("secret %q of %q: %w", name, iid, err)
+		}
+		sealed = append(sealed, x)
+	}
+	return s.store.Put(ctx, q, iid, sealed, by)
+}
+
+// Clear deletes the secrets of iid among names in the caller's transaction q, with their line of
+// the journal. It needs no key.
+func (s *Service) Clear(ctx context.Context, q *db.Queries, iid string, names []string, by int64) error {
+	return s.store.Clear(ctx, q, iid, names, by)
+}
+
+// Unreadable counts by iid the secrets the panel has no key for: those another key encrypted, all
+// of them without a key. One whose bytes changed is not counted: only opening it tells.
+func (s *Service) Unreadable(ctx context.Context) (map[string]int64, error) {
+	return s.store.OfOtherKeys(ctx, s.keys.KeyID())
+}

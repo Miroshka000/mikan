@@ -113,4 +113,5 @@ func (w *wiring) addonsV3() {
 		w.p.addonUI = v3store.NewUIBundles(st, filepath.Join(w.o.DataDir, addonUIDir), now)
 		w.deps.AddonGate.UIBundles = w.p.addonUI
 	}
+	w.addonSecrets()
 }

@@ -108,6 +108,9 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		return fmt.Errorf("MIKAN_SUPPORT_BOT_URL: %w", err)
 	}
 	opts.SupportBot = bot
+	if opts.AddonsV3 {
+		opts.AddonKeys = loadAddonKeys(logger)
+	}
 	nodesDir := filepath.Join(tlsDir, "nodes")
 	nodeCerts := tlscert.NewNodeStore(filepath.Join(tlsDir, "custom-nodes"), time.Now)
 	opts.NodeCerts = nodeCerts

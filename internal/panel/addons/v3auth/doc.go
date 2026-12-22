@@ -56,17 +56,20 @@
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
 //	    name, a key alone), blob (hex sha256 of the contents: the file's name on disk),
 //	    content_type, PK (iid, bundle, path)), INDEX (blob) for the sweep of the files    §8.6
+//	addon_secrets(iid → addon_installs ON DELETE CASCADE, name, key_id (16 hex), nonce bytea
+//	    (12 bytes), ciphertext bytea (the value and its tag: 17 to 8208 bytes), set_at, set_by →
+//	    admins SET NULL, PK (iid, name)), INDEX (key_id). v3secrets seals and opens them   §9.3
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
 // day ago, tokens and interactions an hour after their end, objects an interaction or a slot
-// opened, the bundles of pages no slot of a grant names, installations removed 30 days ago
-// with their KV (§9.4), unsigned manifests nothing refers to: a signed one stays, so a version
-// keeps its bytes for good. A budget's counter is its scope's, as its limit is the grant's for
-// the scope. The files of the bundles lie on disk (data/panel/addons/v3/ui), each by the sha256
-// of its contents, a name of the archive never on the file system: v3store.UIBundles writes
-// them before the index and, by app.maintain too, deletes those no bundle refers to an hour
-// after their last write.
+// opened, the bundles of pages no slot of a grant names, the secrets no manifest of their
+// installation declares, installations removed 30 days ago with their KV (§9.4), unsigned
+// manifests nothing refers to: a signed one stays, so a version keeps its bytes for good. A
+// budget's counter is its scope's, as its limit is the grant's for the scope. The files of the
+// bundles lie on disk (data/panel/addons/v3/ui), each by the sha256 of its contents, a name of
+// the archive never on the file system: v3store.UIBundles writes them before the index and, by
+// app.maintain too, deletes those no bundle refers to an hour after their last write.
 //
 // Objects an installation created are rows of addon_object_access with source own rather than
 // a created_by_iid column on every table of objects (§4.7 names the column): one index serves
