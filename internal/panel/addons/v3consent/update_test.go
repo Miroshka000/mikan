@@ -240,7 +240,7 @@ func TestUpdateKeepsListsLessWhatIsGone(t *testing.T) {
 	w = build(t, in)
 	g, _ = approve(t, in)
 	if got := g.Ranges["catalog:write"]["price_per_30d_bounds"]; len(got) != 1 || got["RUB"] != (v3auth.PriceBounds{Min: 1, Max: 2}) ||
-		!slices.Equal(texts(w.Diff.Narrowed), []string{"Catalog: write. Price per 30 days: USD 3–4"}) {
+		!slices.Equal(texts(w.Diff.Narrowed), []string{"Catalog: write. Price per 30 days: USD 0.03–0.04"}) {
 		t.Errorf("prices %v, narrowed %q", got, texts(w.Diff.Narrowed))
 	}
 }

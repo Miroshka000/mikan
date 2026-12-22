@@ -131,7 +131,7 @@ func (o *offer) scopeChange(e spec.DiffEntry, lang spec.Lang) (string, error) {
 	case spec.DiffList:
 		return title + ". " + o.tariffText(member, lang), nil
 	case spec.DiffLimit:
-		return arrow(title+". "+titled(budgetTitles, e.Item, lang), limitText(e.Item, e.Old, lang), limitText(e.Item, e.New, lang)), nil
+		return limitChange(title+". "+titled(budgetTitles, e.Item, lang), e, lang)
 	case spec.DiffRange:
 		budget := title + ". " + titled(budgetTitles, e.Item, lang)
 		if e.New == "" {
@@ -140,6 +140,19 @@ func (o *offer) scopeChange(e spec.DiffEntry, lang spec.Lang) (string, error) {
 		return arrow(budget, e.Old, e.New), nil
 	}
 	return "", fmt.Errorf("v3consent: no words for a change of %q in %s", e.Axis, e.Scope)
+}
+
+// limitChange tells a change of a budget's number in its unit, as the text of the scope does.
+func limitChange(budget string, e spec.DiffEntry, lang spec.Lang) (string, error) {
+	was, err := strconv.ParseInt(e.Old, 10, 64)
+	if err != nil {
+		return "", fmt.Errorf("v3consent: the old %s of %s: %w", e.Item, e.Scope, err)
+	}
+	now, err := strconv.ParseInt(e.New, 10, 64)
+	if err != nil {
+		return "", fmt.Errorf("v3consent: the new %s of %s: %w", e.Item, e.Scope, err)
+	}
+	return arrow(budget, spec.LimitText(e.Item, was, lang), spec.LimitText(e.Item, now, lang)), nil
 }
 
 // tariffText names a tariff by its id, one the panel no longer offers by the id alone.

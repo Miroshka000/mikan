@@ -2,7 +2,6 @@ package v3consent
 
 import (
 	"cmp"
-	"strconv"
 	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
@@ -34,8 +33,7 @@ var (
 	secretUnseen      = spec.Text{Ru: "Секрет %s: аддон больше не видит его значение", En: "Secret %s: the add-on no longer sees its value"}
 )
 
-// budgetTitles name the budgets of the scopes. The amounts of money are in minor units, as no
-// budget says the currency.
+// budgetTitles name the budgets of the scopes.
 var budgetTitles = map[string]spec.Text{
 	"days_per_day":                 {Ru: "Дней в сутки", En: "Days a day"},
 	"bytes_per_day":                {Ru: "Трафика в сутки", En: "Traffic a day"},
@@ -49,7 +47,7 @@ var budgetTitles = map[string]spec.Text{
 	"transfers_per_day":            {Ru: "Просьб о переносе в сутки", En: "Transfer requests a day"},
 	"identities_per_day":           {Ru: "Привязок в сутки", En: "Links a day"},
 	"checks_per_day":               {Ru: "Проверок нод в сутки", En: "Node checks a day"},
-	"credit_minor_per_day":         {Ru: "Сумма в сутки, в минимальных единицах валюты", En: "Amount a day, in minor units"},
+	"credit_minor_per_day":         {Ru: "Сумма в сутки, в валюте баланса", En: "Amount a day, in the balance's currency"},
 	"discount_pct_max":             {Ru: "Скидка не больше, %", En: "Discount at most, %"},
 	"codes_per_day":                {Ru: "Промокодов в сутки", En: "Promo codes a day"},
 	"uses_per_code_max":            {Ru: "Активаций на код не больше", En: "Uses of a code at most"},
@@ -135,30 +133,6 @@ func scopeTitle(scope string, lang spec.Lang) string {
 // contributionTitle is the contract's title of a contribution.
 func contributionTitle(path string, lang spec.Lang) string {
 	return spec.ContributionLines(spec.Assessment{Contributions: []spec.AssessedContribution{{Path: path}}}, lang)[0].Text
-}
-
-// sizeUnits are the binary units of a size from the largest.
-var sizeUnits = []struct {
-	bytes int64
-	name  spec.Text
-}{
-	{1 << 40, spec.Text{Ru: "ТиБ", En: "TiB"}}, {1 << 30, spec.Text{Ru: "ГиБ", En: "GiB"}},
-	{1 << 20, spec.Text{Ru: "МиБ", En: "MiB"}}, {1 << 10, spec.Text{Ru: "КиБ", En: "KiB"}}, {1, spec.Text{Ru: "Б", En: "B"}},
-}
-
-// limitText is a number of a budget as the diff has it. A size takes the largest unit that divides
-// it, as in the text of the scope: a rounded one could read the same before and after.
-func limitText(budget, number string, lang spec.Lang) string {
-	n, err := strconv.ParseInt(number, 10, 64)
-	if err != nil || spec.Budgets[budget].Unit != "bytes" {
-		return number
-	}
-	for _, u := range sizeUnits {
-		if n != 0 && n%u.bytes == 0 {
-			return strconv.FormatInt(n/u.bytes, 10) + " " + u.name.In(lang)
-		}
-	}
-	return number + " " + sizeUnits[len(sizeUnits)-1].name.In(lang)
 }
 
 // titleMax bounds the title of a field of the form in the window, as spec.TextsOf does others.

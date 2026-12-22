@@ -3,6 +3,7 @@ package v3consent
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -217,6 +218,23 @@ func TestScopeWithoutItsListDoesNothing(t *testing.T) {
 	}
 	if s := scopeOf(t, w, "catalog:write"); !slices.Equal(s.Needs, []string{"package_price_per_gib_bounds"}) || s.Note != "" {
 		t.Errorf("catalog:write with a price of tariffs: needs %q, note %q", s.Needs, s.Note)
+	}
+}
+
+// Money is chosen in minor units and shown in whole ones: the digits after the point the window
+// gives with a currency are those its texts are written by.
+func TestWindowShowsMoneyAsTheAdminEntersIt(t *testing.T) {
+	in := lookAt(t, v3auth.SourceRegistry, asking(t, `"scope": "catalog:write", "limits": {"changes_per_day": 20}`, `"scope": "balance:credit", "limits": {"credit_minor_per_day": 50000}`))
+	for _, c := range priceCurrencies {
+		one := int64(math.Pow10(c.Exp))
+		in.Choices = ConsentChoices{Scopes: map[string]ScopeChoice{"catalog:write": {Ranges: map[string]v3auth.PriceRanges{"price_per_30d_bounds": {c.Code: {Min: 100 * one, Max: 500 * one}}}}}}
+		if text := scopeOf(t, build(t, in), "catalog:write").Text; !strings.Contains(text, "per 30 days "+c.Code+" 100–500,") {
+			t.Errorf("%s: %q", c.Code, text)
+		}
+	}
+	credit := scopeOf(t, build(t, in), "balance:credit")
+	if !strings.Contains(credit.Text, "up to 500 a day") || credit.Limits[0].Value != 50000 || credit.Limits[0].Unit != "minor_currency" {
+		t.Errorf("text %q, limits %+v", credit.Text, credit.Limits)
 	}
 }
 

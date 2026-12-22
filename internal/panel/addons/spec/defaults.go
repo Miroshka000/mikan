@@ -12,8 +12,12 @@ const (
 	budgetRange     = "range"
 )
 
-// unitBytes is the unit of the budgets a manifest may ask, and the consent shows, as a size.
-const unitBytes = "bytes"
+// unitBytes is the unit of the budgets a manifest may ask, and the consent shows, as a size, and
+// unitMoney of those of money: the minor units of a currency.
+const (
+	unitBytes = "bytes"
+	unitMoney = "minor_currency"
+)
 
 // installBudgets of budgets.yaml bind every installation rather than a scope (§4.6): its
 // request rates; budgetEgress binds one with a host to go to. KV is not here: its quota is the
