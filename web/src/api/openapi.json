@@ -25318,6 +25318,60 @@
         "x-mikan-addon-only": true
       }
     },
+    "/api/v1/addon/openapi.json": {
+      "get": {
+        "description": "Только на слушателе аддонов. OpenAPI 3.1 с операциями, которые открывает грант установки, и с теми полями ответов, которые она получит. Изменился грант — следующий ответ уже по новому. Документ большой: с `If-None-Match` неизменный не передаётся.",
+        "operationId": "get-addon-openapi",
+        "parameters": [
+          {
+            "description": "ETag прошлого ответа: описание не изменилось — 304 без тела",
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "description": "ETag прошлого ответа: описание не изменилось — 304 без тела",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Документ OpenAPI",
+            "headers": {
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "description": "Меняется вместе с грантом и версией панели",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Не изменился"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Описание API по гранту аддона",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true
+      }
+    },
     "/api/v1/addon/session": {
       "post": {
         "description": "Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`. Код отказа самой установке админ видит на её карточке.",
