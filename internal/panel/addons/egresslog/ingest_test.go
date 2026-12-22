@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -150,15 +152,22 @@ func TestRoundAgainAfterTheDatabaseFails(t *testing.T) {
 }
 
 // A file that cannot be removed counts once however long it lies there: the sweep forgets the names
-// of files after a day, and never this one's.
+// of files after a day, and never this one's. It holds up none of the others.
 func TestRoundCountsAFileThatStaysOnce(t *testing.T) {
 	w := newWorld(t, "crm")
 	w.proxy.Add(egress.Row{IID: "crm", Host: "api.acme.dev", Port: 443, Result: egress.CodeOK, Conns: 1}, w.now)
 	w.flush()
-	stuck := errors.New("read-only file system")
-	w.in.remove = func(string) error { return stuck }
+	stuck, readOnly := w.files()[0], errors.New("read-only file system")
+	w.in.remove = func(path string) error {
+		if filepath.Base(path) == stuck {
+			return readOnly
+		}
+		return os.Remove(path)
+	}
+	w.proxy.Add(egress.Row{IID: "crm", Host: "api.acme.dev", Port: 443, Result: egress.CodeOK, Conns: 10}, w.now)
+	w.flush()
 	for round := range 8 {
-		if _, err := w.in.Round(context.Background()); !errors.Is(err, stuck) {
+		if _, err := w.in.Round(context.Background()); !errors.Is(err, readOnly) {
 			t.Fatalf("round %d: %v", round, err)
 		}
 		w.now = w.now.Add(10 * time.Hour)
@@ -166,7 +175,8 @@ func TestRoundCountsAFileThatStaysOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w.wantJournal("crm 0 api.acme.dev:443 proxy ok 1 0 0 0")
+	w.wantJournal("crm 0 api.acme.dev:443 proxy ok 11 0 0 0")
+	w.wantFiles(stuck)
 }
 
 // A backlog goes over some rounds, the oldest file first, whatever a proxy piles up.
