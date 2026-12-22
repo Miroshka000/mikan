@@ -346,6 +346,7 @@ func TestImportIsNoFetch(t *testing.T) {
 // query holds.
 func TestWithoutImportTheSubscriptionIsAsItWas(t *testing.T) {
 	e := newImportEnv(t)
+	e.cfg.Binding = true // binder gives the keys then: the user has none of its own
 	now := time.Unix(1_800_000_000, 0)
 	e.h = NewHandler(e.st, func(context.Context) (Config, error) { return e.cfg, nil }, nil, func() time.Time { return now }, &binder{}, false)
 	for _, query := range []string{"", "?", "?format=clash", "?Import=happ", "?imports=happ", "?x=import"} {
@@ -359,7 +360,7 @@ func TestWithoutImportTheSubscriptionIsAsItWas(t *testing.T) {
 			}
 			got := ask(e.h.ServeHTTP)
 			want := ask(func(w http.ResponseWriter, r *http.Request) { e.h.profiles.Serve(w, r, e.u.SubToken) })
-			if got != want || strings.Contains(got, "<html") {
+			if got != want || !strings.HasPrefix(got, "200 ") || strings.Contains(got, "<html") {
 				t.Errorf("%q for %s:\n%s\nwant\n%s", query, agent, got, want)
 			}
 		}
