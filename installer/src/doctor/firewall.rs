@@ -258,8 +258,13 @@ fn firewall_items(status: &str, wanted: &[Want]) -> Vec<Item> {
 }
 
 pub(super) fn firewall(install: &Install) -> Vec<Item> {
+    // Settings that do not say where the bridge is have an item of their own (addons.rs).
+    let addons_net = addons::net(install).and_then(Result::ok);
     if !install.ufw() {
-        return Vec::new();
+        // The admin keeps ufw and knows what it lets in, but for the doors of addons v3: the host
+        // makes none then, and no addon works without them.
+        let doors = addons_net.and_then(|net| Some(addons_v3_item(&system::ufw_status()?, &net)));
+        return doors.into_iter().collect();
     }
     let Some(status) = system::ufw_status() else {
         return vec![Item::ok("Firewall (ufw)", "off; a firewall in the hoster's panel is not checked here")];
@@ -270,8 +275,7 @@ pub(super) fn firewall(install: &Install) -> Vec<Item> {
         let bridge = addon::load_state().map(|s| s.panel_api_bridge).unwrap_or_default();
         items.extend(addons_item(&status, &bridge));
     }
-    // Settings that do not say where the bridge is have an item of their own (addons.rs).
-    items.extend(addons::net(install).and_then(Result::ok).map(|net| addons_v3_item(&status, &net)));
+    items.extend(addons_net.map(|net| addons_v3_item(&status, &net)));
     items
 }
 
