@@ -61,21 +61,25 @@ type Index struct {
 // that ended (§2.4). Nothing is installed or updated by such an index, and it revokes nothing;
 // what is installed runs on.
 func (x *Index) CheckFresh(now time.Time) error {
-	k := x.Root.Origin.kind()
-	if now.After(x.Root.Expires.Add(clockSkew)) {
-		return stale(k, x.Root.Expires, now)
+	if ended(x.Root.Expires, now) {
+		return stale(x.Root.Origin.kind(), x.Root.Expires, now)
 	}
 	if x.Root.Origin.Kind != v3auth.SourceCatalog {
 		return nil
 	}
-	switch t := x.Timestamp; {
-	case t == nil || t.root != x.Root.SHA256:
+	stamp := x.stamp()
+	switch {
+	case stamp == nil:
 		return refuse(CodeCatalogStale, kindCatalogTimestamp.name, "the root at hand has no freshness")
-	case now.After(t.Expires.Add(clockSkew)):
-		return stale(kindCatalogTimestamp, t.Expires, now)
+	case ended(stamp.Expires, now):
+		return stale(kindCatalogTimestamp, stamp.Expires, now)
 	}
 	return nil
 }
+
+// ended says whether a document that expires at expires is out of date at now, by a clock that
+// may be ahead of its signer's.
+func ended(expires, now time.Time) bool { return now.After(expires.Add(clockSkew)) }
 
 func stale(k kind, expires, now time.Time) error {
 	return refuse(CodeCatalogStale, k.name, "it ended at %s, now is %s", expires.Format(time.RFC3339), now.UTC().Format(time.RFC3339))
@@ -87,13 +91,22 @@ func (x *Index) FreshUntil() time.Time {
 	if x.Root.Origin.Kind != v3auth.SourceCatalog {
 		return x.Root.Expires
 	}
-	if x.Timestamp == nil || x.Timestamp.root != x.Root.SHA256 {
+	stamp := x.stamp()
+	switch {
+	case stamp == nil:
 		return time.Time{}
-	}
-	if x.Timestamp.Expires.Before(x.Root.Expires) {
-		return x.Timestamp.Expires
+	case stamp.Expires.Before(x.Root.Expires):
+		return stamp.Expires
 	}
 	return x.Root.Expires
+}
+
+// stamp is the freshness of this very root, nil when the panel has none of it at hand.
+func (x *Index) stamp() *Timestamp {
+	if x.Timestamp == nil || x.Timestamp.root != x.Root.SHA256 {
+		return nil
+	}
+	return x.Timestamp
 }
 
 // doc is the doc of ref verified under this very root, nil when the panel has none at hand.
