@@ -26,6 +26,18 @@ const MANIFEST_MEMORY_KIB: u32 = 512 << 10;
 /// How often a pull is asked whether to go on.
 const PULL_TICK: Duration = Duration::from_secs(1);
 
+/// How long a pull that was stopped is given to leave the disk as it was: Docker takes what it has
+/// unpacked away in the background.
+const GIVE_BACK_LIMIT: Duration = Duration::from_secs(60);
+
+/// How much less than before may be free then, in bytes: the server writes to the disk meanwhile.
+const GIVE_BACK_SLACK: u64 = 64 << 20;
+
+/// Lets go of what stopped pulls have left. containerd keeps the layers of one for eight hours, for
+/// the next try, and any docker image prune ends that. It would take the admin's images without a
+/// name as well: the filter is for a label no image has.
+const PRUNE_PULLS: [&str; 5] = ["image", "prune", "-f", "--filter", "label=mikan.no-image-has-this"];
+
 /// What docker info is asked for: where Docker keeps its files, and on the next line how it keeps the
 /// images.
 const DISKS: &str = "{{.DockerRootDir}}\n{{json .DriverStatus}}";
@@ -40,6 +52,8 @@ pub struct Docker {
     /// The docker command without its arguments; a test has its own.
     program: Box<dyn Fn() -> Command + Send + Sync>,
     limit: Duration,
+    /// The bytes free on the disk of a directory; a test has its own.
+    free: fn(&Path) -> Option<u64>,
     /// The directories a pull writes to, Docker's own first, once docker info has told.
     disks: OnceLock<Vec<PathBuf>>,
 }
@@ -54,7 +68,7 @@ impl Default for Docker {
 impl Docker {
     /// Every call has this limit, for who cannot wait as long as a compose command may take.
     pub fn within(limit: Duration) -> Self {
-        Self { program: Box::new(|| Command::new("docker")), limit, disks: OnceLock::new() }
+        Self { program: Box::new(|| Command::new("docker")), limit, free: system::disk_free_bytes, disks: OnceLock::new() }
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -100,6 +114,20 @@ impl Docker {
         // The first line it said: a client out of memory goes on with its stacks.
         let said = String::from_utf8_lossy(&out.stderr);
         bail!("docker manifest inspect: {}", said.lines().find(|line| !line.trim().is_empty()).unwrap_or("it failed"))
+    }
+
+    /// Has Docker take what a stopped pull wrote off the disk, which had before bytes free; the bytes
+    /// that are still there in the end.
+    fn give_back(&self, before: u64) -> Result<u64> {
+        let containerds = self.disks.get().is_some_and(|dirs| dirs.iter().any(|dir| dir == Path::new(CONTAINERD_ROOT)));
+        wait_back(before, GIVE_BACK_LIMIT, PULL_TICK, &mut || {
+            // Each time: the pull may end in Docker later than its command. Docker's older store lets
+            // go by itself.
+            if containerds {
+                self.ask(&PRUNE_PULLS)?;
+            }
+            self.disk_free()
+        })
     }
 }
 
@@ -161,15 +189,42 @@ impl Engine for Docker {
             // Another thread may have asked at the same time, and been told the same.
             let _ = self.disks.set(image_dirs(&String::from_utf8_lossy(&info)));
         }
-        let mut free = self.disks.get().into_iter().flatten().map(|dir| system::disk_free_bytes(dir));
-        let own = free.next().flatten().context("the free disk where Docker keeps its files is not known")?;
-        // A containerd that keeps its files elsewhere has nothing at its usual place.
-        Ok(free.flatten().fold(own, u64::min))
+        least_free(self.disks.get().into_iter().flatten().map(|dir| (self.free)(dir)))
     }
 
     fn pull(&self, image: &RunRef, go_on: &mut dyn FnMut() -> bool) -> Result<()> {
-        run_while(self.command(&["pull", "--quiet", &image.to_string()]), self.limit, PULL_TICK, go_on).context("docker pull")
+        let before = self.disk_free();
+        let pull = self.command(&["pull", "--quiet", &image.to_string()]);
+        let Ended::Stopped(why) = run_while(pull, self.limit, PULL_TICK, go_on).context("docker pull")? else { return Ok(()) };
+        match before.and_then(|before| self.give_back(before)) {
+            Ok(0) => bail!("docker pull: {why}"),
+            Ok(left) => bail!("docker pull: {why}, and {} MiB of it are still on the disk: docker image prune", left.div_ceil(1 << 20)),
+            Err(e) => bail!("docker pull: {why}, and what it wrote may still be on the disk: {e:#}"),
+        }
     }
+}
+
+/// Asks free every tick for up to limit until as much is free as before; the bytes that are missing
+/// in the end, 0 for none.
+fn wait_back(before: u64, limit: Duration, tick: Duration, free: &mut dyn FnMut() -> Result<u64>) -> Result<u64> {
+    let started = Instant::now();
+    loop {
+        let missing = before.saturating_sub(free()?);
+        if missing <= GIVE_BACK_SLACK {
+            return Ok(0);
+        }
+        if started.elapsed() >= limit {
+            return Ok(missing);
+        }
+        std::thread::sleep(tick);
+    }
+}
+
+/// The least of what is free in the directories a pull writes to, Docker's own first. A containerd
+/// that keeps its files elsewhere has nothing at its usual place.
+fn least_free(mut free: impl Iterator<Item = Option<u64>>) -> Result<u64> {
+    let own = free.next().flatten().context("the free disk where Docker keeps its files is not known")?;
+    Ok(free.flatten().fold(own, u64::min))
 }
 
 /// The directories a pull writes to, in what docker info says to DISKS.
@@ -195,9 +250,17 @@ fn with_memory(cmd: &Command, kib: u32) -> Command {
     limited
 }
 
+/// How a command that did not fail came to its end.
+#[derive(Debug, PartialEq, Eq)]
+enum Ended {
+    Itself,
+    /// It was killed, and why.
+    Stopped(String),
+}
+
 /// Runs cmd for up to limit and for as long as go_on, asked every tick, says so; when it fails, the
 /// last line it wrote says why.
-fn run_while(cmd: Command, limit: Duration, tick: Duration, go_on: &mut dyn FnMut() -> bool) -> Result<()> {
+fn run_while(cmd: Command, limit: Duration, tick: Duration, go_on: &mut dyn FnMut() -> bool) -> Result<Ended> {
     let (mut child, lines) = docker::follow(cmd)?;
     let started = Instant::now();
     let mut last = String::new();
@@ -219,11 +282,11 @@ fn run_while(cmd: Command, limit: Duration, tick: Duration, go_on: &mut dyn FnMu
         // It may have ended by itself in between.
         let _ = child.kill();
         child.wait()?;
-        bail!(why);
+        return Ok(Ended::Stopped(why));
     }
     let status = child.wait()?;
     if status.success() {
-        return Ok(());
+        return Ok(Ended::Itself);
     }
     if last.is_empty() {
         bail!("it failed ({status})");
@@ -336,9 +399,10 @@ mod tests {
         let e = format!("{:#}", docker.stop("crm", 10 * SECOND).unwrap_err());
         assert!(e.contains("stop -t 10 mikan-addon-crm did not finish in 0 s and was stopped"), "{e}");
         assert!(docker.up("crm").is_err() && docker.manifest_size(&bot()).is_err() && !docker.image_present(&bot()));
-        assert_eq!(
-            format!("{:#}", docker.pull(&bot(), &mut || true).unwrap_err()),
-            "docker pull: it did not finish in 0 s and was stopped"
+        let e = format!("{:#}", docker.pull(&bot(), &mut || true).unwrap_err());
+        assert!(
+            e.starts_with("docker pull: it did not finish in 0 s and was stopped, and what it wrote may still be on the disk: "),
+            "{e}"
         );
         assert!(started.elapsed() < 15 * SECOND);
         fs::remove_dir_all(&dir).unwrap();
@@ -416,6 +480,58 @@ esac"#;
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    // containerd keeps what a pull that was stopped has fetched, for hours; the images of the admin that
+    // have no name are not mikan's to take.
+    #[test]
+    fn a_pull_that_may_not_go_on_is_stopped_and_leaves_nothing() {
+        let prune = "image prune -f --filter label=mikan.no-image-has-this";
+        for (store, pruned) in [("io.containerd.snapshotter.v1", vec![prune]), ("overlay2", vec![])] {
+            let answers = format!(
+                r#"case "$*" in
+  'info '*) echo "$dir"; echo '[["driver-type","{store}"]]' ;;
+  'pull '*) exec sleep 30 ;;
+esac"#
+            );
+            let (dir, docker) = engine("stops", &answers);
+            let docker = Docker { free: |_| Some(1 << 40), ..docker };
+            let started = Instant::now();
+            let e = docker.pull(&bot(), &mut || false).unwrap_err();
+            assert_eq!(format!("{e:#}"), "docker pull: it was stopped", "{store}");
+            assert!(started.elapsed() < 15 * SECOND, "not waited for");
+            let trace = trace(&dir);
+            let pull = trace.iter().position(|line| line.starts_with("pull ")).unwrap();
+            assert_eq!(trace[pull + 1..], pruned, "{store}");
+            fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_stopped_pull_is_waited_for_until_the_disk_is_as_it_was() {
+        const GIB: u64 = 1 << 30;
+        let waited = |free: &[u64], limit| {
+            let mut answers = free.iter();
+            let missing = wait_back(10 * GIB, limit, TICK, &mut || answers.next().copied().context("asked once more")).unwrap();
+            (missing, answers.len())
+        };
+        assert_eq!(waited(&[GIB, 9 * GIB, 10 * GIB - GIVE_BACK_SLACK, 0], 20 * SECOND), (0, 1));
+        assert_eq!(waited(&[11 * GIB], 20 * SECOND), (0, 0));
+        assert_eq!(waited(&[9 * GIB, 0], Duration::ZERO), (GIB, 1), "still there in the end");
+    }
+
+    // Docker's directory and containerd's may be on two disks: the pull writes to both.
+    #[test]
+    fn the_free_disk_is_that_of_the_fuller_one() {
+        for (free, want) in [
+            (vec![Some(7)], Some(7)),
+            (vec![Some(7), Some(3)], Some(3)),
+            (vec![Some(3), Some(7)], Some(3)),
+            (vec![Some(7), None], Some(7)),
+            (vec![None, Some(3)], None),
+        ] {
+            assert_eq!(least_free(free.clone().into_iter()).ok(), want, "{free:?}");
+        }
+    }
+
     // The registry is asked by the client on the host, outside of any container: what it sends there
     // is held to a limit of memory.
     #[test]
@@ -467,11 +583,11 @@ esac"#;
     #[test]
     fn a_command_runs_while_it_may() {
         let mut asked = 0;
-        run_while(sh("echo one; sleep 0.4; echo two"), 20 * SECOND, TICK, &mut || {
+        let ended = run_while(sh("echo one; sleep 0.4; echo two"), 20 * SECOND, TICK, &mut || {
             asked += 1;
             true
-        })
-        .unwrap();
+        });
+        assert_eq!(ended.unwrap(), Ended::Itself);
         assert!(asked >= 3, "asked {asked} times");
         let dir = tmpdir("stopped");
         let started = Instant::now();
@@ -481,7 +597,7 @@ esac"#;
             left -= 1;
             left > 0
         });
-        assert_eq!(stopped.unwrap_err().to_string(), "it was stopped");
+        assert_eq!(stopped.unwrap(), Ended::Stopped("it was stopped".into()));
         assert!(started.elapsed() < 4 * SECOND, "not waited for");
         fs::remove_dir_all(&dir).unwrap();
     }
