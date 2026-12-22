@@ -274,7 +274,8 @@ struct There {
     failures: BTreeMap<String, (usize, String)>,
     /// The images that are not here, with the size their registry says; None: it has none such.
     absent: BTreeMap<String, Option<u64>>,
-    during_up: Option<Box<dyn FnOnce() + Send>>,
+    /// What another command of the server does while a container is made, by the epoch of it: "crm 2".
+    during_up: BTreeMap<String, Box<dyn FnOnce() + Send>>,
 }
 
 impl Dock {
@@ -297,9 +298,9 @@ impl Dock {
         self.there().absent.insert(image(letter), bytes);
     }
 
-    /// Has another command come while the next container is made.
-    pub fn during_up(&self, other: impl FnOnce() + Send + 'static) {
-        self.there().during_up = Some(Box::new(other));
+    /// Has another command come while a container is made, such as "crm 2".
+    pub fn during_up(&self, container: &str, other: impl FnOnce() + Send + 'static) {
+        self.there().during_up.insert(container.to_owned(), Box::new(other));
     }
 
     /// The containers there are: "crm 3 up", with the epoch of each.
@@ -369,12 +370,13 @@ fn image(letter: &str) -> String {
 impl Engine for Dock {
     fn up(&self, iid: &str) -> Result<()> {
         let container = self.made(iid);
-        self.call(format!("up {iid} {}", container.epoch))?;
+        let name = format!("{iid} {}", container.epoch);
+        self.call(format!("up {name}"))?;
         let other = {
             let mut there = self.there();
             let before = there.containers.insert(iid.to_owned(), container);
             assert!(before.is_none_or(|before| !before.running), "the container before has not ended when the new tokens are there");
-            there.during_up.take()
+            there.during_up.remove(&name)
         };
         if let Some(other) = other {
             other();

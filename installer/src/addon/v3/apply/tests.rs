@@ -185,6 +185,25 @@ fn a_container_that_does_not_start() {
     );
 }
 
+// The update has failed by the time the build before is started, and is told of from then on: a command
+// that ends there, or a stop that comes, leaves the panel an update it knows the end of.
+#[test]
+fn an_update_that_failed_is_told_of_before_the_way_back() {
+    let (stand, a) = with_crm("told");
+    let b = stand.wanted("b", 2);
+    let (root, lock, mut kernel) = (stand.root.clone(), stand.lock(), stand.kernel.clone());
+    let r#gen = stand.want(&[("crm", &update(&b, &a))]);
+    stand.docker.during_up("crm 4", move || {
+        let state: Value = serde_json::from_slice(&fs::read(root.join(PANEL_DIR).join("state.json")).unwrap()).unwrap();
+        let crm = &state["installs"]["crm"];
+        assert_eq!((crm["status"].as_str(), crm["last"]["state"].as_str()), (Some("starting"), Some("failed")));
+        stop(&root, &lock, &mut kernel, "crm", "r1", r#gen + 1);
+    });
+    stand.applied();
+    assert_eq!((stand.is("crm"), stand.docker.containers()), ("stopped 4 a".into(), vec!["crm 4 ended".to_owned()]));
+    assert_eq!(outcome(&stand, "crm"), (Outcome::Failed, "no_handshake".into(), 2, 'b'));
+}
+
 // The way back may be closed as well. Both are told of, and nothing runs.
 #[test]
 fn nothing_runs_when_the_build_before_does_not_either() {
@@ -340,7 +359,7 @@ fn a_mark_holds_until_a_start_names_it() {
     stand.docker.calls();
     stand.want(&[("crm", &with(&a, "lift", json!("r1")))]);
     let root = stand.root.clone();
-    stand.docker.during_up(move || {
+    stand.docker.during_up("crm 2", move || {
         let stops = fs::read_to_string(root.join(PANEL_DIR).join("v3/stops.json")).unwrap();
         assert!(!stops.contains("crm"), "{stops}");
     });
@@ -374,7 +393,7 @@ fn a_stop_during_a_start_wins() {
         move || stop(&root, &lock, &mut kernel, "crm", id, at)
     };
     let r#gen = stand.want(&[("crm", &update(&b, &a))]);
-    stand.docker.during_up(asked("r1", r#gen + 1));
+    stand.docker.during_up("crm 2", asked("r1", r#gen + 1));
     stand.applied();
     assert_eq!((stand.is("crm"), stand.entry("crm").unwrap().last), ("stopped 2 b".into(), None));
     assert_eq!(stand.docker.calls(), ["stop crm", "up crm 2", "stop crm", "restart=no crm"]);

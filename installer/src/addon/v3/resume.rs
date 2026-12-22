@@ -288,6 +288,16 @@ mod tests {
         assert_eq!((stand.is("crm"), stand.is("mailer")), ("running 2 a".into(), "running 2 b".into()));
     }
 
+    // What the apply makes good is told of all the same: the admin who restores looks at what is said here.
+    #[test]
+    fn a_fault_on_the_way_is_not_lost() {
+        let (stand, ..) = with_two("fault");
+        fs::remove_dir_all(stand.credentials().join("crm")).unwrap();
+        stand.docker.fail("stop crm", 1, "Cannot connect to the Docker daemon");
+        let e = format!("{:#}", stand.run(bring_back).unwrap_err());
+        assert_eq!((e.as_str(), stand.is("crm")), ("start crm: Cannot connect to the Docker daemon", "running 1 a".into()));
+    }
+
     // The admin's process gets new files for the user it runs as, when it had some; nobody else is given any.
     #[test]
     fn an_external_process_gets_its_files_back() {
@@ -309,7 +319,14 @@ mod tests {
         }
         assert!(entry.bootstrap_sha256 != "c".repeat(64) && entry.bot_token_sha256 != "c".repeat(64));
         assert_eq!((stand.entry("other-bot").unwrap().epoch, stand.credentials().join("other-bot").exists()), (1, false));
+        // one that is stopped gets none: its tokens would open nothing
+        fs::remove_dir_all(stand.credentials()).unwrap();
+        stand.stop("own-bot", "r1", 5);
+        stand.run(raise).unwrap();
+        let held = stand.entry("own-bot").unwrap();
+        assert_eq!((held.status, held.epoch, stand.credentials().exists()), (Status::Stopped, 2, false));
         // a user this server does not have is told of, and holds up nobody
+        stand.run(|runner, _| runner.tools.marks.clear("own-bot")).unwrap();
         state["installs"]["own-bot"]["owner"] = json!("no-such-user-here");
         put_state(&stand, &state);
         stand.said();

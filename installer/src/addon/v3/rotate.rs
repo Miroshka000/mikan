@@ -62,7 +62,9 @@ mod tests {
 
     use super::*;
     use crate::addon::r#gen::Outcome;
-    use crate::addon::v3::runner::stand::Stand;
+    use crate::addon::v3::runner::stand::{Stand, stop};
+    use crate::addon::{PANEL_DIR, ROOT_STATE};
+    use crate::testdir::file;
 
     fn bootstrap(stand: &Stand) -> String {
         fs::read_to_string(stand.credentials().join("crm/bootstrap")).unwrap()
@@ -117,11 +119,25 @@ mod tests {
         assert_eq!((stand.is("crm"), stand.docker.calls()), ("stopped 3 a".into(), vec![]));
     }
 
+    // An apply that was cut short has not seen the end of the start, and neither has this: taken for one
+    // that runs, the build would never have an outcome.
+    #[test]
+    fn an_unfinished_start_stays_one() {
+        let stand = with_crm("unfinished");
+        let mut state = stand.state();
+        state["installs"]["crm"]["status"] = "starting".into();
+        for path in [ROOT_STATE.to_owned(), format!("{PANEL_DIR}/state.json")] {
+            file(&stand.root, &path, &state.to_string());
+        }
+        rotated(&stand, "crm").unwrap();
+        assert_eq!((stand.is("crm"), stand.docker.containers()), ("starting 2 a".into(), vec!["crm 2 up".to_owned()]));
+    }
+
     #[test]
     fn a_stop_during_it_wins() {
         let stand = with_crm("stop");
         let (root, lock, mut kernel) = (stand.root.clone(), stand.lock(), stand.kernel.clone());
-        stand.docker.during_up(move || crate::addon::v3::runner::stand::stop(&root, &lock, &mut kernel, "crm", "r1", 5));
+        stand.docker.during_up("crm 2", move || stop(&root, &lock, &mut kernel, "crm", "r1", 5));
         rotated(&stand, "crm").unwrap();
         assert_eq!((stand.is("crm"), stand.docker.containers()), ("stopped 2 a".into(), vec!["crm 2 ended".to_owned()]));
     }

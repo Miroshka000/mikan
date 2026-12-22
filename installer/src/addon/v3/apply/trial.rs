@@ -60,14 +60,11 @@ impl Round<'_, '_> {
         going
     }
 
-    /// Takes off the mark the admin's Start names, and starts the build. Any other mark holds.
+    /// Takes off the mark the admin's Start names, and starts the build. Any other mark holds, and
+    /// Runner::start sees it.
     fn begin(&mut self, trial: Trial) -> Result<Option<Trial>> {
         let free = !self.runner.held(&trial.iid) || self.runner.tools.marks.lift(&trial.iid, &trial.wanted.lift, self.r#gen)?;
-        if !free {
-            self.runner.halt(&trial.iid)?;
-            return self.rest_held(&trial.iid);
-        }
-        if trial.build.runtime != Runtime::External {
+        if free && trial.build.runtime != Runtime::External {
             (self.say)(&format!("Starting {}", shown(&trial.iid, &trial.wanted)));
         }
         self.start(trial)
