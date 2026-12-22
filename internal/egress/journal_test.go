@@ -27,10 +27,7 @@ func newJournal(t *testing.T) (*Journal, string) {
 func drain(t *testing.T, dir string, now time.Time) Batch {
 	t.Helper()
 	var all Batch
-	for name, err := range spoolFiles(t, dir) {
-		if err != nil {
-			t.Fatal(err)
-		}
+	for _, name := range spoolFiles(t, dir) {
 		b, err := ReadSpool(dir, name, now)
 		if err != nil {
 			t.Fatal(err)
@@ -44,17 +41,13 @@ func drain(t *testing.T, dir string, now time.Time) Batch {
 	return all
 }
 
-func spoolFiles(t *testing.T, dir string) map[string]error {
+func spoolFiles(t *testing.T, dir string) []string {
 	t.Helper()
 	names, err := SpoolFiles(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]error{}
-	for _, n := range names {
-		out[n] = nil
-	}
-	return out
+	return names
 }
 
 func flush(t *testing.T, j *Journal, now time.Time, readings ...Reading) {
@@ -187,7 +180,7 @@ func TestJournalSplitsFiles(t *testing.T) {
 		}
 	}
 	flush(t, j, noon)
-	files := slices.Sorted(maps.Keys(spoolFiles(t, dir)))
+	files := spoolFiles(t, dir)
 	if len(files) < 2 {
 		t.Fatalf("%d files", len(files))
 	}
