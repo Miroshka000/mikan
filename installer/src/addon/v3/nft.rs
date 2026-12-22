@@ -16,8 +16,6 @@
 //! packet meets half of it. Every change is made under the narrow lock (stops::LOCK), as those of
 //! the marks are.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "the tables are put in and taken away by later parts of step 6 (§19)"))]
-
 use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::net::{IpAddr, Ipv4Addr};
@@ -65,16 +63,16 @@ impl Tables {
         self.put(&TABLES, marks)
     }
 
-    /// Puts back the tables that are gone (a flush of the ruleset takes them all) and says which
+    /// Puts back the tables that are gone (a flush of the ruleset takes them all) or empty and says which
     /// they were. One that is there is left alone: put in anew it would count the connections of
     /// every address from nothing.
     pub fn reconcile(&self, marks: &mut Marks) -> Result<Vec<&'static str>> {
-        if gone(marks.firewall())?.is_empty() {
+        if missing(marks.firewall())?.is_empty() {
             return Ok(Vec::new());
         }
         let _held = marks.hold()?;
         // Whoever held the lock may have put them back.
-        let gone = gone(marks.firewall())?;
+        let gone = missing(marks.firewall())?;
         self.put(&gone, marks)?;
         Ok(gone)
     }
@@ -265,10 +263,10 @@ fn set(values: impl IntoIterator<Item: Display>) -> String {
     format!("{{ {} }}", values.join(", "))
 }
 
-/// The tables that are not there.
-fn gone(fw: &mut dyn Firewall) -> Result<Vec<&'static str>> {
+/// The tables that are not there, or have no rule left. One that goes while it is looked at is gone.
+pub fn missing(fw: &mut dyn Firewall) -> Result<Vec<&'static str>> {
     let there = fw.list_tables()?;
-    Ok(TABLES.into_iter().filter(|table| !there.contains(*table)).collect())
+    Ok(TABLES.into_iter().filter(|table| !there.contains(*table) || !fw.has_rules(table).unwrap_or(false)).collect())
 }
 
 #[cfg(test)]

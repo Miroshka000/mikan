@@ -301,6 +301,29 @@ enum AddonCmd {
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
+    /// Look at the containers and the firewall tables of the addons of protocol 3 (a timer runs this)
+    #[command(hide = true)]
+    Health {
+        #[arg(long)]
+        requested: bool,
+    },
+    /// The network of the addons of protocol 3 on this server
+    #[command(subcommand)]
+    Net(AddonNetCmd),
+}
+
+#[derive(Subcommand)]
+enum AddonNetCmd {
+    /// Put the firewall tables and the bridge in place and start the addons that are to run, as after
+    /// a boot. What is in place stays
+    Up {
+        /// The firewall tables only; it waits for no other mikan command
+        #[arg(long)]
+        tables: bool,
+    },
+    /// Put the firewall tables back whenever they are gone (a systemd unit runs this)
+    #[command(hide = true)]
+    Watch,
 }
 
 #[derive(Subcommand)]
@@ -447,8 +470,8 @@ pub fn warn(l: &str) {
 
 fn addon_cmd(c: AddonCmd) -> anyhow::Result<()> {
     let panel = match &c {
-        // An emergency stop is made even when the settings do not read and Docker does not answer.
-        AddonCmd::Stop { .. } => String::new(),
+        // These work even when the settings do not read and Docker does not answer.
+        AddonCmd::Stop { .. } | AddonCmd::Health { .. } | AddonCmd::Net(_) => String::new(),
         _ => addon::panel_version()?,
     };
     let mut say = out;
@@ -464,6 +487,9 @@ fn addon_cmd(c: AddonCmd) -> anyhow::Result<()> {
         AddonCmd::Rotate { iid } => addon::v3::rotate::rotate(&iid, &mut say),
         AddonCmd::V3 { state } if state == "on" => addon::v3::enable::switch_on(&mut say),
         AddonCmd::V3 { .. } => addon::v3::enable::switch_off(&mut say),
+        AddonCmd::Health { .. } => addon::v3::health::requested(&mut say),
+        AddonCmd::Net(AddonNetCmd::Up { tables }) => addon::v3::boot::up(tables, &mut say),
+        AddonCmd::Net(AddonNetCmd::Watch) => addon::v3::watch::watch(&mut say),
     }
 }
 
@@ -606,17 +632,6 @@ mod tests {
         assert!(parse(&["addon", "v3"]).is_err() && parse(&["addon", "v3", "status"]).is_err());
     }
 
-    // The watch, the network and the health check come together, in one part of step 6 (§19). Until
-    // they do, the switch does not go on (addon::v3::enable), so no unit runs a command that is missing.
-    #[test]
-    fn the_units_of_addons_v3_run_commands_of_this_mikan() {
-        let commands = host::addon_units::commands();
-        assert_eq!(commands.len(), 5, "{commands:?}");
-        let missing: Vec<&str> = commands.iter().map(String::as_str).filter(|command| !takes_command(command)).collect();
-        let later = ["addon net up", "addon net up --tables", "addon net watch", "addon health --requested"];
-        assert!(missing.is_empty() || missing == later, "{missing:?}");
-    }
-
     // The admin names the addon; the units name none, as the panel does that in files. Neither is a
     // command without a word more.
     #[test]
@@ -629,6 +644,26 @@ mod tests {
         for bad in [&["addon", "stop"][..], &["addon", "stop", "crm", "--requested"], &["addon", "stop", "crm", "mailer"]] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }
+    }
+
+    // systemd runs what the units of addons v3 say: a name that is no command's fails once a second.
+    #[test]
+    fn the_units_of_addons_v3_run_commands_there_are() {
+        let mut commands = Vec::new();
+        for (name, text) in host::addon_units::units() {
+            for line in text.lines().filter(|line| line.starts_with("Exec")) {
+                let args = line.split_once("=/usr/local/bin/mikan ").unwrap_or_else(|| panic!("{name}: {line}")).1;
+                assert!(parse(&args.split(' ').collect::<Vec<_>>()).is_ok(), "{name}: {line}");
+                commands.push(args.to_owned());
+            }
+        }
+        commands.sort();
+        assert_eq!(
+            commands,
+            ["addon health --requested", "addon net up", "addon net up --tables", "addon net watch", "addon stop --requested"]
+        );
+        let up = |args: &[&str]| matches!(parse(args), Ok(Some(Cmd::Addon(AddonCmd::Net(AddonNetCmd::Up { tables: true })))));
+        assert!(up(&["addon", "net", "up", "--tables"]) && !up(&["addon", "net", "up"]));
     }
 
     // on and off as before; the terminal only with a time of a week at most, and only for on.

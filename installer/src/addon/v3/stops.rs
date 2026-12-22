@@ -19,8 +19,6 @@
 //!   let told = marks.publish();                        // and does not wait for the disk
 //!   if marks.lift(iid, &want.lift, want_gen)? { .. }   // compose up, and is_stopped after it
 
-#![cfg_attr(not(test), expect(dead_code, reason = "the host's own check of every minute, a later part of step 6 (§19), uses the rest"))]
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -30,14 +28,12 @@ use anyhow::{Context, Result, bail};
 
 use super::faults::Faults;
 use super::nft::{self, Drops};
-use super::state;
-use crate::addon::PANEL_DIR;
+use super::{report, state};
 use crate::addon::r#gen::{FILE_FORMAT, STOPS_FILE, STOPS_MAX_BYTES, Stop, Stops};
 use crate::addon::validate::valid_id;
 use crate::config;
 use crate::lock::{Narrow, acquire_narrow};
 use crate::nft::Firewall;
-use crate::panelfs::Dir;
 
 mod mark;
 mod request;
@@ -185,11 +181,6 @@ impl<'a> Marks<'a> {
         mark::read(&self.file(iid).ok()?)
     }
 
-    /// The addresses of the installations that have a mark.
-    pub fn stopped_ips(&self) -> Result<BTreeSet<Ipv4Addr>> {
-        self.dropped(&state::addresses(self.root)?, None)
-    }
-
     /// Makes the drops what the marks say, in a new table when there is none, and tells the panel
     /// the marks: at a start of the server, after a flush of the ruleset, and once a minute.
     pub fn reassert(&mut self) -> Result<()> {
@@ -294,16 +285,7 @@ impl<'a> Marks<'a> {
     /// Writes the marks where the panel reads them, unless they are there already.
     fn show(&self, marks: &BTreeMap<String, Stop>) -> Result<()> {
         let stops = Stops { format: FILE_FORMAT, stops: marks.clone() };
-        let text = serde_json::to_vec_pretty(&stops)?;
-        let (parent, name) = STOPS_FILE.rsplit_once('/').context("stops.json has no directory")?;
-        let absent = "the panel's directory for the addons is not there";
-        Dir::open(self.root, PANEL_DIR, true)?.context(absent)?;
-        let dir = Dir::open(self.root, &format!("{PANEL_DIR}/{parent}"), true)?.context(absent)?;
-        // Whatever lies there instead of the file is the panel's doing, and is written over.
-        if dir.read(name, STOPS_MAX_BYTES).is_ok_and(|there| there.as_ref() == Some(&text)) {
-            return Ok(());
-        }
-        dir.write(name, &text, 0o600)
+        report::write(self.root, STOPS_FILE, STOPS_MAX_BYTES, &serde_json::to_vec_pretty(&stops)?)
     }
 }
 
@@ -329,9 +311,9 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::addon::ROOT_STATE;
     use crate::addon::r#gen::{StopRequest, StoppedBy};
     use crate::addon::v3::fixture;
+    use crate::addon::{PANEL_DIR, ROOT_STATE};
     use crate::nft::fake::Kernel;
     use crate::testdir::file;
 
@@ -421,7 +403,6 @@ mod tests {
         assert_eq!((bot.by, bot.id.len(), bot.req.as_str(), bot.req_at, bot.nft), (StoppedBy::Cli, 32, "", 0, false));
         server.marks(|marks| {
             assert!(marks.is_stopped("crm") && marks.is_stopped("own-bot") && marks.is_stopped("nobody") && !marks.is_stopped("mailer"));
-            assert_eq!(marks.stopped_ips().unwrap(), [Ipv4Addr::new(172, 30, 0, 4), Ipv4Addr::new(172, 30, 0, 9)].into());
         });
         // a stop of an external one alone asks nft for nothing
         server.stop(&[Request::of_admin("own-bot").unwrap()]).unwrap();

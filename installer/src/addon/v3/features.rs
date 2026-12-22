@@ -10,8 +10,7 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 
-use super::nft::TABLES;
-use super::{Net, bridge, enabled, state, support};
+use super::{Net, bridge, enabled, nft, state, support};
 use crate::addon::r#gen::{
     FEATURE_ADDONS_V3, FEATURE_BRIDGE_SUBNET, FEATURE_EGRESS, FEATURE_NFT, FEATURE_STOP, FEATURE_UID, HOST_FEATURES, HostFeature,
 };
@@ -29,7 +28,7 @@ const PROXY_LOOKS: usize = 10;
 struct Seen {
     /// The bridge is there, as mikan makes it.
     bridge: bool,
-    /// Every table is there.
+    /// Every table is there, with its rules.
     tables: bool,
     /// The units that look for stops, and that keep the tables in place, are active.
     units: bool,
@@ -109,10 +108,9 @@ fn bridge_there(net: &Net) -> Result<()> {
 }
 
 fn tables_there(fw: &mut dyn Firewall) -> Result<()> {
-    let there = fw.list_tables()?;
-    let missing: Vec<&str> = TABLES.into_iter().filter(|table| !there.contains(*table)).collect();
+    let missing = nft::missing(fw)?;
     if !missing.is_empty() {
-        bail!("not there: {}", missing.join(", "));
+        bail!("not in place: {}", missing.join(", "));
     }
     Ok(())
 }
@@ -167,7 +165,6 @@ mod tests {
     use super::*;
     use crate::addon::PANEL_DIR;
     use crate::addon::v3::fixture::server;
-    use crate::addon::v3::nft;
     use crate::nft::fake::Kernel;
 
     const ALL: Seen = Seen { bridge: true, tables: true, units: true, users: true, proxy: true, seccomp: true };
@@ -193,9 +190,10 @@ mod tests {
     #[test]
     fn what_is_missing_is_named() {
         let mut kernel = Kernel::default();
-        kernel.apply(&format!("table {} {{}}\n", nft::ADDONS)).unwrap();
+        let chain = "\tchain input {\n\t\ttype filter hook input priority 0; policy accept;\n\t\tdrop\n\t}";
+        kernel.apply(&format!("table {} {{\n{chain}\n}}\ntable {} {{}}\n", nft::ADDONS, nft::EGRESS)).unwrap();
         let e = tables_there(&mut kernel).unwrap_err().to_string();
-        assert_eq!(e, "not there: bridge mikan_addons, inet mikan_egress, inet mikan_addons_stop");
+        assert_eq!(e, "not in place: bridge mikan_addons, inet mikan_egress, inet mikan_addons_stop");
         assert!(all_active(&["a.timer", "b.path"], "active\nactive\n").is_ok());
         for (states, down) in [("active\nfailed\n", "b.path"), ("activating\nactive\n", "a.timer"), ("", "a.timer, b.path")] {
             assert_eq!(all_active(&["a.timer", "b.path"], states).unwrap_err().to_string(), format!("not active: {down}"));
