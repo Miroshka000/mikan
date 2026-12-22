@@ -9,7 +9,8 @@
 #   . test-lib/fakes.sh
 #   fakes_install DIR      the stand-ins into DIR/bin, TEST_STATE=DIR
 #   fakes_reset            the server of before the first command: no container, no table, no unit
-#   fakes_run COMMAND...   a command whose PATH has the stand-ins and nothing else of the server
+#   fakes_run COMMAND...   a command whose PATH has the stand-ins and nothing else of the server; one
+#                          that hangs is ended after five minutes
 #   fakes_strict           fails when a stand-in was asked for what it does not know
 #
 # What a test may put or look for in TEST_STATE:
@@ -50,7 +51,7 @@ fakes_reset() {
     >"$TEST_STATE/docker/networks/host"
 }
 
-fakes_run() { env PATH="$TEST_STATE/bin" "$@"; }
+fakes_run() { timeout 300 env PATH="$TEST_STATE/bin" "$@"; }
 
 fakes_strict() {
   [ -e "$TEST_STATE/unexpected" ] || return 0

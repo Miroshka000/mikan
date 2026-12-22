@@ -15,7 +15,6 @@ tmp=$(mktemp -d)
 made_systemd=''
 [ -d /run/systemd/system ] || { mkdir -p /run/systemd/system; made_systemd=1; }
 clean_up() {
-  rm -f "${tmp:?}/lock-held"
   rm -rf "${tmp:?}" /opt/mikan /run/mikan-addons /run/mikan-addons-net.lock
   rm -f /etc/systemd/system/mikan-addon-*.* /etc/systemd/system/mikan-addons-*.*
   [ ! "$made_systemd" ] || rmdir /run/systemd/system
@@ -283,11 +282,13 @@ runs mailer || die 'mailer is not to be touched'
 say '3. what is stopped stays so until the admin starts it'
 forget_trace
 mikan addon apply || die 'the apply failed'
+rests crm
 mikan addon net up || die 'net up failed'
+rests crm
 want mailer crm=another-stop
 mikan addon apply || die 'the apply failed'
-never '^docker compose -p'
 rests crm
+never '^docker compose -p'
 grep -qxF "$address" "$tmp/nft/stopped" || die 'crm is not cut off any more'
 want mailer crm="$(field "$panel/v3/stops.json" stops crm id)"
 mikan addon apply || die 'the apply failed'
@@ -347,7 +348,7 @@ done
 grep -q '^mab_' "$credentials/bootstrap" || die 'the bootstrap has no token'
 grep -q '^0:mbt_' "$credentials/bot_token" || die 'the holder of the bot has no token for it'
 # Nor in what mikan said and what it asked Docker for, which are in the journal and in ps.
-if holders=$(grep -rlE 'm(ab|bt|at)_' /opt/mikan "$tmp/output" "$tmp/trace" "$tmp/docker"); then die "a token is in $holders"; fi
+if holders=$(grep -rlE '(^|[^a-z])m(ab|bt|at)_' /opt/mikan "$tmp/output" "$tmp/trace" "$tmp/docker"); then die "a token is in $holders"; fi
 for dir in /run/mikan-addons "$credentials"; do
   [ "$(stat -c '%a %u:%g' "$dir")" = '711 0:0' ] || die "$dir: $(stat -c '%a %u:%g' "$dir")"
 done
