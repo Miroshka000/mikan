@@ -1,7 +1,5 @@
 //! The subnet of the bridge of addons v3 (§10.1) and what each of its addresses is for.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "the settings hold a subnet to its form, the bridge is a later part of step 6 (§19)"))]
-
 use std::fmt;
 use std::net::Ipv4Addr;
 use std::ops::Range;

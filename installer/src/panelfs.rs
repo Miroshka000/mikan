@@ -34,6 +34,15 @@ pub struct Dir {
     path: PathBuf,
 }
 
+/// Whose a directory is that Dir::make makes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    Root,
+    Panel,
+    /// Root's, the panel's group reads.
+    RootGroupPanel,
+}
+
 /// A bare file name: one component, no path.
 fn check_name(name: &str) -> Result<()> {
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
@@ -99,6 +108,11 @@ impl Dir {
         &self.fd
     }
 
+    /// Where it was when it was opened, for a message.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// A directory below this one, opened without following a link; None when it is not
     /// there.
     pub fn sub(&self, name: &str) -> Result<Option<Dir>> {
@@ -110,6 +124,42 @@ impl Dir {
             Err(Errno::LOOP | Errno::NOTDIR) => bail!("{} is a link or not a directory", path.display()),
             Err(e) => Err(errno(e, || format!("open {}", path.display()))),
         }
+    }
+
+    /// A directory below this one as it must be, made when it is not there: owner's, with mode. A
+    /// link is refused, and so is a directory for root that is somebody else's: what is in it is
+    /// theirs to replace. Only root can give one away: anyone else (a test) keeps it.
+    pub fn make(&self, name: &str, mode: u32, owner: Owner) -> Result<Dir> {
+        let shown = || self.path.join(name).display().to_string();
+        let dir = match self.sub(name)? {
+            Some(dir) => dir,
+            None => {
+                match rustix::fs::mkdirat(&self.fd, name, Mode::from_raw_mode(mode)) {
+                    Ok(()) | Err(Errno::EXIST) => {}
+                    Err(e) => return Err(errno(e, || format!("create {}", shown()))),
+                }
+                self.sub(name)?.with_context(|| format!("{} is gone again", shown()))?
+            }
+        };
+        let me = rustix::process::geteuid();
+        if owner != Owner::Panel {
+            let st = rustix::fs::fstat(&dir.fd).map_err(|e| errno(e, || format!("stat {}", shown())))?;
+            if st.st_uid != me.as_raw() {
+                bail!("{} belongs to uid {}, not to root", shown(), st.st_uid);
+            }
+        }
+        if me.is_root() {
+            let (uid, gid) = match owner {
+                Owner::Root => (0, 0),
+                Owner::Panel => (PANEL_UID, PANEL_UID),
+                Owner::RootGroupPanel => (0, PANEL_UID),
+            };
+            rustix::fs::fchown(&dir.fd, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))
+                .map_err(|e| errno(e, || format!("chown {}", shown())))?;
+        }
+        // Set, not given at creation, where the umask would take bits off.
+        rustix::fs::fchmod(&dir.fd, Mode::from_raw_mode(mode)).map_err(|e| errno(e, || format!("chmod {}", shown())))?;
+        Ok(dir)
     }
 
     /// Reads a small regular file; None when it is not there. A link, a directory, a FIFO
@@ -478,6 +528,46 @@ mod tests {
         assert!(m.is_file(), "the link was replaced, not followed");
         assert_eq!((m.uid(), m.permissions().mode() & 0o777), (rustix::process::geteuid().as_raw(), 0o644));
         assert_ne!(fs::read(d.join("answer")).unwrap(), fs::read("/etc/passwd").unwrap());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // A directory of root's is made once and put right at every use; one that somebody else has put
+    // there is refused, as is a link, and what the link leads to stays as it is.
+    #[test]
+    fn a_directory_is_made_as_it_must_be() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmpdir("make");
+        let dir = open(&d, ".");
+        let seen = |name: &str| {
+            let m = fs::symlink_metadata(d.join(name)).unwrap();
+            (m.uid(), m.gid(), m.permissions().mode() & 0o7777)
+        };
+        let (me, group) = (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw());
+        for _ in 0..2 {
+            let made = dir.make("own", 0o711, Owner::Root).unwrap();
+            assert_eq!(seen("own"), (me, group, 0o711));
+            made.write_own("f", b"x", 0o600).unwrap();
+            fs::set_permissions(d.join("own"), fs::Permissions::from_mode(0o777)).unwrap();
+        }
+        assert_eq!(fs::read(d.join("own/f")).unwrap(), b"x", "what is in it stays");
+        fs::create_dir(d.join("elsewhere")).unwrap();
+        fs::set_permissions(d.join("elsewhere"), fs::Permissions::from_mode(0o700)).unwrap();
+        symlink(d.join("elsewhere"), d.join("link")).unwrap();
+        fs::write(d.join("file"), "x").unwrap();
+        for name in ["link", "file", "a/b", "..", ""] {
+            assert!(dir.make(name, 0o711, Owner::Root).is_err(), "{name:?}");
+        }
+        assert_eq!(seen("elsewhere"), (me, group, 0o700), "the link leads nowhere");
+        if system_is_root() {
+            dir.make("panels", 0o755, Owner::Panel).unwrap();
+            for owner in [Owner::Root, Owner::RootGroupPanel] {
+                let e = dir.make("panels", 0o711, owner).err().unwrap().to_string();
+                assert!(e.ends_with("panels belongs to uid 65532, not to root"), "{e}");
+            }
+            assert_eq!(seen("panels"), (PANEL_UID, PANEL_UID, 0o755), "nor is it taken over");
+            dir.make("shared", 0o750, Owner::RootGroupPanel).unwrap();
+            assert_eq!(seen("shared"), (0, PANEL_UID, 0o750));
+        }
         fs::remove_dir_all(&d).unwrap();
     }
 

@@ -12,6 +12,8 @@
 //!   Net, Subnet     the bridge: its subnet, the gateway, the two ports on it, from the settings
 //!   state           the installations this host keeps, with the other keys of v3 in state.json
 //!   alloc           the address, the user and the epoch of an installation
+//!   creds           its tokens, and the files it reads them from
+//!   want            what the panel wants this host to run
 //!   image           the image of a container: its size, the room for it, its VOLUMEs
 //!   compose         the compose file of the containers
 //!   engine          Docker, as far as the containers need it
@@ -27,13 +29,17 @@
 //!   let mut host = state::load(Path::new(DIR), &net)?;
 //!   let place = alloc::assign(&mut host, iid)?;
 //!   let epoch = alloc::next_epoch(&mut host, iid);
+//!   let tokens = Tokens::draw(holder)?;
+//!   let staged = Files::here().stage(iid, &tokens, place.uid)?;
 //!   host.v3.installs.insert(iid.to_owned(), StateInstall { addr: place.addr.to_string(), .. });
 //!   state::save(&mut host)?;
+//!   staged.publish()?;
 
 use crate::config::{ADDONS_V3, Config, Kind};
 
 pub mod alloc;
 pub mod compose;
+pub mod creds;
 pub mod engine;
 mod faults;
 #[cfg(test)]
@@ -46,6 +52,7 @@ pub mod state;
 pub mod stops;
 mod subnet;
 mod trust;
+pub mod want;
 
 pub use net::Net;
 pub use subnet::Subnet;

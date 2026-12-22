@@ -3,8 +3,6 @@
 //! a compose file, to chown and to the admin's terminal: so an entry counts only when this host
 //! could have written it for the bridge it has.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "installations are started by later parts of step 6 (§19)"))]
-
 use std::net::Ipv4Addr;
 use std::ops::RangeInclusive;
 
@@ -94,7 +92,7 @@ fn sound_external(entry: &StateInstall) -> Result<(), Fault> {
 
 /// A UID or a user's name, as mikan addon credentials takes it: one word that no command reads as
 /// an option.
-fn is_user(owner: &str) -> bool {
+pub(super) fn is_user(owner: &str) -> bool {
     owner.len() <= OWNER_MAX && !owner.starts_with('-') && owner.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-$@".contains(&b))
 }
 
