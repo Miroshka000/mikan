@@ -17,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"mikan/internal/fsutil"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
@@ -51,10 +52,7 @@ func (h *hostFiles) write(name string, data []byte) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		h.t.Fatal(err)
 	}
-	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
-		h.t.Fatal(err)
-	}
-	if err := os.Rename(path+".tmp", path); err != nil {
+	if err := fsutil.WriteFileAtomic(path, data, 0o600); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -374,16 +372,10 @@ func TestReaderWithoutAReport(t *testing.T) {
 	}
 }
 
-// follow runs fn with a clock of its own, where a second between two looks takes no time.
-func follow(t *testing.T, fn func(t *testing.T)) {
-	t.Helper()
-	synctest.Test(t, fn)
-}
-
 // A host that turned addons v3 off writes no key of theirs: nothing of theirs runs there, so the
 // panel lets none of them in from then on.
 func TestReaderForgetsWhatTheHostNoLongerRuns(t *testing.T) {
-	follow(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newHostFiles(t)
 		h.examples()
 		h.reader.Refresh()
@@ -432,7 +424,7 @@ func TestReaderKeepsWhatItReadBefore(t *testing.T) {
 		{"a health of another format", v3host.HealthFile, []byte(`{"format": 0, "at": 1, "net": {"ok": true}, "installs": {}}`)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			follow(t, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
 				h := newHostFiles(t)
 				h.examples()
 				h.reader.Refresh()
@@ -473,7 +465,7 @@ func TestReaderKeepsWhatItReadBefore(t *testing.T) {
 // marks unreadable from the start the panel lets nobody in, and a mark that does not read by itself
 // holds its installation stopped all the same. A server without the file has stopped nothing.
 func TestReaderHoldsAStopItCannotRead(t *testing.T) {
-	follow(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newHostFiles(t)
 		h.write(v3host.StateFile, example(t, "state.json"))
 		h.write(v3host.StopsFile, []byte("{"))
@@ -507,7 +499,7 @@ func TestReaderHoldsAStopItCannotRead(t *testing.T) {
 // second. A call that comes sooner waits for the next look, which serves everyone who waits, so
 // what the host wrote before the call is there when it returns.
 func TestRefreshIsOnceASecond(t *testing.T) {
-	follow(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newHostFiles(t)
 		started := time.Now()
 		h.write(v3host.StateFile, []byte(`{"host_features": ["first"]}`))
@@ -545,7 +537,7 @@ func TestRefreshIsOnceASecond(t *testing.T) {
 // bootstrap whenever the panel looked last (§5.1): an unknown one would end the addon, and five of
 // those are a crash loop. A bootstrap nobody issued is unknown still.
 func TestFirstHandshakeFindsItsBootstrap(t *testing.T) {
-	follow(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newHostFiles(t)
 		h.table.OnMiss(h.reader.Refresh)
 		h.examples()
@@ -569,7 +561,7 @@ func TestFirstHandshakeFindsItsBootstrap(t *testing.T) {
 // Every change of the host's files is told to those who follow the reader, the health's too, which
 // leaves the table as it is; the same files again are no change.
 func TestReaderTellsOfChanges(t *testing.T) {
-	follow(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newHostFiles(t)
 		h.examples()
 		h.reader.Refresh()
