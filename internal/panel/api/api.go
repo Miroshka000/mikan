@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"mikan/internal/hostchan"
 	"mikan/internal/logbuf"
@@ -505,7 +506,8 @@ func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
 	if h.addonOnMainListener(ctx) {
 		return
 	}
-	ctx = huma.WithValue(ctx, keyClient, client{IP: server.ClientIP(http.Header{"X-Forwarded-For": {ctx.Header("X-Forwarded-For")}}, ctx.RemoteAddr(), h.d.TrustProxy), UserAgent: ctx.Header("User-Agent")})
+	r, _ := humago.Unwrap(ctx) // ctx.Header gives the first line of a header alone
+	ctx = huma.WithValue(ctx, keyClient, client{IP: server.ClientIP(r.Header, r.RemoteAddr, h.d.TrustProxy), UserAgent: r.UserAgent()})
 	op := ctx.Operation()
 	mutating := mutates(op.Method)
 	if mutating && !sameOrigin(ctx) {
