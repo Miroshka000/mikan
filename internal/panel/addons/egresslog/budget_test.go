@@ -160,6 +160,12 @@ func TestSettleAfterARemoval(t *testing.T) {
 	if _, fits := w.reserve("crm", 100, 1); fits {
 		t.Error("a removed installation reserves")
 	}
+	// Taken back the same day it begins anew, and a request of before the removal cannot take more from
+	// it than it has.
+	w.exec(`UPDATE addon_installs SET state = 'running', removed_at = NULL`)
+	w.reserve("crm", 100, 10)
+	w.settle(r, ok(1, 2))
+	w.wantUsed("crm 0 net/fetch 0")
 }
 
 // A removal holds the installation and then deletes its budgets. The request that ends meanwhile

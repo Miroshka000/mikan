@@ -75,6 +75,12 @@ func TestFoldKeepsRoomForWhatWentThrough(t *testing.T) {
 			t.Errorf("%s: %d connections", r.Host, conns)
 		}
 	}
+	// The last places of an hour are for what went through, wherever it stands in the file.
+	last := []entry{refused[0], refused[1], sent[0], sent[1]}
+	other := entry{Row: egress.Row{IID: "crm", Hour: hour, Host: egress.JournalOther, Result: egress.CodeHost, Conns: 2, Up: 2}}
+	if got, want := fold(last, seenAs(last, hourRows-2, 0)), []entry{sent[0], sent[1], other}; !slices.Equal(got, want) {
+		t.Errorf("%+v\nwant %+v", got, want)
+	}
 	// In an hour that has its half of them, one more goes to other and what went through does not.
 	got = fold([]entry{refused[0], sent[0]}, seenAs(sent[:2], hourRows/2, hourRows/2))
 	if want := []entry{sent[0], {Row: egress.Row{IID: "crm", Hour: hour, Host: egress.JournalOther, Result: egress.CodeHost, Conns: 1, Up: 1}}}; !slices.Equal(got, want) {
