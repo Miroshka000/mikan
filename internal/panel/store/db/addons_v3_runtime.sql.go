@@ -148,7 +148,7 @@ func (q *Queries) ListAddonControlDue(ctx context.Context, arg ListAddonControlD
 }
 
 const listAddonRuntimes = `-- name: ListAddonRuntimes :many
-SELECT i.state, i.version, COALESCE(u.created_at, 0)::BIGINT AS unread_since, r.iid, r.grant_rev_seen, r.settings_rev_due, r.migrate_from, r.migrate_failures, r.migrate_code, r.last_session_at, r.session_epoch, r.sdk, r.features, r.lanes, r.reported_status, r.reported_code, r.reported_message, r.reported_at, r.check_status, r.check_problems, r.check_at, r.refused_code, r.refused_at, r.host_stop_seen
+SELECT i.state, i.version, COALESCE(u.created_at, 0)::BIGINT AS unread_since, r.iid, r.grant_rev_seen, r.settings_rev_due, r.migrate_from, r.migrate_failures, r.migrate_code, r.last_session_at, r.session_epoch, r.sdk, r.features, r.lanes, r.reported_status, r.reported_code, r.reported_message, r.reported_at, r.check_status, r.check_problems, r.check_at, r.refused_code, r.refused_at, r.host_stop_seen, r.failed_version, r.failed_code, r.failed_error, r.failed_at
 FROM addon_runtime r
 JOIN addon_installs i ON i.iid = r.iid
 LEFT JOIN addon_event_cursors c ON c.iid = r.iid AND 'events' = ANY(r.lanes)
@@ -202,6 +202,10 @@ func (q *Queries) ListAddonRuntimes(ctx context.Context, iids []string) ([]ListA
 			&i.AddonRuntime.RefusedCode,
 			&i.AddonRuntime.RefusedAt,
 			&i.AddonRuntime.HostStopSeen,
+			&i.AddonRuntime.FailedVersion,
+			&i.AddonRuntime.FailedCode,
+			&i.AddonRuntime.FailedError,
+			&i.AddonRuntime.FailedAt,
 		); err != nil {
 			return nil, err
 		}

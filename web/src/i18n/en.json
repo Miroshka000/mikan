@@ -7534,6 +7534,9 @@
         "clear": "Traffic by site deleted"
       },
       "addon": {
+        "emergency_stop": "Addon stopped by a command on the server",
+        "crashloop": "An addon kept crashing and was stopped by the server",
+        "update_failed": "An addon's update did not start and is given up",
         "dev_mode_on": "Developer mode of addons turned on",
         "dev_mode_extended": "Developer mode of addons extended",
         "dev_mode_off": "Developer mode of addons turned off",

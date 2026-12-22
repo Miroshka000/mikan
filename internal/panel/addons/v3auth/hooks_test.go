@@ -115,10 +115,27 @@ func TestHooksRetractedTellTheHostAlone(t *testing.T) {
 	}
 }
 
+// A stop the host made by itself ends what the installation has under way in the panel, as a revocation
+// does. The host is asked for no stop: it hears what the states say of the installation now.
+func TestHooksHaltedAskForNoStop(t *testing.T) {
+	r := &recorder{}
+	if err := r.hooks().Halted(context.Background(), "subs"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"egress.Drop subs", "inbox.Revoke subs", "fetches.Cancel subs", "host.Retract subs"}; !slices.Equal(r.calls, want) {
+		t.Fatalf("calls %q, want %q", r.calls, want)
+	}
+	r = &recorder{dropErr: errors.New("no room for the policy"), hostErr: errors.New("the disk is full")}
+	err := r.hooks().Halted(context.Background(), "subs")
+	if !errors.Is(err, r.dropErr) || !errors.Is(err, r.hostErr) || len(r.calls) != 4 {
+		t.Fatalf("err %v, calls %q", err, r.calls)
+	}
+}
+
 // Without addons v3 there is nothing outside the database to tell, and each part comes on its own.
 func TestHooksWithoutTheirParts(t *testing.T) {
 	ctx := context.Background()
-	if err := errors.Join(v3auth.Hooks{}.Revoked(ctx, "subs"), v3auth.Hooks{}.Retracted(ctx, "subs")); err != nil {
+	if err := errors.Join(v3auth.Hooks{}.Revoked(ctx, "subs"), v3auth.Hooks{}.Retracted(ctx, "subs"), v3auth.Hooks{}.Halted(ctx, "subs")); err != nil {
 		t.Fatal(err)
 	}
 	r := &recorder{}

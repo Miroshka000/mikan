@@ -35,6 +35,7 @@ func (w *wiring) addonsV3() {
 	grantees := w.addonInbox(feed, objects, runtimes)
 	w.addonEgress()
 	w.p.AddonGrants = v3store.NewGrants(w.p.addonHooks(), w.p.AddonHost, now)
+	w.addonOutcomes()
 	w.deps.AddonGrants = w.p.AddonGrants
 	w.addonSecrets()
 	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, w.p.AddonSecrets, w.p.settledAddon(), now)

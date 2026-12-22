@@ -68,7 +68,9 @@
 //	    features text[], lanes text[], reported_status ('' | 'ok' | 'degraded'),
 //	    reported_code, reported_message jsonb, reported_at, check_status, check_problems
 //	    jsonb, check_at, refused_code, refused_at: v3store.Runtimes writes it;
-//	    host_stop_seen: the host's mark of a stop the states already tell of)  §4.9, §12.2–§12.5
+//	    host_stop_seen: the host's mark of a stop the states already tell of; failed_version,
+//	    failed_code, failed_error, failed_at: the last build the host did not bring up:
+//	    v3store.Grants writes these)                                    §4.9, §11.5, §12.2–§12.5
 //	addon_ui_bundles(iid → addon_installs ON DELETE CASCADE, bundle (sha256:<hex> of the body
 //	    uploaded), files int, bytes bigint, created_at, PK (iid, bundle))               §8.6
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
@@ -141,7 +143,9 @@
 // the inbox, the requests in flight and the host, is told after the commit (Hooks, through
 // Grants.AfterSuspend, AfterDevModeEnd and AfterStop), never inside it, and HostTable stays the
 // host's to change. A suspension of the build in force stops the installation, and one of the
-// approved update alone only has the host give the update up.
+// approved update alone only has the host give the update up. What the host has done by itself comes in
+// the same way (v3host.Reconciler): StartFailed for a build that did not come up, HostHalted for one it
+// holds stopped and HostStopped for the emergency stop on the server, with AfterHalt after the commit.
 //
 // The handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
 // the installation anew under the lock, makes an update's slot next current when the host
