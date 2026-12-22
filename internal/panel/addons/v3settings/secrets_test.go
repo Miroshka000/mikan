@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	tokenSecret = `, "egress": [{"host": "api.acme.dev", "why": {"en": "The partner"}}], "secrets": {"token": {"title": {"en": "Token\u202e"}, "hosts": ["api.acme.dev"], "inject": {"header": "X-Key"}},
+	tokenSecret = `, "egress": [{"host": "api.acme.dev"}], "secrets": {"token": {"title": {"en": "Token\u202e"}, "hosts": ["api.acme.dev"], "inject": {"header": "X-Key"}},
 		"hook_key": {"title": {"en": "Key"}}}`
 	enteredToken = "a-value-to-look-for"
 )

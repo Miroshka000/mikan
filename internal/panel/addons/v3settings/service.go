@@ -253,6 +253,9 @@ type Change struct {
 // String keeps what he entered out of print and log lines.
 func (*Change) String() string { return "v3settings.Change{…}" }
 
+// GoString keeps it out of %#v.
+func (c *Change) GoString() string { return c.String() }
+
 // Propose checks p by all the panel knows, in the order of the package's doc, and gives the change to
 // save. Nothing is written, and the addon has not heard of it.
 func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
@@ -299,10 +302,11 @@ func (e *RefusedError) Error() string {
 	return fmt.Sprintf("v3settings: the addon has %d problems with the values", len(e.Problems))
 }
 
-// Save asks the addon what it makes of c and saves it, the secrets with the values, by the admin by: force saves
-// them over its problems, which are a *RefusedError otherwise. Settings or a build that changed
-// since Propose are v3auth.ErrSettingsChanged and v3auth.ErrStale, and what a raise of the grant is
-// refused with is Raise's (v3store.Grants). An admin gone with his request saves nothing.
+// Save asks the addon what it makes of c and saves it, the secrets with the values, by the admin by:
+// force saves it over the problems of the addon, which are a *RefusedError otherwise. Settings or a
+// build that changed since Propose are v3auth.ErrSettingsChanged and v3auth.ErrStale, and what a raise
+// of the grant is refused with is Raise's (v3store.Grants). An admin gone with his request saves
+// nothing.
 func (s *Service) Save(ctx context.Context, c *Change, by int64, force bool) (v3auth.SavedSettings, error) {
 	iid := c.state.Install.IID
 	verdict, err := s.offer(ctx, c)

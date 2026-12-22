@@ -82,7 +82,6 @@ func newWorld(t *testing.T, fields string, required ...string) *world {
 		"webhook_endpoints", "settings"} {
 		w.exec(`DELETE FROM ` + table)
 	}
-	now := func() time.Time { return start }
 	keys, err := v3secrets.NewKeyring(strings.Repeat("0a", 32))
 	if err != nil {
 		t.Fatal(err)

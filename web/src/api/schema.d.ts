@@ -137,13 +137,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Настройки аддона: форма и сохранённые значения
+         * Настройки аддона: форма, сохранённые значения и состояние секретов
          * @description Форма — работающей версии аддона. У аддона нет ни формы, ни секретов — 404 `addon_no_settings`.
          */
         get: operations["get-addon-install-settings"];
         /**
          * Сохранить настройки аддона
-         * @description Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`.
+         * @description Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Секрет проверяется так же, его отказ — у `body.secrets.<имя>`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`.
          */
         put: operations["update-addon-install-settings"];
         post?: never;
@@ -5599,12 +5599,34 @@ export interface components {
             /** @description Зачем право аддону, из манифеста: слова автора */
             why: components["schemas"]["AddonWords"];
         };
+        AddonSecretField: {
+            /** @description Аддон видит само значение (delivery: value), а не только называет секрет */
+            addon_reads: boolean;
+            description: components["schemas"]["AddonWords"];
+            /** @description Секрет нужен одобренному обновлению, у работающей версии его нет */
+            for_update: boolean;
+            /** @description Поля настроек, хост из которых открыт секрету так же */
+            host_fields: string[];
+            /** @description Хосты, на которые панель отправляет секрет по просьбе аддона */
+            hosts: string[];
+            /**
+             * Format: date-time
+             * @description Когда введено
+             */
+            set_at?: string;
+            /**
+             * @description set — значение есть, unset — не введено, reenter — есть, но панель не может его расшифровать: введите заново
+             * @enum {string}
+             */
+            state: "set" | "unset" | "reenter";
+            title: components["schemas"]["AddonWords"];
+        };
         AddonSecretMark: {
-            /** @description Админ ввёл значение */
+            /** @description Админ ввёл значение, и панель может его расшифровать */
             set: boolean;
             /**
              * Format: date-time
-             * @description Когда ввёл
+             * @description Когда ввёл. Есть только при set: true
              */
             set_at?: string;
         };
@@ -5762,6 +5784,10 @@ export interface components {
              * @description rev из ответа GET: сохранили с тех пор ещё раз — 409 settings_changed
              */
             rev: number;
+            /** @description Только тронутые секреты по имени: текст — новое значение (пробелы по краям срезаются), null — стереть. Остальные остаются как есть. До 8192 байт, у секрета по ссылке с хостами — от 8 знаков */
+            secrets?: {
+                [key: string]: string | null;
+            };
             /** @description Там же: код из приложения, если включена 2FA */
             totp?: string;
             /** @description Все поля формы. Поле, которое админ оставил пустым, не передаётся */
@@ -5783,9 +5809,9 @@ export interface components {
             rev: number;
             /** Format: date-time */
             saved_at?: string;
-            /** @description Секреты манифеста по имени: только признак и время, значения нет */
+            /** @description Поля секретов по имени: работающей версии и одобренного обновления. Значения нет, только его состояние и время */
             secrets: {
-                [key: string]: components["schemas"]["AddonSecretMark"];
+                [key: string]: components["schemas"]["AddonSecretField"];
             };
             /** @description Сохранённые значения. Значения, которое не подходит под форму работающей версии, здесь нет: поле заполняют заново */
             values: {

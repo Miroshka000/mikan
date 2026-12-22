@@ -25,7 +25,7 @@ func newSecretsWorld(t *testing.T) *v3World {
 	m := toolManifest()
 	m["settings"] = json.RawMessage(`{"type": "object", "properties": {"days": {"type": "integer", "maximum": 30, "title": {"en": "Days"}},
 		"crm": {"type": "string", "format": "host", "x-mikan-egress": true, "title": {"en": "CRM"}}}}`)
-	m["egress"] = json.RawMessage(`[{"host": "api.acme.dev", "why": {"en": "The partner"}}]`)
+	m["egress"] = json.RawMessage(`[{"host": "api.acme.dev"}]`)
 	m["secrets"] = json.RawMessage(`{"token": {"title": {"en": "Token\u202e"}, "description": {"en": "From the partner"}, "hosts": ["api.acme.dev", {"setting": "crm"}], "inject": {"header": "X-Key"}},
 		"socket": {"title": {"en": "Socket"}, "delivery": "value"}}`)
 	w.localManifest(m)
