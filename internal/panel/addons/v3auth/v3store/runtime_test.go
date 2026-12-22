@@ -306,7 +306,10 @@ func TestUpdateTakesOverAnUnfinishedMigration(t *testing.T) {
 	s := NewRuntimes(w.st.Q)
 	approveUpdate(t, w, s, "1.5.0")
 	takeOver(t, w, "1.5.0", 2)
-	if n, err := s.MigrationFailed(ctx, worldIID, "1.4.0", "db_locked", true); err != nil || n != v3auth.MigrateFailuresMax {
+	failure := v3auth.MigrationFailure{IID: worldIID, From: "1.4.0", To: "1.5.0", Code: "db_locked"}
+	final := failure
+	final.Final = true
+	if n, err := s.MigrationFailed(ctx, final); err != nil || n != v3auth.MigrateFailuresMax {
 		t.Fatalf("a failure with no other try: %d, %v", n, err)
 	}
 	if rt := runtimeOnly(t, s, worldIID); !rt.Migration.Failed() || rt.Migration.Code != "db_locked" {
@@ -319,8 +322,19 @@ func TestUpdateTakesOverAnUnfinishedMigration(t *testing.T) {
 	if rt := runtimeOnly(t, s, worldIID); rt.Migration != (v3auth.Migration{From: "1.4.0", To: "1.5.0"}) {
 		t.Fatalf("with the update approved the runtime has %+v, want no failures", rt.Migration)
 	}
+	// 1.5.0 had the item in hand still: its failures are none of the update's, before the host
+	// replaces it and after.
+	if n, err := s.MigrationFailed(ctx, failure); err != nil || n != 0 {
+		t.Fatalf("a failure of the build about to be replaced: %d, %v", n, err)
+	}
 	takeOver(t, w, "1.6.0", 3)
+	if n, err := s.MigrationFailed(ctx, final); err != nil || n != 0 {
+		t.Fatalf("a failure of the build replaced: %d, %v", n, err)
+	}
 	wantMove(t, s, "1.4.0", "1.6.0")
+	if rt := runtimeOnly(t, s, worldIID); rt.Migration != (v3auth.Migration{From: "1.4.0", To: "1.6.0"}) {
+		t.Fatalf("after the takeover the runtime has %+v", rt.Migration)
+	}
 
 	// 1.6.0 finishes once an update to 1.7.0 is approved: the data are of 1.6.0 from then on.
 	approveUpdate(t, w, s, "1.7.0")
@@ -356,17 +370,20 @@ func TestMigrationFailures(t *testing.T) {
 	s := NewRuntimes(w.st.Q)
 	approveUpdate(t, w, s, "1.5.0")
 	takeOver(t, w, "1.5.0", 2)
+	failure := v3auth.MigrationFailure{IID: worldIID, From: "1.4.0", To: "1.5.0", Code: "addon_timeout"}
 	for want := 1; want <= v3auth.MigrateFailuresMax; want++ {
 		wantMove(t, s, "1.4.0", "1.5.0")
-		if n, err := s.MigrationFailed(ctx, worldIID, "1.4.0", "addon_timeout", false); err != nil || n != want {
+		if n, err := s.MigrationFailed(ctx, failure); err != nil || n != want {
 			t.Fatalf("failure %d: %d, %v", want, n, err)
 		}
 	}
 	wantMove(t, s, "", "")
-	if n, err := s.MigrationFailed(ctx, worldIID, "1.4.0", "addon_timeout", false); err != nil || n != v3auth.MigrateFailuresMax {
+	if n, err := s.MigrationFailed(ctx, failure); err != nil || n != v3auth.MigrateFailuresMax {
 		t.Fatalf("one more failure: %d, %v", n, err)
 	}
-	if n, err := s.MigrationFailed(ctx, worldIID, "1.3.0", "late", false); err != nil || n != 0 {
+	other := failure
+	other.From = "1.3.0"
+	if n, err := s.MigrationFailed(ctx, other); err != nil || n != 0 {
 		t.Fatalf("a failure of another move: %d, %v", n, err)
 	}
 	if err := s.Migrated(ctx, worldIID, "1.3.0", "1.5.0"); err != nil {

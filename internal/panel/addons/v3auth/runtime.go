@@ -109,6 +109,14 @@ type Migration struct {
 // Failed: the addon does not get the item again.
 func (m Migration) Failed() bool { return m.From != "" && m.Failures >= MigrateFailuresMax }
 
+// MigrationFailure is a failure of the build of To to move the data of IID from the version From.
+type MigrationFailure struct {
+	IID, From, To string
+	Code          string // as Migration.Code
+	// Final: the addon wants no other try, so the failures are MigrateFailuresMax at once.
+	Final bool
+}
+
 // ControlDue is what an installation has not been told of yet that the panel derives from its
 // database (§12.3).
 type ControlDue struct {

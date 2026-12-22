@@ -67,8 +67,8 @@ func wantDegraded(t *testing.T, got Health, reasons ...DegradedReason) {
 	if len(reasons) > 0 {
 		shown = v3auth.InstallDegraded
 	}
-	if !slices.Equal(got.Degraded, reasons) || got.Shown() != shown {
-		t.Fatalf("degraded for %v and shown %s, want for %v and %s", got.Degraded, got.Shown(), reasons, shown)
+	if state := got.Shown(v3auth.InstallRunning); !slices.Equal(got.Degraded, reasons) || state != shown {
+		t.Fatalf("degraded for %v and shown %s, want for %v and %s", got.Degraded, state, reasons, shown)
 	}
 }
 
@@ -179,15 +179,16 @@ func TestHealthOfOneThatDoesNotRun(t *testing.T) {
 			v3auth.InstallCrashloop, v3auth.InstallRevoked, v3auth.InstallOutdated, v3auth.InstallRemoved} {
 			rt := well(testIID, time.Time{}, laneControl)
 			rt.State = state
-			if got := h.healthOf(t, rt, host); len(got.Degraded) != 0 || got.Shown() != state {
-				t.Errorf("%s: degraded for %v and shown %s", state, got.Degraded, got.Shown())
+			if got := h.healthOf(t, rt, host); len(got.Degraded) != 0 || got.Shown(state) != state {
+				t.Errorf("%s: degraded for %v and shown %s", state, got.Degraded, got.Shown(state))
 			}
 		}
 		rt := well(testIID, time.Time{}, laneControl)
 		rt.State = v3auth.InstallPendingConsent
 		got := h.healthOf(t, rt, host)
-		if want := []DegradedReason{DegradedSession, DegradedLane, "host_restarts"}; !slices.Equal(got.Degraded, want) || got.Shown() != v3auth.InstallPendingConsent {
-			t.Errorf("an update waits for consent: degraded for %v and shown %s", got.Degraded, got.Shown())
+		if want := []DegradedReason{DegradedSession, DegradedLane, "host_restarts"}; !slices.Equal(got.Degraded, want) ||
+			got.Shown(rt.State) != v3auth.InstallPendingConsent {
+			t.Errorf("an update waits for consent: degraded for %v and shown %s", got.Degraded, got.Shown(rt.State))
 		}
 	})
 }
@@ -223,8 +224,9 @@ func TestHealthListIsOneRead(t *testing.T) {
 		wantDegraded(t, list[testIID])
 		wantDegraded(t, list[otherIID], DegradedLane) // the polls are the other's own
 
-		if _, err := healths.Health(t.Context(), "fresh"); !errors.Is(err, v3auth.ErrNotFound) {
-			t.Fatalf("an installation the panel knows nothing of: %v", err)
+		got, err := healths.Health(t.Context(), "fresh")
+		if err != nil || got.Shown(v3auth.InstallInstalling) != v3auth.InstallInstalling || !reflect.DeepEqual(got, Health{}) {
+			t.Fatalf("an installation the panel knows nothing of: %+v, %v", got, err)
 		}
 		store.err = errors.New("the database is down")
 		if _, err := healths.Health(t.Context(), testIID); !errors.Is(err, store.err) {

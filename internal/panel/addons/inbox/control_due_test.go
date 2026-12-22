@@ -203,6 +203,25 @@ func TestChangeTheAddonAsksForAgain(t *testing.T) {
 	})
 }
 
+// What the panel remembers of an item goes once the database has it due no more: an installation
+// removed and installed anew counts its revs from the start, and hears of one it never had.
+func TestRevsOfANewInstallationAreNew(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newControlHarness(t)
+		h.run(t)
+		h.store.change(testIID, func(r *runtimeRow) { r.grantRev, r.settingsRev = 8, 2 })
+		h.next(t)
+		h.clock.Advance(newsDeadline)
+		h.next(t)
+		h.clock.Advance(newsDeadline) // neither was answered
+		h.store.change(testIID, func(r *runtimeRow) { r.grantRev, r.grantSeen, r.settingsRev = 1, 1, 0 })
+		h.tick(t)
+		h.none(t)
+		h.store.change(testIID, func(r *runtimeRow) { r.settingsRev = 2 })
+		wantItem(t, h.next(t), "settings.changed_2", "settings.changed", `{"rev":2}`)
+	})
+}
+
 // The data move once after an update: to the build that runs, within the kind's 60 seconds, which
 // the addon extends to 10 minutes.
 func TestMigrationGoesOnce(t *testing.T) {

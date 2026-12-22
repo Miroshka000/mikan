@@ -133,17 +133,17 @@ func (f *fakeRuntimes) Migrated(_ context.Context, iid, from, to string) error {
 	})
 }
 
-func (f *fakeRuntimes) MigrationFailed(_ context.Context, iid, from, code string, final bool) (int, error) {
+func (f *fakeRuntimes) MigrationFailed(_ context.Context, m v3auth.MigrationFailure) (int, error) {
 	var failures int
-	err := f.write(iid, func(r *runtimeRow) {
-		if r.dataOf != from {
+	err := f.write(m.IID, func(r *runtimeRow) {
+		if r.dataOf != m.From || r.runs != m.To {
 			return
 		}
 		r.failures++
-		if final {
+		if m.Final {
 			r.failures = v3auth.MigrateFailuresMax
 		}
-		r.code, failures = code, r.failures
+		r.code, failures = m.Code, r.failures
 	})
 	return failures, err
 }

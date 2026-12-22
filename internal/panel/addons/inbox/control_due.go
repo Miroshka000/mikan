@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -62,9 +63,9 @@ const (
 	over                    // it goes no more before the panel starts anew
 )
 
-// try is an item the addon had that is due still, the last of its kind.
+// try is an item the addon had that is due still.
 type try struct {
-	id    string // another item of the kind has not been tried
+	id    string
 	times int
 	after time.Time // when it may go again; zero: not in this run of the panel
 }
@@ -119,9 +120,7 @@ func (c *Control) rest(ctx context.Context) bool {
 	return true
 }
 
-// look is what goes to the addons now, an item each, as the lane holds one. Until release their
-// installations are out of the looks that follow: the database has the item due till its outcome
-// is stored.
+// look is what goes to the addons now, an item each, as the lane holds one.
 func (c *Control) look(ctx context.Context) []notice {
 	live := c.untold(c.inbox.LiveOn(laneControl))
 	if len(live) == 0 {
@@ -134,18 +133,11 @@ func (c *Control) look(ctx context.Context) []notice {
 		}
 		return nil
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	now := c.clock.Now()
-	var next []notice
-	for _, d := range due {
-		notices := c.notices(d)
-		if i := slices.IndexFunc(notices, func(n notice) bool { return c.mayGo(n, now) }); i >= 0 {
-			next = append(next, notices[i])
-			c.telling[d.IID] = true
-		}
+	notices := make([][]notice, len(due))
+	for i, d := range due {
+		notices[i] = c.notices(d)
 	}
-	return next
+	return c.choose(live, notices)
 }
 
 // untold are those of iids nothing of Run's is on its way to.
@@ -153,6 +145,31 @@ func (c *Control) untold(iids []string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.DeleteFunc(iids, func(iid string) bool { return c.telling[iid] })
+}
+
+// choose is the first of due to each addon that may go now. Its installation is out of the looks
+// that follow until release: the database has the item due till its outcome is stored. What is
+// remembered of an item goes when it is due no more to one of live, so an installation removed and
+// installed anew, whose revs start over, has had none.
+func (c *Control) choose(live []string, due [][]notice) []notice {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ids := map[tryKey]string{}
+	for _, notices := range due {
+		for _, n := range notices {
+			ids[n.key()] = n.item.ID
+		}
+	}
+	maps.DeleteFunc(c.tries, func(k tryKey, t try) bool { return ids[k] != t.id && slices.Contains(live, k.iid) })
+	now := c.clock.Now()
+	var next []notice
+	for _, notices := range due {
+		if i := slices.IndexFunc(notices, func(n notice) bool { return c.mayGo(n, now) }); i >= 0 {
+			next = append(next, notices[i])
+			c.telling[notices[i].iid] = true
+		}
+	}
+	return next
 }
 
 func (c *Control) release(iid string) {
@@ -163,8 +180,8 @@ func (c *Control) release(iid string) {
 
 // mayGo: the addon has not had n, or it is time for it to have it again. Under c.mu.
 func (c *Control) mayGo(n notice, now time.Time) bool {
-	t, tried := c.tries[n.key()]
-	return !tried || t.id != n.item.ID || (!t.after.IsZero() && !now.Before(t.after))
+	t, had := c.tries[n.key()]
+	return !had || (!t.after.IsZero() && !now.Before(t.after))
 }
 
 // notices are the items of what is due, in the order they go: the move of the data last, as it
@@ -213,7 +230,8 @@ func (c *Control) moveOf(d v3auth.ControlDue) notice {
 		if r.failure == nil {
 			return settled, c.store.Migrated(ctx, d.IID, d.MigrateFrom, d.MigrateTo)
 		}
-		failures, err := c.store.MigrationFailed(ctx, d.IID, d.MigrateFrom, r.failure.Code, !r.silent && !r.failure.Retry)
+		failures, err := c.store.MigrationFailed(ctx, v3auth.MigrationFailure{IID: d.IID, From: d.MigrateFrom, To: d.MigrateTo,
+			Code: r.failure.Code, Final: !r.silent && !r.failure.Retry})
 		switch {
 		case err != nil:
 			return over, err
@@ -264,10 +282,7 @@ func (c *Control) tell(ctx context.Context, n notice) bool {
 func (c *Control) triesOf(n notice) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if t := c.tries[n.key()]; t.id == n.item.ID {
-		return t.times
-	}
-	return 0
+	return c.tries[n.key()].times
 }
 
 // keep remembers how n stands once the addon had it times times, unless the database knows.

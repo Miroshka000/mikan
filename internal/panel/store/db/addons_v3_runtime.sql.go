@@ -27,10 +27,12 @@ func (q *Queries) ClearAddonSettingsDue(ctx context.Context, arg ClearAddonSetti
 }
 
 const failAddonMigration = `-- name: FailAddonMigration :one
-UPDATE addon_runtime SET migrate_code = $1,
-  migrate_failures = LEAST(migrate_failures + $2::INT, $3::INT)
-WHERE iid = $4 AND migrate_from = $5
-RETURNING migrate_failures
+UPDATE addon_runtime r SET migrate_code = $1,
+  migrate_failures = LEAST(r.migrate_failures + $2::INT, $3::INT)
+FROM addon_installs i
+WHERE r.iid = $4 AND r.migrate_from = $5 AND i.iid = r.iid AND i.version = $6
+  AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = r.iid AND n.slot = 'next')
+RETURNING r.migrate_failures
 `
 
 type FailAddonMigrationParams struct {
@@ -39,9 +41,11 @@ type FailAddonMigrationParams struct {
 	FailuresMax int32
 	Iid         string
 	MovedFrom   string
+	Version     string
 }
 
-// One more failure of the move of iid's data from moved_from, or as many as end it.
+// One more failure of the build of version to move iid's data from moved_from, or as many as end
+// it. No row for a build an update has replaced, or is about to: the failures are the update's.
 func (q *Queries) FailAddonMigration(ctx context.Context, arg FailAddonMigrationParams) (int32, error) {
 	row := q.db.QueryRowContext(ctx, failAddonMigration,
 		arg.Code,
@@ -49,6 +53,7 @@ func (q *Queries) FailAddonMigration(ctx context.Context, arg FailAddonMigration
 		arg.FailuresMax,
 		arg.Iid,
 		arg.MovedFrom,
+		arg.Version,
 	)
 	var migrate_failures int32
 	err := row.Scan(&migrate_failures)

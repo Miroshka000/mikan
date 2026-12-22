@@ -60,11 +60,14 @@ UPDATE addon_runtime SET migrate_from = sqlc.arg(version), migrate_failures = 0,
 WHERE iid = sqlc.arg(iid) AND migrate_from = sqlc.arg(moved_from);
 
 -- name: FailAddonMigration :one
--- One more failure of the move of iid's data from moved_from, or as many as end it.
-UPDATE addon_runtime SET migrate_code = sqlc.arg(code),
-  migrate_failures = LEAST(migrate_failures + sqlc.arg(failures)::INT, sqlc.arg(failures_max)::INT)
-WHERE iid = sqlc.arg(iid) AND migrate_from = sqlc.arg(moved_from)
-RETURNING migrate_failures;
+-- One more failure of the build of version to move iid's data from moved_from, or as many as end
+-- it. No row for a build an update has replaced, or is about to: the failures are the update's.
+UPDATE addon_runtime r SET migrate_code = sqlc.arg(code),
+  migrate_failures = LEAST(r.migrate_failures + sqlc.arg(failures)::INT, sqlc.arg(failures_max)::INT)
+FROM addon_installs i
+WHERE r.iid = sqlc.arg(iid) AND r.migrate_from = sqlc.arg(moved_from) AND i.iid = r.iid AND i.version = sqlc.arg(version)
+  AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = r.iid AND n.slot = 'next')
+RETURNING r.migrate_failures;
 
 -- name: SaveAddonSession :exec
 -- A handshake of iid (§12.2) and the rev of the grant its answer told. One of another epoch is

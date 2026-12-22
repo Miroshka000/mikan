@@ -47,13 +47,13 @@ type LaneHealth struct {
 	Works bool
 }
 
-// Shown is the state of the installation as the admin sees it (§11.4): degraded when it runs with
-// errors, the stored one otherwise.
-func (h Health) Shown() v3auth.InstallState {
-	if h.State == v3auth.InstallRunning && len(h.Degraded) > 0 {
+// Shown is how the admin sees an installation the panel has in state (§11.4): one that runs with
+// errors is degraded.
+func (h Health) Shown(state v3auth.InstallState) v3auth.InstallState {
+	if state == v3auth.InstallRunning && len(h.Degraded) > 0 {
 		return v3auth.InstallDegraded
 	}
-	return h.State
+	return state
 }
 
 // HostHealth is what the host finds wrong with the container of an installation that runs, such
@@ -82,18 +82,11 @@ func NewHealths(d *Dispatcher, store HealthStore, host HostHealth, clock Clock) 
 	return &Healths{inbox: d, store: store, host: host, clock: clock}
 }
 
-// Health is how iid does; v3auth.ErrNotFound for an installation the panel knows nothing of, as
-// one that has made no handshake yet.
+// Health is how iid does. An installation the panel knows nothing of, as one that has made no
+// handshake yet, has the zero one.
 func (h *Healths) Health(ctx context.Context, iid string) (Health, error) {
 	healths, err := h.HealthList(ctx, []string{iid})
-	if err != nil {
-		return Health{}, err
-	}
-	health, ok := healths[iid]
-	if !ok {
-		return Health{}, v3auth.ErrNotFound
-	}
-	return health, nil
+	return healths[iid], err
 }
 
 // HealthList is how iids do, by iid, in one query whatever their number. An installation the

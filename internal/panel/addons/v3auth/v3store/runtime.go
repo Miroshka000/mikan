@@ -128,22 +128,21 @@ func (s *Runtimes) Migrated(ctx context.Context, iid, from, to string) error {
 	return nil
 }
 
-// MigrationFailed counts a failure of the move of iid's data from the version from, by its code,
-// and gives how many there are; final: the addon asked for no other try, so they are
-// MigrateFailuresMax at once. A move that is none any more, of an installation removed
-// meanwhile, has no failures.
-func (s *Runtimes) MigrationFailed(ctx context.Context, iid, from, code string, final bool) (int, error) {
+// MigrationFailed counts the failure f and gives how many there are. One of a build that an
+// update has replaced meanwhile, or is about to, counts for nothing: the build of the update
+// moves the data with failures of its own.
+func (s *Runtimes) MigrationFailed(ctx context.Context, f v3auth.MigrationFailure) (int, error) {
 	failures := int32(1)
-	if final {
+	if f.Final {
 		failures = v3auth.MigrateFailuresMax
 	}
-	n, err := s.q.FailAddonMigration(ctx, db.FailAddonMigrationParams{Iid: iid, MovedFrom: from, Code: code,
+	n, err := s.q.FailAddonMigration(ctx, db.FailAddonMigrationParams{Iid: f.IID, MovedFrom: f.From, Version: f.To, Code: f.Code,
 		Failures: failures, FailuresMax: v3auth.MigrateFailuresMax})
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
 	if err != nil {
-		return 0, fmt.Errorf("v3store: a failed move of the data of %q: %w", iid, err)
+		return 0, fmt.Errorf("v3store: a failed move of the data of %q: %w", f.IID, err)
 	}
 	return int(n), nil
 }

@@ -30,9 +30,9 @@ type ControlStore interface {
 	GrantSeen(ctx context.Context, iid string, rev int64) error
 	SettingsSeen(ctx context.Context, iid string, rev int64) error
 	// Migrated notes that the addon moved its data from a version to another, MigrationFailed
-	// counts a failure to and gives how many there are; final: they are as many as end the move.
+	// counts a failure to and gives how many there are.
 	Migrated(ctx context.Context, iid, from, to string) error
-	MigrationFailed(ctx context.Context, iid, from, code string, final bool) (int, error)
+	MigrationFailed(ctx context.Context, f v3auth.MigrationFailure) (int, error)
 	// SaveCheck keeps the outcome of the last check for the admin's card.
 	SaveCheck(ctx context.Context, iid string, c v3auth.CheckOutcome) error
 }
