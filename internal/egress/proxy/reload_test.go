@@ -175,6 +175,36 @@ func TestBadPolicy(t *testing.T) {
 	}
 }
 
+// A file the proxy may not read is looked at again and again: once it may, nothing else about the
+// file has changed.
+func TestUnreadablePolicy(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("root reads every file, and Windows has no such modes")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t)
+		w.policyIs(testDoc())
+		if err := os.Chmod(w.policyPath(), 0); err != nil {
+			t.Fatal(err)
+		}
+		w.start()
+		w.wait(time.Minute)
+		if st := mustReadStatus(t, w.o.SpoolDir); st.Seq != 0 || st.Problems[partPolicy] == "" {
+			t.Errorf("unreadable: %+v", st)
+		}
+		if err := os.Chmod(w.policyPath(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.wait(pollEvery)
+		if st := mustReadStatus(t, w.o.SpoolDir); st.Seq != 1 {
+			t.Errorf("readable: %+v", st)
+		}
+		if n := strings.Count(w.log.String(), "part=policy"); n != 2 {
+			t.Errorf("%d lines of the log:\n%s", n, w.log)
+		}
+	})
+}
+
 func truncate(path string) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {

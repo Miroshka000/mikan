@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"crypto/tls"
 	"io"
 	"maps"
 	"testing"
@@ -44,7 +45,7 @@ func TestBudgetEndsTunnels(t *testing.T) {
 		if got := counts(batch.Rows); !maps.Equal(got, want) {
 			t.Errorf("the journal has %v, want %v", got, want)
 		}
-		var carried, counted, written int64
+		var carried, counted, passed int64
 		for _, r := range batch.Rows {
 			if r.IID == "crm" {
 				carried += r.Up + r.Down
@@ -56,10 +57,13 @@ func TestBudgetEndsTunnels(t *testing.T) {
 			}
 		}
 		for _, host := range w.hosts()[1:] { // the first is the neighbour's
-			written += host.got.Load()
+			passed += host.got.Load()
 		}
-		if counted < limit || counted > limit+3*2*chunk || carried != counted || written >= limit {
-			t.Errorf("%d bytes on the odometer, %d in the journal, of a budget of %d", counted, carried, limit)
+		for _, conn := range []*tls.Conn{silent, first, second} {
+			passed += conn.NetConn().(*addon).got.Load() - int64(len(established))
+		}
+		if counted < limit || counted > limit+3*2*chunk || carried != counted || passed >= limit {
+			t.Errorf("%d bytes on the odometer, %d in the journal, %d went on, of a budget of %d", counted, carried, passed, limit)
 		}
 
 		w.wait(time.Until(until))

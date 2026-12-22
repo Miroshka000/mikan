@@ -31,6 +31,9 @@ func TestTunnel(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
+		if n := len(w.tunnels); n != 0 {
+			t.Errorf("%d tunnels are on the list after the end", n)
+		}
 		host := w.hosts()[0]
 		w.stop()
 
@@ -68,6 +71,7 @@ func TestRefusals(t *testing.T) {
 			{"two labels under a mask", "CONNECT a.b.example.com:443", egress.CodeHost, "a.b.example.com:443"},
 			{"a name of Telegram off the list", "CONNECT t.me:443", egress.CodeHost, "t.me:443"},
 			{"a name of the panel's zone off the list", "CONNECT a.panel.example.net:443", egress.CodeHost, "a.panel.example.net:443"},
+			{"a node off the list", "CONNECT n2.nodes.example:443", egress.CodeHost, "n2.nodes.example:443"},
 			{"an address", "CONNECT 198.41.0.4:443", egress.CodeHost, "other:0"},
 			{"an IPv6 address", "CONNECT [2001:4860:4860::8888]:443", egress.CodeHost, "other:0"},
 			{"an address in hexadecimal", "CONNECT 0x7f000001:443", egress.CodeHost, "other:0"},
@@ -77,10 +81,10 @@ func TestRefusals(t *testing.T) {
 			{"Telegram on the list", "CONNECT api.telegram.org:443", egress.CodeTelegram, "api.telegram.org:443"},
 			{"the panel on the list", "CONNECT PANEL.example.net.:443", egress.CodePanel, "panel.example.net:443"},
 			{"a node on the list", "CONNECT n1.example.net:443", egress.CodePanel, "n1.example.net:443"},
-			{"a plain request", "GET http://api.acme.dev/private/path?token=s3cret", egress.CodeMethod, "other:0"},
+			{"a plain request", "GET http://api.acme.dev/" + secret + "?token=" + secret, egress.CodeMethod, "other:0"},
 			{"HTTP/2 from the off", "PRI *", egress.CodeMethod, "other:0"},
 		} {
-			version := " HTTP/1.1\r\nProxy-Authorization: Basic czNjcmV0\r\n\r\n"
+			version := " HTTP/1.1\r\nProxy-Authorization: Bearer " + secret + "\r\n\r\n"
 			if c.what == "HTTP/2 from the off" {
 				version = " HTTP/2.0\r\n\r\nSM\r\n\r\n"
 			}
@@ -95,6 +99,9 @@ func TestRefusals(t *testing.T) {
 		}
 		if asked := w.lookups(); len(asked) != 0 || len(w.hosts()) != 0 {
 			t.Errorf("DNS was asked for %q", asked)
+		}
+		if log := w.log.String(); strings.Contains(log, secret) || strings.Contains(log, "evil.example") {
+			t.Errorf("a request is in the log:\n%s", log)
 		}
 	})
 }

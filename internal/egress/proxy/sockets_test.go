@@ -96,6 +96,7 @@ func TestOverSockets(t *testing.T) {
 		_, _ = io.Copy(w, r.Body)
 	}))
 	host.EnableHTTP2 = true
+	host.TLS = &tls.Config{CurvePreferences: []tls.CurveID{tls.CurveP256}} // so it asks for a second ClientHello
 	host.StartTLS()
 	defer host.Close()
 	nobody, err := net.Listen("tcp", "127.0.0.1:0")
@@ -127,7 +128,7 @@ func TestOverSockets(t *testing.T) {
 		target := net.JoinHostPort(c.host, strconv.Itoa(c.port))
 		before := queries.Load()
 		client, answer := through(proxy)
-		resp, err := client.Post("https://"+target+"/private/path?token=s3cret", "text/plain", strings.NewReader("a body"))
+		resp, err := client.Post("https://"+target+"/"+secret+"?token="+secret, "text/plain", strings.NewReader("a body"))
 		if err == nil {
 			body, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()

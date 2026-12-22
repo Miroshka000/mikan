@@ -96,6 +96,21 @@ func TestHealthWithoutADirectory(t *testing.T) {
 	}
 }
 
+// What a proxy that was killed left half written goes with the next start.
+func TestStatusLeftHalfWritten(t *testing.T) {
+	dir := t.TempDir()
+	left := filepath.Join(dir, StatusFile+unfinished)
+	if err := os.WriteFile(left, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(Options{SpoolDir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("it is still there: %v", err)
+	}
+}
+
 // The proxy reads what addons send, so what it wrote is read with the same care as its spool.
 func TestReadStatusRefuses(t *testing.T) {
 	dir := t.TempDir()

@@ -15,7 +15,7 @@ import (
 // Every code a CONNECT is refused with has its status and its header; a failure on the way to a
 // host has the status alone.
 func TestRefusalAnswers(t *testing.T) {
-	evening := time.Date(2026, 12, 22, 23, 59, 30, 0, time.UTC)
+	evening := time.Date(2026, 12, 22, 23, 59, 30, 250_000_000, time.UTC) // 29.75 s of the day are left
 	more := map[egress.Code]map[string]string{
 		egress.CodeMethod: {"Allow": "CONNECT"},
 		egress.CodeLimit:  {"Retry-After": "1"},

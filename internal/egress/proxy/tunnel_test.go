@@ -108,32 +108,35 @@ func TestHandshakeIsJudged(t *testing.T) {
 }
 
 // A host that takes the ClientHello for a line of another protocol gets no more of the client, and
-// the client none of its words.
+// the client none of its words, however late they come. The journal has the tunnel once.
 func TestHostWithoutTLS(t *testing.T) {
 	hello := clientHello(t, "api.acme.dev")
-	synctest.Test(t, func(t *testing.T) {
-		w := startWorld(t, testDoc())
-		w.hostIs(func(conn net.Conn) {
-			_, _ = io.ReadFull(conn, make([]byte, len(hello)))
-			_, _ = conn.Write([]byte("500 unknown command\r\n"))
-			_, _ = io.Copy(io.Discard, conn)
+	for _, thinks := range []time.Duration{0, 2 * noteEvery} {
+		synctest.Test(t, func(t *testing.T) {
+			w := startWorld(t, testDoc())
+			w.hostIs(func(conn net.Conn) {
+				_, _ = io.ReadFull(conn, make([]byte, len(hello)))
+				time.Sleep(thinks)
+				_, _ = conn.Write([]byte("500 unknown command\r\n"))
+				_, _ = io.Copy(io.Discard, conn)
+			})
+			a := w.from(addrA)
+			if code := codeOf(a.ask("CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n" + string(hello))); code != egress.CodeOK {
+				t.Fatal(code)
+			}
+			if got, err := io.ReadAll(a); err != nil || len(got) != 0 {
+				t.Errorf("the client got %q, %v", got, err)
+			}
+			if _, err := a.Write([]byte("MAIL FROM:<a@acme.dev>\r\n")); err == nil {
+				t.Error("the tunnel is still there")
+			}
+			w.stop()
+			rows := w.spooled().Rows
+			if len(rows) != 1 || rows[0].Result != egress.CodeNotTLS || rows[0].Conns != 1 || rows[0].Up != int64(len(hello)) || rows[0].Down != 0 {
+				t.Errorf("after %s the journal has %+v, want %d bytes up", thinks, rows, len(hello))
+			}
 		})
-		a := w.from(addrA)
-		if code := codeOf(a.ask("CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n" + string(hello))); code != egress.CodeOK {
-			t.Fatal(code)
-		}
-		if got, err := io.ReadAll(a); err != nil || len(got) != 0 {
-			t.Errorf("the client got %q, %v", got, err)
-		}
-		if _, err := a.Write([]byte("MAIL FROM:<a@acme.dev>\r\n")); err == nil {
-			t.Error("the tunnel is still there")
-		}
-		w.stop()
-		rows := w.spooled().Rows
-		if len(rows) != 1 || rows[0].Result != egress.CodeNotTLS || rows[0].Conns != 1 || rows[0].Up != int64(len(hello)) || rows[0].Down != 0 {
-			t.Errorf("the journal has %+v, want %d bytes up", rows, len(hello))
-		}
-	})
+	}
 }
 
 // A tunnel nobody says a word in ends after ten minutes. A word either way keeps it.

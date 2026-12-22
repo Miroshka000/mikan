@@ -43,7 +43,7 @@ var (
 func testDoc() egress.Doc {
 	return egress.Doc{
 		Format: egress.PolicyFormat, Seq: 1,
-		Closed: egress.Closed{Panel: []string{"panel.example.net"}, Nodes: []string{"n1.example.net"}, Addrs: []string{"203.0.114.7"}},
+		Closed: egress.Closed{Panel: []string{"panel.example.net"}, Nodes: []string{"n1.example.net", "n2.nodes.example"}, Addrs: []string{"203.0.114.7"}},
 		Installs: []egress.Installation{
 			{IID: "crm", Addr: addrA.String(), Budget: budget(1 << 30), Rules: []egress.Rule{
 				{Host: "api.acme.dev"}, {Host: "mail.acme.dev", Ports: []int{465}}, {Host: "*.example.com"},
@@ -276,12 +276,13 @@ func (w *world) from(addr netip.Addr) *addon {
 	near, far := net.Pipe()
 	w.ln.conns <- &pipeEnd{Conn: far, remote: tcpAddr(netip.AddrPortFrom(addr, 40000).String())}
 	w.t.Cleanup(func() { near.Close() })
-	return &addon{Conn: near, r: bufio.NewReader(near), w: w}
+	conn := &tapped{Conn: near}
+	return &addon{tapped: conn, r: bufio.NewReader(conn), w: w}
 }
 
 // addon is a connection to the proxy as an addon sees it.
 type addon struct {
-	net.Conn
+	*tapped
 	r *bufio.Reader
 	w *world
 }
@@ -363,6 +364,10 @@ func (w *world) spooled() egress.Batch {
 	return takeSpool(w.t, w.o.SpoolDir)
 }
 
+// secret is what the clients of the tests put into paths, queries and headers: into everything but
+// the name of a host. Neither the journal nor the log may ever have it.
+const secret = "s3cret"
+
 func takeSpool(t *testing.T, dir string) egress.Batch {
 	t.Helper()
 	names, err := egress.SpoolFiles(dir)
@@ -371,9 +376,14 @@ func takeSpool(t *testing.T, dir string) egress.Batch {
 	}
 	var all egress.Batch
 	for _, name := range names {
+		path := filepath.Join(dir, name)
+		raw, err := os.ReadFile(path)
+		if err != nil || bytes.Contains(raw, []byte(secret)) {
+			t.Errorf("%s: %v: %s", name, err, raw)
+		}
 		b, err := egress.ReadSpool(dir, name, time.Now())
 		if err == nil {
-			err = os.Remove(filepath.Join(dir, name))
+			err = os.Remove(path)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -420,7 +430,7 @@ func identity(t testing.TB) tls.Certificate {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
-// tapped is a host's connection that counts what comes and goes.
+// tapped is a connection that counts what comes and goes.
 type tapped struct {
 	net.Conn
 	got, sent atomic.Int64
