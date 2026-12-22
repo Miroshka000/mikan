@@ -27,6 +27,8 @@
 //!   rotate, list    mikan addon rotate, and what mikan addon list shows
 //!   nft             the nftables tables that isolate the bridge
 //!   stops           the installations held stopped: their marks, and the drops of the marks
+//!   stop            the emergency stop, which waits for nothing: the panel's, the admin's and the
+//!                   host's own
 //!   health          what the host's own check of every minute found, for the panel and mikan doctor
 //!   support         what a server has to have for addons v3
 //!   trust           the signed documents
@@ -61,6 +63,7 @@ pub mod rotate;
 mod runner;
 mod sound;
 pub mod state;
+pub mod stop;
 pub mod stops;
 mod subnet;
 pub mod support;
