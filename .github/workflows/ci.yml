@@ -188,6 +188,9 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked
+      # Addons v3 on a stand-in Docker, nftables and systemd (installer/test-lib/fakes.sh). Before the
+      # updater's, which leaves units of mikan's in the runner's own systemd.
+      - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-addons.sh
       # The updater takes its lock in /run, as on a server: the stand runs as root.
       - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh
       # The one-line install against a stand-in GitHub: the release index and its fallback.
