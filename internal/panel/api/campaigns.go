@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -121,27 +122,26 @@ func (h *handlers) createCampaign(ctx context.Context, in *createCampaignInput) 
 }
 
 func (h *handlers) updateCampaign(ctx context.Context, in *patchCampaignInput) (*campaignOutput, error) {
-	var cur db.Campaign
-	rows, err := h.d.Store.Q.ListCampaigns(ctx)
-	if err != nil {
-		return nil, err
-	}
-	found := false
-	for _, c := range rows {
-		if c.ID == in.ID {
-			cur, found = c, true
+	var c db.Campaign
+	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		rows, err := q.ListCampaigns(ctx)
+		if err != nil {
+			return err
 		}
-	}
-	if !found {
-		return nil, huma.Error404NotFound("not_found")
-	}
-	if in.Body.Name != nil {
-		cur.Name = strings.TrimSpace(*in.Body.Name)
-	}
-	if in.Body.Archived != nil {
-		cur.Archived = domain.Flag(*in.Body.Archived)
-	}
-	c, err := h.d.Store.Q.UpdateCampaign(ctx, db.UpdateCampaignParams{Name: cur.Name, Archived: cur.Archived, ID: cur.ID})
+		i := slices.IndexFunc(rows, func(r db.Campaign) bool { return r.ID == in.ID })
+		if i < 0 {
+			return huma.Error404NotFound("not_found")
+		}
+		cur := rows[i]
+		if in.Body.Name != nil {
+			cur.Name = strings.TrimSpace(*in.Body.Name)
+		}
+		if in.Body.Archived != nil {
+			cur.Archived = domain.Flag(*in.Body.Archived)
+		}
+		c, err = q.UpdateCampaign(ctx, db.UpdateCampaignParams{Name: cur.Name, Archived: cur.Archived, ID: cur.ID})
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -150,12 +150,8 @@ func (h *handlers) updateCampaign(ctx context.Context, in *patchCampaignInput) (
 }
 
 func (h *handlers) deleteCampaign(ctx context.Context, in *campaignIDInput) (*struct{}, error) {
-	n, err := h.d.Store.Q.DeleteCampaign(ctx, in.ID)
-	if err != nil {
+	if err := h.changeRow(ctx, func(q *db.Queries) (int64, error) { return q.DeleteCampaign(ctx, in.ID) }); err != nil {
 		return nil, err
-	}
-	if n == 0 {
-		return nil, huma.Error404NotFound("not_found")
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "campaign.delete", "campaign", strconv.FormatInt(in.ID, 10), nil)
 	return nil, nil

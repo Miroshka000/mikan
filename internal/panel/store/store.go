@@ -347,7 +347,8 @@ var conflictWindow = pace.Backoff{Base: 5 * time.Millisecond, Max: 250 * time.Mi
 
 // Tx preserves read/check/write invariants (quotas, payments, ports, slot numbers) with
 // serializable transactions. Callbacks only change database state: a serialization
-// conflict retries the whole callback, never just its final statement.
+// conflict retries the whole callback, never just its final statement. The companion of ctx
+// goes with the transaction (Companion), as with TxRC's.
 func (s *Store) Tx(ctx context.Context, fn func(q *db.Queries) error) error {
 	return s.retry(ctx, sql.LevelSerializable, fn)
 }
@@ -382,10 +383,7 @@ func (s *Store) txOnce(ctx context.Context, level sql.IsolationLevel, fn func(q 
 		return err
 	}
 	defer tx.Rollback()
-	if err := fn(s.Q.WithTx(tx)); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return commitAction(ctx, s.Q.WithTx(tx), fn, tx.Commit)
 }
 
 func IsUnique(err error) bool {

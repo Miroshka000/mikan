@@ -12,6 +12,7 @@ import (
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
 )
 
 func nodeEvents(t *testing.T, st *store.Store) []db.AddonEvent {
@@ -133,6 +134,25 @@ func TestNodeDownAndUpAreToldOnce(t *testing.T) {
 	var again events.Node
 	if err := json.Unmarshal([]byte(evs[2].Data), &again); err != nil || again.Since <= down.Since {
 		t.Fatalf("second node.down: %+v %v", again, err)
+	}
+}
+
+// A check that a call asks for (CheckNow) may be the one that finds the node down. The word of
+// it is the node's, not the action of the call, which its companion waits for.
+func TestCheckNowKeepsTheCompanionForTheAction(t *testing.T) {
+	s, fake, st, _, now := setup(t)
+	s.node = &sick{fakeNode: fake, err: nodeapi.ErrUnavailable}
+	companion := &storetest.Companion{}
+	ctx := store.WithCompanion(context.Background(), companion)
+	for range 3 {
+		*now = now.Add(5 * time.Second)
+		s.m.CheckNow(ctx, LocalNode)
+	}
+	if told := eventTypes(nodeEvents(t, st)); !slices.Equal(told, []string{events.NodeDown}) {
+		t.Fatalf("told %v", told)
+	}
+	if companion.Begins != 0 || companion.Commits != 0 {
+		t.Fatalf("the companion went with the word of the node: began %d times", companion.Begins)
 	}
 }
 

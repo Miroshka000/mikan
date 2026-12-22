@@ -245,12 +245,8 @@ func (h *handlers) updateUserTemplate(ctx context.Context, in *putUserTemplateIn
 }
 
 func (h *handlers) deleteUserTemplate(ctx context.Context, in *userTemplateIDInput) (*struct{}, error) {
-	n, err := h.d.Store.Q.DeleteUserTemplate(ctx, in.ID)
-	if err != nil {
+	if err := h.changeRow(ctx, func(q *db.Queries) (int64, error) { return q.DeleteUserTemplate(ctx, in.ID) }); err != nil {
 		return nil, err
-	}
-	if n == 0 {
-		return nil, huma.Error404NotFound("not_found")
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "user_template.delete", "user_template", strconv.FormatInt(in.ID, 10), nil)
 	return nil, nil

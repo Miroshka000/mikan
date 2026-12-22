@@ -111,8 +111,10 @@ func (s *Users) ClearNextTariff(ctx context.Context, userID int64) error {
 	if _, err := s.Get(ctx, userID); err != nil {
 		return err
 	}
-	_, err := s.st.Q.DeleteNextTariff(ctx, userID)
-	return err
+	return s.st.TxRC(ctx, func(q *db.Queries) error {
+		_, err := q.DeleteNextTariff(ctx, userID)
+		return err
+	})
 }
 
 // SwitchDue switches every subscription whose term ends within SwitchAhead to its next

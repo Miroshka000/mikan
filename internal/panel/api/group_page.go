@@ -216,17 +216,15 @@ func (h *handlers) putGroupImage(ctx context.Context, in *putGroupImageInput) (*
 }
 
 func (h *handlers) deleteGroupImage(ctx context.Context, in *groupImageInput) (*struct{}, error) {
-	var n int64
 	err := h.writeGroupPage(ctx, in.ID, func(q *db.Queries) error {
-		var err error
-		n, err = q.DeleteSubAsset(ctx, subpage.GroupAsset(in.Name, in.ID))
+		n, err := q.DeleteSubAsset(ctx, subpage.GroupAsset(in.Name, in.ID))
+		if err == nil && n == 0 {
+			return huma.Error404NotFound("not_found")
+		}
 		return err
 	})
 	if err != nil {
 		return nil, err
-	}
-	if n == 0 {
-		return nil, huma.Error404NotFound("not_found")
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "group.page_image_delete", "group", strconv.FormatInt(in.ID, 10), map[string]any{"image": in.Name})
 	return nil, nil
