@@ -56,6 +56,12 @@
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
 //	    name, a key alone), blob (hex sha256 of the contents: the file's name on disk),
 //	    content_type, PK (iid, bundle, path)), INDEX (blob) for the sweep of the files    §8.6
+//	addon_egress_log(iid → addon_installs ON DELETE CASCADE, hour (when it starts), host, port int
+//	    (0 for the row of many hosts), kind 'proxy'|'fetch', result, conns, up, down, with_secret,
+//	    PK (iid, hour, host, port, kind, result)), INDEX (hour) for the sweep 30 days on: what
+//	    addons sent out, written by egresslog.Store                                §6.9, §10.4
+//	addon_egress_files(name PK, at), INDEX (at) for the sweep a day on: the files of the egress
+//	    proxy taken in                                                                   §10.4
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
@@ -67,6 +73,9 @@
 // of its contents, a name of the archive never on the file system: v3store.UIBundles writes
 // them before the index and, by app.maintain too, deletes those no bundle refers to an hour
 // after their last write.
+//
+// egress_mib_per_day alone is no scope's: its limit is the installation's, and the egress proxy and
+// net/fetch count towards it in a row of addon_budget_use each (egresslog).
 //
 // Objects an installation created are rows of addon_object_access with source own rather than
 // a created_by_iid column on every table of objects (§4.7 names the column): one index serves

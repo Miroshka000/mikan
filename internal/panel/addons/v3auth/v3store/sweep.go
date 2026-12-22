@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"mikan/internal/egress"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store/db"
 )
@@ -36,12 +37,22 @@ var budgetUseKeep = slices.Max(slices.Collect(maps.Values(v3auth.BudgetWindows))
 // left of its KV, as the sweep may have begun on it.
 const RemovedKeep = 30 * 24 * time.Hour
 
+const (
+	// egressLogKeep is how long a row of the journal of what addons sent out lives (§6.9), of a
+	// removed installation too: its row, which the journal goes with, stays as long.
+	egressLogKeep = egress.JournalKeepDays * 24 * time.Hour
+	// egressFilesKeep is how long the name of a file of the egress proxy's spool stays once the file
+	// is in: a panel that stopped before it removed the file meets it again as it starts.
+	egressFilesKeep = 24 * time.Hour
+)
+
 // Sweep deletes what the tables of addons v3 keep past its term, with the rest of the panel's
 // housekeeping (app.maintain): the answers of idempotency keys (§6.7), the windows of
 // budgets long ended (§4.6), the tokens and interactions an hour after their end (§5.1,
 // §4.7: those of a past epoch nothing else pushes out), what an interaction or a slot
 // opened (§4.7; own has no end), the index of the pages' bundles no slot of a grant names
-// (§8.6: UIBundles.SweepFiles takes their files on disk), installations removed RemovedKeep
+// (§8.6: UIBundles.SweepFiles takes their files on disk), what addons sent out egressLogKeep
+// ago (§6.9) with the names of the files it came in, installations removed RemovedKeep
 // ago with their KV (§9.4) and the unsigned manifests nothing refers to then: a signed one
 // stays, so a version keeps its bytes for good (addon_manifests). A table that fails does not
 // stop the others, and the order holds: the files of a bundle before the bundle, the KV of
@@ -69,6 +80,12 @@ func Sweep(ctx context.Context, q *db.Queries, now time.Time) error {
 		}),
 		sweep(ctx, "bundles no grant names", func(ctx context.Context) (int64, error) {
 			return q.PruneAddonUIBundles(ctx, sweepBatch)
+		}),
+		sweep(ctx, "journal of what addons sent out", func(ctx context.Context) (int64, error) {
+			return q.PruneAddonEgressLog(ctx, db.PruneAddonEgressLogParams{Before: now.Add(-egressLogKeep).Unix(), Batch: sweepBatch})
+		}),
+		sweep(ctx, "names of the egress proxy's files", func(ctx context.Context) (int64, error) {
+			return q.PruneAddonEgressFiles(ctx, db.PruneAddonEgressFilesParams{Before: now.Add(-egressFilesKeep).Unix(), Batch: sweepBatch})
 		}),
 		sweep(ctx, "KV of removed installations", func(ctx context.Context) (int64, error) {
 			return q.PruneRemovedAddonKV(ctx, db.PruneRemovedAddonKVParams{Before: removed, Batch: sweepBatch})
