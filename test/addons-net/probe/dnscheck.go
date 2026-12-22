@@ -48,6 +48,8 @@ func dnsCheck(ctx context.Context, args []string, out *printer) error {
 	timeout := fs.Duration("timeout", 5*time.Second, "how long a question waits for its answer")
 	var servers command.List
 	fs.Var(&servers, "server", "a server to put the questions to by hand ("+dockerResolver+"); may be given again")
+	var via device
+	via.flag(fs)
 	names, err := parseFlags(fs, args, 1, -1)
 	if err != nil {
 		return err
@@ -79,7 +81,7 @@ func dnsCheck(ctx context.Context, args []string, out *printer) error {
 	return out.report(report.Report{Check: "dns", DNS: each(questions, func(q question) report.DNS {
 		ctx, cancel := context.WithTimeout(ctx, *timeout)
 		defer cancel()
-		return q.put(ctx)
+		return q.put(ctx, via)
 	})})
 }
 
@@ -112,7 +114,8 @@ func everyWay(name string, servers []string) []question {
 	return questions
 }
 
-func (q question) put(ctx context.Context) report.DNS {
+// put asks the question. The resolvers go their own way; one by hand goes through the device.
+func (q question) put(ctx context.Context, through device) report.DNS {
 	start := time.Now()
 	answer := report.DNS{Via: q.via, Server: q.server, Name: q.name}
 	if q.server == "" {
@@ -122,7 +125,7 @@ func (q question) put(ctx context.Context) report.DNS {
 		return answer
 	}
 	answer.Type = report.DNSType(q.typ)
-	err := q.byHand(ctx, &answer)
+	err := q.byHand(ctx, through, &answer)
 	answer.Result = judge(err, start)
 	if err == nil && len(answer.Records) == 0 {
 		answer.Outcome = report.Refused
@@ -155,7 +158,7 @@ func judgeLookup(err error, start time.Time) report.Result {
 }
 
 // byHand puts the question to the server and reads its answer into answer.
-func (q question) byHand(ctx context.Context, answer *report.DNS) error {
+func (q question) byHand(ctx context.Context, through device, answer *report.DNS) error {
 	name, err := dnsmessage.NewName(q.name)
 	if err != nil {
 		return err
@@ -170,7 +173,7 @@ func (q question) byHand(ctx context.Context, answer *report.DNS) error {
 	if err != nil {
 		return err
 	}
-	conn, err := new(net.Dialer).DialContext(ctx, q.via, q.server)
+	conn, err := through.dialer().DialContext(ctx, q.via, q.server)
 	if err != nil {
 		return err
 	}

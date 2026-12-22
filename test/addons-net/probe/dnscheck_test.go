@@ -121,7 +121,7 @@ func TestAQuestionByHand(t *testing.T) {
 				// The deaf server takes all of it, the rest answer long before.
 				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 				defer cancel()
-				got := question{via: via, server: tc.server, name: tc.name, typ: tc.typ}.put(ctx)
+				got := question{via: via, server: tc.server, name: tc.name, typ: tc.typ}.put(ctx, "")
 				if got.Via != via || got.Server != tc.server || got.Name != tc.name || got.Type != report.DNSType(tc.typ) {
 					t.Errorf("asked %+v", got)
 				}
@@ -193,7 +193,7 @@ func TestWhatALookupsErrorSays(t *testing.T) {
 
 // The build of the tests has cgo, as the probe's own must: then getaddrinfo is what is asked.
 func TestTheLibraryIsAsked(t *testing.T) {
-	got := question{via: viaLibc, name: "localhost"}.put(t.Context())
+	got := question{via: viaLibc, name: "localhost"}.put(t.Context(), "")
 	if !hasLibc {
 		if got.Outcome != report.Failed {
 			t.Errorf("without cgo: %+v", got)

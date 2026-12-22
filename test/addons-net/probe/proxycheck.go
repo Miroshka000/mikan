@@ -89,6 +89,7 @@ func parsePlan(args []string) (p plan, conns int, hold time.Duration, err error)
 	fs.DurationVar(&p.timeout, "timeout", 15*time.Second, "how long to wait for the opening of the tunnel, and then for every byte")
 	fs.DurationVar(&p.lasting, "for", 0, "how long the operation S goes on (until the tunnel ends)")
 	fs.DurationVar(&p.every, "every", 60*time.Millisecond, "the pause between two connections")
+	p.device.flag(fs)
 	fs.IntVar(&conns, "conns", 1, "how many tunnels to open, one after another, every one kept open until the last")
 	fs.DurationVar(&hold, "hold", 0, "how long to keep the tunnels open after the report")
 	targets, err := parseFlags(fs, args, 1, 1)
@@ -164,7 +165,7 @@ func (p *plan) run(ctx context.Context) (report.Tunnel, net.Conn) {
 	tunnel := report.Tunnel{Target: p.target, SNI: p.sni}
 	dialCtx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
-	conn, err := new(net.Dialer).DialContext(dialCtx, "tcp", cmp.Or(p.proxy, p.target))
+	conn, err := p.device.dialer().DialContext(dialCtx, "tcp", cmp.Or(p.proxy, p.target))
 	if err != nil {
 		tunnel.Result = judge(err, start)
 		return tunnel, nil
