@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
@@ -53,7 +54,7 @@ type ChoiceError struct {
 }
 
 func (e *ChoiceError) Error() string {
-	return fmt.Sprintf("v3consent: %s: %s: %s", e.Field, e.Code, e.Reason)
+	return fmt.Sprintf("v3consent: %q: %s: %s", e.Field, e.Code, e.Reason) // a field may be of the request's own words
 }
 
 func refuseChoice(field, code, format string, args ...any) error {
@@ -121,10 +122,11 @@ func (s *scopeOffer) choose(field string, c ScopeChoice) error {
 		return err
 	}
 	if c.Fields != nil {
-		s.given.Fields = nil
-		for _, f := range slices.Compact(slices.Sorted(slices.Values(c.Fields))) {
-			s.given.Fields = append(s.given.Fields, spec.FieldClass(f))
+		classes := make([]spec.FieldClass, len(c.Fields))
+		for i, f := range c.Fields {
+			classes[i] = spec.FieldClass(f)
 		}
+		s.given.Fields = fieldsOf(classes)
 	}
 	for name, n := range c.Limits {
 		s.given.Limits = put(s.given.Limits, name, n)
@@ -139,11 +141,7 @@ func (s *scopeOffer) choose(field string, c ScopeChoice) error {
 		if _, ok := s.asked.Ranges[name]; !ok {
 			return refuseChoice(field, CodeNotOffered, "no range %q", name)
 		}
-		ranges := make([]spec.PriceRange, 0, len(bounds))
-		for _, currency := range slices.Sorted(maps.Keys(bounds)) {
-			ranges = append(ranges, spec.PriceRange{Currency: currency, Min: bounds[currency].Min, Max: bounds[currency].Max})
-		}
-		s.given.Ranges = put(s.given.Ranges, name, ranges)
+		s.given.Ranges = put(s.given.Ranges, name, rangesOf(bounds))
 	}
 	if err := s.narrows(); err != nil {
 		return refuseChoice(field, CodeNotOffered, "%v", err)
@@ -195,22 +193,15 @@ var segmentStates = []string{model.StateActive, model.StateExpiring, model.State
 // not there, which is how it reads (§4.1). It refuses a condition nothing can meet and annotations:
 // the panel keeps none yet, and the resolver opens nothing by a segment it cannot check.
 func segmentOf(s spec.Segment) (spec.Segment, error) {
-	out := spec.Segment{Tags: wordsOf(s.Tags), States: wordsOf(s.States)}
-	for _, list := range []struct {
-		name string
-		from []int64
-		to   *[]int64
-	}{{"tariffs", s.Tariffs, &out.Tariffs}, {"groups", s.Groups, &out.Groups}, {"folders", s.Folders, &out.Folders}} {
-		if len(list.from) == 0 {
-			continue
-		}
-		*list.to = listOf(list.from)
-		if len(*list.to) > segmentMax || (*list.to)[0] < 1 {
-			return spec.Segment{}, fmt.Errorf("%s: want at most %d ids, each above 0", list.name, segmentMax)
+	out := spec.Segment{Tariffs: sortedSet(s.Tariffs, nil), Groups: sortedSet(s.Groups, nil), Folders: sortedSet(s.Folders, nil),
+		Tags: wordsOf(s.Tags), States: wordsOf(s.States)}
+	for _, ids := range [][]int64{out.Tariffs, out.Groups, out.Folders} {
+		if len(ids) > segmentMax || len(ids) > 0 && ids[0] < 1 {
+			return spec.Segment{}, fmt.Errorf("want at most %d ids in a list, each above 0", segmentMax)
 		}
 	}
 	if len(out.Tags) > segmentMax {
-		return spec.Segment{}, fmt.Errorf("tags: want at most %d", segmentMax)
+		return spec.Segment{}, fmt.Errorf("want at most %d tags", segmentMax)
 	}
 	for _, state := range out.States {
 		if !slices.Contains(segmentStates, state) {
@@ -221,4 +212,16 @@ func segmentOf(s spec.Segment) (spec.Segment, error) {
 		return spec.Segment{}, errors.New("the panel keeps no annotations yet")
 	}
 	return out, nil
+}
+
+// wordsOf are the words of a list, trimmed as the panel keeps tags (domain.EncodeTags), the empty
+// ones dropped.
+func wordsOf(list []string) []string {
+	var out []string
+	for _, s := range list {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return sortedSet(out, nil)
 }

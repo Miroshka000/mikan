@@ -1,15 +1,17 @@
 package v3consent
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/secure"
 )
 
 // before is the build in force, as the window holds a new version against it.
@@ -27,9 +29,11 @@ type before struct {
 // readBefore reads the build in force of an addon of ref. A manifest the panel took once may be
 // refused by a later one, whose rules are stricter: what it asked is not known then.
 func readBefore(in Installed, ref string, tier spec.Tier) (*before, error) {
-	b := &before{held: spec.Grant{ContactsWindowDays: in.Grant.ContactsWindowDays}, denied: in.Grant.DeniedOptional}
-	m, err := manifest.Parse(in.Manifest)
-	if err == nil {
+	if secure.SHA256Hex(string(in.Manifest)) != in.Grant.ManifestSHA256 {
+		return nil, errors.New("v3consent: the grant in force was approved with another manifest than the one given")
+	}
+	b := &before{denied: in.Grant.DeniedOptional}
+	if m, err := manifest.Parse(in.Manifest); err == nil {
 		if m.Ref != ref {
 			return nil, fmt.Errorf("v3consent: the installation is of %s, the version of %s", m.Ref, ref)
 		}
@@ -39,30 +43,25 @@ func readBefore(in Installed, ref string, tier spec.Tier) (*before, error) {
 			HostFeatures: slices.Collect(maps.Keys(spec.HostFeatures))})
 		if refused == nil {
 			b.manifest, b.asked = m, withoutInactive(checked.Grant, in.Grant.Inactive)
-			b.held = b.asked
-			b.held.ContactsWindowDays = in.Grant.ContactsWindowDays
 		}
 	}
-	b.held.Permissions = nil
+	b.held = b.asked
+	b.held.ContactsWindowDays, b.held.Permissions = in.Grant.ContactsWindowDays, nil
 	for _, scope := range slices.Sorted(maps.Keys(in.Grant.Permissions)) {
 		b.held.Permissions = append(b.held.Permissions, b.heldPermission(in.Grant, scope, tier))
 	}
 	return b, nil
 }
 
-// withoutInactive is a grant less what waited in the one the admin approved: opening its phase
-// adds it, though the manifest asked it all along (§3.4).
+// withoutInactive is what a manifest asks less what waited in the grant the admin approved: opening
+// its phase adds it, though the manifest asked it all along (§3.4).
 func withoutInactive(g spec.Grant, waited []v3auth.Inactive) spec.Grant {
-	is := func(match func(v3auth.Inactive) bool) bool { return slices.ContainsFunc(waited, match) }
-	g.Permissions = slices.DeleteFunc(slices.Clone(g.Permissions), func(p spec.Permission) bool {
-		return is(func(in v3auth.Inactive) bool { return in.Scope == p.Scope })
-	})
-	g.Contributes = slices.DeleteFunc(slices.Clone(g.Contributes), func(path string) bool {
-		return is(func(in v3auth.Inactive) bool { return in.Point == path })
-	})
-	g.Secrets = slices.DeleteFunc(slices.Clone(g.Secrets), func(s spec.Secret) bool {
-		return is(func(in v3auth.Inactive) bool { return in.Point == "secrets."+s.Name })
-	})
+	is := func(scope, point string) bool {
+		return slices.ContainsFunc(waited, func(in v3auth.Inactive) bool { return in.Scope == scope && in.Point == point })
+	}
+	g.Permissions = slices.DeleteFunc(slices.Clone(g.Permissions), func(p spec.Permission) bool { return is(p.Scope, "") })
+	g.Contributes = slices.DeleteFunc(slices.Clone(g.Contributes), func(path string) bool { return is("", path) })
+	g.Secrets = slices.DeleteFunc(slices.Clone(g.Secrets), func(s spec.Secret) bool { return is("", "secrets."+s.Name) })
 	return g
 }
 
@@ -83,26 +82,12 @@ func (b *before) heldPermission(g v3auth.GrantRecord, scope string, tier spec.Ti
 	}
 	maps.Copy(out.Limits, p.Limits)
 	for budget, bounds := range g.Ranges[scope] {
-		for _, currency := range slices.Sorted(maps.Keys(bounds)) {
-			if out.Ranges == nil {
-				out.Ranges = map[string][]spec.PriceRange{}
-			}
-			out.Ranges[budget] = append(out.Ranges[budget], spec.PriceRange{Currency: currency, Min: bounds[currency].Min, Max: bounds[currency].Max})
-		}
+		out.Ranges = put(out.Ranges, budget, rangesOf(bounds))
 	}
 	if asked := permissionOf(b.asked, scope); asked != nil {
 		out.Refs = asked.Refs
 	}
 	return out
-}
-
-// permissionOf is the permission of a scope in g, nil without one.
-func permissionOf(g spec.Grant, scope string) *spec.Permission {
-	i := slices.IndexFunc(g.Permissions, func(p spec.Permission) bool { return p.Scope == scope })
-	if i < 0 {
-		return nil
-	}
-	return &g.Permissions[i]
 }
 
 // carry puts what the admin chose for the build in force into the window of a new version (§4.8):
@@ -134,16 +119,17 @@ func (b *before) askedOf(scope string, tier spec.Tier) *spec.Permission {
 }
 
 // carry keeps of held what the admin chose, as far as the version asks as much: asked is what the
-// build in force asked, and nil makes every part of held a choice. A choice the version does not
-// cover, contacts in place of the segment he set, gives way to what it asks: the diff tells it.
+// build in force asked, and nil makes every part of held a choice. A selector of his that the
+// version does not cover, a segment when it asks contacts, gives way to what is asked: the diff
+// tells it.
 func (s *scopeOffer) carry(held spec.Permission, asked *spec.Permission) {
 	chosen := asked == nil || held.Objects != asked.Objects || held.Objects == spec.SelectorSegment
 	if chosen && s.covers(held.Objects, held.Segment) {
 		s.given.Objects, s.given.Segment = held.Objects, held.Segment
 	}
-	s.given.Fields = slices.DeleteFunc(slices.Clone(s.given.Fields), func(f spec.FieldClass) bool {
+	s.given.Fields = fieldsOf(slices.DeleteFunc(slices.Clone(s.given.Fields), func(f spec.FieldClass) bool {
 		return (asked == nil || slices.Contains(asked.Fields, f)) && !slices.Contains(held.Fields, f)
-	})
+	}))
 	for name, most := range s.asked.Limits {
 		n := held.Limits[name]
 		if asked != nil && n >= asked.Limits[name] {
@@ -156,7 +142,10 @@ func (s *scopeOffer) carry(held spec.Permission, asked *spec.Permission) {
 		s.given.Lists = put(s.given.Lists, name, listOf(kept))
 	}
 	for name, options := range s.asked.Ranges {
-		s.given.Ranges = put(s.given.Ranges, name, rangesOf(options, held.Ranges[name]))
+		kept := slices.DeleteFunc(slices.Clone(held.Ranges[name]), func(r spec.PriceRange) bool {
+			return !slices.ContainsFunc(options, func(o spec.PriceRange) bool { return o.Currency == r.Currency })
+		})
+		s.given.Ranges = put(s.given.Ranges, name, append([]spec.PriceRange{}, kept...))
 	}
 }
 
@@ -165,33 +154,26 @@ func (s *scopeOffer) covers(objects spec.Selector, segment spec.Segment) bool {
 	return spec.Narrow(s.asked, spec.Permission{Scope: s.asked.Scope, Objects: objects, Segment: segment, Refs: s.asked.Refs}) == nil
 }
 
-// listOf is a list of a budget in its one form: sorted, each id once, never nil.
-func listOf(ids []int64) []int64 {
-	out := append([]int64{}, ids...)
-	slices.Sort(out)
-	return slices.Compact(out)
-}
+// What is given has one form however it came to be, chosen or carried, or the same grant would have
+// two hashes: a list sorted with each member once, the lists and ranges of budgets never nil, and
+// no fields as nil.
 
-// rangesOf are the ranges of a budget in their one form: in the order of the currencies offered,
-// never nil. A range of another currency, which the panel has no prices in, is not there.
-func rangesOf(offered, ranges []spec.PriceRange) []spec.PriceRange {
-	out := []spec.PriceRange{}
-	for _, o := range offered {
-		if i := slices.IndexFunc(ranges, func(r spec.PriceRange) bool { return r.Currency == o.Currency }); i >= 0 {
-			out = append(out, ranges[i])
-		}
+func fieldsOf(classes []spec.FieldClass) []spec.FieldClass { return sortedSet(classes, nil) }
+
+func listOf(ids []int64) []int64 { return sortedSet(ids, []int64{}) }
+
+func rangesOf(bounds v3auth.PriceRanges) []spec.PriceRange {
+	out := make([]spec.PriceRange, 0, len(bounds))
+	for _, currency := range slices.Sorted(maps.Keys(bounds)) {
+		out = append(out, spec.PriceRange{Currency: currency, Min: bounds[currency].Min, Max: bounds[currency].Max})
 	}
 	return out
 }
 
-// wordsOf are the texts of a list in its one form: trimmed, sorted, each once and none empty.
-func wordsOf(list []string) []string {
-	var out []string
-	for _, s := range list {
-		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
-		}
+// sortedSet is list sorted with each member once, and none for an empty one.
+func sortedSet[T cmp.Ordered](list, none []T) []T {
+	if len(list) == 0 {
+		return none
 	}
-	slices.Sort(out)
-	return slices.Compact(out)
+	return slices.Compact(slices.Sorted(slices.Values(list)))
 }

@@ -1,6 +1,7 @@
 package v3consent
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 
@@ -125,15 +126,23 @@ func deliveryText(delivery string) spec.Text {
 	return secretSeen
 }
 
-// selectorTitle is the contract's word for a selector: whom a pair says a scope reads. "" stands
-// for one a scope has without a choice, such as the bot's contacts.
+// selectorTitle is the contract's word for a selector: whom a pair says a scope reads. One that a
+// scope has without a choice, such as the bot's contacts, has none and stands by its name.
 func selectorTitle(objects spec.Selector, lang spec.Lang) string {
-	pairs, err := spec.PairLines([]spec.Pair{{Scope: "users:read", Objects: objects}}, lang)
+	lines, err := spec.PairLines([]spec.Pair{{Scope: "users:read", Objects: objects}}, lang)
 	if err != nil {
-		return ""
+		return string(objects)
 	}
-	_, who, _ := strings.Cut(pairs[0].Reads, " (")
+	_, who, named := strings.Cut(lines[0].Reads, " (")
+	if !named {
+		return string(objects)
+	}
 	return strings.TrimSuffix(who, ")")
+}
+
+// scopeTitle is the contract's title of a scope, its name for one the panel does not know.
+func scopeTitle(scope string, lang spec.Lang) string {
+	return cmp.Or(spec.Scopes[scope].Title.In(lang), scope)
 }
 
 // contributionTitle is the contract's title of a contribution.

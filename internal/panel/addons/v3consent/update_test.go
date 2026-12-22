@@ -11,6 +11,7 @@ import (
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/secure"
 )
 
 func written(t *testing.T, v any) string {
@@ -305,7 +306,7 @@ func TestUpdateOverAManifestThePanelNoLongerTakes(t *testing.T) {
 		with(t, `"egress": [{"host": "api.acme.dev"}]`)
 	was := installed(t, v3auth.SourceRegistry, d, `{"scopes": {"users:read": {"objects": "own", "fields": []}}}`)
 	for name, body := range map[string][]byte{"unreadable": []byte("{"), "of a scope it refuses": asking(t, "users.link:read").bytes(t)} {
-		was.Manifest = body
+		was.Manifest, was.Grant.ManifestSHA256 = body, secure.SHA256Hex(string(body))
 		next := asking(t, `"scope": "users:grant", "objects": "contacts", "limits": {"days_per_day": 300}`, `"scope": "users:read", "objects": "all", "fields": ["pii"]`).
 			with(t, `"egress": [{"host": "api.acme.dev"}]`)
 		in := update(t, v3auth.SourceRegistry, was, next)
@@ -315,18 +316,43 @@ func TestUpdateOverAManifestThePanelNoLongerTakes(t *testing.T) {
 		if g.Permissions["users:grant"].Limits["days_per_day"] != 30 || read.Objects[0] != "own" || len(read.Fields) != 0 {
 			t.Errorf("%s: %+v", name, g.Permissions)
 		}
-		if !slices.Contains(texts(w.Diff.Added), "Connect to api.acme.dev:443") || !w.Diff.Widens || w.InstalledVersion != "" && name == "unreadable" {
+		if version := map[bool]string{true: "1.0.0"}[name != "unreadable"]; !slices.Contains(texts(w.Diff.Added), "Connect to api.acme.dev:443") || !w.Diff.Widens || w.InstalledVersion != version {
 			t.Errorf("%s: added %q, version %q", name, texts(w.Diff.Added), w.InstalledVersion)
 		}
 	}
 }
 
-// The grant of another addon is a mistake of the caller, not an update.
-func TestUpdateIsOfOneAddon(t *testing.T) {
+// The grant of another addon, or a manifest the grant was not approved with, is a mistake of the
+// caller: held against it, a choice of the admin would pass for what he gave in full.
+func TestUpdateIsOfTheGrantInForce(t *testing.T) {
 	was := installed(t, v3auth.SourceRegistry, tool(v3auth.SourceRegistry), "")
 	in := update(t, v3auth.SourceRegistry, was, tool(v3auth.SourceRegistry).with(t, `"ref": "acme/other"`))
 	if _, err := Build(in, spec.LangEn); err == nil {
 		t.Error("acme/other updates acme/tool")
+	}
+	was.Manifest = asking(t, "catalog:read").bytes(t)
+	if _, err := Build(update(t, v3auth.SourceRegistry, was, tool(v3auth.SourceRegistry)), spec.LangEn); err == nil {
+		t.Error("the grant goes with another manifest")
+	}
+}
+
+// A choice carried from the build in force and the same one made anew approve one thing, so they
+// have one hash.
+func TestACarriedChoiceHasTheHashOfTheSameMade(t *testing.T) {
+	const choices = `{"denied": ["users:moderate"], "contacts_window_days": 7, "scopes": {
+		"users:read": {"objects": "segment", "fields": [], "segment": {"tariffs": [2, 1], "tags": ["vip"]}},
+		"users:grant": {"limits": {"days_per_day": 5}}, "users:create": {"lists": {"tariffs": []}},
+		"catalog:write": {"ranges": {"price_per_30d_bounds": {"XTR": {"min": 1, "max": 5}, "RUB": {"min": 100, "max": 500}}, "package_price_per_gib_bounds": {}}}}}`
+	was := installed(t, v3auth.SourceRegistry, wide(t), choices)
+	// The grant as the database gives it back.
+	var stored v3auth.GrantRecord
+	if err := json.Unmarshal([]byte(written(t, was.Grant)), &stored); err != nil {
+		t.Fatal(err)
+	}
+	was.Grant = stored
+	in := update(t, v3auth.SourceRegistry, was, wide(t))
+	if carried, made := sumOf(t, in), sumOf(t, choosing(t, in, choices)); carried != made {
+		t.Errorf("carried %s, made %s", carried, made)
 	}
 }
 

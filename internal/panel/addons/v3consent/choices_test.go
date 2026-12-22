@@ -205,6 +205,19 @@ func TestScopeWithoutItsListDoesNothing(t *testing.T) {
 	}
 }
 
+// A panel without a tariff to create on shows the same: there is nothing to choose yet.
+func TestScopeWithoutTariffsToChoose(t *testing.T) {
+	in := lookAtWide(t)
+	in.Tariffs = nil
+	s := scopeOf(t, build(t, in), "users:create")
+	if !slices.Equal(s.Needs, []string{"tariffs"}) || len(s.Lists) != 1 || s.Lists[0].Chosen == nil || s.Lists[0].Options == nil {
+		t.Errorf("needs %q, lists %+v", s.Needs, s.Lists)
+	}
+	if g, _ := approve(t, in); g.Allowlists["users:create"]["tariffs"] == nil {
+		t.Errorf("allowlists %v", g.Allowlists)
+	}
+}
+
 // The control of each choice comes with what it can be set to.
 func TestWindowOffersTheChoices(t *testing.T) {
 	w := build(t, lookAtWide(t))
@@ -265,7 +278,7 @@ func TestDeniedScopeGoesWithAllOfIt(t *testing.T) {
 	if len(w.Contributions) != 0 || len(w.Pairs) != 1 || w.Contacts != nil {
 		t.Errorf("denied: contributions %+v, pairs %+v, contacts %+v", w.Contributions, w.Pairs, w.Contacts)
 	}
-	if s := scopeOf(t, w, "users:moderate"); s.Given || s.Danger != "crit" || s.Text == "" {
+	if s := scopeOf(t, w, "users:moderate"); s.Given || s.Danger != "crit" || s.Text == "" || len(s.Needs) != 0 {
 		t.Errorf("the scope denied tells what it would be: %+v", s)
 	}
 }

@@ -38,7 +38,7 @@ type consentForm struct {
 func (o *offer) form(d *decision, devMode bool) consentForm {
 	v := o.in.Version
 	f := consentForm{Ref: v.Ref, Version: v.Version, Digest: v.Digest, ManifestSHA256: v.ManifestSHA256, Tier: o.tier, PublisherFP: v.PublisherFP,
-		Kind: v.Kind, SourceID: v.SourceID, Source: v.Source, DevMode: devMode, Grant: d.grant, Opened: o.openedHosts(), Diff: d.changes}
+		Kind: v.Kind, SourceID: v.SourceID, Source: v.Source, DevMode: devMode, Grant: d.grant, Opened: o.opened, Diff: d.changes}
 	if o.in.Installed != nil {
 		f.Rev = o.in.Installed.Grant.Rev
 	}

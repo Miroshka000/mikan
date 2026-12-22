@@ -3,6 +3,7 @@ package v3consent
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"slices"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
@@ -11,7 +12,7 @@ import (
 )
 
 // offer is a window at work: what the manifest asks, what the admin gives of it so far, and the
-// build in force it is held against.
+// build in force the two are held against.
 type offer struct {
 	in      WindowInput
 	tier    spec.Tier
@@ -19,6 +20,8 @@ type offer struct {
 	// scopes stand in the order of scopes.yaml.
 	scopes   []scopeOffer
 	contacts int
+	// opened are the hosts the admin entered in the settings, by the form of the version (§3.3).
+	opened []manifest.OpenedHost
 	// was is the build in force, nil for a new installation.
 	was *before
 }
@@ -54,16 +57,15 @@ func newOffer(in WindowInput) (*offer, error) {
 	}
 	o := &offer{in: in, tier: tier, checked: checked, contacts: checked.Grant.ContactsWindowDays}
 	for _, name := range spec.ScopeNames {
-		i := slices.IndexFunc(checked.Grant.Permissions, func(p spec.Permission) bool { return p.Scope == name })
-		if i < 0 {
-			continue
+		if p := permissionOf(checked.Grant, name); p != nil {
+			asked := o.ceiling(*p)
+			o.scopes = append(o.scopes, scopeOffer{asked: asked, given: withoutLists(asked), optional: slices.Contains(checked.Optional, name)})
 		}
-		asked := o.ceiling(checked.Grant.Permissions[i])
-		o.scopes = append(o.scopes, scopeOffer{asked: asked, given: withoutLists(asked), optional: slices.Contains(checked.Optional, name)})
 	}
 	if in.Installed == nil {
 		return o, nil
 	}
+	o.opened = m.Settings.OpenedHosts(in.Installed.Settings)
 	was, err := readBefore(*in.Installed, m.Ref, tier)
 	if err != nil {
 		return nil, err
@@ -82,38 +84,46 @@ func (o *offer) scope(name string) *scopeOffer {
 	return &o.scopes[i]
 }
 
+// permissionOf is the permission of a scope in g, nil without one.
+func permissionOf(g spec.Grant, scope string) *spec.Permission {
+	i := slices.IndexFunc(g.Permissions, func(p spec.Permission) bool { return p.Scope == scope })
+	if i < 0 {
+		return nil
+	}
+	return &g.Permissions[i]
+}
+
 // The kinds of a budget the admin sets in the window alone (budgets.yaml).
 const (
 	kindList  = "allowlist"
 	kindRange = "range"
 )
 
-// priceMax bounds a price: the largest whole number every JSON reader has exactly.
+// priceMax bounds a price: the largest whole number every reader of JSON has exactly.
 const priceMax = 1<<53 - 1
 
 // priceCurrencies are those the tariffs and the packages of the panel have prices in: rubles, in
 // kopecks, and Telegram Stars.
 var priceCurrencies = []ConsentCurrency{{Code: "RUB", Exp: 2}, {Code: "XTR", Exp: 0}}
 
-// ceiling is the most the admin can give of a permission a manifest asks.
+// ceiling is the most the admin can give of a permission a manifest asks. Every list of a budget
+// is of tariffs, and every range of prices: a test holds budgets.yaml to that.
 func (o *offer) ceiling(p spec.Permission) spec.Permission {
 	p = withNumbers(p, o.tier)
 	for _, l := range spec.Scopes[p.Scope].Limits {
 		switch spec.Budgets[l.Name].Kind {
 		case kindList:
-			if p.Lists == nil {
-				p.Lists = map[string][]int64{}
-			}
+			ids := make([]int64, 0, len(o.in.Tariffs))
 			for _, t := range o.in.Tariffs {
-				p.Lists[l.Name] = append(p.Lists[l.Name], t.ID)
+				ids = append(ids, t.ID)
 			}
+			p.Lists = put(p.Lists, l.Name, ids)
 		case kindRange:
-			if p.Ranges == nil {
-				p.Ranges = map[string][]spec.PriceRange{}
-			}
+			prices := make([]spec.PriceRange, 0, len(priceCurrencies))
 			for _, c := range priceCurrencies {
-				p.Ranges[l.Name] = append(p.Ranges[l.Name], spec.PriceRange{Currency: c.Code, Max: priceMax})
+				prices = append(prices, spec.PriceRange{Currency: c.Code, Max: priceMax})
 			}
+			p.Ranges = put(p.Ranges, l.Name, prices)
 		}
 	}
 	return p
@@ -127,8 +137,8 @@ func withNumbers(p spec.Permission, tier spec.Tier) spec.Permission {
 	return p
 }
 
-// withoutLists is p before the admin made a list or set a price: each list of its budgets is
-// there and empty, which allows nothing.
+// withoutLists is p before the admin made a list or set a price: each budget of that kind is
+// there and empty, which allows nothing (§4.8).
 func withoutLists(p spec.Permission) spec.Permission {
 	for name := range p.Lists {
 		p.Lists = put(p.Lists, name, []int64{})
@@ -137,6 +147,16 @@ func withoutLists(p spec.Permission) spec.Permission {
 		p.Ranges = put(p.Ranges, name, []spec.PriceRange{})
 	}
 	return p
+}
+
+// put is m with v under key, m itself left as it was: what is asked and what is given share maps.
+func put[V any](m map[string]V, key string, v V) map[string]V {
+	out := maps.Clone(m)
+	if out == nil {
+		out = map[string]V{}
+	}
+	out[key] = v
+	return out
 }
 
 // given is the grant the admin gives: his permissions, and of what the manifest contributes all
@@ -171,9 +191,10 @@ const (
 	paymentPath   = "payment"
 )
 
-// works says whether a contribution does anything with the scopes the admin gives: the holder of
-// the bot is none without bot:holder, nor a subscription whose every event another scope reads. A
-// point may name its scopes by a pattern, such as accounts:*, and then none of them decides alone.
+// works says whether a contribution does anything with the scopes the admin gives: without
+// bot:holder the addon is no holder of the bot, and a subscription does nothing when the scopes of
+// all its events are denied. A point that names its scopes by a pattern, such as accounts:*, works
+// without any one of them.
 func (o *offer) works(path string) bool {
 	if path == subscribePath {
 		return len(o.events()) > 0
@@ -189,7 +210,7 @@ func (o *offer) works(path string) bool {
 	})
 }
 
-// events are the types of the subscription the admin's scopes read.
+// events are the types of the subscription that the scopes the admin gives read.
 func (o *offer) events() []string {
 	return slices.DeleteFunc(slices.Clone(o.checked.Events), func(name string) bool {
 		s := o.scope(spec.EventTypes[name].Scope)
@@ -198,8 +219,8 @@ func (o *offer) events() []string {
 }
 
 // inDevMode says whether the grant lasts as long as the developer mode of the admin (§2.8): what
-// he gives holds a scope local has in the mode alone, or a contribution of such a point. An
-// optional scope he does not give leaves nothing to end with the mode.
+// he gives holds a scope that local has in the mode alone, or the contribution of such a point. An
+// optional scope he denies leaves nothing to end with the mode.
 func (o *offer) inDevMode() bool {
 	if !o.checked.DevMode {
 		return false
@@ -210,23 +231,4 @@ func (o *offer) inDevMode() bool {
 	}) || slices.ContainsFunc(o.checked.Grant.Contributes, func(path string) bool {
 		return spec.Points[spec.Contributions[path].Point].DevMode
 	})
-}
-
-// openedHosts are the hosts the admin entered in the settings by the form of the version (§3.3).
-func (o *offer) openedHosts() []manifest.OpenedHost {
-	if o.in.Installed == nil {
-		return nil
-	}
-	return o.in.Version.Manifest.Settings.OpenedHosts(o.in.Installed.Settings)
-}
-
-// put is m with v under key and m itself left alone: the maps of a permission are shared by what
-// is asked and what is given.
-func put[V any](m map[string]V, key string, v V) map[string]V {
-	out := make(map[string]V, len(m)+1)
-	for k, old := range m {
-		out[k] = old
-	}
-	out[key] = v
-	return out
 }

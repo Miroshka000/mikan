@@ -110,7 +110,7 @@ func arrow(what, old, now string) string { return what + ": " + old + " → " + 
 
 // scopeChange tells a change of one scope after its title.
 func (o *offer) scopeChange(e spec.DiffEntry, lang spec.Lang) (string, error) {
-	title := spec.Scopes[e.Scope].Title.In(lang)
+	title := scopeTitle(e.Scope, lang)
 	member := e.Old + e.New // the one that came or went
 	switch e.Axis {
 	case spec.DiffScope:
