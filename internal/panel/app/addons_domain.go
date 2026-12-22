@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"mikan/internal/panel/acme"
-	"mikan/internal/panel/server"
+	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/tlscert"
 )
 
@@ -37,16 +37,13 @@ func (o addonsOrigins) AddonsDomain() string {
 
 func (o addonsOrigins) PanelDomain() string { return o.names.PanelName() }
 
-// addonsOnly is what the addons' domain serves: the addons' pages (uiserve.Pages.ServeDomain) and
-// nothing of the panel's; without addons v3 there are none, and every path gets the plain 404. It
-// asks browsers for no Strict-Transport-Security, as the panel's own names do: the admin panel
-// alone opens the pages there, by https and with a certificate it knows they trust.
+// addonsOnly is what the addons' domain serves: the addons' pages and nothing of the panel's; none
+// at all without addons v3. Unlike the panel's own names it asks browsers for no
+// Strict-Transport-Security: the admin panel alone opens the pages there, by https and with a
+// certificate it knows they trust.
 func (p *Panel) addonsOnly() http.Handler {
-	if p.frames != nil {
-		return http.HandlerFunc(p.frames.ServeDomain)
+	if p.frames == nil {
+		return http.HandlerFunc(uiserve.NoPages)
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		server.SecurityHeaders(w.Header())
-		server.NotFound(w)
-	})
+	return http.HandlerFunc(p.frames.ServeDomain)
 }

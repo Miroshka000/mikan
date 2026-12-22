@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -90,11 +91,8 @@ func TestAddonsDomainHoldsFromTheNextAnswer(t *testing.T) {
 		t.Fatalf("a refused domain is served, frames %s", framed())
 	}
 
-	var v struct {
-		AddonsDomain string `json:"addons_domain"`
-	}
 	resp, body := h.do(http.MethodPatch, api, map[string]any{"addons_domain": "Addons.VPN.example.com"}, csrf)
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &v) != nil || v.AddonsDomain != "addons.vpn.example.com" {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"addons_domain":"addons.vpn.example.com","addons_domain_ready":true`) {
 		t.Fatalf("saved: %d %s", resp.StatusCode, body)
 	}
 	if got := handshake(t, names, "addons.vpn.example.com"); got != "addons.vpn.example.com" {
@@ -106,9 +104,14 @@ func TestAddonsDomainHoldsFromTheNextAnswer(t *testing.T) {
 	if handshake(t, names, "pages.example.com") != "" || handshake(t, names, "vpn.example.com") != "vpn.example.com" {
 		t.Fatal("the other names")
 	}
-	if resp, body := h.do(http.MethodGet, api, nil, nil); resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"addons_domain":"addons.vpn.example.com"`) {
-		t.Fatalf("the next read: %d %s", resp.StatusCode, body)
+	settingsHave := func(domain string, ready bool) {
+		t.Helper()
+		want := fmt.Sprintf(`"addons_domain":%q,"addons_domain_ready":%v`, domain, ready)
+		if resp, body := h.do(http.MethodGet, api, nil, nil); resp.StatusCode != http.StatusOK || !strings.Contains(string(body), want) {
+			t.Fatalf("the settings read %d %s, want %s", resp.StatusCode, body, want)
+		}
 	}
+	settingsHave("addons.vpn.example.com", true)
 
 	// The CLI writes the database and the running panel follows within its next look.
 	follow := func(key, value string) {
@@ -128,12 +131,12 @@ func TestAddonsDomainHoldsFromTheNextAnswer(t *testing.T) {
 	if got := handshake(t, names, "addons.vpn.example.com"); got != "addons.vpn.example.com" || framed() != "'self' https://addons.vpn.example.com:*" {
 		t.Fatalf("the domain set outside the settings page: %q, frames %s", got, framed())
 	}
-	// One without a certificate waits for it on the panel's address, and the pages name the
-	// panel's new domain to the frames.
+	// A domain without a certificate has the pages wait on the panel's address.
 	follow(settings.KeyAddonsDomain, "pages.example.com")
 	if got := framed(); names.AddonsName() != "pages.example.com" || got != "'self'" {
 		t.Fatalf("a domain without a certificate: frames %s", got)
 	}
+	settingsHave("pages.example.com", false)
 	if follow(settings.KeyDomain, "new.example.com"); origins.PanelDomain() != "new.example.com" {
 		t.Fatalf("the panel's domain changed outside the settings page: %q", origins.PanelDomain())
 	}

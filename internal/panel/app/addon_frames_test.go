@@ -97,6 +97,16 @@ func frame(handler http.Handler, host, path string) *httptest.ResponseRecorder {
 	return w
 }
 
+// nothingAt fails the test unless got is the answer of the addons' domain where it has no page:
+// the plain 404 under a sandbox that lets nothing in (spec §8.6).
+func nothingAt(t *testing.T, what string, got *httptest.ResponseRecorder) {
+	t.Helper()
+	if h := got.Header(); got.Code != http.StatusNotFound || got.Body.String() != "404 Not Found\n" || h.Get("X-Frame-Options") != "DENY" ||
+		h.Get("Content-Security-Policy") != "sandbox; default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" {
+		t.Errorf("%s at the addons' domain: %d %q %v", what, got.Code, got.Body, h)
+	}
+}
+
 // The way of a page from its addon to the admin's frame: the addon uploads the bundle its
 // manifest names, the panel serves it at the fallback address on its own listener and nowhere
 // else, neither on the subscriptions' port nor at their domain. A panel restored from its copy
@@ -209,11 +219,7 @@ func TestTheAddonsDomainHasThePagesAlone(t *testing.T) {
 	for port, handler := range map[string]http.Handler{"the panel's port": panel, "the subscriptions' port": subs} {
 		for _, path := range []string{"/", "/index.html", "/" + adminPath, "/" + adminPath + "/", "/" + adminPath + "/api/v1/auth/me", "/" + adminPath + "/api/v1/auth/login",
 			"/api/v1/users", "/" + subPath + "/", "/" + subPath + "/token", address("203.0.113.7:2053"), page + "x"} {
-			got := frame(handler, addonsHost, path)
-			if got.Code != http.StatusNotFound || got.Body.String() != "404 Not Found\n" ||
-				!strings.HasPrefix(got.Header().Get("Content-Security-Policy"), "sandbox; default-src 'none';") {
-				t.Errorf("%s at the addons' domain on %s: %d %q %v", path, port, got.Code, got.Body, got.Header())
-			}
+			nothingAt(t, path+" on "+port, frame(handler, addonsHost, path))
 		}
 	}
 	for host, handler := range map[string]http.Handler{panelHost: panel, "sub.example.com:2053": panel, "203.0.113.7:2053": panel, "203.0.113.7:2096": subs} {
@@ -243,10 +249,7 @@ func TestAddonPagesWaitForAddonsV3(t *testing.T) {
 		names := &tlscert.BySNI{Panel: &tlscert.Holder{}, Sub: &tlscert.Holder{}}
 		names.SetAddonsName("addons.example.com")
 		for _, path := range []string{"/", "/" + adminPath + "/", "/" + subPath + "/token", "/ui/refs/" + strings.Repeat("0", 64) + "/index.html"} {
-			if got := frame(h.p.byDomain(names, h.p.Handler), "addons.example.com", path); got.Code != http.StatusNotFound || got.Body.String() != "404 Not Found\n" ||
-				got.Header().Get("X-Frame-Options") != "DENY" {
-				t.Errorf("%s: %s at the addons' domain: %d %q %v", name, path, got.Code, got.Body, got.Header())
-			}
+			nothingAt(t, name+": "+path, frame(h.p.byDomain(names, h.p.Handler), "addons.example.com", path))
 		}
 	}
 }

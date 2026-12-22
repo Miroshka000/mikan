@@ -36,6 +36,10 @@ func TestFrameURLFollowsTheAdminsHost(t *testing.T) {
 		if c.want == "" && !fallback.MatchString(got) || c.want != "" && got != c.want+"/ui/subs/"+hash+"/index.html" {
 			t.Errorf("%s: %s", c.name, got)
 		}
+		// What the settings tell holds for an admin panel at the panel's domain, wherever this one is.
+		if ready := c.addons != "" && c.panel != ""; w.pages.OnDomain() != ready {
+			t.Errorf("%s: the pages are on the addons' domain: %v", c.name, !ready)
+		}
 	}
 	if _, err := w.pages.FrameURL(context.Background(), testIID, "", "203.0.113.7"); err == nil {
 		t.Error("an address of no bundle")

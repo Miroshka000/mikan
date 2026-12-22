@@ -228,6 +228,7 @@ func (w *wiring) certs() {
 	if o.AddonsCerts != nil {
 		deps.AddonsCert = o.AddonsCerts.Status
 	}
+	deps.AddonsDomainReady = func() bool { return p.frames != nil && p.frames.OnDomain() }
 	if o.NodesACME != nil {
 		deps.RenewNodeCert, deps.WakeNodeCerts = o.NodesACME.Renew, o.NodesACME.Wake
 	}

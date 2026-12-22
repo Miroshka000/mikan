@@ -102,6 +102,10 @@ func (p *Pages) domainOrigin(host string) string {
 	return "https://" + net.JoinHostPort(addons, port)
 }
 
+// OnDomain says whether the pages open on the addons' domain now, for an admin panel at the
+// panel's domain (FrameURL): what the settings tell of the domain.
+func (p *Pages) OnDomain() bool { return p.domainOrigin(p.d.Origins.PanelDomain()) != "" }
+
 // mark is the <k> of a's installation and bundle, the same for each file of it.
 func mark(key []byte, a address) string {
 	m := hmac.New(sha256.New, key)
