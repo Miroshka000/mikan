@@ -153,6 +153,8 @@ pub const EGRESS_PROGRAM: &str = "mikan-egress";
 
 /// The compose project's volume that holds the database (compose prefixes the project).
 pub const PG_VOLUME: &str = "mikan_pg-data";
+/// The volumes the panel and the egress proxy share, both in memory.
+pub const EGRESS_VOLUMES: [&str; 2] = ["mikan_egress-policy", "mikan_egress-spool"];
 
 /// A node of another panel, which drives it over its API port.
 pub const NODE_COMPOSE: &str = r#"name: mikan

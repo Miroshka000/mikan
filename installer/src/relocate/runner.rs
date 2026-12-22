@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
 use super::{Runner, UPDATE_TIMER};
-use crate::{docker, lock, release, system};
+use crate::{docker, host, lock, release, system};
 
 /// The move through the system's ssh and this server.
 pub(super) struct System {
@@ -74,6 +74,8 @@ impl Runner for System {
 
     fn stop_old(&mut self) -> Result<()> {
         let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
+        // They bring the addons back, now or after a reboot, with the bots the new panel answers for.
+        host::remove_v3_units().context("the units of addons v3")?;
         crate::addon::down();
         docker::compose_run(&["stop"])?;
         if Path::new("/etc/systemd/system").join(UPDATE_TIMER).exists() {
