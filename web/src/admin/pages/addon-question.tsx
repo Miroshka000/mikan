@@ -10,8 +10,8 @@ import { bytes } from "../../lib/format";
 import { shownText } from "../../lib/plain-text";
 import type { PageFile, Question, Reply, Target } from "./addon-bridge-model";
 
-/** A dialog takes no answer at first: the second click of a double one in the page would land on its button. */
-const ARM_MS = 500;
+/** What comes up under the pointer takes no click for so long: a page may ask for a double one, and have the second land where it likes. */
+export const CLICK_MS = 500;
 
 type Asked = { question: Question; again: boolean; reply: (r: Reply) => void };
 
@@ -65,7 +65,7 @@ function useArmed(asked: Asked | null): boolean {
   const [seen, setSeen] = useState<Asked | null>(null);
   useEffect(() => {
     if (!asked) return;
-    const timer = window.setTimeout(() => setSeen(asked), ARM_MS);
+    const timer = window.setTimeout(() => setSeen(asked), CLICK_MS);
     return () => window.clearTimeout(timer);
   }, [asked]);
   return asked !== null && seen === asked;

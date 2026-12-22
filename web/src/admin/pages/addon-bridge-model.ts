@@ -2,7 +2,7 @@
 // when the page gets its port, and what comes of each message of it. The page is somebody else's
 // code in a frame with no origin of its own: the port is all it has of the panel, and of what it
 // says the panel does only what the table names (addon-bridge-read.ts), asking the admin wherever
-// something leaves the page. The screen around the frame does the rest (addon-frame-v3.tsx).
+// something leaves the page. The screen around the frame does the rest (addon-page-bridge.ts).
 import { BRIDGE_ERRORS, BRIDGE_FILE_TYPES, BRIDGE_LIMITS, BRIDGE_LINK_HOSTS, BRIDGE_VERSION, type BridgeAnswers, type BridgeError, type BridgeErrorCode, type BridgeEvents, type BridgeFileType, type BridgeRequests, type BridgeScreen } from "../../gen/bridge";
 import { plainLine, plainText } from "../../lib/plain-text";
 import { CAPS, readFields, readHead, type FieldsOf, type Head, type TakenType } from "./addon-bridge-read";
