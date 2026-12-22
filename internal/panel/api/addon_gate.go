@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store/db"
 )
@@ -23,6 +24,9 @@ type AddonGate struct {
 	// UIBundles keeps the bundles of the addons' pages (§8.6); nil: the panel runs without a
 	// data directory and takes none.
 	UIBundles UIBundleStore
+	// Inbox is where what the panel asks of the addons waits for their polls (§12.3), a call of an
+	// addon's page among it; nil: no addon takes any work.
+	Inbox *inbox.Dispatcher
 
 	// uploads are the bundles read now (put-addon-ui-bundle).
 	uploads uploadSlots

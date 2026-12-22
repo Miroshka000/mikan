@@ -791,6 +791,99 @@
         ],
         "type": "object"
       },
+      "AddonPageAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/AddonPageFailure"
+          },
+          "ok": {
+            "description": "false — аддон сообщил об ошибке: она в error",
+            "type": "boolean"
+          },
+          "result": {
+            "description": "Ответ аддона как есть"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "AddonPageCallInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "deadline_ms": {
+            "description": "Сколько ждать ответа аддона, мс; без поля — 10 секунд",
+            "format": "int64",
+            "maximum": 15000,
+            "minimum": 300,
+            "type": "integer"
+          },
+          "lang": {
+            "description": "Язык админки: его ставит сама админка, а не кадр",
+            "enum": [
+              "ru",
+              "en"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "description": "Метод, как его назвал кадр",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "params": {
+            "description": "Любой JSON кадра; без поля аддон получает {}"
+          }
+        },
+        "required": [
+          "method",
+          "lang"
+        ],
+        "type": "object"
+      },
+      "AddonPageEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "nav": {
+            "description": "Страница стоит в меню админки",
+            "type": "boolean"
+          },
+          "title": {
+            "$ref": "#/components/schemas/AddonWords"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "nav"
+        ],
+        "type": "object"
+      },
+      "AddonPageFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Код ошибки самого аддона",
+            "type": "string"
+          },
+          "retry": {
+            "description": "Вызов можно повторить позже",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "retry"
+        ],
+        "type": "object"
+      },
       "AddonPageView": {
         "additionalProperties": false,
         "properties": {
@@ -815,6 +908,57 @@
           "url",
           "title",
           "expires_at"
+        ],
+        "type": "object"
+      },
+      "AddonPagesView": {
+        "additionalProperties": false,
+        "properties": {
+          "frame_url": {
+            "description": "Адрес кадра, пока ready: один на все страницы, свою страницу кадр узнаёт из сообщения init. На домене аддонов — адрес целиком, на запасном пути — путь от корня адреса, на котором открыта админка",
+            "type": "string"
+          },
+          "links": {
+            "description": "Хосты, ссылки на которые страница может открыть (open_external): contributes.bot.links манифеста",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название аддона из манифеста: с ним панель показывает диалоги страницы"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/AddonPageEntry"
+            },
+            "type": "array"
+          },
+          "ready": {
+            "description": "Кадр можно открывать: аддон работает по своим правам, и файлы страниц у панели есть. false — аддон остановлен, приостановлен или ещё не загрузил страницы",
+            "type": "boolean"
+          },
+          "recommend_domain": {
+            "description": "У аддонов нет домена с доверенным сертификатом, и страницы открываются на адресе самой панели: стоит предложить админу завести домен",
+            "type": "boolean"
+          },
+          "role": {
+            "description": "Кем аддон видит открывшего страницу: админом или оператором поддержки. То же приходит аддону в caller.role",
+            "enum": [
+              "owner",
+              "support"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pages",
+          "ready",
+          "recommend_domain",
+          "links",
+          "role"
         ],
         "type": "object"
       },
@@ -21756,6 +21900,166 @@
           }
         },
         "summary": "Ответить на просьбу аддона о праве",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/pages": {
+      "get": {
+        "description": "Нет такой установки, у неё нет страниц или она на протоколе v1 или v2 — 404 `addon_no_pages`. Оператор поддержки видит страницы, только если права аддона не шире его уровня: на уровне view — без областей, которые что-то меняют; без расширенного режима — без областей, операции которых открывает только он (`pages:write`, `traffic-control:write`), и без полей `pii` и `credential`; без доступа к подписчикам — тоже без этих полей. Иначе 403 `support_denied`.",
+        "operationId": "get-addon-pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonPagesView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Страницы аддона в админке и адрес их кадра",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/pages/{page}/left": {
+      "post": {
+        "description": "Админка сообщает, что документ в кадре сменился не по её воле: кадр она уже сняла.",
+        "operationId": "report-addon-page-left",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id страницы из списка страниц аддона",
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "description": "id страницы из списка страниц аддона",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Кадр аддона ушёл со своей страницы: запись в журнал",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/pages/{page}/rpc": {
+      "post": {
+        "description": "Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Вызов оператора поддержки пишется в журнал.",
+        "operationId": "call-addon-page-rpc",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id страницы из списка страниц аддона",
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "description": "id страницы из списка страниц аддона",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonPageCallInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonPageAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Вызов аддона его страницей",
         "tags": [
           "addons-v3"
         ],
