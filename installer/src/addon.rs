@@ -34,7 +34,7 @@ use crate::{clock, docker, panelfs, setup};
 mod archive;
 mod catalog;
 mod firewall;
-mod r#gen;
+pub mod r#gen;
 mod project;
 mod queue;
 pub mod v3;
