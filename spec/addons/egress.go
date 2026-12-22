@@ -94,8 +94,8 @@ type EgressCode struct {
 // EgressFetch is POST /api/v1/addon/net/fetch. SchemeRefusal is the value of egress_denied for a
 // URL that is not https; its other values are refusals of the proxy. DeniedHeaders and
 // DeniedHeaderPrefixes are headers neither the addon nor an inject.header sets; DroppedHeaders are
-// left out of the addon's request without a refusal, and no inject.header names one. LimitName is
-// the value of rate_limited for a request over Concurrent.
+// left out of the addon's request without a refusal; RangeHeaders are refused next to a secret by
+// reference that is not of sigv4. No inject.header names one of either. LimitName is the value of rate_limited for a request over Concurrent.
 type EgressFetch struct {
 	SchemeRefusal        string           `yaml:"scheme_refusal"`
 	Methods              []string         `yaml:"methods"`
@@ -109,6 +109,7 @@ type EgressFetch struct {
 	DeniedHeaders        []string         `yaml:"denied_headers"`
 	DeniedHeaderPrefixes []string         `yaml:"denied_header_prefixes"`
 	DroppedHeaders       []string         `yaml:"dropped_headers"`
+	RangeHeaders         []string         `yaml:"range_headers"`
 	Note                 Text             `yaml:"note"`
 }
 
@@ -119,10 +120,12 @@ type EgressConcurrent struct {
 }
 
 // SecretValue bounds the value of a secret: Max in bytes, MinWithHosts in characters for one by
-// reference that goes out to hosts.
+// reference that goes out to hosts, MinDigits and MinHex for one of digits or hex digits alone.
 type SecretValue struct {
 	Max          int `yaml:"max"`
 	MinWithHosts int `yaml:"min_with_hosts"`
+	MinDigits    int `yaml:"min_digits"`
+	MinHex       int `yaml:"min_hex"`
 }
 
 // Redaction are the forms of a secret's value the panel cuts out of an answer. PartMin is the

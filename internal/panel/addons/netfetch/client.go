@@ -30,13 +30,13 @@ type Client struct {
 // Traffic is what a connection carried, TLS included.
 type Traffic struct{ Up, Down int64 }
 
-// Do sends a call, once, and gives the host's answer, whatever its status, with the traffic it
+// Do sends a call of the installation iid, once, and gives the host's answer, whatever its status, with the traffic it
 // took, which a call that failed has as well. A call that does not come to an answer gives an
 // *Error, or the cause of ctx when it is ctx that ended it. The host may have got the request even
 // so. No connection of the call outlives Do.
 //
 // Do holds nothing of the panel's: a transaction or a lock of its caller's must not be open.
-func (c *Client) Do(ctx context.Context, call *Call) (*Answer, Traffic, error) {
+func (c *Client) Do(ctx context.Context, iid string, call *Call) (*Answer, Traffic, error) {
 	var t trip
 	limited, cancel := context.WithTimeout(ctx, call.timeout)
 	defer cancel()
@@ -47,9 +47,12 @@ func (c *Client) Do(ctx context.Context, call *Call) (*Answer, Traffic, error) {
 		return nil, t.traffic(), t.failure(ctx, limited, call, err)
 	}
 	defer resp.Body.Close()
-	answer, err := read(resp, call.hidden)
+	answer, err := read(limited, iid, resp, call.hidden)
 	if err != nil {
 		return nil, t.traffic(), t.failure(ctx, limited, call, err)
+	}
+	if ctx.Err() != nil { // while the answer was searched, which nothing breaks off
+		return nil, t.traffic(), context.Cause(ctx)
 	}
 	return answer, t.traffic(), nil
 }

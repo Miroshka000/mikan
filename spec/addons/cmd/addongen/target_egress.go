@@ -198,6 +198,7 @@ func (w *egressWriter) fetch(f addonspec.EgressFetch) {
 	w.list("DeniedHeaders are the headers of a request, in lower case, that neither the addon nor inject.header of a manifest sets: they frame the request on the wire.", "DeniedHeaders", lowerAll(f.DeniedHeaders))
 	w.list("DeniedHeaderPrefixes start, in lower case, the headers that speak to a proxy: closed as DeniedHeaders are.", "DeniedHeaderPrefixes", lowerAll(f.DeniedHeaderPrefixes))
 	w.list("DroppedHeaders are left out of the addon's request, in lower case, without a refusal; inject.header of a manifest names none of them.", "DroppedHeaders", lowerAll(f.DroppedHeaders))
+	w.list("RangeHeaders, in lower case, are refused next to a secret by reference that is not of sigv4: with them an answer comes a part at a time; inject.header of a manifest names none of them.", "RangeHeaders", lowerAll(f.RangeHeaders))
 }
 
 // lowerAll are the names in lower case: headers are compared so.
@@ -216,9 +217,11 @@ func (w *egressWriter) secrets(e addonspec.EgressFile) {
 		w.err = fmt.Errorf("verify.failures.window: %w", err)
 	}
 	w.block("The rules of secrets (§9.3).", func() {
-		w.number("SecretValueMaxBytes bounds the value of a secret; one by reference that goes out to hosts has at least SecretValueMinWithHosts characters.", "SecretValueMaxBytes", e.SecretValue.Max)
+		w.number("SecretValueMaxBytes bounds the value of a secret; one by reference that goes out to hosts has at least SecretValueMinWithHosts characters, one of digits alone SecretValueMinDigits and one of hex digits SecretValueMinHex (SecretWeak).", "SecretValueMaxBytes", e.SecretValue.Max)
 		w.number("", "SecretValueMinWithHosts", e.SecretValue.MinWithHosts)
-		w.number("RedactPartMin is the fewest characters of a segment of the path or a value of the query of a url secret that is cut out of an answer on its own.", "RedactPartMin", e.Redaction.PartMin)
+		w.number("", "SecretValueMinDigits", e.SecretValue.MinDigits)
+		w.number("", "SecretValueMinHex", e.SecretValue.MinHex)
+		w.number("RedactPartMin is the fewest characters of a part of a url secret, such as a segment of the path or a value of the query, or of a header, such as the key behind its scheme, that is cut out of an answer on its own.", "RedactPartMin", e.Redaction.PartMin)
 		w.text("VerifyEqual is the algorithm of /verify that compares the value itself, for a secret without hosts alone; /hmac does not have it.", "VerifyEqual", addonspec.VerifyEqual)
 		w.number("VerifyFailuresMax bounds the failed checks of one secret of an installation in VerifyFailuresWindow; VerifyLimit names the limit in a refusal: the value of rate_limited.", "VerifyFailuresMax", v.Failures.Max)
 		w.duration("", "VerifyFailuresWindow", int(window/time.Millisecond))

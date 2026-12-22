@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"compress/zlib"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"net/netip"
 	"net/url"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -96,6 +98,8 @@ func TestEchoIsCut(t *testing.T) {
 		"deflate":                {ref(token, bearer), "Content-Encoding: Deflate", packed(t, "zlib", []byte("<"+token+">")), "<***>"},
 		"deflate without zlib":   {ref(token, bearer), "Content-Encoding: deflate", packed(t, "", []byte("<"+token+">")), "<***>"},
 		"a token of a url":       {ref(hook, manifest.Inject{URL: true}), "Content-Type: application/json", `{"id":1234567890,"token":"s3cr3t-hook_T0ken","url":"` + strings.ReplaceAll(hook, "/", `\/`) + `"}`, `{"id":"***","token":"***","url":"***"}`},
+		"a blank before it":      {ref(" "+token, bearer), "", `{"key":"` + token + `"}`, `{"key":"***"}`},
+		"a tab behind it":        {ref(token+"\t", manifest.Inject{Header: "X-Key"}), "", `{"key":"` + token + `"}`, `{"key":"***"}`},
 		"PHP":                    {ref(token, manifest.Inject{Query: "k"}), "", `{"k":"` + strings.ReplaceAll(token, "/", `\/`) + `"}`, `{"k":"***"}`},
 		"the parameter as it is": {ref(token, manifest.Inject{Query: "k"}), "", "GET /?k=" + percent(token), "GET /?k=***"},
 	} {
@@ -206,6 +210,9 @@ func TestFailuresAreCodes(t *testing.T) {
 	switches := newHost(t, func(string) string {
 		return "HTTP/1.1 101 x\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n" + token
 	})
+	if _, err := x509.SystemCertPool(); err != nil { // read once in a process, for longer than a request here may take
+		t.Fatal(err)
+	}
 	for name, tt := range map[string]struct {
 		host  string
 		port  uint16
@@ -238,7 +245,7 @@ func TestFailuresAreCodes(t *testing.T) {
 		if tt.roots != nil {
 			c.Roots = tt.roots.roots
 		}
-		_, _, err = c.Do(t.Context(), call)
+		_, _, err = c.Do(t.Context(), testIID, call)
 		value := string(tt.want)
 		if tt.want == egress.CodeTimeout {
 			value = ""
@@ -261,7 +268,7 @@ func TestAddressIsJudgedAtTheDial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := (&Client{Roots: h.roots}).Do(t.Context(), call); refusal(t, err).Value != "address" || asked.Load() == 0 {
+	if _, _, err := (&Client{Roots: h.roots}).Do(t.Context(), testIID, call); refusal(t, err).Value != "address" || asked.Load() == 0 {
 		t.Errorf("%v after %d queries", err, asked.Load())
 	}
 	h.gotNothing(t)
@@ -284,7 +291,7 @@ func TestCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	go func() { <-h.seen; cancel(suspended) }()
 	start := time.Now()
-	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, call); !errors.Is(err, suspended) || time.Since(start) > time.Second {
+	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, testIID, call); !errors.Is(err, suspended) || time.Since(start) > time.Second {
 		t.Errorf("%v after %s", err, time.Since(start))
 	}
 }
@@ -326,7 +333,7 @@ func TestNothingOutlivesTheCall(t *testing.T) {
 		if tt.suspend {
 			go func() { <-came; cancel(suspended) }()
 		}
-		_, _, err = new(Client).Do(ctx, call)
+		_, _, err = new(Client).Do(ctx, testIID, call)
 		cancel(nil)
 		if tt.suspend != errors.Is(err, suspended) || err == nil {
 			t.Errorf("%s: %v", name, err)
@@ -339,6 +346,77 @@ func TestNothingOutlivesTheCall(t *testing.T) {
 		if !tt.suspend {
 			<-came
 		}
+	}
+}
+
+// An installation has one search at a time, and its others wait without a place that somebody else
+// could have; what ends leaves nothing behind.
+func TestSearchesOfOneInstallation(t *testing.T) {
+	q := newQueue(2)
+	short := func() context.Context {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	leave, err := q.enter(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.enter(short(), "a"); err == nil {
+		t.Error("two searches of one installation")
+	}
+	other, err := q.enter(short(), "b")
+	if err != nil {
+		t.Fatalf("another one waits for it: %v", err)
+	}
+	if _, err := q.enter(short(), "c"); err == nil {
+		t.Error("three searches on two places")
+	}
+	leave()
+	if leave, err = q.enter(short(), "a"); err != nil {
+		t.Fatalf("its next search: %v", err)
+	}
+	leave()
+	other()
+	if len(q.installs) != 0 || len(q.places) != 0 {
+		t.Errorf("%d installations and %d places are kept", len(q.installs), len(q.places))
+	}
+}
+
+// The searches of the whole panel are few at once: an answer waits for its turn as long as its
+// request may take, and an installation suspended meanwhile gets none.
+func TestSearchesTakeTurns(t *testing.T) {
+	places := cap(searches.places)
+	for range places {
+		searches.places <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for range places {
+			<-searches.places
+		}
+	})
+	if most := max(1, runtime.GOMAXPROCS(0)/2); places > most || places > searchesMax {
+		t.Errorf("%d searches at once", places)
+	}
+	h := newHost(t, answering(200, "", token))
+	r := &Request{Method: "GET", URL: h.at(apiHost, "/"), Secrets: []string{"s"}, TimeoutMS: 300}
+	if _, _, err := h.fetch(t, r, vault{"s": ref(token, bearer)}); refusal(t, err).Code != addonauth.CodeFetchTimeout {
+		t.Errorf("no turn in time: %v", err)
+	}
+	call, err := Prepare(t.Context(), r, way{map[string]uint16{apiHost: h.port}, true}, vault{"s": ref(token, bearer)}, signedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	suspended := errors.New("suspended")
+	ctx, cancel := context.WithCancelCause(t.Context())
+	h.request(t) // the one above
+	go func() { <-h.seen; cancel(suspended) }()
+	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, testIID, call); !errors.Is(err, suspended) {
+		t.Errorf("suspended while it waited: %v", err)
+	}
+	r.Secrets = nil
+	if _, _, err := h.fetch(t, r, nil); err != nil {
+		t.Errorf("nothing to search for: %v", err)
 	}
 }
 
@@ -375,8 +453,14 @@ func TestAnswer(t *testing.T) {
 		if got.Status != tt.status || !reflect.DeepEqual(got.Body, tt.text) || !bytes.Equal(got.BodyBase64, tt.bytes) {
 			t.Errorf("%s: %+v", name, got)
 		}
-		if tt.method == "HEAD" && got.Headers["Content-Length"][0] != strconv.Itoa(len(long)) {
-			t.Errorf("%s: %v", name, got.Headers)
+		if tt.method == "HEAD" {
+			if got.Headers["Content-Length"] != nil || got.Headers["Content-Encoding"] != nil {
+				t.Errorf("%s: the length of a packed page with a secret on it: %v", name, got.Headers)
+			}
+			r.Secrets = nil
+			if got, _, err := h.fetch(t, r, nil); err != nil || got.Headers["Content-Length"][0] != strconv.Itoa(len(long)) {
+				t.Errorf("%s without a secret: %+v, %v", name, got, err)
+			}
 		}
 		if traffic.Up < int64(len(r.Body)) || traffic.Up > int64(len(r.Body))+4096 || traffic.Down < int64(len("HTTP/1.1 200 x")) {
 			t.Errorf("%s: %+v", name, traffic)

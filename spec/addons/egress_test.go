@@ -171,6 +171,8 @@ func TestEgressLimits(t *testing.T) {
 		"fetch.sigv4_max":             {int64(e.Fetch.Sigv4Max), 1},
 		"secret_value.max":            {int64(e.SecretValue.Max), 8192},
 		"secret_value.min_with_hosts": {int64(e.SecretValue.MinWithHosts), 8},
+		"secret_value.min_digits":     {int64(e.SecretValue.MinDigits), 12},
+		"secret_value.min_hex":        {int64(e.SecretValue.MinHex), 10},
 		"redaction.part_min":          {int64(e.Redaction.PartMin), 8},
 		"verify.failures.max":         {int64(e.Verify.Failures.Max), 10},
 		"journal.keep_days":           {int64(e.Journal.KeepDays), 30},
@@ -288,8 +290,8 @@ func TestEgressFetch(t *testing.T) {
 			t.Errorf("fetch.denied_headers: no %s", h)
 		}
 	}
-	if !slices.Equal(f.DeniedHeaderPrefixes, []string{"Proxy-"}) || !slices.Equal(f.DroppedHeaders, []string{"Accept-Encoding"}) {
-		t.Errorf("fetch: denied_header_prefixes %v, dropped_headers %v", f.DeniedHeaderPrefixes, f.DroppedHeaders)
+	if !slices.Equal(f.DeniedHeaderPrefixes, []string{"Proxy-"}) || !slices.Equal(f.DroppedHeaders, []string{"Accept-Encoding", "Accept-Charset"}) || !slices.Equal(f.RangeHeaders, []string{"Range", "Request-Range"}) {
+		t.Errorf("fetch: denied_header_prefixes %v, dropped_headers %v, range_headers %v", f.DeniedHeaderPrefixes, f.DroppedHeaders, f.RangeHeaders)
 	}
 	for _, h := range f.DroppedHeaders {
 		if slices.Contains(f.DeniedHeaders, h) {
@@ -312,7 +314,7 @@ func TestEgressRedactionVerifyJournal(t *testing.T) {
 			checkEgressTexts(t, name+"."+k, list.Items[k]["ru"], list.Items[k]["en"])
 		}
 	}
-	if want := []string{"verbatim", "url_parts", "base64", "hex", "percent", "json"}; !slices.Equal(e.Redaction.Forms.Keys, want) {
+	if want := []string{"verbatim", "url_parts", "header_parts", "uuid", "base64", "hex", "percent", "json", "wide"}; !slices.Equal(e.Redaction.Forms.Keys, want) {
 		t.Errorf("redaction.forms %v, want %v", e.Redaction.Forms.Keys, want)
 	}
 	if want := []string{"hmac-sha256", "hmac-sha1", "hmac-sha512", VerifyEqual}; !slices.Equal(e.Verify.Algs.Keys, want) {

@@ -50,7 +50,7 @@ type Call struct {
 	out     *draft
 	timeout time.Duration
 	dial    func(ctx context.Context, host string, port uint16) (net.Conn, error) // the Way's
-	hidden  *redactor                                                             // nil: nothing in the answer to cut out
+	hidden  []string                                                              // what went out in place of the secrets, to cut out of the answer
 }
 
 // Prepare checks a request and puts the secrets into it. It refuses with an *Error or, when the
@@ -86,7 +86,7 @@ func Prepare(ctx context.Context, r *Request, way Way, secrets Secrets, now time
 		return nil, err
 	}
 	return &Call{Host: d.host, Port: d.port, WithSecret: len(named) > 0,
-		out: d, timeout: r.timeout(), dial: way.Dial, hidden: newRedactor(out)}, nil
+		out: d, timeout: r.timeout(), dial: way.Dial, hidden: out}, nil
 }
 
 // draft is a request on its way to the wire: what the addon wrote, then the secrets in it.
@@ -159,7 +159,13 @@ func (d *draft) headers(given map[string]string) error {
 			return &FieldError{"headers", FieldDuplicate}
 		}
 		d.written[key] = name
-		d.header[key] = []string{given[name]}
+		value := given[name]
+		if key == headerAccept {
+			if value = withoutCharset(value); value == "" {
+				continue
+			}
+		}
+		d.header[key] = []string{value}
 	}
 	return nil
 }

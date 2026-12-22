@@ -27,6 +27,7 @@ import (
 const (
 	apiHost   = "api.example.com" // httptest's certificate has *.example.com
 	otherHost = "other.example.com"
+	testIID   = "acme.test"
 )
 
 var signedAt = time.Date(2026, 12, 13, 10, 20, 30, 0, time.UTC)
@@ -179,7 +180,7 @@ func (h *host) fetch(t *testing.T, r *Request, secrets vault) (*Answer, Traffic,
 	if err != nil {
 		return nil, Traffic{}, err
 	}
-	return (&Client{Roots: h.roots, Agent: "mikan-test"}).Do(t.Context(), call)
+	return (&Client{Roots: h.roots, Agent: "mikan-test"}).Do(t.Context(), testIID, call)
 }
 
 // refusal gives the Error in err; the test fails on any other.

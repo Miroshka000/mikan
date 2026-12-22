@@ -104,7 +104,7 @@ func TestCheckManifestInject(t *testing.T) {
 	inject := func(place string) string {
 		return secretOf(`, "hosts": ["api.acme.dev"], "inject": ` + place)
 	}
-	for _, name := range append(slices.Clone(DeniedInjectHeaders), "accept-encoding", "proxy-authorization", "proxy-", "proxy-x") {
+	for _, name := range append(slices.Clone(DeniedInjectHeaders), "accept-encoding", "range", "proxy-authorization", "proxy-", "proxy-x") {
 		for _, spelled := range []string{name, strings.ToUpper(name), strings.ToUpper(name[:1]) + name[1:]} {
 			checkRules(t, "community", []rule{{spelled, inject(`{"header": "` + spelled + `"}`), "manifest_invalid /secrets/key/inject/header"}})
 		}

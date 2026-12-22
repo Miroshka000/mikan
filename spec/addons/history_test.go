@@ -677,6 +677,8 @@ func (r *breakReport) egress(released, current EgressFile) {
 	r.egressCodes("egress failure", released.Failures, current.Failures)
 	r.lowered("egress secret_value", "max", released.SecretValue.Max, current.SecretValue.Max)
 	r.raised("egress secret_value", "min_with_hosts", released.SecretValue.MinWithHosts, current.SecretValue.MinWithHosts)
+	r.raised("egress secret_value", "min_digits", released.SecretValue.MinDigits, current.SecretValue.MinDigits)
+	r.raised("egress secret_value", "min_hex", released.SecretValue.MinHex, current.SecretValue.MinHex)
 	r.raised("egress redaction", "part_min", released.Redaction.PartMin, current.Redaction.PartMin)
 	r.narrowed("egress redaction forms", released.Redaction.Forms.Keys, current.Redaction.Forms.Keys)
 	r.narrowed("egress verify algs", released.Verify.Algs.Keys, current.Verify.Algs.Keys)
@@ -721,6 +723,7 @@ func (r *breakReport) egressFetch(released, current EgressFetch) {
 	r.deniedNow(where, "header", released.DeniedHeaders, current.DeniedHeaders)
 	r.deniedNow(where, "header prefix", released.DeniedHeaderPrefixes, current.DeniedHeaderPrefixes)
 	r.deniedNow(where, "header (dropped)", released.DroppedHeaders, current.DroppedHeaders)
+	r.deniedNow(where, "header (range)", released.RangeHeaders, current.RangeHeaders)
 }
 
 func (r *breakReport) egressCodes(what string, released, current Ordered[EgressCode]) {
