@@ -1,5 +1,5 @@
 -- name: ListAddonInstallCards :many
--- The installations of protocol 3 as their admin sees them (v3store.InstallCards), or the one of iid
+-- The installations of protocol 3 as their admin sees them (v3store.Grants.Cards), or the one of iid
 -- when it is given: a row a slot of the grant, current first, or one row without a slot when an
 -- installation has no grant. A removed one, which only keeps its data for a while (§9.4), is not among
 -- them. One statement reads the states, both slots and the manifests they were approved with at one

@@ -31,8 +31,8 @@ type CardBuild struct {
 	ApprovedAt time.Time
 }
 
-// Cards are the installations of protocol 3 by iid, without the removed ones, in one query. There are
-// no more of them than the addons' bridge has addresses.
+// Cards are the installations of protocol 3 by iid, without the removed ones, in one query: the admin
+// put each there by hand, so there are few of them.
 func (s *Grants) Cards(ctx context.Context, q *db.Queries) ([]InstallCard, error) {
 	return readCards(ctx, q, sql.NullString{})
 }
