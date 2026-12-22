@@ -651,6 +651,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/balances/{tg_id}/adjust",
 		never:  "money",
 	},
+	"answer-addon-grant-request": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/grant-requests",
+		never:  "platform",
+	},
 	"answer-addon-inbox": {
 		method:    "POST",
 		path:      "/api/v1/addon/inbox/{lease}",
@@ -1192,6 +1197,11 @@ var operations = map[string]operationRule{
 		object: &objectRef{from: "path", name: "id", resource: "user"},
 		fields: []FieldClass{"pii"},
 	},
+	"disable-addon-dev-mode": {
+		method: "DELETE",
+		path:   "/api/v1/addon-dev-mode",
+		never:  "platform",
+	},
 	"doctor-node": {
 		method: "POST",
 		path:   "/api/v1/nodes/{id}/doctor",
@@ -1201,6 +1211,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/system/doctor",
 		never:  "server",
+	},
+	"enable-addon-dev-mode": {
+		method: "PUT",
+		path:   "/api/v1/addon-dev-mode",
+		never:  "platform",
 	},
 	"enable-promocode": {
 		method:      "POST",
@@ -1641,6 +1656,11 @@ var operations = map[string]operationRule{
 		scope:       "accounts:read",
 		interaction: true,
 		addonOnly:   true,
+	},
+	"list-addon-grant-requests": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/grant-requests",
+		never:  "platform",
 	},
 	"list-addon-kv": {
 		method:    "GET",
@@ -2934,6 +2954,7 @@ var neverOperations = map[string]string{
 	"add-addon-source":                   "platform",
 	"add-passkey":                        "admin_credentials",
 	"adjust-balance":                     "money",
+	"answer-addon-grant-request":         "platform",
 	"apply-node-profile":                 "node_keys",
 	"apply-security-preset":              "server",
 	"apply-tariff":                       "server",
@@ -2972,8 +2993,10 @@ var neverOperations = map[string]string{
 	"delete-node-warp":                   "node_keys",
 	"delete-passkey":                     "admin_credentials",
 	"delete-webhook":                     "platform",
+	"disable-addon-dev-mode":             "platform",
 	"doctor-node":                        "server",
 	"doctor-server":                      "server",
+	"enable-addon-dev-mode":              "platform",
 	"get-addon-page":                     "platform",
 	"get-addon-storage":                  "platform",
 	"get-app-report-settings":            "server",
@@ -3005,6 +3028,7 @@ var neverOperations = map[string]string{
 	"install-external-addon":             "platform",
 	"install-marketplace":                "platform",
 	"link-telegram":                      "admin_credentials",
+	"list-addon-grant-requests":          "platform",
 	"list-addon-sources":                 "platform",
 	"list-addons":                        "money",
 	"list-api-keys":                      "admin_credentials",

@@ -156,6 +156,15 @@
       - unlink-telegram
   reason: platform
 
+# Аддоны v3: режим разработчика владельца и ответы на просьбы прав (§2.8, §4.8)
+- match:
+    ops:
+      - enable-addon-dev-mode
+      - disable-addon-dev-mode
+      - list-addon-grant-requests
+      - answer-addon-grant-request
+  reason: platform
+
 # Запросы панели по адресу из ввода
 - match:
     ops:
