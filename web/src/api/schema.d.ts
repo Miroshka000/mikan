@@ -49,6 +49,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon-installs/{iid}/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Страницы аддона в админке и адрес их кадра
+         * @description Нет такой установки, у неё нет страниц или она на протоколе v1 или v2 — 404 `addon_no_pages`. Оператор поддержки видит страницы, только если права аддона не шире его уровня: на уровне view — без областей, которые что-то меняют; без расширенного режима — без областей, операции которых открывает только он (`pages:write`, `traffic-control:write`), и без полей `pii` и `credential`; без доступа к подписчикам — тоже без этих полей. Иначе 403 `support_denied`.
+         */
+        get: operations["get-addon-pages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/pages/{page}/left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Кадр аддона ушёл со своей страницы: запись в журнал
+         * @description Админка сообщает, что документ в кадре сменился не по её воле: кадр она уже сняла.
+         */
+        post: operations["report-addon-page-left"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/pages/{page}/rpc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Вызов аддона его страницей
+         * @description Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Вызов оператора поддержки пишется в журнал.
+         */
+        post: operations["call-addon-page-rpc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-sources": {
         parameters: {
             query?: never;
@@ -5132,6 +5192,41 @@ export interface components {
             };
             value: string;
         };
+        AddonPageAnswer: {
+            error?: components["schemas"]["AddonPageFailure"];
+            /** @description false — аддон сообщил об ошибке: она в error */
+            ok: boolean;
+            /** @description Ответ аддона как есть */
+            result?: unknown;
+        };
+        AddonPageCallInputBody: {
+            /**
+             * Format: int64
+             * @description Сколько ждать ответа аддона, мс; без поля — 10 секунд
+             */
+            deadline_ms?: number;
+            /**
+             * @description Язык админки: его ставит сама админка, а не кадр
+             * @enum {string}
+             */
+            lang: "ru" | "en";
+            /** @description Метод, как его назвал кадр */
+            method: string;
+            /** @description Любой JSON кадра; без поля аддон получает {} */
+            params?: unknown;
+        };
+        AddonPageEntry: {
+            id: string;
+            /** @description Страница стоит в меню админки */
+            nav: boolean;
+            title: components["schemas"]["AddonWords"];
+        };
+        AddonPageFailure: {
+            /** @description Код ошибки самого аддона */
+            code: string;
+            /** @description Вызов можно повторить позже */
+            retry: boolean;
+        };
         AddonPageView: {
             /**
              * Format: int64
@@ -5144,6 +5239,24 @@ export interface components {
             };
             /** @description Адрес страницы относительно адреса админки (addons-ui/<id>/<подпись>/…); подпись действует 10 минут */
             url: string;
+        };
+        AddonPagesView: {
+            /** @description Адрес кадра, пока ready: один на все страницы, свою страницу кадр узнаёт из сообщения init. На домене аддонов — адрес целиком, на запасном пути — путь от корня адреса, на котором открыта админка */
+            frame_url?: string;
+            /** @description Хосты, ссылки на которые страница может открыть (open_external): contributes.bot.links манифеста */
+            links: string[];
+            /** @description Название аддона из манифеста: с ним панель показывает диалоги страницы */
+            name: components["schemas"]["AddonWords"];
+            pages: components["schemas"]["AddonPageEntry"][];
+            /** @description Кадр можно открывать: аддон работает по своим правам, и файлы страниц у панели есть. false — аддон остановлен, приостановлен или ещё не загрузил страницы */
+            ready: boolean;
+            /** @description У аддонов нет домена с доверенным сертификатом, и страницы открываются на адресе самой панели: стоит предложить админу завести домен */
+            recommend_domain: boolean;
+            /**
+             * @description Кем аддон видит открывшего страницу: админом или оператором поддержки. То же приходит аддону в caller.role
+             * @enum {string}
+             */
+            role: "owner" | "support";
         };
         AddonRPCInputBody: {
             /** @description Любой JSON для аддона */
@@ -13203,6 +13316,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonGrantAnswerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-addon-pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonPagesView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "report-addon-page-left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+                /** @description id страницы из списка страниц аддона */
+                page: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "call-addon-page-rpc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+                /** @description id страницы из списка страниц аддона */
+                page: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonPageCallInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonPageAnswer"];
                 };
             };
             /** @description Error */

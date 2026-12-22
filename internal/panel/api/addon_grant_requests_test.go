@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -24,7 +23,7 @@ const (
 func newAskWorld(t *testing.T) *v3World {
 	t.Helper()
 	w := newOwnerWorld(t)
-	manifest, err := json.Marshal(map[string]any{
+	w.localManifest(map[string]any{
 		"manifest": 3, "ref": "local/tool", "version": "1.4.0", "name": map[string]string{"en": "Tool"}, "description": map[string]string{"en": "Tool"},
 		"engines": map[string]string{"addon-api": ">=3.0 <4"}, "runtime": map[string]string{"type": "external"},
 		"permissions": []map[string]any{
@@ -34,15 +33,8 @@ func newAskWorld(t *testing.T) *v3World {
 			{"scope": "users.link:read", "optional": true, "why": map[string]string{"ru": "Показать ссылку"}},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.exec(`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
-		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), 'local/tool', '1.4.0', 1)`, string(manifest))
-	w.exec(`UPDATE addon_installs SET ref = 'local/tool', publisher_fp = '', tier = 'local', source_kind = 'local',
-		manifest_sha256 = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, string(manifest))
-	w.exec(`UPDATE addon_grants_v3 SET manifest_sha256 = encode(sha256(convert_to($1, 'UTF8')), 'hex'),
-		permissions = '{"users:read": {"objects": ["subject"], "fields": []}}', denied_optional = '{catalog:read,users:moderate,users.link:read}'`, string(manifest))
+	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"users:read": {"objects": ["subject"], "fields": []}}',
+		denied_optional = '{catalog:read,users:moderate,users.link:read}'`)
 	return w
 }
 

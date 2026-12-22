@@ -84,7 +84,9 @@ var (
 )
 
 // scopeFlows place every scope whose name does not end in :read, which hands the addon data
-// and is no channel. A test holds this table to Scopes, so a new scope waits for its author.
+// and is no channel. A test holds this table to Scopes, so a new scope waits for its author, and
+// another to the operations of the contract: what changes something by them has a channel here
+// (ScopeMutates).
 var scopeFlows = map[string]scopeFlow{
 	// Changes seen outside the panel (§4.2) whose operations answer the addon nothing, or that
 	// have no operation yet. An operation of one that answers data (an object, an image, a

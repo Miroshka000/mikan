@@ -718,6 +718,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addons/{id}/ui/rpc",
 		never:  "platform",
 	},
+	"call-addon-page-rpc": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/pages/{page}/rpc",
+		never:  "platform",
+	},
 	"cancel-account-topup": {
 		method:      "DELETE",
 		path:        "/api/v1/accounts/{account}/topups/{id}",
@@ -1284,6 +1289,11 @@ var operations = map[string]operationRule{
 	"get-addon-page": {
 		method: "GET",
 		path:   "/api/v1/addons/{id}/ui",
+		never:  "platform",
+	},
+	"get-addon-pages": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/pages",
 		never:  "platform",
 	},
 	"get-addon-secret": {
@@ -2234,6 +2244,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/settings/sub-certificate/renew",
 		never:  "node_keys",
 	},
+	"report-addon-page-left": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/pages/{page}/left",
+		never:  "platform",
+	},
 	"report-addon-status": {
 		method:    "POST",
 		path:      "/api/v1/addon/status",
@@ -2961,6 +2976,7 @@ var neverOperations = map[string]string{
 	"bulk-users":                         "server",
 	"bulk-users-preview":                 "server",
 	"call-addon-page":                    "platform",
+	"call-addon-page-rpc":                "platform",
 	"change-password":                    "admin_credentials",
 	"check-certificate":                  "node_keys",
 	"check-geo":                          "egress_bypass",
@@ -2998,6 +3014,7 @@ var neverOperations = map[string]string{
 	"doctor-server":                      "server",
 	"enable-addon-dev-mode":              "platform",
 	"get-addon-page":                     "platform",
+	"get-addon-pages":                    "platform",
 	"get-addon-storage":                  "platform",
 	"get-app-report-settings":            "server",
 	"get-bot-addon":                      "platform",
@@ -3069,6 +3086,7 @@ var neverOperations = map[string]string{
 	"renew-certificate":                  "node_keys",
 	"renew-node-certificate":             "node_keys",
 	"renew-sub-certificate":              "node_keys",
+	"report-addon-page-left":             "platform",
 	"request-update":                     "server",
 	"reset-admin-path":                   "admin_paths",
 	"restart-node":                       "server",
