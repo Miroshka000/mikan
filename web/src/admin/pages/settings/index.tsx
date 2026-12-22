@@ -9,6 +9,7 @@ import { PageHeader, Skeleton } from "../../../components/ui";
 import { t, type Key } from "../../../i18n";
 import { SETTINGS_PARTS, SETTINGS_TABS, type SettingsSearch } from "../../search";
 import { ClosedForSupport } from "../../support-closed";
+import { AddonDevModeCard } from "./addon-dev-mode";
 import { AddonsDomainCard } from "./addons-domain";
 import { AppCard } from "./app";
 import { AuditCard } from "./audit";
@@ -151,6 +152,7 @@ export function SettingsPage() {
                     <CertificateCard s={s} />
                     <AccessCard s={s} />
                     <LoginCard s={s} />
+                    {addonsV3 ? <AddonDevModeCard /> : null}
                     <SessionsCard />
                     <AuditCard />
                     <ApiCard />

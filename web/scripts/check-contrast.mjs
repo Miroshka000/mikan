@@ -64,6 +64,7 @@ const pairs = [
   ["--berry-600", "--berry-50", 4.5],
   ["--lagoon-600", "--lagoon-50", 4.5],
   ["--berry-600", "--surface-solid", 4.5],
+  ["--on-danger", "--berry-600", 4.5],
   ["--code-fg", "--code-bg", 7],
 ];
 
