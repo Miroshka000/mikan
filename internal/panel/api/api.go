@@ -163,6 +163,9 @@ type Deps struct {
 	// AddonsCert is the addons' domain's certificate (acme.Manager.Status); nil in development
 	// and tests.
 	AddonsCert func() acme.Status
+	// AddonsDomainReady says whether the addons' pages open on the addons' domain now
+	// (uiserve.Pages.OnDomain); nil in tests.
+	AddonsDomainReady func() bool
 	// StageCert gets the certificate for a new name of the panel ready before the name is
 	// saved (acme.Manager.Stage), StageSubCert the subscription domain's, StageAddonsCert the
 	// addons' domain's; nil in development.

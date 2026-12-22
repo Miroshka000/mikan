@@ -30,7 +30,8 @@ func TestSuspendRefusesTheNextRequest(t *testing.T) {
 	if _, err := w.authenticate(s.Token); err != nil {
 		t.Fatalf("before: %v", err)
 	}
-	if done := w.suspend(v3auth.SuspendAdmin); done.Tokens != 1 || !done.Changed {
+	done := w.suspend(v3auth.SuspendAdmin)
+	if done.Tokens != 1 || !done.Changed {
 		t.Fatalf("suspension %+v, want 1 token dropped", done)
 	}
 	_, err := w.authenticate(s.Token)
@@ -53,14 +54,50 @@ func TestSuspendRefusesTheNextRequest(t *testing.T) {
 	if action, details := w.lastAudit(); action != "addon.suspended" || details["reason"] != "admin" || details["tokens"] != float64(1) {
 		t.Errorf("audit %s %v", action, details)
 	}
-	if err := w.grants.AfterCommit(context.Background(), worldIID); err != nil {
+	if err := w.grants.AfterSuspend(context.Background(), worldIID, done); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.hooks.got(); !slices.Equal(got, []string{"inbox.Revoke subs", "host.Stop subs"}) {
+	if got := w.hooks.got(); !slices.Equal(got, revokedHooks) {
 		t.Errorf("hooks %q", got)
 	}
 	if _, ok := w.host.Runtime(worldIID); !ok {
 		t.Error("the panel took the host's runtime away")
+	}
+}
+
+// revokedHooks are what is told of a build in force that ended, in order.
+var revokedHooks = []string{"egress.Drop subs", "inbox.Revoke subs", "fetches.Cancel subs", "host.Stop subs"}
+
+// What follows a suspension goes by what it suspended (§2.7, §11.5). A verdict on the approved
+// update's build alone has the host give the update up, and stops nothing: the build in force runs
+// on. One on the build in force stops the installation, as a stop and a removal do. A repeat that
+// changed nothing tells nobody.
+func TestAfterAChangeTheHostGoesByTheBuildInForce(t *testing.T) {
+	w := newGrantWorld(t)
+	w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll())
+	for _, c := range []struct {
+		what    string
+		verdict v3auth.Verdict
+		want    []string
+	}{
+		{"the update's build", verdictOn(v3auth.SuspendRevoked, "1.5.0"), []string{"host.Retract subs"}},
+		{"the same again", verdictOn(v3auth.SuspendRevoked, "1.5.0"), nil},
+		{"a build of neither slot", verdictOn(v3auth.SuspendRevoked, "1.3.0"), nil},
+		{"the build in force", verdictOn(v3auth.SuspendRevoked, "1.4.0"), revokedHooks},
+		{"both again", verdictOn(v3auth.SuspendRevoked, "1.4.0", "1.5.0"), nil},
+	} {
+		if err := w.grants.AfterSuspend(context.Background(), worldIID, w.judge(c.verdict)); err != nil {
+			t.Fatalf("%s: %v", c.what, err)
+		}
+		if got := w.hooks.got(); !slices.Equal(got, c.want) {
+			t.Errorf("after a verdict on %s: %q, want %q", c.what, got, c.want)
+		}
+	}
+	if err := w.grants.AfterStop(context.Background(), worldIID); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.hooks.got(); !slices.Equal(got, revokedHooks) {
+		t.Errorf("after a stop: %q", got)
 	}
 }
 

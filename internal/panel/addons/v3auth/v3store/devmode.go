@@ -165,18 +165,16 @@ func lockDevInstalls(ctx context.Context, q *db.Queries, admin, over sql.NullInt
 	return locked, nil
 }
 
-// AfterDevModeEnd runs AfterCommit for the installations of ended whose build in force is suspended,
-// once the transaction that ended the mode committed: all at once, as the host may take seconds to
-// stop one. An update suspended alone was never let in, and the build that runs goes on. It gives
-// the installations the host did not stop, by iid, with its errors: their grants are suspended all
-// the same, and the caller tells the admin.
+// AfterDevModeEnd runs AfterSuspend for each installation of ended, once the transaction that ended
+// the mode committed: all at once, as the host may take seconds to stop one. One whose update alone is
+// suspended goes on, and the host gives the update up. It gives the installations it did not tell of
+// or that did not stop, by iid, with the errors: their grants are suspended all the same, and the
+// caller tells the admin.
 func (s *Grants) AfterDevModeEnd(ctx context.Context, ended []EndedDevGrant) ([]string, error) {
 	errs := make([]error, len(ended))
 	var wg sync.WaitGroup
 	for i, e := range ended {
-		if e.InForce {
-			wg.Go(func() { errs[i] = s.AfterCommit(ctx, e.IID) })
-		}
+		wg.Go(func() { errs[i] = s.AfterSuspend(ctx, e.IID, v3auth.Suspension{Changed: true, InForce: e.InForce}) })
 	}
 	wg.Wait()
 	var failed []string
