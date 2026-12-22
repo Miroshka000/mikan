@@ -54,12 +54,13 @@ func (inst Installed) key(d *Document) ed25519.PublicKey {
 // that is lost or stolen, when no signature of it can be had or trusted.
 //
 // The index doc is of must be among indexes, and each of them that has a say on the addon in force
-// (catalog_stale): the one that has not come may be what revokes a key, and an installation that
-// has moved on does not come back. Until then it stays with the key it has. The fingerprints move
-// it to the last of them, and make the others its Former.
+// (catalog_stale): the one that has not come, out of date or Unread, may be what revokes a key, and
+// an installation that has moved on does not come back. Until then it stays with the key it has. The
+// fingerprints move it to the last of them, and make the others its Former.
 func VerifyRotation(doc *Document, inst Installed, now time.Time, indexes ...*Index) ([]string, error) {
 	b, speak := doc.build(), ruling(doc.build(), indexes)
-	if !slices.ContainsFunc(speak, func(x *Index) bool { return x.Root.SHA256 == doc.Root.SHA256 && x.Root.Origin.owns(b) }) {
+	ofDoc := func(x *Index) bool { return x.Root != nil && x.Root.SHA256 == doc.Root.SHA256 && x.Root.Origin.owns(b) }
+	if !slices.ContainsFunc(speak, ofDoc) {
 		return nil, doc.Root.Origin.kind().fault(ErrIncomplete, "the index of %s has not been given", doc.Entry.Ref)
 	}
 	fps, err := doc.follow(inst, revokedBy(speak))

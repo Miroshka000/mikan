@@ -56,5 +56,6 @@
 //     and VerifyRotation, ChainFPs and CheckPin for another key in the place of the one before.
 //     Whatever a verified root has revoked is refused, out of date or not: nothing it closed opens by
 //     keeping the next one from the server. And the answer tells of each index that is out of date, as
-//     it does not know what was revoked since.
+//     it does not know what was revoked since, and of each there is none of at hand (Unread), whose
+//     revocations nobody knows. A place that has published no index yet holds nothing back.
 package v3trust

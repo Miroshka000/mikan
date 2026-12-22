@@ -377,6 +377,60 @@ func TestInstallVerdictTellsWhatIsNotKnown(t *testing.T) {
 	}
 }
 
+// An index nobody could read is not one that was never published (Unread): what it revokes is not
+// known, so an install it has a say on is told its root's name, and nothing that runs is suspended.
+func TestAnIndexThatWasNotRead(t *testing.T) {
+	catalog, registry, source := v3trusttest.Catalog(now), v3trusttest.Registry(now), v3trusttest.Source(now)
+	noCatalog, noRegistry, noSource := v3trust.Unread(catalog.Origin()), v3trust.Unread(registry.Origin()), v3trust.Unread(source.Origin())
+	atHand := map[string]*v3trust.Index{"registry": registry.Index(t, now), "source": source.Index(t, now)}
+	for name, c := range map[string]struct {
+		build   string
+		indexes []*v3trust.Index
+		want    string // the document of catalog_stale, "" for an install nothing holds back
+	}{
+		"the catalog on its own":            {"catalog", []*v3trust.Index{noCatalog}, "catalog_index"},
+		"the catalog on the registry's":     {"registry", []*v3trust.Index{noCatalog, atHand["registry"]}, "catalog_index"},
+		"the catalog on a source's":         {"source", []*v3trust.Index{noCatalog, atHand["registry"], atHand["source"]}, "catalog_index"},
+		"the catalog on the admin's own":    {"local", []*v3trust.Index{noCatalog}, "catalog_index"},
+		"the registry on its own":           {"registry", []*v3trust.Index{noRegistry}, "community_index"},
+		"the registry on a source's":        {"source", []*v3trust.Index{noRegistry, atHand["source"]}, "community_index"},
+		"its own before the catalog":        {"source", []*v3trust.Index{noCatalog, noRegistry, noSource}, "source_index"},
+		"the registry on the admin's own":   {"local", []*v3trust.Index{noRegistry}, ""},
+		"another source on a source's":      {"source", []*v3trust.Index{v3trust.Unread(v3trust.Source(v3trusttest.SourceID+1, nil)), atHand["source"]}, ""},
+		"no catalog published, registry's":  {"registry", []*v3trust.Index{nil, atHand["registry"]}, ""},
+		"no catalog published, source's":    {"source", []*v3trust.Index{atHand["source"]}, ""},
+		"no catalog published, admin's own": {"local", nil, ""},
+		"no registry published, a source's": {"source", []*v3trust.Index{nil, nil, atHand["source"]}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := builds()[c.build]
+			if d := verdict(t, b, now, c.indexes...); d != (v3trust.Decision{}) {
+				t.Errorf("it suspends: %+v", d)
+			}
+			d, err := v3trust.InstallVerdict(b, now, c.indexes...)
+			if d != (v3trust.Decision{}) {
+				t.Errorf("decision %+v", d)
+			}
+			if c.want == "" {
+				if err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			wantRefusal(t, err, "catalog_stale", c.want)
+		})
+	}
+
+	// What another index revokes is the answer all the same.
+	everything(&registry)
+	d, err := v3trust.InstallVerdict(builds()["registry"], now, noCatalog, registry.Index(t, now))
+	wantRefusal(t, d.Refusal(), "publisher_revoked", "")
+	wantRefusal(t, err, "catalog_stale", "catalog_index")
+	if until := noCatalog.FreshUntil(); !until.IsZero() {
+		t.Errorf("fresh until %s", until)
+	}
+}
+
 // A doc verified under another root is none of this index's: the root in force may have another
 // one of the same ref.
 func TestVerdictTakesTheDocsOfItsRootAlone(t *testing.T) {

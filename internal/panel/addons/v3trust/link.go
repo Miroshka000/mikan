@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
@@ -230,12 +231,17 @@ func buildDigest(m *manifest.Manifest, manifestSHA256 string) string {
 // does not look.
 //
 // registry is the registry's index with the doc of an addon of the namespace (Root.Namespace) and
-// of its publisher; nil when the panel has never had one, and then nothing is pinned. catalog is the
-// catalog's, nil for none. A root of either that is out of date pins and revokes as well: it takes
-// nothing from an installed addon. Whether the signer itself is revoked says InstallVerdict.
+// of its publisher; nil when it has published none yet, and then nothing is pinned. While it is
+// Unread, whose the namespace is cannot be told: catalog_stale. catalog is the catalog's, nil for
+// none. A root of either that is out of date pins and revokes as well: it takes nothing from an
+// installed addon. Whether the signer itself is revoked, and that the catalog is Unread, says
+// InstallVerdict.
 func CheckPin(v Verified, registry, catalog *Index) error {
-	if v.Kind != v3auth.SourceThirdParty || registry == nil || registry.Root == nil {
+	if v.Kind != v3auth.SourceThirdParty || registry.origin() == nil {
 		return nil
+	}
+	if registry.Root == nil {
+		return registry.CheckFresh(time.Time{})
 	}
 	ns := namespaceOf(v.Ref)
 	entries := registry.Root.Namespace(ns)

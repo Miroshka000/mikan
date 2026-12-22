@@ -277,6 +277,31 @@ func TestRotationByIndexesOutOfDate(t *testing.T) {
 	wantFault(t, err, "source_index", v3trust.ErrIncomplete)
 }
 
+// A catalog that could not be read may be what revokes the key, and the move to the next one is for
+// good, so it waits. A catalog that has published nothing yet holds nobody back.
+func TestRotationWithoutTheCatalog(t *testing.T) {
+	r := v3trusttest.Registry(now)
+	registry, unread := r.Index(t, now), v3trust.Unread(v3trusttest.Catalog(now).Origin())
+	update, err := link(r, v3trusttest.Referrals, "1.4.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = v3trust.VerifyRotation(registry.Docs[v3trusttest.Referrals], installed("acme"), now, unread, registry)
+	wantRefusal(t, err, "catalog_stale", "catalog_index")
+	_, err = v3trust.ChainFPs(update, installed("acme"), now, unread, registry)
+	wantRefusal(t, err, "catalog_stale", "catalog_index")
+	_, err = v3trust.VerifyRotation(registry.Docs[v3trusttest.Referrals], installed("acme"), now, unread, v3trust.Unread(r.Origin()))
+	wantFault(t, err, "community_index", v3trust.ErrIncomplete)
+
+	want := fingerprints("acme", "acme 2", "acme 3")
+	if got, err := v3trust.VerifyRotation(registry.Docs[v3trusttest.Referrals], installed("acme"), now, nil, registry); err != nil || !slices.Equal(got, want) {
+		t.Errorf("no catalog published yet: %v, %v", got, err)
+	}
+	if got, err := v3trust.ChainFPs(update, installed("acme"), now, registry); err != nil || !slices.Equal(got, want) {
+		t.Errorf("an update, no catalog published yet: %v, %v", got, err)
+	}
+}
+
 // The addon's doc names the publisher's: a check that needs a former key says so until it is
 // read, and what the current key signed does not wait for it.
 func TestPublisherDocIsWanted(t *testing.T) {

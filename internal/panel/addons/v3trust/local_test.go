@@ -144,6 +144,8 @@ func TestCheckPin(t *testing.T) {
 	if err := v3trust.CheckPin(foreign, nil, catalog); err != nil {
 		t.Errorf("no registry: %v", err)
 	}
+	// One that could not be read may have given the namespace to another.
+	wantRefusal(t, v3trust.CheckPin(foreign, v3trust.Unread(v3trusttest.Registry(now).Origin()), catalog), "catalog_stale", "community_index")
 	r := v3trusttest.Registry(now)
 	r.Addons = r.Addons[1:]
 	if err := v3trust.CheckPin(foreign, r.Index(t, now), nil); err != nil {
