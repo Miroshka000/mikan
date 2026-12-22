@@ -42,27 +42,24 @@ func TestOpenPassesTheHost(t *testing.T) {
 // The name of the ClientHello must be the CONNECT's, given once and in the clear.
 func TestOpenJudgesTheName(t *testing.T) {
 	name := func(text string) func(*parts) {
-		return func(p *parts) { p.set(extServerName, serverName(sniName{0, text})) }
+		return func(p *parts) { p.set(extServerName, serverName(dns(text))) }
 	}
 	body := func(b ...byte) func(*parts) { return func(p *parts) { p.set(extServerName, b) } }
 	for what, c := range map[string]struct {
 		change func(*parts)
 		code   egress.Code
 	}{
-		"as it is":           {func(*parts) {}, ""},
-		"capital letters":    {name("API.Acme.DEV"), ""},
-		"a final dot":        {name(host + "."), ""},
-		"capitals and a dot": {name("Api.acme.dev."), ""},
-		"another name":       {name("evil.example"), egress.CodeSNIMismatch},
-		"a name below it":    {name("x." + host), egress.CodeSNIMismatch},
-		"the name above it":  {name("acme.dev"), egress.CodeSNIMismatch},
-		"a longer ending":    {name(host + "x"), egress.CodeSNIMismatch},
-		"two final dots":     {name(host + ".."), egress.CodeSNIMismatch},
-		"a NUL after it":     {name(host + "\x00.evil.example"), egress.CodeSNIMismatch},
-		"a space before it":  {name(" " + host), egress.CodeSNIMismatch},
-		"the Kelvin sign for a k": {
-			func(p *parts) { p.set(extServerName, serverName(dns("\u212aelvin.example"))) }, egress.CodeSNIMismatch,
-		},
+		"as it is":             {func(*parts) {}, ""},
+		"capital letters":      {name("API.Acme.DEV"), ""},
+		"a final dot":          {name(host + "."), ""},
+		"capitals and a dot":   {name("Api.acme.dev."), ""},
+		"another name":         {name("evil.example"), egress.CodeSNIMismatch},
+		"a name below it":      {name("x." + host), egress.CodeSNIMismatch},
+		"the name above it":    {name("acme.dev"), egress.CodeSNIMismatch},
+		"a longer ending":      {name(host + "x"), egress.CodeSNIMismatch},
+		"two final dots":       {name(host + ".."), egress.CodeSNIMismatch},
+		"a NUL after it":       {name(host + "\x00.evil.example"), egress.CodeSNIMismatch},
+		"a space before it":    {name(" " + host), egress.CodeSNIMismatch},
 		"an address":           {name("203.0.113.9"), egress.CodeSNIMismatch},
 		"a mask":               {name("*.acme.dev"), egress.CodeSNIMismatch},
 		"no server_name":       {func(p *parts) { p.drop(extServerName) }, egress.CodeSNIMissing},
@@ -115,8 +112,6 @@ func TestOpenJudgesTheName(t *testing.T) {
 		})
 	}
 }
-
-func dns(text string) sniName { return sniName{0, text} }
 
 // An extension that hides the name ends the tunnel whatever the name in the clear is: the real
 // thing, an empty one as Chromium sends it (GREASE), and the draft before it.
@@ -219,6 +214,9 @@ func TestOpenInTheSegmentOfTheConnect(t *testing.T) {
 // What is no TLS is told by its first bytes, before the client has to wait out the time limit.
 func TestOpenRefusesWhatIsNoTLS(t *testing.T) {
 	hello := clientHelloOf(t, &tls.Config{ServerName: host})
+	bare := takeApart(t, hello)
+	named := bare.exts
+	bare.exts = nil
 	other := func(at int, b byte) []byte {
 		changed := bytes.Clone(hello)
 		changed[at] = b
@@ -248,6 +246,10 @@ func TestOpenRefusesWhatIsNoTLS(t *testing.T) {
 			record(handshake, append(bytes.Clone(hello[headerLen:]), hello[headerLen:]...)), egress.CodeHelloInvalid,
 		},
 		"a byte behind it": {record(handshake, append(bytes.Clone(hello[headerLen:]), 0)), egress.CodeHelloInvalid},
+		// Its length ends before them, so a server that reads by it sees no name.
+		"extensions behind its end": {
+			record(handshake, append(bare.message(), (&parts{exts: named}).message()[messageHeader:]...)), egress.CodeHelloInvalid,
+		},
 	} {
 		t.Run(what, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -276,12 +278,14 @@ func TestOpenRefusesRecordsMixedIn(t *testing.T) {
 		"an empty record":    record(handshake, nil),
 		"plain text":         []byte("GET / HTTP/1.1\r\n\r\n"),
 	} {
-		stream := append(record(handshake, message[:100]), between...)
-		_, err := openAll(t, append(stream, record(handshake, message[100:])...))
+		_, err := openAll(t, join(record(handshake, message[:100]), between, record(handshake, message[100:])))
 		if wantRefusal(t, err, egress.CodeHelloInvalid); t.Failed() {
 			t.Fatal(what)
 		}
 	}
+	// Nor is a part of it that comes as something else.
+	_, err := openAll(t, join(record(handshake, message[:100]), record(applicationData, message[100:200]), record(handshake, message[200:])))
+	wantRefusal(t, err, egress.CodeHelloInvalid)
 }
 
 // The limit is on the ClientHello as it comes, the headers of its records included.

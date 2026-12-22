@@ -140,6 +140,8 @@ type sniName struct {
 	text string
 }
 
+func dns(text string) sniName { return sniName{0, text} }
+
 // serverName is the body of a server_name extension.
 func serverName(names ...sniName) []byte {
 	var b cryptobyte.Builder

@@ -166,11 +166,14 @@ func TestWhatTheServerAnswers(t *testing.T) {
 	warning := record(alert, []byte{1, 112}) // unrecognized_name
 	failure := record(alert, []byte{2, 40})  // handshake_failure
 	hello := clientHelloOf(t, &tls.Config{ServerName: host})
+	noVersion := bytes.Clone(agree)
+	noVersion[1] = 2
 	for what, c := range map[string]struct {
 		answer []byte
 		got    []byte
 		code   egress.Code
 	}{
+		"a ServerHello of no version":    {noVersion, nil, egress.CodeNotTLS},
 		"a ServerHello":                  {join(agree, []byte("and the rest")), join(agree, []byte("and the rest")), ""},
 		"a warning before it":            {join(warning, agree), join(warning, agree), ""},
 		"a change of ciphers before it":  {join(record(changeCipherSpec, []byte{1}), agree), join(record(changeCipherSpec, []byte{1}), agree), ""},
@@ -269,25 +272,40 @@ func TestADeadlineLosesNothing(t *testing.T) {
 	}
 }
 
-// A reader may give its last bytes and its end in one: neither takes the other away.
+// lastWords gives its last bytes and its end in one.
+type lastWords struct{ rest []byte }
+
+func (r *lastWords) Read(b []byte) (int, error) {
+	n := copy(b, r.rest)
+	if r.rest = r.rest[n:]; len(r.rest) == 0 {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// An end that comes with bytes takes none of them away, and is no end in the middle.
 func TestTheEndWithTheLastBytes(t *testing.T) {
-	large := clientHelloOf(t, &tls.Config{ServerName: host})
-	p := takeApart(t, large)
-	p.add(21, make([]byte, 9000)) // longer than what is read ahead
-	large = p.record()
-	early := record(applicationData, make([]byte, 9000))
+	// Whole pieces of what is read ahead: the last one goes past it, straight from the source.
+	hello := again(t, same)
+	hello.add(21, nil)
+	hello.set(21, make([]byte, 3*readAhead-len(hello.record())))
+	early := record(applicationData, make([]byte, 2*readAhead-headerLen))
+	answer := answerOf(retryRandom, 3)
 	for what, stream := range map[string][]byte{
-		"a ClientHello": large, "early data": join(large, early), "a second ClientHello": join(large, early, large),
+		"a ClientHello":        hello.record(),
+		"early data":           join(hello.record(), early),
+		"a second ClientHello": join(hello.record(), early, hello.record()),
 	} {
-		up, down, err := Open(source{iotest.DataErrReader(bytes.NewReader(stream))}, iotest.DataErrReader(bytes.NewReader(answerOf(retryRandom, 3))), host)
+		up, down, err := Open(source{&lastWords{stream}}, &lastWords{answer}, host)
 		if err != nil {
 			t.Fatalf("%s: %v", what, err)
 		}
-		if got, err := io.ReadAll(down); err != nil || !bytes.Equal(got, answerOf(retryRandom, 3)) {
-			t.Errorf("%s: the client got %d bytes (%v)", what, len(got), err)
+		var sent, got bytes.Buffer
+		if _, err := io.Copy(&got, down); err != nil || !bytes.Equal(got.Bytes(), answer) {
+			t.Errorf("%s: the client got %d bytes (%v)", what, got.Len(), err)
 		}
-		if sent, err := io.ReadAll(up); err != nil || !bytes.Equal(sent, stream) {
-			t.Errorf("%s: %d bytes went out (%v), want %d", what, len(sent), err, len(stream))
+		if _, err := io.CopyBuffer(struct{ io.Writer }{&sent}, up, make([]byte, 1<<16)); err != nil || !bytes.Equal(sent.Bytes(), stream) {
+			t.Errorf("%s: %d bytes went out (%v), want %d", what, sent.Len(), err, len(stream))
 		}
 	}
 }

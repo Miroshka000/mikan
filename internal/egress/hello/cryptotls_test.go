@@ -49,11 +49,11 @@ func cryptoTLS(flight []byte) theirs {
 // sni_mismatch. A name that is no host is a mismatch for every CONNECT.
 func ours(t testing.TB, flight []byte) (read string, body []byte, code egress.Code) {
 	t.Helper()
-	code = codeOf(t, flight, "never.example")
-	if code != egress.CodeSNIMismatch {
-		if code == "" {
-			t.Fatalf("%x passed for a host it does not ask for", flight)
-		}
+	switch code = codeOf(t, flight, ""); code { // for a host that no name is
+	case egress.CodeSNIMismatch:
+	case "":
+		t.Fatalf("%x passed for no host", flight)
+	default:
 		return "", nil, code
 	}
 	var m message

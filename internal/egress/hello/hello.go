@@ -38,12 +38,13 @@ type Source interface {
 // server is not read until the ClientHello passed; whatever it said before stays unread.
 //
 // Then up is what may go to the server, the ClientHello first, and down what may go to the
-// client. Both are read at the same time, each by one goroutine, and as long as the tunnel lives.
-// They end as their connections do. Any other error of a connection comes as it is, and the next
-// Read goes on where it stopped, so a deadline may be used to look around; a *Refusal is final,
-// and the proxy closes both connections.
+// client. The proxy reads both at the same time, each in one goroutine, for as long as the tunnel
+// lives. They end with io.EOF as their connections do. Any other error of a connection comes as it
+// is and loses nothing: after a deadline the next Read goes on. A *Refusal is final, and the proxy
+// closes both connections.
 //
-// The time limit is the first ClientHello's alone, and Open leaves client without a deadline.
+// The time limit is the first ClientHello's alone. Open leaves client without a deadline: how long
+// a tunnel may be silent is for the proxy to say.
 func Open(client Source, server io.Reader, host string) (up, down io.Reader, err error) {
 	t := &tunnel{host: host}
 	t.up = flow{src: bufio.NewReaderSize(client, readAhead), step: t.watchClient}
