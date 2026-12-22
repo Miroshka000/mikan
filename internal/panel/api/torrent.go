@@ -185,7 +185,11 @@ func (h *handlers) liftTorrentBan(ctx context.Context, in *userIDInput) (*liftTo
 	if err := requireUser(ctx, h.d.Store.Q, in.ID); err != nil {
 		return nil, err
 	}
-	n, err := h.d.Store.Q.LiftTorrentBans(ctx, db.LiftTorrentBansParams{UserID: in.ID, Now: h.d.Now().Unix()})
+	var n int64
+	err := h.d.Store.TxRC(ctx, func(q *db.Queries) (err error) {
+		n, err = q.LiftTorrentBans(ctx, db.LiftTorrentBansParams{UserID: in.ID, Now: h.d.Now().Unix()})
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

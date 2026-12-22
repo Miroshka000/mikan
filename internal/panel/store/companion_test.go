@@ -1,47 +1,24 @@
-package store
+package store_test
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"mikan/internal/panel/action"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
 )
 
-// fellow is a companion that counts what it was told and what the action told it.
-type fellow struct {
-	begun, committed int
-	told             int // by the action, in the attempt that runs now
-	// commit is what it does in the transaction; nil: nothing.
-	commit func(ctx context.Context, q *db.Queries) error
-}
-
-func (f *fellow) Begin() { f.begun++; f.told = 0 }
-
-func (f *fellow) Commit(ctx context.Context, q *db.Queries) error {
-	if f.commit == nil {
-		return nil
-	}
-	return f.commit(ctx, q)
-}
-
-func (f *fellow) Committed() { f.committed++ }
-
-// want fails unless f began begun times and was told of committed commits.
-func (f *fellow) want(t *testing.T, begun, committed int) {
+func openCompanionStore(t *testing.T) *store.Store {
 	t.Helper()
-	if f.begun != begun || f.committed != committed {
-		t.Fatalf("the companion began %d times and committed %d, want %d and %d", f.begun, f.committed, begun, committed)
-	}
-}
-
-func openCompanionStore(t *testing.T) *Store {
-	t.Helper()
-	st, err := OpenTest(context.Background(), t.TempDir())
+	st, err := storetest.Open(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,12 +26,20 @@ func openCompanionStore(t *testing.T) *Store {
 	return st
 }
 
-func set(ctx context.Context, q *db.Queries, key string) error {
-	return q.SetSetting(ctx, db.SetSettingParams{Key: key, Value: "v"})
+// told fails unless c began and was told of a commit so many times.
+func told(t *testing.T, c *storetest.Companion, begins, commits int) {
+	t.Helper()
+	if c.Begins != begins || c.Commits != commits {
+		t.Fatalf("the companion began %d times and was told of %d commits, want %d and %d", c.Begins, c.Commits, begins, commits)
+	}
 }
 
-// setting is what is kept under key, "" when nothing is.
-func setting(t *testing.T, st *Store, key string) string {
+func put(ctx context.Context, q *db.Queries, key, value string) error {
+	return q.SetSetting(ctx, db.SetSettingParams{Key: key, Value: value})
+}
+
+// kept is what is kept under key, "" when nothing is.
+func kept(t *testing.T, st *store.Store, key string) string {
 	t.Helper()
 	v, err := st.Q.GetSetting(context.Background(), key)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -71,26 +56,26 @@ func TestCompanionCommitsWithTheAction(t *testing.T) {
 	for name, tx := range map[string]func(context.Context, func(*db.Queries) error) error{"Tx": st.Tx, "TxRC": st.TxRC} {
 		t.Run(name, func(t *testing.T) {
 			var answer error
-			c := &fellow{commit: func(ctx context.Context, q *db.Queries) error {
-				return errors.Join(set(ctx, q, "companion "+name), answer)
+			c := &storetest.Companion{OnCommit: func(ctx context.Context, q *db.Queries) error {
+				return errors.Join(put(ctx, q, "companion "+name, "v"), answer)
 			}}
-			ctx := WithCompanion(context.Background(), c)
+			ctx := store.WithCompanion(context.Background(), c)
 
 			answer = refused
-			if err := tx(ctx, func(q *db.Queries) error { return set(ctx, q, "action "+name) }); !errors.Is(err, refused) {
+			if err := tx(ctx, func(q *db.Queries) error { return put(ctx, q, "action "+name, "v") }); !errors.Is(err, refused) {
 				t.Fatalf("the refusal came back as %v", err)
 			}
-			c.want(t, 1, 0)
-			if setting(t, st, "action "+name) != "" || setting(t, st, "companion "+name) != "" {
+			told(t, c, 1, 0)
+			if kept(t, st, "action "+name) != "" || kept(t, st, "companion "+name) != "" {
 				t.Fatal("a refused action left something behind")
 			}
 
 			answer = nil
-			if err := tx(ctx, func(q *db.Queries) error { return set(ctx, q, "action "+name) }); err != nil {
+			if err := tx(ctx, func(q *db.Queries) error { return put(ctx, q, "action "+name, "v") }); err != nil {
 				t.Fatal(err)
 			}
-			c.want(t, 2, 1)
-			if setting(t, st, "action "+name) == "" || setting(t, st, "companion "+name) == "" {
+			told(t, c, 2, 1)
+			if kept(t, st, "action "+name) == "" || kept(t, st, "companion "+name) == "" {
 				t.Fatal("the action or its companion is not kept")
 			}
 		})
@@ -103,15 +88,12 @@ func TestCompanionWaitsForTheActionToSucceed(t *testing.T) {
 	st := openCompanionStore(t)
 	failed := errors.New("failed")
 	commits := 0
-	c := &fellow{commit: func(context.Context, *db.Queries) error { commits++; return nil }}
-	ctx := WithCompanion(context.Background(), c)
+	c := &storetest.Companion{OnCommit: func(context.Context, *db.Queries) error { commits++; return nil }}
+	ctx := store.WithCompanion(context.Background(), c)
 	if err := st.Tx(ctx, func(*db.Queries) error { return failed }); !errors.Is(err, failed) {
 		t.Fatal(err)
 	}
-	c.want(t, 1, 0)
-	if commits != 0 {
-		t.Fatal("Commit was called for an action that failed")
-	}
+	told(t, c, 1, 0)
 	func() {
 		defer func() {
 			if recover() == nil {
@@ -120,11 +102,14 @@ func TestCompanionWaitsForTheActionToSucceed(t *testing.T) {
 		}()
 		_ = st.Tx(ctx, func(*db.Queries) error { panic("boom") })
 	}()
-	c.want(t, 2, 0)
-	if err := st.Tx(ctx, func(q *db.Queries) error { return set(ctx, q, "action") }); err != nil {
+	told(t, c, 2, 0)
+	if commits != 0 {
+		t.Fatal("Commit was called for an action that failed")
+	}
+	if err := st.Tx(ctx, func(q *db.Queries) error { return put(ctx, q, "action", "v") }); err != nil {
 		t.Fatal(err)
 	}
-	c.want(t, 3, 1)
+	told(t, c, 3, 1)
 	if commits != 1 {
 		t.Fatalf("Commit was called %d times, want once", commits)
 	}
@@ -134,84 +119,85 @@ func TestCompanionWaitsForTheActionToSucceed(t *testing.T) {
 // (a refund, a message told as sent) goes without the companion.
 func TestCompanionLeavesAfterTheFirstCommit(t *testing.T) {
 	st := openCompanionStore(t)
-	c := &fellow{commit: func(ctx context.Context, q *db.Queries) error { return set(ctx, q, "companion") }}
-	ctx := WithCompanion(context.Background(), c)
-	if err := st.Tx(ctx, func(q *db.Queries) error { return set(ctx, q, "action") }); err != nil {
+	c := &storetest.Companion{}
+	ctx := store.WithCompanion(context.Background(), c)
+	if err := st.Tx(ctx, func(q *db.Queries) error { return put(ctx, q, "action", "v") }); err != nil {
 		t.Fatal(err)
 	}
-	c.commit = func(context.Context, *db.Queries) error { return errors.New("called again") }
-	if err := st.TxRC(ctx, func(q *db.Queries) error { return set(ctx, q, "after") }); err != nil {
+	c.OnCommit = func(context.Context, *db.Queries) error { return errors.New("called again") }
+	if err := st.TxRC(ctx, func(q *db.Queries) error { return put(ctx, q, "after", "v") }); err != nil {
 		t.Fatal(err)
 	}
-	c.want(t, 1, 1)
+	told(t, c, 1, 1)
 }
 
 // A transaction that is not the action goes on WithoutCompanion, and leaves the companion to
 // the action after it.
 func TestWithoutCompanionLeavesItToTheAction(t *testing.T) {
 	st := openCompanionStore(t)
-	c := &fellow{}
-	ctx := WithCompanion(context.Background(), c)
-	if err := st.TxRC(WithoutCompanion(ctx), func(q *db.Queries) error { return set(ctx, q, "slots") }); err != nil {
+	c := &storetest.Companion{}
+	ctx := store.WithCompanion(context.Background(), c)
+	if err := st.TxRC(store.WithoutCompanion(ctx), func(q *db.Queries) error { return put(ctx, q, "slots", "v") }); err != nil {
 		t.Fatal(err)
 	}
-	c.want(t, 0, 0)
-	if err := st.Tx(ctx, func(q *db.Queries) error { return set(ctx, q, "action") }); err != nil {
+	told(t, c, 0, 0)
+	if err := st.Tx(ctx, func(q *db.Queries) error { return put(ctx, q, "action", "v") }); err != nil {
 		t.Fatal(err)
 	}
-	c.want(t, 1, 1)
+	told(t, c, 1, 1)
 }
 
 // One transaction at a time has the companion: one opened inside another's callback commits
 // first and must not pass for the action.
 func TestCompanionStaysWithTheOuterTransaction(t *testing.T) {
 	st := openCompanionStore(t)
-	var c *fellow
-	c = &fellow{commit: func(context.Context, *db.Queries) error {
-		if setting(t, st, "inner") == "" {
+	c := &storetest.Companion{OnCommit: func(context.Context, *db.Queries) error {
+		if kept(t, st, "inner") == "" {
 			t.Error("the companion went with the inner transaction")
 		}
 		return nil
 	}}
-	ctx := WithCompanion(context.Background(), c)
+	ctx := store.WithCompanion(context.Background(), c)
 	err := st.TxRC(ctx, func(q *db.Queries) error {
-		if err := st.TxRC(ctx, func(in *db.Queries) error { return set(ctx, in, "inner") }); err != nil {
+		if err := st.TxRC(ctx, func(in *db.Queries) error { return put(ctx, in, "inner", "v") }); err != nil {
 			return err
 		}
-		c.want(t, 1, 0)
-		return set(ctx, q, "outer")
+		told(t, c, 1, 0)
+		return put(ctx, q, "outer", "v")
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.want(t, 1, 1)
+	told(t, c, 1, 1)
 }
 
 // A transaction that fails at COMMIT itself was no action: the companion is not told of one.
 func TestCompanionIsNotToldOfAFailedCommit(t *testing.T) {
 	st := openCompanionStore(t)
-	call, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	call, leave := context.WithCancel(context.Background())
+	defer leave()
 	// The client leaves between the companion's writing and COMMIT.
-	c := &fellow{commit: func(ctx context.Context, q *db.Queries) error { defer cancel(); return set(ctx, q, "companion") }}
-	ctx := WithCompanion(call, c)
-	if err := st.Tx(ctx, func(q *db.Queries) error { return set(ctx, q, "action") }); !errors.Is(err, context.Canceled) {
+	c := &storetest.Companion{OnCommit: func(ctx context.Context, q *db.Queries) error {
+		defer leave()
+		return put(ctx, q, "companion", "v")
+	}}
+	ctx := store.WithCompanion(call, c)
+	if err := st.Tx(ctx, func(q *db.Queries) error { return put(ctx, q, "action", "v") }); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
-	c.want(t, 1, 0)
-	if setting(t, st, "action") != "" || setting(t, st, "companion") != "" {
+	told(t, c, 1, 0)
+	if kept(t, st, "action") != "" || kept(t, st, "companion") != "" {
 		t.Fatal("a transaction that did not commit left something behind")
 	}
 }
 
 // Two calls that each read what the other writes: PostgreSQL lets one commit and fails the
-// other at its COMMIT, after its companion wrote. The action runs again, the companion starts
-// its account over and is told of one commit.
-func TestCompanionStartsOverOnASerializationConflict(t *testing.T) {
-	ctx := context.Background()
+// other at its COMMIT, after its companion wrote. The action runs again, and what it spends is
+// counted once.
+func TestConflictIsReckonedOnce(t *testing.T) {
 	st := openCompanionStore(t)
 	for _, k := range []string{"a", "b"} {
-		if err := st.Q.SetSetting(ctx, db.SetSettingParams{Key: k, Value: "0"}); err != nil {
+		if err := put(context.Background(), st.Q, k, "0"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -219,28 +205,27 @@ func TestCompanionStartsOverOnASerializationConflict(t *testing.T) {
 	// The first attempts both write before either commits.
 	var wrote sync.WaitGroup
 	wrote.Add(2)
-	fellows := [2]*fellow{}
+	var companions [2]*storetest.Companion
 	errs := make(chan error, 2)
 	for i, keys := range [2][2]string{{"a", "b"}, {"b", "a"}} {
+		ledger := new(action.Ledger)
 		var first sync.Once
-		c := &fellow{}
-		c.commit = func(context.Context, *db.Queries) error {
-			if c.told != 1 {
-				t.Errorf("the account holds %d actions, want the last attempt's alone", c.told)
-			}
+		companions[i] = &storetest.Companion{OnBegin: ledger.Reset, OnCommit: func(ctx context.Context, q *db.Queries) error {
+			spent := strconv.FormatInt(ledger.Spent()[action.Days], 10)
+			err := put(ctx, q, "spent "+keys[0], spent)
 			first.Do(func() { wrote.Done(); wrote.Wait() })
-			return nil
-		}
-		fellows[i] = c
-		call := WithCompanion(ctx, c)
+			return err
+		}}
+		call := action.With(context.Background(), action.Call{Actor: action.Addon, Ledger: ledger})
+		call = store.WithCompanion(call, companions[i])
 		go func() {
 			errs <- st.Tx(call, func(q *db.Queries) error {
 				v, err := q.GetSetting(call, keys[0])
 				if err != nil {
 					return err
 				}
-				c.told++
-				return q.SetSetting(call, db.SetSettingParams{Key: keys[1], Value: v + "+"})
+				action.Spend(call, action.Days, 10)
+				return put(call, q, keys[1], v+"+")
 			})
 		}()
 	}
@@ -253,12 +238,12 @@ func TestCompanionStartsOverOnASerializationConflict(t *testing.T) {
 	if conflicts == 0 {
 		t.Fatal("no conflict was retried")
 	}
-	if begun := fellows[0].begun + fellows[1].begun; begun != 2+conflicts {
-		t.Fatalf("the companions began %d times over %d conflicts", begun, conflicts)
+	if begins := companions[0].Begins + companions[1].Begins; begins != 2+conflicts {
+		t.Fatalf("the companions began %d times over %d conflicts", begins, conflicts)
 	}
-	for _, c := range fellows {
-		if c.committed != 1 {
-			t.Fatalf("a companion was told of %d commits, want one", c.committed)
+	for i, key := range []string{"a", "b"} {
+		if spent := kept(t, st, "spent "+key); companions[i].Commits != 1 || spent != "10" {
+			t.Errorf("a call told of %d commits spent %s days, want one and 10", companions[i].Commits, spent)
 		}
 	}
 }
@@ -268,18 +253,18 @@ func TestCompanionStartsOverOnASerializationConflict(t *testing.T) {
 func TestCompanionConflictRetriesTheAction(t *testing.T) {
 	st := openCompanionStore(t)
 	runs := 0
-	c := &fellow{}
-	c.commit = func(context.Context, *db.Queries) error {
-		if c.begun == 1 {
+	c := &storetest.Companion{}
+	c.OnCommit = func(context.Context, *db.Queries) error {
+		if c.Begins == 1 {
 			return &pgconn.PgError{Code: "40001"}
 		}
 		return nil
 	}
-	ctx := WithCompanion(context.Background(), c)
-	if err := st.Tx(ctx, func(q *db.Queries) error { runs++; return set(ctx, q, "action") }); err != nil {
+	ctx := store.WithCompanion(context.Background(), c)
+	if err := st.Tx(ctx, func(q *db.Queries) error { runs++; return put(ctx, q, "action", "v") }); err != nil {
 		t.Fatal(err)
 	}
-	c.want(t, 2, 1)
+	told(t, c, 2, 1)
 	if runs != 2 {
 		t.Fatalf("the action ran %d times, want 2", runs)
 	}
