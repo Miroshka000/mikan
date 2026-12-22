@@ -1,0 +1,14 @@
+# Операции части API «addon_local» (аддоны v3: установка своего аддона по загруженному манифесту).
+# Правила: спецификация аддонов v3, §2.5, §3.2, §4.8, §6.3.
+format: 1
+area: addon_local
+operations:
+  - op: preview-local-addon
+    method: POST
+    path: /api/v1/addon-installs/consent
+    never: platform
+  - op: install-local-addon
+    method: POST
+    path: /api/v1/addon-installs
+    never: platform
+    note: права аддону даёт только собственная сессия админа, по окну согласия
