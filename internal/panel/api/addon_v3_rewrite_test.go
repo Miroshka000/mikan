@@ -215,19 +215,15 @@ func (w *answersWorld) save(method, path string, body any) {
 // the balance, the pools, the apps and the response rules, each saved with every field it has.
 func (w *answersWorld) trafficRewrites() []rewrite {
 	w.t.Helper()
-	const dns, filters, detail, torrent, order = "/api/v1/exit-dns", "/api/v1/filters", "/api/v1/traffic-detail", "/api/v1/torrent", "/api/v1/inbounds/order"
-	folder := w.create("/api/v1/folders", jsonObject{"name": "Work"})
+	const dns, filters, detail, torrent = "/api/v1/exit-dns", "/api/v1/filters", "/api/v1/traffic-detail", "/api/v1/torrent"
 	w.save(http.MethodPut, dns, jsonObject{"resolver": "custom", "servers": []string{"https://1.1.1.1/dns-query"}, "sniff": true})
 	w.save(http.MethodPatch, filters, jsonObject{
 		"egress": jsonObject{"enabled": true, "mail": true, "ports": []string{"6881"}, "networks": []string{"198.51.100.0/24"}, "domains": []string{"example.org"},
-			"rules": []any{jsonObject{"kind": "domain", "value": "example.com", "scope": "only", "users": []int64{w.user}, "folders": []int64{folder},
+			"rules": []any{jsonObject{"kind": "domain", "value": "example.com", "scope": "only", "users": []int64{w.user}, "folders": []int64{w.folder},
 				"groups": []int64{w.group}, "tariffs": []int64{w.tariff}}}},
 		"ingress": jsonObject{"enabled": true, "allow": true, "networks": []string{"192.0.2.0/24"}}})
 	w.save(http.MethodPut, detail, jsonObject{"enabled": true, "days": 7})
 	w.save(http.MethodPatch, torrent, jsonObject{"enabled": true, "ban_minutes": 10, "exempt": []int64{w.user}})
-	node, pool := fmt.Sprintf("/api/v1/nodes/%d/balance", w.far), w.create("/api/v1/pools", jsonObject{"name": "Fast"})
-	inPool := fmt.Sprintf("/api/v1/pools/%d/inbounds", pool)
-	w.save(http.MethodPut, inPool, jsonObject{"inbound_ids": []int64{w.inbound}})
 	return slices.Concat([]rewrite{
 		{name: "exit dns", op: "update-exit-dns", read: dns, write: dns, back: pick("resolver", "servers", "sniff")},
 		{name: "filters", op: "update-filters", read: filters, write: filters, back: pick("egress", "ingress")},
@@ -237,17 +233,39 @@ func (w *answersWorld) trafficRewrites() []rewrite {
 			maps.Copy(body, column("exempt", "id")(jsonObject{"items": read.(jsonObject)["exempt"]}))
 			return body
 		}},
-		{name: "node balance", op: "set-node-balance", read: "/api/v1/nodes", write: node, back: ofItem(w.far, func(read any) jsonObject {
+		{name: "node balance", op: "set-node-balance", read: "/api/v1/nodes", write: fmt.Sprintf("/api/v1/nodes/%d/balance", w.far), back: ofItem(w.far, func(read any) jsonObject {
 			return jsonObject{"group": read.(jsonObject)["balance_group"], "capacity": read.(jsonObject)["capacity"]}
 		})},
-		{name: "pool", op: "set-pool-inbounds", read: "/api/v1/pools", write: inPool, back: ofItem(pool, pick("inbound_ids"))},
-	}, w.hostRewrites(order), w.ruleRewrites())
+	}, w.poolRewrites(), w.hostRewrites(), w.ruleRewrites())
+}
+
+// poolRewrites are a group of servers with a protocol in it and a tariff that has it apart.
+func (w *answersWorld) poolRewrites() []rewrite {
+	w.t.Helper()
+	inbounds, tariffs := fmt.Sprintf("/api/v1/pools/%d/inbounds", w.pool), fmt.Sprintf("/api/v1/pools/%d/tariffs", w.pool)
+	w.save(http.MethodPut, inbounds, jsonObject{"inbound_ids": []int64{w.inbound}})
+	w.save(http.MethodPut, tariffs, jsonObject{"tariffs": []any{jsonObject{"tariff_id": w.tariff, "mode": "own", "traffic_limit": 1 << 30}}})
+	return []rewrite{
+		{name: "pool", op: "set-pool-inbounds", read: "/api/v1/pools", write: inbounds, back: ofItem(w.pool, pick("inbound_ids"))},
+		{name: "pool in tariffs", op: "set-pool-tariffs", read: "/api/v1/tariffs", write: tariffs, back: func(read any) jsonObject {
+			out := []any{}
+			for _, tariff := range read.([]any) {
+				for _, setting := range tariff.(jsonObject)["pools"].([]any) {
+					body := pick("mode", "traffic_limit")(setting)
+					body["tariff_id"] = tariff.(jsonObject)["id"]
+					out = append(out, body)
+				}
+			}
+			return jsonObject{"tariffs": out}
+		}},
+	}
 }
 
 // hostRewrites are a host with every field a host may have, the servers and the sections in their order.
-func (w *answersWorld) hostRewrites(order string) []rewrite {
+func (w *answersWorld) hostRewrites() []rewrite {
 	w.t.Helper()
-	section := w.create("/api/v1/sections", jsonObject{"name": "Fast"})
+	const order, sections = "/api/v1/inbounds/order", "/api/v1/sections"
+	section := w.create(sections, jsonObject{"name": "Fast"})
 	inbound, err := domain.NewInbounds(w.st, nil, w.now).Create(w.t.Context(), domain.NewInbound{Preset: "vless_tls_ws"})
 	if err != nil {
 		w.t.Fatal(err)
@@ -265,7 +283,7 @@ func (w *answersWorld) hostRewrites(order string) []rewrite {
 			maps.Copy(body, column("section_ids", "section_id")(read))
 			return body
 		}},
-		{name: "section order", op: "order-sections", read: "/api/v1/sections", write: "/api/v1/sections/order", back: column("ids", "id")},
+		{name: "section order", op: "order-sections", read: sections, write: sections + "/order", back: column("ids", "id")},
 	}
 }
 
@@ -305,7 +323,9 @@ func (w *answersWorld) routingRewrites() []rewrite {
 	w.t.Helper()
 	const proxies, groups, profiles = "/api/v1/routing/outbounds", "/api/v1/routing/groups", "/api/v1/routing/profiles"
 	var out []rewrite
-	for name, o := range w.outbounds() {
+	outbounds := outboundsOfEveryKind()
+	for _, name := range slices.Sorted(maps.Keys(outbounds)) {
+		o := outbounds[name]
 		o["name"], o["server"], o["port"], o["enabled"], o["note"], o["ip_version"] = name, "proxy.example.com", 1080, true, "paid till May", "ipv4"
 		id := w.create(proxies, o)
 		out = append(out, rewrite{name: "outbound " + name, op: "update-routing-outbound", read: proxies, write: fmt.Sprintf("%s/%d", proxies, id),
@@ -333,8 +353,8 @@ func (w *answersWorld) routingRewrites() []rewrite {
 		rewrite{name: "node routing", op: "put-node-routing", read: node, write: node, back: pick("profiles")})
 }
 
-// outbounds are external proxies that take between them every setting there is.
-func (w *answersWorld) outbounds() map[string]jsonObject {
+// outboundsOfEveryKind are external proxies that take between them every setting there is.
+func outboundsOfEveryKind() map[string]jsonObject {
 	const uuid = "0f2e4c6a-1b3d-4e5f-8a9b-0c1d2e3f4a5b"
 	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	return map[string]jsonObject{

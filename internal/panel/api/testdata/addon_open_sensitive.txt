@@ -3,7 +3,7 @@
 # scope may see it". "Schema.field @scope: why" is an exception of that scope alone, one of the
 # official and verified addons: no answer under another scope may reach the schema.
 # TestAddonOpenSensitiveFieldsHaveReasons holds the list to the classes. A review reads it line by
-# line: a field public by mistake makes no other test fail.
+# line: the other tests catch a field public by mistake only by the values their worlds have.
 
 # Not what the name says: a number, a flag, an id, a name of the contract.
 AddonKVIncrOutputBody.key: a key of the addon's own store

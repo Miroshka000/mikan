@@ -157,9 +157,9 @@ func TestAddonClassesAreOfRealFields(t *testing.T) {
 }
 
 // A public field is seen by every addon of the answer's scope, so one named as an address or a
-// secret says in openSensitiveFile why it is neither or why the scope is meant to see it: a leak
-// by a wrong class makes no other test fail. An exception for one scope of the official and
-// verified addons ends where another scope reaches the schema.
+// secret says in openSensitiveFile why it is neither or why the scope is meant to see it: the
+// other tests catch a wrong class only by the values their worlds have. An exception for one scope
+// of the official and verified addons ends where another scope reaches the schema.
 func TestAddonOpenSensitiveFieldsHaveReasons(t *testing.T) {
 	reasons, open, walks := readOpenSensitive(t), openSensitiveFields(), walkAnswers(t)
 	for _, field := range open {

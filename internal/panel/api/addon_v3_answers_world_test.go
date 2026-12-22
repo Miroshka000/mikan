@@ -41,10 +41,14 @@ const (
 	answersNodeHost   = "203.0.113.5"
 	answersNodeDomain = "far.example.net"
 	answersNodeIPv6   = "2001:db8:5::5"
+	answersSubAddress = "203.0.113.10:21355" // where every subscription link leads
 	answersProxyPass  = "proxy-password-4711"
 	answersAPIKey     = apiKeyPrefix + "LeakedKeyLeakedKeyLeakedKeyLeakedKey01"
 	answersUserName   = "Annabel Leaks"
-	answersGroup      = "eu" // the balance group of the remote node
+	answersHWID       = "phone-0123456789" // of the device onlineWithDevice binds
+	answersGroup      = "eu"               // the balance group of the remote node
+
+	outboundPassword = "the outbound's password"
 )
 
 // realityKey is the server's key in the template of a REALITY inbound.
@@ -52,7 +56,7 @@ var realityKey = regexp.MustCompile(`private-key: "?([A-Za-z0-9_-]+)`)
 
 // answersWorld is v3World with the whole panel behind it and something in every answer the
 // classes of fields.yaml cut: two nodes, the panel's own leaving through the remote one, a
-// subscriber with a device, traffic, reports and a problem report, routing, templates and pages.
+// subscriber with a device, traffic, reports and a history, the admin's lists and texts.
 type answersWorld struct {
 	*v3World
 	panel    huma.API
@@ -64,18 +68,25 @@ type answersWorld struct {
 	inbound  int64 // the own node's, REALITY, leaving through the remote node
 	report   int64
 	group    int64
+	folder   int64
+	pool     int64 // a group of servers, with none in it
 	template int64 // of clients
 	profile  int64 // of a subscription, a text of the admin's own
-	// secrets are what no answer to an addon may hold, by what each is; people what an answer
-	// may hold only under a scope that opens class pii.
-	secrets, people map[string]string
+	// secrets are what no answer to an addon may hold, by what each is.
+	secrets map[string]string
 }
 
 func newAnswersWorld(t *testing.T) *answersWorld {
 	t.Helper()
 	w := &answersWorld{v3World: newV3World(t), secrets: map[string]string{
-		"the node's API address": answersNodeAPI, "the node's host": answersNodeHost, "the node's domain": answersNodeDomain, "the node's IPv6": answersNodeIPv6,
-		"the outbound's password": answersProxyPass, "an API key": answersAPIKey,
+		"the node's API address":           answersNodeAPI,
+		"the node's host":                  answersNodeHost,
+		"the node's domain":                answersNodeDomain,
+		"the node's IPv6":                  answersNodeIPv6,
+		"the address of the subscriptions": answersSubAddress,
+		"an API key":                       answersAPIKey,
+		"a device's HWID":                  answersHWID,
+		outboundPassword:                   answersProxyPass,
 	}}
 	// Official is getmikan/* of the catalog alone (§2.1, §2.5); it may hold every scope.
 	w.exec(`UPDATE addon_installs SET ref = 'getmikan/' || iid, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
@@ -83,6 +94,8 @@ func newAnswersWorld(t *testing.T) *answersWorld {
 	w.wholePanel()
 	w.addSubscriber()
 	w.addTraffic()
+	w.addHistory()
+	w.addAdminsLists()
 	w.addAdminsTexts()
 	w.grantEverything()
 	return w
@@ -95,7 +108,7 @@ func (w *answersWorld) wholePanel() {
 	st, set, log := w.st, settings.New(w.st.Q), slog.New(slog.DiscardHandler)
 	pool, limiter := domain.NewPool(st, w.now), v3auth.NewLimiter()
 	devices := domain.NewDevices(st, pool, noChanges{}, w.now)
-	subBase := func(context.Context) string { return "https://203.0.113.10:21355/s" }
+	subBase := func(context.Context) string { return "https://" + answersSubAddress + "/s" }
 	config := subsrc.ConfigDeps{Settings: set, Q: st.Q, Pages: subpage.NewService(st.Q), Log: log, Now: w.now, SubBase: subBase}
 	subs := subsrc.NewHandler(st, func(ctx context.Context) (subsrc.Config, error) { return subsrc.LoadConfig(ctx, config) }, nil, w.now, devices, false)
 	globalping := httptest.NewServer(http.HandlerFunc(fakeGlobalping))
@@ -245,8 +258,8 @@ func (w *answersWorld) addNodes() {
 	w.exec(`INSERT INTO node_profiles (name, description, items, created_at, updated_at) VALUES ('Standard', $1, $2, 1, 1)`, "bought with "+answersAPIKey, string(items))
 }
 
-// addSubscriber makes the subscriber online with a bound device, and a group; the problem report
-// holds what an app's log may: the link, a slot's key, the server's address.
+// addSubscriber makes the subscriber online with a bound device; the problem report holds what
+// an app's log may: the link, a slot's key, the server's address.
 func (w *answersWorld) addSubscriber() {
 	w.t.Helper()
 	ctx := context.Background()
@@ -263,13 +276,11 @@ func (w *answersWorld) addSubscriber() {
 	w.tariff = u.TariffID.Int64
 	w.device = w.count(`SELECT id FROM bound_devices WHERE user_id = $1`, w.user)
 	w.secrets["the subscription's token"], w.secrets["a slot's uuid"] = u.SubToken, slot.Uuid
-	w.people = map[string]string{"the subscriber's name": answersUserName, "an address of the subscriber": v3OnlineIPs[0]}
 	w.report, err = w.st.Q.AddAppReport(ctx, db.AddAppReportParams{UserID: w.user, At: w.now().Unix(), App: "mikan/1.5.0", Agent: "Mikan/1.5.0", Ip: v3OnlineIPs[0],
-		Os: "Android", OsVersion: "15", Model: "Pixel 8", Text: "it does not work", Logs: "GET https://203.0.113.10:21355/s/" + u.SubToken + "\ndial " + answersNodeHost + " as " + slot.Uuid})
+		Os: "Android", OsVersion: "15", Model: "Pixel 8", Text: "it does not work", Logs: "GET https://" + answersSubAddress + "/s/" + u.SubToken + "\ndial " + answersNodeHost + " as " + slot.Uuid})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.group = w.create("/api/v1/groups", map[string]any{"name": "VIP"})
 }
 
 // addTraffic gives each node a client, traffic and a finished speed test, the own one device
@@ -292,6 +303,29 @@ func (w *answersWorld) addTraffic() {
 			w.t.Fatal(err)
 		}
 	}
+}
+
+// addHistory is what the panel keeps of the subscriber's past: an address they came from, a
+// device the admin banned, a torrent they were caught at, traffic given with a note.
+func (w *answersWorld) addHistory() {
+	w.t.Helper()
+	now := w.now().Unix()
+	w.exec(`INSERT INTO devices (user_id, ip, first_seen, last_seen) VALUES ($1, $2, $3, $3)`, w.user, v3OnlineIPs[0], now)
+	w.exec(`INSERT INTO device_bans (user_id, hwid, label, banned_at) VALUES ($1, $2, 'Tablet', $3)`, w.user, answersHWID+"-2", now)
+	w.exec(`INSERT INTO torrent_hits (user_id, node_id, ip, inbound, network, kind, dest, hits, at) VALUES ($1, $2, $3, 'VLESS', 'tcp', 'tracker', '192.0.2.9:6969', 1, $4)`,
+		w.user, v3Node, v3OnlineIPs[0], now)
+	w.create(fmt.Sprintf("/api/v1/users/%d/grants", w.user), map[string]any{"bytes": 1 << 30, "lifetime": "used", "note": "asked with " + answersAPIKey})
+}
+
+// addAdminsLists makes one of each thing the admin sorts and sells the subscriptions by.
+func (w *answersWorld) addAdminsLists() {
+	w.t.Helper()
+	w.group = w.create("/api/v1/groups", map[string]any{"name": "VIP"})
+	w.folder = w.create("/api/v1/folders", map[string]any{"name": "Work"})
+	w.pool = w.create("/api/v1/pools", map[string]any{"name": "Fast"})
+	w.create("/api/v1/packages", map[string]any{"name": "10 GiB", "bytes": 10 << 30, "lifetime": "used"})
+	w.create("/api/v1/campaigns", map[string]any{"name": "Spring"})
+	w.create("/api/v1/custom-fields", map[string]any{"key": "city", "label": "City", "kind": "text", "scope": "user"})
 }
 
 // addAdminsTexts makes the texts of the admin's that no addon reads: the note of a template of

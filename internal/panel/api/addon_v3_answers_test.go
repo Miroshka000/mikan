@@ -31,15 +31,12 @@ type answerCase struct {
 	pause time.Duration
 }
 
-// emptyReads are the reads this world has nothing for: an empty list holds no field.
-var emptyReads = []string{"device-bans", "list-campaigns", "list-custom-fields", "list-folders", "list-packages", "list-pools", "list-routing-groups",
-	"list-routing-outbounds", "list-routing-profiles", "list-sections", "list-torrent-hits", "user-devices", "user-grants", "user-pools"}
-
 // With the widest grant there is, no answer holds the subscription's token, a slot's uuid, the
-// REALITY key, an API key, an address of a node or the password of an outbound; and an answer is
-// not empty for want of classes. Every read of the panel an addon may call is run, and the changes
-// whose answers fields.yaml classed last. The addon calls it, and then the classes alone cut what
-// the admin gets: a handler that hides more from an addon does not hide a wrong class (§6.4, §9.1).
+// REALITY key, an API key, a device's HWID, an address of a node or the password of an outbound;
+// and no answer is empty for want of classes. Every read of the panel an addon may call is run,
+// and the changes whose answers fields.yaml classed last. The addon calls it, and then the classes
+// alone cut what the admin gets: a handler that hides more from an addon does not hide a wrong
+// class (§6.4, §9.1).
 func TestAddonV3AnswersHoldNoSecrets(t *testing.T) {
 	w := newAnswersWorld(t)
 	t.Cleanup(func() { frontpage.SetCustom(nil); frontpage.SetSite(nil) })
@@ -52,12 +49,11 @@ func TestAddonV3AnswersHoldNoSecrets(t *testing.T) {
 			}
 		})
 	}
-	// A secret the panel shows nobody would pass whatever its class: the world must have it in the
-	// admin's answers. The password of an outbound is in no answer at all.
-	delete(shown, "the outbound's password")
+	// A secret no answer holds would pass whatever its class, so the admin's answers must have it:
+	// all but the password of an outbound, which the panel shows nobody.
 	for what, seen := range shown {
-		if !seen {
-			t.Errorf("no answer of the admin's holds %s: the run says nothing of it", what)
+		if want := what != outboundPassword; seen != want {
+			t.Errorf("the admin's answers hold %s: %v, want %v", what, seen, want)
 		}
 	}
 }
@@ -78,7 +74,7 @@ func (w *answersWorld) answers(t *testing.T, c answerCase) string {
 	case asked.status < http.StatusOK || asked.status >= http.StatusMultipleChoices:
 		t.Errorf("the addon: %d %s", asked.status, asked.body)
 	default:
-		w.cutToGrant(t, "the addon's answer", c.op, mark.Scope, asked.body)
+		w.cutToGrant(t, "the addon's answer", mark.Scope, asked.body)
 	}
 	w.clock.Add(int64(c.pause / time.Second))
 	whole := w.admin(op.Method, c.path, w.numbered(c.body))
@@ -93,7 +89,7 @@ func (w *answersWorld) answers(t *testing.T, c answerCase) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.cutToGrant(t, "the admin's answer cut by the classes", c.op, mark.Scope, string(cut))
+	w.cutToGrant(t, "the admin's answer cut by the classes", mark.Scope, string(cut))
 	return whole.body
 }
 
@@ -102,20 +98,23 @@ func (w *answersWorld) numbered(body string) string {
 	return strings.ReplaceAll(body, "@n", strconv.FormatInt(w.keyCount.Add(1), 10))
 }
 
-// cutToGrant fails for an answer to an addon that holds a secret, a subscriber's name or address
-// under a scope that opens neither, or nothing.
-func (w *answersWorld) cutToGrant(t *testing.T, what, op, scope, body string) {
+// cutToGrant fails for an answer to an addon that holds a secret, what its scope does not open of
+// a subscriber, or no field at all.
+func (w *answersWorld) cutToGrant(t *testing.T, what, scope, body string) {
 	t.Helper()
 	closed := maps.Clone(w.secrets)
 	if sc := spec.Scopes[scope]; sc.BaseFields != spec.FieldPii && !slices.Contains(sc.OptionalFields, spec.FieldPii) {
-		maps.Copy(closed, w.people)
+		closed["the subscriber's name"] = answersUserName
+	}
+	if scope != "traffic.detail:read" { // elsewhere class pii opens an address as its network (§9.4)
+		closed["an address of the subscriber"] = v3OnlineIPs[0]
 	}
 	for name, v := range closed {
 		if strings.Contains(body, v) {
 			t.Errorf("%s holds %s: %.2000s", what, name, body)
 		}
 	}
-	if !holdsField(body) && !slices.Contains(emptyReads, op) {
+	if !holdsField(body) {
 		t.Errorf("%s holds no field: %.2000s", what, body)
 	}
 }
@@ -190,7 +189,8 @@ func (w *answersWorld) userCalls() []answerCase {
 		{op: "rename-device", path: fmt.Sprintf("%s/bound-devices/%d", user, w.device), body: `{"name":"phone"}`},
 		{op: "reset-user-connections", path: user + "/reset-connections", body: `{}`},
 		{op: "lift-torrent-ban", path: user + "/torrent-ban/lift"},
-		{op: "user-sub-preview", path: user + "/sub-preview", body: `{"user_agent":"clash-verge/v2.4.0"}`},
+		// The bound device: any other finds the trial's one place taken and gets no servers.
+		{op: "user-sub-preview", path: user + "/sub-preview", body: `{"user_agent":"clash-verge/v2.4.0","headers":[{"name":"X-Hwid","value":"` + answersHWID + `"}]}`},
 		{op: "set-next-tariff", path: user + "/next-tariff", body: fmt.Sprintf(`{"tariff_id":%d}`, w.tariff), budget: true},
 		{op: "create-users-batch", path: "/api/v1/users/batch", body: fmt.Sprintf(`{"count":2,"name_pattern":"batch @n-{n}","tariff_id":%d}`, w.tariff), budget: true},
 		{op: "create-user-template", path: "/api/v1/user-templates", body: fmt.Sprintf(`{"name":"Office @n","tariff_id":%d}`, w.tariff)},
