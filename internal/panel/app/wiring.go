@@ -521,5 +521,5 @@ func (w *wiring) server(apiHandler http.Handler) {
 	if p.selfAddr != nil {
 		p.server.SetSelf(p.selfAddr.Prober.Serve)
 	}
-	p.Handler = p.server
+	p.Handler, p.SubHandler = p.byDomain(o.Names, p.server), p.byDomain(o.Names, p.server.SubOnly())
 }
