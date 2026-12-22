@@ -42,6 +42,15 @@
 //	    expires_at bigint NULL (NULL for own), PK (iid, kind, object_id, source))        §4.7
 //	addon_contacts(iid, tg_id bigint, first_at, last_at, PK (iid, tg_id))               §4.7
 //	addon_account_refs(iid, ref text, tg_id bigint, PK (iid, ref), UNIQUE (iid, tg_id)) §4.7
+//	addon_events.subject_state jsonb NULL (events.SubjectState), beside the events of migration
+//	    0027                                                                              §7.3
+//	addon_feed_state(id = 1, pruned_upto: the newest event pruned)                        §7.3
+//	addon_event_cursors(iid PK → addon_installs ON DELETE CASCADE, floor_id, acked_id,
+//	    delivered_id, lease text (hex sha256), lease_upto, leased_at, lease_expires_at (the
+//	    four of a batch out alone), updated_at)                                    §7.3, §12.3
+//	addon_event_deliveries(iid → addon_installs ON DELETE CASCADE, event_id → addon_events ON
+//	    DELETE CASCADE, scope, at, PK (iid, event_id)), INDEX (event_id) for the cascade
+//	                                                                                §4.1, §7.3
 //	addon_idempotency(iid, key text (1-255 visible ASCII), request_sha256 text, status int
 //	    (a 2xx only), body bytea, created_at, expires_at, PK (iid, key)),
 //	    INDEX (expires_at) for the sweep                                                 §6.7
@@ -74,8 +83,23 @@
 // the host's: their sha256 lives in the host's state with the installation's epoch, address
 // and running digest (§5.1), which InstallStore reads; the panel's tables have neither.
 // v3store.HostTable holds that state in the panel's memory; the host of addons v3 (step 6)
-// fills it through app.Panel.AddonHost. The event feed and the chats of bot:chats come with
-// the bot's step: until then v3store.ClosedFeed opens no object by event or granted.
+// fills it through app.Panel.AddonHost. The chats of bot:chats come with the bot's step: until
+// then v3store.ClosedChats opens no object by granted.
+//
+// # Events
+//
+// The feed is the panel's own (internal/panel/events): an event is written in the transaction of
+// the change it tells of, with what its subscriber looked like (subject_state). v3store.Feed
+// gives it to an installation as EventCursors: in order, at least once, a batch at a time under
+// one lease, from a cursor that starts at the end of the feed when the installation's grant
+// first gives events (Grants) and that only moves forward. What passes is decided as the events
+// are read, by the grant of that moment (EventFilter) and the state of that of the event. The
+// inbox makes the envelope an addon sees of it (inbox.EventLane).
+//
+// A delivery opens nothing (И5): it writes no contact and no object. Of a grant with a permission
+// that acts by the selector event the deliveries are kept, and EventStore then opens the subject
+// of one to the action whose key names it. The accounts of events go by the installation's
+// handles (AccountHandle, v3store.Handles), made with a key of its own.
 //
 // # Grants and states
 //

@@ -65,7 +65,19 @@
 // items at once. A source is not asked for a poll that is over; what it gave one that ended
 // while it looked comes again when its lease ends.
 //
+// # Events
+//
+// EventLane is the source of the events lane: the panel's feed through the grant of each
+// installation. A look takes the next batch from v3auth.EventCursors, which keeps the cursors
+// and the leases in the database, and makes each event the envelope of events.yaml: whom the
+// contract names and the fields of the classes the grant gives. A gap comes first when the feed
+// no longer has what the installation did not read. A look goes through a part of the feed; with
+// nothing in it and more to come it answers ErrLookAgain, and the poll goes on at once rather
+// than wait. An ack moves the cursor (Dispatcher.Ack), and one of the whole batch wakes a poll of
+// the installation for the next. FollowEvents wakes the polls of every installation as the panel
+// writes events, many of them by one wake.
+//
 // There is no database and no HTTP here: the operations of the addon API are the API
-// package's, and the events lane and the control items the panel derives from its database
-// are LaneSource and Call users of their own.
+// package's, and the control items the panel derives from its database are Call users of their
+// own.
 package inbox
