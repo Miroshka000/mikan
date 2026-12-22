@@ -642,26 +642,31 @@ func TestApplyWaitsFiveSecondsAtMost(t *testing.T) {
 
 // A stop asked for right before a start marks the installation once the host gets to it, after the
 // want.json of the start: that file takes no mark off, as there was none. The panel sees the new mark
-// and writes want.json again, so the start is what stands.
+// and writes want.json again, so the start is what stands. So it does for a mark that has come in the
+// place of another.
 func TestNewMarkIsTakenOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := newAsking(t)
 		a.says(running("subs", "1.4.0", 1))
 		a.run()
 		gen, looks := a.writeWant(), a.grants.looked()
-		a.writeJSON(v3host.StopsFile, marksOf(map[string]v3host.Stop{"subs": {ID: "m1", By: v3host.StoppedByPanel, Req: "m1", ReqAt: gen - 1}}))
-		time.Sleep(3 * time.Second)
-		if want := a.want(); want.Gen <= gen || want.Installs["subs"].Lift != "m1" {
-			t.Errorf("want.json is %+v, was of gen %d", want, gen)
+		for _, id := range []string{"m1", "m2"} {
+			a.marks(v3host.Stop{ID: id, By: v3host.StoppedByPanel, Req: id, ReqAt: gen - 1})
+			time.Sleep(3 * time.Second)
+			want := a.want()
+			if want.Gen <= gen || want.Installs["subs"].Lift != id {
+				t.Errorf("the mark %s: want.json is %+v, was of gen %d", id, want, gen)
+			}
+			gen = want.Gen
 		}
 		// The same mark again, a request further: nothing new, and nobody asks the database for it.
-		a.writeJSON(v3host.StopsFile, marksOf(map[string]v3host.Stop{"subs": {ID: "m1", By: v3host.StoppedByPanel, Req: "m2", ReqAt: gen}}))
+		a.marks(v3host.Stop{ID: "m2", By: v3host.StoppedByPanel, Req: "r3", ReqAt: gen})
 		time.Sleep(3 * time.Second)
 		// The mark gone, the start is done.
 		a.writeJSON(v3host.StopsFile, marksOf(nil))
 		time.Sleep(3 * time.Second)
-		if n := a.grants.looked() - looks; n != 1 {
-			t.Errorf("%d looks at the grants, want one for the new mark", n)
+		if n := a.grants.looked() - looks; n != 2 {
+			t.Errorf("%d looks at the grants, want one for each new mark", n)
 		}
 	})
 }
