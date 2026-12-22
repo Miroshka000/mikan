@@ -228,6 +228,33 @@ mod tests {
         assert_eq!(foreign(&docker), Vec::<String>::new(), "Docker with nftables of its own");
     }
 
+    // A jump stays in its table: a chain of the same name elsewhere is another one, and no packet
+    // gets there by it.
+    #[test]
+    fn a_chain_of_another_table_is_not_the_one_that_is_jumped_to() {
+        let other = "table ip aside {\n\tchain ufw-user-forward {\n\t\tip saddr 172.30.0.0/24 counter accept\n\t}\n}\n";
+        assert_eq!(foreign(&format!("{other}{RULESET}")), Vec::<String>::new());
+        assert_eq!(foreign(&format!("{RULESET}{other}")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_elements_of_a_set_are_no_rules() {
+        let table = "table ip lists {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		ip saddr @private counter accept
+	}
+
+	set private {
+		type ipv4_addr
+		flags interval
+		elements = { 10.0.0.0/8, 172.16.0.0/12 }
+	}
+}
+";
+        assert_eq!(foreign(&format!("{RULESET}{table}")), Vec::<String>::new());
+    }
+
     #[test]
     fn a_long_rule_is_cut() {
         let long = format!("ip saddr {{ 172.30.0.7, {} }} accept", vec!["203.0.113.7"; 50].join(", "));
