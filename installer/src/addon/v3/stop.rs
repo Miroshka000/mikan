@@ -20,7 +20,7 @@ use std::path::Path;
 use std::thread::{self, ScopedJoinHandle};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 
 use super::enabled;
 use super::engine::Engine;
@@ -159,7 +159,7 @@ impl<'r, 'm> Run<'r, 'm> {
                 let late = Instant::now() >= self.late;
                 let found = look();
                 found.notes.iter().for_each(|note| (self.say)(note));
-                self.faults.take(found.fault.map_or(Ok(()), Err));
+                self.faults.take(found.fault.map_or(Ok(()), |fault| Err(anyhow!(fault))));
                 let asked = !found.asked.is_empty();
                 self.cut_off(found.asked);
                 while !late

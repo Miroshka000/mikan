@@ -38,8 +38,8 @@ pub struct Found {
     pub notes: Vec<String>,
     /// Something is there still, and is for the next look.
     pub more: bool,
-    /// Why something could not be taken away: the first of what went wrong.
-    pub fault: Option<anyhow::Error>,
+    /// Why something could not be taken away: the first of what went wrong, in one line.
+    pub fault: Option<String>,
 }
 
 /// Takes the requests that are there, REQUESTS_MAX at most. What is no request goes once there is
@@ -58,13 +58,13 @@ impl Found {
     fn look(&mut self, dir: &Dir) {
         let Some(names) = self.check(dir.raw_names(NAMES_MAX)) else { return };
         self.more |= names.len() == NAMES_MAX;
-        let (mut asked, others): (Vec<CString>, Vec<CString>) = names.into_iter().partition(|name| iid(name).is_some());
+        let (mut asked, others): (Vec<CString>, Vec<CString>) = names.into_iter().partition(|name| asked_of(name).is_some());
         if asked.is_empty() {
             return self.sweep(dir, &others);
         }
         self.more |= !others.is_empty() || asked.len() > REQUESTS_MAX;
         asked.sort();
-        for iid in asked.iter().filter_map(|name| iid(name)).take(REQUESTS_MAX) {
+        for iid in asked.iter().filter_map(|name| asked_of(name)).take(REQUESTS_MAX) {
             self.take_one(dir, iid);
         }
     }
@@ -74,9 +74,7 @@ impl Found {
         let Some(Some(aside)) = self.check(set_aside(dir, iid)) else { return };
         match read(dir, iid, &aside) {
             Ok(request) => self.asked.push(request),
-            Err(e) => self
-                .notes
-                .push(format!("{PANEL_DIR}/{STOP_DIR}/{iid} is no request to stop an addon, removed: {}", one_line(&format!("{e:#}")))),
+            Err(e) => self.notes.push(format!("{PANEL_DIR}/{STOP_DIR}/{iid} is no request to stop an addon, removed: {}", told(&e))),
         }
         self.check(dir.discard(&aside));
     }
@@ -114,7 +112,7 @@ impl Found {
             Ok(done) => Some(done),
             Err(e) => {
                 self.more = true;
-                self.fault.get_or_insert(e);
+                self.fault.get_or_insert_with(|| told(&e));
                 None
             }
         }
@@ -127,8 +125,13 @@ fn open(root: &Path) -> Result<Option<Dir>> {
 }
 
 /// The installation a file of this name asks to stop.
-fn iid(name: &CStr) -> Option<&str> {
+fn asked_of(name: &CStr) -> Option<&str> {
     name.to_str().ok().filter(|name| valid_id(name))
+}
+
+/// An error as it is told: it may quote a name or a text of the panel's.
+fn told(error: &anyhow::Error) -> String {
+    one_line(&format!("{error:#}"))
 }
 
 /// Takes the request to stop iid out of its place by one step, and gives where it is now; None when it
@@ -435,7 +438,7 @@ mod tests {
         symlink(&elsewhere, panel.root.join(PANEL_DIR)).unwrap();
         let found = panel.look();
         assert!(found.asked.is_empty() && found.more, "{found:?}");
-        assert!(found.fault.unwrap().to_string().contains("is a link or not a directory"));
+        assert!(found.fault.unwrap().contains("is a link or not a directory"));
         assert!(elsewhere.join("stop/crm").exists());
     }
 
@@ -464,7 +467,7 @@ mod tests {
         let panel = Panel::new("stuck");
         // deeper than root goes into a directory of the panel's
         let deep = ["d"; 40].join("/");
-        for name in ["mailer", "Not An Id"] {
+        for name in ["mailer", "\u{1b}[2J"] {
             fs::create_dir_all(panel.dir().join(name).join(&deep)).unwrap();
         }
         panel.put("junk.txt", "x");
@@ -472,8 +475,9 @@ mod tests {
         for asked in [1, 0] {
             let found = panel.look();
             assert!(found.more && found.asked.len() == asked, "{found:?}");
-            assert!(format!("{:#}", found.fault.unwrap()).contains("nested deeper"));
+            let fault = found.fault.unwrap();
+            assert!(fault.contains("nested deeper") && !fault.contains('\u{1b}'), "{fault:?}");
         }
-        assert_eq!(panel.left(), [".mailer.taken", "Not An Id"]);
+        assert_eq!(panel.left(), ["\u{1b}[2J", ".mailer.taken"]);
     }
 }
