@@ -50,7 +50,8 @@
 //	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, migrate_from,
 //	    migrate_failures, last_session_at, sdk, features text[], reported_status,
 //	    reported_code, reported_message jsonb, reported_at, check_status, check_problems
-//	    jsonb, check_at, refused_code, refused_at)                        §12.2, §12.4, §12.5
+//	    jsonb, check_at, refused_code, refused_at, host_stop_seen: the host's mark of a stop
+//	    the states already tell of)                                 §4.9, §12.2, §12.4, §12.5
 //	addon_ui_bundles(iid → addon_installs ON DELETE CASCADE, bundle (sha256:<hex> of the body
 //	    uploaded), files int, bytes bigint, created_at, PK (iid, bundle))               §8.6
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's

@@ -51,8 +51,12 @@ func (a *asking) takes() v3host.StopRequest {
 // stopping asks for the stop of subs as a change of its grant does, within ten seconds (v3auth.Hooks);
 // done gives the answer, and false while there is none.
 func (a *asking) stopping() (done func() (error, bool)) {
-	answer := make(chan error, 1)
-	go func() { answer <- v3auth.Hooks{Host: a.host}.Revoked(context.Background(), "subs") }()
+	answer, over := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(over)
+		answer <- v3auth.Hooks{Host: a.host}.Revoked(context.Background(), "subs")
+	}()
+	a.t.Cleanup(func() { <-over })
 	synctest.Wait()
 	return func() (error, bool) {
 		a.t.Helper()
@@ -166,6 +170,47 @@ func TestStopOfWhatHasNoContainerIsTheMark(t *testing.T) {
 	}
 }
 
+// The host takes no request for one of the future, so after the clock was set back the mark is of an
+// earlier time than the request it names: it is an answer all the same.
+func TestStopIsAnsweredByItsID(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newRunning(t, "172.30.0.7")
+		done := a.stopping()
+		request := a.takes()
+		a.marks(v3host.Stop{ID: "m1", By: v3host.StoppedByCLI, NFT: true, Req: request.ID, ReqAt: request.At - 1})
+		time.Sleep(2 * time.Second)
+		wantAnswered(t, done)
+	})
+}
+
+// A stop that commits while want.json is being made may be missing from it. It is then later than that
+// file, by whose word the host takes no mark of it off.
+func TestStopDuringALookIsLaterThanTheFile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newRunning(t, "172.30.0.7")
+		time.Sleep(time.Second)
+		hold := make(chan struct{})
+		a.grants.mu.Lock()
+		a.grants.hold = hold
+		a.grants.mu.Unlock()
+		made := make(chan int64)
+		go func() { made <- a.writeWant() }()
+		synctest.Wait() // it has looked at the grants
+		time.Sleep(time.Second)
+		a.says(stopped(running("subs", "1.4.0", 1)))
+		a.stopping()
+		request := a.takes()
+		close(hold)
+		if gen := <-made; gen >= request.At {
+			t.Errorf("the want.json that does not know of the stop is of %d, the stop of %d", gen, request.At)
+		}
+		synctest.Wait()
+		if want := a.want(); want.Gen <= request.At || want.Installs["subs"].Run {
+			t.Errorf("the next one is %+v, the stop of %d", want, request.At)
+		}
+	})
+}
+
 // Two stops of one installation are one request, the later: done, it answers both.
 func TestLaterStopCoversTheEarlier(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -241,6 +286,14 @@ func TestStopThatCannotBeWritten(t *testing.T) {
 		synctest.Wait()
 		if got := a.names(v3host.StopDir + ".tmp"); len(got) != 0 || a.want().Installs["subs"].Run {
 			t.Errorf("left beside: %q, want.json %+v", got, a.want())
+		}
+		a.remove(v3host.StopDir)
+		if err := os.RemoveAll(filepath.Join(a.dir, "stop.tmp")); err != nil {
+			t.Fatal(err)
+		}
+		a.write("stop.tmp", []byte("a file where the requests are written first"))
+		if err := a.host.Stop(context.Background(), "subs"); err == nil || len(a.names(v3host.StopDir)) != 0 {
+			t.Errorf("a request that could not be written whole: %v, the requests are %q", err, a.names(v3host.StopDir))
 		}
 		if err := a.host.Stop(context.Background(), "../subs"); err == nil || strings.Contains(err.Error(), "directory") {
 			t.Errorf("a name that leaves the directory: %v", err)

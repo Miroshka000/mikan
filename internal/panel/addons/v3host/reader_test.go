@@ -148,6 +148,9 @@ func TestReaderReadsTheHostsFiles(t *testing.T) {
 	if b, ok := h.reader.Bridge(); !ok || b.Gateway != "172.30.0.1" || b.ListenPort != 41990 {
 		t.Errorf("bridge %+v %t", b, ok)
 	}
+	if gen := h.reader.WantGen(); gen != int64(state["want_gen"].(float64)) {
+		t.Errorf("the want.json applied is of %d", gen)
+	}
 	if marks := h.reader.Stops(); len(marks) != 3 || marks["crm"].By != v3host.StoppedByHealth || marks["mailer"].Req != marks["mailer"].ID {
 		t.Errorf("marks %+v", marks)
 	}

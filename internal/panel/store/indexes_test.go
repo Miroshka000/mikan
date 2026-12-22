@@ -35,6 +35,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		unnamedUIFiles  = "DELETE FROM addon_ui_files WHERE (iid, bundle, path) IN (SELECT f.iid, f.bundle, f.path FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid JOIN addon_ui_files f ON f.iid = b.iid AND f.bundle = b.bundle WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		emptyUIBundles  = "DELETE FROM addon_ui_bundles WHERE (iid, bundle) IN (SELECT b.iid, b.bundle FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) AND NOT EXISTS (SELECT 1 FROM addon_ui_files f WHERE f.iid = b.iid AND f.bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		secretManifests = "SELECT s.iid, s.names, m.sha256, m.body FROM (SELECT iid, array_agg(name) AS names FROM addon_secrets WHERE iid > '' AND set_at <= 1 GROUP BY iid ORDER BY iid LIMIT 50) AS s LEFT JOIN LATERAL (SELECT i.manifest_sha256 AS sha256 FROM addon_installs i WHERE i.iid = s.iid AND i.state <> 'removed' UNION SELECT g.manifest_sha256 FROM addon_grants_v3 g WHERE g.iid = s.iid) AS d ON TRUE LEFT JOIN addon_manifests m ON m.sha256 = d.sha256 ORDER BY s.iid"
+		addonsWanted    = "SELECT i.iid, i.ref, i.tier, i.source_kind, i.state, COALESCE(r.host_stop_seen, '')::TEXT, g.slot, g.rev, g.state, g.digest, g.manifest_sha256, m.version, (g.permissions -> 'bot:holder' IS NOT NULL)::BOOLEAN FROM addon_installs i LEFT JOIN addon_runtime r ON r.iid = i.iid LEFT JOIN addon_grants_v3 g ON g.iid = i.iid LEFT JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 WHERE i.protocol = 3 ORDER BY i.iid, g.slot"
 	)
 	for _, c := range []struct{ sql, table, index string }{
 		{"DELETE FROM traffic_hourly WHERE hour < 1", "traffic_hourly", "traffic_hourly_hour"},
@@ -90,6 +91,11 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"SELECT DISTINCT blob FROM addon_ui_files WHERE blob = ANY(ARRAY['0'])", "addon_ui_files", "addon_ui_files_blob"},
 		// The epochs the host of addons v3 reports, after every change of what it runs.
 		{"UPDATE addon_grants_v3 n SET approved_epoch = h.epoch - 1 FROM (SELECT unnest(ARRAY['a']) AS iid, unnest(ARRAY[1::BIGINT]) AS epoch) AS h JOIN addon_grants_v3 c ON c.iid = h.iid AND c.slot = 'current' WHERE n.iid = h.iid AND n.slot = 'next' AND n.digest = c.digest AND n.approved_epoch > h.epoch", "addon_grants_v3", "addon_grants_v3_pkey"},
+		// What the host of addons v3 is to run, every ten minutes and after a change: all the
+		// installations, and by keys what each has, as the signed manifests are kept for good.
+		{addonsWanted, "addon_grants_v3", "addon_grants_v3_pkey"},
+		{addonsWanted, "addon_manifests", "addon_manifests_pkey"},
+		{addonsWanted, "addon_runtime", "addon_runtime_pkey"},
 		// The secrets no manifest declares: a page of installations by the key of the secrets, their
 		// manifests by keys too, as the signed ones are kept for good. As the panel starts, it
 		// counts the secrets of other master keys without reading its own.
