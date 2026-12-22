@@ -143,10 +143,10 @@ pub fn install_self() -> Result<()> {
 }
 
 /// Replaces /usr/local/bin/mikan at once; the running process keeps its old copy, and the watch
-/// of addons v3, which always runs, starts anew on the new one. The new
-/// file is on the disk, not only in the page cache (a power cut must not leave the command,
-/// which both update units run, empty), and it runs and reports the release it is meant to
-/// be before it takes the working one's place.
+/// of addons v3, which always runs, starts anew on the new one. The new file is on the disk, not
+/// only in the page cache (a power cut must not leave the command, which both update units run,
+/// empty), and it runs and reports the release it is meant to be before it takes the working
+/// one's place.
 pub fn replace_bin(data: &[u8], release: Option<&str>) -> Result<()> {
     replace_at(Path::new(BIN), data, release)?;
     if let Err(e) = restart_watch(Path::new(UNIT_DIR), &mut systemctl) {
