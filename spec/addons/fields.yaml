@@ -6,6 +6,12 @@
 # Ключи model.* — структуры internal/panel/model, поля по именам Go.
 # Ключи openapi.* — схемы web/src/api/openapi.json, поля по именам JSON.
 # Поле-объект со своей схемой классом задаёт верхнюю границу: вложенная схема ниже уточняет поля.
+# Как выбран класс: адреса и порты — admin; ключи, пароли, uuid — secret; имена, IP, метки — pii;
+# ссылки подписчиков — credential; текст, который пишет не панель (слова ноды, конфиг, шаблон), —
+# по худшему, что в нём бывает; сомнение — admin. Исключение — схемы, которые видны только своей
+# области ov (traffic-control:write, pages:write): что она заменяет целиком, то и читает, иначе
+# запись прочитанного стёрла бы поле. Там причина стоит у схемы, а у public-полей с именем адреса
+# или секрета — ещё и строкой в internal/panel/api/testdata/addon_open_sensitive.txt.
 
 # ---------------------------------------------------------------- подписки (users:*)
 
@@ -136,6 +142,18 @@ openapi.ReissueResult:
   telegram_notified: public
   telegram_error: public
 
+openapi.NextTariffOutputBody:
+  user: public              # openapi.UserView
+  switched: public
+
+openapi.CreateUsersBatchOutputBody:
+  users: public             # openapi.BatchUser
+
+openapi.BatchUser:
+  id: public
+  name: pii
+  sub_url: credential
+
 openapi.ListUsersOutputBody:
   items: public             # элементы — openapi.UserView
   total: public
@@ -191,6 +209,12 @@ openapi.UserBoostConfig:
   mode: public
   boost: public
 
+openapi.BoostTriggers:
+  on_create: public
+  on_renew: public
+  on_reset: public
+  on_switch: public
+
 openapi.UserFUPConfig:
   mode: public
   fup: public
@@ -222,11 +246,91 @@ openapi.GrantView:
 openapi.HappLinkOutputBody:
   link: credential
 
+# Что получит приложение (user-sub-preview, users.link:read). Сами адреса серверов закрыты: ссылка
+# даёт их приложению подписчика, а разбор отвечает, что в неё вошло и почему.
+openapi.SubPreview:
+  status: public
+  outcome: public
+  app_id: public
+  app_name: public
+  rule: public
+  position: public
+  respond: public
+  format: public
+  template: public          # openapi.SubPreviewTemplate
+  template_failed: public
+  stub: public
+  device: public
+  group_id: public
+  by_group: public
+  own: public
+  headers: public           # openapi.SubPreviewHeader
+  proxies: public           # openapi.SubPreviewProxy
+  left: public              # openapi.SubPreviewLeft
+  notes: public             # openapi.Note
+  body: admin               # профиль или ссылки: адреса серверов, SNI, имя подписки
+  body_cut: public
+
+openapi.SubPreviewTemplate:
+  id: public
+  core: public
+  kind: public
+  name: public
+
+openapi.SubPreviewHeader:
+  name: public
+  value: admin              # адрес страницы подписки, имя подписчика, свои заголовки админа
+  text: admin
+
+openapi.SubPreviewProxy:
+  name: pii                 # в имени сервера бывает {name} подписчика
+  type: public
+  server: admin
+  port: admin
+  ports: admin
+  node_id: public
+
+openapi.SubPreviewLeft:
+  inbound_id: public
+  inbound_name: public
+  node_id: public
+  host_id: public
+  host_name: public
+  address: admin
+  reason: public
+  error: admin              # слова сборщика профиля: в них бывает кусок конфига
+
+# Что ядра делают с профилем по-своему: user-sub-preview, preview-sub-template, routes-preview.
+openapi.Note:
+  core: public
+  code: public
+  group: admin              # бывает правилом админа, ключом его DNS или именем сервера с {name}
+
 openapi.ConnResetView:
   node_id: public
   node_name: public
   status: public
   closed: public
+
+openapi.ResetConnectionsOutputBody:
+  closed: public
+  nodes: public             # openapi.ConnResetView
+
+openapi.LiftTorrentOutputBody:
+  lifted: public
+
+# Правила переноса остатка и удаления неактивных (lifecycle:read).
+openapi.Lifecycle:
+  carry: public             # openapi.CarryRules
+  removal: public           # openapi.RemovalRules
+
+openapi.CarryRules:
+  on: public
+  cap_percent: public
+
+openapi.RemovalRules:
+  on: public
+  days: public
 
 openapi.InactiveOutputBody:
   days: public
@@ -270,6 +374,16 @@ openapi.UserNode:
   down: public
   last_seen: public
 
+openapi.NodeTrafficOutputBody:
+  points: public            # openapi.NodeTrafficPoint
+
+openapi.NodeTrafficPoint:
+  t: public
+  up: public
+  down: public
+  cascade_up: public
+  cascade_down: public
+
 # traffic.detail:read (ov): значения pii отдаются этой области целиком, без усечения IP.
 openapi.UserOnlineView:
   node_id: public
@@ -277,6 +391,64 @@ openapi.UserOnlineView:
   conns: public
   device_id: public
   online_ips: pii
+
+openapi.NodeClientsOutputBody:
+  items: public             # openapi.NodeClient
+  total: public
+  online: public
+
+openapi.NodeClient:
+  user_id: public
+  user_name: pii
+  up: public
+  down: public
+  last_seen: public
+  online: public            # openapi.NodeClientOnline
+
+openapi.NodeClientOnline:
+  device_id: public
+  online_ips: pii
+  conns: public
+
+# Отчёты приложений по сетям: оператор и место — от устройств подписчиков, поэтому pii.
+openapi.NodeDeviceReports:
+  on: public
+  since: public
+  inbounds: public          # openapi.InboundReports
+
+openapi.InboundReports:
+  id: public
+  name: public
+  sub_name: public
+  counts: public            # openapi.ReportCounts
+  networks: public          # openapi.NetworkReports
+  more: public
+
+openapi.NetworkReports:
+  operator: pii
+  name: pii
+  country: pii
+  region: pii
+  counts: public
+
+openapi.ReportCounts:
+  ok: public
+  failed: public
+  blocked: public
+  timeout: public
+  reset: public
+  refused: public
+  tls: public
+  dns: public
+  other: public
+  avg_ms: public
+  last_at: public
+
+# Учёт сайтов включён или нет, без самих сайтов.
+openapi.TrafficDetailView:
+  enabled: public
+  days: public
+  since: public
 
 openapi.UserSitesOutputBody:
   enabled: public
@@ -338,6 +510,23 @@ openapi.AppReportItem:
   logs_size: public
   seen: admin
 
+openapi.AppReportView:
+  id: public
+  at: public
+  app: public
+  agent: pii
+  device_id: public
+  device_name: pii
+  model: public
+  os: public
+  os_version: public
+  ip: pii
+  text: pii                 # слова подписчика
+  logs: credential          # логи приложения: вычищены, но ссылка подписки и адреса серверов в них бывают
+  logs_cut: public
+  logs_size: public
+  seen: admin
+
 # ---------------------------------------------------------------- устройства (devices:read)
 
 model.BoundDevice:
@@ -383,6 +572,10 @@ openapi.DeviceBanView:
   until: public
   forever: public
   admin: admin
+
+# Ответ rename-device — эхо: имя из этого же запроса без пробелов по краям, чужих меток в нём нет.
+openapi.RenameDeviceOutputBody:
+  name: public
 
 # ---------------------------------------------------------------- аккаунты бота (accounts:*, bot:holder)
 
@@ -522,6 +715,10 @@ db.WebCheckout:
   ReceiptEmail: pii
   TokenHash: secret
 
+# Текст самого аддона, каким его отправит бот (service:read).
+openapi.TelegramPreviewOutputBody:
+  html: public
+
 # ---------------------------------------------------------------- тарифы и каталог (catalog:*)
 
 model.Tariff:
@@ -650,6 +847,24 @@ openapi.PoolView:
   name: public
   inbound_ids: public
   inbounds: public
+
+# Шаблон клиентов: тариф с поправками (catalog:read, org:write).
+openapi.UserTemplateView:
+  id: public
+  name: public
+  tariff_id: public
+  traffic_limit: public
+  device_limit: public
+  ip_limit: public
+  speed_limit: public
+  term_days: public
+  starts_on_connect: public
+  folder_id: public
+  group_id: public
+  tags: public
+  name_pattern: public
+  note: admin
+  updated_at: public
 
 # ---------------------------------------------------------------- промокоды и кампании (promo:*, campaigns:*)
 
@@ -825,7 +1040,53 @@ openapi.UpdateStatus:
   version: public
   from: public
   at: public
-  error: public
+  error: admin              # слова docker на сервере ноды: в них бывают адреса и имена хостов
+
+openapi.NodeView:
+  ok: public
+  error: admin              # как NodeInfo.error: несёт адрес ноды
+  version: public
+  core: public
+  conns: public
+  started_at: public
+  checked_at: public
+  system: public            # openapi.System
+  listeners: public         # openapi.ListenerStatus
+
+openapi.System:
+  cpu_percent: public
+  proc_cpu_percent: public
+  mem_total: public
+  mem_used: public
+  proc_rss: public
+  net_rx_bps: public
+  net_tx_bps: public
+
+openapi.ListenerStatus:
+  name: public
+  ok: public
+  code: public
+  error: admin              # слова ноды: «listen tcp <адрес>:<порт>: …»
+
+openapi.BalanceGroupView:
+  group: public
+  nodes: public             # openapi.BalanceNodeView
+
+openapi.BalanceNodeView:
+  node_id: public
+  clients: public
+  capacity: public
+  full: public
+
+openapi.SpeedTestView:
+  id: public
+  at: public
+  ping_ms: public
+  jitter_ms: public
+  loss_pct: public
+  down_bps: public
+  up_bps: public
+  error: admin              # слова ноды о том, где тест оборвался
 
 openapi.NodeShare:
   id: public
@@ -853,7 +1114,7 @@ openapi.InboundView:
   network: public
   enabled: public
   status: public
-  error: public
+  error: admin              # слова ноды, как у openapi.ListenerStatus; что не так, говорит status
   port: public              # inbounds:write меняет порт (§4.3)
   server_names: public      # inbounds:write меняет SNI
   dest: public
@@ -888,6 +1149,811 @@ openapi.InboundView:
   config: secret            # шаблон листенера несёт ключи протокола
   fields: secret            # поля протокола по схеме: приватный ключ REALITY, пароли
 
+openapi.SectionView:
+  id: public
+  name: public
+  prefix: public
+
+# Справочники, собранные в панель: пресеты и схема полей протоколов, данных сервера в них нет.
+openapi.Info:
+  id: public
+  title: public
+  summary: public
+  type: public
+  network: public
+  default_port: public
+  default_name: public
+  sub_name: public
+  default: public
+  apps: public
+  smproxy: public
+  shared: public
+  domain_cert: public
+  nested_tls: public
+  sni443_possible: public
+
+openapi.ProtocolSchema:
+  type: public
+  title: public
+  network: public
+  default_port: public
+  secured: public
+  node_cert: public
+  shared: public
+  fields: public            # openapi.SchemaField
+
+openapi.SchemaField:
+  key: public
+  kind: public
+  required: public
+  default: public
+  placeholder: public
+  options: public
+  min: public
+  max: public
+  when: public              # openapi.FieldWhen
+  fields: public            # openapi.SchemaField
+
+openapi.FieldWhen:
+  field: public
+  equals: public
+  not_empty: public
+
+openapi.NodeProfileView:
+  id: public
+  name: public
+  description: admin        # заметка админа к профилю
+  items: public             # openapi.ProfileItem
+  created_at: public
+  updated_at: public
+
+openapi.ProfileItem:
+  preset: public
+  type: public
+  display_name: public
+  tags: public
+  port: admin
+  dest: admin
+  fields: secret            # как InboundView.fields: ключи протокола
+  config: secret
+
+# Каскад: служебный вход ноды и её выходы. Сайт маскировки бывает своим доменом сервера.
+openapi.CascadeView:
+  relay: public             # openapi.CascadeRelay
+  exits: public             # openapi.CascadeExit
+
+openapi.CascadeRelay:
+  sources: public           # openapi.CascadeHop
+  outbound: public
+  exit_node_id: public
+  rules: public
+  rules_outdated: public
+  listener: public
+  target: public
+  auto_port: public
+  auto_sni: public
+  port: admin
+  dest: admin
+  server_name: admin
+  error: admin
+
+openapi.CascadeHop:
+  node_id: public
+  name: public
+
+openapi.CascadeExit:
+  node_id: public
+  name: public
+  inbounds: public
+  relay: public
+  probe: public             # openapi.ProbeView
+  transport_ip_version: public
+  ipv6_ready: public
+  auto_ipv6: public
+
+openapi.ProbeView:
+  ok: public
+  colo: public
+  latency_ms: public
+  checked_at: public
+  ip: admin                 # адрес выхода
+  error: admin
+
+# Автоматические смены порта и сайта маскировки: что сменилось и почему, без самих значений.
+openapi.NodeAutoEventsOutputBody:
+  items: public             # openapi.NodeAutoEvent
+
+openapi.NodeAutoEvent:
+  id: public
+  inbound_id: public
+  inbound: public
+  kind: public
+  network: public
+  old: admin
+  new: admin
+  reason: public
+  at: public
+  why: public               # openapi.AutoWhy
+
+openapi.AutoWhy:
+  activity: public          # openapi.AutoWhyActivity
+  reports: public           # openapi.AutoWhyReports
+
+openapi.AutoWhyActivity:
+  blocked: public
+  reached: public
+  networks: public
+
+openapi.AutoWhyReports:
+  ok: public
+  blocked: public
+  networks: public
+  handshake: public
+  top: pii                  # openapi.AutoWhyNetwork: сети подписчиков, как openapi.NetworkReports
+
+openapi.AutoWhyNetwork:
+  operator: pii
+  name: pii
+  country: pii
+  region: pii
+  blocked: public
+
+# ---------------------------------------------------------------- проверки нод (nodes.check:run)
+# «Итог без адресов» (§4.3): что проверено, как прошло и чем чинится; адреса, порты и слова ошибок закрыты.
+
+openapi.CheckView:
+  at: public
+  items: public             # openapi.CheckItem
+  report: admin             # отчёт для чата прячет адреса ноды и панели, но не порты и имена остальных серверов
+
+openapi.CheckItem:
+  id: public
+  status: public
+  code: public
+  fix: public
+  params: admin
+  detail: admin
+
+# Порты идут одним порядком в names и probes[].ports: какой из них открылся, видно и без номера.
+openapi.RussiaView:
+  at: public
+  cached: public
+  verdict: public
+  names: public             # openapi.RussiaPort
+  probes: public            # openapi.ReachProbe
+  host: admin
+  ports: admin
+
+openapi.RussiaPort:
+  name: public
+  port: admin
+
+openapi.ReachProbe:
+  city: public
+  country: public
+  network: public
+  asn: public
+  home: public
+  control: public
+  ports: public             # openapi.ReachPort
+
+openapi.ReachPort:
+  port: admin
+  ok: public
+  sent: public
+  got: public
+  ms: public
+  pending: public
+
+openapi.GeoCheck:
+  at: public
+  cached: public
+  country: public
+  agree: public
+  answers: public           # openapi.GeoAnswer
+  ip: admin
+
+openapi.GeoAnswer:
+  service: public
+  country: public
+  error: public             # закрытый список: timeout, limited, failed
+
+openapi.ServiceRegions:
+  at: public
+  services: public          # openapi.ServiceRegion
+  ipv4: admin
+  ipv6: admin
+
+openapi.ServiceRegion:
+  service: public
+  access: public
+  v4: public                # openapi.RegionAnswer
+  v6: public
+
+openapi.RegionAnswer:
+  country: public
+  open: public
+  error: public             # закрытый список: unreachable, unknown, no_ip
+
+# ---------------------------------------------------------------- управление трафиком (traffic-control:write, ov)
+# Чтения идут под областью записи. Адреса, порты и тексты здесь открыты, потому что эта же область
+# заменяет объект целиком: вырезанное поле аддон записал бы пустым. Учётных данных среди них нет:
+# пароль внешнего прокси и тексты шаблонов со сниппетами (в них свои серверы и ключи) — secret.
+
+openapi.FiltersView:
+  egress: public            # openapi.EgressFilter
+  ingress: public           # openapi.IngressFilter
+  mail_ports: public
+  sites: public             # openapi.SiteFilterOverride
+  user_names: pii
+
+# update-filters заменяет каждый фильтр целиком.
+openapi.EgressFilter:
+  enabled: public
+  mail: public
+  ports: public
+  networks: public
+  domains: public
+  rules: public             # openapi.AudienceRule
+
+openapi.IngressFilter:
+  enabled: public
+  allow: public
+  networks: public
+
+openapi.AudienceRule:
+  kind: public
+  value: public
+  scope: public
+  users: public
+  folders: public
+  groups: public
+  tariffs: public
+
+# Правило админа для одной подписки, а не посещённый сайт; их же ставит set-site-filter.
+openapi.SiteFilterOverride:
+  user_id: public
+  domain: public
+  allow: public
+
+openapi.TorrentView:
+  enabled: public
+  ban_minutes: public
+  exempt: public            # openapi.TorrentUser
+
+openapi.TorrentUser:
+  id: public
+  name: pii
+
+# update-exit-dns заменяет настройку целиком. В своём DoH бывает личный id резолвера, поэтому
+# чтение отдано области записи, а не nodes:read.
+openapi.ExitDNSInfo:
+  resolver: public
+  servers: public
+  sniff: public
+  presets: public
+
+# Адрес подключения для клиентов: update-inbound-host заменяет его целиком. Адреса ноды здесь нет:
+# пустой address значит «адрес ноды».
+openapi.HostView:
+  id: public
+  default: public
+  address: public
+  addresses: public
+  port: public
+  sni: public
+  snis: public
+  host: public
+  name: public
+  fingerprint: public
+  alpn: public
+  ip_version: public
+  mux: public               # openapi.HostMux
+  cdn: public
+  fragment: public
+  states: public
+  trial: public
+  group_mode: public
+  groups: public
+  section_id: public
+
+openapi.HostMux:
+  enabled: public
+  protocol: public
+  padding: public
+
+# Те же адреса, что в openapi.HostView, в порядке подписок.
+openapi.SubOrderItem:
+  host_id: public
+  inbound_id: public
+  node_id: public
+  default: public
+  address: public
+  port: public
+  cdn: public
+  name: public
+  served: public
+  for_some: public
+  section_id: public
+
+openapi.RedistributeOutputBody:
+  moved: public
+
+# Внешний прокси: update-routing-outbound заменяет его целиком, кроме пароля. Пароля в ответе нет
+# ни у кого, только has_secret; пустой secret в запросе значит «оставить».
+openapi.EgressOutbound:
+  id: public
+  name: public
+  type: public
+  server: public
+  port: public
+  ip_version: public
+  config: public            # openapi.ExtSettings
+  has_secret: public
+  enabled: public
+  note: public
+  created_at: public
+  updated_at: public
+
+openapi.ExtSettings:
+  username: public          # имя для входа без пароля
+  cipher: public
+  flow: public
+  tls: public
+  sni: public
+  alpn: public
+  fingerprint: public
+  reality_public_key: public
+  reality_short_id: public
+  network: public
+  path: public
+  host: public
+  service_name: public
+  udp: public
+
+openapi.EgressGroup:
+  id: public
+  name: public
+  strategy: public
+  members: public
+  test_url: public
+  interval_sec: public
+  tolerance_ms: public
+  lb_strategy: public
+  enabled: public
+  created_at: public
+  updated_at: public
+
+openapi.RoutingProfile:
+  id: public
+  name: public
+  description: public
+  rules: public             # openapi.RoutingRule
+  nodes: public             # openapi.ProfileNode
+  created_at: public
+  updated_at: public
+
+openapi.ProfileNode:
+  node_id: public
+  enabled: public
+
+openapi.RoutingRule:
+  id: public
+  profile_id: public
+  sort: public
+  enabled: public
+  name: public
+  match: public             # openapi.RuleMatch
+  target_kind: public
+  target_id: public
+  note: public
+  created_at: public
+  updated_at: public
+
+openapi.RuleMatch:
+  domains: public
+  domain_suffixes: public
+  domain_keywords: public
+  geosites: public
+  ip_cidrs: public
+  geoips: public
+  dst_ports: public
+  network: public
+  inbound_ids: public
+  user_ids: public
+  group_ids: public
+  tariff_ids: public
+  invert: public
+
+openapi.NodeRoutingView:
+  profiles: public          # openapi.NodeProfile
+  status: public            # openapi.RoutingStatus
+  warnings: public          # openapi.RoutingWarning
+
+openapi.NodeProfile:
+  profile_id: public
+  enabled: public
+
+openapi.RoutingStatus:
+  rules: public
+  skipped: public           # openapi.RoutingSkip
+  geo: public
+  sniffing: public
+
+openapi.RoutingSkip:
+  rule: public
+  name: public              # EXT-<id> или GRP-<id>
+  reason: public
+
+openapi.RoutingWarning:
+  code: public
+  kind: public
+
+# Каталог сервисов, собранный в панель.
+openapi.RoutesCatalogOutputBody:
+  services: public          # openapi.RouteService
+  direct: public            # openapi.RouteDirectSet
+
+openapi.RouteService:
+  id: public
+  icon: public
+  name: public
+  name_en: public
+
+openapi.RouteDirectSet:
+  id: public
+  name: public
+  name_en: public
+
+openapi.RoutesPreviewOutputBody:
+  profile: admin            # профиль со всеми серверами: адреса нод, которых nodes:read не даёт
+  notes: public             # openapi.Note
+
+openapi.SubAppsView:
+  apps: public              # openapi.SubAppView
+  text: public
+  preview: public
+
+openapi.SubAppView:
+  id: public
+  name: public
+  family: public
+  generic: public
+  blocked: public
+
+# put-sub-rules заменяет весь список правил ответа, поэтому они открыты до последнего условия.
+openapi.SubRulesView:
+  rules: public             # openapi.Rule
+  builtin: public
+  formats: public
+  limits: public            # openapi.SubRuleLimits
+
+openapi.Rule:
+  name: public
+  enabled: public
+  when: public              # openapi.Group
+  do: public                # openapi.Action
+
+openapi.Group:
+  op: public
+  conds: public             # openapi.Cond
+  groups: public            # openapi.Inner
+
+openapi.Inner:
+  op: public
+  conds: public
+
+openapi.Cond:
+  header: public
+  op: public
+  value: public
+  not: public
+
+openapi.Action:
+  respond: public
+  format: public
+  headers: public           # openapi.Header
+  skip_hwid: public
+  text: public
+  html: public
+  template: public
+
+openapi.Header:
+  name: public
+  value: public
+
+openapi.SubRuleLimits:
+  rules: public
+  conds: public
+  groups: public
+  value: public
+  name: public
+  headers: public
+  html: public
+  text: public
+
+openapi.SubRuleTest:
+  app_id: public
+  app_name: public
+  rule: public
+  position: public
+  respond: public
+  status: public
+  format: public
+  headers: public           # openapi.Header
+  skip_hwid: public
+  text: public
+  template: public
+
+openapi.SubTemplatesView:
+  templates: public         # openapi.SubTemplateHead
+  max: public
+  max_size: public
+
+openapi.SubTemplateHead:
+  id: public
+  core: public
+  kind: public
+  name: public
+  default: public
+  size: public
+  updated_at: public
+  rules: public
+
+# update-sub-template меняет только присланные поля: закрытый текст запись не стирает.
+openapi.SubTemplate:
+  id: public
+  core: public
+  kind: public
+  name: public
+  default: public
+  size: public
+  updated_at: public
+  rules: public
+  body: secret              # свои серверы админа, секрет контроллера, токены DNS; панель и так отдаёт hidden
+  routing: secret           # ссылки админа на списки и DNS, в них бывают токены
+  hidden: public
+
+openapi.PreviewSubTemplateOutputBody:
+  profile: admin            # профиль со всеми серверами, как у openapi.RoutesPreviewOutputBody
+  notes: public             # openapi.Note
+
+openapi.ReadySubTemplatesOutputBody:
+  templates: public         # openapi.ReadySubTemplate
+
+openapi.ReadySubTemplate:
+  id: public
+  core: public
+  name: public
+  summary: public
+  author: public
+  license: public
+  source: public
+  builtin: public
+
+openapi.ReadySubTemplateOutputBody:
+  id: public
+  core: public
+  name: public
+  summary: public
+  author: public
+  license: public
+  source: public
+  builtin: public
+  body: admin               # свой шаблон mikan собран из настроек панели: правила, списки и DNS админа
+
+# update-sub-snippet меняет только присланные поля, как update-sub-template.
+openapi.SubSnippetView:
+  id: public
+  slug: public
+  name: public
+  core: public
+  description: public
+  placeholder: public
+  body: secret              # ключи своих outbound
+  hidden: public
+  updated_at: public
+
+# ---------------------------------------------------------------- страницы на доменах панели (pages:write, ov)
+# Всё это видит любой посетитель страницы, а область заменяет документ целиком.
+
+openapi.SitePageOutputBody:
+  doc: public
+  size: public
+  max: public
+  pages: public
+  seed: admin               # зерно встроенного конструктора: по нему узнаётся заглушка этой установки
+
+openapi.SubPageView:
+  config: public            # openapi.Page
+  defaults: public          # openapi.Page
+  brand: public
+  brand_accent: public
+  logo: public              # openapi.PageAsset
+  background: public        # openapi.PageAsset
+
+openapi.GroupPageView:
+  own: public
+  config: public            # openapi.Page
+  defaults: public          # openapi.Page
+  brand: public
+  brand_accent: public
+  logo: public              # openapi.PageAsset
+  background: public        # openapi.PageAsset
+  own_brand: public
+  own_brand_accent: public
+  own_logo: public          # openapi.PageAsset
+  own_background: public    # openapi.PageAsset
+
+openapi.PageAsset:
+  name: public
+  content_type: public
+  hash: public
+  size: public
+  updated_at: public
+
+openapi.Page:
+  look: public              # openapi.PageLook
+  brand: public             # openapi.PageBrand
+  blocks: public            # openapi.PageBlock
+  apps: public              # openapi.PageApps
+  og: public                # openapi.PageOG
+  css: public
+
+openapi.PageLook:
+  palette: public
+  mode: public
+  accent: public
+  background: public        # openapi.PageBackground
+  font: public
+  radius: public
+  cards: public
+
+openapi.PageBackground:
+  kind: public
+  from: public
+  to: public
+  angle: public
+  dim: public
+
+openapi.PageBrand:
+  logo: public
+  emoji: public
+  subtitle: public
+  i18n: public              # openapi.BrandText
+
+openapi.BrandText:
+  subtitle: public
+
+openapi.PageBlock:
+  id: public
+  type: public
+  on: public
+  title: public
+  text: public
+  links: public             # openapi.PageLink
+  i18n: public              # openapi.BlockText
+
+openapi.BlockText:
+  title: public
+  text: public
+
+openapi.PageLink:
+  label: public
+  url: public
+  emoji: public
+  i18n: public              # openapi.LabelText
+
+openapi.LabelText:
+  label: public
+
+openapi.PageOG:
+  title: public
+  description: public
+  image: public
+
+openapi.PageApps:
+  platform: public
+  ios: public               # openapi.PageAppList
+  android: public
+  windows: public
+  macos: public
+  linux: public
+  qr: public
+  downloads_off: public
+
+openapi.PageAppList:
+  order: public
+  hidden: public
+
+openapi.SubPageAppsView:
+  apps: public              # openapi.AppsConfig
+  presets: public           # openapi.AppCatalog
+  catalog: public           # openapi.AppCatalog
+  icons: public             # openapi.PageAsset
+  unreadable: public
+
+openapi.AppsConfig:
+  presets: public           # openapi.PresetEdit
+  own: public               # openapi.OwnApp
+
+openapi.PresetEdit:
+  icon: public              # openapi.AppIcon
+  platforms: public         # openapi.PlatformEdit
+
+openapi.PlatformEdit:
+  downloads: public         # openapi.AppDownload
+  doc: public
+
+openapi.OwnApp:
+  id: public
+  name: public
+  family: public
+  icon: public              # openapi.AppIcon
+  link: public
+  platforms: public         # openapi.OwnPlatform
+
+openapi.OwnPlatform:
+  note: public              # подпись под названием, а не заметка админа
+  i18n: public              # openapi.NoteText
+  downloads: public         # openapi.AppDownload
+  doc: public
+
+openapi.NoteText:
+  note: public
+
+openapi.AppIcon:
+  kind: public
+  emoji: public
+
+openapi.AppDownload:
+  kind: public
+  url: public
+  label: public
+  i18n: public              # openapi.LabelText
+
+openapi.AppCatalog:
+  ios: public               # openapi.CatalogApp
+  android: public
+  windows: public
+  macos: public
+  linux: public
+
+openapi.CatalogApp:
+  id: public
+  name: public
+  own: public
+  family: public
+  icon: public              # openapi.CatalogIcon
+  note: public
+  i18n: public              # openapi.NoteText
+  link: public              # шаблон с {url}, самой ссылки подписки здесь нет
+  crypt: public
+  downloads: public         # openapi.AppDownload
+  doc: public
+
+openapi.CatalogIcon:
+  kind: public
+  emoji: public
+  path: public
+
+openapi.SubDocsOutputBody:
+  items: public             # openapi.SubDocView
+
+openapi.SubDocView:
+  id: public
+  title: public
+  emoji: public
+  body: public
+  i18n: public              # openapi.DocText
+  platform: public
+  published: public
+  updated_at: public
+
+openapi.DocText:
+  title: public
+  body: public
+
 # ---------------------------------------------------------------- агрегаты (stats:read)
 
 openapi.OverviewOutputBody:
@@ -906,3 +1972,56 @@ openapi.TopUser:
   id: public
   name: pii
   bytes: public
+
+# ---------------------------------------------------------------- свои операции аддона (addon_api.yaml, без области)
+# Эти ответы идут аддону целиком, без проекции: полей admin и secret в них быть не может.
+
+openapi.AddonSessionOutputBody:
+  token: public             # своя учётка установки, её выдаёт рукопожатие
+  expires_in: public
+  addon_api: public
+  addon: public             # openapi.AddonSessionAddon
+  inbox: public             # openapi.AddonSessionInbox
+
+openapi.AddonSessionAddon:
+  iid: public
+  ref: public
+  version: public
+  epoch: public
+
+openapi.AddonSessionInbox:
+  max_wait_ms: public
+
+openapi.AddonGrantAskOutputBody:
+  scope: public
+  state: public
+
+# KV: ключи и значения положила сама установка.
+openapi.AddonKVListOutputBody:
+  items: public             # openapi.AddonKVItem
+  next_cursor: public
+
+openapi.AddonKVItem:
+  key: public
+  value: public
+  value_base64: public
+  version: public
+  expires_at: public
+
+openapi.AddonKVPutOutputBody:
+  version: public
+
+openapi.AddonKVIncrOutputBody:
+  key: public
+  value: public
+  version: public
+
+openapi.AddonKVBatchOutputBody:
+  results: public           # openapi.AddonKVResult
+
+openapi.AddonKVResult:
+  status: public
+  code: public
+  value: public
+  value_base64: public
+  version: public
