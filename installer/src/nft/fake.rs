@@ -130,7 +130,21 @@ fn run(tables: &mut Tables, script: &str) -> Result<()> {
             _ => panic!("the fake kernel does not know {line:?}"),
         }
     }
+    tables.values().for_each(check_names);
     Ok(())
+}
+
+/// Fails the test when a rule goes to a chain or names a set that its table does not have.
+fn check_names(table: &Table) {
+    for rule in table.chains.values().flatten() {
+        let words: Vec<&str> = rule.split_whitespace().collect();
+        for pair in words.windows(2).filter(|pair| pair[0] == "goto") {
+            assert!(table.chains.contains_key(pair[1]), "no chain for {rule:?}");
+        }
+        for set in words.iter().filter_map(|word| word.strip_prefix('@')) {
+            assert!(table.sets.contains_key(set), "no set for {rule:?}");
+        }
+    }
 }
 
 const GONE: &str = "nft: Error: Could not process rule: No such file or directory";

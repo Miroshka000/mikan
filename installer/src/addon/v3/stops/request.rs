@@ -49,25 +49,30 @@ impl Request {
         &self.iid
     }
 
-    /// The mark of the installation once this stop is done, from the one it has.
+    /// The mark of the installation once this stop is made, from the one that is there.
     pub(super) fn mark(&self, there: Option<Stop>) -> Stop {
-        match (there, self.by) {
-            // The panel asks again, before a removal for one: the mark is that of the first stop, and
-            // says this request is done as well.
-            (Some(mark), StoppedBy::Panel) => Stop { req: self.id.clone(), req_at: self.at, ..mark },
-            // A new stop, though nothing runs: a start may be on its way that takes off the mark the
-            // panel has seen, and the panel has not seen this one (§4.9).
-            (Some(mark), StoppedBy::Cli) => Stop { id: self.id.clone(), by: self.by, at: self.at, ..mark },
-            // Somebody has stopped it before: the crashes are no news.
-            (Some(mark), StoppedBy::Health) => mark,
-            (None, by) => {
-                let asked = if by == StoppedBy::Panel { (self.id.clone(), self.at) } else { Default::default() };
-                Stop { id: self.id.clone(), by, at: now(), nft: false, container: false, req: asked.0, req_at: asked.1 }
-            }
+        let stopped = there.unwrap_or_else(|| Stop {
+            id: self.id.clone(),
+            by: self.by,
+            at: now(),
+            nft: false,
+            container: false,
+            req: String::new(),
+            req_at: 0,
+        });
+        match self.by {
+            // Its request is done, and the mark stays that of the first stop: the panel asks again
+            // before a removal, for one.
+            StoppedBy::Panel => Stop { req: self.id.clone(), req_at: self.at, ..stopped },
+            // The admin's own is a new stop though nothing runs: a start may be on its way that takes
+            // off the mark the panel has seen, and nobody there has seen this one.
+            StoppedBy::Cli => Stop { id: self.id.clone(), by: self.by, at: self.at, ..stopped },
+            // The crashes of what somebody has stopped are no news.
+            StoppedBy::Health => stopped,
         }
     }
 
-    /// Whether mark says that this stop is done, and no later one has come since.
+    /// Whether mark says that this stop is made: it made the mark, or is the last request done.
     pub(super) fn made(&self, mark: &Stop) -> bool {
         mark.id == self.id || mark.req == self.id
     }
