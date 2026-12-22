@@ -1714,6 +1714,11 @@ var operations = map[string]operationRule{
 		path:      "/api/v1/addon/kv",
 		addonOnly: true,
 	},
+	"list-addon-menu": {
+		method: "GET",
+		path:   "/api/v1/addon-menu",
+		never:  "platform",
+	},
 	"list-addon-sources": {
 		method: "GET",
 		path:   "/api/v1/addon-sources",
@@ -3130,6 +3135,7 @@ var neverOperations = map[string]string{
 	"list-addon-catalog":                 "platform",
 	"list-addon-grant-requests":          "platform",
 	"list-addon-installs":                "platform",
+	"list-addon-menu":                    "platform",
 	"list-addon-sources":                 "platform",
 	"list-addons":                        "money",
 	"list-api-keys":                      "admin_credentials",

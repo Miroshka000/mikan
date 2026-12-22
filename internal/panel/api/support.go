@@ -79,9 +79,9 @@ var (
 		"get-bot-addon", "get-payment-settings",
 		"list-addon-grant-requests",
 		"get-addon-install-settings",
-		"get-addon-pages", "call-addon-page-rpc", "report-addon-page-left",
 		"list-addon-installs", "get-addon-install",
 		"list-addon-catalog", "get-addon-consent",
+		"list-addon-menu", "get-addon-pages", "call-addon-page-rpc", "report-addon-page-left",
 	}
 )
 

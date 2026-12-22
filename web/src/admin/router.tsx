@@ -4,7 +4,7 @@ import { basePath } from "../api/client";
 import { useLocale } from "../i18n";
 import { NotFoundPage, PageLoading, RouteError } from "./route-states";
 import { requireSession } from "./router-session";
-import { addonsSearch, diagSearch, loginSearch, nodesSearch, paymentsSearch, PROMO_TABS, settingsSearch, supportSearch, tariffsSearch, telegramSearch, usersSearch, type TelegramSearch } from "./search";
+import { addonAppSearch, addonsSearch, diagSearch, loginSearch, nodesSearch, paymentsSearch, PROMO_TABS, settingsSearch, supportSearch, tariffsSearch, telegramSearch, usersSearch, type TelegramSearch } from "./search";
 import { Shell } from "./shell";
 
 /**
@@ -119,11 +119,12 @@ function addonRoutes(app: AppRoute) {
     path: "/addons/filters",
     component: page(() => import("./pages/filters"), "FiltersPage"),
   });
-  // An addon's own page (protocol 2, permission ui), framed in a sandbox.
+  // An addon's own pages (the permission ui of protocol 2, contributes.ui of v3), framed in a sandbox.
   const addonApp = createRoute({
     getParentRoute: () => app,
     path: "/addons/app/$id",
     component: page(() => import("./pages/addon-app"), "AddonAppPage"),
+    validateSearch: addonAppSearch,
   });
   return { addons, telegram, torrent, filters, addonApp };
 }

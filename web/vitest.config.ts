@@ -6,5 +6,7 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     setupFiles: ["src/test/setup.ts"],
+    // A style sheet is empty to a test unless named here: the themes are read as text.
+    css: { include: /styles\/themes\.css\?raw/ },
   },
 });

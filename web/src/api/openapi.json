@@ -1914,6 +1914,33 @@
         ],
         "type": "object"
       },
+      "AddonMenuPage": {
+        "additionalProperties": false,
+        "properties": {
+          "iid": {
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название аддона из манифеста"
+          },
+          "page": {
+            "description": "id страницы",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название страницы из манифеста"
+          }
+        },
+        "required": [
+          "iid",
+          "page",
+          "name",
+          "title"
+        ],
+        "type": "object"
+      },
       "AddonMigrationView": {
         "additionalProperties": false,
         "properties": {
@@ -25758,6 +25785,43 @@
           }
         },
         "summary": "Приостановить аддон или остановить аварийно",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-menu": {
+      "get": {
+        "description": "Страницы с `nav` из манифестов работающих аддонов v3. Приостановленного и остановленного аддона здесь нет. Оператор поддержки видит только страницы, которые может открыть (`get-addon-pages`).",
+        "operationId": "list-addon-menu",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AddonMenuPage"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Страницы аддонов в меню админки",
         "tags": [
           "addons-v3"
         ],
