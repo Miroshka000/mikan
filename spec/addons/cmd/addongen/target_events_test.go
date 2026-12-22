@@ -1,6 +1,8 @@
 package main
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	addonspec "mikan/spec/addons"
@@ -58,6 +60,54 @@ func TestSubscribedEventsGoByTheirGroup(t *testing.T) {
 		edit(c)
 		if types, err := subscribedEvents(c); err == nil {
 			t.Errorf("%s: %d events", what, len(types))
+		}
+	}
+}
+
+// What the panel projects an event by: whom its envelope names, and the class of each field of
+// its data, those of the field set it includes among them.
+func TestEventForm(t *testing.T) {
+	c := eventsContract(t)
+	form, err := eventForm(c, "user.granted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"user", "account"}; !slices.Equal(form.subject, want) {
+		t.Errorf("the subject is %q, want %q", form.subject, want)
+	}
+	want := map[string]string{"days": "public", "bytes": "public", "pool": "public", "addon": "public", "state": "public",
+		"tariff": "public", "expires_at": "public", "traffic_limit": "public", "name": "pii"}
+	if !maps.Equal(form.data, want) {
+		t.Errorf("the data is %v, want %v", form.data, want)
+	}
+	if form, err := eventForm(c, "node.down"); err != nil || len(form.subject) != 0 {
+		t.Errorf("the subject of a node's event: %q, %v", form.subject, err)
+	}
+}
+
+// A field no addon may see, one that says nothing of its class, a field set that is nowhere and
+// a subject the envelope lacks stop the generator: the panel would drop them without a word.
+func TestEventFormRefusesWhatItCannotClass(t *testing.T) {
+	const name = "user.created"
+	for what, edit := range map[string]func(c *addonspec.Contract, e *addonspec.Event){
+		"a secret": func(_ *addonspec.Contract, e *addonspec.Event) {
+			e.Data.Fields.Items = map[string]addonspec.EventField{"source": {Type: "string", Class: "secret"}}
+		},
+		"no class": func(_ *addonspec.Contract, e *addonspec.Event) {
+			e.Data.Fields.Items = map[string]addonspec.EventField{"source": {Type: "string"}}
+		},
+		"an unknown field set": func(c *addonspec.Contract, _ *addonspec.Event) { delete(c.Events.Fieldsets.Items, "user_state") },
+		"a field of the set given twice": func(_ *addonspec.Contract, e *addonspec.Event) {
+			e.Data.Fields = addonspec.Ordered[addonspec.EventField]{Keys: []string{"state"}, Items: map[string]addonspec.EventField{"state": {Class: "public"}}}
+		},
+		"an unknown subject": func(_ *addonspec.Contract, e *addonspec.Event) { e.Subject = []string{"device"} },
+	} {
+		c := eventsContract(t)
+		e := c.Events.Events.Items[name]
+		edit(c, &e)
+		c.Events.Events.Items[name] = e
+		if form, err := eventForm(c, name); err == nil {
+			t.Errorf("%s: %+v", what, form)
 		}
 	}
 }

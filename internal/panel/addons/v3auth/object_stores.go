@@ -41,8 +41,9 @@ type ObjectKey struct {
 type DeliveredEvent struct {
 	// Scope is the events.*:read scope it was delivered by: it must still be granted.
 	Scope string
-	// Objects are the objects the event names: the account and the subscription of a payment,
-	// the subscription of user.*. Nothing else is the event's object.
+	// Objects are the subscribers the event's envelope names by the contract (spec.EventType,
+	// Subject): the subscription and the account of a payment and of user.*, the account of a
+	// top-up. What its data names, a tariff or a device, is no object of the event.
 	Objects []ObjectKey
 }
 

@@ -42,13 +42,19 @@ type Grantees interface {
 // lease ends, as delivery is at least once.
 type LaneSource interface {
 	// Take leases up to room items of the lane to g and returns them without waiting; none is
-	// no error.
+	// no error. ErrLookAgain is none of them in the part of the lane it looked through, with more
+	// of it to look through.
 	Take(ctx context.Context, g Grantee, room int) ([]Item, error)
 	// Extend moves the end of a lease of the lane g holds to by from now, within the lane's
 	// bounds, and returns what is left of it; a lease that is not a live one of g's is
 	// lease_unknown.
 	Extend(ctx context.Context, g Grantee, lease string, by time.Duration) (time.Duration, error)
 }
+
+// ErrLookAgain is a source's answer to Take when it has nothing for the poll so far but did not get
+// to the end of its lane: the poll looks again at once rather than wait, its credential read
+// anew, and one that is over leaves it to the next.
+var ErrLookAgain = errors.New("inbox: there is more of the lane to look through")
 
 // PollRequest is one long poll, POST /api/v1/addon/inbox/poll.
 type PollRequest struct {
@@ -329,10 +335,25 @@ func (d *Dispatcher) takeFrom(ctx context.Context, w *waiter, g Grantee, lane st
 		return nil, err
 	}
 	items, err := d.sources[lane].Take(ctx, g, room)
+	if errors.Is(err, ErrLookAgain) {
+		d.keepNews(w, lane)
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("inbox: take from the %s lane: %w", lane, err)
 	}
 	return items[:min(len(items), room)], nil
+}
+
+// keepNews leaves the lane its news after a look of w that did not get to its end: w looks again
+// rather than wait, and when it ends first, another poll does.
+func (d *Dispatcher) keepNews(w *waiter, lane string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if w.revoked || d.closed {
+		return
+	}
+	d.installs[w.iid].lane(lane).news = true
 }
 
 // lookAt readies the poll w to look at the source of lane: it spends the lane's news, unless w
