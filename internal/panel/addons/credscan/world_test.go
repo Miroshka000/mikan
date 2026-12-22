@@ -15,10 +15,11 @@ import (
 )
 
 // world is a panel with one live credential of each kind it keeps. The API key and the webhook's
-// secret are of lengths no shape knows: only their values find them.
+// secret are of lengths no shape knows: only their values find them. minted is an API key as the
+// panel makes it.
 type world struct {
-	bot, password, subPath, apiKey, webhook, subToken, imported, nodeKey string
-	rows                                                                 []db.CredscanSecretsRow
+	bot, password, subPath, apiKey, minted, webhook, subToken, imported, nodeKey string
+	rows                                                                         []db.CredscanSecretsRow
 }
 
 func newWorld(t testing.TB) world {
@@ -26,13 +27,14 @@ func newWorld(t testing.TB) world {
 	key, pin := nodeKey(t)
 	w := world{
 		bot: botToken(), password: `correct "horse" & батарея ` + secure.Token(6), subPath: "AbCdEf123456",
-		apiKey: apiKeyPrefix + secure.Token(48), webhook: webhookSecretPrefix + secure.Token(30),
+		apiKey: apiKeyPrefix + secure.Token(48), minted: apiKeyPrefix + secure.Token(apiKeyLen), webhook: webhookSecretPrefix + secure.Token(30),
 		subToken: secure.Token(24), imported: "Short_Uuid-" + secure.Token(9), nodeKey: key,
 	}
 	w.rows = []db.CredscanSecretsRow{
 		setting(keyBotToken, w.bot), setting(keyBackupPassword, w.password), setting(settings.KeySubPath, w.subPath),
 		setting(settings.KeyLegacySubKind, string(panelimport.Marzban)), setting(settings.KeyLegacySubSecret, legacySecret),
 		{Source: fromAPIKeys, Secret: secure.SHA256Hex(w.apiKey)},
+		{Source: fromAPIKeys, Secret: secure.SHA256Hex(w.minted)},
 		{Source: fromWebhooks, Secret: w.webhook},
 		{Source: fromUsers, Secret: w.subToken},
 		{Source: fromLegacy, Secret: w.imported},

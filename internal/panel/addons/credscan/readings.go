@@ -21,47 +21,54 @@ const (
 	minHex    = minSecret * 2
 )
 
-// escapes are the characters an escape begins with.
-var escapes = charsOf("%&\\\x00")
-
 // standardAlphabet writes base64 of the alphabet for addresses in the standard one.
 var standardAlphabet = strings.NewReplacer("-", "+", "_", "/")
 
 // reading is a way to read a text: as it stands, or what is written in another reading of it.
 type reading struct {
 	text string
-	in   *reading // the reading the text is written in; nil for the text as it stands
-	undo escape   // the escapes undone in the whole of it; nil when run was decoded
-	run  encodedRun
-	// percent: a %XX was undone on the way here, so what is found may be none where it stands.
-	percent bool
-	begins  []int // positions, once they were asked for
+	// binary: a letter right beside a credential may be none of its own (isBinary).
+	binary bool
+	in     *reading   // the reading the text is written in; nil for the text as it stands
+	undo   escape     // what was undone in the whole of it; nil when run was decoded
+	run    encodedRun // what was decoded of it
+
+	// What was undone on the way here: %XX, the breaks between lines, and base64 or hex, code being
+	// the characters of that one.
+	percent, joined bool
+	code            *chars
+
+	places []span // where in the reading in each byte of the text stands, once it was asked for
 }
 
 // encodedRun is a run of base64 or hex: skip characters at its beginning are none of the
 // encoding's, and each units of the rest write bytes bytes.
 type encodedRun struct {
 	span
+	code               *chars
 	skip, units, bytes int
 }
 
-// readings yields the ways to read text: its layers, and in each what its runs of base64 and hex
-// encode. A text of JSON is read here as it stands and by its %XX alone: its strings are read
-// one by one, each as what it says.
-func readings(text string, isJSON bool) iter.Seq[*reading] {
+// read is text as it stands.
+func read(text string) *reading { return &reading{text: text, binary: isBinary(text)} }
+
+// readings yields the ways to read text: its layers, and what is written in each of them. A text
+// of JSON is read here as it stands and by its %XX alone: its strings
+// are read one by one, each as what it says.
+func readings(text string, asJSON bool) iter.Seq[*reading] {
 	return func(yield func(*reading) bool) {
 		if len(text) < shortest {
 			return
 		}
-		for r := range layers(text, isJSON) {
+		for r := range read(text).layers(asJSON) {
 			if !yield(r) {
 				return
 			}
-			if isJSON {
+			if asJSON {
 				continue
 			}
-			for d := range r.decoded() {
-				if !yield(d) {
+			for within := range r.written() {
+				if !yield(within) {
 					return
 				}
 			}
@@ -69,16 +76,16 @@ func readings(text string, isJSON bool) iter.Seq[*reading] {
 	}
 }
 
-// layers yields text as it stands, then with its escapes undone layer by layer: the %XX of an
-// address inside another alone, and every kind at once, whichever was written over which.
-func layers(text string, isJSON bool) iter.Seq[*reading] {
+// layers yields r as it stands, then with its escapes undone layer by layer: the %XX of an
+// address inside another alone and, unless percentOnly, every kind at once, whichever was written
+// over which.
+func (r *reading) layers(percentOnly bool) iter.Seq[*reading] {
 	return func(yield func(*reading) bool) {
-		percent := &reading{text: text}
-		if !yield(percent) {
+		if !yield(r) {
 			return
 		}
-		every := percent
-		if isJSON {
+		percent, every := r, r
+		if percentOnly {
 			every = nil
 		}
 		for range maxLayers {
@@ -93,18 +100,29 @@ func layers(text string, isJSON bool) iter.Seq[*reading] {
 	}
 }
 
-// next is the first escape of text from from on: where it begins, how long it is and the
-// character it stands for. With none left it is the end of text, of no length.
-func (by escape) next(text string, from int) (at, size int, char string) {
-	for at = from; at < len(text); at++ {
-		if !escapes[text[at]] {
-			continue
+// written yields what the runs of base64 and hex in r encode, a text of them by its layers; and
+// the same of r with its lines joined, that text first, as base64 and a long key are broken into
+// lines. Nothing tells there where a line begins: a letter beside a credential may be the next
+// line's.
+func (r *reading) written() iter.Seq[*reading] {
+	return func(yield func(*reading) bool) {
+		joined := r.undone(lineBreak)
+		if joined != nil {
+			joined.joined, joined.binary = true, true
+			if !yield(joined) {
+				return
+			}
 		}
-		if char, size = by(text[at:]); size > 0 {
-			return at, size, char
+		for _, lines := range []*reading{r, joined} {
+			for encoded := range lines.runs() {
+				for layer := range encoded.layers(encoded.binary) {
+					if !yield(layer) {
+						return
+					}
+				}
+			}
 		}
 	}
-	return at, 0, ""
 }
 
 // undone is r with its escapes undone once; nil when it has none, or r is nil.
@@ -128,14 +146,20 @@ func (r *reading) undone(by escape) *reading {
 		return nil
 	}
 	b.WriteString(r.text[from:])
-	return &reading{text: b.String(), in: r, undo: by, percent: percent}
+	u := read(b.String())
+	u.in, u.undo, u.percent, u.joined, u.code = r, by, percent, r.joined, r.code
+	return u
 }
 
-// decoded yields what the runs of base64, in either alphabet, and of hex in r encode. A run may
+// runs yields what the runs of base64, in either alphabet, and of hex in r encode. A run may
 // begin with letters of a word right before the encoding's, so it is read from each of its first
-// characters that a byte can begin at.
-func (r *reading) decoded() iter.Seq[*reading] {
+// characters that a byte can begin at. Most runs are words and encode nothing: what they decode
+// to has no text in it, and is passed over. A nil reading has none.
+func (r *reading) runs() iter.Seq[*reading] {
 	return func(yield func(*reading) bool) {
+		if r == nil {
+			return
+		}
 		for run := range base64Any.runs(r.text, minBase64) {
 			chars := standardAlphabet.Replace(r.text[run.from:run.to])
 			for skip := range 4 {
@@ -143,8 +167,8 @@ func (r *reading) decoded() iter.Seq[*reading] {
 				if (end-skip)%4 == 1 {
 					end-- // six bits are no byte
 				}
-				text, err := base64.RawStdEncoding.DecodeString(chars[skip:end])
-				if err == nil && !yield(&reading{text: string(text), in: r, run: encodedRun{run, skip, 4, 3}}) {
+				b, err := base64.RawStdEncoding.DecodeString(chars[skip:end])
+				if err == nil && hasText(b) && !yield(r.decoded(encodedRun{run, base64Any, skip, 4, 3}, b)) {
 					return
 				}
 			}
@@ -152,8 +176,8 @@ func (r *reading) decoded() iter.Seq[*reading] {
 		for run := range hexDigits.runs(r.text, minHex) {
 			for skip := range 2 {
 				from := run.from + skip
-				text, err := hex.DecodeString(r.text[from : from+(run.to-from)/2*2])
-				if err == nil && !yield(&reading{text: string(text), in: r, run: encodedRun{run, skip, 2, 1}}) {
+				b, err := hex.DecodeString(r.text[from : from+(run.to-from)/2*2])
+				if err == nil && hasText(b) && !yield(r.decoded(encodedRun{run, hexDigits, skip, 2, 1}, b)) {
 					return
 				}
 			}
@@ -161,27 +185,37 @@ func (r *reading) decoded() iter.Seq[*reading] {
 	}
 }
 
-// isDecoded: the text is what base64 or hex encodes. Only the panel's own secrets are looked for
-// in it: a number, a colon and a password in base64 are somebody's sign-in, not a bot's token.
-func (r *reading) isDecoded() bool { return r.in != nil && r.undo == nil }
+// decoded is what run of r encodes, the bytes b.
+func (r *reading) decoded(run encodedRun, b []byte) *reading {
+	d := read(string(b))
+	d.in, d.run, d.percent, d.code = r, run, r.percent, run.code
+	return d
+}
 
-// source is where in the text read the part s of r stands: whole escapes, and of base64 and hex
-// the whole run, half of which is of no use. Beside a run in the bytes of a format may stand a
-// byte of the format's, so there it is the characters that encode the part, no more.
+// source is where in the text read the part s of r stands: whole escapes, and all characters of
+// base64 or hex that encode a part of it. No part is where the next character begins.
 func (r *reading) source(s span) span {
 	switch {
 	case r.in == nil:
 		return s
-	case !r.isDecoded():
-		at := r.positions()
-		s = span{at[s.from], at[s.to]}
-	case isBinary(r.in.text):
+	case r.undo == nil:
 		s = r.run.encoding(s)
 	default:
-		s = r.run.span
-		s.to += len(r.in.text[s.to:]) - len(strings.TrimLeft(r.in.text[s.to:], "="))
+		s = placed(r.sources(), s, len(r.in.text))
 	}
 	return r.in.source(s)
+}
+
+// placed is where the part s of a text stands whose bytes stand at places in another, length
+// long.
+func placed(places []span, s span, length int) span {
+	switch {
+	case s.from < s.to:
+		return span{places[s.from].from, places[s.to-1].to}
+	case s.from < len(places):
+		return span{places[s.from].from, places[s.from].from}
+	}
+	return span{length, length}
 }
 
 // encoding is where in the text the run is in the characters stand that encode the part s of
@@ -191,24 +225,22 @@ func (run encodedRun) encoding(s span) span {
 	return span{from + s.from/run.bytes*run.units, min(from+(s.to+run.bytes-1)/run.bytes*run.units, run.to)}
 }
 
-// positions are where in the reading r is written in each byte of its text begins and, one more,
-// where the last one ends.
-func (r *reading) positions() []int {
-	if r.begins != nil {
-		return r.begins
+// sources are where in the reading r is written in each byte of its text stands.
+func (r *reading) sources() []span {
+	if r.places != nil {
+		return r.places
 	}
 	written := r.in.text
-	r.begins = make([]int, 0, len(r.text)+1)
+	r.places = make([]span, 0, len(r.text))
 	for from := 0; from < len(written); {
 		at, size, char := r.undo.next(written, from)
 		for ; from < at; from++ {
-			r.begins = append(r.begins, from)
+			r.places = append(r.places, span{from, from + 1})
 		}
 		for range len(char) {
-			r.begins = append(r.begins, at)
+			r.places = append(r.places, span{at, at + size})
 		}
 		from = at + size
 	}
-	r.begins = append(r.begins, len(written))
-	return r.begins
+	return r.places
 }

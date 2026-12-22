@@ -12,8 +12,25 @@ import (
 // itself.
 type escape func(text string) (char string, size int)
 
-// anyEscape is each of the escapes below. A NUL stands for nothing: UTF-16 has one beside each
-// character of ASCII.
+// escapes are the characters an escape begins with.
+var escapes = charsOf("%&\\\x00\r\n")
+
+// next is the first escape of text from from on: where it begins, how long it is and the
+// character it stands for. With none left it is the end of text, of no length.
+func (by escape) next(text string, from int) (at, size int, char string) {
+	for at = from; at < len(text); at++ {
+		if !escapes[text[at]] {
+			continue
+		}
+		if char, size = by(text[at:]); size > 0 {
+			return at, size, char
+		}
+	}
+	return at, 0, ""
+}
+
+// anyEscape is each of the escapes of a character. A NUL stands for nothing: UTF-16 has one
+// beside each character of ASCII.
 func anyEscape(text string) (char string, size int) {
 	switch text[0] {
 	case '%':
@@ -23,6 +40,14 @@ func anyEscape(text string) (char string, size int) {
 	case '&':
 		return htmlEscape(text)
 	case 0:
+		return "", 1
+	}
+	return "", 0
+}
+
+// lineBreak is the end of a line, which stands for nothing in what is only broken into lines.
+func lineBreak(text string) (char string, size int) {
+	if text[0] == '\n' || text[0] == '\r' {
 		return "", 1
 	}
 	return "", 0

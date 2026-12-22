@@ -64,7 +64,7 @@ const (
 // JSON. A struct is refused as KindTooLarge: give Scan what of it an addon gets, its JSON or a
 // map.
 func Scan(v any, s PanelSecrets) *Finding {
-	seen := newLookups()
-	w := walk{check: func(r *reading) Kind { return firstKind(s.hits(r, seen)) }}
+	seen := newLookups(false)
+	w := walk{check: func(r *reading) []hit { return s.hits(r, seen) }}
 	return w.value(v)
 }

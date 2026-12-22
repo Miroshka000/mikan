@@ -15,9 +15,9 @@ import (
 const maxPath = 256
 
 // walk goes over a value depth first, the keys of an object in their order, and stops at the
-// first string a reading of which check says holds a credential, or at a limit.
+// first string check finds a credential in, or at a limit.
 type walk struct {
-	check func(r *reading) Kind // "" for nothing
+	check func(r *reading) []hit // what a reading of a string holds, in the order to report it
 	nodes int
 	path  []step // built as the walk goes and written out only for a finding
 }
@@ -144,8 +144,8 @@ func (w *walk) text(str string) *Finding {
 func (w *walk) kindIn(str string) Kind {
 	asJSON := isJSON(str)
 	for r := range readings(str, asJSON) {
-		if kind := w.check(r); kind != "" {
-			return kind
+		if hits := w.check(r); len(hits) > 0 {
+			return hits[0].kind
 		}
 	}
 	if !asJSON {

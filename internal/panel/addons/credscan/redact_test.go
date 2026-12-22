@@ -171,7 +171,9 @@ func TestRedactKeepsFieldsApart(t *testing.T) {
 }
 
 // inJSONUnescaped is s as a string of JSON with < and > as they are.
-func inJSONUnescaped(s string) string { return `"` + jsonEscaper.Replace(s) + `"` }
+func inJSONUnescaped(s string) string {
+	return strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(inJSON(s))
+}
 
 // Of an address under the subscriptions' path nothing is left, up to what cannot be a part of it.
 func TestRedactCutsTheWholeAddress(t *testing.T) {
@@ -276,12 +278,14 @@ func TestRedactReadsThroughEncodings(t *testing.T) {
 		{"a password in HTML", "<i>" + strings.NewReplacer("&", "&amp;", `"`, "&quot;").Replace(w.password) + "</i>", "<i>" + Marker + "</i>"},
 		{"%XX in JSON in %XX", url.QueryEscape(`{"u":` + inJSON(url.QueryEscape(address)) + `}`), Marker},
 		{"%XX of the escapes of JSON", url.QueryEscape(`{"k":"\u006d` + key[1:] + `"}`), Marker},
-		{"UTF-16", utf16LE("ключ " + key), utf16LE("ключ ") + fit("", "", 2*len(key))},
+		{"UTF-16", utf16LE("ключ " + key), utf16LE("ключ ") + fit("", "", 2*len(key)-1) + "\x00"},
 		{"base64", "Authorization: Basic " + basic, "Authorization: Basic " + Marker},
 		{"base64 in JSON", `{"h":"Basic ` + basic + `"}`, `{"h":"Basic ` + Marker + `"}`},
 		{"base64 of a start link", "https://t.me/shop_bot?start=" + start, "https://t.me/shop_bot?start=" + Marker},
 		{"base64 of an address", "sub://" + base64.StdEncoding.EncodeToString([]byte(address)), "sub:" + Marker},
 		{"base64 of a pickle", base64.StdEncoding.EncodeToString([]byte("\x80\x02X\x18\x00\x00\x00" + w.subToken + "q\x00.")), Marker},
+		{"escapes in base64", base64.StdEncoding.EncodeToString([]byte(`{"k":"\n`+key+`"}`)) + " " + base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(address))), Marker + " " + Marker},
+		{"a key of the panel's in lines", "Ключ:\n" + w.minted[:20] + "\n" + w.minted[20:] + "\nend", "Ключ:\n" + Marker + "\nend"},
 		{"hex", `'\x` + hex.EncodeToString([]byte("key="+key)) + `'`, `'\x` + Marker + `'`},
 	} {
 		if clean, _ := redacted(t, v.value, w.loaded(t, []byte(v.value))); clean != v.want {
@@ -292,6 +296,31 @@ func TestRedactReadsThroughEncodings(t *testing.T) {
 	other := "Basic " + base64.StdEncoding.EncodeToString([]byte(botToken()))
 	if clean, removed := redacted(t, other, w.loaded(t, []byte(other))); removed != nil {
 		t.Errorf("a shape in base64: left %q", clean)
+	}
+}
+
+// Base64 broken into lines, as MIME and Python's codecs.encode(…, "base64") break it, is read
+// across them: the lines a credential is in go, the others stay.
+func TestRedactReadsBase64AcrossLines(t *testing.T) {
+	w := newWorld(t)
+	filler := "the shop is open, 12 of its 40 plans are sold out by noon" // the bytes of one line
+	for name, content := range map[string]string{
+		"a text":   filler + filler[:40] + " " + w.minted + " " + filler,
+		"a pickle": "\x80\x02" + filler[:55] + filler[:35] + "X\x2b\x00\x00\x00" + w.minted + "q\x01" + filler,
+	} {
+		var lines []string
+		for line := range slices.Chunk([]byte(base64.StdEncoding.EncodeToString([]byte(content))), 76) {
+			lines = append(lines, string(line))
+		}
+		value, want := strings.Join(lines, "\n")+"\n", lines[0]+"\n"+Marker+"\n"+lines[3]+"\n"
+		for _, v := range []struct{ value, want string }{
+			{value, want}, {"state\n" + value + "end", "state\n" + want + "end"}, {inJSON("a\n" + value), inJSONUnescaped("a\n" + want)},
+			{strings.ReplaceAll(value, "\n", "\r\n"), strings.ReplaceAll(want, "\n", "\r\n")},
+		} {
+			if clean, _ := redacted(t, v.value, w.loaded(t, []byte(v.value))); clean != v.want {
+				t.Errorf("%s: left %q\nwant %q", name, clean, v.want)
+			}
+		}
 	}
 }
 
@@ -309,6 +338,21 @@ func TestRedactFindsTokensJoinedToWords(t *testing.T) {
 	} {
 		if clean, _ := redacted(t, value, w.loaded(t, []byte(value))); clean != want {
 			t.Errorf("%q: left %q, want %q", value, clean, want)
+		}
+	}
+}
+
+// A list of tokens joined by characters base64 has as well is no image, however long it is.
+func TestRedactFindsTokensInALongRun(t *testing.T) {
+	w := newWorld(t)
+	list := slices.Repeat([]string{secure.Token(subTokenLen)}, 2*maxBlob/subTokenLen)
+	for _, joint := range []string{"/", "+", "=", "-", "_", "%3D"} {
+		value, want := strings.Join(append(list, w.subToken), joint), strings.Join(append(list, Marker), joint)
+		if joint == "%3D" {
+			want = Marker // found once decoded, so with the stretch around it
+		}
+		if clean, _ := redacted(t, value, w.loaded(t, []byte(value))); clean != want {
+			t.Errorf("joined by %q: left …%q", joint, clean[max(0, len(clean)-80):])
 		}
 	}
 }

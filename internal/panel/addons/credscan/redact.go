@@ -103,7 +103,7 @@ func (r *redaction) clean(text string) (clean string, ok bool) {
 		if len(text) > MaxString {
 			return "", false
 		}
-		r.seen, r.again = newLookups(), pass > 0
+		r.seen, r.again = newLookups(true), pass > 0
 		edits := r.edits(text, r.json)
 		if r.tooLarge {
 			return "", false
@@ -163,14 +163,14 @@ func (r *redaction) edits(text string, asJSON bool) []edit {
 	if asJSON {
 		edits = r.inStrings(text)
 	}
-	found := cuts{text: text}
+	found := cuts{text: text, binary: isBinary(text)}
 	for _, e := range edits {
 		if e.from < e.to {
 			found.within.add(e.span)
 		}
 	}
 	for rd := range readings(text, asJSON) {
-		for h := range r.secrets.hits(rd, r.seen) {
+		for _, h := range r.secrets.hits(rd, r.seen) {
 			r.take(&found, rd, h)
 		}
 	}
@@ -220,6 +220,7 @@ var jsonEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 // cuts are what of a text is to be cut out.
 type cuts struct {
 	text   string
+	binary bool
 	within spans // found in the strings of the JSON it is
 	parts  spans // found in the text itself
 	found  spans // the credentials alone in parts, without what goes with them
@@ -263,8 +264,14 @@ func (r *redaction) take(c *cuts, rd *reading, h hit) {
 		r.count(h.kind, hash)
 		c.found.add(at)
 	}
-	if rd.percent && !isBinary(c.text) && !c.parts.cover(at) {
-		at = stretch(c.text, at)
+	if !c.binary && !c.parts.cover(at) {
+		switch {
+		case rd.percent:
+			at = stretch(c.text, at, addressStretch)
+		case rd.code != nil:
+			at = stretch(c.text, at, rd.code)
+			at.to += padding.lead(c.text[at.to:], len(c.text))
+		}
 	}
 	c.parts.add(besideMarkers(c.text, at))
 }
@@ -276,15 +283,16 @@ func besideMarkers(text string, part span) span {
 	return part
 }
 
-// stretchChars are those a stretch of %XX goes on with: of the visible ones of ASCII all but
-// quotes, angle brackets and the backslash.
-var stretchChars = charsOf("!#-&(-;=?-[]-_a-~")
+// addressStretch are the characters a stretch of %XX goes on with: of the visible ones of ASCII
+// all but quotes, angle brackets and the backslash.
+var addressStretch = charsOf("!#-&(-;=?-[]-_a-~")
 
-// stretch is part drawn out to the spaces and quotes around it: half an encoded address is of no
-// use to an addon. A backslash before it is an escape's, whose letters are no part of it.
-func stretch(text string, part span) span {
+// stretch is part drawn out over the characters of the set around it: half an encoded address or
+// half of base64 is of no use to an addon. A backslash before them is an escape's, whose letter is
+// none of them.
+func stretch(text string, part span, set *chars) span {
 	from := part.from
-	for from > 0 && stretchChars[text[from-1]] {
+	for from > 0 && set[text[from-1]] {
 		from--
 	}
 	if from > 0 && text[from-1] == '\\' {
@@ -292,5 +300,5 @@ func stretch(text string, part span) span {
 			from = min(from-1+size, part.from)
 		}
 	}
-	return span{from, part.to + stretchChars.lead(text[part.to:], len(text))}
+	return span{from, part.to + set.lead(text[part.to:], len(text))}
 }

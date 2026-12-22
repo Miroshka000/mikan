@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -120,8 +119,8 @@ type candidates struct {
 func candidatesOf(values []any) candidates {
 	c := candidates{words: map[string]struct{}{}, hashes: map[string]struct{}{}, pins: map[string]struct{}{}}
 	for _, v := range values {
-		seen := newLookups()
-		w := walk{check: func(r *reading) Kind { return firstKind(seen.hits(r.text, isBinary(r.text), c.keep)) }}
+		seen := newLookups(true)
+		w := walk{check: func(r *reading) []hit { return seen.hits(r, c.keep) }}
 		// Where the walk stops at a limit, Scan stops and reports it: nothing past it is needed.
 		_ = w.value(v)
 	}
@@ -227,58 +226,23 @@ func atLeast(v string, n int) string {
 	return v
 }
 
-// hits yields the credentials r holds: by their shape first, then by the secrets of the
-// settings, then by those of the tables, whose words count against MaxLookups.
-func (s PanelSecrets) hits(r *reading, seen lookups) iter.Seq[hit] {
-	return func(yield func(hit) bool) {
-		binary := isBinary(r.text)
-		if !s.liveOnly && !r.isDecoded() {
-			for h := range shapesIn(r.text, binary) {
-				if !yield(h) {
-					return
-				}
-			}
-		}
-		for h := range s.settingSecrets(r.text, binary) {
-			if !yield(h) {
-				return
-			}
-		}
-		for h := range seen.hits(r.text, binary, s.storedSecretOf) {
-			if !yield(h) {
-				return
-			}
-		}
+// hits are the credentials r holds: by their shape first, then by the secrets of the settings,
+// then by those of the tables, whose words count against MaxLookups. In base64 and hex, and
+// across the lines of a text, only the panel's own are looked for: a number, a colon and a
+// password in base64 are somebody's sign-in, and at the ends of two lines are nothing.
+func (s PanelSecrets) hits(r *reading, seen lookups) []hit {
+	var hits []hit
+	if !s.liveOnly && r.code == nil && !r.joined {
+		hits = shapesIn(r.text, r.binary)
 	}
-}
-
-// settingSecrets yields the secrets of the settings text holds.
-func (s PanelSecrets) settingSecrets(text string, binary bool) iter.Seq[hit] {
-	return func(yield func(hit) bool) {
-		for _, secret := range []struct {
-			kind Kind
-			in   iter.Seq[span]
-		}{
-			{KindBotToken, secretIn(text, s.botSecret)},
-			{KindBackupPassword, secretIn(text, s.backupPassword)},
-			{KindSubscriptionLink, subLinks(text, s.subPath, binary)},
-			{KindSubscriptionToken, s.signedLinks(text)},
-		} {
-			for at := range secret.in {
-				if !yield(hit{secret.kind, at}) {
-					return
-				}
-			}
-		}
+	hits = asKind(hits, KindBotToken, occurrences(r.text, s.botSecret))
+	hits = asKind(hits, KindBackupPassword, occurrences(r.text, s.backupPassword))
+	if !r.joined {
+		// These end where their characters do: joined to the next line, they would go on in it.
+		hits = asKind(hits, KindSubscriptionLink, subLinks(r.text, s.subPath, r.binary))
+		hits = asKind(hits, KindSubscriptionToken, s.signedLinks(r.text))
 	}
-}
-
-// secretIn yields where text holds secret, nowhere when the panel has none.
-func secretIn(text, secret string) iter.Seq[span] {
-	if secret == "" {
-		return func(func(span) bool) {}
-	}
-	return occurrences(text, secret)
+	return append(hits, seen.hits(r, s.storedSecretOf)...)
 }
 
 // storedSecretOf is the secret of the tables a word or a node key's pin is, "" for none. One

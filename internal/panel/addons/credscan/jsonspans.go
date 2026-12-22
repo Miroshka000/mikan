@@ -67,7 +67,7 @@ func stringEnd(text string, from int) int {
 
 // whatSays is what a string of JSON says, written without its quotes.
 func whatSays(written string) *reading {
-	whole := &reading{text: written}
+	whole := read(written)
 	if said := whole.undone(backslashEscape); said != nil {
 		return said
 	}

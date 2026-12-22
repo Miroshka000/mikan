@@ -34,6 +34,7 @@ var (
 	// base64Any are those of base64 in either alphabet, base64Padded with its padding.
 	base64Any    = charsOf("0-9A-Za-z+/_-")
 	base64Padded = charsOf("0-9A-Za-z+/_=-")
+	padding      = charsOf("=")
 )
 
 // lead is how many characters of the set text begins with, most at the most.
@@ -56,6 +57,21 @@ func (set *chars) runs(text string, least int) iter.Seq[span] {
 			i += n
 		}
 	}
+}
+
+// hasText: somewhere in b is text as long as the shortest credential, in UTF-16 too. Of random
+// bytes not one stretch in a million is.
+func hasText(b []byte) bool {
+	for i, n := 0, 0; i < len(b); {
+		char, size := utf8.DecodeRune(b[i:])
+		if char == utf8.RuneError || char < ' ' && char != 0 {
+			n = 0
+		} else if n += size; n >= shortest {
+			return true
+		}
+		i += size
+	}
+	return false
 }
 
 // isBinary: text is no text but the bytes of some format, a pickle or a row of a database: no

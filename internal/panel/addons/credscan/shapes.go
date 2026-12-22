@@ -24,13 +24,12 @@ type hit struct {
 	span
 }
 
-// firstKind is the kind of the first of hits, "" when there are none.
-func firstKind(hits iter.Seq[hit]) (kind Kind) {
-	hits(func(h hit) bool {
-		kind = h.kind
-		return false
-	})
-	return kind
+// asKind adds each part of found to hits as a credential of kind.
+func asKind(hits []hit, kind Kind, found iter.Seq[span]) []hit {
+	for at := range found {
+		hits = append(hits, hit{kind, at})
+	}
+	return hits
 }
 
 // shape is a credential a value may not hold whoever it belongs to (§10.5): a prefix and as many
@@ -113,28 +112,19 @@ func botTokens(text string, binary bool) iter.Seq[span] {
 	}
 }
 
-// shapesIn yields the credentials text holds by their shape, each kind's one after another.
-func shapesIn(text string, binary bool) iter.Seq[hit] {
-	return func(yield func(hit) bool) {
-		for _, sh := range shapes {
-			for at := range sh.in(text, binary) {
-				if !yield(hit{sh.kind, at}) {
-					return
-				}
-			}
-		}
-		for at := range botTokens(text, binary) {
-			if !yield(hit{KindBotToken, at}) {
-				return
-			}
-		}
+// shapesIn are the credentials text holds by their shape, one shape's after another's.
+func shapesIn(text string, binary bool) []hit {
+	var hits []hit
+	for _, sh := range shapes {
+		hits = asKind(hits, sh.kind, sh.in(text, binary))
 	}
+	return asKind(hits, KindBotToken, botTokens(text, binary))
 }
 
-// occurrences yields where text holds part, one after another.
+// occurrences yields where text holds part, one after another; an empty part is nowhere.
 func occurrences(text, part string) iter.Seq[span] {
 	return func(yield func(span) bool) {
-		for from := 0; ; {
+		for from := 0; part != ""; {
 			i := strings.Index(text[from:], part)
 			if i < 0 {
 				return
