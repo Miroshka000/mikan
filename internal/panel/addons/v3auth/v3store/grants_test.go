@@ -526,6 +526,9 @@ func TestRemove(t *testing.T) {
 		`INSERT INTO addon_runtime (iid) VALUES ($1)`,
 		`INSERT INTO addon_secrets (iid, name, key_id, nonce, ciphertext, set_at) VALUES ($1, 'api_key', repeat('0', 16),
 			decode(repeat('00', 12), 'hex'), decode(repeat('00', 17), 'hex'), 1)`,
+		`INSERT INTO addon_event_cursors (iid, floor_id, acked_id, delivered_id, updated_at) VALUES ($1, 0, 0, 0, 1)`,
+		`WITH e AS (INSERT INTO addon_events (type, data, created_at) VALUES ('node.up', '{}', 1) RETURNING id)
+			INSERT INTO addon_event_deliveries (iid, event_id, scope, at) SELECT $1, id, 'events.nodes:read', 1 FROM e`,
 		`INSERT INTO addon_account_refs (iid, ref, tg_id) VALUES ($1, 'acc_x', 42)`,
 		`INSERT INTO addon_kv (addon_id, key, value, version, updated_at) VALUES ($1, 'k', 'v', 1, 1)`,
 		`UPDATE addon_installs SET handle_key = decode(repeat('ab', 32), 'hex') WHERE iid = $1`,
@@ -542,7 +545,7 @@ func TestRemove(t *testing.T) {
 	}
 	for table, want := range map[string]int{"addon_grants_v3": 0, "addon_tokens": 0, "addon_interactions": 0, "addon_idempotency": 0,
 		"addon_budget_use": 0, "addon_contacts": 0, "addon_object_access": 0, "addon_runtime": 0, "addon_secrets": 0,
-		"addon_account_refs": 1} {
+		"addon_event_cursors": 0, "addon_event_deliveries": 0, "addon_account_refs": 1} {
 		if n := countRows(t, w.st, `SELECT count(*) FROM `+table+` WHERE iid = $1`, worldIID); n != want {
 			t.Errorf("%s: %d rows, want %d", table, n, want)
 		}

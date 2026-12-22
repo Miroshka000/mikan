@@ -25,7 +25,6 @@ import (
 	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
-	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 )
@@ -418,20 +417,12 @@ func (s *Server) Run(ctx context.Context) {
 	check()
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
-	prune := time.NewTicker(10 * time.Minute)
-	defer prune.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 			check()
-		case <-prune.C:
-			s.pruneKV(ctx)
-			s.pruneUpdates(ctx)
-			if _, err := feed.Prune(ctx, s.d.Store.Q, s.d.Now()); err != nil && ctx.Err() == nil {
-				s.d.Log.Warn("addons api: prune events", "err", err)
-			}
 		}
 	}
 }

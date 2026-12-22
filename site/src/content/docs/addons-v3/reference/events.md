@@ -59,7 +59,7 @@ description: "Типы событий аддонов v3 по группам: о�
 | Поле | Тип и класс |
 |---|---|
 | `state` | `enum`, `public`; значения: `active`, `expiring`, `limited`, `expired`, `off` |
-| `tariff` | `int64`, `public` |
+| `tariff` | `int64`, `public`, может не быть |
 | `expires_at` | `time`, `public`, может не быть |
 | `traffic_limit` | `bytes`, `public`, может не быть |
 | `name` | `string`, `pii` |

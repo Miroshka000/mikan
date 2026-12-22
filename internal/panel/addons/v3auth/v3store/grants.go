@@ -73,6 +73,11 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 	if err := s.putSlot(ctx, q, a, slots.current, rev, now); err != nil {
 		return v3auth.Approved{}, err
 	}
+	if a.Slot == v3auth.SlotCurrent {
+		if err := startEvents(ctx, q, a.IID, slots.current, a.Grant, now); err != nil {
+			return v3auth.Approved{}, err
+		}
+	}
 	details := map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256}
 	if err := writeAudit(ctx, q, now, a.By, approvalAction("addon.approved", a.Grant.DevUntil, details), a.IID, details); err != nil {
 		return v3auth.Approved{}, err
@@ -179,6 +184,9 @@ func (s *Grants) Raise(ctx context.Context, q *db.Queries, iid string, c v3auth.
 	now, rev := s.now(), slots.nextRev()
 	err = setScopes(ctx, q, iid, current, rev, nullID(c.By), sql.NullInt64{Int64: now.Unix(), Valid: true})
 	if err != nil {
+		return 0, err
+	}
+	if err := startEvents(ctx, q, iid, slots.current, current, now); err != nil {
 		return 0, err
 	}
 	details := map[string]any{"rev": rev, "consent_sha256": current.ConsentSHA256, "denied_optional": current.DeniedOptional}

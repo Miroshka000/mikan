@@ -18,6 +18,7 @@ import (
 	"mikan/internal/pace"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
@@ -94,6 +95,8 @@ type Panel struct {
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.
 	addonUI *v3store.UIBundles
+	// addonKV is the addons' own store of every protocol: the housekeeping prunes it.
+	addonKV *addonkv.Store
 	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
 	addonsAPI http.Handler
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them

@@ -102,9 +102,9 @@ func (w *wiring) addonsV3() {
 	w.p.AddonGrants = v3store.NewGrants(v3auth.Hooks{}, w.p.AddonHost, now)
 	installs := v3store.NewInstalls(st.Q, w.p.AddonHost)
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
-	feed := v3store.ClosedFeed{}
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{
-		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now), Events: feed, Chats: feed,
+		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now),
+		Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{},
 	}, now)
 	w.deps.AddonGate = &api.AddonGate{
 		Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,

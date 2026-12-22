@@ -99,7 +99,7 @@ func (pr *Projector) Project(p Principal, scope string, schema *huma.Schema, bod
 	if !NamesSchema(schema) {
 		return nil, ErrUnclassedAnswer
 	}
-	open, err := openClasses(p, scope)
+	open, err := OpenClasses(p, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -127,8 +127,8 @@ func NamesSchema(s *huma.Schema) bool {
 	return false
 }
 
-// openClasses are the field classes p sees under scope.
-func openClasses(p Principal, scope string) ([]spec.FieldClass, error) {
+// OpenClasses are the field classes p sees under scope, in an answer and in an event alike.
+func OpenClasses(p Principal, scope string) ([]spec.FieldClass, error) {
 	sc, ok := spec.Scopes[scope]
 	if !ok {
 		return nil, fmt.Errorf("v3auth: scope %q is not in the catalogue", scope)

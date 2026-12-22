@@ -1,0 +1,60 @@
+package v3auth
+
+import (
+	"bytes"
+	"regexp"
+	"strings"
+	"testing"
+
+	addonspec "mikan/spec/addons"
+)
+
+func TestAccountHandle(t *testing.T) {
+	c, err := addonspec.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := regexp.MustCompile(c.Events.Types.Items["handle"].Pattern)
+	key, other := bytes.Repeat([]byte{1}, HandleKeyBytes), bytes.Repeat([]byte{2}, HandleKeyBytes)
+	seen := map[string]bool{}
+	for _, tg := range []int64{1, 555, 5550123, -1, 1 << 62} {
+		h := AccountHandle(key, tg)
+		if !form.MatchString(h) || !IsAccountHandle(h) {
+			t.Errorf("the handle of %d is %q, which is not %s of events.yaml", tg, h, form)
+		}
+		if h != AccountHandle(key, tg) {
+			t.Errorf("the handle of %d changes", tg)
+		}
+		if h == AccountHandle(other, tg) {
+			t.Errorf("two installations have one handle of %d", tg)
+		}
+		if seen[h] {
+			t.Errorf("two accounts have the handle %s", h)
+		}
+		seen[h] = true
+	}
+	// A golden one: a handle the panel gave must still stand for its account after an update.
+	if got, want := AccountHandle(key, 5550123), "acc_C7IORDRVP6ZROWKNTS3O"; got != want {
+		t.Errorf("the handle of 5550123 is %s, want %s", got, want)
+	}
+}
+
+func TestIsAccountHandle(t *testing.T) {
+	good := AccountPrefix + strings.Repeat("A", 18) + "27"
+	if !IsAccountHandle(good) {
+		t.Fatalf("%s is refused", good)
+	}
+	for _, bad := range []string{"", "acc_", "tg:555", "555", good[:len(good)-1], good + "A", strings.ToLower(good), "itx_" + good[4:],
+		good[:len(good)-1] + "1", good[:len(good)-1] + "/", " " + good} {
+		if IsAccountHandle(bad) {
+			t.Errorf("%q passes for a handle", bad)
+		}
+	}
+}
+
+func TestNewHandleKey(t *testing.T) {
+	a, b := NewHandleKey(), NewHandleKey()
+	if len(a) != HandleKeyBytes || bytes.Equal(a, b) {
+		t.Errorf("keys %x and %x", a, b)
+	}
+}
