@@ -39,6 +39,9 @@ var (
 	serverAddr = netip.MustParseAddr("203.0.114.77") // of the proxy's own server
 )
 
+// connectLine is a request for a tunnel that testDoc lets crm have.
+const connectLine = "CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n"
+
 // testDoc is the policy of the tests: crm has a list, idle has none.
 func testDoc() egress.Doc {
 	return egress.Doc{

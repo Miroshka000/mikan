@@ -32,7 +32,7 @@ func TestBudgetEndsTunnels(t *testing.T) {
 		if took := ended(t, silent); took != 0 {
 			t.Errorf("the silent tunnel ended %s later", took)
 		}
-		resp := w.from(addrA).ask("CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n")
+		resp := w.from(addrA).ask(connectLine)
 		until := time.Now().Truncate(24 * time.Hour).Add(24 * time.Hour)
 		if codeOf(resp) != egress.CodeBudget || resp.Header.Get("Retry-After") != seconds(time.Until(until)) {
 			t.Errorf("a new CONNECT with %s of the day left: %+v", time.Until(until), resp)

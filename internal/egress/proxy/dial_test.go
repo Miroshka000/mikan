@@ -12,8 +12,6 @@ import (
 	"mikan/internal/egress"
 )
 
-const connectLine = "CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n"
-
 // A client that hangs up while its host is dialled leaves its place to another at once: an addon
 // that gives up on a host nobody answers at still reaches the rest.
 func TestClientGoneWhileDialling(t *testing.T) {

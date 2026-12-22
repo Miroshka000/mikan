@@ -184,7 +184,7 @@ func TestFailures(t *testing.T) {
 		} {
 			c.set()
 			start := time.Now()
-			resp := w.from(addrA).ask("CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n")
+			resp := w.from(addrA).ask(connectLine)
 			if resp == nil || resp.StatusCode != egress.Statuses[c.code] || len(resp.Header[egress.RefusedHeader]) != 0 {
 				t.Errorf("%s: %+v", c.what, resp)
 			}
@@ -267,7 +267,7 @@ func TestConnectionLimit(t *testing.T) {
 		for range egress.InstallConns {
 			silent = append(silent, w.from(addrA))
 		}
-		resp := w.from(addrA).ask("CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n")
+		resp := w.from(addrA).ask(connectLine)
 		if codeOf(resp) != egress.CodeLimit || resp.Header.Get("Retry-After") != "1" {
 			t.Errorf("connection %d: %+v", egress.InstallConns+1, resp)
 		}
@@ -341,7 +341,7 @@ func TestSlowConnect(t *testing.T) {
 		start := time.Now()
 		slow := w.from(addrA)
 		var closed time.Time
-		for _, b := range []byte("CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n") {
+		for _, b := range []byte(connectLine) {
 			if _, err := slow.Write([]byte{b}); err != nil {
 				closed = time.Now()
 				break
@@ -438,7 +438,7 @@ func TestStop(t *testing.T) {
 		w.from(addrA) // says nothing
 		w.takes(time.Hour)
 		waiting := w.from(addrA)
-		go func() { _, _ = io.WriteString(waiting, "CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n") }()
+		go func() { _, _ = io.WriteString(waiting, connectLine) }()
 		synctest.Wait()
 		start := time.Now()
 		w.stop()

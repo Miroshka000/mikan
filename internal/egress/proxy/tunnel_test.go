@@ -77,7 +77,7 @@ func TestHandshakeIsJudged(t *testing.T) {
 					_, _ = io.Copy(io.Discard, conn)
 				})
 				a, start := w.from(addrA), time.Now()
-				request := []byte("CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n")
+				request := []byte(connectLine)
 				if early {
 					request = append(request, c.sent...)
 				}
@@ -120,12 +120,15 @@ func TestHostWithoutTLS(t *testing.T) {
 				_, _ = conn.Write([]byte("500 unknown command\r\n"))
 				_, _ = io.Copy(io.Discard, conn)
 			})
-			a := w.from(addrA)
-			if code := codeOf(a.ask("CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n" + string(hello))); code != egress.CodeOK {
+			a, start := w.from(addrA), time.Now()
+			if code := codeOf(a.ask(connectLine + string(hello))); code != egress.CodeOK {
 				t.Fatal(code)
 			}
 			if got, err := io.ReadAll(a); err != nil || len(got) != 0 {
 				t.Errorf("the client got %q, %v", got, err)
+			}
+			if took := time.Since(start); took != thinks {
+				t.Errorf("closed after %s, and the host answered after %s", took, thinks)
 			}
 			if _, err := a.Write([]byte("MAIL FROM:<a@acme.dev>\r\n")); err == nil {
 				t.Error("the tunnel is still there")
