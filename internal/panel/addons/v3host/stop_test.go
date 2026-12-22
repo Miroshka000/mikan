@@ -331,6 +331,35 @@ func TestStopAndStartKeepTheirOrder(t *testing.T) {
 	})
 }
 
+// The database is away as the admin stops an installation and starts it again, and once it is back the
+// grants say what want.json says already. The host takes the mark off by no file from before the stop,
+// so there is a later one all the same.
+func TestStartIsLaterThanAStopWhoseWriteFailed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newRunning(t, "172.30.0.7")
+		a.marks(v3host.Stop{ID: "m1", By: v3host.StoppedByPanel, NFT: true, Req: "r0", ReqAt: 1})
+		time.Sleep(3 * time.Second)
+		if want := a.want(); want.Installs["subs"].Lift != "m1" {
+			t.Fatalf("want.json is %+v", want)
+		}
+		a.grants.mu.Lock()
+		a.grants.err = errors.New("no connection")
+		a.grants.mu.Unlock()
+		a.stopping()
+		request := a.takes()
+		a.marks(v3host.Stop{ID: "m1", By: v3host.StoppedByPanel, NFT: true, Req: request.ID, ReqAt: request.At})
+		time.Sleep(time.Second)
+		if gen := a.want().Gen; gen >= request.At {
+			t.Fatalf("want.json is of %d with the database away, the stop of %d", gen, request.At)
+		}
+		a.says(running("subs", "1.4.0", 1))
+		time.Sleep(time.Minute)
+		if want := a.want(); want.Gen <= request.At || want.Installs["subs"].Lift != "m1" {
+			t.Errorf("want.json is %+v, the stop of %d", want, request.At)
+		}
+	})
+}
+
 // What a stop that was cut short left where it is written goes an hour later.
 func TestHalfAStopIsSweptAway(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

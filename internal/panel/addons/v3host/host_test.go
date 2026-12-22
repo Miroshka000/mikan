@@ -17,6 +17,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
@@ -523,12 +524,15 @@ func TestApplyTellsTheHost(t *testing.T) {
 	})
 }
 
-// A host that runs no addons v3 is not asked to: Apply says so, and the caller takes the approval back
-// (Р19 of the step). A retraction is told whatever the host can do.
+// A host that runs no addons v3, by the names of host_features.yaml it finds to hold, is not asked to:
+// Apply says so, and the caller takes the approval back (Р19 of the step). A retraction is told
+// whatever the host can do.
 func TestApplyWantsAHostOfV3(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := newAsking(t)
-		a.writeJSON(v3host.StateFile, map[string]any{"host_features": []string{"nft", "stop"}})
+		features := slices.Sorted(maps.Keys(spec.HostFeatures))
+		able := func(names []string) { a.writeJSON(v3host.StateFile, map[string]any{"host_features": names}) }
+		able(slices.DeleteFunc(slices.Clone(features), func(name string) bool { return name == "addons-v3" }))
 		a.start()
 		a.run()
 		synctest.Wait()
@@ -541,6 +545,11 @@ func TestApplyWantsAHostOfV3(t *testing.T) {
 		}
 		if err := a.host.Retract(context.Background(), "subs"); err != nil || a.want().Gen <= gen {
 			t.Errorf("a retraction: %v, gen %d after %d", err, a.want().Gen, gen)
+		}
+		able(features)
+		time.Sleep(3 * time.Second)
+		if err := a.host.Apply(context.Background(), v3auth.HostApply{IID: "subs"}); err != nil {
+			t.Errorf("a host that was updated meanwhile: %v", err)
 		}
 	})
 }
@@ -606,7 +615,8 @@ func TestRetriesKeepTheirPause(t *testing.T) {
 	})
 }
 
-// A caller does not wait for a database that hangs longer than five seconds.
+// A caller does not wait longer than five seconds for a database that hangs, not either when the write
+// before his own hangs first.
 func TestApplyWaitsFiveSecondsAtMost(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := newAsking(t)
@@ -615,11 +625,18 @@ func TestApplyWaitsFiveSecondsAtMost(t *testing.T) {
 		a.grants.mu.Lock()
 		a.grants.hold = make(chan struct{})
 		a.grants.mu.Unlock()
-		began := time.Now()
-		err := a.host.Apply(context.Background(), v3auth.HostApply{IID: "subs"})
-		if took := time.Since(began); err == nil || took != 5*time.Second {
-			t.Errorf("err %v after %v, want an error after 5 s", err, took)
+		var callers sync.WaitGroup
+		for range 2 {
+			callers.Go(func() {
+				began := time.Now()
+				err := a.host.Apply(context.Background(), v3auth.HostApply{IID: "subs"})
+				if took := time.Since(began); err == nil || took != 5*time.Second {
+					t.Errorf("err %v after %v, want an error after 5 s", err, took)
+				}
+			})
+			time.Sleep(3 * time.Second)
 		}
+		callers.Wait()
 	})
 }
 

@@ -6,7 +6,8 @@
 //	                    takes pre-releases only on beta (it accepts nothing but these two
 //	                    exact words: the panel is not trusted with more)
 //	update/request      the panel writes it for the Update button; a systemd path unit
-//	                    runs `mikan update --requested`, which removes it first
+//	                    runs `mikan update --requested`, which removes it first. The addons
+//	                    wake the host by it as well (hostchan.WakeAddons)
 //	update/status.json  the host writes how the last update went:
 //	                    {"state": "running|ok|failed", "version", "from", "error", "at"}
 //
@@ -27,6 +28,7 @@ import (
 	"time"
 
 	"mikan/internal/fsutil"
+	"mikan/internal/hostchan"
 	"mikan/internal/httpjson"
 	"mikan/internal/pace"
 	"mikan/internal/release"
@@ -285,13 +287,17 @@ func (c *Checker) Request() error {
 }
 
 // Requested returns when the Update button was pressed, while the host has not taken
-// the request yet.
+// the request yet. The addons wake the host by the same file, which is no update to wait for.
 func (c *Checker) Requested() (time.Time, bool) {
 	if c.dir == "" {
 		return time.Time{}, false
 	}
-	fi, err := os.Stat(filepath.Join(c.dir, "request"))
+	path := filepath.Join(c.dir, "request")
+	fi, err := os.Stat(path)
 	if err != nil {
+		return time.Time{}, false
+	}
+	if raw, err := os.ReadFile(path); err == nil && hostchan.IsAddonsWake(raw) {
 		return time.Time{}, false
 	}
 	return fi.ModTime(), true

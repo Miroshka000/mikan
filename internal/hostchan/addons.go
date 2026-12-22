@@ -7,8 +7,12 @@ import (
 	"time"
 )
 
-// updateDir is where the unit of the host's updates takes its requests.
-const updateDir = "update"
+const (
+	// updateDir is where the unit of the host's updates takes its requests.
+	updateDir = "update"
+	// doAddons is what a request says the host is to do for the addons; one for an update says nothing.
+	doAddons = "addons"
+)
 
 // WakeAddons has the host look at what the panel asks of the addons: the queue of protocols 1 and 2
 // and want.json of protocol 3. The unit of the updates wakes up on its request, so the addons need
@@ -21,9 +25,17 @@ func (c *Channel) WakeAddons() error {
 	if _, err := os.Stat(filepath.Join(c.dir, updateDir, request)); err == nil {
 		return nil
 	}
-	raw, err := json.Marshal(map[string]string{"at": c.now().UTC().Format(time.RFC3339), "do": "addons"})
+	raw, err := json.Marshal(map[string]string{"at": c.now().UTC().Format(time.RFC3339), "do": doAddons})
 	if err != nil {
 		return err
 	}
 	return c.put(updateDir, raw)
+}
+
+// IsAddonsWake: raw is a request WakeAddons made, not an update somebody waits for.
+func IsAddonsWake(raw []byte) bool {
+	var asked struct {
+		Do string `json:"do"`
+	}
+	return json.Unmarshal(raw, &asked) == nil && asked.Do == doAddons
 }
