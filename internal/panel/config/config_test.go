@@ -101,17 +101,6 @@ func TestAddonsSubnetEnv(t *testing.T) {
 	}
 }
 
-// MIKAN_EGRESS_SPOOL is the directory the panel shares with the addons' egress proxy; without it
-// there is no proxy.
-func TestEgressSpoolEnv(t *testing.T) {
-	for _, dir := range []string{"", "/egress/spool"} {
-		t.Setenv("MIKAN_EGRESS_SPOOL", dir)
-		if c, err := FromEnv(); err != nil || c.EgressSpool != dir {
-			t.Errorf("%q: got %q %v", dir, c.EgressSpool, err)
-		}
-	}
-}
-
 // MIKAN_ADDONS_LISTEN is off when unset and takes a loopback address, or the gateway of the
 // addons' bridge inside MIKAN_ADDONS_SUBNET, with a port. A gateway of a subnet that is not
 // named, or outside the one that is, stops the start, as a wildcard, a public address, an IPv6

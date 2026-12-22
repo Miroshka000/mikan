@@ -60,8 +60,8 @@ func TestPanelTakesInWhatAddonsSentOut(t *testing.T) {
 	}
 }
 
-// Where addons v3 are off, or have no egress proxy, the panel looks into no spool.
-func TestPanelWithoutAnEgressProxy(t *testing.T) {
+// Where addons v3 are off, or no spool is named, the panel looks into none.
+func TestPanelWithoutASpool(t *testing.T) {
 	workers := func(on bool, spool string) int {
 		return len(newHarness(t, func(o *Options) { o.AddonsV3, o.EgressSpool = on, spool }).p.addonV3Workers)
 	}
@@ -69,6 +69,6 @@ func TestPanelWithoutAnEgressProxy(t *testing.T) {
 		t.Errorf("%d workers of addons v3 while they are off", n)
 	}
 	if with, without := workers(true, t.TempDir()), workers(true, ""); with != without+1 {
-		t.Errorf("%d workers with an egress proxy, %d without", with, without)
+		t.Errorf("%d workers with a spool, %d without", with, without)
 	}
 }

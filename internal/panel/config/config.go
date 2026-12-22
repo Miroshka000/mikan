@@ -55,9 +55,6 @@ type Config struct {
 	// AddonsSubnet is the subnet of the addons' bridge (MIKAN_ADDONS_SUBNET, spec §10.1), whose
 	// addresses get none of the trust a private one has (addons/v3net). The zero Prefix: none.
 	AddonsSubnet netip.Prefix
-	// EgressSpool is the directory the addons' egress proxy writes down what they send out in, for
-	// the panel to take (MIKAN_EGRESS_SPOOL, spec §10.4). "": there is no proxy.
-	EgressSpool string
 }
 
 func FromEnv() (Config, error) {
@@ -109,7 +106,6 @@ func FromEnv() (Config, error) {
 	if c.AddonsListen, err = addonsListenEnv("MIKAN_ADDONS_LISTEN", c.AddonsSubnet); err != nil {
 		return c, err
 	}
-	c.EgressSpool = os.Getenv("MIKAN_EGRESS_SPOOL")
 	if c.Dev && !loopback(c.Listen) {
 		return c, fmt.Errorf("MIKAN_DEV=1 allowed only with a loopback MIKAN_PANEL_LISTEN, got %q", c.Listen)
 	}

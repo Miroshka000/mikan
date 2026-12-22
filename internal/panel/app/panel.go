@@ -126,8 +126,8 @@ type Options struct {
 	// AddonsV3: the addons of protocol v3 are on, their listener runs (MIKAN_ADDONS_LISTEN).
 	// Without it nothing of theirs is set up (api.Deps.AddonsV3).
 	AddonsV3 bool
-	// EgressSpool is where the egress proxy of addons v3 writes down what they send out, for the panel
-	// to take in; "": there is no proxy.
+	// EgressSpool is where the egress proxy of addons v3 writes down what they send out
+	// (config.EgressDirs), for the panel to take in; "": the panel takes nothing (tests).
 	EgressSpool string
 	// TLS picks the certificate of a node's protocols on TLS and the pin links carry for
 	// it; nil leaves links unpinned (tests).
