@@ -189,8 +189,8 @@ func readRotation(f rotationForm, now time.Time) (rotation, rotateForm, error) {
 	if err := k.malformed(doc.check()); err != nil {
 		return rotation{}, doc, err
 	}
-	if at := timeOf(doc.At); at.After(now.Add(clockSkew)) {
-		return rotation{}, doc, k.fault(ErrTerm, "it is of %s, which is ahead of now, %s", doc.At, now.UTC().Format(time.RFC3339))
+	if err := k.checkNotAhead(timeOf(doc.At), now); err != nil {
+		return rotation{}, doc, err
 	}
 	return rotation{oldFP: doc.OldFP, next: keyOf(doc.NewKey), body: body, sig: sig}, doc, nil
 }

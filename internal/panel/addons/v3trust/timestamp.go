@@ -8,9 +8,10 @@ import (
 
 // Timestamp is the verified freshness of a root of the catalog (§2.4): an online key signs it
 // every day. Whoever takes that key can keep the catalog as it is, for as long as the root lasts,
-// and no more: it names a root the catalog's key signed.
+// and no more: it names a root the catalog's key signed, and its seq does not run ahead of the
+// clock, so the honest one of the next day is newer.
 type Timestamp struct {
-	Seq     int64
+	Seq     int64  // when it was signed, unix seconds
 	SHA256  string // hex, of its bytes
 	Expires time.Time
 
@@ -19,8 +20,9 @@ type Timestamp struct {
 
 // VerifyTimestamp reads the freshness of root, a root of the catalog, from b, its bytes, and sig,
 // the .sig file next to it: one of the keys root names signed it, it points at root by seq and
-// sha256, it is no older than seen and ends no further ahead than seven days. That of another
-// root is ErrOtherRoot: the catalog came out anew between two requests.
+// sha256, it is no older than seen, its own seq is no time ahead of now and it ends no further
+// ahead than seven days. That of another root is ErrOtherRoot: the catalog came out anew between
+// two requests.
 func VerifyTimestamp(root *Root, b, sig []byte, seen Seen, now time.Time) (*Timestamp, error) {
 	k := kindCatalogTimestamp
 	if err := k.verify(b, sig, root.freshness...); err != nil {
@@ -38,6 +40,9 @@ func VerifyTimestamp(root *Root, b, sig []byte, seen Seen, now time.Time) (*Time
 	}
 	t := &Timestamp{Seq: form.Seq, SHA256: hexSHA256(b), Expires: timeOf(form.Expires), root: root.SHA256}
 	if err := seen.check(k, t.Seq, t.SHA256); err != nil {
+		return nil, err
+	}
+	if err := k.checkNotAhead(time.Unix(t.Seq, 0), now); err != nil {
 		return nil, err
 	}
 	if err := k.checkTerm(t.Expires, now); err != nil {

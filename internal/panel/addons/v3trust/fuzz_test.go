@@ -75,7 +75,7 @@ func FuzzVerifyRoot(f *testing.F) {
 				checkFault(t, err)
 				return
 			}
-			if stamp.Seq < 1 || stamp.Expires.After(now.AddDate(0, 0, 7).Add(skew)) {
+			if stamp.Seq < 1 || stamp.Seq > now.Add(skew).Unix() || stamp.Expires.After(now.AddDate(0, 0, 7).Add(skew)) {
 				t.Fatalf("taken: %+v", stamp)
 			}
 			return

@@ -7,7 +7,8 @@
 // # The chain
 //
 //	VerifyRoot       the root, signed with the key of its Origin; seq never goes back (Seen)
-//	VerifyTimestamp  the catalog's freshness, signed with a key the root names, points at the root
+//	VerifyTimestamp  the catalog's freshness, signed with a key the root names, points at the root;
+//	                 its seq is when it was signed, never ahead of the clock
 //	VerifyDocument   the doc of an addon, held by the sha256 of its entry in the root
 //	VerifyPublisher  the doc of its publisher, held by the sha256 of the addon's doc: the
 //	                 rotations of the key, each signed by the key before it

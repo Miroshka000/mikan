@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // trustSigners are who signs a document of trust.yaml; "" is a document held by a hash.
@@ -114,6 +115,25 @@ func TestTrustSchemaExamples(t *testing.T) {
 		for _, e := range rotate.validate(v, "") {
 			t.Errorf("publisher_doc rotation %d: %s", i, e)
 		}
+	}
+}
+
+// The seq of a catalog's freshness is when it was signed, unix seconds, and no count of the
+// publications (trust.yaml): the example is of a signing within the term its expires leaves.
+func TestFreshnessExampleIsSignedInItsTerm(t *testing.T) {
+	c := load(t)
+	example := contractSchemas(t, c)["trust/catalog_timestamp.schema.json"].root.(map[string]any)["examples"].([]any)[0].(map[string]any)
+	seq, err := example["seq"].(json.Number).Int64()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires, err := time.Parse(time.RFC3339, example["expires"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	term := time.Duration(c.Trust.Documents.Items["catalog_timestamp"].ExpiresMaxDays) * 24 * time.Hour
+	if signed := time.Unix(seq, 0).UTC(); !signed.Before(expires) || expires.Sub(signed) > term {
+		t.Errorf("signed at %s, expires at %s: want at most %s between them", signed, expires, term)
 	}
 }
 

@@ -31,12 +31,12 @@ func keys(names ...string) []ed25519.PrivateKey {
 	return out
 }
 
-// Catalog is an official catalog at now: the bot, whose publisher changed the key once since the
-// one the build pins, and a payment provider.
+// Catalog is an official catalog at now, its freshness signed the day before: the bot, whose
+// publisher changed the key once since the one the build pins, and a payment provider.
 func Catalog(now time.Time) Release {
 	return Release{
 		Kind: v3auth.SourceCatalog, Key: Key("catalog"), Publisher: Key("getmikan"), Seq: 412, Expires: now.AddDate(0, 0, 150),
-		Timestamp: Timestamp{Key: Key("catalog freshness"), Seq: 9031, Expires: now.AddDate(0, 0, 6)},
+		Timestamp: Timestamp{Key: Key("catalog freshness"), Seq: now.AddDate(0, 0, -1).Unix(), Expires: now.AddDate(0, 0, 6)},
 		Addons: []Addon{
 			{Ref: Telegram, IID: "telegram", Keys: keys("getmikan", "getmikan 2"), MinSafe: "3.0.1",
 				Versions: []Version{{Version: "3.0.0", Signer: Key("getmikan")}, {Version: "3.0.1", Signer: Key("getmikan")}, {Version: "3.0.2"}},

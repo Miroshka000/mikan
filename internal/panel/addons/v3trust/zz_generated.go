@@ -9,8 +9,8 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 )
 
-// clockSkew is the tolerance for the server's clock where a document's expires or at is checked
-// (trust.yaml).
+// clockSkew is the tolerance for the server's clock where a document's expires or at, or the seq of
+// the catalog's freshness, is checked (trust.yaml).
 const clockSkew = 3600 * time.Second
 
 // SignatureSuffix names the signature next to its file.

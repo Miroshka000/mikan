@@ -261,6 +261,38 @@ func TestVerifyTimestamp(t *testing.T) {
 	}
 }
 
+// The seq of a freshness is when it was signed, unix seconds, and none is taken from further ahead
+// of the clock than its hour: whoever has the online key for a while cannot use up the numbers of
+// the years to come, and the freshness of the next day is newer than any he could sign.
+func TestVerifyTimestampFromAheadOfTheClock(t *testing.T) {
+	r := v3trusttest.Catalog(now)
+	root, err := verifyRoot(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify := func(seq int64, seen v3trust.Seen, at time.Time) (*v3trust.Timestamp, error) {
+		r.Timestamp.Seq = seq
+		files := r.Files()
+		return v3trust.VerifyTimestamp(root, files[v3trusttest.TimestampFile], files[v3trusttest.TimestampFile+v3trust.SignatureSuffix], seen, at)
+	}
+	last := now.Add(skew).Unix()
+	stamp, err := verify(last, v3trust.Seen{}, now)
+	if err != nil {
+		t.Fatalf("at the very end of the clock's hour: %v", err)
+	}
+	for _, seq := range []int64{last + 1, now.AddDate(3, 0, 0).Unix(), 1<<53 - 1} {
+		_, err := verify(seq, v3trust.Seen{}, now)
+		wantFault(t, err, "catalog_timestamp", v3trust.ErrTerm)
+	}
+	if _, err := verify(last+1, v3trust.Seen{}, now.Add(time.Second)); err != nil {
+		t.Errorf("once the clock has got there: %v", err)
+	}
+	tomorrow := now.AddDate(0, 0, 1)
+	if _, err := verify(tomorrow.Unix(), stamp.Seen(), tomorrow); err != nil {
+		t.Errorf("of the next day: %v", err)
+	}
+}
+
 // Of several keys of freshness any one signs, as when one takes the place of another.
 func TestVerifyTimestampTakesEachKeyOfTheRoot(t *testing.T) {
 	for _, first := range []string{"catalog freshness", "catalog freshness 2"} {

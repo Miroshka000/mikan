@@ -57,7 +57,7 @@ func renderV3Trust(c *addonspec.Contract) (map[string][]byte, error) {
 	if c.Trust.ClockSkewS <= 0 || !printableASCII(c.Trust.Signature.Suffix) {
 		return nil, fmt.Errorf("trust.yaml: clock_skew_s %d, suffix %q", c.Trust.ClockSkewS, c.Trust.Signature.Suffix)
 	}
-	fmt.Fprintf(&b, "\n// clockSkew is the tolerance for the server's clock where a document's expires or at is checked\n// (trust.yaml).\nconst clockSkew = %d * time.Second\n", c.Trust.ClockSkewS)
+	fmt.Fprintf(&b, "\n// clockSkew is the tolerance for the server's clock where a document's expires or at, or the seq of\n// the catalog's freshness, is checked (trust.yaml).\nconst clockSkew = %d * time.Second\n", c.Trust.ClockSkewS)
 	fmt.Fprintf(&b, "\n// SignatureSuffix names the signature next to its file.\nconst SignatureSuffix = %q\n", c.Trust.Signature.Suffix)
 	if err := writeV3TrustKinds(&b, c.Trust.Documents); err != nil {
 		return nil, fmt.Errorf("trust.yaml: %w", err)

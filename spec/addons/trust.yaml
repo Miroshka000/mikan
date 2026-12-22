@@ -31,7 +31,8 @@ strict_json:
   ru: "Разбор строгий: не больше предела размера, UTF-8 без BOM, одно значение JSON и вокруг него только пробел, табуляция, CR и LF, вложенность не глубже 64 уровней, без одиночных суррогатов UTF-16 в экранировании. Ключ в объекте не повторяется, в том числе в другом регистре; регистр сравнивается только у латинских букв от A до Z, остальные символы — как есть. Имена полей совпадают побайтно после разбора экранирования, неизвестных полей нет, целые без дробной части, экспоненты и -0. Корень или индекс, где ref в addons повторяется, а у каталога и iid, отвергается целиком. Новая форма приходит только новым format и новым файлом"
   en: "Parsing is strict: within the size limit, UTF-8 without BOM, one JSON value with only space, tab, CR and LF around it, nesting at most 64 deep, no lone UTF-16 surrogate in an escape. No key repeats in an object, also in another case; case is compared for the ASCII letters A to Z only, other characters as they are. Field names match byte for byte once escapes are read, no unknown fields, integers without a fraction, an exponent or -0. A root or an index whose addons repeat a ref, or in the catalog an iid, is refused whole. A new shape comes only with a new format and a new file"
 
-# The tolerance for the server's clock when a document's expires or at is checked.
+# The tolerance for the server's clock when a document's expires or at, or the seq of the
+# catalog's freshness, is checked.
 clock_skew_s: 3600
 
 # Document fields:
@@ -74,8 +75,8 @@ documents:
     signer: timestamp
     title: {ru: "Свежесть каталога", en: "Catalog freshness"}
     note:
-      ru: "Онлайн-ключ из timestamp_keys корня подписывает её каждый день. Она указывает на корень по seq и sha256: утёкший онлайн-ключ может только заморозить каталог, и не дольше срока корня"
-      en: "An online key of the root's timestamp_keys signs it daily. It points at the root by seq and sha256: a leaked online key can only freeze the catalog, and no longer than the root's term"
+      ru: "Онлайн-ключ из timestamp_keys корня подписывает её каждый день. Она указывает на корень по seq и sha256: утёкший онлайн-ключ может только заморозить каталог, и не дольше срока корня. Её seq — время подписи, секунды unix: свежесть с seq позже часов сервера больше чем на их допуск отвергается, поэтому утёкший ключ не займёт номера на годы вперёд"
+      en: "An online key of the root's timestamp_keys signs it daily. It points at the root by seq and sha256: a leaked online key can only freeze the catalog, and no longer than the root's term. Its seq is when it was signed, in unix seconds: a freshness with a seq ahead of the server's clock by more than its tolerance is refused, so a leaked key cannot use up the numbers for years ahead"
   community_index:
     context: "mikan community index v3\n"
     file: "index.v3.json"

@@ -105,6 +105,14 @@ func (k kind) checkTerm(expires, now time.Time) error {
 	return nil
 }
 
+// checkNotAhead refuses a document of a time ahead of now.
+func (k kind) checkNotAhead(at, now time.Time) error {
+	if at.After(now.Add(clockSkew)) {
+		return k.fault(ErrTerm, "it is of %s, which is ahead of now, %s", at.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339))
+	}
+	return nil
+}
+
 // Seen is the newest document of a kind the panel has verified from one place, by its seq and
 // the hex sha256 of its bytes. The panel keeps it across restarts. The zero Seen has seen none.
 type Seen struct {

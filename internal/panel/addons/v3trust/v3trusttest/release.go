@@ -77,7 +77,7 @@ type Release struct {
 // Timestamp is the freshness of a catalog.
 type Timestamp struct {
 	Key     ed25519.PrivateKey
-	Seq     int64
+	Seq     int64 // when it was signed, unix seconds
 	Expires time.Time
 }
 
