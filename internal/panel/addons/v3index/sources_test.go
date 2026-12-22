@@ -339,8 +339,8 @@ func TestProbe(t *testing.T) {
 			if err != nil || o.URL != c.want || o.Key != v3trust.KeyText(key) || o.Seq != 18 || len(o.Entries) != 2 || o.Title == "" {
 				t.Errorf("%+v, %v", o, err)
 			}
-			if len(x.sources) > 0 {
-				t.Errorf("held: %v", x.sources)
+			if len(x.sources) > 0 || w.log.Len() > 0 {
+				t.Errorf("held: %v; logged: %s", x.sources, w.log.String())
 			}
 			if r, err := x.disk.record(recordOf(0)); err != nil || r.Root.SHA256 != "" {
 				t.Errorf("a record of it: %+v, %v", r, err)

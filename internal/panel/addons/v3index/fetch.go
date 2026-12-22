@@ -49,7 +49,7 @@ func (x *Index) get(p *place) release.Getter {
 
 // bounded is ctx for one read: it ends after readTimeout and with the panel.
 func (x *Index) bounded(ctx context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	ctx, cancel := context.WithTimeout(ctx, x.readTimeout)
 	stop := context.AfterFunc(x.life, cancel)
 	return ctx, func() { stop(); cancel() }
 }
@@ -100,7 +100,7 @@ func (x *Index) load(p *place) func(context.Context) (*chain, error) {
 		}
 		if err == nil {
 			x.keep(p, c)
-		} else if !errors.Is(err, ErrAbsent) {
+		} else if !errors.Is(err, ErrAbsent) && p.record != "" { // of an address looked at once the admin is told (Probe)
 			x.log.Warn("addons: an index of protocol 3 was not read", "url", p.root, "err", err)
 		}
 		if p.isSource() {

@@ -491,10 +491,14 @@ func TestReadsEndWithThePanel(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the worker does not stop")
 	}
+	ended := time.Now()
 	for _, p := range []*place{x.catalog, x.registry} {
 		if err := p.cache.Refresh(t.Context(), w.now, x.load(p)); !errors.Is(err, context.Canceled) {
 			t.Errorf("%s: %v", p.record, err)
 		}
+	}
+	if took := time.Since(ended); took > readTimeout/2 {
+		t.Errorf("the reads went on for %s", took)
 	}
 	if row := w.rows.get(v3trusttest.SourceID); row.FetchedAt != 0 || row.Error != "" {
 		t.Errorf("the row of the source: %+v", row)

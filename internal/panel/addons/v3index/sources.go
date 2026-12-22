@@ -326,7 +326,7 @@ func (x *Index) Probe(ctx context.Context, address string, key ed25519.PublicKey
 		return Offer{}, err
 	}
 	// The admin waits for all of it: for the index, the registry and the docs of both.
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	ctx, cancel := context.WithTimeout(ctx, x.readTimeout)
 	defer cancel()
 	p := newPlace(v3trust.Source(0, key), root, "")
 	err = x.refresh(ctx, p)

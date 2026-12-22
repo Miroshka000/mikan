@@ -36,6 +36,9 @@ func TestNoCatalogYet(t *testing.T) {
 	if w.log.Len() > 0 {
 		t.Errorf("logged: %s", w.log.String())
 	}
+	if n := count(w.requests(), catalogAt+"index.v3.json"); n != 1 {
+		t.Errorf("it was asked for %d times: one that has never been there is no torn release", n)
+	}
 
 	// A source works before the registry has published anything: no namespace is anybody's yet.
 	w.publish(sourceAt, v3trusttest.Source(w.now))
@@ -61,6 +64,37 @@ func TestNoCatalogYet(t *testing.T) {
 	}
 	if got := f.Of(inCatalog); got.State != StateFresh || !errors.Is(got.Err, addons.ErrSourceNotFound) {
 		t.Errorf("a catalog that is gone: %+v", got)
+	}
+}
+
+// A new release takes the place of the one before with all its docs: what was read under the root
+// before is not looked at any more.
+func TestNewRelease(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publish(catalogAt, v3trusttest.Catalog(w.now))
+	x := w.open()
+	if v, err := x.Lookup(t.Context(), v3trusttest.Telegram, ""); err != nil || v.Version != "3.0.2" {
+		t.Fatalf("%s, %v", v.Version, err)
+	}
+	next := v3trusttest.Catalog(w.now)
+	next.Seq++
+	next.Timestamp.Seq++
+	next.Addons[0].Versions = append(next.Addons[0].Versions, v3trusttest.Version{Version: "3.1.0"})
+	next.Addons[0].Revoked = append(next.Addons[0].Revoked, v3trusttest.Revoked{What: "3.0.2", Reason: "loses payments"})
+	w.publish(catalogAt, next)
+	w.advance(Every)
+	v, err := x.Lookup(t.Context(), v3trusttest.Telegram, "")
+	if err != nil || v.Version != "3.1.0" {
+		t.Errorf("the latest version: %s, %v", v.Version, err)
+	}
+	indexes, err := x.Snapshot(t.Context(), v3trusttest.Telegram)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := v3trust.Build{Kind: inCatalog.Kind, Ref: v3trusttest.Telegram, Version: "3.0.2"}
+	if d, err := v3trust.Verdict(old, w.now, indexes...); err != nil || d.Note != "loses payments" {
+		t.Errorf("the version before: %+v, %v", d, err)
 	}
 }
 
@@ -382,6 +416,32 @@ func TestSpoiltDisk(t *testing.T) {
 	}
 }
 
+// A server that takes the connection and says nothing holds a read no longer than its time, and what
+// the admin sees and the row says is that the source does not answer.
+func TestSilentServer(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.rows.add(sourceRow())
+	x := w.open()
+	x.net, x.readTimeout = endlessNet{w}, 50*time.Millisecond
+	started := time.Now()
+	s := w.state(x)
+	if s.Code() != "source_unreachable" || s.State != StateUnread {
+		t.Errorf("the source: %+v", s)
+	}
+	if _, err := x.Probe(t.Context(), sourceAt+"index.v3.json", nil); SourceCode(err) != "source_unreachable" {
+		t.Errorf("a source to be added: %v", err)
+	}
+	_, err := x.Lookup(t.Context(), v3trusttest.Telegram, "")
+	wantStale(t, err, "catalog_index")
+	if took := time.Since(started); took > 20*time.Second {
+		t.Errorf("it took %s", took)
+	}
+	if row := w.rows.get(v3trusttest.SourceID); row.Error != "source_unreachable" || row.FetchedAt == 0 {
+		t.Errorf("the row: %+v", row)
+	}
+}
+
 // A document that makes its reader panic is a fault of its place alone. The panel reads the same
 // document at each start, and would never come up otherwise.
 func TestReaderThatPanics(t *testing.T) {
@@ -427,14 +487,27 @@ func TestPublishedCatalogThatIsNotThere(t *testing.T) {
 
 func (p *place) lastErr() error { _, err := p.cache.Last(); return err }
 
-// What a spoilt record names leads out of the directory nowhere.
-func TestDocumentOfTheDiskByItsNameAlone(t *testing.T) {
+// A record of a form this build does not know is none, and what a spoilt one names leads out of the
+// directory nowhere.
+func TestRecordsAndDocumentsOfTheDisk(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "secret"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d := disk{dir: filepath.Join(dir, "index")}
+	if err := d.putRecord("catalog", record{Root: signedDocument{SHA256: "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := d.record("catalog"); err != nil || r.Root.SHA256 != "a" {
+		t.Errorf("a record: %+v, %v", r, err)
+	}
+	if err := os.WriteFile(filepath.Join(d.dir, "catalog.json"), []byte(`{"format": 2, "root": {"sha256": "b"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := d.record("catalog"); err == nil || r.Root.SHA256 != "" {
+		t.Errorf("a record of another form: %+v, %v", r, err)
+	}
 	sha := v3trusttest.SHA256([]byte("x"))
 	if err := d.putDocument(sha, []byte("x")); err != nil {
 		t.Fatal(err)

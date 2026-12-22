@@ -94,8 +94,8 @@ type Index struct {
 	sources map[int64]*place
 	changed func()
 
-	// pageWait is the constant, but in tests.
-	pageWait time.Duration
+	// The constants of these names, but in tests.
+	pageWait, readTimeout time.Duration
 
 	// life ends with Run: the reads that go on without their callers end with it.
 	life context.Context
@@ -105,7 +105,7 @@ type Index struct {
 // New makes the index of the sites and of the sources in the table. Nothing is read yet.
 func New(o Options) *Index {
 	x := &Index{net: o.Net, rows: o.Rows, disk: disk{dir: o.Dir}, log: o.Log, now: o.Now, sources: map[int64]*place{}, changed: func() {},
-		pageWait: pageWait}
+		pageWait: pageWait, readTimeout: readTimeout}
 	x.life, x.stop = context.WithCancel(context.Background())
 	x.catalog = newPlace(o.Catalog.Origin, o.Catalog.URL, "catalog")
 	x.registry = newPlace(o.Registry.Origin, o.Registry.URL, "registry")
