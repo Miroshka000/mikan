@@ -96,11 +96,8 @@ impl Dock {
         let (service, state) = (json(compose::FILE)["services"][iid].clone(), json(ROOT_STATE));
         let entry = &state["installs"][iid];
         let epoch = service["labels"]["mikan.epoch"].as_str().unwrap();
-        assert_eq!(
-            (entry["status"].as_str(), entry["epoch"].to_string().as_str()),
-            (Some("starting"), epoch),
-            "the state comes before the container"
-        );
+        assert_eq!(entry["epoch"].to_string(), epoch, "the state comes before the container");
+        assert!(["starting", "running"].contains(&entry["status"].as_str().unwrap()), "{entry}");
         assert_eq!(service["user"], format!("{0}:{0}", entry["uid"]));
         assert_eq!(service["networks"]["mikan-addons-v3"]["ipv4_address"], entry["addr"]);
         assert!(service["image"].as_str().unwrap().ends_with(&format!("@{}", entry["digest"].as_str().unwrap())));

@@ -196,7 +196,7 @@ fn an_update_that_failed_is_told_of_before_the_way_back() {
     stand.docker.during_up("crm 4", move || {
         let state: Value = serde_json::from_slice(&fs::read(root.join(PANEL_DIR).join("state.json")).unwrap()).unwrap();
         let crm = &state["installs"]["crm"];
-        assert_eq!((crm["status"].as_str(), crm["last"]["state"].as_str()), (Some("starting"), Some("failed")));
+        assert_eq!((crm["status"].as_str(), crm["last"]["state"].as_str()), (Some("running"), Some("failed")));
         stop(&root, &lock, &mut kernel, "crm", "r1", r#gen + 1);
     });
     stand.applied();

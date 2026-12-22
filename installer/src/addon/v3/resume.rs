@@ -10,9 +10,9 @@ use super::enabled;
 use super::engine::cli::Docker;
 use super::engine::{Container, Engine};
 use super::faults::Faults;
-use super::runner::{self, Launch, Runner, STOP_GRACE, Trouble, at_once, holds_bot};
+use super::runner::{self, Launch, Runner, STOP_GRACE, Trouble, at_once, holds_bot, is_to_run};
 use crate::DIR;
-use crate::addon::r#gen::{RuntimeType, Status};
+use crate::addon::r#gen::RuntimeType;
 use crate::config::Config;
 
 /// Brings the installations back after a restore, or after one that came to nothing. The marks are
@@ -32,28 +32,23 @@ fn bring_back(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
     faults.settle()
 }
 
-/// Brings up every installation that runs, as the state has it, and does not: each in a new epoch, with
-/// the build it had. An external process gets the files of its tokens. What does not come up is said,
-/// and left to the next apply; and so is a start nobody has seen the end of (Status::Starting), as no
-/// one here waits for a handshake.
+/// Brings up every installation that is to run, as the state has it, and does not: each in a new epoch,
+/// with the build it had. An external process gets the files of its tokens. What does not come up is
+/// said and is to run still, so the next raise or apply tries it again. A start whose end nobody has seen
+/// (Status::Starting) stays one: no one here waits for a handshake either.
 pub fn raise(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
     let containers = runner.containers()?;
-    let to_run = runner.host.v3.installs.iter().filter(|(_, entry)| entry.status == Status::Running).map(|(iid, _)| iid.clone());
+    let to_run = runner.host.v3.installs.iter().filter(|(_, entry)| is_to_run(entry)).map(|(iid, _)| iid.clone());
     let mut faults = Faults::default();
     for iid in to_run.collect::<Vec<_>>() {
-        let status = match raise_one(runner, &iid, containers.get(&iid), say) {
-            Ok(true) => Status::Running,
-            Ok(false) => at_rest(runner.tools.marks.mark(&iid).as_ref()),
+        match raise_one(runner, &iid, containers.get(&iid), say) {
+            Ok(true) => {}
+            Ok(false) => runner.set_status(&iid, at_rest(runner.tools.marks.mark(&iid).as_ref())),
+            Err(Trouble::Build(failure)) => say(&format!("{iid} did not start again: {}", failure.error)),
             Err(Trouble::Server(e)) => {
                 faults.take::<()>(Err(e.context(format!("start {iid}"))));
-                continue;
             }
-            Err(Trouble::Build(failure)) => {
-                say(&format!("{iid} did not start again: {}", failure.error));
-                Status::Failed
-            }
-        };
-        runner.set_status(&iid, status);
+        }
     }
     faults.take(runner.save());
     faults.settle()
@@ -74,7 +69,7 @@ fn raise_one(runner: &mut Runner, iid: &str, container: Option<&Container>, say:
         return Ok(true);
     }
     let build = Build::read(runner.root, &entry.digest, &entry.manifest_sha256)?;
-    runner.start(&Launch { iid, build: &build, holder: holds_bot(&entry), last: entry.last.clone() }, say)
+    runner.start(&Launch { iid, build: &build, holder: holds_bot(&entry), status: entry.status, last: entry.last.clone() }, say)
 }
 
 /// Takes every container of addons v3 off this server. The state and all else stay, for a resume.
@@ -107,7 +102,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::addon::r#gen::{Last, Outcome};
+    use crate::addon::r#gen::{Last, Outcome, Status};
     use crate::addon::v3::fixture::net;
     use crate::addon::v3::runner::stand::Stand;
     use crate::addon::{PANEL_DIR, ROOT_STATE};
@@ -232,10 +227,10 @@ mod tests {
         );
     }
 
-    // An apply that was cut short leaves a start it has not seen the end of. It is started once more by an
-    // apply, which waits for the handshake: taken for one that runs, it would never have an outcome.
+    // An apply that was cut short leaves a start it has not seen the end of. The build runs again as any
+    // other, and is not taken for one that came up: that is for an apply, which waits for its handshake.
     #[test]
-    fn a_start_without_an_end_is_left_to_an_apply() {
+    fn a_start_without_an_end_stays_one() {
         let (stand, a, b) = with_two("unfinished");
         let mut state = stand.state();
         state["installs"]["crm"]["status"] = json!("starting");
@@ -245,11 +240,31 @@ mod tests {
         stand.run(raise).unwrap();
         assert_eq!(
             (stand.is("crm"), stand.is("mailer"), stand.docker.containers()),
-            ("starting 1 a".into(), "running 2 b".into(), vec!["mailer 2 up".to_owned()])
+            ("starting 2 a".into(), "running 2 b".into(), vec!["crm 2 up".to_owned(), "mailer 2 up".into()])
         );
+        stand.docker.calls();
+        stand.run(raise).unwrap();
+        assert_eq!((stand.is("crm"), stand.docker.calls()), ("starting 2 a".into(), vec![]), "it is up");
         stand.want(&[("crm", &a), ("mailer", &b)]);
         stand.run(bring_back).unwrap();
-        assert_eq!((stand.is("crm"), stand.last("crm").state), ("running 2 a".into(), Outcome::Done));
+        assert_eq!((stand.is("crm"), stand.last("crm").state), ("running 3 a".into(), Outcome::Done));
+    }
+
+    // Whoever is cut short himself leaves a state by which the next one starts what is down.
+    #[test]
+    fn what_is_brought_up_is_to_run_from_the_start_on() {
+        let (stand, ..) = with_two("cut-short");
+        stand.docker.clear();
+        for epoch in [2, 3] {
+            let root = stand.root.clone();
+            stand.docker.during_up(&format!("crm {epoch}"), move || {
+                let state: Value = serde_json::from_slice(&fs::read(root.join(PANEL_DIR).join("state.json")).unwrap()).unwrap();
+                let crm = &state["installs"]["crm"];
+                assert_eq!((&crm["status"], &crm["epoch"], &crm["last"]["state"]), (&json!("running"), &json!(epoch), &json!("done")));
+            });
+            stand.run(raise).unwrap();
+            stand.docker.clear();
+        }
     }
 
     // One that does not come up holds up no other; what it lacks the apply that follows tells the panel.
@@ -262,11 +277,18 @@ mod tests {
         stand.run(bring_back).unwrap();
         assert_eq!((stand.is("crm"), stand.is("mailer")), ("running 3 a".into(), "running 2 b".into()));
         assert_eq!(stand.said()[0], "crm did not start again: docker compose up: no space left on device");
+        // without a want.json to go by it is tried again by whoever raises next
+        stand.docker.clear();
+        stand.docker.fail("up crm 4", 1, "docker compose up: no space left on device");
+        stand.run(raise).unwrap();
+        assert_eq!((stand.is("crm"), stand.is("mailer")), ("running 4 a".into(), "running 3 b".into()));
+        stand.run(raise).unwrap();
+        assert_eq!((stand.is("crm"), stand.docker.containers()), ("running 5 a".into(), vec!["crm 5 up".to_owned(), "mailer 3 up".into()]));
         let manifest = stand.root.join(PANEL_DIR).join("v3/manifests").join(a["manifest_sha256"].as_str().unwrap());
         fs::remove_file(manifest).unwrap();
         stand.docker.clear();
         stand.run(bring_back).unwrap();
-        assert_eq!((stand.entry("crm").unwrap().status, stand.is("mailer")), (Status::Failed, "running 3 b".into()));
+        assert_eq!((stand.entry("crm").unwrap().status, stand.is("mailer")), (Status::Failed, "running 4 b".into()));
         let Last { state, code, .. } = stand.last("crm");
         assert_eq!((state, code.as_str()), (Outcome::Refused, "manifest_mismatch"));
     }

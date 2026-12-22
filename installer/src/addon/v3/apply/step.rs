@@ -37,7 +37,7 @@ pub fn step(wanted: &WantInstall, found: Found) -> Step {
     }
     let Some(entry) = found.entry else { return Step::Start };
     if failed_before(wanted, entry.last.as_ref()) {
-        // The build before runs in its place, or is being brought back; or else nothing is to run.
+        // The build before runs in its place, whatever became of its own start; or else nothing is to run.
         return if is_to_run(entry) { Step::Keep } else { Step::Rest(Status::Failed) };
     }
     if runs(wanted, entry, found.container) { Step::Keep } else { Step::Start }
@@ -208,7 +208,7 @@ mod tests {
         let failed = Failure::new(NO_HANDSHAKE, "x").last(5, &next);
         let refused = Failure::new("image_size", "x").last(5, &next);
         for last in [failed.clone(), refused] {
-            // the build before runs on, or is just being brought back
+            // the build before runs on, and so does one whose start nobody has seen the end of
             let before = StateInstall { last: Some(last.clone()), ..entry("a") };
             is(Step::Keep, &next, Some(&before), Some(&up(7)), None);
             is(Step::Keep, &next, Some(&StateInstall { status: Status::Starting, ..before.clone() }), None, None);

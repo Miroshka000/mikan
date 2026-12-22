@@ -75,6 +75,10 @@ pub struct Launch<'b> {
     pub build: &'b Build,
     /// It holds the bot, so it gets a token and the address of the Bot API.
     pub holder: bool,
+    /// What the state has of it from the start on: Starting where an apply waits for its handshake, and
+    /// Running where nobody does. Whoever finds no container where one is to run starts it anew, so a
+    /// command that is cut short leaves nothing down for good.
+    pub status: Status,
     /// How the last build of want.json went, which may be another one than this.
     pub last: Option<Last>,
 }
@@ -170,7 +174,7 @@ impl<'a> Runner<'a> {
             return Ok(false);
         }
         self.tools.engine.stop(iid, STOP_GRACE)?;
-        let entry = StateInstall { status: Status::Starting, ..of_container(launch, place) };
+        let entry = StateInstall { status: launch.status, ..of_container(launch, place) };
         let epoch = self.issue(iid, entry, holder, place.uid)?;
         let spec = ContainerSpec { iid: iid.to_owned(), epoch, place, holder, image: image.clone(), limits, volumes };
         compose::write(self.root, &self.net, &[spec])?;

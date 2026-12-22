@@ -74,7 +74,7 @@ impl Round<'_, '_> {
     fn start(&mut self, mut trial: Trial) -> Result<Option<Trial>> {
         loop {
             trial.starts += 1;
-            let launch = Launch { iid: &trial.iid, build: &trial.build, holder: trial.wanted.holder, last: None };
+            let launch = Launch { iid: &trial.iid, build: &trial.build, holder: trial.wanted.holder, status: Status::Starting, last: None };
             let failure = match self.runner.start(&launch, self.say) {
                 Ok(true) if trial.build.runtime == Runtime::External => return self.is_up(&trial),
                 Ok(true) => {
@@ -154,9 +154,9 @@ impl Round<'_, '_> {
             return self.leave(iid, last);
         };
         (self.say)(&format!("{what} did not come up: {}. Going back to the build before", failure.error));
-        let launch = Launch { iid, build, holder: *holder, last: Some(last.clone()) };
+        // Nobody waits for its handshake: there is no other build to go back to.
+        let launch = Launch { iid, build, holder: *holder, status: Status::Running, last: Some(last.clone()) };
         match self.runner.start(&launch, self.say) {
-            // Nobody waits for its handshake: there is no other build to go back to.
             Ok(true) => self.end(iid, Status::Running, last),
             Ok(false) => {
                 self.note(iid, last);

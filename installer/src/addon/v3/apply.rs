@@ -230,7 +230,7 @@ impl Round<'_, '_> {
             );
         }
         let back = self.way_back(iid, wanted)?;
-        self.runner.fetch(&Launch { iid, build: &build, holder: wanted.holder, last: None }, self.say)?;
+        self.runner.fetch(&Launch { iid, build: &build, holder: wanted.holder, status: Status::Starting, last: None }, self.say)?;
         Ok(Trial::new(iid, wanted.clone(), build, back, self.runner.tools.clock.now()))
     }
 

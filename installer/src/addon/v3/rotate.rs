@@ -11,7 +11,7 @@ use super::creds;
 use super::runner::{self, Launch, Runner, Trouble, holds_bot, is_to_run};
 use super::{Net, enabled, state};
 use crate::DIR;
-use crate::addon::r#gen::{RuntimeType, StateInstall, Status};
+use crate::addon::r#gen::RuntimeType;
 use crate::config::{ADDONS_V3, Config};
 use crate::lock::{self, Wait};
 
@@ -35,21 +35,18 @@ pub fn rotate(iid: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
 fn container(runner: &mut Runner, iid: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
     let entry = runner.entry(iid).filter(|entry| entry.runtime == Some(RuntimeType::Container)).cloned();
     let entry = entry.with_context(|| format!("{iid} is not installed on this server"))?;
-    let (holder, mark) = (holds_bot(&entry), runner.tools.marks.mark(iid));
-    let before = entry.status;
-    let up = if is_to_run(&entry) && mark.is_none() {
+    let (holder, uid) = (holds_bot(&entry), entry.uid);
+    let up = if is_to_run(&entry) && !runner.held(iid) {
         let build = Build::read(runner.root, &entry.digest, &entry.manifest_sha256).map_err(Trouble::from)?;
-        let up = runner.start(&Launch { iid, build: &build, holder, last: entry.last }, say)?;
-        // A start that an apply has not seen the end of stays one: the next apply waits for its handshake.
-        let status = if up { before } else { at_rest(runner.tools.marks.mark(iid).as_ref()) };
-        runner.set_status(iid, status);
-        runner.save()?;
-        up
+        runner.start(&Launch { iid, build: &build, holder, status: entry.status, last: entry.last }, say)?
     } else {
-        let (uid, status) = (entry.uid, mark.map_or(before, |mark| at_rest(Some(&mark))));
-        runner.issue(iid, StateInstall { status, ..entry }, holder, uid)?;
+        runner.issue(iid, entry, holder, uid)?;
         false
     };
+    if let Some(mark) = runner.tools.marks.mark(iid) {
+        runner.set_status(iid, at_rest(Some(&mark)));
+        runner.save()?;
+    }
     let epoch = runner.entry(iid).map_or(0, |entry| entry.epoch);
     let runs = if up { "it runs anew" } else { "it stays stopped" };
     say(&format!("{iid} has new tokens (epoch {epoch}), and those before are void: {runs}"));
@@ -62,6 +59,7 @@ mod tests {
 
     use super::*;
     use crate::addon::r#gen::Outcome;
+    use crate::addon::v3::resume::raise;
     use crate::addon::v3::runner::stand::{Stand, stop};
     use crate::addon::{PANEL_DIR, ROOT_STATE};
     use crate::testdir::file;
@@ -131,6 +129,17 @@ mod tests {
         }
         rotated(&stand, "crm").unwrap();
         assert_eq!((stand.is("crm"), stand.docker.containers()), ("starting 2 a".into(), vec!["crm 2 up".to_owned()]));
+    }
+
+    // Docker may not do it at once. The installation is to run still, and whoever looks next brings it up.
+    #[test]
+    fn a_container_that_does_not_come_up_is_to_run_still() {
+        let stand = with_crm("fails");
+        stand.docker.fail("up crm 2", 1, "docker compose up: no space left on device");
+        assert_eq!(rotated(&stand, "crm").unwrap_err().to_string(), "docker compose up: no space left on device");
+        assert_eq!((stand.is("crm"), stand.docker.containers()), ("running 2 a".into(), vec!["crm 1 ended".to_owned()]));
+        stand.run(raise).unwrap();
+        assert_eq!((stand.is("crm"), stand.docker.containers()), ("running 3 a".into(), vec!["crm 3 up".to_owned()]));
     }
 
     #[test]
