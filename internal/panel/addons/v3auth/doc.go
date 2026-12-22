@@ -45,6 +45,12 @@
 //	addon_idempotency(iid, key text (1-255 visible ASCII), request_sha256 text, status int
 //	    (a 2xx only), body bytea, created_at, expires_at, PK (iid, key)),
 //	    INDEX (expires_at) for the sweep                                                 §6.7
+//	addon_egress_log(iid → addon_installs ON DELETE CASCADE, hour (when it starts), host, port int
+//	    (0 for the row of many hosts), kind 'proxy'|'fetch', result, conns, up, down, with_secret,
+//	    PK (iid, hour, host, port, kind, result)), INDEX (hour) for the sweep 30 days on: what
+//	    addons sent out, written by egresslog.Store                                §6.9, §10.4
+//	addon_egress_files(name PK, at), INDEX (at) for the sweep a day on: the files of the egress
+//	    proxy taken in                                                                   §10.4
 //	addon_budget_use(iid, scope text, budget text, window_start bigint, used bigint,
 //	    PK (iid, scope, budget, window_start)), INDEX (window_start) for the sweep       §4.6
 //	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, migrate_from,
@@ -56,12 +62,6 @@
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
 //	    name, a key alone), blob (hex sha256 of the contents: the file's name on disk),
 //	    content_type, PK (iid, bundle, path)), INDEX (blob) for the sweep of the files    §8.6
-//	addon_egress_log(iid → addon_installs ON DELETE CASCADE, hour (when it starts), host, port int
-//	    (0 for the row of many hosts), kind 'proxy'|'fetch', result, conns, up, down, with_secret,
-//	    PK (iid, hour, host, port, kind, result)), INDEX (hour) for the sweep 30 days on: what
-//	    addons sent out, written by egresslog.Store                                §6.9, §10.4
-//	addon_egress_files(name PK, at), INDEX (at) for the sweep a day on: the files of the egress
-//	    proxy taken in                                                                   §10.4
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a

@@ -30,11 +30,11 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	const (
+		egressHours     = "SELECT l.iid IS NOT NULL, h.rows, h.failed FROM (SELECT unnest(ARRAY['a']) AS iid, unnest(ARRAY[0::BIGINT]) AS hour, unnest(ARRAY['h']) AS host, unnest(ARRAY[443]) AS port, unnest(ARRAY['ok']) AS result, generate_subscripts(ARRAY['a'], 1) AS nth) AS t LEFT JOIN addon_egress_log l ON l.iid = t.iid AND l.hour = t.hour AND l.host = t.host AND l.port = t.port AND l.kind = 'proxy' AND l.result = t.result LEFT JOIN (SELECT c.iid, c.hour, count(*) AS rows, count(*) FILTER (WHERE c.result <> 'ok') AS failed FROM (SELECT DISTINCT unnest(ARRAY['a']) AS iid, unnest(ARRAY[0::BIGINT]) AS hour) AS p JOIN addon_egress_log c ON c.iid = p.iid AND c.hour = p.hour GROUP BY c.iid, c.hour) AS h ON h.iid = t.iid AND h.hour = t.hour ORDER BY t.nth"
 		removedKV       = "DELETE FROM addon_kv WHERE (addon_id, key) IN (SELECT k.addon_id, k.key FROM addon_installs i JOIN addon_kv k ON k.addon_id = i.iid WHERE i.removed_at <= 1 LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		unusedManifests = "DELETE FROM addon_manifests WHERE sha256 IN (SELECT m.sha256 FROM addon_manifests m WHERE m.publisher_fp = '' AND NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256) AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.manifest_sha256 = m.sha256) LIMIT 1000 FOR UPDATE SKIP LOCKED)"
 		unnamedUIFiles  = "DELETE FROM addon_ui_files WHERE (iid, bundle, path) IN (SELECT f.iid, f.bundle, f.path FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid JOIN addon_ui_files f ON f.iid = b.iid AND f.bundle = b.bundle WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		emptyUIBundles  = "DELETE FROM addon_ui_bundles WHERE (iid, bundle) IN (SELECT b.iid, b.bundle FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) AND NOT EXISTS (SELECT 1 FROM addon_ui_files f WHERE f.iid = b.iid AND f.bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
-		egressHours     = "SELECT l.iid IS NOT NULL, h.rows, h.failed FROM (SELECT unnest(ARRAY['a']) AS iid, unnest(ARRAY[0::BIGINT]) AS hour, unnest(ARRAY['h']) AS host, unnest(ARRAY[443]) AS port, unnest(ARRAY['ok']) AS result, generate_subscripts(ARRAY['a'], 1) AS nth) AS t LEFT JOIN addon_egress_log l ON l.iid = t.iid AND l.hour = t.hour AND l.host = t.host AND l.port = t.port AND l.kind = 'proxy' AND l.result = t.result LEFT JOIN (SELECT c.iid, c.hour, count(*) AS rows, count(*) FILTER (WHERE c.result <> 'ok') AS failed FROM (SELECT DISTINCT unnest(ARRAY['a']) AS iid, unnest(ARRAY[0::BIGINT]) AS hour) AS p JOIN addon_egress_log c ON c.iid = p.iid AND c.hour = p.hour GROUP BY c.iid, c.hour) AS h ON h.iid = t.iid AND h.hour = t.hour ORDER BY t.nth"
 	)
 	for _, c := range []struct{ sql, table, index string }{
 		{"DELETE FROM traffic_hourly WHERE hour < 1", "traffic_hourly", "traffic_hourly_hour"},
@@ -72,6 +72,13 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM addon_tokens WHERE expires_at <= 1 AND hash IN (SELECT t.hash FROM addon_tokens t WHERE t.expires_at <= 1 LIMIT 1000)", "addon_tokens", "addon_tokens_expires"},
 		{"DELETE FROM addon_interactions WHERE expires_at <= 1 AND hash IN (SELECT i.hash FROM addon_interactions i WHERE i.expires_at <= 1 LIMIT 1000)", "addon_interactions", "addon_interactions_iid"},
 		{"DELETE FROM addon_object_access WHERE expires_at <= 1 AND (iid, kind, object_id, source) IN (SELECT a.iid, a.kind, a.object_id, a.source FROM addon_object_access a WHERE a.expires_at IS NOT NULL AND a.expires_at <= 1 LIMIT 1000)", "addon_object_access", "addon_object_access_expires"},
+		// What addons sent out: the spool taken in every five seconds, which looks its hours up and holds
+		// their installations, the budgets the policy of the proxy carries, and the sweep.
+		{egressHours, "addon_egress_log", "addon_egress_log_pkey"},
+		{"SELECT iid FROM addon_installs WHERE iid = ANY(ARRAY['a', 'b']) ORDER BY iid FOR KEY SHARE", "addon_installs", "addon_installs_pkey"},
+		{"SELECT iid, scope, used FROM addon_budget_use WHERE iid = ANY(ARRAY['a', 'b']) AND scope = ANY(ARRAY['egress', 'net/fetch']) AND budget = 'egress_mib_per_day' AND window_start = 1", "addon_budget_use", "addon_budget_use_pkey"},
+		{"DELETE FROM addon_egress_log WHERE hour < 1 AND (iid, hour, host, port, kind, result) IN (SELECT l.iid, l.hour, l.host, l.port, l.kind, l.result FROM addon_egress_log l WHERE l.hour < 1 LIMIT 1000)", "addon_egress_log", "addon_egress_log_hour"},
+		{"DELETE FROM addon_egress_files WHERE at < 1 AND name IN (SELECT f.name FROM addon_egress_files f WHERE f.at < 1 LIMIT 1000)", "addon_egress_files", "addon_egress_files_at"},
 		// The same sweep takes what a removed installation keeps 30 days, then the unsigned
 		// manifests nothing refers to, which their partial index lists apart from the signed
 		// ones the table keeps for good: each anti-join goes by the index of its foreign key.
@@ -88,13 +95,6 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{emptyUIBundles, "addon_grants_v3", "addon_grants_v3_pkey"},
 		{emptyUIBundles, "addon_ui_files", "addon_ui_files_pkey"},
 		{"SELECT DISTINCT blob FROM addon_ui_files WHERE blob = ANY(ARRAY['0'])", "addon_ui_files", "addon_ui_files_blob"},
-		// What addons sent out: the spool taken in every five seconds, which looks its hours up and holds
-		// their installations, the budgets the policy of the proxy carries, and the sweep.
-		{egressHours, "addon_egress_log", "addon_egress_log_pkey"},
-		{"SELECT iid FROM addon_installs WHERE iid = ANY(ARRAY['a', 'b']) ORDER BY iid FOR KEY SHARE", "addon_installs", "addon_installs_pkey"},
-		{"SELECT iid, scope, used FROM addon_budget_use WHERE iid = ANY(ARRAY['a', 'b']) AND scope = ANY(ARRAY['egress', 'net/fetch']) AND budget = 'egress_mib_per_day' AND window_start = 1", "addon_budget_use", "addon_budget_use_pkey"},
-		{"DELETE FROM addon_egress_log WHERE hour < 1 AND (iid, hour, host, port, kind, result) IN (SELECT l.iid, l.hour, l.host, l.port, l.kind, l.result FROM addon_egress_log l WHERE l.hour < 1 LIMIT 1000)", "addon_egress_log", "addon_egress_log_hour"},
-		{"DELETE FROM addon_egress_files WHERE at < 1 AND name IN (SELECT f.name FROM addon_egress_files f WHERE f.at < 1 LIMIT 1000)", "addon_egress_files", "addon_egress_files_at"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {

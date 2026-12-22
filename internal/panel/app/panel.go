@@ -126,9 +126,6 @@ type Options struct {
 	// AddonsV3: the addons of protocol v3 are on, their listener runs (MIKAN_ADDONS_LISTEN).
 	// Without it nothing of theirs is set up (api.Deps.AddonsV3).
 	AddonsV3 bool
-	// EgressSpool is where the egress proxy of addons v3 writes down what they send out
-	// (config.EgressDirs), for the panel to take in; "": the panel takes nothing (tests).
-	EgressSpool string
 	// TLS picks the certificate of a node's protocols on TLS and the pin links carry for
 	// it; nil leaves links unpinned (tests).
 	TLS *NodeTLS
@@ -165,6 +162,9 @@ type Options struct {
 	SelfAddr *selfaddr.Watcher
 	// DataDir is where the host updater and the panel meet (update/); "" turns that off.
 	DataDir string
+	// EgressSpool is where the egress proxy of addons v3 writes down what they send out
+	// (config.EgressDirs), for the panel to take in; "": the panel takes nothing (tests).
+	EgressSpool string
 	// Releases finds the release to update to; nil never checks.
 	Releases updates.Source
 	// WarpAPI is Cloudflare's WARP client API; "" is the real one.
