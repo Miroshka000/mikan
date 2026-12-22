@@ -113,7 +113,7 @@ func asJSON(t *testing.T, s string) string {
 func TestSecretsInAString(t *testing.T) {
 	bad := linkCode[:37] + "_"
 	if isLinkCode(bad) {
-		bad = linkCode[:37] + "-"
+		bad = linkCode[:37] + "A"
 	}
 	base64Link := base64.StdEncoding.EncodeToString([]byte(link))
 	for _, c := range []struct{ name, in, want string }{
@@ -122,7 +122,7 @@ func TestSecretsInAString(t *testing.T) {
 		{"another host and path", "http://203.0.113.7:8443/x/" + token + "/clash?a=1#Имя", "{{mikan:sub_link}}"},
 		{"no scheme", "sub.example.com/p/" + token, "{{mikan:sub_link}}"},
 		{"token alone", "код " + token + ", да", "код {{mikan:sub_link}}, да"},
-		{"in a markup", "_" + token + "_", "{{mikan:sub_link}}"},
+		{"in a markup", "_" + token + "_", "_{{mikan:sub_link}}_"},
 		{"import page", link + "?import=v2raytun", "{{mikan:import:v2raytun}}"},
 		{"app's link", "clash://install-config?url=" + url.QueryEscape(link) + "&name=x", "{{mikan:sub_link}}"},
 		{"encoded twice", "https://go.example/?u=" + url.QueryEscape(url.QueryEscape(link)), "{{mikan:sub_link}}"},
@@ -314,14 +314,24 @@ func TestQuotedMessages(t *testing.T) {
 
 // A quote may begin or end inside an address: the piece of the token in it goes with it.
 func TestQuoteOfAPieceOfAnAddress(t *testing.T) {
-	message := func(text, quote string, position string) string {
-		return `{"reply_to_message":{"chat":{"id":7},"message_id":1,"text":"` + text + `"},"quote":{"text":"` + quote + `","position":` + position + `}}`
+	source := func(text string) string {
+		return `{"reply_to_message":{"chat":{"id":7},"message_id":1,"text":"` + text + `"}`
 	}
-	if got := update(t, message("вот "+link+" да", link[:len(link)-5], "4")); strings.Contains(got, token[:15]) || strings.Contains(got, "quote") {
-		t.Errorf("a piece of the token is left: %s", got)
-	}
-	if got, want := update(t, message(link+" да", "да", "61")), message(placeholderLink, "", ""); !strings.HasPrefix(got, want[:80]) || !strings.HasSuffix(got, `"quote":{"text":"да","position":19}}`) {
-		t.Errorf("a quote of the rest: %s", got)
+	for _, c := range []struct{ name, in, want string }{
+		{
+			"a piece of the token",
+			source("вот "+link+" да") + `,"quote":{"text":"` + link[:len(link)-5] + `","position":4}}`,
+			source("вот "+placeholderLink+" да") + `}`,
+		},
+		{
+			"the rest of the text",
+			source(link+" да") + `,"quote":{"text":"да","position":61}}`,
+			source(placeholderLink+" да") + `,"quote":{"text":"да","position":19}}`,
+		},
+	} {
+		if got := update(t, c.in); got != c.want {
+			t.Errorf("%s: %s\nwant %s", c.name, got, c.want)
+		}
 	}
 }
 
@@ -391,9 +401,9 @@ func TestWordsPastTheBound(t *testing.T) {
 func TestDescription(t *testing.T) {
 	r, _ := newTest()
 	for in, want := range map[string]string{
-		`Post "` + link + `": EOF`:                     `Post "{{mikan:sub_link}}": EOF`,
-		"wrong URL https://h.example/s/" + oldToken:    "wrong URL {{mikan:sub_link}}",
-		"code " + linkCode:                             "code /start",
+		`Post "` + link + `": EOF`:                      `Post "{{mikan:sub_link}}": EOF`,
+		"wrong URL https://h.example/s/" + oldToken:     "wrong URL {{mikan:sub_link}}",
+		"code " + linkCode:                              "code /start",
 		"Bad Request: REPLY_MARKUP_INVALID, message_id": "Bad Request: REPLY_MARKUP_INVALID, message_id",
 	} {
 		if got := r.Description(in); got != want {

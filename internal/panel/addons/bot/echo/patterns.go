@@ -177,7 +177,7 @@ func linkSpan(run string, from, to int) span {
 // address may carry another, or without one from the start of the run, to the run's end. A piece
 // with nothing of an address before it stands alone.
 func address(run string, from, to int) (start, end int) {
-	if at := scheme.FindStringIndex(run[:from]); at != nil {
+	if at := scheme.FindStringIndex(run[:to]); at != nil && at[0] < from {
 		return at[0], trimmed(run, to)
 	}
 	if strings.ContainsAny(run[:from], "/?") {

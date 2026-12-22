@@ -3,6 +3,7 @@ package echo
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"strings"
@@ -21,7 +22,7 @@ func FuzzRedact(f *testing.F) {
 	} {
 		f.Add(s)
 	}
-	secrets := []string{link, happ, "/start " + linkCode, "https://t.me/b?start=" + linkCode, "x://y?u=" + url.QueryEscape(link), "sub://aHR0cHM6Ly9zdWIuZXhhbXBsZS5jb20vcC9BYjNkRWY2aElqOWtMbTJuT3A1cVJzOHQ"}
+	secrets := []string{link, happ, "/start " + linkCode, "https://t.me/b?start=" + linkCode, "x://y?u=" + url.QueryEscape(link), "sub://" + base64.StdEncoding.EncodeToString([]byte(link))}
 	r, _ := newTest()
 	f.Fuzz(func(t *testing.T, doc string) {
 		once, err := r.Updates(context.Background(), "iid", [][]byte{[]byte(doc)})
