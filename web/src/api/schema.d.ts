@@ -11554,10 +11554,12 @@ export interface components {
             acme_eab_kid: string;
             /** @description E-mail для центра сертификации; ZeroSSL привязывает к нему аккаунт */
             acme_email: string;
-            /** @description Сертификат домена аддонов: kind off — домен не задан. Пока сертификата нет, страницы аддонов открываются на адресе панели */
+            /** @description Сертификат домена аддонов: kind off — домен не задан. Открываются ли страницы с домена — addons_domain_ready */
             addons_certificate?: components["schemas"]["Status"];
             /** @description Домен страниц аддонов: отдельный от доменов панели и подписки, чтобы код аддона не работал на адресе админки; пусто — страницы открываются на адресе панели */
             addons_domain: string;
+            /** @description Страницы аддонов открываются с домена аддонов: браузеры доверяют его сертификату (или сертификату панели, если тот подходит и этому домену), и у панели есть свой домен. false — страницы открываются на адресе панели */
+            addons_domain_ready: boolean;
             /** @description Последняя проверка адреса сервера: ведёт ли он на эту панель */
             address_check?: components["schemas"]["AddressStatus"];
             admin_url: string;

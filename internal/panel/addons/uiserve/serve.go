@@ -117,8 +117,7 @@ func byPage(r *http.Request) bool {
 // pass for a page of theirs.
 func (p *Pages) ServeDomain(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
-	server.SecurityHeaders(h)
-	h.Set("Content-Security-Policy", emptyPolicy)
+	closedHeaders(h)
 	rest, ok := strings.CutPrefix(r.URL.Path, domainPrefix)
 	a, named := parseAddress(rest)
 	if !ok || !named || r.Header.Get(fetchDest) == destTab {
@@ -135,6 +134,19 @@ func (p *Pages) ServeDomain(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	fileHeaders(h, f, p.domainAncestors())
 	http.ServeContent(w, r, "", time.Time{}, f.File)
+}
+
+// NoPages answers every request to the addons' domain of a panel that serves no addons' pages, as
+// ServeDomain answers where it has no file.
+func NoPages(w http.ResponseWriter, _ *http.Request) {
+	closedHeaders(w.Header())
+	server.NotFound(w)
+}
+
+// closedHeaders are those of an answer of the addons' domain that is no file (emptyPolicy).
+func closedHeaders(h http.Header) {
+	server.SecurityHeaders(h)
+	h.Set("Content-Security-Policy", emptyPolicy)
 }
 
 // open is the file at a, for the caller to close; nil when there is none, and answered then

@@ -170,8 +170,8 @@ type Options struct {
 	// AddonsCerts is the addons' domain's certificate (acme.AddonsDomain); nil where the panel
 	// runs no server, and in development.
 	AddonsCerts *acme.Manager
-	// AddonsOrigins are the domains the addons' pages go by; nil where the panel runs no server
-	// and without an addons' domain: the pages are then on the panel's own address alone.
+	// AddonsOrigins are the domains the addons' pages go by; nil where the panel runs no server,
+	// and in development: the pages are then on the panel's own address alone.
 	AddonsOrigins uiserve.Origins
 	// Formers keeps the names the panel answered at before working, Names serves the
 	// certificates by the name clients ask for. nil where the panel runs no server; Formers

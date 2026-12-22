@@ -17622,11 +17622,15 @@
           },
           "addons_certificate": {
             "$ref": "#/components/schemas/Status",
-            "description": "Сертификат домена аддонов: kind off — домен не задан. Пока сертификата нет, страницы аддонов открываются на адресе панели"
+            "description": "Сертификат домена аддонов: kind off — домен не задан. Открываются ли страницы с домена — addons_domain_ready"
           },
           "addons_domain": {
             "description": "Домен страниц аддонов: отдельный от доменов панели и подписки, чтобы код аддона не работал на адресе админки; пусто — страницы открываются на адресе панели",
             "type": "string"
+          },
+          "addons_domain_ready": {
+            "description": "Страницы аддонов открываются с домена аддонов: браузеры доверяют его сертификату (или сертификату панели, если тот подходит и этому домену), и у панели есть свой домен. false — страницы открываются на адресе панели",
+            "type": "boolean"
           },
           "address_check": {
             "$ref": "#/components/schemas/AddressStatus",
@@ -17921,6 +17925,7 @@
           "sub_domain",
           "former_domains",
           "addons_domain",
+          "addons_domain_ready",
           "panel_port",
           "sub_port",
           "quiet_hour_utc",
