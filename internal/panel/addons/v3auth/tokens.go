@@ -200,7 +200,8 @@ func CheckHandshake(inst Install, now time.Time) error {
 // then the grant (403, the admin has to act): none, suspended with its reason in
 // errors[0].value, past the developer mode it was approved in, or for another build. Last, a
 // stopped or removed installation's credential answers halted (401): the host drops its
-// credentials with the container (§11.4), and one issued as the stop committed opens nothing.
+// credentials with the container (§11.4), and one issued as the stop committed opens nothing. So
+// does one of an installation the host itself holds stopped (Install.StoppedByHost).
 func checkLive(inst Install, epoch int64, digest string, now time.Time, halted addonauth.Code) error {
 	if epoch != inst.Epoch || digest != inst.RunningDigest {
 		return refuse(addonauth.CodeEpochStale)
@@ -215,7 +216,7 @@ func checkLive(inst Install, epoch int64, digest string, now time.Time, halted a
 		return refuse(addonauth.CodeGrantSuspended).WithValue(string(SuspendDevMode))
 	case g.Digest != inst.RunningDigest:
 		return refuse(addonauth.CodeGrantDigest)
-	case inst.State.Halted():
+	case inst.State.Halted() || inst.StoppedByHost:
 		return refuse(halted)
 	}
 	return nil

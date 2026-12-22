@@ -55,8 +55,8 @@ type TokenService interface {
 	// unauthorized), epoch current (409 epoch_stale), a grant (403 not_approved) that is
 	// active (403 grant_suspended with the reason), not past the developer mode it was
 	// approved in (403 grant_suspended dev_mode) and for the running digest (403
-	// grant_digest), the installation neither stopped nor removed (401 unauthorized). The
-	// token holds no rights: they come from the grant read now (T5).
+	// grant_digest), the installation neither removed nor stopped, by the host itself either
+	// (401 unauthorized). The token holds no rights: they come from the grant read now (T5).
 	Authenticate(ctx context.Context, token string, peer netip.Addr) (Principal, error)
 	// AuthenticateBot checks the holder's <n>:mbt_ the same way, against the host's state, by
 	// the grant of the build of its epoch, the slot the handshake of that epoch takes

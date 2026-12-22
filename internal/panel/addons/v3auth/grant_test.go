@@ -382,3 +382,45 @@ func TestHandshakeGrant(t *testing.T) {
 		t.Error("without next: no grant")
 	}
 }
+
+// The build of next runs once the host runs it by its manifest (§11.5): an update of the manifest
+// alone keeps the image, so what tells the two builds apart is the manifest the host says it runs.
+// The host goes back to the build before in an epoch later than all the update's, and that build
+// takes nothing from next. A host that names no manifest leaves the epoch to tell them: past the
+// one the update was approved in.
+func TestRunsNext(t *testing.T) {
+	const image, other = "sha256:image", "sha256:other"
+	for _, c := range []struct {
+		name            string
+		nextDigest      string
+		runs            string // the digest the host runs
+		manifest        string // the manifest it says it runs that by
+		epoch, approved int64
+		want            bool
+	}{
+		{"the manifest alone changed, the host runs the update", image, image, "new", 8, 7, true},
+		{"the same in the epoch it was approved in, approved again once it ran", image, image, "new", 8, 8, true},
+		{"the manifest alone changed, the process before", image, image, "old", 7, 7, false},
+		{"the host went back to the build before", image, image, "old", 10, 7, false},
+		{"another image, the host runs the update", other, other, "new", 8, 7, true},
+		{"another image, the host runs the build before", other, image, "old", 7, 7, false},
+		{"another image, the host went back", other, image, "old", 10, 7, false},
+		{"another image by a manifest the admin approved over", other, other, "between", 8, 7, false},
+		{"no manifest named: the image in the epoch of the approval", image, image, "", 7, 7, false},
+		{"no manifest named: the image in a later epoch", image, image, "", 8, 7, true},
+		{"no manifest named: another image", other, other, "", 7, 7, true},
+		{"nothing runs", image, "", "", 0, 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inst := v3auth.Install{Epoch: c.epoch, RunningDigest: c.runs, RunningManifestSHA256: c.manifest,
+				Grant: &v3auth.GrantRecord{Slot: v3auth.SlotCurrent, Digest: image, ManifestSHA256: "old"},
+				Next:  &v3auth.GrantRecord{Slot: v3auth.SlotNext, Digest: c.nextDigest, ManifestSHA256: "new", ApprovedEpoch: c.approved}}
+			if got := inst.RunsNext(); got != c.want {
+				t.Fatalf("RunsNext %t, want %t", got, c.want)
+			}
+		})
+	}
+	if (v3auth.Install{RunningDigest: image, RunningManifestSHA256: "new"}).RunsNext() {
+		t.Error("an installation without next runs it")
+	}
+}

@@ -106,11 +106,11 @@ func approvedRun(ctx context.Context, q *db.Queries, inst v3auth.Install, a v3au
 }
 
 // putSlot writes the slot of the approval a with rev, by the epoch the host runs the
-// installation in now. An update of the very image the build in force (current) runs takes over
-// only in an epoch past that one (v3auth.Install.RunsNext), so it is refused
-// (v3auth.ErrHostUnknown) while the panel does not know the epoch: its memory of the host is
-// empty from a restart until the host reports, and approved in an older epoch, the update would
-// go to a process the host started anew meanwhile, at that process's next renewal. Another
+// installation in now. By a host that names no manifest an update of the very image the build in
+// force (current) runs takes over only in an epoch past that one (v3auth.Install.RunsNext), so it
+// is refused (v3auth.ErrHostUnknown) while the panel does not know the epoch: its memory of the
+// host is empty from a restart until the host reports, and approved in an older epoch, the update
+// would go to a process the host started anew meanwhile, at that process's next renewal. Another
 // approval does not go by the epoch, and is of epoch 0 then. The manifest must be one of the
 // installation's ref and its publisher's key (Approval.ChainFPs).
 func (s *Grants) putSlot(ctx context.Context, q *db.Queries, a v3auth.Approval, current *v3auth.GrantRecord, rev int64, now time.Time) error {

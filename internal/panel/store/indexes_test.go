@@ -87,6 +87,8 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{emptyUIBundles, "addon_grants_v3", "addon_grants_v3_pkey"},
 		{emptyUIBundles, "addon_ui_files", "addon_ui_files_pkey"},
 		{"SELECT DISTINCT blob FROM addon_ui_files WHERE blob = ANY(ARRAY['0'])", "addon_ui_files", "addon_ui_files_blob"},
+		// The epochs the host of addons v3 reports, after every change of what it runs.
+		{"UPDATE addon_grants_v3 n SET approved_epoch = h.epoch - 1 FROM (SELECT unnest(ARRAY['a']) AS iid, unnest(ARRAY[1::BIGINT]) AS epoch) AS h JOIN addon_grants_v3 c ON c.iid = h.iid AND c.slot = 'current' WHERE n.iid = h.iid AND n.slot = 'next' AND n.digest = c.digest AND n.approved_epoch > h.epoch", "addon_grants_v3", "addon_grants_v3_pkey"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {

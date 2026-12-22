@@ -21,6 +21,7 @@ import (
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -81,6 +82,11 @@ type Panel struct {
 	AddonHost   *v3store.HostTable
 	AddonTokens *v3auth.Tokens
 	AddonGrants *v3store.Grants
+	// addonReader reads what the host of addons v3 says through its files and fills AddonHost; it has
+	// read nothing where addons v3 are off, so it tells of no feature of the host.
+	addonReader *v3host.Reader
+	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
+	addonV3Workers []func(context.Context)
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.
 	addonUI *v3store.UIBundles
@@ -282,6 +288,7 @@ func (p *Panel) Run(ctx context.Context) {
 	if p.selfAddr != nil {
 		workers = append(workers, p.selfAddr.Run)
 	}
+	workers = append(workers, p.addonV3Workers...)
 	workers = append(workers, p.address.Run, p.Gateway.Run, p.Telegram.Run, p.Billing.Run, p.AddonsAPI.Run, p.AddonsAPI.RunPush, p.Webhooks.Run, (&botAddon{p: p}).Run, p.Updates.Run, p.Alerts.Run, p.Backups.Run, p.Importer.Run,
 		p.subs.RunAppWatch,
 		func(ctx context.Context) {

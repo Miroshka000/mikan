@@ -73,8 +73,8 @@
 // every resource, and a list filters by one join. The bootstrap mab_ and the bot token mbt_ are
 // the host's: their sha256 lives in the host's state with the installation's epoch, address
 // and running digest (§5.1), which InstallStore reads; the panel's tables have neither.
-// v3store.HostTable holds that state in the panel's memory; the host of addons v3 (step 6)
-// fills it through app.Panel.AddonHost. The event feed and the chats of bot:chats come with
+// v3store.HostTable holds that state in the panel's memory (app.Panel.AddonHost); v3host.Reader
+// fills it from the host's files. The event feed and the chats of bot:chats come with
 // the bot's step: until then v3store.ClosedFeed opens no object by event or granted.
 //
 // # Grants and states
@@ -94,6 +94,13 @@
 // panel has emptied it. The bot token needs no handshake and goes by the slot the handshake of
 // its epoch would take (Install.HandshakeGrant). v3store.PickIID gives a new installation its
 // iid (§2.2) among those no installation and no addon of v1 or v2 holds.
+//
+// Which build runs the host says by its image and its manifest (Install.RunsNext): an update of
+// the manifest alone keeps the image, and one that did not start gives way to the build before.
+// Where the host names no manifest the epoch tells: an update of the very image takes over in one
+// past that of its approval, which a host that numbers the epochs anew brings along
+// (Grants.FollowHostEpochs). An installation the host holds stopped by a mark of its own has no
+// credential that opens anything, whatever its row says yet (Install.StoppedByHost).
 //
 // # The addon listener
 //
