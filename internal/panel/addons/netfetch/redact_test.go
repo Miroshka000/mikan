@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
@@ -11,7 +12,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"mikan/internal/egress"
 )
@@ -120,41 +120,54 @@ func TestCutHeaders(t *testing.T) {
 	}
 }
 
-// The work of a search is bounded, whatever a value and a stranger's text have in common: a long
-// value is found in the longest answer, and one that text and value make endless gives no answer.
-func TestSearchIsBounded(t *testing.T) {
+// The work of a search grows with the lengths alone: a long value is found in the longest answer,
+// and neither a value of one letter nor a text of escapes comes near the most there may be.
+func TestSearchOfLongTexts(t *testing.T) {
 	const mib = 1 << 20
 	noise := make([]byte, egress.SecretValueMaxBytes/2)
 	_, _ = rand.NewChaCha8([32]byte{2}).Read(noise)
 	long := hex.EncodeToString(noise)
-	var addresses []string
+	var parts []string
 	for i := range addressPartsMax {
-		addresses = append(addresses, fmt.Sprintf("part-%d-of-the-address", i))
+		parts = append(parts, fmt.Sprintf("part-%d-of-the-address", i))
 	}
 	for name, tt := range map[string]struct {
-		values []string
-		text   string
-		want   string // "" for no answer
+		values     []string
+		text, want string
 	}{
-		"the longest value":           {[]string{long}, strings.Repeat("<a>", mib/3) + long, strings.Repeat("<a>", mib/3) + "***"},
-		"a hundred of one letter":     {[]string{strings.Repeat("a", 100)}, strings.Repeat("a", mib), "***"},
-		"and the last one another":    {[]string{strings.Repeat("a", 99) + "b"}, strings.Repeat("a", mib), strings.Repeat("a", mib)},
-		"an address of many parts":    {addresses, strings.Repeat("the address of a part ", mib/22), strings.Repeat("the address of a part ", mib/22)},
-		"escapes alone":               {addresses, strings.Repeat(`\`, mib), strings.Repeat(`\`, mib)},
-		"escapes of escapes":          {addresses, strings.Repeat(`\u005c`, mib/6), strings.Repeat(`\u005c`, mib/6)},
-		"thousands of one letter":     {[]string{strings.Repeat("a", egress.SecretValueMaxBytes-1) + "b"}, strings.Repeat("a", mib), ""},
-		"found again at every letter": {[]string{strings.Repeat("a", egress.SecretValueMaxBytes)}, strings.Repeat("a", mib), ""},
+		"the longest value":        {[]string{long}, strings.Repeat("<a>", mib/3) + long, strings.Repeat("<a>", mib/3) + "***"},
+		"a hundred of one letter":  {[]string{strings.Repeat("a", 100)}, strings.Repeat("a", mib), "***"},
+		"and the last one another": {[]string{strings.Repeat("a", 99) + "b"}, strings.Repeat("a", mib), strings.Repeat("a", mib)},
+		"an address of many parts": {parts, strings.Repeat("the address of a part ", mib/22), strings.Repeat("the address of a part ", mib/22)},
+		"escapes of escapes":       {parts, strings.Repeat(`\\u005c`, mib/7), strings.Repeat(`\\u005c`, mib/7)},
 	} {
-		start := time.Now()
 		r := newRedactor(tt.values)
-		_, got, err := r.clean(nil, []byte(tt.text))
-		took := time.Since(start)
-		t.Logf("%s: %s, %d of %d", name, took, r.texts.work, searchMax)
-		if string(got) != tt.want || (err != nil) != (tt.want == "") {
+		if _, got, err := r.clean(nil, []byte(tt.text)); err != nil || string(got) != tt.want {
 			t.Errorf("%s: %d bytes, %v", name, len(got), err)
 		}
-		if took > 30*time.Second {
-			t.Errorf("%s: it took %s", name, took)
+		if r.texts.work > searchMax*2/3 {
+			t.Errorf("%s: %d of %d", name, r.texts.work, searchMax)
+		}
+	}
+}
+
+// A text made of the beginnings of a value of thousands of characters is too much work: it ends
+// soon after the most there may be, with no answer in place of one half searched.
+func TestSearchGivesUp(t *testing.T) {
+	value := strings.Repeat("a", egress.SecretValueMaxBytes-1)
+	for name, clean := range map[string]func(*redactor) (http.Header, []byte, error){
+		"in the body":  func(r *redactor) (http.Header, []byte, error) { return r.clean(nil, []byte(value+value)) },
+		"in a header":  func(r *redactor) (http.Header, []byte, error) { return r.clean(http.Header{"A": {value}}, []byte("a")) },
+		"found in one": func(r *redactor) (http.Header, []byte, error) { return r.clean(http.Header{"A": {value + "b"}}, nil) },
+	} {
+		r := newRedactor([]string{value + "b"})
+		r.texts.work = searchMax - 1000
+		h, body, err := clean(r)
+		if !errors.Is(err, errEncoding) || h != nil || body != nil {
+			t.Errorf("%s: %v, %d bytes, %v", name, h, len(body), err)
+		}
+		if over := r.texts.work - searchMax; over > 2*r.texts.words {
+			t.Errorf("%s: %d words too many", name, over)
 		}
 	}
 }

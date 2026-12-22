@@ -186,10 +186,10 @@ func TestAnswerLimit(t *testing.T) {
 // in it or what the host said.
 func TestFailuresAreCodes(t *testing.T) {
 	var logged bytes.Buffer
-	before := slog.Default()
+	structured, plainly := slog.Default(), log.Writer()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	log.SetOutput(&logged)
-	t.Cleanup(func() { slog.SetDefault(before); log.SetOutput(io.Discard) })
+	t.Cleanup(func() { slog.SetDefault(structured); log.SetOutput(plainly) })
 
 	plain := httptest.NewServer(http.NotFoundHandler())
 	defer plain.Close()
@@ -310,7 +310,7 @@ func TestCancelled(t *testing.T) {
 	}
 	suspended := errors.New("suspended")
 	ctx, cancel := context.WithCancelCause(t.Context())
-	go func() { h.request(t); cancel(suspended) }()
+	go func() { <-h.seen; cancel(suspended) }()
 	start := time.Now()
 	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, call); !errors.Is(err, suspended) || time.Since(start) > time.Second {
 		t.Errorf("%v after %s", err, time.Since(start))

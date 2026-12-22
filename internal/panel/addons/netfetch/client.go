@@ -31,9 +31,10 @@ type Client struct {
 // Traffic is what a connection carried, TLS included.
 type Traffic struct{ Up, Down int64 }
 
-// Do sends the call and gives the host's answer, whatever its status, with the traffic it took,
-// which a call that failed has as well. A call that does not come to an answer gives an *Error,
-// or the cause of ctx when it is ctx that ended it. The host may have got the request even so.
+// Do sends a call, once, and gives the host's answer, whatever its status, with the traffic it
+// took, which a call that failed has as well. A call that does not come to an answer gives an
+// *Error, or the cause of ctx when it is ctx that ended it. The host may have got the request even
+// so.
 //
 // Do holds nothing of the panel's: a transaction or a lock of its caller's must not be open.
 func (c *Client) Do(ctx context.Context, call *Call) (*Answer, Traffic, error) {
