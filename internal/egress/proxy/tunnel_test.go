@@ -26,15 +26,15 @@ func clientHello(t testing.TB, name string) []byte {
 		_ = tls.Client(far, &tls.Config{ServerName: name, InsecureSkipVerify: true}).Handshake()
 		far.Close()
 	}()
-	record := make([]byte, 5)
-	if _, err := io.ReadFull(near, record); err != nil {
+	head := make([]byte, 5)
+	if _, err := io.ReadFull(near, head); err != nil {
 		t.Fatal(err)
 	}
-	record = append(record, make([]byte, binary.BigEndian.Uint16(record[3:]))...)
-	if _, err := io.ReadFull(near, record[5:]); err != nil {
+	body := make([]byte, binary.BigEndian.Uint16(head[3:]))
+	if _, err := io.ReadFull(near, body); err != nil {
 		t.Fatal(err)
 	}
-	return record
+	return slices.Concat(head, body)
 }
 
 // withExtension adds an extension to a ClientHello in one record, and its size to the three
