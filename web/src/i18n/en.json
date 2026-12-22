@@ -387,6 +387,8 @@
       "import_kind_conflict": "Links of another panel that signs them (Marzban or PasarGuard) are here already: one secret checks them, so the two cannot be mixed",
       "legacy_path_invalid": "Letters, digits, - and _, up to three parts like api/sub, and not the panel's own paths",
       "url_invalid": "The link must start with https://",
+      "move_host_invalid": "A domain or a public IP, a port after a colon: sub.example.com or sub.example.com:8443",
+      "move_host_same": "The spare address must differ from the new one",
       "color_invalid": "A colour as #RRGGBB, for example #F07A2E",
       "announce_lines": "At most 10 lines",
       "one_line": "One line, without line breaks",
@@ -3883,6 +3885,18 @@
       "clearText": "The subscription domain gets its certificate automatically again. Until it is issued, clients get yours.",
       "external": "External mikan-sub",
       "externalHint": "New links use HTTPS port 443. For existing links with another port, configure that port on mikan-sub or distribute new links. The edge issues its own certificate."
+    },
+    "subMove": {
+      "title": "Moving subscriptions",
+      "sub": "The Mikan, Kabosu and ClashFest apps move a subscription to the new address on their own, and to the spare one when theirs stops working. No new links to send out.",
+      "field": "New address",
+      "hint": "A domain or IP where this panel's subscriptions already open; a port after a colon if not {port}. An app moves only once the subscription opens at the new address.",
+      "now": "Links' address now: {host}",
+      "fallback": "Spare address",
+      "fallbackHint": "Another domain or IP that also leads to this panel's subscriptions, better through another server, mikan-sub for example. The apps remember it and go there when their address is blocked or stops answering.",
+      "leadsTo": "Links there: {link}",
+      "noLinks": "Subscription links have no address yet: set a domain or the server's address, and the apps will start getting these addresses.",
+      "note": "Other apps do not read these headers: their users still need the new links."
     },
     "addonsDomain": {
       "title": "Addons domain",

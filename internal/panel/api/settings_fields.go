@@ -53,12 +53,23 @@ func custom(name string, session bool, get func(*patchSettingsBody) *string, wri
 		}}
 }
 
+// writeMoveHost writes an address of the subscriptions' move as serve.MoveAddress reads it:
+// trimmed, the host in lower case.
+func writeMoveHost(key string) func(context.Context, *settings.Settings, string) error {
+	return func(ctx context.Context, set *settings.Settings, v string) error {
+		return settings.Set(ctx, set, key, strings.ToLower(strings.TrimSpace(v)))
+	}
+}
+
 var settingFields = []settingField{
 	value("sub_external", settings.KeySubExternal, true, func(b *patchSettingsBody) *bool { return b.SubExternal }),
 	// Where clients are sent, and what they are told to trust.
 	text("public_host", settings.KeyPublicHost, true, func(b *patchSettingsBody) *string { return b.PublicHost }),
 	text("domain", settings.KeyDomain, true, func(b *patchSettingsBody) *string { return b.Domain }),
 	text("sub_domain", settings.KeySubDomain, true, func(b *patchSettingsBody) *string { return b.SubDomain }),
+	// Where the apps move every subscription to, for good.
+	custom("sub_move_host", true, func(b *patchSettingsBody) *string { return b.SubMoveHost }, writeMoveHost(settings.KeySubMoveHost)),
+	custom("sub_fallback_host", true, func(b *patchSettingsBody) *string { return b.SubFallbackHost }, writeMoveHost(settings.KeySubFallbackHost)),
 	// Which origin the admin panel frames the addons' pages from (spec §8.6).
 	custom("addons_domain", true, func(b *patchSettingsBody) *string { return b.AddonsDomain }, func(ctx context.Context, set *settings.Settings, v string) error {
 		return settings.Set(ctx, set, settings.KeyAddonsDomain, settings.FormerName(v))

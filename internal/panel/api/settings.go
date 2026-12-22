@@ -25,6 +25,9 @@ type SettingsView struct {
 	Announce     string `json:"sub_announce" doc:"Объявление над профилем в приложениях (заголовок announce): Happ и v2RayTun показывают его под названием подписки; пусто — нет. Те же переменные, что в sub_title"`
 	AnnounceURL  string `json:"sub_announce_url" doc:"Куда ведёт нажатие на объявление"`
 	AppBranding  bool   `json:"app_branding" doc:"Брендинг в приложениях, читающих операторские заголовки (ClashFest, SlothClash): название, логотип, цвет, ссылки"`
+	// Where the subscriptions moved (settings.KeySubMoveHost, KeySubFallbackHost).
+	SubMoveHost     string `json:"sub_move_host" doc:"Новый адрес подписок: домен или публичный IP, через двоеточие порт, если не порт ссылок. Mikan, Kabosu и ClashFest получают ссылку пользователя на нём (заголовок X-Subscription-Url) и переходят на неё, когда она отдаёт подписку; пусто — нет"`
+	SubFallbackHost string `json:"sub_fallback_host" doc:"Запасной адрес подписок, в той же форме: эти приложения запоминают ссылку на нём (X-Subscription-Fallback-Url) и переходят на неё, когда их адрес перестал отвечать, например его заблокировали; пусто — нет"`
 
 	PaymentAccess domain.PaymentAccess `json:"sub_payment_access"`
 
@@ -117,6 +120,9 @@ type patchSettingsBody = struct {
 	Announce     *string `json:"sub_announce,omitempty" maxLength:"1000" doc:"До 10 строк: страница подписки и Mini App показывают их с переносами; INCY, Mikan, Kabosu и SMProxy получают до 5 строк, другие приложения одну строку; в приложения уходит до 200 символов"`
 	AnnounceURL  *string `json:"sub_announce_url,omitempty" maxLength:"200" doc:"https://… или tg://…"`
 	AppBranding  *bool   `json:"app_branding,omitempty"`
+
+	SubMoveHost     *string `json:"sub_move_host,omitempty" maxLength:"260" doc:"Домен или публичный IP, через двоеточие порт: sub.example.com, sub.example.com:8443; пусто — убрать"`
+	SubFallbackHost *string `json:"sub_fallback_host,omitempty" maxLength:"260" doc:"Как sub_move_host, другой адрес; пусто — убрать"`
 
 	PaymentAccess *domain.PaymentAccess `json:"sub_payment_access,omitempty"`
 

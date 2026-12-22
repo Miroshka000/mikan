@@ -24,6 +24,7 @@ import { SecurityPresetsCard, TLSFragmentCard } from "./security-presets";
 import { SupportCard } from "./support";
 import { AppsCard, DevicesCard, InactiveCard, PaymentAccessCard, SubPortCard, SubscriptionCard, XrayJSONCard } from "./subscription";
 import { SubDomainCard } from "./sub-domain";
+import { SubMoveCard } from "./sub-move";
 import { SiteCard } from "./site";
 import { HappCard } from "./happ";
 import { SubPageSettings, type SubPagePart } from "./sub-page";
@@ -133,6 +134,7 @@ export function SettingsPage() {
                     <AppReportsCard />
                     <SubDomainCard s={s} />
                     <SubPortCard s={s} />
+                    <SubMoveCard s={s} />
                   </>
                 )
               ) : tab === "routing" ? (

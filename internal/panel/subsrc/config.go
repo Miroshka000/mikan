@@ -158,10 +158,21 @@ func profileConfig(ctx context.Context, d ConfigDeps, conn int64) (Config, strin
 	return cfg, domainName, nil
 }
 
-// loadLinks reads into cfg where the subscriptions' links lead (SubBase), and how the signed
-// links of the panel users were imported from are checked.
+// loadLinks reads into cfg where the subscriptions' links lead (SubBase) and where they moved
+// (MoveBase, FallbackBase), and how the signed links of the panel users were imported from are
+// checked.
 func loadLinks(ctx context.Context, d ConfigDeps, cfg *Config) (err error) {
 	cfg.SubBase = d.SubBase(ctx)
+	for _, at := range []struct {
+		key string
+		dst *string
+	}{{settings.KeySubMoveHost, &cfg.MoveBase}, {settings.KeySubFallbackHost, &cfg.FallbackBase}} {
+		var host string
+		if host, err = d.Settings.String(ctx, at.key); err != nil {
+			return err
+		}
+		*at.dst = serve.MoveBase(cfg.SubBase, host)
+	}
 	var legacyKind string
 	if legacyKind, err = d.Settings.String(ctx, settings.KeyLegacySubKind); err != nil {
 		return err

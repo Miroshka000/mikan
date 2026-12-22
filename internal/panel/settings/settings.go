@@ -117,6 +117,12 @@ const (
 	KeyAnnounceURL = "sub_announce_url"
 	// KeySubTitle is the profile's name in the apps (serve.Config.Title); empty: the brand.
 	KeySubTitle = "sub_title"
+	// KeySubMoveHost is the address the subscriptions moved to, KeySubFallbackHost their spare
+	// one for when the main address stops answering: a domain or a public IP, ":port" after it
+	// when the links' own is not the one (serve.MoveAddress). The apps that read the move
+	// headers take the user's link there (serve.Config.MoveBase); empty: none.
+	KeySubMoveHost     = "sub_move_host"
+	KeySubFallbackHost = "sub_fallback_host"
 	// A subscription that cannot connect gets a notice in place of its servers
 	// (serve.Config.InactiveServer), with the admin's words or the built-in ones.
 	KeyInactiveServer = "sub_inactive_server"
