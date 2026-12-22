@@ -20,7 +20,7 @@
    "stop_at_ms": 12000,
    "steps": [
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}},
-     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_s", "lease": "l_s", "lane": "control", "kind": "stop", "deadline_ms": 10000, "body": {"reason": "update"}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_s", "lease": "l_s", "lane": "control", "kind": "stop", "deadline_ms": 10000, "body": {"reason": "update"}}]}}, "at_ms": [1000, 1000]},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_s", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 5}}, "reply": {"body": {"upto": 5}}}],
    "want": {"end_ms": [12000, 12000]}},

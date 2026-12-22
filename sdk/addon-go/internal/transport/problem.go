@@ -49,7 +49,11 @@ func (p *Problem) Error() string {
 
 // Passes tells a refusal the same request may be spared later without a change by the author or
 // the admin: what errors.yaml says of the code, and of a refusal without a known one its status.
+// A 403 never passes: budget_exhausted comes with it for a cap only the admin raises.
 func Passes(status int, code string) bool {
+	if status == http.StatusForbidden {
+		return false
+	}
 	if passes, known := contract.Codes[code]; known {
 		return passes
 	}

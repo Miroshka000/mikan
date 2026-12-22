@@ -90,6 +90,21 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+func TestTemporary(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		code   string
+		want   bool
+	}{
+		{429, "budget_exhausted", true}, {403, "budget_exhausted", false}, {409, "idempotency_in_progress", true},
+		{507, "kv_quota_exceeded", false}, {502, "", true}, {404, "", false}, {429, "of_a_later_minor", true},
+	} {
+		if got := (&Error{Status: c.status, Code: c.code}).Temporary(); got != c.want {
+			t.Errorf("%d %s: %v", c.status, c.code, got)
+		}
+	}
+}
+
 func TestPathOf(t *testing.T) {
 	for _, c := range []struct {
 		template string

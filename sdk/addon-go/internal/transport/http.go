@@ -42,8 +42,8 @@ type HTTP struct {
 // NewHTTP takes the address of the addon listener as MIKAN_API gives it, host:port or a URL. A nil
 // rt is the real network. The address goes nowhere but into the requests.
 func NewHTTP(address string, rt http.RoundTripper) (*HTTP, error) {
-	base := strings.TrimRight(strings.TrimSpace(address), "/")
-	if base != "" && !strings.Contains(base, "://") {
+	base := strings.TrimSpace(address)
+	if !strings.Contains(base, "://") {
 		base = "http://" + base
 	}
 	u, err := url.Parse(base)
@@ -61,7 +61,7 @@ func NewHTTP(address string, rt http.RoundTripper) (*HTTP, error) {
 	}
 	// The panel redirects nothing: whoever does would get the token.
 	stay := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &HTTP{base: base, client: &http.Client{Transport: rt, CheckRedirect: stay}}, nil
+	return &HTTP{base: strings.TrimRight(base, "/"), client: &http.Client{Transport: rt, CheckRedirect: stay}}, nil
 }
 
 // Response is a 2xx answer, read whole.

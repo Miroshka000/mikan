@@ -4,6 +4,12 @@
      {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 0, "body": {"expires_in": 3}}},
      {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "at_ms": [2000, 2000]}],
    "want": {"sessions": 2}},
+  {"name": "no seventh handshake in a minute",
+   "session": {"expires_in": 3},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "times": 6, "at_ms": [0, 10000]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "at_ms": [60000, 60000]}],
+   "want": {"sessions": 7}},
   {"name": "a token put out under many calls costs one handshake",
    "session": {"inbox": {"lanes": ["control", "interactive", "payments", "events"], "max_wait_ms": 25000}},
    "steps": [
