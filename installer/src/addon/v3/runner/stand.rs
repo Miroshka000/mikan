@@ -3,11 +3,9 @@
 //! told to. The Docker holds every start to the order of runner.rs.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
@@ -16,16 +14,18 @@ use super::{Runner, Tools};
 use crate::addon::r#gen::{Last, StateInstall, StopRequest};
 use crate::addon::v3::apply::apply;
 use crate::addon::v3::creds::Files;
-use crate::addon::v3::engine::{Container, Engine};
-use crate::addon::v3::fixture;
-use crate::addon::v3::handshake::Clock;
-use crate::addon::v3::image::RunRef;
 use crate::addon::v3::stops::{Marks, Request};
-use crate::addon::v3::{Net, compose};
+use crate::addon::v3::{Net, fixture};
 use crate::addon::{PANEL_DIR, ROOT_STATE};
 use crate::nft::fake::Kernel;
 use crate::release::sha256_hex;
 use crate::testdir::file;
+
+mod dock;
+mod time;
+
+use dock::Dock;
+use time::Time;
 
 pub struct Stand {
     pub root: PathBuf,
@@ -51,14 +51,8 @@ impl Stand {
         let (root, net) = fixture::server(&format!("stand-{name}"), "172.30.0.0/24");
         fs::create_dir_all(root.join("run")).unwrap();
         Self {
-            docker: Dock { root: root.clone(), there: Arc::default() },
-            time: Time {
-                root: root.clone(),
-                began: Instant::now(),
-                passed: Cell::default(),
-                events: RefCell::default(),
-                answers: RefCell::default(),
-            },
+            docker: Dock::new(&root),
+            time: Time::new(&root),
             root,
             net: Cell::new(net),
             kernel: Kernel::default(),
@@ -157,7 +151,7 @@ impl Stand {
 
     /// The panel takes the handshake of the build of wanted, as long as its container runs.
     pub fn answers(&self, wanted: &Value) {
-        self.time.answers.borrow_mut().insert(wanted["manifest_sha256"].as_str().unwrap().to_owned());
+        self.time.answer(wanted["manifest_sha256"].as_str().unwrap());
     }
 
     /// Both copies of the state, which are one text; with no token in it.
@@ -207,238 +201,4 @@ impl Stand {
 pub fn stop(root: &Path, lock: &Path, kernel: &mut Kernel, iid: &str, id: &str, at: u64) {
     let request = Request::of_panel(iid, &StopRequest { format: 1, id: id.into(), at }).unwrap();
     Marks::of(root, lock, kernel).mark_all(&[request]).unwrap();
-}
-
-/// What happens on the server once so much time has passed.
-type Event = (Duration, Box<dyn FnOnce()>);
-
-/// A clock whose time passes only when somebody sleeps, and the panel that looks at the server then.
-pub struct Time {
-    root: PathBuf,
-    began: Instant,
-    passed: Cell<Duration>,
-    events: RefCell<Vec<Event>>,
-    /// The manifests of the builds that shake hands.
-    answers: RefCell<BTreeSet<String>>,
-}
-
-impl Time {
-    pub fn passed(&self) -> Duration {
-        self.passed.get()
-    }
-
-    /// Has something happen so many seconds from now.
-    pub fn after(&self, seconds: u64, event: impl FnOnce() + 'static) {
-        self.events.borrow_mut().push((self.passed() + Duration::from_secs(seconds), Box::new(event)));
-    }
-
-    /// Writes the handshakes of the builds that are being started, as the panel does by what it reads.
-    fn shake_hands(&self) {
-        let state: Value = serde_json::from_slice(&fs::read(self.root.join(PANEL_DIR).join("state.json")).unwrap()).unwrap();
-        for (iid, entry) in state["installs"].as_object().unwrap() {
-            let sha256 = entry["manifest_sha256"].as_str().unwrap_or_default();
-            if entry["status"] == "starting" && self.answers.borrow().contains(sha256) {
-                let word = json!({"format": 1, "epoch": entry["epoch"], "digest": entry["digest"], "manifest_sha256": sha256, "at": 5});
-                file(&self.root, &format!("{PANEL_DIR}/v3/handshakes/{iid}.json"), &word.to_string());
-            }
-        }
-    }
-}
-
-impl Clock for Time {
-    fn now(&self) -> Instant {
-        self.began + self.passed()
-    }
-
-    fn sleep(&self, time: Duration) {
-        self.passed.set(self.passed() + time);
-        let (due, later): (Vec<Event>, _) = self.events.take().into_iter().partition(|(at, _)| *at <= self.passed());
-        *self.events.borrow_mut() = later;
-        due.into_iter().for_each(|(_, event)| event());
-        self.shake_hands();
-    }
-}
-
-/// A Docker that has every image but those it is told not to. A clone is the same one.
-#[derive(Clone)]
-pub struct Dock {
-    root: PathBuf,
-    there: Arc<Mutex<There>>,
-}
-
-#[derive(Default)]
-struct There {
-    containers: BTreeMap<String, Container>,
-    calls: Vec<String>,
-    /// What a call says when it fails, and how many times more it does.
-    failures: BTreeMap<String, (usize, String)>,
-    /// The images that are not here, with the size their registry says; None: it has none such.
-    absent: BTreeMap<String, Option<u64>>,
-    /// What another command of the server does while a container is made, by the epoch of it: "crm 2".
-    during_up: BTreeMap<String, Box<dyn FnOnce() + Send>>,
-}
-
-impl Dock {
-    fn there(&self) -> MutexGuard<'_, There> {
-        self.there.lock().unwrap()
-    }
-
-    /// The calls that change or start something, since the last time it was asked.
-    pub fn calls(&self) -> Vec<String> {
-        std::mem::take(&mut self.there().calls)
-    }
-
-    /// Has a call, such as "up crm", fail so many times.
-    pub fn fail(&self, call: &str, times: usize, error: &str) {
-        self.there().failures.insert(call.to_owned(), (times, error.to_owned()));
-    }
-
-    /// The image of a letter is not here, and its registry says it has so many bytes, or none.
-    pub fn lose(&self, letter: &str, bytes: Option<u64>) {
-        self.there().absent.insert(image(letter), bytes);
-    }
-
-    /// Has another command come while a container is made, such as "crm 2".
-    pub fn during_up(&self, container: &str, other: impl FnOnce() + Send + 'static) {
-        self.there().during_up.insert(container.to_owned(), Box::new(other));
-    }
-
-    /// The containers there are: "crm 3 up", with the epoch of each.
-    pub fn containers(&self) -> Vec<String> {
-        let line = |c: &Container| format!("{} {} {}", c.iid, c.epoch, if c.running { "up" } else { "ended" });
-        self.there().containers.values().map(line).collect()
-    }
-
-    pub fn change(&self, iid: &str, change: impl FnOnce(&mut Container)) {
-        change(self.there().containers.get_mut(iid).unwrap());
-    }
-
-    /// Every container goes, as with compose down.
-    pub fn clear(&self) {
-        self.there().containers.clear();
-    }
-
-    fn call(&self, call: String) -> Result<()> {
-        let mut there = self.there();
-        let failure = there.failures.get_mut(&call).filter(|(times, _)| *times > 0).map(|(times, error)| {
-            *times -= 1;
-            anyhow!(error.clone())
-        });
-        there.calls.push(call);
-        failure.map_or(Ok(()), Err)
-    }
-
-    /// The container the compose file has for iid, as the state and the files have to be by then.
-    fn made(&self, iid: &str) -> Container {
-        let read = |path: &str| fs::read(self.root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
-        let json = |path: &str| -> Value { serde_json::from_slice(&read(path)).unwrap() };
-        let (service, state) = (json(compose::FILE)["services"][iid].clone(), json(ROOT_STATE));
-        let entry = &state["installs"][iid];
-        let epoch = service["labels"]["mikan.epoch"].as_str().unwrap();
-        assert_eq!(
-            (entry["status"].as_str(), entry["epoch"].to_string().as_str()),
-            (Some("starting"), epoch),
-            "the state comes before the container"
-        );
-        assert_eq!(service["user"], format!("{0}:{0}", entry["uid"]));
-        assert_eq!(service["networks"]["mikan-addons-v3"]["ipv4_address"], entry["addr"]);
-        assert!(service["image"].as_str().unwrap().ends_with(&format!("@{}", entry["digest"].as_str().unwrap())));
-        let tokens = [("bootstrap", "bootstrap_sha256"), ("bot_token", "bot_token_sha256")];
-        for (name, key) in tokens {
-            let file = fs::read(self.root.join("run/mikan-addons").join(iid).join(name)).ok();
-            assert_eq!(file.map(|token| sha256_hex(&token)).as_deref(), entry.get(key).and_then(Value::as_str), "{name} of {iid}");
-        }
-        assert_eq!(service["environment"].get("MIKAN_BOT_API").is_some(), entry.get("bot_token_sha256").is_some());
-        let epoch = epoch.parse().unwrap();
-        Container {
-            iid: iid.into(),
-            epoch,
-            id: format!("{iid}-{epoch}"),
-            running: true,
-            restarting: false,
-            restarts: 0,
-            oom_killed: false,
-            started_at: 1,
-        }
-    }
-}
-
-fn image(letter: &str) -> String {
-    format!("ghcr.io/acme/{letter}@sha256:{}", letter.repeat(64))
-}
-
-impl Engine for Dock {
-    fn up(&self, iid: &str) -> Result<()> {
-        let container = self.made(iid);
-        let name = format!("{iid} {}", container.epoch);
-        self.call(format!("up {name}"))?;
-        let other = {
-            let mut there = self.there();
-            let before = there.containers.insert(iid.to_owned(), container);
-            assert!(before.is_none_or(|before| !before.running), "the container before has not ended when the new tokens are there");
-            there.during_up.remove(&name)
-        };
-        if let Some(other) = other {
-            other();
-        }
-        Ok(())
-    }
-
-    fn stop(&self, iid: &str, _: Duration) -> Result<()> {
-        if self.there().containers.get(iid).is_some_and(|container| container.running) {
-            self.call(format!("stop {iid}"))?;
-            self.change(iid, |container| container.running = false);
-        }
-        Ok(())
-    }
-
-    fn kill(&self, iid: &str) -> Result<()> {
-        panic!("nothing here kills {iid}");
-    }
-
-    fn rm(&self, iid: &str) -> Result<()> {
-        if self.there().containers.contains_key(iid) {
-            self.call(format!("rm {iid}"))?;
-            self.there().containers.remove(iid);
-        }
-        Ok(())
-    }
-
-    fn update_restart_no(&self, iid: &str) -> Result<()> {
-        if self.there().containers.contains_key(iid) {
-            self.call(format!("restart=no {iid}"))?;
-        }
-        Ok(())
-    }
-
-    fn inspect(&self) -> Result<Vec<Container>> {
-        if let Some((times, error)) = self.there().failures.get("inspect")
-            && *times > 0
-        {
-            return Err(anyhow!(error.clone()));
-        }
-        Ok(self.there().containers.values().cloned().collect())
-    }
-
-    fn image_present(&self, image: &RunRef) -> bool {
-        !self.there().absent.contains_key(&image.to_string())
-    }
-
-    fn image_volumes(&self, _: &RunRef) -> Result<Vec<String>> {
-        Ok(Vec::new())
-    }
-
-    fn manifest_size(&self, image: &RunRef) -> Result<u64> {
-        self.there().absent.get(&image.to_string()).copied().flatten().ok_or_else(|| anyhow!("manifest unknown"))
-    }
-
-    fn disk_free(&self) -> Result<u64> {
-        Ok(1 << 40)
-    }
-
-    fn pull(&self, image: &RunRef, _: &mut dyn FnMut() -> bool) -> Result<()> {
-        self.call(format!("pull {image}"))?;
-        self.there().absent.remove(&image.to_string());
-        Ok(())
-    }
 }

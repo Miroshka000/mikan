@@ -2,7 +2,7 @@
 
 use crate::addon::r#gen::{Last, Outcome, RuntimeType, StateInstall, Status, Stop, StoppedBy, WantInstall};
 use crate::addon::v3::engine::Container;
-use crate::addon::v3::runner::holds_bot;
+use crate::addon::v3::runner::{holds_bot, is_to_run};
 use crate::addon::v3::sound::WANT_INVALID;
 
 /// What there is of an installation on this server.
@@ -38,7 +38,7 @@ pub fn step(wanted: &WantInstall, found: Found) -> Step {
     let Some(entry) = found.entry else { return Step::Start };
     if failed_before(wanted, entry.last.as_ref()) {
         // The build before runs in its place, or is being brought back; or else nothing is to run.
-        return if [Status::Running, Status::Starting].contains(&entry.status) { Step::Keep } else { Step::Rest(Status::Failed) };
+        return if is_to_run(entry) { Step::Keep } else { Step::Rest(Status::Failed) };
     }
     if runs(wanted, entry, found.container) { Step::Keep } else { Step::Start }
 }

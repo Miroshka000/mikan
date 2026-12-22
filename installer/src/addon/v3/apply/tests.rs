@@ -535,6 +535,40 @@ fn nothing_starts_without_its_isolation() {
     assert_eq!((stand.is("crm"), stand.kernel.names().len()), ("running 2 b".into(), 4));
 }
 
+// Nor is it the build's doing when the server has no place for its tokens. The one before has ended by
+// then, and either of them is started by the next apply.
+#[test]
+fn a_build_is_not_given_up_for_tokens_that_cannot_be_written() {
+    let (stand, a) = with_crm("no-tokens");
+    let (b, credentials) = (stand.wanted("b", 2), stand.credentials());
+    stand.answers(&b);
+    fs::remove_dir_all(&credentials).unwrap();
+    fs::write(&credentials, "").unwrap();
+    stand.want(&[("crm", &update(&b, &a))]);
+    let e = format!("{:#}", stand.apply().unwrap_err());
+    assert!(e.starts_with("start crm: ") && e.contains("run/mikan-addons"), "{e}");
+    assert_eq!((stand.is("crm"), stand.last("crm").state), ("running 1 a".into(), Outcome::Done));
+    assert_eq!(stand.docker.containers(), ["crm 1 ended"]);
+    fs::remove_file(&credentials).unwrap();
+    stand.applied();
+    assert_eq!((stand.is("crm"), stand.docker.containers()), ("running 2 b".into(), vec!["crm 2 up".to_owned()]));
+}
+
+// What came up without a word and does not stop either is stopped by the next apply, and is not tried again.
+#[test]
+fn a_build_that_failed_and_does_not_stop_is_stopped_later() {
+    let stand = Stand::new("no-halt");
+    let a = stand.wanted("a", 1);
+    stand.want(&[("crm", &a)]);
+    let docker = stand.docker.clone();
+    stand.time.after(100, move || docker.fail("stop crm", 1, "Cannot connect to the Docker daemon"));
+    assert_eq!(format!("{:#}", stand.apply().unwrap_err()), "stop crm: Cannot connect to the Docker daemon");
+    assert_eq!((stand.is("crm"), stand.docker.containers()), ("failed 2 a".into(), vec!["crm 2 up".to_owned()]));
+    stand.applied();
+    assert_eq!((stand.is("crm"), stand.docker.containers()), ("failed 2 a".into(), vec!["crm 2 ended".to_owned()]));
+    assert_eq!(stand.last("crm").code, "no_handshake");
+}
+
 // A disk that takes no state is found out before the container that runs is stopped for another one.
 #[test]
 fn nothing_is_touched_when_the_state_cannot_be_written() {

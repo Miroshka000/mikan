@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use super::apply::at_rest;
 use super::build::Build;
 use super::creds;
-use super::runner::{self, Launch, Runner, Trouble, holds_bot};
+use super::runner::{self, Launch, Runner, Trouble, holds_bot, is_to_run};
 use super::{Net, enabled, state};
 use crate::DIR;
 use crate::addon::r#gen::{RuntimeType, StateInstall, Status};
@@ -37,7 +37,7 @@ fn container(runner: &mut Runner, iid: &str, say: &mut dyn FnMut(&str)) -> Resul
     let entry = entry.with_context(|| format!("{iid} is not installed on this server"))?;
     let (holder, mark) = (holds_bot(&entry), runner.tools.marks.mark(iid));
     let before = entry.status;
-    let up = if [Status::Running, Status::Starting].contains(&before) && mark.is_none() {
+    let up = if is_to_run(&entry) && mark.is_none() {
         let build = Build::read(runner.root, &entry.digest, &entry.manifest_sha256).map_err(Trouble::from)?;
         let up = runner.start(&Launch { iid, build: &build, holder, last: entry.last }, say)?;
         // A start that an apply has not seen the end of stays one: the next apply waits for its handshake.

@@ -9,7 +9,6 @@ use super::build::Build;
 use super::enabled;
 use super::engine::cli::Docker;
 use super::engine::{Container, Engine};
-use super::failure::Failure;
 use super::faults::Faults;
 use super::runner::{self, Launch, Runner, STOP_GRACE, Trouble, at_once, holds_bot};
 use crate::DIR;
@@ -27,9 +26,10 @@ fn bring_back(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
     runner.tools.marks.reassert()?;
     // The state of an archive may have no key of v3, and the panel waits for them.
     runner.save_anyway();
-    let raised = raise(runner, say);
-    let applied = apply(runner, say);
-    raised.and(applied)
+    let mut faults = Faults::default();
+    faults.take(raise(runner, say));
+    faults.take(apply(runner, say));
+    faults.settle()
 }
 
 /// Brings up every installation that runs, as the state has it, and does not: each in a new epoch, with
@@ -66,14 +66,11 @@ fn raise_one(runner: &mut Runner, iid: &str, container: Option<&Container>, say:
         return Ok(false);
     }
     if entry.runtime == Some(RuntimeType::External) {
-        // The process is the admin's, and runs or not whatever becomes of its files.
-        if let Err(e) = runner.reissue(iid) {
-            say(&format!("{iid} has no tokens until mikan addon credentials gives it new ones: {e:#}"));
-        }
+        runner.reissue(iid, say);
         return Ok(true);
     }
     let up = container.is_some_and(|container| container.running && container.epoch == entry.epoch);
-    if up && runner.tools.files.current(iid, &entry).map_err(|e| Failure::of_start(&e))?.is_some() {
+    if up && runner.tools.files.current(iid, &entry)?.is_some() {
         return Ok(true);
     }
     let build = Build::read(runner.root, &entry.digest, &entry.manifest_sha256)?;
@@ -82,8 +79,8 @@ fn raise_one(runner: &mut Runner, iid: &str, container: Option<&Container>, say:
 
 /// Takes every container of addons v3 off this server. The state and all else stay, for a resume.
 pub fn down(say: &mut dyn FnMut(&str)) {
-    let off = Config::load(DIR).is_ok_and(|config| !enabled(&config));
-    if off {
+    // Settings that do not read say nothing of containers there may be.
+    if Config::load(DIR).is_ok_and(|config| !enabled(&config)) {
         return;
     }
     if let Err(e) = take_down(&Docker::default()) {
@@ -296,6 +293,10 @@ mod tests {
         stand.docker.fail("stop crm", 1, "Cannot connect to the Docker daemon");
         let e = format!("{:#}", stand.run(bring_back).unwrap_err());
         assert_eq!((e.as_str(), stand.is("crm")), ("start crm: Cannot connect to the Docker daemon", "running 1 a".into()));
+        stand.docker.fail("stop crm", 1, "Cannot connect to the Docker daemon");
+        stand.want_text("{");
+        let e = format!("{:#}", stand.run(bring_back).unwrap_err());
+        assert!(e.starts_with("start crm: Cannot connect to the Docker daemon; ") && e.contains("want.json"), "{e}");
     }
 
     // The admin's process gets new files for the user it runs as, when it had some; nobody else is given any.

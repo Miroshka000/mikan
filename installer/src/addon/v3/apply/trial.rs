@@ -174,11 +174,11 @@ impl Round<'_, '_> {
 
     /// Stops what was started of iid. The container stays, for the admin to look into.
     fn leave(&mut self, iid: &str, last: Last) -> Result<Option<Trial>> {
-        let stopped = self.runner.halt(iid);
+        self.faults.take(self.runner.halt(iid).map_err(|e| e.context(format!("stop {iid}"))));
         self.containers.remove(iid);
         self.note(iid, last);
         self.runner.save()?;
-        stopped.map(|()| None)
+        Ok(None)
     }
 
     /// A stop holds iid, so its trial is over, and there is nothing to say of the build.

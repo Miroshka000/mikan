@@ -210,15 +210,20 @@ impl<'a> Runner<'a> {
         };
         self.host.v3.installs.insert(iid.to_owned(), entry);
         self.save()?;
-        if let Err(e) = self.reissue(iid) {
-            say(&format!("{iid} has no tokens until mikan addon credentials gives it new ones: {e:#}"));
-        }
+        self.reissue(iid, say);
         Ok(true)
     }
 
     /// Gives an external process whose files are gone, as after a reboot, new ones for the same user. One
-    /// the admin has asked no credentials for has none to get back.
-    pub fn reissue(&mut self, iid: &str) -> Result<()> {
+    /// the admin has asked no credentials for has none to get back. The process is the admin's and runs
+    /// or not whatever becomes of its files, so an error is said and no more.
+    pub fn reissue(&mut self, iid: &str, say: &mut dyn FnMut(&str)) {
+        if let Err(e) = self.renew_lost(iid) {
+            say(&format!("{iid} has no tokens until mikan addon credentials gives it new ones: {e:#}"));
+        }
+    }
+
+    fn renew_lost(&mut self, iid: &str) -> Result<()> {
         let Some(entry) = self.entry(iid).filter(|entry| !entry.owner.is_empty()).cloned() else { return Ok(()) };
         if self.tools.files.current(iid, &entry)?.is_some() {
             return Ok(());
@@ -231,16 +236,15 @@ impl<'a> Runner<'a> {
 
     /// Begins an epoch of iid: entry gets it with the hashes of new tokens, and is on the disk before the
     /// files are in place. Whoever reads a new file finds a panel that knows the token in it.
-    pub fn issue(&mut self, iid: &str, mut entry: StateInstall, holder: bool, reader: u32) -> Result<u64, Trouble> {
-        let own = |e: anyhow::Error| Failure::of_start(&e);
-        let tokens = Tokens::draw(holder).map_err(own)?;
+    pub fn issue(&mut self, iid: &str, mut entry: StateInstall, holder: bool, reader: u32) -> Result<u64> {
+        let tokens = Tokens::draw(holder)?;
         let epoch = alloc::next_epoch(&mut self.host, iid);
         entry.epoch = epoch;
         tokens.note(&mut entry);
-        let staged = self.tools.files.stage(iid, &tokens, reader).map_err(own)?;
+        let staged = self.tools.files.stage(iid, &tokens, reader)?;
         self.host.v3.installs.insert(iid.to_owned(), entry);
         self.save()?;
-        staged.publish().map_err(own)?;
+        staged.publish()?;
         Ok(epoch)
     }
 
@@ -285,6 +289,11 @@ fn of_container(launch: &Launch, place: Place) -> StateInstall {
         manifest_sha256: launch.build.manifest_sha256.clone(),
         ..refusal(launch.last.clone())
     }
+}
+
+/// Whether an installation runs, as the state has it, or a start of it has not been seen to its end.
+pub fn is_to_run(entry: &StateInstall) -> bool {
+    matches!(entry.status, Status::Running | Status::Starting)
 }
 
 /// Whether the tokens of an entry are those of the bot's holder.

@@ -31,7 +31,7 @@ impl Failure {
         Self { code, error: one_line(&error.to_string()) }
     }
 
-    /// The container, or what it needs of this server, did not come up.
+    /// Docker did not start the container.
     pub fn of_start(error: &anyhow::Error) -> Self {
         Self::new(START_FAILED, format_args!("{error:#}"))
     }
