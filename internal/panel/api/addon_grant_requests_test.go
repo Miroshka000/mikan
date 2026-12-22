@@ -20,7 +20,7 @@ const (
 
 // newAskWorld is newOwnerWorld whose addon asks catalog:read (low), users:moderate (crit) and
 // users.link:read (the developer mode's) as optional scopes, none of which the admin gave: the
-// admin's own process local/tool.
+// admin's own process local/tool. Its manifest asks bot:holder and bot:notices so as well.
 func newAskWorld(t *testing.T) *v3World {
 	t.Helper()
 	w := newOwnerWorld(t)
@@ -32,6 +32,8 @@ func newAskWorld(t *testing.T) *v3World {
 			{"scope": "catalog:read", "optional": true},
 			{"scope": "users:moderate", "objects": "contacts", "optional": true, "limits": map[string]int{"actions_per_day": 20}, "why": map[string]string{"en": "Stop the abusers"}},
 			{"scope": "users.link:read", "optional": true, "why": map[string]string{"ru": "Показать ссылку"}},
+			{"scope": "bot:holder", "optional": true, "why": map[string]string{"en": "Hold the bot"}},
+			{"scope": "bot:notices", "optional": true, "why": map[string]string{"en": "Tell of payments"}},
 		},
 	})
 	if err != nil {
@@ -266,6 +268,22 @@ func TestAdminAnswersRefused(t *testing.T) {
 	if _, asked := w.requests(); asked["catalog:read"].State != "granted" || asked["catalog:read"].Offer != nil {
 		t.Errorf("request %+v", asked["catalog:read"])
 	}
+}
+
+// The notices of the bot are its holder's alone (§7.5): asked for by an addon that does not hold it,
+// they are not the admin's to give by a yes, which takes no password, and he reads why.
+func TestTheHoldersScopeIsNotGivenWithoutHim(t *testing.T) {
+	w := newAskWorld(t)
+	w.exec(`UPDATE addon_grants_v3 SET denied_optional = denied_optional || '{bot:holder,bot:notices}'`)
+	w.ask("bot:notices")
+	if _, asked := w.requests(); asked["bot:notices"].Refused != "scope_needs_another" || asked["bot:notices"].Offer == nil {
+		t.Errorf("request %+v", asked["bot:notices"])
+	}
+	expect(t, "given", w.answer("bot:notices", "granted", `, "rev": 1`), http.StatusConflict, "scope_needs_another")
+	if w.count(`SELECT rev FROM addon_grants_v3`) != 1 || w.count(`SELECT count(*) FROM addon_grant_requests WHERE answer = 'pending'`) != 1 {
+		t.Error("the refused answer wrote")
+	}
+	expect(t, "refused", w.answer("bot:notices", "denied", ""), http.StatusOK, "")
 }
 
 // Refused or asked not to be asked again, the admin keeps the grant as it is: the addon's next

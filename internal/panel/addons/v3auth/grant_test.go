@@ -159,6 +159,11 @@ func TestApprovalCheck(t *testing.T) {
 		"a segment of annotations alone": {func(a *v3auth.Approval) {
 			a.Grant.Segments["users:grant"] = v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}
 		}, nil},
+		"notices of no holder": {func(a *v3auth.Approval) { a.Grant.Permissions = addonauth.Grant{"bot:notices": {}} }, v3auth.ErrNeedsScope},
+		"chats of no holder":   {func(a *v3auth.Approval) { a.Grant.Permissions = addonauth.Grant{"bot:chats": {}} }, v3auth.ErrNeedsScope},
+		"the holder's notices and chats": {func(a *v3auth.Approval) {
+			a.Grant.Permissions = addonauth.Grant{"bot:holder": {}, "bot:notices": {}, "bot:chats": {}}
+		}, nil},
 	} {
 		a := good
 		a.Grant.Segments = map[string]v3auth.Segment{"users:read": {Tariffs: []int64{3}}}
@@ -225,6 +230,42 @@ func TestNarrowedTakesAScopeAwayFromBothSlots(t *testing.T) {
 	}
 	if cur.Permissions["users:read"].Objects == nil || len(next.Segments) != 1 {
 		t.Error("Narrowed changed the grants it was given")
+	}
+}
+
+// §4.3, §7.5: what the holder of the bot alone may do goes with bot:holder, out of both slots, and
+// out of the update's when it alone asks it.
+func TestNarrowedTakesAwayWhatNeedsTheScope(t *testing.T) {
+	cur, next := grantOf(), grantOf()
+	next.Slot = v3auth.SlotNext
+	for _, g := range []v3auth.GrantRecord{cur, next} {
+		g.Permissions["bot:holder"] = addonauth.Permission{Limits: map[string]int64{"messages_per_day": 100}}
+	}
+	cur.Permissions["bot:chats"] = addonauth.Permission{}
+	next.Permissions["bot:notices"] = addonauth.Permission{}
+	c := changeOf(cur)
+	kept, keptNext, err := v3auth.Narrowed(cur, &next, c)
+	if err != nil || len(kept.Permissions) != len(cur.Permissions) || len(keptNext.Permissions) != len(next.Permissions) {
+		t.Fatalf("with the holder kept: %v, %v, %v", kept.Permissions, keptNext.Permissions, err)
+	}
+	delete(c.Permissions, "bot:holder")
+	got, gotNext, err := v3auth.Narrowed(cur, &next, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		got    v3auth.GrantRecord
+		denied []string
+	}{
+		{got, []string{"billing.payments:read", "bot:chats", "bot:holder"}},
+		{*gotNext, []string{"billing.payments:read", "bot:holder", "bot:notices"}},
+	} {
+		if len(tc.got.Permissions) != len(grantOf().Permissions) || !slices.Equal(tc.got.DeniedOptional, tc.denied) {
+			t.Errorf("%s holds %v, denied %q, want %q denied", tc.got.Slot, tc.got.Permissions, tc.got.DeniedOptional, tc.denied)
+		}
+	}
+	if len(c.Permissions) != len(cur.Permissions)-1 || len(next.Permissions) != len(grantOf().Permissions)+2 || len(next.DeniedOptional) != 1 {
+		t.Error("Narrowed changed what it was given")
 	}
 }
 
@@ -351,6 +392,11 @@ func TestRaised(t *testing.T) {
 	c.Segments = map[string]v3auth.Segment{"users:read": {}}
 	if _, err := v3auth.Raised(cur, c); !errors.Is(err, v3auth.ErrEmptySegment) {
 		t.Fatalf("an empty segment: %v", err)
+	}
+	c = changeOf(cur)
+	c.Permissions["bot:notices"] = addonauth.Permission{}
+	if _, err := v3auth.Raised(cur, c); !errors.Is(err, v3auth.ErrNeedsScope) {
+		t.Fatalf("the notices of a bot it does not hold: %v", err)
 	}
 }
 

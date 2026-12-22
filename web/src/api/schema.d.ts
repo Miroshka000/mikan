@@ -5004,7 +5004,7 @@ export interface components {
             answered_at?: string;
             /** @description Что получит аддон, если дать право. Нет поля — право уже есть или панель не может о нём сказать (refused) */
             offer?: components["schemas"]["AddonScopeOffer"];
-            /** @description Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели */
+            /** @description Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; scope_needs_another — право ничего не даёт без другого, которого у аддона нет, как bot:notices без bot:holder; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели */
             refused?: string;
             /** Format: date-time */
             requested_at: string;

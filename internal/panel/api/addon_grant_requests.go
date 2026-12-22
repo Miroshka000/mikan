@@ -80,7 +80,7 @@ type AddonGrantRequestView struct {
 	RequestedAt time.Time        `json:"requested_at"`
 	AnsweredAt  *time.Time       `json:"answered_at,omitempty"`
 	Offer       *AddonScopeOffer `json:"offer,omitempty" doc:"Что получит аддон, если дать право. Нет поля — право уже есть или панель не может о нём сказать (refused)"`
-	Refused     string           `json:"refused,omitempty" doc:"Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели"`
+	Refused     string           `json:"refused,omitempty" doc:"Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; scope_needs_another — право ничего не даёт без другого, которого у аддона нет, как bot:notices без bot:holder; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели"`
 }
 
 type addonGrantRequestsInput struct {
@@ -316,6 +316,8 @@ func giveRefusal(err error) (status int, code string) {
 		return http.StatusConflict, "segment_required"
 	case errors.Is(err, v3auth.ErrExclusive):
 		return http.StatusConflict, "scope_exclusive"
+	case errors.Is(err, v3auth.ErrNeedsScope):
+		return http.StatusConflict, "scope_needs_another"
 	case errors.As(err, &suspended):
 		return http.StatusConflict, string(addonauth.CodeGrantSuspended)
 	case errors.As(err, &refused):

@@ -903,6 +903,7 @@
       "scope_not_offered": "Nothing to give: the addon has the permission already, or does not ask for it",
       "segment_required": "This permission needs a segment: give it in the addon's permissions and pick the subscriptions",
       "scope_exclusive": "The panel has one bot holder, and it is changed apart",
+      "scope_needs_another": "This permission does nothing without another one the addon does not have: the bot's notices, for example, go to its holder alone",
       "grant_suspended": "The addon's permissions are suspended: resume them or approve the addon again first",
       "extra_devices_unlimited": "Extra devices need a tariff with a device limit",
       "extra_devices_price": "Enter the device price in Stars or rubles",
