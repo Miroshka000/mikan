@@ -147,7 +147,7 @@ func (s *scopeOffer) choose(field string, c ScopeChoice) error {
 	return nil
 }
 
-// strangers are the budgets a choice names that the scope is not asked by, sorted.
+// strangers are the budgets a choice names that the scope has none of in that form, sorted.
 func strangers[C, A any](chosen map[string]C, asked map[string]A) []string {
 	var out []string
 	for name := range chosen {

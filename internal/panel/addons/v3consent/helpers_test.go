@@ -174,7 +174,7 @@ func installed(t *testing.T, kind v3auth.SourceKind, d doc, choices string) *Ins
 	in := choosing(t, lookAt(t, kind, d), choices)
 	grant, _ := approve(t, in)
 	grant.Slot, grant.Rev, grant.State = v3auth.SlotCurrent, 4, v3auth.GrantActive
-	return &Installed{Grant: grant, Manifest: in.Version.Body}
+	return &Installed{Version: in.Version.Version, Grant: grant, Manifest: in.Version.Body}
 }
 
 // update is the window's input for d over the installation.

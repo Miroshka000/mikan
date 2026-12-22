@@ -41,8 +41,8 @@ func (o *offer) window(d *decision, lang spec.Lang) (ConsentWindow, error) {
 		Contacts: o.contactsOf(lang), Contributions: o.contributions(d, lang), Inactive: inactive(d.assessed, lang), Egress: o.egress(g, lang),
 		Secrets: secrets(g, texts, lang), KVLimitMiB: o.in.KVLimitMiB, Unfilled: o.unfilled(lang), ConsentSHA256: d.record.ConsentSHA256, decision: d,
 	}
-	if o.was != nil {
-		w.InstalledVersion = o.was.version
+	if o.in.Installed != nil {
+		w.InstalledVersion = o.in.Installed.Version
 	}
 	if doc := v.Doc; doc != nil && w.Publisher != nil {
 		w.Publisher.FormerKey = addontrust.Fingerprint(doc.Key) != v.PublisherFP

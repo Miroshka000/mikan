@@ -43,7 +43,7 @@ func TestUpdateKeepsTheChoices(t *testing.T) {
 	was := installed(t, v3auth.SourceRegistry, wide(t), choices)
 	in := update(t, v3auth.SourceRegistry, was, wide(t).with(t, `"version": "1.1.0"`))
 	w := build(t, in)
-	if d := w.Diff; d.Widens || len(d.Added)+len(d.Widened)+len(d.Removed)+len(d.Narrowed)+len(d.Withheld) != 0 {
+	if d := w.Diff; d.Widens || d.BaseUnknown || len(d.Added)+len(d.Widened)+len(d.Removed)+len(d.Narrowed)+len(d.Withheld) != 0 {
 		t.Errorf("diff %+v", d)
 	}
 	if w.InstalledVersion != "1.0.0" || w.Version != "1.1.0" {
@@ -154,7 +154,7 @@ func TestUpdateInTheDeveloperMode(t *testing.T) {
 	in := lookAt(t, v3auth.SourceLocal, d)
 	in.DevUntil = time.Unix(1_800_000_000, 0)
 	grant, _ := approve(t, in)
-	in.Installed = &Installed{Grant: grant, Manifest: in.Version.Body}
+	in.Installed = &Installed{Version: in.Version.Version, Grant: grant, Manifest: in.Version.Body}
 	if diff := build(t, in).Diff; diff.Widens || len(diff.Added)+len(diff.Widened) != 0 {
 		t.Errorf("the same version again: %+v", diff)
 	}
@@ -416,8 +416,8 @@ func TestUpdateOverAManifestThePanelNoLongerTakes(t *testing.T) {
 		if !slices.Contains(texts(w.Diff.Widened), "Image: ghcr.io/acme/tool") {
 			t.Errorf("%s: widened %q", name, texts(w.Diff.Widened))
 		}
-		if version := map[bool]string{true: "1.0.0"}[name != "unreadable"]; !slices.Contains(texts(w.Diff.Added), "Connect to api.acme.dev:443") || !w.Diff.Widens || w.InstalledVersion != version {
-			t.Errorf("%s: added %q, version %q", name, texts(w.Diff.Added), w.InstalledVersion)
+		if !slices.Contains(texts(w.Diff.Added), "Connect to api.acme.dev:443") || !w.Diff.Widens || !w.Diff.BaseUnknown || w.InstalledVersion != "1.0.0" {
+			t.Errorf("%s: added %q, widens %t, version %q", name, texts(w.Diff.Added), w.Diff.Widens, w.InstalledVersion)
 		}
 	}
 }

@@ -56,7 +56,7 @@ func (c *changes) widens() bool {
 
 // diff is the changes in the words of the window.
 func (o *offer) diff(c changes, lang spec.Lang) (ConsentDiff, error) {
-	out := ConsentDiff{Widens: c.widens()}
+	out := ConsentDiff{Widens: c.widens(), BaseUnknown: o.was != nil && o.was.manifest == nil}
 	for _, list := range []struct {
 		from []spec.DiffEntry
 		to   *[]ConsentChange

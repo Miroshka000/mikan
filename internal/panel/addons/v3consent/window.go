@@ -29,9 +29,10 @@ type WindowInput struct {
 	Choices ConsentChoices
 }
 
-// Installed is an installation by the build it runs, the slot current of its grant.
+// Installed is an installation by the build it runs: its version and the slot current of its grant.
 type Installed struct {
-	Grant v3auth.GrantRecord
+	Version string
+	Grant   v3auth.GrantRecord
 	// Manifest are the bytes of the manifest Grant was approved with (addon_manifests).
 	Manifest []byte
 	// Settings are the values of its form, nil while nobody has filled it in.
@@ -223,6 +224,9 @@ type ConsentDiff struct {
 	Removed  []ConsentChange `json:"removed"`
 	Narrowed []ConsentChange `json:"narrowed"`
 	Withheld []ConsentChange `json:"withheld" doc:"Чего версия просит сверх прежней, а админ не даёт: остаётся его выбор"`
+	// BaseUnknown says that this panel no longer takes the manifest of the build in force, whose
+	// rules are stricter by now, so all but the permissions stands here as new.
+	BaseUnknown bool `json:"base_unknown,omitempty" doc:"Манифест прежней версии эта панель уже не принимает: всё, кроме прав, показано как новое"`
 }
 
 // ConsentChange is one change, told in full by its text.

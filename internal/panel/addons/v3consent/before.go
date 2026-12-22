@@ -16,7 +16,6 @@ import (
 
 // before is the build in force, as the window holds a new version against it.
 type before struct {
-	version string // "" when the manifest cannot be read
 	// held is what the installation has: the admin's permissions with everything else the manifest
 	// asked, and asked what the manifest asked, less what waited for a later phase. manifest is that
 	// one, nil when the panel no longer takes it: held is his permissions alone then, asked nothing.
@@ -37,7 +36,6 @@ func readBefore(in Installed, ref string, tier spec.Tier) (*before, error) {
 		if m.Ref != ref {
 			return nil, fmt.Errorf("v3consent: the installation is of %s, the version of %s", m.Ref, ref)
 		}
-		b.version = m.Version
 		// The build is installed, so neither the host nor the developer mode is asked of it anew.
 		checked, refused := spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: true, PanelFeatures: spec.PanelFeatures(),
 			HostFeatures: slices.Collect(maps.Keys(spec.HostFeatures))})

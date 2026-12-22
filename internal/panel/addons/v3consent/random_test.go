@@ -138,7 +138,7 @@ func TestRandomUpdatesNeverWidenUnseen(t *testing.T) {
 		in.Choices = randomChoices(r, build(t, in))
 		grant, _ := approve(t, in)
 		grant.Rev = 1
-		was := &Installed{Grant: grant, Manifest: in.Version.Body}
+		was := &Installed{Version: in.Version.Version, Grant: grant, Manifest: in.Version.Body}
 
 		again := in
 		again.Choices, again.Installed = ConsentChoices{}, was
