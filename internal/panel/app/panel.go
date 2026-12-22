@@ -82,14 +82,17 @@ type Panel struct {
 	AddonHost   *v3store.HostTable
 	AddonTokens *v3auth.Tokens
 	AddonGrants *v3store.Grants
+	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
+	addonV3Workers []func(context.Context)
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.
 	addonUI *v3store.UIBundles
-	// addonIndex reads the catalog, the registry and the sources of addons v3: Run keeps them
-	// fresh; nil where addons v3 are off.
-	addonIndex *v3index.Index
 	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
 	addonsAPI http.Handler
+	// addonIndex reads the catalog, the registry and the sources of addons v3, and one of
+	// addonV3Workers keeps them fresh; nil where addons v3 are off.
+	addonIndex *v3index.Index
+
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them
 	geoBases  *geo.Manager   // the routing's geo bases: Run downloads them; nil without DataDir
 	server    *server.Server
@@ -290,9 +293,7 @@ func (p *Panel) Run(ctx context.Context) {
 	if p.selfAddr != nil {
 		workers = append(workers, p.selfAddr.Run)
 	}
-	if p.addonIndex != nil {
-		workers = append(workers, p.addonIndex.Run)
-	}
+	workers = append(workers, p.addonV3Workers...)
 	workers = append(workers, p.address.Run, p.Gateway.Run, p.Telegram.Run, p.Billing.Run, p.AddonsAPI.Run, p.AddonsAPI.RunPush, p.Webhooks.Run, (&botAddon{p: p}).Run, p.Updates.Run, p.Alerts.Run, p.Backups.Run, p.Importer.Run,
 		p.subs.RunAppWatch,
 		func(ctx context.Context) {

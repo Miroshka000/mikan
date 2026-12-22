@@ -34,6 +34,7 @@ func (w *wiring) addonIndex() {
 		options.Dir = filepath.Join(o.DataDir, addonIndexDir)
 	}
 	w.p.addonIndex = v3index.New(options)
+	w.p.addonV3Workers = append(w.p.addonV3Workers, w.p.addonIndex.Run)
 	w.deps.AddonIndex = w.p.addonIndex
 }
 
