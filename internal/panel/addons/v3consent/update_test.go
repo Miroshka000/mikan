@@ -249,7 +249,16 @@ func TestEveryAxisReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for axis, e := range entries {
+	axes := diffAxes(t)
+	if len(axes) != len(entries) {
+		t.Errorf("addons/spec has %d axes, %d are here", len(axes), len(entries))
+	}
+	for _, axis := range axes {
+		e, ok := entries[axis]
+		if !ok {
+			t.Errorf("no change of %s to read", axis)
+			continue
+		}
 		e.Axis = axis
 		for _, lang := range []spec.Lang{spec.LangRu, spec.LangEn} {
 			text, err := o.changeText(e, lang)

@@ -81,19 +81,19 @@ func (o *offer) changeText(e spec.DiffEntry, lang spec.Lang) (string, error) {
 	}
 	switch e.Axis {
 	case spec.DiffSettings:
-		return settingsTexts[e.Item].In(lang), nil
+		return titled(settingsTexts, e.Item, lang), nil
 	case spec.DiffSettingsHosts:
 		return o.settingChange(e, lang), nil
 	case spec.DiffContribution:
 		return contributionTitle(e.Item, lang), nil
 	case spec.DiffRuntime:
-		return arrow(runtimeTexts[e.Item].In(lang), e.Old, e.New), nil
+		return arrow(titled(runtimeTexts, e.Item, lang), e.Old, e.New), nil
 	case spec.DiffContacts:
 		return arrow(contactsText.In(lang), e.Old, e.New), nil
 	case spec.DiffPublisher:
 		return arrow(publisherText.In(lang), e.Old, e.New), nil
 	case spec.DiffPaymentCapabilities:
-		return capabilityText(e.Item, lang), nil
+		return titled(capabilityTexts, e.Item, lang), nil
 	case spec.DiffSecretHosts:
 		return secretHostChange(e, lang), nil
 	case spec.DiffSecretDelivery:
@@ -120,15 +120,15 @@ func (o *offer) scopeChange(e spec.DiffEntry, lang spec.Lang) (string, error) {
 	case spec.DiffSegment:
 		return title + ": " + segmentText.In(lang), nil
 	case spec.DiffFields:
-		return title + ": " + fieldTitle(spec.FieldClass(member), lang), nil
+		return title + ": " + titled(fieldTitles, spec.FieldClass(member), lang), nil
 	case spec.DiffRefs:
 		return title + ": " + member, nil
 	case spec.DiffList:
 		return title + ". " + o.tariffText(member, lang), nil
 	case spec.DiffLimit:
-		return arrow(title+". "+budgetTitle(e.Item, lang), limitText(e.Item, e.Old, lang), limitText(e.Item, e.New, lang)), nil
+		return arrow(title+". "+titled(budgetTitles, e.Item, lang), limitText(e.Item, e.Old, lang), limitText(e.Item, e.New, lang)), nil
 	case spec.DiffRange:
-		budget := title + ". " + budgetTitle(e.Item, lang)
+		budget := title + ". " + titled(budgetTitles, e.Item, lang)
 		if e.Old == "" || e.New == "" {
 			return budget + ": " + member, nil
 		}

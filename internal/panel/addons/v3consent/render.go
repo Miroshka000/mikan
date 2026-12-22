@@ -138,10 +138,10 @@ func (o *offer) scopeRow(s *scopeOffer, line spec.ConsentLine, lang spec.Lang) C
 		row.Segment = &p.Segment
 	}
 	for _, f := range s.asked.Fields {
-		row.Fields = append(row.Fields, ConsentField{Class: string(f), Title: fieldTitle(f, lang), Given: slices.Contains(p.Fields, f)})
+		row.Fields = append(row.Fields, ConsentField{Class: string(f), Title: titled(fieldTitles, f, lang), Given: slices.Contains(p.Fields, f)})
 	}
 	for _, l := range spec.Scopes[p.Scope].Limits {
-		budget, title := spec.Budgets[l.Name], budgetTitle(l.Name, lang)
+		budget, title := spec.Budgets[l.Name], titled(budgetTitles, l.Name, lang)
 		most, numbered := s.asked.Limits[l.Name]
 		switch {
 		case numbered:
@@ -149,7 +149,7 @@ func (o *offer) scopeRow(s *scopeOffer, line spec.ConsentLine, lang spec.Lang) C
 		case budget.Kind == kindList:
 			row.Lists = append(row.Lists, ConsentList{Name: l.Name, Title: title, Chosen: p.Lists[l.Name], Options: append([]ConsentOption{}, o.in.Tariffs...)})
 		case budget.Kind == kindRange:
-			row.Ranges = append(row.Ranges, ConsentRange{Name: l.Name, Title: title, Chosen: rangesRecord(p.Ranges)[l.Name], Currencies: priceCurrencies})
+			row.Ranges = append(row.Ranges, ConsentRange{Name: l.Name, Title: title, Chosen: rangesRecord(p.Ranges)[l.Name], Currencies: slices.Clone(priceCurrencies)})
 		}
 	}
 	if !s.denied {
@@ -247,7 +247,7 @@ func (o *offer) contributions(d *decision, lang spec.Lang) []ConsentContribution
 			}
 		case paymentPath:
 			for _, name := range d.grant.Payment.Capabilities {
-				c.Items = append(c.Items, capabilityText(name, lang))
+				c.Items = append(c.Items, titled(capabilityTexts, name, lang))
 			}
 		}
 		out = append(out, c)

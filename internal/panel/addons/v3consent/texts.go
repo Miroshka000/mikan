@@ -57,25 +57,19 @@ var budgetTitles = map[string]spec.Text{
 	"recipients_per_day":           {Ru: "Получателей в сутки", En: "Recipients a day"},
 }
 
-// budgetTitle is a budget's title, its name for one without: a test holds the table to the scopes.
-func budgetTitle(name string, lang spec.Lang) string {
-	if t, ok := budgetTitles[name]; ok {
+// titled are the words of a table for a key, the key itself for one the table does not have: the
+// tests hold each to the contract.
+func titled[K ~string](table map[K]spec.Text, key K, lang spec.Lang) string {
+	if t, ok := table[key]; ok {
 		return t.In(lang)
 	}
-	return name
+	return string(key)
 }
 
 // fieldTitles name the classes of fields a scope asks above its own.
 var fieldTitles = map[spec.FieldClass]spec.Text{
 	spec.FieldPii:        {Ru: "персональные данные", En: "personal data"},
 	spec.FieldCredential: {Ru: "ссылки подписок", En: "subscription links"},
-}
-
-func fieldTitle(class spec.FieldClass, lang spec.Lang) string {
-	if t, ok := fieldTitles[class]; ok {
-		return t.In(lang)
-	}
-	return string(class)
 }
 
 // settingsTexts are the extensions of the form that open a host the admin enters.
@@ -110,13 +104,6 @@ var capabilityTexts = map[string]spec.Text{
 	"receipt_email":    {Ru: "Видит e-mail покупателя для чека", En: "Sees the buyer's e-mail for the receipt"},
 	"browser_checkout": {Ru: "Принимает оплату на сайте", En: "Takes payments on the site"},
 	"telegram_buyer":   {Ru: "Видит Telegram ID покупателя", En: "Sees the buyer's Telegram ID"},
-}
-
-func capabilityText(name string, lang spec.Lang) string {
-	if t, ok := capabilityTexts[name]; ok {
-		return t.In(lang)
-	}
-	return name
 }
 
 func deliveryText(delivery string) spec.Text {

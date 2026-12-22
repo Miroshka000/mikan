@@ -1,6 +1,13 @@
 package v3consent
 
 import (
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"slices"
+	"strconv"
 	"testing"
 
 	"mikan/internal/panel/addons/spec"
@@ -49,4 +56,66 @@ func TestEveryChoiceIsNamed(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Every capability of a payment adapter the schema of the manifest takes has words: two of them
+// open the buyer's data.
+func TestEveryCapabilityReads(t *testing.T) {
+	b, err := os.ReadFile("../../../../spec/addons/manifest.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Defs struct {
+			Contributes struct {
+				Properties struct {
+					Payment struct {
+						Properties struct {
+							Capabilities struct {
+								Items struct {
+									Enum []string `json:"enum"`
+								} `json:"items"`
+							} `json:"capabilities"`
+						} `json:"properties"`
+					} `json:"payment"`
+				} `json:"properties"`
+			} `json:"contributes"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &schema); err != nil {
+		t.Fatal(err)
+	}
+	names := schema.Defs.Contributes.Properties.Payment.Properties.Capabilities.Items.Enum
+	if len(names) != len(capabilityTexts) || slices.ContainsFunc(names, func(name string) bool { return capabilityTexts[name] == (spec.Text{}) }) {
+		t.Errorf("the schema takes %q, the window has words for %v", names, capabilityTexts)
+	}
+}
+
+// diffAxes are the constants of spec.DiffAxis, read from its source: a new axis without words
+// would close the window of every update that moves along it.
+func diffAxes(t *testing.T) []spec.DiffAxis {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "../spec/diff.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var axes []spec.DiffAxis
+	ast.Inspect(file, func(n ast.Node) bool {
+		v, ok := n.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		if of, ok := v.Type.(*ast.Ident); !ok || of.Name != "DiffAxis" {
+			return true
+		}
+		for _, value := range v.Values {
+			name, err := strconv.Unquote(value.(*ast.BasicLit).Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			axes = append(axes, spec.DiffAxis(name))
+		}
+		return true
+	})
+	return axes
 }
