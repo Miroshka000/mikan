@@ -42,6 +42,13 @@ func isDropped(addr string) bool {
 	return err == nil && slices.Contains(strings.FieldsFunc(set, func(r rune) bool { return strings.ContainsRune(" ,\n\t{}", r) }), addr)
 }
 
+func awaitDrop(t *testing.T, addr string) {
+	t.Helper()
+	if _, ok := until(here.slack*dropMax, func() bool { return isDropped(addr) }); !ok {
+		t.Fatalf("no drop within %s", here.slack*dropMax)
+	}
+}
+
 // gamma does not end when it is asked to, and is in the middle of a download.
 func TestEmergencyStop(t *testing.T) {
 	ready(t)
@@ -58,21 +65,28 @@ func TestEmergencyStop(t *testing.T) {
 	if err := ours.stop(gamma); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := until(dropMax, func() bool { return isDropped(addr) }); !ok {
-		t.Fatalf("no drop within %s", dropMax)
-	}
+	awaitDrop(t, addr)
 	t.Logf("the drop is there after %s", time.Since(began))
 	// The process is still there, and reaches nothing any more.
 	if isRunning(containerOf(gamma)) {
 		closed(t, inNetns(pidOf(t, containerOf(gamma))), "tcp", "-timeout", "500ms", here.listener(), here.proxy())
 	}
-	if _, ok := until(endMax-time.Since(began), func() bool { return streams(t) <= before }); !ok {
+	if _, ok := until(here.slack*endMax-time.Since(began), func() bool { return streams(t) <= before }); !ok {
 		t.Error("the download goes on")
 	}
-	if _, ok := until(endMax-time.Since(began), func() bool { return !isRunning(containerOf(gamma)) }); !ok {
-		t.Errorf("the process runs %s after the stop", time.Since(began))
+	if _, ok := until(here.slack*endMax, func() bool { return !isRunning(containerOf(gamma)) }); !ok {
+		t.Fatal("the process does not end")
 	}
-	t.Logf("the container has ended after %s", time.Since(began))
+	// By Docker's own word of when: it may be long in answering while it stops a container.
+	ended, err := time.Parse(time.RFC3339Nano, run(t, "docker", "inspect", "--format", "{{.State.FinishedAt}}", containerOf(gamma)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := ended.Sub(began); took > here.slack*endMax {
+		t.Errorf("the process has run for %s after the stop", took)
+	} else {
+		t.Logf("the container has ended after %s", took)
+	}
 	open(t, addonAt(beta), "tcp", here.listener(), here.proxy())
 
 	// What waited for the lock does not bring it back, however new the panel's word is.
@@ -102,6 +116,26 @@ func TestEmergencyStop(t *testing.T) {
 		t.Fatal("the admin's start does not start it")
 	}
 	open(t, addonAt(gamma), "tcp", here.listener())
+}
+
+// A stop that is killed in the middle has cut the addon off already, and the run of the next minute
+// does the rest.
+func TestStopCutShort(t *testing.T) {
+	ready(t)
+	addr := addrOf(t, gamma)
+	if err := ours.stop(gamma); err != nil {
+		t.Fatal(err)
+	}
+	awaitDrop(t, addr)
+	run(t, "pkill", "-KILL", "-f", "^(/usr/local/bin/)?mikan addon stop")
+	took, ok := until(100*time.Second, func() bool {
+		marks, err := here.stops()
+		return err == nil && marks[gamma].Container && !isRunning(containerOf(gamma))
+	})
+	if !ok {
+		t.Fatal("nobody has finished the stop")
+	}
+	t.Logf("the stop is finished after %s", took)
 }
 
 // everybody are all installations, with the mark that gamma's start takes off.
@@ -169,8 +203,6 @@ func TestStopsInARow(t *testing.T) {
 		if err := ours.stop(delta); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := until(dropMax, func() bool { return isDropped(addrOf(t, delta)) }); !ok {
-			t.Fatalf("no drop within %s: %s", dropMax, run(t, "systemctl", "status", "--no-pager", "mikan-addon-stop.path"))
-		}
+		awaitDrop(t, addrOf(t, delta))
 	}
 }

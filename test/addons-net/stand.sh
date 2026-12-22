@@ -13,6 +13,7 @@
 # STAND_PROGRAMS   the directory of mikan, mikan-egress, probe, dnsauth and target
 # STAND_IMAGE      the image of mikan, which Docker has here; without it one is made of mikan-egress
 # STAND_UFW=1      ufw is on and lets nothing in
+# STAND_SLACK      by how much the limits of time are longer than on a server with nothing else to do
 #
 # The internet is a network namespace with a wire to this server, 11.77.0.0/24. Nobody on the real
 # internet uses these addresses in public, and the proxy takes them for public ones. Private
@@ -198,7 +199,7 @@ stand_env() {
   env NETSTAND_ROOT="$STAND_ROOT" NETSTAND_PROGRAMS="$STAND_PROGRAMS" NETSTAND_JOURNALS="$STAND_RUN" NETSTAND_ZONE="$STAND_ZONE" \
     NETSTAND_INTERNET="$STAND_INTERNET" NETSTAND_OTHER="$STAND_OTHER" NETSTAND_DNS="$STAND_DNS" NETSTAND_SERVER="$STAND_SERVER" \
     NETSTAND_NETNS="$(cat "$STAND_RUN/internet.pid")" NETSTAND_CLOSED="$STAND_CLOSED" NETSTAND_UFW="${STAND_UFW:-0}" \
-    NETSTAND_LACKS="$STAND_LACKS" "$@"
+    NETSTAND_LACKS="$STAND_LACKS" NETSTAND_SLACK="${STAND_SLACK:-1}" "$@"
 }
 
 # The mikan stand_install has put here, and no other.

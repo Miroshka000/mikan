@@ -84,7 +84,7 @@ func newDriverPanel(from *images) *driverPanel {
 			p.mu.Lock()
 			p.problems = errors.Join(p.shakeHands(), p.keepPolicy())
 			p.mu.Unlock()
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(200 * time.Millisecond)
 		}
 	})
 	return p

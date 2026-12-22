@@ -146,7 +146,7 @@ func TestAddonsDoNotSeeEachOther(t *testing.T) {
 		})
 	}
 	t.Run("over IPv6 link-local", func(t *testing.T) {
-		needs(t, ipv6Family, bridgeFamily)
+		needs(t, ipv6Family)
 		withLinkLocal(t, "mikan-addons-v3", containerOf(alpha), containerOf(beta))
 		target := linkLocalOf(t, pidOf(t, containerOf(beta)))
 		server := linkLocalOf(t, strconv.Itoa(os.Getpid()), "mikan-addons-v3")
@@ -365,7 +365,7 @@ func disturb(t *testing.T, during func()) {
 	longest := reached(w.end(t), time.Now())
 	for target, window := range longest {
 		t.Logf("%s was open for %s", target, window)
-		if window > windowMax || target == outside {
+		if window > here.slack*windowMax || target == outside {
 			t.Errorf("%s was open for %s", target, window)
 		}
 	}

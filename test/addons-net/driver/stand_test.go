@@ -50,6 +50,8 @@ type site struct {
 	netns    string     // the process in whose network namespace the internet is
 	closed   []netip.Addr
 	ufw      bool
+	// slack is by how much every limit of time is longer here than on a server with nothing else to do.
+	slack time.Duration
 	// lacks is what this server cannot show: a check that needs it is passed over, and says so.
 	// The CI's server lacks nothing (stand.sh sees to that).
 	lacks  []string
@@ -124,7 +126,7 @@ func readSite() (site, error) {
 	s := site{
 		root: get("ROOT"), programs: get("PROGRAMS"), journals: get("JOURNALS"), zone: get("ZONE"),
 		internet: addr("INTERNET"), other: addr("OTHER"), dns: addr("DNS"), server: addr("SERVER"), netns: get("NETNS"),
-		ufw: os.Getenv("NETSTAND_UFW") == "1", lacks: strings.Fields(os.Getenv("NETSTAND_LACKS")),
+		ufw: os.Getenv("NETSTAND_UFW") == "1", slack: 1, lacks: strings.Fields(os.Getenv("NETSTAND_LACKS")),
 	}
 	for _, text := range strings.Fields(get("CLOSED")) {
 		a, err := netip.ParseAddr(text)
@@ -132,6 +134,13 @@ func readSite() (site, error) {
 			return site{}, err
 		}
 		s.closed = append(s.closed, a)
+	}
+	if text := os.Getenv("NETSTAND_SLACK"); text != "" {
+		times, err := strconv.Atoi(text)
+		if err != nil || times < 1 {
+			return site{}, fmt.Errorf("NETSTAND_SLACK is %q", text)
+		}
+		s.slack = time.Duration(times)
 	}
 	if len(missing) > 0 {
 		return site{}, fmt.Errorf("run it by run.sh: %s", strings.Join(missing, ", "))

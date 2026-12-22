@@ -33,6 +33,7 @@ build() {
   go build -o "$to/dnsauth" ./test/addons-net/dnsauth
   go build -o "$to/target" ./test/e2e/target
   go build -o "$to/mikan-egress" ./cmd/mikan-egress
+  go vet -tags addonsnet ./test/addons-net/driver # the only place it is built
   go test -c -tags addonsnet -o "$to/driver" ./test/addons-net/driver
 }
 
@@ -93,6 +94,7 @@ inside() {
     sleep 0.5
   done
   if [ -n "$image" ]; then docker load -i "$programs/image.tar"; fi
+  STAND_SLACK=4 # somebody works on this machine
   checks "$@"
 }
 

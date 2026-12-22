@@ -94,10 +94,21 @@ func serverAddrs() ([]netip.Addr, error) {
 				}
 				a = a.WithZone(ifi.Name)
 			}
-			all = append(all, a)
+			if a.Is4() || isInUse(a) {
+				all = append(all, a)
+			}
 		}
 	}
 	return all, nil
+}
+
+// isInUse: an IPv6 address on a link that is down is not the server's yet, and nothing listens on it.
+func isInUse(addr netip.Addr) bool {
+	ln, err := net.Listen("tcp", netip.AddrPortFrom(addr, 0).String())
+	if err != nil {
+		return false
+	}
+	return ln.Close() == nil
 }
 
 func (s *services) listen(addr netip.Addr, port uint16) error {
