@@ -24,28 +24,56 @@ type Subject struct {
 // SubjectOf reads the subscriber of an event as the caller's transaction has it now: the
 // subscription userID, or with 0 every subscription of the account tgID.
 func SubjectOf(ctx context.Context, q *db.Queries, now time.Time, userID, tgID int64) (Subject, error) {
-	s := Subject{userID: userID, tgID: tgID}
+	s := []Subject{{userID: userID, tgID: tgID}}
+	if err := readSubjects(ctx, q, now, s); err != nil {
+		return Subject{}, err
+	}
+	return s[0], nil
+}
+
+// readSubjects reads what the subscriptions of each of subjects look like, by one statement.
+func readSubjects(ctx context.Context, q *db.Queries, now time.Time, subjects []Subject) error {
 	arg := db.ListEventSubjectsParams{Now: now.Unix(), UserIds: []int64{}, TgIds: []int64{}}
-	switch {
-	case userID != 0:
-		arg.UserIds = append(arg.UserIds, userID)
-	case tgID != 0:
-		arg.TgIds = append(arg.TgIds, tgID)
-	default:
-		return s, nil
+	for _, s := range subjects {
+		switch {
+		case s.userID != 0:
+			arg.UserIds = append(arg.UserIds, s.userID)
+		case s.tgID != 0:
+			arg.TgIds = append(arg.TgIds, s.tgID)
+		}
+	}
+	if len(arg.UserIds)+len(arg.TgIds) == 0 {
+		return nil
 	}
 	rows, err := q.ListEventSubjects(ctx, arg)
 	if err != nil {
-		return Subject{}, fmt.Errorf("the subject of an event: %w", err)
+		return fmt.Errorf("the subject of an event: %w", err)
 	}
+	ofUser, ofAccount := map[int64][]db.ListEventSubjectsRow{}, map[int64][]db.ListEventSubjectsRow{}
+	for _, r := range rows {
+		ofUser[r.ID] = append(ofUser[r.ID], r)
+		ofAccount[r.TgID] = append(ofAccount[r.TgID], r)
+	}
+	for i := range subjects {
+		switch s := &subjects[i]; {
+		case s.userID != 0:
+			s.keep(ofUser[s.userID], now)
+		case s.tgID != 0:
+			s.keep(ofAccount[s.tgID], now)
+		}
+	}
+	return nil
+}
+
+// keep takes rows as the subscriptions of s, with the account they are linked to when s names none.
+func (s *Subject) keep(rows []db.ListEventSubjectsRow, now time.Time) {
 	s.kept = &events.SubjectState{Subscriptions: make([]events.SubscriptionState, 0, len(rows))}
 	for _, r := range rows {
 		s.kept.Subscriptions = append(s.kept.Subscriptions, subscriptionState(r, now))
-		if tgID == 0 {
+		if s.tgID == 0 {
 			s.kept.TgID = r.TgID
 		}
 	}
-	return s, nil
 }
 
 // subscriptionState is r as the state keeps it.

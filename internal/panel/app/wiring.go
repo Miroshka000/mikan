@@ -271,7 +271,7 @@ func (w *wiring) addons() {
 func (w *wiring) billing() {
 	o, p, deps := w.o, w.p, &w.deps
 	w.promos = promo.New(w.st, o.Now)
-	w.promos.Changed = deps.Users.Changed
+	w.promos.Changed, w.promos.Events = deps.Users.Changed, w.hub
 	p.Billing = billing.New(billing.Deps{Store: w.st, Settings: w.set, Users: deps.Users, Log: o.Log, Now: o.Now, TrustProxy: o.TrustProxy,
 		MaxLinks: model.MaxLinks,
 		Addons:   deps.Addons, SubBase: w.panelSubBase, CheckoutBase: w.subBase, Promo: w.promos, Events: w.hub,

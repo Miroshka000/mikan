@@ -60,8 +60,9 @@ FOR UPDATE OF c;
 -- One look of an installation at the feed (§7.3): the events of (after, upto], a part of the
 -- feed by its primary key, that its grant gives, oldest first. An event passes by the way its
 -- type's permission opens subjects: all_types whatever the subject; contact_types when its
--- account wrote to the addon since contacts_since; own_types when the installation made its
--- subject; and segments, [{types, tariffs, groups, folders, tags, states}], when a
+-- account wrote to the addon since contacts_since; own_types when the installation made what it
+-- is about, a payment or a top-up of payment.* and balance.topup, a code of promo.*, the
+-- subscription of the rest; and segments, [{types, tariffs, groups, folders, tags, states}], when a
 -- subscription of its subject was in the predicate as it was written: every list that is not
 -- empty must hold, as in AddonObjectInSegment (keep the two alike), and an event that kept no
 -- state of its subject is in none. The account of an event of a subscription alone (device.*)
@@ -77,7 +78,16 @@ WHERE e.id > sqlc.arg(after)::BIGINT AND e.id <= sqlc.arg(upto)::BIGINT
     OR (e.type = ANY(sqlc.arg(own_types)::TEXT[]) AND EXISTS (
       SELECT 1 FROM addon_object_access o
       WHERE o.iid = sqlc.arg(iid)::TEXT AND o.source = 'own'
-        AND ((o.kind = 'user' AND o.object_id = e.user_id::TEXT) OR (o.kind = 'account' AND o.object_id = e.tg_id::TEXT))))
+        AND o.kind = CASE
+          WHEN e.type = 'balance.topup' OR (starts_with(e.type, 'payment.') AND e.data::JSONB->>'kind' = 'topup') THEN 'topup'
+          WHEN starts_with(e.type, 'payment.') THEN 'payment'
+          WHEN starts_with(e.type, 'promo.') THEN 'promocode'
+          ELSE 'user' END
+        AND o.object_id = CASE
+          WHEN e.type = 'balance.topup' THEN e.data::JSONB->>'topup_id'
+          WHEN starts_with(e.type, 'payment.') THEN e.data::JSONB->>'payment_id'
+          WHEN starts_with(e.type, 'promo.') THEN e.data::JSONB->>'promo_id'
+          ELSE e.user_id::TEXT END))
     OR EXISTS (
       SELECT 1 FROM jsonb_array_elements(sqlc.arg(segments)::TEXT::JSONB) g
       CROSS JOIN jsonb_array_elements(e.subject_state->'subscriptions') s

@@ -27,6 +27,17 @@ INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, su
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (dedupe_key) DO NOTHING;
 
+-- name: AddAddonEvents :exec
+-- Several events in one statement, in the order of the arrays, which are of one length; 0 and an
+-- empty text stand for NULL.
+INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state)
+SELECT t.type, NULLIF(t.user_id, 0), NULLIF(t.tg_id, 0), t.data, NULLIF(t.dedupe_key, ''), sqlc.arg(created_at)::BIGINT, NULLIF(t.subject_state, '')::JSONB
+FROM (SELECT generate_series(1, cardinality(sqlc.arg(types)::TEXT[])) AS n, unnest(sqlc.arg(types)::TEXT[]) AS type,
+  unnest(sqlc.arg(user_ids)::BIGINT[]) AS user_id, unnest(sqlc.arg(tg_ids)::BIGINT[]) AS tg_id, unnest(sqlc.arg(data)::TEXT[]) AS data,
+  unnest(sqlc.arg(dedupe_keys)::TEXT[]) AS dedupe_key, unnest(sqlc.arg(subject_states)::TEXT[]) AS subject_state) AS t
+ORDER BY t.n
+ON CONFLICT (dedupe_key) DO NOTHING;
+
 -- name: ListAddonEvents :many
 SELECT * FROM addon_events
 WHERE id > sqlc.arg(after)::BIGINT

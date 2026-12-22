@@ -59,21 +59,26 @@ func (q *Queries) CreateWebCheckout(ctx context.Context, arg CreateWebCheckoutPa
 	return err
 }
 
-const expireIncompleteWebInvoice = `-- name: ExpireIncompleteWebInvoice :exec
+const expireIncompleteWebInvoice = `-- name: ExpireIncompleteWebInvoice :one
 UPDATE payments AS p SET status = 'expired'
-WHERE p.id = $1 AND p.status IN ('pending', 'failed')
+FROM (SELECT o.id, o.status FROM payments o WHERE o.id = $2 FOR UPDATE) AS was
+WHERE p.id = was.id AND p.status IN ('pending', 'failed')
   AND p.pay_url = '' AND p.external_id IS NULL
-  AND NOT EXISTS (SELECT 1 FROM web_invoice_leases l WHERE l.payment_id = p.id AND l.lease_until > $2)
+  AND NOT EXISTS (SELECT 1 FROM web_invoice_leases l WHERE l.payment_id = p.id AND l.lease_until > $1)
+RETURNING was.status
 `
 
 type ExpireIncompleteWebInvoiceParams struct {
-	PaymentID int64
 	Now       int64
+	PaymentID int64
 }
 
-func (q *Queries) ExpireIncompleteWebInvoice(ctx context.Context, arg ExpireIncompleteWebInvoiceParams) error {
-	_, err := q.db.ExecContext(ctx, expireIncompleteWebInvoice, arg.PaymentID, arg.Now)
-	return err
+// It gives the status the invoice had; no row: it did not expire now.
+func (q *Queries) ExpireIncompleteWebInvoice(ctx context.Context, arg ExpireIncompleteWebInvoiceParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, expireIncompleteWebInvoice, arg.Now, arg.PaymentID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
 }
 
 const finishWebInvoice = `-- name: FinishWebInvoice :one

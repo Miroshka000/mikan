@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/model"
@@ -171,6 +172,9 @@ func (s *Service) StartTopup(ctx context.Context, tgID, amount int64) (db.Topup,
 		}
 		var err error
 		t, err = q.CreateTopup(ctx, db.CreateTopupParams{TgID: tgID, Amount: amount, Currency: c.Currency, CreatedAt: s.d.Now().Unix()})
+		if err == nil {
+			action.Created(ctx, objectTopup, t.ID)
+		}
 		return err
 	})
 	return t, err
@@ -214,26 +218,34 @@ func (s *Service) CancelTopup(ctx context.Context, tgID int64) error {
 }
 
 // SubmitTopup gives the account's draft its screenshot (a Telegram file id): it waits for
-// the admin now.
+// the admin now, which the events tell as a payment made (events.PaymentCreated, kind topup).
 func (s *Service) SubmitTopup(ctx context.Context, tgID int64, photo string) (db.Topup, error) {
 	if photo == "" || len(photo) > 256 {
 		return db.Topup{}, ErrTopupNone
 	}
-	q := s.d.Store.Q
-	t, err := q.DraftTopupOf(ctx, tgID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return db.Topup{}, ErrTopupNone
-	}
+	var t db.Topup
+	err := s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		var err error
+		if t, err = q.DraftTopupOf(ctx, tgID); errors.Is(err, sql.ErrNoRows) {
+			return ErrTopupNone
+		} else if err != nil {
+			return err
+		}
+		now := s.d.Now()
+		n, err := q.SubmitTopup(ctx, db.SubmitTopupParams{Photo: photo, CreatedAt: now.Unix(), ID: t.ID})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrTopupNone
+		}
+		action.Created(ctx, objectTopup, t.ID)
+		return emitTopupSent(ctx, q, now, t)
+	})
 	if err != nil {
 		return db.Topup{}, err
 	}
-	n, err := q.SubmitTopup(ctx, db.SubmitTopupParams{Photo: photo, CreatedAt: s.d.Now().Unix(), ID: t.ID})
-	if err != nil {
-		return db.Topup{}, err
-	}
-	if n == 0 {
-		return db.Topup{}, ErrTopupNone
-	}
+	s.d.Events.Kick()
 	t.Photo, t.Status = photo, TopupPending
 	if n := s.d.TopupWaiting; n != nil {
 		n(context.WithoutCancel(ctx), t)

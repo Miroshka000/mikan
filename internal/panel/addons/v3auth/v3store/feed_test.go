@@ -43,7 +43,8 @@ func TestFeedGivesByTheSelector(t *testing.T) {
 
 	emitted := map[string]int64{
 		"paid 10": w.emit(paid, 10, 100), "paid 11": w.emit(paid, 11, 101), "paid 12": w.emit(paid, 12, 0), "created 10": w.emit(created, 10, 100),
-		"bound 10": w.emit(bound, 10, 0), "bound 11": w.emit(bound, 11, 0), "topup 100": w.emit(topup, 0, 100), "topup 102": w.emit(topup, 0, 102),
+		"created 12": w.emit(created, 12, 0),
+		"bound 10":   w.emit(bound, 10, 0), "bound 11": w.emit(bound, 11, 0), "topup 100": w.emit(topup, 0, 100), "topup 102": w.emit(topup, 0, 102),
 		"down": w.emit(down, 0, 0),
 	}
 	exec(t, w.st, `INSERT INTO addon_events (type, user_id, tg_id, data, created_at) VALUES ('payment.paid', 10, 100, '{}', 1)`) // of before the state was kept
@@ -66,7 +67,7 @@ func TestFeedGivesByTheSelector(t *testing.T) {
 		{"contacts within the window", contacts(paid, created, topup), []string{"paid 10", "created 10", "topup 100", "old 10"}},
 		{"contacts by the account a device's event keeps", contacts(bound), []string{"bound 10"}},
 		{"contacts of events of no subject", contacts(down), nil},
-		{"own", v3auth.EventFilter{Own: []string{paid, created, bound, topup}}, []string{"paid 12"}},
+		{"own subscriptions: a payment for one is no own payment", v3auth.EventFilter{Own: []string{paid, created, bound, topup}}, []string{"created 12"}},
 		{"a tariff", segment(v3auth.Segment{Tariffs: []int64{3, 9}}, paid, bound), []string{"paid 10", "bound 10"}},
 		{"a tariff of the account's subscriptions", segment(v3auth.Segment{Tariffs: []int64{3}}, topup), []string{"topup 100"}},
 		{"a group of its own over the tariff's", segment(v3auth.Segment{Groups: []int64{7}}, paid), []string{"paid 10"}},
@@ -80,9 +81,9 @@ func TestFeedGivesByTheSelector(t *testing.T) {
 		{"a predicate of empty lists", segment(v3auth.Segment{Tariffs: []int64{}, Tags: []string{}}, paid), nil},
 		{"annotations no event keeps", segment(v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}, paid), nil},
 		{"annotations beside a list that holds", segment(v3auth.Segment{Tariffs: []int64{3}, Annotations: map[string]string{"x.acme.vip": "1"}}, paid), nil},
-		{"two permissions apart", v3auth.EventFilter{All: []string{created}, Segments: []v3auth.EventSegment{
+		{"two permissions apart", v3auth.EventFilter{All: []string{down}, Segments: []v3auth.EventSegment{
 			{Types: []string{paid}, Segment: v3auth.Segment{Tariffs: []int64{4}}}, {Types: []string{bound}, Segment: v3auth.Segment{Tariffs: []int64{3}}}}},
-			[]string{"paid 11", "created 10", "bound 10"}},
+			[]string{"paid 11", "down", "bound 10"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			exec(t, w.st, `DELETE FROM addon_event_cursors`)

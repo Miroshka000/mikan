@@ -27,10 +27,11 @@ describe("shortAddress", () => {
 
 describe("groupedTypes", () => {
   it("sorts the types into sections by what they are about, in the order of the sections", () => {
-    const got = groupedTypes(["node.down", "payment.paid", "user.created", "balance.topup", "device.bound", "trial.started", "traffic.90"]);
+    const got = groupedTypes(["node.down", "payment.paid", "user.created", "balance.topup", "device.bound", "trial.started", "traffic.90", "promo.redeemed", "account.linked", "inbound.changed"]);
     expect(got.map((g) => g.group)).toEqual(["payments", "subscribers", "devices", "nodes"]);
-    expect(got[0]!.types).toEqual(["payment.paid", "balance.topup"]);
-    expect(got[1]!.types).toEqual(["user.created", "trial.started", "traffic.90"]);
+    expect(got[0]!.types).toEqual(["payment.paid", "balance.topup", "promo.redeemed"]);
+    expect(got[1]!.types).toEqual(["user.created", "trial.started", "traffic.90", "account.linked"]);
+    expect(got[3]!.types).toEqual(["node.down", "inbound.changed"]);
   });
   it("puts a type this version does not know in its own section, last, and leaves empty sections out", () => {
     const got = groupedTypes(["subscription.renewed", "node.up"]);

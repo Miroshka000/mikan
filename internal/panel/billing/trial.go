@@ -338,7 +338,7 @@ func (s *Service) refundTrial(ctx context.Context, p db.Payment) error {
 			}
 			refundedAt = latest.RefundedAt
 		}
-		if err := emitPayment(ctx, q, now, events.PaymentRefunded, cur, 0, false, false); err != nil {
+		if err := emitRefunded(ctx, q, now, cur, 0, false, false); err != nil {
 			return err
 		}
 		return emitTrialNotGiven(ctx, q, now, cur, events.RefundedAuto)
@@ -392,7 +392,7 @@ func (s *Service) RefundedByHand(ctx context.Context, id int64) error {
 	if p.Status == PaymentApplied {
 		// Refunded in the dashboard (or a chargeback) after it gave something: what it gave
 		// goes back with the money, as a refund through the panel would take it.
-		_, err := s.refunded(ctx, id)
+		_, err := s.refunded(ctx, id, true)
 		return err
 	}
 	// Not while a trial's own refund runs (refundTrial takes the same turn).
@@ -407,7 +407,7 @@ func (s *Service) RefundedByHand(ctx context.Context, id int64) error {
 		if n != 1 {
 			return ErrNotRefunable // applied or refunded meanwhile
 		}
-		return emitPayment(ctx, q, s.d.Now(), events.PaymentRefunded, p, 0, false, false)
+		return emitRefunded(ctx, q, s.d.Now(), p, 0, false, true)
 	})
 	if err != nil {
 		return err
