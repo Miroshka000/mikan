@@ -15,20 +15,17 @@ import (
 // editedScope is a scope at the hands of an edit.
 type editedScope struct{ spec.Permission }
 
-// lay puts e over the scope. A budget must be the scope's own and of the form e gives it in; how much
-// of it he may give is not looked at here.
-func (s *editedScope) lay(field string, e ScopeEdit, tier spec.Tier) error {
+// lay puts e over the scope. How much of it he may give is not looked at here (GrantTerms.given), which
+// refuses a number the scope has none of as well; a list or a range left empty gives nothing, so
+// whether the scope has one of the name is.
+func (s *editedScope) lay(field string, e ScopeEdit) error {
 	if err := s.layObjects(field, e); err != nil {
 		return err
 	}
 	if e.Fields != nil {
 		s.Fields = sortedOnce(e.Fields)
 	}
-	numbers := spec.WithDefaults(spec.Permission{Scope: s.Scope}, tier).Limits
 	for name, n := range e.Limits {
-		if _, ok := numbers[name]; !ok {
-			return refuseEdit(field, EditNotOffered, "the scope has no number %q", name)
-		}
 		s.Limits = setScope(s.Limits, name, n)
 	}
 	for name, ids := range e.Lists {

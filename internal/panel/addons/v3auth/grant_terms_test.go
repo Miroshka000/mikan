@@ -145,6 +145,20 @@ func TestTermsOfAManifestThePanelRefuses(t *testing.T) {
 	}
 }
 
+// The level of a build whose manifest is not known is crit, however little its grant holds: a resume of
+// it takes the password (Р10).
+func TestUnknownLevelCountsAsCrit(t *testing.T) {
+	grant := editGrant()
+	grant.Permissions, grant.Allowlists, grant.Ranges, grant.Events = addonauth.Grant{"catalog:read": {}}, nil, nil, nil
+	inst := editInstall(addonauth.TierCommunity, grant)
+	if got := terms(t, inst, offerManifest(t, false, editMore), time.Time{}); got.Danger() == spec.DangerCrit {
+		t.Fatalf("danger %v of a known one", got.Danger())
+	}
+	if got := terms(t, inst, []byte(`{}`), time.Time{}); got.Danger() != spec.DangerCrit {
+		t.Errorf("danger %v", got.Danger())
+	}
+}
+
 // A grant of a scope a later panel no longer lets the tier hold is still told and taken away from.
 func TestTermsOfAScopeNoLongerOfTheTier(t *testing.T) {
 	grant := editGrant()

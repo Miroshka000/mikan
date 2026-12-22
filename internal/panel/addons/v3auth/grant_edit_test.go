@@ -217,6 +217,38 @@ func TestEditGivesTheEventsOfAScope(t *testing.T) {
 	}
 }
 
+// A type of events the installation does not get, though a scope it holds reads it, comes with no edit
+// of another scope: it was not approved.
+func TestEditGivesNoEventsOfAScopeHeld(t *testing.T) {
+	grant := editGrant()
+	grant.Events = []string{"payment.paid"}
+	got, err := terms(t, editInstall(addonauth.TierCommunity, grant), offerManifest(t, false, editMore), time.Time{}).
+		Edit(scopeEdit("catalog:read", v3auth.ScopeEdit{}), nil)
+	if err != nil || got.Change.Events != nil {
+		t.Fatalf("events %q, %v", got.Change.Events, err)
+	}
+}
+
+// Another selector drops the conditions of the segment before: everybody in place of a segment is a
+// raise, and back it takes conditions anew.
+func TestEditOfTheSelectorDropsTheSegment(t *testing.T) {
+	grant := editGrant()
+	grant.Permissions["traffic:read"] = addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorSegment}}
+	grant.Segments["traffic:read"] = v3auth.Segment{Tariffs: []int64{3}}
+	inst, body := editInstall(addonauth.TierCommunity, grant), offerManifest(t, false, editMore)
+	all, err := terms(t, inst, body, time.Time{}).Edit(scopeEdit("traffic:read", v3auth.ScopeEdit{Objects: spec.SelectorAll}), nil)
+	if err != nil || !all.Widens || !slices.Equal(all.Change.Permissions["traffic:read"].Objects, []addonauth.Selector{addonauth.SelectorAll}) {
+		t.Fatalf("everybody: %+v, %v", all, err)
+	}
+	if _, kept := all.Change.Segments["traffic:read"]; kept {
+		t.Error("the conditions stayed")
+	}
+	same, err := terms(t, inst, body, time.Time{}).Edit(scopeEdit("traffic:read", v3auth.ScopeEdit{Objects: spec.SelectorSegment}), nil)
+	if err != nil || !same.Nothing() {
+		t.Errorf("the selector it has: %+v, %v", same, err)
+	}
+}
+
 // An edit that leaves the grant as it is changes nothing, and is not written.
 func TestEditOfNothing(t *testing.T) {
 	for name, edit := range map[string]v3auth.GrantEdit{
@@ -250,6 +282,8 @@ func TestEditRefused(t *testing.T) {
 		"a budget of another scope":     {scopeEdit("users:moderate", v3auth.ScopeEdit{Limits: map[string]int64{"users_per_day": 1}}), "scopes.users:moderate", v3auth.EditNotOffered},
 		"a list given as a number":      {scopeEdit("users:create", v3auth.ScopeEdit{Limits: map[string]int64{"tariffs": 1}}), "scopes.users:create", v3auth.EditNotOffered},
 		"a number given as a list":      {scopeEdit("users:create", v3auth.ScopeEdit{Lists: map[string][]int64{"users_per_day": {1}}}), "scopes.users:create", v3auth.EditNotOffered},
+		"an empty list of no name":      {scopeEdit("users:create", v3auth.ScopeEdit{Lists: map[string][]int64{"users_per_day": {}}}), "scopes.users:create", v3auth.EditNotOffered},
+		"empty bounds of no name":       {scopeEdit("catalog:write", v3auth.ScopeEdit{Ranges: map[string]v3auth.PriceRanges{"tariffs": {}}}), "scopes.catalog:write", v3auth.EditNotOffered},
 		"a tariff there is not":         {scopeEdit("users:create", v3auth.ScopeEdit{Lists: map[string][]int64{"tariffs": {3, 9}}}), "scopes.users:create", v3auth.EditNotOffered},
 		"a wider selector":              {scopeEdit("users:moderate", v3auth.ScopeEdit{Objects: spec.SelectorAll}), "scopes.users:moderate", v3auth.EditNotOffered},
 		"a selector there is not":       {scopeEdit("users:moderate", v3auth.ScopeEdit{Objects: "everyone"}), "scopes.users:moderate", v3auth.EditNotOffered},

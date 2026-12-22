@@ -137,7 +137,7 @@ func (t *GrantTerms) lay(e GrantEdit) (spec.Grant, error) {
 		if err != nil {
 			return spec.Grant{}, err
 		}
-		if err := p.lay(field, e.Scopes[scope], t.offers.tier); err != nil {
+		if err := p.lay(field, e.Scopes[scope]); err != nil {
 			return spec.Grant{}, err
 		}
 		i := slices.IndexFunc(permissions, func(p spec.Permission) bool { return p.Scope == scope })
