@@ -180,6 +180,45 @@
         ],
         "type": "object"
       },
+      "AddonActionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "state_reason": {
+            "type": "string"
+          },
+          "warnings": {
+            "description": "host_not_stopped — сервер не подтвердил, что остановил аддон: права у него уже отобраны, но процесс может ещё работать; bot_holder — аддон держал бота, и бот молчит, пока он не работает; payment_adapter — аддон принимал оплату, и его способ оплаты пока недоступен",
+            "items": {
+              "enum": [
+                "host_not_stopped",
+                "bot_holder",
+                "payment_adapter"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "warnings"
+        ],
+        "type": "object"
+      },
       "AddonAskWords": {
         "additionalProperties": true,
         "properties": {
@@ -263,6 +302,54 @@
         "required": [
           "status",
           "problems"
+        ],
+        "type": "object"
+      },
+      "AddonCheckView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/AddonProblemView"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "warn",
+              "fail"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "problems",
+          "at"
+        ],
+        "type": "object"
+      },
+      "AddonContactsView": {
+        "additionalProperties": false,
+        "properties": {
+          "max_days": {
+            "description": "Сколько просит манифест: больше не дать",
+            "format": "int64",
+            "type": "integer"
+          },
+          "window_days": {
+            "description": "Сколько дней после обращения человек остаётся контактом аддона",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "window_days"
         ],
         "type": "object"
       },
@@ -407,6 +494,26 @@
         ],
         "type": "object"
       },
+      "AddonFieldView": {
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "enum": [
+              "pii",
+              "credential"
+            ],
+            "type": "string"
+          },
+          "given": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "class",
+          "given"
+        ],
+        "type": "object"
+      },
       "AddonGrantAnswerInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -514,6 +621,115 @@
         ],
         "type": "object"
       },
+      "AddonGrantChange": {
+        "additionalProperties": false,
+        "properties": {
+          "axis": {
+            "description": "Что изменилось: scope, objects, segment, fields, limit, list, range, contacts, egress, settings, links, secret, contribution, runtime, publisher и их части",
+            "type": "string"
+          },
+          "item": {
+            "description": "Что именно: бюджет, хост, секрет, путь contributes",
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          },
+          "old": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "axis"
+        ],
+        "type": "object"
+      },
+      "AddonGrantDiff": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/AddonGrantChange"
+            },
+            "type": "array"
+          },
+          "narrowed": {
+            "items": {
+              "$ref": "#/components/schemas/AddonGrantChange"
+            },
+            "type": "array"
+          },
+          "removed": {
+            "items": {
+              "$ref": "#/components/schemas/AddonGrantChange"
+            },
+            "type": "array"
+          },
+          "widened": {
+            "items": {
+              "$ref": "#/components/schemas/AddonGrantChange"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "added",
+          "widened",
+          "removed",
+          "narrowed"
+        ],
+        "type": "object"
+      },
+      "AddonGrantEditInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "contacts_window_days": {
+            "description": "Окно контактов в днях; 0 — не менять",
+            "format": "int64",
+            "maximum": 365,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "password": {
+            "description": "Пароль админа, если права расширяются и уровень того, что даётся, — crit",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "rev": {
+            "description": "rev прав из карточки. Права с тех пор изменились — 409 permissions_changed",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "scopes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AddonScopeEdit"
+            },
+            "description": "Области, которые изменить или дать. Чего нет, остаётся как было",
+            "type": "object"
+          },
+          "take": {
+            "description": "Области, которые забрать",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "rev"
+        ],
+        "type": "object"
+      },
       "AddonGrantRequestView": {
         "additionalProperties": false,
         "properties": {
@@ -581,6 +797,161 @@
         ],
         "type": "object"
       },
+      "AddonGrantView": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "contacts": {
+            "$ref": "#/components/schemas/AddonContactsView"
+          },
+          "danger": {
+            "enum": [
+              "low",
+              "sens",
+              "crit"
+            ],
+            "type": "string"
+          },
+          "dev_until": {
+            "description": "Права одобрены в режиме разработчика и действуют до этого времени",
+            "format": "date-time",
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "events": {
+            "description": "Типы событий, которые получает аддон",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "inactive": {
+            "description": "Что есть в манифесте, но пока не работает",
+            "items": {
+              "$ref": "#/components/schemas/AddonInactiveView"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "enum": [
+              "admin",
+              "emergency_stop",
+              "revoked",
+              "key_revoked",
+              "outdated",
+              "dev_mode"
+            ],
+            "type": "string"
+          },
+          "refused": {
+            "description": "Код, с которым эта версия панели не принимает манифест. Права тогда можно только сузить: сколько просит манифест, неизвестно",
+            "type": "string"
+          },
+          "requires_reauth": {
+            "description": "Вернуть приостановленное — с паролем и кодом 2FA, если она включена",
+            "type": "boolean"
+          },
+          "rev": {
+            "description": "rev прав: с ним идёт их изменение",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scopes": {
+            "description": "Все области, которые просит манифест: данные (given) и нет",
+            "items": {
+              "$ref": "#/components/schemas/AddonScopeView"
+            },
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "suspended"
+            ],
+            "type": "string"
+          },
+          "suspended_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "digest",
+          "rev",
+          "state",
+          "approved_at",
+          "danger",
+          "requires_reauth",
+          "contacts",
+          "scopes",
+          "events",
+          "inactive"
+        ],
+        "type": "object"
+      },
+      "AddonHealthView": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/AddonCheckView",
+            "description": "Итог последней проверки настроек"
+          },
+          "features": {
+            "description": "Общие возможности панели и аддона",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lanes": {
+            "description": "Полосы очереди, в которых аддона ждут",
+            "items": {
+              "$ref": "#/components/schemas/AddonLaneView"
+            },
+            "type": "array"
+          },
+          "migration": {
+            "$ref": "#/components/schemas/AddonMigrationView",
+            "description": "Перенос данных аддона после обновления, пока он не закончен"
+          },
+          "refusal": {
+            "$ref": "#/components/schemas/AddonRefusalView",
+            "description": "Последний отказ в рукопожатии"
+          },
+          "report": {
+            "$ref": "#/components/schemas/AddonReportView",
+            "description": "Что аддон сообщил о себе сам"
+          },
+          "sdk": {
+            "description": "На чём написан, по слову аддона",
+            "type": "string"
+          },
+          "session_at": {
+            "description": "Последнее рукопожатие: аддон повторяет его каждые 10–15 минут",
+            "format": "date-time",
+            "type": "string"
+          },
+          "unread_since": {
+            "description": "С какого времени аддон не прочитал события",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "features",
+          "lanes"
+        ],
+        "type": "object"
+      },
       "AddonHostApproval": {
         "additionalProperties": false,
         "properties": {
@@ -601,6 +972,301 @@
         "required": [
           "danger",
           "requires_reauth"
+        ],
+        "type": "object"
+      },
+      "AddonInactiveView": {
+        "additionalProperties": false,
+        "properties": {
+          "point": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "phase",
+              "unsupported"
+            ],
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AddonInstallBrief": {
+        "additionalProperties": false,
+        "properties": {
+          "danger": {
+            "description": "Уровень всех прав вместе. crit и тогда, когда панель не может его узнать (refused)",
+            "enum": [
+              "low",
+              "sens",
+              "crit"
+            ],
+            "type": "string"
+          },
+          "degraded": {
+            "description": "session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "holder": {
+            "description": "Аддон — держатель бота: пока он не работает, бот молчит",
+            "type": "boolean"
+          },
+          "iid": {
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название из манифеста, слова автора; пусто — эта версия панели манифест уже не принимает"
+          },
+          "payment": {
+            "description": "Аддон принимает оплату: пока он не работает, его способ оплаты недоступен",
+            "type": "boolean"
+          },
+          "publisher_fp": {
+            "description": "Отпечаток ключа издателя; нет — свой аддон без подписи",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Издатель и имя: \u003cns\u003e/\u003cимя\u003e",
+            "type": "string"
+          },
+          "source": {
+            "description": "Название источника, который добавил админ",
+            "type": "string"
+          },
+          "source_kind": {
+            "description": "Откуда установка: каталог mikan, реестр сообщества, источник админа или свой аддон",
+            "enum": [
+              "catalog",
+              "registry",
+              "source",
+              "local"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "degraded — работает с ошибками, почему — в degraded",
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "degraded",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated"
+            ],
+            "type": "string"
+          },
+          "state_reason": {
+            "description": "Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin или причина сервера",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "official",
+              "verified",
+              "community",
+              "local"
+            ],
+            "type": "string"
+          },
+          "update": {
+            "$ref": "#/components/schemas/AddonUpdateBrief",
+            "description": "Одобренное обновление, которое сервер ещё не запустил"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "Версия, которая работает или ставится",
+            "type": "string"
+          }
+        },
+        "required": [
+          "iid",
+          "ref",
+          "name",
+          "version",
+          "tier",
+          "source_kind",
+          "state",
+          "degraded",
+          "holder",
+          "payment",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "AddonInstallView": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "danger": {
+            "description": "Уровень всех прав вместе. crit и тогда, когда панель не может его узнать (refused)",
+            "enum": [
+              "low",
+              "sens",
+              "crit"
+            ],
+            "type": "string"
+          },
+          "degraded": {
+            "description": "session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Описание из манифеста, слова автора"
+          },
+          "diff": {
+            "$ref": "#/components/schemas/AddonGrantDiff",
+            "description": "Чем права обновления отличаются от нынешних"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/AddonGrantView",
+            "description": "Права работающей версии"
+          },
+          "health": {
+            "$ref": "#/components/schemas/AddonHealthView",
+            "description": "Нет — аддон ещё не прошёл рукопожатие"
+          },
+          "holder": {
+            "description": "Аддон — держатель бота: пока он не работает, бот молчит",
+            "type": "boolean"
+          },
+          "homepage": {
+            "type": "string"
+          },
+          "iid": {
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название из манифеста, слова автора; пусто — эта версия панели манифест уже не принимает"
+          },
+          "next_grant": {
+            "$ref": "#/components/schemas/AddonGrantView",
+            "description": "Права одобренного обновления: заменят grant, когда новая версия заработает"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AddonOutcomeView",
+            "description": "Чем кончился последний запуск, о котором панель просила сервер"
+          },
+          "payment": {
+            "description": "Аддон принимает оплату: пока он не работает, его способ оплаты недоступен",
+            "type": "boolean"
+          },
+          "publisher_fp": {
+            "description": "Отпечаток ключа издателя; нет — свой аддон без подписи",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Издатель и имя: \u003cns\u003e/\u003cимя\u003e",
+            "type": "string"
+          },
+          "source": {
+            "description": "Название источника, который добавил админ",
+            "type": "string"
+          },
+          "source_kind": {
+            "description": "Откуда установка: каталог mikan, реестр сообщества, источник админа или свой аддон",
+            "enum": [
+              "catalog",
+              "registry",
+              "source",
+              "local"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "degraded — работает с ошибками, почему — в degraded",
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "degraded",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated"
+            ],
+            "type": "string"
+          },
+          "state_reason": {
+            "description": "Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin или причина сервера",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "official",
+              "verified",
+              "community",
+              "local"
+            ],
+            "type": "string"
+          },
+          "update": {
+            "$ref": "#/components/schemas/AddonUpdateBrief",
+            "description": "Одобренное обновление, которое сервер ещё не запустил"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "Версия, которая работает или ставится",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "created_at",
+          "iid",
+          "ref",
+          "name",
+          "version",
+          "tier",
+          "source_kind",
+          "state",
+          "degraded",
+          "holder",
+          "payment",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "AddonInstallsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "installs": {
+            "description": "Установки по их id. Удалённых нет: их данные хранятся 30 дней для повторной установки",
+            "items": {
+              "$ref": "#/components/schemas/AddonInstallBrief"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "installs"
         ],
         "type": "object"
       },
@@ -825,6 +1491,111 @@
         ],
         "type": "object"
       },
+      "AddonLaneView": {
+        "additionalProperties": false,
+        "properties": {
+          "lane": {
+            "type": "string"
+          },
+          "works": {
+            "description": "Аддон забирает из неё работу",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lane",
+          "works"
+        ],
+        "type": "object"
+      },
+      "AddonLimitView": {
+        "additionalProperties": false,
+        "properties": {
+          "max": {
+            "description": "Сколько просит манифест: больше не дать",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "description": "Единица из справочника бюджетов: bytes — байты, minor_currency — сотые валюты баланса",
+            "type": "string"
+          },
+          "value": {
+            "description": "Сколько дано, в единице unit; 0 — ничего",
+            "format": "int64",
+            "type": "integer"
+          },
+          "window": {
+            "description": "За какое время считается; нет — предел одного действия",
+            "enum": [
+              "1s",
+              "1m",
+              "1h",
+              "1d"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "unit"
+        ],
+        "type": "object"
+      },
+      "AddonListView": {
+        "additionalProperties": false,
+        "properties": {
+          "chosen": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "chosen"
+        ],
+        "type": "object"
+      },
+      "AddonMigrationView": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Код последнего сбоя: свой у аддона или addon_timeout",
+            "type": "string"
+          },
+          "failed": {
+            "description": "true — аддон больше не пробует, до следующего обновления",
+            "type": "boolean"
+          },
+          "failures": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "failures",
+          "failed"
+        ],
+        "type": "object"
+      },
       "AddonOption": {
         "additionalProperties": false,
         "properties": {
@@ -841,6 +1612,40 @@
         "required": [
           "value",
           "label"
+        ],
+        "type": "object"
+      },
+      "AddonOutcomeView": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "error": {
+            "description": "Строка сервера о сбое",
+            "type": "string"
+          },
+          "state": {
+            "description": "done — новая сборка прошла рукопожатие; failed — не запустилась, сервер вернул прежнюю или остановил аддон; refused — сервер отказался её запускать",
+            "enum": [
+              "done",
+              "failed",
+              "refused"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Что значит code"
+          },
+          "version": {
+            "description": "Версия этой сборки; нет — её прав у установки уже нет",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "text"
         ],
         "type": "object"
       },
@@ -1091,6 +1896,75 @@
         ],
         "type": "object"
       },
+      "AddonRangeView": {
+        "additionalProperties": false,
+        "properties": {
+          "chosen": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PriceBounds"
+            },
+            "description": "По валютам, в минимальных единицах",
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "chosen"
+        ],
+        "type": "object"
+      },
+      "AddonRefusalView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/AddonWords"
+          }
+        },
+        "required": [
+          "code",
+          "text",
+          "at"
+        ],
+        "type": "object"
+      },
+      "AddonReportView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "$ref": "#/components/schemas/AddonWords"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message",
+          "at"
+        ],
+        "type": "object"
+      },
       "AddonRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1152,6 +2026,22 @@
         ],
         "type": "object"
       },
+      "AddonResumeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "description": "Пароль админа, если уровень прав — crit (requires_reauth в карточке)",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AddonSavedSettings": {
         "additionalProperties": false,
         "properties": {
@@ -1186,6 +2076,56 @@
           "verified",
           "problems"
         ],
+        "type": "object"
+      },
+      "AddonScopeEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "description": "Классы полей, которые дать; пустой список — ни одного",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limits": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Бюджеты с числом, которые изменить",
+            "type": "object"
+          },
+          "lists": {
+            "additionalProperties": {
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "description": "Списки целиком: пустой ничего не разрешает",
+            "type": "object"
+          },
+          "objects": {
+            "description": "Селектор из selectors карточки. Другой селектор сбрасывает условия сегмента",
+            "type": "string"
+          },
+          "ranges": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/PriceBounds"
+              },
+              "type": "object"
+            },
+            "description": "Границы цен целиком, по валютам, в минимальных единицах",
+            "type": "object"
+          },
+          "segment": {
+            "$ref": "#/components/schemas/Segment",
+            "description": "Условия сегмента, хотя бы одно; только с objects segment"
+          }
+        },
         "type": "object"
       },
       "AddonScopeOffer": {
@@ -1225,6 +2165,100 @@
           "why",
           "danger",
           "requires_reauth"
+        ],
+        "type": "object"
+      },
+      "AddonScopeView": {
+        "additionalProperties": false,
+        "properties": {
+          "counts_as": {
+            "description": "Как право считается на деле: сегмент по полю, которое аддон меняет сам, — это all",
+            "type": "string"
+          },
+          "danger": {
+            "enum": [
+              "low",
+              "sens",
+              "crit"
+            ],
+            "type": "string"
+          },
+          "fields": {
+            "description": "Классы полей сверх базового",
+            "items": {
+              "$ref": "#/components/schemas/AddonFieldView"
+            },
+            "type": "array"
+          },
+          "given": {
+            "description": "false — у аддона права нет; остальное тогда говорит, каким оно было бы",
+            "type": "boolean"
+          },
+          "limits": {
+            "items": {
+              "$ref": "#/components/schemas/AddonLimitView"
+            },
+            "type": "array"
+          },
+          "lists": {
+            "description": "Списки, которые задаёт админ: пустой ничего не разрешает",
+            "items": {
+              "$ref": "#/components/schemas/AddonListView"
+            },
+            "type": "array"
+          },
+          "objects": {
+            "description": "Чьи объекты открывает право (селектор); нет — у области объектов нет",
+            "type": "string"
+          },
+          "optional": {
+            "description": "false — без права аддон не работает, как считает автор; забрать его всё равно можно",
+            "type": "boolean"
+          },
+          "ranges": {
+            "description": "Границы цен, которые задаёт админ: валюты нет — цен в ней аддон не ставит",
+            "items": {
+              "$ref": "#/components/schemas/AddonRangeView"
+            },
+            "type": "array"
+          },
+          "refused": {
+            "description": "Почему право сейчас не дать: dev_mode_off, scope_exclusive, tier_denied; segment_required — сначала задать условия сегмента",
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "segment": {
+            "$ref": "#/components/schemas/Segment",
+            "description": "Условия сегмента"
+          },
+          "selectors": {
+            "description": "Из чего можно выбрать objects",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Что право даёт аддону, как в окне согласия"
+          },
+          "title": {
+            "$ref": "#/components/schemas/AddonWords"
+          },
+          "why": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Зачем право аддону, слова автора"
+          }
+        },
+        "required": [
+          "scope",
+          "title",
+          "text",
+          "why",
+          "given",
+          "optional"
         ],
         "type": "object"
       },
@@ -1525,6 +2559,52 @@
           "unlimited",
           "limit_mib",
           "default_mib"
+        ],
+        "type": "object"
+      },
+      "AddonSuspendInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "default": "admin",
+            "description": "admin — приостановить; emergency_stop — аварийный стоп: то же самое, и повтор снова просит сервер остановить аддон",
+            "enum": [
+              "admin",
+              "emergency_stop"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AddonUpdateBrief": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "enum": [
+              "admin",
+              "emergency_stop",
+              "revoked",
+              "key_revoked",
+              "outdated",
+              "dev_mode"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "suspended"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "state"
         ],
         "type": "object"
       },
@@ -13850,6 +14930,24 @@
         ],
         "type": "object"
       },
+      "PriceBounds": {
+        "additionalProperties": false,
+        "properties": {
+          "max": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "min": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ],
+        "type": "object"
+      },
       "ProbeView": {
         "additionalProperties": false,
         "properties": {
@@ -16609,6 +17707,51 @@
           "node",
           "created"
         ],
+        "type": "object"
+      },
+      "Segment": {
+        "additionalProperties": false,
+        "properties": {
+          "annotations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "folders": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "states": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tariffs": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "Servers": {
@@ -22075,6 +23218,85 @@
         "x-session-only": true
       }
     },
+    "/api/v1/addon-installs": {
+      "get": {
+        "description": "Состояние каждой установки, её права кратко, одобренное обновление и здоровье. Аддонов v1 и v2 здесь нет.",
+        "operationId": "list-addon-installs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonInstallsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Установленные аддоны v3",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}": {
+      "get": {
+        "description": "Права работающей версии и, если одобрено обновление, права его версии с разницей между ними: каждая область с текстом окна согласия, уровнем и тем, сколько из запрошенного манифестом дано. Здоровье — по опросам и отчётам аддона, пока он сам не прошёл рукопожатие, его нет. Удалённая установка — 404.",
+        "operationId": "get-addon-install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonInstallView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Карточка установки аддона v3",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/addon-installs/{iid}/check": {
       "post": {
         "description": "Аддон сам проверяет, работает ли он с сохранёнными настройками, до 30 секунд. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил — 504 `addon_timeout`. Последний итог виден на карточке аддона.",
@@ -22113,6 +23335,61 @@
           }
         },
         "summary": "Проверить аддон с его настройками",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/grant": {
+      "patch": {
+        "description": "Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`. Держателя бота так не сменить: 409 `scope_exclusive`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. Отвечает карточкой установки.",
+        "operationId": "update-addon-grant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonGrantEditInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonInstallView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Изменить права аддона",
         "tags": [
           "addons-v3"
         ],
@@ -22377,6 +23654,106 @@
         "x-session-only": true
       }
     },
+    "/api/v1/addon-installs/{iid}/remove": {
+      "post": {
+        "description": "Права, секреты, настройки и журнал ключей идемпотентности стираются сразу. Хранилище (KV) ждёт 30 дней: его вернёт повторная установка того же аддона с тем же ключом издателя.",
+        "operationId": "remove-addon-install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonActionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Удалить аддон",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/resume": {
+      "post": {
+        "description": "Возвращает приостановленное админом и аварийным стопом. Отозванную версию — 409 `addon_revoked` — и версию ниже безопасной — 409 `version_unsafe` — возвращает только обновление, с отозванным ключом издателя — 409 `publisher_revoked` — аддон можно только удалить, права режима разработчика — 409 `grant_suspended` — вернёт новое одобрение. Права уровня `crit` возвращаются с паролем и кодом 2FA. Аддон, который админ остановил раньше, остаётся остановленным.",
+        "operationId": "resume-addon-install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonResumeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonActionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Вернуть приостановленный аддон",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/addon-installs/{iid}/settings": {
       "get": {
         "description": "Форма — работающей версии аддона. У аддона нет ни формы, ни секретов — 404 `addon_no_settings`.",
@@ -22468,6 +23845,151 @@
           }
         },
         "summary": "Сохранить настройки аддона",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/start": {
+      "post": {
+        "description": "Запускает с теми правами, что есть, а если одобрено обновление — его версию. Не принял сервер — 409 `host_outdated` или 500 `host_failed`, и аддон остаётся остановленным.",
+        "operationId": "start-addon-install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonActionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Запустить остановленный аддон",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/stop": {
+      "post": {
+        "description": "Права остаются, токены гаснут. Аддону дают до 10 секунд, чтобы закончить начатое. Запустить его снова можно без нового согласия.",
+        "operationId": "stop-addon-install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonActionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Остановить аддон",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/suspend": {
+      "post": {
+        "description": "Права, токены и взаимодействия аддона гаснут сразу, следующий его запрос получает 401. Сервер останавливает контейнер вне общей очереди; ответ ждёт его до 10 секунд, а если он не ответил, приходит предупреждение, а не отказ. Данные целы. Вернуть может только админ.",
+        "operationId": "suspend-addon-install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonSuspendInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonActionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Приостановить аддон или остановить аварийно",
         "tags": [
           "addons-v3"
         ],

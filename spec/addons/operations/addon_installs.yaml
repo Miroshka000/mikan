@@ -1,0 +1,38 @@
+# Операции части API «addon_installs» (аддоны v3: установки, их права и состояния).
+# Правила: спецификация аддонов v3, §4.8, §4.9, §9.4, §11.4, §6.3.
+format: 1
+area: addon_installs
+operations:
+  - op: list-addon-installs
+    method: GET
+    path: /api/v1/addon-installs
+    never: platform
+  - op: get-addon-install
+    method: GET
+    path: /api/v1/addon-installs/{iid}
+    never: platform
+  - op: update-addon-grant
+    method: PATCH
+    path: /api/v1/addon-installs/{iid}/grant
+    never: platform
+    note: права аддона меняет только собственная сессия админа; сам аддон просит недостающее через POST /api/v1/addon/grant/requests (addon_api.yaml)
+  - op: suspend-addon-install
+    method: POST
+    path: /api/v1/addon-installs/{iid}/suspend
+    never: platform
+  - op: resume-addon-install
+    method: POST
+    path: /api/v1/addon-installs/{iid}/resume
+    never: platform
+  - op: stop-addon-install
+    method: POST
+    path: /api/v1/addon-installs/{iid}/stop
+    never: platform
+  - op: start-addon-install
+    method: POST
+    path: /api/v1/addon-installs/{iid}/start
+    never: platform
+  - op: remove-addon-install
+    method: POST
+    path: /api/v1/addon-installs/{iid}/remove
+    never: platform

@@ -104,6 +104,7 @@ func (w *wiring) addonsV3() {
 	w.p.AddonGrants = v3store.NewGrants(w.p.addonHooks(), w.p.AddonHost, now)
 	w.deps.AddonGrants = w.p.AddonGrants
 	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, nil, now)
+	w.deps.AddonInstalls = w.p.addonInstalls()
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
 	if w.p.addonV3Host != nil {
 		w.p.AddonTokens.ObserveHandshakes(w.p.addonV3Host)

@@ -297,7 +297,7 @@ areas:
           рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут. addon_api — старшая
           версия, которую знают обе стороны; features — пересечение возможностей панели и SDK. В grant —
           одобренные права: scopes с выбором админа, denied_optional (необязательные права, которые админ
-          не дал) и inactive — вклады и области, которые не работают: {point или scope, reason}, где reason
+          не дал, и любые, которые он забрал) и inactive — вклады и области, которые не работают: {point или scope, reason}, где reason
           phase (фаза ещё не открыта) или unsupported (панель не знает, в манифесте optional). inbox.lanes —
           полосы этой установки. ui_bundle есть, только если в манифесте есть contributes.ui; have: false
           просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403 not_approved, grant_suspended (причина
