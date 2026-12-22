@@ -9,8 +9,9 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use rustix::fs::{AtFlags, renameat, statat};
+use rustix::fs::{AtFlags, FileType, Stat, renameat, statat};
 use rustix::io::Errno;
+use rustix::path::Arg;
 
 use crate::addon::PANEL_DIR;
 use crate::addon::r#gen::{FILE_FORMAT, STOP_DIR, STOP_MAX_BYTES, StopRequest};
@@ -45,15 +46,10 @@ pub struct Found {
 /// none: there may be a lot of it, and the stops do not wait for that.
 pub fn take(root: &Path) -> Found {
     let mut found = Found::default();
-    let dir = match open(root) {
-        Ok(dir) => dir,
-        Err(e) => {
-            found.clear_the_place(root, &e);
-            None
-        }
-    };
-    if let Some(dir) = dir {
-        found.look(&dir);
+    match open(root) {
+        Ok(Some(dir)) => found.look(&dir),
+        Ok(None) => {}
+        Err(e) => found.clear_the_place(root, e),
     }
     found
 }
@@ -100,12 +96,15 @@ impl Found {
         }
     }
 
-    /// The panel's directory for the requests is none: whatever is in its place goes, and the panel
-    /// makes a new one.
-    fn clear_the_place(&mut self, root: &Path, why: &anyhow::Error) {
-        let clear = || Dir::open(root, PANEL_DIR, false)?.map_or(Ok(()), |dir| dir.discard(STOP_DIR));
-        if self.check(clear()).is_some() {
-            self.notes.push(format!("{PANEL_DIR}/{STOP_DIR} is not a directory, removed: {why:#}"));
+    /// The panel's directory for the requests did not open. What is in its place and is no directory
+    /// goes, and the panel makes a new one.
+    fn clear_the_place(&mut self, root: &Path, why: anyhow::Error) {
+        let Some(Some(dir)) = self.check(Dir::open(root, PANEL_DIR, false)) else { return };
+        if stat(&dir, STOP_DIR).is_some_and(|there| FileType::from_raw_mode(there.st_mode) == FileType::Directory) {
+            // There may be requests in it.
+            self.check::<()>(Err(why));
+        } else if self.check(dir.discard(STOP_DIR)).is_some() {
+            self.notes.push(format!("{PANEL_DIR}/{STOP_DIR} is not a directory, removed"));
         }
     }
 
@@ -164,9 +163,14 @@ fn in_the_making(dir: &Dir, name: &CStr) -> bool {
 /// How long ago the file was written last; None when it is not there, and for a time to come, which
 /// only the panel can have given it.
 fn age(dir: &Dir, name: &CStr) -> Option<Duration> {
-    let stat = statat(dir.fd(), name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
-    let since = Duration::new(u64::try_from(stat.st_mtime).ok()?, u32::try_from(stat.st_mtime_nsec).ok()?);
-    SystemTime::now().duration_since(UNIX_EPOCH.checked_add(since)?).ok()
+    let there = stat(dir, name)?;
+    let written = Duration::new(u64::try_from(there.st_mtime).ok()?, u32::try_from(there.st_mtime_nsec).ok()?);
+    SystemTime::now().duration_since(UNIX_EPOCH.checked_add(written)?).ok()
+}
+
+/// What is under a name in dir, a link as itself; None when nothing is.
+fn stat(dir: &Dir, name: impl Arg) -> Option<Stat> {
+    statat(dir.fd(), name, AtFlags::SYMLINK_NOFOLLOW).ok()
 }
 
 #[cfg(test)]
@@ -174,15 +178,16 @@ mod tests {
     use std::ffi::{OsStr, OsString};
     use std::fs::{self, FileTimes};
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::PathBuf;
     use std::time::{Duration, SystemTime};
 
-    use rustix::fs::{CWD, FileType, Mode, mknodat};
+    use rustix::fs::{CWD, Mode, mknodat};
 
     use super::*;
     use crate::addon::PANEL_DIR;
     use crate::addon::r#gen::{STOP_DIR, STOP_MAX_BYTES, StopRequest};
+    use crate::system;
     use crate::testdir::{file, tmpdir};
 
     /// The request of the shared example, which the panel's tests write.
@@ -432,6 +437,25 @@ mod tests {
         assert!(found.asked.is_empty() && found.more, "{found:?}");
         assert!(found.fault.unwrap().to_string().contains("is a link or not a directory"));
         assert!(elsewhere.join("stop/crm").exists());
+    }
+
+    // A directory that does not open keeps its requests for the next look. Root is refused none.
+    #[test]
+    fn a_directory_that_does_not_open_stays() {
+        if system::is_root() {
+            return;
+        }
+        let panel = Panel::new("shut");
+        panel.ask("crm", "r1");
+        let open_to_all = |mode| fs::set_permissions(panel.dir(), fs::Permissions::from_mode(mode)).unwrap();
+        open_to_all(0o000);
+        let found = panel.look();
+        assert!(found.more && found.asked.is_empty() && found.notes.is_empty() && found.fault.is_some(), "{found:?}");
+        open_to_all(0o500);
+        let found = panel.look();
+        assert!(found.asked.is_empty() && found.fault.is_some(), "a request that stays would stop crm again and again: {found:?}");
+        open_to_all(0o700);
+        assert_eq!(panel.look().asked, [asked("crm", "r1", 1000)]);
     }
 
     // What cannot be taken away is told, stops nobody, and keeps none of the others there.

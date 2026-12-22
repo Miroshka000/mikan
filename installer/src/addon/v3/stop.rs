@@ -30,6 +30,7 @@ use super::stops::{Marks, Request};
 use super::want::Want;
 use crate::config::{ADDONS_V3, Config};
 use crate::nft::Nft;
+use crate::system;
 
 mod halt;
 mod requests;
@@ -53,6 +54,9 @@ const TICK: Duration = Duration::from_millis(100);
 
 /// mikan addon stop <iid>: the admin's own stop, on this server.
 pub fn stop(iid: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
+    if !system::is_root() {
+        bail!("run as root: sudo mikan addon stop {iid}");
+    }
     stop_in(&mut Marks::here(&mut Nft), &engine(), iid, say)
 }
 
@@ -63,7 +67,7 @@ fn stop_in(marks: &mut Marks, engine: &dyn Engine, iid: &str, say: &mut dyn FnMu
     }
     check_protocol(marks.root(), iid)?;
     carry_out(marks, engine, vec![request], say).with_context(|| format!("the stop of {iid} is not complete"))?;
-    say(&format!("Only the panel starts {iid} again."));
+    say(&format!("{iid} stays stopped until it is started in the panel."));
     Ok(())
 }
 
@@ -233,8 +237,8 @@ impl<'r, 'm> Run<'r, 'm> {
 
 /// Takes those Docker is done with out of at_work.
 fn over(at_work: &mut Vec<ScopedJoinHandle<'_, Halted>>) -> Vec<Halted> {
-    let over = at_work.extract_if(.., |halt| halt.is_finished());
-    over.map(|halt| halt.join().unwrap_or_else(|panic| resume_unwind(panic))).collect()
+    let done = at_work.extract_if(.., |halt| halt.is_finished());
+    done.map(|halt| halt.join().unwrap_or_else(|panic| resume_unwind(panic))).collect()
 }
 
 fn names(requests: &[Request]) -> String {
@@ -744,7 +748,7 @@ mod tests {
         let mark = server.mark("crm").unwrap();
         assert_eq!((mark.by, mark.id.len(), mark.req.as_str(), server.done("crm")), (StoppedBy::Cli, 32, "", (true, true)));
         let said = server.said();
-        assert!(said.last().unwrap().contains("Only the panel starts crm again"), "{said:?}");
+        assert_eq!(said, ["Stopping crm.", "crm has stopped.", "crm stays stopped until it is started in the panel."]);
         // an external one has its mark alone, and the admin is told what is left to them
         let engine = FakeEngine::default();
         server.stop(&engine, "own-bot").unwrap();
