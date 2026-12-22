@@ -531,7 +531,7 @@
       ]
     },
     {
-      "name": "no money for the next one",
+      "name": "a second tap at once is the same purchase",
       "in": {"from": "anna", "press": "ep:b", "stale": true},
       "calls": [
         {"method": "answerCallbackQuery"},
@@ -543,6 +543,25 @@
           "keyboard": [
             [
               {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no money for the next one",
+      "given": {"clock": "3m"},
+      "in": {"from": "anna", "press": "ep:b", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "The balance is not enough. Top it up in “💰 Balance”.",
+          "keyboard": [
+            [
+              {"callback_data": "e", "text": "⬅️ Back"}
             ]
           ]
         }
