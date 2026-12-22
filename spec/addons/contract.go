@@ -236,21 +236,40 @@ type OperationsFile struct {
 // Operation is one panel API operation with its scope or its never reason. RequiresFields
 // are the classes the permission must hold for the call to be taken at all: an object
 // addressed by a pii key such as tg_id tells who is a client by 200 or 404 alone.
-// ExcludedObjects are selectors of the scope that do not open the operation.
+// ExcludedObjects are selectors of the scope that do not open the operation. Lists says what an
+// operation that names no object reaches (ListKinds). BodyScopes are the fields of the body
+// another scope opens, field -> scope: each scope touched is decided on its own (§6.2).
 type Operation struct {
-	Op              string     `yaml:"op"`
-	Method          string     `yaml:"method"`
-	Path            string     `yaml:"path"`
-	Scope           string     `yaml:"scope"`
-	Never           string     `yaml:"never"`
-	Object          *ObjectRef `yaml:"object"`
-	Fields          []string   `yaml:"fields"`
-	RequiresFields  []string   `yaml:"requires_fields"`
-	ExcludedObjects []string   `yaml:"excluded_objects"`
-	Budget          []string   `yaml:"budget"`
-	Idempotency     string     `yaml:"idempotency"`
-	Note            string     `yaml:"note"`
+	Op              string            `yaml:"op"`
+	Method          string            `yaml:"method"`
+	Path            string            `yaml:"path"`
+	Scope           string            `yaml:"scope"`
+	Never           string            `yaml:"never"`
+	Object          *ObjectRef        `yaml:"object"`
+	Fields          []string          `yaml:"fields"`
+	RequiresFields  []string          `yaml:"requires_fields"`
+	ExcludedObjects []string          `yaml:"excluded_objects"`
+	Lists           string            `yaml:"lists"`
+	BodyScopes      map[string]string `yaml:"body_scopes"`
+	Budget          []string          `yaml:"budget"`
+	Idempotency     string            `yaml:"idempotency"`
+	Note            string            `yaml:"note"`
 }
+
+// The values of lists that are no kind of objects.
+const (
+	// ListsAll is a total over every object of the scope, or a body with all of them: no filter
+	// makes a part of it, so the operation is open to the selector all alone.
+	ListsAll = "all"
+	// ListsNone is an operation whose answer has no object of a subscriber and which changes none
+	// it does not name: a create, an object of the body the handler checks itself, a setting.
+	ListsNone = "none"
+)
+
+// ListKinds are the values of lists. Under a kind of objects the panel leaves in the answer only
+// those the grant's selectors open. An operation of a scope with selectors that names no object and
+// takes no interaction carries one: without it nobody has said what a narrow selector gets there.
+var ListKinds = []string{"users", "payments", "topups", "promocodes", "campaigns", ListsAll, ListsNone}
 
 // ObjectRef says where the operation's object comes from.
 type ObjectRef struct {
@@ -299,6 +318,8 @@ type AddonAPIOperation struct {
 	Path        string     `yaml:"path"`
 	Scope       string     `yaml:"scope"`
 	Object      *ObjectRef `yaml:"object"`
+	Lists       string     `yaml:"lists"`
+	Budget      []string   `yaml:"budget"`
 	Interaction string     `yaml:"interaction"`
 	Idempotency string     `yaml:"idempotency"`
 	Item        string     `yaml:"item"`

@@ -143,8 +143,8 @@ errors:
     retry: false
     text: {ru: "Объект или список вне доступа гранта", en: "Object or list out of the grant's reach"}
     hint:
-      ru: "404: объекта нет или он вне селекторов гранта. 403: списку нужен селектор all, или операция не принимает селектор гранта (own у get-balance)"
-      en: "404: no such object, or it is outside the grant's selectors. 403: a list needs the all selector, or the operation does not take the grant's selector (own for get-balance)"
+      ru: "404: объекта нет или он вне селекторов гранта. 403: списки не открываются по subject и event, общим счётчикам и порядку каталога нужен all, или операция не принимает селектор гранта (own у get-balance)"
+      en: "404: no such object, or it is outside the grant's selectors. 403: subject and event open no lists, totals and the catalog order need all, or the operation does not take the grant's selector (own for get-balance)"
     refs: ["§4.7"]
   interaction_required:
     status: 403
@@ -342,6 +342,16 @@ errors:
       ru: "Повторите позже с тем же ключом: получите сохранённый ответ"
       en: "Retry later with the same key to get the stored answer"
     refs: ["§6.7"]
+  idempotency_answer_lost:
+    status: 409
+    since: "3.0"
+    where: [addon_api]
+    retry: false
+    text: {ru: "Действие выполнено, ответ не сохранён", en: "The action is done, its answer is not kept"}
+    hint:
+      ru: "Запрос с этим ключом уже выполнен, второй раз панель его не выполнит. Ответ был слишком большим или потерялся при сбое: прочитайте итог обычным запросом. Новый ключ повторит действие"
+      en: "The request with this key is done, and the panel will not run it again. Its answer was too large or was lost in a failure: read the outcome with a usual request. A new key would repeat the action"
+    refs: ["§6.7"]
   rate_limited:
     status: 429
     since: "3.0"
@@ -425,13 +435,13 @@ errors:
   link_host_denied:
     status: 403
     since: "3.0"
-    where: [bot_proxy, messages]
+    where: [addon_api, bot_proxy, messages]
     value: host
     retry: false
     text: {ru: "Ссылка на неразрешённый хост", en: "Link to a host not allowed"}
     hint:
-      ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}"
-      en: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder"
+      ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога от аддона ссылок не бывает: поле — в errors[0].location"
+      en: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog written by an add-on carry no links: the field is in errors[0].location"
     refs: ["§8.3"]
   message_too_long:
     status: 400

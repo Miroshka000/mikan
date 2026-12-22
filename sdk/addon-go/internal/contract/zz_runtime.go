@@ -89,6 +89,7 @@ var Codes = map[string]bool{
 	"holder_taken":             false,
 	"host_outdated":            false,
 	"host_unknown":             true,
+	"idempotency_answer_lost":  false,
 	"idempotency_in_progress":  true,
 	"idempotency_mismatch":     false,
 	"idempotency_required":     false,

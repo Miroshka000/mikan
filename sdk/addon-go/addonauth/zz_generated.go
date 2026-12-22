@@ -31,6 +31,16 @@ const (
 )
 
 const (
+	ListsAll        ListKind = "all"
+	ListsCampaigns  ListKind = "campaigns"
+	ListsNone       ListKind = "none"
+	ListsPayments   ListKind = "payments"
+	ListsPromocodes ListKind = "promocodes"
+	ListsTopups     ListKind = "topups"
+	ListsUsers      ListKind = "users"
+)
+
+const (
 	CodeAccountRefused         Code = "account_refused"
 	CodeAddonRevoked           Code = "addon_revoked"
 	CodeAddonTimeout           Code = "addon_timeout"
@@ -55,6 +65,7 @@ const (
 	CodeHolderTaken            Code = "holder_taken"
 	CodeHostOutdated           Code = "host_outdated"
 	CodeHostUnknown            Code = "host_unknown"
+	CodeIdempotencyAnswerLost  Code = "idempotency_answer_lost"
 	CodeIdempotencyInProgress  Code = "idempotency_in_progress"
 	CodeIdempotencyMismatch    Code = "idempotency_mismatch"
 	CodeIdempotencyRequired    Code = "idempotency_required"
@@ -125,6 +136,7 @@ var errorStatus = map[Code]int{
 	CodeHolderTaken:            409,
 	CodeHostOutdated:           409,
 	CodeHostUnknown:            409,
+	CodeIdempotencyAnswerLost:  409,
 	CodeIdempotencyInProgress:  409,
 	CodeIdempotencyMismatch:    422,
 	CodeIdempotencyRequired:    428,
@@ -710,6 +722,13 @@ var operations = map[string]operationRule{
 		path:      "/api/v1/addon/kv-batch",
 		addonOnly: true,
 	},
+	"batch-get-users": {
+		method:    "POST",
+		path:      "/api/v1/users/batch-get",
+		scope:     "users:read",
+		lists:     "users",
+		addonOnly: true,
+	},
 	"bulk-users": {
 		method: "POST",
 		path:   "/api/v1/users/bulk",
@@ -869,6 +888,7 @@ var operations = map[string]operationRule{
 		method:      "POST",
 		path:        "/api/v1/campaigns",
 		scope:       "campaigns:write",
+		lists:       "none",
 		idempotency: true,
 	},
 	"create-custom-field": {
@@ -912,6 +932,7 @@ var operations = map[string]operationRule{
 		method:      "POST",
 		path:        "/api/v1/packages",
 		scope:       "catalog:write",
+		lists:       "none",
 		idempotency: true,
 		bodyBudgets: []string{"price_rub", "price_stars"},
 	},
@@ -925,6 +946,7 @@ var operations = map[string]operationRule{
 		method:      "POST",
 		path:        "/api/v1/promocodes",
 		scope:       "promo:write",
+		lists:       "none",
 		idempotency: true,
 		bodyBudgets: []string{"value", "max_uses"},
 	},
@@ -985,6 +1007,7 @@ var operations = map[string]operationRule{
 		method:      "POST",
 		path:        "/api/v1/tariffs",
 		scope:       "catalog:write",
+		lists:       "none",
 		idempotency: true,
 		bodyBudgets: []string{"price_rub", "price_stars", "terms", "extra_devices"},
 	},
@@ -993,6 +1016,7 @@ var operations = map[string]operationRule{
 		path:        "/api/v1/users",
 		scope:       "users:create",
 		fields:      []FieldClass{"pii", "credential"},
+		bodyScopes:  map[string]string{"custom_fields": "users.fields:write"},
 		idempotency: true,
 	},
 	"create-user-template": {
@@ -1013,6 +1037,15 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/webhooks",
 		never:  "egress_bypass",
+	},
+	"credit-account-balance": {
+		method:      "POST",
+		path:        "/api/v1/balances/{account}/credits",
+		scope:       "balance:credit",
+		object:      &objectRef{from: "path", name: "account", resource: "account"},
+		idempotency: true,
+		bodyBudgets: []string{"amount"},
+		addonOnly:   true,
 	},
 	"decide-topup": {
 		method: "POST",
@@ -1363,6 +1396,7 @@ var operations = map[string]operationRule{
 		method:    "GET",
 		path:      "/api/v1/bot/config",
 		scope:     "bot:holder",
+		lists:     "none",
 		addonOnly: true,
 	},
 	"get-exit-dns": {
@@ -1525,6 +1559,7 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/traffic-detail",
 		scope:  "traffic.detail:read",
+		lists:  "none",
 	},
 	"get-updates": {
 		method: "GET",
@@ -1537,6 +1572,13 @@ var operations = map[string]operationRule{
 		scope:  "users:read",
 		object: &objectRef{from: "path", name: "id", resource: "user"},
 		fields: []FieldClass{"pii", "credential"},
+	},
+	"get-user-annotations": {
+		method:    "GET",
+		path:      "/api/v1/users/{id}/annotations",
+		scope:     "users:annotate",
+		object:    &objectRef{from: "path", name: "id", resource: "user"},
+		addonOnly: true,
 	},
 	"get-user-grants-left": {
 		method:    "GET",
@@ -1733,27 +1775,32 @@ var operations = map[string]operationRule{
 		method:    "GET",
 		path:      "/api/v1/bot/chats",
 		scope:     "bot:chats",
+		lists:     "none",
 		addonOnly: true,
 	},
 	"list-campaigns": {
 		method: "GET",
 		path:   "/api/v1/campaigns",
 		scope:  "campaigns:read",
+		lists:  "campaigns",
 	},
 	"list-custom-fields": {
 		method: "GET",
 		path:   "/api/v1/custom-fields",
 		scope:  "users.fields:read",
+		lists:  "none",
 	},
 	"list-folders": {
 		method: "GET",
 		path:   "/api/v1/folders",
 		scope:  "users:read",
+		lists:  "users",
 	},
 	"list-groups": {
 		method: "GET",
 		path:   "/api/v1/groups",
 		scope:  "users:read",
+		lists:  "users",
 	},
 	"list-identities": {
 		method: "GET",
@@ -1822,6 +1869,7 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/payments",
 		scope:  "billing.payments:read",
 		fields: []FieldClass{"pii"},
+		lists:  "payments",
 	},
 	"list-pools": {
 		method: "GET",
@@ -1838,11 +1886,13 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/promocodes/redemptions",
 		scope:  "promo:read",
 		fields: []FieldClass{"pii"},
+		lists:  "promocodes",
 	},
 	"list-promocodes": {
 		method: "GET",
 		path:   "/api/v1/promocodes",
 		scope:  "promo:read",
+		lists:  "promocodes",
 	},
 	"list-ready-sub-templates": {
 		method: "GET",
@@ -1919,12 +1969,14 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/topups",
 		scope:  "billing.topups:read",
 		fields: []FieldClass{"pii"},
+		lists:  "topups",
 	},
 	"list-torrent-hits": {
 		method: "GET",
 		path:   "/api/v1/torrent/hits",
 		scope:  "traffic.detail:read",
 		fields: []FieldClass{"pii"},
+		lists:  "users",
 	},
 	"list-user-templates": {
 		method: "GET",
@@ -1936,6 +1988,7 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/users",
 		scope:  "users:read",
 		fields: []FieldClass{"pii", "credential"},
+		lists:  "users",
 	},
 	"list-webhook-deliveries": {
 		method: "GET",
@@ -1992,14 +2045,14 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/nodes/{id}/clients",
 		scope:  "traffic.detail:read",
-		object: &objectRef{from: "path", name: "id", resource: "node"},
 		fields: []FieldClass{"pii"},
+		lists:  "users",
 	},
 	"node-device-reports": {
 		method: "GET",
 		path:   "/api/v1/nodes/{id}/device-reports",
 		scope:  "traffic.detail:read",
-		object: &objectRef{from: "path", name: "id", resource: "node"},
+		lists:  "all",
 	},
 	"node-health": {
 		method: "GET",
@@ -2011,7 +2064,7 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/nodes/{id}/traffic",
 		scope:  "traffic:read",
-		object: &objectRef{from: "path", name: "id", resource: "node"},
+		lists:  "all",
 	},
 	"order-custom-fields": {
 		method: "PUT",
@@ -2063,6 +2116,7 @@ var operations = map[string]operationRule{
 		method:      "PUT",
 		path:        "/api/v1/tariffs/order",
 		scope:       "catalog:write",
+		lists:       "all",
 		idempotency: true,
 	},
 	"passkey-begin": {
@@ -2104,6 +2158,7 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/promocodes/stats",
 		scope:  "promo:read",
+		lists:  "promocodes",
 	},
 	"put-addon-kv": {
 		method:    "PUT",
@@ -2174,6 +2229,14 @@ var operations = map[string]operationRule{
 		path:        "/api/v1/traffic-detail",
 		scope:       "traffic-control:write",
 		idempotency: true,
+	},
+	"put-user-annotations": {
+		method:      "PUT",
+		path:        "/api/v1/users/{id}/annotations",
+		scope:       "users:annotate",
+		object:      &objectRef{from: "path", name: "id", resource: "user"},
+		idempotency: true,
+		addonOnly:   true,
 	},
 	"redistribute-balance": {
 		method:      "POST",
@@ -2394,6 +2457,7 @@ var operations = map[string]operationRule{
 		method:      "POST",
 		path:        "/api/v1/bot/subscription-link",
 		scope:       "bot:holder",
+		lists:       "none",
 		idempotency: true,
 		addonOnly:   true,
 	},
@@ -2922,6 +2986,7 @@ var operations = map[string]operationRule{
 		scope:       "users:write",
 		object:      &objectRef{from: "path", name: "id", resource: "user"},
 		fields:      []FieldClass{"pii", "credential"},
+		bodyScopes:  map[string]string{"custom_fields": "users.fields:write", "disabled": "users:moderate", "group_id": "org:write"},
 		idempotency: true,
 	},
 	"update-user-template": {

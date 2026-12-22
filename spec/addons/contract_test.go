@@ -3,6 +3,7 @@ package addonspec
 import (
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -12,7 +13,12 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"go.yaml.in/yaml/v3"
 )
+
+// openAPIPath is the panel's published OpenAPI document.
+const openAPIPath = "../../web/src/api/openapi.json"
 
 // Vocabularies of the spec. Points.yaml repeats tiers and danger levels; the rest are fixed
 // by the spec's text, so a new value has to be added here on purpose.
@@ -197,7 +203,7 @@ func TestReferencedScopesExist(t *testing.T) {
 // which never.yaml's tag rules refer to.
 func openAPITags(t *testing.T) map[string][]string {
 	t.Helper()
-	b, err := os.ReadFile("../../web/src/api/openapi.json")
+	b, err := os.ReadFile(openAPIPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,9 +308,67 @@ func TestOperationsHaveScopeOrNever(t *testing.T) {
 	}
 }
 
+// The fields body_scopes gives to other scopes are fields of the operation's body: a field renamed in
+// the panel would otherwise come to an addon under the operation's own scope.
+func TestBodyScopesNameFieldsOfTheBody(t *testing.T) {
+	bodies := openAPIBodyFields(t)
+	checked := 0
+	for _, op := range load(t).AllOperations() {
+		for field := range op.BodyScopes {
+			checked++
+			if !slices.Contains(bodies[op.Op], field) {
+				t.Errorf("%s: body_scopes names %s, the body has %v", op.Op, field, bodies[op.Op])
+			}
+		}
+	}
+	if checked == 0 {
+		t.Error("no operation has body_scopes: the rule was held to nothing")
+	}
+}
+
+// openAPIBodyFields are the fields of each operation's JSON body in the panel's OpenAPI document.
+func openAPIBodyFields(t *testing.T) map[string][]string {
+	t.Helper()
+	raw, err := os.ReadFile(openAPIPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type schema struct {
+		Ref        string                     `json:"$ref"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			OperationID string `json:"operationId"`
+			RequestBody struct {
+				Content map[string]struct {
+					Schema schema `json:"schema"`
+				} `json:"content"`
+			} `json:"requestBody"`
+		} `json:"paths"`
+		Components struct {
+			Schemas map[string]schema `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for _, item := range doc.Paths {
+		for _, op := range item {
+			body := op.RequestBody.Content["application/json"].Schema
+			if name, ok := strings.CutPrefix(body.Ref, "#/components/schemas/"); ok {
+				body = doc.Components.Schemas[name]
+			}
+			out[op.OperationID] = slices.Sorted(maps.Keys(body.Properties))
+		}
+	}
+	return out
+}
+
 // lookingPosts are the operations of another method than GET that change nothing: previews, a try of
-// rules and the state of the bot's own screen (rate: read).
-var lookingPosts = []string{"preview-sub-template", "routes-preview", "set-account-current", "set-account-menu", "telegram-preview", "test-sub-rules", "user-sub-preview"}
+// rules, a read by a list of ids and the state of the bot's own screen (rate: read).
+var lookingPosts = []string{"batch-get-users", "preview-sub-template", "routes-preview", "set-account-current", "set-account-menu", "telegram-preview", "test-sub-rules", "user-sub-preview"}
 
 // What changes something takes an Idempotency-Key (§6.7), and the panel tells a scope that changes
 // something by it (spec.ScopeMutates): an operation of another method than GET without a key is
@@ -505,6 +569,54 @@ func checkEventData(t *testing.T, c *Contract, where string, d EventData) {
 			t.Errorf("%s.%s: type %q", where, k, f.Type)
 		}
 	}
+}
+
+// Events carry no address of a subscriber or a server: the panel cuts an IP to /24 or /48 in the
+// answers of the REST API alone (§9.4), and the feed has no such cut.
+func TestEventsCarryNoAddress(t *testing.T) {
+	raw, err := fs.ReadFile(files, "events.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		src  string
+		want []string
+	}{
+		"events.yaml":        {string(raw), nil},
+		"a field":            {"data: {last_ip: {type: string}}", []string{"last_ip"}},
+		"a type of a field":  {"data: {from: {type: address}}", []string{"address"}},
+		"the form of a type": {"types: {peer: {json: string, format: ipv4}}", []string{"ipv4"}},
+		"a list of a type":   {"data: {seen: {type: list<ip>}}", []string{"list<ip>"}},
+	} {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(tc.src), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if got := addressesIn(&doc); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: addresses %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// addressName is what a field or a type with an address is named like.
+var addressName = regexp.MustCompile(`^(list<)?(.+_)?(ips?|ipv[46]|cidr|addr|address(es)?|host(name)?s?)>?$`)
+
+// addressesIn are the keys of n named as an address, and the types and formats that are one.
+func addressesIn(n *yaml.Node) []string {
+	var out []string
+	for i, child := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 1 {
+			key := n.Content[i-1].Value
+			if addressName.MatchString(key) {
+				out = append(out, key)
+			}
+			if (key == "type" || key == "format") && addressName.MatchString(child.Value) {
+				out = append(out, child.Value)
+			}
+		}
+		out = append(out, addressesIn(child)...)
+	}
+	return out
 }
 
 // A budget is counted in one of the known ways. meter counts what has passed already, so it may
@@ -846,7 +958,7 @@ func TestRatedOperations(t *testing.T) {
 	}
 	for rate, want := range map[string][]string{
 		RateProtocol: {"create-addon-session", "poll-addon-inbox", "answer-addon-inbox", "extend-addon-inbox", "ack-addon-inbox", "get-addon-settings", "report-addon-status"},
-		RateRead:     {"set-account-menu", "set-account-current", "fetch-addon-net", "verify-addon-secret", "hmac-addon-secret", "get-addon-secret"},
+		RateRead:     {"set-account-menu", "set-account-current", "batch-get-users", "fetch-addon-net", "verify-addon-secret", "hmac-addon-secret", "get-addon-secret"},
 	} {
 		if !slices.Equal(rated[rate], want) {
 			t.Errorf("%s calls %v, want %v", rate, rated[rate], want)

@@ -90,6 +90,7 @@ operations:
     method: GET
     path: /api/v1/payments
     scope: billing.payments:read
+    lists: payments
     fields: [pii]
     note: в элементах tg_id, tg_username и user_name (pii); totals за 30 дней сейчас считаются по всем платежам, поэтому при own и segment их нужно фильтровать в SQL или не отдавать; фильтр user_id — тоже через селектор в SQL (§4.7)
   - op: get-payment-settings
@@ -159,6 +160,7 @@ operations:
     method: GET
     path: /api/v1/topups
     scope: billing.topups:read
+    lists: topups
     fields: [pii]
     note: в элементах tg_id и tg_username (pii); счётчик pending сейчас по всем заявкам, при own и segment его нужно считать по фильтру в SQL
   - op: decide-topup
