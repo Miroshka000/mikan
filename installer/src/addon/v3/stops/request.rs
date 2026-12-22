@@ -1,12 +1,19 @@
 //! A stop to carry out.
 
+use std::path::Path;
 use std::time::SystemTime;
 
 use anyhow::{Result, bail};
 
 use crate::addon::r#gen::{Stop, StopRequest, StoppedBy};
+use crate::addon::v3::want::Want;
 use crate::addon::validate::valid_id;
 use crate::{clock, hostreq, setup};
+
+/// How far ahead of both the clock and the last want.json a request of the panel's may be, in
+/// milliseconds: by as much as the clock was set back since that file was written, which is hours
+/// when it had the wrong time zone.
+const AHEAD_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// A stop of one installation: who asks for it, and when. Its names are sound, as they go into a
 /// path, into stops.json and to the panel's page.
@@ -15,14 +22,14 @@ pub struct Request {
     iid: String,
     id: String,
     by: StoppedBy,
-    /// When it was asked for, unix milliseconds: not later than now, whatever the asker's clock.
+    /// When it was asked for, unix milliseconds, by the asker's word.
     at: u64,
 }
 
 impl Request {
     /// The panel's, from stop/<iid>.
     pub fn of_panel(iid: &str, asked: &StopRequest) -> Result<Self> {
-        Self::new(iid, asked.id.clone(), StoppedBy::Panel, asked.at.min(now()))
+        Self::new(iid, asked.id.clone(), StoppedBy::Panel, asked.at)
     }
 
     /// The admin's on this server, mikan addon stop.
@@ -49,8 +56,9 @@ impl Request {
         &self.iid
     }
 
-    /// The mark of the installation once this stop is made, from the one that is there.
-    pub(super) fn mark(&self, there: Option<Stop>) -> Stop {
+    /// The mark of the installation once this stop is made, from the one that is there. A request of
+    /// the panel's counts as one of latest when it is of a later time.
+    pub(super) fn mark(&self, there: Option<Stop>, latest: u64) -> Stop {
         let stopped = there.unwrap_or_else(|| Stop {
             id: self.id.clone(),
             by: self.by,
@@ -63,7 +71,7 @@ impl Request {
         match self.by {
             // Its request is done, and the mark stays that of the first stop: the panel asks again
             // before a removal, for one.
-            StoppedBy::Panel => Stop { req: self.id.clone(), req_at: self.at, ..stopped },
+            StoppedBy::Panel => Stop { req: self.id.clone(), req_at: self.at.min(latest), ..stopped },
             // The admin's own is a new stop though nothing runs: a start may be on its way that takes
             // off the mark the panel has seen, and nobody there has seen this one.
             StoppedBy::Cli => Stop { id: self.id.clone(), by: self.by, at: self.at, ..stopped },
@@ -76,6 +84,16 @@ impl Request {
     pub(super) fn made(&self, mark: &Stop) -> bool {
         mark.id == self.id || mark.req == self.id
     }
+}
+
+/// The latest time a request of the panel of the server at root may be of. The panel's times never go
+/// back: when the clock does they count on from the last one, the gens of want.json among them, and so
+/// tell which came first, a start or a stop (Marks::lift). A request ahead of the clock is left so:
+/// cut to it, the stop would be of a time before the start it came after. One that is far ahead of
+/// the last want.json too is cut, as no start would ever be later than it.
+pub(super) fn latest(root: &Path) -> u64 {
+    let last = Want::load(root).ok().flatten().map_or(0, |want| want.r#gen);
+    now().max(last).saturating_add(AHEAD_MS)
 }
 
 fn now() -> u64 {
