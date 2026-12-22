@@ -1,0 +1,125 @@
+#!/usr/bin/env sh
+# The checks of the addons' network (§16.12): real containers, the real Docker and nftables, the
+# commands of the installer and the egress proxy. stand.sh makes the server and driver/ checks it.
+#
+#   run.sh --build DIR            builds the programs into DIR with this machine's Go (on Linux, with
+#                                 gcc and a static libc)
+#   run.sh --mode host --programs DIR --image IMAGE [--ufw] [-- ARGS]
+#                                 as root on a server nobody needs, with systemd: CI's virtual machine.
+#                                 It must show everything, --ufw what is different under ufw
+#   run.sh --mode dind --programs DIR [--image IMAGE] [--server IMAGE] [-- ARGS]
+#                                 in a Docker inside of this machine's, Docker Desktop's too. What
+#                                 its kernel and a server without systemd cannot show is named
+#
+# DIR has mikan as well, the installer's binary: for dind it is linked statically, as the server is
+# Alpine (RUSTFLAGS='-C target-feature=+crt-static' cargo build --target x86_64-unknown-linux-gnu).
+# IMAGE is the image of mikan; without it one is made of DIR's mikan-egress. --server is the image
+# of the server, which is built of Dockerfile.stand otherwise. ARGS go to the driver:
+# -test.run TestFlushedFirewall.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+
+usage() {
+  sed -n '2,21s/^# \{0,1\}//p' "$0" >&2
+  exit 2
+}
+
+build() {
+  mkdir -p "$1"
+  to=$(cd "$1" && pwd)
+  cd "$here/../.."
+  CGO_ENABLED=1 go build -ldflags '-linkmode external -extldflags -static' -o "$to/probe" ./test/addons-net/probe
+  export CGO_ENABLED=0
+  go build -o "$to/dnsauth" ./test/addons-net/dnsauth
+  go build -o "$to/target" ./test/e2e/target
+  go build -o "$to/mikan-egress" ./cmd/mikan-egress
+  go test -c -tags addonsnet -o "$to/driver" ./test/addons-net/driver
+}
+
+# checks makes the server, runs the driver on it with the arguments, and takes everything off again.
+checks() {
+  # shellcheck source=test/addons-net/stand.sh
+  . "$here/stand.sh"
+  STAND_PROGRAMS=$programs STAND_IMAGE=$image STAND_UFW=$ufw
+  trap stand_ends EXIT
+  trap 'exit 130' INT TERM
+  stand_up
+  if [ "$mode" = host ] && [ -n "$STAND_LACKS" ]; then stand_fail 'this server has to show everything'; fi
+  stand_install
+  stand_env "$programs/driver" -test.v -test.timeout 25m "$@"
+}
+
+# What there is to see when a check fails, then the end.
+stand_ends() {
+  status=$?
+  trap - EXIT
+  set +e
+  if [ "$status" != 0 ]; then
+    nft list ruleset | head -n 300
+    docker ps -a
+    docker compose --project-directory "$STAND_ROOT" logs --tail 40 egress
+    if [ "$mode" = host ]; then
+      journalctl --no-pager -n 150 -u 'mikan-*'
+    else
+      tail -n 30 "$STAND_RUN"/units/*.log
+    fi
+  fi
+  stand_remove
+  stand_down
+  exit "$status"
+}
+
+# inside is the server of dind. The userland proxy is off, as some admins have it: a published port
+# is then a rule of the firewall alone.
+inside() {
+  mkdir -p /run/netstand/units /run/systemd/system /etc/systemd/system /etc/docker
+  echo '{"userland-proxy": false}' >/etc/docker/daemon.json
+  install -m 755 "$here/units.sh" /usr/local/bin/systemctl
+  printf 'table bridge netstand_look {}\ndelete table bridge netstand_look\n' | nft -f - 2>/dev/null ||
+    install -m 755 "$here/nobridge.sh" /usr/local/bin/nft
+  systemctl start docker
+  tries=0
+  until docker info >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 120 ] || { tail -n 40 /run/netstand/units/docker.log >&2; exit 1; }
+    sleep 0.5
+  done
+  if [ -n "$image" ]; then docker load -i "$programs/image.tar"; fi
+  checks "$@"
+}
+
+mode='' programs='' image='' server='' ufw=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --build)
+      build "${2:?a directory}"
+      exit ;;
+    --mode) mode=${2:?host or dind}; shift 2 ;;
+    --programs) programs=${2:?a directory}; shift 2 ;;
+    --image) image=${2:?an image}; shift 2 ;;
+    --server) server=${2:?an image}; shift 2 ;;
+    --ufw) ufw=1; shift ;;
+    --) shift; break ;;
+    *) usage ;;
+  esac
+done
+[ -n "$programs" ] || usage
+if [ "$mode" != dind ]; then programs=$(cd "$programs" && pwd); fi
+
+case "$mode" in
+  host)
+    [ "$(id -u)" = 0 ] || { echo 'run.sh --mode host changes the server it runs on: as root' >&2; exit 1; }
+    checks "$@" ;;
+  dind)
+    [ "$ufw" = 0 ] || usage
+    if [ -z "$server" ]; then
+      server=mikan-addons-net-server
+      docker build -t "$server" -f "$here/Dockerfile.stand" "$here"
+    fi
+    if [ -n "$image" ]; then docker save -o "$programs/image.tar" "$image"; fi
+    exec docker run --rm --privileged --sysctl net.ipv6.conf.all.disable_ipv6=0 \
+      -v "$here:/stand:ro" -v "$programs:/programs:ro" --entrypoint sh "$server" \
+      /stand/run.sh --mode inside --programs /programs ${image:+--image "$image"} -- "$@" ;;
+  inside) inside "$@" ;;
+  *) usage ;;
+esac
