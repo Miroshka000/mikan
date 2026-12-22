@@ -3,7 +3,6 @@ package addons
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"mikan/internal/panel/store/db"
@@ -59,7 +58,7 @@ func (m *Manager) ForgetSource(id int64) {
 // failed one for a minute and twice as long after each failure in a row.
 func sourceTTL(rawURL string, st SourceState) time.Duration {
 	fresh := sourceFresh
-	if strings.HasPrefix(rawURL, "github.com/") {
+	if IsRepository(rawURL) {
 		fresh = githubFresh
 	}
 	if st.Err == nil {

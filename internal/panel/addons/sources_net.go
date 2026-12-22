@@ -269,6 +269,13 @@ func (m *Manager) SourceFile(address, file string) (string, error) {
 	return canonical[:strings.LastIndexByte(canonical, '/')+1] + file, nil
 }
 
+// repositoryPrefix begins the address of a source that is a repository: any other is kept with
+// its scheme.
+const repositoryPrefix = "github.com/"
+
+// IsRepository says whether the address a source is kept under is a repository on GitHub.
+func IsRepository(address string) bool { return strings.HasPrefix(address, repositoryPrefix) }
+
 // SourceTitle is the name of a source whose documents give none: its repository or its host.
 func (m *Manager) SourceTitle(address string) string {
 	canonical, gh, err := m.srcNet().parseURL(address)

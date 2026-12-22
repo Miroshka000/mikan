@@ -1,0 +1,208 @@
+package v3index
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/singleflight"
+
+	"mikan/internal/panel/addons/v3trust"
+)
+
+// chain is what a place published, verified together: its root and, of the catalog, the
+// freshness of this very root. It never changes but for the docs of addons, which are read when
+// they are asked for.
+type chain struct {
+	root  *v3trust.Root
+	stamp *v3trust.Timestamp // the catalog's alone
+	// kept is the record the disk goes by.
+	kept record
+	docs *library
+}
+
+// id tells one chain from another.
+func (c *chain) id() string {
+	if c.kept.Timestamp == nil {
+		return c.kept.Root.SHA256
+	}
+	return c.kept.Root.SHA256 + c.kept.Timestamp.SHA256
+}
+
+// index is the chain as v3trust judges by it, with every doc that has been read.
+func (c *chain) index() *v3trust.Index {
+	return &v3trust.Index{Root: c.root, Timestamp: c.stamp, Docs: c.docs.all()}
+}
+
+// name adds to documents the sha256 of those p goes by: of its record, and of every document the
+// chain at hand names as far as it has been read.
+func (p *place) name(documents map[string]bool) {
+	seen := p.recorded()
+	documents[seen.Root.SHA256] = true
+	documents[seen.Timestamp.orNone().SHA256] = true
+	c := p.atHand()
+	if c == nil {
+		return
+	}
+	for _, e := range c.root.Entries {
+		documents[e.DocSHA256] = true
+	}
+	for _, doc := range c.docs.all() {
+		documents[doc.PublisherSHA256] = true
+		for _, v := range doc.Versions {
+			documents[v.ManifestSHA256] = true
+		}
+	}
+}
+
+// library are the docs of addons read under one root, by ref. The chains of one root share it: a
+// new freshness changes no doc.
+type library struct {
+	flight singleflight.Group
+
+	mu     sync.Mutex
+	read   map[string]*v3trust.Document
+	failed map[string]failure
+}
+
+// failure is a doc that could not be read, and when.
+type failure struct {
+	err error
+	at  time.Time
+}
+
+func newLibrary() *library {
+	return &library{read: map[string]*v3trust.Document{}, failed: map[string]failure{}}
+}
+
+func (l *library) all() map[string]*v3trust.Document {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return maps.Clone(l.read)
+}
+
+// at is the doc of ref when it has been read, else nil.
+func (l *library) at(ref string) *v3trust.Document {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.read[ref]
+}
+
+// known is the doc of ref read before, or why it could not be read less than RetryAfter ago; both
+// nil when it is to be read.
+func (l *library) known(ref string, now time.Time) (*v3trust.Document, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if doc := l.read[ref]; doc != nil {
+		return doc, nil
+	}
+	if f, ok := l.failed[ref]; ok && now.Sub(f.at) < RetryAfter {
+		return nil, &pausedError{f.err}
+	}
+	return nil, nil
+}
+
+func (l *library) put(ref string, doc *v3trust.Document, err error, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.failed, ref)
+	if err != nil {
+		l.failed[ref] = failure{err, now}
+		return
+	}
+	l.read[ref] = doc
+}
+
+// retry lets the docs that could not be read be read again at once.
+func (l *library) retry() {
+	l.mu.Lock()
+	clear(l.failed)
+	l.mu.Unlock()
+}
+
+// pausedError is a failure of a moment ago given again: the network is left alone for a while,
+// so the pages that ask for the doc do not wait on it each time.
+type pausedError struct{ err error }
+
+func (e *pausedError) Error() string { return e.err.Error() }
+func (e *pausedError) Unwrap() error { return e.err }
+
+// document is the doc of ref under the root of c with its publisher's keys, read once for all who
+// ask at a time and kept while the root is this one.
+func (x *Index) document(ctx context.Context, p *place, c *chain, ref string) (*v3trust.Document, error) {
+	if doc, err := c.docs.known(ref, x.now()); doc != nil || err != nil {
+		return doc, err
+	}
+	read := c.docs.flight.DoChan(ref, func() (any, error) {
+		// It is read for everybody who waits: that the one who came first leaves stops nothing.
+		ctx, done := x.bounded(context.WithoutCancel(ctx))
+		defer done()
+		doc, err := x.readDocument(ctx, p, c.root, ref)
+		c.docs.put(ref, doc, err, x.now())
+		return doc, err
+	})
+	select {
+	case r := <-read:
+		doc, _ := r.Val.(*v3trust.Document)
+		return doc, r.Err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// documents reads the docs of those of refs the chain lists. What cannot be read the others do not
+// wait for: the error tells of all of them.
+func (x *Index) documents(ctx context.Context, p *place, c *chain, refs []string) error {
+	var errs []error
+	for _, ref := range refs {
+		if _, listed := c.root.Entry(ref); !listed {
+			continue
+		}
+		if _, err := x.document(ctx, p, c, ref); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// readDocument reads the doc of ref and, when its key has changed before, the doc of its publisher.
+func (x *Index) readDocument(ctx context.Context, p *place, root *v3trust.Root, ref string) (*v3trust.Document, error) {
+	if err := v3trust.CheckNamespace(ref, root.Origin.Kind); err != nil {
+		return nil, err
+	}
+	entry, _ := root.Entry(ref)
+	var doc *v3trust.Document
+	err := x.held(ctx, p, entry.Doc, entry.DocSHA256, func(b []byte) (err error) {
+		doc, err = v3trust.VerifyDocument(root, ref, b)
+		return err
+	})
+	if err != nil || doc.PublisherDoc == "" {
+		return doc, err
+	}
+	err = x.held(ctx, p, doc.PublisherDoc, doc.PublisherSHA256, func(b []byte) (err error) {
+		doc, err = v3trust.VerifyPublisher(doc, b, x.now())
+		return err
+	})
+	return doc, err
+}
+
+// version reads the manifest of a version doc lists and verifies it by doc.
+func (x *Index) version(ctx context.Context, p *place, doc *v3trust.Document, version string) (v3trust.Verified, error) {
+	i := slices.IndexFunc(doc.Versions, func(v v3trust.Version) bool { return v.Version == version })
+	if i < 0 {
+		// Link says that the doc lists no such version.
+		return v3trust.Link(doc, version, nil)
+	}
+	ctx, done := x.bounded(ctx)
+	defer done()
+	var v v3trust.Verified
+	sha := doc.Versions[i].ManifestSHA256
+	err := x.held(ctx, p, v3trust.ManifestFile(sha), sha, func(b []byte) (err error) {
+		v, err = v3trust.Link(doc, version, b)
+		return err
+	})
+	return v, err
+}
