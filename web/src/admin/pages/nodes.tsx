@@ -5,7 +5,7 @@
 import { useMutation, useQueryClient, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowUpCircle, ArrowUpDown, Layers, Pencil, Plus, TriangleAlert } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { api, ApiError, errorText, unwrap, type Inbound, type Schemas } from "../../api/client";
 import { qk, useInbounds, useLocalNode, useNodes } from "../../api/hooks";
 import { Confirm } from "../../components/overlay";
@@ -485,18 +485,21 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
   });
   // What of the server's routing still names a node being removed, once the server said so,
   // with the node it was said of: the question for that node then offers to take it out of the
-  // routing (#475). An answer that comes after its question was shut stays with its own node.
+  // routing (#475). Each question has a turn, over once it is shut: an answer that comes after
+  // that is the answer to no question on screen, and neither fills nor shuts the one there.
   const [inRouting, setInRouting] = useState<{ id: number; names: string[] } | null>(null);
+  const turn = useRef(0);
   const closeRemove = () => {
+    turn.current += 1;
     setInRouting(null);
     close();
   };
   const remove = useMutation({
-    mutationFn: ({ id, detach }: { id: number; detach: boolean }) =>
+    mutationFn: ({ id, detach }: { id: number; detach: boolean; turn: number }) =>
       unwrap(api.DELETE("/api/v1/nodes/{id}", { params: { path: { id }, query: detach ? { detach } : undefined } })),
-    onSuccess: () => {
+    onSuccess: (_, asked) => {
       toast.ok(t("nodes.deleted"));
-      closeRemove();
+      if (asked.turn === turn.current) closeRemove();
     },
     onSettled: () => {
       refreshNodes(qc);
@@ -505,8 +508,11 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
       // And it may have taken the node out of the routing's rules and groups.
       void qc.invalidateQueries({ queryKey: qk.routing });
     },
-    onError: (e, { id }) => {
-      if (e instanceof ApiError && e.status === 409 && e.detail === "routing_in_use") return setInRouting({ id, names: e.messages });
+    onError: (e, asked) => {
+      if (e instanceof ApiError && e.status === 409 && e.detail === "routing_in_use") {
+        if (asked.turn === turn.current) setInRouting({ id: asked.id, names: e.messages });
+        return;
+      }
       // A node still in use names what goes through it: all of it, not just the first.
       toast.error(e instanceof ApiError && e.status === 409 && e.detail === "node_in_use" ? `${t("errors.api.node_in_use")} ${e.messages.join("; ")}` : errorText(e));
     },
@@ -543,7 +549,7 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
         confirm={routingNames ? t("nodes.detachConfirm") : t("common.delete")}
         danger
         loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate({ id: removing.id, detach: routingNames !== null })}
+        onConfirm={() => removing && remove.mutate({ id: removing.id, detach: routingNames !== null, turn: turn.current })}
       >
         {routingNames ? (
           <div className="banner warn mt-4" role="alert">
