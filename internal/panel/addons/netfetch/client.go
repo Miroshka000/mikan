@@ -33,14 +33,16 @@ type Traffic struct{ Up, Down int64 }
 // Do sends a call, once, and gives the host's answer, whatever its status, with the traffic it
 // took, which a call that failed has as well. A call that does not come to an answer gives an
 // *Error, or the cause of ctx when it is ctx that ended it. The host may have got the request even
-// so.
+// so. No connection of the call outlives Do.
 //
 // Do holds nothing of the panel's: a transaction or a lock of its caller's must not be open.
 func (c *Client) Do(ctx context.Context, call *Call) (*Answer, Traffic, error) {
 	var t trip
 	limited, cancel := context.WithTimeout(ctx, call.timeout)
 	defer cancel()
-	resp, err := c.transport(call, &t).RoundTrip(c.request(httptrace.WithClientTrace(limited, t.trace()), call))
+	out := c.transport(call, &t)
+	defer out.CloseIdleConnections() // ends the dial and the handshake too, which do not go by limited
+	resp, err := out.RoundTrip(c.request(httptrace.WithClientTrace(limited, t.trace()), call))
 	if err != nil {
 		return nil, t.traffic(), t.failure(ctx, limited, call, err)
 	}

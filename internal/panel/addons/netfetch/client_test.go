@@ -289,6 +289,59 @@ func TestCancelled(t *testing.T) {
 	}
 }
 
+// Nothing of a call outlives it: a host that takes the connection and says no word of TLS holds
+// neither one whose time is up nor one of an installation suspended meanwhile.
+func TestNothingOutlivesTheCall(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	came, gone := make(chan struct{}, 1), make(chan struct{}, 1)
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			came <- struct{}{}
+			_, _ = io.Copy(io.Discard, conn) // until the panel hangs up
+			conn.Close()
+			gone <- struct{}{}
+		}
+	}()
+	resolve(t, apiHost)
+	port := netip.MustParseAddrPort(l.Addr().String()).Port()
+	suspended := errors.New("suspended")
+	for name, tt := range map[string]struct {
+		timeoutMS int64
+		suspend   bool
+	}{"its time is up": {300, false}, "suspended": {0, true}} {
+		r := &Request{Method: "GET", URL: "https://" + apiHost + ":" + strconv.Itoa(int(port)) + "/", TimeoutMS: tt.timeoutMS}
+		call, err := Prepare(t.Context(), r, way{map[string]uint16{apiHost: port}, true}, nil, signedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancelCause(t.Context())
+		if tt.suspend {
+			go func() { <-came; cancel(suspended) }()
+		}
+		_, _, err = new(Client).Do(ctx, call)
+		cancel(nil)
+		if tt.suspend != errors.Is(err, suspended) || err == nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		select {
+		case <-gone:
+		case <-time.After(time.Second):
+			t.Fatalf("%s: the connection is still open", name)
+		}
+		if !tt.suspend {
+			<-came
+		}
+	}
+}
+
 // Answers without a body, with one of bytes, and the traffic of a call.
 func TestAnswer(t *testing.T) {
 	long := strings.Repeat("0123456789", 500)
