@@ -287,9 +287,31 @@ CREATE TABLE addon_ui_files (
 );
 CREATE INDEX addon_ui_files_blob ON addon_ui_files (blob);
 
+-- The secrets an admin entered for an installation (§9.3), by the names of its manifest: each
+-- encrypted with AES-256-GCM under the panel's master key, which is a file of the server and
+-- never in the database. So a dump, the copy in Telegram included, holds ciphertext alone.
+-- key_id tells the key: a hash of it, by which a panel with another one asks for the value anew
+-- instead of taking what it cannot read for damaged. nonce is the value's own, made with it, and
+-- the installation and the name are bound to it as additional data: a row moved to another does
+-- not decrypt. A ciphertext is the value, 1 to 8192 bytes, and the 16 bytes of its tag. Where a
+-- secret goes, how and whether the addon sees it are the running build's manifest's to say, so
+-- none of it is here. The sweep drops a secret no manifest of its installation declares.
+CREATE TABLE addon_secrets (
+  iid        TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  name       TEXT   NOT NULL CHECK (name ~ '^[a-z][a-z0-9_]{0,63}$'),
+  key_id     TEXT   NOT NULL CHECK (key_id ~ '^[0-9a-f]{16}$'),
+  nonce      BYTEA  NOT NULL CHECK (octet_length(nonce) = 12),
+  ciphertext BYTEA  NOT NULL CHECK (octet_length(ciphertext) BETWEEN 17 AND 8208),
+  set_at     BIGINT NOT NULL,
+  set_by     BIGINT REFERENCES admins(id) ON DELETE SET NULL,
+  PRIMARY KEY (iid, name)
+);
+CREATE INDEX addon_secrets_key_id ON addon_secrets (key_id);
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_secrets;
 DROP TABLE IF EXISTS addon_ui_files;
 DROP TABLE IF EXISTS addon_ui_bundles;
 DROP TABLE IF EXISTS addon_runtime;
