@@ -653,7 +653,7 @@ func (h *handlers) identityLogin(ctx context.Context, r db.AdminIdentity, name, 
 		return nil, err
 	}
 	h.audit(ctx, admin.ID, "auth.login", "admin", admin.Username, map[string]any{r.Provider: name})
-	return &loginOutput{SetCookie: sessionCookie(token, auth.MaxTTL), Body: h.meBody(admin, sess.CsrfToken)}, nil
+	return h.signedIn(ctx, admin, token, sess)
 }
 
 // telegramAuth is the address of Telegram's login page that sends the browser back to page

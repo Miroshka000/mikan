@@ -43,7 +43,8 @@ const (
 // in Telegram, a broadcast to every subscriber, and the bot itself: its token, its route and
 // the admin's chat for notices. The admin learns of an operator's entry and of a terminal
 // only through that chat, and the bot token carries the subscribers' conversations and the
-// Stars, so an operator who could mute, redirect or swap them would work unseen.
+// Stars, so an operator who could mute, redirect or swap them would work unseen. What an addon of
+// v3 may do is the admin's own word as well: no operator gives or takes any of it (spec §4.8).
 //
 // supportSessionOps are the operations only a session may call (sessionOnly: an API key
 // cannot) that an operator still reaches at its level without the extended mode: restarts, a
@@ -58,7 +59,8 @@ const (
 var (
 	supportDeniedTags = sessionOnlyTags // the tags no API key reaches either
 	supportDeniedOps  = []string{"list-audit", "reset-admin-path", "get-telegram-backup", "update-telegram-backup", "send-telegram-backup", "telegram-broadcast",
-		"update-telegram", "telegram-infrastructure-connect", "telegram-infrastructure-disconnect"}
+		"update-telegram", "telegram-infrastructure-connect", "telegram-infrastructure-disconnect",
+		"enable-addon-dev-mode", "disable-addon-dev-mode", "answer-addon-grant-request"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",
 		"update-node", "update-node-cascade", "register-node-warp", "order-nodes", "delete-node",
@@ -70,6 +72,7 @@ var (
 		"list-addon-sources", "delete-addon-source",
 		"get-addon-storage", "set-addon-storage", "get-addon-page", "call-addon-page",
 		"get-bot-addon", "get-payment-settings",
+		"list-addon-grant-requests",
 	}
 )
 
