@@ -226,7 +226,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 | Метод и путь | Область | Mikan-Interaction | Ключ | Считается | Что делает |
 |---|---|---|---|---|---|
-| `POST /api/v1/addon/session` | — | — | — | `rps` | рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут. addon_api — старшая версия, которую знают обе стороны; features — пересечение возможностей панели и SDK. ref, version и ui_bundle аддон называет сам: права от них не зависят, расхождение с установкой панель пишет в журнал. В grant — одобренные права: scopes с выбором админа (objects, fields, limits, у бюджетов-списков — lists, у границ цен по валютам — ranges), denied_optional (необязательные права, которые админ не дал) и inactive — вклады и области, которые не работают: {point или scope, reason}, где reason phase (фаза ещё не открыта) или unsupported (панель не знает, в манифесте optional). inbox.lanes — полосы этой установки. ui_bundle есть, только если в манифесте есть contributes.ui; have: false просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403 not_approved, grant_suspended (причина в errors[0].value), grant_digest; 409 epoch_stale; 426 api_unsupported; 429 rate_limited, если рукопожатий больше 6 в минуту. Код последнего отказа самой установке админ видит на её карточке |
+| `POST /api/v1/addon/session` | — | — | — | `rps` | рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут. addon_api — старшая версия, которую знают обе стороны; features — пересечение возможностей панели и SDK. ref, version и ui_bundle аддон называет сам: права от них не зависят, расхождение с установкой панель пишет в журнал. В grant — одобренные права: scopes с выбором админа (objects, fields, limits, у бюджетов-списков — lists, у границ цен по валютам — ranges), denied_optional (необязательные права, которые админ не дал, и любые, которые он забрал) и inactive — вклады и области, которые не работают: {point или scope, reason}, где reason phase (фаза ещё не открыта) или unsupported (панель не знает, в манифесте optional). inbox.lanes — полосы этой установки. ui_bundle есть, только если в манифесте есть contributes.ui; have: false просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403 not_approved, grant_suspended (причина в errors[0].value), grant_digest; 409 epoch_stale; 426 api_unsupported; 429 rate_limited, если рукопожатий больше 6 в минуту. Код последнего отказа самой установке админ видит на её карточке |
 | `GET /api/v1/addon/openapi.json` | — | — | — | `rps` | спецификация API, урезанная по гранту установки |
 | `POST /api/v1/addon/inbox/poll` | — | — | — | `rps` | длинный опрос очереди по полосам: max — от 1 до 100 элементов, wait_ms — от 0 до 25000. Если за wait_ms элементов нет — 200 с {"items": []}. Неизвестные полосы и полосы вне гранта опрос пропускает. Ожидающих опросов у установки не больше 8, девятый получает 429 rate_limited со значением pending_polls. id элемента в полосе events — число, которое берёт ack, в остальных — строка |
 | `POST /api/v1/addon/inbox/{lease}` | — | — | — | `rps` | ответ на элемент: {"ok": true, "result": …} или {"ok": false, "error": {"code", "retry"}}, до 1 МиБ. Неизвестная, чужая или истёкшая аренда — 404 lease_unknown: ответ не дошёл. Проблемы, код или сообщение сверх пределов справочника очереди — 422 problems_invalid: ответ не принят, аренда жива до дедлайна |
@@ -471,7 +471,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 364. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 174. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 376. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 186. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
@@ -489,6 +489,28 @@ description: "Каждая операция /api/v1 панели для аддо
 | `disable-addon-dev-mode` | `DELETE /api/v1/addon-dev-mode` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `list-addon-grant-requests` | `GET /api/v1/addon-installs/{iid}/grant-requests` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `answer-addon-grant-request` | `POST /api/v1/addon-installs/{iid}/grant-requests` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
+## Аддоны v3: установки, их права и состояния
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `list-addon-installs` | `GET /api/v1/addon-installs` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `get-addon-install` | `GET /api/v1/addon-installs/{iid}` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `update-addon-grant` | `PATCH /api/v1/addon-installs/{iid}/grant` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `suspend-addon-install` | `POST /api/v1/addon-installs/{iid}/suspend` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `resume-addon-install` | `POST /api/v1/addon-installs/{iid}/resume` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `stop-addon-install` | `POST /api/v1/addon-installs/{iid}/stop` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `start-addon-install` | `POST /api/v1/addon-installs/{iid}/start` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `remove-addon-install` | `POST /api/v1/addon-installs/{iid}/remove` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
+## Аддоны v3: каталог, окно согласия и установка
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `list-addon-catalog` | `GET /api/v1/addon-catalog` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `get-addon-consent` | `GET /api/v1/marketplace/{ns}/{name}/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `preview-addon-consent` | `POST /api/v1/marketplace/{ns}/{name}/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `install-addon-version` | `POST /api/v1/marketplace/{ns}/{name}/install` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 
 ## Аддоны v3: страницы в админке
 

@@ -20,21 +20,12 @@ import (
 	"mikan/internal/panel/support"
 )
 
-// worldGrantees read the credential of a poll by the token service, as the panel does, and give the
-// interactive lane.
-type worldGrantees struct{ w *v3World }
-
-func (g worldGrantees) Grantee(ctx context.Context, c inbox.Credential) (inbox.Grantee, error) {
-	p, err := g.w.tokens.Authenticate(ctx, c.Token, c.Peer)
-	return inbox.Grantee{Principal: p, Lanes: []string{pageCallLane}}, err
-}
-
 // pollInteractive holds a poll of the addon's interactive lane until ctx ends, as its SDK does, and
 // returns once the lane is live. The channel gives what the poll got and closes with it.
 func (w *v3World) pollInteractive(ctx context.Context) <-chan inbox.Item {
 	w.t.Helper()
 	credential := inbox.Credential{Token: w.token, Peer: netip.MustParseAddrPort(v3Peer).Addr()}
-	grantee, err := worldGrantees{w}.Grantee(ctx, credential)
+	grantee, err := inbox.TokenGrantees{Tokens: w.tokens}.Grantee(ctx, credential)
 	if err != nil {
 		w.t.Fatal(err)
 	}

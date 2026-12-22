@@ -35,10 +35,6 @@ const (
 	settingCode = "setting_"
 )
 
-type addonInstallInput struct {
-	IID string `path:"iid" pattern:"^[a-z0-9-]{1,32}$"`
-}
-
 // AddonProblemView is what an addon says of a field of its settings.
 type AddonProblemView struct {
 	Field   string     `json:"field,omitempty" doc:"Поле настроек; нет — о форме целиком"`
@@ -154,17 +150,10 @@ func (h *handlers) saveAddonInstallSettings(ctx context.Context, in *addonSettin
 	if err != nil {
 		return nil, settingsRefusal(err)
 	}
-	owner := sessionOf(ctx).AdminID
-	if change.Danger >= spec.DangerCrit {
-		admin, err := h.d.Store.Q.GetAdmin(ctx, owner)
-		if err != nil {
-			return nil, err
-		}
-		if err := h.reauth(ctx, admin, in.Body.Password, strings.TrimSpace(in.Body.TOTP)); err != nil {
-			return nil, err
-		}
+	if err := h.confirmDanger(ctx, change.Danger, in.Body.Password, in.Body.TOTP); err != nil {
+		return nil, err
 	}
-	saved, err := h.d.AddonSettings.Save(ctx, change, owner, in.Body.Force)
+	saved, err := h.d.AddonSettings.Save(ctx, change, sessionOf(ctx).AdminID, in.Body.Force)
 	if err != nil {
 		return nil, settingsRefusal(err)
 	}

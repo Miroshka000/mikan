@@ -183,8 +183,8 @@ func (h *handlers) ackAddonInbox(ctx context.Context, in *addonAckInput) (*addon
 // to them now rather than at the next look of the control lane, seconds later. It follows the
 // commit of the change.
 func (h *handlers) tellAddons() {
-	if h.d.AddonControl != nil {
-		h.d.AddonControl.Wake()
+	if control := h.d.AddonInstalls.Control; control != nil {
+		control.Wake()
 	}
 }
 

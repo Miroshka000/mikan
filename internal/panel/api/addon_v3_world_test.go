@@ -60,11 +60,13 @@ type v3World struct {
 	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
 	uiDir    string                                    // where the files of the pages' bundles lie
 	origins  *pageOrigins                              // the domains of the pages, none at first
-	support  *support.Service
-	reviewer *settingsReviewer // the addon as its settings ask it
 	inbox    *inbox.Dispatcher
 	control  *inbox.Control // a test that wants it runs it: it looks for news as it starts and when woken alone
 	runtimes *v3store.Runtimes
+	support  *support.Service
+	reviewer *settingsReviewer // the addon as its settings ask it
+	outside  *addonOutside     // what follows the admin's changes outside the database
+	shelf    *addonShelf       // what the catalog, the registry and the sources publish
 }
 
 func newV3World(t *testing.T) *v3World {
@@ -114,11 +116,14 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	grantees := &inbox.TokenGrantees{}
 	w.inbox = inbox.New(inbox.SystemClock{}, grantees, map[string]inbox.LaneSource{"events": inbox.NewEventLane(feed, objects, inbox.SystemClock{}, log)})
 	w.t.Cleanup(w.inbox.Close)
-	w.grants = v3store.NewGrants(v3auth.Hooks{Inbox: w.inbox}, w.host, w.now)
+	w.outside = &addonOutside{inbox: w.inbox}
+	w.shelf = newAddonShelf(w.now)
+	w.grants = v3store.NewGrants(w.outside.hooks(), w.host, w.now)
 	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	grantees.Tokens = w.tokens
 	w.runtimes = v3store.NewRuntimes(st.Q)
 	w.control = inbox.NewControl(w.inbox, w.runtimes, wokenClock{}, log)
+	w.outside.control = w.control
 	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
 		Inbox: w.inbox, Runtimes: w.runtimes}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
@@ -133,8 +138,10 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  gate, AddonGrants: w.grants, AddonControl: w.control, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.reviewer, w.now),
+		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.reviewer, w.now),
 		AddonPages: w.addonPages(set, log), Support: w.support,
+		AddonInstalls: w.outside.installs(),
+		AddonIndex:    w.shelf.index(st.Q), AddonInstaller: w.installer(),
 	})
 	if err != nil {
 		w.t.Fatal(err)

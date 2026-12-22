@@ -593,7 +593,7 @@ errors:
   host_outdated:
     status: 409
     since: "3.0"
-    where: [install]
+    where: [install, admin]
     value: feature
     retry: false
     text: {ru: "Хост не умеет нужного", en: "The host lacks a required feature"}
@@ -601,6 +601,20 @@ errors:
       ru: "Хосту нужна возможность {feature}: обновите mikan командой mikan update"
       en: "The host needs the {feature} feature: update mikan with mikan update"
     refs: ["§14.2", "§14.4"]
+  host_unknown:
+    status: 409
+    since: "3.0"
+    where: [admin]
+    headers: [Retry-After]
+    retry: true
+    text: {ru: "Хост ещё не доложил, что запустил", en: "The host has not reported what it runs"}
+    hint:
+      ru: "Панель ещё не знает, какую сборку аддона запустил хост: так бывает первые секунды после её перезапуска. Повторите после Retry-After; если не помогает, проверьте сервер командой mikan doctor"
+      en: "The panel does not know yet which build of the addon the host runs, as in the first seconds after its restart. Retry after Retry-After; if that does not help, check the server with mikan doctor"
+    note:
+      ru: "Так отвечает только одобрение обновления, у которого тот же образ, что у работающей версии: в прежней эпохе его права достались бы процессу, который хост запустил до одобрения"
+      en: "Only the approval of an update with the very image of the running version answers so: in the epoch before, its permissions would go to a process the host started before the approval"
+    refs: ["§11.5"]
   bundle_invalid:
     status: 422
     since: "3.0"

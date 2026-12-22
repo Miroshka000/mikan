@@ -653,6 +653,28 @@ func TestAddonSourceRegistryIsLookedUpBeforeThePull(t *testing.T) {
 	}
 }
 
+// heldByV3 makes ids the iids of removed installations of v3, until free.
+func (l *srcLab) heldByV3(ids ...string) (free func()) {
+	l.t.Helper()
+	exec := func(query string, args ...any) {
+		l.t.Helper()
+		if _, err := l.h.st.DB.Exec(query, args...); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	for _, id := range ids {
+		body := `{"ref": "local/` + id + `"}`
+		exec(`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
+			VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), $2, '1.0.0', 1)`, body, "local/"+id)
+		exec(`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at, removed_at)
+			SELECT $1, ref, 'local', 3, version, 'sha256:x', sha256, 'local', 'removed', 1, 1, 1 FROM addon_manifests WHERE ref = $2`, id, "local/"+id)
+	}
+	return func() {
+		exec(`DELETE FROM addon_installs`)
+		exec(`DELETE FROM addon_manifests`)
+	}
+}
+
 // The developer mode: a process of the admin's own on a loopback port, with the admin's word
 // that they trust it. The manual form of an image by its digest is gone; an addon installed
 // that way before keeps running and can be removed.
@@ -699,6 +721,12 @@ func TestMarketplaceExternalAddons(t *testing.T) {
 	refused("an id of the catalog", ext(func(b map[string]any) { b["id"] = "telegram" }), http.StatusUnprocessableEntity, "addon_id_taken")
 	refused("an id of a payment adapter", ext(func(b map[string]any) { b["id"] = "yookassa" }), http.StatusUnprocessableEntity, "addon_id_taken")
 	refused("an id of a source", ext(func(b map[string]any) { b["id"] = "fromsource" }), http.StatusUnprocessableEntity, "addon_id_taken")
+	// An installation of v3 keeps its iid from an addon of v2 while its data are there, removed too: they
+	// would share the KV.
+	free := l.heldByV3("devbot", "fromsource", OfficialBot)
+	refused("an id of an addon of v3", ext(nil), http.StatusConflict, "addon_id_taken")
+	l.call(http.MethodPost, "/marketplace/fromsource/install", map[string]any{"permissions": []string{}, "ack": true}, http.StatusConflict, "addon_id_taken")
+	free()
 	for _, url := range []string{"http://10.0.0.5:8080", "http://localhost:8080", "https://127.0.0.1:8080", "http://127.0.0.1:80", "http://0.0.0.0:8080"} {
 		refused("external at "+url, ext(func(b map[string]any) { b["url"] = url }), http.StatusUnprocessableEntity, "addon_url_invalid")
 	}

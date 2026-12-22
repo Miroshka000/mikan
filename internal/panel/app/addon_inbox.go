@@ -20,7 +20,6 @@ func (w *wiring) addonInbox(feed *v3store.Feed, objects *v3auth.StoreObjectResol
 	p.AddonControl = inbox.NewControl(p.AddonInbox, runtimes, clock, log)
 	// What the host finds wrong with a container comes with the reconciler of its files (step 6).
 	p.AddonHealths = inbox.NewHealths(p.AddonInbox, runtimes, nil, clock)
-	w.deps.AddonControl = p.AddonControl
 	if w.o.AddonsV3 {
 		hub := w.hub
 		p.addonV3Workers = append(p.addonV3Workers, p.AddonControl.Run, func(ctx context.Context) { inbox.FollowEvents(ctx, p.AddonInbox, hub) })

@@ -98,20 +98,18 @@ func offersOf(inst Install, m *manifest.Manifest, devUntil time.Time) (*ScopeOff
 // Of is the offer of scope: ErrNotOffered when the grant holds it, the manifest does not ask it or
 // its phase is not open, and an *spec.InstallError when the tier does not hold it at all.
 func (o *ScopeOffers) Of(scope string) (ScopeOffer, error) {
-	i := slices.IndexFunc(o.checked.Grant.Permissions, func(p spec.Permission) bool { return p.Scope == scope })
-	if _, held := o.grant.Permissions[scope]; held || i < 0 {
+	most := o.asked(scope)
+	if _, held := o.grant.Permissions[scope]; held || most == nil {
 		return ScopeOffer{}, ErrNotOffered
 	}
-	asked := spec.WithDefaults(o.checked.Grant.Permissions[i], o.tier)
-	asked.Objects = cmp.Or(asked.Objects, spec.Scopes[scope].DefaultObjects) // a segment by default is one all the same
+	asked := *most
 	if err := spec.Eligible(asked, o.tier, true, o.runtime); err != nil {
 		return ScopeOffer{}, &spec.InstallError{Code: spec.CodeTierDenied, Value: scope, Reason: err.Error()}
 	}
 	// The mode is the whole grant's: one that holds a scope of it takes the mode for any other too.
 	inMode := !o.grant.DevUntil.IsZero() || spec.Eligible(asked, o.tier, false, o.runtime) != nil
 	before := o.held()
-	after := before
-	after.Permissions = append(slices.Clone(before.Permissions), asked)
+	after := o.grantOf(append(slices.Clone(before.Permissions), asked), before.ContactsWindowDays)
 	offer, err := o.assess(before, after, asked, inMode)
 	if err != nil {
 		return ScopeOffer{}, err
@@ -127,22 +125,76 @@ func (o *ScopeOffers) Of(scope string) (ScopeOffer, error) {
 	return offer, nil
 }
 
-// held is the grant in force as addons/spec reads one: all the manifest asks but for the
-// permissions, which are the admin's.
-func (o *ScopeOffers) held() spec.Grant {
-	g := o.checked.Grant
-	g.ContactsWindowDays, g.Permissions = o.grant.ContactsWindowDays, nil
-	for _, scope := range slices.Sorted(maps.Keys(o.grant.Permissions)) {
-		g.Permissions = append(g.Permissions, o.heldPermission(scope))
+// asked is what the manifest asks of scope with nothing left to a default, neither the selector (a
+// segment by default is one all the same) nor a number: a list and a range, which no manifest asks,
+// are not there. nil for a scope it does not ask, or one of a later phase.
+func (o *ScopeOffers) asked(scope string) *spec.Permission {
+	p := permissionOf(o.checked.Grant, scope)
+	if p == nil {
+		return nil
 	}
+	asked := spec.WithDefaults(*p, o.tier)
+	asked.Objects = cmp.Or(asked.Objects, spec.Scopes[scope].DefaultObjects)
+	return &asked
+}
+
+// held is the grant in force as addons/spec reads one.
+func (o *ScopeOffers) held() spec.Grant {
+	permissions := make([]spec.Permission, 0, len(o.grant.Permissions))
+	for _, scope := range slices.Sorted(maps.Keys(o.grant.Permissions)) {
+		permissions = append(permissions, o.heldPermission(scope))
+	}
+	return o.grantOf(permissions, o.grant.ContactsWindowDays)
+}
+
+// grantOf is a grant of permissions with a window of contacts of days, which are the admin's, and of
+// all else the manifest asks what works with them.
+func (o *ScopeOffers) grantOf(permissions []spec.Permission, days int) spec.Grant {
+	g := o.checked.Grant
+	g.Permissions, g.ContactsWindowDays = permissions, days
+	g.Contributes = slices.DeleteFunc(slices.Clone(g.Contributes), func(path string) bool { return !o.works(path, g) })
 	return g
 }
 
-// heldPermission is the permission of scope the grant in force holds. The refs of one are the
-// manifest's: the grant does not keep them.
+// subscribePath is the path of contributes of the events an addon subscribes to.
+const subscribePath = "events.subscribe"
+
+// works says whether the contribution at path does anything in g (§8.0): without bot:holder the
+// addon is no holder of the bot, and a subscription does nothing when no scope of g reads any of its
+// events.
+func (o *ScopeOffers) works(path string, g spec.Grant) bool {
+	if path == subscribePath {
+		return slices.ContainsFunc(o.checked.Events, func(event string) bool { return permissionOf(g, spec.EventScope(event)) != nil })
+	}
+	c := spec.Contributions[path]
+	scopes := spec.Points[c.Point].Scopes
+	if part := spec.Points[c.Point].Parts[c.Part]; part.Scopes != nil {
+		scopes = part.Scopes
+	}
+	return !slices.ContainsFunc(scopes, func(scope string) bool {
+		return permissionOf(o.checked.Grant, scope) != nil && permissionOf(g, scope) == nil
+	})
+}
+
+// permissionOf is the permission of scope in g, nil without one.
+func permissionOf(g spec.Grant, scope string) *spec.Permission {
+	i := slices.IndexFunc(g.Permissions, func(p spec.Permission) bool { return p.Scope == scope })
+	if i < 0 {
+		return nil
+	}
+	return &g.Permissions[i]
+}
+
+// heldPermission is the permission of scope the grant in force holds. A budget the grant leaves out
+// allows nothing (§4.6), so it is a zero here, never the default addons/spec would fill in or write
+// into the text. The refs of one are the manifest's: the grant does not keep them.
 func (o *ScopeOffers) heldPermission(scope string) spec.Permission {
 	p := o.grant.Permissions[scope]
-	out := spec.Permission{Scope: scope, Limits: p.Limits, Lists: o.grant.Allowlists[scope], Segment: spec.Segment(o.grant.Segments[scope])}
+	out := spec.Permission{Scope: scope, Limits: map[string]int64{}, Lists: o.grant.Allowlists[scope], Segment: spec.Segment(o.grant.Segments[scope])}
+	for budget := range spec.WithDefaults(spec.Permission{Scope: scope}, o.tier).Limits {
+		out.Limits[budget] = 0
+	}
+	maps.Copy(out.Limits, p.Limits)
 	if len(p.Objects) > 0 {
 		out.Objects = spec.Selector(p.Objects[0]) // one selector a permission (§4.1)
 	}
@@ -157,8 +209,8 @@ func (o *ScopeOffers) heldPermission(scope string) spec.Permission {
 			}
 		}
 	}
-	if i := slices.IndexFunc(o.checked.Grant.Permissions, func(a spec.Permission) bool { return a.Scope == scope }); i >= 0 {
-		out.Refs = o.checked.Grant.Permissions[i].Refs
+	if asked := permissionOf(o.checked.Grant, scope); asked != nil {
+		out.Refs = asked.Refs
 	}
 	return out
 }
@@ -194,18 +246,11 @@ func (o *ScopeOffers) assess(before, after spec.Grant, asked spec.Permission, in
 // change is the raise of the grant in force by asked, with the events of the subscription asked
 // reads.
 func (o *ScopeOffers) change(asked spec.Permission) Change {
-	given := addonauth.Permission{Limits: asked.Limits}
-	if asked.Objects != "" {
-		given.Objects = []addonauth.Selector{addonauth.Selector(asked.Objects)}
-	}
-	for _, f := range asked.Fields {
-		given.Fields = append(given.Fields, addonauth.FieldClass(f))
-	}
 	permissions := maps.Clone(o.grant.Permissions)
 	if permissions == nil {
 		permissions = addonauth.Grant{}
 	}
-	permissions[asked.Scope] = given
+	permissions[asked.Scope] = permissionRecord(asked)
 	c := Change{BaseRev: o.grant.Rev, Permissions: permissions, Allowlists: o.grant.Allowlists, Ranges: o.grant.Ranges, Segments: o.grant.Segments}
 	for _, event := range o.checked.Events {
 		if spec.EventScope(event) == asked.Scope && !slices.Contains(o.grant.Events, event) {
@@ -216,4 +261,17 @@ func (o *ScopeOffers) change(asked spec.Permission) Change {
 		c.Events = append(slices.Clone(o.grant.Events), c.Events...)
 	}
 	return c
+}
+
+// permissionRecord is p as a grant keeps it, but for its lists, ranges and segment, which stand
+// apart from it (GrantRecord).
+func permissionRecord(p spec.Permission) addonauth.Permission {
+	out := addonauth.Permission{Limits: p.Limits}
+	if p.Objects != "" {
+		out.Objects = []addonauth.Selector{addonauth.Selector(p.Objects)}
+	}
+	for _, f := range p.Fields {
+		out.Fields = append(out.Fields, addonauth.FieldClass(f))
+	}
+	return out
 }

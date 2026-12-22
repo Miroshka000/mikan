@@ -192,7 +192,7 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 		}
 	}
 	details := map[string]any{"rev": rev, "denied_optional": current.DeniedOptional, "next": next != nil}
-	return rev, writeAudit(ctx, q, now, c.By, "addon.grant_narrowed", iid, details)
+	return rev, writeAudit(ctx, q, now, c.By, "addon.grant_narrowed", iid, withTold(details, c.Told))
 }
 
 // Raise makes the grant of the build that runs c, a wider one the admin approved within what
@@ -229,7 +229,22 @@ func (s *Grants) Raise(ctx context.Context, q *db.Queries, iid string, c v3auth.
 		return 0, err
 	}
 	details := map[string]any{"rev": rev, "consent_sha256": current.ConsentSHA256, "denied_optional": current.DeniedOptional}
-	return rev, writeAudit(ctx, q, now, c.By, approvalAction("addon.grant_raised", c.DevUntil, details), iid, details)
+	return rev, writeAudit(ctx, q, now, c.By, approvalAction("addon.grant_raised", c.DevUntil, details), iid, withTold(details, c.Told))
+}
+
+// toldMax bounds what a line of the journal tells of a change: a list of a budget may be long.
+const toldMax = 50
+
+// withTold adds what a change does (v3auth.Change.Told) to the details of its line.
+func withTold(details map[string]any, told []string) map[string]any {
+	if len(told) == 0 {
+		return details
+	}
+	details["changes"] = told[:min(len(told), toldMax)]
+	if len(told) > toldMax {
+		details["more_changes"] = len(told) - toldMax
+	}
+	return details
 }
 
 // approvalAction is the action of the line of an approval: one in the owner's developer mode,

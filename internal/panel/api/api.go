@@ -18,11 +18,11 @@ import (
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
-	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3index"
+	"mikan/internal/panel/addons/v3install"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
@@ -74,10 +74,9 @@ type Deps struct {
 	// AddonSettings reads and saves the settings of addons v3 (spec §12.5); nil in tests that do not
 	// need them.
 	AddonSettings *v3settings.Service
-	// AddonControl is the control lane of the inbox of addons v3 (spec §12.3, §12.5); nil in tests
-	// that do not need it: an addon hears of a changed grant at the lane's next look then.
-	AddonControl *inbox.Control
-	Now          func() time.Time
+	// AddonInstalls runs the installations of addons v3 and tells how they do (spec §11.4, §12.4).
+	AddonInstalls AddonInstalls
+	Now           func() time.Time
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
@@ -211,6 +210,9 @@ type Deps struct {
 	// AddonIndex is what the catalog, the registry and the sources publish for addons v3; nil where
 	// they are off (AddonsV3).
 	AddonIndex *v3index.Index
+	// AddonInstaller installs, updates and rolls back the addons of v3 (spec §4.8, §11.5); nil where
+	// they are off (AddonsV3).
+	AddonInstaller *v3install.Service
 	// Pages are the addons' own pages in the admin panel; nil: none.
 	Pages *pages.Pages
 	// AddonPages are the pages of the addons of protocol v3 (spec §8.6); nil: none.
@@ -492,6 +494,8 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonDevMode()
 	h.registerAddonGrantRequests()
 	h.registerAddonSettings()
+	h.registerAddonInstalls()
+	h.registerAddonMarketV3()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()

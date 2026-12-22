@@ -2,13 +2,18 @@ package app
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"mikan/internal/pace"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
+	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/api"
+	"mikan/internal/panel/store/db"
 )
 
 const (
@@ -48,6 +53,48 @@ func (p *Panel) addonHooks() v3auth.Hooks {
 		hooks.Host = p.addonV3Host
 	}
 	return hooks
+}
+
+// addonInstalls is what the admin's API of the installations asks outside the database, of the parts of
+// addons v3 that run here (api.AddonInstalls).
+func (w *wiring) addonInstalls() api.AddonInstalls {
+	p, installs := w.p, api.AddonInstalls{}
+	if w.o.AddonsV3 {
+		installs.Health, installs.Control = p.AddonHealths, p.AddonControl
+	}
+	if p.addonV3Host != nil {
+		installs.Host, installs.Last = p.addonV3Host, p.addonReader.Last
+	}
+	return installs
+}
+
+// addonInstaller wires what installs, updates and rolls back the addons of v3 where they are on.
+func (w *wiring) addonInstaller() {
+	p := w.p
+	if !w.o.AddonsV3 {
+		return
+	}
+	w.deps.AddonInstaller = v3install.New(v3install.Deps{Store: w.st, Grants: p.AddonGrants, Host: w.deps.AddonInstalls.Host,
+		HostFeatures: p.addonReader.HostFeatures, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Resolve: w.deps.Resolve, Log: w.o.Log, Now: w.o.Now})
+}
+
+// savedSettings are the values the admin saved in the form of the installation iid, nil for none.
+func (w *wiring) savedSettings(ctx context.Context, q *db.Queries, iid string) (map[string]any, error) {
+	st, err := v3store.NewSettings(q, w.o.Now).State(ctx, iid)
+	return st.Saved.Values, err
+}
+
+// oldAddonIDs are the ids of v1 and v2 the host has or is asked to run.
+func (p *Panel) oldAddonIDs() ([]string, error) {
+	st, err := p.Addons.State()
+	if err != nil {
+		return nil, err
+	}
+	ids := slices.Collect(maps.Keys(st.Adapters))
+	for _, r := range p.Addons.Pending() {
+		ids = append(ids, r.ID)
+	}
+	return ids, nil
 }
 
 // readAddonHost looks at the host's files every addonHostEvery until ctx ends.
