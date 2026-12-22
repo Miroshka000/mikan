@@ -243,6 +243,17 @@ type AddonSecret struct {
 	SetBy      sql.NullInt64
 }
 
+type AddonSettingsV3 struct {
+	Iid       string
+	Rev       int64
+	Values    json.RawMessage
+	GrantRev  int64
+	Verified  string
+	Problems  json.RawMessage
+	UpdatedBy sql.NullInt64
+	UpdatedAt int64
+}
+
 type AddonSource struct {
 	ID        int64
 	Url       string

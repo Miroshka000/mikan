@@ -44,17 +44,46 @@ type ScopeOffer struct {
 
 // OffersOf reads what the manifest body, the one of the build in force, asks for inst, whose Grant
 // is the slot current. devUntil is the end of the developer mode of the admin who is to give it,
-// zero while it is off (§2.8). A manifest installed once may be refused by a later panel, whose
-// rules are stricter: an *spec.InstallError then.
+// zero while it is off (§2.8). The refusals are InstalledManifest's.
 func OffersOf(inst Install, body []byte, devUntil time.Time) (*ScopeOffers, error) {
-	m, err := manifest.Parse(body)
+	m, err := InstalledManifest(inst.IID, body)
 	if err != nil {
-		var e *manifest.Error
-		if errors.As(err, &e) {
-			return nil, spec.ParseRefusal(e)
-		}
-		return nil, fmt.Errorf("v3auth: the manifest of %s: %w", inst.IID, err)
+		return nil, err
 	}
+	return offersOf(inst, m, devUntil)
+}
+
+// InstalledManifest reads body, the manifest of a build of iid. One installed once may be refused
+// by a later panel, whose rules are stricter: an *spec.InstallError then.
+func InstalledManifest(iid string, body []byte) (*manifest.Manifest, error) {
+	m, err := manifest.Parse(body)
+	var refused *manifest.Error
+	switch {
+	case errors.As(err, &refused):
+		return nil, spec.ParseRefusal(refused)
+	case err != nil:
+		return nil, fmt.Errorf("v3auth: the manifest of %s: %w", iid, err)
+	}
+	return m, nil
+}
+
+// HeldDanger is the level of the whole grant inst holds as Grant (§4.2), whose build has the
+// manifest m: what the admin confirms as he opens the installation a host of his own, a way out for
+// all it reads (§3.3, §4.8). A grant or a manifest this panel's rules no longer take is an
+// *spec.InstallError.
+func HeldDanger(inst Install, m *manifest.Manifest) (spec.Danger, error) {
+	o, err := offersOf(inst, m, time.Time{})
+	if err != nil {
+		return 0, err
+	}
+	held, err := spec.Assess(o.held(), o.tier, !o.grant.DevUntil.IsZero())
+	if err != nil {
+		return 0, &spec.InstallError{Code: spec.CodeTierDenied, Reason: err.Error()}
+	}
+	return held.Danger, nil
+}
+
+func offersOf(inst Install, m *manifest.Manifest, devUntil time.Time) (*ScopeOffers, error) {
 	// The build is installed, so neither the host nor the developer mode is asked of it anew: the
 	// mode is asked of the scope given (Of).
 	tier := spec.Tier(inst.Tier)

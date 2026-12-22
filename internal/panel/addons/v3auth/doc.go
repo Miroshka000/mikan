@@ -75,6 +75,10 @@
 //	addon_grant_requests(iid → addon_installs ON DELETE CASCADE, scope, why jsonb (by language),
 //	    requested_at, answer 'pending'|'granted'|'denied'|'never', answered_at (of an answer
 //	    alone), answered_by bigint NULL → admins, PK (iid, scope))                         §4.8
+//	addon_settings_v3(iid PK → addon_installs ON DELETE CASCADE, rev, values jsonb (by the
+//	    field of the form), grant_rev, verified 'ok'|'unchecked'|'forced', problems jsonb (of a
+//	    forced one alone), updated_by bigint NULL → admins, updated_at): v3store.Settings
+//	    writes it                                                                  §3.3, §12.5
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a

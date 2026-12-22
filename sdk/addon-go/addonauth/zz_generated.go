@@ -736,6 +736,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/auth/password",
 		never:  "admin_credentials",
 	},
+	"check-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/check",
+		never:  "platform",
+	},
 	"check-certificate": {
 		method: "POST",
 		path:   "/api/v1/settings/certificate/check",
@@ -1275,6 +1280,11 @@ var operations = map[string]operationRule{
 		scope:       "accounts:read",
 		interaction: true,
 		addonOnly:   true,
+	},
+	"get-addon-install-settings": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/settings",
+		never:  "platform",
 	},
 	"get-addon-kv": {
 		method:    "GET",
@@ -2643,6 +2653,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addons/{id}",
 		never:  "money",
 	},
+	"update-addon-install-settings": {
+		method: "PUT",
+		path:   "/api/v1/addon-installs/{iid}/settings",
+		never:  "platform",
+	},
 	"update-campaign": {
 		method:      "PATCH",
 		path:        "/api/v1/campaigns/{id}",
@@ -2978,6 +2993,7 @@ var neverOperations = map[string]string{
 	"call-addon-page":                    "platform",
 	"call-addon-page-rpc":                "platform",
 	"change-password":                    "admin_credentials",
+	"check-addon-install":                "platform",
 	"check-certificate":                  "node_keys",
 	"check-geo":                          "egress_bypass",
 	"check-reach":                        "egress_bypass",
@@ -3013,6 +3029,7 @@ var neverOperations = map[string]string{
 	"doctor-node":                        "server",
 	"doctor-server":                      "server",
 	"enable-addon-dev-mode":              "platform",
+	"get-addon-install-settings":         "platform",
 	"get-addon-page":                     "platform",
 	"get-addon-pages":                    "platform",
 	"get-addon-storage":                  "platform",
@@ -3119,6 +3136,7 @@ var neverOperations = map[string]string{
 	"totp-setup":                         "admin_credentials",
 	"unlink-telegram":                    "platform",
 	"update-addon":                       "money",
+	"update-addon-install-settings":      "platform",
 	"update-custom-field":                "server",
 	"update-ingress-list":                "egress_bypass",
 	"update-legacy-links":                "data_dump",

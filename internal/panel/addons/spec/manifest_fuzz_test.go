@@ -81,7 +81,7 @@ func checkSoundGrant(t *testing.T, name string, env CheckEnv, m *manifest.Manife
 		}
 	}
 	for _, h := range hosts {
-		if _, err := reachableHost(h); err != nil {
+		if _, err := ReachableHost(h); err != nil {
 			t.Errorf("%s goes to %s", name, h)
 		}
 	}

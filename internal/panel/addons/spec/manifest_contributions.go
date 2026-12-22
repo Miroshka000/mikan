@@ -40,7 +40,7 @@ func (c *manifestCheck) contributions() *InstallError {
 	}
 	if pay := c.m.Contributes.Payment; pay != nil {
 		c.asked.Payment.Capabilities = slices.Clone(pay.Capabilities)
-		if c.asked.Payment.API, e = hostNames("/contributes/payment/api_hosts", pay.APIHosts, reachableHost); e != nil {
+		if c.asked.Payment.API, e = hostNames("/contributes/payment/api_hosts", pay.APIHosts, ReachableHost); e != nil {
 			return e
 		}
 		// A buyer may be led to Telegram: a provider's checkout may be a bot.

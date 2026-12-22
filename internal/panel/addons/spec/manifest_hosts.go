@@ -30,8 +30,8 @@ func hostNames(at string, hosts []string, read func(string) (string, error)) ([]
 	return out, nil
 }
 
-// reachableHost reads the name of a host an addon's requests go to.
-func reachableHost(s string) (string, error) {
+// ReachableHost reads the name of a host an addon's requests go to, of its manifest or its settings.
+func ReachableHost(s string) (string, error) {
 	name, err := manifest.NormalizeHost(s)
 	if err != nil {
 		return "", err
@@ -88,7 +88,7 @@ func (c *manifestCheck) settingsHosts() {
 // its base. A mask over a public suffix would open the sites of strangers.
 func egressHost(s string, tier Tier) (string, error) {
 	base, masked := strings.CutPrefix(s, EgressMaskPrefix)
-	name, err := reachableHost(base)
+	name, err := ReachableHost(base)
 	if err != nil || !masked {
 		return name, err
 	}
@@ -168,7 +168,7 @@ func (c *manifestCheck) askedSecret(at string, s manifest.Secret) (Secret, *Inst
 
 // secretHost reads a host a secret goes to.
 func (c *manifestCheck) secretHost(s string) (string, error) {
-	host, err := reachableHost(s)
+	host, err := ReachableHost(s)
 	switch {
 	case err != nil:
 		return "", err
