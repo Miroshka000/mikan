@@ -98,19 +98,9 @@ func (p *htmlReader) attribute(tag *htmlTag, begin int) error {
 		return unparsable("Empty attribute name in the tag \"%s\" at byte offset %d", tag.name, begin)
 	}
 	p.skipSpaces()
-	value := ""
-	if p.at(0) == '=' {
-		p.i++
-		p.skipSpaces()
-		if p.at(0) != 0 {
-			var err error
-			if value, err = p.value(); err != nil {
-				return err
-			}
-			if p.at(0) == 0 {
-				return unparsable("Unclosed start tag at byte offset %d", begin)
-			}
-		}
+	value, err := p.value(begin)
+	if err != nil {
+		return err
 	}
 	if p.at(0) == 0 {
 		return unparsable("Unclosed start tag \"%s\" at byte offset %d", tag.name, begin)
@@ -119,30 +109,48 @@ func (p *htmlReader) attribute(tag *htmlTag, begin int) error {
 	return nil
 }
 
-// value reads the value of an attribute, in quotes or a plain word.
-func (p *htmlReader) value() (string, error) {
-	quote := p.at(0)
-	if quote != '"' && quote != '\'' {
-		begin := p.i
-		word := p.word(func(c byte) bool { return !alnum(c) && c != '.' && c != '-' })
-		if !tagEnd(p.at(0)) {
-			return "", unparsable("Unexpected end of name token at byte offset %d", begin)
-		}
-		return lower(word), nil
+// value reads "=" and the value of an attribute, in quotes or a plain word; "" when there is
+// none.
+func (p *htmlReader) value(begin int) (string, error) {
+	if p.at(0) != '=' {
+		return "", nil
 	}
+	p.i++
+	p.skipSpaces()
+	value := ""
+	switch first := p.at(0); first {
+	case 0:
+		return "", nil
+	case '"', '\'':
+		value = p.quoted(first)
+	default:
+		from := p.i
+		value = lower(p.word(func(c byte) bool { return !alnum(c) && c != '.' && c != '-' }))
+		if !tagEnd(p.at(0)) {
+			return "", unparsable("Unexpected end of name token at byte offset %d", from)
+		}
+	}
+	if p.at(0) == 0 {
+		return "", unparsable("Unclosed start tag at byte offset %d", begin)
+	}
+	return value, nil
+}
+
+// quoted reads what is between two quotes, the second of which may be missing.
+func (p *htmlReader) quoted(quote byte) string {
 	p.i++
 	var out strings.Builder
 	for p.at(0) != quote && p.at(0) != 0 {
 		if p.at(0) == '&' {
 			out.WriteString(p.reference())
-			continue
+		} else {
+			out.WriteString(p.word(func(c byte) bool { return c == quote || c == '&' || c == 0 }))
 		}
-		out.WriteString(p.word(func(c byte) bool { return c == quote || c == '&' || c == 0 }))
 	}
 	if p.at(0) == quote {
 		p.i++
 	}
-	return out.String(), nil
+	return out.String()
 }
 
 // set keeps the value of an attribute that means something in this tag, the last one if there

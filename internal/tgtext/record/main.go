@@ -35,13 +35,14 @@ const (
 func main() {
 	again := flag.Bool("again", false, "record the texts that have an answer too")
 	flag.Parse()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 	token := os.Getenv("TGRECORD_TOKEN")
 	if token == "" {
 		log.Fatal("TGRECORD_TOKEN is not set: the token of a test bot")
 	}
-	if err := run(ctx, newBot(telegramAPI, token), samplesDir, *again, pause); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	err := run(ctx, newBot(telegramAPI, token), samplesDir, *again, pause)
+	stop()
+	if err != nil {
 		log.Fatal(err)
 	}
 }

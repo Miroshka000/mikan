@@ -2,6 +2,7 @@ package tgtext
 
 import (
 	"cmp"
+	"errors"
 	"maps"
 	"math"
 	"slices"
@@ -253,14 +254,14 @@ func TestRefusedUnread(t *testing.T) {
 	}
 	broken := strings.Repeat("<", MaxSource+1)
 	for _, mode := range []Mode{Plain, HTML, MarkdownV2, Markdown} {
-		if _, err := Parse(mode, broken); err != ErrTooLong {
+		if _, err := Parse(mode, broken); !errors.Is(err, ErrTooLong) {
 			t.Errorf("%s, over MaxSource: %v", mode, err)
 		}
 		if _, err := Parse(mode, "a\xffb"); err == nil || err.Error() != "Bad Request: text must be encoded in UTF-8" {
 			t.Errorf("%s, not UTF-8: %v", mode, err)
 		}
 	}
-	if _, err := FromEntities(long+"a", nil); err != ErrTooLong {
+	if _, err := FromEntities(long+"a", nil); !errors.Is(err, ErrTooLong) {
 		t.Errorf("with entities, over MaxSource: %v", err)
 	}
 	if _, err := FromEntities("a\xffb", nil); err == nil || err.Error() != "Bad Request: text must be encoded in UTF-8" {
