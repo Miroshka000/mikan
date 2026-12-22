@@ -180,7 +180,7 @@ func (r consentRenderer) limitValue(limit ScopeLimit) (string, error) {
 	if n < 0 || limit.Max.Set && n > limit.Max.N {
 		return "", fmt.Errorf("%s = %d is outside 0..%d", limit.Name, n, limit.Max.N)
 	}
-	if budget.Unit == "bytes" {
+	if budget.Unit == unitBytes {
 		return formatBytes(n, r.lang), nil
 	}
 	return strconv.FormatInt(n, 10), nil

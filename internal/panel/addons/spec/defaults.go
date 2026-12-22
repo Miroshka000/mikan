@@ -12,6 +12,9 @@ const (
 	budgetRange     = "range"
 )
 
+// unitBytes is the unit of the budgets a manifest may ask, and the consent shows, as a size.
+const unitBytes = "bytes"
+
 // installBudgets of budgets.yaml bind every installation rather than a scope (§4.6): its
 // request rates; budgetEgress binds one with a host to go to. KV is not here: its quota is the
 // panel's setting addons.kv_limit_mib for every addon (addonkv.LimitMiB).

@@ -26,6 +26,7 @@ const (
 	DiffContacts        DiffAxis = "contacts"
 	DiffEgress          DiffAxis = "egress"
 	DiffSettings        DiffAxis = "settings"
+	DiffSettingsHosts   DiffAxis = "settings.hosts"
 	DiffLinks           DiffAxis = "links"
 	DiffSecret          DiffAxis = "secret"
 	DiffSecretHosts     DiffAxis = "secret.hosts"
@@ -84,12 +85,13 @@ func (e DiffEntry) String() string {
 
 // Diff compares the grant a version asks with the one the version before asked, on every axis
 // of §4.8: scope, selector, field, limit, contacts window, host, a settings field that adds a
-// host, link host, secret with its inject, hosts and delivery, contribution, runtime,
-// publisher, and a payment adapter's api_hosts and checkout_hosts. A contribution compares by
-// its path; what within a path opens data or a way out is an axis of its own where the grant
-// carries it: the hosts of bot.links, and a payment adapter's hosts and capabilities, which
-// give it the buyer's Telegram ID or e-mail. Limits compare with the tier's defaults
-// (WithDefaults). An inactive contribution or scope is none: opening its phase adds it (§3.4).
+// host and where the host opens, link host, secret with its inject, hosts and delivery,
+// contribution, runtime, publisher, and a payment adapter's api_hosts and checkout_hosts. A
+// contribution compares by its path; what within a path opens data or a way out is an axis of its
+// own where the grant carries it: the hosts of bot.links, and a payment adapter's hosts and
+// capabilities, which give it the buyer's Telegram ID or e-mail. Limits compare with the tier's
+// defaults (WithDefaults). An inactive contribution or scope is none: opening its phase adds it
+// (§3.4).
 //
 // Both grants are as the manifests ask them: the admin's choices (a denied optional scope, a
 // lower number, a narrower selector, the segment, lists, ranges and the contacts window) carry
@@ -106,6 +108,7 @@ func (d *GrantDiff) grantAxes(old, next Grant) {
 	d.ordered(DiffContacts, "", "", int64(old.ContactsWindowDays), int64(next.ContactsWindowDays))
 	d.set(DiffEgress, egressItems(old.Egress), egressItems(next.Egress))
 	d.set(DiffSettings, hostExtensions(old.SettingsExtensions), hostExtensions(next.SettingsExtensions))
+	d.set(DiffSettingsHosts, settingsItems(old), settingsItems(next))
 	d.set(DiffLinks, old.LinkHosts, next.LinkHosts)
 	d.secrets(old.Secrets, next.Secrets)
 	d.set(DiffContribution, old.Contributes, next.Contributes)
@@ -289,6 +292,22 @@ func (d *GrantDiff) runtime(old, next Runtime) {
 // egress or to the hosts of links: the others, such as x-mikan-ref, widen nothing (K4, §4.8).
 func hostExtensions(exts []string) []string {
 	return slices.DeleteFunc(slices.Clone(exts), func(e string) bool { return e != ExtensionEgress && e != ExtensionLinks })
+}
+
+// settingsItems are the fields of the form whose hosts open: field:port for each port of egress,
+// field:links for links. A field that opens more takes the host the admin has entered along, so
+// each of them widens on its own.
+func settingsItems(g Grant) []string {
+	var out []string
+	for _, field := range slices.Sorted(maps.Keys(g.SettingsPorts)) {
+		for _, port := range numberStrings(g.SettingsPorts[field]) {
+			out = append(out, field+":"+port)
+		}
+	}
+	for _, field := range g.SettingsLinks {
+		out = append(out, field+":links")
+	}
+	return out
 }
 
 // egressItems are the host:port pairs of egress rules; a rule without ports is its host.

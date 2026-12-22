@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/release"
 )
 
@@ -82,7 +83,7 @@ func checkSourceEntry(e *Entry, panelVersion string) string {
 		return "payment"
 	case e.Protocol != Protocol2 || !e.normalize():
 		return "invalid"
-	case !ValidImage(e.Image) || !publicRegistry(e.Image):
+	case !ValidImage(e.Image) || !spec.PublicRegistry(e.Image):
 		return "image_invalid"
 	case !release.ValidDigest(e.Digest):
 		return "digest_invalid"
