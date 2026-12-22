@@ -56,7 +56,7 @@ func (p *panel) EchoSecrets(_ context.Context, arg db.EchoSecretsParams) ([]db.E
 		{Source: fromSettings, Name: settings.KeyLegacySubKind, Value: `"` + string(panelimport.Marzban) + `"`},
 		{Source: fromSettings, Name: settings.KeyLegacySubSecret, Value: `"` + marzbanSecret + `"`},
 	}
-	for source, secrets := range map[string][]string{fromUsers: {token}, fromLegacy: {oldToken, shortToken}} {
+	for source, secrets := range map[string][]string{fromUsers: {token}, fromLegacy: {oldToken, shortToken, "ivan p"}} {
 		for _, s := range secrets {
 			if slices.Contains(arg.Words, s) {
 				rows = append(rows, db.EchoSecretsRow{Source: source, Value: s})
@@ -134,6 +134,7 @@ func TestSecretsInAString(t *testing.T) {
 		{"happ escaped", url.QueryEscape("HAPP://crypt5/abc"), "{{mikan:happ_link}}"},
 		{"imported", "https://old.example/api/sub/" + oldToken + "/mihomo", "{{mikan:sub_link}}"},
 		{"imported, short", "https://old.example/api/sub/" + shortToken, "{{mikan:sub_link}}"},
+		{"imported, with a space", "https://old.example/api/sub/ivan%20p", "{{mikan:sub_link}}"},
 		{"imported, signed", "https://old.example/sub/" + marzbanToken + "/", "{{mikan:sub_link}}"},
 		{"code of /start", "/start " + linkCode, "/start"},
 		{"code of /start@bot", "/start@acme_bot   " + linkCode + " ок", "/start@acme_bot ок"},
@@ -322,6 +323,11 @@ func TestQuoteOfAPieceOfAnAddress(t *testing.T) {
 			"a piece of the token",
 			source("вот "+link+" да") + `,"quote":{"text":"` + link[:len(link)-5] + `","position":4}}`,
 			source("вот "+placeholderLink+" да") + `}`,
+		},
+		{
+			"a piece of a text changed since",
+			source("другое") + `,"quote":{"text":"` + link[:len(link)-5] + `","position":0}}`,
+			source("другое") + `}`,
 		},
 		{
 			"the rest of the text",

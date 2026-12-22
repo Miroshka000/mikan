@@ -187,9 +187,10 @@ func moveEntities(entities *node, edit *tgtext.Edit, cut []units) {
 	}
 }
 
-// requote sets right the quote of a message whose text was changed: where in it it begins. A
-// quote may begin or end inside an address, and a piece of one is not known for what it is: a
-// quote that is no piece of the text as it is now is taken out. quoted is the quote as it came.
+// requote sets right the quote of a message: where in its text it begins, when that was changed.
+// A quote may begin or end inside an address, and a piece of one is not known for what it is: a
+// quote that is no piece of the text as it is now is taken out, also of a text its author has
+// changed since. quoted is the quote as it came.
 func (w *walk) requote(n, reply *node, quoted string) {
 	quote := n.get(fieldQuote)
 	if quote == nil {
@@ -199,13 +200,13 @@ func (w *walk) requote(n, reply *node, quoted string) {
 	if source == nil {
 		source = reply.get("caption")
 	}
-	edit := w.edits[source]
-	if edit == nil {
+	if source == nil {
 		return
 	}
 	at := quote.get("position")
 	position, ok := at.integer()
-	if ok {
+	edit := w.edits[source]
+	if ok && edit != nil {
 		position, ok = moved(edit, position, quoted)
 	}
 	if !ok || !strings.Contains(source.str, quote.text("text")) {

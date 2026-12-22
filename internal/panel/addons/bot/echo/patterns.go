@@ -129,7 +129,11 @@ func (f finder) inRun(run string, layers int, inBase64 bool) []span {
 		}
 	}
 	for from, to := range segments(run) {
-		if f.judge.segment(run[:from], run[from:to]) {
+		part := run[from:to]
+		if decoded, ok := credscan.PercentDecoded(part); ok {
+			part = decoded // 3x-ui's admin may have put a space into one
+		}
+		if f.judge.segment(run[:from], part) {
 			out = append(out, linkSpan(run, from, to))
 		}
 	}
