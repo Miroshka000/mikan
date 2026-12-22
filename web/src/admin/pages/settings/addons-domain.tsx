@@ -134,7 +134,7 @@ function AddonsCertificate({ s }: { s: Settings }) {
   const c = s.addons_certificate;
   const none = s.addons_domain_ready ? t("settings.addonsDomain.certPanels") : t("settings.addonsDomain.certNone");
   return (
-    <div className="mt-4 border-t border-[var(--line)] pt-4">
+    <div className="mt-4 border-t border-[var(--hairline)] pt-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[13px] font-semibold">{t("settings.addonsDomain.cert")}</h3>
         {c ? <CertPill c={c} pending={t("settings.addonsDomain.certPending")} /> : null}
