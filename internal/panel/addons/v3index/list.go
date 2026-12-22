@@ -61,7 +61,7 @@ func (x *Index) List(ctx context.Context) ([]Entry, Freshness, error) {
 	if err != nil {
 		return nil, Freshness{}, err
 	}
-	wait, cancel := context.WithTimeout(ctx, pageWait)
+	wait, cancel := context.WithTimeout(ctx, x.pageWait)
 	defer cancel()
 	x.await(wait, places...)
 	offered := make([][]Entry, len(places))

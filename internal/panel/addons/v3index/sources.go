@@ -220,7 +220,7 @@ func (x *Index) SourceStates(ctx context.Context, rows []db.AddonSource) map[int
 			states[i] = SourceState{PlaceFreshness: PlaceFreshness{Place: Place{Kind: v3auth.SourceThirdParty, SourceID: rows[i].ID}, State: StateUnread, Err: err}}
 			return
 		}
-		wait, cancel := context.WithTimeout(ctx, pageWait)
+		wait, cancel := context.WithTimeout(ctx, x.pageWait)
 		defer cancel()
 		x.await(wait, p, x.registry)
 		states[i] = x.sourceState(wait, p)
@@ -272,7 +272,7 @@ func (x *Index) RefreshSource(ctx context.Context, s db.AddonSource, accept stri
 		return SourceState{}, ctx.Err()
 	}
 	x.tell(p)
-	wait, cancel := context.WithTimeout(ctx, pageWait)
+	wait, cancel := context.WithTimeout(ctx, x.pageWait)
 	defer cancel()
 	return x.sourceState(wait, p), nil
 }

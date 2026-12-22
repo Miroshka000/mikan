@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3trust"
@@ -290,6 +292,91 @@ func keysOf(names ...string) []ed25519.PrivateKey {
 		keys[i] = v3trusttest.Key(name)
 	}
 	return keys
+}
+
+// A page does not wait for a place that is slow: it shows the rest, says that this one has not been
+// read, and the read goes on for the next ask. An index at hand is shown at once while it is due.
+func TestPageDoesNotWaitForASlowPlace(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publishAll()
+	release := make(chan struct{})
+	x := w.open()
+	x.net = slowNet{w, registryAt, release}
+	x.pageWait = 200 * time.Millisecond
+	if _, _, err := x.List(t.Context()); err != nil { // what the other places need to be read
+		t.Fatal(err)
+	}
+	started := time.Now()
+	list, f, err := x.List(t.Context())
+	if err != nil || time.Since(started) > 10*time.Second {
+		t.Fatalf("waited %s, %v", time.Since(started), err)
+	}
+	if got := f.Of(inRegistry); got.State != StateUnread || strings.Contains(refsOf(list), "registry:") {
+		t.Errorf("the slow one: %+v, %s", got, refsOf(list))
+	}
+	if n := count(w.requests(), registryAt+"index.v3.json"); n != 0 {
+		t.Errorf("the slow one answered %d times", n)
+	}
+	close(release)
+	if v, err := x.Lookup(t.Context(), v3trusttest.Notes, ""); err != nil || v.Version != "2.0.0" {
+		t.Errorf("an install waits for it: %s, %v", v.Version, err)
+	}
+	if n := count(w.requests(), registryAt+"index.v3.json"); n != 1 {
+		t.Errorf("one read serves all who wait, there were %d", n)
+	}
+}
+
+// slowNet holds the answers from one place until release.
+type slowNet struct {
+	*world
+	at      string
+	release chan struct{}
+}
+
+func (n slowNet) SourceGet(ctx context.Context, url string, limit int64) ([]byte, int, error) {
+	if strings.HasPrefix(url, n.at) {
+		<-n.release
+	}
+	return n.world.SourceGet(ctx, url, limit)
+}
+
+// The reads that go on without their callers end with the panel, and are no fault of the places.
+func TestReadsEndWithThePanel(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publishAll()
+	x := w.open()
+	x.net = endlessNet{w}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { x.Run(ctx); close(done) }()
+	time.Sleep(50 * time.Millisecond)
+	stop()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the worker does not stop")
+	}
+	for _, p := range []*place{x.catalog, x.registry} {
+		if err := p.cache.Refresh(t.Context(), w.now, x.load(p)); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s: %v", p.record, err)
+		}
+	}
+	if row := w.rows.get(v3trusttest.SourceID); row.FetchedAt != 0 || row.Error != "" {
+		t.Errorf("the row of the source: %+v", row)
+	}
+	if w.log.Len() > 0 {
+		t.Errorf("logged: %s", w.log.String())
+	}
+}
+
+// endlessNet answers nothing for as long as it is let.
+type endlessNet struct{ *world }
+
+func (endlessNet) SourceGet(ctx context.Context, _ string, _ int64) ([]byte, int, error) {
+	<-ctx.Done()
+	return nil, 0, fmt.Errorf("%w: %v", addons.ErrSourceUnreachable, ctx.Err())
 }
 
 func count(all []string, one string) int {

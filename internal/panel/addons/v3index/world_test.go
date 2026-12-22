@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -57,9 +58,11 @@ func newWorld(t *testing.T) *world {
 
 // open is the panel started: an Index with nothing in memory over what the disk has.
 func (w *world) open() *Index {
-	return New(Options{Catalog: Site{URL: catalogAt + v3trust.RootFile, Origin: v3trusttest.Catalog(w.now).Origin()},
+	x := New(Options{Catalog: Site{URL: catalogAt + v3trust.RootFile, Origin: v3trusttest.Catalog(w.now).Origin()},
 		Registry: Site{URL: registryAt + v3trust.RootFile, Origin: v3trusttest.Registry(w.now).Origin()},
 		Net:      w, Rows: w.rows, Dir: w.dir, Log: slog.New(slog.NewTextHandler(&w.log, nil)), Now: w.clock})
+	x.pageWait = time.Minute // a slow machine is no slow network
+	return x
 }
 
 func (w *world) clock() time.Time {
@@ -114,7 +117,7 @@ func (w *world) SourceGet(ctx context.Context, url string, limit int64) ([]byte,
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("%w: %v", addons.ErrSourceUnreachable, err)
 	}
 	b, ok := w.files[url]
 	switch {
