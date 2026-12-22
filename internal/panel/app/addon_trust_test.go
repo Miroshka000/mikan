@@ -318,14 +318,12 @@ func TestRevokedAddonLosesItsAccess(t *testing.T) {
 	handshake := func() *httptest.ResponseRecorder {
 		return call(http.MethodPost, "/addon/session", `{"sdk":"go","addon_api":["3.0"]}`, v3auth.BootstrapScheme+addonHostBootstrap(1))
 	}
-	var session struct {
-		AccessToken string `json:"access_token"`
-	}
-	if w := handshake(); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &session) != nil || session.AccessToken == "" {
+	var session struct{ Token string }
+	if w := handshake(); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &session) != nil || session.Token == "" {
 		t.Fatalf("the handshake: %d %s", w.Code, w.Body)
 	}
 	read := func() *httptest.ResponseRecorder {
-		return call(http.MethodGet, "/users", "", "Bearer "+session.AccessToken)
+		return call(http.MethodGet, "/users", "", "Bearer "+session.Token)
 	}
 	if w := read(); w.Code != http.StatusOK {
 		t.Fatalf("before: %d %s", w.Code, w.Body)
@@ -348,6 +346,7 @@ func TestRevokedAddonLosesItsAccess(t *testing.T) {
 	if w := handshake(); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "grant_suspended") || !strings.Contains(w.Body.String(), `"revoked"`) {
 		t.Errorf("its bootstrap: %d %s", w.Code, w.Body)
 	}
+	l.scanner.tellSuspended = l.p.tellAdminOfAddonSuspension
 	l.scan()
 	if got := l.queued("addon-trust/"); len(got) != 1 || !strings.HasPrefix(got[0], "notice/addon-trust/notes/revoked/") {
 		t.Errorf("the queue holds %q", got)
