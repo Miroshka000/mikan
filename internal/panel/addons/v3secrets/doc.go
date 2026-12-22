@@ -21,6 +21,10 @@
 // directory, or with none, cannot read what is there. The secret is then in the state reenter:
 // the admin enters it again, and what was kept stays until then, as the key may come back.
 //
-// A value leaves the package by Service.Values alone. It is in no error, no line of a log and no
-// line of the journal, whose lines name the secret.
+// What an admin enters is Changes until it is saved: checked by the manifest and credscan,
+// offered to the addon as a draft it uses by reference alone (Service.Offer), and written in the
+// transaction of the settings it came with (v3settings).
+//
+// A value leaves the package by Service.Values and Service.ByReference alone. It is in no error, no
+// line of a log and no line of the journal, whose lines name the secret.
 package v3secrets
