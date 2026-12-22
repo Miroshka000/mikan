@@ -8,9 +8,11 @@
 // values as Secrets, and the limits and the closed headers from the contract (package egress).
 //
 // The answer is a stranger's text. What went out is looked for in every form the contract lists
-// (reference/egress, "redaction") and cut out of the headers and the body, and a body the panel
-// cannot unpack is not passed on once a secret went with the request. An error carries a code
-// alone: an address may be a secret itself, and the words of the network quote it.
+// (redaction in spec/addons/egress.yaml) and cut out of the headers and the body, and a body the
+// panel cannot unpack is not passed on once a secret went with the request. An error carries a code
+// alone: an address may be a secret itself, and the words of the network quote it. A host that
+// gives a value back in pieces, a range at a time, or in a form of its own is past this: the border
+// is the secret's hosts and the consent, which says that the addon may do anything there.
 //
 // Redirects are never followed: a 3xx is the answer like any other.
 package netfetch
