@@ -70,6 +70,25 @@ type AddonScopeOffer struct {
 	Objects        string     `json:"objects,omitempty" doc:"Чьи объекты открывает право (селектор); нет — у области объектов нет"`
 	Danger         string     `json:"danger" enum:"low,sens,crit"`
 	RequiresReauth bool       `json:"requires_reauth" doc:"Право критичное: ответ «дать» идёт с паролем и кодом 2FA, если она включена"`
+	// Widens and Pairs are what the scope makes of the rest of the grant.
+	Widens   []AddonWidenedScope `json:"widens" doc:"Права, которые у аддона уже есть и которые это право расширит: аддон, который сам меняет теги, читает по тегам всех"`
+	Pairs    []AddonOfferPair    `json:"pairs" doc:"Что аддон сможет читать и куда отправить: пары, которых без этого права нет"`
+	DevUntil *time.Time          `json:"dev_until,omitempty" doc:"До этого времени проработает весь грант, а не только это право: с ним грант кончается вместе с режимом разработчика"`
+}
+
+// AddonWidenedScope is a scope the grant holds as it is once the admin gives the one asked for.
+type AddonWidenedScope struct {
+	Scope   string     `json:"scope"`
+	Title   AddonWords `json:"title"`
+	Text    AddonWords `json:"text" doc:"Что право даст аддону теперь"`
+	Objects string     `json:"objects,omitempty" doc:"Чьи объекты право откроет теперь; нет — у области объектов нет"`
+	Danger  string     `json:"danger" enum:"low,sens,crit"`
+}
+
+// AddonOfferPair is what the addon reads and every way it can leave the panel by (И6).
+type AddonOfferPair struct {
+	Reads AddonWords   `json:"reads"`
+	To    []AddonWords `json:"to"`
 }
 
 // AddonGrantRequestView is a request of an addon for a scope as the admin answers it.
@@ -204,10 +223,35 @@ func viewOffer(offers *v3auth.ScopeOffers, refused error, scope string) (*AddonS
 		}
 		return nil, "", refused
 	}
-	title := spec.Scopes[scope].Title
 	_, code := giveRefusal(offer.Refused)
-	return &AddonScopeOffer{Title: AddonWords{Ru: title.Ru, En: title.En}, Text: addonWords(offer.Text), Why: addonWords(offer.Why),
-		Objects: string(offer.Objects), Danger: offer.Danger.String(), RequiresReauth: offer.Danger >= spec.DangerCrit}, code, nil
+	return offerView(scope, offer), code, nil
+}
+
+func offerView(scope string, offer v3auth.ScopeOffer) *AddonScopeOffer {
+	view := &AddonScopeOffer{Title: scopeTitle(scope), Text: addonWords(offer.Text), Why: addonWords(offer.Why),
+		Objects: string(offer.Objects), Danger: offer.Danger.String(), RequiresReauth: offer.Danger >= spec.DangerCrit,
+		Widens: make([]AddonWidenedScope, 0, len(offer.Widened)), Pairs: make([]AddonOfferPair, 0, len(offer.Pairs))}
+	for _, w := range offer.Widened {
+		view.Widens = append(view.Widens, AddonWidenedScope{Scope: w.Scope, Title: scopeTitle(w.Scope), Text: addonWords(w.Text),
+			Objects: string(w.Objects), Danger: w.Danger.String()})
+	}
+	for _, p := range offer.Pairs {
+		pair := AddonOfferPair{Reads: addonWords(p.Reads), To: make([]AddonWords, 0, len(p.To))}
+		for _, to := range p.To {
+			pair.To = append(pair.To, addonWords(to))
+		}
+		view.Pairs = append(view.Pairs, pair)
+	}
+	if until := offer.Change.DevUntil; !until.IsZero() {
+		until = until.UTC()
+		view.DevUntil = &until
+	}
+	return view
+}
+
+func scopeTitle(scope string) AddonWords {
+	title := spec.Scopes[scope].Title
+	return AddonWords{Ru: title.Ru, En: title.En}
 }
 
 // addonRequests reads the requests of iid, 404 for an installation that is not there.

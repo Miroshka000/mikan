@@ -772,6 +772,25 @@
         ],
         "type": "object"
       },
+      "AddonOfferPair": {
+        "additionalProperties": false,
+        "properties": {
+          "reads": {
+            "$ref": "#/components/schemas/AddonWords"
+          },
+          "to": {
+            "items": {
+              "$ref": "#/components/schemas/AddonWords"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "reads",
+          "to"
+        ],
+        "type": "object"
+      },
       "AddonOption": {
         "additionalProperties": false,
         "properties": {
@@ -946,9 +965,21 @@
             ],
             "type": "string"
           },
+          "dev_until": {
+            "description": "До этого времени проработает весь грант, а не только это право: с ним грант кончается вместе с режимом разработчика",
+            "format": "date-time",
+            "type": "string"
+          },
           "objects": {
             "description": "Чьи объекты открывает право (селектор); нет — у области объектов нет",
             "type": "string"
+          },
+          "pairs": {
+            "description": "Что аддон сможет читать и куда отправить: пары, которых без этого права нет",
+            "items": {
+              "$ref": "#/components/schemas/AddonOfferPair"
+            },
+            "type": "array"
           },
           "requires_reauth": {
             "description": "Право критичное: ответ «дать» идёт с паролем и кодом 2FA, если она включена",
@@ -964,6 +995,13 @@
           "why": {
             "$ref": "#/components/schemas/AddonWords",
             "description": "Зачем право аддону, из манифеста: слова автора"
+          },
+          "widens": {
+            "description": "Права, которые у аддона уже есть и которые это право расширит: аддон, который сам меняет теги, читает по тегам всех",
+            "items": {
+              "$ref": "#/components/schemas/AddonWidenedScope"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -971,7 +1009,9 @@
           "text",
           "why",
           "danger",
-          "requires_reauth"
+          "requires_reauth",
+          "widens",
+          "pairs"
         ],
         "type": "object"
       },
@@ -1178,6 +1218,40 @@
           "available",
           "settings",
           "webhook_url"
+        ],
+        "type": "object"
+      },
+      "AddonWidenedScope": {
+        "additionalProperties": false,
+        "properties": {
+          "danger": {
+            "enum": [
+              "low",
+              "sens",
+              "crit"
+            ],
+            "type": "string"
+          },
+          "objects": {
+            "description": "Чьи объекты право откроет теперь; нет — у области объектов нет",
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Что право даст аддону теперь"
+          },
+          "title": {
+            "$ref": "#/components/schemas/AddonWords"
+          }
+        },
+        "required": [
+          "scope",
+          "title",
+          "text",
+          "danger"
         ],
         "type": "object"
       },
