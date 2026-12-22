@@ -33,6 +33,8 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		removedKV       = "DELETE FROM addon_kv WHERE (addon_id, key) IN (SELECT k.addon_id, k.key FROM addon_installs i JOIN addon_kv k ON k.addon_id = i.iid WHERE i.removed_at <= 1 LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		unusedManifests = "DELETE FROM addon_manifests WHERE sha256 IN (SELECT m.sha256 FROM addon_manifests m WHERE m.publisher_fp = '' AND NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256) AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.manifest_sha256 = m.sha256) LIMIT 1000 FOR UPDATE SKIP LOCKED)"
 		unnamedUIFiles  = "DELETE FROM addon_ui_files WHERE (iid, bundle, path) IN (SELECT f.iid, f.bundle, f.path FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid JOIN addon_ui_files f ON f.iid = b.iid AND f.bundle = b.bundle WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
+		eventSubjects   = "SELECT u.id FROM users u WHERE u.id = ANY(ARRAY(SELECT unnest(ARRAY[1]::BIGINT[]) UNION SELECT a.user_id FROM tg_links a WHERE a.tg_id = ANY(ARRAY[1]::BIGINT[]))) ORDER BY u.id"
+		prunedEvents    = "WITH pruned AS (DELETE FROM addon_events WHERE created_at < 1 RETURNING id), marked AS (UPDATE addon_feed_state SET pruned_upto = GREATEST(pruned_upto, (SELECT max(id) FROM pruned)) WHERE EXISTS (SELECT 1 FROM pruned)) SELECT count(*) FROM pruned"
 		emptyUIBundles  = "DELETE FROM addon_ui_bundles WHERE (iid, bundle) IN (SELECT b.iid, b.bundle FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) AND NOT EXISTS (SELECT 1 FROM addon_ui_files f WHERE f.iid = b.iid AND f.bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		controlDue      = "SELECT i.iid FROM addon_runtime r JOIN addon_installs i ON i.iid = r.iid JOIN addon_grants_v3 g ON g.iid = i.iid AND g.slot = 'current' WHERE r.iid = ANY(ARRAY['subs']) AND i.protocol = 3 AND (g.rev > r.grant_rev_seen OR r.settings_rev_due > 0 OR r.migrate_from <> i.version AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = i.iid AND n.slot = 'next' AND n.state = 'active'))"
 	)
@@ -88,6 +90,14 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{emptyUIBundles, "addon_grants_v3", "addon_grants_v3_pkey"},
 		{emptyUIBundles, "addon_ui_files", "addon_ui_files_pkey"},
 		{"SELECT DISTINCT blob FROM addon_ui_files WHERE blob = ANY(ARRAY['0'])", "addon_ui_files", "addon_ui_files_blob"},
+		// The feed of events: the round that prunes it (feed.Prune), the deliveries each event takes
+		// along by its foreign key, and where the looks of the events lane find its end.
+		{prunedEvents, "addon_events", "addon_events_created"},
+		{"DELETE FROM addon_event_deliveries WHERE event_id = 1", "addon_event_deliveries", "addon_event_deliveries_event"},
+		{"SELECT max(id) FROM addon_events", "addon_events", "addon_events_pkey"},
+		// Whom an event is about, read with every event written (feed.SubjectOf).
+		{eventSubjects, "users", "users_pkey"},
+		{eventSubjects, "tg_links", "tg_links_tg"},
 		// What the addons that poll the control lane are to be told, looked for every 5 seconds.
 		{controlDue, "addon_runtime", "addon_runtime_pkey"},
 		{controlDue, "addon_grants_v3", "addon_grants_v3_pkey"},

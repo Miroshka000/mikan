@@ -1,7 +1,8 @@
-// Package events is the panel's feed of events for addons of protocol 2 (permission events):
-// what happened to payments, subscribers, devices and nodes (types.go lists them all), written
-// in the same transaction as the change itself, so an event is never lost and never told about
-// a change that rolled back.
+// Package events is the panel's feed of events for addons, of protocol 2 (permission events)
+// and of v3 (the events lane of the inbox), and for the admin's webhooks: what happened to
+// payments, subscribers, devices and nodes (types.go lists them all), written in the same
+// transaction as the change itself, so an event is never lost and never told about a change
+// that rolled back.
 package events
 
 import (

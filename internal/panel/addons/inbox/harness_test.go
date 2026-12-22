@@ -18,11 +18,10 @@ import (
 )
 
 const (
-	testIID    = "referrals"
-	otherIID   = "other"
-	testToken  = "mat_test"
-	laneEvents = "events"
-	laneJobs   = "jobs"
+	testIID   = "referrals"
+	otherIID  = "other"
+	testToken = "mat_test"
+	laneJobs  = "jobs"
 )
 
 var testPeer = netip.MustParseAddr("172.31.0.5")
