@@ -10,8 +10,11 @@ import (
 )
 
 // FormOf is the form of a manifest for the admin's page: settings as the file has it, the fields
-// in the author's order, but for the words. Each title and description is CleanText's. nil
-// stands for an addon without a form.
+// in the author's order, but for the words and the patterns. Each title and description is
+// CleanText's. A pattern is left out: it is the syntax of RE2, which a browser's RegExp reads
+// otherwise, refuses or, for a pattern that is quick here, backtracks over for minutes. The
+// server alone matches it (manifest.Settings.ValidateValues). nil stands for an addon without a
+// form.
 func FormOf(s *manifest.Settings) (json.RawMessage, error) {
 	if s == nil {
 		return nil, nil
@@ -33,6 +36,8 @@ func cleanField(field json.RawMessage) (json.RawMessage, error) {
 			return cleanWords(value, titleMax)
 		case "description":
 			return cleanWords(value, helpMax)
+		case "pattern":
+			return nil, nil
 		case "items":
 			return cleanField(value)
 		case "properties":
@@ -50,8 +55,8 @@ func cleanWords(raw json.RawMessage, limit int) (json.RawMessage, error) {
 	return json.Marshal(CleanText(t, limit))
 }
 
-// rewriteMembers is the object with the value of each member as rewrite gives it. The members
-// stay in their order, which a map would lose.
+// rewriteMembers is the object with the value of each member as rewrite gives it, without those
+// it gives nil for. The members stay in their order, which a map would lose.
 func rewriteMembers(object json.RawMessage, rewrite func(key string, value json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(object))
 	if brace, err := dec.Token(); err != nil {
@@ -72,6 +77,9 @@ func rewriteMembers(object json.RawMessage, rewrite func(key string, value json.
 		}
 		if value, err = rewrite(key, value); err != nil {
 			return nil, err
+		}
+		if value == nil {
+			continue
 		}
 		name, err := json.Marshal(key)
 		if err != nil {
