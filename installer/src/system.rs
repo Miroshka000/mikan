@@ -471,6 +471,17 @@ mod tests {
     }
 
     #[test]
+    fn a_command_answers_or_says_why_not() {
+        let limit = Duration::from_secs(10);
+        assert_eq!(ask(&["sh", "-c", "echo one; echo two; echo aside >&2"], limit).unwrap(), "one\ntwo\n");
+        let why = |command: &[&str], limit| format!("{:#}", ask(command, limit).unwrap_err());
+        assert_eq!(why(&["sh", "-c", "echo half; echo no >&2; exit 4"], limit), "sh -c echo half; echo no >&2; exit 4: no");
+        assert!(why(&["/nonexistent/nft", "list", "ruleset"], limit).starts_with("run /nonexistent/nft list ruleset: "));
+        assert!(why(&["sleep", "30"], Duration::from_millis(300)).contains("sleep 30 did not finish"));
+        assert_eq!(why(&[], limit), "no command to run");
+    }
+
+    #[test]
     fn os_release() {
         let os = parse_os_release("PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n").unwrap();
         assert_eq!((os.id.as_str(), os.version.as_str(), os.pretty.as_str()), ("ubuntu", "24.04", "Ubuntu 24.04.1 LTS"));

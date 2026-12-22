@@ -26,7 +26,8 @@ struct Chain<'a> {
 
 impl<'a> Ruleset<'a> {
     pub fn parse(text: &'a str) -> Self {
-        let opens = |line: &'a str, what: &str| line.strip_prefix(what).and_then(|rest| rest.strip_suffix(" {"));
+        // A comment may follow: table inet firewalld { # progname firewalld
+        let opens = |line: &'a str, what: &str| line.strip_prefix(what).and_then(|rest| rest.split_once(" {")).map(|(name, _)| name);
         let mut chains: Vec<Chain> = Vec::new();
         let mut table = "";
         // A set or a map of a table has lines too, which are no rules.
@@ -151,6 +152,11 @@ mod tests {
                 assert_eq!(Ruleset::parse(&text).missing(), [table], "{other}");
             }
         }
+        // a table somebody owns is another table too, after one of these as well
+        let owned = "table inet firewalld { # progname firewalld\n\tchain x {\n\t\taccept\n\t}\n}\n";
+        let text =
+            RULESET.replace("table bridge mikan_addons {", &format!("table bridge mikan_addons {{\n}}\n{owned}table bridge other {{"));
+        assert_eq!(Ruleset::parse(&text).missing(), ["bridge mikan_addons"]);
         // nft flush table bridge mikan_addons
         let flushed = RULESET.replace("\t\tmeta ibrname \"mikan-addons-v3\" drop\n", "");
         assert_eq!(Ruleset::parse(&flushed).missing(), ["bridge mikan_addons"]);

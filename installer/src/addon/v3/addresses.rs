@@ -1,4 +1,4 @@
-//! IPv4 addresses as Docker, ip and nft write them in a row: by these the server is searched for
+//! Runs of IPv4 addresses as Docker, ip and nft write them. By these the server is searched for
 //! whatever else has an address of the bridge of addons v3.
 
 use std::net::Ipv4Addr;

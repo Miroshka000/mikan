@@ -25,9 +25,9 @@ pub use network::{Attached, Network};
 use network::{DRIVER, OPTIONS, STUB};
 use room::Taken;
 
-/// How long one command may take. Docker answers at once but while it starts, and it changes the
-/// firewall for a network it makes.
-const LIMIT: Duration = Duration::from_secs(60);
+/// How long one command may take. Docker answers at once; for a network it makes or takes away it
+/// changes the firewall as well.
+const LIMIT: Duration = Duration::from_secs(30);
 
 /// Runs a command, its program first, and gives what it wrote to stdout; a test has its own.
 type Run<'a> = &'a mut dyn FnMut(&[&str]) -> Result<String>;
