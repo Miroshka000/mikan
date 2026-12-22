@@ -180,13 +180,13 @@ func (p *place) isPinned() bool {
 	return p.pinned
 }
 
-// errPinnedSince: the source is gone, or has another key than the one the caller saw.
-var errPinnedSince = errors.New("v3index: the source has another key by now, or is gone")
+// ErrPinnedSince: the source is gone, or has another key than the one the caller saw.
+var ErrPinnedSince = errors.New("v3index: the source has another key by now, or is gone")
 
 func (x *Index) pin(ctx context.Context, id int64, key, was string) error {
 	n, err := x.rows.PinAddonSourceV3(ctx, db.PinAddonSourceV3Params{ID: id, KeyV3: key, Was: was})
 	if err == nil && n == 0 {
-		err = errPinnedSince
+		err = ErrPinnedSince
 	}
 	return err
 }

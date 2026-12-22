@@ -53,7 +53,7 @@ func srcEntry(id, version, digestChar, kind string, perms ...string) map[string]
 		"permissions": perms, "image": "registry.example.com/me/" + id, "digest": digestOf(digestChar), "homepage": "https://example.com/" + id}
 }
 
-func newSrcLab(t *testing.T) *srcLab {
+func newSrcLab(t *testing.T, with ...func(*Options)) *srcLab {
 	t.Helper()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	data, _ := json.Marshal(addons.Catalog{Version: 1, Adapters: []addons.Entry{
@@ -84,6 +84,9 @@ func newSrcLab(t *testing.T) *srcLab {
 	l.registryURL = catalog.URL + "/community/index.json"
 	l.h = newHarness(t, func(o *Options) {
 		o.DataDir, o.AddonsCatalog, o.AddonsCommunity, o.Dev = l.dir, catalog.URL+"/index.json", l.registryURL, true
+		for _, f := range with {
+			f(o)
+		}
 	})
 	l.h.p.Addons.SetKeys(pub, pub)
 	if resp, _ := l.h.login(password, ""); resp.StatusCode != http.StatusOK {

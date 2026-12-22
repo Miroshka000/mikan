@@ -114,7 +114,7 @@ func TestSourceChangesItsKey(t *testing.T) {
 	third := next
 	third.Key = v3trusttest.Key("source 3")
 	w.publish(sourceAt, third)
-	if _, err := x.RefreshSource(t.Context(), row, v3trusttest.Fingerprint(third.Key)); !errors.Is(err, errPinnedSince) {
+	if _, err := x.RefreshSource(t.Context(), row, v3trusttest.Fingerprint(third.Key)); !errors.Is(err, ErrPinnedSince) {
 		t.Errorf("by a page of before: %v", err)
 	}
 }
