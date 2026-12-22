@@ -4807,9 +4807,9 @@ export interface components {
             volume_bytes: number | null;
         };
         AddSourceInputBody: {
-            /** @description Публичный ключ автора, ed25519 в base64, если админ знает его заранее: источник принимается, только если подписан им */
+            /** @description Публичный ключ источника, если админ знает его заранее: ed25519:… или ed25519 в base64. Источник принимается, только если подписан им */
             key?: string;
-            /** @description https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз) */
+            /** @description https://…/index.v3.json, https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз). Панель с аддонами v3 сначала ищет index.v3.json рядом с этим файлом */
             url: string;
         };
         AddonCatalogEntry: {
@@ -11002,9 +11002,9 @@ export interface components {
             size: number;
         };
         SourceSkipView: {
-            /** @description Идентификатор записи, как его написал источник */
+            /** @description Идентификатор записи, как его написал источник; у записи протокола 3 — <ns>/<name> */
             id: string;
-            /** @description id_taken — идентификатор из подписанного каталога или другого источника; payment — платёжный адаптер из источника не ставится; invalid, image_invalid, digest_invalid, version_invalid, id_invalid — запись не по правилам; min_panel — нужна более новая панель; duplicate, too_many */
+            /** @description id_taken — идентификатор из подписанного каталога или другого источника; payment — платёжный адаптер из источника не ставится; invalid, image_invalid, digest_invalid, version_invalid, id_invalid — запись не по правилам; min_panel — нужна более новая панель; duplicate, too_many. У записей протокола 3: ns_reserved — ns занят mikan; publisher_mismatch — реестр сообщества закрепил ns за другим ключом; unchecked — ключ ns ещё не сверен с реестром */
             reason: string;
         };
         SourceView: {
@@ -11012,15 +11012,21 @@ export interface components {
             added_at: string;
             /**
              * Format: int64
-             * @description Сколько записей источник предлагает: сами записи в /marketplace
+             * @description Сколько записей источник предлагает, обоих протоколов вместе
              */
             entries: number;
-            /** @description Код ошибки последнего чтения: source_unreachable, source_key_changed, source_signature_invalid… */
+            /** @description Код ошибки последнего чтения: source_unreachable, source_key_changed, source_signature_invalid…; source_stale — срок index.v3.json истёк */
             error?: string;
             /** Format: date-time */
             fetched_at?: string;
-            /** @description Отпечаток закреплённого ключа, для сверки с автором */
+            /** @description Отпечаток закреплённого ключа, для сверки с автором: у format 3 — SHA256:…, у format 2 — группы hex */
             fingerprint?: string;
+            /**
+             * Format: int32
+             * @description 3 — у источника есть index.v3.json, и его ключ закреплён; 2 — только файл протокола 2
+             * @enum {integer}
+             */
+            format: 2 | 3;
             /** Format: int64 */
             id: number;
             /** @description Аддоны, поставленные из этого источника: пока они есть, источник не удалить */
