@@ -173,10 +173,11 @@ impl HostState {
     }
 }
 
-/// The addresses the state in the file gives to containers of the bridge, by iid, for a stop:
-/// it has to cut off whatever may run there, so an entry counts that is not sound and one of an
-/// address two have, and neither the rest of the state nor the epochs have to read.
-pub(super) fn addresses(root: &Path, subnet: Subnet) -> Result<BTreeMap<String, Ipv4Addr>> {
+/// The addresses the state in the file gives to containers, by iid, for a stop: it has to cut off
+/// whatever may run there. So an entry counts that is not sound, and one of an address two have;
+/// the bridge is the one these addresses were given on, whatever the settings say since; and
+/// neither the settings nor the epochs nor the rest of the state have to read.
+pub(super) fn addresses(root: &Path) -> Result<BTreeMap<String, Ipv4Addr>> {
     let path = root.join(ROOT_STATE);
     let text = match fs::read(&path) {
         Ok(text) => text,
@@ -184,6 +185,8 @@ pub(super) fn addresses(root: &Path, subnet: Subnet) -> Result<BTreeMap<String, 
         Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
     };
     let file: Value = serde_json::from_slice(&text).with_context(|| format!("{} is malformed", path.display()))?;
+    let Some(bridge) = file.pointer("/bridge/subnet").and_then(Value::as_str) else { return Ok(BTreeMap::new()) };
+    let subnet = Subnet::parse(bridge).with_context(|| format!("the bridge in {}", path.display()))?;
     let of_container = |entry: &Value| {
         let addr: Ipv4Addr = address_in(entry)?.parse().ok()?;
         subnet.number(addr).filter(|number| subnet.containers().contains(number)).map(|_| addr)
@@ -417,8 +420,8 @@ mod tests {
     // none, whatever is written there: it goes into a rule of the firewall.
     #[test]
     fn addresses_are_of_every_container_there_may_be() {
-        let (root, net) = server("addresses", "172.30.0.0/24");
-        let all = || addresses(&root, net.subnet);
+        let (root, _) = server("addresses", "10.7.0.16/28");
+        let all = || addresses(&root);
         assert!(all().unwrap().is_empty(), "no state is no container");
         let mut state = example();
         state["installs"]["future"] = json!({"status": "hibernating", "addr": "172.30.0.9"});
@@ -440,7 +443,15 @@ mod tests {
         let found: Vec<(String, String)> = all().unwrap().into_iter().map(|(iid, addr)| (iid, addr.to_string())).collect();
         let want = [("crm", 4), ("future", 9), ("mailer", 5), ("referrals", 3), ("telegram", 2), ("twin", 9)];
         assert_eq!(found, want.map(|(iid, last)| (iid.to_owned(), format!("172.30.0.{last}"))));
-        for (text, installs) in [("{", None), ("", None), ("[]", Some(0)), (r#"{"installs":[]}"#, Some(0))] {
+        for (text, installs) in [
+            ("{", None),
+            ("", None),
+            ("[]", Some(0)),
+            (r#"{"installs":{"crm":{"addr":"172.30.0.4"}}}"#, Some(0)),
+            (r#"{"installs":[],"bridge":{"subnet":"172.30.0.0/24"}}"#, Some(0)),
+            (r#"{"installs":{"crm":{"addr":"172.30.0.4"}},"bridge":{"subnet":"172.30.0.0/24"}}"#, Some(1)),
+            (r#"{"installs":{"crm":{"addr":"8.8.8.4"}},"bridge":{"subnet":"8.8.8.0/24"}}"#, None),
+        ] {
             file(&root, ROOT_STATE, text);
             assert_eq!(all().ok().map(|found| found.len()), installs, "{text:?}");
         }

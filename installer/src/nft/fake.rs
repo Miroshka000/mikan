@@ -19,12 +19,16 @@ pub struct Table {
 
 type Tables = BTreeMap<String, Table>;
 
+/// What another command of the server does while the one of the test runs.
+type Other = Box<dyn FnOnce() + Send>;
+
 #[derive(Default)]
 struct State {
     tables: Tables,
     scripts: Vec<String>,
     refused: Option<&'static str>,
-    meanwhile: Option<Box<dyn FnOnce() + Send>>,
+    before: Option<Other>,
+    after: Option<Other>,
 }
 
 /// The firewall of a server that is not there. A clone is the same one: a test looks at what its
@@ -62,27 +66,42 @@ impl Kernel {
         self.state().refused = text;
     }
 
-    /// Does this once, right after the next script the kernel takes: what another command of the
-    /// server does in the meantime.
-    pub fn meanwhile(&self, other: impl FnOnce() + Send + 'static) {
-        self.state().meanwhile = Some(Box::new(other));
+    /// Has another command come right before the next script, once.
+    pub fn before(&self, other: impl FnOnce() + Send + 'static) {
+        self.state().before = Some(Box::new(other));
+    }
+
+    /// Has another command come right after the next script, once.
+    pub fn after(&self, other: impl FnOnce() + Send + 'static) {
+        self.state().after = Some(Box::new(other));
+    }
+
+    /// Runs a script whole or not at all.
+    fn take(&self, script: &str) -> Result<()> {
+        let mut state = self.state();
+        if state.refused.is_some_and(|text| script.contains(text)) {
+            bail!("nft: the kernel does not take it");
+        }
+        let mut tables = state.tables.clone();
+        run(&mut tables, script)?;
+        state.tables = tables;
+        state.scripts.push(script.to_owned());
+        Ok(())
     }
 }
 
 impl Firewall for Kernel {
     fn apply(&mut self, script: &str) -> Result<()> {
-        let other = {
+        // Both are taken out first: the other command has scripts of its own.
+        let (before, after) = {
             let mut state = self.state();
-            if state.refused.is_some_and(|text| script.contains(text)) {
-                bail!("nft: the kernel does not take it");
-            }
-            let mut tables = state.tables.clone();
-            run(&mut tables, script)?;
-            state.tables = tables;
-            state.scripts.push(script.to_owned());
-            state.meanwhile.take()
+            (state.before.take(), state.after.take())
         };
-        if let Some(other) = other {
+        if let Some(other) = before {
+            other();
+        }
+        self.take(script)?;
+        if let Some(other) = after {
             other();
         }
         Ok(())

@@ -16,8 +16,9 @@
 //!   stops           the installations held stopped: their marks, and the drops of the marks
 //!   trust           the signed documents
 //!
-//! A build is started under the shared lock (crate::lock), and the state is written before the
-//! container is: the panel must know the epoch and the credentials by the first handshake.
+//! What must not wait for the shared lock (crate::lock), an emergency stop first of all, goes by a
+//! narrow one, stops::LOCK. A build is started under the shared one, and the state is written before
+//! the container is: the panel must know the epoch and the credentials by the first handshake.
 //!
 //!   let net = Net::from_config(&config)?;
 //!   let mut host = state::load(Path::new(DIR), &net)?;

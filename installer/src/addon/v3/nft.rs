@@ -1,18 +1,20 @@
-//! The nftables tables of addons v3 (§10.2). A drop or a reject in them is final whatever ufw or
-//! Docker let through, so the isolation of the bridge depends on nobody else's rules; an accept
-//! is not, and ufw has doors of its own for what is let through here.
+//! The nftables tables of addons v3 (§10.2). What they drop or reject stays out whatever Docker,
+//! ufw or the admin's own rules let through, so the isolation of the bridge depends on nobody
+//! else's. What they accept another table may still drop: ufw has doors of its own for the two
+//! ports of the gateway (addon/firewall).
 //!
-//!   inet mikan_addons        a container reaches the panel's listener and the egress proxy on the
-//!                            gateway, and nothing else of the server or beyond it; nothing on the
-//!                            server and beyond it reaches a container, or those two in its place
+//!   inet mikan_addons        a container reaches two ports of the gateway, the panel's listener
+//!                            and the egress proxy, and nothing else of this server or beyond it.
+//!                            Nothing reaches a container, and nobody but containers those ports
 //!   bridge mikan_addons      no frame goes from one container to another
-//!   inet mikan_addons_stop   nothing goes from or to the address of a stopped installation (stops)
-//!   inet mikan_egress        what the egress proxy connects to in no case, by its user
+//!   inet mikan_egress        where the egress proxy never connects, whatever it was asked
+//!   inet mikan_addons_stop   nothing goes from or to an installation that is held stopped (stops)
 //!
-//! The first two and the last are made of the settings alone. The table of stops is of the marks,
-//! and is apart from them so that no change of settings loses a drop of a stop that comes at the
-//! same moment. Every table is put in by one script, and the kernel goes over from the one before
-//! it at once. All of it is under the narrow lock (stops::LOCK), as the marks are.
+//! The first three are made of the settings and of the name servers of this server. The last is made
+//! of the marks, and is a table of its own for that: the others are put in anew without a drop of a
+//! stop getting lost that is made at the same moment. A table is changed by one script, which the
+//! kernel takes whole: no packet meets half of it. Every change is made under the narrow lock
+//! (stops::LOCK), as those of the marks are.
 
 #![expect(dead_code, reason = "the tables are put in by later parts of step 6 (§19)")]
 
@@ -25,7 +27,7 @@ use anyhow::{Context, Result};
 use super::Net;
 use super::faults::Faults;
 use super::stops::Marks;
-use crate::addon::r#gen::{GATEWAY_CONNS_PER_ADDRESS, LISTENER_NEW_BURST, LISTENER_NEW_PER_SEC};
+use crate::addon::r#gen::{EXTERNAL_ADDR, GATEWAY_CONNS_PER_ADDRESS, LISTENER_NEW_BURST, LISTENER_NEW_PER_SEC};
 use crate::nft::Firewall;
 
 mod closed;
@@ -36,10 +38,12 @@ pub const BRIDGE: &str = "bridge mikan_addons";
 pub const STOP: &str = "inet mikan_addons_stop";
 pub const EGRESS: &str = "inet mikan_egress";
 
-/// Every table, the one of stops first: it is the first to be put in and the last to go.
-pub const TABLES: [&str; 4] = [STOP, ADDONS, BRIDGE, EGRESS];
+/// Every table, in the order they are put in, the isolation of what runs first, and taken away in,
+/// the drops of what was stopped last.
+pub const TABLES: [&str; 4] = [ADDONS, BRIDGE, EGRESS, STOP];
 
-/// The tables of a server: of its bridge and of the name servers its egress proxy asks.
+/// The tables of a server, by its bridge and by the name servers its egress proxy asks. Another
+/// value than before, after a change of the settings or of /etc/resolv.conf, wants ensure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tables {
     net: Net,
@@ -52,17 +56,17 @@ impl Tables {
         Self { net: *net, resolvers: resolvers::here() }
     }
 
-    /// Puts every table in as it is to be now, with the drops of the marks, whatever was there
-    /// before. A table the kernel does not take keeps none of the others out; with any of them
-    /// missing no container may run.
+    /// Puts every table in as it is to be now, whatever is there, with the drops of the marks. One
+    /// the kernel does not take keeps none of the others out, but after an error no container may
+    /// run: something of the isolation is missing.
     pub fn ensure(&self, marks: &mut Marks) -> Result<()> {
         let _held = marks.hold()?;
         self.put(&TABLES, marks)
     }
 
-    /// Puts the tables back that are gone (a flush of the ruleset takes them all) and says which.
-    /// Those that are there stay as they are: a table put in again would count the connections
-    /// of its addresses anew.
+    /// Puts back the tables that are gone (a flush of the ruleset takes them all) and says which
+    /// they were. One that is there is left alone: put in anew it would count the connections of
+    /// every address from nothing.
     pub fn reconcile(&self, marks: &mut Marks) -> Result<Vec<&'static str>> {
         if gone(marks.firewall())?.is_empty() {
             return Ok(Vec::new());
@@ -88,12 +92,17 @@ impl Tables {
         faults.settle()
     }
 
+    /// The limits are of each address and port. That of new connections is of the proxy's port as
+    /// well, though it counts its own: each stays in the server's table of connections for minutes
+    /// after its end, and a full table takes the VPN down with it.
     fn addons(&self) -> String {
         let Net { iface, subnet, gateway, listen_port, egress_port, .. } = self.net;
-        // An address has a count for each of the two ports, so no set is ever full: a rule whose
-        // set takes no more lets its packet by.
+        // As many as there are pairs of an address and a port: a rule whose set is full lets the
+        // packet by.
         let counts = format!("type ipv4_addr . inet_service\n\t\tsize {}\n\t\tflags dynamic", 2 * subnet.size());
-        let port = format!("ip saddr {subnet} ip daddr {gateway} tcp dport {{ {listen_port}, {egress_port} }}");
+        // What a container may have at all, a connection from before the tables included: none that
+        // it made to anything else while they were gone lives on.
+        let to_ports = format!("ip saddr {subnet} ip daddr {gateway} tcp dport {{ {listen_port}, {egress_port} }}");
         replace(
             ADDONS,
             &format!(
@@ -110,13 +119,13 @@ impl Tables {
 	chain input {{
 		type filter hook input priority -10; policy accept;
 		ip daddr {gateway} tcp dport {{ {listen_port}, {egress_port} }} iifname != "{iface}" drop
-		ip daddr {LOOPBACK} tcp dport {listen_port} iifname != "lo" drop
+		ip daddr {EXTERNAL_ADDR} tcp dport {listen_port} iifname != "lo" drop
 		iifname != "{iface}" accept
 		ct state invalid drop
-		{port} ct state established accept
-		{port} ct state new add @rates {{ ip saddr . tcp dport limit rate over {LISTENER_NEW_PER_SEC}/second burst {LISTENER_NEW_BURST} packets }} reject with tcp reset
-		{port} ct state new add @conns {{ ip saddr . tcp dport ct count over {GATEWAY_CONNS_PER_ADDRESS} }} reject with tcp reset
-		{port} ct state new accept
+		{to_ports} ct state established accept
+		{to_ports} ct state new add @rates {{ ip saddr . tcp dport limit rate over {LISTENER_NEW_PER_SEC}/second burst {LISTENER_NEW_BURST} packets }} reject with tcp reset
+		{to_ports} ct state new add @conns {{ ip saddr . tcp dport ct count over {GATEWAY_CONNS_PER_ADDRESS} }} reject with tcp reset
+		{to_ports} ct state new accept
 		meta l4proto tcp reject with tcp reset
 		reject
 	}}
@@ -187,31 +196,30 @@ impl Tables {
     }
 }
 
-const LOOPBACK: Ipv4Addr = Ipv4Addr::LOCALHOST;
-
-/// Takes every table away, once no container is left: the one of stops last, and not at all while
-/// another one stays. A command that puts tables back has to be stopped first.
+/// Takes the tables away. No container may be left by then, nor a watch that would put them back.
+/// The drops of the stops go last, and stay when another table does.
 pub fn remove(marks: &mut Marks) -> Result<()> {
     let _held = marks.hold()?;
     let there = marks.firewall().list_tables()?;
-    for table in TABLES.iter().rev().filter(|table| there.contains(**table)) {
-        // Made first, so that one a flush has taken in the meantime is no error.
+    for table in TABLES.iter().filter(|table| there.contains(**table)) {
+        // Made first: one that a flush has taken in the meantime is no error.
         marks.firewall().apply(&format!("table {table} {{}}\ndelete table {table}\n")).with_context(|| format!("the table {table}"))?;
     }
     Ok(())
 }
 
-/// The drops a script of the table of stops makes.
+/// Whose drops a script leaves in the table of stops.
 pub(super) enum Drops<'a> {
-    /// Those of these addresses besides the ones there are: a stop takes nobody else's away.
+    /// Those of these addresses, and those that are there: it takes no other stop's away.
     More(&'a BTreeSet<Ipv4Addr>),
-    /// Those of these addresses and of no other.
+    /// Those of these addresses alone.
     Only(&'a BTreeSet<Ipv4Addr>),
 }
 
-/// The table of stops, made or made anew around the set it has. It comes before the others: what
-/// they would refuse a stopped container gets no answer.
-pub(super) fn stop(drops: &Drops) -> String {
+/// The script of the table of stops. It makes the table, or its rules anew around the set that is
+/// there. Its chains come before those of mikan_addons: a stopped container gets no answer, where
+/// that one would tell it that it is refused.
+pub(super) fn stop_table(drops: &Drops) -> String {
     let (cleared, addresses) = match drops {
         Drops::More(addresses) => (String::new(), addresses),
         Drops::Only(addresses) => (format!("flush set {STOP} stopped\n"), addresses),
@@ -392,10 +400,10 @@ table inet mikan_addons_stop {
         let (none, two) = (BTreeSet::new(), [Ipv4Addr::new(172, 30, 0, 14), Ipv4Addr::new(172, 30, 0, 2)].into());
         let added = "add element inet mikan_addons_stop stopped { 172.30.0.2, 172.30.0.14 }\n";
         let cleared = "flush set inet mikan_addons_stop stopped\n";
-        assert_eq!(stop(&Drops::More(&two)), format!("{table}{added}"));
-        assert_eq!(stop(&Drops::Only(&two)), format!("{table}{cleared}{added}"));
-        assert_eq!(stop(&Drops::Only(&none)), format!("{table}{cleared}"));
-        assert_eq!(stop(&Drops::More(&none)), table);
+        assert_eq!(stop_table(&Drops::More(&two)), format!("{table}{added}"));
+        assert_eq!(stop_table(&Drops::Only(&two)), format!("{table}{cleared}{added}"));
+        assert_eq!(stop_table(&Drops::Only(&none)), format!("{table}{cleared}"));
+        assert_eq!(stop_table(&Drops::More(&none)), table);
     }
 
     #[test]
@@ -451,7 +459,7 @@ table inet mikan_egress {{
         #[track_caller]
         fn new(name: &str) -> Self {
             let (root, _) = fixture::server(name, "172.30.0.0/24");
-            file(&root, ROOT_STATE, r#"{"installs":{"crm":{"addr":"172.30.0.4"}}}"#);
+            file(&root, ROOT_STATE, r#"{"bridge":{"subnet":"172.30.0.0/24"},"installs":{"crm":{"addr":"172.30.0.4"}}}"#);
             let server =
                 Self { lock: root.join("net.lock"), root, kernel: Kernel::default(), tables: tables("172.30.0.0/24", &["127.0.0.53"]) };
             server.with(|_, marks| marks.mark_all(&[Request::of_admin("crm").unwrap()])).unwrap();
@@ -471,7 +479,7 @@ table inet mikan_egress {{
             for script in [self.tables.addons(), self.tables.bridge(), self.tables.egress()] {
                 fresh.apply(&script).unwrap();
             }
-            fresh.apply(&stop(&Drops::Only(&[Ipv4Addr::new(172, 30, 0, 4)].into()))).unwrap();
+            fresh.apply(&stop_table(&Drops::Only(&[Ipv4Addr::new(172, 30, 0, 4)].into()))).unwrap();
             assert_eq!(self.kernel.names(), ["bridge mikan_addons", "inet mikan_addons", "inet mikan_addons_stop", "inet mikan_egress"]);
             for table in TABLES {
                 assert_eq!(self.kernel.table(table), fresh.table(table), "{table}");
@@ -485,7 +493,7 @@ table inet mikan_egress {{
         }
     }
 
-    // One nft for each table, the stops first. Putting them in again changes nothing.
+    // One script for each table. Putting them in again changes nothing.
     #[test]
     fn the_tables_are_put_in() {
         let server = Server::new("ensure");
@@ -548,7 +556,11 @@ table inet mikan_egress {{
         server.kernel.refuse(Some(BRIDGE));
         server.kernel.taken();
         assert!(server.with(|_, marks| remove(marks)).is_err());
-        assert!(server.kernel.table(STOP).is_some(), "not while another one is there");
+        assert_eq!(
+            server.kernel.names(),
+            [BRIDGE, "inet mikan_addons_stop", "inet mikan_egress", "inet somebodys"],
+            "not while another one is there"
+        );
         server.kernel.refuse(None);
         server.with(|_, marks| remove(marks)).unwrap();
         assert_eq!(server.kernel.names(), ["inet somebodys"]);
@@ -567,7 +579,7 @@ table inet mikan_egress {{
             assert!(server.kernel.taken().is_empty(), "it waits");
             server.kernel.clone().apply(&server.tables.bridge()).unwrap();
             drop(held);
-            assert_eq!(waiting.join().unwrap().unwrap(), [STOP, ADDONS, EGRESS]);
+            assert_eq!(waiting.join().unwrap().unwrap(), [ADDONS, EGRESS, STOP]);
         });
         server.is_guarded();
     }
