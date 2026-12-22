@@ -87,9 +87,6 @@ func TestWhyIsWantedByTheDanger(t *testing.T) {
 						continue // the schema has no such selector, or the tier is refused
 					}
 					p := manifest.Permission{Scope: scope, Objects: string(objects)}
-					if objects == "" {
-						p.Objects = ""
-					}
 					for _, f := range fields {
 						p.Fields = append(p.Fields, string(f))
 					}
