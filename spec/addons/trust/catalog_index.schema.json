@@ -3,7 +3,7 @@
   "$id": "https://getmikan.dev/spec/addons/3/trust/catalog_index.schema.json",
   "title": "Mikan catalog root v3",
   "description": "index.v3.json of the catalog (§2.4): signed with the catalog key in the context \"mikan catalog index v3\\n\", at most 1 MiB, expires at most 180 days ahead (trust.yaml). Parsed strictly: unknown fields, repeated keys and text after the JSON are refused.",
-  "$comment": "Rules the panel and the host check in code: seq never goes back and an equal seq comes only with the same bytes; a ref or an iid that comes twice in addons refuses the whole root, so no reader picks one of the two; doc is addon.<ns>.<name>.json of the entry's ref; a ref that drops out of a fresh verified root is revoked (§2.7), with the reason of revoked_refs when it is there.",
+  "$comment": "Rules the panel and the host check in code: seq never goes back, nor below the root a release of mikan was built with, and an equal seq comes only with the same bytes; a ref or an iid that comes twice in addons refuses the whole root, so no reader picks one of the two; doc is addon.<ns>.<name>.json of the entry's ref; a ref that drops out of a fresh verified root is revoked (§2.7), with the reason of revoked_refs when it is there.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "seq", "expires", "timestamp_keys", "addons"],

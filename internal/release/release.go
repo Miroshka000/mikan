@@ -40,6 +40,13 @@ const (
 	CommunityKey = "BKCw8Uf/qo3xSrYL+jwWyEThn/PXxHh0FiJvLDowmdc="
 )
 
+// CatalogSeqFloor is the lowest seq of a root of the catalog of protocol 3 this build takes: that
+// of the root the catalog had when the build was made. The panel keeps the newest root it has
+// seen, and a new server has seen none: without the floor it would take an old root, signed all
+// the same, with what has been revoked since. Each release of mikan raises it; it goes down only
+// with a new CatalogKey, whose roots count anew. 0 until the catalog publishes its first root.
+const CatalogSeqFloor = 0
+
 // GetmikanKey is the public key of the publisher getmikan, which signs the manifests of the
 // official addons of protocol 3 beside the catalog's own signature, in the form a manifest writes
 // publisher.key (ed25519: and the base64 of its SubjectPublicKeyInfo): whoever takes the

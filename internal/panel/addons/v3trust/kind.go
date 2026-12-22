@@ -139,7 +139,8 @@ var (
 	ErrFormat = errors.New("an unknown format")
 	// ErrMalformed: not strict JSON, or it breaks its schema or a rule of the contract.
 	ErrMalformed = errors.New("malformed")
-	// ErrRolledBack: older than the newest one seen, or another document under the same seq.
+	// ErrRolledBack: older than the newest one seen or than the root the build knows, or another
+	// document under the same seq.
 	ErrRolledBack = errors.New("older than the one seen before")
 	// ErrTerm: it ends further ahead than its kind may, or lies in the future: a wrong clock of
 	// the server looks the same.

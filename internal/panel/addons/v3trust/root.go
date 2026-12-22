@@ -59,8 +59,8 @@ func (o Origin) kind() kind { return rootKinds[o.Kind] }
 
 // VerifyRoot reads the root of o from b, its bytes, and sig, the .sig file next to it (§2.3,
 // §2.4). It is refused unless o.Key signed it as this very kind of document, it is no older than
-// seen and it ends no further ahead than its kind may. A root past its end is still a root: what
-// it lists can be shown, and whether it is in force says Index.CheckFresh.
+// seen nor below o.SeqFloor, and it ends no further ahead than its kind may. A root past its end
+// is still a root: what it lists can be shown, and whether it is in force says Index.CheckFresh.
 func VerifyRoot(o Origin, b, sig []byte, seen Seen, now time.Time) (*Root, error) {
 	k, known := rootKinds[o.Kind]
 	if !known {
@@ -77,6 +77,9 @@ func VerifyRoot(o Origin, b, sig []byte, seen Seen, now time.Time) (*Root, error
 		return nil, err
 	}
 	root := form.root(o, hexSHA256(b))
+	if root.Seq < o.SeqFloor {
+		return nil, k.fault(ErrRolledBack, "seq %d, and this build knows of %d", root.Seq, o.SeqFloor)
+	}
 	if err := seen.check(k, root.Seq, root.SHA256); err != nil {
 		return nil, err
 	}

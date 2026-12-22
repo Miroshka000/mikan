@@ -295,6 +295,9 @@ func TestTheBuildsOrigins(t *testing.T) {
 	if !catalog.Key.Equal(release.MustKey(release.CatalogKey)) || !registry.Key.Equal(release.MustKey(release.CommunityKey)) || registry.Publisher != nil {
 		t.Error("the origins of the build are not of its keys")
 	}
+	if catalog.SeqFloor != release.CatalogSeqFloor || registry.SeqFloor != 0 {
+		t.Errorf("the floors of the roots are %d and %d, want %d and none", catalog.SeqFloor, registry.SeqFloor, release.CatalogSeqFloor)
+	}
 	if release.GetmikanKey != "" {
 		if pub, err := addontrust.ParsePublisherKey(release.GetmikanKey); err != nil || !catalog.Publisher.Equal(pub) {
 			t.Errorf("release.GetmikanKey: %v", err)

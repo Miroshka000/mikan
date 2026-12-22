@@ -81,7 +81,7 @@ func FuzzVerifyRoot(f *testing.F) {
 			return
 		}
 		for _, o := range fuzzOrigins {
-			origin := v3trust.Origin{Kind: o.kind, SourceID: 1, Key: v3trusttest.Public(key)}
+			origin := v3trust.Origin{Kind: o.kind, SourceID: 1, Key: v3trusttest.Public(key), SeqFloor: 10}
 			sig := []byte(v3trusttest.SigText(o.context, key, b))
 			root, err := v3trust.VerifyRoot(origin, b, sig, v3trust.Seen{}, now)
 			if err != nil {
@@ -102,7 +102,7 @@ func FuzzVerifyRoot(f *testing.F) {
 // checkRoot is what the panel counts on in a root it has taken.
 func checkRoot(t *testing.T, root *v3trust.Root, term time.Duration) {
 	t.Helper()
-	if root.Seq < 1 || root.Expires.After(now.Add(term+skew)) {
+	if root.Seq < root.Origin.SeqFloor || root.Expires.After(now.Add(term+skew)) {
 		t.Fatalf("seq %d, expires %s", root.Seq, root.Expires)
 	}
 	refs, iids := map[string]bool{}, map[string]bool{}

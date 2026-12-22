@@ -20,15 +20,19 @@ type Origin struct {
 	SourceID int64
 	// Key signs the root.
 	Key ed25519.PublicKey
+	// SeqFloor is the lowest seq of a root the panel takes, whatever it has seen: the build's for
+	// the catalog (release.CatalogSeqFloor), 0 for the other two.
+	SeqFloor int64
 	// Publisher is the key of getmikan the build pins (§2.4): it, or a key it rotated to, signs
 	// the manifests of the catalog. nil: the build pins none, and no version of the catalog
 	// verifies. The other origins tell their authors' keys themselves and have none.
 	Publisher ed25519.PublicKey
 }
 
-// Catalog is the official catalog by the keys of the build.
+// Catalog is the official catalog by the keys of the build and the root it knows.
 func Catalog() Origin {
-	return Origin{Kind: v3auth.SourceCatalog, Key: release.MustKey(release.CatalogKey), Publisher: pinnedPublisher(release.GetmikanKey)}
+	return Origin{Kind: v3auth.SourceCatalog, Key: release.MustKey(release.CatalogKey), SeqFloor: release.CatalogSeqFloor,
+		Publisher: pinnedPublisher(release.GetmikanKey)}
 }
 
 // Registry is the registry of community addons by the key of the build.

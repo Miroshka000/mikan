@@ -133,6 +133,26 @@ func TestVerifyRootSeen(t *testing.T) {
 	}
 }
 
+// A build of mikan knows a root of the catalog and takes none below it, whatever the panel has
+// seen: a new server, which has seen none, does not begin with an old root and what it still lists.
+func TestVerifyRootFloor(t *testing.T) {
+	r := v3trusttest.Catalog(now)
+	files := r.Files()
+	for _, seen := range []v3trust.Seen{{}, {Seq: r.Seq - 1, SHA256: v3trusttest.SHA256(nil)}, {Seq: r.Seq, SHA256: v3trusttest.SHA256(files[v3trusttest.RootFile])}} {
+		for floor, taken := range map[int64]bool{0: true, r.Seq - 1: true, r.Seq: true, r.Seq + 1: false} {
+			o := r.Origin()
+			o.SeqFloor = floor
+			_, err := v3trust.VerifyRoot(o, files[v3trusttest.RootFile], files[v3trusttest.RootFile+v3trust.SignatureSuffix], seen, now)
+			if taken && err != nil {
+				t.Errorf("root %d by a build that knows %d, after %d: %v", r.Seq, floor, seen.Seq, err)
+			}
+			if !taken {
+				wantFault(t, err, "catalog_index", v3trust.ErrRolledBack)
+			}
+		}
+	}
+}
+
 // Each kind of root ends within its own term: 180 days for the catalog, 7 for the registry and 30
 // for a source, with an hour for the server's clock. A root past its end is read all the same.
 func TestVerifyRootTerm(t *testing.T) {
