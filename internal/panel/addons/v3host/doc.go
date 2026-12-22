@@ -24,6 +24,33 @@
 // A state without a key of v3 is no fault: the host has not reported, as on a server before addons
 // v3 or with them off. After a report it means that the host runs no addon of v3 any more.
 //
+// # What the panel asks
+//
+// Host writes the files the host reads:
+//
+//	v3/want.json              what the host is to run of every installation, as the states and the
+//	                          grants say it (v3store.Installs.Wanted): a snapshot, not a queue, so a
+//	                          request is neither lost nor done twice, and the host starts nothing the
+//	                          panel has stopped since
+//	v3/manifests/<sha256>     the manifests of the builds want.json names
+//	stop/<iid>                the request to stop one installation at once (§4.9), which a unit of the
+//	                          host's takes without the lock an update of mikan may hold for hours; it
+//	                          comes whole, from stop.tmp/
+//	v3/handshakes/<iid>.json  the handshake of an epoch, which the host waits for after a start (§11.5)
+//
+// One goroutine writes want.json (Host.Run). Whoever changed a grant asks it for a write, which begins
+// after the call and so tells of what the caller committed: Apply and Retract wait for it, a stop does
+// not. By itself it looks at the grants every ten minutes, for what another process changed, and writes
+// when they say something new.
+//
+// The host holds an installation it stopped by a mark, and a start takes the mark off: want.json names
+// it (lift). The mark of a stop the panel asked for goes with the first start after it. The host makes
+// marks by itself too, for mikan addon stop on the server and for a container that keeps crashing: such
+// a mark goes only once the states of the panel tell of it (addon_runtime.host_stop_seen), so that no
+// start undoes a stop the admin has not heard of. A stop asked for once more after a want.json keeps
+// its mark in spite of it: the gen of the file and the time of the request are stamps of one clock that
+// never goes back (Host.stamp).
+//
 // # What is believed
 //
 // The files are root's work, and still each is held to its form: a panel restored on another server
