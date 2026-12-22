@@ -209,8 +209,8 @@ func (a *inboxAddon) change(fn func(ctx context.Context, q *db.Queries) error) {
 
 // An addon works through its inbox as the panel wires it: the handshake runs the installation and
 // tells its lanes, the panel's own events wake the poll that waits for them, a change of the grant
-// reaches it by the control lane, and by all of that it does well. A suspension ends the poll that
-// waits and the lanes with it.
+// reaches it by the control lane, and by all of that it does well until the host tells that its
+// container keeps starting over. A suspension ends the poll that waits and the lanes with it.
 func TestAddonWorksThroughItsInbox(t *testing.T) {
 	a := newInboxAddon(t)
 	ctx := context.Background()
@@ -258,6 +258,12 @@ func TestAddonWorksThroughItsInbox(t *testing.T) {
 	p = a.poll("control")
 	if got := health(); got != "running [] go/1.0.0" {
 		t.Errorf("at work it is %s", got)
+	}
+	a.says(v3host.HealthFile, fmt.Sprintf(`{"format": 1, "at": %d, "net": {"ok": true}, "installs": {"own-bot": {"status": "running", "restarts_10m": 2, "oom_10m": 0}}}`,
+		time.Now().UnixMilli()))
+	a.p.addonReader.Refresh()
+	if got := health(); got != "degraded [restarts] go/1.0.0" {
+		t.Errorf("with its container started over it is %s", got)
 	}
 	var done v3auth.Suspension
 	a.change(func(ctx context.Context, q *db.Queries) (err error) {

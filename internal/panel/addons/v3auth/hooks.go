@@ -55,10 +55,39 @@ type Hooks struct {
 // request gone with its connection included: the change committed, so the host is asked all the
 // same, for hostStopTimeout. Each part is told whatever the others answered.
 func (h Hooks) Revoked(ctx context.Context, iid string) error {
-	var errs []error
+	err := h.endUnderWay(iid)
+	if h.Host == nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hostStopTimeout)
+	defer cancel()
+	if stopErr := h.Host.Stop(ctx, iid); stopErr != nil {
+		err = errors.Join(err, fmt.Errorf("v3auth: the host did not stop %s: %w", iid, stopErr))
+	}
+	return err
+}
+
+// Halted follows a transaction that took in that the host has stopped the installation by itself, or did
+// not bring its build up. What the installation has under way ends as in Revoked. The host is asked for
+// no stop, which it has made: it hears what it is to run by now, nothing of this installation.
+func (h Hooks) Halted(ctx context.Context, iid string) error {
+	err := h.endUnderWay(iid)
+	if h.Host == nil {
+		return err
+	}
+	if toldErr := h.Host.Retract(ctx, iid); toldErr != nil {
+		err = errors.Join(err, fmt.Errorf("v3auth: the host was not told that %s stays stopped: %w", iid, toldErr))
+	}
+	return err
+}
+
+// endUnderWay ends what the installation has under way in the panel, its tunnels, its polls and its
+// requests, each whatever became of the others.
+func (h Hooks) endUnderWay(iid string) error {
+	var err error
 	if h.Egress != nil {
-		if err := h.Egress.Drop(iid); err != nil {
-			errs = append(errs, fmt.Errorf("v3auth: the policy of egress still has %s: %w", iid, err))
+		if dropErr := h.Egress.Drop(iid); dropErr != nil {
+			err = fmt.Errorf("v3auth: the policy of egress still has %s: %w", iid, dropErr)
 		}
 	}
 	if h.Inbox != nil {
@@ -67,14 +96,7 @@ func (h Hooks) Revoked(ctx context.Context, iid string) error {
 	if h.Fetches != nil {
 		h.Fetches.Cancel(iid)
 	}
-	if h.Host != nil {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hostStopTimeout)
-		defer cancel()
-		if err := h.Host.Stop(ctx, iid); err != nil {
-			errs = append(errs, fmt.Errorf("v3auth: the host did not stop %s: %w", iid, err))
-		}
-	}
-	return errors.Join(errs...)
+	return err
 }
 
 // Retracted follows a transaction that took back the approval of an update the host was asked for (a

@@ -124,12 +124,12 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.t.Cleanup(w.inbox.Close)
 	w.outside = &addonOutside{inbox: w.inbox}
 	w.shelf = newAddonShelf(w.now)
+	w.grants = v3store.NewGrants(w.outside.hooks(), w.host, w.now)
 	keys, err := v3secrets.NewKeyring(strings.Repeat("0a", 32))
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	w.secrets = v3secrets.NewService(keys, v3store.NewSecrets(st.Q, w.now))
-	w.grants = v3store.NewGrants(w.outside.hooks(), w.host, w.now)
 	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	grantees.Tokens = w.tokens
 	w.runtimes = v3store.NewRuntimes(st.Q)
