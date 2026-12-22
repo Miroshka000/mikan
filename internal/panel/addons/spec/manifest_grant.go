@@ -120,7 +120,8 @@ func tierDenied(what string, err error) *InstallError {
 }
 
 // openGrant is what this panel gives now of the grant asked (§3.4): a contribution or a scope of
-// a later phase waits in Inactive, and nothing of it is in the grant.
+// a later phase waits in Inactive. Those that carry hosts into the grant, bot.links and payment,
+// are of the phase that is open.
 func (c *manifestCheck) openGrant() Grant {
 	g := c.asked
 	g.Contributes, g.Permissions = nil, nil
@@ -138,12 +139,6 @@ func (c *manifestCheck) openGrant() Grant {
 			continue
 		}
 		g.Permissions = append(g.Permissions, p)
-	}
-	if !slices.Contains(g.Contributes, linksPath) {
-		g.LinkHosts = nil
-	}
-	if !slices.Contains(g.Contributes, paymentPath) {
-		g.Payment = PaymentAdapter{}
 	}
 	g.Inactive = slices.Concat(g.Inactive, c.closed, c.unsupported)
 	return g

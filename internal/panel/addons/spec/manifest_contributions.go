@@ -13,8 +13,6 @@ import (
 const (
 	hooksPath     = "hooks"
 	holderPath    = "bot.holder"
-	linksPath     = "bot.links"
-	paymentPath   = "payment"
 	subscribePath = "events.subscribe"
 )
 
