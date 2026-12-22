@@ -16,25 +16,44 @@ type HostChain struct {
 	// Documents are those of the chain of the version's own place and, after them, those of the catalog
 	// and the registry as far as they have a say on it: what they revoke, and whose the namespace is.
 	Documents []Document
+	// Err is why the host cannot be given the chain; the rest is empty then.
+	Err error
 }
 
-// HostChain is the chain of ref in one place, as the panel goes by it now: by the indexes at hand, the ones
-// the version was approved by or newer, and no index is waited for. A doc the panel has not read yet is
-// read within ctx. What the catalog or the registry cannot tell is left out; the error is of the place
-// itself.
-func (x *Index) HostChain(ctx context.Context, at Place, ref string) (HostChain, error) {
+// Listing is an addon in the place it was installed from.
+type Listing struct {
+	Place
+	Ref string
+}
+
+// HostChains are the chains of the addons of, in their order, as the panel goes by them now: by the indexes
+// at hand, the ones the versions were approved by or newer, and no index is waited for. A doc the panel
+// has not read yet is read within ctx. What the catalog or the registry cannot tell of an addon of another
+// place is left out. The error is of the table of the sources; that of one chain is its own (Err).
+func (x *Index) HostChains(ctx context.Context, of []Listing) ([]HostChain, error) {
 	places, err := x.places(ctx)
 	if err != nil {
-		return HostChain{}, err
+		return nil, err
 	}
-	p, err := placeAt(places, at)
+	chains := make([]HostChain, len(of))
+	for i, l := range of {
+		h, err := x.hostChain(ctx, places, l)
+		h.Err = err
+		chains[i] = h
+	}
+	return chains, nil
+}
+
+func (x *Index) hostChain(ctx context.Context, places []*place, l Listing) (HostChain, error) {
+	ref := l.Ref
+	p, err := placeAt(places, l.Place)
 	if err != nil {
 		return HostChain{}, err
 	}
 	x.recall(p)
 	c := p.atHand()
 	if c == nil {
-		return HostChain{}, fmt.Errorf("%w: no index of the %s is at hand", ErrNotKept, at.Kind)
+		return HostChain{}, fmt.Errorf("%w: no index of the %s is at hand", ErrNotKept, p.Kind)
 	}
 	if _, listed := c.root.Entry(ref); !listed {
 		return HostChain{}, fmt.Errorf("%w: %s", v3trust.ErrNotListed, ref)

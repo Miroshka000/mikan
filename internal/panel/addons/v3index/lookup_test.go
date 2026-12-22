@@ -687,14 +687,23 @@ func count(all []string, one string) int {
 	return n
 }
 
-// HostChain is the chain as it was published, for the host to check with its own keys: the very bytes and
+func hostChain(t *testing.T, x *Index, at Place, ref string) (HostChain, error) {
+	t.Helper()
+	chains, err := x.HostChains(t.Context(), []Listing{{Place: at, Ref: ref}})
+	if err != nil || len(chains) != 1 {
+		t.Fatalf("%d chains, %v", len(chains), err)
+	}
+	return chains[0], chains[0].Err
+}
+
+// The chain for the host is as it was published, for it to check with its own keys: the very bytes and
 // signatures verify again. What came from elsewhere brings along what the catalog and the registry say.
 func TestHostChain(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	x := w.open()
-	if _, err := x.HostChain(t.Context(), inCatalog, v3trusttest.Telegram); !errors.Is(err, ErrNotKept) {
+	if _, err := hostChain(t, x, inCatalog, v3trusttest.Telegram); !errors.Is(err, ErrNotKept) {
 		t.Errorf("before the catalog was read: %v", err)
 	}
 	if _, err := x.Snapshot(t.Context()); err != nil {
@@ -712,7 +721,7 @@ func TestHostChain(t *testing.T) {
 		{inSource, v3trusttest.Referrals, v3trusttest.Source(w.now), []string{"source_index", "addon_doc", "publisher_doc", "catalog_index", "catalog_timestamp",
 			"community_index", "addon_doc", "publisher_doc"}},
 	} {
-		h, err := x.HostChain(t.Context(), c.at, c.ref)
+		h, err := hostChain(t, x, c.at, c.ref)
 		documents := h.Documents
 		if err != nil {
 			t.Errorf("%s: %v", c.ref, err)
@@ -748,10 +757,10 @@ func TestHostChain(t *testing.T) {
 			t.Errorf("%s: the doc again: %v", c.ref, err)
 		}
 	}
-	if _, err := x.HostChain(t.Context(), inRegistry, "acme/nothing"); !errors.Is(err, v3trust.ErrNotListed) {
+	if _, err := hostChain(t, x, inRegistry, "acme/nothing"); !errors.Is(err, v3trust.ErrNotListed) {
 		t.Errorf("of an addon that is not listed: %v", err)
 	}
-	if _, err := x.HostChain(t.Context(), Place{v3auth.SourceThirdParty, 99}, v3trusttest.Tools); !errors.Is(err, v3trust.ErrNotListed) {
+	if _, err := hostChain(t, x, Place{v3auth.SourceThirdParty, 99}, v3trusttest.Tools); !errors.Is(err, v3trust.ErrNotListed) {
 		t.Errorf("of a source that is not there: %v", err)
 	}
 }

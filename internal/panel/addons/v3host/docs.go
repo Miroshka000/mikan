@@ -16,7 +16,7 @@ const chainsTimeout = 2 * time.Second
 
 // Chains are the documents the host checks a build by before it starts it (v3index.Index).
 type Chains interface {
-	HostChain(ctx context.Context, at v3index.Place, ref string) (v3index.HostChain, error)
+	HostChains(ctx context.Context, of []v3index.Listing) ([]v3index.HostChain, error)
 }
 
 // putChains gives every installation of want that is to run and is not the admin's own the documents of
@@ -27,25 +27,37 @@ func (h *Host) putChains(ctx context.Context, wanted []v3store.Wanted, want Want
 	if h.chains == nil {
 		return
 	}
+	var iids []string
+	var listings []v3index.Listing
+	for _, w := range wanted {
+		if want.Installs[w.IID].Run && w.SourceKind != v3auth.SourceLocal {
+			iids = append(iids, w.IID)
+			listings = append(listings, v3index.Listing{Place: v3index.Place{Kind: w.SourceKind, SourceID: w.SourceID}, Ref: w.Ref})
+		}
+	}
+	if len(listings) == 0 {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, chainsTimeout)
 	defer cancel()
-	for _, w := range wanted {
-		in, named := want.Installs[w.IID]
-		if !named || !in.Run || w.SourceKind == v3auth.SourceLocal {
+	chains, err := h.chains.HostChains(ctx, listings)
+	if err != nil {
+		h.log.Warn("addons v3: the host is not given the documents of any addon", "err", err)
+		return
+	}
+	for i, iid := range iids {
+		in := want.Installs[iid]
+		if err := h.putChain(chains[i], &in); err != nil {
+			h.log.Warn("addons v3: the host is not given the documents of an addon", "iid", iid, "err", err)
 			continue
 		}
-		if err := h.putChain(ctx, w, &in); err != nil {
-			h.log.Warn("addons v3: the host is not given the documents of an addon", "iid", w.IID, "err", err)
-			continue
-		}
-		want.Installs[w.IID] = in
+		want.Installs[iid] = in
 	}
 }
 
-func (h *Host) putChain(ctx context.Context, w v3store.Wanted, in *WantInstall) error {
-	chain, err := h.chains.HostChain(ctx, v3index.Place{Kind: w.SourceKind, SourceID: w.SourceID}, w.Ref)
-	if err != nil {
-		return err
+func (h *Host) putChain(chain v3index.HostChain, in *WantInstall) error {
+	if chain.Err != nil {
+		return chain.Err
 	}
 	docs := make([]WantDoc, len(chain.Documents))
 	for i, d := range chain.Documents {

@@ -546,7 +546,7 @@ func TestNoDataDirectory(t *testing.T) {
 	if _, err := x.Lookup(t.Context(), v3trusttest.Telegram, ""); err != nil {
 		t.Error(err)
 	}
-	if _, err := x.HostChain(t.Context(), inCatalog, v3trusttest.Telegram); !errors.Is(err, ErrNotKept) {
+	if _, err := hostChain(t, x, inCatalog, v3trusttest.Telegram); !errors.Is(err, ErrNotKept) {
 		t.Errorf("the documents for the host: %v", err)
 	}
 	x.sweep(t.Context())

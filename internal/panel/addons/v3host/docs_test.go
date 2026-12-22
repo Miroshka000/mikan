@@ -18,16 +18,20 @@ import (
 // chainsOf are the chains of a test by ref; the network of the place of any other hangs.
 type chainsOf map[string]v3index.HostChain
 
-func (c chainsOf) HostChain(ctx context.Context, at v3index.Place, ref string) (v3index.HostChain, error) {
-	chain, has := c[ref]
-	if has && (at.Kind == v3auth.SourceThirdParty) != (at.SourceID != 0) {
-		return v3index.HostChain{}, errors.New("a source goes by its id")
+func (c chainsOf) HostChains(ctx context.Context, of []v3index.Listing) ([]v3index.HostChain, error) {
+	chains := make([]v3index.HostChain, len(of))
+	for i, l := range of {
+		chain, has := c[l.Ref]
+		switch {
+		case !has:
+			<-ctx.Done()
+			chain.Err = ctx.Err()
+		case (l.Kind == v3auth.SourceThirdParty) != (l.SourceID != 0):
+			return nil, errors.New("a source goes by its id")
+		}
+		chains[i] = chain
 	}
-	if has {
-		return chain, nil
-	}
-	<-ctx.Done()
-	return v3index.HostChain{}, ctx.Err()
+	return chains, nil
 }
 
 func document(name, body, sig string) v3index.Document {

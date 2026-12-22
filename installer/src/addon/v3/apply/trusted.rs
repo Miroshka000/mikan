@@ -273,7 +273,7 @@ mod tests {
         let v = Vectors::read();
         let stand = stand("seen", &v);
         assert_eq!(code(&stand, &wanted(&stand, &v, v.case("a publisher of one key")), 1), "");
-        let other = wanted(&stand, &v, v.case("manifest: a module"));
+        let other = wanted(&stand, &v, v.case("manifest: of another version"));
         assert_eq!(code(&stand, &other, 3), "chain_unchecked");
         assert!(stand.last("crm").error.contains("seq 1077 came before with other bytes"), "{}", stand.last("crm").error);
     }
@@ -322,7 +322,7 @@ mod tests {
     }
 
     // want.json names the build to go back to by its hashes alone: one that has not run here is held to the
-    // chain as well.
+    // chain as well, and is no way back without it.
     #[test]
     fn the_build_to_go_back_to_is_checked_too() {
         let v = Vectors::read();
@@ -330,9 +330,18 @@ mod tests {
         let mut last = wanted(&stand, &v, v.case("signed by the last of three keys"));
         let fallback = |of: &Value| json!({"digest": of["digest"], "manifest_sha256": of["manifest_sha256"]});
         last["fallback"] = fallback(&stand.wanted("a", 1));
-        assert_eq!(code(&stand, &last, 1), "addon_revoked");
-        assert!(stand.last("crm").error.starts_with("the build to go back to: "), "{}", stand.last("crm").error);
-        last["fallback"] = fallback(&wanted(&stand, &v, v.case("signed by the second of three keys")));
-        assert_eq!(code(&stand, &last, 2), "");
+        assert_eq!(code(&stand, &last, 1), "", "the update itself is sound");
+        let said = stand.said();
+        assert!(
+            said.iter().any(|line| line.starts_with("crm has no build to go back to: the doc of acme/referrals no longer lists")),
+            "{said:?}"
+        );
+        stand.want(&[]);
+        stand.applied();
+        let mut before = wanted(&stand, &v, v.case("signed by the first of three keys"));
+        before["fallback"] = fallback(&wanted(&stand, &v, v.case("signed by the second of three keys")));
+        stand.said();
+        assert_eq!(code(&stand, &before, 2), "");
+        assert!(!stand.said().iter().any(|line| line.contains("no build to go back to")));
     }
 }

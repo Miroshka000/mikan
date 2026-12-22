@@ -244,12 +244,17 @@ impl Round<'_, '_> {
     fn way_back(&mut self, iid: &str, wanted: &WantInstall) -> Result<Option<(Build, bool)>, Trouble> {
         let Some(fallback) = &wanted.fallback else { return Ok(None) };
         let of_it = |failure: Failure| Failure::new(failure.code, format_args!("the build to go back to: {}", failure.error));
-        let named = Named { digest: &fallback.digest, manifest_sha256: &fallback.manifest_sha256, version: None };
-        self.trusted(iid, wanted, &named).map_err(|trouble| match trouble {
-            Trouble::Build(failure) => of_it(failure).into(),
-            server => server,
-        })?;
         let build = Build::read(self.runner.root, &fallback.digest, &fallback.manifest_sha256).map_err(of_it)?;
+        let named = Named { digest: &fallback.digest, manifest_sha256: &fallback.manifest_sha256, version: None };
+        match self.trusted(iid, wanted, &named) {
+            Ok(()) => {}
+            // The update may be what takes the place of a revoked build: it is started all the same.
+            Err(Trouble::Build(failure)) => {
+                (self.say)(&format!("{iid} has no build to go back to: {}", failure.error));
+                return Ok(None);
+            }
+            Err(server) => return Err(server),
+        }
         let runs =
             self.runner.entry(iid).filter(|entry| (&entry.digest, &entry.manifest_sha256) == (&build.digest, &build.manifest_sha256));
         Ok(Some((build, runs.map_or(wanted.holder, holds_bot))))
