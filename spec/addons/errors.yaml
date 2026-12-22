@@ -182,8 +182,8 @@ errors:
         ru: "Каталог или реестр отозвал эту версию или весь аддон. Поможет обновление на неотозванную версию не ниже min_safe_version"
         en: "The catalog or the registry revoked this version or the whole addon. An update to a version that is not revoked and not below min_safe_version helps"
       key_revoked:
-        ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием"
-        en: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent"
+        ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием. Официальный аддон возвращает обновление, подписанное новым ключом getmikan"
+        en: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent. An official addon comes back with an update signed by the new key of getmikan"
       outdated:
         ru: "Версия ниже min_safe_version каталога или реестра. Поможет обновление на версию не ниже неё"
         en: "The version is below min_safe_version of the catalog or the registry. An update to a version not below it helps"
