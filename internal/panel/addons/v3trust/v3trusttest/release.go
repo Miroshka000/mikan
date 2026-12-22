@@ -233,7 +233,8 @@ func (r Release) version(files map[string][]byte, a Addon, v Version) Doc {
 		"source": Doc{"repo": "github.com/" + a.Ref, "commit": SHA256([]byte(a.Ref + v.Version))[:40]}}
 }
 
-// published is when the versions and the first rotation of every release are from.
+// published is when the versions and the first rotation of every release are from, each next
+// rotation a month later: the panel takes none from ahead of its clock, so a test's now is after.
 var published = time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
 
 // Manifest is a small manifest of ref signed by key: a container and nothing more.

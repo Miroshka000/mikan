@@ -2,6 +2,8 @@ package v3trust_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"maps"
 	"strings"
@@ -554,5 +556,29 @@ func TestRevokedTwice(t *testing.T) {
 	root, err := verifyRoot(r)
 	if err != nil || len(root.RevokedRefs) != 1 || root.RevokedRefs["evil/stealer"].Reason != "first" {
 		t.Errorf("%+v, %v", root, err)
+	}
+}
+
+// A source that still publishes the index of protocol 2 is told apart: signed as v2 signs, over
+// the bytes alone, no key of v3 signed it, and signed for v3 it is of no format this panel reads.
+func TestIndexOfV2(t *testing.T) {
+	key := v3trusttest.Key("source")
+	origin := v3trust.Source(v3trusttest.SourceID, v3trusttest.Public(key))
+	index := []byte(`{"version": 1, "updated": "2026-12-01T00:00:00Z", "title": "Bots", "adapters": [{"id": "subs", "protocol": 2}]}`)
+	_, err := v3trust.VerifyRoot(origin, index, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(key, index))), v3trust.Seen{}, now)
+	wantFault(t, err, "source_index", v3trust.ErrSignature)
+	_, err = v3trust.VerifyRoot(origin, index, []byte(v3trusttest.SigText(addontrust.ContextSourceIndex, key, index)), v3trust.Seen{}, now)
+	wantFault(t, err, "source_index", v3trust.ErrFormat)
+}
+
+// A payment provider comes from the catalog alone, whoever signed it elsewhere (§2.5).
+func TestPaymentProvidersAreOfficial(t *testing.T) {
+	if v, err := link(v3trusttest.Catalog(now), v3trusttest.YooKassa, "3.0.0"); err != nil || v.Manifest.Contributes.Payment == nil {
+		t.Errorf("of the catalog: %v", err)
+	}
+	for name, r := range map[string]v3trusttest.Release{"registry": v3trusttest.Registry(now), "source": v3trusttest.Source(now)} {
+		r.Addons[0].Versions[0].Payment = true
+		_, err := link(r, r.Addons[0].Ref, r.Addons[0].Versions[0].Version)
+		t.Run(name, func(t *testing.T) { wantRefusal(t, err, "tier_denied", "contributes.payment") })
 	}
 }
