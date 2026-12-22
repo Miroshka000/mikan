@@ -41,6 +41,8 @@ type fakeRuntimes struct {
 	looks int
 	// failReads and failWrites are the errors of a database that is down.
 	failReads, failWrites error
+	// onWrite runs as a write starts, with its context.
+	onWrite func(ctx context.Context)
 }
 
 func (f *fakeRuntimes) change(iid string, fn func(*runtimeRow)) {
@@ -103,7 +105,13 @@ func (f *fakeRuntimes) ControlDue(_ context.Context, iids []string) ([]v3auth.Co
 	return due, nil
 }
 
-func (f *fakeRuntimes) write(iid string, fn func(*runtimeRow)) error {
+func (f *fakeRuntimes) write(ctx context.Context, iid string, fn func(*runtimeRow)) error {
+	f.mu.Lock()
+	hook := f.onWrite
+	f.mu.Unlock()
+	if hook != nil {
+		hook(ctx)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failWrites != nil {
@@ -113,29 +121,35 @@ func (f *fakeRuntimes) write(iid string, fn func(*runtimeRow)) error {
 	return nil
 }
 
-func (f *fakeRuntimes) GrantSeen(_ context.Context, iid string, rev int64) error {
-	return f.write(iid, func(r *runtimeRow) { r.grantSeen = max(r.grantSeen, rev) })
+func (f *fakeRuntimes) hook(fn func(ctx context.Context)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onWrite = fn
 }
 
-func (f *fakeRuntimes) SettingsSeen(_ context.Context, iid string, rev int64) error {
-	return f.write(iid, func(r *runtimeRow) {
+func (f *fakeRuntimes) GrantSeen(ctx context.Context, iid string, rev int64) error {
+	return f.write(ctx, iid, func(r *runtimeRow) { r.grantSeen = max(r.grantSeen, rev) })
+}
+
+func (f *fakeRuntimes) SettingsSeen(ctx context.Context, iid string, rev int64) error {
+	return f.write(ctx, iid, func(r *runtimeRow) {
 		if r.settingsRev == rev {
 			r.settingsRev = 0
 		}
 	})
 }
 
-func (f *fakeRuntimes) Migrated(_ context.Context, iid, from, to string) error {
-	return f.write(iid, func(r *runtimeRow) {
+func (f *fakeRuntimes) Migrated(ctx context.Context, iid, from, to string) error {
+	return f.write(ctx, iid, func(r *runtimeRow) {
 		if r.dataOf == from {
 			r.dataOf, r.failures, r.code = to, 0, ""
 		}
 	})
 }
 
-func (f *fakeRuntimes) MigrationFailed(_ context.Context, m v3auth.MigrationFailure) (int, error) {
+func (f *fakeRuntimes) MigrationFailed(ctx context.Context, m v3auth.MigrationFailure) (int, error) {
 	var failures int
-	err := f.write(m.IID, func(r *runtimeRow) {
+	err := f.write(ctx, m.IID, func(r *runtimeRow) {
 		if r.dataOf != m.From || r.runs != m.To {
 			return
 		}
@@ -148,9 +162,8 @@ func (f *fakeRuntimes) MigrationFailed(_ context.Context, m v3auth.MigrationFail
 	return failures, err
 }
 
-func (f *fakeRuntimes) SaveCheck(_ context.Context, iid string, c v3auth.CheckOutcome) error {
-	f.change(iid, func(*runtimeRow) {})
-	return f.write(iid, func(r *runtimeRow) { r.checks = append(r.checks, c) })
+func (f *fakeRuntimes) SaveCheck(ctx context.Context, iid string, c v3auth.CheckOutcome) error {
+	return f.write(ctx, iid, func(r *runtimeRow) { r.checks = append(r.checks, c) })
 }
 
 // controlHarness is a harness with the control lane of its dispatcher over a store the test

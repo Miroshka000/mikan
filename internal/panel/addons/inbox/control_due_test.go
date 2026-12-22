@@ -473,8 +473,8 @@ func TestDatabaseThatIsDown(t *testing.T) {
 	})
 }
 
-// Run ends with the panel, the item on its way with it, and what the addon has answered by then is
-// stored though the panel stops.
+// Run ends with the panel, and the item on its way with it: the addon learns that its answer did
+// not count, and the item is due as before.
 func TestRunEndsWithThePanel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newControlHarness(t)
@@ -485,6 +485,37 @@ func TestRunEndsWithThePanel(t *testing.T) {
 		wantProblem(t, h.d.Answer(testIID, lease, Answer{OK: true, Result: json.RawMessage(`{}`)}), addonauth.CodeLeaseUnknown, "")
 		if r := h.store.row(testIID); r.dataOf != "1.3.2" || r.failures != 0 {
 			t.Fatalf("the database has %v", r)
+		}
+	})
+}
+
+// What an addon answered counts: until it is stored the item does not go again, and a panel that
+// stops meanwhile stores it before Run ends.
+func TestAnswerIsStoredThoughThePanelStops(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newControlHarness(t)
+		stop := h.run(t)
+		h.store.change(testIID, func(r *runtimeRow) { r.dataOf = "1.3.2" })
+		stored := make(chan struct{})
+		var ended error
+		h.store.hook(func(ctx context.Context) {
+			<-stored
+			ended = ctx.Err()
+		})
+		h.answer(t, h.next(t).Lease, `{}`)
+		h.c.Wake()
+		h.none(t) // the database has the move due still
+		stopped := make(chan struct{})
+		go func() {
+			stop()
+			close(stopped)
+		}()
+		pending(t, stopped)
+		close(stored)
+		synctest.Wait()
+		<-stopped
+		if r := h.store.row(testIID); r.dataOf != "1.4.0" || ended != nil {
+			t.Fatalf("the database has %v, stored with a context that is over: %v", r, ended)
 		}
 	})
 }
