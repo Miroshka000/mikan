@@ -150,8 +150,8 @@ func TestAddonSessionIsKept(t *testing.T) {
 }
 
 // Why the installation was refused the panel keeps for its card, whichever half of the handshake
-// refused it. A stranger that came by its bootstrap, and a refusal for the rate alone, are not of
-// the installation's doing and leave the last reason.
+// refused it. A stranger that came by its bootstrap, a refusal for the rate alone and a stop, which
+// answers as a stranger is answered, leave the last reason.
 func TestAddonSessionRefusalIsKept(t *testing.T) {
 	w := newV3World(t)
 	refused := func() string { return w.runtime().Refusal.Code }
@@ -178,8 +178,12 @@ func TestAddonSessionRefusalIsKept(t *testing.T) {
 		}
 	}
 	expect(t, "past the rate", limited, http.StatusTooManyRequests, "rate_limited")
+	w.exec(`UPDATE addon_grants_v3 SET state = 'active', suspend_reason = '', suspended_at = NULL`)
+	w.exec(`UPDATE addon_installs SET state = 'stopped', state_reason = 'admin'`)
+	w.clock.Add(60)
+	expect(t, "stopped", w.handshake(1, sessionBody), http.StatusUnauthorized, "bootstrap_invalid")
 	if refused() != "grant_suspended" {
-		t.Errorf("a stranger or the rate replaced the reason with %q", refused())
+		t.Errorf("a stranger, the rate or the admin's stop replaced the reason with %q", refused())
 	}
 }
 

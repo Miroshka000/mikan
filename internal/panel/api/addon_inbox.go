@@ -179,6 +179,15 @@ func (h *handlers) ackAddonInbox(ctx context.Context, in *addonAckInput) (*addon
 	return out, nil
 }
 
+// tellAddons has what the panel tells the addons by itself, a changed grant or saved settings, go
+// to them now rather than at the next look of the control lane, seconds later. It follows the
+// commit of the change.
+func (h *handlers) tellAddons() {
+	if h.d.AddonControl != nil {
+		h.d.AddonControl.Wake()
+	}
+}
+
 // addonGrantee is the installation of an addon's request with the lanes of its grant.
 func addonGrantee(ctx context.Context, lang spec.Lang) (inbox.Grantee, error) {
 	p, ok := v3auth.PrincipalOf(ctx)

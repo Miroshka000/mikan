@@ -104,11 +104,13 @@ func (s *Tokens) knock(ctx context.Context, bootstrap string, peer netip.Addr, n
 	return inst, nil
 }
 
-// refusedHandshake is err with the installation whose handshake it refuses, when it is a refusal:
-// the panel's own error stays as it is.
+// refusedHandshake is err with the installation whose handshake it refuses, when it is a refusal
+// that tells the admin something of it. The panel's own error stays as it is, and so does
+// bootstrap_invalid: a stopped or removed installation gets what a stranger does, and the admin
+// knows why it does not start.
 func refusedHandshake(iid string, err error) error {
 	var p *Problem
-	if !errors.As(err, &p) {
+	if !errors.As(err, &p) || p.Detail == string(addonauth.CodeBootstrapInvalid) {
 		return err
 	}
 	return &HandshakeError{IID: iid, Refusal: p}

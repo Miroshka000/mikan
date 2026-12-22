@@ -46,8 +46,9 @@ func refusedOf(err error) string {
 }
 
 // The refusal of a handshake names the installation once it is known to be its own (§12.2), so that
-// the admin's card can say why it does not start. What a stranger gets names nobody, and neither
-// does a refusal past the rate, which would hide the reason of those before it.
+// the admin's card can say why it does not start. What a stranger gets names nobody, the refusal of
+// a stopped installation, which is the same, included; and neither does a refusal past the rate,
+// which would hide the reason of those before it.
 func TestHandshakeRefusalNamesItsInstallation(t *testing.T) {
 	for _, c := range []struct {
 		name      string
@@ -67,9 +68,12 @@ func TestHandshakeRefusalNamesItsInstallation(t *testing.T) {
 		{"a past epoch", bootstrap, addonAddr, func(f *fixture) {
 			f.installs.Update(testIID, func(i *v3auth.Install) { i.Epoch++ })
 		}, http.StatusConflict, addonauth.CodeEpochStale, testIID},
+		{"no grant", bootstrap, addonAddr, func(f *fixture) {
+			f.installs.Update(testIID, func(i *v3auth.Install) { i.Grant = nil })
+		}, http.StatusForbidden, addonauth.CodeNotApproved, testIID},
 		{"stopped", bootstrap, addonAddr, func(f *fixture) {
 			f.installs.Update(testIID, func(i *v3auth.Install) { i.State = v3auth.InstallStopped })
-		}, http.StatusUnauthorized, addonauth.CodeBootstrapInvalid, testIID},
+		}, http.StatusUnauthorized, addonauth.CodeBootstrapInvalid, ""},
 		{"a stranger's address", bootstrap, strangerAddr, nil, http.StatusUnauthorized, addonauth.CodeBootstrapInvalid, ""},
 		{"no bootstrap of anybody", secret(v3auth.BootstrapPrefix, 'C'), addonAddr, nil, http.StatusUnauthorized, addonauth.CodeBootstrapInvalid, ""},
 		{"no bootstrap at all", "", addonAddr, nil, http.StatusUnauthorized, addonauth.CodeBootstrapInvalid, ""},

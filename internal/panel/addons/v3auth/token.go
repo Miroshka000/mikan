@@ -44,8 +44,8 @@ type Session struct {
 
 // HandshakeError is the refusal of a handshake of the installation IID: the bootstrap is its own, it
 // asks from its address and within its rate, so whoever answers the refusal notes it for the
-// admin's card (§12.2). What a stranger gets, and what an installation past its rate does, is
-// the refusal alone.
+// admin's card (§12.2). What a stranger gets, a stopped installation as well, and what one past
+// its rate does, is the refusal alone.
 type HandshakeError struct {
 	IID     string
 	Refusal *Problem

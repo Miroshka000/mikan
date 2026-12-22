@@ -58,6 +58,7 @@ type v3World struct {
 	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
 	uiDir    string                                    // where the files of the pages' bundles lie
 	inbox    *inbox.Dispatcher
+	control  *inbox.Control // a test that wants it runs it: it looks for news as it starts and when woken alone
 	runtimes *v3store.Runtimes
 }
 
@@ -112,6 +113,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	grantees.Tokens = w.tokens
 	w.runtimes = v3store.NewRuntimes(st.Q)
+	w.control = inbox.NewControl(w.inbox, w.runtimes, wokenClock{}, log)
 	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
 		Inbox: w.inbox, Runtimes: w.runtimes}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
@@ -125,13 +127,22 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true,
+		AddonGate:  gate, AddonGrants: w.grants, AddonControl: w.control, AddonsV3: true,
 	})
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	return handler
 }
+
+// wokenClock is the system's clock whose timers never run.
+type wokenClock struct{ inbox.SystemClock }
+
+func (wokenClock) AfterFunc(time.Duration, func()) inbox.Timer { return noTimer{} }
+
+type noTimer struct{}
+
+func (noTimer) Stop() bool { return true }
 
 // liveOnline is what the nodes report online now: the map w.online holds, nobody without one.
 func (w *v3World) liveOnline() map[string]nodeapi.Online {
