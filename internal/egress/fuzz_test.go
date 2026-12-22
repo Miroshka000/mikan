@@ -168,7 +168,7 @@ func FuzzPolicy(f *testing.F) {
 		if p.Seq() < 1 || len(p.byIID) != len(p.installs) || len(p.byAddr) != len(p.installs) {
 			t.Fatalf("seq %d, %d installations, %d ids, %d addresses", p.Seq(), len(p.installs), len(p.byIID), len(p.byAddr))
 		}
-		path := filepath.Join(t.TempDir(), "policy.json")
+		path := filepath.Join(t.TempDir(), PolicyFile)
 		if err := p.Write(path); err != nil {
 			t.Fatalf("not to be written again: %v", err)
 		}

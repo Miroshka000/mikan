@@ -14,7 +14,7 @@ import (
 // writeFile puts raw where Load reads it.
 func writeFile(t *testing.T, raw string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "policy.json")
+	path := filepath.Join(t.TempDir(), PolicyFile)
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +25,7 @@ func writeFile(t *testing.T, raw string) string {
 // address on the bridge, which are net/fetch's alone.
 func TestPolicyFile(t *testing.T) {
 	p := mustPolicy(t, testDoc)
-	path := filepath.Join(t.TempDir(), "policy.json")
+	path := filepath.Join(t.TempDir(), PolicyFile)
 	if err := p.Write(path); err != nil {
 		t.Fatal(err)
 	}

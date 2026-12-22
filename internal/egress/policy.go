@@ -16,6 +16,9 @@ import (
 )
 
 const (
+	// PolicyFile is the name of the policy's file in its directory. The directory is what the
+	// panel and the proxy share: a file mounted by itself stays the old one after a rename.
+	PolicyFile = "policy.json"
 	// PolicyFormat is the format of the policy's file: a change of the keys of Doc is another one.
 	PolicyFormat = 1
 	// PolicyMaxBytes bounds the file.
