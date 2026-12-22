@@ -23,6 +23,7 @@
 //!   let mut host = state::load(Path::new(DIR), &net)?;
 //!   let place = alloc::assign(&mut host, iid)?;
 //!   let epoch = alloc::next_epoch(&mut host, iid);
+//!   let tokens = Tokens::draw(holder)?;
 //!   let staged = Files::here().stage(iid, &tokens, place.uid)?;
 //!   host.v3.installs.insert(iid.to_owned(), StateInstall { addr: place.addr.to_string(), .. });
 //!   state::save(&mut host)?;
