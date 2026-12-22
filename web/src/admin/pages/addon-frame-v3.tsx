@@ -94,7 +94,7 @@ function OpenPage({ iid, view, page, frameURL, onGone }: PageProps & { onGone: (
   return (
     <>
       {bridge.silent ? <SilentNote frameURL={frameURL} /> : null}
-      <section className="card glass relative overflow-hidden" style={{ padding: 0, height: bridge.height === null ? FRAME_HEIGHT : Math.max(LEAST_HEIGHT, bridge.height) }}>
+      <section className="card glass relative overflow-hidden" style={{ padding: 0 }}>
         {!bridge.loaded ? <FrameSkeleton /> : null}
         <iframe
           ref={frame}
@@ -105,8 +105,9 @@ function OpenPage({ iid, view, page, frameURL, onGone }: PageProps & { onGone: (
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
           onLoad={() => bridge.onLoad(frame.current?.contentWindow ?? null)}
-          className="block h-full w-full border-0"
-          style={{ opacity: bridge.loaded ? 1 : 0 }}
+          className="block w-full border-0"
+          // On the frame itself: a page told less than it asked for would have a scroll bar of its own.
+          style={{ height: bridge.height === null ? FRAME_HEIGHT : Math.max(LEAST_HEIGHT, bridge.height), opacity: bridge.loaded ? 1 : 0 }}
         />
       </section>
       {bridge.dialog}

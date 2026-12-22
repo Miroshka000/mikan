@@ -109,6 +109,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon-menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Страницы аддонов в меню админки
+         * @description Страницы с `nav` из манифестов работающих аддонов v3. Приостановленного и остановленного аддона здесь нет. Оператор поддержки видит только страницы, которые может открыть (`get-addon-pages`).
+         */
+        get: operations["list-addon-menu"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-sources": {
         parameters: {
             query?: never;
@@ -5185,6 +5205,15 @@ export interface components {
              * @description get и put: версия значения
              */
             version?: number;
+        };
+        AddonMenuPage: {
+            iid: string;
+            /** @description Название аддона из манифеста */
+            name: components["schemas"]["AddonWords"];
+            /** @description id страницы */
+            page: string;
+            /** @description Название страницы из манифеста */
+            title: components["schemas"]["AddonWords"];
         };
         AddonOption: {
             label: {
@@ -13415,6 +13444,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonPageAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-addon-menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonMenuPage"][];
                 };
             };
             /** @description Error */

@@ -155,6 +155,7 @@ install-marketplace	session_only	session_only	support_read_only	support_read_onl
 lift-torrent-ban	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 link-telegram	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 list-addon-grant-requests	session_only	session_only	ok	ok	ok	ok	ok	ok
+list-addon-menu	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-sources	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addons	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-api-keys	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied

@@ -286,7 +286,7 @@ export const BRIDGE_ERRORS = {
   body_too_large: { status: 413, retry: false },
   /** As many calls are on their way as may be. */
   rate_limited: { status: 429, retry: true },
-  /** The admin agreed, but the browser did not let the text be copied, the file saved or the link opened. */
+  /** It did not work out: the browser did not let what the admin agreed to be copied, or the panel failed at the call (status is its own then). */
   failed: { status: 500, retry: true },
   /** The message is not in caps. */
   unsupported: { status: 501, retry: false },

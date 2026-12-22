@@ -306,7 +306,7 @@ bridge:
         application/json: json
         image/png: png
       rules:
-        - "имя файла — буквы, цифры, пробел и ._-(), начинается с буквы или цифры, кончается расширением из types"
+        - "имя файла начинается с буквы или цифры и кончается расширением своего типа; кроме букв и цифр в нём бывают пробел, точка, дефис, подчёркивание и скобки"
         - "текстовые типы — в text, image/png — в bytes"
         - "сохраняет панель после нажатия в родном диалоге с именем и размером файла"
     open_external:
@@ -321,8 +321,8 @@ bridge:
       # Where a link may lead for every add-on, beside the hosts of its own manifest.
       hosts: [t.me]
       rules:
-        - "хосты — из contributes.bot.links подписанного манифеста и из hosts, точным именем; порт любой"
-        - "{{mikan:shop[:<offer>]}} — страница заказа панели (billing:checkout); с ф.2"
+        - "хост — из contributes.bot.links подписанного манифеста, точным именем; порт любой"
+        - "{{mikan:shop[:<offer>]}} — страница заказа панели (billing:checkout); появится вместе с Mini App и маршрутами"
         - "открывает панель в новой вкладке после нажатия в родном диалоге с адресом"
     intent:
       direction: to_panel

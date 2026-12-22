@@ -247,7 +247,8 @@
     "fold": "Fold the menu",
     "unfold": "Unfold the menu",
     "logout": "Sign out",
-    "more": "More"
+    "more": "More",
+    "addonPages": "Pages of addons"
   },
   "palette": {
     "open": "Search",

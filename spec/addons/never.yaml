@@ -169,6 +169,7 @@
 # элементом ui.rpc
 - match:
     ops:
+      - list-addon-menu
       - get-addon-pages
       - call-addon-page-rpc
       - report-addon-page-left

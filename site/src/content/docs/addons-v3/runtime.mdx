@@ -402,12 +402,46 @@ Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src '
 - `fetch` и WebSocket закрыты: и наружу, и к панели. Данные страница получает от аддона через мост.
 - У кадра нет `allow-same-origin`, поэтому `localStorage` и cookie на странице недоступны. Состояние храните в аддоне.
 
-**Мост.** Мост работает на `MessageChannel`. После первой загрузки кадра панель передаёт ему порт один раз. Если кадр сам перейдёт на другой адрес, панель закроет его и покажет «аддон ушёл со своей страницы».
+**Мост.** Мост работает на `MessageChannel`. После первой загрузки кадра панель передаёт странице порт, один раз. Все сообщения с полями, пределами и отказами — в [справочнике моста](/mikan/addons-v3/reference/bridge/). Обёртку даст SDK, без него страница начинает так:
 
-- Первое сообщение от панели — `init`: версия моста `bridge: 3`, `page`, `context`, `lang`, `theme`, `role` и `caps`.
-- Страница шлёт `rpc`, `resize`, `toast`, `confirm`, `navigate`, `copy`, `download` и `open_external`. Последние четыре работают только по жесту пользователя. Диалоги рисует панель с именем аддона.
-- `navigate` ведёт только на страницы самого аддона и на просмотровые экраны панели. `download` отдаёт `text/plain`, `text/csv`, `application/json` и `image/png`.
-- Точный вид сообщений и обёртку для страницы даст SDK. До беты они могут уточняться.
+```js
+const waiting = new Map();
+let port;
+let last = 0;
+
+addEventListener('message', (event) => {
+  if (port || event.source !== parent || event.data?.type !== 'init') return;
+  port = event.ports[0];
+  port.onmessage = ({ data }) => {
+    waiting.get(data.id)?.(data);
+    waiting.delete(data.id);
+  };
+  start(event.data); // page, lang, theme, role, caps
+});
+
+// Ответ панели: {ok: true, …} или {ok: false, error}.
+function ask(type, fields) {
+  return new Promise((resolve) => {
+    last += 1;
+    waiting.set(last, resolve);
+    port.postMessage({ type, id: last, ...fields });
+  });
+}
+
+async function start({ lang, theme }) {
+  document.documentElement.style.colorScheme = theme.scheme;
+  const rules = await ask('rpc', { method: 'rules.list', params: { page: 1 } });
+  // …
+  port.postMessage({ type: 'resize', height: document.documentElement.scrollHeight });
+}
+```
+
+- Обработчик `message` ставьте в скрипте, который подключён в `index.html`, а не после `import()`: `init` приходит один раз.
+- Порт есть только у первого документа кадра. Если кадр перейдёт на другой адрес или перезагрузится, в том числе по обычной ссылке `<a href>`, панель закроет его, покажет «аддон ушёл со своей страницы» и запишет это в журнал. Виды внутри страницы переключайте через `#`, соседнюю страницу аддона и экран панели открывает `navigate`, внешнюю ссылку — `open_external`.
+- `navigate`, `copy`, `download` и `open_external` шлите прямо из обработчика клика: без недавнего нажатия придёт отказ `no_gesture`. Копирование, файл и ссылку админ подтверждает в диалоге панели, `accepted: false` в ответе — он отказался.
+- Диалоги и тосты рисует панель, рядом с текстом страницы всегда стоит название аддона.
+- Цвета темы приходят в `theme` и ещё раз в `update`, когда админ меняет тему или язык. Фон кадра прозрачный, если `color-scheme` страницы совпадает с `theme.scheme`.
+- Если страница 10 секунд ничего не прислала, панель показывает над ней подсказку: кадр, который браузер не смог открыть, выглядит так же. Достаточно любого сообщения, например `resize`.
 
 **Вызов аддона.** Сообщение `rpc` приходит аддону элементом `ui.rpc` в полосе `interactive`, как в примере выше. В теле — `{method, params}` кадра: `method` — от 1 до 64 знаков `[A-Za-z0-9_.-]`, `params` — любой JSON, без него приходит `{}`. Контекст `{page, caller: {admin_ref, role, lang}}` кладёт панель, кадр его подделать не может. `slot` и `object` в нём появятся вместе со слотами. Аддон отвечает `POST /api/v1/addon/inbox/{lease}` до дедлайна элемента.
 

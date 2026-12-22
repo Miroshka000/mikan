@@ -86,6 +86,7 @@ type AddonPageInput struct {
 }
 
 func (h *handlers) registerAddonPagesV3() {
+	h.registerAddonMenu()
 	pages := sessionOps(tagAddonsV3)("get-addon-pages", http.MethodGet, addonPagesPath, "Страницы аддона в админке и адрес их кадра", 0)
 	pages.Description = "Нет такой установки, у неё нет страниц или она на протоколе v1 или v2 — 404 `addon_no_pages`. " +
 		"Оператор поддержки видит страницы, только если права аддона не шире его уровня: на уровне view — без областей, которые что-то меняют; " +

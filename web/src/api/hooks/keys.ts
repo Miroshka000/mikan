@@ -46,6 +46,7 @@ export const qk = {
   addonStorage: ["addon-storage"] as const,
   addonPage: (id: string) => ["addon-page", id] as const,
   addonPages: (iid: string) => ["addon-pages", iid] as const,
+  addonMenu: ["addon-menu"] as const,
   telegramBackup: ["telegram-backup"] as const,
   warp: (node: number) => ["warp", node] as const,
   cascade: (node: number) => ["cascade", node] as const,

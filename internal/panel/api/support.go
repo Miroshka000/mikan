@@ -75,7 +75,7 @@ var (
 		"get-addon-storage", "set-addon-storage", "get-addon-page", "call-addon-page",
 		"get-bot-addon", "get-payment-settings",
 		"list-addon-grant-requests",
-		"get-addon-pages", "call-addon-page-rpc", "report-addon-page-left",
+		"list-addon-menu", "get-addon-pages", "call-addon-page-rpc", "report-addon-page-left",
 	}
 )
 

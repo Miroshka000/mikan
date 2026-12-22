@@ -7,6 +7,17 @@ import { api, ApiError, unwrap, type Schemas } from "../client";
 import { qk } from "./keys";
 
 export type AddonPages = Schemas["AddonPagesView"];
+export type AddonMenuPage = Schemas["AddonMenuPage"];
+
+/** The pages of all addons that stand in the menu. It is on every screen, so it is read once a minute at most. */
+export function useAddonMenu(enabled: boolean) {
+  return useQuery({
+    queryKey: qk.addonMenu,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/addon-menu", { signal })),
+    enabled,
+    staleTime: 60_000,
+  });
+}
 
 /** The pages of an addon; a 404 for one without them, and for any of protocol v1 or v2. */
 export function useAddonPages(iid: string, enabled: boolean) {
