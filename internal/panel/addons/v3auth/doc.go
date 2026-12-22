@@ -60,7 +60,8 @@
 //	    migrate_from, migrate_failures, migrate_code, last_session_at, session_epoch, sdk,
 //	    features text[], lanes text[], reported_status ('' | 'ok' | 'degraded'),
 //	    reported_code, reported_message jsonb, reported_at, check_status, check_problems
-//	    jsonb, check_at, refused_code, refused_at): v3store.Runtimes writes it  §12.2–§12.5
+//	    jsonb, check_at, refused_code, refused_at: v3store.Runtimes writes it;
+//	    host_stop_seen: the host's mark of a stop the states already tell of)  §4.9, §12.2–§12.5
 //	addon_ui_bundles(iid → addon_installs ON DELETE CASCADE, bundle (sha256:<hex> of the body
 //	    uploaded), files int, bytes bigint, created_at, PK (iid, bundle))               §8.6
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
@@ -126,16 +127,24 @@
 // it. What an addon asks for beyond its grant (§4.8) it keeps too: RequestScope, RefuseRequest and
 // GrantRequest, a raise by what the manifest asks (OffersOf). Each runs in the caller's
 // transaction with its line of the journal (audit.Write) and the drop of the tokens it ends,
-// after the lock of the installation's row; the inbox and the host are told after the commit
-// (Hooks, through Grants.AfterCommit), never inside it, and HostTable stays the host's to change.
+// after the lock of the installation's row; what is outside the database, the policy of egress,
+// the inbox, the requests in flight and the host, is told after the commit (Hooks, through
+// Grants.AfterSuspend, AfterDevModeEnd and AfterStop), never inside it, and HostTable stays the
+// host's to change. A suspension of the build in force stops the installation, and one of the
+// approved update alone only has the host give the update up.
 //
 // The handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
 // the installation anew under the lock, makes an update's slot next current when the host
-// runs its build and an installing one running. An update of the very image that runs is
-// approved in the epoch HostTable holds, and refused (ErrHostUnknown) while a restart of the
-// panel has emptied it. The bot token needs no handshake and goes by the slot the handshake of
-// its epoch would take (Install.HandshakeGrant). v3store.PickIID gives a new installation its
-// iid (§2.2) among those no installation and no addon of v1 or v2 holds.
+// runs its build and an installing one running, and once it committed the host hears of it
+// (HandshakeObserver). An update of the very image that runs is approved in the epoch HostTable
+// holds, and refused (ErrHostUnknown) while a restart of the panel has emptied it. The bot token
+// needs no handshake and goes by the slot the handshake of its epoch would take
+// (Install.HandshakeGrant). v3store.PickIID gives a new installation its iid (§2.2) among those no
+// installation and no addon of v1 or v2 holds.
+//
+// What the host is to run follows from the states and the grants alone, of every installation at
+// once (v3store.Installs.Wanted): v3host.Host writes it down for the host, at the callers' word
+// (Host) and by itself.
 //
 // Which build runs the host says by its image and its manifest (Install.RunsNext): an update of
 // the manifest alone keeps the image, and one that did not start gives way to the build before.

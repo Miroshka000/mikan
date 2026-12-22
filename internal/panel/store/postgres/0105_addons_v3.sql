@@ -320,7 +320,11 @@ CREATE TABLE addon_runtime (
   check_problems   JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(check_problems) = 'array'),
   check_at         BIGINT  NOT NULL DEFAULT 0,
   refused_code     TEXT    NOT NULL DEFAULT '',
-  refused_at       BIGINT  NOT NULL DEFAULT 0
+  refused_at       BIGINT  NOT NULL DEFAULT 0,
+  -- The id of the host's mark of a stop (§4.9) that the state and the grant already tell of. The
+  -- host makes marks by itself too, as mikan addon stop on the server does: a start takes such a
+  -- mark off only once the panel has taken it in, never one the admin was not told of.
+  host_stop_seen   TEXT    NOT NULL DEFAULT ''
 );
 
 -- The bundles of the addons' pages (§8.6): what an installation uploaded, by the sha256 of

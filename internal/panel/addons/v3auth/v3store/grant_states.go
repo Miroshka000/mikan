@@ -22,8 +22,7 @@ const stopReasonAdmin = "admin"
 // is as hard to lift or harder, and the installation the state of it; one the admin stopped stays
 // stopped, its grant suspended, so that only Start runs it again (§11.4, В14). A repeat that finds
 // all as it would leave it changes nothing and writes no line (Suspension.Changed false). by is
-// the admin, 0 the panel. The caller runs AfterCommit once q commits, when the suspension changed
-// something.
+// the admin, 0 the panel. The caller runs AfterSuspend once q commits.
 func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason v3auth.SuspendReason, by int64) (v3auth.Suspension, error) {
 	switch {
 	case !reason.Known():
@@ -49,8 +48,8 @@ func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason 
 // it names runs any more (Suspension.Changed false, no line). The installation goes to the state
 // of the reason and loses its tokens when the build in force (current) is the verdict's
 // (Suspension.InForce). A verdict on the approved update's build alone leaves both to the build in
-// force, which is not to stop: the host was asked to run the update at the approval, and is to
-// give it up.
+// force, which is not to stop: the host was asked to run the update at the approval, and gives it
+// up once the caller runs AfterSuspend.
 func (s *Grants) SuspendBuilds(ctx context.Context, q *db.Queries, iid string, v v3auth.Verdict) (v3auth.Suspension, error) {
 	if err := v.Check(); err != nil {
 		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q for %q: %w", iid, v.Reason, err)
@@ -219,7 +218,7 @@ func afterResume(g *v3auth.GrantRecord) *v3auth.GrantRecord {
 
 // Stop stops an installation that runs or installs (§11.4, В14) and gives the number of tokens
 // it dropped: its grant stays active, its tokens and interactions go, and nothing of it is
-// let in until Start, which needs no new consent. The caller runs AfterCommit once q commits.
+// let in until Start, which needs no new consent. The caller runs AfterStop once q commits.
 func (s *Grants) Stop(ctx context.Context, q *db.Queries, iid string, by int64) (int64, error) {
 	inst, _, err := lockLive(ctx, q, iid)
 	if err != nil {
@@ -277,7 +276,7 @@ func (s *Grants) Start(ctx context.Context, q *db.Queries, iid string, by int64)
 // go both slots of the grant, the secrets, the tokens and interactions, the kept answers, the
 // budgets spent, the contacts, the objects opened, the settings, the event cursor with the events
 // delivered and the runtime; the KV, the key of the handles and their refs stay 30 days with the
-// row, which the same pair takes back meanwhile (PickIID). The caller runs AfterCommit once q
+// row, which the same pair takes back meanwhile (PickIID). The caller runs AfterStop once q
 // commits.
 func (s *Grants) Remove(ctx context.Context, q *db.Queries, iid string, by int64) (int64, error) {
 	inst, _, err := lockLive(ctx, q, iid)

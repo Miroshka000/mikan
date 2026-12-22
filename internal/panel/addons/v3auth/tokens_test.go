@@ -14,6 +14,7 @@ import (
 
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3authtest"
+	"mikan/internal/panel/store/db"
 )
 
 const (
@@ -100,6 +101,56 @@ func TestExchangeIssuesATokenOfTheInstallation(t *testing.T) {
 	}
 	if again := f.session(t); again.Token == s.Token {
 		t.Error("two sessions got the same token")
+	}
+}
+
+// handshakes are what the observer of a test was told: the installation of each handshake.
+type handshakes struct{ told []v3auth.Install }
+
+func (h *handshakes) Handshaken(inst v3auth.Install) { h.told = append(h.told, inst) }
+
+// refusingTokens is a store whose transaction does not commit: the handshake in it was made for
+// nothing.
+type refusingTokens struct{ *v3authtest.Tokens }
+
+func (r refusingTokens) IssueAccess(_ context.Context, _ v3auth.AccessRecord, _ int, within func(*db.Queries) error) error {
+	return errors.Join(within(nil), errors.New("the database went away at the commit"))
+}
+
+// The observer, which tells the host that the build it started is up (§11.5), hears of a handshake
+// once it has committed, with the installation as the session's principal sees it; a refusal, before
+// the transaction or in it, and a commit that failed are no handshakes.
+func TestObserverHearsOfCommittedHandshakes(t *testing.T) {
+	f := newFixture(t)
+	f.installs.Update(testIID, func(inst *v3auth.Install) {
+		inst.RunningManifestSHA256 = "bbbb"
+		inst.Next = &v3auth.GrantRecord{Slot: v3auth.SlotNext, Rev: 5, State: v3auth.GrantActive, Digest: testDigest, ManifestSHA256: "bbbb"}
+	})
+	observer := &handshakes{}
+	f.svc.ObserveHandshakes(observer)
+	f.session(t)
+	if len(observer.told) != 1 {
+		t.Fatalf("told of %d handshakes, want 1", len(observer.told))
+	}
+	if inst := observer.told[0]; inst.IID != testIID || inst.Epoch != testEpoch || inst.Grant == nil || inst.Grant.Rev != 6 || inst.Next != nil {
+		t.Errorf("told of %+v", inst)
+	}
+
+	if _, err := f.svc.Exchange(context.Background(), bootstrap, strangerAddr); err == nil {
+		t.Fatal("a stranger got a session")
+	}
+	f.grant(func(g *v3auth.GrantRecord) { g.State, g.Reason = v3auth.GrantSuspended, v3auth.SuspendRevoked })
+	if _, err := f.svc.Exchange(context.Background(), bootstrap, addonAddr); err == nil {
+		t.Fatal("a suspended installation got a session")
+	}
+	f.grant(func(g *v3auth.GrantRecord) { g.State, g.Reason = v3auth.GrantActive, "" })
+	failing := v3auth.NewTokens(f.installs, f.installs, refusingTokens{f.tokens}, f.interactions, f.limiter, func() time.Time { return f.now })
+	failing.ObserveHandshakes(observer)
+	if _, err := failing.Exchange(context.Background(), bootstrap, addonAddr); err == nil {
+		t.Fatal("a session of a transaction that did not commit")
+	}
+	if len(observer.told) != 1 {
+		t.Errorf("told of %d handshakes, want the committed one alone", len(observer.told))
 	}
 }
 

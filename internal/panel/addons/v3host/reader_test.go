@@ -31,7 +31,34 @@ type hostFiles struct {
 	dir    string
 	table  *v3store.HostTable
 	reader *v3host.Reader
-	log    *bytes.Buffer
+	log    *logText
+}
+
+// logText is what the panel says in its log, which its goroutines write at once with a test that reads
+// it.
+type logText struct {
+	mu   sync.Mutex
+	said bytes.Buffer
+}
+
+func (l *logText) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.said.Write(p)
+}
+
+func (l *logText) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.said.String()
+}
+
+func (l *logText) Len() int { return len(l.String()) }
+
+func (l *logText) Reset() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.said.Reset()
 }
 
 // newHostFiles is a server on whose bridge, that of the examples, nothing was written yet.
@@ -39,7 +66,7 @@ func newHostFiles(t *testing.T) *hostFiles {
 	t.Helper()
 	v3net.Set(netip.MustParsePrefix("172.30.0.0/24"))
 	t.Cleanup(func() { v3net.Set(netip.Prefix{}) })
-	h := &hostFiles{t: t, dir: t.TempDir(), table: v3store.NewHostTable(), log: &bytes.Buffer{}}
+	h := &hostFiles{t: t, dir: t.TempDir(), table: v3store.NewHostTable(), log: &logText{}}
 	h.reader = v3host.NewReader(h.dir, h.table, slog.New(slog.NewTextHandler(h.log, nil)))
 	return h
 }
@@ -147,6 +174,9 @@ func TestReaderReadsTheHostsFiles(t *testing.T) {
 	}
 	if b, ok := h.reader.Bridge(); !ok || b.Gateway != "172.30.0.1" || b.ListenPort != 41990 {
 		t.Errorf("bridge %+v %t", b, ok)
+	}
+	if gen := h.reader.WantGen(); gen != int64(state["want_gen"].(float64)) {
+		t.Errorf("the want.json applied is of %d", gen)
 	}
 	if marks := h.reader.Stops(); len(marks) != 3 || marks["crm"].By != v3host.StoppedByHealth || marks["mailer"].Req != marks["mailer"].ID {
 		t.Errorf("marks %+v", marks)

@@ -8,6 +8,9 @@
 //	                    the checks and writes doctor/report.json, the report of
 //	                    `mikan doctor --json` with the same "id"
 //	restart/request     the same: `mikan restart --requested` restarts the containers
+//	update/request      {"at": "<RFC 3339>", "do": "addons"}: what the panel asks of the addons
+//	                    waits for the host (addons.go); without "do" it is an update
+//	                    (internal/panel/updates)
 //	apilock/request     a node's: the firewall rule for its API port (apilock.go)
 //
 // The host's side is not trusted with more than it is: what it writes is a small regular
