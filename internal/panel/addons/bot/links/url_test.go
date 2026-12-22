@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"mikan/internal/panel/settings"
+	"mikan/internal/tgtext"
 )
 
 func TestParse(t *testing.T) {
@@ -115,8 +116,9 @@ func FuzzURL(f *testing.F) {
 		if host := u.Hostname(); host != webHost(clean) || !slices.Contains(known, host) {
 			t.Fatalf("%q gave %q: %q to net/url, %q to a browser", raw, clean, host, webHost(clean))
 		}
-		if strings.Contains(raw, "://") && webHost(raw) != u.Hostname() {
-			t.Fatalf("%q gave %q, and a browser goes to %q", raw, clean, webHost(raw))
+		asked := tgtext.Clean(raw) // as Telegram has it, whatever is asked
+		if scheme, _, found := strings.Cut(strings.ToLower(asked), "://"); found && (scheme == "http" || scheme == "https") && webHost(asked) != u.Hostname() {
+			t.Fatalf("%q gave %q, and a browser goes to %q", raw, clean, webHost(asked))
 		}
 	})
 }

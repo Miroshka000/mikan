@@ -108,8 +108,8 @@ func (w *world) exec(query string, args ...any) {
 // invoice is one of by for tgID, made age ago.
 func (w *world) invoice(by string, tgID int64, address string, age time.Duration) {
 	w.t.Helper()
-	w.exec(`WITH p AS (INSERT INTO payments (payload, provider, kind, tg_id, amount, currency, status, pay_url, created_at)
-			VALUES ($1::TEXT, 'stars', 'new', $2, 1, 'XTR', 'pending', $1::TEXT, $3) RETURNING id)
+	w.exec(`WITH p AS (INSERT INTO payments (payload, provider, kind, tariff_name, tg_id, amount, currency, status, pay_url, created_at)
+			VALUES ($1::TEXT, 'stars', 'package', '10 GB', $2, 1, 'XTR', 'pending', $1::TEXT, $3) RETURNING id)
 		INSERT INTO addon_object_access (iid, kind, object_id, source) SELECT $4, 'payment', id::TEXT, 'own' FROM p`,
 		address, tgID, start.Add(-age).Unix(), by)
 }
@@ -164,7 +164,7 @@ func TestSources(t *testing.T) {
 				{Action: "url", URL: "https://off.dev/"}},
 			Texts: bottext.Texts{Main: "Read https://docs.dev/start, or [here](https://docs.dev/faq). https://old.acme.dev/x"},
 		}
-		w.exec(`INSERT INTO tariffs (name, description, created_at) VALUES ('Pro', 'Terms: https://terms.dev/pro. Site: PRO.dev', 1)`)
+		w.exec(`INSERT INTO tariffs (name, duration_days, description, created_at) VALUES ('Pro', 30, 'Terms: https://terms.dev/pro. Site: PRO.dev', 1)`)
 		w.exec(`INSERT INTO topups (tg_id, amount, currency, status, reason, created_at) VALUES ($1, 1, 'RUB', 'rejected', 'See https://why.dev/1', 1),
 			($1 + 1, 1, 'RUB', 'rejected', 'See https://why.dev/2', 1)`, buyer)
 		w.save(settings.KeyBrand, "Brand.dev")
@@ -180,7 +180,7 @@ func TestSources(t *testing.T) {
 
 	t.Run("the hosts of the settings", func(t *testing.T) {
 		w.t = t
-		form := `, "settings": {"type": "object", "properties": {"shop": {"type": "string", "format": "uri", "title": {"en": "Shop"}, "x-mikan-links": %t}}, "required": []}`
+		form := `, "settings": {"type": "object", "properties": {"shop": {"type": "string", "format": "url", "title": {"en": "Shop"}, "x-mikan-links": %t}}, "required": []}`
 		w.want(holder, mine, UseLink, false, "https://mine.dev/x")
 		w.exec(`UPDATE addon_grants_v3 SET manifest_sha256 = $1 WHERE iid = $2`, w.manifest("1.1.0", fmt.Sprintf(form, true)), iid)
 		w.want(holder, mine, UseLink, false, "https://mine.dev/x", "https://shop.acme.dev/x") // not saved yet, and gone from the build
