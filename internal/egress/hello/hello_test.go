@@ -364,11 +364,16 @@ func TestOpenLeavesNoDeadline(t *testing.T) {
 // connection stays to be read.
 func TestOpenWithoutTheRest(t *testing.T) {
 	hello := clientHelloOf(t, &tls.Config{ServerName: host})
-	for _, n := range []int{0, 1, 4, 5, 6, 40, len(hello) - 1} {
+	for _, n := range []int{1, 4, 5, 6, 40, len(hello) - 1} {
 		_, err := openAll(t, hello[:n])
 		if wantRefusal(t, err, egress.CodeHelloInvalid); !errors.Is(err, io.ErrUnexpectedEOF) {
 			t.Errorf("%d bytes: %v, want io.ErrUnexpectedEOF in it", n, err)
 		}
+	}
+	if _, err := openAll(t, nil); !errors.Is(err, io.EOF) {
+		t.Errorf("not a word: %v, want io.EOF in it", err)
+	} else {
+		wantRefusal(t, err, egress.CodeHelloInvalid)
 	}
 	broken := errors.New("connection reset by peer")
 	_, _, err := Open(source{io.MultiReader(bytes.NewReader(hello[:50]), iotest.ErrReader(broken))}, silent{t}, host)

@@ -2,7 +2,6 @@ package hello
 
 import (
 	"errors"
-	"io"
 	"os"
 
 	"mikan/internal/egress"
@@ -12,7 +11,8 @@ import (
 // refused, which are the addon's to choose.
 type Refusal struct {
 	Code egress.Code
-	// Err is how the connection ended, when it did before the ClientHello was whole.
+	// Err is how the connection ended, when it did before the ClientHello was whole. It is io.EOF
+	// for a client that hung up without a word.
 	Err error
 }
 
@@ -36,8 +36,6 @@ func cutOff(err error) error {
 		return err
 	case errors.Is(err, os.ErrDeadlineExceeded):
 		return &Refusal{Code: egress.CodeHelloTimeout, Err: err}
-	case errors.Is(err, io.EOF):
-		err = io.ErrUnexpectedEOF
 	}
 	return &Refusal{Code: egress.CodeHelloInvalid, Err: err}
 }
