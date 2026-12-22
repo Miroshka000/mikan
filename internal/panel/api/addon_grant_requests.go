@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -278,17 +277,11 @@ func (h *handlers) giveRequestedScope(ctx context.Context, in *addonGrantAnswerI
 	if err != nil {
 		return 0, err
 	}
-	admin, err := h.d.Store.Q.GetAdmin(ctx, sessionOf(ctx).AdminID)
-	if err != nil {
+	if err := h.confirmDanger(ctx, offer.Danger, in.Body.Password, in.Body.TOTP); err != nil {
 		return 0, err
 	}
-	if offer.Danger >= spec.DangerCrit {
-		if err := h.reauth(ctx, admin, in.Body.Password, strings.TrimSpace(in.Body.TOTP)); err != nil {
-			return 0, err
-		}
-	}
 	change := offer.Change
-	change.By = admin.ID
+	change.By = sessionOf(ctx).AdminID
 	var rev int64
 	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		var err error
