@@ -37,7 +37,7 @@ type addonDevModeOutput struct {
 
 // addonDevModeOff is what turning the mode off did.
 type addonDevModeOff struct {
-	Suspended  []string `json:"suspended" doc:"Установки, права которых одобрены в режиме: они приостановлены, вернёт их только новое одобрение в режиме"`
+	Suspended  []string `json:"suspended" doc:"Установки, у которых приостановлены права, одобренные в режиме: вернёт их только новое одобрение в режиме"`
 	NotStopped []string `json:"not_stopped" doc:"Те из них, которые сервер не подтвердил остановленными: права у них уже отобраны, но процесс может ещё работать"`
 }
 

@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"mikan/internal/hostname"
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/app"
 	"mikan/internal/panel/audit"
@@ -196,7 +198,9 @@ func resetPath(ctx context.Context, st *store.Store, set *settings.Settings, std
 }
 
 // disable2FA turns off the 2FA of the admin --username names, which may be left out when
-// there is one admin.
+// there is one admin. His developer mode of addons takes 2FA, so it ends in the same transaction
+// and suspends the grants approved in it (addons v3, spec §2.8): the running panel refuses the
+// addons from their next request on, as it reads their grants on each.
 func disable2FA(ctx context.Context, st *store.Store, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("disable-2fa", flag.ContinueOnError)
 	username := fs.String("username", "", "admin login (may be left out when there is one admin)")
@@ -207,11 +211,27 @@ func disable2FA(ctx context.Context, st *store.Store, args []string, stdout, std
 	if err != nil {
 		return err
 	}
-	if err := st.Q.SetAdminTOTP(ctx, db.SetAdminTOTPParams{ID: a.ID}); err != nil {
+	grants := v3store.NewGrants(v3auth.Hooks{}, v3store.NewHostTable(), time.Now)
+	var ended []v3store.EndedDevGrant
+	if err := st.Tx(ctx, func(q *db.Queries) error {
+		if err := q.SetAdminTOTP(ctx, db.SetAdminTOTPParams{ID: a.ID}); err != nil {
+			return err
+		}
+		var err error
+		ended, err = grants.TurnOffDevMode(ctx, q, v3auth.DevModeChange{Admin: a.ID, Login: a.Username, TOTPOff: true})
+		return err
+	}); err != nil {
 		return err
 	}
 	journal(ctx, st, audit.Entry{Action: "cli.disable_2fa", TargetType: "admin", TargetID: a.Username}, stderr)
 	fmt.Fprintf(stdout, "2FA is off for %s.\n", a.Username)
+	if len(ended) > 0 {
+		iids := make([]string, len(ended))
+		for i, e := range ended {
+			iids[i] = e.IID
+		}
+		fmt.Fprintf(stdout, "The developer mode of addons ended with it, and the rights approved in it are suspended: %s.\n", strings.Join(iids, ", "))
+	}
 	return nil
 }
 

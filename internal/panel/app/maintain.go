@@ -7,6 +7,7 @@ import (
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subsrc"
 )
 
@@ -29,7 +30,8 @@ const (
 // and the apps' problem reports by their retention settings, the audit journal, what the
 // tables of addons v3 keep past its term and the files of page bundles nothing refers to,
 // devices nobody has used for 90 days: their keys burn), folds each client's rows of
-// connection changes into one (sub_conn_users) and moves the subscriptions' lifecycle on.
+// connection changes into one (sub_conn_users), moves the subscriptions' lifecycle on and ends
+// the developer modes of addons past their term.
 func (p *Panel) maintain(ctx context.Context) {
 	now := p.now()
 	if err := p.st.Q.PrunePaymentAccessTraffic(ctx, now.Add(-paymentTrafficKeep).Unix()); err != nil {
@@ -70,6 +72,7 @@ func (p *Panel) maintain(ctx context.Context) {
 		p.log.Error("compact the clients' counts of connection changes", "err", err)
 	}
 	p.lifecycle(ctx)
+	p.expireDevModes(ctx)
 	// Last, as a backlog of the sweep after a long stop must not hold the lifecycle back.
 	if err := v3store.Sweep(ctx, p.st.Q, now); err != nil {
 		p.log.Error("sweep the addons v3 tables", "err", err)
@@ -78,6 +81,30 @@ func (p *Panel) maintain(ctx context.Context) {
 		if err := p.addonUI.SweepFiles(ctx); err != nil {
 			p.log.Error("sweep the files of the addons' page bundles", "err", err)
 		}
+	}
+}
+
+// expireDevModes ends the owner's developer modes of addons v3 past their 7 days (spec §2.8): the
+// grants approved in one refuse by their own end since then, and here they are suspended, so the
+// admin sees it and the host stops the addon. It runs with the listener of addons off as well: a
+// mode left on in the database is over all the same.
+func (p *Panel) expireDevModes(ctx context.Context) {
+	var ended []v3store.EndedDevGrant
+	err := p.st.Tx(ctx, func(q *db.Queries) error {
+		var err error
+		ended, err = p.AddonGrants.ExpireDevModes(ctx, q)
+		return err
+	})
+	if err != nil {
+		p.log.Error("end the developer modes of addons past their term", "err", err)
+		return
+	}
+	if len(ended) == 0 {
+		return
+	}
+	p.log.Info("the developer mode of addons is over: the grants approved in it are suspended", "installations", len(ended))
+	if failed, err := p.AddonGrants.AfterDevModeEnd(ctx, ended); err != nil {
+		p.log.Warn("addons not stopped at the end of the developer mode", "addons", failed, "err", err)
 	}
 }
 
