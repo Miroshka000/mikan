@@ -41,11 +41,12 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- has no publisher's key (publisher_fp ''). state is §11.4's, for the admin and the host: what
 -- an installation may do is its grant's alone; degraded the panel works out from the health
 -- and never stores. source_id is the source an admin added, which a removed installation lets
--- go of: installing the pair again names its source anew. handle_key is the key of its account
--- handles acc_… (§4.7), 32 random bytes made with the first handle. A removed installation
--- keeps its row, the key and its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to
--- take back; then the sweep deletes them. publisher_fp has the manifests' one form of a
--- fingerprint, of protocol 1 and 2 as well: step 10 writes a key of v2 in it, never its hex.
+-- go of: installing the pair again names its source anew. handle_key is the key of its handles,
+-- acc_… of accounts (§4.7) and adm_… of who opens its pages (§8.6), 32 random bytes made with
+-- the first handle. A removed installation keeps its row, the key and its KV 30 days (§9.4), for
+-- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. publisher_fp has
+-- the manifests' one form of a fingerprint, of protocol 1 and 2 as well: step 10 writes a key of
+-- v2 in it, never its hex.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
