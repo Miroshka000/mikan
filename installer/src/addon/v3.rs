@@ -9,6 +9,7 @@
 //! What the parts share:
 //!
 //!   enabled         the switch
+//!   enable          the switch turned on and off, with all that is made for addons v3
 //!   Net, Subnet     the bridge: its subnet, the gateway, the two ports on it, from the settings
 //!   bridge          the same in Docker: made once, and held to what mikan makes at every use
 //!   state           the installations this host keeps, with the other keys of v3 in state.json
@@ -30,6 +31,7 @@
 //!   stop            the emergency stop, which waits for nothing: the panel's, the admin's and the
 //!                   host's own
 //!   health          what the host's own check of every minute found, for the panel and mikan doctor
+//!   features        what this host was seen to do, for the panel (host_features)
 //!   support         what a server has to have for addons v3
 //!   trust           the signed documents
 //!
@@ -47,9 +49,11 @@ pub mod bridge;
 mod build;
 pub mod compose;
 pub mod creds;
+pub mod enable;
 pub mod engine;
 mod failure;
 mod faults;
+pub mod features;
 #[cfg(test)]
 pub mod fixture;
 mod handshake;
