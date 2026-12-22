@@ -1,0 +1,107 @@
+{
+  "name": "mikan-addons-v3",
+  "services": {
+    "crm": {
+      "container_name": "mikan-addon-crm",
+      "image": "ghcr.io/acme/crm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pull_policy": "never",
+      "restart": "unless-stopped",
+      "user": "70002:70002",
+      "cap_drop": ["ALL"],
+      "security_opt": ["no-new-privileges:true"],
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:size=16m,mode=1777",
+        "/data:size=16m,mode=0700,uid=70002,gid=70002",
+        "/var/lib/crm:size=16m,mode=0700,uid=70002,gid=70002"
+      ],
+      "mem_limit": "128m",
+      "memswap_limit": "128m",
+      "cpus": 0.25,
+      "pids_limit": 64,
+      "ulimits": {"nofile": {"soft": 1024, "hard": 1024}, "core": 0},
+      "shm_size": "16m",
+      "oom_score_adj": 1000,
+      "sysctls": {"net.ipv4.ping_group_range": "1 0"},
+      "healthcheck": {"disable": true},
+      "logging": {"driver": "json-file", "options": {"max-file": "2", "max-size": "5m"}},
+      "labels": {"mikan.epoch": "7", "mikan.iid": "crm"},
+      "environment": {
+        "ALL_PROXY": null,
+        "FTP_PROXY": null,
+        "HTTPS_PROXY": "http://172.30.0.1:41991",
+        "HTTP_PROXY": null,
+        "MIKAN_API": "http://172.30.0.1:41990",
+        "MIKAN_IID": "crm",
+        "NODE_USE_ENV_PROXY": "1",
+        "NO_PROXY": "172.30.0.1",
+        "all_proxy": null,
+        "ftp_proxy": null,
+        "http_proxy": null,
+        "https_proxy": null,
+        "no_proxy": null
+      },
+      "dns": ["172.30.0.254"],
+      "networks": {"mikan-addons-v3": {"ipv4_address": "172.30.0.2"}},
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/run/mikan-addons/crm",
+          "target": "/run/mikan",
+          "read_only": true,
+          "bind": {"create_host_path": false}
+        }
+      ]
+    },
+    "telegram": {
+      "container_name": "mikan-addon-telegram",
+      "image": "registry.example.com:5000/acme/bot@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "pull_policy": "never",
+      "restart": "unless-stopped",
+      "user": "70003:70003",
+      "cap_drop": ["ALL"],
+      "security_opt": ["no-new-privileges:true"],
+      "read_only": true,
+      "tmpfs": ["/tmp:size=16m,mode=1777"],
+      "mem_limit": "512m",
+      "memswap_limit": "512m",
+      "cpus": 1.0,
+      "pids_limit": 64,
+      "ulimits": {"nofile": {"soft": 1024, "hard": 1024}, "core": 0},
+      "shm_size": "16m",
+      "oom_score_adj": 1000,
+      "sysctls": {"net.ipv4.ping_group_range": "1 0"},
+      "healthcheck": {"disable": true},
+      "logging": {"driver": "json-file", "options": {"max-file": "2", "max-size": "5m"}},
+      "labels": {"mikan.epoch": "1", "mikan.iid": "telegram"},
+      "environment": {
+        "ALL_PROXY": null,
+        "FTP_PROXY": null,
+        "HTTPS_PROXY": "http://172.30.0.1:41991",
+        "HTTP_PROXY": null,
+        "MIKAN_API": "http://172.30.0.1:41990",
+        "MIKAN_BOT_API": "http://172.30.0.1:41990",
+        "MIKAN_IID": "telegram",
+        "NODE_USE_ENV_PROXY": "1",
+        "NO_PROXY": "172.30.0.1",
+        "all_proxy": null,
+        "ftp_proxy": null,
+        "http_proxy": null,
+        "https_proxy": null,
+        "no_proxy": null
+      },
+      "dns": ["172.30.0.254"],
+      "networks": {"mikan-addons-v3": {"ipv4_address": "172.30.0.3"}},
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/run/mikan-addons/telegram",
+          "target": "/run/mikan",
+          "read_only": true,
+          "bind": {"create_host_path": false}
+        }
+      ]
+    }
+  },
+  "networks": {"mikan-addons-v3": {"external": true}}
+}

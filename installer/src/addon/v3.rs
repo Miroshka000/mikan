@@ -12,6 +12,9 @@
 //!   Net, Subnet     the bridge: its subnet, the gateway, the two ports on it, from the settings
 //!   state           the installations this host keeps, with the other keys of v3 in state.json
 //!   alloc           the address, the user and the epoch of an installation
+//!   image           the image of a container: its size, the room for it, its VOLUMEs
+//!   compose         the compose file of the containers
+//!   engine          Docker, as far as the containers need it
 //!   trust           the signed documents
 //!
 //! A build is started under the shared lock (crate::lock), and the state is written before the
@@ -27,8 +30,11 @@
 use crate::config::{ADDONS_V3, Config, Kind};
 
 pub mod alloc;
+pub mod compose;
+pub mod engine;
 #[cfg(test)]
 mod fixture;
+pub mod image;
 mod net;
 mod sound;
 pub mod state;
