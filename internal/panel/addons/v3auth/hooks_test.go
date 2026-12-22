@@ -6,50 +6,70 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"mikan/internal/panel/addons/v3auth"
 )
 
-// recorder is the inbox and the host of a test: what they were asked, in order.
+// recorder is what a change of a grant tells outside the database, all in one: what each was asked,
+// in order, and the context the host was asked in.
 type recorder struct {
 	mu       sync.Mutex
 	calls    []string
-	stopErr  error
+	dropErr  error
+	hostErr  error
 	deadline bool
 	live     bool
 }
 
-func (r *recorder) Revoke(iid string) {
+func (r *recorder) record(call string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.calls = append(r.calls, "inbox.Revoke "+iid)
+	r.calls = append(r.calls, call)
 }
 
+func (r *recorder) Drop(iid string) error {
+	r.record("egress.Drop " + iid)
+	return r.dropErr
+}
+
+func (r *recorder) Revoke(iid string) { r.record("inbox.Revoke " + iid) }
+
+func (r *recorder) Cancel(iid string) { r.record("fetches.Cancel " + iid) }
+
 func (r *recorder) Apply(_ context.Context, a v3auth.HostApply) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.calls = append(r.calls, "host.Apply "+a.IID)
-	return nil
+	r.record("host.Apply " + a.IID)
+	return r.hostErr
+}
+
+func (r *recorder) Retract(_ context.Context, iid string) error {
+	r.record("host.Retract " + iid)
+	return r.hostErr
 }
 
 func (r *recorder) Stop(ctx context.Context, iid string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.record("host.Stop " + iid)
 	_, r.deadline = ctx.Deadline()
 	r.live = ctx.Err() == nil
-	r.calls = append(r.calls, "host.Stop "+iid)
-	return r.stopErr
+	return r.hostErr
 }
 
-// After a transaction that took the tokens away the inbox lets go first, then the host stops
-// the container within a bounded wait.
-func TestHooksRevokedTellTheInboxThenTheHost(t *testing.T) {
+// hooks are the hooks with r in every place.
+func (r *recorder) hooks() v3auth.Hooks {
+	return v3auth.Hooks{Egress: r, Inbox: r, Fetches: r, Host: r}
+}
+
+// revokedCalls are what a revocation tells, in its order.
+var revokedCalls = []string{"egress.Drop subs", "inbox.Revoke subs", "fetches.Cancel subs", "host.Stop subs"}
+
+// After a transaction that took the tokens away the ways out close first: the egress proxy, what the
+// inbox holds and the requests in flight. The host, which may take seconds, stops the container last,
+// within a bounded wait.
+func TestHooksRevokedCloseTheWaysOutBeforeTheHost(t *testing.T) {
 	r := &recorder{}
-	if err := (v3auth.Hooks{Inbox: r, Host: r}).Revoked(context.Background(), "subs"); err != nil {
+	if err := r.hooks().Revoked(context.Background(), "subs"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(r.calls, []string{"inbox.Revoke subs", "host.Stop subs"}) || !r.deadline {
+	if !slices.Equal(r.calls, revokedCalls) || !r.deadline {
 		t.Fatalf("calls %q, deadline %t", r.calls, r.deadline)
 	}
 }
@@ -60,30 +80,45 @@ func TestHooksRevokedOutliveTheRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	r := &recorder{}
-	if err := (v3auth.Hooks{Inbox: r, Host: r}).Revoked(ctx, "subs"); err != nil {
+	if err := r.hooks().Revoked(ctx, "subs"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(r.calls, []string{"inbox.Revoke subs", "host.Stop subs"}) || !r.live || !r.deadline {
+	if !slices.Equal(r.calls, revokedCalls) || !r.live || !r.deadline {
 		t.Fatalf("calls %q, a live context %t with a deadline %t", r.calls, r.live, r.deadline)
 	}
 }
 
-// The host's refusal comes back to the caller, who tells the admin: the change of the grant
-// stands, and the inbox let go all the same.
-func TestHooksRevokedReturnTheHostsRefusal(t *testing.T) {
-	refused := errors.New("queue full")
-	r := &recorder{stopErr: refused}
-	err := (v3auth.Hooks{Inbox: r, Host: r}).Revoked(context.Background(), "subs")
-	if !errors.Is(err, refused) || !slices.Contains(r.calls, "inbox.Revoke subs") {
+// What one of them could not do keeps none of the others from it, and comes back to the caller, who
+// tells the admin: the change of the grant stands.
+func TestHooksRevokedReturnWhatFailed(t *testing.T) {
+	noRoom, refused := errors.New("no room for the policy"), errors.New("no answer of the host")
+	r := &recorder{dropErr: noRoom, hostErr: refused}
+	err := r.hooks().Revoked(context.Background(), "subs")
+	if !errors.Is(err, noRoom) || !errors.Is(err, refused) || !slices.Equal(r.calls, revokedCalls) {
 		t.Fatalf("err %v, calls %q", err, r.calls)
 	}
 }
 
-// Until the inbox and the host of addons v3 come, there is nothing outside the database to tell.
-func TestHooksWithoutInboxOrHost(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if err := (v3auth.Hooks{}).Revoked(ctx, "subs"); err != nil {
+// An update given up is the host's business alone: the build in force runs on, so it keeps its way
+// out, its polls and its requests, and no stop is asked for.
+func TestHooksRetractedTellTheHostAlone(t *testing.T) {
+	r := &recorder{}
+	if err := r.hooks().Retracted(context.Background(), "subs"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.calls, []string{"host.Retract subs"}) {
+		t.Fatalf("calls %q", r.calls)
+	}
+	r.hostErr = errors.New("the disk is full")
+	if err := r.hooks().Retracted(context.Background(), "subs"); !errors.Is(err, r.hostErr) {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// Without addons v3 there is nothing outside the database to tell, and each part comes on its own.
+func TestHooksWithoutTheirParts(t *testing.T) {
+	ctx := context.Background()
+	if err := errors.Join(v3auth.Hooks{}.Revoked(ctx, "subs"), v3auth.Hooks{}.Retracted(ctx, "subs")); err != nil {
 		t.Fatal(err)
 	}
 	r := &recorder{}

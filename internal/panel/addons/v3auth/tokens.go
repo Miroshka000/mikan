@@ -34,6 +34,8 @@ type Tokens struct {
 	interactions InteractionStore
 	limiter      RateLimiter
 	now          func() time.Time
+	// observer is nil until somebody asks to hear of the handshakes.
+	observer HandshakeObserver
 }
 
 var _ TokenService = (*Tokens)(nil)
@@ -44,6 +46,9 @@ func NewTokens(installs InstallStore, handshake Handshake, tokens TokenStore, in
 	now func() time.Time) *Tokens {
 	return &Tokens{installs: installs, handshake: handshake, tokens: tokens, interactions: interactions, limiter: limiter, now: now}
 }
+
+// ObserveHandshakes has o hear of every handshake from now on. It is called before the first request.
+func (s *Tokens) ObserveHandshakes(o HandshakeObserver) { s.observer = o }
 
 // Exchange implements TokenService. The rate of sessions is counted only once the bootstrap
 // and the address are the installation's: a stranger cannot spend its allowance. The checks
@@ -81,6 +86,9 @@ func (s *Tokens) Exchange(ctx context.Context, bootstrap string, peer netip.Addr
 	})
 	if err != nil {
 		return Session{}, handshakeFailure(err, inst.IID)
+	}
+	if s.observer != nil {
+		s.observer.Handshaken(exchanged)
 	}
 	return Session{Token: token, ExpiresAt: rec.ExpiresAt, Principal: principalOf(exchanged, CredentialAccess, now)}, nil
 }

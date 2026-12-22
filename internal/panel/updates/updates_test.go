@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/hostchan"
 	"mikan/internal/release"
 )
 
@@ -195,6 +196,25 @@ func TestFetchChecksTheSignature(t *testing.T) {
 	r.set("/v0.3.10/manifest.json", manifest("9.9.9"))
 	if _, err := r.source(pub)(ctx, q); !errors.Is(err, release.ErrSignature) {
 		t.Fatalf("a swapped manifest: %v", err)
+	}
+}
+
+// The addons wake the host by the file of the Update button, those of protocol 3 at every start of the
+// panel: that is no update, and the page does not say that it waits for one.
+func TestAddonsWakeIsNoUpdateAskedFor(t *testing.T) {
+	dir := t.TempDir()
+	c := New(dir, "0.3.9", nil, nil, time.Now)
+	if err := hostchan.New(dir).WakeAddons(); err != nil {
+		t.Fatal(err)
+	}
+	if at, asked := c.Requested(); asked {
+		t.Errorf("an update is asked for at %v", at)
+	}
+	if err := c.Request(); err != nil {
+		t.Fatal(err)
+	}
+	if _, asked := c.Requested(); !asked {
+		t.Error("the update asked for over the wake is not waited for")
 	}
 }
 
