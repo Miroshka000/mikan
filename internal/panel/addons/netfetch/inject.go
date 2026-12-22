@@ -106,7 +106,7 @@ var errUnfit = errors.New("netfetch: the secret does not fit its place")
 func (d *draft) inject(in *manifest.Inject, value string, now time.Time) ([]string, error) {
 	switch {
 	case in.Header != "":
-		return nil, d.setFormatted(in.Header, in.Format, value)
+		return d.setFormatted(in.Header, in.Format, value)
 	case in.Query != "":
 		wire := percent(value)
 		d.url.RawQuery = setParam(d.url.RawQuery, in.Query, wire)
@@ -136,13 +136,21 @@ func (d *draft) take(place string) error {
 	return nil
 }
 
-// setFormatted sets a header to the value inside of format, "" for the value alone.
-func (d *draft) setFormatted(name, format, value string) error {
-	before, after, ok := strings.Cut(cmp.Or(format, slot), slot)
-	if !ok {
-		return errUnfit
+// setFormatted sets a header to the value inside of format and gives the parts of it a server may
+// give back on their own.
+func (d *draft) setFormatted(name, format, value string) ([]string, error) {
+	header, ok := formatted(format, value)
+	parts := egress.HeaderParts(header)
+	if !ok || len(parts) > partsMax {
+		return nil, errUnfit
 	}
-	return d.setHeader(name, before+value+after)
+	return parts, d.setHeader(name, header)
+}
+
+// formatted is the value inside of format, "" for the value alone; not ok without a place for it.
+func formatted(format, value string) (header string, ok bool) {
+	before, after, ok := strings.Cut(cmp.Or(format, slot), slot)
+	return before + value + after, ok
 }
 
 // setHeader sets a header that is a secret's alone.
@@ -334,9 +342,9 @@ func jsonText(s string) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// addressPartsMax bounds the segments and the values of a secret address, and the tails of its path:
-// each is searched for on its own, and a webhook has a few.
-const addressPartsMax = 32
+// partsMax bounds the segments and the values of a secret address, the tails of its path and the
+// parts of a header: each is searched for on its own, and a webhook has a few.
+const partsMax = 32
 
 // addressPart is a part of an address as it is written and as it reads.
 type addressPart struct{ written, plain string }
@@ -383,7 +391,7 @@ func (d *draft) addressParts(address string) ([]string, error) {
 		parts = append(parts, partOf(value, url.QueryUnescape))
 	}
 	out, tails := longEnough(parts), pathTails(u.EscapedPath(), query)
-	if len(out) > addressPartsMax || len(tails) > addressPartsMax {
+	if len(out) > partsMax || len(tails) > partsMax {
 		return nil, errUnfit
 	}
 	return slices.Concat(out, longEnough(whole), longEnough(tails)), nil

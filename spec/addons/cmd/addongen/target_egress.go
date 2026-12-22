@@ -212,7 +212,7 @@ func (w *egressWriter) secrets(e addonspec.EgressFile) {
 		w.number("", "SecretValueMinWithHosts", e.SecretValue.MinWithHosts)
 		w.number("", "SecretValueMinDigits", e.SecretValue.MinDigits)
 		w.number("", "SecretValueMinHex", e.SecretValue.MinHex)
-		w.number("RedactPartMin is the fewest characters of a part of a url secret, such as a segment of the path or a value of the query, that is cut out of an answer on its own.", "RedactPartMin", e.Redaction.PartMin)
+		w.number("RedactPartMin is the fewest characters of a part of a url secret, such as a segment of the path or a value of the query, or of a header, such as the key behind its scheme, that is cut out of an answer on its own.", "RedactPartMin", e.Redaction.PartMin)
 		w.text("VerifyEqual is the algorithm of /verify that compares the value itself, for a secret without hosts alone; /hmac does not have it.", "VerifyEqual", addonspec.VerifyEqual)
 		w.number("VerifyFailuresMax bounds the failed checks of one secret of an installation in VerifyFailuresWindow; VerifyLimit names the limit in a refusal: the value of rate_limited.", "VerifyFailuresMax", v.Failures.Max)
 		w.duration("", "VerifyFailuresWindow", int(window/time.Millisecond))

@@ -301,7 +301,7 @@ func TestEgressRedactionVerifyJournal(t *testing.T) {
 			checkEgressTexts(t, name+"."+k, list.Items[k]["ru"], list.Items[k]["en"])
 		}
 	}
-	if want := []string{"verbatim", "url_parts", "base64", "hex", "percent", "json", "wide"}; !slices.Equal(e.Redaction.Forms.Keys, want) {
+	if want := []string{"verbatim", "url_parts", "header_parts", "uuid", "base64", "hex", "percent", "json", "wide"}; !slices.Equal(e.Redaction.Forms.Keys, want) {
 		t.Errorf("redaction.forms %v, want %v", e.Redaction.Forms.Keys, want)
 	}
 	if want := []string{"hmac-sha256", "hmac-sha1", "hmac-sha512", VerifyEqual}; !slices.Equal(e.Verify.Algs.Keys, want) {

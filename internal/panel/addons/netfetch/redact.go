@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -28,6 +29,11 @@ func newRedactor(values []string) *redactor {
 			values = append(values, bare)
 		}
 	}
+	for _, v := range values {
+		if other := otherUUID(strings.TrimSpace(v)); other != "" {
+			values = append(values, other)
+		}
+	}
 	slices.Sort(values)
 	values = slices.Compact(values)
 	var texts []pattern
@@ -35,6 +41,21 @@ func newRedactor(values []string) *redactor {
 		texts = append(texts, letterByLetter(v), inHex(v), inBase64(v, 0), inBase64(v, 1), inBase64(v, 2))
 	}
 	return &redactor{texts: newNeedles(texts), mark: markFor(values)}
+}
+
+// uuid is a UUID, with its dashes or without.
+var uuid = regexp.MustCompile(`^([0-9A-Fa-f]{8})(-?)([0-9A-Fa-f]{4})(-?)([0-9A-Fa-f]{4})(-?)([0-9A-Fa-f]{4})(-?)([0-9A-Fa-f]{12})$`)
+
+// otherUUID is a UUID with dashes when value is one without, and the other way round; "" for any
+// other value. A host reads a key in either form and gives it back in the one it keeps.
+func otherUUID(value string) string {
+	if !uuid.MatchString(value) {
+		return ""
+	}
+	if strings.Contains(value, "-") {
+		return strings.ReplaceAll(value, "-", "")
+	}
+	return uuid.ReplaceAllString(value, "$1-$3-$5-$7-$9")
 }
 
 // markFor is three of a sign that no value has, an asterisk if it can be: what is left around a
@@ -56,17 +77,25 @@ func (r *redactor) clean(h http.Header, body []byte) (http.Header, []byte, error
 		return nil, nil, err
 	}
 	out := r.body(read.text)
-	if slices.ContainsFunc(read.others, r.in) {
-		return nil, nil, errEncoding // read in the wrong order of bytes, which the addon could undo
+	if slices.ContainsFunc(read.others, r.in) || read.wide != nil && r.inBytes(body, read.wide.encode(out)) {
+		return nil, nil, errEncoding // read in a way it was not written in, which the addon could undo
 	}
 	h = r.headers(h)
 	if r.texts.tired() {
 		return nil, nil, errEncoding
 	}
-	if read.wide {
+	if read.wide != nil {
 		nameUTF8(h)
 	}
 	return h, out, nil
+}
+
+// inBytes says whether a body read as UTF-16 or UTF-32 is none and has a value in its bytes, or in
+// those of its text once that is cut (rest). The first bytes of an answer and its charset may be the
+// addon's, and the text it gets gives it the bytes back. The zeros of a body are left in: with them
+// taken out, one that is in UTF-16 has every value that was cut.
+func (r *redactor) inBytes(body, rest []byte) bool {
+	return len(r.texts.find(body)) > 0 || r.in(rest)
 }
 
 // in says whether a text has one of the values.

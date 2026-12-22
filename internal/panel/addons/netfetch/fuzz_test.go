@@ -214,6 +214,16 @@ func FuzzRedact(f *testing.F) {
 			if err != nil || leaks(got, value) {
 				t.Fatalf("%q, form %d in %s: %q gives %q, %v", value, form, label, inText, got, err)
 			}
+			for wrong, body := range map[string]string{"a mark": inWide("\ufeff", 2, order) + plain, "a wrong charset": plain + "\xff"} {
+				contentType := "text/plain"
+				if wrong != "a mark" {
+					contentType += "; charset=" + label
+				}
+				_, got, err := r.clean(http.Header{"Content-Type": {contentType}}, []byte(body))
+				if err == nil && (leaks(got, value) || leaks([]byte(inWide(string(got), 2, order)), value)) {
+					t.Fatalf("%q, form %d, %s says it is in %s: %q gives %q", value, form, wrong, label, body, got)
+				}
+			}
 			if got := r.body(text); ascii(value) && leaks(got, value) {
 				t.Fatalf("%q, form %d in %s that nothing says it is: %q gives %q", value, form, label, inText, got)
 			}

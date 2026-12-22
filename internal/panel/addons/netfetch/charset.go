@@ -39,12 +39,13 @@ var byteOrderMarks = []struct {
 	{"\xfe\xff", wideText{2, binary.BigEndian}},
 }
 
-// bodyText is a body as its text is read: in UTF-8 when it was in UTF-16 or UTF-32, which wide says.
+// bodyText is a body as its text is read: in UTF-8 when it was in UTF-16 or UTF-32, which wide says
+// how, nil for any other.
 // others are the readings it was not given: the addon could make each of them out of the text, so a
 // value in one of them is a value in the answer.
 type bodyText struct {
 	text   []byte
-	wide   bool
+	wide   *wideText
 	others [][]byte
 }
 
@@ -94,7 +95,7 @@ func (w wideText) read(text, body []byte) (bodyText, error) {
 	if len(text) > egress.FetchResponseMaxBytes {
 		return bodyText{}, errTooLarge
 	}
-	return bodyText{text: text, wide: true, others: [][]byte{w.swapped(body)}}, nil
+	return bodyText{text: text, wide: &w, others: [][]byte{w.swapped(body)}}, nil
 }
 
 // swapped is a body read in the other order of bytes.
@@ -178,6 +179,28 @@ func (w wideText) decode(body []byte) (text []byte, sound bool) {
 		text = utf8.AppendRune(text, r)
 	}
 	return text, sound
+}
+
+// encode writes a text in UTF-8 back as it was: so an addon gets the bytes of the body again.
+func (w wideText) encode(text []byte) []byte {
+	out := make([]byte, 0, len(text)*w.unit)
+	unit := func(u uint32) {
+		out = append(out, make([]byte, w.unit)...)
+		if last := out[len(out)-w.unit:]; w.unit == 4 {
+			w.order.PutUint32(last, u)
+		} else {
+			w.order.PutUint16(last, uint16(u))
+		}
+	}
+	for _, r := range string(text) {
+		if high, low := utf16.EncodeRune(r); w.unit == 2 && high != utf8.RuneError {
+			unit(uint32(high))
+			unit(uint32(low))
+		} else {
+			unit(uint32(r))
+		}
+	}
+	return out
 }
 
 // nameUTF8 puts UTF-8 in place of the charsets a Content-Type names.

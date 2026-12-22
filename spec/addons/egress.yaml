@@ -193,7 +193,9 @@ secret_value:
   # Characters of a secret by reference that goes out to hosts, the blanks around it left out. A
   # shorter one would be cut out of answers it is not in, and an addon would find it by the gap in
   # an answer that lists all there are; of digits alone, or of hex digits, there are fewer. The same
-  # holds for a value in the query of a url secret, once it is long enough to be cut out on its own.
+  # holds for a value in the query of a url secret, once it is long enough to be cut out on its own; a
+  # shorter one of digits alone, or of hex digits, needs a key beside it in the address. In a header
+  # with a scheme or with parameters it holds for the key in it.
   min_with_hosts: 8
   min_digits: 12
   min_hex: 10
@@ -201,7 +203,7 @@ secret_value:
 # Every form of the value that went out which the panel cuts out of the answer's headers and body.
 # A value goes out as inject wrote it: the whole header after format, Basic in base64 and so on.
 redaction:
-  part_min: 8          # characters of a part of a url secret worth cutting out
+  part_min: 8          # characters of a part of a url secret or of a header worth cutting out
   forms:
     verbatim:
       ru: "значение секрета и то, что ушло в сеть, в любом регистре: заголовок целиком после `format`, `Basic` в base64"
@@ -209,6 +211,12 @@ redaction:
     url_parts:
       ru: "у `inject: url` — ещё путь, параметры, путь вместе с параметрами, путь с любого его сегмента, каждый сегмент и каждое значение query длиной от 8 знаков: сервер часто возвращает строку запроса или токен из адреса отдельно"
       en: "with `inject: url` also the path, the query, both together, the path from any of its segments on, each segment and each value of the query of 8 characters and more: a server often gives the request line or the token of the address back on its own"
+    header_parts:
+      ru: "у `inject: header` — ещё части заголовка от 8 знаков: ключ после схемы (`Bearer`, `Token`), значения параметров и cookie, части вокруг двоеточия, имя и пароль из `Basic`. Часть, которую легко подобрать, отдельно не ищется"
+      en: "with `inject: header` also the parts of the header of 8 characters and more: the key behind the scheme (`Bearer`, `Token`), the values of parameters and cookies, what stands around a colon, the user and the password of `Basic`. A part that is easy to guess is not looked for on its own"
+    uuid:
+      ru: "UUID с дефисами и без, как бы его ни ввели"
+      en: "a UUID with its dashes and without, however it was entered"
     base64:
       ru: "base64 и base64url с любым сдвигом, с `=` в конце и без, в том числе разбитый на строки"
       en: "base64 and base64url at any offset, with `=` at the end and without, broken into lines or not"

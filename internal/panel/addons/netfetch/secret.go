@@ -115,6 +115,11 @@ func (s *Secret) weak() bool {
 	if s.Delivered {
 		return false
 	}
+	if s.Inject.Header != "" {
+		if header, ok := formatted(s.Inject.Format, s.Value); ok && egress.HeaderWeak(header) {
+			return true
+		}
+	}
 	return egress.SecretWeak(s.Value) || s.Inject.URL && egress.AddressWeak(s.Value)
 }
 

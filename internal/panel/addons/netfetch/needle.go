@@ -27,16 +27,19 @@ type needles struct {
 	ahead   ring                 // the places reached at the positions the text leads to, none between searches
 	inner   [utf8.UTFMax - 1]set // of the bytes inside of a reading, as they were left
 	work    int                  // heads moved since the needles were made, with escapeWork for each escape
-	crowded bool                 // more than runnersMax
+	crowded bool                 // more than runnersMax or runnersEach
 }
 
 const (
 	// headPlaces are the places of a head: in a word of a set bit i stands for "i places are read",
 	// and bit 0, which is so at every position, is not written down.
 	headPlaces = 63
-	// runnersMax bounds the heads found and followed at once. A needle has more than a few only when
-	// its value repeats itself for longer than a head, and all of them a few hundred only by such.
-	runnersMax = 256
+	// runnersEach bounds the heads of one needle found and followed at once, and runnersMax those of
+	// all. A needle has more than a few only when its value repeats itself for longer than a head, and
+	// all of them some dozens for the tails of a long address too. They cost time that is not counted
+	// in work, where it would tell of a value: this many keep a search near to the time of others.
+	runnersEach = 32
+	runnersMax  = 64
 	// searchMax bounds the heads one set of needles moves, to about a second of work: an answer of
 	// the greatest length for a request with some hundreds of needles.
 	searchMax = 1 << 29
@@ -321,7 +324,7 @@ func (n *needles) follow(s *set, k int, r runner) {
 			return
 		}
 	}
-	if s.running == runnersMax {
+	if s.running == runnersMax || len(runners) == runnersEach {
 		n.crowded = true
 		return
 	}

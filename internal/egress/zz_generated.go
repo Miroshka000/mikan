@@ -217,7 +217,8 @@ const (
 	SecretValueMinDigits    = 12
 	SecretValueMinHex       = 10
 	// RedactPartMin is the fewest characters of a part of a url secret, such as a segment of the path
-	// or a value of the query, that is cut out of an answer on its own.
+	// or a value of the query, or of a header, such as the key behind its scheme, that is cut out of an
+	// answer on its own.
 	RedactPartMin = 8
 	// VerifyEqual is the algorithm of /verify that compares the value itself, for a secret without
 	// hosts alone; /hmac does not have it.

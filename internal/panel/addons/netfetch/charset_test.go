@@ -148,6 +148,9 @@ func TestOrderOfBytesIsNotTheAddons(t *testing.T) {
 		"the mark is wrong":    {"application/json;charset=utf-16be", "\xff\xfe" + turned + inWide(token, 2, binary.BigEndian)},
 		"no zero byte":         {"text/plain;charset=utf-16", inWide("секретное", 2, binary.BigEndian)},
 		"a mark and half pair": {"text/plain", "\xff\xfe\x00\xd8" + inWide("секретное", 2, binary.LittleEndian)},
+		"JSONP behind a mark":  {"application/javascript; charset=UTF-8", "\xff\xfe" + `({"key":"` + token + `"})`},
+		"a byte of no UTF-8":   {"application/json;charset=utf-16", `{"mine":"` + "\xff" + `","key":"` + token + `"}`},
+		"UTF-32 out of step":   {"application/json;charset=utf-16", "abc" + inWide(token, 4, binary.LittleEndian)},
 	} {
 		h := newHost(t, answering(200, "Content-Type: "+tt.contentType, tt.body))
 		if strings.Contains(tt.contentType, "text/plain") {

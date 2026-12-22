@@ -2,7 +2,9 @@ package netfetch
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"maps"
 	"net/url"
 	"slices"
@@ -19,7 +21,7 @@ import (
 // The parts of a secret address come back in a page of the host's as they went out, the host in
 // its one form, whatever their length one by one.
 func TestShortPartsOfAnAddressAreCut(t *testing.T) {
-	const zap, short = "/hooks/catch/1234567/bq3vw5c/", "/in?u=42&k=x7Yb2Qa"
+	const zap, short = "/hooks/catch/1234567/bq3vw5c/", "/in?u=me&k=x7Yb2Qa"
 	for name, tt := range map[string]struct{ address, answer, want string }{
 		"Express":              {zap, "Cannot PUT " + zap, "Cannot PUT ***"},
 		"no slash at the end":  {zap, "no " + strings.TrimSuffix(zap, "/") + " here", "no *** here"},
@@ -27,15 +29,53 @@ func TestShortPartsOfAnAddressAreCut(t *testing.T) {
 		"behind a prefix":      {zap, "no route catch/1234567/bq3vw5c/", "no route ***/"},
 		"and with parameters":  {"/api/in/x7?k=Yb2Qa", "no route in/x7?k=Yb2Qa here", "no route *** here"},
 		"with parameters":      {short, "GET " + short + "&mine=1", "GET ***&mine=1"},
-		"the parameters alone": {short, `{"query":"u=42&k=x7Yb2Qa"}`, `{"query":"***"}`},
-		"as it reads":          {"/a b/%D0%BA?x=1", "no /a b/к?x=1", "no ***"},
-		"the host's one form":  {"/x?k=1", "https://" + apiHost + "/x?k=1", "https://***"},
+		"the parameters alone": {short, `{"query":"u=me&k=x7Yb2Qa"}`, `{"query":"***"}`},
+		"as it reads":          {"/a b/%D0%BA?x=y", "no /a b/к?x=y", "no ***"},
+		"the host's one form":  {"/x?k=y", "https://" + apiHost + "/x?k=y", "https://***"},
 	} {
 		r := Request{Method: "PUT", Secrets: []string{"s"}}
 		s := ref("https://API.example.com:443"+tt.address, manifest.Inject{URL: true})
 		call, err := Prepare(t.Context(), &r, way{hosts: map[string]uint16{apiHost: 443}}, vault{"s": s}, signedAt)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if got := string(newRedactor(call.hidden).body([]byte(tt.answer))); got != tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
+		}
+	}
+}
+
+// manyCookies are count cookies, each with a value of its own.
+func manyCookies(count int) string {
+	var b strings.Builder
+	for i := range count {
+		fmt.Fprintf(&b, "; c%d=s3cr3tT0ken%d", i, i)
+	}
+	return b.String()
+}
+
+// A server takes a secret header apart and names the key alone: so it is cut out, and a UUID in the
+// form the host keeps it in.
+func TestPartsOfAHeaderAreCut(t *testing.T) {
+	const key, id = "sk_live_9aX0bY1cZ2dW", "3f2504e04f8911d39a0c0305e82c3301"
+	const dashed = "3F2504E0-4F89-11D3-9A0C-0305E82C3301"
+	pair := base64.StdEncoding.EncodeToString([]byte("shop:" + key))
+	for name, tt := range map[string]struct{ value, format, answer, want string }{
+		"Bearer":           {"Bearer " + key, "", `{"error":"no such key: ` + key + `"}`, `{"error":"no such key: ***"}`},
+		"Token":            {`Token access_token="` + key + `"`, "", `{"access_token":"` + key + `"}`, `{"access_token":"***"}`},
+		"Basic":            {"Basic " + pair, "", pair + " is shop:" + key, "*** is shop:***"},
+		"Basic, a format":  {pair, "Basic {}", "no " + key, "no ***"},
+		"a cookie":         {"lang=ru; session=" + key, "", "session " + key + " is over", "session *** is over"},
+		"a UUID":           {id, "", dashed, "***"},
+		"with its dashes":  {dashed, "Bearer {}", id, "***"},
+		"behind a scheme":  {"Bearer " + id, "", `"` + dashed + `"`, `"***"`},
+		"the whole header": {"Bearer " + key, "", "Bearer " + key, "***"},
+	} {
+		r := Request{Method: "GET", URL: "https://" + apiHost, Secrets: []string{"s"}}
+		s := ref(tt.value, manifest.Inject{Header: "Authorization", Format: tt.format})
+		call, err := Prepare(t.Context(), &r, way{hosts: map[string]uint16{apiHost: 443}}, vault{"s": s}, signedAt)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
 		if got := string(newRedactor(call.hidden).body([]byte(tt.answer))); got != tt.want {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
@@ -210,8 +250,10 @@ func TestPrepareRefuses(t *testing.T) {
 		"url": ref("https://"+apiHost+"/hook/s3cr3tHook", manifest.Inject{URL: true}), "url2": ref("https://"+apiHost+"/hook/s3cr3tHook", manifest.Inject{URL: true}),
 		"user": ref("https://me:pass@"+apiHost+"/hook", manifest.Inject{URL: true}), "plain": ref("http://"+apiHost+"/hook/s3cr3t", manifest.Inject{URL: true}),
 		"gateway": ref("https://"+apiHost+"/send.php?login=shop&psw=40719385", manifest.Inject{URL: true}), "part": ref("bytes=100-", header("Range")),
-		"parts": ref("https://"+apiHost+strings.Repeat("/s3cr3tHook", addressPartsMax+1), manifest.Inject{URL: true}),
-		"words": ref("not an address", manifest.Inject{URL: true}), "away": ref("https://away.example.com/hook", manifest.Inject{URL: true}),
+		"pin": ref("https://"+apiHost+"/open?pin=4071", manifest.Inject{URL: true}), "scheme": ref("Bearer 40719385", manifest.Inject{Header: "Authorization"}),
+		"cookies": ref("a=s3cr3tHook"+manyCookies(partsMax), header("Cookie")),
+		"parts":   ref("https://"+apiHost+strings.Repeat("/s3cr3tHook", partsMax+1), manifest.Inject{URL: true}),
+		"words":   ref("not an address", manifest.Inject{URL: true}), "away": ref("https://away.example.com/hook", manifest.Inject{URL: true}),
 		"sign": ref(value, sign("eu", "AK")), "sign2": ref(value, sign("eu", "AK")), "noregion": ref(value, sign("", "AK")), "slash": ref(value, sign("eu", "A/K")),
 	}
 	base := "https://" + apiHost
@@ -245,6 +287,9 @@ func TestPrepareRefuses(t *testing.T) {
 		"a value of two lines":          {Request{URL: base, Secrets: []string{"lines"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"digits soon gone through":      {Request{URL: base, Secrets: []string{"digits"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a gateway's password":          {Request{Secrets: []string{"gateway"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
+		"a gateway's short code":        {Request{Secrets: []string{"pin"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
+		"digits behind a scheme":        {Request{URL: base, Secrets: []string{"scheme"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
+		"a header of many parts":        {Request{URL: base, Secrets: []string{"cookies"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a range beside another":        {Request{URL: base, Secrets: []string{"header", "part"}}, addonauth.CodeInjectInvalid, "/secrets/1", ""},
 		"a short value":                 {Request{URL: base, Secrets: []string{"short"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a long value":                  {Request{URL: base, Secrets: []string{"long"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},

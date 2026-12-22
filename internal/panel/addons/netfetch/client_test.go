@@ -246,7 +246,7 @@ func TestFailuresAreCodes(t *testing.T) {
 		if tt.roots != nil {
 			c.Roots = tt.roots.roots
 		}
-		_, _, err = c.Do(t.Context(), call)
+		_, _, err = c.Do(t.Context(), testIID, call)
 		value := string(tt.want)
 		if tt.want == egress.CodeTimeout {
 			value = ""
@@ -269,7 +269,7 @@ func TestAddressIsJudgedAtTheDial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := (&Client{Roots: h.roots}).Do(t.Context(), call); refusal(t, err).Value != "address" || asked.Load() == 0 {
+	if _, _, err := (&Client{Roots: h.roots}).Do(t.Context(), testIID, call); refusal(t, err).Value != "address" || asked.Load() == 0 {
 		t.Errorf("%v after %d queries", err, asked.Load())
 	}
 	h.gotNothing(t)
@@ -319,24 +319,59 @@ func TestCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	go func() { <-h.seen; cancel(suspended) }()
 	start := time.Now()
-	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, call); !errors.Is(err, suspended) || time.Since(start) > time.Second {
+	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, testIID, call); !errors.Is(err, suspended) || time.Since(start) > time.Second {
 		t.Errorf("%v after %s", err, time.Since(start))
+	}
+}
+
+// An installation has one search at a time, and its others wait without a place that somebody else
+// could have; what ends leaves nothing behind.
+func TestSearchesOfOneInstallation(t *testing.T) {
+	q := newQueue(2)
+	short := func() context.Context {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	leave, err := q.enter(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.enter(short(), "a"); err == nil {
+		t.Error("two searches of one installation")
+	}
+	other, err := q.enter(short(), "b")
+	if err != nil {
+		t.Fatalf("another one waits for it: %v", err)
+	}
+	if _, err := q.enter(short(), "c"); err == nil {
+		t.Error("three searches on two places")
+	}
+	leave()
+	if leave, err = q.enter(short(), "a"); err != nil {
+		t.Fatalf("its next search: %v", err)
+	}
+	leave()
+	other()
+	if len(q.installs) != 0 || len(q.places) != 0 {
+		t.Errorf("%d installations and %d places are kept", len(q.installs), len(q.places))
 	}
 }
 
 // The searches of the whole panel are few at once: an answer waits for its turn as long as its
 // request may take, and an installation suspended meanwhile gets none.
 func TestSearchesTakeTurns(t *testing.T) {
-	for range cap(searches) {
-		searches <- struct{}{}
+	places := cap(searches.places)
+	for range places {
+		searches.places <- struct{}{}
 	}
 	t.Cleanup(func() {
-		for range cap(searches) {
-			<-searches
+		for range places {
+			<-searches.places
 		}
 	})
-	if most := max(1, runtime.GOMAXPROCS(0)/2); cap(searches) > most || cap(searches) > searchesMax {
-		t.Errorf("%d searches at once", cap(searches))
+	if most := max(1, runtime.GOMAXPROCS(0)/2); places > most || places > searchesMax {
+		t.Errorf("%d searches at once", places)
 	}
 	h := newHost(t, answering(200, "", token))
 	r := &Request{Method: "GET", URL: h.at(apiHost, "/"), Secrets: []string{"s"}, TimeoutMS: 300}
@@ -351,7 +386,7 @@ func TestSearchesTakeTurns(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	h.request(t) // the one above
 	go func() { <-h.seen; cancel(suspended) }()
-	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, call); !errors.Is(err, suspended) {
+	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, testIID, call); !errors.Is(err, suspended) {
 		t.Errorf("suspended while it waited: %v", err)
 	}
 	r.Secrets = nil

@@ -161,7 +161,7 @@ func TestSearchOfLongTexts(t *testing.T) {
 	_, _ = rand.NewChaCha8([32]byte{2}).Read(noise)
 	long := hex.EncodeToString(noise)
 	var parts []string
-	for i := range addressPartsMax {
+	for i := range partsMax {
 		parts = append(parts, fmt.Sprintf("part-%d-of-the-address", i))
 	}
 	for name, tt := range map[string]struct {
@@ -174,6 +174,7 @@ func TestSearchOfLongTexts(t *testing.T) {
 		"seventy of one letter":    {[]string{strings.Repeat("a", 70)}, strings.Repeat("a", mib), "***"},
 		"and the last one another": {[]string{strings.Repeat("a", 70) + "b"}, strings.Repeat("a", mib), strings.Repeat("a", mib)},
 		"an address of many parts": {parts, strings.Repeat("the address of a part ", mib/22), strings.Repeat("the address of a part ", mib/22)},
+		"a head that repeats":      {[]string{strings.Repeat("a", 92) + "b"}, strings.Repeat("a", mib), strings.Repeat("a", mib)},
 		"backslashes alone":        {[]string{long[:32]}, `["` + strings.Repeat(`\\`, mib/2) + long[:32] + `"]`, `["` + strings.Repeat(`\\`, mib/2) + `***"]`},
 		"escapes of escapes":       {parts, strings.Repeat(`\\u005c`, mib/7), strings.Repeat(`\\u005c`, mib/7)},
 		"percent signs":            {parts[:3], strings.Repeat(`%`, mib), strings.Repeat(`%`, mib)},
@@ -208,18 +209,21 @@ func TestGuessesCostTheSame(t *testing.T) {
 
 // A search that is too much work ends with no answer in place of one half searched.
 func TestSearchGivesUp(t *testing.T) {
-	again := strings.Repeat("a", 1000)
+	again, near := strings.Repeat("a", 1000), strings.Repeat("a", 92)
 	for name, tt := range map[string]struct {
-		h    http.Header
-		body string
-		work int
+		values []string
+		h      http.Header
+		body   string
+		work   int
 	}{
-		"in the body":             {nil, "0123456789", searchMax - 20},
-		"in a header":             {http.Header{"A": {"0123456789"}}, "", searchMax - 20},
-		"a value that repeats":    {nil, again, 0},
-		"and of it in the header": {http.Header{"A": {again}}, "", 0},
+		"in the body":             {[]string{again + "b"}, nil, "0123456789", searchMax - 20},
+		"in a header":             {[]string{again + "b"}, http.Header{"A": {"0123456789"}}, "", searchMax - 20},
+		"a value that repeats":    {[]string{again + "b"}, nil, again, 0},
+		"and of it in the header": {[]string{again + "b"}, http.Header{"A": {again}}, "", 0},
+		"one of 317 characters":   {[]string{again[:316] + "b"}, nil, again, 0},
+		"three that repeat":       {[]string{near + "b", near + "c", near + "d"}, nil, again, 0},
 	} {
-		r := newRedactor([]string{again + "b"})
+		r := newRedactor(tt.values)
 		r.texts.work = tt.work
 		if h, body, err := r.clean(tt.h, []byte(tt.body)); !errors.Is(err, errEncoding) || h != nil || body != nil {
 			t.Errorf("%s: %v, %d bytes, %v", name, h, len(body), err)
