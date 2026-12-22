@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -48,6 +50,7 @@ type v3World struct {
 	host     *v3store.HostTable
 	tokens   *v3auth.Tokens
 	grants   *v3store.Grants
+	hooks    *hookCalls // what the changes of the grant told outside the database
 	users    *domain.Users
 	clock    atomic.Int64 // unix seconds: every request moves it on by one, past the rate's window
 	cookie   string       // the admin's session
@@ -56,6 +59,47 @@ type v3World struct {
 	keyCount atomic.Int64
 	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
 	uiDir    string                                    // where the files of the pages' bundles lie
+}
+
+// hookCalls is the inbox and the host as a change of a grant tells them (v3auth.Hooks), by what each
+// was asked.
+type hookCalls struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (h *hookCalls) record(call string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.calls = append(h.calls, call)
+}
+
+func (h *hookCalls) Revoke(iid string) { h.record("inbox.Revoke " + iid) }
+
+func (h *hookCalls) Apply(_ context.Context, a v3auth.HostApply) error {
+	h.record("host.Apply " + a.IID)
+	return nil
+}
+
+func (h *hookCalls) Retract(_ context.Context, iid string) error {
+	h.record("host.Retract " + iid)
+	return nil
+}
+
+func (h *hookCalls) Stop(_ context.Context, iid string) error {
+	h.record("host.Stop " + iid)
+	return nil
+}
+
+// wantStopped fails unless the installation's polls were let go and the host was asked to stop it,
+// once each, and nothing else.
+func (h *hookCalls) wantStopped(t *testing.T) {
+	t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !slices.Equal(h.calls, []string{"inbox.Revoke " + v3IID, "host.Stop " + v3IID}) {
+		t.Errorf("told outside the database: %q", h.calls)
+	}
 }
 
 func newV3World(t *testing.T) *v3World {
@@ -98,7 +142,8 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	set := settings.New(st.Q)
 	limiter := v3auth.NewLimiter()
 	w.host = v3store.NewHostTable()
-	w.grants = v3store.NewGrants(v3auth.Hooks{}, w.host, w.now)
+	w.hooks = &hookCalls{}
+	w.grants = v3store.NewGrants(v3auth.Hooks{Inbox: w.hooks, Host: w.hooks}, w.host, w.now)
 	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
 		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{}}, w.now)
