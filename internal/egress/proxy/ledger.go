@@ -27,9 +27,10 @@ func (s *Server) cutAll(iid string, code egress.Code) {
 }
 
 // finish takes t off the list and writes the rest of it down. code is why it did not go through;
-// CodeOK: it did, or its client went away first. One that was open when the proxy cut it off is
-// in two rows: it went through, with its bytes, and it was broken off.
-func (s *Server) finish(ctx context.Context, t *tunnel, code egress.Code) {
+// CodeOK: it did, or its client went away first. What finish gives back is why it ended: when the
+// proxy cut it off meanwhile, that is the rule it broke. One that was open then is in two rows: it
+// went through, with its bytes, and it was broken off.
+func (s *Server) finish(ctx context.Context, t *tunnel, code egress.Code) egress.Code {
 	now, why := time.Now(), context.Cause(ctx)
 	broken, cut := errors.AsType[cutOff](why)
 	s.mu.Lock()
@@ -39,17 +40,18 @@ func (s *Server) finish(ctx context.Context, t *tunnel, code egress.Code) {
 	case t.open && code == egress.CodeOK:
 		s.note(t, now)
 		if !cut {
-			return
+			return code
 		}
 		code = egress.Code(broken)
 	case cut:
 		code = egress.Code(broken)
-	case errors.Is(why, context.Canceled):
-		return // the proxy stops, and nothing had gone through yet
+	case !t.open && why != nil:
+		return code // the client hung up or the proxy stops, and nothing had gone through yet
 	}
 	row := t.row(code)
 	row.Up, row.Down = t.up.Load(), t.down.Load()
 	s.record(row, 1, now)
+	return code
 }
 
 // noteOpen writes down what the open tunnels have carried since the last time.

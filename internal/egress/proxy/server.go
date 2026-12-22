@@ -190,19 +190,19 @@ func (s *Server) serve(ctx context.Context, c *client) {
 		return
 	}
 	t := &tunnel{addr: c.addr, port: r.port, cut: cut, began: time.Now()}
+	in := &stream{Conn: c.conn, ahead: r.ahead}
 	var host net.Conn
 	code := s.admit(c, r, t)
 	if code == egress.CodeOK {
-		host, code = s.reach(ctx, t)
+		host, code = s.reach(ctx, t, in)
 	}
 	if code != egress.CodeOK {
-		s.finish(ctx, t, code)
-		hangUp(c.conn, refusal(code, time.Now()))
+		hangUp(c.conn, refusal(s.finish(ctx, t, code), time.Now()))
 		return
 	}
 	defer host.Close()
 	defer context.AfterFunc(ctx, func() { host.Close() })()
-	s.finish(ctx, t, s.carry(ctx, c, r.ahead, t, host))
+	s.finish(ctx, t, s.carry(ctx, c, in, t, host))
 }
 
 // admit judges a request by all that is known before DNS, in the contract's order (Refusals).

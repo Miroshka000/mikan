@@ -13,9 +13,10 @@ import (
 	"mikan/internal/panel/safefetch"
 )
 
-// reach connects t to its host. Only here is the name asked for in DNS, and each address it
-// leads to is judged as it is dialled.
-func (s *Server) reach(ctx context.Context, t *tunnel) (net.Conn, egress.Code) {
+// reach connects t to its host, for as long as the client is there. Only here is the name asked
+// for in DNS, and each address it leads to is judged as it is dialled.
+func (s *Server) reach(ctx context.Context, t *tunnel, client *stream) (net.Conn, egress.Code) {
+	defer client.watch(t.cut)()
 	judge := egress.AddrPolicy(s.policy.Load(), s.local)
 	var closed atomic.Bool // net dials the addresses of both families at once
 	host, err := s.dial(ctx, func(a netip.Addr) error {

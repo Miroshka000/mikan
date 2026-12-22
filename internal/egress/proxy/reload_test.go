@@ -67,9 +67,10 @@ func TestPolicyEndsTunnels(t *testing.T) {
 			if code := hello.connect("api.acme.dev:443"); code != egress.CodeOK {
 				t.Fatal(code)
 			}
-			w.takes(3 * time.Second)
+			w.takes(pollEvery * 3 / 2) // past the new policy
 			dialling := w.from(addrA)
-			go func() { _, _ = io.WriteString(dialling, "CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n") }()
+			go func() { _, _ = io.WriteString(dialling, connectLine) }()
+			synctest.Wait()
 			w.takes(0)
 			neighbour := w.from(netip.MustParseAddr("172.30.0.9"))
 			if code := neighbour.connect("a.example.com:443"); code != egress.CodeOK {
@@ -83,10 +84,12 @@ func TestPolicyEndsTunnels(t *testing.T) {
 			c.change(&doc)
 			doc.Seq++
 			w.policyIs(doc)
-			for part, conn := range map[string]net.Conn{"a tunnel": conn, "a handshake": hello, "a connection being made": dialling} {
-				if took := ended(t, conn); took > time.Second {
-					t.Errorf("%s: %s ended after %s", what, part, took)
-				}
+			start := time.Now()
+			ended(t, conn)
+			ended(t, hello)
+			refused := codeOf(dialling.ask("")) // or closed without an answer
+			if took := time.Since(start); took > time.Second || refused != "" && refused != c.again {
+				t.Errorf("%s: all ended after %s, the connection being made with %q", what, took, refused)
 			}
 			alive(t, what+": the neighbour", other)
 			w.wait(time.Second)

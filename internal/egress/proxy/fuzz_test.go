@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,24 +24,44 @@ import (
 	"mikan/internal/panel/safefetch"
 )
 
-// script is a connection whose other side has said all it has to say. It takes what it is told.
+// script is a connection whose other side has said all it has to say, and takes what it is told.
 type script struct {
 	in     *bytes.Reader
 	size   int // of a piece
 	out    bytes.Buffer
 	remote net.Addr
 	closed atomic.Bool
+	late   atomic.Bool // the deadline of a read has passed
+
+	// waits: it does not hang up once it has said all, but waits for its answer until the proxy
+	// has looked for a word of it in vain (stream.watch) or sends the last one (hangUp).
+	waits  bool
+	waited chan struct{}
+	once   sync.Once
 }
 
 func newScript(in []byte, size int, remote string) *script {
-	return &script{in: bytes.NewReader(in), size: size, remote: tcpAddr(remote)}
+	return &script{in: bytes.NewReader(in), size: size, remote: tcpAddr(remote), waited: make(chan struct{})}
 }
 
 func (c *script) Read(b []byte) (int, error) {
 	if c.closed.Load() {
 		return 0, net.ErrClosed
 	}
-	return c.in.Read(b[:min(len(b), c.size)])
+	if c.late.Load() {
+		return 0, os.ErrDeadlineExceeded
+	}
+	n, err := c.in.Read(b[:min(len(b), c.size)])
+	if err == nil || !c.waits {
+		return n, err
+	}
+	select {
+	case <-c.waited:
+		return 0, io.EOF
+	default:
+		<-c.waited
+		return 0, os.ErrDeadlineExceeded
+	}
 }
 
 func (c *script) Write(b []byte) (int, error) {
@@ -50,13 +71,22 @@ func (c *script) Write(b []byte) (int, error) {
 	return c.out.Write(b)
 }
 
-func (c *script) Close() error                     { c.closed.Store(true); return nil }
+func (c *script) SetReadDeadline(t time.Time) error {
+	late := !t.IsZero() && !t.After(time.Now())
+	c.late.Store(late)
+	if late {
+		c.goOn()
+	}
+	return nil
+}
+
+func (c *script) goOn()                            { c.once.Do(func() { close(c.waited) }) }
+func (c *script) SetDeadline(time.Time) error      { c.goOn(); return nil }
+func (c *script) SetWriteDeadline(time.Time) error { return nil }
+func (c *script) Close() error                     { c.closed.Store(true); c.goOn(); return nil }
 func (c *script) CloseWrite() error                { return nil }
 func (c *script) LocalAddr() net.Addr              { return tcpAddr("172.30.0.1:3128") }
 func (c *script) RemoteAddr() net.Addr             { return c.remote }
-func (c *script) SetDeadline(time.Time) error      { return nil }
-func (c *script) SetReadDeadline(time.Time) error  { return nil }
-func (c *script) SetWriteDeadline(time.Time) error { return nil }
 
 // tunnelLine is the only first line that may get a connection, as the test reads it.
 var tunnelLine = regexp.MustCompile(`^CONNECT ([^ :]+):0*([1-9][0-9]*) HTTP/1\.[0-9]$`)
@@ -141,7 +171,9 @@ func FuzzConnect(f *testing.F) {
 	s.policy.Store(policy)
 
 	f.Fuzz(func(t *testing.T, sent, answer []byte, size byte) {
+		line, rest, whole := splitHead(sent)
 		near := newScript(sent, int(size)+1, "172.30.0.7:40000")
+		near.waits = whole
 		far := newScript(answer, int(size)+1, "198.41.0.4:443")
 		dialled := ""
 		s.dial = func(_ context.Context, _ safefetch.Policy, address string) (net.Conn, error) {
@@ -152,7 +184,6 @@ func FuzzConnect(f *testing.F) {
 		s.serve(t.Context(), &client{conn: near, addr: addrA, pass: pass{peer: peer}})
 
 		checkAnswer(t, near.out.Bytes(), dialled != "", answer)
-		line, rest, whole := splitHead(sent)
 		if dialled != "" {
 			m := tunnelLine.FindStringSubmatch(line)
 			if !whole || m == nil {

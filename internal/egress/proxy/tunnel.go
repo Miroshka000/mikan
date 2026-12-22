@@ -50,11 +50,11 @@ func (c cutOff) Error() string { return "proxy: cut off: " + string(c) }
 // carry is the tunnel itself. The ClientHello is judged before a byte goes either way; then both
 // ways run until each has come to its end, or one of them breaks. The code is why the proxy did
 // not go along with the handshake; CodeOK: it did.
-func (s *Server) carry(ctx context.Context, c *client, ahead []byte, t *tunnel, host net.Conn) egress.Code {
+func (s *Server) carry(ctx context.Context, c *client, in *stream, t *tunnel, host net.Conn) egress.Code {
 	if _, err := io.WriteString(c.conn, established); err != nil {
 		return egress.CodeOK // nobody is there any more
 	}
-	up, down, err := hello.Open(&stream{Conn: c.conn, ahead: ahead}, host, t.to.Host)
+	up, down, err := hello.Open(in, host, t.to.Host)
 	if err != nil {
 		return helloCode(err)
 	}
@@ -84,23 +84,6 @@ func helloCode(err error) egress.Code {
 		return egress.CodeOK
 	}
 	return refusal.Code
-}
-
-// stream is the client's connection from the first byte behind its request on.
-type stream struct {
-	net.Conn
-	ahead []byte // came along with the request
-}
-
-func (s *stream) Read(b []byte) (int, error) {
-	if len(s.ahead) == 0 {
-		return s.Conn.Read(b)
-	}
-	n := copy(b, s.ahead)
-	if s.ahead = s.ahead[n:]; len(s.ahead) == 0 {
-		s.ahead = nil // the tunnel may live for long
-	}
-	return n, nil
 }
 
 // way is one direction of a tunnel: where its bytes are counted, and the rate it shares with the
