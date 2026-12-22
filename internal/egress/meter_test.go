@@ -18,15 +18,15 @@ func TestMeter(t *testing.T) {
 	if n := m.Used("crm", noon); n != 0 {
 		t.Errorf("new: %d", n)
 	}
-	m.Raise("crm", day, 100)
+	m.Raise("crm", Budget{Day: day, Metered: 100})
 	if n := m.Add("crm", 5, noon); n != 105 {
 		t.Errorf("from the floor: %d", n)
 	}
-	m.Raise("crm", day, 50)
+	m.Raise("crm", Budget{Day: day, Metered: 50})
 	if n := m.Used("crm", noon); n != 105 {
 		t.Errorf("a lower floor: %d", n)
 	}
-	m.Raise("crm", day, 200)
+	m.Raise("crm", Budget{Day: day, Metered: 200})
 	if n := m.Add("crm", 1, noon); n != 201 {
 		t.Errorf("a higher floor: %d", n)
 	}
@@ -37,7 +37,7 @@ func TestMeter(t *testing.T) {
 	if n := m.Add("crm", 7, tomorrow); n != 7 {
 		t.Errorf("the next day: %d", n)
 	}
-	m.Raise("crm", day, 1000) // a policy of yesterday
+	m.Raise("crm", Budget{Day: day, Metered: 1000}) // a policy of yesterday
 	if n := m.Used("crm", tomorrow); n != 7 {
 		t.Errorf("yesterday's floor today: %d", n)
 	}
@@ -48,8 +48,8 @@ func TestMeter(t *testing.T) {
 func TestMeterChanged(t *testing.T) {
 	m := NewMeter()
 	day := Day(noon)
-	m.Raise("idle", day, 40)
-	m.Raise("crm", day, 40)
+	m.Raise("idle", Budget{Day: day, Metered: 40})
+	m.Raise("crm", Budget{Day: day, Metered: 40})
 	m.Add("crm", 2, noon)
 	m.Add("bot", 1, noon)
 	take := func(now time.Time, want ...Reading) {
@@ -73,16 +73,20 @@ func TestMeterChanged(t *testing.T) {
 // A day's budget is spent by the proxy and net/fetch together; a new day has it whole, whatever
 // day the policy in force was written on.
 func TestBudgetLeft(t *testing.T) {
-	const day = 86400
-	b := Budget{Day: day, Limit: 100, Fetched: 30, Metered: 10}
-	for _, c := range []struct{ day, used, want int64 }{
-		{day, 0, 70}, {day, 50, 20}, {day, 70, 0}, {day, 500, 0}, {2 * day, 0, 100}, {2 * day, 99, 1},
+	b := Budget{Day: Day(noon), Limit: 100, Fetched: 30, Metered: 10}
+	next := noon.Add(12 * time.Hour)
+	for _, c := range []struct {
+		used int64
+		now  time.Time
+		want int64
+	}{
+		{0, noon, 70}, {50, noon, 20}, {70, noon, 0}, {500, noon, 0}, {0, next, 100}, {99, next, 1}, {100, next, 0},
 	} {
-		if got := b.Left(c.day, c.used); got != c.want {
-			t.Errorf("day %d, %d used: %d, want %d", c.day, c.used, got, c.want)
+		if got := b.Left(c.used, c.now); got != c.want {
+			t.Errorf("%d used at %s: %d, want %d", c.used, c.now, got, c.want)
 		}
 	}
-	if got := (Budget{Day: day, Fetched: maxBytes}).Left(day, maxBytes); got != 0 {
+	if got := (Budget{Day: Day(noon), Fetched: maxBytes}).Left(maxBytes, noon); got != 0 {
 		t.Errorf("no budget: %d", got)
 	}
 }

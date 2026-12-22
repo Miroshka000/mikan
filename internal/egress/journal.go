@@ -196,23 +196,26 @@ type spoolLine struct {
 	Lost  int64    `json:"lost,omitempty"`
 }
 
-// take empties what waits, the readings with it, and gives it as lines in a fixed order.
+// take empties what waits, the readings with it, and gives it as lines in a fixed order. The
+// tunnels wait for the first alone, not for the sorting.
 func (j *Journal) take(readings []Reading) []spoolLine {
 	j.mu.Lock()
-	defer j.mu.Unlock()
 	j.keep(readings)
-	lines := make([]spoolLine, 0, len(j.rows)+len(j.readings)+1)
-	if j.lost > 0 {
-		lines = append(lines, spoolLine{Lost: j.lost})
+	rows, counts, lost := j.rows, j.readings, j.lost
+	j.clear()
+	j.mu.Unlock()
+
+	lines := make([]spoolLine, 0, len(rows)+len(counts)+1)
+	if lost > 0 {
+		lines = append(lines, spoolLine{Lost: lost})
 	}
-	for _, k := range slices.SortedFunc(maps.Keys(j.readings), compareMeterKeys) {
-		lines = append(lines, spoolLine{Meter: &Reading{IID: k.iid, Day: k.day, Bytes: j.readings[k]}})
+	for _, k := range slices.SortedFunc(maps.Keys(counts), compareMeterKeys) {
+		lines = append(lines, spoolLine{Meter: &Reading{IID: k.iid, Day: k.day, Bytes: counts[k]}})
 	}
-	for _, k := range slices.SortedFunc(maps.Keys(j.rows), compareRowKeys) {
-		r := j.rows[k]
+	for _, k := range slices.SortedFunc(maps.Keys(rows), compareRowKeys) {
+		r := rows[k]
 		lines = append(lines, spoolLine{Log: &r})
 	}
-	j.clear()
 	return lines
 }
 

@@ -191,7 +191,7 @@ func checkInstall(t *testing.T, p, again *Policy, in Installation) {
 	if got, ok := again.Source(addr); !ok || got.IID != in.IID || got.Budget != in.Budget || len(got.Rules) != len(in.Rules) {
 		t.Fatalf("%+v became %+v", in, got)
 	}
-	if n := in.Budget.Left(in.Budget.Day, in.Budget.Metered); n < 0 || n > in.Budget.Limit {
+	if n := in.Budget.Left(in.Budget.Metered, time.Unix(in.Budget.Day, 0)); n < 0 || n > in.Budget.Limit {
 		t.Fatalf("%d left of %+v", n, in.Budget)
 	}
 	for _, r := range in.Rules {

@@ -28,7 +28,7 @@ const (
 )
 
 // spoolFile is the name of a finished file (spoolName).
-var spoolFile = regexp.MustCompile(`^[0-9]{13}-[0-9a-f]{16}-[0-9]{8}\` + spoolExt + `$`)
+var spoolFile = regexp.MustCompile(`^[0-9]{13}-[0-9a-f]{16}-[0-9]{8}` + regexp.QuoteMeta(spoolExt) + `$`)
 
 // SpoolFiles are the names of the finished files of the spool, the oldest first.
 func SpoolFiles(dir string) ([]string, error) {

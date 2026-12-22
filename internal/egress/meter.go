@@ -50,12 +50,12 @@ func (b Budget) check() error {
 	return nil
 }
 
-// Left is what remains of the day for the proxy, which has carried used bytes in it; 0: nothing
-// (CodeBudget). On another day than the policy's the whole limit counts: a policy written before
-// midnight does not close the new day.
-func (b Budget) Left(day, used int64) int64 {
+// Left is what remains of the day of now for the proxy, which has carried used bytes in it
+// (Meter.Used); 0: nothing (CodeBudget). On another day than the policy's the whole limit counts:
+// a policy written before midnight does not close the new day.
+func (b Budget) Left(used int64, now time.Time) int64 {
 	left := b.Limit - min(used, b.Limit)
-	if b.Day == day {
+	if b.Day == Day(now) {
 		left -= min(b.Fetched, left)
 	}
 	return left
@@ -92,7 +92,7 @@ func NewMeter() *Meter { return &Meter{days: map[meterKey]*odometer{}} }
 func (m *Meter) Add(iid string, n int64, now time.Time) int64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	o := m.odometer(meterKey{iid, Day(now)})
+	o := m.of(meterKey{iid, Day(now)})
 	o.bytes += n
 	return o.bytes
 }
@@ -107,16 +107,17 @@ func (m *Meter) Used(iid string, now time.Time) int64 {
 	return 0
 }
 
-// Raise lifts the count of a day to floor when it is lower: what the panel has counted already.
-func (m *Meter) Raise(iid string, day, floor int64) {
+// Raise lifts the count of the budget's day to what the panel has counted already, when that is
+// more: for every installation of a policy that has just come.
+func (m *Meter) Raise(iid string, b Budget) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	o := m.odometer(meterKey{iid, day})
-	o.bytes, o.reported = max(o.bytes, floor), max(o.reported, floor)
+	o := m.of(meterKey{iid, b.Day})
+	o.bytes, o.reported = max(o.bytes, b.Metered), max(o.reported, b.Metered)
 }
 
-// odometer is the count of k, a new one from zero; m.mu is held.
-func (m *Meter) odometer(k meterKey) *odometer {
+// of is the count of k, a new one from zero; m.mu is held.
+func (m *Meter) of(k meterKey) *odometer {
 	o := m.days[k]
 	if o == nil {
 		o = &odometer{}
