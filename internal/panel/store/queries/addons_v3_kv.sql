@@ -45,12 +45,14 @@ DELETE FROM addon_kv WHERE addon_id = $1 AND key = ANY(sqlc.arg(keys)::TEXT[]);
 -- name: ListAddonValues :many
 -- A page of the live values under prefix past the key after, in key order: at most lim rows,
 -- and none whose values before it in the page take more than max_bytes. The first row past
--- that bound still comes, so the caller knows there is more without a second query.
+-- that bound still comes, so the caller knows there is more without a second query. The prefix
+-- is a range of the primary key, which sorts keys by bytes (0105): no character of a key comes
+-- after z (addonkv.ValidKey), so each key under a prefix is below the prefix with { after it.
 SELECT page.key, page.value, page.version, page.expires_at FROM (
   SELECT key, value, version, expires_at,
     sum(octet_length(value)) OVER (ORDER BY key) - octet_length(value) AS before
   FROM addon_kv
-  WHERE addon_id = $1 AND starts_with(key, sqlc.arg(prefix)::TEXT) AND key > sqlc.arg(after)::TEXT
+  WHERE addon_id = $1 AND key >= sqlc.arg(prefix)::TEXT AND key < sqlc.arg(prefix)::TEXT || '{' AND key > sqlc.arg(after)::TEXT
     AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT)
   ORDER BY key
   LIMIT sqlc.arg(lim)::INT

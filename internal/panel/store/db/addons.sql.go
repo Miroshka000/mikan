@@ -428,7 +428,7 @@ func (q *Queries) ListAddonEvents(ctx context.Context, arg ListAddonEventsParams
 
 const listAddonKeys = `-- name: ListAddonKeys :many
 SELECT key, version, expires_at FROM addon_kv
-WHERE addon_id = $1 AND starts_with(key, $2::TEXT) AND key > $3::TEXT
+WHERE addon_id = $1 AND key >= $2::TEXT AND key < $2::TEXT || '{' AND key > $3::TEXT
   AND (expires_at IS NULL OR expires_at > $4::BIGINT)
 ORDER BY key LIMIT $5::INT
 `

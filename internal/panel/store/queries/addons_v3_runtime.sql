@@ -102,14 +102,21 @@ WHERE i.iid = sqlc.arg(iid) AND i.protocol = 3 AND i.state <> 'removed'
 ON CONFLICT (iid) DO UPDATE SET refused_code = EXCLUDED.refused_code, refused_at = EXCLUDED.refused_at;
 
 -- name: SaveAddonReport :one
--- What the addon reports of itself, and whether its status or code changed by it; no row when its
--- last report came later than before. A report from past at, which a clock set back since leaves
--- behind, holds none back.
+-- What the addon reports of itself; no row when its last report came later than before. A report
+-- from past at, which a clock set back since leaves behind, holds none back. noted: the report
+-- changed its status or code, and is among the first lines of an hour of changes, which begins with
+-- the first past hour_before; unnoted counts those of the hour before that were not.
 UPDATE addon_runtime r SET reported_status = sqlc.arg(status), reported_code = sqlc.arg(code),
-  reported_message = sqlc.arg(message)::TEXT::JSONB, reported_at = sqlc.arg(at)
-FROM (SELECT w.iid, w.reported_status, w.reported_code FROM addon_runtime w WHERE w.iid = sqlc.arg(iid) FOR UPDATE) was
+  reported_message = sqlc.arg(message)::TEXT::JSONB, reported_at = sqlc.arg(at),
+  noted_from = CASE WHEN was.changed AND was.anew THEN sqlc.arg(at) ELSE r.noted_from END,
+  noted_changes = CASE WHEN NOT was.changed THEN r.noted_changes WHEN was.anew THEN 1 ELSE r.noted_changes + 1 END
+FROM (SELECT w.iid, w.noted_changes,
+    (w.reported_status <> sqlc.arg(status) OR w.reported_code <> sqlc.arg(code)) AS changed,
+    (w.noted_from <= sqlc.arg(hour_before)::BIGINT OR w.noted_from > sqlc.arg(at)) AS anew
+  FROM addon_runtime w WHERE w.iid = sqlc.arg(iid) FOR UPDATE) was
 WHERE r.iid = was.iid AND (r.reported_at <= sqlc.arg(before)::BIGINT OR r.reported_at > sqlc.arg(at))
-RETURNING (was.reported_status <> r.reported_status OR was.reported_code <> r.reported_code)::BOOL AS changed;
+RETURNING (was.changed AND r.noted_changes <= sqlc.arg(lines)::INT)::BOOL AS noted,
+  (CASE WHEN was.changed AND was.anew THEN GREATEST(was.noted_changes - sqlc.arg(lines)::INT, 0) ELSE 0 END)::INT AS unnoted;
 
 -- name: SaveAddonCheck :exec
 UPDATE addon_runtime SET check_status = sqlc.arg(status), check_problems = sqlc.arg(problems)::TEXT::JSONB, check_at = sqlc.arg(at)
