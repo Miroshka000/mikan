@@ -17,7 +17,8 @@ import (
 const looksApart = time.Second
 
 // Reader is what the host of addons v3 says through its files, as of the last look at them (Refresh).
-// It fills the table of what the host runs, and tells the rest itself.
+// It fills the table of what the host runs, and tells the rest itself. Its methods may be called at
+// once from many goroutines.
 type Reader struct {
 	table *v3store.HostTable
 	log   *slog.Logger
@@ -101,10 +102,10 @@ func (r *Reader) look() {
 	r.changes.Kick()
 }
 
-// fillTable puts how the host runs its installations into the table. Not before the state and the
-// marks were both read: one whose mark is not known would pass for one that runs. Nor before the
-// host's first report: a state without a key of v3 says that nothing of v3 runs once it had one, and
-// nothing at all before.
+// fillTable puts how the host runs its installations into the table, once both the state and the
+// marks are known: an installation whose mark is not would pass for one that runs. A state without a
+// key of v3 is no report before the host's first one, and leaves the table as it is; after one it
+// says that the host runs nothing of v3 any more.
 func (r *Reader) fillTable() {
 	if !r.state.known || !r.stops.known || !r.state.value.reported && !r.table.Loaded() {
 		return

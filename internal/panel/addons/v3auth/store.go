@@ -245,7 +245,7 @@ type TokenStore interface {
 type Handshake interface {
 	// Exchange reads inst's installation anew in q, its row locked until q ends, so that a
 	// suspension, a stop or a removal that committed meanwhile is seen; the host's part of
-	// inst stays (Install.WithHostPart). It checks the
+	// inst stays (Install.WithHostPart), the epoch of its credential included. It checks the
 	// installation again by CheckHandshake at now, then the build that runs takes its grant:
 	// next becomes current when it is that build's (Install.RunsNext), with a rev past both
 	// slots', so the grant in force never goes back to a rev the addon has seen; and an

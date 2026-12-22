@@ -274,7 +274,8 @@ func TestReaderWithoutTheBridge(t *testing.T) {
 	for name, bridge := range map[string]any{
 		"none":                 nil,
 		"another subnet":       map[string]any{"subnet": "10.9.0.0/24", "gateway": "10.9.0.1", "stub": "10.9.0.254", "listen_port": 1, "egress_port": 2},
-		"a gateway outside it": map[string]any{"subnet": "172.30.0.0/24", "gateway": "172.30.1.1", "stub": "172.30.0.254", "listen_port": 1, "egress_port": 2},
+		"a gateway outside it": map[string]any{"subnet": "10.9.0.0/24", "gateway": "172.30.0.1", "stub": "10.9.0.254", "listen_port": 1, "egress_port": 2},
+		"no gateway":           map[string]any{"subnet": "172.30.0.0/24", "stub": "172.30.0.254", "listen_port": 1, "egress_port": 2},
 		"no subnet":            map[string]any{"subnet": "172.30.0.0", "gateway": "172.30.0.1", "stub": "172.30.0.254", "listen_port": 1, "egress_port": 2},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -480,6 +481,7 @@ func TestReaderHoldsAStopItCannotRead(t *testing.T) {
 		if h.table.Loaded() || len(h.table.Snapshot()) != 0 {
 			t.Fatalf("without the marks the table holds %+v", h.table.Snapshot())
 		}
+		h.log.Reset()
 		h.write(v3host.StopsFile, []byte(`{"format": 1, "stops": {"telegram": {"id": 5}, "referrals": {"by": "cli"}, "own-bot": null}}`))
 		h.reader.Refresh()
 		for iid, stopped := range map[string]bool{"telegram": true, "referrals": true, "own-bot": true, "crm": false} {
@@ -487,8 +489,11 @@ func TestReaderHoldsAStopItCannotRead(t *testing.T) {
 				t.Errorf("%s runs as %+v %t, want stopped %t", iid, rt, ok, stopped)
 			}
 		}
-		if marks := h.reader.Stops(); len(marks) != 3 || marks["telegram"] != (v3host.Stop{}) {
+		if marks := h.reader.Stops(); len(marks) != 3 || marks["telegram"] != (v3host.Stop{}) || marks["referrals"] != (v3host.Stop{}) {
 			t.Errorf("marks %+v", marks)
+		}
+		if said := h.log.String(); strings.Count(said, "\n") != 3 {
+			t.Errorf("the log says\n%s", said)
 		}
 		h.remove(v3host.StopsFile)
 		h.reader.Refresh()

@@ -89,10 +89,10 @@ func serveAddonListener(ctx context.Context, addr string, api http.Handler) erro
 
 // addonsV3 wires what the addon listener checks an addon of protocol v3 against (spec §5, §6):
 // its tokens and rate, the objects of its grant, the idempotency keys and budgets of its
-// mutations. The host of addons v3 tells the panel what it runs through Panel.AddonHost
-// (addonHost). The grants change through Panel.AddonGrants; its hooks tell the inbox and the host
-// of a change once it commits, and stay empty until they run: a suspension ends in the database
-// then, which every request and handshake reads.
+// mutations. The host of addons v3 tells the panel what it runs through Panel.AddonHost. The
+// grants change through Panel.AddonGrants; its hooks tell the inbox and the host of a change
+// once it commits, and stay empty until they run: a suspension ends in the database then,
+// which every request and handshake reads.
 func (w *wiring) addonsV3() {
 	st, now := w.st, w.o.Now
 	limiter := v3auth.NewLimiter()
