@@ -311,6 +311,56 @@ func TestMigrationFails(t *testing.T) {
 	})
 }
 
+// The host may replace the process in the middle of a move of its data: by an update, or with new
+// credentials alone. The one that had the item is gone, though it extended the lease to 10 minutes,
+// and so is one that was yet to take it. The new one hears of the move with its first poll: from the
+// version the data are of, to its own. The move cut short is no failure.
+func TestNewProcessMovesTheDataAtOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		taken bool
+		runs  string // the version of the new process
+	}{
+		{"an update with the move in hand", true, "1.5.0"},
+		{"an update before the move was taken", false, "1.5.0"},
+		{"new credentials with the move in hand", true, "1.4.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newControlHarness(t)
+				h.startEpoch(1)
+				h.run(t)
+				h.store.change(testIID, func(r *runtimeRow) { r.dataOf = "1.3.2" })
+				h.live(t)
+				h.c.Wake()
+				synctest.Wait()
+				if tc.taken {
+					if left, err := h.d.Extend(t.Context(), h.g, h.one(t).Lease, 10*time.Minute); err != nil || left != 10*time.Minute {
+						t.Fatalf("extend: %v left, %v", left, err)
+					}
+				}
+
+				h.store.change(testIID, func(r *runtimeRow) { r.runs = tc.runs })
+				h.startEpoch(2)
+				got := ended(t, h.pollWith(t.Context(), h.pollRequest(laneControl)))
+				if got.err != nil {
+					t.Fatal(got.err)
+				}
+				lease := leaseOf(t, got.items)
+				wantItem(t, got.items[0], "lifecycle.migrate_1797000000", "lifecycle.migrate", `{"from":"1.3.2","to":"`+tc.runs+`"}`)
+				if r := h.store.row(testIID); r.failures != 0 {
+					t.Fatalf("the database has %v", r)
+				}
+				h.answer(t, lease, `{}`)
+				synctest.Wait()
+				if r := h.store.row(testIID); r.dataOf != tc.runs {
+					t.Fatalf("after the answer the database has %v", r)
+				}
+			})
+		})
+	}
+}
+
 // An item the addon never had is due as before and counts as no failure: the access was revoked
 // under it, no poll came for it, or the panel stopped.
 func TestItemTheAddonNeverHadIsDueStill(t *testing.T) {

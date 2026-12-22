@@ -29,6 +29,12 @@
 // In memory only lifecycle.migrate of the control lane extends, up to 10 minutes from its
 // delivery; the events lease is its source's to extend.
 //
+// What a process has in hand goes with it. The host runs one process of an installation at a time,
+// each in an epoch of its own: an update, a rotation of the credentials and a start after a stop
+// begin another. With its first poll the leases in memory of the one before end, ErrUnavailable to
+// their callers, and so do its polls (meet). A container Docker started again is of the same epoch
+// and changes nothing: an item it fell over ends at its deadline.
+//
 // # Liveness
 //
 // A lane of an installation is live while one of its polls is in progress and for 5 seconds

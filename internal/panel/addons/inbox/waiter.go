@@ -4,11 +4,15 @@ import (
 	"context"
 	"slices"
 	"time"
+
+	"mikan/internal/panel/addons/v3auth"
 )
 
 // waiter is a poll in progress: the lanes it serves and how it is woken.
 type waiter struct {
 	iid string
+	// epoch is of the process it is of: its credential is of one epoch, however often it is read.
+	epoch int64
 	// lanes are the lanes it serves, in the order of its answer. Only its own goroutine
 	// changes them, under d.mu; it reads them without the lock.
 	lanes []string
@@ -16,16 +20,16 @@ type waiter struct {
 	// next wait, so no wakeup is lost between a look at the lanes and the wait.
 	wake    chan struct{}
 	waiting bool // blocked in wait
-	// revoked: Revoke took the poll out. It no longer counts for the liveness of its lanes and
-	// hands out nothing.
+	// revoked: Revoke took the poll out, or a poll of the process that took over (meet). It no
+	// longer counts for the liveness of its lanes and hands out nothing.
 	revoked bool
-	// stop ends the poll's context, with errPollOver: Close calls it, and Revoke for a poll
+	// stop ends the poll's context, with errPollOver: Close calls it, and revoke for a poll
 	// that is not waiting.
 	stop context.CancelCauseFunc
 }
 
-func newWaiter(iid string, lanes []string, stop context.CancelCauseFunc) *waiter {
-	return &waiter{iid: iid, lanes: lanes, wake: make(chan struct{}, 1), stop: stop}
+func newWaiter(p v3auth.Principal, lanes []string, stop context.CancelCauseFunc) *waiter {
+	return &waiter{iid: p.IID, epoch: p.Epoch, lanes: lanes, wake: make(chan struct{}, 1), stop: stop}
 }
 
 // signal wakes w, or makes its next wait end at once, and w stops counting as waiting, so

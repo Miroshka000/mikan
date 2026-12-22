@@ -93,10 +93,10 @@ func (c *Control) Run(ctx context.Context) {
 	for {
 		for _, n := range c.look(ctx) {
 			sent.Go(func() {
-				had := c.tell(ctx, n)
+				more := c.tell(ctx, n)
 				c.release(n.iid)
-				if had {
-					c.Wake() // more may be due to it
+				if more {
+					c.Wake()
 				}
 			})
 		}
@@ -259,14 +259,15 @@ func (c *Control) moveOf(d v3auth.ControlDue) notice {
 		Lane: laneControl, Kind: migrateKind, Body: body, Yields: true}}
 }
 
-// tell gives an addon its item and stores what came of it; false: the addon never had it. That is
-// one that stopped polling, an item that gave its place to an admin's or a panel that stops, and
-// the item is due as before.
+// tell gives an addon its item and stores what came of it. It says whether something may be due to
+// the addon at once: once it had the item, and when another process of it took over, which waits
+// for what is due to it. Otherwise the addon never had the item, which is due as before: it stopped
+// polling, the item gave its place to an admin's, or the panel stops.
 func (c *Control) tell(ctx context.Context, n notice) bool {
 	a, err := c.inbox.Call(ctx, n.iid, n.item)
 	r := reply{failure: a.Error, silent: errors.Is(err, ErrTimeout), at: c.clock.Now(), times: c.triesOf(n) + 1}
 	if err != nil && !r.silent {
-		return false
+		return errors.Is(err, errReplaced)
 	}
 	if r.silent {
 		r.failure = &AnswerError{Code: string(addonauth.CodeAddonTimeout)}
