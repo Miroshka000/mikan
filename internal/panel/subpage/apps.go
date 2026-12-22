@@ -3,7 +3,9 @@ package subpage
 import (
 	"cmp"
 	"maps"
+	"net/url"
 	"slices"
+	"strings"
 
 	"mikan/internal/sub/apps"
 )
@@ -309,3 +311,43 @@ func (c AppsConfig) presetsOn(platform string, icons map[string]PageAsset) []Cat
 
 // Presets is the catalogue as it comes, with nothing of the admin's.
 func Presets() AppCatalog { return AppsConfig{}.Catalog(nil) }
+
+// ImportApp is a built-in app the import page opens with the subscription (subsrc, ?import=<id>).
+type ImportApp struct {
+	ID, Name string
+	// Crypt: the app takes the panel's encrypted link of Happ, when the panel gives one, in
+	// place of ImportLink.
+	Crypt bool
+	link  string
+}
+
+// ImportApps are the apps a subscriber of page is taken to by an import link, in the order of
+// the built-in ones: those page shows on one platform at least, but the blocked (apps.Catalog
+// ids), which would get a stub. The admin's own apps are not among them: such a link opens the
+// app at once, and theirs may lead to a site, with the subscription's address in it.
+func ImportApps(page PageApps, blocked []string) []ImportApp {
+	shown := map[string]bool{}
+	for i, list := range page.lists() {
+		for _, place := range presetShelves[Platforms[i]] {
+			if !slices.Contains(list.Hidden, place.id) {
+				shown[place.id] = true
+			}
+		}
+	}
+	var out []ImportApp
+	for _, p := range presets {
+		if shown[p.id] && !slices.Contains(blocked, p.id) {
+			out = append(out, ImportApp{ID: p.id, Name: p.name, Crypt: p.crypt, link: p.link})
+		}
+	}
+	return out
+}
+
+// ImportLink is the link that adds the subscription at address to app, named name: the link the
+// page's "Add" opens (web/src/sub/apps.ts, appLink).
+func ImportLink(app ImportApp, address, name string) string {
+	return strings.NewReplacer(LinkURL, address, LinkURLEnc, percentEncoded(address), LinkName, percentEncoded(name)).Replace(app.link)
+}
+
+// percentEncoded is s as one value of a link, a space written %20: an app may read + as itself.
+func percentEncoded(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
