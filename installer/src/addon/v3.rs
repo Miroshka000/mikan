@@ -12,6 +12,8 @@
 //!   Net, Subnet     the bridge: its subnet, the gateway, the two ports on it, from the settings
 //!   state           the installations this host keeps, with the other keys of v3 in state.json
 //!   alloc           the address, the user and the epoch of an installation
+//!   creds           its tokens, and the files it reads them from
+//!   want            what the panel wants this host to run
 //!   trust           the signed documents
 //!
 //! A build is started under the shared lock (crate::lock), and the state is written before the
@@ -21,12 +23,15 @@
 //!   let mut host = state::load(Path::new(DIR), &net)?;
 //!   let place = alloc::assign(&mut host, iid)?;
 //!   let epoch = alloc::next_epoch(&mut host, iid);
+//!   let staged = Files::here().stage(iid, &tokens, place.uid)?;
 //!   host.v3.installs.insert(iid.to_owned(), StateInstall { addr: place.addr.to_string(), .. });
 //!   state::save(&mut host)?;
+//!   staged.publish()?;
 
 use crate::config::{ADDONS_V3, Config, Kind};
 
 pub mod alloc;
+pub mod creds;
 #[cfg(test)]
 mod fixture;
 mod net;
@@ -34,6 +39,7 @@ mod sound;
 pub mod state;
 mod subnet;
 mod trust;
+pub mod want;
 
 pub use net::Net;
 pub use subnet::Subnet;

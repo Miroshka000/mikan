@@ -24,7 +24,7 @@ pub fn free_port() -> u16 {
 
 /// Random bytes from the kernel (getrandom(2)): no file to open, so no /dev/urandom missing
 /// in a chroot or a stripped container.
-fn urandom(buf: &mut [u8]) -> std::io::Result<()> {
+pub fn urandom(buf: &mut [u8]) -> std::io::Result<()> {
     let mut filled = 0;
     while filled < buf.len() {
         match rustix::rand::getrandom(&mut buf[filled..], rustix::rand::GetRandomFlags::empty()) {

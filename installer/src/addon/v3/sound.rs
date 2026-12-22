@@ -94,7 +94,7 @@ fn sound_external(entry: &StateInstall) -> Result<(), Fault> {
 
 /// A UID or a user's name, as mikan addon credentials takes it: one word that no command reads as
 /// an option.
-fn is_user(owner: &str) -> bool {
+pub(super) fn is_user(owner: &str) -> bool {
     owner.len() <= OWNER_MAX && !owner.starts_with('-') && owner.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-$@".contains(&b))
 }
 
