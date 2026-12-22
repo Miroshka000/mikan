@@ -11,8 +11,6 @@ import (
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
-	"mikan/internal/panel/model"
-	"mikan/internal/panel/promo"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -525,43 +523,27 @@ func (s *Service) Refund(ctx context.Context, id int64) (Reverted, error) {
 	if err != nil {
 		return Reverted{}, err
 	}
-	if p.Provider != Stars && p.Provider != Balance && model.AddonID(p.Provider) == "" || p.Status != PaymentApplied && p.Status != PaymentPaid || !p.ExternalID.Valid {
+	if p.Status != PaymentApplied && p.Status != PaymentPaid || !p.ExternalID.Valid {
 		return Reverted{}, ErrNotRefunable
 	}
-	if p.Provider == Balance {
-		// The money goes back on the balance, on the transaction of the refund (refunded).
-		return s.refunded(ctx, id)
+	if can, err := s.method(p.Provider).refunds(ctx); err != nil {
+		return Reverted{}, err
+	} else if !can {
+		return Reverted{}, ErrNotRefunable
 	}
-	if model.AddonID(p.Provider) != "" {
-		// An adapter that can give money back does, with a key of its own per payment so a
-		// retry does not refund twice; one that cannot leaves it to the admin's dashboard
-		// (RefundedByHand).
-		if err := s.validatePromoProvider(ctx, p.Provider); errors.Is(err, promo.ErrRefundUnsupported) {
-			return Reverted{}, ErrNotRefunable
-		} else if err != nil {
-			return Reverted{}, err
-		}
-		if err := s.refundCharge(ctx, p, p.ExternalID.String, "mikan-refund-"+strconv.FormatInt(p.ID, 10)); err != nil {
-			return Reverted{}, err
-		}
-		rv, err := s.refunded(ctx, id)
-		if err != nil {
-			return Reverted{}, fmt.Errorf("%w: %w", ErrRefundNotApplied, err)
-		}
-		return rv, nil
-	}
-	tg := s.telegram()
-	if tg == nil {
+	err = s.refundCharge(ctx, p, p.ExternalID.String, "mikan-refund-"+strconv.FormatInt(p.ID, 10))
+	if errors.Is(err, errStarsBotOff) {
 		return Reverted{}, ErrProviderOff
 	}
-	if err := tg.RefundStars(ctx, p.TgID, p.ExternalID.String); err != nil {
+	if err != nil {
 		return Reverted{}, err
 	}
 	rv, err := s.refunded(ctx, id)
-	if err != nil {
+	if err != nil && p.Provider != Balance {
+		// The balance's money was on the transaction that failed; the others' is with the buyer.
 		return Reverted{}, fmt.Errorf("%w: %w", ErrRefundNotApplied, err)
 	}
-	return rv, nil
+	return rv, err
 }
 
 // StarsRefunded takes Telegram's word that a Stars payment was refunded (refunded_payment:

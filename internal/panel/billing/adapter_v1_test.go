@@ -564,3 +564,39 @@ func TestAddonSettingsWithoutTheAdapter(t *testing.T) {
 		t.Fatalf("the settings kept: %+v %v", c, err)
 	}
 }
+
+// A failure of the marketplace as billing reads it: the code the payment keeps, and whether the
+// adapter refused or may be asked again. What failed stays in it as it was, in the log's text too.
+func TestAdapterFailureV1(t *testing.T) {
+	for _, c := range []struct {
+		err     error
+		code    string
+		refused bool
+	}{
+		{&addons.Error{Status: 422, Code: "bad_credentials", Message: "no such shop"}, "bad_credentials", true},
+		{&addons.Error{Status: 499, Code: "closed"}, "closed", true},
+		{&addons.Error{Status: 500, Code: "adapter_error"}, "adapter_error", false},
+		{&addons.Error{Code: "adapter_bad_invoice"}, "adapter_bad_invoice", true},
+		{fmt.Errorf("%w: EOF", addons.ErrUnreachable), "addon_unreachable", false},
+		{addons.ErrNotInstalled, "addon_unreachable", false},
+		{addons.ErrBadAnswer, "addon_bad_answer", false},
+		{context.DeadlineExceeded, "timeout", false},
+	} {
+		err := fmt.Errorf("refund: %w", failureV1(c.err))
+		if !errors.Is(err, c.err) || err.Error() != "refund: "+c.err.Error() {
+			t.Errorf("%v: told as %v", c.err, err)
+		}
+		if code := errCode(failureV1(c.err)); code != c.code {
+			t.Errorf("%v: code %q, want %q", c.err, code, c.code)
+		}
+		if _, refused := adapterRefusal(err); refused != c.refused {
+			t.Errorf("%v: refused %v", c.err, refused)
+		}
+	}
+	if err := failureV1(nil); err != nil {
+		t.Errorf("no failure: %v", err)
+	}
+	if e, refused := adapterRefusal(nil); refused || e != nil {
+		t.Errorf("no failure is the refusal %v", e)
+	}
+}
