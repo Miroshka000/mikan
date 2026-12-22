@@ -71,7 +71,7 @@ func newPeerWorld(t *testing.T) *peerWorld {
 	for iid, peer := range map[string]string{"runs": peerRuns, "stopped": peerStopped, "local": peerLocal} {
 		addr := netip.MustParseAddrPort(peer).Addr()
 		host.Run(iid, v3store.HostRuntime{Epoch: 1, Addr: addr, Stopped: iid == "stopped"}, secure.SHA256Hex(peerBootstrap(iid)), "")
-		w.stores.Put(v3auth.Install{IID: iid, Epoch: 1, RunningDigest: v3Digest, Addr: addr, StoppedByHost: iid == "stopped",
+		w.stores.Put(v3auth.Install{IID: iid, Tier: addonauth.TierCommunity, Epoch: 1, RunningDigest: v3Digest, Addr: addr, StoppedByHost: iid == "stopped",
 			Grant: &v3auth.GrantRecord{Rev: 1, State: v3auth.GrantActive, Digest: v3Digest,
 				Permissions: addonauth.Grant{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorOwn}}}}})
 		w.stores.SetBootstrap(peerBootstrap(iid), iid, 1)
