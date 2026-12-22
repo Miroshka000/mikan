@@ -113,6 +113,8 @@ function useFocusOnWrong(refusedTimes: number) {
 type Attempt = { hosts: WaitingHost[]; force: boolean };
 type Reauth = { password: string; totp: string };
 
+const NO_REAUTH: Reauth = { password: "", totp: "" };
+
 type SettingsFormState = ReturnType<typeof useSettingsForm>;
 
 /**
@@ -142,7 +144,10 @@ function useRefusal(iid: string, setErrors: (errors: FormErrors) => void) {
     const refusal = refusalOf(e);
     setReauthErrors(refusal.reauth);
     if (refusal.reauth.password || refusal.reauth.totp) return;
-    if (refusal.changed) void qc.invalidateQueries({ queryKey: qk.addonSettings(iid) });
+    if (refusal.changed) {
+      clear();
+      void qc.invalidateQueries({ queryKey: qk.addonSettings(iid) });
+    }
     if (Object.keys(refusal.errors).length === 0) {
       toast.error(textOf(e)); // the question about the hosts stays for another try
       return;
@@ -292,14 +297,16 @@ function ProblemsBanner({ tone, text, problems, view }: { tone: "info" | "warn" 
 /** The question about the hosts a save opens: which, to what, and the password where the addon's permissions take it. */
 function HostApproval({ form, view }: { form: SettingsFormState; view: AddonSettings }) {
   const { asked } = form;
-  // The drawer slides shut with what it showed.
+  const [reauth, setReauth] = useState(NO_REAUTH);
+  // The drawer slides shut with what it showed. Another question, even before it has shut, starts without the password.
   const [shown, setShown] = useState(asked);
-  if (asked && asked !== shown) setShown(asked);
+  if (asked && asked !== shown) {
+    setShown(asked);
+    setReauth(NO_REAUTH);
+  }
   const id = useId();
   const approval = view.host_approval;
   const withPassword = !!approval?.requires_reauth || !!form.reauthErrors.password || !!form.reauthErrors.totp;
-  const [reauth, setReauth] = useState<Reauth>({ password: "", totp: "" });
-  const forget = () => setReauth({ password: "", totp: "" });
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (asked) form.approve(asked, reauth);
@@ -308,7 +315,7 @@ function HostApproval({ form, view }: { form: SettingsFormState; view: AddonSett
     <Drawer
       open={asked !== null}
       onOpenChange={(open) => !open && !form.saving && form.clear()}
-      onClosed={forget}
+      onClosed={() => setReauth(NO_REAUTH)}
       title={t("addonSettings.approveTitle")}
       footer={
         <DrawerFooter form={id} onCancel={form.clear} loading={form.saving} disabled={withPassword && !reauth.password}>
