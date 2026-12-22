@@ -235,7 +235,7 @@ func TestPanelAsksTheAddonHost(t *testing.T) {
 	go func() { answer <- a.p.AddonGrants.AfterSuspend(ctx, "own-bot", done) }()
 	request := hears(a, v3host.StopDir+"/own-bot", func(r v3host.StopRequest) bool { return r.ID != "" })
 	hears(a, v3host.WantFile, runs(false, ""))
-	a.says(v3host.StopsFile, fmt.Sprintf(`{"format": 1, "stops": {"own-bot": {"id": "%s", "by": "panel", "at": %d, "nft": false, "container": false, "req": "%s", "req_at": %d}}}`,
+	a.says(v3host.StopsFile, fmt.Sprintf(`{"format": 1, "stops": {"own-bot": {"id": %q, "by": "panel", "at": %d, "nft": false, "container": false, "req": %q, "req_at": %d}}}`,
 		request.ID, request.At, request.ID, request.At))
 	if err := <-answer; err != nil {
 		t.Fatalf("the host has stopped it: %v", err)

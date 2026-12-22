@@ -19,9 +19,13 @@ import (
 	"mikan/internal/panel/secure"
 )
 
-// keepUnused is how long a file nothing needs any more stays: an apply on the server may have read
-// the want.json that named it.
-const keepUnused = time.Hour
+const (
+	// keepUnused is how long a file nothing needs any more stays: an apply on the server may have read
+	// the want.json that named it.
+	keepUnused = time.Hour
+	// The host reads what the panel writes for it as root, and there is no secret in it.
+	hostDirMode, hostFileMode = 0o750, 0o644
+)
 
 // write makes want.json of what the grants and the marks of stops say now, anew or when the file there
 // says something else, and wakes the host that has not applied it. It gives the gen of the file. The
@@ -150,8 +154,7 @@ func manifestsOf(want Want) []string {
 }
 
 // sweep deletes what the panel wrote for the host and want needs no more, once keepUnused has passed
-// since: manifests, handshakes, and what a write that stopped half way left. A file it cannot delete
-// stays for the next round.
+// since: manifests, handshakes, and what a write that stopped half way left.
 func (h *Host) sweep(want Want) {
 	needed := map[string]bool{}
 	for _, sum := range manifestsOf(want) {
@@ -160,7 +163,7 @@ func (h *Host) sweep(want Want) {
 	for iid := range want.Installs {
 		needed[h.at(HandshakeDir, iid+HandshakeExt)] = true
 	}
-	now, unused := h.now(), map[string]time.Time{}
+	unused := map[string]time.Time{}
 	for _, dir := range []string{ManifestDir, HandshakeDir, stagedStops} {
 		entries, err := os.ReadDir(h.at(dir))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -171,21 +174,30 @@ func (h *Host) sweep(want Want) {
 			if needed[path] {
 				continue
 			}
-			since, known := h.unused[path]
-			if !known {
-				since = now
+			if since := h.unusedSince(path); h.now().Sub(since) < keepUnused || !h.drop(path) {
+				unused[path] = since
 			}
-			if now.Sub(since) >= keepUnused {
-				err := os.Remove(path)
-				if err == nil || errors.Is(err, fs.ErrNotExist) {
-					continue
-				}
-				h.log.Warn("addons v3: a file the host needs no more stays", "file", path, "err", err)
-			}
-			unused[path] = since
 		}
 	}
 	h.unused = unused
+}
+
+// unusedSince is when a sweep first found that nothing needs the file at path: now for a new one.
+func (h *Host) unusedSince(path string) time.Time {
+	if since, known := h.unused[path]; known {
+		return since
+	}
+	return h.now()
+}
+
+// drop deletes the file at path and tells whether it is gone.
+func (h *Host) drop(path string) bool {
+	err := os.Remove(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		h.log.Warn("addons v3: a file the host needs no more stays", "file", path, "err", err)
+		return false
+	}
+	return true
 }
 
 // put writes form as the file of host.yaml at file, or the one called name in that directory, for the
@@ -206,8 +218,8 @@ func (h *Host) put(form any, limit int, file string, name ...string) error {
 
 // writeFile writes data whole at path, in a directory it makes when there is none.
 func writeFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), hostDirMode); err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(path, data, 0o644)
+	return fsutil.WriteFileAtomic(path, data, hostFileMode)
 }

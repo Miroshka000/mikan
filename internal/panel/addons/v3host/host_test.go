@@ -1,6 +1,7 @@
 package v3host_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -316,7 +317,7 @@ func TestManifestsLieBesideWant(t *testing.T) {
 			t.Fatalf("manifests %q, want %q", got, sums)
 		}
 		for i, version := range []string{"1.4.0", "1.5.0"} {
-			if got := a.read(v3host.ManifestDir + "/" + sums[i]); string(got) != string(manifestOf(version)) {
+			if got := a.read(v3host.ManifestDir + "/" + sums[i]); !bytes.Equal(got, manifestOf(version)) {
 				t.Errorf("the manifest of %s is %s", version, got)
 			}
 		}
@@ -328,7 +329,7 @@ func TestManifestsLieBesideWant(t *testing.T) {
 		a.remove(v3host.ManifestDir + "/" + sums[1])
 		a.writeWant()
 		for i, version := range []string{"1.4.0", "1.5.0"} {
-			if got := a.read(v3host.ManifestDir + "/" + sums[i]); string(got) != string(manifestOf(version)) {
+			if got := a.read(v3host.ManifestDir + "/" + sums[i]); !bytes.Equal(got, manifestOf(version)) {
 				t.Errorf("the manifest of %s after the damage is %s", version, got)
 			}
 		}

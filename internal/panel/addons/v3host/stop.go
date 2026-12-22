@@ -48,7 +48,7 @@ func (h *Host) putStop(iid string, request StopRequest) error {
 		return err
 	}
 	staged := h.at(stagedStops, request.ID)
-	err := os.MkdirAll(h.at(StopDir), 0o755)
+	err := os.MkdirAll(h.at(StopDir), hostDirMode)
 	if err == nil {
 		err = os.Rename(staged, h.at(StopDir, iid))
 	}
