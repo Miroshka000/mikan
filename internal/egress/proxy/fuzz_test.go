@@ -155,8 +155,11 @@ func FuzzConnect(f *testing.F) {
 				t.Fatalf("a connection to %s for %q", dialled, line)
 			}
 		}
-		if got := far.out.Bytes(); len(got) > 0 && (!bytes.HasPrefix(rest, got) || serverName(got) != nameOf(dialled)) {
-			t.Fatalf("the host %s got %q of %q", dialled, got, rest)
+		if got := far.out.Bytes(); len(got) > 0 {
+			name := serverName(got)
+			if !bytes.HasPrefix(rest, got) || got[0] != handshake || name != "" && name != nameOf(dialled) {
+				t.Fatalf("the host %s got %q of %q, and reads %q", dialled, got, rest, name)
+			}
 		}
 		if len(sent)%8 == 0 { // it writes a file
 			checkSpool(t, s, spool)
@@ -170,8 +173,11 @@ func nameOf(address string) string {
 	return strings.TrimSuffix(host, ".")
 }
 
-// serverName is the name crypto/tls reads in a client's first bytes, in small letters and without
-// a final dot; "" for what it does not take.
+// handshake is the first byte of a TLS record that begins a handshake.
+const handshake = 0x16
+
+// serverName is the name crypto/tls reads in a client's first bytes, in small letters; "" when it
+// does not take them, as it does not every ClientHello whose name is right (package hello).
 func serverName(sent []byte) string {
 	name := ""
 	_ = tls.Server(newScript(sent, len(sent), "172.30.0.7:1"), &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
