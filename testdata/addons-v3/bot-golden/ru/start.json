@@ -1,0 +1,507 @@
+{
+  "about": "The first message, linking a subscription by its page's code and by its address, and what goes wrong there",
+  "steps": [
+    {
+      "name": "the bot starts",
+      "in": {"started": true},
+      "calls": [
+        {
+          "method": "setChatMenuButton",
+          "other": {
+            "menu_button": {
+              "text": "Подписка",
+              "type": "web_app",
+              "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+            }
+          }
+        },
+        {
+          "method": "setMyCommands",
+          "other": {
+            "commands": [
+              {"command": "start", "description": "Главное меню"}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a stranger writes",
+      "in": {"from": "guest", "text": "hello"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "/start with nothing",
+      "in": {"from": "guest", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "/start from an ad",
+      "in": {"from": "nameless", "text": "/start c_ad-2027"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "nameless", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a stranger without a name",
+      "in": {"from": "quiet", "text": "hi"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "quiet", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a code that is no code",
+      "in": {"from": "guest", "text": "/start nonsense"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Ссылка не подошла. Откройте страницу подписки и нажмите «Открыть в Telegram».\n\nЭто бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the code of a subscription's page",
+      "in": {
+        "from": "guest",
+        "text": "/start {{link_code:9}}"
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "✅ Подписка «Kira» подключена.\n\nMikan VPN · Kira\n\n✅ Работает\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the same code again",
+      "in": {
+        "from": "guest",
+        "text": "/start {{link_code:9}}"
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Подписка «Kira» уже здесь.\n\nMikan VPN · Kira\n\n✅ Работает\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a subscription's address in a message",
+      "in": {
+        "from": "guest",
+        "text": "here: {{mikan:sub_link:12}}."
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "✅ Подписка «Spare 1» подключена.\n\nMikan VPN · Spare 1\n\n✅ Работает\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 100 ГБ\n📱 Устройства: 0 из 2",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (2)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the address of nothing",
+      "in": {"from": "guest", "text": "https://vpn.example.com:21355/sub/nothing"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Ссылка не подошла. Откройте страницу подписки и нажмите «Открыть в Telegram».\n\nMikan VPN · Spare 1\n\n✅ Работает\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 100 ГБ\n📱 Устройства: 0 из 2",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (2)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an address without a path",
+      "in": {"from": "guest", "text": "https://example.com"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Mikan VPN · Spare 1\n\n✅ Работает\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 100 ГБ\n📱 Устройства: 0 из 2",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (2)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "more subscriptions than an account may have",
+      "given": {
+        "link": {
+          "guest": [
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      "in": {
+        "from": "guest",
+        "text": "{{mikan:sub_link:13}}"
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "К одному аккаунту можно подключить не больше 5 подписок.\n\nMikan VPN · Spare 1\n\n✅ Работает\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 100 ГБ\n📱 Устройства: 0 из 2",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (5)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the chat is not kept clean",
+      "given": {
+        "bot": {"clean_chat": false}
+      },
+      "in": {"from": "guest", "text": "hello"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Mikan VPN · Spare 1\n\n✅ Работает\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 100 ГБ\n📱 Устройства: 0 из 2",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (5)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the bot is blocked",
+      "given": {
+        "blocked": {"guest": true}
+      },
+      "in": {"from": "guest", "text": "hello"},
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Mikan VPN · Spare 1\n\n✅ Работает\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 100 ГБ\n📱 Устройства: 0 из 2",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (5)"}
+            ]
+          ],
+          "refused": "Forbidden: bot was blocked by the user"
+        }
+      ]
+    },
+    {
+      "name": "the bot starts without the Mini App",
+      "given": {
+        "bot": {"mini_app": false}
+      },
+      "in": {"started": true},
+      "calls": [
+        {
+          "method": "setChatMenuButton",
+          "other": {
+            "menu_button": {"type": "commands"}
+          }
+        },
+        {
+          "method": "setMyCommands",
+          "other": {
+            "commands": [
+              {"command": "start", "description": "Главное меню"}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

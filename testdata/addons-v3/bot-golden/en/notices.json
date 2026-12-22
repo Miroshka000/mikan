@@ -1,0 +1,429 @@
+{
+  "about": "What the bot says by itself: the term, the traffic, payments, the admin's broadcast",
+  "steps": [
+    {
+      "name": "the panel's round: each state its notice",
+      "in": {"notify": true},
+      "events": [
+        "user.expiring",
+        "user.expiring",
+        "user.expired",
+        "traffic.90",
+        "traffic.100"
+      ],
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "boris",
+          "text": "⏳ Subscription “Boris &lt;b&gt;&amp;amp; Co” ends January 17, 2027: 2 days left.",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "💳 Renew"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "dina",
+          "text": "📦 90% of the traffic of “Dina” is used: 10 GB left.",
+          "keyboard": [
+            [
+              {"callback_data": "xu:5", "text": "📦 Buy more traffic"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "egor",
+          "text": "📦 The traffic of “Egor” for this period is used up. It renews Feb 14.",
+          "keyboard": [
+            [
+              {"callback_data": "xu:6", "text": "📦 Buy more traffic"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "gleb",
+          "text": "⛔️ Subscription “Gleb” has ended. Message support to renew it.",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "💳 Renew"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "vera",
+          "text": "⏳ Subscription “Vera” ends January 16, 2027: 1 day left.",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "💳 Renew"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the packages from a notice",
+      "in": {"from": "dina", "press": "xu:5"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "dina",
+          "message": "pressed",
+          "text": "<b>Traffic for subscription “Dina”: pick a package</b>\n\n• <b>+50 GB</b> — 50 GB · main traffic · until used up\n• <b>+20 GB WL &lt;period&gt;</b> — 20 GB · WL · until the period ends\n• <b>+1.5 GB</b> — 1.5 GB · main traffic · for 7 days",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "+50 GB · 99 ₽"}
+            ],
+            [
+              {"callback_data": "xk:2", "text": "+20 GB WL <period> · ⭐ 30"}
+            ],
+            [
+              {"callback_data": "xk:3", "text": "+1.5 GB · 19.50 ₽"}
+            ],
+            [
+              {"callback_data": "s", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "renewing from a notice",
+      "in": {"from": "gleb", "press": "r"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "gleb",
+          "message": "pressed",
+          "text": "<b>Renew subscription “Gleb”: pick a plan</b>\n\n• <b>Standard</b> — 30 days – 365 days · 150 GB · devices: 3\n   Premium &amp; fast: not included\n   WL: 50 GB of its own\n   Gift: 20 GB · WL · until the period ends\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n• <b>Unlimited &lt;online&gt;</b> — 30 days · unlimited traffic · devices at once: 5 · up to 100 Mbit/s\n   Premium &amp; fast: unlimited\n   WL: included\n• <b>By the calendar</b> — 1 month – no end date · 1.5 GB · devices: 1\n   Premium &amp; fast: included\n   WL: included",
+          "keyboard": [
+            [
+              {"callback_data": "t:2", "text": "Standard · from 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:3", "text": "Unlimited <online> · 399.50 ₽"}
+            ],
+            [
+              {"callback_data": "t:4", "text": "By the calendar · from 99 ₽"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "at night without a sound",
+      "given": {
+        "clock": "14h",
+        "state": {
+          "1": {"expires": "+60h"}
+        }
+      },
+      "in": {"notify": true},
+      "events": [
+        "user.expiring"
+      ],
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "⏳ Subscription “Anna” ends January 18, 2027: 3 days left.",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "💳 Renew"}
+            ]
+          ],
+          "silent": true
+        }
+      ]
+    },
+    {
+      "name": "at night with one, when the admin wants it",
+      "given": {
+        "bot": {"quiet_night": false},
+        "state": {
+          "10": {"expires": "+12h"}
+        }
+      },
+      "in": {"notify": true},
+      "events": [
+        "user.expiring"
+      ],
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "lev",
+          "text": "⏳ Subscription “Lev at home” ends January 16, 2027: 1 day left.",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "💳 Renew"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "traffic ran out and there is nothing to buy",
+      "given": {
+        "state": {
+          "1": {"expires": "+480h", "down_gb": 200},
+          "11": {"expires": "+500h", "down_gb": 1.4}
+        },
+        "no_package": [
+          1,
+          2,
+          3
+        ]
+      },
+      "in": {"notify": true},
+      "events": [
+        "traffic.100",
+        "traffic.90"
+      ],
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "📦 The traffic of “Anna” for this period is used up. It renews Feb 14.",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "💳 Renew"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "lev", "text": "📦 90% of the traffic of “Lev&#39;s *parents*” is used: 102 MB left."}
+      ]
+    },
+    {
+      "name": "a payment of a subscription that is gone since is given back",
+      "in": {
+        "event": {
+          "type": "payment.refunded",
+          "tg_id": 555,
+          "data": {"payment_id": 9, "kind": "new", "provider": "stars", "amount": 50, "currency": "XTR", "tariff_id": 2, "tariff_name": "Standard \u003cold\u003e"}
+        }
+      },
+      "events": [
+        "payment.refunded"
+      ],
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n📦 Traffic for this period is used up\n📅 until February 5, 2027 — 20 days left\n📦 200 GB of 150 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "anna", "text": "↩️ The payment for “Standard &lt;old&gt;” is refunded."}
+      ]
+    },
+    {
+      "name": "a renewal by an adapter",
+      "in": {
+        "event": {
+          "type": "payment.paid",
+          "user_id": 1,
+          "tg_id": 555,
+          "data": {"payment_id": 9, "kind": "renew", "provider": "stars", "amount": 50, "currency": "XTR", "tariff_id": 2, "tariff_name": "Standard \u003cold\u003e"}
+        }
+      },
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n📦 Traffic for this period is used up\n📅 until February 5, 2027 — 20 days left\n📦 200 GB of 150 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "anna", "text": "✅ Payment received — subscription “Anna” is renewed until February 5, 2027."}
+      ]
+    },
+    {
+      "name": "a renewal of a subscription without an end",
+      "in": {
+        "event": {
+          "type": "payment.paid",
+          "user_id": 7,
+          "tg_id": 561,
+          "data": {"payment_id": 9, "kind": "renew", "provider": "stars", "amount": 50, "currency": "XTR", "tariff_id": 2, "tariff_name": "Standard \u003cold\u003e"}
+        }
+      },
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "zoya",
+          "text": "Mikan VPN · Zoya\n\n✅ Working\n📅 no end date\n📦 5 GB, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "zoya", "text": "✅ Payment received — subscription “Zoya” is renewed until no end date."}
+      ]
+    },
+    {
+      "name": "a renewal given back, no end",
+      "in": {
+        "event": {
+          "type": "payment.refunded",
+          "user_id": 7,
+          "tg_id": 561,
+          "data": {"payment_id": 9, "kind": "renew", "provider": "stars", "amount": 50, "currency": "XTR", "tariff_id": 2, "tariff_name": "Standard \u003cold\u003e"}
+        }
+      },
+      "events": [
+        "payment.refunded"
+      ],
+      "calls": [
+        {"method": "deleteMessage", "chat": "zoya", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "zoya",
+          "text": "Mikan VPN · Zoya\n\n✅ Working\n📅 no end date\n📦 5 GB, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "zoya", "text": "↩️ The payment for the renewal “Standard &lt;old&gt;” is refunded. The term of subscription “Zoya” is shortened. Ends: no end date."}
+      ]
+    },
+    {
+      "name": "a broadcast",
+      "in": {
+        "broadcast": "**Works** in {brand} tonight & tomorrow: <b>no tags</b>, [the site](https://example.com)"
+      },
+      "calls": [
+        {"method": "sendMessage", "chat": "anna", "text": "<b>Works</b> in Mikan VPN tonight &amp; tomorrow: &lt;b&gt;no tags&lt;/b&gt;, <a href=\"https://example.com\">the site</a>"},
+        {"method": "sendMessage", "chat": "boris", "text": "<b>Works</b> in Mikan VPN tonight &amp; tomorrow: &lt;b&gt;no tags&lt;/b&gt;, <a href=\"https://example.com\">the site</a>"},
+        {"method": "sendMessage", "chat": "dina", "text": "<b>Works</b> in Mikan VPN tonight &amp; tomorrow: &lt;b&gt;no tags&lt;/b&gt;, <a href=\"https://example.com\">the site</a>"},
+        {"method": "sendMessage", "chat": "egor", "text": "<b>Works</b> in Mikan VPN tonight &amp; tomorrow: &lt;b&gt;no tags&lt;/b&gt;, <a href=\"https://example.com\">the site</a>"},
+        {"method": "sendMessage", "chat": "gleb", "text": "<b>Works</b> in Mikan VPN tonight &amp; tomorrow: &lt;b&gt;no tags&lt;/b&gt;, <a href=\"https://example.com\">the site</a>"},
+        {"method": "sendMessage", "chat": "ivan", "text": "<b>Works</b> in Mikan VPN tonight &amp; tomorrow: &lt;b&gt;no tags&lt;/b&gt;, <a href=\"https://example.com\">the site</a>"},
+        {"method": "sendMessage", "chat": "lev", "text": "<b>Works</b> in Mikan VPN tonight &amp; tomorrow: &lt;b&gt;no tags&lt;/b&gt;, <a href=\"https://example.com\">the site</a>"},
+        {"method": "sendMessage", "chat": "vera", "text": "<b>Works</b> in Mikan VPN tonight &amp; tomorrow: &lt;b&gt;no tags&lt;/b&gt;, <a href=\"https://example.com\">the site</a>"},
+        {"method": "sendMessage", "chat": "zoya", "text": "<b>Works</b> in Mikan VPN tonight &amp; tomorrow: &lt;b&gt;no tags&lt;/b&gt;, <a href=\"https://example.com\">the site</a>"}
+      ]
+    }
+  ]
+}

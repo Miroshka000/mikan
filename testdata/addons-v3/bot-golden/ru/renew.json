@@ -1,0 +1,1017 @@
+{
+  "about": "Renewing: the tariffs, their terms, the ways to pay, the invoices and the payment",
+  "steps": [
+    {
+      "name": "the menu",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the tariffs",
+      "in": {"from": "anna", "press": "r"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Продление подписки «Anna»: выберите тариф</b>\n\n• <b>Standard</b> — 30 дн. – 365 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n• <b>Unlimited &lt;online&gt;</b> — 30 дн. · трафик без лимита · устройств одновременно: 5 · до 100 Мбит/с\n   Premium &amp; fast: без лимита\n   WL: входит\n• <b>By the calendar</b> — 1 мес. – бессрочно · 1,5 ГБ · устройств: 1\n   Premium &amp; fast: входит\n   WL: входит",
+          "keyboard": [
+            [
+              {"callback_data": "t:2", "text": "Standard · от 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:3", "text": "Unlimited <online> · 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "t:4", "text": "By the calendar · от 99 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tariff of several terms",
+      "in": {"from": "anna", "press": "t:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nНа какой срок?",
+          "keyboard": [
+            [
+              {"callback_data": "t:2.30", "text": "30 дн. · 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:2.90", "text": "90 дн. · 499 ₽"}
+            ],
+            [
+              {"callback_data": "t:2.365", "text": "365 дн. · ⭐ 1500"}
+            ],
+            [
+              {"callback_data": "r", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a term",
+      "in": {"from": "anna", "press": "t:2.90"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n90 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:2.90:s", "text": "⭐ Telegram Stars — ⭐ 400"}
+            ],
+            [
+              {"callback_data": "py:2.90:y", "text": "💳 Картой или СБП — 499 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.90:c", "text": "🪙 Криптовалютой — 499 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.90:a-platega", "text": "💳 Платега — 499 ₽"}
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice in Stars",
+      "in": {"from": "anna", "press": "py:2.90:s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "createInvoiceLink",
+          "other": {
+            "currency": "XTR",
+            "description": "90 дн. · 150 ГБ · устройств: 3",
+            "prices": [
+              {"amount": 400, "label": "Standard"}
+            ],
+            "title": "Standard"
+          }
+        },
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Счёт: «Standard · 90 дн.» — ⭐ 400.\n\nОплатите по кнопке ниже: подписка продлится сразу после оплаты, бот пришлёт сообщение.",
+          "keyboard": [
+            [
+              {
+                "text": "Оплатить ⭐ 400",
+                "url": "{{pay_url}}"
+              }
+            ],
+            [
+              {"callback_data": "t:2.90", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid",
+      "in": {"from": "anna", "pay": true},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {
+          "method": "answerPreCheckoutQuery",
+          "other": {"ok": true}
+        },
+        {"method": "deleteMessage", "chat": "anna", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 5 мая 2027 — осталось 110 дней\n📦 0 Б из 150 ГБ\n📱 Устройства: 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "anna", "text": "✅ Оплата получена — подписка «Anna» продлена до 5 мая 2027."}
+      ]
+    },
+    {
+      "name": "Telegram gives the Stars back",
+      "in": {"from": "anna", "refund": "telegram"},
+      "events": [
+        "payment.refunded"
+      ],
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 0 Б из 150 ГБ\n📱 Устройства: 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "anna", "text": "↩️ Платёж за продление «Standard» возвращён. Срок подписки «Anna» уменьшен. Окончание: 4 февраля 2027."}
+      ]
+    },
+    {
+      "name": "the tariffs again",
+      "in": {"from": "anna", "press": "r"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Продление подписки «Anna»: выберите тариф</b>\n\n• <b>Standard</b> — 30 дн. – 365 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n• <b>Unlimited &lt;online&gt;</b> — 30 дн. · трафик без лимита · устройств одновременно: 5 · до 100 Мбит/с\n   Premium &amp; fast: без лимита\n   WL: входит\n• <b>By the calendar</b> — 1 мес. – бессрочно · 1,5 ГБ · устройств: 1\n   Premium &amp; fast: входит\n   WL: входит",
+          "keyboard": [
+            [
+              {"callback_data": "t:2", "text": "Standard · от 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:3", "text": "Unlimited <online> · 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "t:4", "text": "By the calendar · от 99 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "another tariff: the days are recounted",
+      "in": {"from": "anna", "press": "t:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Unlimited &lt;online&gt;</b>\n30 дн. · трафик без лимита · устройств одновременно: 5 · до 100 Мбит/с\n   Premium &amp; fast: без лимита\n   WL: входит\n\nКак оплатить?\n<i>При переходе на другой тариф оставшиеся дни пересчитаются по цене нового: сколько стоили, на столько и продлится.</i>",
+          "keyboard": [
+            [
+              {"callback_data": "py:3:s", "text": "⭐ Telegram Stars — ⭐ 300"}
+            ],
+            [
+              {"callback_data": "py:3:y", "text": "💳 Картой или СБП — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "py:3:c", "text": "🪙 Криптовалютой — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "py:3:a-platega", "text": "💳 Платега — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "r", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice by card",
+      "in": {"from": "anna", "press": "py:3:y"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Счёт: «Unlimited &lt;online&gt;» — 399,50 ₽.\n\nОплатите по кнопке ниже: подписка продлится сразу после оплаты, бот пришлёт сообщение.",
+          "keyboard": [
+            [
+              {
+                "text": "Оплатить 399,50 ₽",
+                "url": "{{pay_url}}"
+              }
+            ],
+            [
+              {"callback_data": "t:3", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back to the ways to pay",
+      "in": {"from": "anna", "press": "t:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Unlimited &lt;online&gt;</b>\n30 дн. · трафик без лимита · устройств одновременно: 5 · до 100 Мбит/с\n   Premium &amp; fast: без лимита\n   WL: входит\n\nКак оплатить?\n<i>При переходе на другой тариф оставшиеся дни пересчитаются по цене нового: сколько стоили, на столько и продлится.</i>",
+          "keyboard": [
+            [
+              {"callback_data": "py:3:s", "text": "⭐ Telegram Stars — ⭐ 300"}
+            ],
+            [
+              {"callback_data": "py:3:y", "text": "💳 Картой или СБП — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "py:3:c", "text": "🪙 Криптовалютой — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "py:3:a-platega", "text": "💳 Платега — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "r", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice in crypto",
+      "in": {"from": "anna", "press": "py:3:c"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Счёт: «Unlimited &lt;online&gt;» — 399,50 ₽.\n\nОплатите по кнопке ниже: подписка продлится сразу после оплаты, бот пришлёт сообщение.",
+          "keyboard": [
+            [
+              {
+                "text": "Оплатить 399,50 ₽",
+                "url": "{{pay_url}}"
+              }
+            ],
+            [
+              {"callback_data": "t:3", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back again",
+      "in": {"from": "anna", "press": "t:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Unlimited &lt;online&gt;</b>\n30 дн. · трафик без лимита · устройств одновременно: 5 · до 100 Мбит/с\n   Premium &amp; fast: без лимита\n   WL: входит\n\nКак оплатить?\n<i>При переходе на другой тариф оставшиеся дни пересчитаются по цене нового: сколько стоили, на столько и продлится.</i>",
+          "keyboard": [
+            [
+              {"callback_data": "py:3:s", "text": "⭐ Telegram Stars — ⭐ 300"}
+            ],
+            [
+              {"callback_data": "py:3:y", "text": "💳 Картой или СБП — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "py:3:c", "text": "🪙 Криптовалютой — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "py:3:a-platega", "text": "💳 Платега — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "r", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice of another adapter",
+      "in": {"from": "anna", "press": "py:3:a-platega"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Счёт: «Unlimited &lt;online&gt;» — 399,50 ₽.\n\nОплатите по кнопке ниже: подписка продлится сразу после оплаты, бот пришлёт сообщение.",
+          "keyboard": [
+            [
+              {
+                "text": "Оплатить 399,50 ₽",
+                "url": "{{pay_url}}"
+              }
+            ],
+            [
+              {"callback_data": "t:3", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back once more",
+      "in": {"from": "anna", "press": "t:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Unlimited &lt;online&gt;</b>\n30 дн. · трафик без лимита · устройств одновременно: 5 · до 100 Мбит/с\n   Premium &amp; fast: без лимита\n   WL: входит\n\nКак оплатить?\n<i>При переходе на другой тариф оставшиеся дни пересчитаются по цене нового: сколько стоили, на столько и продлится.</i>",
+          "keyboard": [
+            [
+              {"callback_data": "py:3:s", "text": "⭐ Telegram Stars — ⭐ 300"}
+            ],
+            [
+              {"callback_data": "py:3:y", "text": "💳 Картой или СБП — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "py:3:c", "text": "🪙 Криптовалютой — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "py:3:a-platega", "text": "💳 Платега — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "r", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back to the tariffs",
+      "in": {"from": "anna", "press": "r"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Продление подписки «Anna»: выберите тариф</b>\n\n• <b>Standard</b> — 30 дн. – 365 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n• <b>Unlimited &lt;online&gt;</b> — 30 дн. · трафик без лимита · устройств одновременно: 5 · до 100 Мбит/с\n   Premium &amp; fast: без лимита\n   WL: входит\n• <b>By the calendar</b> — 1 мес. – бессрочно · 1,5 ГБ · устройств: 1\n   Premium &amp; fast: входит\n   WL: входит",
+          "keyboard": [
+            [
+              {"callback_data": "t:2", "text": "Standard · от 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:3", "text": "Unlimited <online> · 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "t:4", "text": "By the calendar · от 99 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "terms by the calendar",
+      "in": {"from": "anna", "press": "t:4"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>By the calendar</b>\n1,5 ГБ · устройств: 1\n   Premium &amp; fast: входит\n   WL: входит\n\nНа какой срок?",
+          "keyboard": [
+            [
+              {"callback_data": "t:4.30", "text": "1 мес. · 99 ₽"}
+            ],
+            [
+              {"callback_data": "t:4.90", "text": "3 мес. · 250 ₽"}
+            ],
+            [
+              {"callback_data": "t:4.0", "text": "бессрочно · 9900 ₽"}
+            ],
+            [
+              {"callback_data": "r", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a term of months",
+      "in": {"from": "anna", "press": "t:4.90"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>By the calendar</b>\n3 мес. · 1,5 ГБ · устройств: 1\n   Premium &amp; fast: входит\n   WL: входит\n\nКак оплатить?\n<i>При переходе на другой тариф оставшиеся дни пересчитаются по цене нового: сколько стоили, на столько и продлится.</i>",
+          "keyboard": [
+            [
+              {"callback_data": "py:4.90:y", "text": "💳 Картой или СБП — 250 ₽"}
+            ],
+            [
+              {"callback_data": "py:4.90:c", "text": "🪙 Криптовалютой — 250 ₽"}
+            ],
+            [
+              {"callback_data": "py:4.90:a-platega", "text": "💳 Платега — 250 ₽"}
+            ],
+            [
+              {"callback_data": "t:4", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back to its terms",
+      "in": {"from": "anna", "press": "t:4"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>By the calendar</b>\n1,5 ГБ · устройств: 1\n   Premium &amp; fast: входит\n   WL: входит\n\nНа какой срок?",
+          "keyboard": [
+            [
+              {"callback_data": "t:4.30", "text": "1 мес. · 99 ₽"}
+            ],
+            [
+              {"callback_data": "t:4.90", "text": "3 мес. · 250 ₽"}
+            ],
+            [
+              {"callback_data": "t:4.0", "text": "бессрочно · 9900 ₽"}
+            ],
+            [
+              {"callback_data": "r", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a term without an end",
+      "in": {"from": "anna", "press": "t:4.0"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>By the calendar</b>\nбессрочно · 1,5 ГБ · устройств: 1\n   Premium &amp; fast: входит\n   WL: входит\n\nКак оплатить?\n<i>При переходе на другой тариф оставшиеся дни пересчитаются по цене нового: сколько стоили, на столько и продлится.</i>",
+          "keyboard": [
+            [
+              {"callback_data": "py:4.0:y", "text": "💳 Картой или СБП — 9900 ₽"}
+            ],
+            [
+              {"callback_data": "py:4.0:c", "text": "🪙 Криптовалютой — 9900 ₽"}
+            ],
+            [
+              {"callback_data": "py:4.0:a-platega", "text": "💳 Платега — 9900 ₽"}
+            ],
+            [
+              {"callback_data": "t:4", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its invoice",
+      "in": {"from": "anna", "press": "py:4.0:y"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Счёт: «By the calendar · бессрочно» — 9900 ₽.\n\nОплатите по кнопке ниже: подписка продлится сразу после оплаты, бот пришлёт сообщение.",
+          "keyboard": [
+            [
+              {
+                "text": "Оплатить 9900 ₽",
+                "url": "{{pay_url}}"
+              }
+            ],
+            [
+              {"callback_data": "t:4.0", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tariff off sale",
+      "in": {"from": "anna", "press": "t:6", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Этот тариф больше не продаётся.",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a term the tariff has not",
+      "in": {"from": "anna", "press": "t:2.14", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Этот тариф больше не продаётся.",
+          "keyboard": [
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the invoice of the first term by an old button",
+      "in": {"from": "anna", "press": "py:2:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "createInvoiceLink",
+          "other": {
+            "currency": "XTR",
+            "description": "30 дн. · 150 ГБ · устройств: 3",
+            "prices": [
+              {"amount": 150, "label": "Standard"}
+            ],
+            "title": "Standard"
+          }
+        },
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Счёт: «Standard» — ⭐ 150.\n\nОплатите по кнопке ниже: подписка продлится сразу после оплаты, бот пришлёт сообщение.",
+          "keyboard": [
+            [
+              {
+                "text": "Оплатить ⭐ 150",
+                "url": "{{pay_url}}"
+              }
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a way to pay that never was",
+      "in": {"from": "anna", "press": "py:2:zz", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an adapter that is gone",
+      "in": {"from": "anna", "press": "py:2:a-gone", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "with the balance",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true}
+        },
+        "balance": {"anna": 20000}
+      },
+      "in": {"from": "anna", "press": "t:2.30", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n30 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:2.30:s", "text": "⭐ Telegram Stars — ⭐ 150"}
+            ],
+            [
+              {"callback_data": "py:2.30:b", "text": "💰 С баланса · 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:y", "text": "💳 Картой или СБП — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:c", "text": "🪙 Криптовалютой — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:a-platega", "text": "💳 Платега — 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid from the balance",
+      "in": {"from": "anna", "press": "py:2.30:b"},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {"method": "deleteMessage", "chat": "anna", "message": "pressed"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "✅ Оплачено с баланса: 199 ₽. Сейчас придёт сообщение о покупке.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 6 марта 2027 — осталось 50 дней\n📦 0 Б из 150 ГБ\n📱 Устройства: 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 1 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "anna", "text": "✅ Оплата получена — подписка «Anna» продлена до 6 марта 2027."}
+      ]
+    },
+    {
+      "name": "no money for the next one",
+      "in": {"from": "anna", "press": "py:2.90:b", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "На балансе не хватает денег. Пополните его в меню «💰 Баланс».",
+          "keyboard": [
+            [
+              {"callback_data": "t:2.90", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the admin gives the money back",
+      "in": {"from": "anna", "refund": "admin"},
+      "events": [
+        "payment.refunded"
+      ],
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 0 Б из 150 ГБ\n📱 Устройства: 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 200 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "anna", "text": "↩️ Платёж за продление «Standard» возвращён. Срок подписки «Anna» уменьшен. Окончание: 4 февраля 2027."}
+      ]
+    },
+    {
+      "name": "a subscription without an end: the menu",
+      "given": {
+        "billing": {"stars": false, "enabled": true},
+        "state": {
+          "7": {"forever": true}
+        }
+      },
+      "in": {"from": "zoya", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "zoya", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "zoya",
+          "text": "Mikan VPN · Zoya\n\n✅ Работает\n📅 бессрочно\n📦 0 Б, без лимита\n📱 Устройства: до 5 одновременно",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rubles alone",
+      "in": {"from": "zoya", "press": "r"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "zoya",
+          "message": "pressed",
+          "text": "<b>Продление подписки «Zoya»: выберите тариф</b>\n\n• <b>Standard</b> — 30 дн. – 90 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n• <b>Unlimited &lt;online&gt;</b> — 30 дн. · трафик без лимита · устройств одновременно: 5 · до 100 Мбит/с\n   Premium &amp; fast: без лимита\n   WL: входит\n• <b>By the calendar</b> — 1 мес. – бессрочно · 1,5 ГБ · устройств: 1\n   Premium &amp; fast: входит\n   WL: входит",
+          "keyboard": [
+            [
+              {"callback_data": "t:2", "text": "Standard · от 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:3", "text": "Unlimited <online> · 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "t:4", "text": "By the calendar · от 99 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "one term: its ways to pay at once",
+      "in": {"from": "zoya", "press": "t:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "zoya",
+          "message": "pressed",
+          "text": "<b>Unlimited &lt;online&gt;</b>\n30 дн. · трафик без лимита · устройств одновременно: 5 · до 100 Мбит/с\n   Premium &amp; fast: без лимита\n   WL: входит\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:3:y", "text": "💳 Картой или СБП — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "py:3:c", "text": "🪙 Криптовалютой — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "py:3:a-platega", "text": "💳 Платега — 399,50 ₽"}
+            ],
+            [
+              {"callback_data": "r", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

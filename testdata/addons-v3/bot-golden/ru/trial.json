@@ -1,0 +1,681 @@
+{
+  "about": "The trial, free and at a price",
+  "steps": [
+    {
+      "name": "offered to a stranger",
+      "given": {
+        "billing": {"trial_tariff_id": 1}
+      },
+      "in": {"from": "guest", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Попробовать бесплатно"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the panel fails",
+      "given": {
+        "refuse": {"Shop.Trial": "error"}
+      },
+      "in": {"from": "guest", "press": "tr"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Не получилось выдать пробный период. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back to the welcome",
+      "in": {"from": "guest", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Попробовать бесплатно"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "given",
+      "in": {"from": "guest", "press": "tr"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "🎁 Пробная подписка готова: 3 дн. · 5 ГБ · устройств: 1.\n\nСсылка и инструкции в меню.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "📱 Открыть подписку"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the subscription opens",
+      "in": {"from": "guest", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Mikan VPN · @guest\n\n⏳ Скоро закончится\n📅 до 18 января 2027 — осталось 3 дня\n📦 0 Б из 5 ГБ\n📱 Устройства: 0 из 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "given once",
+      "in": {"from": "guest", "press": "tr", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Пробный период даётся один раз, и только тем, у кого ещё не было подписки.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "off",
+      "given": {
+        "billing": {}
+      },
+      "in": {"from": "guest", "press": "tr", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Пробный период сейчас недоступен.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "at a price",
+      "given": {
+        "billing": {"trial_tariff_id": 1, "trial_stars": 5, "trial_rub": 1050}
+      },
+      "in": {"from": "nameless", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "nameless", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Попробовать за 10,50 ₽"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the ways to pay",
+      "in": {"from": "nameless", "press": "tr"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "<b>🎁 Пробный период</b>\n3 дн. · 5 ГБ · устройств: 1\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "tp:s", "text": "⭐ Telegram Stars — ⭐ 5"}
+            ],
+            [
+              {"callback_data": "tp:y", "text": "💳 Картой или СБП — 10,50 ₽"}
+            ],
+            [
+              {"callback_data": "tp:c", "text": "🪙 Криптовалютой — 10,50 ₽"}
+            ],
+            [
+              {"callback_data": "tp:a-platega", "text": "💳 Платега — 10,50 ₽"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice by card",
+      "in": {"from": "nameless", "press": "tp:y"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "Счёт: «🎁 Пробный период · Trial» — 10,50 ₽.\n\nОплатите по кнопке ниже: подписка будет готова сразу после оплаты, бот пришлёт сообщение.",
+          "keyboard": [
+            [
+              {
+                "text": "Оплатить 10,50 ₽",
+                "url": "{{pay_url}}"
+              }
+            ],
+            [
+              {"callback_data": "tr", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back to the ways to pay",
+      "in": {"from": "nameless", "press": "tr"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "<b>🎁 Пробный период</b>\n3 дн. · 5 ГБ · устройств: 1\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "tp:s", "text": "⭐ Telegram Stars — ⭐ 5"}
+            ],
+            [
+              {"callback_data": "tp:y", "text": "💳 Картой или СБП — 10,50 ₽"}
+            ],
+            [
+              {"callback_data": "tp:c", "text": "🪙 Криптовалютой — 10,50 ₽"}
+            ],
+            [
+              {"callback_data": "tp:a-platega", "text": "💳 Платега — 10,50 ₽"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice in Stars",
+      "in": {"from": "nameless", "press": "tp:s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "createInvoiceLink",
+          "other": {
+            "currency": "XTR",
+            "description": "3 дн. · 5 ГБ · устройств: 1",
+            "prices": [
+              {"amount": 5, "label": "Trial"}
+            ],
+            "title": "Trial"
+          }
+        },
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "Счёт: «🎁 Пробный период · Trial» — ⭐ 5.\n\nОплатите по кнопке ниже: подписка будет готова сразу после оплаты, бот пришлёт сообщение.",
+          "keyboard": [
+            [
+              {
+                "text": "Оплатить ⭐ 5",
+                "url": "{{pay_url}}"
+              }
+            ],
+            [
+              {"callback_data": "tr", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a way to pay that never was",
+      "in": {"from": "nameless", "press": "tp:zz", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the invoice again",
+      "in": {"from": "nameless", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "Счёт: «🎁 Пробный период · Trial» — ⭐ 5.\n\nОплатите по кнопке ниже: подписка будет готова сразу после оплаты, бот пришлёт сообщение.",
+          "keyboard": [
+            [
+              {
+                "text": "Оплатить ⭐ 5",
+                "url": "{{pay_url}}"
+              }
+            ],
+            [
+              {"callback_data": "tr", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid",
+      "in": {"from": "nameless", "pay": true},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {
+          "method": "answerPreCheckoutQuery",
+          "other": {"ok": true}
+        },
+        {"method": "deleteMessage", "chat": "nameless", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "Mikan VPN · No &lt;name&gt;\n\n⏳ Скоро закончится\n📅 до 18 января 2027 — осталось 3 дня\n📦 0 Б из 5 ГБ\n📱 Устройства: 0 из 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "✅ Оплата получена — подписка «No &lt;name&gt;» готова (тариф «Trial»).\n\nДобавьте ссылку в приложение:\n<code>{{mikan:sub_link:15}}</code>"
+        }
+      ]
+    },
+    {
+      "name": "sold once: the ways to pay",
+      "in": {"from": "nameless", "press": "tr", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "Пробный период даётся один раз, и только тем, у кого ещё не было подписки.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sold once: an invoice",
+      "in": {"from": "nameless", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "Пробный период даётся один раз, и только тем, у кого ещё не было подписки.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "nobody takes the price: the welcome",
+      "given": {
+        "billing": {"trial_tariff_id": 6, "trial_stars": 5, "enabled": false}
+      },
+      "in": {"from": "quiet", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "quiet", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "nobody takes the price",
+      "in": {"from": "quiet", "press": "tr", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "Оплата сейчас недоступна. Попробуйте позже или напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "at a price, off",
+      "given": {
+        "billing": {"trial_stars": 5}
+      },
+      "in": {"from": "quiet", "press": "tr", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "Пробный период сейчас недоступен.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "at a price, off: an invoice",
+      "in": {"from": "quiet", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "Пробный период сейчас недоступен.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "with the balance",
+      "given": {
+        "billing": {
+          "trial_tariff_id": 1,
+          "trial_rub": 1000,
+          "balance": {"enabled": true}
+        },
+        "balance": {"quiet": 1000}
+      },
+      "in": {"from": "quiet", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Попробовать за 10 ₽"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 10 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the balance among the ways to pay",
+      "in": {"from": "quiet", "press": "tr"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "<b>🎁 Пробный период</b>\n3 дн. · 5 ГБ · устройств: 1\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "tp:b", "text": "💰 С баланса · 10 ₽"}
+            ],
+            [
+              {"callback_data": "tp:y", "text": "💳 Картой или СБП — 10 ₽"}
+            ],
+            [
+              {"callback_data": "tp:c", "text": "🪙 Криптовалютой — 10 ₽"}
+            ],
+            [
+              {"callback_data": "tp:a-platega", "text": "💳 Платега — 10 ₽"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid from the balance",
+      "in": {"from": "quiet", "press": "tp:b"},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {"method": "deleteMessage", "chat": "quiet", "message": "pressed"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "✅ Оплачено с баланса: 10 ₽. Сейчас придёт сообщение о покупке.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "Mikan VPN · tg 602\n\n⏳ Скоро закончится\n📅 до 18 января 2027 — осталось 3 дня\n📦 0 Б из 5 ГБ\n📱 Устройства: 0 из 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 0 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "✅ Оплата получена — подписка «tg 602» готова (тариф «Trial»).\n\nДобавьте ссылку в приложение:\n<code>{{mikan:sub_link:16}}</code>"
+        }
+      ]
+    },
+    {
+      "name": "a trial paid twice, the money comes back by hand",
+      "in": {
+        "event": {
+          "type": "trial.not_given",
+          "tg_id": 601,
+          "data": {"payment_id": 7, "provider": "addon:platega", "amount": 1050, "currency": "RUB", "tariff_id": 1, "reason": "trial_used", "refund": "manual"}
+        }
+      },
+      "events": [
+        "trial.not_given"
+      ],
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "🎁 Пробный период у вас уже был, поэтому платёж 10,50 ₽ не засчитан и подписка не выдана. Деньги вернём: напишите в поддержку.",
+          "keyboard": [
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
