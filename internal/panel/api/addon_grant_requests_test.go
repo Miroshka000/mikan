@@ -303,6 +303,28 @@ func TestGivenScopeIsToldAtOnce(t *testing.T) {
 	}
 }
 
+// While an approved update waits to take over, with the permissions it was approved with, a yes would be
+// gone within the minute, and the addon could not ask again for 7 days (§11.5): the admin reads so in the
+// list, and the yes is refused. Once the update is over for good he may give the scope.
+func TestNoScopeIsGivenBesideAnUpdate(t *testing.T) {
+	w := newAskWorld(t)
+	w.ask("catalog:read")
+	w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
+		SELECT iid, 'next', 2, state, digest, manifest_sha256, consent_sha256, 2 FROM addon_grants_v3`)
+	if _, asked := w.requests(); asked["catalog:read"].Refused != "update_waiting" || asked["catalog:read"].Offer == nil {
+		t.Errorf("request %+v", asked["catalog:read"])
+	}
+	expect(t, "given", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusConflict, "update_waiting")
+	if _, asked := w.requests(); asked["catalog:read"].State != "pending" {
+		t.Errorf("after the refused answer %+v", asked["catalog:read"])
+	}
+	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'revoked', suspended_at = 1 WHERE slot = 'next'`)
+	if _, asked := w.requests(); asked["catalog:read"].Refused != "" {
+		t.Errorf("beside a revoked update %+v", asked["catalog:read"])
+	}
+	expect(t, "given beside a revoked update", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusOK, "")
+}
+
 // The answers the panel refuses: to a grant that changed since the admin read it, to a scope no
 // one asked for or one the addon holds, and to no installation.
 func TestAdminAnswersRefused(t *testing.T) {

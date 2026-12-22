@@ -44,7 +44,8 @@ func (h *handlers) registerAddonGrantEdit() {
 	op := sessionOps(tagAddonsV3)("update-addon-grant", http.MethodPatch, addonInstallPath+"/grant", "Изменить права аддона", 0)
 	op.Description = "Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: " +
 		"это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. " +
-		"Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`. " +
+		"Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`; обновление, которое отозвали, не мешает. " +
+		"Аддон, у которого забрали `bot:holder`, сервер перезапускает без токена бота. " +
 		"Держателя бота так не сменить: 409 `scope_exclusive`; право, которое без него ничего не даёт, как `bot:notices`, — 409 `scope_needs_another`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. " +
 		"Отвечает карточкой установки."
 	huma.Register(h.api, op, h.updateAddonGrant)
@@ -92,7 +93,22 @@ func (h *handlers) editGrant(ctx context.Context, card v3store.InstallCard, in *
 		return err
 	}
 	h.tellAddons()
+	if _, kept := edited.Change.Permissions[scopeBotHolder]; !kept && holdsBot(inst) {
+		h.tellHostOfNoHolder(ctx, inst.IID)
+	}
 	return nil
+}
+
+// tellHostOfNoHolder has the host run the build of iid without the bot's token once bot:holder is taken
+// away: nothing else of a grant changes how the host runs a build. The grant is narrowed already, so a
+// host that is not told is no refusal: the panel refuses the token itself, and writes the file anew later.
+func (h *handlers) tellHostOfNoHolder(ctx context.Context, iid string) {
+	if h.d.AddonInstalls.Host == nil {
+		return
+	}
+	if err := h.d.AddonInstalls.Host.Retract(ctx, iid); err != nil {
+		h.d.Log.Warn("the host is not told that an addon holds the bot no more", "addon", iid, "err", err)
+	}
 }
 
 // decideEdit is the edit of the request by the rules of the grant.
@@ -159,28 +175,37 @@ func (h *handlers) mayRaise(inst v3auth.Install) error {
 	if inst.Grant.DevEnded(h.d.Now()) {
 		return &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
 	}
-	if inst.Next != nil {
+	if inst.Next.Waits() {
 		return errUpdateWaits
 	}
 	return nil
 }
 
-// writeEdit writes the edit in one transaction. An update approved since the admin's look changes
-// nothing of the grant in force, so whether there is one is looked at anew.
+// writeEdit writes the edit in one transaction.
 func (h *handlers) writeEdit(ctx context.Context, iid string, edited v3auth.EditedGrant) error {
-	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		if !edited.Widens {
-			_, err := h.d.AddonGrants.Narrow(ctx, q, iid, edited.Change)
+	if edited.Widens {
+		return h.raiseGrant(ctx, iid, func(q *db.Queries) error {
+			_, err := h.d.AddonGrants.Raise(ctx, q, iid, edited.Change)
 			return err
-		}
+		})
+	}
+	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		_, err := h.d.AddonGrants.Narrow(ctx, q, iid, edited.Change)
+		return err
+	})
+}
+
+// raiseGrant gives the installation more by raise, in one transaction. An update approved since the
+// admin's look changes nothing of the grant in force, so whether one waits is looked at anew.
+func (h *handlers) raiseGrant(ctx context.Context, iid string, raise func(q *db.Queries) error) error {
+	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		now, err := h.d.AddonGrants.Card(ctx, q, iid)
-		if err == nil && now.Install.Next != nil {
-			err = errUpdateWaits
-		}
 		if err != nil {
 			return err
 		}
-		_, err = h.d.AddonGrants.Raise(ctx, q, iid, edited.Change)
-		return err
+		if now.Install.Next.Waits() {
+			return errUpdateWaits
+		}
+		return raise(q)
 	})
 }

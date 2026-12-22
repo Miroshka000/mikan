@@ -203,6 +203,9 @@ func (h *handlers) addonInstallView(ctx context.Context, card v3store.InstallCar
 	view := AddonInstallView{AddonInstallBrief: addonBrief(card, terms, health), CreatedAt: card.CreatedAt.UTC(), Outcome: h.addonOutcome(card)}
 	if seen {
 		view.Health = healthView(health)
+		if hidesPeople(ctx) {
+			view.Health.hideWords()
+		}
 	}
 	if terms == nil {
 		return view, nil

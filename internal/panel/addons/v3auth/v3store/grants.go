@@ -169,8 +169,9 @@ func (s *Grants) putSlot(ctx context.Context, q *db.Queries, a v3auth.Approval, 
 }
 
 // Narrow makes the grant of the build that runs the narrower c, and an approved update's with
-// it (v3auth.Narrowed), from the next request on (§4.9). The caller decided that c narrows by
-// the rules of addons/spec from the grant of c.BaseRev; a grant that changed since is refused
+// it (v3auth.Narrowed) while that one waits to take over (v3auth.GrantRecord.Waits), from the
+// next request on (§4.9). The caller decided that c narrows by the rules of addons/spec from the
+// grant of c.BaseRev; a grant that changed since is refused
 // (v3auth.ErrStale), and so is what gives more than the grant holds (a scope, an event type, a
 // longer window, developer mode longer) or an empty segment. A slot approved in the developer mode
 // that holds nothing of it any more no longer ends with it (leaveDevMode).
@@ -179,7 +180,11 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 	if err != nil {
 		return 0, err
 	}
-	current, next, err := v3auth.Narrowed(*slots.current, slots.next, c)
+	next := slots.next
+	if !next.Waits() {
+		next = nil
+	}
+	current, next, err := v3auth.Narrowed(*slots.current, next, c)
 	if err != nil {
 		return 0, err
 	}

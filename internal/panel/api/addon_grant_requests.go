@@ -94,11 +94,11 @@ type AddonOfferPair struct {
 type AddonGrantRequestView struct {
 	Scope       string           `json:"scope"`
 	State       string           `json:"state" enum:"pending,granted,denied,never" doc:"pending — ждёт ответа, granted — право у аддона есть, denied — отказ, never — больше не спрашивать"`
-	Why         AddonWords       `json:"why" doc:"Слова аддона в просьбе"`
+	Why         AddonWords       `json:"why" doc:"Слова аддона в просьбе. Пусто для оператора поддержки, которому не показывают подписчиков"`
 	RequestedAt time.Time        `json:"requested_at"`
 	AnsweredAt  *time.Time       `json:"answered_at,omitempty"`
 	Offer       *AddonScopeOffer `json:"offer,omitempty" doc:"Что получит аддон, если дать право. Нет поля — право уже есть или панель не может о нём сказать (refused)"`
-	Refused     string           `json:"refused,omitempty" doc:"Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; scope_needs_another — право ничего не даёт без другого, которого у аддона нет, как bot:notices без bot:holder; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели"`
+	Refused     string           `json:"refused,omitempty" doc:"Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; scope_needs_another — право ничего не даёт без другого, которого у аддона нет, как bot:notices без bot:holder; update_waiting — ждёт одобренное обновление со своими правами: данное сейчас пропало бы, когда оно заработает; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели"`
 }
 
 type addonGrantRequestsInput struct {
@@ -199,9 +199,15 @@ func (h *handlers) listAddonGrantRequests(ctx context.Context, in *addonGrantReq
 			at := r.AnsweredAt.UTC()
 			view.AnsweredAt = &at
 		}
+		if hidesPeople(ctx) { // the addon's own words may name a person
+			view.Why = AddonWords{}
+		}
 		if r.State != v3auth.RequestGranted {
 			if view.Offer, view.Refused, err = viewOffer(offers, refused, r.Scope); err != nil {
 				return nil, err
+			}
+			if view.Offer != nil && asked.Install.Next.Waits() {
+				_, view.Refused = giveRefusal(errUpdateWaits)
 			}
 		}
 		out.Body.Requests = append(out.Body.Requests, view)
@@ -315,11 +321,13 @@ func (h *handlers) giveRequestedScope(ctx context.Context, in *addonGrantAnswerI
 		return 0, err
 	}
 	offer, err := offers.Of(in.Body.Scope)
-	if err == nil {
-		err = offer.Refused
-	}
-	if err != nil {
+	switch {
+	case err != nil:
 		return 0, err
+	case asked.Install.Next.Waits(): // the scope would be gone with the grant in force
+		return 0, errUpdateWaits
+	case offer.Refused != nil:
+		return 0, offer.Refused
 	}
 	if err := h.confirmDanger(ctx, offer.Danger, in.Body.Password, in.Body.TOTP); err != nil {
 		return 0, err
@@ -327,7 +335,7 @@ func (h *handlers) giveRequestedScope(ctx context.Context, in *addonGrantAnswerI
 	change := offer.Change
 	change.By = sessionOf(ctx).AdminID
 	var rev int64
-	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
+	err = h.raiseGrant(ctx, in.IID, func(q *db.Queries) error {
 		var err error
 		rev, err = h.d.AddonGrants.GrantRequest(ctx, q, in.IID, in.Body.Scope, change)
 		return err
