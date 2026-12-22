@@ -33,7 +33,7 @@ impl Net {
     /// The bridge as a panel's settings have it, whether the switch is on or not. The subnet has a
     /// usual value; the ports have none, as switching addons v3 on draws two that are free.
     pub fn from_config(config: &Config) -> Result<Self> {
-        let subnet = Subnet::parse(config.get(ADDONS_SUBNET).unwrap_or(BRIDGE_SUBNET))?;
+        let subnet = subnet(config)?;
         let (listen_port, egress_port) = (port(config, ADDONS_PORT)?, port(config, EGRESS_PORT)?);
         if listen_port == egress_port {
             bail!("{ADDONS_PORT} and {EGRESS_PORT} are the same port, {listen_port}: the panel and the proxy need one each");
@@ -59,6 +59,11 @@ impl Net {
             egress_port: self.egress_port,
         }
     }
+}
+
+/// The subnet of the settings, for who needs no more of the net than that.
+pub(super) fn subnet(config: &Config) -> Result<Subnet> {
+    Subnet::parse(config.get(ADDONS_SUBNET).unwrap_or(BRIDGE_SUBNET))
 }
 
 fn port(config: &Config, key: &str) -> Result<u16> {

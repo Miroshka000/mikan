@@ -1,0 +1,643 @@
+//! The installations this host holds stopped (§4.9, §11.5): a mark of root's for each, the drop on
+//! its address in the table of stops (nft) that goes with it, and stops.json, where the panel sees
+//! the marks.
+//!
+//! An emergency stop does not take the shared lock (crate::lock): an update may have it for an
+//! hour. What an apply that has it does to an installation at the same moment is therefore held to
+//! the mark: nothing with a mark is started, the mark is looked for before a start and after it
+//! (is_stopped), and only a start the admin asked for after the stop takes it off (lift), or the
+//! removal of the installation (clear).
+//!
+//! The marks and the tables are changed under a lock of their own, the narrow one (LOCK): for
+//! milliseconds, and never around a docker command. A stop waits for it for two seconds and then
+//! goes on without it, so everything else here is written for a stop at any moment: the mark
+//! first, then its drop, each at once or not at all. Who takes a drop away looks at the marks
+//! again after it.
+//!
+//!   let mut nft = Nft;
+//!   let mut marks = Marks::here(&mut nft);
+//!   marks.mark_all(&[Request::of_admin(iid)?])?;       // then docker stop, whatever this answers
+//!   if marks.lift(iid, &want.lift, want_gen)? { .. }   // then compose up, and is_stopped again
+
+#![expect(dead_code, reason = "stops are made and taken off by later parts of step 6 (§19)")]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::Ipv4Addr;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+
+use super::faults::Faults;
+use super::nft::{self, Drops};
+use super::{net, state};
+use crate::addon::PANEL_DIR;
+use crate::addon::r#gen::{FILE_FORMAT, STOPS_FILE, STOPS_MAX_BYTES, Stop, Stops};
+use crate::addon::validate::valid_id;
+use crate::config::{self, Config};
+use crate::lock::{Narrow, acquire_narrow};
+use crate::nft::Firewall;
+use crate::panelfs::Dir;
+
+mod mark;
+mod request;
+
+pub use request::Request;
+
+/// The narrow lock of the marks and of the tables of addons v3.
+pub const LOCK: &str = "/run/mikan-addons-net.lock";
+
+/// The marks below DIR, in no backup: a restore brings no stop back and takes none off.
+const MARKS: &str = "addons/v3/stops";
+
+/// How long a stop waits for the lock.
+const STOP_WAIT: Duration = Duration::from_secs(2);
+
+/// How long everything else does: longer than a hanging nft keeps it from the others.
+const WAIT: Duration = Duration::from_secs(60);
+
+/// How many times stops.json is written before a change that goes on is left to who makes it.
+const PUBLISH_TRIES: usize = 5;
+
+/// The marks of a server and its firewall.
+pub struct Marks<'a> {
+    root: &'a Path,
+    lock: &'a Path,
+    fw: &'a mut dyn Firewall,
+    /// The files of marks that have changed and may not be on the disk yet.
+    changed: BTreeSet<PathBuf>,
+}
+
+impl<'a> Marks<'a> {
+    /// The marks of this server.
+    pub fn here(fw: &'a mut dyn Firewall) -> Self {
+        Self::of(Path::new(crate::DIR), Path::new(LOCK), fw)
+    }
+
+    /// Those of the server at root, whose lock is another one: a test's.
+    pub fn of(root: &'a Path, lock: &'a Path, fw: &'a mut dyn Firewall) -> Self {
+        Self { root, lock, fw, changed: BTreeSet::new() }
+    }
+
+    /// Makes the marks of requests and with one script the drops of all of them. Each step is
+    /// done whatever became of the others, and an error tells of all that failed: the containers are
+    /// to be stopped either way. An installation the state gives no address, an external one or
+    /// one this host does not know, gets a mark alone.
+    pub fn mark_all(&mut self, requests: &[Request]) -> Result<()> {
+        let mut faults = Faults::default();
+        let _held = faults.take(acquire_narrow(self.lock, STOP_WAIT));
+        let addresses = faults.take(self.addresses()).unwrap_or_default();
+        for request in requests {
+            faults.take(self.change(request.iid(), |there| Some(request.mark(there))));
+        }
+        let asked: BTreeSet<Ipv4Addr> = requests.iter().filter_map(|request| addresses.get(request.iid())).copied().collect();
+        if !asked.is_empty() {
+            // Those of the other marks too: a flush may have taken the table away with them.
+            let drops = &asked | &faults.take(self.dropped(&addresses, None)).unwrap_or_default();
+            if faults.take(self.fw.apply(&nft::stop(&Drops::More(&drops)))).is_some() {
+                faults.take(self.note_drops(&addresses));
+            }
+        }
+        faults.take(self.publish());
+        faults.settle()
+    }
+
+    /// Notes in the marks that the containers of requests have stopped. A mark of another stop,
+    /// after a start in between, is left to that one.
+    pub fn note_stopped(&mut self, requests: &[Request]) -> Result<()> {
+        let mut faults = Faults::default();
+        let _held = faults.take(acquire_narrow(self.lock, STOP_WAIT));
+        for request in requests {
+            let stopped = |there: Option<Stop>| there.map(|mark| Stop { container: mark.container || request.made(&mark), ..mark });
+            faults.take(self.change(request.iid(), stopped));
+        }
+        faults.take(self.publish());
+        faults.settle()
+    }
+
+    /// Takes the mark id off iid, for a start want.json asks for: true when none is left to hold
+    /// it. False when it stays stopped: the mark is another one's, or the panel has asked for a
+    /// stop again after it made that want.json (its gen), which a long apply may have read before.
+    pub fn lift(&mut self, iid: &str, id: &str, want_gen: u64) -> Result<bool> {
+        let file = self.file(iid)?;
+        let _held = self.hold()?;
+        let Some(seen) = mark::read(&file) else { return self.publish().map(|()| true) };
+        if seen.id != id || seen.req_at > want_gen {
+            return Ok(false);
+        }
+        // The drop first: when nft does not take it away, the mark stays and nothing starts.
+        self.redraw(Some(iid))?;
+        let lifted = mark::take(&file, &seen);
+        self.changed.insert(file);
+        if !matches!(lifted, Ok(true)) {
+            self.redraw(None)?;
+        }
+        self.publish()?;
+        lifted
+    }
+
+    /// Takes any mark off iid, whose installation is removed and its container gone. To be done
+    /// before its address is released (alloc::release), or the next one to get it is dropped.
+    pub fn clear(&mut self, iid: &str) -> Result<()> {
+        let file = self.file(iid)?;
+        if !self.is_stopped(iid) {
+            return Ok(());
+        }
+        let _held = self.hold()?;
+        self.redraw(Some(iid))?;
+        mark::remove(&file)?;
+        self.changed.insert(file);
+        self.publish()
+    }
+
+    /// Whether a mark holds iid. It takes no lock. A mark that does not read holds as any other.
+    pub fn is_stopped(&self, iid: &str) -> bool {
+        self.file(iid).map_or(true, |file| mark::read(&file).is_some())
+    }
+
+    /// The addresses of the installations that have a mark.
+    pub fn stopped_ips(&self) -> Result<BTreeSet<Ipv4Addr>> {
+        self.dropped(&self.addresses()?, None)
+    }
+
+    /// Makes the drops what the marks say, in the table that is there or a new one, and tells the
+    /// panel the marks: after a flush of the ruleset, at a start of the server, and once a minute.
+    pub fn reassert(&mut self) -> Result<()> {
+        let _held = self.hold()?;
+        self.reassert_held()
+    }
+
+    /// reassert for who has the lock.
+    pub(super) fn reassert_held(&mut self) -> Result<()> {
+        let mut faults = Faults::default();
+        if let Some(addresses) = faults.take(self.redraw(None)) {
+            faults.take(self.note_drops(&addresses));
+        }
+        faults.take(self.publish());
+        faults.settle()
+    }
+
+    /// Writes stops.json from the marks when it is not what they say. What the panel is told is on
+    /// the disk by then.
+    pub fn publish(&mut self) -> Result<()> {
+        let mut faults = Faults::default();
+        for file in std::mem::take(&mut self.changed) {
+            faults.take(config::sync_file(&file));
+        }
+        faults.take(self.tell());
+        faults.settle()
+    }
+
+    fn tell(&self) -> Result<()> {
+        let mut marks = self.all()?;
+        for _ in 0..PUBLISH_TRIES {
+            self.show(&marks)?;
+            // A stop without the lock may have changed a mark and told the panel in between, and
+            // this may have been written over that.
+            let now = self.all()?;
+            if now == marks {
+                break;
+            }
+            marks = now;
+        }
+        Ok(())
+    }
+
+    /// Holds the lock for a change that can wait.
+    pub(super) fn hold(&self) -> Result<Narrow> {
+        acquire_narrow(self.lock, WAIT)?.with_context(|| format!("another mikan command keeps {}", self.lock.display()))
+    }
+
+    pub(super) fn firewall(&mut self) -> &mut dyn Firewall {
+        self.fw
+    }
+
+    /// Makes the drops those of the marks and no others, but for iid's, whose mark is about to go.
+    /// Gives the addresses it went by.
+    fn redraw(&mut self, but: Option<&str>) -> Result<BTreeMap<String, Ipv4Addr>> {
+        let addresses = self.addresses()?;
+        let drops = self.dropped(&addresses, but)?;
+        self.fw.apply(&nft::stop(&Drops::Only(&drops)))?;
+        // A stop without the lock may have come after the marks were read, and its drop have gone.
+        let now = self.addresses()?;
+        let late = &self.dropped(&now, but)? - &drops;
+        if !late.is_empty() {
+            self.fw.apply(&nft::stop(&Drops::More(&late)))?;
+        }
+        Ok(now)
+    }
+
+    /// The addresses of the installations with a mark, but for that of one.
+    fn dropped(&self, addresses: &BTreeMap<String, Ipv4Addr>, but: Option<&str>) -> Result<BTreeSet<Ipv4Addr>> {
+        let marks = self.all()?;
+        let held = marks.keys().filter(|iid| Some(iid.as_str()) != but);
+        Ok(held.filter_map(|iid| addresses.get(iid)).copied().collect())
+    }
+
+    /// Notes in the marks whether their drops are in place, once the kernel has taken them all.
+    fn note_drops(&mut self, addresses: &BTreeMap<String, Ipv4Addr>) -> Result<()> {
+        for iid in self.all()?.keys() {
+            self.change(iid, |there| there.map(|mark| Stop { nft: addresses.contains_key(iid), ..mark }))?;
+        }
+        Ok(())
+    }
+
+    /// Writes the mark of iid that change makes of the one there is, when it is another.
+    fn change(&mut self, iid: &str, change: impl FnOnce(Option<Stop>) -> Option<Stop>) -> Result<()> {
+        let file = self.file(iid)?;
+        let there = mark::read(&file);
+        let Some(mark) = change(there.clone()).filter(|mark| Some(mark) != there.as_ref()) else { return Ok(()) };
+        mark::write(&file, &mark)?;
+        self.changed.insert(file);
+        Ok(())
+    }
+
+    /// The addresses of the containers, by the state.
+    fn addresses(&self) -> Result<BTreeMap<String, Ipv4Addr>> {
+        state::addresses(self.root, net::subnet(&Config::load(self.root)?)?)
+    }
+
+    fn all(&self) -> Result<BTreeMap<String, Stop>> {
+        mark::read_all(&self.root.join(MARKS))
+    }
+
+    fn file(&self, iid: &str) -> Result<PathBuf> {
+        if !valid_id(iid) {
+            bail!("{iid:?} is no addon's id");
+        }
+        Ok(self.root.join(MARKS).join(format!("{iid}.json")))
+    }
+
+    /// Writes the marks where the panel reads them, unless they are there already.
+    fn show(&self, marks: &BTreeMap<String, Stop>) -> Result<()> {
+        let stops = Stops { format: FILE_FORMAT, stops: marks.clone() };
+        let text = serde_json::to_vec_pretty(&stops)?;
+        let (parent, name) = STOPS_FILE.rsplit_once('/').context("stops.json has no directory")?;
+        let absent = "the panel's directory for the addons is not there";
+        Dir::open(self.root, PANEL_DIR, true)?.context(absent)?;
+        let dir = Dir::open(self.root, &format!("{PANEL_DIR}/{parent}"), true)?.context(absent)?;
+        // Whatever lies there instead of the file is the panel's doing, and is written over.
+        if dir.read(name, STOPS_MAX_BYTES).is_ok_and(|there| there.as_ref() == Some(&text)) {
+            return Ok(());
+        }
+        dir.write(name, &text, 0o600)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::time::Instant;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::addon::ROOT_STATE;
+    use crate::addon::r#gen::{StopRequest, StoppedBy};
+    use crate::addon::v3::fixture;
+    use crate::nft::fake::Kernel;
+    use crate::testdir::file;
+
+    /// A server with addons v3: two containers, crm at .4 and mailer at .5, an external bot, and
+    /// the entry of a newer mikan's at .9.
+    struct Server {
+        root: PathBuf,
+        lock: PathBuf,
+        kernel: Kernel,
+    }
+
+    impl Server {
+        #[track_caller]
+        fn new(name: &str) -> Self {
+            let (root, _) = fixture::server(name, "172.30.0.0/24");
+            let state = json!({"installs": {
+                "crm": {"addr": "172.30.0.4"},
+                "mailer": {"addr": "172.30.0.5"},
+                "own-bot": {"addr": "127.0.0.1"},
+                "future": {"addr": "172.30.0.9", "nap": 1.5},
+            }});
+            file(&root, ROOT_STATE, &state.to_string());
+            Self { lock: root.join("net.lock"), root, kernel: Kernel::default() }
+        }
+
+        /// Runs a command of the server, with a handle of its own on the kernel.
+        fn marks<T>(&self, command: impl FnOnce(&mut Marks) -> T) -> T {
+            command(&mut Marks::of(&self.root, &self.lock, &mut self.kernel.clone()))
+        }
+
+        fn stop(&self, requests: &[Request]) -> Result<()> {
+            self.marks(|marks| marks.mark_all(requests))
+        }
+
+        /// The marks as root has them, which are what the panel sees.
+        #[track_caller]
+        fn stops(&self) -> BTreeMap<String, Stop> {
+            let own = mark::read_all(&self.root.join(MARKS)).unwrap();
+            let shown: Stops = serde_json::from_slice(&fs::read(self.root.join(PANEL_DIR).join(STOPS_FILE)).unwrap()).unwrap();
+            assert_eq!((shown.format, &shown.stops), (1, &own));
+            own
+        }
+
+        fn stopped(&self) -> Vec<String> {
+            self.stops().into_keys().collect()
+        }
+
+        fn drops(&self) -> Vec<String> {
+            let table = self.kernel.table(nft::STOP).unwrap_or_default();
+            table.sets.get("stopped").into_iter().flatten().map(Ipv4Addr::to_string).collect()
+        }
+    }
+
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn own(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    fn asked(iid: &str, id: &str, at: u64) -> Request {
+        Request::of_panel(iid, &StopRequest { format: 1, id: id.into(), at }).unwrap()
+    }
+
+    // All of a run's stops are one script. An external process has no address of its own, and of an
+    // installation nobody knows here there is none either: the mark alone.
+    #[test]
+    fn stops_are_marks_and_one_script_of_drops() {
+        let server = Server::new("all");
+        let admins = Request::of_admin("own-bot").unwrap();
+        server.stop(&[asked("crm", "r1", 1000), asked("future", "r2", 1001), admins, asked("nobody", "r3", 1002)]).unwrap();
+        assert_eq!(server.drops(), ["172.30.0.4", "172.30.0.9"], "whoever may run at an address is cut off, by a sound entry or not");
+        assert_eq!(server.kernel.taken().len(), 1);
+        let stops = server.stops();
+        assert_eq!(server.stopped(), ["crm", "future", "nobody", "own-bot"]);
+        let crm = &stops["crm"];
+        assert_eq!((crm.id.as_str(), crm.by, crm.req.as_str(), crm.req_at), ("r1", StoppedBy::Panel, "r1", 1000));
+        assert!(crm.nft && !crm.container && crm.at > 1_700_000_000_000);
+        assert!(stops["future"].nft && !stops["nobody"].nft);
+        let bot = &stops["own-bot"];
+        assert_eq!((bot.by, bot.id.len(), bot.req.as_str(), bot.req_at, bot.nft), (StoppedBy::Cli, 32, "", 0, false));
+        server.marks(|marks| {
+            assert!(marks.is_stopped("crm") && marks.is_stopped("own-bot") && marks.is_stopped("nobody") && !marks.is_stopped("mailer"));
+            assert_eq!(marks.stopped_ips().unwrap(), [Ipv4Addr::new(172, 30, 0, 4), Ipv4Addr::new(172, 30, 0, 9)].into());
+        });
+        // a stop of an external one alone asks nft for nothing
+        server.stop(&[Request::of_admin("own-bot").unwrap()]).unwrap();
+        assert!(server.kernel.taken().is_empty());
+    }
+
+    // The panel's second request is done, and the mark stays the first one's; the crashes of an
+    // installation that is stopped are no news. The admin's own stop is a new one each time.
+    #[test]
+    fn a_mark_is_the_first_stops_but_for_the_admins() {
+        let server = Server::new("again");
+        server.stop(&[asked("crm", "r1", 1000)]).unwrap();
+        let first = server.stops()["crm"].clone();
+        server.stop(&[asked("crm", "r2", 2000)]).unwrap();
+        let again = Stop { req: "r2".into(), req_at: 2000, ..first.clone() };
+        assert_eq!(server.stops()["crm"], again);
+        server.stop(&[Request::of_health("crm").unwrap()]).unwrap();
+        assert_eq!(server.stops()["crm"], again);
+        server.stop(&[Request::of_admin("crm").unwrap()]).unwrap();
+        let admins = server.stops()["crm"].clone();
+        assert!(admins.id != first.id && admins.by == StoppedBy::Cli && admins.at >= first.at);
+        assert_eq!((admins.req.as_str(), admins.req_at, admins.nft), ("r2", 2000, true), "what the panel asked for is still done");
+        server.stop(&[Request::of_admin("crm").unwrap()]).unwrap();
+        assert_ne!(server.stops()["crm"].id, admins.id);
+        assert_eq!(server.drops(), ["172.30.0.4"]);
+        // the request of a clock that runs ahead is of now: no start could be later than it
+        server.stop(&[asked("mailer", "r3", u64::MAX)]).unwrap();
+        assert!(server.stops()["mailer"].req_at <= clock_now());
+    }
+
+    fn clock_now() -> u64 {
+        crate::clock::unix_ms(std::time::SystemTime::now())
+    }
+
+    #[test]
+    fn a_request_has_sound_names() {
+        for (iid, id) in [("../x", "r1"), ("CRM", "r1"), ("", "r1"), ("crm", ""), ("crm", "a b"), ("crm", "<b>"), ("crm", &"a".repeat(65))]
+        {
+            assert!(Request::of_panel(iid, &StopRequest { format: 1, id: id.into(), at: 1 }).is_err(), "{iid:?} {id:?}");
+        }
+        assert!(Request::of_admin("../x").is_err());
+        let server = Server::new("names");
+        server.marks(|marks| {
+            assert!(marks.is_stopped("../x"), "nothing runs under such an id");
+            assert!(marks.lift("../x", "r1", 1).is_err() && marks.clear("../x").is_err());
+        });
+    }
+
+    // The containers of the stops that are done; one a later stop has taken over is that one's.
+    #[test]
+    fn stopped_containers_are_noted() {
+        let server = Server::new("noted");
+        let (crm, mailer) = (asked("crm", "r1", 1000), Request::of_admin("mailer").unwrap());
+        server.stop(&[crm.clone(), mailer.clone()]).unwrap();
+        server.stop(&[asked("crm", "r2", 2000)]).unwrap();
+        server.marks(|marks| marks.note_stopped(&[crm, mailer, asked("nobody", "r3", 1)])).unwrap();
+        let stops = server.stops();
+        // r1 made the mark of crm, whatever was asked for since
+        assert_eq!(stops.iter().map(|(iid, mark)| (iid.as_str(), mark.container)).collect::<Vec<_>>(), [("crm", true), ("mailer", true)]);
+        server.stop(&[Request::of_admin("mailer").unwrap()]).unwrap();
+        assert!(server.stops()["mailer"].container, "a second stop does not start it");
+        // started again and stopped by another: the first one has nothing to say of that
+        server.marks(|marks| marks.clear("crm")).unwrap();
+        server.stop(&[asked("crm", "r4", 4000)]).unwrap();
+        server.marks(|marks| marks.note_stopped(&[asked("crm", "r1", 1000)])).unwrap();
+        assert!(!server.stops()["crm"].container);
+    }
+
+    // Without nft, or with a state that does not read, the marks are made all the same, and the
+    // drops come as soon as they can.
+    #[test]
+    fn an_error_of_nft_costs_no_mark() {
+        let server = Server::new("no-nft");
+        server.kernel.refuse(Some(nft::STOP));
+        let e = server.stop(&[asked("crm", "r1", 1000), asked("mailer", "r2", 1001)]).unwrap_err().to_string();
+        assert_eq!(e, "nft: the kernel does not take it");
+        assert!(server.stops().values().all(|mark| !mark.nft) && server.stops().len() == 2);
+        assert!(server.marks(|marks| marks.reassert()).is_err());
+        assert_eq!(server.stops().len(), 2);
+        server.kernel.refuse(None);
+        server.marks(|marks| marks.reassert()).unwrap();
+        assert_eq!(server.drops(), ["172.30.0.4", "172.30.0.5"]);
+        assert!(server.stops().values().all(|mark| mark.nft));
+        let state = fs::read(server.root.join(ROOT_STATE)).unwrap();
+        fs::write(server.root.join(ROOT_STATE), "{").unwrap();
+        let e = server.stop(&[asked("own-bot", "r3", 1002)]).unwrap_err().to_string();
+        assert!(e.contains("addons/state.json is malformed"), "{e}");
+        assert!(server.stops().contains_key("own-bot"));
+        // whose drops they are nobody can tell now, so none is taken away
+        assert!(server.marks(|marks| marks.reassert()).is_err());
+        assert!(server.marks(|marks| marks.lift("crm", "r1", 5000)).is_err());
+        assert_eq!((server.drops().len(), server.stops().len()), (2, 3));
+        fs::write(server.root.join(ROOT_STATE), state).unwrap();
+        assert!(server.marks(|marks| marks.lift("crm", "r1", 5000)).unwrap());
+    }
+
+    // The other way round: a disk that takes no mark still lets the network of the addon go.
+    #[test]
+    fn a_mark_that_cannot_be_written_costs_no_drop() {
+        let server = Server::new("no-disk");
+        file(&server.root, MARKS, "a file where the directory belongs");
+        assert!(server.stop(&[asked("crm", "r1", 1000)]).is_err());
+        assert_eq!(server.drops(), ["172.30.0.4"]);
+    }
+
+    #[test]
+    fn a_start_takes_off_the_mark_it_names() {
+        let server = Server::new("lift");
+        server.stop(&[asked("crm", "r1", 1000), asked("mailer", "r2", 1000)]).unwrap();
+        server.kernel.taken();
+        let before = server.stops();
+        for (id, want_gen) in [("r2", 5000), ("", 5000), ("r1", 999)] {
+            assert!(!server.marks(|marks| marks.lift("crm", id, want_gen)).unwrap(), "{id:?} of {want_gen}");
+        }
+        assert_eq!((server.stops(), server.drops().len(), server.kernel.taken().len()), (before, 2, 0), "nothing has changed");
+        assert!(server.marks(|marks| marks.lift("crm", "r1", 1000)).unwrap());
+        assert_eq!((server.stopped(), server.drops()), (own(&["mailer"]), own(&["172.30.0.5"])));
+        assert!(server.marks(|marks| !marks.is_stopped("crm") && marks.lift("crm", "", 0).unwrap()), "without a mark nothing holds it");
+        // a stop in between: the panel asked once more, after the want.json this start is by
+        server.stop(&[asked("mailer", "r3", 3000)]).unwrap();
+        assert!(!server.marks(|marks| marks.lift("mailer", "r2", 2999)).unwrap());
+        assert!(server.marks(|marks| marks.lift("mailer", "r2", 3000)).unwrap());
+        assert!(server.stops().is_empty() && server.drops().is_empty());
+    }
+
+    // The emergency stop does not wait for a start that has the lock. It comes right after the
+    // drop is gone and before the mark is: the start gives way, and the drop is back.
+    #[test]
+    fn a_stop_during_a_lift_wins() {
+        let server = Server::new("cross");
+        for (name, stop) in [("the panel's", asked("crm", "r2", 2000)), ("the admin's", Request::of_admin("crm").unwrap())] {
+            server.stop(&[asked("crm", "r1", 1000), asked("mailer", "r9", 1000)]).unwrap();
+            let id = server.stops()["crm"].id.clone();
+            let (root, lock, mut kernel, second) = (server.root.clone(), server.lock.clone(), server.kernel.clone(), stop.clone());
+            server.kernel.meanwhile(move || {
+                let started = Instant::now();
+                Marks::of(&root, &lock, &mut kernel).mark_all(&[second]).unwrap();
+                assert!((STOP_WAIT..STOP_WAIT * 3).contains(&started.elapsed()), "{:?}", started.elapsed());
+            });
+            assert!(!server.marks(|marks| marks.lift("crm", &id, 1500)).unwrap(), "{name}");
+            assert_eq!(server.drops(), ["172.30.0.4", "172.30.0.5"], "{name}");
+            let mark = &server.stops()["crm"];
+            assert!(stop.made(mark) && mark.nft, "{name}: {mark:?}");
+            assert!(server.marks(|marks| marks.is_stopped("crm")));
+            assert_eq!(fs::read_dir(server.root.join(MARKS)).unwrap().count(), 2, "nothing else is left there");
+        }
+    }
+
+    // Another installation is stopped without the lock while a lift draws the table: its drop was
+    // not among those of the marks the lift had read.
+    #[test]
+    fn a_lift_loses_nobody_elses_drop() {
+        let server = Server::new("late");
+        server.stop(&[asked("crm", "r1", 1000)]).unwrap();
+        let (root, lock, mut kernel) = (server.root.clone(), server.lock.clone(), server.kernel.clone());
+        server.kernel.meanwhile(move || {
+            // its script came just before the lift's, which the kernel takes last
+            Marks::of(&root, &lock, &mut kernel).mark_all(&[asked("mailer", "r2", 1000)]).unwrap();
+            kernel.apply(&nft::stop(&Drops::Only(&BTreeSet::new()))).unwrap();
+        });
+        assert!(server.marks(|marks| marks.lift("crm", "r1", 1000)).unwrap());
+        assert_eq!((server.stopped(), server.drops()), (own(&["mailer"]), own(&["172.30.0.5"])));
+    }
+
+    #[test]
+    fn a_removed_installation_has_no_mark() {
+        let server = Server::new("clear");
+        server.stop(&[asked("crm", "r1", 1000), asked("mailer", "r2", 1000)]).unwrap();
+        server.kernel.taken();
+        server.marks(|marks| marks.clear("crm")).unwrap();
+        assert_eq!((server.stopped(), server.drops()), (own(&["mailer"]), own(&["172.30.0.5"])));
+        assert_eq!(server.kernel.taken().len(), 1);
+        server.marks(|marks| marks.clear("crm")).unwrap();
+        assert!(server.kernel.taken().is_empty(), "the thirty days it is named as removed cost nothing");
+        server.kernel.refuse(Some(nft::STOP));
+        assert!(server.marks(|marks| marks.clear("mailer")).is_err());
+        assert!(server.marks(|marks| marks.is_stopped("mailer")), "its address is not free yet");
+    }
+
+    // The drops follow the marks and the state: they come back after a flush, an address that has
+    // changed is dropped where it is now, and one nobody is stopped at is free.
+    #[test]
+    fn the_drops_are_put_back_by_the_marks() {
+        let server = Server::new("reassert");
+        server.marks(|marks| marks.reassert()).unwrap();
+        assert!(server.stops().is_empty() && server.drops().is_empty() && server.kernel.table(nft::STOP).is_some());
+        server.stop(&[asked("crm", "r1", 1000), asked("mailer", "r2", 1000)]).unwrap();
+        let table = server.kernel.table(nft::STOP).unwrap();
+        for _ in 0..2 {
+            server.kernel.flush();
+            server.marks(|marks| marks.reassert()).unwrap();
+            assert_eq!(server.kernel.table(nft::STOP).unwrap(), table);
+            server.marks(|marks| marks.reassert()).unwrap();
+            assert_eq!(server.kernel.table(nft::STOP).unwrap(), table, "every rule is there once");
+        }
+        // a flush, and a stop before anybody has put the table back: it brings all the drops
+        server.kernel.flush();
+        server.stop(&[asked("future", "r3", 1000)]).unwrap();
+        assert_eq!(server.drops(), ["172.30.0.4", "172.30.0.5", "172.30.0.9"]);
+        file(&server.root, ROOT_STATE, r#"{"installs":{"crm":{"addr":"172.30.0.7"},"mailer":{}}}"#);
+        server.marks(|marks| marks.reassert()).unwrap();
+        assert_eq!(server.drops(), ["172.30.0.7"]);
+        let flags: Vec<bool> = server.stops().values().map(|mark| mark.nft).collect();
+        assert_eq!(flags, [true, false, false], "crm, future, mailer");
+    }
+
+    #[test]
+    fn the_panel_sees_the_marks_and_cannot_change_them() {
+        use std::os::unix::fs::{MetadataExt, symlink};
+        let server = Server::new("publish");
+        server.stop(&[asked("crm", "r1", 1000)]).unwrap();
+        let shown = server.root.join(PANEL_DIR).join(STOPS_FILE);
+        let inode = || fs::metadata(&shown).unwrap().ino();
+        let first = inode();
+        server.marks(|marks| marks.publish()).unwrap();
+        assert_eq!(inode(), first, "what says so already is not written again");
+        fs::write(&shown, r#"{"format":1,"stops":{}}"#).unwrap();
+        server.marks(|marks| marks.publish()).unwrap();
+        assert!(server.stops().contains_key("crm"));
+        // a link the panel leaves there is replaced, what it leads to stays
+        let secret = server.root.join("secret");
+        fs::write(&secret, "root only").unwrap();
+        fs::remove_file(&shown).unwrap();
+        symlink(&secret, &shown).unwrap();
+        server.marks(|marks| marks.publish()).unwrap();
+        assert!(server.stops().contains_key("crm"));
+        assert_eq!(fs::read_to_string(&secret).unwrap(), "root only");
+        // without the panel's directory there is nobody to tell, and the stop is made all the same
+        fs::remove_dir_all(server.root.join("data")).unwrap();
+        let e = server.stop(&[asked("mailer", "r2", 1000)]).unwrap_err().to_string();
+        assert!(e.contains("the panel's directory for the addons is not there"), "{e}");
+        assert_eq!(server.drops().len(), 2);
+    }
+
+    #[test]
+    fn a_mark_that_does_not_read_holds_and_can_be_taken_off() {
+        let server = Server::new("unreadable");
+        file(&server.root, &format!("{MARKS}/crm.json"), "{");
+        server.marks(|marks| marks.reassert()).unwrap();
+        assert!(server.marks(|marks| marks.is_stopped("crm")));
+        assert_eq!(server.drops(), ["172.30.0.4"]);
+        // written anew with its flag, it is a mark like any other from here on
+        assert_eq!(server.stops()["crm"].id, "unreadable");
+        assert!(server.marks(|marks| marks.lift("crm", "unreadable", 1)).unwrap());
+        assert!(server.drops().is_empty() && server.stops().is_empty());
+    }
+
+    // The example the panel's tests read is one of marks this host keeps.
+    #[test]
+    fn the_example_is_of_marks_like_these() {
+        let server = Server::new("example");
+        let example: Stops = serde_json::from_str(include_str!("../../../../testdata/addons-v3/host/stops.json")).unwrap();
+        for (iid, mark) in &example.stops {
+            mark::write(&server.root.join(MARKS).join(format!("{iid}.json")), mark).unwrap();
+        }
+        server.marks(|marks| marks.publish()).unwrap();
+        assert_eq!(server.stops(), example.stops);
+    }
+}

@@ -5,14 +5,17 @@
 //! The lock is an flock on a file in /run, so a crash or a kill frees it; a command that
 //! needs the lock inside another that holds it (an update that backs up first) takes it
 //! again for free.
+//!
+//! What must not wait for all that has a lock of its own, a narrow one: acquire_narrow holds
+//! one for the moment of a change, inside the shared lock or without it.
 
 use std::cell::Cell;
-use std::fs::{OpenOptions, TryLockError};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::marker::PhantomData;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
@@ -36,7 +39,7 @@ thread_local! {
 
 /// Holds the lock until it is dropped. It belongs to the thread that took it.
 pub struct Guard {
-    _file: Option<std::fs::File>,
+    _file: Option<File>,
     _thread: PhantomData<*const ()>,
 }
 
@@ -56,14 +59,7 @@ pub fn acquire_at(path: &Path, wait: Wait, say: &mut dyn FnMut(&str)) -> Result<
     let file = if nested {
         None
     } else {
-        let file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path)
-            .with_context(|| format!("open {}", path.display()))?;
+        let file = open(path)?;
         let mut told = false;
         loop {
             match file.try_lock() {
@@ -83,6 +79,47 @@ pub fn acquire_at(path: &Path, wait: Wait, say: &mut dyn FnMut(&str)) -> Result<
     };
     DEPTH.with(|d| d.set(d.get() + 1));
     Ok(Some(Guard { _file: file, _thread: PhantomData }))
+}
+
+/// The file of a lock, made when it is not there and never through a link.
+fn open(path: &Path) -> Result<File> {
+    OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .with_context(|| format!("open {}", path.display()))
+}
+
+/// How long a wait for a narrow lock sleeps between two tries: it is held for milliseconds.
+const NARROW_PAUSE: Duration = Duration::from_millis(20);
+
+/// Holds a narrow lock until it is dropped.
+pub struct Narrow {
+    _file: File,
+}
+
+/// Takes the lock at path, or gives up after timeout: None. It is an flock whoever asks and
+/// whatever else is held: no lock is free inside another here, as it is with acquire, so neither
+/// is this one inside itself.
+pub fn acquire_narrow(path: &Path, timeout: Duration) -> Result<Option<Narrow>> {
+    let file = open(path)?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(Narrow { _file: file })),
+            Err(TryLockError::WouldBlock) => {
+                let left = timeout.saturating_sub(start.elapsed());
+                if left.is_zero() {
+                    return Ok(None);
+                }
+                thread::sleep(left.min(NARROW_PAUSE));
+            }
+            Err(TryLockError::Error(e)) => return Err(e).with_context(|| format!("lock {}", path.display())),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -141,5 +178,42 @@ mod tests {
         assert!(got);
         assert!(said.contains("waiting"), "the waiter says why it waits: {said:?}");
         let _ = std::fs::remove_file(&p);
+    }
+
+    // The trap acquire_at is for a second lock: inside the shared one it takes nothing and says it
+    // did. The narrow one is held for real there: another thread does not get it.
+    #[test]
+    fn a_narrow_lock_is_held_for_real_under_the_shared_one() {
+        let (shared, narrow) = (path("shared"), path("narrow"));
+        let _held = acquire_at(&shared, Wait::Skip, &mut |_| {}).unwrap().expect("free");
+        let first = acquire_narrow(&narrow, Duration::ZERO).unwrap().expect("free");
+        let taken_by_another = |timeout: Duration| {
+            let narrow = narrow.clone();
+            thread::spawn(move || acquire_narrow(&narrow, timeout).unwrap().is_some()).join().unwrap()
+        };
+        assert!(!taken_by_another(Duration::ZERO), "two hold the narrow lock");
+        assert!(acquire_narrow(&narrow, Duration::ZERO).unwrap().is_none(), "nor does the thread that holds it get it twice");
+        drop(first);
+        // longer than a process forked by another test keeps its copy of the file
+        assert!(taken_by_another(Duration::from_secs(10)), "the lock was not freed");
+        for p in [shared, narrow] {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+
+    #[test]
+    fn a_narrow_lock_is_waited_for_no_longer_than_asked() {
+        let p = path("narrow-wait");
+        let first = acquire_narrow(&p, Duration::ZERO).unwrap().expect("free");
+        let started = Instant::now();
+        assert!(acquire_narrow(&p, Duration::from_millis(300)).unwrap().is_none());
+        assert!((Duration::from_millis(300)..Duration::from_secs(5)).contains(&started.elapsed()), "{:?}", started.elapsed());
+        let other = p.clone();
+        let waiter = thread::spawn(move || acquire_narrow(&other, Duration::from_secs(30)).unwrap().is_some());
+        thread::sleep(Duration::from_millis(200));
+        drop(first);
+        assert!(waiter.join().unwrap(), "who waits gets it once it is free");
+        let _ = std::fs::remove_file(&p);
+        assert!(acquire_narrow(Path::new("/nowhere/lock"), Duration::ZERO).is_err(), "no lock is not a lock taken");
     }
 }

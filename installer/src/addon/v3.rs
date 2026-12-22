@@ -12,6 +12,8 @@
 //!   Net, Subnet     the bridge: its subnet, the gateway, the two ports on it, from the settings
 //!   state           the installations this host keeps, with the other keys of v3 in state.json
 //!   alloc           the address, the user and the epoch of an installation
+//!   nft             the nftables tables that isolate the bridge
+//!   stops           the installations held stopped: their marks, and the drops of the marks
 //!   trust           the signed documents
 //!
 //! A build is started under the shared lock (crate::lock), and the state is written before the
@@ -27,11 +29,14 @@
 use crate::config::{ADDONS_V3, Config, Kind};
 
 pub mod alloc;
+mod faults;
 #[cfg(test)]
 mod fixture;
 mod net;
+pub mod nft;
 mod sound;
 pub mod state;
+pub mod stops;
 mod subnet;
 mod trust;
 
