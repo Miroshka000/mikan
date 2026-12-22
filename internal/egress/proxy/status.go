@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
-
-	"mikan/internal/fsutil"
 )
 
 const (
@@ -27,6 +25,9 @@ const (
 	StatusFormat = 1
 	// statusMode: as the spool's files, for a reader with a user of its own.
 	statusMode = 0o644
+	// unfinished ends the name of the file until it is whole. What a proxy that was killed left of
+	// it, the journal of the next one clears away with its own.
+	unfinished = ".part"
 	// statusMaxBytes bounds the file, problemMaxBytes the words of one problem in it.
 	statusMaxBytes  = 16 << 10
 	problemMaxBytes = 512
@@ -189,5 +190,9 @@ func (h *health) write() error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(filepath.Join(h.dir, StatusFile), raw, statusMode)
+	path := filepath.Join(h.dir, StatusFile)
+	if err := os.WriteFile(path+unfinished, raw, statusMode); err != nil { //nolint:gosec // G306: see statusMode
+		return err
+	}
+	return os.Rename(path+unfinished, path)
 }

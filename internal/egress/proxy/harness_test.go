@@ -147,6 +147,34 @@ func (w *world) policyIs(doc egress.Doc) {
 	}
 }
 
+// know is what DNS says of a name from now on; no address: there is no such name.
+func (w *world) know(name string, addrs ...string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.names[name] = addrs
+}
+
+// breaks: nobody answers at addr.
+func (w *world) breaks(addr string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.down[addr] = true
+}
+
+// takes is how long a connection takes from now on.
+func (w *world) takes(d time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.delay = d
+}
+
+// hostIs is what a host does with its connections from now on.
+func (w *world) hostIs(serve func(net.Conn)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.serveHost = serve
+}
+
 func (w *world) lookup(_ context.Context, name string) ([]netip.Addr, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -68,8 +68,8 @@ func (s *Server) carry(ctx context.Context, c *client, ahead []byte, t *tunnel, 
 		if err == nil {
 			continue
 		}
-		t.cut(err)
-		if refusal, ok := errors.AsType[*hello.Refusal](err); ok {
+		t.cut(err) // the other way ends with this one
+		if refusal, ok := errors.AsType[*hello.Refusal](err); ok && code == egress.CodeOK {
 			code = refusal.Code
 		}
 	}
