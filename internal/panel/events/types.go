@@ -56,8 +56,8 @@ const (
 type Payment struct {
 	PaymentID  int64  `json:"payment_id"` // of a top-up (PaymentCreated): the top-up's, numbered apart
 	Kind       string `json:"kind"`       // new | renew | package | trial | device; PaymentCreated: topup too
-	Provider   string `json:"provider"` // stars | addon:<id> | ...
-	Amount     int64  `json:"amount"`   // minor units
+	Provider   string `json:"provider"`   // stars | addon:<id> | ...
+	Amount     int64  `json:"amount"`     // minor units
 	Currency   string `json:"currency"`
 	TariffID   int64  `json:"tariff_id,omitempty"`
 	TariffName string `json:"tariff_name,omitempty"` // as it was when the buyer paid

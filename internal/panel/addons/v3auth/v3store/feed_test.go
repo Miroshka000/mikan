@@ -44,7 +44,7 @@ func TestFeedGivesByTheSelector(t *testing.T) {
 	emitted := map[string]int64{
 		"paid 10": w.emit(paid, 10, 100), "paid 11": w.emit(paid, 11, 101), "paid 12": w.emit(paid, 12, 0), "created 10": w.emit(created, 10, 100),
 		"created 12": w.emit(created, 12, 0),
-		"bound 10": w.emit(bound, 10, 0), "bound 11": w.emit(bound, 11, 0), "topup 100": w.emit(topup, 0, 100), "topup 102": w.emit(topup, 0, 102),
+		"bound 10":   w.emit(bound, 10, 0), "bound 11": w.emit(bound, 11, 0), "topup 100": w.emit(topup, 0, 100), "topup 102": w.emit(topup, 0, 102),
 		"down": w.emit(down, 0, 0),
 	}
 	exec(t, w.st, `INSERT INTO addon_events (type, user_id, tg_id, data, created_at) VALUES ('payment.paid', 10, 100, '{}', 1)`) // of before the state was kept

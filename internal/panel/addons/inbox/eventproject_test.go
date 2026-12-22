@@ -108,7 +108,7 @@ func TestEnvelope(t *testing.T) {
 		{"promo.redeemed of a discount", feedEvent(t, events.PromoRedeemed, events.Promo{PromoID: 9, Code: "SPRING", DiscountPct: 20, Discount: 3980, Currency: "RUB", PaymentID: 7}),
 			`{"id": 81234, "type": "promo.redeemed", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "` + testAccount + `"},
 			  "data": {"promo": 9, "code": "SPRING", "discount_pct": 20, "discount": {"minor": 3980, "currency": "RUB", "exp": 2}, "payment": 7}}`,
-			`{"subject": {"tg_id": 5550123}}`},
+			`{}`}, // scopes.yaml gives events.promo:read no pii
 		{"account.linked names the account before by its handle", movedFrom(feedEvent(t, events.AccountLinked, events.Linked{Via: "transfer", FromTgID: 987654321}), "acc_BEFORE"),
 			`{"id": 81234, "type": "account.linked", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "` + testAccount + `"},
 			  "data": {"via": "transfer", "from_account": "acc_BEFORE"}}`,
@@ -278,7 +278,7 @@ func TestEnvelopeOfWhatDoesNotRead(t *testing.T) {
 		t.Errorf("a broken state: %+v, %v", got, err)
 	}
 	later := feedEvent(t, "user.later", map[string]any{"by": "admin"})
-	if got, err := envelopeOf(reader(), later); err == nil || len(got.Data) != 0 || !strings.Contains(err.Error(), "user.later") {
+	if got, err := dataOf(later); err == nil || len(got) != 0 || !strings.Contains(err.Error(), "user.later") {
 		t.Errorf("a type without a form: %+v, %v", got, err)
 	}
 }

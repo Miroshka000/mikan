@@ -41,7 +41,8 @@ type EventFilter struct {
 	// Contacts are those of the accounts that wrote to the addon since ContactsSince.
 	Contacts      []string
 	ContactsSince time.Time
-	// Own are those of the subjects the installation made.
+	// Own are those of what the installation made: the payment, the top-up or the promo code an
+	// event of money or codes is about, the subscription of any other.
 	Own []string
 	// Segments are those of subjects in the admin's predicate as the event was written.
 	Segments []EventSegment

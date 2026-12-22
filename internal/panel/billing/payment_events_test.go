@@ -143,8 +143,8 @@ func TestExpiredInvoicesAreToldOnce(t *testing.T) {
 	ctx := context.Background()
 	late, inTime := e.invoice(555, 0, Stars), e.invoice(556, 0, Stars)
 	must(t, e.s.StarsPaid(ctx, 556, inTime.Payload, "ch-in-time", inTime.Currency, inTime.Amount))
-	_, err := e.st.DB.ExecContext(ctx, `INSERT INTO payments (provider, payload, tg_id, kind, amount, currency, status, pay_url, created_at)
-		SELECT 'stars', 'old ' || n, 900, 'new', 1, 'XTR', 'pending', 'https://t.me/$x', $1 FROM generate_series(1, $2::INT) n`, e.now.Unix(), expireBatch)
+	_, err := e.st.DB.ExecContext(ctx, `INSERT INTO payments (provider, payload, tg_id, kind, tariff_id, tariff_name, amount, currency, status, pay_url, created_at)
+		SELECT 'stars', 'old ' || n, 900, 'new', $3::BIGINT, 'Month', 1, 'XTR', 'pending', 'https://t.me/$x', $1::BIGINT FROM generate_series(1, $2::INT) n`, e.now.Unix(), expireBatch, e.sale.ID)
 	must(t, err)
 	e.now = e.now.Add(pendingTTL + time.Minute)
 	for range 10 {
