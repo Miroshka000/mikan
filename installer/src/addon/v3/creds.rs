@@ -123,3 +123,279 @@ fn told(files: &Files, net: &Net, iid: &str, holder: bool) -> Vec<String> {
     ];
     lines.into_iter().filter_map(|(its, line)| its.then_some(line)).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::fs;
+    use std::io;
+    use std::os::unix::fs::symlink;
+    use std::path::PathBuf;
+
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::addon::r#gen::{CONTAINER_ENV, CONTAINER_HOLDER_ENV};
+    use crate::addon::v3::fixture;
+    use crate::addon::{PANEL_DIR, ROOT_STATE};
+    use crate::release::sha256_hex;
+    use crate::testdir::file;
+
+    /// The state and the want.json of the shared examples. In them telegram is a container, exporter
+    /// one this host has refused, yookassa an adapter of protocol 1 and own-bot an external process.
+    const STATE: &str = include_str!("../../../../testdata/addons-v3/host/state.json");
+    const WANT: &str = include_str!("../../../../testdata/addons-v3/host/want.json");
+
+    const IID: &str = "own-bot";
+
+    /// A server with the addons of the examples, where own-bot has no credentials yet.
+    struct Server {
+        root: PathBuf,
+        /// Whom the last file was given to.
+        reader: Cell<u32>,
+    }
+
+    impl Server {
+        #[track_caller]
+        fn new(name: &str) -> Self {
+            let (root, _) = fixture::server(name, "172.30.0.0/24");
+            let mut state: Value = serde_json::from_str(STATE).unwrap();
+            for key in ["owner", "bootstrap_sha256"] {
+                state["installs"][IID].as_object_mut().unwrap().remove(key).unwrap();
+            }
+            file(&root, ROOT_STATE, &state.to_string());
+            let server = Self { root, reader: Cell::default() };
+            server.want(|own_bot| own_bot["holder"] = json!(true));
+            server
+        }
+
+        /// Writes the panel's want.json with another own-bot.
+        fn want(&self, change: impl FnOnce(&mut Value)) {
+            let mut want: Value = serde_json::from_str(WANT).unwrap();
+            change(&mut want["installs"][IID]);
+            file(&self.root, &format!("{PANEL_DIR}/v3/want.json"), &want.to_string());
+        }
+
+        fn files(&self) -> PathBuf {
+            self.root.join("run/mikan-addons")
+        }
+
+        fn at(&self, name: &str) -> PathBuf {
+            self.files().join(IID).join(name)
+        }
+
+        fn give(&self, iid: &str, owner: &str, reader: u32) -> Result<Given> {
+            fs::create_dir_all(self.root.join("run")).unwrap();
+            let take_note = |_: &fs::File, reader: u32| -> io::Result<()> {
+                self.reader.set(reader);
+                Ok(())
+            };
+            give(&self.root, &Files::of(&self.files(), &take_note), iid, owner, reader)
+        }
+
+        fn state(&self) -> Value {
+            serde_json::from_slice(&fs::read(self.root.join(ROOT_STATE)).unwrap()).unwrap()
+        }
+
+        /// The tokens in the files of own-bot, which are those of its entry.
+        #[track_caller]
+        fn tokens(&self) -> (String, Option<String>) {
+            let read = |name: &str| fs::read_to_string(self.at(name)).ok();
+            let (bootstrap, bot) = (read("bootstrap").unwrap(), read("bot_token"));
+            let entry = &self.state()["installs"][IID];
+            assert_eq!(entry["bootstrap_sha256"], sha256_hex(bootstrap.as_bytes()));
+            assert_eq!(entry.get("bot_token_sha256"), bot.as_ref().map(|bot| json!(sha256_hex(bot.as_bytes()))).as_ref());
+            (bootstrap, bot)
+        }
+
+        fn epoch(&self) -> Value {
+            self.state()["installs"][IID]["epoch"].clone()
+        }
+    }
+
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    /// The text of every file below dir.
+    fn texts(dir: &Path) -> Vec<(PathBuf, String)> {
+        let entries = fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path());
+        entries
+            .flat_map(|path| if path.is_dir() { texts(&path) } else { vec![(path.clone(), fs::read_to_string(&path).unwrap())] })
+            .collect()
+    }
+
+    #[test]
+    fn a_process_gets_what_own_bot_mdx_says() {
+        let server = Server::new("first");
+        let given = server.give(IID, "bot", 1001).unwrap();
+        let told = |line: &str| line.replace("{files}", server.files().to_str().unwrap());
+        assert_eq!(
+            given.lines,
+            [
+                told("{files}/own-bot/bootstrap"),
+                told("{files}/own-bot/bot_token"),
+                "MIKAN_API=http://127.0.0.1:41990".into(),
+                "MIKAN_BOT_API=http://127.0.0.1:41990".into(),
+                "MIKAN_IID=own-bot".into(),
+            ]
+        );
+        assert!(!given.replaced, "there were no tokens before");
+        assert_eq!(server.reader.get(), 1001);
+        for name in given.lines.iter().filter_map(|line| line.split_once('=')).map(|(name, _)| name) {
+            assert!(CONTAINER_ENV.contains(&name) || CONTAINER_HOLDER_ENV.contains(&name), "{name} is none of the contract's");
+        }
+    }
+
+    // The files alone have the tokens. The state has their hashes, the epoch and the owner, and all
+    // else in it is as it was; nothing on the server's disk has more.
+    #[test]
+    fn the_state_has_the_hashes_alone() {
+        let server = Server::new("hashes");
+        let mut want = server.state();
+        let given = server.give(IID, "bot", 1001).unwrap();
+        let (bootstrap, bot) = server.tokens();
+        let bot = bot.unwrap();
+        for (key, value) in [("epoch", json!(3)), ("owner", json!("bot"))] {
+            want["installs"][IID][key] = value;
+        }
+        want["installs"][IID]["bootstrap_sha256"] = json!(sha256_hex(bootstrap.as_bytes()));
+        want["installs"][IID]["bot_token_sha256"] = json!(sha256_hex(bot.as_bytes()));
+        want["host_version"] = json!(crate::version());
+        assert_eq!(server.state(), want);
+        let secrets = [&bootstrap[4..], &bot[6..], "mab_", "mbt_"];
+        let said = (PathBuf::from("what the command says"), given.lines.join("\n"));
+        let mut looked = 0;
+        for (path, text) in texts(&server.root).into_iter().chain([said]) {
+            if !path.starts_with(server.files()) {
+                looked += 1;
+                assert!(!secrets.iter().any(|secret| text.contains(secret)), "a token is in {}", path.display());
+            }
+        }
+        assert!(looked >= 5, "the settings, both copies of the state, the epochs, the want.json and the words: {looked}");
+    }
+
+    #[test]
+    fn the_bots_token_is_its_holders() {
+        let server = Server::new("holder");
+        server.want(|own_bot| own_bot["holder"] = json!(false));
+        let given = server.give(IID, "bot", 1001).unwrap();
+        assert_eq!(given.lines.len(), 3);
+        assert!(!given.lines.iter().any(|line| line.contains("bot_token") || line.contains("BOT_API")), "{:?}", given.lines);
+        assert_eq!(server.tokens().1, None);
+    }
+
+    // Asked again, the command gives the same tokens, to the user it names now: a bot that runs goes
+    // on running.
+    #[test]
+    fn tokens_stay_as_long_as_their_files() {
+        let server = Server::new("again");
+        server.give(IID, "bot", 1001).unwrap();
+        let (tokens, epoch) = (server.tokens(), server.epoch());
+        for (owner, reader) in [("bot", 1001), ("1002", 1002)] {
+            let given = server.give(IID, owner, reader).unwrap();
+            assert!(!given.replaced && given.lines.len() == 5);
+            assert_eq!((server.tokens(), server.epoch()), (tokens.clone(), epoch.clone()));
+            assert_eq!((server.state()["installs"][IID]["owner"].clone(), server.reader.get()), (json!(owner), reader));
+        }
+    }
+
+    // Without its files, as after a reboot, with one of them gone or changed, and when the grant asks
+    // for others, an epoch begins, and says that the last one's tokens are void.
+    #[test]
+    fn an_epoch_begins_when_the_files_are_not_its_own() {
+        let server = Server::new("epoch");
+        server.give(IID, "bot", 1001).unwrap();
+        let rewrite = |name: &str| {
+            fs::remove_file(server.at(name)).unwrap();
+            fs::write(server.at(name), "0:mbt_other").unwrap();
+        };
+        let holder = |holder: bool| server.want(|own_bot| own_bot["holder"] = json!(holder));
+        let changes: [(&str, &dyn Fn()); 7] = [
+            ("a reboot", &|| fs::remove_dir_all(server.files()).unwrap()),
+            ("no bootstrap", &|| fs::remove_file(server.at("bootstrap")).unwrap()),
+            ("no bot token", &|| fs::remove_file(server.at("bot_token")).unwrap()),
+            ("another bootstrap", &|| rewrite("bootstrap")),
+            ("another bot token", &|| rewrite("bot_token")),
+            ("it no longer holds the bot", &|| holder(false)),
+            ("it holds the bot again", &|| holder(true)),
+        ];
+        for (n, (what, change)) in changes.into_iter().enumerate() {
+            let before = server.tokens();
+            change();
+            let given = server.give(IID, "bot", 1001).unwrap();
+            let after = server.tokens();
+            assert!(given.replaced, "{what}");
+            assert!(before.0 != after.0 && (before.1 != after.1), "{what}");
+            assert_eq!(server.epoch(), json!(4 + n), "{what}");
+        }
+    }
+
+    #[test]
+    fn who_gets_no_credentials() {
+        let server = Server::new("refused");
+        let (state, want) = (server.state(), server.root.join(PANEL_DIR).join("v3/want.json"));
+        let refused = |iid: &str, reason: &str| {
+            let e = format!("{:#}", server.give(iid, "bot", 1001).err().unwrap_or_else(|| panic!("{iid} gets credentials: {reason}")));
+            assert!(e.contains(reason), "{iid}: {e}");
+            assert_eq!(server.state(), state, "{iid}: {e}");
+            assert!(!server.files().exists() && !server.root.join("addons/v3").exists(), "{iid}: {e}");
+        };
+        refused("telegram", "runs in a container");
+        refused("exporter", "has refused it: unknown field region");
+        for none in ["yookassa", "nobody", "", "../own-bot", "OWN-BOT"] {
+            refused(none, "has no addon");
+        }
+        server.want(|own_bot| own_bot["holder"] = json!("yes"));
+        refused(IID, "is not in its form: at \"/holder\"");
+        server.want(|own_bot| *own_bot = Value::Null);
+        refused(IID, "is not in its form");
+        fs::write(&want, r#"{"format":1,"gen":5,"installs":{}}"#).unwrap();
+        refused(IID, "does not name own-bot");
+        fs::write(&want, "{").unwrap();
+        refused(IID, "does not read");
+        fs::remove_file(&want).unwrap();
+        refused(IID, "has not said yet");
+        server.want(|_| {});
+        for (settings, reason) in [
+            ("{}", "addons v3 are off"),
+            (r#"{"MIKAN_ADDONS_V3":"off","MIKAN_ADDONS_PORT":"41990","MIKAN_EGRESS_PORT":"41991"}"#, "addons v3 are off"),
+            (r#"{"MIKAN_MODE":"node","MIKAN_ADDONS_V3":"on"}"#, "addons v3 are off"),
+            (r#"{"MIKAN_ADDONS_V3":"on"}"#, "MIKAN_ADDONS_PORT is not set"),
+        ] {
+            file(&server.root, crate::config::FILE, settings);
+            refused(IID, reason);
+        }
+    }
+
+    // What fails before the state is written changes nothing, and what fails at it leaves the files
+    // of the last epoch: a process never has a token the panel has not heard of.
+    #[test]
+    fn a_command_that_fails_leaves_the_tokens_there_are() {
+        let server = Server::new("fails");
+        server.give(IID, "bot", 1001).unwrap();
+        let (tokens, state) = (server.tokens(), server.state());
+        let shadow = server.root.join("shadow");
+        fs::write(&shadow, "root:secret").unwrap();
+        symlink(&shadow, server.at("bot_token.tmp")).unwrap();
+        let e = server.give(IID, "bot", 1001).err().unwrap().to_string();
+        assert!(e.contains("bot_token.tmp is a link"), "{e}");
+        assert_eq!((server.tokens(), server.state(), fs::read(&shadow).unwrap()), (tokens.clone(), state, b"root:secret".to_vec()));
+        fs::remove_file(server.at("bot_token.tmp")).unwrap();
+
+        // the panel's copy of the state cannot be written, root's has the new epoch
+        let copy = server.root.join(PANEL_DIR).join("state.json");
+        fs::remove_file(&copy).unwrap();
+        fs::create_dir_all(copy.join("in-the-way")).unwrap();
+        server.want(|own_bot| own_bot["holder"] = json!(false));
+        assert!(server.give(IID, "bot", 1001).is_err());
+        let left = [fs::read_to_string(server.at("bootstrap")).unwrap(), fs::read_to_string(server.at("bot_token")).unwrap()];
+        assert_eq!((left[0].clone(), Some(left[1].clone())), tokens, "the files are those the panel knows");
+        assert_eq!(fs::read_dir(server.at("")).unwrap().count(), 2, "and nothing is left beside them");
+        fs::remove_dir_all(&copy).unwrap();
+        assert!(server.give(IID, "bot", 1001).unwrap().replaced);
+        assert_eq!((server.epoch(), server.tokens().1), (json!(5), None));
+    }
+}
