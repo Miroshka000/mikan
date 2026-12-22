@@ -284,6 +284,7 @@ const (
 	keyClient ctxKey = iota
 	keySession
 	keyOutsideWork // *atomic.Bool of an addon's call: see markOutsideWork
+	keyAddonCaller // addonCaller of an addon's call
 )
 
 type client struct{ IP, UserAgent string }
@@ -466,6 +467,8 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonStorage()
 	h.registerAddonPages()
 	h.registerAddonSession()
+	h.registerAddonInbox()
+	h.registerAddonStatus()
 	h.registerAddonKV()
 	h.registerAddonUIBundle()
 	h.registerAddonDevMode()
