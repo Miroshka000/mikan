@@ -1,0 +1,231 @@
+package app
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/secure"
+	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/tlscert"
+)
+
+// The page of the addon the tests of its frames run, and the bundle of it.
+const framePage = "<!doctype html><title>Referrals</title>"
+
+// frameBundle is a bundle of framePage alone and its name, as the manifest has it.
+func frameBundle(t *testing.T) (archive []byte, bundle string) {
+	t.Helper()
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	if err := w.WriteHeader(&tar.Header{Name: "index.html", Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(framePage)), Format: tar.FormatPAX}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(framePage)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(b.Bytes())
+	return b.Bytes(), "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// runFrameAddon installs an addon with bundle for its pages, has the host run it and gives
+// the addon its session, whose token it returns.
+func (h *harness) runFrameAddon(iid, bundle string) (token string) {
+	h.t.Helper()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
+			VALUES (encode(sha256('{}'::bytea), 'hex'), '{}', 'local/' || $1::text, '1.0.0', 1)`, []any{iid}},
+		{`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+			VALUES ($1::text, 'local/' || $1::text, 'local', 3, '1.0.0', 'sha256:b', encode(sha256('{}'::bytea), 'hex'), 'local', 'running', 1, 1)`, []any{iid}},
+		{`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, permissions, approved_at, ui_bundle)
+			VALUES ($1, 'current', 1, 'active', 'sha256:b', encode(sha256('{}'::bytea), 'hex'), repeat('c', 64), '{}', 1, $2)`, []any{iid, bundle}},
+	} {
+		if _, err := h.st.DB.ExecContext(context.Background(), q.sql, q.args...); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+	bootstrap := v3auth.BootstrapPrefix + strings.Repeat("Q", v3auth.TokenChars-1) + "A"
+	h.p.AddonHost.Run(iid, v3store.HostRuntime{Epoch: 1, RunningDigest: "sha256:b", Addr: netip.MustParseAddr("127.0.0.1")},
+		secure.SHA256Hex(bootstrap), "")
+	got := h.addon(http.MethodPost, "/api/v1/addon/session", `{"sdk":"go","addon_api":["3.0"]}`, v3auth.BootstrapScheme+bootstrap)
+	var session struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(got.Body.Bytes(), &session); got.Code != http.StatusOK || err != nil {
+		h.t.Fatalf("handshake: %d %s", got.Code, got.Body)
+	}
+	return session.Token
+}
+
+// addon sends the addon's request to its listener.
+func (h *harness) addon(method, path, body, authorization string) *httptest.ResponseRecorder {
+	const addr = "127.0.0.1:9311"
+	r := httptest.NewRequest(method, "http://"+addr+path, strings.NewReader(body))
+	r.RemoteAddr = "127.0.0.1:40000"
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", authorization)
+	w := httptest.NewRecorder()
+	addonListener(netip.MustParseAddrPort(addr), h.p.addonsAPI).ServeHTTP(w, r)
+	return w
+}
+
+// frame asks handler at host for path as a frame of the admin panel does.
+func frame(handler http.Handler, host, path string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, path, nil)
+	r.Host = host
+	r.Header.Set("Sec-Fetch-Dest", "iframe")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	return w
+}
+
+// The way of a page from its addon to the admin's frame: the addon uploads the bundle its
+// manifest names, the panel serves it at the fallback address on its own listener and nowhere
+// else, neither on the subscriptions' port nor at their domain. A panel restored from its copy
+// in Telegram, which has no files, waits for the upload again, and a suspension takes the page
+// away from the next request.
+func TestAddonPageReachesTheAdminsFrame(t *testing.T) {
+	dir := t.TempDir()
+	h := newHarness(t, func(o *Options) { o.AddonsV3, o.DataDir = true, dir })
+	ctx := context.Background()
+	archive, bundle := frameBundle(t)
+	token := h.runFrameAddon("refs", bundle)
+	const host = "203.0.113.7:2053"
+	address, err := h.p.frames.FrameURL(ctx, "refs", bundle, host)
+	if err != nil || !strings.HasPrefix(address, "/_a/") {
+		t.Fatalf("the frame's address: %q %v", address, err)
+	}
+	unknown := frame(h.p.Handler, host, "/anything")
+	missing := func(what string, got *httptest.ResponseRecorder) {
+		t.Helper()
+		if got.Code != http.StatusNotFound || got.Body.String() != unknown.Body.String() || got.Header().Get("X-Frame-Options") != "DENY" {
+			t.Errorf("%s: %d %q", what, got.Code, got.Body)
+		}
+	}
+	upload := func() {
+		t.Helper()
+		if got := h.addon(http.MethodPut, "/api/v1/addon/ui/bundle", string(archive), "Bearer "+token); got.Code != http.StatusNoContent {
+			t.Fatalf("upload: %d %s", got.Code, got.Body)
+		}
+	}
+	missing("before the upload", frame(h.p.Handler, host, address))
+	upload()
+
+	got := frame(h.p.Handler, host, address)
+	hd := got.Header()
+	if got.Code != http.StatusOK || got.Body.String() != framePage || hd.Get("X-Frame-Options") != "SAMEORIGIN" || hd.Get("Cross-Origin-Opener-Policy") != "" ||
+		!strings.HasPrefix(hd.Get("Content-Security-Policy"), "sandbox allow-scripts; default-src 'none';") || hd.Get("Set-Cookie") != "" {
+		t.Errorf("the page: %d %q %v", got.Code, got.Body, hd)
+	}
+	names := &tlscert.BySNI{Panel: &tlscert.Holder{}, Sub: &tlscert.Holder{}}
+	names.SetName("sub.example.com")
+	router := subDomainRouter{names: names, sub: h.p.SubOnly(), all: h.p.Handler}
+	missing("on the subscriptions' port", frame(h.p.SubOnly(), host, address))
+	missing("at the subscriptions' domain", frame(router, "sub.example.com:2053", address))
+	if got := frame(router, host, address); got.Code != http.StatusOK {
+		t.Errorf("at the panel's address behind the router: %d", got.Code)
+	}
+
+	if err := os.RemoveAll(filepath.Join(dir, addonUIDir)); err != nil {
+		t.Fatal(err)
+	}
+	missing("with the files gone from the disk", frame(h.p.Handler, host, address))
+	upload()
+	if got := frame(h.p.Handler, host, address); got.Code != http.StatusOK {
+		t.Errorf("uploaded again: %d", got.Code)
+	}
+	if err := h.st.Tx(ctx, func(q *db.Queries) error {
+		_, err := h.p.AddonGrants.Suspend(ctx, q, "refs", v3auth.SuspendAdmin, 0)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	missing("after the suspension", frame(h.p.Handler, host, address))
+}
+
+// Without MIKAN_ADDONS_LISTEN, or a data directory to keep the bundles in, the panel has no
+// addons' pages at all.
+func TestAddonPagesWaitForAddonsV3(t *testing.T) {
+	for name, with := range map[string]func(*Options){
+		"v3 is off":         func(o *Options) { o.DataDir = t.TempDir() },
+		"no data directory": func(o *Options) { o.AddonsV3 = true },
+	} {
+		h := newHarness(t, with)
+		if h.p.frames != nil {
+			t.Errorf("%s: the pages are served", name)
+		}
+		if csp := frame(h.p.Handler, "", "/"+adminPath+"/").Header().Get("Content-Security-Policy"); !strings.Contains(csp, "; frame-src 'self';") {
+			t.Errorf("%s: the admin panel's policy: %s", name, csp)
+		}
+	}
+}
+
+// addonsNames are the domains of the addons' pages as a test sets them.
+type addonsNames struct{ addons, panel string }
+
+func (n *addonsNames) AddonsDomain() string { return n.addons }
+func (n *addonsNames) PanelDomain() string  { return n.panel }
+
+// The admin panel may frame the addons' domain from the answer after it has one, and tells its
+// name to no one else: a stranger and a subscriber read the policy without it.
+func TestAdminPanelFramesTheAddonsDomain(t *testing.T) {
+	names := &addonsNames{panel: "panel.example.com"}
+	h := newHarness(t, func(o *Options) { o.AddonsV3, o.DataDir, o.AddonsOrigins = true, t.TempDir(), names })
+	policy := func(path string) string {
+		resp, _ := h.do(http.MethodGet, path, nil, nil)
+		return resp.Header.Get("Content-Security-Policy")
+	}
+	admin := "/" + adminPath + "/"
+	if csp := policy(admin); !strings.Contains(csp, "; frame-src 'self';") {
+		t.Errorf("without the domain: %s", csp)
+	}
+	names.addons = "addons.example.com"
+	if csp := policy(admin); !strings.Contains(csp, "; frame-src 'self' https://addons.example.com:*;") {
+		t.Errorf("with the domain: %s", csp)
+	}
+	for _, path := range []string{"/", "/" + subPath + "/tg"} {
+		if csp := policy(path); csp == "" || strings.Contains(csp, "addons.example.com") {
+			t.Errorf("%s: %q", path, csp)
+		}
+	}
+}
+
+// A page at the addons' domain, a subdomain of the panel's, is same-site with the admin panel:
+// what changes something is refused to it, the CSRF token notwithstanding (Appendix B of the
+// spec, item 6), and reaches the API from the panel's own pages alone.
+func TestSameSiteChangeIsRefused(t *testing.T) {
+	h := newHarness(t)
+	if resp, _ := h.login(password, ""); resp.StatusCode != http.StatusOK {
+		t.Fatal("login")
+	}
+	change := func(site string) (*http.Response, []byte) {
+		return h.do(http.MethodPatch, "/"+adminPath+"/api/v1/settings", map[string]any{"brand": "Mandarin"},
+			map[string]string{"X-CSRF-Token": h.csrf, "Sec-Fetch-Site": site})
+	}
+	for _, site := range []string{"same-site", "cross-site"} {
+		if resp, body := change(site); resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), `"csrf"`) {
+			t.Errorf("%s: %d %s, want 403 csrf", site, resp.StatusCode, body)
+		}
+	}
+	if resp, body := change("same-origin"); resp.StatusCode != http.StatusOK {
+		t.Errorf("the panel's own page: %d %s", resp.StatusCode, body)
+	}
+}

@@ -502,6 +502,9 @@ func (w *wiring) server(apiHandler http.Handler) {
 	p.server = server.New(adminMux, w.subHandler)
 	p.server.SetSubscriptionRelay(api.SubscriptionRelay(w.deps, w.subHandler))
 	p.server.SetLegacy(w.subHandler.Legacy())
+	if p.frames != nil {
+		p.server.SetAddonPages(p.frames)
+	}
 	if o.DataDir != "" {
 		set := settings.New(st.Q)
 		p.server.SetSite(server.OwnSite(filepath.Join(o.DataDir, "www"), settingsCached(func(ctx context.Context) (string, error) {

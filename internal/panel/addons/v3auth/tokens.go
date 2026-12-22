@@ -222,6 +222,13 @@ func checkLive(inst Install, epoch int64, digest string, now time.Time, halted a
 	return nil
 }
 
+// Live: the build the installation runs acts by its grant at now, as a token of that build does.
+// What an installation shows without a credential of its own, the files of its admin pages
+// (§8.6), goes by it, so a suspension ends them with the next request as it ends the tokens.
+func (inst Install) Live(now time.Time) bool {
+	return checkLive(inst, inst.Epoch, inst.RunningDigest, now, addonauth.CodeUnauthorized) == nil
+}
+
 // principalOf is the installation acting through via at now; inst has passed checkLive, so
 // it has a grant.
 func principalOf(inst Install, via Credential, now time.Time) Principal {
