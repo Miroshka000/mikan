@@ -1,6 +1,6 @@
 //! What addons v3 need of a server and mikan cannot give it.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 
 use crate::docker::ASK_LIMIT;
 use crate::nft::Firewall;

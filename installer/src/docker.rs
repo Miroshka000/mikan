@@ -899,7 +899,7 @@ services:
             ] {
                 assert!(egress.contains(has), "{has:?} is not in {egress}");
             }
-            for not in ["secret", "cap_add", "/run/mikan\"", "pg-run", "./data", "docker.sock", "MIKAN_DEV", "<<:", "privileged:\n"] {
+            for not in ["secret", "cap_add", "/run/mikan\"", "pg-run", "./data", "docker.sock", "MIKAN_DEV", "<<:", "privileged:"] {
                 assert!(!egress.contains(not), "{not:?} is in {egress}");
             }
             assert_eq!(text.matches("egress: ").count() + text.matches("egress, ").count(), 0, "nobody waits for the proxy");
@@ -921,7 +921,7 @@ services:
                     && text.contains("o: \"size=64m,uid=65533,gid=65532,mode=0770\"")
             );
 
-            // What was there is there still, but for the three lines of the panel that say more.
+            // What was there is there still, but for the two lines of the panel that say more.
             let gone: Vec<&str> = before.lines().filter(|line| !text.lines().any(|other| other == *line)).collect();
             assert!(
                 gone.len() == 2 && gone[0].contains("secrets: [database_url]") && gone[1].contains("pg-run:/run/postgresql:ro"),

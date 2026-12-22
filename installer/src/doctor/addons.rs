@@ -297,7 +297,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
 
     fn services(state: &str) -> Vec<Service> {
         let service = |name: &str| Service { name: name.into(), id: format!("{name}-id"), state: state.into(), ..Default::default() };
-        vec![service("panel"), service(EGRESS_SERVICE)]
+        vec![service("panel"), service(docker::EGRESS_SERVICE)]
     }
 
     fn egress(services: &[Service], sockets: &str, user: &str) -> Option<Item> {
