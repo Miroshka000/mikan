@@ -329,30 +329,35 @@ func TestFeedHasNoGapForOneThatKeepsUp(t *testing.T) {
 	wantBatch(t, "the next event", w.take(w.look(everything(paid))), next)
 }
 
-// The housekeeping that prunes the feed while a look goes through it costs the installation no
-// event without a word: the look starts over and tells of the gap.
+// The housekeeping that prunes the feed while a look goes through it, before the look reads the
+// events or after, costs the installation no event without a word: the look starts over and
+// tells of the gap.
 func TestFeedPrunedUnderALook(t *testing.T) {
-	w := newFeedWorld(t)
-	w.start()
-	lost := w.emit(paid, 0, 1)
-	w.now = w.now.Add(8 * 24 * time.Hour)
-	var once sync.Once
-	st, err := storetest.WithFault(context.Background(), w.st, func(query string) error {
-		if strings.Contains(query, "name: MoveAddonEventCursor ") {
-			once.Do(func() { w.prune(w.now) })
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	batch, err := NewFeed(st).Take(context.Background(), w.look(everything(paid)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if batch.Gap == nil || batch.Gap.Resume != lost+1 || len(batch.Events) != 0 {
-		t.Fatalf("the look gives the gap %+v and %v, want one up to %d", batch.Gap, idsOf(batch), lost)
+	for _, statement := range []string{"ScanAddonEvents", "MoveAddonEventCursor"} {
+		t.Run("before "+statement, func(t *testing.T) {
+			w := newFeedWorld(t)
+			w.start()
+			lost := w.emit(paid, 0, 1)
+			w.now = w.now.Add(8 * 24 * time.Hour)
+			var once sync.Once
+			st, err := storetest.WithFault(context.Background(), w.st, func(query string) error {
+				if strings.Contains(query, "name: "+statement+" ") {
+					once.Do(func() { w.prune(w.now) })
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { st.Close() })
+			batch, err := NewFeed(st).Take(context.Background(), w.look(everything(paid)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if batch.Gap == nil || batch.Gap.Resume != lost+1 || len(batch.Events) != 0 {
+				t.Fatalf("the look gives the gap %+v and %v, want one up to %d", batch.Gap, idsOf(batch), lost)
+			}
+		})
 	}
 }
 
