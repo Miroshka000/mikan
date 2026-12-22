@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -160,70 +161,56 @@ func TestAddonsOriginsFollowTheCertificate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// certs are the certificates of a case: each function puts one in place before the panel starts.
-	type certs struct {
-		data  string
-		own   func(name string) // the admin's own for the addons' domain, which no CA vouches for
-		panel func(name string) // and for the panel
-	}
 	until := time.Now().Add(60 * 24 * time.Hour)
-	ours := func(name string) func(certs) {
-		return func(c certs) { pairFor(t, filepath.Join(c.data, "tls", "addons", "acme"), name, until) }
-	}
-	panels := func(name string) func(certs) {
-		return func(c certs) { pairFor(t, filepath.Join(c.data, "tls", "acme"), name, until) }
-	}
 	for _, tc := range []struct {
-		name  string
-		have  []func(certs)
-		since func(names *tlscert.BySNI, now *time.Time) // what happens once they are served
-		shown string                                     // the certificate a client that names the domain gets
-		want  string
+		name string
+		// The certificates the panel starts with, each by the name it is for: the CA's, and the
+		// admin's own, which nobody vouches for, of the addons' domain and of the panel.
+		ca, custom, panelCA, panelCustom string
+		domain                           string // the addons' domain once they are served
+		late                             bool   // they have run out by then
+		shown, want                      string // what a client that names the domain gets, and the domain the pages go by
 	}{
-		{name: "none"},
-		{name: "the CA's", have: []func(certs){ours(addonsName)}, shown: addonsName, want: addonsName},
-		{name: "one for another name", have: []func(certs){ours("old.example.com")}},
-		{name: "one of the name before, kept until the new name has its own", have: []func(certs){ours(addonsName)},
-			since: func(names *tlscert.BySNI, _ *time.Time) { names.SetAddonsName("pages.example.com") }, shown: ""},
-		{name: "one that ran out", have: []func(certs){ours(addonsName)},
-			since: func(_ *tlscert.BySNI, now *time.Time) { *now = until }, shown: addonsName},
-		{name: "one nobody vouches for", have: []func(certs){func(c certs) { c.own(addonsName) }}, shown: addonsName},
-		{name: "the panel's, for the panel alone", have: []func(certs){panels(panelName)}},
-		{name: "a wildcard of the panel's", have: []func(certs){panels(wildcard)}, shown: wildcard, want: addonsName},
-		{name: "a wildcard of the panel's nobody vouches for", have: []func(certs){func(c certs) { c.panel(wildcard) }}, shown: wildcard},
-		{name: "one nobody vouches for beside the panel's wildcard", have: []func(certs){func(c certs) { c.own(addonsName) }, panels(wildcard)}, shown: addonsName},
-		{name: "the CA's, once the domain is gone", have: []func(certs){ours(addonsName), panels(wildcard)},
-			since: func(names *tlscert.BySNI, _ *time.Time) { names.SetAddonsName("") }, shown: ""},
+		{name: "none", domain: addonsName},
+		{name: "the CA's", ca: addonsName, domain: addonsName, shown: addonsName, want: addonsName},
+		{name: "one for another name", ca: "old.example.com", domain: addonsName},
+		{name: "one of the name before, while the new one has none", ca: addonsName, domain: "pages.example.com"},
+		{name: "one that ran out", ca: addonsName, domain: addonsName, late: true, shown: addonsName},
+		{name: "one nobody vouches for", custom: addonsName, domain: addonsName, shown: addonsName},
+		{name: "the panel's, for the panel alone", panelCA: panelName, domain: addonsName},
+		{name: "a wildcard of the panel's", panelCA: wildcard, domain: addonsName, shown: wildcard, want: addonsName},
+		{name: "a wildcard of the panel's nobody vouches for", panelCustom: wildcard, domain: addonsName, shown: wildcard},
+		{name: "one nobody vouches for beside the panel's wildcard", custom: addonsName, panelCA: wildcard, domain: addonsName, shown: addonsName},
+		{name: "the CA's, once the domain is gone", ca: addonsName, panelCA: wildcard},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			now, data, log := time.Now(), t.TempDir(), slog.New(slog.DiscardHandler)
 			clock := func() time.Time { return now }
 			names := &tlscert.BySNI{Panel: &tlscert.Holder{}, Sub: &tlscert.Holder{}, Addons: &tlscert.Holder{}}
 			names.SetPanelName(panelName)
-			names.SetAddonsName(addonsName)
 			origins := addonsOrigins{names: names, panel: acme.New(data, names.Panel, nil, set, log, clock),
 				own: acme.NewExtra(data, acme.AddonsDomain, names.Addons, set, acmechallenge.New("127.0.0.1:0"), log, clock)}
-			untrusted := func(m *acme.Manager) func(string) {
-				return func(name string) {
-					certPEM, keyPEM := testCert(t, name, until)
-					if err := m.SetCustom(t.Context(), []byte(certPEM), []byte(keyPEM)); err != nil {
-						t.Fatal(err)
-					}
+			for dir, name := range map[string]string{"tls/addons/acme": tc.ca, "tls/acme": tc.panelCA} {
+				if name != "" {
+					pairFor(t, filepath.Join(data, filepath.FromSlash(dir)), name, until)
 				}
 			}
-			for _, put := range tc.have {
-				put(certs{data: data, own: untrusted(origins.own), panel: untrusted(origins.panel)})
+			for manager, name := range map[*acme.Manager]string{origins.own: tc.custom, origins.panel: tc.panelCustom} {
+				if name == "" {
+					continue
+				}
+				certPEM, keyPEM := testCert(t, name, until)
+				if err := manager.SetCustom(t.Context(), []byte(certPEM), []byte(keyPEM)); err != nil {
+					t.Fatal(err)
+				}
 			}
 			origins.own.Load(t.Context())
 			origins.panel.Load(t.Context())
-			if tc.since != nil {
-				tc.since(names, &now)
+			names.SetAddonsName(tc.domain)
+			if tc.late {
+				now = until
 			}
-			domain := names.AddonsName()
-			if domain == "" {
-				domain = addonsName
-			}
-			if got := handshake(t, names, domain); got != tc.shown {
+			if got := handshake(t, names, cmp.Or(tc.domain, addonsName)); got != tc.shown {
 				t.Errorf("the panel's TLS shows %q at the domain, want %q", got, tc.shown)
 			}
 			if got := origins.AddonsDomain(); got != tc.want {
