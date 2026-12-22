@@ -158,8 +158,11 @@ func (m *Manager) fetchAndRecord(ctx context.Context, q SourceStore, s db.AddonS
 	if err != nil {
 		code = SourceCode(err)
 	}
-	if err := q.SetAddonSourceFetch(ctx, db.SetAddonSourceFetchParams{ID: s.ID, FetchedAt: st.At.Unix(), Error: code}); err != nil {
-		m.log.Warn("addons: record source fetch", "id", s.ID, "err", err)
+	// Of a source with an index of protocol 3 the row tells how that one was read (v3index).
+	if s.Format != FormatV3 {
+		if err := q.SetAddonSourceFetch(ctx, db.SetAddonSourceFetchParams{ID: s.ID, FetchedAt: st.At.Unix(), Error: code}); err != nil {
+			m.log.Warn("addons: record source fetch", "id", s.ID, "err", err)
+		}
 	}
 	if st.Err == nil && st.Doc.Key != s.Key {
 		if err := q.SetAddonSourceKey(ctx, db.SetAddonSourceKeyParams{ID: s.ID, Key: st.Doc.Key}); err != nil {

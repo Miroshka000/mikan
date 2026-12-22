@@ -137,12 +137,12 @@ func (m *Manager) SetCommunityURL(u string) {
 	m.mu.Lock()
 	m.communityURL = u
 	m.mu.Unlock()
-	m.community.reset()
+	m.community.Reset()
 }
 
 // CommunityKnown is the index fetched last, however old; nil before the first fetch. What only
 // judges ids (sources.go) takes it rather than reach the network.
-func (m *Manager) CommunityKnown() *Community { return m.community.known() }
+func (m *Manager) CommunityKnown() *Community { return m.community.Known() }
 
 // Community is the registry's signed index, fetched at most every ten minutes, as the
 // catalog is (signeddoc.go).
@@ -150,7 +150,7 @@ func (m *Manager) Community(ctx context.Context) (Community, error) {
 	m.mu.Lock()
 	u := m.communityURL
 	m.mu.Unlock()
-	return m.community.get(ctx, m.now(), m.seenFile(), func(ctx context.Context) (Community, error) {
+	return m.community.Get(ctx, m.now(), func(ctx context.Context) (Community, error) {
 		var c Community
 		err := release.FetchSigned(ctx, m.get, u, release.SigSuffix, 1<<20, func(data []byte, sig string) (err error) {
 			c, err = ParseCommunity(data, sig, m.communityKey, m.version)
