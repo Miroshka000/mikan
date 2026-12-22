@@ -34,6 +34,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		unusedManifests = "DELETE FROM addon_manifests WHERE sha256 IN (SELECT m.sha256 FROM addon_manifests m WHERE m.publisher_fp = '' AND NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256) AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.manifest_sha256 = m.sha256) LIMIT 1000 FOR UPDATE SKIP LOCKED)"
 		unnamedUIFiles  = "DELETE FROM addon_ui_files WHERE (iid, bundle, path) IN (SELECT f.iid, f.bundle, f.path FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid JOIN addon_ui_files f ON f.iid = b.iid AND f.bundle = b.bundle WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		emptyUIBundles  = "DELETE FROM addon_ui_bundles WHERE (iid, bundle) IN (SELECT b.iid, b.bundle FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) AND NOT EXISTS (SELECT 1 FROM addon_ui_files f WHERE f.iid = b.iid AND f.bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
+		secretManifests = "SELECT s.iid, s.names, m.sha256, m.body FROM (SELECT iid, array_agg(name) AS names FROM addon_secrets WHERE iid > '' AND set_at <= 1 GROUP BY iid ORDER BY iid LIMIT 50) AS s LEFT JOIN LATERAL (SELECT i.manifest_sha256 AS sha256 FROM addon_installs i WHERE i.iid = s.iid AND i.state <> 'removed' UNION SELECT g.manifest_sha256 FROM addon_grants_v3 g WHERE g.iid = s.iid) AS d ON TRUE LEFT JOIN addon_manifests m ON m.sha256 = d.sha256 ORDER BY s.iid"
 	)
 	for _, c := range []struct{ sql, table, index string }{
 		{"DELETE FROM traffic_hourly WHERE hour < 1", "traffic_hourly", "traffic_hourly_hour"},
@@ -87,6 +88,13 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{emptyUIBundles, "addon_grants_v3", "addon_grants_v3_pkey"},
 		{emptyUIBundles, "addon_ui_files", "addon_ui_files_pkey"},
 		{"SELECT DISTINCT blob FROM addon_ui_files WHERE blob = ANY(ARRAY['0'])", "addon_ui_files", "addon_ui_files_blob"},
+		// The secrets no manifest declares: a page of installations by the key of the secrets, their
+		// manifests by keys too, as the signed ones are kept for good. As the panel starts, it
+		// counts the secrets of other master keys without reading its own.
+		{secretManifests, "addon_secrets", "addon_secrets_pkey"},
+		{secretManifests, "addon_grants_v3", "addon_grants_v3_pkey"},
+		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
+		{"SELECT iid, count(*) FROM addon_secrets WHERE key_id < 'a' OR key_id > 'a' GROUP BY iid ORDER BY iid", "addon_secrets", "addon_secrets_key_id"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {
