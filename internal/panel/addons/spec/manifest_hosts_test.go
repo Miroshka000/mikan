@@ -34,6 +34,13 @@ func TestCheckManifestEgress(t *testing.T) {
 		{"a mask over a suffix by a wildcard", egress("*.acme.ck"), refused},
 		{"the second rule", `"egress": [{"host": "api.acme.dev"}, {"host": "t.me"}]`, "manifest_invalid /egress/1/host"},
 	})
+	for _, port := range EgressClosedPorts {
+		checkRules(t, "official", []rule{
+			{fmt.Sprint("the port ", port), fmt.Sprintf(`"egress": [{"host": "mail.acme.dev", "ports": [443, %d]}]`, port), "manifest_invalid /egress/0/ports/1"},
+			{fmt.Sprint("the port of a setting ", port), fmt.Sprintf(`"settings": {"type": "object", "properties": {"mail": {"type": "string", "format": "host",
+				"x-mikan-egress": true, "x-mikan-egress-ports": [%d], "title": {"en": "Mail"}}}}`, port), "manifest_invalid /settings/properties/mail/x-mikan-egress-ports/0"},
+		})
+	}
 	got, e := checkWith(t, installs["official"], `"egress": [{"host": "*.acme.dev"}, {"host": "smtp.acme.dev", "ports": [465, 8443]}]`)
 	want := []EgressRule{{Host: "*.acme.dev", Ports: []int{443}}, {Host: "smtp.acme.dev", Ports: []int{465, 8443}}}
 	if e != "" || fmt.Sprint(got.Grant.Egress) != fmt.Sprint(want) {

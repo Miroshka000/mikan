@@ -39,6 +39,18 @@ var TelegramNetworks = []netip.Prefix{
 	netip.MustParsePrefix("2a0a:f280::/32"),
 }
 
+// How the names of hosts are asked for (Names).
+const (
+	// NameAddrsMax bounds the addresses of an answer that count.
+	NameAddrsMax = 8
+	// NameHold is how long an answer stands, whatever its TTL. One that led to this server, the panel
+	// or a node stands until the UTC day ends.
+	NameHold = 5 * time.Minute
+	// NameRefusalsMax is how many answers of an installation in a UTC day may lead to this server, the
+	// panel or a node: from then on the names they were for are closed until the day ends.
+	NameRefusalsMax = 3
+)
+
 // The limits of the proxy (§10.4). A connection counts from the accept on.
 const (
 	// InstallConns bounds the connections of one installation at once, TotalConns those of the process.

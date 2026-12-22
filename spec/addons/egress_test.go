@@ -121,6 +121,16 @@ func TestEgressHosts(t *testing.T) {
 	if h.Note["ru"] == "" || h.Note["en"] == "" {
 		t.Error("hosts.note needs ru and en")
 	}
+	for _, port := range []int{25, 110, 143, 587, 6379, 11211} { // text without TLS, line by line
+		if !slices.Contains(h.ClosedPorts, port) {
+			t.Errorf("hosts.closed_ports %v: no %d", h.ClosedPorts, port)
+		}
+	}
+	for _, port := range []int{h.DefaultPort, 465, 993} { // TLS from the first byte
+		if slices.Contains(h.ClosedPorts, port) {
+			t.Errorf("hosts.closed_ports has %d", port)
+		}
+	}
 }
 
 // The limits the spec names (§6.5, §9.3, §10.4) and the owner's numbers for the rest: a change
@@ -135,6 +145,9 @@ func TestEgressLimits(t *testing.T) {
 		return v.Bytes()
 	}
 	for name, got := range map[string][2]int64{
+		"dns.addrs_max":               {int64(e.DNS.AddrsMax), 8},
+		"dns.hold_ms":                 {int64(e.DNS.HoldMS), 300000},
+		"dns.refusals_max":            {int64(e.DNS.RefusalsMax), 3},
 		"proxy.conns":                 {int64(e.Proxy.Conns), 32},
 		"proxy.conns_total":           {int64(e.Proxy.ConnsTotal), 1024},
 		"proxy.connects_per_s":        {int64(e.Proxy.ConnectsPerS), 20},

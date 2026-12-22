@@ -55,20 +55,35 @@ func (c *manifestCheck) egress() *InstallError {
 		if err != nil {
 			return invalid(fmt.Sprintf("/egress/%d/host", i), "%v", err)
 		}
+		if e := openPorts(fmt.Sprintf("/egress/%d/ports", i), r.Ports); e != nil {
+			return e
+		}
 		c.asked.Egress = append(c.asked.Egress, EgressRule{Host: host, Ports: slices.Clone(r.Ports)})
 	}
-	c.settingsHosts()
+	return c.settingsHosts()
+}
+
+// openPorts refuses a port of the list at the pointer that is closed on every host.
+func openPorts(at string, ports []int) *InstallError {
+	for i, port := range ports {
+		if slices.Contains(EgressClosedPorts, port) {
+			return invalid(fmt.Sprintf("%s/%d", at, i), "the port %d is closed: what listens there reads plain text, and an addon speaks TLS from the first byte", port)
+		}
+	}
 	return nil
 }
 
 // settingsHosts takes the extensions of the settings fields that add a host the admin enters
 // (§3.3), with the ports of those that add one to egress. Each field goes by its own place in the
 // form: what a version opens of one is no less new for what the fields beside it open already.
-func (c *manifestCheck) settingsHosts() {
+func (c *manifestCheck) settingsHosts() *InstallError {
 	ports := map[string][]int{}
 	for at, f := range c.m.Settings.All() { // goes by the fields of the form in order
 		field := strings.TrimPrefix(at, formPointer)
 		if f.Egress {
+			if e := openPorts(at+"/x-mikan-egress-ports", f.EgressPorts); e != nil {
+				return e
+			}
 			ports[field] = slices.Sorted(slices.Values(f.EgressPorts))
 		}
 		if f.Links {
@@ -82,6 +97,7 @@ func (c *manifestCheck) settingsHosts() {
 	if len(c.asked.SettingsLinks) > 0 {
 		c.asked.SettingsExtensions = append(c.asked.SettingsExtensions, ExtensionLinks)
 	}
+	return nil
 }
 
 // egressHost reads a host of egress, for some tiers with a mask, which stands for one label over

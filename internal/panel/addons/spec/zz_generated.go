@@ -2344,6 +2344,10 @@ var EgressHostsMax = map[Tier]int{
 	TierLocal:     16,
 }
 
+// EgressClosedPorts are the ports no manifest opens a host on: services that read lines of text
+// listen there (§10.4).
+var EgressClosedPorts = []int{21, 23, 25, 110, 119, 143, 514, 587, 2003, 2525, 6379, 6667, 9100, 11211}
+
 // TelegramSuffixes are closed as names of Telegram, each one and all below it, in egress and in the
 // hosts of secrets (§10.4).
 var TelegramSuffixes = []string{"telegram.org", "telegram.me", "t.me", "telegra.ph", "telesco.pe"}

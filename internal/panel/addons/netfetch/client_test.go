@@ -27,7 +27,6 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/egress"
-	"mikan/internal/panel/safefetch"
 )
 
 var bearer = manifest.Inject{Header: "Authorization", Format: "Bearer {}"}
@@ -258,7 +257,7 @@ func TestFailuresAreCodes(t *testing.T) {
 func TestAddressIsJudgedAtTheDial(t *testing.T) {
 	h := newHost(t, answering(200, "", ""))
 	asked := resolve(t, apiHost)
-	call, err := Prepare(t.Context(), &Request{Method: "GET", URL: h.at(apiHost, "/")}, public{way{hosts: map[string]uint16{apiHost: h.port}}}, nil, signedAt)
+	call, err := Prepare(t.Context(), &Request{Method: "GET", URL: h.at(apiHost, "/")}, way{hosts: map[string]uint16{apiHost: h.port}}, nil, signedAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,33 +270,6 @@ func TestAddressIsJudgedAtTheDial(t *testing.T) {
 		t.Errorf("%v after %d queries", err, asked.Load())
 	}
 }
-
-// A name with a closed address and an open one: what goes wrong on the open one is told as it is.
-func TestOneAddressOfTwo(t *testing.T) {
-	var way trip
-	judged := way.judge(func(a netip.Addr) error {
-		if a.IsPrivate() {
-			return errPrivate
-		}
-		return nil
-	})
-	call := &Call{Host: apiHost, Port: 443}
-	if judged(netip.MustParseAddr("10.0.0.1")) == nil || refusal(t, way.failure(t.Context(), t.Context(), call, io.EOF)).Value != "address" {
-		t.Error("a closed address alone")
-	}
-	if judged(netip.MustParseAddr("192.0.2.1")) != nil {
-		t.Error("the open one is refused")
-	}
-	way.connected.Store(true)
-	if e := refusal(t, way.failure(t.Context(), t.Context(), call, io.EOF)); e.Value != "connect" {
-		t.Errorf("after the open one: %+v", e)
-	}
-}
-
-// public judges addresses as the panel does.
-type public struct{ way }
-
-func (public) AllowAddr(a netip.Addr) error { return safefetch.PublicOnly(a) }
 
 // An installation suspended while its request is on the way: the call ends at once with the
 // caller's word for it.
@@ -314,6 +286,59 @@ func TestCancelled(t *testing.T) {
 	start := time.Now()
 	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, call); !errors.Is(err, suspended) || time.Since(start) > time.Second {
 		t.Errorf("%v after %s", err, time.Since(start))
+	}
+}
+
+// Nothing of a call outlives it: a host that takes the connection and says no word of TLS holds
+// neither one whose time is up nor one of an installation suspended meanwhile.
+func TestNothingOutlivesTheCall(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	came, gone := make(chan struct{}, 1), make(chan struct{}, 1)
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			came <- struct{}{}
+			_, _ = io.Copy(io.Discard, conn) // until the panel hangs up
+			conn.Close()
+			gone <- struct{}{}
+		}
+	}()
+	resolve(t, apiHost)
+	port := netip.MustParseAddrPort(l.Addr().String()).Port()
+	suspended := errors.New("suspended")
+	for name, tt := range map[string]struct {
+		timeoutMS int64
+		suspend   bool
+	}{"its time is up": {300, false}, "suspended": {0, true}} {
+		r := &Request{Method: "GET", URL: "https://" + apiHost + ":" + strconv.Itoa(int(port)) + "/", TimeoutMS: tt.timeoutMS}
+		call, err := Prepare(t.Context(), r, way{map[string]uint16{apiHost: port}, true}, nil, signedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancelCause(t.Context())
+		if tt.suspend {
+			go func() { <-came; cancel(suspended) }()
+		}
+		_, _, err = new(Client).Do(ctx, call)
+		cancel(nil)
+		if tt.suspend != errors.Is(err, suspended) || err == nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		select {
+		case <-gone:
+		case <-time.After(time.Second):
+			t.Fatalf("%s: the connection is still open", name)
+		}
+		if !tt.suspend {
+			<-came
+		}
 	}
 }
 

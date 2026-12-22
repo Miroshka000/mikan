@@ -7,7 +7,10 @@
 // Until then there are two ways around the check, and both are closed. A server may answer with a
 // HelloRetryRequest and go by the name in the second ClientHello: that one is held and judged as
 // the first was. And a server that speaks no TLS would take a ClientHello for one bad line and go
-// on to the next, in plain text: its answer must be a ServerHello.
+// on to the next, in plain text: its answer must be a ServerHello, and until that has come the
+// server gets nothing but the ClientHello. What is left is text inside the ClientHello itself, in
+// an extension the proxy does not know: the ports where servers read such text are closed to every
+// addon (hosts.closed_ports of egress.yaml).
 //
 // The limits are the contract's, generated from egress.yaml into package egress. A refusal has
 // one of its codes and nothing of what the client sent.
@@ -41,14 +44,16 @@ type Source interface {
 // client. The proxy reads both at the same time, each in one goroutine, for as long as the tunnel
 // lives. They end with io.EOF as their connections do. Any other error of a connection comes as it
 // is and loses nothing: after a deadline the next Read goes on. A *Refusal is final, and the proxy
-// closes both connections.
+// closes both connections. While up holds what the client said ahead of the server's answer, it
+// does not look at the client's connection: the answer, the end of the server's or
+// egress.DialTimeout ends that, the last with CodeTimeout.
 //
 // The time limit is the first ClientHello's alone. Open leaves client without a deadline: how long
 // a tunnel may be silent is for the proxy to say.
 func Open(client Source, server io.Reader, host string) (up, down io.Reader, err error) {
-	t := &tunnel{host: host}
+	t := newTunnel(host)
 	t.up = flow{src: bufio.NewReaderSize(client, readAhead), step: t.watchClient}
-	t.down = flow{src: bufio.NewReaderSize(server, readAhead), step: t.watchServer}
+	t.down = flow{src: bufio.NewReaderSize(answering{server, t.tell}, readAhead), step: t.watchServer}
 	if err := client.SetReadDeadline(time.Now().Add(egress.HelloTimeout)); err != nil {
 		return nil, nil, cutOff(err)
 	}

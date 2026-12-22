@@ -67,6 +67,22 @@ func (r Row) plus(o Row) Row {
 	return r
 }
 
+// Listed says whether the installation's list has Host by its exact name, as far as the row itself
+// shows: the request came past Policy.Allow, or was broken off once it had carried something. There
+// are no more hosts and ports of these than the list has, whatever names an addon makes up, and
+// such a row is never folded: how a connection ends is up to the addon and the host, and what went
+// there is to be seen.
+func (r Row) Listed() bool {
+	if r.Mask != "" {
+		return false
+	}
+	switch r.Result {
+	case CodeMethod, CodeSource, CodeLimit, CodeBudget, CodeHost, CodePort:
+		return r.Up+r.Down > 0
+	}
+	return true
+}
+
 func capped(a, b int64) int64 { return min(a+b, maxBytes) }
 
 const (
@@ -93,8 +109,8 @@ var ErrSpoolFull = errors.New("the spool is full: the panel does not take its fi
 
 // Journal sums up what went out and brings it to the panel by the spool, together with the
 // readings of the Meter. Whatever an addon does, it takes a bounded room: refusals are counts of
-// a row, past JournalHostsPerHour rows between two flushes those of one installation are folded,
-// and once the spool and the memory are full, records are lost and their number goes with the
+// a row, past JournalHostsPerHour rows between two flushes those of one installation are folded
+// (share), and once the spool and the memory are full, records are lost and their number goes with the
 // next file.
 type Journal struct {
 	dir     string
@@ -108,8 +124,9 @@ type Journal struct {
 
 	mu       sync.Mutex // guards what waits for the next file
 	rows     map[rowKey]Row
-	perIID   map[string]int
+	perIID   map[string]share
 	readings map[meterKey]int64
+	closed   map[ClosedName]bool
 	lost     int64
 }
 
@@ -139,7 +156,33 @@ func NewJournal(dir string) (*Journal, error) {
 
 // clear empties what waits; j.mu is held.
 func (j *Journal) clear() {
-	j.rows, j.perIID, j.readings, j.lost = map[rowKey]Row{}, map[string]int{}, map[meterKey]int64{}, 0
+	j.rows, j.perIID, j.readings = map[rowKey]Row{}, map[string]share{}, map[meterKey]int64{}
+	j.closed, j.lost = map[ClosedName]bool{}, 0
+}
+
+// share is how many rows of an installation wait, and how many of them are of requests that did not
+// go through and may be for names of its own making.
+type share struct{ rows, failed int }
+
+func (s share) with(r Row) share {
+	s.rows++
+	if r.Result != CodeOK && !r.Listed() {
+		s.failed++
+	}
+	return s
+}
+
+// has says whether there is room for one more row such as r. What did not go through keeps to half
+// of the rows, as an addon makes up any names it likes for that. A host the list has by its exact
+// name always has room (Row.Listed).
+func (s share) has(r Row) bool {
+	switch {
+	case r.Listed():
+		return true
+	case r.Result != CodeOK && s.failed >= JournalHostsPerHour/2:
+		return false
+	}
+	return s.rows < JournalHostsPerHour
 }
 
 // Add writes r down in the hour of now. A row without a host, a request for what is no name, goes
@@ -157,7 +200,7 @@ func (j *Journal) Add(r Row, now time.Time) {
 // sum adds r to the row it belongs to; j.mu is held.
 func (j *Journal) sum(r Row) {
 	_, there := j.rows[r.key()]
-	if !there && j.perIID[r.IID] >= JournalHostsPerHour {
+	if !there && !j.perIID[r.IID].has(r) {
 		r = r.Folded()
 		_, there = j.rows[r.key()]
 	}
@@ -168,7 +211,7 @@ func (j *Journal) sum(r Row) {
 		j.lost++
 	default:
 		j.rows[k] = r
-		j.perIID[r.IID]++
+		j.perIID[r.IID] = j.perIID[r.IID].with(r)
 	}
 }
 
@@ -189,11 +232,21 @@ func (j *Journal) Flush(readings []Reading, now time.Time) error {
 	return nil
 }
 
-// spoolLine is a line of a file: one of the three.
+// Close writes down a name that led to a hidden address (Names), for the panel to tell the admin. An
+// installation has no more of those in a day than its list has hosts.
+func (j *Journal) Close(c ClosedName) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.closed[c] = true
+}
+
+// spoolLine is a line of a file: one of the four.
 type spoolLine struct {
 	Log   *Row     `json:"log,omitempty"`
 	Meter *Reading `json:"meter,omitempty"`
-	Lost  int64    `json:"lost,omitempty"`
+	// Closed is a name of Names' (NamesOptions.Closed).
+	Closed *ClosedName `json:"closed,omitempty"`
+	Lost   int64       `json:"lost,omitempty"`
 }
 
 // take empties what waits, the readings with it, and gives it as lines in a fixed order. The
@@ -201,13 +254,16 @@ type spoolLine struct {
 func (j *Journal) take(readings []Reading) []spoolLine {
 	j.mu.Lock()
 	j.keep(readings)
-	rows, counts, lost := j.rows, j.readings, j.lost
+	rows, counts, closed, lost := j.rows, j.readings, j.closed, j.lost
 	j.clear()
 	j.mu.Unlock()
 
-	lines := make([]spoolLine, 0, len(rows)+len(counts)+1)
+	lines := make([]spoolLine, 0, len(rows)+len(counts)+len(closed)+1)
 	if lost > 0 {
 		lines = append(lines, spoolLine{Lost: lost})
+	}
+	for _, c := range slices.SortedFunc(maps.Keys(closed), compareClosedNames) {
+		lines = append(lines, spoolLine{Closed: &c})
 	}
 	for _, k := range slices.SortedFunc(maps.Keys(counts), compareMeterKeys) {
 		lines = append(lines, spoolLine{Meter: &Reading{IID: k.iid, Day: k.day, Bytes: counts[k]}})
@@ -237,10 +293,16 @@ func (j *Journal) putBack(lines []spoolLine) {
 			j.sum(*l.Log)
 		case l.Meter != nil:
 			j.keep([]Reading{*l.Meter})
+		case l.Closed != nil:
+			j.closed[*l.Closed] = true
 		default:
 			j.lost += l.Lost
 		}
 	}
+}
+
+func compareClosedNames(a, b ClosedName) int {
+	return cmp.Or(strings.Compare(a.IID, b.IID), strings.Compare(a.Host, b.Host))
 }
 
 func compareRowKeys(a, b rowKey) int {

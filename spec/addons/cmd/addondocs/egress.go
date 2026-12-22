@@ -32,10 +32,17 @@ func egressHosts(p *page, e addonspec.EgressFile) {
 	}
 	p.para(fmt.Sprintf("Маски — только у уровней: %s. Хостов в `egress` одного манифеста: %s. Порт, если `ports` не задан, — %d.",
 		tiersText(e.Hosts.MaskTiers, false), strings.Join(limits, ", "), e.Hosts.DefaultPort))
+	ports := make([]string, len(e.Hosts.ClosedPorts))
+	for i, port := range e.Hosts.ClosedPorts {
+		ports[i] = strconv.Itoa(port)
+	}
+	p.para("Порты, на которых хост не открыть ни в `ports`, ни в `x-mikan-egress-ports`: " + codes(ports) + ". Там слушают службы, которые читают открытый текст построчно: почта без TLS с первого байта, FTP, syslog, Redis, memcached. Манифест с таким портом — 422 `manifest_invalid`.")
 	p.heading("Что закрыто всегда")
 	p.para("Ни `egress` манифеста, ни поле настроек этого не открывают:")
 	p.para("- частные сети, loopback, link-local, адреса метаданных облаков, подсеть аддонов;\n- адреса самого сервера и имена панели: админка, подписки, сайт, домен аддонов, прежние домены;\n- имена и адреса нод;\n- Telegram: имена " + codes(e.Telegram.Suffixes) + " и всё под ними, а также адреса сетей, которые [публикует Telegram](" + e.Telegram.NetworksSource + "), какое бы имя на них ни вело.")
 	p.para("Имя проверяется по списку установки до запроса в DNS, адрес — при самом соединении.")
+	p.para(fmt.Sprintf("Ответ DNS на имя хоста действует %s, каким бы ни был его TTL, и берутся из него не больше %d адресов. Ответ, который привёл на этот сервер, панель или ноду, остаётся у имени до конца суток UTC, а админ получает уведомление. С %d-го такого ответа за сутки имена установки, которые туда привели, закрыты до конца суток целиком: прокси и `net/fetch` отвечают `address`.",
+		minutes(e.DNS.HoldMS/1000), e.DNS.AddrsMax, e.DNS.RefusalsMax))
 }
 
 func egressProxy(p *page, e addonspec.EgressFile) {
