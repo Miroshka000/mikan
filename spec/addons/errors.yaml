@@ -558,8 +558,8 @@ errors:
     retry: false
     text: {ru: "Запрос не подходит под inject", en: "The request does not fit inject"}
     hint:
-      ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель"
-      en: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself"
+      ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель, а рядом с секретом по ссылке — и Range"
+      en: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself, nor Range next to a secret by reference"
     note:
       ru: "Значение — JSON-указатель в теле запроса, например /headers/Authorization, если аддон сам поставил заголовок секрета, /url, если путь начинается не с текста inject.path, или /body, если тело не того вида. Заголовки, которые ставит панель: Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive и Proxy-*"
       en: "The value is a JSON pointer into the request's body, such as /headers/Authorization when the addon set the secret's header itself, /url when the path does not start with the text of inject.path, or /body when the body is of another kind. The headers the panel sets: Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive and Proxy-*"

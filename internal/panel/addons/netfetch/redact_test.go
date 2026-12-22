@@ -2,6 +2,7 @@ package netfetch
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,7 +21,26 @@ const token = "s3cr3t/T0ken+Value=="
 
 func cutText(value, text string) string {
 	r := newRedactor([]string{value})
-	return string(r.cut([]byte(text), r.texts.find([]byte(text))))
+	return string(r.body([]byte(text)))
+}
+
+// A key that is a UUID or a number in hex comes back in the case its host keeps it in.
+func TestCutInAnyCase(t *testing.T) {
+	const upper, lower = "3F2504E0-4F89-11D3-9A0C-0305E82C3301", "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+	for value, text := range map[string]string{upper: lower, lower: upper} {
+		if got := cutText(value, `{"serverToken":"`+text+`"}`); got != `{"serverToken":"***"}` {
+			t.Errorf("%s: %s", value, got)
+		}
+	}
+}
+
+// wrapped breaks a text into lines of width characters.
+func wrapped(text string, width int, lineEnd string) string {
+	var lines []string
+	for ; len(text) > width; text = text[width:] {
+		lines = append(lines, text[:width])
+	}
+	return strings.Join(append(lines, text), lineEnd)
 }
 
 // Every form the contract lists leaves nothing of the value, and the text around it stays.
@@ -61,6 +81,14 @@ func TestCutForms(t *testing.T) {
 		"base64 in %XX":            {url.QueryEscape(std.EncodeToString([]byte(token))), "***"},
 		"%XX inside of \\u":        {strings.ReplaceAll(url.QueryEscape(token), "%", `\u0025`), "***"},
 		"base64, = as \\u":         {strings.ReplaceAll(std.EncodeToString([]byte(token)), "=", `\u003d`) + "==x", "***=x"},
+		"in another case":          {"key " + strings.ToUpper(token) + ".", "key ***."},
+		"base64 in lines, GitHub":  {`"` + wrapped(std.EncodeToString([]byte("u:"+token+token)), 12, `\n`) + `\n"`, `"dT***\n"`},
+		"base64 in lines, MIME":    {wrapped(std.EncodeToString([]byte(token)), 7, "\r\n") + "\r\n.", "***\r\n."},
+		"base64 in lines, in %XX":  {url.QueryEscape(wrapped(std.EncodeToString([]byte(token)), 7, "\n")), "***"},
+		"hex in lines":             {"\n" + wrapped(hex.EncodeToString([]byte(token)), 9, "\n"), "\n***"},
+		"UTF-16LE":                 {"<" + inWide(token, 2, binary.LittleEndian) + ">", "<***\x00>"},
+		"UTF-16BE":                 {inWide("<"+token+">", 2, binary.BigEndian), "\x00<\x00***\x00>"},
+		"UTF-16LE, base64":         {inWide(std.EncodeToString([]byte(token)), 2, binary.LittleEndian), "***\x00"},
 		"JSON in a text of JSON":   {strings.ReplaceAll(token, "/", `\\\/`), "***"},
 		"nothing of it":            {"s3cr3t/T0ken+Valu", "s3cr3t/T0ken+Valu"},
 	} {
@@ -140,6 +168,7 @@ func TestSearchOfLongTexts(t *testing.T) {
 		"a hundred of one letter":  {[]string{strings.Repeat("a", 100)}, strings.Repeat("a", mib), "***"},
 		"and the last one another": {[]string{strings.Repeat("a", 99) + "b"}, strings.Repeat("a", mib), strings.Repeat("a", mib)},
 		"an address of many parts": {parts, strings.Repeat("the address of a part ", mib/22), strings.Repeat("the address of a part ", mib/22)},
+		"backslashes alone":        {[]string{long[:32]}, `["` + strings.Repeat(`\\`, mib/2) + long[:32] + `"]`, `["` + strings.Repeat(`\\`, mib/2) + `***"]`},
 		"escapes of escapes":       {parts, strings.Repeat(`\\u005c`, mib/7), strings.Repeat(`\\u005c`, mib/7)},
 	} {
 		r := newRedactor(tt.values)

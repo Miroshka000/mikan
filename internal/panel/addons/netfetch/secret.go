@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
@@ -108,12 +109,18 @@ func wholeText(x float64) string {
 	return strconv.FormatFloat(x, 'f', -1, 64)
 }
 
-// short: the value is too short to go out unseen. Cut out of an answer that lists all there are
-// of its length, it would show itself by the gap, so by reference it does not go out at all; one
-// the addon may read has nothing to hide, and is not looked for.
+// weak: the value does not go out unseen. Cut out of an answer that lists all there are of its
+// kind, it would show itself by the gap. One the addon may read itself has nothing to hide.
+func (s *Secret) weak() bool { return !s.Delivered && egress.SecretWeak(s.Value) }
+
+// short: the value is not looked for, as it would be found where it is not meant.
 func (s *Secret) short() bool {
-	return utf8.RuneCountInString(s.Value) < egress.SecretValueMinWithHosts
+	return utf8.RuneCountInString(strings.TrimSpace(s.Value)) < egress.SecretValueMinWithHosts
 }
+
+// unseen says whether the addon has to be kept from the value in the answer as well as it can be: a
+// signature sends none, and one it may read is no secret to it.
+func (s *Secret) unseen() bool { return !s.Delivered && (s.Inject == nil || s.Inject.SigV4 == nil) }
 
 // goesTo says whether the secret may go to host.
 func (s *Secret) goesTo(host string) bool { return slices.Contains(s.Hosts, host) }

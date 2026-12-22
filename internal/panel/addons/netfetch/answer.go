@@ -5,9 +5,11 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"compress/zlib"
+	"context"
 	"errors"
 	"io"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -46,8 +48,16 @@ func acceptEncoding(request http.Header) string {
 	return strings.Join(egress.FetchUnpacks, ", ")
 }
 
-// read reads the host's answer and cuts out of it what hidden looks for, nil for nothing.
-func read(resp *http.Response, hidden *redactor) (*Answer, error) {
+// searchesMax bounds the answers of all installations searched at once: a search keeps a core busy,
+// and an addon has the panel make them for a few bytes of traffic each.
+const searchesMax = 2
+
+// searches has a place for every search under way, never for more than half of the cores.
+var searches = make(chan struct{}, max(1, min(searchesMax, runtime.GOMAXPROCS(0)/2)))
+
+// read reads the host's answer and cuts out of it what hidden looks for, nil for nothing. ctx ends
+// the wait for a place among searches.
+func read(ctx context.Context, resp *http.Response, hidden *redactor) (*Answer, error) {
 	if resp.StatusCode == http.StatusSwitchingProtocols {
 		return nil, errNoAnswer // nothing asked for it, and what follows has no end
 	}
@@ -61,6 +71,12 @@ func read(resp *http.Response, hidden *redactor) (*Answer, error) {
 		headers.Del("Content-Length")
 	}
 	if hidden != nil {
+		select {
+		case searches <- struct{}{}:
+			defer func() { <-searches }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 		whole := len(body)
 		if headers, body, err = hidden.clean(headers, body); err != nil {
 			return nil, err

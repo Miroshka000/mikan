@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"net/url"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -97,6 +98,8 @@ func TestEchoIsCut(t *testing.T) {
 		"deflate":                {ref(token, bearer), "Content-Encoding: Deflate", packed(t, "zlib", []byte("<"+token+">")), "<***>"},
 		"deflate without zlib":   {ref(token, bearer), "Content-Encoding: deflate", packed(t, "", []byte("<"+token+">")), "<***>"},
 		"a token of a url":       {ref(hook, manifest.Inject{URL: true}), "Content-Type: application/json", `{"id":1234567890,"token":"s3cr3t-hook_T0ken","url":"` + strings.ReplaceAll(hook, "/", `\/`) + `"}`, `{"id":"***","token":"***","url":"***"}`},
+		"a blank before it":      {ref(" "+token, bearer), "", `{"key":"` + token + `"}`, `{"key":"***"}`},
+		"a tab behind it":        {ref(token+"\t", manifest.Inject{Header: "X-Key"}), "", `{"key":"` + token + `"}`, `{"key":"***"}`},
 		"PHP":                    {ref(token, manifest.Inject{Query: "k"}), "", `{"k":"` + strings.ReplaceAll(token, "/", `\/`) + `"}`, `{"k":"***"}`},
 		"the parameter as it is": {ref(token, manifest.Inject{Query: "k"}), "", "GET /?k=" + percent(token), "GET /?k=***"},
 	} {
@@ -314,6 +317,42 @@ func TestCancelled(t *testing.T) {
 	start := time.Now()
 	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, call); !errors.Is(err, suspended) || time.Since(start) > time.Second {
 		t.Errorf("%v after %s", err, time.Since(start))
+	}
+}
+
+// The searches of the whole panel are few at once: an answer waits for its turn as long as its
+// request may take, and an installation suspended meanwhile gets none.
+func TestSearchesTakeTurns(t *testing.T) {
+	for range cap(searches) {
+		searches <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for range cap(searches) {
+			<-searches
+		}
+	})
+	if most := max(1, runtime.GOMAXPROCS(0)/2); cap(searches) > most || cap(searches) > searchesMax {
+		t.Errorf("%d searches at once", cap(searches))
+	}
+	h := newHost(t, answering(200, "", token))
+	r := &Request{Method: "GET", URL: h.at(apiHost, "/"), Secrets: []string{"s"}, TimeoutMS: 300}
+	if _, _, err := h.fetch(t, r, vault{"s": ref(token, bearer)}); refusal(t, err).Code != addonauth.CodeFetchTimeout {
+		t.Errorf("no turn in time: %v", err)
+	}
+	call, err := Prepare(t.Context(), r, way{map[string]uint16{apiHost: h.port}, true}, vault{"s": ref(token, bearer)}, signedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	suspended := errors.New("suspended")
+	ctx, cancel := context.WithCancelCause(t.Context())
+	h.request(t) // the one above
+	go func() { <-h.seen; cancel(suspended) }()
+	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, call); !errors.Is(err, suspended) {
+		t.Errorf("suspended while it waited: %v", err)
+	}
+	r.Secrets = nil
+	if _, _, err := h.fetch(t, r, nil); err != nil {
+		t.Errorf("nothing to search for: %v", err)
 	}
 }
 

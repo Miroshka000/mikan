@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -158,10 +159,20 @@ func (d *draft) headers(given map[string]string) error {
 			return &FieldError{"headers", FieldDuplicate}
 		}
 		d.written[key] = name
-		d.header[key] = []string{given[name]}
+		value := given[name]
+		if key == headerAccept {
+			value = charsetParam.ReplaceAllString(value, "")
+		}
+		d.header[key] = []string{value}
 	}
 	return nil
 }
+
+const headerAccept = "Accept"
+
+// charsetParam is the charset asked for in an Accept, a header the contract drops when it stands
+// alone: in a charset of the addon's choice a secret would come back unseen.
+var charsetParam = regexp.MustCompile(`(?i)\s*;\s*charset\s*=\s*("[^"]*"|[^;,]*)`)
 
 // panelSets says whether the panel alone sets the header: neither the addon nor a manifest does.
 func panelSets(name string) bool {

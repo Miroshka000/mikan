@@ -89,6 +89,7 @@ func egressFetch(p *page, e addonspec.EgressFile) {
 		{"Запросов одновременно", fmt.Sprintf("%d у установки, %d у панели; больше — 429 `rate_limited` со значением %s", f.Concurrent.Install, f.Concurrent.Panel, code(f.LimitName))},
 		{"Заголовки, которые ставит панель", codes(f.DeniedHeaders) + " и все " + code(f.DeniedHeaderPrefixes[0]+"*") + ": в запросе аддона — 422 `inject_invalid`, в `inject.header` манифеста — 422 `manifest_invalid`"},
 		{"Заголовки, которые панель убирает", codes(f.DroppedHeaders) + ": в запросе аддона — без отказа, в `inject.header` манифеста — 422 `manifest_invalid`"},
+		{"Заголовки, закрытые в запросе с секретом", codes(f.RangeHeaders) + ": 422 `inject_invalid`, если секрет идёт по ссылке и не подписью `sigv4`. С ними аддон прочитал бы значение по частям"},
 	})
 	p.para(sentence(f.Note["ru"]))
 }
@@ -97,7 +98,8 @@ func egressSecrets(p *page, e addonspec.EgressFile) {
 	p.heading("Что вымарывается из ответа")
 	p.para("Значения секретов, ушедших с запросом, панель вырезает из заголовков и тела ответа в таких формах:")
 	p.para(egressList(e.Redaction.Forms))
-	p.para(fmt.Sprintf("Значение секрета — от 1 до %d байт. У секрета по ссылке, у которого есть `hosts`, — не короче %d знаков: короткое значение вырезалось бы и там, где это не оно.", e.SecretValue.Max, e.SecretValue.MinWithHosts))
+	p.para(fmt.Sprintf("Значение секрета — от 1 до %d байт. У секрета по ссылке, у которого есть `hosts`, — не короче %d знаков без пробелов по краям; из одних цифр — от %d, из одних hex-цифр — от %d. Короткое значение вырезалось бы и там, где это не оно, а аддон подобрал бы его по месту выреза.", e.SecretValue.Max, e.SecretValue.MinWithHosts, e.SecretValue.MinDigits, e.SecretValue.MinHex))
+	p.para("Пароль, который придумал человек, подбирается так же и при большей длине: аддон отправляет хосту список частых паролей и смотрит, где в ответе `***`. В описании секрета просите ключ или токен, который выдал сервис.")
 	p.heading("Проверка подписи")
 	v := e.Verify
 	p.para("Алгоритмы `POST /api/v1/addon/secrets/{name}/verify`:")

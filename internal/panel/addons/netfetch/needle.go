@@ -1,6 +1,7 @@
 package netfetch
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -19,16 +20,20 @@ type needles struct {
 	takes []uint64   // a set for each byte: bit i of a needle's words for "place i takes it"
 	first [256][]int // for each byte, the first words of the needles that may start with it
 	owner []int      // the needle of each word
+	stays []uint64   // a set: the places a break of the line leaves as they are
 
 	ahead ring  // the places reached at the positions the text leads to, none between searches
 	back  ring  // of start, as it was left
 	inner []set // of the bytes inside of a reading, as they were left
-	work  int   // words moved since the needles were made
+	work  int   // words moved since the needles were made, with escapeWork for each escape
 }
 
 // searchMax bounds the words one set of needles moves, to less than a second of work. The longest
 // answer comes near it only when it is made of the beginnings of a value of thousands of characters.
 const searchMax = 1 << 26
+
+// escapeWork is what reading an escape in every way costs, in words moved.
+const escapeWork = 32
 
 // tired says that the work was too much: what the needles found is not all there is.
 func (n *needles) tired() bool { return n.work > searchMax }
@@ -47,6 +52,7 @@ type pattern struct {
 	alphabet    *alphabet
 	want, known []byte
 	padded      bool
+	wrapped     bool // the text it is in may be broken into lines
 }
 
 // alphabet gives what a byte stands for in one way of writing; noSymbol for one it does not use.
@@ -55,7 +61,6 @@ type alphabet [256]byte
 const noSymbol = 0x80
 
 var (
-	plainText  = newAlphabet(blank)
 	anyCase    = newAlphabet(func(c byte) byte { return blank(lower(c)) })
 	hexDigits  = newAlphabet(func(c byte) byte { return digit("0123456789abcdef", lower(c)) })
 	base64Text = newAlphabet(func(c byte) byte {
@@ -99,17 +104,18 @@ func digit(digits string, c byte) byte {
 	return noSymbol
 }
 
-// writtenAs is value letter by letter in a.
-func writtenAs(a *alphabet, value string) pattern {
-	p := pattern{alphabet: a, want: make([]byte, len(value)), known: make([]byte, len(value))}
+// letterByLetter is value as it is, in any case: a host that keeps a key as a UUID or a number
+// writes its letters in a case of its own, and net/http does so with the names of headers.
+func letterByLetter(value string) pattern {
+	p := pattern{alphabet: anyCase, want: make([]byte, len(value)), known: make([]byte, len(value))}
 	for i := range len(value) {
-		p.want[i], p.known[i] = a[value[i]], 0xff
+		p.want[i], p.known[i] = anyCase[value[i]], 0xff
 	}
 	return p
 }
 
 func inHex(value string) pattern {
-	p := pattern{alphabet: hexDigits}
+	p := pattern{alphabet: hexDigits, wrapped: true}
 	for i := range len(value) {
 		p.want, p.known = append(p.want, value[i]>>4, value[i]&0xf), append(p.known, 0xff, 0xff)
 	}
@@ -122,7 +128,7 @@ func inHex(value string) pattern {
 func inBase64(value string, shift int) pattern {
 	const sextet, octet = 6, 8
 	from, bits := octet*shift, octet*len(value)
-	p := pattern{alphabet: base64Text, padded: true}
+	p := pattern{alphabet: base64Text, padded: true, wrapped: true}
 	for at := from / sextet * sextet; at < from+bits; at += sextet {
 		var want, known byte
 		for bit := range sextet {
@@ -137,6 +143,9 @@ func inBase64(value string, shift int) pattern {
 	return p
 }
 
+// lineBreak says whether c breaks a line, which base64 and hex go on behind.
+func lineBreak(c byte) bool { return c == '\r' || c == '\n' }
+
 const wordBits = 64
 
 func newNeedles(patterns []pattern) *needles {
@@ -147,9 +156,12 @@ func newNeedles(patterns []pattern) *needles {
 		n.owner = append(n.owner, slices.Repeat([]int{i}, size)...)
 		n.words += size
 	}
-	n.takes = make([]uint64, len(n.first)*n.words)
+	n.takes, n.stays = make([]uint64, len(n.first)*n.words), make([]uint64, n.words)
 	for i, p := range patterns {
 		word := n.list[i].word
+		for place := 1; p.wrapped && place < len(p.want); place++ {
+			n.stays[word+place/wordBits] |= 1 << (place % wordBits)
+		}
 		for c, symbol := range p.alphabet {
 			takes := n.takes[c*n.words+word:]
 			for place, want := range p.want {
@@ -190,11 +202,20 @@ func (n *needles) find(text []byte) []span {
 			here.reset()
 			return united(spans)
 		}
-		for _, r := range readings(text, i, buf[:0]) {
+		for _, r := range n.readings(text, i, buf[:0]) {
 			n.read(n.ahead.at(r.next), here, r.bytes[:r.n])
 		}
 		here.reset()
 	}
+}
+
+// readings are the ways to read text at i, counted into the work.
+func (n *needles) readings(text []byte, i int, out []reading) []reading {
+	out = readings(text, i, out)
+	if (text[i] == '\\' || text[i] == '%') && !bytes.HasPrefix(text[i:], fourSlashes) {
+		n.work += escapeWork
+	}
+	return out
 }
 
 // whole says whether all places of needle k are read at here.
@@ -320,6 +341,9 @@ func (n *needles) read(to, from *set, bytes []byte) {
 			if taken>>(wordBits-1) != 0 {
 				next.add(word+1, 1)
 			}
+			if lineBreak(c) {
+				next.add(word, from.bits[word]&n.stays[word])
+			}
 		}
 		from = next
 	}
@@ -337,7 +361,7 @@ func (n *needles) start(text []byte, end, floor, k int) int {
 	for i := end - 1; i >= floor && i >= first-maxReading; i-- {
 		here := back.at(i)
 		here.reset()
-		for _, r := range readings(text, i, buf[:0]) {
+		for _, r := range n.readings(text, i, buf[:0]) {
 			if r.next <= end {
 				n.readBack(here, back.at(r.next), r.bytes[:r.n], at)
 			}
@@ -367,6 +391,9 @@ func (n *needles) readBack(to, from *set, bytes []byte, at needle) {
 			next.add(word, places>>1&takes[word])
 			if word > 0 {
 				next.add(word-1, places<<(wordBits-1)&takes[word-1])
+			}
+			if lineBreak(bytes[i]) {
+				next.add(word, places&n.stays[at.word+word])
 			}
 		}
 		from = next

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +15,30 @@ import (
 
 	"mikan/internal/egress"
 )
+
+// The parts of a secret address come back in a page of the host's as they went out, the host in
+// its one form, whatever their length one by one.
+func TestShortPartsOfAnAddressAreCut(t *testing.T) {
+	const zap, short = "/hooks/catch/1234567/bq3vw5c/", "/in?u=42&k=x7Yb2Qa"
+	for name, tt := range map[string]struct{ address, answer, want string }{
+		"Express":              {zap, "Cannot PUT " + zap, "Cannot PUT ***"},
+		"no slash at the end":  {zap, "no " + strings.TrimSuffix(zap, "/") + " here", "no *** here"},
+		"with parameters":      {short, "GET " + short + "&mine=1", "GET ***&mine=1"},
+		"the parameters alone": {short, `{"query":"u=42&k=x7Yb2Qa"}`, `{"query":"***"}`},
+		"as it reads":          {"/a b/%D0%BA?x=1", "no /a b/к?x=1", "no ***"},
+		"the host's one form":  {"/x?k=1", "https://" + apiHost + "/x?k=1", "https://***"},
+	} {
+		r := Request{Method: "PUT", Secrets: []string{"s"}}
+		s := ref("https://API.example.com:443"+tt.address, manifest.Inject{URL: true})
+		call, err := Prepare(t.Context(), &r, way{hosts: map[string]uint16{apiHost: 443}}, vault{"s": s}, signedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(call.hidden.body([]byte(tt.answer))); got != tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
+		}
+	}
+}
 
 func constant(s string) manifest.Value { return manifest.Value{Const: s} }
 
@@ -170,7 +195,7 @@ func TestPrepareRefuses(t *testing.T) {
 	secrets := vault{
 		"header": ref(value, header("X-Key")), "same": ref(value, header("x-key")), "auth": ref(value, header("Authorization")),
 		"host": ref(value, header("Host")), "proxy": ref(value, header("Proxy-Authorization")), "coding": ref(value, header("Accept-Encoding")),
-		"lines": ref("s3cr3t\r\nX-A: b", header("X-Key")), "short": ref("s3cr3t7", header("X-Key")),
+		"lines": ref("s3cr3t\r\nX-A: b", header("X-Key")), "short": ref("s3cr3t7", header("X-Key")), "digits": ref(" 40719385 ", header("X-Key")),
 		"long": ref(strings.Repeat("x", egress.SecretValueMaxBytes+1), header("X-Key")),
 		"none": {Value: value, Hosts: []string{apiHost}}, "elsewhere": {Value: value, Hosts: []string{otherHost}, Inject: &manifest.Inject{Query: "k"}},
 		"hostless": {Value: value, Inject: &manifest.Inject{Query: "k"}},
@@ -214,6 +239,7 @@ func TestPrepareRefuses(t *testing.T) {
 		"Proxy-* in the manifest":       {Request{URL: base, Secrets: []string{"proxy"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"the panel's Accept-Encoding":   {Request{URL: base, Secrets: []string{"coding"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a value of two lines":          {Request{URL: base, Secrets: []string{"lines"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
+		"digits soon gone through":      {Request{URL: base, Secrets: []string{"digits"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a short value":                 {Request{URL: base, Secrets: []string{"short"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a long value":                  {Request{URL: base, Secrets: []string{"long"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"no object for the member":      {Request{URL: base, Body: `{"b":{}}`, Secrets: []string{"body"}}, addonauth.CodeInjectInvalid, "/body", ""},
@@ -319,10 +345,15 @@ type failing struct{ err error }
 
 func (f failing) Open(context.Context, []string) ([]Secret, error) { return nil, f.err }
 
-// The parts of a secret address are cut out as they are written and as they read, short ones left.
+// The parts of a secret address are cut out as they are written and as they read, short ones left,
+// and then what goes out in the request line.
 func TestAddressParts(t *testing.T) {
-	got, err := addressParts("https://" + apiHost + "/services/T0/a%2Fb%2Fc d%20e-f/webhooks?k=s3cr3t+T0ken&barewordtoken&x=1&y=%D0%BA%D0%BB%D1%8E%D1%87")
+	d := &draft{url: &url.URL{Host: apiHost}}
+	got, err := d.addressParts("https://" + apiHost + "/services/T0/a%2Fb%2Fc d%20e-f/webhooks?k=s3cr3t+T0ken&barewordtoken&x=1&y=%D0%BA%D0%BB%D1%8E%D1%87")
 	want := []string{"services", "a%2Fb%2Fc%20d%20e-f", "a/b/c d e-f", "webhooks", "s3cr3t+T0ken", "s3cr3t T0ken", "barewordtoken", "%D0%BA%D0%BB%D1%8E%D1%87"}
+	const target, plain = "/services/T0/a%2Fb%2Fc%20d%20e-f/webhooks", "/services/T0/a/b/c d e-f/webhooks"
+	const query, plainQuery = "k=s3cr3t+T0ken&barewordtoken&x=1&y=%D0%BA%D0%BB%D1%8E%D1%87", "k=s3cr3t T0ken&barewordtoken&x=1&y=ключ"
+	want = append(want, target+"?"+query, plain+"?"+plainQuery, query, plainQuery, target, plain, apiHost+target+"?"+query, apiHost+plain+"?"+plainQuery)
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("%q, %v, want %q", got, err, want)
 	}

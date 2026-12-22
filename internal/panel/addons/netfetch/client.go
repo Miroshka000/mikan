@@ -46,9 +46,12 @@ func (c *Client) Do(ctx context.Context, call *Call) (*Answer, Traffic, error) {
 		return nil, t.traffic(), t.failure(ctx, limited, call, err)
 	}
 	defer resp.Body.Close()
-	answer, err := read(resp, call.hidden)
+	answer, err := read(limited, resp, call.hidden)
 	if err != nil {
 		return nil, t.traffic(), t.failure(ctx, limited, call, err)
+	}
+	if ctx.Err() != nil { // while the answer was searched, which nothing breaks off
+		return nil, t.traffic(), context.Cause(ctx)
 	}
 	return answer, t.traffic(), nil
 }

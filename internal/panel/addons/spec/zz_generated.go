@@ -987,7 +987,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, itx:, job:)", En: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, itx:, job:)"}},
 	"inject_invalid": {Code: "inject_invalid", Status: 422, Value: "pointer", Values: nil,
 		Text: Text{Ru: "Запрос не подходит под inject", En: "The request does not fit inject"},
-		Hint: Text{Ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель", En: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself"}},
+		Hint: Text{Ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель, а рядом с секретом по ссылке — и Range", En: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself, nor Range next to a secret by reference"}},
 	"interaction_expired": {Code: "interaction_expired", Status: 403, Value: "", Values: nil,
 		Text: Text{Ru: "Взаимодействие истекло", En: "Interaction expired"},
 		Hint: Text{Ru: "Взаимодействие живёт 30 минут после последнего апдейта (у уведомления — 10 минут). Дождитесь нового действия подписчика", En: "An interaction lives 30 minutes after the last update (10 minutes for a notice). Wait for the subscriber's next action"}},
@@ -2344,7 +2344,7 @@ var TelegramSuffixes = []string{"telegram.org", "telegram.me", "t.me", "telegra.
 // net/fetch refuses and those it drops, and DeniedInjectHeaderPrefixes what such a header starts
 // with (§9.3).
 var (
-	DeniedInjectHeaders        = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive", "accept-encoding"}
+	DeniedInjectHeaders        = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive", "accept-encoding", "accept-charset"}
 	DeniedInjectHeaderPrefixes = []string{"proxy-"}
 )
 

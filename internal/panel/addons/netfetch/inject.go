@@ -70,14 +70,31 @@ func signedLast(named []Secret) []int {
 }
 
 func (d *draft) placeOne(s *Secret, now time.Time) ([]string, error) {
-	if s.Inject == nil || s.Value == "" || len(s.Value) > egress.SecretValueMaxBytes || s.short() && !s.Delivered {
+	if s.Inject == nil || s.Value == "" || len(s.Value) > egress.SecretValueMaxBytes || s.weak() {
 		return nil, errUnfit
+	}
+	if err := d.inOnePiece(s); err != nil {
+		return nil, err
 	}
 	wire, err := d.inject(s.Inject, s.Value, now)
 	if err != nil || s.short() {
 		return nil, err
 	}
 	return append(wire, s.Value), nil
+}
+
+// inOnePiece refuses a request for a range along with a secret the answer must not show: the addon
+// would read the value a part at a time, and no part of it is looked for.
+func (d *draft) inOnePiece(s *Secret) error {
+	if !s.unseen() {
+		return nil
+	}
+	for _, name := range egress.RangeHeaders {
+		if written, ok := d.written[http.CanonicalHeaderKey(name)]; ok {
+			return misplaced(headerPointer(written))
+		}
+	}
+	return nil
 }
 
 // errUnfit: the secret itself does not fit: its value, what the settings gave its inject, or the
@@ -102,7 +119,7 @@ func (d *draft) inject(in *manifest.Inject, value string, now time.Time) ([]stri
 	case in.Form != "":
 		return d.setField(in.Form, value)
 	case in.URL: // draft.address has put it in its place
-		return addressParts(value)
+		return d.addressParts(value)
 	case in.SigV4 != nil:
 		return d.signV4(in.SigV4, value, now)
 	}
@@ -316,38 +333,66 @@ func jsonText(s string) string {
 // webhook has a few.
 const addressPartsMax = 32
 
-// addressParts are the parts of a secret address a server may give back on their own: segments of
-// the path and values of the query, as they are written and as they read, each long enough to
-// cut out (egress.RedactPartMin).
-func addressParts(address string) ([]string, error) {
+// addressPart is a part of an address as it is written and as it reads.
+type addressPart struct{ written, plain string }
+
+func partOf(written string, read func(string) (string, error)) addressPart {
+	plain, err := read(written)
+	if err != nil {
+		plain = written
+	}
+	return addressPart{written, plain}
+}
+
+// then is p with q behind it.
+func (p addressPart) then(between string, q addressPart) addressPart {
+	return addressPart{p.written + between + q.written, p.plain + between + q.plain}
+}
+
+// addressParts are the parts of a secret address a server may give back on their own: what goes
+// out in the request line, after the host in its one form as well, the path and the query of it,
+// the segments of the path and the values of the query.
+func (d *draft) addressParts(address string) ([]string, error) {
 	u, err := wireURL(address)
 	if err != nil {
 		return nil, errUnfit
 	}
-	var out []string
-	add := func(written string, read func(string) (string, error)) {
-		parts := []string{written}
-		if plain, err := read(written); err == nil && plain != written {
-			parts = append(parts, plain)
-		}
-		for _, part := range parts {
-			if utf8.RuneCountInString(part) >= egress.RedactPartMin {
-				out = append(out, part)
-			}
-		}
+	path, query := partOf(u.EscapedPath(), url.PathUnescape), partOf(u.RawQuery, url.QueryUnescape)
+	target := path
+	if u.RawQuery != "" {
+		target = path.then("?", query)
 	}
+	whole := []addressPart{target, query, {strings.TrimRight(path.written, "/"), strings.TrimRight(path.plain, "/")}}
+	if target.written != "" && target.written != "/" {
+		whole = append(whole, addressPart{d.url.Host, d.url.Host}.then("", target))
+	}
+	var parts []addressPart
 	for segment := range strings.SplitSeq(u.EscapedPath(), "/") {
-		add(segment, url.PathUnescape)
+		parts = append(parts, partOf(segment, url.PathUnescape))
 	}
 	for pair := range strings.SplitSeq(u.RawQuery, "&") {
 		name, value, named := strings.Cut(pair, "=")
 		if !named {
 			value = name // ?token
 		}
-		add(value, url.QueryUnescape)
+		parts = append(parts, partOf(value, url.QueryUnescape))
 	}
+	out := longEnough(parts)
 	if len(out) > addressPartsMax {
 		return nil, errUnfit
 	}
-	return out, nil
+	return append(out, longEnough(whole)...), nil
+}
+
+// longEnough are the texts of parts to cut out (egress.RedactPartMin).
+func longEnough(parts []addressPart) []string {
+	var out []string
+	for _, p := range parts {
+		for _, text := range slices.Compact([]string{p.written, p.plain}) {
+			if utf8.RuneCountInString(text) >= egress.RedactPartMin {
+				out = append(out, text)
+			}
+		}
+	}
+	return out
 }
