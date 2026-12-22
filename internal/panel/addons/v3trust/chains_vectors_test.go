@@ -788,7 +788,9 @@ func pinVectors() []vector {
 func verdictVectors() []vector {
 	fp := func(name string) string { return v3trusttest.Fingerprint(v3trusttest.Key(name)) }
 	key := func(name string) func(r *v3trusttest.Release) {
-		return func(r *v3trusttest.Release) { r.RevokedKeys = []v3trusttest.Revoked{{What: fp(name), Reason: "stolen"}} }
+		return func(r *v3trusttest.Release) {
+			r.RevokedKeys = []v3trusttest.Revoked{{What: fp(name), Reason: "stolen"}}
+		}
 	}
 	ref := func(ref string) func(r *v3trusttest.Release) {
 		return func(r *v3trusttest.Release) { r.RevokedRefs = []v3trusttest.Revoked{{What: ref, Reason: "steals"}} }
@@ -818,7 +820,9 @@ func verdictVectors() []vector {
 		{name: "the ref, by a catalog without its freshness", of: tools, verdict: "ok", catalog: ref(v3trusttest.Tools), tweak: func(c *vectorCase) { c.drop("catalog_timestamp") }},
 		{name: "a source's key, by the registry", of: tools, verdict: "refused publisher_revoked", registry: key("solo")},
 		{name: "a source's version, by the registry", of: shared, verdict: "refused addon_revoked",
-			registry: func(r *v3trusttest.Release) { r.Addons[0].Revoked = []v3trusttest.Revoked{{What: "1.4.1", Reason: "x"}} }},
+			registry: func(r *v3trusttest.Release) {
+				r.Addons[0].Revoked = []v3trusttest.Revoked{{What: "1.4.1", Reason: "x"}}
+			}},
 		{name: "by a source", of: tools, verdict: "refused addon_revoked", own: ref(v3trusttest.Tools)},
 		{name: "a forged catalog", of: tools, verdict: "document catalog_index signature", catalog: func(r *v3trusttest.Release) { r.Key = v3trusttest.Key("somebody") }},
 	}
@@ -929,7 +933,9 @@ func formVectors() []vector {
 		{"seq a fraction", root, false, func(d v3trusttest.Doc) { d["seq"] = 1.5 }},
 		{"an unknown field", root, false, func(d v3trusttest.Doc) { d["extra"] = 1 }},
 		{"a null", root, false, func(d v3trusttest.Doc) { d["revoked_keys"] = nil }},
-		{"a null in a text", root, true, func(d v3trusttest.Doc) { summary(d)["description"] = v3trusttest.Doc{"en": `null, "null" and \"null\\`} }},
+		{"a null in a text", root, true, func(d v3trusttest.Doc) {
+			summary(d)["description"] = v3trusttest.Doc{"en": `null, "null" and \"null\\`}
+		}},
 		{"no addons", root, false, func(d v3trusttest.Doc) { delete(d, "addons") }},
 		{"a day the calendar has not", root, false, func(d v3trusttest.Doc) { d["expires"] = "2026-12-32T00:00:00Z" }},
 		{"a 31st of November", root, false, revokedKey("at", "2026-11-31T00:00:00Z")},

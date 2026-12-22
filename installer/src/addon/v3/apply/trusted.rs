@@ -164,3 +164,175 @@ fn source_origin(source: &WantSource, pins: &Pins) -> Result<Origin, Failure> {
     let key = Key::parse(key).map_err(|e| unchecked(format!("the key of its source: {e:#}")))?;
     Ok(Origin { place: format!("source {url}"), key, seq_floor: 0, publisher: None })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use serde_json::{Value, json};
+
+    use crate::addon::PANEL_DIR;
+    use crate::addon::r#gen::{Outcome, SourceKind};
+    use crate::addon::v3::runner::stand::Stand;
+    use crate::addon::v3::trust::chain::tests::{Case, Vectors};
+    use crate::testdir::file;
+
+    const URL: &str = "https://addons.example/index.v3.json";
+
+    /// A server by the keys of the fixtures, on the day they are of.
+    fn stand(name: &str, v: &Vectors) -> Stand {
+        let mut stand = Stand::new(&format!("trust-{name}"));
+        stand.origins = v.origins(&v.cases[0]);
+        stand
+    }
+
+    /// What want.json asks of an installation of the version of a case, with its files where the panel puts
+    /// them. The build shakes hands.
+    fn wanted(stand: &Stand, v: &Vectors, case: &Case) -> Value {
+        let put = |dir: &str, sha256: &str| file(&stand.root, &format!("{PANEL_DIR}/v3/{dir}/{sha256}"), v.text(sha256));
+        put("manifests", &case.manifest);
+        case.docs.iter().for_each(|doc| put("docs", &doc.sha256));
+        let manifest: Value = serde_json::from_str(v.text(&case.manifest)).unwrap();
+        let docs: Vec<Value> = case.docs.iter().map(|doc| json!({"doc": doc.doc, "sha256": doc.sha256, "sig": doc.sig})).collect();
+        let mut wanted = json!({"ref": case.r#ref, "version": case.version, "tier": "community", "source_kind": case.kind,
+            "digest": manifest["runtime"]["digest"], "manifest_sha256": case.manifest, "rev": 1, "holder": false, "run": true, "docs": docs});
+        if case.kind == SourceKind::Source {
+            wanted["source"] = json!({"url": URL, "key": v.key("source")});
+        }
+        stand.answers(&wanted);
+        wanted
+    }
+
+    /// Applies one installation, another rev than any before, and gives the code of how it went.
+    #[track_caller]
+    fn code(stand: &Stand, wanted: &Value, rev: u64) -> String {
+        let mut wanted = wanted.clone();
+        wanted["rev"] = json!(rev);
+        stand.want(&[("crm", &wanted)]);
+        stand.applied();
+        let last = stand.last("crm");
+        assert_eq!((last.rev, last.state == Outcome::Refused), (rev, !last.code.is_empty()), "{last:?}");
+        last.code
+    }
+
+    fn kept(stand: &Stand, name: &str) -> Value {
+        fs::read(stand.root.join("addons/v3").join(name)).map_or(Value::Null, |text| serde_json::from_slice(&text).unwrap())
+    }
+
+    #[test]
+    fn a_build_of_every_origin_is_started_by_its_chain() {
+        let v = Vectors::read();
+        let stand = stand("good", &v);
+        let of = |name: &str| wanted(&stand, &v, v.case(name));
+        let (telegram, notes) = (of("the catalog's own"), of("the registry's, by the catalog"));
+        let tools = of("a source's, by the catalog and the registry");
+        stand.want(&[("telegram", &telegram), ("notes", &notes), ("tools", &tools)]);
+        stand.applied();
+        assert_eq!(stand.docker.containers(), ["notes 1 up", "telegram 1 up", "tools 1 up"]);
+        let seen = kept(&stand, "seen.json");
+        assert_eq!(seen.as_object().unwrap().keys().collect::<Vec<_>>(), ["catalog", "registry", &format!("source {URL}"), "timestamp"]);
+        assert_eq!(kept(&stand, "sources.json"), json!({URL: v.key("source")}));
+    }
+
+    // The code of errors.yaml where the panel has one, and the host's own where a document does not hold.
+    #[test]
+    fn a_build_whose_chain_does_not_hold_is_refused() {
+        let v = Vectors::read();
+        let cases = [
+            ("registry: signed by another key", "chain_unchecked"),
+            ("registry: none", "chain_unchecked"),
+            ("doc: other bytes than the root names", "chain_unchecked"),
+            ("registry: ended", "catalog_stale"),
+            ("doc: the version is not listed", "addon_revoked"),
+            ("revoked: the ref, by the catalog", "addon_revoked"),
+            ("revoked: the key", "publisher_revoked"),
+            ("revoked: below the safe one", "version_unsafe"),
+            ("manifest: signed by another publisher", "publisher_mismatch"),
+            ("manifest: a signature of another file", "manifest_signature"),
+        ];
+        for (i, (name, want)) in cases.into_iter().enumerate() {
+            let stand = stand(&format!("bad-{i}"), &v);
+            assert_eq!(code(&stand, &wanted(&stand, &v, v.case(name)), 1), want, "{name}");
+            assert_eq!(stand.docker.calls(), [""; 0], "{name}");
+        }
+        let stand = stand("bad-docs", &v);
+        // files that are not there or are others than want.json says, and more of them than any chain has
+        let mut wanted = wanted(&stand, &v, v.case("a publisher of one key"));
+        let doc = wanted["docs"][0].clone();
+        wanted["docs"] = json!(vec![doc.clone(); 33]);
+        assert_eq!(code(&stand, &wanted, 1), "chain_unchecked");
+        wanted["docs"] = json!([doc]);
+        file(&stand.root, &format!("{PANEL_DIR}/v3/docs/{}", wanted["docs"][0]["sha256"].as_str().unwrap()), "{}");
+        assert_eq!(code(&stand, &wanted, 2), "chain_unchecked");
+        assert!(stand.last("crm").error.contains("are others"), "{}", stand.last("crm").error);
+    }
+
+    // What was seen outlives the command, so an older document is no more taken than another of its seq.
+    #[test]
+    fn a_root_does_not_come_back() {
+        let v = Vectors::read();
+        let stand = stand("seen", &v);
+        assert_eq!(code(&stand, &wanted(&stand, &v, v.case("a publisher of one key")), 1), "");
+        let other = wanted(&stand, &v, v.case("manifest: a module"));
+        assert_eq!(code(&stand, &other, 3), "chain_unchecked");
+        assert!(stand.last("crm").error.contains("seq 1077 came before with other bytes"), "{}", stand.last("crm").error);
+    }
+
+    #[test]
+    fn a_source_keeps_the_key_it_came_with() {
+        let v = Vectors::read();
+        let stand = stand("pins", &v);
+        let tools = wanted(&stand, &v, v.case("a source's"));
+        let other_key = |mut wanted: Value| {
+            wanted["source"]["key"] = json!(v.key("registry"));
+            wanted
+        };
+        // by the first key alone, which has to be the one the index is signed with
+        assert_eq!(code(&stand, &other_key(tools.clone()), 1), "chain_unchecked");
+        assert_eq!((kept(&stand, "sources.json"), kept(&stand, "seen.json")), (Value::Null, Value::Null));
+        let mut nameless = tools.clone();
+        nameless.as_object_mut().unwrap().remove("source");
+        assert_eq!(code(&stand, &nameless, 2), "chain_unchecked");
+        assert_eq!(code(&stand, &tools, 3), "");
+        let next = other_key(wanted(&stand, &v, v.case("a source's in the namespace of the registry")));
+        assert_eq!(code(&stand, &next, 4), "source_key_changed");
+        assert!(stand.last("crm").error.contains("/opt/mikan/addons/v3/sources.json"), "{}", stand.last("crm").error);
+    }
+
+    // What is installed runs on (§2.4): it is started again whatever has become of the documents, but for a
+    // revocation in force.
+    #[test]
+    fn a_build_that_has_run_here_starts_again_unless_it_is_revoked() {
+        let v = Vectors::read();
+        let stand = stand("again", &v);
+        let mut notes = wanted(&stand, &v, v.case("a publisher of one key"));
+        assert_eq!(code(&stand, &notes, 1), "");
+        let again = |notes: &Value, rev: u64| {
+            stand.docker.clear();
+            code(&stand, notes, rev)
+        };
+        stand.time.day.set(stand.time.day.get() + 365 * 24 * 60 * 60);
+        assert_eq!(again(&notes, 2), "", "the registry is long out of date");
+        stand.time.day.set(stand.time.day.get() - 365 * 24 * 60 * 60);
+        notes["docs"] = json!([]);
+        assert_eq!(again(&notes, 3), "", "no documents");
+        let revoked = wanted(&stand, &v, v.case("revoked: the key, by the catalog"));
+        assert_eq!(again(&revoked, 4), "publisher_revoked");
+        assert_eq!(stand.docker.containers(), [""; 0]);
+    }
+
+    // want.json names the build to go back to by its hashes alone: one that has not run here is held to the
+    // chain as well.
+    #[test]
+    fn the_build_to_go_back_to_is_checked_too() {
+        let v = Vectors::read();
+        let stand = stand("back", &v);
+        let mut last = wanted(&stand, &v, v.case("signed by the last of three keys"));
+        let fallback = |of: &Value| json!({"digest": of["digest"], "manifest_sha256": of["manifest_sha256"]});
+        last["fallback"] = fallback(&stand.wanted("a", 1));
+        assert_eq!(code(&stand, &last, 1), "addon_revoked");
+        assert!(stand.last("crm").error.starts_with("the build to go back to: "), "{}", stand.last("crm").error);
+        last["fallback"] = fallback(&wanted(&stand, &v, v.case("signed by the second of three keys")));
+        assert_eq!(code(&stand, &last, 2), "");
+    }
+}

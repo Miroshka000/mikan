@@ -687,13 +687,19 @@ func count(all []string, one string) int {
 	return n
 }
 
-// Documents are the chain as it was published, for the host to check with its own keys: the very
-// bytes and signatures verify again.
-func TestDocumentsForTheHost(t *testing.T) {
+// HostChain is the chain as it was published, for the host to check with its own keys: the very bytes and
+// signatures verify again. What came from elsewhere brings along what the catalog and the registry say.
+func TestHostChain(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	x := w.open()
+	if _, err := x.HostChain(t.Context(), inCatalog, v3trusttest.Telegram); !errors.Is(err, ErrNotKept) {
+		t.Errorf("before the catalog was read: %v", err)
+	}
+	if _, err := x.Snapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		at    Place
 		ref   string
@@ -701,10 +707,13 @@ func TestDocumentsForTheHost(t *testing.T) {
 		names []string
 	}{
 		{inCatalog, v3trusttest.Telegram, v3trusttest.Catalog(w.now), []string{"catalog_index", "catalog_timestamp", "addon_doc", "publisher_doc"}},
-		{inRegistry, v3trusttest.Notes, v3trusttest.Registry(w.now), []string{"community_index", "addon_doc"}},
-		{inSource, v3trusttest.Tools, v3trusttest.Source(w.now), []string{"source_index", "addon_doc"}},
+		{inRegistry, v3trusttest.Notes, v3trusttest.Registry(w.now), []string{"community_index", "addon_doc", "catalog_index", "catalog_timestamp"}},
+		{inSource, v3trusttest.Tools, v3trusttest.Source(w.now), []string{"source_index", "addon_doc", "catalog_index", "catalog_timestamp", "community_index"}},
+		{inSource, v3trusttest.Referrals, v3trusttest.Source(w.now), []string{"source_index", "addon_doc", "publisher_doc", "catalog_index", "catalog_timestamp",
+			"community_index", "addon_doc", "publisher_doc"}},
 	} {
-		documents, err := x.Documents(t.Context(), c.at, c.ref)
+		h, err := x.HostChain(t.Context(), c.at, c.ref)
+		documents := h.Documents
 		if err != nil {
 			t.Errorf("%s: %v", c.ref, err)
 			continue
@@ -713,7 +722,9 @@ func TestDocumentsForTheHost(t *testing.T) {
 		var names []string
 		for _, d := range documents {
 			names = append(names, d.Name)
-			byName[d.Name] = d
+			if _, first := byName[d.Name]; !first {
+				byName[d.Name] = d
+			}
 			if d.SHA256 != v3trusttest.SHA256(d.Body) || strings.TrimSpace(d.Sig) != d.Sig {
 				t.Errorf("%s: %s: sha256 %s, signature %q", c.ref, d.Name, d.SHA256, d.Sig)
 			}
@@ -721,11 +732,14 @@ func TestDocumentsForTheHost(t *testing.T) {
 		if !slices.Equal(names, c.names) {
 			t.Fatalf("%s: %v, want %v", c.ref, names, c.names)
 		}
+		if source := c.at == inSource; source != (h.URL != "") || source && h.Key != v3trusttest.KeyText(c.r.Key) {
+			t.Errorf("%s: the source is %q with the key %q", c.ref, h.URL, h.Key)
+		}
 		root, err := v3trust.VerifyRoot(c.r.Origin(), documents[0].Body, []byte(documents[0].Sig), v3trust.Seen{}, w.now)
 		if err != nil {
 			t.Fatalf("%s: the root again: %v", c.ref, err)
 		}
-		if stamp, has := byName["catalog_timestamp"]; has {
+		if stamp, has := byName["catalog_timestamp"]; has && c.at == inCatalog {
 			if _, err := v3trust.VerifyTimestamp(root, stamp.Body, []byte(stamp.Sig), v3trust.Seen{}, w.now); err != nil {
 				t.Errorf("%s: the freshness again: %v", c.ref, err)
 			}
@@ -734,10 +748,10 @@ func TestDocumentsForTheHost(t *testing.T) {
 			t.Errorf("%s: the doc again: %v", c.ref, err)
 		}
 	}
-	if _, err := x.Documents(t.Context(), inRegistry, "acme/nothing"); !errors.Is(err, v3trust.ErrNotListed) {
+	if _, err := x.HostChain(t.Context(), inRegistry, "acme/nothing"); !errors.Is(err, v3trust.ErrNotListed) {
 		t.Errorf("of an addon that is not listed: %v", err)
 	}
-	if _, err := x.Documents(t.Context(), Place{v3auth.SourceThirdParty, 99}, v3trusttest.Tools); !errors.Is(err, v3trust.ErrNotListed) {
+	if _, err := x.HostChain(t.Context(), Place{v3auth.SourceThirdParty, 99}, v3trusttest.Tools); !errors.Is(err, v3trust.ErrNotListed) {
 		t.Errorf("of a source that is not there: %v", err)
 	}
 }

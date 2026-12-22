@@ -317,9 +317,9 @@ pub mod tests {
             Origins { catalog: self.origin(case, "catalog"), registry: self.origin(case, "registry") }
         }
 
-        /// The key of the source, as want.json names it.
-        pub fn source_key(&self) -> &str {
-            &self.origins["source"].key
+        /// The key of an origin of the fixtures, as want.json names that of a source.
+        pub fn key(&self, place: &str) -> &str {
+            &self.origins[place].key
         }
 
         fn verdict(&self, case: &Case) -> String {

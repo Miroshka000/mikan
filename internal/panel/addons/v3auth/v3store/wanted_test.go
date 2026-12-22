@@ -150,6 +150,19 @@ func TestWantedTellsTheStopSeen(t *testing.T) {
 	}
 }
 
+// The host is told by which source an installation came: that names the documents it checks a build by.
+func TestWantedTellsTheSource(t *testing.T) {
+	st := openStore(t)
+	c := wantedCases[0]
+	c.add(t, st)
+	source := addSource(t, st)
+	exec(t, st, `UPDATE addon_installs SET source_kind = 'source', source_id = $2 WHERE iid = $1`, c.iid, source)
+	got, err := NewInstalls(st.Q, NewHostTable()).Wanted(context.Background())
+	if err != nil || len(got) != 1 || got[0].SourceKind != v3auth.SourceThirdParty || got[0].SourceID != source {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}
+
 // The bytes of the manifests come as they were signed; one the panel does not hold is left out.
 func TestManifestsAreTheBytesApproved(t *testing.T) {
 	st := openStore(t)

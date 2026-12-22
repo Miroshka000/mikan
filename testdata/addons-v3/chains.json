@@ -3733,26 +3733,6 @@
    "verdict": "refused ns_reserved getmikan"
   },
   {
-   "name": "namespace: getmikan in the source",
-   "kind": "source",
-   "ref": "getmikan/telegram",
-   "version": "1.0.0",
-   "now": 1797336000,
-   "docs": [
-    {
-     "doc": "source_index",
-     "sha256": "96290b81445086f296f051d99a4df39b2f6604947b3b390a0a2582fdeb053352",
-     "sig": "dJflPKrXedNiEudYAAm5yc3KJD3bIrNf0Kcq6kwIQrVkJxwKfuLGegjSFJiUoyQF9gafelJKn5UAs4dp8XocCA=="
-    },
-    {
-     "doc": "addon_doc",
-     "sha256": "44f59273fdc4b755e75c4aae7e5500eec0ecfd7874dfd288c3a83aaec993055d"
-    }
-   ],
-   "manifest": "a63efeb03015bc58dd654b2277b4648d508589153e17a50d1321bd5e52632ac7",
-   "verdict": "refused ns_reserved getmikan"
-  },
-  {
    "name": "namespace: local in the registry",
    "kind": "registry",
    "ref": "local/telegram",
@@ -3831,6 +3811,26 @@
    ],
    "manifest": "e99c58791b25af61ea0f5df40bde5d8619e15ff7a85965682fc336152e77d41c",
    "verdict": "refused ns_reserved legacy"
+  },
+  {
+   "name": "namespace: getmikan in the source",
+   "kind": "source",
+   "ref": "getmikan/telegram",
+   "version": "1.0.0",
+   "now": 1797336000,
+   "docs": [
+    {
+     "doc": "source_index",
+     "sha256": "96290b81445086f296f051d99a4df39b2f6604947b3b390a0a2582fdeb053352",
+     "sig": "dJflPKrXedNiEudYAAm5yc3KJD3bIrNf0Kcq6kwIQrVkJxwKfuLGegjSFJiUoyQF9gafelJKn5UAs4dp8XocCA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "44f59273fdc4b755e75c4aae7e5500eec0ecfd7874dfd288c3a83aaec993055d"
+    }
+   ],
+   "manifest": "a63efeb03015bc58dd654b2277b4648d508589153e17a50d1321bd5e52632ac7",
+   "verdict": "refused ns_reserved getmikan"
   },
   {
    "name": "pin: the registry has the namespace for another key",
