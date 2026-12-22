@@ -148,7 +148,8 @@ func (s *Runtimes) MigrationFailed(ctx context.Context, f v3auth.MigrationFailur
 }
 
 // SaveSession notes a handshake of iid that went through and the grant its answer told. What the
-// addon reported of itself in another epoch goes: another process said it.
+// addon reported of itself in another epoch goes: another process said it. An installation
+// removed meanwhile keeps nothing.
 func (s *Runtimes) SaveSession(ctx context.Context, q *db.Queries, iid string, rs v3auth.RuntimeSession) error {
 	err := q.SaveAddonSession(ctx, db.SaveAddonSessionParams{Iid: iid, GrantRev: rs.GrantRev, At: rs.At.Unix(), Epoch: rs.Epoch,
 		Sdk: rs.SDK, Features: orEmpty(rs.Features), Lanes: orEmpty(rs.Lanes)})

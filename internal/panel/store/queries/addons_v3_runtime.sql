@@ -72,9 +72,14 @@ RETURNING r.migrate_failures;
 -- name: SaveAddonSession :exec
 -- A handshake of iid (§12.2) and the rev of the grant its answer told. One of another epoch is
 -- another process: what the one before reported of itself goes. The last check and the last
--- refusal stay for the admin's card.
+-- refusal stay for the admin's card. An installation removed since the handshake keeps none of
+-- it (§9.4): installed anew, it counts the revs of its grant from the start. The lock of its row
+-- waits for a removal under way.
 INSERT INTO addon_runtime (iid, grant_rev_seen, last_session_at, session_epoch, sdk, features, lanes)
-VALUES (sqlc.arg(iid), sqlc.arg(grant_rev), sqlc.arg(at), sqlc.arg(epoch), sqlc.arg(sdk), sqlc.arg(features)::TEXT[], sqlc.arg(lanes)::TEXT[])
+SELECT i.iid, sqlc.arg(grant_rev), sqlc.arg(at), sqlc.arg(epoch), sqlc.arg(sdk), sqlc.arg(features)::TEXT[], sqlc.arg(lanes)::TEXT[]
+FROM addon_installs i
+WHERE i.iid = sqlc.arg(iid) AND i.state <> 'removed'
+FOR SHARE OF i
 ON CONFLICT (iid) DO UPDATE SET grant_rev_seen = GREATEST(addon_runtime.grant_rev_seen, EXCLUDED.grant_rev_seen),
   last_session_at = EXCLUDED.last_session_at, session_epoch = EXCLUDED.session_epoch, sdk = EXCLUDED.sdk,
   features = EXCLUDED.features, lanes = EXCLUDED.lanes,

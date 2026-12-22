@@ -98,6 +98,18 @@ func TestSessionReplacesTheOneBefore(t *testing.T) {
 	}
 }
 
+// A handshake whose installation is removed before it is noted leaves nothing: the installation
+// that takes the row back counts the revs of its grant from the start.
+func TestSessionOfARemovedInstallation(t *testing.T) {
+	st := openStore(t)
+	addInstall(t, st, "subs", 3)
+	exec(t, st, `UPDATE addon_installs SET state = 'removed', removed_at = 5`)
+	saveSession(t, st, "subs", v3auth.RuntimeSession{At: at(0), Epoch: 3, GrantRev: 9})
+	if n := countRows(t, st, `SELECT count(*) FROM addon_runtime`); n != 0 {
+		t.Fatalf("%d runtimes of a removed installation", n)
+	}
+}
+
 // The panel knows nothing of an installation before its first handshake, and nothing it keeps
 // here is of protocol 1 or 2.
 func TestRuntimesOfThoseThePanelKnows(t *testing.T) {

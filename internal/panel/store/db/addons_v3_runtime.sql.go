@@ -301,7 +301,10 @@ func (q *Queries) SaveAddonReport(ctx context.Context, arg SaveAddonReportParams
 
 const saveAddonSession = `-- name: SaveAddonSession :exec
 INSERT INTO addon_runtime (iid, grant_rev_seen, last_session_at, session_epoch, sdk, features, lanes)
-VALUES ($1, $2, $3, $4, $5, $6::TEXT[], $7::TEXT[])
+SELECT i.iid, $1, $2, $3, $4, $5::TEXT[], $6::TEXT[]
+FROM addon_installs i
+WHERE i.iid = $7 AND i.state <> 'removed'
+FOR SHARE OF i
 ON CONFLICT (iid) DO UPDATE SET grant_rev_seen = GREATEST(addon_runtime.grant_rev_seen, EXCLUDED.grant_rev_seen),
   last_session_at = EXCLUDED.last_session_at, session_epoch = EXCLUDED.session_epoch, sdk = EXCLUDED.sdk,
   features = EXCLUDED.features, lanes = EXCLUDED.lanes,
@@ -312,27 +315,29 @@ ON CONFLICT (iid) DO UPDATE SET grant_rev_seen = GREATEST(addon_runtime.grant_re
 `
 
 type SaveAddonSessionParams struct {
-	Iid      string
 	GrantRev int64
 	At       int64
 	Epoch    int64
 	Sdk      string
 	Features []string
 	Lanes    []string
+	Iid      string
 }
 
 // A handshake of iid (§12.2) and the rev of the grant its answer told. One of another epoch is
 // another process: what the one before reported of itself goes. The last check and the last
-// refusal stay for the admin's card.
+// refusal stay for the admin's card. An installation removed since the handshake keeps none of
+// it (§9.4): installed anew, it counts the revs of its grant from the start. The lock of its row
+// waits for a removal under way.
 func (q *Queries) SaveAddonSession(ctx context.Context, arg SaveAddonSessionParams) error {
 	_, err := q.db.ExecContext(ctx, saveAddonSession,
-		arg.Iid,
 		arg.GrantRev,
 		arg.At,
 		arg.Epoch,
 		arg.Sdk,
 		pq.Array(arg.Features),
 		pq.Array(arg.Lanes),
+		arg.Iid,
 	)
 	return err
 }
