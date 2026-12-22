@@ -166,22 +166,16 @@ func suspendState(ctx context.Context, q *db.Queries, inst v3auth.Install, reaso
 // Resume lifts a suspension the admin lifts himself, admin or emergency_stop, from both slots
 // (§4.9), and gives what the host is to run once q commits: the installation installs until the
 // handshake of the build, an approved update's when there is one. An installation the admin
-// stopped stays stopped, with nothing to run (nil): Start runs it. Another reason is a
-// SuspendedError: a revoked or outdated version passes only with an update, a revoked key only
-// with removal, developer mode only with a new approval in it.
+// stopped stays stopped, with nothing to run (nil): Start runs it. What he does not lift himself is
+// refused by v3auth.GrantRecord.CheckResume.
 func (s *Grants) Resume(ctx context.Context, q *db.Queries, iid string, by int64) (*v3auth.HostApply, error) {
 	inst, slots, err := lockGranted(ctx, q, iid)
 	if err != nil {
 		return nil, err
 	}
 	cur := slots.current
-	switch {
-	case cur.State != v3auth.GrantSuspended:
-		return nil, &v3auth.StateError{State: inst.State}
-	case !cur.Reason.Resumable():
-		return nil, &v3auth.SuspendedError{Reason: cur.Reason}
-	case cur.DevOver(s.now()):
-		return nil, &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
+	if err := cur.CheckResume(inst.State, s.now()); err != nil {
+		return nil, err
 	}
 	resumable := reasonNames([]v3auth.SuspendReason{v3auth.SuspendAdmin, v3auth.SuspendEmergencyStop})
 	if _, err := q.ResumeAddonGrant(ctx, db.ResumeAddonGrantParams{Iid: iid, Reasons: resumable}); err != nil {
@@ -274,9 +268,10 @@ func (s *Grants) Start(ctx context.Context, q *db.Queries, iid string, by int64)
 
 // Remove removes an installation (§9.4) and gives the number of tokens it dropped. At once
 // go both slots of the grant, the secrets, the tokens and interactions, the kept answers, the
-// budgets spent, the contacts, the objects opened, the event cursor with the events delivered
-// and the runtime; the KV, the key of the handles and their refs stay 30 days with the row,
-// which the same pair takes back meanwhile (PickIID). The caller runs AfterStop once q commits.
+// budgets spent, the contacts, the objects opened, the settings, the event cursor with the events
+// delivered and the runtime; the KV, the key of the handles and their refs stay 30 days with the
+// row, which the same pair takes back meanwhile (PickIID). The caller runs AfterStop once q
+// commits.
 func (s *Grants) Remove(ctx context.Context, q *db.Queries, iid string, by int64) (int64, error) {
 	inst, _, err := lockLive(ctx, q, iid)
 	if err != nil {

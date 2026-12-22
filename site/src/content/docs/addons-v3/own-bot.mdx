@@ -267,7 +267,7 @@ async def start(message: Message, event_update: Update) -> None:
 Уведомления `bot:notices` и сообщения о выдаче чатов `getUpdates` не возвращает. Они лежат в очереди `inbox` слушателя аддонов. Рядом с опросом `getUpdates` запустите второй цикл:
 
 1. Рукопожатие `POST /api/v1/addon/session` с bootstrap из файла.
-2. Опрос `POST /api/v1/addon/inbox/poll` с `{"lanes": ["events", "control"], "wait_ms": 25000}`.
+2. Опрос `POST /api/v1/addon/inbox/poll` с `{"lanes": ["events", "control"], "max": 50, "wait_ms": 25000}`.
 3. Элементы `bot.notice` обработайте и подтвердите `POST /api/v1/addon/inbox/ack` с `{"lane": "events", "upto": <id>}`.
 4. На `grant.changed` перечитайте `GET /api/v1/bot/chats`.
 

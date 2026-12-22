@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
@@ -24,6 +26,7 @@ import (
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
+	"mikan/internal/panel/support"
 )
 
 // The panel as it serves addons v3: the real API over PostgreSQL with the gate of
@@ -56,6 +59,13 @@ type v3World struct {
 	keyCount atomic.Int64
 	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
 	uiDir    string                                    // where the files of the pages' bundles lie
+	origins  *pageOrigins                              // the domains of the pages, none at first
+	inbox    *inbox.Dispatcher
+	control  *inbox.Control // a test that wants it runs it: it looks for news as it starts and when woken alone
+	runtimes *v3store.Runtimes
+	support  *support.Service
+	reviewer *settingsReviewer // the addon as its settings ask it
+	outside  *addonOutside     // what follows the admin's changes outside the database
 }
 
 func newV3World(t *testing.T) *v3World {
@@ -66,7 +76,7 @@ func newV3World(t *testing.T) *v3World {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	w := &v3World{t: t, st: st}
+	w := &v3World{t: t, st: st, reviewer: &settingsReviewer{verdict: inbox.Verdict{OK: true}}}
 	w.clock.Store(v3Start.Unix())
 	if err := domain.Seed(ctx, st, v3Start); err != nil {
 		t.Fatal(err)
@@ -97,15 +107,26 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.users = domain.NewUsers(st, pool, noChanges{}, w.now)
 	set := settings.New(st.Q)
 	limiter := v3auth.NewLimiter()
+	log := slog.New(slog.DiscardHandler)
 	w.host = v3store.NewHostTable()
-	w.grants = v3store.NewGrants(v3auth.Hooks{}, w.host, w.now)
-	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
+	feed := v3store.NewFeed(st)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
-		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{}}, w.now)
-	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx}
+		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: feed, Chats: v3store.ClosedChats{}}, w.now)
+	grantees := &inbox.TokenGrantees{}
+	w.inbox = inbox.New(inbox.SystemClock{}, grantees, map[string]inbox.LaneSource{"events": inbox.NewEventLane(feed, objects, inbox.SystemClock{}, log)})
+	w.t.Cleanup(w.inbox.Close)
+	w.outside = &addonOutside{inbox: w.inbox}
+	w.grants = v3store.NewGrants(w.outside.hooks(), w.host, w.now)
+	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
+	grantees.Tokens = w.tokens
+	w.runtimes = v3store.NewRuntimes(st.Q)
+	w.control = inbox.NewControl(w.inbox, w.runtimes, wokenClock{}, log)
+	w.outside.control = w.control
+	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+		Inbox: w.inbox, Runtimes: w.runtimes}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
 	gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
-	log := slog.New(slog.DiscardHandler)
+	w.support = support.New(st, w.now, log)
 	handler, _, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
@@ -115,13 +136,24 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true,
+		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.reviewer, w.now),
+		AddonPages: w.addonPages(set, log), Support: w.support,
+		AddonInstalls: w.outside.installs(),
 	})
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	return handler
 }
+
+// wokenClock is the system's clock whose timers never run.
+type wokenClock struct{ inbox.SystemClock }
+
+func (wokenClock) AfterFunc(time.Duration, func()) inbox.Timer { return noTimer{} }
+
+type noTimer struct{}
+
+func (noTimer) Stop() bool { return true }
 
 // liveOnline is what the nodes report online now: the map w.online holds, nobody without one.
 func (w *v3World) liveOnline() map[string]nodeapi.Online {
@@ -153,6 +185,21 @@ func (w *v3World) install() {
 	w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
 		SELECT iid, 'current', 1, 'active', $2, manifest_sha256, repeat('c', 64), 1 FROM addon_installs WHERE iid = $1`, v3IID, v3Digest)
 	w.run(1)
+}
+
+// localManifest makes the installation the admin's own process local/tool of manifest; what its
+// grant holds stays.
+func (w *v3World) localManifest(manifest map[string]any) {
+	w.t.Helper()
+	body, err := json.Marshal(manifest)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.exec(`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
+		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), 'local/tool', '1.4.0', 1)`, string(body))
+	w.exec(`UPDATE addon_installs SET ref = 'local/tool', publisher_fp = '', tier = 'local', source_kind = 'local',
+		manifest_sha256 = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, string(body))
+	w.exec(`UPDATE addon_grants_v3 SET manifest_sha256 = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, string(body))
 }
 
 // run is the host starting the container anew in epoch.

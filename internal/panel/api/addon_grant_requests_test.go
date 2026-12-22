@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -24,7 +23,7 @@ const (
 func newAskWorld(t *testing.T) *v3World {
 	t.Helper()
 	w := newOwnerWorld(t)
-	manifest, err := json.Marshal(map[string]any{
+	w.localManifest(map[string]any{
 		"manifest": 3, "ref": "local/tool", "version": "1.4.0", "name": map[string]string{"en": "Tool"}, "description": map[string]string{"en": "Tool"},
 		"engines": map[string]string{"addon-api": ">=3.0 <4"}, "runtime": map[string]string{"type": "external"},
 		"permissions": []map[string]any{
@@ -34,15 +33,8 @@ func newAskWorld(t *testing.T) *v3World {
 			{"scope": "users.link:read", "optional": true, "why": map[string]string{"ru": "Показать ссылку"}},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.exec(`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
-		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), 'local/tool', '1.4.0', 1)`, string(manifest))
-	w.exec(`UPDATE addon_installs SET ref = 'local/tool', publisher_fp = '', tier = 'local', source_kind = 'local',
-		manifest_sha256 = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, string(manifest))
-	w.exec(`UPDATE addon_grants_v3 SET manifest_sha256 = encode(sha256(convert_to($1, 'UTF8')), 'hex'),
-		permissions = '{"users:read": {"objects": ["subject"], "fields": []}}', denied_optional = '{catalog:read,users:moderate,users.link:read}'`, string(manifest))
+	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"users:read": {"objects": ["subject"], "fields": []}}',
+		denied_optional = '{catalog:read,users:moderate,users.link:read}'`)
 	return w
 }
 
@@ -245,6 +237,26 @@ func TestAdminGivesTheScope(t *testing.T) {
 	}
 	w.admin(http.MethodDelete, devModePath, "")
 	expect(t, "after the mode", w.addon(http.MethodGet, "/api/v1/tariffs", ""), http.StatusUnauthorized, "unauthorized")
+}
+
+// What the admin gives reaches the addon at once (grant.changed): his answer wakes the control lane,
+// which would look for what the addons are to be told seconds later.
+func TestGivenScopeIsToldAtOnce(t *testing.T) {
+	w := newAskWorld(t)
+	ctx, stop := context.WithCancel(context.Background())
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		w.control.Run(ctx)
+	}()
+	t.Cleanup(func() { stop(); <-over })
+	w.ask("catalog:read")
+	p := w.polling(`{"lanes": ["control"], "max": 1, "wait_ms": 25000}`)
+	w.served("control")
+	expect(t, "the answer", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusOK, "")
+	if got := within(t, p); !strings.Contains(got.body, `"kind":"grant.changed"`) || !strings.Contains(got.body, `"body":{"rev":2}`) {
+		t.Errorf("the addon is told %d %s", got.status, got.body)
+	}
 }
 
 // The answers the panel refuses: to a grant that changed since the admin read it, to a scope no

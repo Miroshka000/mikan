@@ -3,8 +3,11 @@ package api
 import (
 	"context"
 	"sync"
+	"time"
 
+	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/store/db"
 )
 
@@ -23,6 +26,12 @@ type AddonGate struct {
 	// UIBundles keeps the bundles of the addons' pages (§8.6); nil: the panel runs without a
 	// data directory and takes none.
 	UIBundles UIBundleStore
+	// Inbox is where what the panel asks of the addons waits for their polls (§12.3), a call of an
+	// addon's page among it; nil: no addon takes any work.
+	Inbox *inbox.Dispatcher
+	// Runtimes keeps what the panel knows of the addons' processes (§12.2, §12.4): their last
+	// handshake, the code of the last one refused and what they report of themselves.
+	Runtimes *v3store.Runtimes
 
 	// uploads are the bundles read now (put-addon-ui-bundle).
 	uploads uploadSlots
@@ -32,6 +41,15 @@ type AddonGate struct {
 	// panel is one process, as the rate counters of §4.6 are.
 	inFlightMu sync.Mutex
 	inFlight   map[string]bool
+}
+
+// readTime is when the credential of a request is read, by the clock of the inbox, which tells by it
+// how old the read is (inbox.PollRequest.ReadAt); zero without one.
+func (g *AddonGate) readTime() time.Time {
+	if g.Inbox == nil {
+		return time.Time{}
+	}
+	return g.Inbox.Now()
 }
 
 // claim takes the key of iid for the request; false: a request with it runs now.

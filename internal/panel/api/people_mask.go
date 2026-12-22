@@ -124,6 +124,15 @@ func (w *maskWriter) finish() {
 	_, _ = w.ResponseWriter.Write(body)
 }
 
+// maskedHere reports whether the answer to the request of ctx is to hide the subscribers, and
+// leaves that to its endpoint: maskResponses then sends the answer as it is. It is for an answer
+// with a document of someone else's in it, whose names are not the API's and whose order says
+// something: maskPeople would take its members for a person's data and sort them.
+func maskedHere(ctx context.Context) bool {
+	st, ok := ctx.Value(keyMask).(*maskState)
+	return ok && st.on.Swap(false)
+}
+
 // maskPeople hides the people in a JSON document. A body it cannot read is not sent: an
 // answer it cannot check is not worth the chance of leaking.
 func maskPeople(body []byte) []byte {

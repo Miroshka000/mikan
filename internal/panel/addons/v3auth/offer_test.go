@@ -56,6 +56,64 @@ func offeredTo(tier addonauth.Tier) v3auth.Install {
 		DeniedOptional: []string{"events.payments:read", "users:create", "users:moderate"}}}
 }
 
+// The level of a whole grant counts what the build has besides its scopes: a field of the form that
+// opens a host is a way out, never below sens (K4, §4.2), and beside what is critical by itself the
+// host is confirmed as critical. A scope this panel does not know is refused, whatever it was.
+func TestHeldDanger(t *testing.T) {
+	form := func(marks string) string {
+		return `, "settings": {"type": "object", "properties": {"crm": {"type": "string", "format": "host", "title": {"en": "CRM"}` + marks + `}}}`
+	}
+	held := func(inst v3auth.Install, manifestBody string) (spec.Danger, error) {
+		t.Helper()
+		m, err := v3auth.InstalledManifest(inst.IID, []byte(manifestBody))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v3auth.HeldDanger(inst, m)
+	}
+	with := func(body []byte, member string) string {
+		return strings.TrimSuffix(string(body), "}") + member + "}"
+	}
+	plain, egress, links := form(""), form(`, "x-mikan-egress": true`), form(`, "x-mikan-links": true`)
+	moderating := offeredTo(addonauth.TierCommunity)
+	moderating.Grant.Permissions["users:moderate"] = addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorContacts}}
+	withPII := offeredTo(addonauth.TierCommunity)
+	withPII.Grant.Permissions["users:read"] = addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorContacts},
+		Fields: []addonauth.FieldClass{addonauth.ClassPII}}
+	for name, c := range map[string]struct {
+		inst v3auth.Install
+		form string
+		want spec.Danger
+	}{
+		"no host":                       {offeredTo(addonauth.TierCommunity), plain, spec.DangerLow},
+		"a host of egress":              {offeredTo(addonauth.TierCommunity), egress, spec.DangerSens},
+		"a host of links":               {offeredTo(addonauth.TierCommunity), links, spec.DangerSens},
+		"a host beside a critical one":  {moderating, egress, spec.DangerCrit},
+		"a host beside people's fields": {withPII, links, spec.DangerCrit},
+	} {
+		if got, err := held(c.inst, with(offerManifest(t, false, ""), c.form)); err != nil || got != c.want {
+			t.Errorf("%s: %s, %v, want %s", name, got, err, c.want)
+		}
+	}
+
+	local := offeredTo(addonauth.TierLocal)
+	local.Grant.Permissions["users.link:read"] = addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorSubject}}
+	local.Grant.DevUntil = time.Unix(1_900_000_000, 0)
+	body := with(offerManifest(t, true, `, {"scope": "users.link:read", "optional": true, "why": {"en": "Show the link"}}`), egress)
+	if got, err := held(local, body); err != nil || got != spec.DangerCrit {
+		t.Errorf("in the developer mode: %s, %v", got, err)
+	}
+	var refused *spec.InstallError
+	gone := offeredTo(addonauth.TierCommunity)
+	gone.Grant.Permissions["users:frobnicate"] = addonauth.Permission{}
+	if _, err := held(gone, with(offerManifest(t, false, ""), egress)); !errors.As(err, &refused) || refused.Code != spec.CodeTierDenied {
+		t.Errorf("a scope the panel does not know: %v", err)
+	}
+	if _, err := v3auth.InstalledManifest("subs", []byte(`{"manifest": 3}`)); !errors.As(err, &refused) || refused.Code != "manifest_invalid" {
+		t.Errorf("a manifest that is none: %v", err)
+	}
+}
+
 func offers(t *testing.T, inst v3auth.Install, body []byte, devUntil time.Time) *v3auth.ScopeOffers {
 	t.Helper()
 	o, err := v3auth.OffersOf(inst, body, devUntil)

@@ -210,6 +210,39 @@ func TestOpenedHosts(t *testing.T) {
 	}
 }
 
+// What is left of values under a form: each field by itself, whatever is wrong with the others or
+// missing, and never past what matching the patterns of a form may take.
+func TestFitting(t *testing.T) {
+	s := form(t, `{"type": "object", "properties": {"days": {"type": "integer", "maximum": 14, "title": {"en": "D"}}, "mode": {"enum": ["a", "b"], "title": {"en": "M"}},
+		"hosts": {"type": "array", "items": {"type": "string", "format": "host"}, "title": {"en": "H"}},
+		"box": {"type": "object", "properties": {"in": {"type": "string", "title": {"en": "I"}}}, "required": ["in"], "title": {"en": "B"}},
+		"segment": {"type": "string", "x-mikan-ref": "segment", "title": {"en": "S"}}, "must": {"type": "string", "title": {"en": "R"}}}, "required": ["must"]}`)
+	floats, numbers := readValues(t, `{"days": 21, "mode": "a", "hosts": ["acme.dev", "x"], "box": {"in": "y"}, "segment": "7", "gone": 1}`)
+	for _, read := range []map[string]any{floats, numbers} {
+		if got, want := s.Fitting(read), map[string]any{"mode": "a", "box": map[string]any{"in": "y"}}; !reflect.DeepEqual(got, want) {
+			t.Errorf("kept %v, want %v", got, want)
+		}
+	}
+	many := make([]any, 200)
+	for i := range many {
+		many[i] = "x"
+	}
+	if got := s.Fitting(map[string]any{"hosts": many, "mode": "b"}); !reflect.DeepEqual(got, map[string]any{"mode": "b"}) {
+		t.Errorf("after a field of 200 problems: %v", got)
+	}
+	var none *Settings
+	if got := none.Fitting(floats); got == nil || len(got) != 0 {
+		t.Errorf("no form keeps %v", got)
+	}
+
+	const wide = `"type": "string", "pattern": "^(?:[a-z]{1,50}|[0-9]{1,50}|x[A-Z]{2,50})+$", "title": {"en": "W"}`
+	heavy := form(t, `{"type": "object", "properties": {"a": {`+wide+`}, "b": {`+wide+`}, "plain": {"type": "string", "title": {"en": "P"}}}}`)
+	long := strings.Repeat("abc", 10_000)
+	if got := heavy.Fitting(map[string]any{"a": long, "b": "abc", "plain": "p"}); !reflect.DeepEqual(got, map[string]any{"plain": "p"}) {
+		t.Errorf("past the budget of the patterns: %d fields kept", len(got))
+	}
+}
+
 func TestObjectRefs(t *testing.T) {
 	s := form(t, `{"type": "object", "properties": {
 		"gift": {"title": {"en": "G"}, "type": "integer", "x-mikan-ref": "tariff"},

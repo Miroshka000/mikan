@@ -361,7 +361,7 @@ type MakeAddonHandleKeyParams struct {
 	Iid       string
 }
 
-// The key of the installation's account handles, made once: no row when it has one already.
+// The key of the installation's handles, made once: no row when it has one already.
 func (q *Queries) MakeAddonHandleKey(ctx context.Context, arg MakeAddonHandleKeyParams) ([]byte, error) {
 	row := q.db.QueryRowContext(ctx, makeAddonHandleKey, arg.HandleKey, arg.Iid)
 	var handle_key []byte

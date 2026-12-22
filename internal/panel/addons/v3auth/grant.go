@@ -15,8 +15,8 @@ import (
 // of an update the host has not started yet. Of Grant the approval takes what the admin
 // approved: the build (Digest, ManifestSHA256), the window (ConsentSHA256), the permissions
 // with their budgets, segments and contacts, what the handshake tells (DeniedOptional,
-// Inactive, Events, UIBundle) and DevUntil; the slot, rev, state, owner and the epoch the host
-// runs it in (ApprovedEpoch) it sets itself.
+// Inactive, Events, UIBundle) and DevUntil; the slot, rev, state, owner, the epoch the host
+// runs it in (ApprovedEpoch) and whether it takes payments (PaymentProvider) it sets itself.
 type Approval struct {
 	IID   string
 	Slot  GrantSlot
@@ -95,6 +95,8 @@ type Change struct {
 	ConsentSHA256 string
 	// DevUntil ends a raise approved in the owner's developer mode (§2.8); zero keeps it.
 	DevUntil time.Time
+	// Told is what the change does, an entry of spec.GrantDiff a line, for the journal.
+	Told []string
 	// By is the admin who approved it.
 	By int64
 }
@@ -263,6 +265,22 @@ func (g GrantRecord) DevEnded(now time.Time) bool {
 // suspended for dev_mode, before the panel gets to write the suspension.
 func (g GrantRecord) DevOver(now time.Time) bool {
 	return !g.DevUntil.IsZero() && !now.Before(g.DevUntil)
+}
+
+// CheckResume refuses to lift the suspension of g, the grant in force of an installation in state,
+// that the admin does not lift himself (§4.9): a StateError when it is not suspended, and otherwise a
+// SuspendedError. A revoked or outdated version passes only with an update, a revoked key only with
+// removal, developer mode only with a new approval in it.
+func (g GrantRecord) CheckResume(state InstallState, now time.Time) error {
+	switch {
+	case g.State != GrantSuspended:
+		return &StateError{State: state}
+	case !g.Reason.Resumable():
+		return &SuspendedError{Reason: g.Reason}
+	case g.DevOver(now):
+		return &SuspendedError{Reason: SuspendDevMode}
+	}
+	return nil
 }
 
 // RunsNext: the host runs the build of the approved update in next (§11.5); its handshake makes

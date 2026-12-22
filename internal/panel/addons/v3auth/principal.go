@@ -48,6 +48,9 @@ type Principal struct {
 	// UIBundle is the sha256:… of the bundle of pages the manifest approved for this build
 	// names, the one it uploads (§8.6); "" without pages.
 	UIBundle string
+	// PaymentProvider: the build that runs is a payment adapter (§8.14), so what the panel has for
+	// one is its installation's: the payments lane of the inbox.
+	PaymentProvider bool
 	// OwnerAdminID is the admin who approved the grant: the one told of exhausted budgets and
 	// whose developer mode DevMode is. It is never the request's session (sessionOf stays zero).
 	OwnerAdminID int64

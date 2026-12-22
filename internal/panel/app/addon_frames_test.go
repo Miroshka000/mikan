@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -43,20 +44,23 @@ func frameBundle(t *testing.T) (archive []byte, bundle string) {
 	return b.Bytes(), "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// runFrameAddon installs an addon with bundle for its pages, has the host run it and gives
+// runFrameAddon installs an addon with the page settings of bundle, has the host run it and gives
 // the addon its session, whose token it returns.
 func (h *harness) runFrameAddon(iid, bundle string) (token string) {
 	h.t.Helper()
+	manifest := fmt.Sprintf(`{"manifest": 3, "ref": "local/%s", "version": "1.0.0", "name": {"en": "Referrals"}, "description": {"en": "Referrals"},
+		"engines": {"addon-api": ">=3.0 <4"}, "runtime": {"type": "external"},
+		"contributes": {"ui": {"bundle": %q, "pages": [{"id": "settings", "title": {"en": "Settings"}}]}}}`, iid, bundle)
 	for _, q := range []struct {
 		sql  string
 		args []any
 	}{
 		{`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
-			VALUES (encode(sha256('{}'::bytea), 'hex'), '{}', 'local/' || $1::text, '1.0.0', 1)`, []any{iid}},
+			VALUES (encode(sha256(convert_to($2, 'UTF8')), 'hex'), convert_to($2, 'UTF8'), 'local/' || $1::text, '1.0.0', 1)`, []any{iid, manifest}},
 		{`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
-			VALUES ($1::text, 'local/' || $1::text, 'local', 3, '1.0.0', 'sha256:b', encode(sha256('{}'::bytea), 'hex'), 'local', 'running', 1, 1)`, []any{iid}},
+			VALUES ($1::text, 'local/' || $1::text, 'local', 3, '1.0.0', 'sha256:b', encode(sha256(convert_to($2, 'UTF8')), 'hex'), 'local', 'running', 1, 1)`, []any{iid, manifest}},
 		{`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, permissions, approved_at, ui_bundle)
-			VALUES ($1, 'current', 1, 'active', 'sha256:b', encode(sha256('{}'::bytea), 'hex'), repeat('c', 64), '{}', 1, $2)`, []any{iid, bundle}},
+			VALUES ($1, 'current', 1, 'active', 'sha256:b', encode(sha256(convert_to($3, 'UTF8')), 'hex'), repeat('c', 64), '{}', 1, $2)`, []any{iid, bundle, manifest}},
 	} {
 		if _, err := h.st.DB.ExecContext(context.Background(), q.sql, q.args...); err != nil {
 			h.t.Fatal(err)

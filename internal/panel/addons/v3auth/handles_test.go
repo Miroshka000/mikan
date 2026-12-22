@@ -39,6 +39,24 @@ func TestAccountHandle(t *testing.T) {
 	}
 }
 
+// One number of an account, an admin and a support access has three handles, each installation its
+// own, and the addon tells the first two apart by their form (§8.6).
+func TestHandlesOfThoseWhoOpenPages(t *testing.T) {
+	key, other := bytes.Repeat([]byte{1}, HandleKeyBytes), bytes.Repeat([]byte{2}, HandleKeyBytes)
+	form := regexp.MustCompile(`^adm_[A-Z2-7]{20}$`)
+	seen := map[string]string{AccountPrefix: strings.TrimPrefix(AccountHandle(key, 1), AccountPrefix)}
+	for name, of := range map[string]func([]byte, int64) string{"admin": AdminHandle, "operator": OperatorHandle} {
+		h := of(key, 1)
+		if !form.MatchString(h) || h != of(key, 1) || h == of(key, 2) || h == of(other, 1) || IsAccountHandle(h) {
+			t.Errorf("the handle of the %s is %s", name, h)
+		}
+		seen[name] = strings.TrimPrefix(h, AdminPrefix)
+	}
+	if seen["admin"] == seen["operator"] || seen["admin"] == seen[AccountPrefix] || seen["operator"] == seen[AccountPrefix] {
+		t.Errorf("one handle of two: %v", seen)
+	}
+}
+
 func TestIsAccountHandle(t *testing.T) {
 	good := AccountPrefix + strings.Repeat("A", 18) + "27"
 	if !IsAccountHandle(good) {

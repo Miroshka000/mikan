@@ -17,6 +17,6 @@
 //
 // Settings is the form an addon asks the admin to fill in. The panel checks what the admin
 // enters with ValidateValues, and reads the hosts and the objects of the panel the values name
-// with OpenedHosts and ObjectRefs, which read them the same way. NormalizeHost gives the one
-// form in which mikan compares hosts.
+// with OpenedHosts and ObjectRefs, which read them the same way. Fitting is what is left of them
+// under the form of another version. NormalizeHost gives the one form in which mikan compares hosts.
 package manifest

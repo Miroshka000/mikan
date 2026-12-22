@@ -14,6 +14,7 @@ import (
 
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3authtest"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
@@ -53,7 +54,7 @@ func newSessionPanel(t *testing.T) *sessionPanel {
 	p.installs.SetBootstrap(sessionBootstrap, sessionIID, sessionEpoch)
 	p.tokens = v3auth.NewTokens(p.installs, p.installs, v3authtest.NewTokens(), v3authtest.NewInteractions(), p.limiter, time.Now)
 	p.api, _, err = New(Deps{Store: st, Now: time.Now, Log: slog.New(slog.DiscardHandler),
-		AddonGate: &AddonGate{Tokens: p.tokens, Limits: p.limiter}})
+		AddonGate: &AddonGate{Tokens: p.tokens, Limits: p.limiter, Runtimes: v3store.NewRuntimes(st.Q)}})
 	if err != nil {
 		t.Fatal(err)
 	}
