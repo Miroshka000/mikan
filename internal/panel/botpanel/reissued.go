@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbot"
@@ -54,7 +56,7 @@ func (p *Panel) SendReissued(ctx context.Context, userID int64) error {
 	if err != nil {
 		return fmt.Errorf("%w: the subscription: %w", ErrNotSent, err)
 	}
-	text, kb, silent := tgbot.ReissuedMessage(ctx, p.d.Backend, p.d.Log, p.Config(ctx), u, p.d.Now())
+	text, kb, silent := reissuedMessage(ctx, p.d.Backend, p.d.Log, p.Config(ctx), u, p.d.Now())
 	// The outbox calls done once, also after the wait is over: the channel keeps that answer.
 	done := make(chan error, 1)
 	out.Notice(chat, func(ctx context.Context, c *tgapi.Client) error {
@@ -79,6 +81,18 @@ func (p *Panel) SendReissued(ctx context.Context, userID int64) error {
 	case <-wait.C:
 		return fmt.Errorf("%w: no answer from Telegram in %s", ErrNotSent, reissuedWait)
 	}
+}
+
+// reissuedMessage tells the owner of u that the admin issued u a new link: the admin's text
+// (or the built-in one) with the link u has now, and the subscription page's button while the
+// bot shows the Mini App. silent: at night it comes without a sound, as the notices do.
+func reissuedMessage(ctx context.Context, be tgbot.Backend, log *slog.Logger, cfg bottext.Config, u model.User, now time.Time) (text string, kb *tgapi.Keyboard, silent bool) {
+	w := bottext.Words(cfg.Lang)
+	text = bottext.Render(cfg.Reissued(), tgbot.VarsOf(ctx, be, log, w, u, now))
+	if url := tgbot.MiniAppURL(ctx, be, cfg); url != "" {
+		kb = &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: cfg.LabelOf("app", w.OpenPage), IconCustomEmojiID: cfg.IconOf("app"), WebApp: &tgapi.WebApp{URL: url}}}}}
+	}
+	return text, kb, cfg.QuietNight && bottext.Night(now)
 }
 
 // sendError is the outbox's answer about the message as the admin is told it; nil: it went.

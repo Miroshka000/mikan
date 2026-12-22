@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
@@ -871,7 +872,7 @@ func TestRemoveSubscriptionFromTheBot(t *testing.T) {
 func TestBotLinkVariable(t *testing.T) {
 	e := setup(t)
 	// The admin's menu text is the link alone: the menu shows what {link} is.
-	cfg := tgbot.Default("ru")
+	cfg := bottext.Default("ru")
 	cfg.Texts.Main = "{link}"
 	if err := settings.Set(e.ctx, e.set, tgate.KeyConfig, cfg); err != nil {
 		t.Fatal(err)

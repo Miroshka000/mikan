@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"mikan/internal/bottext"
 	"mikan/internal/tgapi"
 )
 
@@ -19,7 +20,7 @@ func TestStartupUsesCurrentAddressAndPreservesMenuDuringPanelOutage(t *testing.T
 			http.Error(w, "offline", 503)
 			return
 		}
-		var value any = Config{Lang: "ru", MiniApp: true}
+		var value any = bottext.Config{Lang: "ru", MiniApp: true}
 		if strings.HasSuffix(r.URL.Path, "MiniAppURL") {
 			value = url
 		}
@@ -69,7 +70,7 @@ func TestMenuPartialFailureIsRetriedWhenSettingsRevert(t *testing.T) {
 	url.Store("https://first.example/sub/tg")
 	var failCommands atomic.Bool
 	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var value any = Config{Lang: "ru", MiniApp: true}
+		var value any = bottext.Config{Lang: "ru", MiniApp: true}
 		if strings.HasSuffix(r.URL.Path, "MiniAppURL") {
 			value = url.Load().(string)
 		}

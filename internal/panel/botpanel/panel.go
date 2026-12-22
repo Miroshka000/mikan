@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/pace"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
@@ -57,7 +58,7 @@ func New(d Deps) *Panel { return &Panel{d: d} }
 func (p *Panel) Run(ctx context.Context) { pace.Tick(ctx, 10*time.Minute, p.Notify) }
 
 // Config is the admin's setup, or the default one in the panel's default language.
-func (p *Panel) Config(ctx context.Context) tgbot.Config { return p.d.Backend.Config(ctx) }
+func (p *Panel) Config(ctx context.Context) bottext.Config { return p.d.Backend.Config(ctx) }
 
 // MiniAppURL is where the bot's Mini App opens; "" when Telegram could not load it.
 func (p *Panel) MiniAppURL(ctx context.Context) string {
@@ -72,7 +73,7 @@ type notice struct {
 
 // due are the notices a subscription has earned now; grants is what is left of its main
 // traffic packages: traffic runs out only when they do too.
-func due(u db.User, grants int64, now time.Time, n tgbot.Notify) []notice {
+func due(u db.User, grants int64, now time.Time, n bottext.Notify) []notice {
 	if u.Status == "disabled" {
 		return nil
 	}
@@ -134,7 +135,7 @@ type toldNotice struct {
 
 // tellDue tells the notices of subs that are due and were not told yet, which one read finds
 // for the whole round.
-func (p *Panel) tellDue(ctx context.Context, subs []db.ListNoticeSubscriptionsRow, now time.Time, switches tgbot.Notify) error {
+func (p *Panel) tellDue(ctx context.Context, subs []db.ListNoticeSubscriptionsRow, now time.Time, switches bottext.Notify) error {
 	type dueNotice struct {
 		sub db.ListNoticeSubscriptionsRow
 		n   notice
@@ -219,7 +220,7 @@ func (p *Panel) Broadcast(ctx context.Context, text string) (int, error) {
 	}
 	p.bcast = BroadcastProgress{Total: len(targets), Started: p.d.Now()}
 	p.mu.Unlock()
-	body := tgbot.Render(text, map[string]string{"brand": tgbot.BrandOf(ctx, p.d.Backend)})
+	body := bottext.Render(text, map[string]string{"brand": tgbot.BrandOf(ctx, p.d.Backend)})
 	queue := func(chat int64) {
 		out.Bulk(chat, func(ctx context.Context, c *tgapi.Client) error {
 			_, err := c.Send(ctx, chat, body, nil, false)

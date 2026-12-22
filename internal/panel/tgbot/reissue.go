@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"html"
 	"strconv"
-	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 	"mikan/internal/tgapi"
 )
@@ -16,57 +16,6 @@ import (
 // says what stops working, and the new link right after. Callback data: rl confirm, rn:<user>
 // reissue (the id goes with the button, as in rd, so that a tap after switching
 // subscriptions reissues the one that was asked about).
-
-// linkWords are the bot's words about the new link and about the online device mode. They
-// live apart from words so that a text of the main table is not edited for them.
-type linkWords struct {
-	button, confirm, yes, done, off, failed string
-	// wait is the line over the subscription screen once the limit is reached; later says
-	// the same when the panel does not say when the limit ends.
-	wait, later string
-	// onlineLimit replaces "N of M" for a user whose limit counts devices online at once;
-	// onlineNote tells the same on the devices screen.
-	onlineLimit, onlineNote string
-}
-
-var linkRu = linkWords{
-	button:      "🔄 Новая ссылка",
-	confirm:     "Выпустить новую ссылку для «%s»?\n\nСтарая ссылка перестанет работать сразу, а все привязанные устройства отключатся. Приложения придётся подписать заново: добавьте в них новую ссылку.",
-	yes:         "✅ Да, выпустить",
-	done:        "✅ Новая ссылка готова. Старая больше не работает: добавьте новую в приложения.",
-	off:         "Сменить ссылку может только администратор: напишите в поддержку.",
-	failed:      "⚠️ Не получилось выпустить новую ссылку. Попробуйте ещё раз чуть позже.",
-	wait:        "🔄 Новая ссылка: можно снова через %s",
-	later:       "🔄 Новую ссылку пока выпустить нельзя: лимит исчерпан. Попробуйте позже.",
-	onlineLimit: "до %s одновременно",
-	onlineNote:  "Лимит считает только устройства, подключённые одновременно: добавить можно сколько угодно.",
-}
-
-var linkEn = linkWords{
-	button:      "🔄 New link",
-	confirm:     "Issue a new link for “%s”?\n\nThe old link stops working at once and all bound devices are disconnected. The apps need the new link: add it to each of them.",
-	yes:         "✅ Yes, issue it",
-	done:        "✅ The new link is ready. The old one no longer works: add the new one to your apps.",
-	off:         "Only the administrator can change the link: write to support.",
-	failed:      "⚠️ The new link was not issued. Please try again a little later.",
-	wait:        "🔄 New link: available again in %s",
-	later:       "🔄 A new link cannot be issued yet: the limit is reached. Please try again later.",
-	onlineLimit: "up to %s at once",
-	onlineNote:  "The limit counts only the devices connected at once: you can add as many as you like.",
-}
-
-func linkWordsFor(w *words) *linkWords {
-	if w == &en {
-		return &linkEn
-	}
-	return &linkRu
-}
-
-// in is how long until t, to the next whole hour (days when it is whole days): "5 ч".
-func (b *Bot) in(w *words, t time.Time) string {
-	hours := int((t.Sub(b.d.Now()) + time.Hour - time.Nanosecond) / time.Hour)
-	return w.span(max(hours, 1))
-}
 
 // reissueState is what the subscriber may do about the link now; ok is false when the bot
 // cannot reissue at all.
@@ -82,40 +31,37 @@ func (b *Bot) reissueState(ctx context.Context, u model.User) (model.ReissueStat
 // reissueRow is the subscription screen's part about the link: the button while the rules
 // allow it, and, while the limit is reached, the line that says when it is back. Nothing
 // when only the admin reissues.
-func (b *Bot) reissueRow(ctx context.Context, w *words, u model.User) (button *tgapi.Button, line string) {
+func (b *Bot) reissueRow(ctx context.Context, w *bottext.WordTable, u model.User) (button *tgapi.Button, line string) {
 	st, ok := b.reissueState(ctx, u)
 	if !ok || st.Rules.Off {
 		return nil, ""
 	}
-	lw := linkWordsFor(w)
 	if !st.Next.IsZero() {
-		return nil, html.EscapeString(fmt.Sprintf(lw.wait, b.in(w, st.Next)))
+		return nil, html.EscapeString(fmt.Sprintf(w.NewLinkWait, w.In(st.Next, b.d.Now())))
 	}
-	return &tgapi.Button{Text: lw.button, CallbackData: "rl"}, ""
+	return &tgapi.Button{Text: w.NewLink, CallbackData: "rl"}, ""
 }
 
 // reissueConfirm is "rl": what the new link costs, before it is done. The screen of a
 // subscription that may not reissue now is the subscription screen with the reason.
-func (b *Bot) reissueConfirm(ctx context.Context, w *words, u model.User) (string, *tgapi.Keyboard, bool) {
-	lw := linkWordsFor(w)
+func (b *Bot) reissueConfirm(ctx context.Context, w *bottext.WordTable, u model.User) (string, *tgapi.Keyboard, bool) {
 	st, ok := b.reissueState(ctx, u)
 	switch {
 	case !ok:
 		return "", nil, false
 	case st.Rules.Off:
-		return lw.off, nil, false
+		return w.NewLinkOff, nil, false
 	case !st.Next.IsZero():
-		return fmt.Sprintf(lw.wait, b.in(w, st.Next)), nil, false
+		return fmt.Sprintf(w.NewLinkWait, w.In(st.Next, b.d.Now())), nil, false
 	}
-	return html.EscapeString(fmt.Sprintf(lw.confirm, u.Name)), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
-		{{Text: lw.yes, CallbackData: "rn:" + strconv.FormatInt(u.ID, 10)}, {Text: w.cancel, CallbackData: "s"}}}}, true
+	return html.EscapeString(fmt.Sprintf(w.NewLinkConfirm, u.Name)), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
+		{{Text: w.NewLinkYes, CallbackData: "rn:" + strconv.FormatInt(u.ID, 10)}, {Text: w.Cancel, CallbackData: "s"}}}}, true
 }
 
 // reissueAct is the tap "rn:<user>": a new link for that subscription of the account, and
 // the connect screen with it. Only a subscription of the account is touched.
 func (b *Bot) reissueAct(ctx context.Context, chat, id int64) (screen, notice string) {
-	w := wordsFor(b.config(ctx).Lang)
-	lw := linkWordsFor(w)
+	w := bottext.Words(b.config(ctx).Lang)
 	list, _, _ := b.subs(ctx, chat)
 	for _, s := range list {
 		if s.ID != id {
@@ -127,20 +73,20 @@ func (b *Bot) reissueAct(ctx context.Context, chat, id int64) (screen, notice st
 			// The connect screen shows the current subscription: the one just reissued.
 			_ = b.d.Backend.SetCurrent(ctx, chat, id)
 			b.d.Log.Info("telegram: the subscriber reissued their link", "user", id)
-			return "c", lw.done
+			return "c", w.NewLinkDone
 		case errors.Is(err, model.ErrReissueCooldown):
-			// Without the time the panel would say, b.in makes up an hour.
+			// Without the time the panel would say, w.In makes up an hour.
 			if st, ok := b.reissueState(ctx, s); ok && !st.Next.IsZero() {
-				return "s", fmt.Sprintf(lw.wait, b.in(w, st.Next))
+				return "s", fmt.Sprintf(w.NewLinkWait, w.In(st.Next, b.d.Now()))
 			}
-			return "s", lw.later
+			return "s", w.NewLinkLater
 		case errors.Is(err, model.ErrReissueOff):
-			return "s", lw.off
+			return "s", w.NewLinkOff
 		case errors.Is(err, model.ErrNotFound):
 			return "m", ""
 		default:
 			b.d.Log.Warn("telegram: link not reissued", "user", id, "err", err)
-			return "s", lw.failed
+			return "s", w.NewLinkFailed
 		}
 	}
 	return "m", ""

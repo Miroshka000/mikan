@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 )
 
@@ -48,9 +49,9 @@ func TestWireGoldens(t *testing.T) {
 		"Account.zero":   Account{},
 		"Linked":         Linked{Status: LinkTaken, User: user, Owner: 556},
 		"Pool":           Pool{Name: "WL", Used: 1024, Limit: 53687091200, Extra: 2048, Exhausted: true},
-		"BotConfig.ru":   Default("ru"),
-		"BotConfig.en":   Default("en"),
-		"BotConfig.zero": Config{},
+		"BotConfig.ru":   bottext.Default("ru"),
+		"BotConfig.en":   bottext.Default("en"),
+		"BotConfig.zero": bottext.Config{},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := json.Marshal(v)
