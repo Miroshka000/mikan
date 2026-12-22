@@ -92,14 +92,14 @@ func TestPatternCostBoundsTheProgram(t *testing.T) {
 	for _, text := range []string{
 		`a`, ``, `^$`, `^[a-z]{1,64}$`, `^\S`, `(a|b|c)+`, `(?i)abc`, `[[:alpha:]]*\d?`, `\p{L}{3,}`, `(((x?){2}){3}){4}`,
 		`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`,
-		`(abc){1000}`, `x{0,1000}`, `(a{10}b{10}){100}`, `(?:a*)*`, `(a|)+`, `[^\x00-\x{10FFFF}]`, `(?s).{500}`, `a{0}`, `(a|b){0,3}c{2}`,
+		`(abc){1000}`, `\Qa.b`, `^a|^b`, `x{0,1000}`, `(a{10}b{10}){100}`, `(?:a*)*`, `(a|)+`, `[^\x00-\x{10FFFF}]`, `(?s).{500}`, `a{0}`, `(a|b){0,3}c{2}`,
 	} {
 		cost, err := patternCost(text)
 		if err != nil {
 			t.Errorf("%s: %v", text, err)
 			continue
 		}
-		re, err := syntax.Parse(text, syntax.Perl)
+		re, err := syntax.Parse(notOnePass+text, syntax.Perl)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -29,6 +29,9 @@ const (
 	ProblemHost     = "host"      // no DNS name, an IP address included
 	ProblemHTTPS    = "https"     // an address to open that is not https
 	ProblemPort     = "port"      // an address to open on a port x-mikan-egress-ports lacks
+	// ProblemTooMuch is of the form as a whole: its texts together are too long to match with its
+	// patterns, and those past the budget were not matched.
+	ProblemTooMuch = "too_much"
 	// ProblemUnavailable is a value of a kind of object the panel cannot offer yet (x-mikan-ref).
 	ProblemUnavailable = "unavailable"
 )
@@ -88,7 +91,7 @@ func (s *Settings) ObjectRefs(values map[string]any) []ObjectRef {
 
 // checkForValues takes a nil s for an addon without a form, which has no field for any value.
 func (s *Settings) checkForValues(values map[string]any) *formCheck {
-	c := new(formCheck)
+	c := newFormCheck(valuesMatchBudget)
 	if s == nil {
 		s = new(Settings)
 	}
@@ -108,9 +111,22 @@ type formCheck struct {
 	refs     []ObjectRef
 }
 
+// newFormCheck checks values whose matching with the patterns visits at most so many
+// instructions.
+func newFormCheck(visits int) *formCheck {
+	return &formCheck{patterns: newMatcher(visits)}
+}
+
 func (c *formCheck) problem(at, code string) {
+	p := Problem{Field: c.field, Pointer: at, Code: code}
+	if code == ProblemTooMuch {
+		p = Problem{Code: code}
+		if slices.Contains(c.problems, p) {
+			return // the form has it once
+		}
+	}
 	if len(c.problems) < problemsMax {
-		c.problems = append(c.problems, Problem{Field: c.field, Pointer: at, Code: code})
+		c.problems = append(c.problems, p)
 	}
 }
 
@@ -258,9 +274,12 @@ func (c *formCheck) text(at string, f *Field, s string, m marks) {
 	case f.MaxLength != nil && n > *f.MaxLength:
 		c.problem(at, ProblemTooLong)
 		return
-	case f.Pattern != "" && !c.patterns.matches(f.Pattern, s):
-		c.problem(at, ProblemPattern)
-		return
+	}
+	if f.Pattern != "" {
+		if code := c.patterns.check(f.Pattern, s); code != "" {
+			c.problem(at, code)
+			return
+		}
 	}
 	host, code := readFormat(f.Format, s, m)
 	if code != "" {
