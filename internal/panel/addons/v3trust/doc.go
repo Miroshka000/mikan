@@ -28,9 +28,12 @@
 // A version runs by two signatures: of whoever lists it and of its author. The tier follows from
 // the origin alone (TierOf). The author's key of an official addon is pinned in the build beside
 // the catalog's (release.GetmikanKey): a leaked key of the catalog lists nothing the author did
-// not sign. While the build pins none, no official addon verifies. The key of a community addon
-// is told by the registry or the source, so an installation keeps the key it began with, and
-// another key takes its place only when the key before it signed the change (VerifyRotation).
+// not sign. While the build pins none, no official addon verifies.
+//
+// The key of a community addon is told by the registry or the source. So an installation keeps the
+// key it began with (Verified.PublisherFP), and another takes its place only when the key before
+// it signed the change: VerifyRotation moves the installation along, ChainFPs says which versions
+// it takes. A source lists nothing in a namespace the registry gave to another key (CheckPin).
 //
 // # What is revoked
 //

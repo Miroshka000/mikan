@@ -141,6 +141,18 @@ func TestCheckPin(t *testing.T) {
 	if err := v3trust.CheckPin(foreign, bare); !errors.Is(err, v3trust.ErrIncomplete) {
 		t.Errorf("without the registry's doc: %v", err)
 	}
+	// Nor is a doc without its publisher's: the signer may be a former key of the registry's.
+	r = v3trusttest.Registry(now)
+	files := r.Files()
+	entry, _ := registry.Root.Entry(v3trusttest.Referrals)
+	unread, err := v3trust.VerifyDocument(registry.Root, v3trusttest.Referrals, files[entry.Doc])
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare.Docs = map[string]*v3trust.Document{v3trusttest.Referrals: unread}
+	if err := v3trust.CheckPin(source("1.0.0", "acme 2", "acme 2"), bare); !errors.Is(err, v3trust.ErrIncomplete) {
+		t.Errorf("without the registry's doc of the publisher: %v", err)
+	}
 	// What did not come from a source has nothing to do with the pin.
 	own, err := link(v3trusttest.Registry(now), v3trusttest.Referrals, "1.4.0")
 	if err != nil {
