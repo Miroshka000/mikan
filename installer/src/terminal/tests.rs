@@ -732,8 +732,7 @@ fn old_recordings_go_and_only_recordings() {
     age("5-x.cast", 400);
     // a link named like a recording is no recording: it stays, and so does its target
     symlink(&outside, rec.join("6-600.cast")).unwrap();
-    let dirfd = rustix::fs::openat(rustix::fs::CWD, &rec, DIR_FLAGS, Mode::empty()).unwrap();
-    prune(&dirfd, now_unix());
+    prune(Dir::open(&rec, "", false).unwrap().unwrap().fd(), now_unix());
     let mut left: Vec<String> = fs::read_dir(&rec).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     left.sort();
     assert_eq!(left, ["3-300.cast", "4-400.cast", "5-x.cast", "6-600.cast", "notes.txt"]);
