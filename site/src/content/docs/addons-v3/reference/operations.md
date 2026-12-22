@@ -471,7 +471,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 361. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 171. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 364. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 174. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
@@ -497,6 +497,14 @@ description: "Каждая операция /api/v1 панели для аддо
 | `get-addon-pages` | `GET /api/v1/addon-installs/{iid}/pages` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `call-addon-page-rpc` | `POST /api/v1/addon-installs/{iid}/pages/{page}/rpc` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `report-addon-page-left` | `POST /api/v1/addon-installs/{iid}/pages/{page}/left` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
+## Аддоны v3: настройки
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `get-addon-install-settings` | `GET /api/v1/addon-installs/{iid}/settings` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `update-addon-install-settings` | `PUT /api/v1/addon-installs/{iid}/settings` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `check-addon-install` | `POST /api/v1/addon-installs/{iid}/check` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 
 ## Бот, Telegram и вебхуки
 

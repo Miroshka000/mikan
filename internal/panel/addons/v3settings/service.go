@@ -161,6 +161,7 @@ type Proposal struct {
 // Change is a change of the settings that passed the panel's own checks (Propose).
 type Change struct {
 	state  v3store.FormState
+	form   *manifest.Settings
 	values map[string]any
 	// opens are the hosts the values open that the installation had not, all of them approved.
 	opens []string
@@ -194,7 +195,7 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 	if waiting := unapproved(opened, p.ApprovedHosts); len(waiting) > 0 {
 		return nil, &HostsError{Hosts: waiting}
 	}
-	c := &Change{state: state, values: values, opens: hostNames(opened)}
+	c := &Change{state: state, form: builds[0].manifest.Settings, values: values, opens: hostNames(opened)}
 	c.Danger, err = hostDanger(builds, func(b build) bool { return len(newHosts([]build{b}, state.Saved.Values, values)) > 0 })
 	return c, err
 }
@@ -202,7 +203,8 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 // RefusedError: the addon has problems with the values, which are not saved. The admin may save
 // them over the problems all the same (§12.5).
 type RefusedError struct {
-	// Problems may be none: the addon did not say what is wrong.
+	// Problems are by the fields of the form, "" for the form as a whole. They may be none: the addon
+	// did not say what is wrong.
 	Problems []v3auth.AddonProblem
 }
 
@@ -217,6 +219,7 @@ func (e *RefusedError) Error() string {
 func (s *Service) Save(ctx context.Context, c *Change, by int64, force bool) (v3auth.SavedSettings, error) {
 	iid := c.state.Install.IID
 	verdict, err := s.addon.Configure(ctx, iid, inbox.Proposal{Values: c.values})
+	problems := atFields(c.form, verdict.Problems)
 	save := v3store.SettingsSave{IID: iid, BaseRev: c.state.Saved.Rev, ManifestSHA256: c.state.Install.Grant.ManifestSHA256, Values: c.values,
 		Verified: v3auth.VerifiedOK, By: by, Fields: changedFields(c.state.Saved.Values, c.values), Hosts: c.opens}
 	switch {
@@ -225,9 +228,9 @@ func (s *Service) Save(ctx context.Context, c *Change, by int64, force bool) (v3
 	case err != nil:
 		return v3auth.SavedSettings{}, err
 	case !verdict.OK && !force:
-		return v3auth.SavedSettings{}, &RefusedError{Problems: verdict.Problems}
+		return v3auth.SavedSettings{}, &RefusedError{Problems: problems}
 	case !verdict.OK:
-		save.Verified, save.Problems = v3auth.VerifiedForced, verdict.Problems
+		save.Verified, save.Problems = v3auth.VerifiedForced, problems
 	}
 	var saved v3auth.SavedSettings
 	err = s.store.Tx(ctx, func(q *db.Queries) error {
@@ -261,10 +264,25 @@ func (s *Service) Check(ctx context.Context, iid string) (v3auth.CheckOutcome, e
 	if err != nil {
 		return v3auth.CheckOutcome{}, err
 	}
-	if _, err := buildsOf(state); err != nil {
+	builds, err := buildsOf(state)
+	if err != nil {
 		return v3auth.CheckOutcome{}, err
 	}
-	return s.addon.Check(ctx, iid)
+	outcome, err := s.addon.Check(ctx, iid)
+	outcome.Problems = atFields(builds[0].manifest.Settings, outcome.Problems)
+	return outcome, err
+}
+
+// atFields are problems by the fields form has: a name the addon made up is one of the form as a
+// whole, where the admin sees it.
+func atFields(form *manifest.Settings, problems []v3auth.AddonProblem) []v3auth.AddonProblem {
+	out := slices.Clone(problems)
+	for i, p := range out {
+		if form == nil || form.Properties[p.Field] == nil {
+			out[i].Field = ""
+		}
+	}
+	return out
 }
 
 // changedFields are the fields whose value differs between was and now, in order.

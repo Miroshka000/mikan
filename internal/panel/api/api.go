@@ -21,6 +21,7 @@ import (
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -68,7 +69,10 @@ type Deps struct {
 	// AddonGrants changes the grants of addons v3 and keeps the admin's developer mode (spec §2.8,
 	// §4.8, §4.9); nil in tests that do not need it.
 	AddonGrants *v3store.Grants
-	Now         func() time.Time
+	// AddonSettings reads and saves the settings of addons v3 (spec §12.5); nil in tests that do not
+	// need them.
+	AddonSettings *v3settings.Service
+	Now           func() time.Time
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
@@ -473,6 +477,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonUIBundle()
 	h.registerAddonDevMode()
 	h.registerAddonGrantRequests()
+	h.registerAddonSettings()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()

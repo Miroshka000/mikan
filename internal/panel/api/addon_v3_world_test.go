@@ -17,6 +17,7 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
@@ -61,6 +62,7 @@ type v3World struct {
 	origins  *pageOrigins                              // the domains of the pages, none at first
 	inbox    *inbox.Dispatcher                         // takes the calls of the pages
 	support  *support.Service
+	reviewer *settingsReviewer // the addon as its settings ask it
 }
 
 func newV3World(t *testing.T) *v3World {
@@ -71,7 +73,7 @@ func newV3World(t *testing.T) *v3World {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	w := &v3World{t: t, st: st}
+	w := &v3World{t: t, st: st, reviewer: &settingsReviewer{verdict: inbox.Verdict{OK: true}}}
 	w.clock.Store(v3Start.Unix())
 	if err := domain.Seed(ctx, st, v3Start); err != nil {
 		t.Fatal(err)
@@ -124,7 +126,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true,
+		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.reviewer, w.now),
 		AddonPages: w.addonPages(set, log), Support: w.support,
 	})
 	if err != nil {

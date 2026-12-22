@@ -14,6 +14,7 @@ import (
 	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/api"
 )
 
@@ -101,6 +102,7 @@ func (w *wiring) addonsV3() {
 	w.addonHost()
 	w.p.AddonGrants = v3store.NewGrants(v3auth.Hooks{}, w.p.AddonHost, now)
 	w.deps.AddonGrants = w.p.AddonGrants
+	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, nil, now)
 	installs := v3store.NewInstalls(st.Q, w.p.AddonHost)
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{

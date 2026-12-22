@@ -381,8 +381,9 @@ areas:
         ru: >-
           значения настроек с типами из манифеста. Секретов в ответе нет, только признак set и время.
           rev растёт с каждым сохранением; verified — итог проверки configure: ok, unchecked (аддон не
-          ответил) или forced (админ сохранил поверх проблем). После сохранения приходит элемент
-          settings.changed
+          ответил) или forced (админ сохранил поверх проблем). Пока админ ничего не сохранил, values
+          пуст, rev — 0, verified — unchecked. Значение, которое не подходит под форму работающей
+          версии, в ответ не входит. После сохранения приходит элемент settings.changed
         response: {values: {bonus_days: 7, gift_tariff: 3}, secrets: {partner_token: {set: true, set_at: "2026-12-14T08:00:00Z"}}, rev: 4, verified: ok}
       - op: report-addon-status
         method: POST

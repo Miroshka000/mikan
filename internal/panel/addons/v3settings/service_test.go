@@ -71,6 +71,10 @@ func TestSaveOverTheAddonsProblems(t *testing.T) {
 	if _, err := w.save(`{"days": 21}`, false); !errors.As(err, &refused) || len(refused.Problems) != 0 {
 		t.Errorf("no word of what is wrong: %v", err)
 	}
+	w.addon.verdict = inbox.Verdict{Problems: []v3auth.AddonProblem{{Field: "made_up", Code: "odd"}}}
+	if _, err := w.save(`{"days": 21}`, false); !errors.As(err, &refused) || refused.Problems[0].Field != "" || w.addon.verdict.Problems[0].Field == "" {
+		t.Errorf("a problem of a field there is not: %v", err)
+	}
 	w.addon.verdict = inbox.Verdict{OK: true}
 	if saved, err := w.save(`{"days": 2}`, true); err != nil || saved.Verified != v3auth.VerifiedOK || len(w.read().Saved.Problems) != 0 {
 		t.Errorf("force over no problem: %+v, %v", saved, err)
@@ -311,8 +315,10 @@ func TestSettingsOfAManifestThePanelRefuses(t *testing.T) {
 // The button «Check» gives what the addon answered, and its silence as it is.
 func TestCheckAsksTheAddon(t *testing.T) {
 	w := newWorld(t, daysField)
-	w.addon.check = v3auth.CheckOutcome{Status: v3auth.CheckWarn, Problems: []v3auth.AddonProblem{{Code: "slow"}}, At: start}
-	if got, err := w.settings.Check(t.Context(), iid); err != nil || !reflect.DeepEqual(got, w.addon.check) {
+	w.addon.check = v3auth.CheckOutcome{Status: v3auth.CheckWarn, Problems: []v3auth.AddonProblem{{Code: "slow"}, {Field: "days", Code: "few"}, {Field: "x", Code: "odd"}},
+		At: start}
+	want := v3auth.CheckOutcome{Status: v3auth.CheckWarn, Problems: []v3auth.AddonProblem{{Code: "slow"}, {Field: "days", Code: "few"}, {Code: "odd"}}, At: start}
+	if got, err := w.settings.Check(t.Context(), iid); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, %v", got, err)
 	}
 	w.addon.err = inbox.ErrTimeout
