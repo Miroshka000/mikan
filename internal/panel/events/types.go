@@ -13,7 +13,10 @@ package events
 
 // Types of events.
 const (
+	PaymentCreated  = "payment.created"
 	PaymentPaid     = "payment.paid"
+	PaymentFailed   = "payment.failed"
+	PaymentExpired  = "payment.expired"
 	PaymentRefunded = "payment.refunded"
 
 	UserCreated  = "user.created"
@@ -23,11 +26,15 @@ const (
 	UserStarted  = "user.started"
 	UserSwitched = "user.switched"
 	UserRemoved  = "user.removed"
+	UserUpdated  = "user.updated"
+	UserReissued = "user.reissued"
 	Traffic90    = "traffic.90"
 	Traffic100   = "traffic.100"
 
 	TrialStarted  = "trial.started"
 	TrialNotGiven = "trial.not_given"
+
+	AccountLinked = "account.linked"
 
 	DeviceBound   = "device.bound"
 	DeviceUnbound = "device.unbound"
@@ -35,15 +42,20 @@ const (
 	NodeDown = "node.down"
 	NodeUp   = "node.up"
 
+	InboundChanged = "inbound.changed"
+
 	BalanceTopup = "balance.topup"
+
+	PromoRedeemed = "promo.redeemed"
 )
 
-// Payment is the data of PaymentPaid and PaymentRefunded: enough to thank, notify or count,
-// nothing of the provider's secrets. The envelope's user_id is the subscription the payment
-// gave to (0 on a refund when it is gone), tg_id the buyer.
+// Payment is the data of payment.*: enough to thank, notify or count, nothing of the provider's
+// secrets, of its own words on a failure or of the page to pay at. The envelope's user_id is the
+// subscription the payment is for (0 before it makes one, and on a refund when it is gone), tg_id
+// the buyer.
 type Payment struct {
-	PaymentID  int64  `json:"payment_id"`
-	Kind       string `json:"kind"`     // new | renew | package | trial | device
+	PaymentID  int64  `json:"payment_id"` // of a top-up (PaymentCreated): the top-up's, numbered apart
+	Kind       string `json:"kind"`       // new | renew | package | trial | device; PaymentCreated: topup too
 	Provider   string `json:"provider"` // stars | addon:<id> | ...
 	Amount     int64  `json:"amount"`   // minor units
 	Currency   string `json:"currency"`
@@ -51,9 +63,20 @@ type Payment struct {
 	TariffName string `json:"tariff_name,omitempty"` // as it was when the buyer paid
 	PackageID  int64  `json:"package_id,omitempty"`
 	TermDays   int64  `json:"term_days,omitempty"`
-	Created    bool   `json:"created,omitempty"`  // PaymentPaid: the payment made the subscription
-	Disabled   bool   `json:"disabled,omitempty"` // PaymentRefunded: the subscription was turned off
+	Offer      string `json:"offer,omitempty"`      // what is bought, in the shop's words (billing.OfferID)
+	ExpiresAt  int64  `json:"expires_at,omitempty"` // PaymentCreated: unix seconds, when the panel closes it unpaid
+	Reason     string `json:"reason,omitempty"`     // PaymentFailed: FailedDeclined | FailedCanceled | FailedError
+	Created    bool   `json:"created,omitempty"`    // PaymentPaid: the payment made the subscription
+	Disabled   bool   `json:"disabled,omitempty"`   // PaymentRefunded: the subscription was turned off
+	ByHand     bool   `json:"by_hand,omitempty"`    // PaymentRefunded: the admin returned the money outside the panel
 }
+
+// Why a payment failed (PaymentFailed).
+const (
+	FailedDeclined = "declined" // refused: by the provider, or there is too little on the balance
+	FailedCanceled = "canceled" // called off at the provider before it was paid
+	FailedError    = "error"    // the provider or the panel failed
+)
 
 // Notice is the data of UserExpiring, UserExpired, Traffic90 and Traffic100: which
 // subscription (the envelope's user_id, tg_id the account it is linked to) and what is due.
@@ -118,6 +141,25 @@ type Removed struct {
 // RemovedInactive: the term ended so many days ago, and no connection came since.
 const RemovedInactive = "inactive"
 
+// Updated is the data of UserUpdated: a subscription changed in a way no event of its own tells.
+// The envelope's user_id is the subscription, tg_id the account linked to it.
+type Updated struct {
+	Changed []string `json:"changed"` // names of what changed, never the values
+	By      string   `json:"by"`      // admin | addon | subscriber | panel (action.Actor)
+}
+
+// Reissued is the data of UserReissued: a subscription got a new link, which is never told here.
+type Reissued struct {
+	By string `json:"by"` // subscriber | admin | addon
+}
+
+// Linked is the data of AccountLinked: a subscription was linked to a Telegram account (the
+// envelope's tg_id).
+type Linked struct {
+	Via      string `json:"via"`                  // code | link | transfer | admin
+	FromTgID int64  `json:"from_tg_id,omitempty"` // a transfer: the account it was linked to before
+}
+
 // Trial is the data of TrialStarted: a subscription made as an account's trial (free, or
 // bought: a paid trial also has its PaymentPaid, kind trial). The envelope's user_id is the
 // new subscription, tg_id the account.
@@ -179,6 +221,25 @@ type Node struct {
 	DownAt int64  `json:"down_since,omitempty"` // NodeUp: unix seconds, when it went down
 }
 
+// Inbound is the data of InboundChanged. Not tied to a subscriber: no user_id and no tg_id.
+type Inbound struct {
+	InboundID int64    `json:"inbound_id"`
+	NodeID    int64    `json:"node_id,omitempty"`
+	Changed   []string `json:"changed"` // names of what changed, never a port, a name or a key
+	By        string   `json:"by"`      // admin | addon | panel
+}
+
+// Promo is the data of PromoRedeemed: a promo code was applied, a bonus at once, a discount with
+// the payment it was for. The envelope's user_id is the subscription, tg_id the account.
+type Promo struct {
+	PromoID     int64  `json:"promo_id"`
+	Code        string `json:"code"`
+	DiscountPct int64  `json:"discount_pct,omitempty"`
+	Discount    int64  `json:"discount,omitempty"` // minor units of Currency
+	Currency    string `json:"currency,omitempty"`
+	PaymentID   int64  `json:"payment_id,omitempty"`
+}
+
 // Topup is the data of BalanceTopup: the admin approved or rejected a top-up of an account's
 // balance (the envelope's tg_id). Amount and Balance are in minor units of Currency.
 type Topup struct {
@@ -199,12 +260,17 @@ type Doc struct {
 }
 
 // Docs lists every event type the panel emits.
-// BotTrialNotGiven are for the bot addon alone and not listed).
 var Docs = []Doc{
+	{PaymentCreated, "An invoice was made, or a top-up of a balance was sent to the admin (kind topup: payment_id is the top-up's). An open invoice given again is not told again.",
+		Payment{PaymentID: 7, Kind: "new", Provider: "stars", Amount: 100, Currency: "XTR", TariffID: 2, TariffName: "Month", TermDays: 30, Offer: "t_2_30", ExpiresAt: 1_800_086_400}},
 	{PaymentPaid, "A payment was applied: the subscription is made or extended, or the package credited.",
-		Payment{PaymentID: 7, Kind: "new", Provider: "stars", Amount: 100, Currency: "XTR", TariffID: 2, TariffName: "Month", TermDays: 30, Created: true}},
-	{PaymentRefunded, "A payment was refunded and what it gave is taken back (also a trial that could not be given and went back, or a payment refunded by hand: then user_id is 0).",
-		Payment{PaymentID: 7, Kind: "renew", Provider: "stars", Amount: 100, Currency: "XTR", TariffID: 2, TariffName: "Month", TermDays: 30, Disabled: true}},
+		Payment{PaymentID: 7, Kind: "new", Provider: "stars", Amount: 100, Currency: "XTR", TariffID: 2, TariffName: "Month", TermDays: 30, Offer: "t_2_30", Created: true}},
+	{PaymentFailed, "An invoice was not opened, was refused or was canceled at the provider. An order of the website may be tried again and still be paid.",
+		Payment{PaymentID: 7, Kind: "new", Provider: "stars", Amount: 100, Currency: "XTR", TariffID: 2, TariffName: "Month", TermDays: 30, Offer: "t_2_30", Reason: FailedDeclined}},
+	{PaymentExpired, "Nobody paid an invoice in time. Money that comes later still counts: payment.paid follows.",
+		Payment{PaymentID: 7, Kind: "new", Provider: "stars", Amount: 100, Currency: "XTR", TariffID: 2, TariffName: "Month", TermDays: 30, Offer: "t_2_30"}},
+	{PaymentRefunded, "A payment was refunded and what it gave is taken back (also a trial that could not be given and went back, or a payment that gave nothing: then user_id is 0).",
+		Payment{PaymentID: 7, Kind: "renew", Provider: "stars", Amount: 100, Currency: "XTR", TariffID: 2, TariffName: "Month", TermDays: 30, Offer: "t_2_30", Disabled: true}},
 	{UserCreated, "A subscription was made: by the admin, bought, taken as a trial or as the free plan; not by an import.",
 		User{Source: "bot", TariffID: 2}},
 	{UserGranted, "An addon with users:grant gave a subscription days or traffic.", Granted{Days: 7, Addon: "referrals"}},
@@ -217,14 +283,22 @@ var Docs = []Doc{
 		Switched{TariffID: 3, FromTariffID: 2, ExpiresAt: 1_802_592_000, Carried: 10_737_418_240}},
 	{UserRemoved, "The panel removed a subscription by the admin's rules: its term ended so many days ago and it has not connected since.",
 		Removed{By: RemovedInactive, ExpiredAt: 1_790_000_000, OnlineAt: 1_789_000_000, Days: 30}},
+	{UserUpdated, "A subscription changed in a way no other event tells: its limits, tariff, tags or state. The names of what changed, not the values.",
+		Updated{Changed: []string{"expires_at", "tags"}, By: "admin"}},
+	{UserReissued, "A subscription got a new link; the link itself is never told.", Reissued{By: "subscriber"}},
 	{Traffic90, "A subscription used 90% of its traffic.", Notice{PeriodFrom: 1_790_000_000}},
 	{Traffic100, "A subscription used all of its traffic.", Notice{PeriodFrom: 1_790_000_000}},
 	{TrialStarted, "An account took its trial.", Trial{TariffID: 3}},
 	{TrialNotGiven, "An account paid for a trial it may not have: nothing was made. With refund auto the money went back (PaymentRefunded follows); with manual the admin returns it by hand.",
 		NotGiven{PaymentID: 8, Provider: "addon:yookassa", Amount: 100, Currency: "RUB", TariffID: 3, TermDays: 3, Reason: TrialUsed, Refund: RefundedManually}},
+	{AccountLinked, "A subscription was linked to a Telegram account, not by its purchase.", Linked{Via: "transfer", FromTgID: 987654321}},
 	{DeviceBound, "A device took a place on a subscription.", Device{DeviceID: 41, Label: "iPhone 15"}},
 	{DeviceUnbound, "A device lost its place on a subscription.", Device{DeviceID: 41, Label: "iPhone 15", By: UnboundBySubscriber}},
 	{NodeDown, "A node stopped answering the panel's health checks.", Node{NodeID: 2, Name: "de-1", Code: "timeout", Since: 1_800_000_000}},
 	{NodeUp, "A node that was down answers again.", Node{NodeID: 2, Name: "de-1", DownAt: 1_800_000_000}},
+	{InboundChanged, "An inbound was changed: the names of what changed, not the values.",
+		Inbound{InboundID: 4, NodeID: 2, Changed: []string{"enabled", "port"}, By: "admin"}},
 	{BalanceTopup, "The admin approved or rejected a top-up of an account's balance.", Topup{TopupID: 5, Status: "approved", Amount: 50000, Currency: "RUB", Balance: 65000}},
+	{PromoRedeemed, "A promo code was applied: a bonus at once, a discount with the payment it was for.",
+		Promo{PromoID: 9, Code: "SPRING", DiscountPct: 20, Discount: 3980, Currency: "RUB", PaymentID: 7}},
 }

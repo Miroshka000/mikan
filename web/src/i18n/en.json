@@ -5457,7 +5457,10 @@
     },
     "events": {
       "payment": {
+        "created": "Invoice created",
         "paid": "Payment received",
+        "failed": "Payment failed",
+        "expired": "Invoice expired unpaid",
         "refunded": "Payment refunded"
       },
       "user": {
@@ -5467,7 +5470,12 @@
         "expired": "Subscription ended",
         "started": "Term that waited for a connection started",
         "switched": "Next plan took over",
-        "removed": "Inactive subscription deleted"
+        "removed": "Inactive subscription deleted",
+        "updated": "Subscription changed",
+        "reissued": "Subscription link reissued"
+      },
+      "account": {
+        "linked": "Subscription linked to a Telegram account"
       },
       "traffic": {
         "90": "90% of traffic used",
@@ -5485,8 +5493,14 @@
         "down": "Node is down",
         "up": "Node is back"
       },
+      "inbound": {
+        "changed": "Inbound changed"
+      },
       "balance": {
         "topup": "Balance top-up decided"
+      },
+      "promo": {
+        "redeemed": "Promo code redeemed"
       }
     }
   },

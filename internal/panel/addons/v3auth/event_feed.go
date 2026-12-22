@@ -100,7 +100,9 @@ type FeedEvent struct {
 	UserID, TgID int64
 	// Account is the installation's handle of TgID (AccountHandle); "" without one.
 	Account string
-	Data    json.RawMessage
+	// FromAccount is its handle of the account the data of events.AccountLinked name; "" for none.
+	FromAccount string
+	Data        json.RawMessage
 	// Subject is what its subscriber looked like as it was written, an events.SubjectState; nil:
 	// the feed kept nothing.
 	Subject json.RawMessage

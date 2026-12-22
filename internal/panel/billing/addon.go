@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 
+	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/promo"
 	"mikan/internal/panel/store/db"
@@ -198,13 +199,12 @@ func (s *Service) checkAddonPayment(ctx context.Context, pay db.Payment) error {
 	case "refunded":
 		// The money went back at the provider: what the payment gave goes with it, once.
 		if pay.Status == PaymentPaid || pay.Status == PaymentApplied {
-			_, err := s.refunded(ctx, pay.ID)
+			_, err := s.refunded(ctx, pay.ID, false)
 			return err
 		}
 		return nil
 	case "canceled":
-		_, err := s.d.Store.Q.SetPaymentStatus(ctx, db.SetPaymentStatusParams{NewStatus: PaymentFailed, ID: pay.ID, OldStatus: PaymentPending})
-		if err != nil {
+		if _, err := s.markFailed(ctx, pay.ID, events.FailedCanceled); err != nil {
 			return err
 		}
 		if s.d.Promo != nil && (pay.Status == PaymentPending || pay.Status == PaymentExpired || pay.Status == PaymentFailed) {

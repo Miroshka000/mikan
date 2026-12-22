@@ -191,8 +191,11 @@ The choice of events in the panel takes this same list. A type that is not in th
 
 | Event | When | Fields of `data` |
 |---|---|---|
-| `payment.paid` | a payment was applied: a subscription made or extended, a package credited | `payment_id`, `kind` (`new`, `renew`, `package`, `trial`, `device`), `provider`, `amount` in minor units of the currency, `currency`, `tariff_id`, `tariff_name`, `package_id`, `term_days`, `created` |
-| `payment.refunded` | a payment was refunded and what it gave was taken back; `user_id` is 0 when the subscription is gone or the refund was made by hand | the same, with `disabled` (the subscription was turned off) instead of `created` |
+| `payment.created` | an invoice was made, or a balance top-up was sent to the admin for review; an open invoice shown to the buyer again is not told twice | `payment_id` (for `topup` it is the number of the top-up, they are numbered separately), `kind` (`new`, `renew`, `package`, `trial`, `device`, `topup`), `provider`, `amount`, `currency`, `tariff_id`, `tariff_name`, `package_id`, `term_days`, `offer` (what is bought: `t_<plan>_<days>`, `p_<package>`, `d` for a device, `trial`), `expires_at` (when the panel closes the unpaid invoice) |
+| `payment.paid` | a payment was applied: a subscription made or extended, a package credited | `payment_id`, `kind` (`new`, `renew`, `package`, `trial`, `device`), `provider`, `amount` in minor units of the currency, `currency`, `tariff_id`, `tariff_name`, `package_id`, `term_days`, `offer`, `created` |
+| `payment.failed` | an invoice did not open, or the provider refused or canceled it; a buyer may retry an order made on the website, and `payment.paid` comes then | as in `payment.paid`, with `reason` instead of `created` (`declined`: the provider refused or the balance is too low; `canceled`: canceled at the provider; `error`: a failure) |
+| `payment.expired` | an invoice was not paid within a day; if the money comes later after all, `payment.paid` follows | as in `payment.paid`, without `created` |
+| `payment.refunded` | a payment was refunded and what it gave was taken back; `user_id` is 0 when the subscription is gone or the payment gave nothing | as in `payment.paid`, with `disabled` (the subscription was turned off) and `by_hand` (the admin returned the money outside the panel) instead of `created` |
 | `user.created` | an admin made a subscription, it was bought, taken as a trial or as the free plan; an import does not count | `source` (`admin`, `bot`, `trial`, `free`), `tariff_id` |
 | `user.granted` | an addon with the `users:grant` permission gave days or traffic | `days`, `bytes`, `pool_id`, `addon` |
 | `user.expiring` | a subscription ends in 3 or 1 days, which days is up to the admin's switches | `days`, `expires_at` |
@@ -200,14 +203,19 @@ The choice of events in the panel takes this same list. A type that is not in th
 | `user.started` | a subscription whose term waited for its first connection started it: by that connection or by the admin | `expires_at`, `by` (`connection`, `admin`) |
 | `user.switched` | the next plan set for a subscription took over as its term ended: a term from that end and a new traffic period | `tariff_id`, `from_tariff_id`, `expires_at`, `carried` |
 | `user.removed` | the panel removed a subscription by the admin's rules: its term ended that many days ago and it has not connected since; the API no longer knows that `user_id` | `by` (`inactive`), `expired_at`, `online_at`, `days` |
+| `user.updated` | a subscription changed in a way that has no event of its own | `changed` (names of the changed fields, without values), `by` (`admin`, `addon`, `subscriber`, `panel`) |
+| `user.reissued` | a subscription link was reissued; the link itself is not in the event | `by` (`subscriber`, `admin`, `addon`) |
 | `traffic.90` | 90% of the traffic is used | `period_from` |
 | `traffic.100` | the traffic is used up | `period_from` |
 | `trial.started` | an account took its trial | `tariff_id`, `paid`, `payment_id` |
 | `trial.not_given` | an account paid for a trial it may no longer have, no subscription was made | `payment_id`, `provider`, `amount`, `currency`, `tariff_id`, `term_days`, `reason`, `refund` (`auto`: the money went back and `payment.refunded` follows; `manual`: the admin returns it by hand) |
+| `account.linked` | a subscription was linked to a Telegram account, a purchase does not count | `via` (`code`, `link`, `transfer`, `admin`), `from_tg_id` (the previous account on a transfer) |
 | `device.bound` | a device took a place on a subscription | `device_id`, `label`, `shared` |
 | `device.unbound` | a device lost its place | the same and `by` (`subscriber`, `admin`, `ban`, `idle`, `reissue`, `limit`) |
 | `node.down` | a node did not answer three checks in a row, about 15 seconds | `node_id`, `name`, `code`, `since` |
 | `node.up` | a node that was down answers again | `node_id`, `name`, `down_since` |
+| `inbound.changed` | an inbound was changed | `inbound_id`, `node_id`, `changed` (names of the changed fields, without values), `by` (`admin`, `addon`, `panel`) |
 | `balance.topup` | an admin approved or rejected a balance top-up | `topup_id`, `status` (`approved`, `rejected`), `amount`, `currency`, `balance`, `reason` |
+| `promo.redeemed` | a promo code was applied: a bonus at once, a discount together with the payment | `promo_id`, `code`, `discount_pct`, `discount` in minor units of the currency, `currency`, `payment_id` |
 
 The times in `data` (`expires_at`, `since`, `down_since`, `period_from`) are Unix seconds. The `webhook.test` event from the test button is not in this list and cannot be chosen: it goes only to the address whose button was pressed.

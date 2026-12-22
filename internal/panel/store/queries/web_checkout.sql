@@ -27,11 +27,14 @@ WHERE p.id = sqlc.arg(payment_id)
   AND EXISTS (SELECT 1 FROM web_invoice_leases l WHERE l.payment_id = p.id AND l.lease_until = sqlc.arg(lease_until))
 RETURNING p.*;
 
--- name: ExpireIncompleteWebInvoice :exec
+-- name: ExpireIncompleteWebInvoice :one
+-- It gives the status the invoice had; no row: it did not expire now.
 UPDATE payments AS p SET status = 'expired'
-WHERE p.id = sqlc.arg(payment_id) AND p.status IN ('pending', 'failed')
+FROM (SELECT o.id, o.status FROM payments o WHERE o.id = sqlc.arg(payment_id) FOR UPDATE) AS was
+WHERE p.id = was.id AND p.status IN ('pending', 'failed')
   AND p.pay_url = '' AND p.external_id IS NULL
-  AND NOT EXISTS (SELECT 1 FROM web_invoice_leases l WHERE l.payment_id = p.id AND l.lease_until > sqlc.arg(now));
+  AND NOT EXISTS (SELECT 1 FROM web_invoice_leases l WHERE l.payment_id = p.id AND l.lease_until > sqlc.arg(now))
+RETURNING was.status;
 
 -- name: ListExpiredWebInvoices :many
 SELECT p.id, p.payload FROM payments AS p
