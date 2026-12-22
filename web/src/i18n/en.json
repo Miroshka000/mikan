@@ -855,7 +855,7 @@
       "source_redirect_refused": "The source redirects to another site: the panel does not follow.",
       "source_too_large": "The source file is larger than 1 MiB.",
       "source_unreachable": "The source does not answer or answered with an error.",
-      "source_not_found": "There is no mikan-addon.json or index.json at this address (for a repository: in its latest release).",
+      "source_not_found": "There is no index.v3.json, mikan-addon.json or index.json at this address (for a repository: in its latest release).",
       "source_bad_answer": "The source file cannot be read: it is not index.v3.json, mikan-addon.json or index.json.",
       "source_signature_invalid": "The source signature does not match its key.",
       "source_key_needed": "The source is signed but its key is unknown: enter the author's key, the author gives it.",

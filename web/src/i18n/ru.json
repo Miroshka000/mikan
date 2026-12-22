@@ -855,7 +855,7 @@
       "source_redirect_refused": "Источник перенаправляет на другой сайт: панель туда не идёт.",
       "source_too_large": "Файл источника больше 1 МиБ.",
       "source_unreachable": "Источник не отвечает или ответил ошибкой.",
-      "source_not_found": "По этому адресу нет mikan-addon.json или index.json (у репозитория: в последнем релизе).",
+      "source_not_found": "По этому адресу нет index.v3.json, mikan-addon.json и index.json (у репозитория: в последнем релизе).",
       "source_bad_answer": "Файл источника не читается: это не index.v3.json, не mikan-addon.json и не index.json.",
       "source_signature_invalid": "Подпись источника не сходится с его ключом.",
       "source_key_needed": "Источник подписан, но его ключ неизвестен: введите ключ автора, его даёт сам автор.",
