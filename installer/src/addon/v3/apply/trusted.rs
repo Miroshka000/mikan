@@ -152,9 +152,9 @@ fn source_origin(source: &WantSource, pins: &Pins) -> Result<Origin, Failure> {
     match pins.look(url, key) {
         Pinned::Same | Pinned::New => {}
         Pinned::Other => {
-            // The key comes first: a long address may take up what the state has room for.
+            // The address comes last: a long one takes up what the state has room for.
             let what = format_args!(
-                "the source has another key than the one in /opt/mikan/{}; if its owner has changed it, take the line of {url} out there",
+                "the source has another key than the one in /opt/mikan/{}; if its owner has changed it, take its line out there: {url}",
                 pins::FILE
             );
             return Err(Failure::new(SOURCE_KEY_CHANGED, what));
