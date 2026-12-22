@@ -16,6 +16,8 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/audit"
+	"mikan/internal/panel/store/db"
 )
 
 // The handshake of an addon (spec §5.2, §12.2): its bootstrap for a session token, and all it has
@@ -150,12 +152,11 @@ func (h *handlers) createAddonSession(ctx context.Context, in *addonSessionInput
 		return nil, localized(err, in.lang)
 	}
 	p := s.Principal
-	h.auditAddonSession(v3auth.WithPrincipal(ctx, p), p, in)
 	agreed, own := addonFeatures(in.Body.Features)
 	lanes := inbox.GrantedLanes(p)
 	kept := v3auth.RuntimeSession{At: h.d.Now(), Epoch: p.Epoch, SDK: addonWord(in.Body.SDK), Features: slices.Concat(agreed, own), Lanes: lanes, GrantRev: p.GrantRev}
 	// The report of the addon, its health and what it is told of its grant go by the session kept.
-	if err := h.d.AddonGate.Runtimes.SaveSession(ctx, h.d.Store.Q, p.IID, kept); err != nil {
+	if err := h.keepAddonSession(ctx, p, in, kept); err != nil {
 		return nil, err
 	}
 	out := &addonSessionOutput{}
@@ -197,9 +198,23 @@ func (h *handlers) noteRefusedSession(ctx context.Context, err error) {
 	}
 }
 
-// auditAddonSession writes the session into the journal: what the SDK said of itself, and
-// what it claimed when that is not the installation (§12.2: the rights come from the grant).
-func (h *handlers) auditAddonSession(ctx context.Context, p v3auth.Principal, in *addonSessionInput) {
+// keepAddonSession keeps the session of p and, in the same transaction, writes it into the journal
+// when it is news (v3store.Runtimes.SaveSession). The SDK renews its token by the same handshake
+// every ten minutes: a line for each would push what the admins did out of the journal.
+func (h *handlers) keepAddonSession(ctx context.Context, p v3auth.Principal, in *addonSessionInput, kept v3auth.RuntimeSession) error {
+	return h.d.Store.TxRC(ctx, func(q *db.Queries) error {
+		news, err := h.d.AddonGate.Runtimes.SaveSession(ctx, q, p.IID, kept)
+		if err != nil || !news {
+			return err
+		}
+		return audit.Write(ctx, q, kept.At, audit.Entry{Action: "addon.session", TargetType: "addon", TargetID: p.IID, IP: clientOf(ctx).IP,
+			Details: withAuditActor(addonSessionDetails(p, in), addonAuditActor(p))})
+	})
+}
+
+// addonSessionDetails are what the SDK said of itself, and what it claimed when that is not the
+// installation (§12.2: the rights come from the grant).
+func addonSessionDetails(p v3auth.Principal, in *addonSessionInput) map[string]any {
 	details := map[string]any{"sdk": addonWord(in.Body.SDK), "epoch": p.Epoch, "grant_rev": p.GrantRev}
 	for _, claim := range []struct{ what, said, is string }{
 		{"claimed_ref", in.Body.Ref, p.Ref}, {"claimed_version", in.Body.Version, p.Version}, {"claimed_ui_bundle", in.Body.UIBundle, p.UIBundle},
@@ -208,7 +223,7 @@ func (h *handlers) auditAddonSession(ctx context.Context, p v3auth.Principal, in
 			details[claim.what] = addonWord(claim.said)
 		}
 	}
-	h.audit(ctx, 0, "addon.session", "addon", p.IID, details)
+	return details
 }
 
 // addonWord is what an SDK says of itself, fit to be shown: it comes from a foreign process.

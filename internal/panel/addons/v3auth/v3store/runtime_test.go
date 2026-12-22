@@ -44,7 +44,7 @@ func dueOnly(t *testing.T, s *Runtimes, iid string) v3auth.ControlDue {
 
 func saveSession(t *testing.T, st *store.Store, iid string, rs v3auth.RuntimeSession) {
 	t.Helper()
-	if err := NewRuntimes(st.Q).SaveSession(context.Background(), st.Q, iid, rs); err != nil {
+	if _, err := NewRuntimes(st.Q).SaveSession(context.Background(), st.Q, iid, rs); err != nil {
 		t.Fatal(err)
 	}
 }
