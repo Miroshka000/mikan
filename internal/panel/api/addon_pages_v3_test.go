@@ -369,6 +369,36 @@ func TestOperatorOnThePagesOfAnAddon(t *testing.T) {
 	check("change, people, extended and shown", w.operator(support.CreateInput{Level: support.LevelChange, Extended: true, ShowPeople: true}), true)
 }
 
+// A page of an addon that goes to a service with a secret of the admin's does there what he can,
+// whatever the grant says: an operator opens it at the level of changes in the extended mode alone.
+func TestOperatorOnAnAddonWithTheAdminsSecret(t *testing.T) {
+	title := map[string]string{"en": "Key"}
+	view, change := support.CreateInput{Level: support.LevelView}, support.CreateInput{Level: support.LevelChange}
+	extended := support.CreateInput{Level: support.LevelChange, Extended: true}
+	for name, c := range map[string]struct {
+		secret map[string]any
+		closed bool
+	}{
+		"sent to a host":     {map[string]any{"title": title, "hosts": []string{"api.hoster.dev"}, "inject": map[string]string{"header": "Authorization"}}, true},
+		"given to the addon": {map[string]any{"title": title, "delivery": "value"}, true},
+		"kept by the panel":  {map[string]any{"title": title}, false},
+	} {
+		w := newPagesWorld(t)
+		m := pagesManifest(nil)
+		m["version"] = "1.4.1"
+		m["egress"] = []map[string]string{{"host": "api.hoster.dev"}}
+		m["secrets"] = map[string]any{"key": c.secret}
+		w.localManifest(m)
+		w.grant(map[string]v3store.StoredPermission{}, nil)
+		for _, in := range []support.CreateInput{view, change} {
+			if got := w.operator(in)(http.MethodGet, v3PagesPath, ""); (got.status == http.StatusForbidden) != c.closed || !c.closed && got.status != http.StatusOK {
+				t.Errorf("%s, level %s: %d %s", name, in.Level, got.status, got.body)
+			}
+		}
+		expect(t, name+", extended", w.operator(extended)(http.MethodGet, v3PagesPath, ""), http.StatusOK, "")
+	}
+}
+
 // The id of a page in a path is the manifest's slug.
 func TestPageIDsAreTheManifests(t *testing.T) {
 	c, err := addonspec.Load()

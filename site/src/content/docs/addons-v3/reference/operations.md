@@ -888,7 +888,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `user-grants` | `GET /api/v1/users/{id}/grants` | `users:read` | `id` из пути: подписка | — | — | — |
 | `grant-traffic` | `POST /api/v1/users/{id}/grants` | `users:grant` | `id` из пути: подписка | — | `bytes` | да |
 | `user-happ-link` | `GET /api/v1/users/{id}/happ-link` | `users.link:read` | `id` из пути: подписка | — | — | — |
-| `clear-next-tariff` | `DELETE /api/v1/users/{id}/next-tariff` | `users:grant` | `id` из пути: подписка | — | — | да |
+| `clear-next-tariff` | `DELETE /api/v1/users/{id}/next-tariff` | `users:grant` | `id` из пути: подписка | — | `tariff_id` | да |
 | `set-next-tariff` | `PUT /api/v1/users/{id}/next-tariff` | `users:grant` | `id` из пути: подписка | `pii`, `credential` | `tariff_id`, `term_days` | да |
 | `user-nodes` | `GET /api/v1/users/{id}/nodes` | `traffic:read` | `id` из пути: подписка | — | — | — |
 | `user-online` | `GET /api/v1/users/{id}/online` | `traffic.detail:read` | `id` из пути: подписка | `pii` | — | — |

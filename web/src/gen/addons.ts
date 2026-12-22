@@ -423,7 +423,7 @@ export const ADDON_SCOPES = {
   },
   "promo:read": {
     title: { ru: "Промокоды: чтение", en: "Promo codes: read" },
-    consent: { ru: "Видеть промокоды ({objects}) и их погашения{pii:, с Telegram ID}", en: "See promo codes ({objects}) and their redemptions{pii:, with Telegram ID}" },
+    consent: { ru: "Видеть промокоды ({objects}) без самих кодов и их погашения{pii:, с Telegram ID}", en: "See promo codes ({objects}) without the codes themselves, and their redemptions{pii:, with Telegram ID}" },
     phase: "1",
     objects: { allowed: ["own", "all"], default: "own" },
     fields: { base: "public", optional: ["pii"] },
@@ -723,7 +723,7 @@ export const ADDON_SCOPES = {
   },
   "events.promo:read": {
     title: { ru: "События промокодов", en: "Promo code events" },
-    consent: { ru: "Получать погашения промокодов {objects}: код, скидка, подписка", en: "Receive promo code redemptions of {objects}: code, discount, subscription" },
+    consent: { ru: "Получать погашения промокодов {objects}: код (кто его видит, может применить), скидка, подписка", en: "Receive promo code redemptions of {objects}: code (whoever sees it can use it), discount, subscription" },
     phase: "1",
     objects: { allowed: ["contacts", "own", "segment", "all"], default: "own" },
     fields: { base: "public", optional: [] },
