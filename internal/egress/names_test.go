@@ -65,8 +65,9 @@ func TestNamesEndTheSearchForNodes(t *testing.T) {
 				local := testLocal(Options{Interfaces: ifaces("203.0.117.8/24"), Lookup: panel.lookup})
 				local.resolveNames(t.Context(), []string{"panel.example.net"})
 				policy := AddrPolicy(mustPolicy(t, testDoc), local)
-				for range int((24*time.Hour)/NameHold) - 2 {
-					for range 2 * NameRefusalsMax { // to dial an answer again tells nothing new
+				const answers, dials = int(24*time.Hour/NameHold) - 2, 2 * NameRefusalsMax
+				for range answers {
+					for range dials { // to dial an answer again tells nothing new, and closes nothing
 						_, _ = n.Dial(t.Context(), "crm", Verdict{Host: "x.evil.example"}, 443, policy)
 					}
 					time.Sleep(NameHold)
@@ -74,8 +75,14 @@ func TestNamesEndTheSearchForNodes(t *testing.T) {
 				if want := (ClosedName{"crm", "x.evil.example"}); dns.asked != int(at[3])+1 || !slices.Equal(told, []ClosedName{want}) {
 					t.Errorf("%d questions, the admin heard of %v", dns.asked, told)
 				}
-				if slices.Contains(*reached, hidden) || (*reached)[len(*reached)-1] != "203.0.116.1" {
-					t.Errorf("the hidden address was dialled, or the open one of its answer was not: %v", (*reached)[len(*reached)-1])
+				open := 0
+				for _, addr := range *reached {
+					if addr == "203.0.116.1" {
+						open++
+					}
+				}
+				if slices.Contains(*reached, hidden) || open != answers*dials {
+					t.Errorf("the hidden address was dialled, or the open one beside it %d times of %d", open, answers*dials)
 				}
 				time.Sleep(2 * NameHold) // midnight is over
 				if _, _ = n.Dial(t.Context(), "crm", Verdict{Host: "x.evil.example"}, 443, policy); dns.asked != int(at[3])+2 {
