@@ -86,8 +86,8 @@ func (in *Ingester) round(ctx context.Context) {
 	if in.why == nil && in.missed.whole() || now.Sub(in.logged) < relogEvery {
 		return
 	}
-	in.log.Warn("addons v3: the journal of what addons send out is not whole", "unread_files", in.missed.Unread, "bad_lines", in.missed.Bad,
-		"of_no_installation", in.missed.Unknown, "lost_by_the_proxy", in.missed.Lost, "err", in.why)
+	in.log.Warn("addons v3: not everything the egress proxy wrote down is in the journal", "unread_files", in.missed.Unread,
+		"bad_lines", in.missed.Bad, "of_no_installation", in.missed.Unknown, "lost_by_the_proxy", in.missed.Lost, "err", in.why)
 	in.missed, in.why, in.logged = Taken{}, nil, now
 }
 

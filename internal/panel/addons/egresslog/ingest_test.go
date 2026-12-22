@@ -1,9 +1,11 @@
 package egresslog
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -265,4 +267,57 @@ func TestRoundTakesTheHighestCounts(t *testing.T) {
 	}
 	w.wantJournal(fmt.Sprintf("crm 0 api.acme.dev:443 proxy ok %d %d %d 0", most, most, most))
 	w.wantUsed(fmt.Sprintf("crm 0 egress %d", most))
+}
+
+// A round that did not take everything in has a line in the log with why, and those that follow add up
+// to one every ten minutes, with nothing left out: a proxy gone wrong must not fill the log.
+func TestRoundsThatMissSomethingAreLogged(t *testing.T) {
+	w := newWorld(t, "crm")
+	var log bytes.Buffer
+	w.in.log = slog.New(slog.NewTextHandler(&log, nil))
+	lines := func(want ...string) {
+		t.Helper()
+		got := strings.Split(strings.TrimSuffix(log.String(), "\n"), "\n")
+		if log.Len() == 0 {
+			got = nil
+		}
+		log.Reset()
+		if len(got) != len(want) {
+			t.Fatalf("%d lines of the log, want %d: %q", len(got), len(want), got)
+		}
+		for i, line := range got {
+			if !strings.Contains(line, want[i]) {
+				t.Errorf("the log has %q, want %q in it", line, want[i])
+			}
+		}
+	}
+	w.proxy.Add(egress.Row{IID: "crm", Host: "api.acme.dev", Port: 443, Result: egress.CodeOK, Conns: 1}, w.now)
+	w.flush()
+	w.in.round(context.Background())
+	lines()
+
+	w.put(1, "no line of ours\n"+`{"lost":2}`+"\n")
+	w.in.round(context.Background())
+	lines("unread_files=0 bad_lines=1 of_no_installation=0 lost_by_the_proxy=2")
+	for n := range 3 {
+		w.put(2+n, `{"lost":5}`+"\n")
+		w.in.round(context.Background())
+	}
+	lines()
+	w.now = w.now.Add(relogEvery)
+	w.in.round(context.Background())
+	lines("lost_by_the_proxy=15")
+	w.now = w.now.Add(relogEvery)
+	w.in.round(context.Background())
+	lines()
+
+	w.in.dir += "/none"
+	w.in.round(context.Background())
+	w.in.round(context.Background())
+	lines("err=\"egresslog: the spool: open")
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	w.now = w.now.Add(relogEvery)
+	w.in.round(stopped)
+	lines()
 }
