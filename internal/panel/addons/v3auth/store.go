@@ -211,8 +211,8 @@ type Host interface {
 	// under a verdict, or an approval undone. What its grant still approves runs on.
 	Retract(ctx context.Context, iid string) error
 	// Stop asks the host to stop the installation's container at once (§4.9): not behind the
-	// requests that wait for the host's lock. It returns once the host has cut the installation off,
-	// or with an error at the end of ctx: the request stands all the same.
+	// requests that wait for the host's lock. It returns once the host has cut the installation off.
+	// When ctx ends first, that is an error and the request stands.
 	Stop(ctx context.Context, iid string) error
 }
 
