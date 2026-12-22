@@ -135,14 +135,15 @@ func addonLang(ctx huma.Context) spec.Lang {
 }
 
 // addonFail answers an error of the addon services: a *Problem as it is, anything else is
-// the panel's own failure.
+// the panel's own failure, unless the addon hung up (logFailure): the token is read before its rate
+// is counted, so whoever reaches the listener could fill the log with errors otherwise.
 func (h *handlers) addonFail(ctx huma.Context, what string, err error) {
 	var p *v3auth.Problem
 	if errors.As(err, &p) {
 		h.addonRefuse(ctx, p, 0)
 		return
 	}
-	h.d.Log.Error(what, "op", ctx.Operation().OperationID, "err", err)
+	logFailure(h.d.Log, what, err, "op", ctx.Operation().OperationID)
 	_ = huma.WriteErr(h.api, ctx, http.StatusInternalServerError, "internal error")
 }
 
