@@ -20,7 +20,7 @@ use super::stops::{Marks, Request};
 use super::{Net, report, state, stop};
 use crate::addon::PANEL_DIR;
 use crate::addon::r#gen::{
-    FILE_FORMAT, HEALTH_FILE, HEALTH_MAX_BYTES, Health, HealthInstall, HealthNet, RuntimeType, StateInstall, Status,
+    FILE_FORMAT, HEALTH_FILE, HEALTH_MAX_BYTES, Health, HealthInstall, HealthNet, RuntimeType, StateInstall, Status, Stop,
 };
 use crate::config::Config;
 use crate::nft::Nft;

@@ -2,8 +2,6 @@
 //! neither are the files of the tokens, so Docker has started no container of addons v3. It may run at
 //! any time: what is in place stays.
 
-use std::path::Path;
-
 use anyhow::{Result, bail};
 
 use super::nft::Tables;
