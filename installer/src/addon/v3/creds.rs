@@ -331,7 +331,7 @@ mod tests {
             let given = server.give(IID, "bot", 1001).unwrap();
             let after = server.tokens();
             assert!(given.replaced, "{what}");
-            assert!(before.0 != after.0 && (before.1 != after.1), "{what}");
+            assert!(before.0 != after.0 && before.1 != after.1, "{what}");
             assert_eq!(server.epoch(), json!(4 + n), "{what}");
         }
     }
@@ -394,8 +394,8 @@ mod tests {
         fs::create_dir_all(copy.join("in-the-way")).unwrap();
         server.want(|own_bot| own_bot["holder"] = json!(false));
         assert!(server.give(IID, "bot", 1001).is_err());
-        let left = [fs::read_to_string(server.at("bootstrap")).unwrap(), fs::read_to_string(server.at("bot_token")).unwrap()];
-        assert_eq!((left[0].clone(), Some(left[1].clone())), tokens, "the files are those the panel knows");
+        let left = |name: &str| fs::read_to_string(server.at(name)).unwrap();
+        assert_eq!((left("bootstrap"), Some(left("bot_token"))), tokens, "the files are those the panel knows");
         assert_eq!(fs::read_dir(server.at("")).unwrap().count(), 2, "and nothing is left beside them");
         fs::remove_dir_all(&copy).unwrap();
         assert!(server.give(IID, "bot", 1001).unwrap().replaced);
