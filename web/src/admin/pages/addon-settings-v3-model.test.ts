@@ -172,7 +172,7 @@ describe("a refusal of the panel", () => {
 
   it("with no field to stand at is said over the form", () => {
     const of: SettingFields = { properties: { a: { type: "array", items: { type: "string" } } } };
-    expect(looseOf(of, { a: ["x"] }, { "": "form", "a[0]": "row", "a[1]": "no row", b: "no field" })).toEqual(["form", "no row", "no field"]);
+    expect(looseOf(of, [], { a: ["x"] }, { "": "form", "a[0]": "row", "a[1]": "no row", b: "no field" })).toEqual(["form", "no row", "no field"]);
   });
 });
 
