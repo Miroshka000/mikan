@@ -81,6 +81,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// ones the table keeps for good: each anti-join goes by the index of its foreign key.
 		{removedKV, "addon_installs", "addon_installs_removed"},
 		{removedKV, "addon_kv", "addon_kv_pkey"},
+		{"DELETE FROM addon_kv WHERE expires_at <= 1 AND (addon_id, key) IN (SELECT k.addon_id, k.key FROM addon_kv k WHERE k.expires_at IS NOT NULL AND k.expires_at <= 1 LIMIT 1000 FOR UPDATE SKIP LOCKED)", "addon_kv", "addon_kv_expires"},
 		{"DELETE FROM addon_installs WHERE removed_at <= 1 AND iid IN (SELECT i.iid FROM addon_installs i WHERE i.removed_at <= 1 AND NOT EXISTS (SELECT 1 FROM addon_kv k WHERE k.addon_id = i.iid) LIMIT 1000 FOR UPDATE SKIP LOCKED)", "addon_installs", "addon_installs_removed"},
 		{unusedManifests, "addon_manifests", "addon_manifests_unsigned"},
 		{unusedManifests, "addon_installs", "addon_installs_manifest"},

@@ -4,11 +4,13 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/store/storetest"
 )
 
 // A backlog larger than a batch goes whole in one sweep, a batch at a time; the live answer
@@ -64,6 +66,37 @@ func TestSweepOutlastsEveryBudgetWindow(t *testing.T) {
 		if budgetUseKeep < window+24*time.Hour {
 			t.Errorf("budget %s: its row is swept %v after its window's start, sooner than a day past the end", name, budgetUseKeep)
 		}
+	}
+}
+
+// The values of the addons' KV past their end go a batch a statement, whoever wrote them: one
+// statement for a backlog would go past its timeout and delete nothing.
+func TestSweepExpiredKV(t *testing.T) {
+	st := openStore(t)
+	now := time.Unix(1_800_000_000, 0)
+	exec(t, st, `INSERT INTO addon_kv (addon_id, key, value, version, expires_at, updated_at)
+		SELECT 'v2-addon', 'past-' || n, 'v', 1, $1::BIGINT, 1 FROM generate_series(1, 2500) n
+		UNION ALL VALUES ('v2-addon', 'live', 'v'::BYTEA, 1, $1::BIGINT + 1, 1), ('v2-addon', 'kept', 'v', 1, NULL, 1)`, now.Unix())
+	statements := 0
+	counted, err := storetest.WithFault(context.Background(), st, func(query string) error {
+		if strings.HasPrefix(query, "-- name: PruneAddonKV ") {
+			statements++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { counted.Close() })
+
+	if err := Sweep(context.Background(), counted.Q, now); err != nil {
+		t.Fatal(err)
+	}
+	if left := countRows(t, st, `SELECT count(*) FROM addon_kv WHERE key IN ('live', 'kept')`); left != 2 || countRows(t, st, `SELECT count(*) FROM addon_kv`) != 2 {
+		t.Errorf("the sweep leaves %d of the two values not past their end, or some past it", left)
+	}
+	if statements != 3 {
+		t.Errorf("2500 values went in %d statements, want 3", statements)
 	}
 }
 

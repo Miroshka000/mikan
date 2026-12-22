@@ -16,25 +16,19 @@ const addonKVSizeExcept = `-- name: AddonKVSizeExcept :one
 SELECT COALESCE(sum(octet_length(value) + octet_length(key) + $2::BIGINT), 0)::BIGINT AS size
 FROM addon_kv
 WHERE addon_id = $1 AND key <> ALL($3::TEXT[])
-  AND (expires_at IS NULL OR expires_at > $4::BIGINT)
 `
 
 type AddonKVSizeExceptParams struct {
 	AddonID  string
 	RowBytes int64
 	Keys     []string
-	Now      int64
 }
 
-// What the live values of addon_id take besides those of keys, as the quota counts them: the
-// bytes of each key and value and row_bytes more a key, for its row.
+// What the values of addon_id take besides those of keys, as the quota counts them: the bytes of
+// each key and value and row_bytes more a key, for its row. The expired count too: they take the
+// disk until they are deleted.
 func (q *Queries) AddonKVSizeExcept(ctx context.Context, arg AddonKVSizeExceptParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, addonKVSizeExcept,
-		arg.AddonID,
-		arg.RowBytes,
-		pq.Array(arg.Keys),
-		arg.Now,
-	)
+	row := q.db.QueryRowContext(ctx, addonKVSizeExcept, arg.AddonID, arg.RowBytes, pq.Array(arg.Keys))
 	var size int64
 	err := row.Scan(&size)
 	return size, err
@@ -254,4 +248,45 @@ func (q *Queries) PutAddonValues(ctx context.Context, arg PutAddonValuesParams) 
 		pq.Array(arg.Expires),
 	)
 	return err
+}
+
+const reclaimAddonKV = `-- name: ReclaimAddonKV :one
+WITH gone AS (
+  DELETE FROM addon_kv d
+  WHERE d.addon_id = $1 AND d.key IN (
+    SELECT k.key FROM addon_kv k
+    WHERE k.addon_id = $1 AND k.expires_at <= $2::BIGINT AND k.key <> ALL($3::TEXT[])
+    LIMIT $4::INT
+    FOR UPDATE SKIP LOCKED)
+  RETURNING octet_length(d.value) + octet_length(d.key) + $5::BIGINT AS size)
+SELECT count(*) AS deleted, COALESCE(sum(size), 0)::BIGINT AS freed FROM gone
+`
+
+type ReclaimAddonKVParams struct {
+	AddonID  string
+	Now      int64
+	Keys     []string
+	Batch    int32
+	RowBytes int64
+}
+
+type ReclaimAddonKVRow struct {
+	Deleted int64
+	Freed   int64
+}
+
+// Deletes up to batch expired values of addon_id besides those of keys, for a write short of room
+// (addonkv.settle), and gives how many went and what they took, counted as AddonKVSizeExcept does.
+// A row another transaction holds, the sweep's above all, is passed over: neither waits.
+func (q *Queries) ReclaimAddonKV(ctx context.Context, arg ReclaimAddonKVParams) (ReclaimAddonKVRow, error) {
+	row := q.db.QueryRowContext(ctx, reclaimAddonKV,
+		arg.AddonID,
+		arg.Now,
+		pq.Array(arg.Keys),
+		arg.Batch,
+		arg.RowBytes,
+	)
+	var i ReclaimAddonKVRow
+	err := row.Scan(&i.Deleted, &i.Freed)
+	return i, err
 }
