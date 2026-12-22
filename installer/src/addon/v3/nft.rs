@@ -16,7 +16,7 @@
 //! packet meets half of it. Every change is made under the narrow lock (stops::LOCK), as those of
 //! the marks are.
 
-#![expect(dead_code, reason = "the tables are put in by later parts of step 6 (§19)")]
+#![cfg_attr(not(test), expect(dead_code, reason = "the tables are put in and taken away by later parts of step 6 (§19)"))]
 
 use std::collections::BTreeSet;
 use std::fmt::Display;

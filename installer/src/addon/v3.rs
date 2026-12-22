@@ -15,9 +15,16 @@
 //!   alloc           the address, the user and the epoch of an installation
 //!   creds           its tokens, and the files it reads them from
 //!   want            what the panel wants this host to run
+//!   build           what a build is run by, from its manifest
 //!   image           the image of a container: its size, the room for it, its VOLUMEs
 //!   compose         the compose file of the containers
 //!   engine          Docker, as far as the containers need it
+//!   runner          the steps of a start and of a stop, in their order
+//!   handshake       the panel's word that a build is up
+//!   failure         why a build does not run, as the panel is told it
+//!   apply           want.json made true: starts and their handshakes, the way back, stops, removals
+//!   resume          every container taken down, and brought up again as it was
+//!   rotate, list    mikan addon rotate, and what mikan addon list shows
 //!   nft             the nftables tables that isolate the bridge
 //!   stops           the installations held stopped: their marks, and the drops of the marks
 //!   health          what the host's own check of every minute found, for the panel and mikan doctor
@@ -28,33 +35,30 @@
 //! narrow one, stops::LOCK. A build is started under the shared one, on the bridge that has just
 //! been held to what mikan makes, and the state is written before the container is: the panel must
 //! know the epoch and the credentials by the first handshake.
-//!
-//!   let net = Net::from_config(&config)?;
-//!   bridge::ensure(&net)?;
-//!   let mut host = state::load(Path::new(DIR), &net)?;
-//!   let place = alloc::assign(&mut host, iid)?;
-//!   let epoch = alloc::next_epoch(&mut host, iid);
-//!   let tokens = Tokens::draw(holder)?;
-//!   let staged = Files::here().stage(iid, &tokens, place.uid)?;
-//!   host.v3.installs.insert(iid.to_owned(), StateInstall { addr: place.addr.to_string(), .. });
-//!   state::save(&mut host)?;
-//!   staged.publish()?;
 
 use crate::config::{ADDONS_V3, Config, Kind};
 
 mod addresses;
 pub mod alloc;
+pub mod apply;
 pub mod bridge;
+mod build;
 pub mod compose;
 pub mod creds;
 pub mod engine;
+mod failure;
 mod faults;
 #[cfg(test)]
 pub mod fixture;
+mod handshake;
 pub mod health;
 pub mod image;
+pub mod list;
 mod net;
 pub mod nft;
+pub mod resume;
+pub mod rotate;
+mod runner;
 mod sound;
 pub mod state;
 pub mod stops;

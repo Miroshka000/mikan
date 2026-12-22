@@ -99,6 +99,11 @@ const RAW: &str = "mikan::strict::Raw";
 pub struct Raw(String);
 
 impl Raw {
+    #[cfg(test)]
+    pub fn of(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+
     /// Reads the value into its type by the same rules; the pointer of a refusal starts at it.
     pub fn decode<T: DeserializeOwned>(&self) -> Result<T> {
         decode(self.0.as_bytes(), self.0.len())

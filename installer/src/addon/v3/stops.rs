@@ -18,7 +18,7 @@
 //!   let stopped = marks.mark_all(&requests);           // docker stop comes next, whatever it says
 //!   if marks.lift(iid, &want.lift, want_gen)? { .. }   // compose up, and is_stopped after it
 
-#![expect(dead_code, reason = "stops are made and taken off by later parts of step 6 (§19)")]
+#![cfg_attr(not(test), expect(dead_code, reason = "stops are made by later parts of step 6 (§19)"))]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
@@ -156,6 +156,11 @@ impl<'a> Marks<'a> {
     /// Whether a mark holds iid. It takes no lock. One that does not read holds as any other.
     pub fn is_stopped(&self, iid: &str) -> bool {
         self.file(iid).map_or(true, |file| mark::read(&file).is_some())
+    }
+
+    /// The mark that holds iid, for who asks which it is. It takes no lock either.
+    pub fn mark(&self, iid: &str) -> Option<Stop> {
+        mark::read(&self.file(iid).ok()?)
     }
 
     /// The addresses of the installations that have a mark.

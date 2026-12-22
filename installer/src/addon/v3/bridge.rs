@@ -39,7 +39,6 @@ fn on_this_server(command: &[&str]) -> Result<String> {
 /// Makes sure that the bridge of net is there and is the one mikan makes, before a container is
 /// started on it. Where there is none it is made, unless something else on this server has its
 /// addresses (choose_subnet finds others). The caller holds the shared lock.
-#[expect(dead_code, reason = "addons v3 are switched on by a later part of step 6 (§19)")]
 pub fn ensure(net: &Net) -> Result<()> {
     ensure_by(net, &mut on_this_server)
 }
