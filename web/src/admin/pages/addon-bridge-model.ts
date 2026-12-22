@@ -28,7 +28,7 @@ export type Question =
 export type Reply = "accepted" | "declined" | "failed";
 
 /** What a message is answered with. */
-export type Outcome<T extends keyof BridgeAnswers> = ({ ok: true } & BridgeAnswers[T]) | { ok: false; error: BridgeError };
+type Outcome<T extends keyof BridgeAnswers> = ({ ok: true } & BridgeAnswers[T]) | { ok: false; error: BridgeError };
 
 /** Why a page lost its bridge by its own doing: its document changed, or it would not stop talking. */
 export type Ending = "left" | "flood";
@@ -57,7 +57,7 @@ export type BridgeShell = {
 };
 
 /** The window of a frame: a message to it with a port is all the panel does with one. */
-export type FrameWindow = { postMessage: (message: object, targetOrigin: string, transfer: Transferable[]) => void };
+type FrameWindow = { postMessage: (message: object, targetOrigin: string, transfer: Transferable[]) => void };
 
 export type Bridge = {
   /** A document of the frame has loaded; frame is its window, null once the frame is gone. */

@@ -21,7 +21,7 @@ const TAKEN = new Map<string, BridgeMessage>(Object.entries<BridgeMessage>(BRIDG
 export const CAPS = [...TAKEN.keys()] as TakenType[];
 
 /** An id the page gave a message: it gets the answer by it. */
-export type BridgeId = string | number;
+type BridgeId = string | number;
 
 /** What a message is: rule is the table's, none for a message this shell does not take. id is there when the message is answered. */
 export type Head = { type: string; id?: BridgeId; rule?: BridgeMessage };
