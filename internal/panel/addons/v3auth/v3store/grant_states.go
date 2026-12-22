@@ -44,9 +44,10 @@ func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason 
 // to a safe version an admin approved meanwhile, which lifts revoked and outdated at its
 // handshake, and a verdict read before an update took over changes nothing after it, as no build
 // it names runs any more (Suspension.Changed false, no line). The installation goes to the state
-// of the reason and loses its tokens when the build in force (current) is the verdict's; a
-// verdict on the approved update's build alone leaves both to the build in force, and the caller
-// runs AfterCommit all the same: the host was asked to run that build at the approval.
+// of the reason and loses its tokens when the build in force (current) is the verdict's
+// (Suspension.InForce). A verdict on the approved update's build alone leaves both to the build in
+// force, which is not to stop: the host was asked to run the update at the approval, and is to
+// give it up.
 func (s *Grants) SuspendBuilds(ctx context.Context, q *db.Queries, iid string, v v3auth.Verdict) (v3auth.Suspension, error) {
 	if err := v.Check(); err != nil {
 		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q for %q: %w", iid, v.Reason, err)
@@ -81,6 +82,7 @@ func (s *Grants) suspend(ctx context.Context, q *db.Queries, inst v3auth.Install
 		if done, err = cutOff(ctx, q, inst, kept, now); err != nil {
 			return v3auth.Suspension{}, err
 		}
+		done.InForce = true
 	}
 	done.Changed = done.Changed || suspended > 0
 	if !done.Changed {
@@ -295,7 +297,7 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 	if err != nil {
 		return v3auth.Install{}, err
 	}
-	fresh.Epoch, fresh.RunningDigest, fresh.Addr, fresh.CredentialEpoch = inst.Epoch, inst.RunningDigest, inst.Addr, inst.CredentialEpoch
+	fresh = fresh.WithHostPart(inst)
 	fresh.Grant, fresh.Next = slots.running(fresh.RunningDigest), slots.next
 	if err := v3auth.CheckHandshake(fresh, now); err != nil {
 		return v3auth.Install{}, err

@@ -19,12 +19,18 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-// HostRuntime is the host's state of a running installation (§5.1): its container's epoch,
-// the digest it runs and its address on the bridge, 127.0.0.1 for an external process.
+// HostRuntime is the host's state of an installation (§5.1): its container's epoch, the build of
+// that epoch and its address on the bridge, 127.0.0.1 for an external process.
 type HostRuntime struct {
 	Epoch         int64
 	RunningDigest string
-	Addr          netip.Addr
+	// ManifestSHA256 is the hex sha256 of the manifest the host runs the digest by: an update of
+	// the manifest alone keeps the digest. "" when the host names none.
+	ManifestSHA256 string
+	Addr           netip.Addr
+	// Stopped: the host holds the installation stopped by a mark of its own (§4.9). It keeps its
+	// address, and no credential of it opens anything (v3auth.Install.Stopped).
+	Stopped bool
 }
 
 // HostCredential is the installation and epoch a bootstrap or bot token was issued for.
@@ -83,7 +89,8 @@ func (s *Installs) InstallByIID(ctx context.Context, iid string) (v3auth.Install
 		return v3auth.Install{}, fmt.Errorf("v3store: install %q: %w", iid, err)
 	}
 	if rt, ok := s.host.Runtime(iid); ok {
-		inst.Epoch, inst.RunningDigest, inst.Addr = rt.Epoch, rt.RunningDigest, rt.Addr
+		inst.Epoch, inst.Addr, inst.Stopped = rt.Epoch, rt.Addr, rt.Stopped
+		inst.RunningDigest, inst.RunningManifestSHA256 = rt.RunningDigest, rt.ManifestSHA256
 	}
 	inst.Grant, inst.Next = slots.running(inst.RunningDigest), slots.next
 	return inst, nil

@@ -92,11 +92,17 @@ type Install struct {
 	SourceID   int64
 	// ManifestSHA256 is the hex sha256 of the manifest of the installed version.
 	ManifestSHA256 string
-	// Epoch, RunningDigest and Addr are the host's: the container's epoch, the digest it
-	// runs and its address on the bridge (127.0.0.1 for an external process, §11.3).
-	Epoch         int64
-	RunningDigest string
-	Addr          netip.Addr
+	// Epoch, RunningDigest, RunningManifestSHA256 and Addr are the host's: the container's epoch,
+	// the digest it runs, the hex sha256 of the manifest it runs that by ("" when the host names
+	// none) and its address on the bridge (127.0.0.1 for an external process, §11.3).
+	Epoch                 int64
+	RunningDigest         string
+	RunningManifestSHA256 string
+	Addr                  netip.Addr
+	// Stopped is the host's too: it holds the installation stopped by a mark of its own (§4.9),
+	// from the panel's request, mikan addon stop on the server or five restarts. No credential of
+	// it holds until the host takes the mark off, whatever the panel's database says yet.
+	Stopped bool
 	// CredentialEpoch is the epoch of the bootstrap or bot token it was found by, which the
 	// host keeps for the epoch before the current one as well: a credential of a past epoch
 	// answers epoch_stale rather than an unknown one (§12.2). 0 when found by iid.
@@ -105,11 +111,21 @@ type Install struct {
 	// current first. With neither it is current, or next without a current, and its digest
 	// refuses the build (grant_digest). nil when the installation has no grant. The requests
 	// with a mat_ go by it; the handshake and the bot token go by HandshakeGrant, next for an
-	// update of the very image from the epoch after its approval.
+	// update of the very image once the host runs it (RunsNext).
 	Grant *GrantRecord
 	// Next is the slot next: the grant of an update's build the host has not started yet, nil
 	// without one. Once the host runs that build, Grant is Next.
 	Next *GrantRecord
+}
+
+// WithHostPart is inst with what the host said of it when read was found: how it runs, and the
+// epoch of the credential it was found by. The transaction of a handshake reads the database anew
+// and goes on by the runtime its token is issued for (Handshake).
+func (inst Install) WithHostPart(read Install) Install {
+	inst.Epoch, inst.Addr, inst.Stopped = read.Epoch, read.Addr, read.Stopped
+	inst.RunningDigest, inst.RunningManifestSHA256 = read.RunningDigest, read.RunningManifestSHA256
+	inst.CredentialEpoch = read.CredentialEpoch
+	return inst
 }
 
 // GrantRecord is a row of addon_grants_v3: one slot of an installation's grant.
@@ -144,8 +160,9 @@ type GrantRecord struct {
 	ApprovedBy int64
 	// ApprovedEpoch is the epoch the host ran the installation in when the slot was approved, by
 	// the panel's memory of the host; 0 when it held none, as from a restart of the panel until
-	// the host reports again. An update of the very image that runs takes over in a later epoch
-	// alone (Install.RunsNext), so it is never approved without one (ErrHostUnknown).
+	// the host reports again. By a host that does not say which manifest it runs, an update of the
+	// very image takes over in a later epoch alone (Install.RunsNext), so it is never approved
+	// without one (ErrHostUnknown).
 	ApprovedEpoch int64
 	// DevUntil is the end of the owner's developer mode the grant was approved in (§2.8):
 	// the installation acts in developer mode until then. Zero when approved outside of it.
@@ -228,7 +245,7 @@ type TokenStore interface {
 type Handshake interface {
 	// Exchange reads inst's installation anew in q, its row locked until q ends, so that a
 	// suspension, a stop or a removal that committed meanwhile is seen; the host's part of
-	// inst (epoch, running digest, address, the credential's epoch) stays. It checks the
+	// inst stays (Install.WithHostPart). It checks the
 	// installation again by CheckHandshake at now, then the build that runs takes its grant:
 	// next becomes current when it is that build's (Install.RunsNext), with a rev past both
 	// slots', so the grant in force never goes back to a rev the addon has seen; and an

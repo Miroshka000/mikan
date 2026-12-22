@@ -308,6 +308,38 @@ func TestExchangeOfTheSameImageWaitsForANewEpoch(t *testing.T) {
 	}
 }
 
+// The host may hold an installation stopped before the panel's database says so: mikan addon stop
+// on the server, or five restarts (§4.9, §12.4). No credential of it opens anything then: an
+// external process goes on running, as the host has no container of it to stop. The handshake goes
+// by the grant first, so a suspension is told with its reason.
+func TestStoppedByTheHostOpensNothing(t *testing.T) {
+	f := newFixture(t)
+	f.grant(func(g *v3auth.GrantRecord) { g.Permissions = addonauth.Grant{"bot:holder": {}} })
+	s := f.session(t)
+	f.installs.Update(testIID, func(i *v3auth.Install) { i.Stopped = true })
+	v3authtest.WantRefusal(t, f.authenticate(s.Token), http.StatusUnauthorized, addonauth.CodeUnauthorized)
+	_, err := f.svc.AuthenticateBot(context.Background(), botToken, addonAddr)
+	v3authtest.WantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeUnauthorized)
+	_, err = f.svc.Exchange(context.Background(), bootstrap, addonAddr)
+	v3authtest.WantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeBootstrapInvalid)
+
+	f.grant(func(g *v3auth.GrantRecord) { g.State, g.Reason = v3auth.GrantSuspended, v3auth.SuspendEmergencyStop })
+	_, err = f.svc.Exchange(context.Background(), bootstrap, addonAddr)
+	v3authtest.WantSuspended(t, err, v3auth.SuspendEmergencyStop)
+}
+
+// The handshake goes on by what the host said when the installation was found, the manifest it runs
+// and the mark of a stop included: the transaction reads the database anew, not the host.
+func TestExchangeKeepsTheHostsPart(t *testing.T) {
+	read := v3auth.Install{IID: testIID, Epoch: 7, RunningDigest: testDigest, RunningManifestSHA256: "m", Addr: addonAddr, Stopped: true, CredentialEpoch: 6}
+	fresh := v3auth.Install{IID: testIID, Version: "1.5.0", State: v3auth.InstallStopped, Epoch: 1, RunningDigest: "sha256:zz", ManifestSHA256: "own"}
+	want := v3auth.Install{IID: testIID, Version: "1.5.0", State: v3auth.InstallStopped, ManifestSHA256: "own",
+		Epoch: 7, RunningDigest: testDigest, RunningManifestSHA256: "m", Addr: addonAddr, Stopped: true, CredentialEpoch: 6}
+	if got := fresh.WithHostPart(read); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
 func TestExchangeIsRateLimited(t *testing.T) {
 	f := newFixture(t)
 	f.limiter.Deny(1500 * time.Millisecond)
