@@ -117,6 +117,31 @@ func TestJournalFoldsHosts(t *testing.T) {
 	}
 }
 
+// The names an addon makes up do not push the host it does reach out of the journal: refusals
+// keep to half of the rows, and what went through to an exact host of the list is never folded.
+func TestJournalKeepsTheHostsReached(t *testing.T) {
+	j, dir := newJournal(t)
+	for i := range JournalHostsPerHour {
+		j.Add(Row{IID: "crm", Host: fmt.Sprintf("x%d.evil.example", i), Port: 443, Result: CodeHost, Conns: 1}, noon)
+	}
+	for i := range JournalHostsPerHour {
+		j.Add(Row{IID: "crm", Host: fmt.Sprintf("m%d.example.com", i), Mask: "*.example.com", Port: 443, Result: CodeOK, Conns: 1}, noon)
+	}
+	reached := Row{IID: "crm", Host: "api.acme.dev", Port: 8443, Result: CodeOK, Conns: 1, Up: 5}
+	j.Add(reached, noon)
+	flush(t, j, noon)
+	reached.Hour = noon.Unix()
+	refused, got := 0, drain(t, dir, noon).Rows
+	for _, r := range got {
+		if r.Result == CodeHost && r.Host != JournalOther {
+			refused++
+		}
+	}
+	if !slices.Contains(got, reached) || refused != JournalHostsPerHour/2 {
+		t.Errorf("%d rows, %d of refusals; the host reached is there: %v", len(got), refused, slices.Contains(got, reached))
+	}
+}
+
 // While the panel does not take the files, the spool stops at its limit; the rows wait in
 // memory and sum up, and past the memory's own limit records are lost and counted. Once there
 // is room again the next file has the rest and the count.

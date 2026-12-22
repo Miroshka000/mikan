@@ -93,8 +93,8 @@ var ErrSpoolFull = errors.New("the spool is full: the panel does not take its fi
 
 // Journal sums up what went out and brings it to the panel by the spool, together with the
 // readings of the Meter. Whatever an addon does, it takes a bounded room: refusals are counts of
-// a row, past JournalHostsPerHour rows between two flushes those of one installation are folded,
-// and once the spool and the memory are full, records are lost and their number goes with the
+// a row, past JournalHostsPerHour rows between two flushes those of one installation are folded
+// (share), and once the spool and the memory are full, records are lost and their number goes with the
 // next file.
 type Journal struct {
 	dir     string
@@ -108,7 +108,7 @@ type Journal struct {
 
 	mu       sync.Mutex // guards what waits for the next file
 	rows     map[rowKey]Row
-	perIID   map[string]int
+	perIID   map[string]share
 	readings map[meterKey]int64
 	lost     int64
 }
@@ -139,7 +139,28 @@ func NewJournal(dir string) (*Journal, error) {
 
 // clear empties what waits; j.mu is held.
 func (j *Journal) clear() {
-	j.rows, j.perIID, j.readings, j.lost = map[rowKey]Row{}, map[string]int{}, map[meterKey]int64{}, 0
+	j.rows, j.perIID, j.readings, j.lost = map[rowKey]Row{}, map[string]share{}, map[meterKey]int64{}, 0
+}
+
+// share is how many rows of an installation wait, and how many of them did not go through.
+type share struct{ rows, failed int }
+
+func (s share) with(r Row) share {
+	s.rows++
+	if r.Result != CodeOK {
+		s.failed++
+	}
+	return s
+}
+
+// has says whether there is room for one more row such as r. What did not go through keeps to half
+// of the rows, as an addon makes up any names it likes for that. What went through to a host the
+// list has by its exact name always has room: those are as many as the list has.
+func (s share) has(r Row) bool {
+	if r.Result != CodeOK {
+		return s.rows < JournalHostsPerHour && s.failed < JournalHostsPerHour/2
+	}
+	return r.Mask == "" || s.rows < JournalHostsPerHour
 }
 
 // Add writes r down in the hour of now. A row without a host, a request for what is no name, goes
@@ -157,7 +178,7 @@ func (j *Journal) Add(r Row, now time.Time) {
 // sum adds r to the row it belongs to; j.mu is held.
 func (j *Journal) sum(r Row) {
 	_, there := j.rows[r.key()]
-	if !there && j.perIID[r.IID] >= JournalHostsPerHour {
+	if !there && !j.perIID[r.IID].has(r) {
 		r = r.Folded()
 		_, there = j.rows[r.key()]
 	}
@@ -168,7 +189,7 @@ func (j *Journal) sum(r Row) {
 		j.lost++
 	default:
 		j.rows[k] = r
-		j.perIID[r.IID]++
+		j.perIID[r.IID] = j.perIID[r.IID].with(r)
 	}
 }
 
