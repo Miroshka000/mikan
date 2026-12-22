@@ -17,6 +17,7 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/storetest"
 )
@@ -25,6 +26,7 @@ import (
 // panel changes them and an addon that answers as a test has it. Admin 1 is the panel's owner.
 type world struct {
 	t        *testing.T
+	secrets  *v3secrets.Service
 	st       *store.Store
 	addon    *scriptedAddon
 	settings *Service
@@ -81,7 +83,11 @@ func newWorld(t *testing.T, fields string, required ...string) *world {
 		w.exec(`DELETE FROM ` + table)
 	}
 	now := func() time.Time { return start }
-	w.settings = New(st, v3store.NewGrants(v3auth.Hooks{}, v3store.NewHostTable(), now), w.addon, now)
+	keys, err := v3secrets.NewKeyring(strings.Repeat("0a", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.withKeys(keys)
 	w.exec(`INSERT INTO admins (id, username, password_hash, created_at) VALUES ($1, 'owner', 'x', 1)`, owner)
 	sum := w.manifest("1.4.0", formOf(fields, required...))
 	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
@@ -89,6 +95,13 @@ func newWorld(t *testing.T, fields string, required ...string) *world {
 	w.slot(v3auth.SlotCurrent, "1.4.0", sum, 7)
 	w.permissions(v3auth.SlotCurrent, reading)
 	return w
+}
+
+// withKeys has the panel keep the secrets under keys, nil for one without its master key.
+func (w *world) withKeys(keys *v3secrets.Keyring) {
+	now := func() time.Time { return start }
+	w.secrets = v3secrets.NewService(keys, v3store.NewSecrets(w.st.Q, now))
+	w.settings = New(w.st, v3store.NewGrants(v3auth.Hooks{}, v3store.NewHostTable(), now), w.secrets, w.addon, now)
 }
 
 // publisherFP is the fingerprint of the key of the manifests.
@@ -223,17 +236,18 @@ type scriptedAddon struct {
 	before  func()
 	check   v3auth.CheckOutcome
 	offered []string // the values of each configure
+	last    inbox.Proposal
 	wakes   int
 }
 
 func (a *scriptedAddon) Configure(_ context.Context, installation string, p inbox.Proposal) (inbox.Verdict, error) {
 	values, err := json.Marshal(p.Values)
-	if err != nil || installation != iid || len(p.SecretsSet) != 0 {
+	if err != nil || installation != iid || p.ItemID == "" {
 		return inbox.Verdict{}, errors.New("not what an addon is asked")
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.offered = append(a.offered, string(values))
+	a.offered, a.last = append(a.offered, string(values)), p
 	if a.before != nil {
 		a.before()
 	}

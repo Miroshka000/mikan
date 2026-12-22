@@ -378,6 +378,31 @@ func Config(version string) huma.Config {
 	return cfg
 }
 
+// secretBody is of an operation whose body has values that never come back: huma quotes a body it
+// refuses, or the part of it, in the details of the refusal.
+var secretBody = map[string]any{"secretBody": true}
+
+func hasSecretBody(ctx huma.Context) bool {
+	if ctx == nil || ctx.Operation() == nil {
+		return false
+	}
+	secret, _ := ctx.Operation().Metadata["secretBody"].(bool)
+	return secret
+}
+
+// withoutValues are errs of a refusal of huma's without what they quote of the request.
+func withoutValues(errs []error) []error {
+	out := make([]error, len(errs))
+	for i, err := range errs {
+		out[i] = err
+		var d *huma.ErrorDetail
+		if errors.As(err, &d) {
+			out[i] = &huma.ErrorDetail{Location: d.Location, Message: d.Message}
+		}
+	}
+	return out
+}
+
 var hideInternalOnce sync.Once
 
 // hideInternal keeps the text of unexpected errors (SQL constraints, file paths) out of
@@ -391,6 +416,12 @@ func hideInternal(log *slog.Logger) {
 				return base(status, msg)
 			}
 			return base(status, msg, errs...)
+		}
+		huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
+			if hasSecretBody(ctx) {
+				errs = withoutValues(errs)
+			}
+			return huma.NewError(status, msg, errs...)
 		}
 	})
 }

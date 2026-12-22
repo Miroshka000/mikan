@@ -113,7 +113,8 @@ func (w *wiring) addonsV3() {
 	grantees := w.addonInbox(feed, objects, runtimes)
 	w.p.AddonGrants = v3store.NewGrants(w.p.addonHooks(), w.p.AddonHost, now)
 	w.deps.AddonGrants = w.p.AddonGrants
-	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, w.p.AddonControl, now)
+	w.addonSecrets()
+	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, w.p.AddonSecrets, w.p.AddonControl, now)
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
 	grantees.Tokens = w.p.AddonTokens
 	if w.p.addonV3Host != nil {
@@ -133,5 +134,4 @@ func (w *wiring) addonsV3() {
 			w.deps.AddonPages = &api.AddonPages{Installs: installs, Frames: w.p.frames, Handles: v3store.NewHandles(st.Q)}
 		}
 	}
-	w.addonSecrets()
 }
