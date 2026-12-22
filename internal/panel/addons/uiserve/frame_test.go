@@ -44,7 +44,7 @@ func TestFrameURLFollowsTheAdminsHost(t *testing.T) {
 
 // The address on the fallback path is the panel's own, another installation's, bundle's and
 // panel's is another, and it is the same after a restart: what the browser keeps of the files
-// stays of use. One key serves them all, made once and never read again.
+// stays of use. One key serves them all, read once.
 func TestFallbackAddressIsThePanelsOwn(t *testing.T) {
 	w := newWorld(t)
 	first := w.file("index.html")
