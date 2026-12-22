@@ -29,7 +29,11 @@
 //!   stops           the installations held stopped: their marks, and the drops of the marks
 //!   stop            the emergency stop, which waits for nothing: the panel's, the admin's and the
 //!                   host's own
-//!   health          what the host's own check of every minute found, for the panel and mikan doctor
+//!   guard           the tables put back when they are gone, or no container running
+//!   watch           the guard at work on every change of the ruleset
+//!   health          the host's own check of every minute: the tables, the crashes, health.json
+//!   boot            mikan addon net up: the tables, the bridge and the containers after a boot
+//!   report          the files this host writes for the panel
 //!   support         what a server has to have for addons v3
 //!   trust           the signed documents
 //!
@@ -43,6 +47,7 @@ use crate::config::{ADDONS_V3, Config, Kind};
 mod addresses;
 pub mod alloc;
 pub mod apply;
+pub mod boot;
 pub mod bridge;
 mod build;
 pub mod compose;
@@ -52,12 +57,14 @@ mod failure;
 mod faults;
 #[cfg(test)]
 pub mod fixture;
+mod guard;
 mod handshake;
 pub mod health;
 pub mod image;
 pub mod list;
 mod net;
 pub mod nft;
+mod report;
 pub mod resume;
 pub mod rotate;
 mod runner;
@@ -69,6 +76,7 @@ mod subnet;
 pub mod support;
 mod trust;
 pub mod want;
+pub mod watch;
 
 pub use addresses::Addresses;
 pub use net::Net;

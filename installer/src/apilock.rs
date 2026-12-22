@@ -434,6 +434,10 @@ mod tests {
             Ok(self.table.iter().map(|_| format!("inet {TABLE}")).collect())
         }
 
+        fn has_rules(&mut self, _: &str) -> Result<bool> {
+            Ok(self.table.is_some())
+        }
+
         fn apply(&mut self, script: &str) -> Result<()> {
             if let Some(e) = self.broken {
                 bail!("{e}");
