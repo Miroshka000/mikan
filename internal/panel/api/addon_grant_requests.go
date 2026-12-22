@@ -297,39 +297,3 @@ func (h *handlers) giveRequestedScope(ctx context.Context, in *addonGrantAnswerI
 	})
 	return rev, err
 }
-
-// giveRefusal is the status and the code the admin's answer is refused with for err, 0 and "" for
-// an error that is no refusal.
-func giveRefusal(err error) (status int, code string) {
-	var refused *spec.InstallError
-	var suspended *v3auth.SuspendedError
-	switch {
-	case errors.Is(err, v3auth.ErrNotFound):
-		return http.StatusNotFound, "not_found"
-	case errors.Is(err, v3auth.ErrStale):
-		return http.StatusConflict, "permissions_changed"
-	case errors.Is(err, v3auth.ErrNotOffered):
-		return http.StatusConflict, "scope_not_offered"
-	case errors.Is(err, v3auth.ErrDevModeOff):
-		return http.StatusConflict, "dev_mode_off"
-	case errors.Is(err, v3auth.ErrSegmentWanted):
-		return http.StatusConflict, "segment_required"
-	case errors.Is(err, v3auth.ErrExclusive):
-		return http.StatusConflict, "scope_exclusive"
-	case errors.As(err, &suspended):
-		return http.StatusConflict, string(addonauth.CodeGrantSuspended)
-	case errors.As(err, &refused):
-		return spec.Errors[refused.Code].Status, refused.Code
-	}
-	return 0, ""
-}
-
-// answerRefusal is err as the admin's API answers it: a refusal of giveRefusal with its status, any
-// other error as it is.
-func answerRefusal(err error) error {
-	status, code := giveRefusal(err)
-	if status == 0 {
-		return err
-	}
-	return huma.NewError(status, code)
-}

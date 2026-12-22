@@ -60,7 +60,8 @@ var (
 	supportDeniedTags = sessionOnlyTags // the tags no API key reaches either
 	supportDeniedOps  = []string{"list-audit", "reset-admin-path", "get-telegram-backup", "update-telegram-backup", "send-telegram-backup", "telegram-broadcast",
 		"update-telegram", "telegram-infrastructure-connect", "telegram-infrastructure-disconnect",
-		"enable-addon-dev-mode", "disable-addon-dev-mode", "answer-addon-grant-request"}
+		"enable-addon-dev-mode", "disable-addon-dev-mode", "answer-addon-grant-request",
+		"update-addon-grant", "suspend-addon-install", "resume-addon-install", "stop-addon-install", "start-addon-install", "remove-addon-install"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",
 		"update-node", "update-node-cascade", "register-node-warp", "order-nodes", "delete-node",
@@ -73,6 +74,7 @@ var (
 		"get-addon-storage", "set-addon-storage", "get-addon-page", "call-addon-page",
 		"get-bot-addon", "get-payment-settings",
 		"list-addon-grant-requests",
+		"list-addon-installs", "get-addon-install",
 	}
 )
 

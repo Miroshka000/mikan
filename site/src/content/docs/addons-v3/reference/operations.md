@@ -471,7 +471,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 358. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 168. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 366. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 176. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
@@ -489,6 +489,19 @@ description: "Каждая операция /api/v1 панели для аддо
 | `disable-addon-dev-mode` | `DELETE /api/v1/addon-dev-mode` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `list-addon-grant-requests` | `GET /api/v1/addon-installs/{iid}/grant-requests` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `answer-addon-grant-request` | `POST /api/v1/addon-installs/{iid}/grant-requests` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
+## Аддоны v3: установки, их права и состояния
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `list-addon-installs` | `GET /api/v1/addon-installs` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `get-addon-install` | `GET /api/v1/addon-installs/{iid}` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `update-addon-grant` | `PATCH /api/v1/addon-installs/{iid}/grant` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `suspend-addon-install` | `POST /api/v1/addon-installs/{iid}/suspend` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `resume-addon-install` | `POST /api/v1/addon-installs/{iid}/resume` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `stop-addon-install` | `POST /api/v1/addon-installs/{iid}/stop` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `start-addon-install` | `POST /api/v1/addon-installs/{iid}/start` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `remove-addon-install` | `POST /api/v1/addon-installs/{iid}/remove` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 
 ## Бот, Telegram и вебхуки
 

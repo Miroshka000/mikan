@@ -80,8 +80,8 @@ func refuseEdit(field, code, format string, args ...any) error {
 
 // The kinds of the budgets the admin alone sets, a list and bounds by currency (budgets.yaml).
 const (
-	budgetList  = "allowlist"
-	budgetRange = "range"
+	BudgetList  = "allowlist"
+	BudgetRange = "range"
 )
 
 // The places in an edit.
@@ -210,13 +210,13 @@ func (s *editedScope) lay(field string, e ScopeEdit, tier spec.Tier) error {
 		s.Limits = setScope(s.Limits, name, n)
 	}
 	for name, ids := range e.Lists {
-		if !s.hasBudget(name, budgetList) {
+		if !s.hasBudget(name, BudgetList) {
 			return refuseEdit(field, EditNotOffered, "the scope has no list %q", name)
 		}
 		s.Lists = setScope(s.Lists, name, sortedOnce(ids))
 	}
 	for name, bounds := range e.Ranges {
-		if !s.hasBudget(name, budgetRange) {
+		if !s.hasBudget(name, BudgetRange) {
 			return refuseEdit(field, EditNotOffered, "the scope has no range %q", name)
 		}
 		s.Ranges = setScope(s.Ranges, name, rangesOf(bounds))
@@ -305,9 +305,9 @@ func withLists(asked spec.Permission, held *spec.Permission, tariffs []int64) sp
 	asked.Lists, asked.Ranges = map[string][]int64{}, map[string][]spec.PriceRange{}
 	for _, l := range spec.Scopes[asked.Scope].Limits {
 		switch spec.Budgets[l.Name].Kind {
-		case budgetList:
+		case BudgetList:
 			asked.Lists[l.Name] = slices.Concat(tariffs, was.Lists[l.Name])
-		case budgetRange:
+		case BudgetRange:
 			var ranges []spec.PriceRange
 			for _, currency := range priceCurrencies {
 				ranges = append(ranges, spec.PriceRange{Currency: currency, Max: priceMax})

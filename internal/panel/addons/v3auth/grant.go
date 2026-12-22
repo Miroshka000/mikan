@@ -267,6 +267,22 @@ func (g GrantRecord) DevOver(now time.Time) bool {
 	return !g.DevUntil.IsZero() && !now.Before(g.DevUntil)
 }
 
+// CheckResume refuses to lift the suspension of g, the grant in force of an installation in state,
+// that the admin does not lift himself (§4.9): a StateError when it is not suspended, and otherwise a
+// SuspendedError. A revoked or outdated version passes only with an update, a revoked key only with
+// removal, developer mode only with a new approval in it.
+func (g GrantRecord) CheckResume(state InstallState, now time.Time) error {
+	switch {
+	case g.State != GrantSuspended:
+		return &StateError{State: state}
+	case !g.Reason.Resumable():
+		return &SuspendedError{Reason: g.Reason}
+	case g.DevOver(now):
+		return &SuspendedError{Reason: SuspendDevMode}
+	}
+	return nil
+}
+
 // RunsNext: the host runs the build of the approved update in next (§11.5); its handshake makes
 // next current. A build is its image by its manifest, so an update of the manifest alone runs once
 // the host says it runs the image by that manifest, and no longer once it went back to the build
