@@ -72,6 +72,18 @@ export type Bridge = {
   close: () => void;
 };
 
+/**
+ * The address of a frame as the panel's API gives it, for an admin panel open at here, and whether it
+ * is on the panel's own origin (the path /_a/). An address on the addons' domain gets the port of
+ * the admin panel when it has none: a proxy may have kept the port from the panel.
+ */
+export function frameSource(address: string, here: Pick<Location, "href" | "origin" | "port">): { url: string; own: boolean } {
+  const url = new URL(address, here.href);
+  const own = url.origin === here.origin;
+  if (!own && !url.port) url.port = here.port;
+  return { url: url.href, own };
+}
+
 /** A question within this time of a no is put with a way out of the page: one that asks on and on would hold the panel under its dialogs. */
 const AGAIN_MS = 3000;
 

@@ -114,8 +114,8 @@ bridge:
       status: 500
       retry: true
       note:
-        ru: "админ согласился, но браузер не дал скопировать, сохранить или открыть"
-        en: "the admin agreed, but the browser did not let the text be copied, the file saved or the link opened"
+        ru: "не вышло: браузер не дал скопировать то, на что админ согласился, или панель не справилась с вызовом (status тогда её)"
+        en: "it did not work out: the browser did not let what the admin agreed to be copied, or the panel failed at the call (status is its own then)"
     unsupported:
       status: 501
       retry: false

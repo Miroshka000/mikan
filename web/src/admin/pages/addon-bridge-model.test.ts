@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { BRIDGE_ERRORS, BRIDGE_LIMITS, BRIDGE_MESSAGES, BRIDGE_THEME_TOKENS, type BridgeErrorCode, type BridgeTheme, type BridgeThemeToken } from "../../gen/bridge";
-import { openBridge, type BridgeShell, type Gesture, type Question, type Reply } from "./addon-bridge-model";
+import { frameSource, openBridge, type BridgeShell, type Gesture, type Question, type Reply } from "./addon-bridge-model";
 import { CAPS } from "./addon-bridge-read";
 
 const theme: BridgeTheme = { scheme: "dark", tokens: Object.fromEntries(BRIDGE_THEME_TOKENS.map((t) => [t, "#123456"])) as Record<BridgeThemeToken, string> };
@@ -420,6 +420,21 @@ describe("a file", () => {
       { name: "a.txt", mime: "text/plain;charset=x", text: "x" },
     ];
     for (const fields of wrong) expect(await ask(fields), JSON.stringify(fields)).toEqual(refused("download", 1, "bad_message"));
+  });
+});
+
+describe("the address of a frame", () => {
+  const at = (href: string) => new URL(href);
+
+  it("is on the panel's own origin, out of the admin panel's path", () => {
+    expect(frameSource("/_a/k/tool/abc/index.html", at("https://panel.example.com:2053/secret/addons/app/tool"))).toEqual({ url: "https://panel.example.com:2053/_a/k/tool/abc/index.html", own: true });
+  });
+
+  it("is on the addons' domain at the port the admin panel is open at", () => {
+    const there = "https://addons.example.com/ui/tool/abc/index.html";
+    expect(frameSource(there, at("https://panel.example.com/secret/"))).toEqual({ url: there, own: false });
+    expect(frameSource(there, at("https://panel.example.com:8443/secret/"))).toEqual({ url: "https://addons.example.com:8443/ui/tool/abc/index.html", own: false });
+    expect(frameSource("https://addons.example.com:2053/ui/x", at("https://panel.example.com:8443/")).url).toBe("https://addons.example.com:2053/ui/x");
   });
 });
 
