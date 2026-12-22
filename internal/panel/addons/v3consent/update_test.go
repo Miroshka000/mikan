@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
@@ -123,6 +124,54 @@ func TestUpdateCarriesTheChoices(t *testing.T) {
 	}
 }
 
+// The window of contacts goes as any other number of the admin's does.
+func TestUpdateCarriesTheWindowOfContacts(t *testing.T) {
+	asks := func(days string) doc {
+		return asking(t, `"scope": "users:read", "objects": "contacts"`).with(t, `"contacts": {"window_days": `+days+`}`)
+	}
+	cases := []struct {
+		name, was, choices, now string
+		want                    int
+	}{
+		{"shortened, it stays", "90", `{"contacts_window_days": 60}`, "365", 60},
+		{"given in full, it follows", "90", "", "365", 365},
+		{"shortened, and the version asks less yet", "90", `{"contacts_window_days": 60}`, "30", 30},
+	}
+	for _, tc := range cases {
+		in := update(t, v3auth.SourceRegistry, installed(t, v3auth.SourceRegistry, asks(tc.was), tc.choices), asks(tc.now))
+		if g, _ := approve(t, in); g.ContactsWindowDays != tc.want {
+			t.Errorf("%s: %d days, want %d", tc.name, g.ContactsWindowDays, tc.want)
+		}
+	}
+}
+
+// The manifest of a build that runs in the developer mode is read as one: the mode is not asked
+// of it anew.
+func TestUpdateInTheDeveloperMode(t *testing.T) {
+	d := tool(v3auth.SourceLocal)
+	d["permissions"] = []doc{{"scope": "users.link:read", "why": doc{"en": "To send links"}}}
+	d["egress"] = []doc{{"host": "api.acme.dev"}}
+	in := lookAt(t, v3auth.SourceLocal, d)
+	in.DevUntil = time.Unix(1_800_000_000, 0)
+	grant, _ := approve(t, in)
+	in.Installed = &Installed{Grant: grant, Manifest: in.Version.Body}
+	if diff := build(t, in).Diff; diff.Widens || len(diff.Added)+len(diff.Widened) != 0 {
+		t.Errorf("the same version again: %+v", diff)
+	}
+}
+
+// A class of fields the admin gives says nothing of another one he does not.
+func TestAMemberOfASetIsToldByItself(t *testing.T) {
+	c := changes{GrantDiff: spec.GrantDiff{Widened: []spec.DiffEntry{{Axis: spec.DiffFields, Scope: "users:read", New: "pii"},
+		{Axis: spec.DiffLimit, Scope: "users:grant", Item: "days_per_day", Old: "30", New: "60"}}}}
+	if c.tells(spec.DiffEntry{Axis: spec.DiffFields, Scope: "users:read", New: "credential"}) {
+		t.Error("pii tells of credential")
+	}
+	if !c.tells(spec.DiffEntry{Axis: spec.DiffLimit, Scope: "users:grant", Item: "days_per_day", Old: "30", New: "90"}) {
+		t.Error("a number raised by a part of what is asked is not told")
+	}
+}
+
 // A budget the grant leaves out allows nothing, and so it stays: the default of the contract would
 // open it again without the admin (§4.6).
 func TestUpdateLeavesAClosedBudgetClosed(t *testing.T) {
@@ -230,6 +279,8 @@ func TestDiffTellsEveryAxis(t *testing.T) {
 		{"the runtime", `"runtime": {"type": "container", "image": "ghcr.io/acme/other", "digest": "sha256:` + strings.Repeat("ab", 32) + `", "mem_mb": 256, "cpus": 0.5}`, "widened",
 			"Образ: ghcr.io/acme/tool → ghcr.io/acme/other|Память, МиБ: 128 → 256|CPU: 0.25 → 0.5", "Image: ghcr.io/acme/tool → ghcr.io/acme/other|Memory, MiB: 128 → 256|CPU: 0.25 → 0.5"},
 		{"no longer asked", `"permissions": [{"scope": "users:read", "objects": "contacts", "why": {"en": "It needs it"}}]`, "removed", "Каталог: чтение", "Catalog: read"},
+		{"a field gone", `"settings": {"type": "object", "properties": {"site": {"type": "string", "title": {"en": "Site"}}}}`, "removed",
+			"Подключаться к хостам из настроек|Настройка «Адрес CRM»: порт 443", "Connect to hosts from the settings|Setting “CRM”: port 443"},
 	}
 	for _, tc := range cases {
 		for lang, want := range map[spec.Lang]string{spec.LangRu: tc.ru, spec.LangEn: tc.en} {
@@ -300,7 +351,7 @@ func TestUpdateOfAPaymentAdapterNamesWhatToFillIn(t *testing.T) {
 	next := payment(t).with(t, `
 		"secrets": {"secret_key": {"title": {"en": "Secret key"}, "hosts": ["api.yookassa.ru"], "inject": {"basic": {"user": {"setting": "shop_id"}}}},
 			"webhook_key": {"title": {"ru": "Ключ уведомлений", "en": "Webhook key"}}},
-		"settings": {"type": "object", "properties": {"shop_id": {"type": "string", "title": {"en": "Shop ID"}}, "agent_id": {"type": "string", "title": {"ru": "ID агента", "en": "Agent ID"}},
+		"settings": {"type": "object", "properties": {"shop_id": {"type": "string", "title": {"en": "Shop ID"}}, "agent_id": {"type": "string", "title": {"ru": "ID \u202eагента", "en": "Agent ID"}},
 			"note": {"type": "string", "title": {"en": "Note"}}}, "required": ["shop_id", "agent_id"]}`)
 	in := update(t, v3auth.SourceCatalog, was, next)
 	w, err := Build(in, spec.LangRu)
@@ -311,7 +362,13 @@ func TestUpdateOfAPaymentAdapterNamesWhatToFillIn(t *testing.T) {
 	if w.Unfilled == nil || !slices.Equal(w.Unfilled.Items, want) || w.Unfilled.Note != "До заполнения способ оплаты скрыт от покупателей" {
 		t.Errorf("unfilled %+v", w.Unfilled)
 	}
-	was.Settings["agent_id"] = "7"
+	// A value that no longer fits is no empty field: the method stays where it is.
+	was.Settings = map[string]any{"shop_id": 123.0, "agent_id": "7"}
+	fits := next.with(t, `"settings": {"type": "object", "properties": {"shop_id": {"type": "string", "title": {"en": "Shop ID"}}, "agent_id": {"type": "integer", "title": {"en": "Agent ID"}}}, "required": ["shop_id", "agent_id"]}`)
+	if w := build(t, update(t, v3auth.SourceCatalog, was, fits)); len(w.Unfilled.Items) != 1 || w.Unfilled.Items[0].Kind != "secret" {
+		t.Errorf("a value of another type: %+v", w.Unfilled)
+	}
+	was.Settings = map[string]any{"shop_id": "123", "agent_id": "7"}
 	if w := build(t, update(t, v3auth.SourceCatalog, was, next.with(t, `"secrets": {"secret_key": {"title": {"en": "Secret key"}, "hosts": ["api.yookassa.ru"], "inject": {"query": "key"}}}`))); w.Unfilled != nil {
 		t.Errorf("nothing new to fill in: %+v", w.Unfilled)
 	}
@@ -334,13 +391,16 @@ func TestUpdateOverAManifestThePanelNoLongerTakes(t *testing.T) {
 	for name, body := range map[string][]byte{"unreadable": []byte("{"), "of a scope it refuses": asking(t, "users.link:read").bytes(t)} {
 		was.Manifest, was.Grant.ManifestSHA256 = body, secure.SHA256Hex(string(body))
 		next := asking(t, `"scope": "users:grant", "objects": "contacts", "limits": {"days_per_day": 300}`, `"scope": "users:read", "objects": "all", "fields": ["pii"]`).
-			with(t, `"egress": [{"host": "api.acme.dev"}]`)
+			with(t, `"egress": [{"host": "api.acme.dev"}], "contacts": {"window_days": 90}`)
 		in := update(t, v3auth.SourceRegistry, was, next)
 		w := build(t, in)
 		g, _ := approve(t, in)
 		read := g.Permissions["users:read"]
 		if g.Permissions["users:grant"].Limits["days_per_day"] != 30 || read.Objects[0] != "own" || len(read.Fields) != 0 {
 			t.Errorf("%s: %+v", name, g.Permissions)
+		}
+		if g.ContactsWindowDays != 30 {
+			t.Errorf("%s: %d days of contacts, he gave 30", name, g.ContactsWindowDays)
 		}
 		if !slices.Contains(texts(w.Diff.Widened), "Image: ghcr.io/acme/tool") {
 			t.Errorf("%s: widened %q", name, texts(w.Diff.Widened))

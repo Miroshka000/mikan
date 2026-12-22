@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -136,6 +137,15 @@ func TestSegmentIsBounded(t *testing.T) {
 	if _, err := Build(in, spec.LangEn); err != nil {
 		t.Errorf("%d folders: %v", segmentMax, err)
 	}
+	tags := make([]string, segmentMax+1)
+	for i := range tags {
+		tags[i] = strconv.Itoa(i)
+	}
+	in.Choices.Scopes = map[string]ScopeChoice{"users:read": {Objects: "segment", Segment: &spec.Segment{Tags: tags}}}
+	_, err = Build(in, spec.LangEn)
+	if refused := refusedChoice(t, err); refused.Code != CodeInvalid {
+		t.Errorf("tags: %v", refused)
+	}
 }
 
 // A segment without a condition opens every subscription, so it is refused in each of its forms
@@ -167,6 +177,11 @@ func TestSegmentToSetHoldsTheWindowBack(t *testing.T) {
 	w := build(t, choosing(t, asked, `{"scopes": {"users:read": {"segment": {"tariffs": [1]}}}}`))
 	if _, _, err := Apply(w); err != nil || !w.Ready || len(scopeOf(t, w, "users:read").Needs) != 0 {
 		t.Errorf("a segment set: ready %t, %v", w.Ready, err)
+	}
+	optional := lookAt(t, v3auth.SourceRegistry, asking(t, `"scope": "users:read", "objects": "segment", "optional": true`))
+	w = build(t, choosing(t, optional, `{"denied": ["users:read"]}`))
+	if _, _, err := Apply(w); err != nil || !w.Ready {
+		t.Errorf("the scope is denied: ready %t, %v", w.Ready, err)
 	}
 }
 
@@ -249,6 +264,13 @@ func TestWindowOffersTheChoices(t *testing.T) {
 	}
 	if w.Contacts == nil || *w.Contacts != (ConsentContacts{WindowDays: 90, MaxDays: 90}) {
 		t.Errorf("contacts %+v", w.Contacts)
+	}
+	reads := lookAt(t, v3auth.SourceRegistry, asking(t, `"scope": "users:read", "objects": "all"`))
+	if w := build(t, reads); w.Contacts != nil {
+		t.Errorf("all are not contacts: %+v", w.Contacts)
+	}
+	if w := build(t, choosing(t, reads, `{"scopes": {"users:read": {"objects": "contacts"}}}`)); w.Contacts == nil {
+		t.Error("contacts picked, and the window has no window of theirs")
 	}
 	read = scopeOf(t, build(t, choosing(t, lookAtWide(t), `{"scopes": {"users:read": {"objects": "own", "fields": []}}}`)), "users:read")
 	if read.Objects != "own" || len(read.Selectors) != 5 || read.Fields[0].Given {

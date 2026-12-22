@@ -49,6 +49,9 @@ func TestConsentHashHoldsStill(t *testing.T) {
 	if got := sumOf(t, choosing(t, in, strings.Replace(choices, `"denied": [], `, "", 1))); got != want {
 		t.Errorf("a choice left out and the same one made: %s, want %s", got, want)
 	}
+	if got := sumOf(t, choosing(t, in, strings.Replace(choices, `"users:create": {`, `"users:create": {"fields": [], `, 1))); got != want {
+		t.Errorf("no field class of a scope that asks none: %s, want %s", got, want)
+	}
 	in.KVLimitMiB, in.Tariffs = 0, append(in.Tariffs, ConsentOption{ID: 9, Name: "New"})
 	if got := sumOf(t, in); got != want {
 		t.Errorf("what the window offers besides: %s, want %s", got, want)
@@ -123,8 +126,11 @@ func TestConsentHashFollowsTheInstallation(t *testing.T) {
 	in.Installed.Settings = map[string]any{"crm": "crm.example.com"}
 	host := sumOf(t, in)
 	in.Installed.Settings = map[string]any{"crm": "evil.example.com"}
-	if other := sumOf(t, in); was == rev || rev == host || host == other {
-		t.Errorf("rev, a host and another one: %s, %s, %s, %s", was, rev, host, other)
+	other := sumOf(t, in)
+	// What the version brings anew is part of what is approved, whatever the rev says.
+	delete(in.Installed.Grant.Permissions, "catalog:read")
+	if anew := sumOf(t, in); was == rev || rev == host || host == other || other == anew {
+		t.Errorf("rev, a host, another one, a scope anew: %s, %s, %s, %s, %s", was, rev, host, other, anew)
 	}
 }
 

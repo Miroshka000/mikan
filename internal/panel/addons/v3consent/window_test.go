@@ -224,6 +224,11 @@ func TestWindowInDeveloperMode(t *testing.T) {
 	if w := build(t, in); w.DevUntil != nil {
 		t.Errorf("an addon that needs nothing of the mode: dev_until %v", w.DevUntil)
 	}
+	// No contribution of the mode is open in this phase: one that is, holds the grant to the mode.
+	o := &offer{checked: spec.Checked{DevMode: true, Grant: spec.Grant{Contributes: []string{"node.data"}}}}
+	if !o.inDevMode() {
+		t.Error("a contribution of the developer mode outlives it")
+	}
 }
 
 // payment is a payment adapter of the catalog as YooKassa's is.
@@ -274,7 +279,11 @@ func TestWindowNamesTheHostsOfTheSettings(t *testing.T) {
 		t.Errorf("no host entered: links %q", w.Links)
 	}
 	in = update(t, v3auth.SourceRegistry, installed(t, v3auth.SourceRegistry, d, ""), d)
-	in.Installed.Settings = map[string]any{"crm": "crm.example.com", "site": "https://shop.example.com/help"}
+	in.Installed.Settings = map[string]any{"crm": "crm.example.com", "site": "https://acme.dev/help"}
+	if want := []string{"subscribers will get links to acme.dev"}; !slices.Equal(build(t, in).Links, want) {
+		t.Errorf("a host of the manifest entered as well: links %q", build(t, in).Links)
+	}
+	in.Installed.Settings["site"] = "https://shop.example.com/help"
 	w = build(t, in)
 	if want := []string{"Connect to the hosts you set in the settings: ports 443, 8443", "Connect to crm.example.com: ports 443, 8443"}; !slices.Equal(w.Egress, want) {
 		t.Errorf("egress %q", w.Egress)

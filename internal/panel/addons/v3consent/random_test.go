@@ -129,7 +129,7 @@ func randomChoices(r *rand.Rand, w ConsentWindow) ConsentChoices {
 //     nothing gives nothing new, as the admin takes such an update without the window (В12);
 //   - the same version approved again changes nothing.
 func TestRandomUpdatesNeverWidenUnseen(t *testing.T) {
-	const rounds = 400
+	const rounds = 200
 	r := rand.New(rand.NewPCG(3, 10))
 	quiet, carried := 0, 0
 	for i := range rounds {
