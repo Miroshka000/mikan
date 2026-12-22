@@ -227,7 +227,8 @@ func (a *author) call(ctx context.Context, c sdktest.APICall) error {
 	if c.Key != "" {
 		ctx = api.WithKey(ctx, c.Key)
 	}
-	op := api.Operation(c.Op)
+	op := api.Operation{ID: c.Op.ID, Method: c.Op.Method, Path: c.Op.Path, Scope: c.Op.Scope, Since: c.Op.Since, Rate: c.Op.Rate,
+		Idempotency: c.Op.Idempotency, Interaction: c.Op.Interaction, Event: c.Op.Event}
 	var out json.RawMessage
 	err := a.client.Do(ctx, &op, api.Request{Body: c.Body}, &out)
 	var refused *api.Error

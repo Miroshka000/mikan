@@ -142,6 +142,7 @@ type addonAuthOperation struct {
 	addonspec.Operation
 	interaction bool
 	addonOnly   bool
+	rate        string // of addon_api.yaml; the panel does not decide by it
 }
 
 // addonAuthOperations joins operations/*.yaml and addon_api.yaml by operationId.
@@ -162,6 +163,7 @@ func addonAuthOperations(c *addonspec.Contract) (map[string]addonAuthOperation, 
 				},
 				interaction: op.Interaction == "required",
 				addonOnly:   true,
+				rate:        op.Rate,
 			}
 		}
 	}
