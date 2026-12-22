@@ -25,7 +25,8 @@ const auditTarget = "addon"
 // change, what it drops and the line commit together or not at all. Each takes the lock of the
 // installation's row first and then reads both slots, the handshake too (Exchange), so the
 // changes of one installation follow one another in one order. What follows a change outside
-// the database, the inbox and the host, the caller runs once q commits (AfterCommit).
+// the database, the policy of egress, the inbox and the host, the caller runs once q commits
+// (AfterSuspend, AfterStop).
 type Grants struct {
 	hooks v3auth.Hooks
 	host  HostState
@@ -195,11 +196,24 @@ func approvalAction(action string, devUntil time.Time, details map[string]any) s
 	return action + "_in_dev_mode"
 }
 
-// AfterCommit runs what follows a suspension that changed something, a stop or a removal of iid
-// once the caller's transaction committed (v3auth.Hooks.Revoked): the inbox lets go of what
-// waits and the host stops the container. An error is the host's: the change stands, and the
-// caller tells the admin.
-func (s *Grants) AfterCommit(ctx context.Context, iid string) error {
+// AfterSuspend runs what follows the suspension done of iid once the caller's transaction committed.
+// The build in force among those it suspended ends the installation's ways out and stops it
+// (v3auth.Hooks.Revoked); an update suspended alone the host gives up, while the build in force runs
+// on (v3auth.Hooks.Retracted). One that changed nothing was told of before. An error is of what is
+// outside the database: the suspension stands, and the caller tells the admin.
+func (s *Grants) AfterSuspend(ctx context.Context, iid string, done v3auth.Suspension) error {
+	switch {
+	case !done.Changed:
+		return nil
+	case done.InForce:
+		return s.hooks.Revoked(ctx, iid)
+	}
+	return s.hooks.Retracted(ctx, iid)
+}
+
+// AfterStop runs what follows a stop or a removal of iid once the caller's transaction committed: as
+// after a suspension of the build in force (AfterSuspend).
+func (s *Grants) AfterStop(ctx context.Context, iid string) error {
 	return s.hooks.Revoked(ctx, iid)
 }
 

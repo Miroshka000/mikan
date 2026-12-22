@@ -185,6 +185,7 @@ type AddonRuntime struct {
 	CheckAt         int64
 	RefusedCode     string
 	RefusedAt       int64
+	HostStopSeen    string
 }
 
 type AddonSecret struct {

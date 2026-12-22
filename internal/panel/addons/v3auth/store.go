@@ -198,15 +198,21 @@ type HostApply struct {
 	ManifestSHA256 string
 }
 
-// Host is the host of addons v3 as the panel asks it to act. A request goes after the
-// transaction that changed the grant commits, never inside it: the host may be slow or away,
-// and an Apply it refused is undone by a transaction of its own. The host's side comes with
-// step 6 of §19; until then only tests implement it.
+// Host is the host of addons v3 as the panel asks it to act (v3host.Host). A request goes after the
+// transaction that changed the grant commits, never inside it: the host may be slow or away. What
+// the host is to run it takes from the grants and the states as they are then, so an Apply it did
+// not take is undone by a transaction of the caller's own, and Retract tells the host of that. How a
+// build went, the host's refusal of it included, comes later, with the host's report.
 type Host interface {
-	// Apply asks the host to run the build of an installation, a new one or an update.
+	// Apply asks the host to run the build of an installation, a new one or an update: to have the
+	// host told, not to wait until the build runs. ErrHostOutdated: this host runs no addons v3.
 	Apply(ctx context.Context, a HostApply) error
+	// Retract asks the host to give up what the grant of an installation approves no more: an update
+	// under a verdict, or an approval undone. What its grant still approves runs on.
+	Retract(ctx context.Context, iid string) error
 	// Stop asks the host to stop the installation's container at once (§4.9): not behind the
-	// requests that wait for the host's lock.
+	// requests that wait for the host's lock. It returns once the host has cut the installation off,
+	// or with an error at the end of ctx: the request stands all the same.
 	Stop(ctx context.Context, iid string) error
 }
 
@@ -252,6 +258,15 @@ type Handshake interface {
 	// installation installing runs. The answer is the installation as the session's principal
 	// sees it, its Grant the slot in force.
 	Exchange(ctx context.Context, q *db.Queries, inst Install, now time.Time) (Install, error)
+}
+
+// HandshakeObserver hears of a handshake once its transaction has committed: inst is the installation
+// as the session's principal sees it, its Grant the slot in force. The host waits for the handshake
+// of a build it started and goes back to the one before without it (§11.5), so it is to know. An
+// addon renews its session the same way every few minutes: the observer tells the first one of an
+// epoch from the others.
+type HandshakeObserver interface {
+	Handshaken(inst Install)
 }
 
 // InteractionSource is what opened an interaction (§4.7, §7.5).
