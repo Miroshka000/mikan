@@ -3,6 +3,7 @@ package netfetch
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // needles are the values in every way they may be written, each a row of places that take some of
@@ -19,9 +20,10 @@ type needles struct {
 	first [256][]int // for each byte, the first words of the needles that may start with it
 	owner []int      // the needle of each word
 
-	ahead ring // the places reached at the positions the text leads to, none between searches
-	back  ring // of start, as it was left
-	work  int  // words moved since the needles were made
+	ahead ring  // the places reached at the positions the text leads to, none between searches
+	back  ring  // of start, as it was left
+	inner []set // of the bytes inside of a reading, as they were left
+	work  int   // words moved since the needles were made
 }
 
 // searchMax bounds the words one set of needles moves, to less than a second of work. The longest
@@ -158,7 +160,8 @@ func newNeedles(patterns []pattern) *needles {
 			}
 		}
 	}
-	n.ahead, n.back = newRing(n.words), newRing(n.words)
+	n.ahead, n.back = newSets(ringSize, n.words), newSets(ringSize, n.words)
+	n.inner = newSets(utf8.UTFMax-1, n.words)
 	return n
 }
 
@@ -168,6 +171,9 @@ type span struct{ from, to int }
 // find gives the parts of text that needles take, in order and apart from each other; not all of
 // them when that is too much work (tired).
 func (n *needles) find(text []byte) []span {
+	if n.tired() {
+		return nil
+	}
 	var spans []span
 	var buf [maxReadings]reading
 	last := make([]int, len(n.list)) // the needle's last span, counted from 1
@@ -255,15 +261,22 @@ type ring []set
 
 const ringSize = 128 // over maxReading
 
-func newRing(words int) ring {
-	r, bits := make(ring, ringSize), make([]uint64, ringSize*words)
-	for i := range r {
-		r[i].bits = bits[i*words : (i+1)*words]
+func (r ring) at(i int) *set { return &r[i%ringSize] }
+
+func newSets(count, words int) []set {
+	sets, bits := make([]set, count), make([]uint64, count*words)
+	for i := range sets {
+		sets[i].bits = bits[i*words : (i+1)*words]
 	}
-	return r
+	return sets
 }
 
-func (r ring) at(i int) *set { return &r[i%ringSize] }
+// inside is the set between two bytes of one reading, empty.
+func (n *needles) inside(i int) *set {
+	s := &n.inner[i]
+	s.reset()
+	return s
+}
 
 // read moves the places of from over the bytes of one reading into to. A needle may start with the
 // reading, so its first place needs nothing before it.
@@ -271,7 +284,7 @@ func (n *needles) read(to, from *set, bytes []byte) {
 	for i, c := range bytes {
 		next := to
 		if i < len(bytes)-1 {
-			next = &set{bits: make([]uint64, n.words)} // between the bytes of one rune
+			next = n.inside(i)
 		}
 		if i == 0 {
 			for _, word := range n.first[c] {
@@ -325,7 +338,7 @@ func (n *needles) readBack(to, from *set, bytes []byte, at needle) {
 	for i := len(bytes) - 1; i >= 0; i-- {
 		next := to
 		if i > 0 {
-			next = &set{bits: make([]uint64, at.words)}
+			next = n.inside(i - 1)
 		}
 		takes := n.takes[int(bytes[i])*n.words+at.word:]
 		n.work += len(from.live)

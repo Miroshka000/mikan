@@ -54,9 +54,8 @@ func (r *redactor) clean(h http.Header, body []byte) (http.Header, []byte, error
 	return h, body, nil
 }
 
-// cut takes every form of the values out of a text.
-func (r *redactor) cut(n *needles, text []byte) []byte {
-	spans := n.find(text)
+// cut puts the mark in place of parts of a text.
+func (r *redactor) cut(text []byte, spans []span) []byte {
 	if len(spans) == 0 {
 		return text
 	}
@@ -72,21 +71,21 @@ func (r *redactor) cut(n *needles, text []byte) []byte {
 // body cuts a body. JSON stays JSON: what is cut lies in its texts and numbers, and a number with
 // a value in it becomes a text.
 func (r *redactor) body(b []byte) []byte {
-	if json.Valid(b) {
-		if spans := r.texts.find(b); len(spans) > 0 {
-			b = cutJSON(b, spans, r.mark)
-		}
+	spans := r.texts.find(b)
+	if len(spans) > 0 && json.Valid(b) {
+		b = cutJSON(b, spans, r.mark)
+		spans = r.texts.find(b) // what is left lies across the texts and numbers
 	}
-	return r.cut(r.texts, b) // all of it, or in JSON what lies between its texts and numbers
+	return r.cut(b, spans)
 }
 
 // headers cuts the names and the values of the headers.
 func (r *redactor) headers(h http.Header) http.Header {
 	out := make(http.Header, len(h))
 	for name, values := range h {
-		name = string(r.cut(r.names, []byte(name)))
+		name = string(r.cut([]byte(name), r.names.find([]byte(name))))
 		for _, v := range values {
-			out[name] = append(out[name], string(r.cut(r.texts, []byte(v))))
+			out[name] = append(out[name], string(r.cut([]byte(v), r.texts.find([]byte(v)))))
 		}
 	}
 	return out

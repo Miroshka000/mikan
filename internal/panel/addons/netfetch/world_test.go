@@ -6,14 +6,12 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/binary"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -21,8 +19,8 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
-	"golang.org/x/net/dns/dnsmessage"
 
+	"mikan/internal/dnstest"
 	"mikan/internal/egress"
 )
 
@@ -113,52 +111,14 @@ func answering(status int, headers, body string) func(string) string {
 	}
 }
 
-// resolve answers the look-ups for the length of the test: each of names with 127.0.0.1 and any
-// other with none. The result counts them.
+// resolve leads names to 127.0.0.1 for the length of the test, and counts the look-ups.
 func resolve(t testing.TB, names ...string) *atomic.Int32 {
 	t.Helper()
-	asked := new(atomic.Int32)
-	before := net.DefaultResolver
-	t.Cleanup(func() { net.DefaultResolver = before })
-	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
-		asked.Add(1)
-		client, server := net.Pipe()
-		go answerDNS(server, names)
-		return client, nil
-	}}
-	return asked
-}
-
-// answerDNS answers one query as a server over TCP does, the length before each message.
-func answerDNS(conn net.Conn, names []string) {
-	defer conn.Close()
-	var size uint16
-	if binary.Read(conn, binary.BigEndian, &size) != nil {
-		return
+	known := map[string]string{}
+	for _, name := range names {
+		known[name] = "127.0.0.1"
 	}
-	query := make([]byte, size)
-	if _, err := io.ReadFull(conn, query); err != nil {
-		return
-	}
-	var m dnsmessage.Message
-	if m.Unpack(query) != nil || len(m.Questions) != 1 {
-		return
-	}
-	q := m.Questions[0]
-	reply := dnsmessage.Message{Header: dnsmessage.Header{ID: m.ID, Response: true, Authoritative: true, RCode: dnsmessage.RCodeNameError}, Questions: m.Questions}
-	if slices.Contains(names, strings.TrimSuffix(q.Name.String(), ".")) {
-		reply.RCode = dnsmessage.RCodeSuccess
-		if q.Type == dnsmessage.TypeA {
-			reply.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Class: q.Class},
-				Body: &dnsmessage.AResource{A: [4]byte{127, 0, 0, 1}}}}
-		}
-	}
-	packed, err := reply.AppendPack(make([]byte, 2))
-	if err != nil {
-		return
-	}
-	binary.BigEndian.PutUint16(packed, uint16(len(packed)-2))
-	_, _ = conn.Write(packed)
+	return dnstest.Resolve(t, known)
 }
 
 var errPrivate = errors.New("a private address")

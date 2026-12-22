@@ -20,7 +20,7 @@ const token = "s3cr3t/T0ken+Value=="
 
 func cutText(value, text string) string {
 	r := newRedactor([]string{value})
-	return string(r.cut(r.texts, []byte(text)))
+	return string(r.cut([]byte(text), r.texts.find([]byte(text))))
 }
 
 // Every form the contract lists leaves nothing of the value, and the text around it stays.

@@ -215,6 +215,7 @@ func FuzzInject(f *testing.F) {
 		f.Add(form, token, "/bot/send%2Fall", "a=1&key=x&b=%20", `{"a":{"n":1.5},"k":[]}`)
 		f.Add(form, "a/../b?c&d=e#f%2F+\"\\", "/bot//..//x", "key&key=2;c=%zz&%6bey=3", "key=1&&a=b c&%6bey")
 		f.Add(form, "ключ \U0001F511 \u2028<&>", "/bot/%d0%", "?&=", " \t{ \"a\" :{ } } ")
+		f.Add(form, "00000000", "/bot/ !%2F0", "0", "0")
 	}
 	secretHost := []string{apiHost}
 	open := way{hosts: map[string]uint16{apiHost: 443}}
@@ -284,7 +285,8 @@ func checkInjected(t *testing.T, form uint8, value string, asked *Request, got *
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantQuery, wantPath, wantBody := address.Query(), address.EscapedPath(), asked.Body
+	wantQuery, wantPath, wantBody := address.Query(), address.Path, asked.Body
+	written, _, _ := strings.Cut(strings.TrimPrefix(asked.URL, "https://"+apiHost), "?")
 	allowed := []string{"Accept-Encoding", "Content-Length", "User-Agent", "X-Mine"}
 	switch form {
 	case 0:
@@ -313,10 +315,13 @@ func checkInjected(t *testing.T, form uint8, value string, asked *Request, got *
 		rest, ok := strings.CutPrefix(got.URL.EscapedPath(), "/bot")
 		segment, rest, _ := strings.Cut(rest, "/")
 		read, err := url.PathUnescape(segment)
-		if !ok || err != nil || read != value || strings.Contains(segment, "..") || "/bot/"+rest != wantPath {
-			t.Fatalf("%q became %q for %q", wantPath, got.URL.EscapedPath(), value)
+		if plain, err := url.PathUnescape(rest); !ok || err != nil || "/bot/"+plain != wantPath {
+			t.Fatalf("%q became %q", wantPath, got.URL.EscapedPath())
 		}
-		wantPath = got.URL.EscapedPath()
+		if err != nil || read != value || strings.Contains(segment, "..") {
+			t.Fatalf("the segment has %q for %q", segment, value)
+		}
+		wantPath = got.URL.Path
 	case 5:
 		allowed = append(allowed, "Content-Type")
 		was, _ := url.ParseQuery(asked.Body)
@@ -326,12 +331,16 @@ func checkInjected(t *testing.T, form uint8, value string, asked *Request, got *
 		}
 		wantBody = string(body)
 	case 6:
-		wantPath = "/hook/" + url.PathEscape(value)
+		wantPath, written = "/hook/"+value, "/hook/"
 	case 7:
 		allowed = append(allowed, "Authorization", "X-Amz-Date", "X-Amz-Content-Sha256")
-		wantPath, wantQuery = got.URL.EscapedPath(), got.URL.Query()
+		written = got.URL.EscapedPath() // S3 has %2F for a slash
+		wantQuery = got.URL.Query()     // sorted, and what does not read is kept as a text
 	}
-	if string(body) != wantBody || got.URL.EscapedPath() != wantPath && wantPath != "" || !reflect.DeepEqual(got.URL.Query(), wantQuery) {
+	if wantPath == "" {
+		wantPath, written = "/", "/"
+	}
+	if string(body) != wantBody || got.URL.Path != wantPath || strings.Count(got.URL.EscapedPath(), "/") != strings.Count(written, "/") || !reflect.DeepEqual(got.URL.Query(), wantQuery) {
 		t.Fatalf("form %d: %q %q\nbecame %q %q", form, asked.URL, asked.Body, got.URL, body)
 	}
 	for name := range got.Header {
