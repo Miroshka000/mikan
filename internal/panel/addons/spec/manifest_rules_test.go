@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -218,6 +219,31 @@ func TestCheckManifestWantsTheSourceOfAVerifiedAddon(t *testing.T) {
 		if _, e := CheckManifest(m, in.env()); verdict(e) != want {
 			t.Errorf("%s: got %v, want %q", name, e, want)
 		}
+	}
+}
+
+// §3.2: the grant never carries a container without its limits, whoever made the manifest.
+func TestCheckManifestRuntimeNumbers(t *testing.T) {
+	in := installs["community"]
+	for _, tc := range []struct {
+		memMB int
+		cpus  float64
+		want  string
+	}{
+		{64, 0.1, ""}, {512, 1, ""},
+		{0, 0.25, "manifest_invalid /runtime/mem_mb"}, {63, 0.25, "manifest_invalid /runtime/mem_mb"}, {513, 0.25, "manifest_invalid /runtime/mem_mb"},
+		{128, 0, "manifest_invalid /runtime/cpus"}, {128, 0.05, "manifest_invalid /runtime/cpus"}, {128, 1.5, "manifest_invalid /runtime/cpus"},
+		{128, math.NaN(), "manifest_invalid /runtime/cpus"}, {128, math.Inf(1), "manifest_invalid /runtime/cpus"},
+	} {
+		m := manifestWith(t, in, "")
+		m.Runtime.MemMB, m.Runtime.CPUs = tc.memMB, tc.cpus
+		got, e := CheckManifest(m, in.env())
+		if verdict(e) != tc.want || e == nil && (got.Grant.Runtime.MemMB != tc.memMB || got.Grant.Runtime.CPUs != tc.cpus) {
+			t.Errorf("%d MiB and %v CPU: %v %+v, want %q", tc.memMB, tc.cpus, e, got.Grant.Runtime, tc.want)
+		}
+	}
+	if got, e := checkWith(t, in, ""); e != "" || got.Grant.Runtime != (Runtime{Type: "container", Image: "ghcr.io/acme/tool", MemMB: 128, CPUs: 0.25}) {
+		t.Errorf("a container by default: %q %+v", e, got.Grant.Runtime)
 	}
 }
 

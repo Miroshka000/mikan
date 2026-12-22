@@ -27,6 +27,24 @@ func (c *manifestCheck) runtime() *InstallError {
 		return invalid("/runtime/image", "%s is no public registry", RegistryHost(r.Image))
 	}
 	c.asked.Runtime = Runtime{Type: r.Type, Image: r.Image, MemMB: r.MemMB, CPUs: r.CPUs}
+	return runtimeNumbers(c.asked.Runtime)
+}
+
+// runtimeNumbers holds the memory and the CPU to the contract's bounds once more after Parse: 0
+// is no limit at all to docker, so a number lost on the way would give the addon the whole host.
+func runtimeNumbers(r Runtime) *InstallError {
+	for _, n := range []struct {
+		field string
+		value float64
+	}{{"mem_mb", float64(r.MemMB)}, {"cpus", r.CPUs}} {
+		l, bound := RuntimeLimits[r.Type+"."+n.field]
+		if !bound || n.value == 0 && !l.HasDefault { // left out, and the contract has no number for it
+			continue
+		}
+		if !(n.value >= l.Min && n.value <= l.Max) { // NaN is neither
+			return invalid("/runtime/"+n.field, "want %v to %v", l.Min, l.Max)
+		}
+	}
 	return nil
 }
 
