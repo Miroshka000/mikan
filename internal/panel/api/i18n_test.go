@@ -75,6 +75,8 @@ var codesByText = []string{
 	"template_proxy_tag", "template_balancer_tag", "template_rule_to", "template_core",
 	// checkCA, as a detail's Message.
 	"email_invalid", "eab_kid_invalid", "eab_hmac_invalid", "zerossl_email_required", "google_eab_required",
+	// v3index.SourceCode: what is wrong with a source's index of protocol 3.
+	"source_rolled_back", "source_term_invalid", "source_stale",
 	// subpage.AppLinkProblem: what is wrong with an own app's link.
 	"app_link_invalid", "app_link_scheme", "app_link_url",
 }

@@ -21,6 +21,7 @@ import (
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -88,6 +89,10 @@ type Panel struct {
 	addonUI *v3store.UIBundles
 	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
 	addonsAPI http.Handler
+	// addonIndex reads the catalog, the registry and the sources of addons v3, and one of
+	// addonV3Workers keeps them fresh; nil where addons v3 are off.
+	addonIndex *v3index.Index
+
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them
 	geoBases  *geo.Manager   // the routing's geo bases: Run downloads them; nil without DataDir
 	server    *server.Server
@@ -173,6 +178,9 @@ type Options struct {
 	AddonsCatalog string
 	// AddonsCommunity is the registry of community addons; "" is the real one.
 	AddonsCommunity string
+	// AddonsV3Catalog and AddonsV3Registry are those of protocol v3, with the keys they hang on; the
+	// zero Site is the real one with the keys of the build.
+	AddonsV3Catalog, AddonsV3Registry v3index.Site
 	// Dev is the panel running for development: addon sources may be read over plain http
 	// from 127.0.0.1.
 	Dev bool
@@ -209,6 +217,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	w.certs()
 	w.addons()
 	w.addonsV3()
+	w.addonIndex()
 	w.billing()
 	w.telegram()
 	w.upkeep()

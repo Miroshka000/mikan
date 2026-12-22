@@ -20,6 +20,7 @@ import (
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -192,6 +193,9 @@ type Deps struct {
 	NodeUpdates *nodeupdate.Service
 	// Addons are the marketplace's payment adapters; nil in tests.
 	Addons *addons.Manager
+	// AddonIndex is what the catalog, the registry and the sources publish for addons v3; nil where
+	// they are off (AddonsV3).
+	AddonIndex *v3index.Index
 	// Pages are the addons' own pages in the admin panel; nil: none.
 	Pages *pages.Pages
 	// Webhooks sends the events to the addresses the admin names; nil in tests that do not

@@ -16,6 +16,14 @@ import (
 
 const day = 24 * time.Hour
 
+// RootFile is the file of a root, whatever its origin, and TimestampFile that of the catalog's
+// freshness next to it. The names of the other files the documents tell themselves.
+var RootFile, TimestampFile = kindCatalogIndex.file, kindCatalogTimestamp.file
+
+// The names of the documents of a chain in trust.yaml besides its root's (Origin.Document), as a
+// DocumentError and want.json of the host have them.
+var TimestampDocument, AddonDocument, PublisherDocument = kindCatalogTimestamp.name, kindAddonDoc.name, kindPublisherDoc.name
+
 // formatV3 is the format of every document but the manifest. A new shape comes with a new format
 // in a new file (trust.yaml, strict_json), so another number here is no document of this panel's.
 const formatV3 = "3"
@@ -35,19 +43,20 @@ func (k kind) fileOf(ref string) string {
 	return strings.NewReplacer("<ns>", ns, "<name>", name).Replace(k.file)
 }
 
-// verify checks sig, the .sig file next to b, by any of keys.
-func (k kind) verify(b, sig []byte, keys ...ed25519.PublicKey) error {
+// verify checks sig, the .sig file next to b, by any of keys, and gives the fingerprint of the key
+// that signed.
+func (k kind) verify(b, sig []byte, keys ...ed25519.PublicKey) (string, error) {
 	raw, err := addontrust.ParseSigFile(sig)
 	if err != nil {
-		return k.fault(ErrSignature, "%v", err)
+		return "", k.fault(ErrSignature, "%v", err)
 	}
 	err = errors.New("no key to check it with")
 	for _, key := range keys {
 		if err = addontrust.Verify(k.context, key, b, raw); err == nil {
-			return nil
+			return addontrust.Fingerprint(key), nil
 		}
 	}
-	return k.fault(ErrSignature, "%v", err)
+	return "", k.fault(ErrSignature, "%v", err)
 }
 
 // decode reads b into form, whose fields are those of the document's schema. The format is read
@@ -115,14 +124,22 @@ func (k kind) checkNotAhead(at, now time.Time) error {
 
 // Seen is the newest document of a kind the panel has verified from one place, by its seq and
 // the hex sha256 of its bytes. The panel keeps it across restarts. The zero Seen has seen none.
+//
+// Key is the fingerprint of the key that signed it, and what another key signs counts anew.
+// Whoever gets hold of a key can sign the highest number there is: were it to count for the key
+// that takes the place of his, nothing newer would ever come and no revocation reach the panel.
+// "" counts for any key.
 type Seen struct {
+	Key    string
 	Seq    int64
 	SHA256 string
 }
 
-// check refuses a document older than the one seen, or another one under its number.
-func (s Seen) check(k kind, seq int64, sha string) error {
+// check refuses a document older than the one seen of its signer, or another one under its number.
+func (s Seen) check(k kind, signer string, seq int64, sha string) error {
 	switch {
+	case s.Key != "" && s.Key != signer:
+		return nil
 	case seq < s.Seq:
 		return k.fault(ErrRolledBack, "seq %d after %d", seq, s.Seq)
 	case seq == s.Seq && sha != s.SHA256:

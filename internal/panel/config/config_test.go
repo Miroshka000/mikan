@@ -138,6 +138,50 @@ func TestAddonsListenEnv(t *testing.T) {
 	}
 }
 
+// A catalog and a registry of addons v3 of one's own are for development: a server whose settings
+// name one does not start, as what it installs would hang on a key of whoever wrote them. Each comes
+// with all its keys or not at all.
+func TestAddonsSitesEnv(t *testing.T) {
+	const catalog, registry = "MIKAN_ADDONS_CATALOG_V3", "MIKAN_ADDONS_REGISTRY_V3"
+	all := map[string]string{catalog: "http://127.0.0.1:9000/index.v3.json", catalog + "_KEY": "ed25519:c", catalog + "_PUBLISHER": "ed25519:p",
+		registry: "http://127.0.0.1:9001/index.v3.json", registry + "_KEY": "ed25519:r"}
+	read := func(dev string, without ...string) (Config, error) {
+		t.Setenv("MIKAN_DEV", dev)
+		t.Setenv("MIKAN_PANEL_LISTEN", "127.0.0.1:2053")
+		for name, value := range all {
+			if slices.Contains(without, name) {
+				value = ""
+			}
+			t.Setenv(name, value)
+		}
+		return FromEnv()
+	}
+	c, err := read("1")
+	if want := (AddonsSite{URL: all[catalog], Key: "ed25519:c", Publisher: "ed25519:p"}); err != nil || c.AddonsCatalogV3 != want {
+		t.Errorf("the catalog: %+v, %v", c.AddonsCatalogV3, err)
+	}
+	if want := (AddonsSite{URL: all[registry], Key: "ed25519:r"}); c.AddonsRegistryV3 != want {
+		t.Errorf("the registry: %+v", c.AddonsRegistryV3)
+	}
+	if c, err := read("1", registry, registry+"_KEY"); err != nil || c.AddonsRegistryV3 != (AddonsSite{}) || c.AddonsCatalogV3.URL == "" {
+		t.Errorf("the catalog alone: %+v, %v", c, err)
+	}
+	if c, err := read("", catalog, catalog+"_KEY", catalog+"_PUBLISHER", registry, registry+"_KEY"); err != nil || c.AddonsCatalogV3 != (AddonsSite{}) {
+		t.Errorf("none on a server: %+v, %v", c, err)
+	}
+	for what, without := range map[string][]string{"a key without its catalog": {catalog}, "a catalog without its key": {catalog + "_KEY"},
+		"a catalog without its publisher": {catalog + "_PUBLISHER"}, "a registry without its key": {registry + "_KEY"}} {
+		if _, err := read("1", without...); err == nil {
+			t.Errorf("%s is taken", what)
+		}
+	}
+	for what, without := range map[string][]string{"a catalog": {registry, registry + "_KEY"}, "a registry": {catalog, catalog + "_KEY", catalog + "_PUBLISHER"}} {
+		if _, err := read("", without...); err == nil {
+			t.Errorf("%s of one's own is taken on a server", what)
+		}
+	}
+}
+
 // The listener on the bridge's gateway takes 127.0.0.1 on the same port too, for the addons
 // that run on the server itself; one on a loopback address takes that alone.
 func TestAddonListeners(t *testing.T) {

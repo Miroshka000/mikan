@@ -855,13 +855,16 @@
       "source_redirect_refused": "The source redirects to another site: the panel does not follow.",
       "source_too_large": "The source file is larger than 1 MiB.",
       "source_unreachable": "The source does not answer or answered with an error.",
-      "source_not_found": "There is no mikan-addon.json or index.json at this address (for a repository: in its latest release).",
-      "source_bad_answer": "The source file cannot be read: it is neither mikan-addon.json nor index.json.",
+      "source_not_found": "There is no index.v3.json, mikan-addon.json or index.json at this address (for a repository: in its latest release).",
+      "source_bad_answer": "The source file cannot be read: it is not index.v3.json, mikan-addon.json or index.json.",
       "source_signature_invalid": "The source signature does not match its key.",
       "source_key_needed": "The source is signed but its key is unknown: enter the author's key, the author gives it.",
       "source_key_changed": "The source is signed with another key, began to be signed, or is no longer signed. Check the key with the author.",
       "source_empty": "The source has no entries that can be installed.",
-      "source_key_invalid": "The key cannot be read: it must be an ed25519 public key in base64.",
+      "source_key_invalid": "The key cannot be read: it must be a public key like ed25519:… or an ed25519 key in base64.",
+      "source_rolled_back": "The source gives an index older than the one the panel has seen, or another index with the same number. If it does not pass by itself, ask the author.",
+      "source_term_invalid": "The source index ends more than 30 days ahead. Check the server's clock: when it is behind, the error is the same.",
+      "source_stale": "The source index has expired: nothing can be installed or updated from it, installed addons run. The author has to sign the index again.",
       "source_exists": "This source is already added.",
       "source_limit": "The sources are at their limit: remove one to add another.",
       "source_in_use": "An addon from this source is installed. Remove it first.",
@@ -6764,7 +6767,10 @@
       "id_invalid": "the name is written wrongly",
       "min_panel": "a newer panel is needed",
       "duplicate": "the name repeats",
-      "too_many": "more than 64 entries"
+      "too_many": "more than 64 entries",
+      "ns_reserved": "the publisher's name is reserved by mikan",
+      "publisher_mismatch": "the community registry has given this publisher to another key",
+      "unchecked": "the publisher has not been checked with the community registry yet"
     }
   },
   "support": {
