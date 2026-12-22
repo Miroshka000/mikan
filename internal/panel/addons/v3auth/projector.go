@@ -36,14 +36,16 @@ var neverOpen = []spec.FieldClass{spec.FieldAdmin, spec.FieldSecret}
 // by the keys of fields.yaml. pii opens an address only as its network (§9.1, §9.4): the
 // whole one is for wholeIPScope, whose consent names online IPs.
 var ipFields = map[string][]string{
-	"openapi.AppReportItem":   {"ip"},
-	"openapi.BoundDeviceView": {"last_ip"},
-	"openapi.DeviceView":      {"ip"},
-	"openapi.ReissueResult":   {"online_ips"},
-	"openapi.SubLogItem":      {"ip"},
-	"openapi.TorrentHitView":  {"ip"},
-	"openapi.UserOnlineView":  {"online_ips"},
-	"openapi.UserView":        {"online_ips"},
+	"openapi.AppReportItem":    {"ip"},
+	"openapi.AppReportView":    {"ip"},
+	"openapi.BoundDeviceView":  {"last_ip"},
+	"openapi.DeviceView":       {"ip"},
+	"openapi.NodeClientOnline": {"online_ips"},
+	"openapi.ReissueResult":    {"online_ips"},
+	"openapi.SubLogItem":       {"ip"},
+	"openapi.TorrentHitView":   {"ip"},
+	"openapi.UserOnlineView":   {"online_ips"},
+	"openapi.UserView":         {"online_ips"},
 }
 
 // wholeIPScope is the scope whose answers keep IP addresses whole.

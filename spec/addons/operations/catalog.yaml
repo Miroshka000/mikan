@@ -201,7 +201,7 @@ operations:
     method: GET
     path: /api/v1/sub-snippets
     scope: traffic-control:write
-    note: "тело сниппета сейчас скрыто от mk_ read и поддержки (hidesSecrets): в нём бывают ключи outbound; класс поля body в fields.yaml не определён (§9.1)"
+    note: "тело сниппета сейчас скрыто от mk_ read и поддержки (hidesSecrets): в нём бывают ключи outbound; в fields.yaml body — secret (§9.1)"
   - op: create-sub-snippet
     method: POST
     path: /api/v1/sub-snippets

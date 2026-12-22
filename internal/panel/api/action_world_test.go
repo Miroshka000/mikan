@@ -100,7 +100,7 @@ func (w *actionWorld) api(t *testing.T, st *store.Store, sessions *auth.Sessions
 			return []nodesync.ConnReset{{Node: store.LocalNode, Closed: 1}}
 		},
 		Geo:   ipgeo.New(&http.Client{Transport: everyBaseSaysGermany{}}, w.now),
-		Reach: reach.New(fakeGlobalping(t), nil, w.now),
+		Reach: reach.New(globalpingURL(t), nil, w.now),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -138,8 +138,8 @@ func (everyBaseSaysGermany) RoundTrip(*http.Request) (*http.Response, error) {
 	return rec.Result(), nil
 }
 
-// fakeGlobalping is the address of a Globalping whose one probe opens every port.
-func fakeGlobalping(t *testing.T) string {
+// globalpingURL is the address of a Globalping whose one probe opens every port.
+func globalpingURL(t *testing.T) string {
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			fmt.Fprint(rw, `{"id": "m1"}`)
