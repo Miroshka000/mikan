@@ -53,34 +53,6 @@ type Reconciler struct {
 	first []change
 }
 
-// NoticeKind is what the admin is told that the host did.
-type NoticeKind string
-
-const (
-	// NoticeStop: somebody stopped the addon on the server, by mikan addon stop.
-	NoticeStop NoticeKind = "stop"
-	// NoticeCrashloop: the addon kept crashing, and the host stopped it.
-	NoticeCrashloop NoticeKind = "crashloop"
-	// NoticeUpdateFailed: the approved update did not come up and is given up.
-	NoticeUpdateFailed NoticeKind = "update-failed"
-)
-
-// Notice is something the host did with an installation that the admin is to hear of.
-type Notice struct {
-	Kind NoticeKind
-	IID  string
-	// Version is the build's: the one that crashed, or the update.
-	Version string
-	// Back is the version to run in place of an update that was given up: the host goes back to it, or
-	// after a crashloop the next start does. "" when there is none, and when no update was given up.
-	Back string
-	// Failure is why the update did not come up.
-	Failure v3auth.StartFailure
-	// Of tells this from another such event of the installation: the id of the mark, or the manifest of
-	// the update.
-	Of string
-}
-
 // change is what one word of the host's changed of an installation: nothing, when done says so.
 type change struct {
 	iid string
@@ -171,12 +143,8 @@ func (r *Reconciler) takeIn(ctx context.Context) ([]change, error) {
 			continue
 		}
 		// The mark first: it says more of an installation than a start that failed, by it maybe.
-		if mark, marked := said.stops[w.IID]; marked {
-			take(r.takeMark(ctx, w, mark))
-		}
-		if failed, told := said.state.failedStart(w); told {
-			take(r.takeFailure(ctx, w, failed))
-		}
+		take(r.takeMark(ctx, said, w))
+		take(r.takeFailure(ctx, said, w))
 	}
 	return changes, errors.Join(errs...)
 }
@@ -197,13 +165,14 @@ func (s *hostSaid) ofItself() bool {
 // failed: the build did not come up.
 func (l Last) failed() bool { return l.State == OutcomeFailed || l.State == OutcomeRefused }
 
-// takeMark takes in the mark the host holds w by, unless the state tells of it already. A mark of the
-// panel's own word, and any of an installation that is not to run, changes no state: the next start
-// takes it off. One the panel knows nothing of says that the host has stopped w.
-func (r *Reconciler) takeMark(ctx context.Context, w v3store.Wanted, mark Stop) (change, error) {
+// takeMark takes in the mark the host holds w by, unless it has none or the state tells of it already. A
+// mark of the panel's own word, and any of an installation that is not to run, changes no state: the next
+// start takes it off. One the panel knows nothing of says that the host has stopped w.
+func (r *Reconciler) takeMark(ctx context.Context, said *hostSaid, w v3store.Wanted) (change, error) {
 	c := change{iid: w.IID}
+	mark, marked := said.stops[w.IID]
 	switch {
-	case mark.ID != "" && mark.ID == w.StopSeen, mark.ID == "" && !w.Run:
+	case !marked, mark.ID != "" && mark.ID == w.StopSeen, mark.ID == "" && !w.Run:
 		return c, nil
 	case mark.By == StoppedByCLI:
 		c.what, c.notice = "an addon was stopped on the server", &Notice{Kind: NoticeStop, IID: w.IID, Of: mark.ID}
@@ -216,7 +185,7 @@ func (r *Reconciler) takeMark(ctx context.Context, w v3store.Wanted, mark Stop) 
 			return v3auth.Suspension{Changed: runs}, err // want.json is to take the mark off now
 		})
 	case mark.By == StoppedByHealth:
-		return r.takeCrashloop(ctx, w, mark)
+		return r.takeCrashloop(ctx, w, mark, said.state.installs[w.IID].ManifestSHA256)
 	}
 	c.what = "the host holds an addon stopped, and the panel knows of no stop"
 	return r.commit(ctx, c, func(q *db.Queries) (v3auth.Suspension, error) {
@@ -224,47 +193,55 @@ func (r *Reconciler) takeMark(ctx context.Context, w v3store.Wanted, mark Stop) 
 	})
 }
 
-// takeCrashloop takes in that the host stopped w for the crashes of its container. An approved update
-// that crashed before its handshake did not come up, and is given up as one: a start would only run it
-// into the same crashes again, where it now runs the build in force.
-func (r *Reconciler) takeCrashloop(ctx context.Context, w v3store.Wanted, mark Stop) (change, error) {
-	halt := v3auth.HostHalt{State: v3auth.InstallCrashloop, Mark: mark.ID}
-	runs, _ := r.host.reader.table.Runtime(w.IID)
-	update := w.Update && runs.ManifestSHA256 == w.Build.ManifestSHA256
-	crashed, back := w.Build.Version, ""
+// takeCrashloop takes in that the host stopped w by mark for the crashes of its container, which ran the
+// build of the manifest ran. An approved update that crashed before its handshake did not come up, and is
+// given up as one: a start would only run it into the same crashes again, where it now runs the build in
+// force.
+func (r *Reconciler) takeCrashloop(ctx context.Context, w v3store.Wanted, mark Stop, ran string) (change, error) {
+	update := w.Update && ran == w.Build.ManifestSHA256
+	failed := v3auth.FailedStart{Rev: w.Build.Rev, ManifestSHA256: w.Build.ManifestSHA256,
+		StartFailure: v3auth.StartFailure{Version: w.Build.Version, Code: CodeNoHandshake, Error: "its container kept crashing"}}
+	notice := &Notice{Kind: NoticeCrashloop, IID: w.IID, Version: w.Build.Version, Of: mark.ID}
 	switch {
-	case w.Fallback == nil:
+	case update && w.Fallback == nil: // the build in force is suspended, so there is none to start
+		notice.Kind, notice.Failure = NoticeUpdateFailed, failed.StartFailure
 	case update:
-		back = w.Fallback.Version
-	default:
-		crashed = w.Fallback.Version
+		notice.Back = w.Fallback.Version
+	case w.Fallback != nil:
+		notice.Version = w.Fallback.Version
 	}
-	c := change{iid: w.IID, what: "an addon keeps crashing, and the host has stopped it", attrs: []any{"version", crashed},
-		notice: &Notice{Kind: NoticeCrashloop, IID: w.IID, Version: crashed, Back: back, Of: mark.ID}}
+	c := change{iid: w.IID, what: "an addon keeps crashing, and the host has stopped it", attrs: []any{"version", notice.Version}, notice: notice}
 	return r.commit(ctx, c, func(q *db.Queries) (v3auth.Suspension, error) {
 		var given v3auth.Suspension
 		if update {
 			var err error
-			given, err = r.grants.StartFailed(ctx, q, w.IID, v3auth.FailedStart{Rev: w.Build.Rev, ManifestSHA256: w.Build.ManifestSHA256,
-				StartFailure: v3auth.StartFailure{Version: crashed, Code: CodeNoHandshake, Error: "its container kept crashing"}})
-			if err != nil {
+			if given, err = r.grants.StartFailed(ctx, q, w.IID, failed); err != nil {
 				return v3auth.Suspension{}, err
 			}
 		}
-		halted, err := r.grants.HostHalted(ctx, q, w.IID, halt)
+		halted, err := r.grants.HostHalted(ctx, q, w.IID, v3auth.HostHalt{State: v3auth.InstallCrashloop, Mark: mark.ID})
 		return v3auth.Suspension{Changed: given.Changed || halted.Changed, InForce: given.InForce || halted.InForce,
 			Tokens: given.Tokens + halted.Tokens}, err
 	})
 }
 
-// takeFailure takes in that the host did not bring up the build of w.
-func (r *Reconciler) takeFailure(ctx context.Context, w v3store.Wanted, failed v3auth.FailedStart) (change, error) {
-	c := change{iid: w.IID, what: "the host did not bring up a build", attrs: []any{"version", failed.Version, "code", failed.Code, "why", failed.Error}}
-	if w.Update {
-		c.notice = &Notice{Kind: NoticeUpdateFailed, IID: w.IID, Version: failed.Version, Failure: failed.StartFailure, Of: failed.ManifestSHA256}
+// takeFailure takes in that the host did not bring up the build of w, if it says so.
+func (r *Reconciler) takeFailure(ctx context.Context, said *hostSaid, w v3store.Wanted) (change, error) {
+	c := change{iid: w.IID}
+	failed, told := said.state.failedStart(w)
+	if !told {
+		return c, nil
+	}
+	c.what, c.attrs = "the host did not bring up a build", []any{"version", failed.Version, "code", failed.Code, "why", failed.Error}
+	notice := &Notice{Kind: NoticeStartFailed, IID: w.IID, Version: failed.Version, Failure: failed.StartFailure, Of: failed.ManifestSHA256}
+	switch {
+	case w.Update:
+		notice.Kind, c.notice = NoticeUpdateFailed, notice
 		if w.Fallback != nil {
-			c.notice.Back = w.Fallback.Version
+			notice.Back = w.Fallback.Version
 		}
+	case w.State == v3auth.InstallRunning:
+		c.notice = notice
 	}
 	return r.commit(ctx, c, func(q *db.Queries) (v3auth.Suspension, error) {
 		return r.grants.StartFailed(ctx, q, w.IID, failed)

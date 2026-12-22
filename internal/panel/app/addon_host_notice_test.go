@@ -26,6 +26,8 @@ func TestAddonHostText(t *testing.T) {
 	crashed := v3host.Notice{Kind: v3host.NoticeCrashloop, IID: "subs", Version: "1.5.0", Back: "1.4.0"}
 	unknown := failed
 	unknown.Failure = v3auth.StartFailure{Code: "moon<phase>"}
+	again := v3host.Notice{Kind: v3host.NoticeStartFailed, IID: "subs", Version: "1.4.0",
+		Failure: v3auth.StartFailure{Version: "1.4.0", Code: v3host.CodeNoHandshake, Error: "no handshake in 60 s, twice"}}
 	for _, c := range []struct {
 		name, lang string
 		notice     v3host.Notice
@@ -51,14 +53,20 @@ func TestAddonHostText(t *testing.T) {
 			"It was an update, and it is given up: a start runs the version before, 1.4.0."},
 		{"a failed update", "ru", failed, "⚠️ <b>Обновление аддона не запустилось</b>\nАддон: subs, версия 1.5.0\n" +
 			"Причина: Сборка запустилась, но рукопожатия не было за отведённое время.\nСообщение сервера: <code>no handshake in &lt;60 s&gt;, twice</code>\n" +
-			"Сервер вернул прежнюю версию: 1.4.0."},
+			"Сервер возвращает прежнюю версию: 1.4.0."},
 		{"a failed update", "en", failed, "⚠️ <b>An addon's update did not start</b>\nAddon: subs, version 1.5.0\n" +
 			"Reason: The build started and did not shake hands in time.\nThe server says: <code>no handshake in &lt;60 s&gt;, twice</code>\n" +
-			"The server went back to the version before: 1.4.0."},
+			"The server goes back to the version before: 1.4.0."},
 		{"one with nothing to go back to", "ru", alone, "⚠️ <b>Обновление аддона не запустилось</b>\nАддон: subs, версия 1.5.0\n" +
 			"Причина: Версия или аддон отозваны.\nПрежняя версия тоже не работает: аддон остановлен или приостановлен."},
+		{"an addon that did not start again", "ru", again, "⚠️ <b>Аддон не запустился снова и остановлен</b>\nАддон: subs, версия 1.4.0\n" +
+			"Причина: Сборка запустилась, но рукопожатия не было за отведённое время.\nСообщение сервера: <code>no handshake in 60 s, twice</code>\n" +
+			"Права и данные целы. Запустить аддон снова можно на его странице."},
+		{"an addon that did not start again", "en", again, "⚠️ <b>An addon did not start again and is stopped</b>\nAddon: subs, version 1.4.0\n" +
+			"Reason: The build started and did not shake hands in time.\nThe server says: <code>no handshake in 60 s, twice</code>\n" +
+			"Its permissions and data are intact. The addon can be started again on its page."},
 		{"a reason of a newer host", "ru", unknown, "⚠️ <b>Обновление аддона не запустилось</b>\nАддон: subs, версия 1.5.0\n" +
-			"Причина: moon&lt;phase&gt;.\nСервер вернул прежнюю версию: 1.4.0."},
+			"Причина: moon&lt;phase&gt;.\nСервер возвращает прежнюю версию: 1.4.0."},
 	} {
 		if got := addonHostText(c.lang, c.notice); got != c.want {
 			t.Errorf("%s, %s:\n%s\nwant\n%s", c.name, c.lang, got, c.want)

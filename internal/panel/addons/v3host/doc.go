@@ -67,7 +67,8 @@
 // tells of a mark by its id. Of a build that did not come up no slot keeps the rev: the outcome then
 // names none, and the host, which tries no build again under the rev it failed with, tries the one that
 // is asked for next, whatever it has read of want.json in between. The admin hears of what he did not
-// wait for himself (Notice): a stop on the server, a crashloop and an update given up.
+// wait for himself (Notice): a stop on the server, a crashloop, an update given up, and an addon at work
+// that did not come up when the host started it anew.
 //
 // # What is believed
 //

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/textutil"
 )
@@ -33,7 +34,9 @@ type addonHostWords struct {
 	givenUp        string // the version a start runs in place of the update that crashed
 	updateFailed   string
 	why, hostSaid  string
-	back, nothing  string // the version the server went back to, or that none runs
+	back, nothing  string // the version the server goes back to, or that none runs
+	startFailed    string
+	startAgain     string
 }
 
 var (
@@ -48,7 +51,9 @@ var (
 		givenUp:      "Это было обновление, оно отменено: при запуске поднимется прежняя версия, %s.",
 		updateFailed: "⚠️ <b>Обновление аддона не запустилось</b>",
 		why:          "Причина: %s.", hostSaid: "Сообщение сервера: <code>%s</code>",
-		back: "Сервер вернул прежнюю версию: %s.", nothing: "Прежняя версия тоже не работает: аддон остановлен или приостановлен.",
+		back: "Сервер возвращает прежнюю версию: %s.", nothing: "Прежняя версия тоже не работает: аддон остановлен или приостановлен.",
+		startFailed: "⚠️ <b>Аддон не запустился снова и остановлен</b>",
+		startAgain:  "Права и данные целы. Запустить аддон снова можно на его странице.",
 	}
 	addonHostEn = addonHostWords{
 		addon: "Addon: %s", version: ", version %s",
@@ -61,7 +66,9 @@ var (
 		givenUp:      "It was an update, and it is given up: a start runs the version before, %s.",
 		updateFailed: "⚠️ <b>An addon's update did not start</b>",
 		why:          "Reason: %s.", hostSaid: "The server says: <code>%s</code>",
-		back: "The server went back to the version before: %s.", nothing: "The version before does not run either: the addon is stopped or suspended.",
+		back: "The server goes back to the version before: %s.", nothing: "The version before does not run either: the addon is stopped or suspended.",
+		startFailed: "⚠️ <b>An addon did not start again and is stopped</b>",
+		startAgain:  "Its permissions and data are intact. The addon can be started again on its page.",
 	}
 )
 
@@ -83,20 +90,27 @@ func addonHostText(lang string, n v3host.Notice) string {
 			lines = append(lines, fmt.Sprintf(w.givenUp, html.EscapeString(n.Back)))
 		}
 	case v3host.NoticeUpdateFailed:
-		lines = []string{w.updateFailed, addon}
-		if why := outcomeText(lang, n.Failure.Code); why != "" {
-			lines = append(lines, fmt.Sprintf(w.why, html.EscapeString(why)))
-		}
-		if n.Failure.Error != "" {
-			lines = append(lines, fmt.Sprintf(w.hostSaid, html.EscapeString(n.Failure.Error)))
-		}
 		after := w.nothing
 		if n.Back != "" {
 			after = fmt.Sprintf(w.back, html.EscapeString(n.Back))
 		}
-		lines = append(lines, after)
+		lines = append(append([]string{w.updateFailed, addon}, w.reasons(lang, n.Failure)...), after)
+	case v3host.NoticeStartFailed:
+		lines = append(append([]string{w.startFailed, addon}, w.reasons(lang, n.Failure)...), w.startAgain)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// reasons are the lines of a notice that say why a build did not come up.
+func (w addonHostWords) reasons(lang string, failure v3auth.StartFailure) []string {
+	var lines []string
+	if why := outcomeText(lang, failure.Code); why != "" {
+		lines = append(lines, fmt.Sprintf(w.why, html.EscapeString(why)))
+	}
+	if failure.Error != "" {
+		lines = append(lines, fmt.Sprintf(w.hostSaid, html.EscapeString(failure.Error)))
+	}
+	return lines
 }
 
 // outcomeText says in words why the host did not bring up a build, by its own code or one of the chain

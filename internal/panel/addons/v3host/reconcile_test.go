@@ -117,11 +117,12 @@ func (s *server) try(in v3host.WantInstall, gen int64) {
 	s.epoch++
 	s.tried = append(s.tried, in.Version)
 	last, refused := s.refuses[in.Version]
+	_, before := s.refuses["1.4.0"]
 	if !refused {
 		last.State, s.runs = v3host.OutcomeDone, &in
 	} else {
 		s.runs = nil
-		if in.Fallback != nil {
+		if in.Fallback != nil && !before {
 			s.epoch++
 			s.runs = &v3host.WantInstall{Digest: in.Fallback.Digest, ManifestSHA256: in.Fallback.ManifestSHA256}
 		}
@@ -373,9 +374,33 @@ func TestInstallationThatDidNotComeUp(t *testing.T) {
 	}
 }
 
+// Neither the update nor the build before it comes up. With the update given up the host is asked for the
+// build in force alone, tries that once more, and its failure stops the installation. The admin, who
+// waits for none of it, hears of both.
+func TestNeitherTheUpdateNorTheBuildBeforeComesUp(t *testing.T) {
+	s := newServer(t)
+	s.refuses["1.5.0"], s.refuses["1.4.0"] = noHandshake, v3host.Last{State: v3host.OutcomeFailed, Code: v3host.CodeStartFailed, Error: "exit code 1"}
+	s.approve(v3auth.SlotNext, "1.5.0")
+	s.apply()
+	s.settle()
+	s.wantState("with the update given up", v3auth.InstallRunning, "")
+	s.wantNotice(v3host.Notice{Kind: v3host.NoticeUpdateFailed, IID: "subs", Version: "1.5.0", Back: "1.4.0", Of: buildOf("1.5.0", 1).ManifestSHA256,
+		Failure: v3auth.StartFailure{Version: "1.5.0", Code: v3host.CodeNoHandshake, Error: noHandshake.Error}})
+	s.wantRepeat()
+	s.apply()
+	s.settle()
+	s.wantState("with the build before tried again", v3auth.InstallStopped, "start_failed")
+	s.wantNotice(v3host.Notice{Kind: v3host.NoticeStartFailed, IID: "subs", Version: "1.4.0", Of: buildOf("1.4.0", 1).ManifestSHA256,
+		Failure: v3auth.StartFailure{Version: "1.4.0", Code: v3host.CodeStartFailed, Error: "exit code 1"}})
+	s.wantRepeat()
+	if want := []string{"1.4.0", "1.5.0", "1.4.0"}; !slices.Equal(s.tried, want) {
+		t.Errorf("the host has tried %q, want %q", s.tried, want)
+	}
+}
+
 // The host refuses the build that runs, as it would have to start it anew: for the bot token of a raised
 // grant, say, with the registry of images away. What runs is let run on (В30 is of a fresh one), and is
-// stopped once the host tells that nothing of it runs.
+// stopped once the host tells that nothing of it runs, which the admin hears of.
 func TestRefusalOfWhatRunsOn(t *testing.T) {
 	s := newServer(t)
 	s.fail(v3host.Last{State: v3host.OutcomeRefused, Code: v3host.CodeImageUnavailable})
@@ -387,6 +412,8 @@ func TestRefusalOfWhatRunsOn(t *testing.T) {
 	s.report(s.reader.WantGen())
 	s.settle()
 	s.wantState("with nothing running", v3auth.InstallStopped, "host_refused")
+	s.wantNotice(v3host.Notice{Kind: v3host.NoticeStartFailed, IID: "subs", Version: "1.4.0", Of: buildOf("1.4.0", 1).ManifestSHA256,
+		Failure: v3auth.StartFailure{Version: "1.4.0", Code: v3host.CodeImageUnavailable}})
 	s.wantRepeat()
 }
 
@@ -403,6 +430,9 @@ func TestEntryTheHostCannotRead(t *testing.T) {
 	unread()
 	s.settle()
 	s.wantState("after it", v3auth.InstallStopped, "host_refused")
+	if heard := s.heard(); len(heard) != 1 || heard[0].Failure.Code != v3host.CodeWantInvalid {
+		t.Errorf("the admin hears of %+v", heard)
+	}
 	unread()
 	s.wantRepeat()
 	s.startAgain()
@@ -464,6 +494,30 @@ func TestCrashloopOfAnUpdate(t *testing.T) {
 	s.startAgain()
 	s.apply()
 	s.wantRuns("started after the update", "1.4.0")
+	s.wantRepeat()
+}
+
+// The build before an update that keeps crashing is revoked, so no start brings anything up: the admin
+// hears that the update did not start, and the installation stays revoked. Approved again, the update is
+// tried again, and the mark of the crashes is taken off.
+func TestCrashloopOfAnUpdateOfARevokedBuild(t *testing.T) {
+	s := newServer(t)
+	s.change(func(q *db.Queries) error {
+		_, err := s.grants.SuspendBuilds(s.ctx, q, "subs", v3auth.Verdict{Reason: v3auth.SuspendRevoked, Manifests: []string{buildOf("1.4.0", 1).ManifestSHA256}})
+		return err
+	})
+	s.approve(v3auth.SlotNext, "1.5.0")
+	s.apply()
+	s.marked(v3host.Stop{ID: "m1", By: v3host.StoppedByHealth})
+	s.settle()
+	s.wantState("after it", v3auth.InstallRevoked, "revoked")
+	s.wantNotice(v3host.Notice{Kind: v3host.NoticeUpdateFailed, IID: "subs", Version: "1.5.0", Of: "m1",
+		Failure: v3auth.StartFailure{Version: "1.5.0", Code: v3host.CodeNoHandshake, Error: "its container kept crashing"}})
+	s.wantRepeat()
+
+	s.approve(v3auth.SlotNext, "1.5.0")
+	s.apply()
+	s.wantRuns("approved again", "1.5.0")
 	s.wantRepeat()
 }
 

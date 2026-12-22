@@ -28,6 +28,8 @@ type Wanted struct {
 	Ref        string
 	Tier       addonauth.Tier
 	SourceKind v3auth.SourceKind
+	// State is the installation's.
+	State v3auth.InstallState
 	// Removed: the admin removed it, and the host is to take away all it keeps of it. The rest is of
 	// an installation that stays.
 	Removed bool
@@ -73,9 +75,8 @@ func (s *Installs) Wanted(ctx context.Context) ([]Wanted, error) {
 func wantedOf(rows []db.ListAddonsWantedRow) (Wanted, bool) {
 	first := rows[0]
 	w := Wanted{IID: first.Iid, Ref: first.Ref, Tier: addonauth.Tier(first.Tier), SourceKind: v3auth.SourceKind(first.SourceKind),
-		StopSeen: first.HostStopSeen}
-	state := v3auth.InstallState(first.State)
-	if state == v3auth.InstallRemoved {
+		State: v3auth.InstallState(first.State), StopSeen: first.HostStopSeen}
+	if w.State == v3auth.InstallRemoved {
 		w.Removed = true
 		return w, true
 	}
@@ -97,7 +98,7 @@ func wantedOf(rows []db.ListAddonsWantedRow) (Wanted, bool) {
 	if toRun == nil {
 		return Wanted{}, false
 	}
-	w.Build, w.Update, w.Run = builds[toRun.Slot], toRun.Slot == v3auth.SlotNext, slots.runs(state)
+	w.Build, w.Update, w.Run = builds[toRun.Slot], toRun.Slot == v3auth.SlotNext, slots.runs(w.State)
 	if w.Run && w.Update && active(slots.current) {
 		inForce := builds[v3auth.SlotCurrent]
 		w.Fallback = &inForce
