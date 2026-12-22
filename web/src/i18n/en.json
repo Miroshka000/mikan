@@ -6190,6 +6190,71 @@
     "botTurnOff": "Turn the bot off",
     "botTurnedOff": "The bot is off"
   },
+  "addonSettings": {
+    "title": "Settings of the addon",
+    "none": "Nothing is saved yet",
+    "savedAt": "Saved {when}",
+    "verified": {
+      "ok": "accepted by the addon",
+      "unchecked": "not checked",
+      "forced": "saved over problems"
+    },
+    "uncheckedHint": "The addon did not answer when the settings were saved. Save them again once it runs, and it checks them.",
+    "forcedHint": "The addon does not accept some of the values, and they are saved all the same:",
+    "wholeForm": "The form as a whole",
+    "check": "Check",
+    "checkSaved": "What is saved is checked, not what is typed in now",
+    "checked": {
+      "ok": "The addon works with these settings",
+      "warn": "The addon works, but not everything is in order",
+      "fail": "The addon does not work with these settings"
+    },
+    "readOnly": "Only the admin changes the settings of an addon.",
+    "noFields": "The addon has no fields to fill in.",
+    "item": "No. {n}",
+    "removeItem": "Remove: {name}, no. {n}",
+    "emptyValue": "(empty)",
+    "gone": "#{id}, not in the panel",
+    "pattern": "Pattern: {pattern}",
+    "integer": "A whole number",
+    "range": {
+      "both": "From {min} to {max}",
+      "least": "{min} or more",
+      "most": "{max} or less"
+    },
+    "length": {
+      "both": "Characters: from {min} to {max}",
+      "least": "Characters: {min} or more",
+      "most": "Characters: {max} or less"
+    },
+    "count": {
+      "both": "Values: from {min} to {max}",
+      "least": "Values: {min} or more",
+      "most": "Values: {max} or less"
+    },
+    "opensEgress": "The host opens to the addon once you approve it. Ports: {ports}",
+    "opensLinks": "The host opens to the links in the bot's messages once you approve it",
+    "approveTitle": "Open new hosts?",
+    "approveText": "The addon can send what it reads in the panel to these hosts.",
+    "approveLinksText": "The links in the bot's messages will be able to lead to these hosts.",
+    "useEgress": "the addon connects to it, ports: {ports}",
+    "useLinks": "links in the bot's messages",
+    "danger": {
+      "low": "The addon's permissions are of the ordinary level.",
+      "sens": "The addon has permissions of the sensitive level.",
+      "crit": "The addon has critical permissions: confirm with your password."
+    },
+    "approve": "Open and save",
+    "refused": "The addon does not accept these values, and they are not saved. Correct them or save them all the same.",
+    "force": "Save all the same",
+    "changed": "The settings or the addon itself changed while you were filling in the form. Load them anew: what you typed will be lost.",
+    "loadAnew": "Load anew",
+    "saved": {
+      "ok": "Settings saved, the addon accepted them",
+      "unchecked": "Settings saved, but the addon has not checked them",
+      "forced": "Settings saved over the addon's problems"
+    }
+  },
   "packages": {
     "title": "Traffic packages",
     "sub": "Extra traffic on top of the plan: for the main traffic or a server group. The plan's traffic is spent first, then the packages, the one that expires first first.",

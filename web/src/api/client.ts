@@ -53,6 +53,8 @@ export class ApiError extends Error {
   values: Record<string, unknown>;
   /** Every detail's text in the API's order, several per field too (what a node is used by). */
   messages: string[];
+  /** Every detail that names a field, in the API's order: a field may have several, each with its value. */
+  refusals: { field: string; code: string; value: unknown; text: string }[];
   retryAfter: number;
 
   constructor(status: number, body: unknown, retryAfter = 0) {
@@ -65,6 +67,7 @@ export class ApiError extends Error {
     this.codes = {};
     this.values = {};
     this.messages = [];
+    this.refusals = [];
     // The API sends codes ("port_in_use") with an optional value; texts live in i18n.
     for (const e of b.errors ?? []) {
       const text = apiMessage(e.message ?? "", e.value);
@@ -74,6 +77,7 @@ export class ApiError extends Error {
       this.fields[field] = text;
       this.codes[field] = e.message ?? "";
       this.values[field] = e.value;
+      this.refusals.push({ field, code: e.message ?? "", value: e.value, text });
     }
   }
 }
