@@ -174,10 +174,7 @@ func addrOf(a net.Addr) netip.Addr {
 // for or its refusal.
 func (s *Server) serve(ctx context.Context, c *client) {
 	defer c.conn.Close()
-	ctx, cut := context.WithCancelCause(ctx)
-	defer cut(nil)
-	defer context.AfterFunc(ctx, func() { c.conn.Close() })()
-
+	defer context.AfterFunc(ctx, func() { c.conn.Close() })() // the proxy stops
 	if c.conn.SetReadDeadline(time.Now().Add(egress.ConnectTimeout)) != nil {
 		return
 	}
@@ -189,6 +186,8 @@ func (s *Server) serve(ctx context.Context, c *client) {
 		}
 		return
 	}
+	ctx, cut := context.WithCancelCause(ctx)
+	defer cut(nil)
 	t := &tunnel{addr: c.addr, port: r.port, cut: cut, began: time.Now()}
 	in := &stream{Conn: c.conn, ahead: r.ahead}
 	var host net.Conn
@@ -201,7 +200,7 @@ func (s *Server) serve(ctx context.Context, c *client) {
 		return
 	}
 	defer host.Close()
-	defer context.AfterFunc(ctx, func() { host.Close() })()
+	defer context.AfterFunc(ctx, func() { c.conn.Close(); host.Close() })()
 	s.finish(ctx, t, s.carry(ctx, c, in, t, host))
 }
 

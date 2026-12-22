@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"maps"
@@ -87,9 +88,9 @@ func TestPolicyEndsTunnels(t *testing.T) {
 			start := time.Now()
 			ended(t, conn)
 			ended(t, hello)
-			refused := codeOf(dialling.ask("")) // or closed without an answer
-			if took := time.Since(start); took > time.Second || refused != "" && refused != c.again {
-				t.Errorf("%s: all ended after %s, the connection being made with %q", what, took, refused)
+			refused := codeOf(dialling.ask("")) // it still waits for its answer, and hears why
+			if took, want := time.Since(start), cmp.Or(c.row, egress.CodeSource); took > time.Second || refused != want {
+				t.Errorf("%s: all ended after %s, the connection being made with %q, want %q", what, took, refused, want)
 			}
 			alive(t, what+": the neighbour", other)
 			w.wait(time.Second)

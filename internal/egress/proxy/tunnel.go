@@ -24,7 +24,7 @@ type tunnel struct {
 	iid  string     // whose it is; "" is nobody's
 	to   egress.Verdict
 	port int
-	cut  context.CancelCauseFunc // closes both its connections
+	cut  context.CancelCauseFunc // ends it: the dial, or both its connections
 
 	// open: its ClientHello passed. serve alone looks at it.
 	open     bool
