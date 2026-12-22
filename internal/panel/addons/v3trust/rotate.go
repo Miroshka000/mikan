@@ -52,7 +52,9 @@ func ChainFPs(v Verified, installed string, held []ed25519.PublicKey, now time.T
 		return nil, mismatch
 	}
 	heldKey := func(fp string) ed25519.PublicKey {
-		i := slices.IndexFunc(held, func(key ed25519.PublicKey) bool { return addontrust.Fingerprint(key) == fp })
+		i := slices.IndexFunc(held, func(key ed25519.PublicKey) bool {
+			return len(key) == ed25519.PublicKeySize && addontrust.Fingerprint(key) == fp
+		})
 		if i < 0 {
 			return nil
 		}

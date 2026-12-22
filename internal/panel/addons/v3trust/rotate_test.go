@@ -408,6 +408,10 @@ func TestChainFPs(t *testing.T) {
 	_, err = v3trust.ChainFPs(version(v3trusttest.Registry(now), "1.4.0"), fp("acme"), []ed25519.PublicKey{public("acme")}, now.AddDate(0, 0, 8), x)
 	wantRefusal(t, err, "catalog_stale", "community_index")
 
+	// What is no key proves nothing, wherever it came from.
+	_, err = v3trust.ChainFPs(version(v3trusttest.Registry(now), "1.4.0"), fp("acme"), []ed25519.PublicKey{nil, public("acme")[:31]}, now, x)
+	wantRefusal(t, err, "publisher_mismatch", "")
+
 	// The admin's own have no chain: another key is another publisher.
 	body, sig := signedLocal("acme/own", nil)
 	own, err := v3trust.LinkLocal(body, sig)
