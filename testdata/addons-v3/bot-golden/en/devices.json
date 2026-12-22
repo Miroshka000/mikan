@@ -1,0 +1,751 @@
+{
+  "about": "The devices of a subscription and unbinding them under every rule of the admin's",
+  "steps": [
+    {
+      "name": "the menu",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "three devices",
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Devices</b> · 3 of 3\n\n1. Pixel 9 — Android 15 · Happ 3.4.1 · 12.5 GB · just now\n2. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n3. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. You can unbind 1 more of 1 per day. An unbound device cannot connect again for 1 day, so close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:1", "text": "❌ Pixel 9"}
+            ],
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Apps without a device ID"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unbinding asks",
+      "in": {"from": "anna", "press": "dc:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Unbind “Work &lt;laptop&gt;”? It disconnects at once.\n\nIt can connect again only in 1 day: close the app on it first, or it tries to come back at once.",
+          "keyboard": [
+            [
+              {"callback_data": "du:2", "text": "✅ Yes, unbind"},
+              {"callback_data": "d", "text": "↩️ Cancel"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "and may be cancelled",
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Devices</b> · 3 of 3\n\n1. Pixel 9 — Android 15 · Happ 3.4.1 · 12.5 GB · just now\n2. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n3. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. You can unbind 1 more of 1 per day. An unbound device cannot connect again for 1 day, so close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:1", "text": "❌ Pixel 9"}
+            ],
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Apps without a device ID"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a place shared by the apps without an id",
+      "in": {"from": "anna", "press": "dc:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Unbind “Apps without a device ID”? It disconnects at once.",
+          "keyboard": [
+            [
+              {"callback_data": "du:3", "text": "✅ Yes, unbind"},
+              {"callback_data": "d", "text": "↩️ Cancel"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the panel fails to unbind",
+      "given": {
+        "refuse": {"Unbind": "error"}
+      },
+      "in": {"from": "anna", "press": "du:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "⚠️ The device was not unbound. Please try again a little later.\n\n<b>Devices</b> · 3 of 3\n\n1. Pixel 9 — Android 15 · Happ 3.4.1 · 12.5 GB · just now\n2. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n3. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. You can unbind 1 more of 1 per day. An unbound device cannot connect again for 1 day, so close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:1", "text": "❌ Pixel 9"}
+            ],
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Apps without a device ID"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the phone is asked about",
+      "in": {"from": "anna", "press": "dc:1"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Unbind “Pixel 9”? It disconnects at once.\n\nIt can connect again only in 1 day: close the app on it first, or it tries to come back at once.",
+          "keyboard": [
+            [
+              {"callback_data": "du:1", "text": "✅ Yes, unbind"},
+              {"callback_data": "d", "text": "↩️ Cancel"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the phone is unbound",
+      "in": {"from": "anna", "press": "du:1"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "✅ “Pixel 9” is unbound.\n\n<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. An unbound device cannot connect again for 1 day, so close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a confirmation past the limit",
+      "in": {"from": "anna", "press": "dc:2", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>⏳ You can unbind the next device Jan 16 08:00 UTC.</b>\n\n<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. An unbound device cannot connect again for 1 day, so close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an unbind past the limit",
+      "in": {"from": "anna", "press": "du:2", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "⏳ You can unbind the next device Jan 16 08:00 UTC.\n\n<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. An unbound device cannot connect again for 1 day, so close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the list past the limit",
+      "in": {"from": "anna", "press": "d", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>⏳ You can unbind the next device Jan 16 08:00 UTC.</b>\n\n<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. An unbound device cannot connect again for 1 day, so close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a device that is not there",
+      "in": {"from": "anna", "press": "du:99", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>⏳ You can unbind the next device Jan 16 08:00 UTC.</b>\n\n<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. An unbound device cannot connect again for 1 day, so close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "a week's limit, no return without the admin",
+      "given": {
+        "settings": {
+          "device_unbind": {"limit": 3, "days": 7, "return_hours": -1}
+        }
+      },
+      "in": {"from": "anna", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB\n📱 Devices: 2 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its list",
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. You can unbind 2 more of 3 per week. An unbound device connects again only if the administrator lets it.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Apps without a device ID"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its question",
+      "in": {"from": "anna", "press": "dc:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Unbind “Work &lt;laptop&gt;”? It disconnects at once.\n\nIt can connect again only if the administrator lets it: close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "du:2", "text": "✅ Yes, unbind"},
+              {"callback_data": "d", "text": "↩️ Cancel"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a month's limit, five hours to return",
+      "given": {
+        "settings": {
+          "device_unbind": {"limit": 5, "days": 30, "return_hours": 5}
+        }
+      },
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. You can unbind 4 more of 5 per month. An unbound device cannot connect again for 5 h, so close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Apps without a device ID"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its question then",
+      "in": {"from": "anna", "press": "dc:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Unbind “Work &lt;laptop&gt;”? It disconnects at once.\n\nIt can connect again only in 5 h: close the app on it first, or it tries to come back at once.",
+          "keyboard": [
+            [
+              {"callback_data": "du:2", "text": "✅ Yes, unbind"},
+              {"callback_data": "d", "text": "↩️ Cancel"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ten days' limit, a return at once",
+      "given": {
+        "settings": {
+          "device_unbind": {"limit": 5, "days": 10, "return_hours": 0}
+        }
+      },
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. You can unbind 4 more of 5 per 10 days.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Apps without a device ID"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its question at last",
+      "in": {"from": "anna", "press": "dc:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Unbind “Work &lt;laptop&gt;”? It disconnects at once.",
+          "keyboard": [
+            [
+              {"callback_data": "du:2", "text": "✅ Yes, unbind"},
+              {"callback_data": "d", "text": "↩️ Cancel"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no limit",
+      "given": {
+        "settings": {
+          "device_unbind": {"limit": 0, "days": 1, "return_hours": 24}
+        }
+      },
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. An unbound device cannot connect again for 1 day, so close the app on it first.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Apps without a device ID"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "only the admin unbinds",
+      "given": {
+        "settings": {
+          "device_unbind": {"off": true, "limit": 1, "days": 1}
+        }
+      },
+      "in": {"from": "anna", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB\n📱 Devices: 2 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its list has no buttons",
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. Only the administrator can unbind a device: write to support.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tap that is late",
+      "in": {"from": "anna", "press": "du:2", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Only the administrator can unbind a device: write to support.\n\n<b>Devices</b> · 2 of 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 min ago\n2. Apps without a device ID — 512 MB · 5 h ago\n\nAn unbound device is disconnected at once and its place frees up. Only the administrator can unbind a device: write to support.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the limit counts the devices online: the menu",
+      "in": {"from": "zoya", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "zoya", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "zoya",
+          "text": "Mikan VPN · Zoya\n\n✅ Working\n📅 no end date\n📦 5 GB, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the limit counts the devices online",
+      "in": {"from": "zoya", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "zoya",
+          "message": "pressed",
+          "text": "<b>Devices</b> · up to 5 at once\n\n1. iOS 18.2 — Streisand · yesterday\n2. Device — 10 days ago\n\nAn unbound device is disconnected at once and its place frees up. The limit counts only the devices connected at once: you can add as many as you like. Only the administrator can unbind a device: write to support.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no devices yet: the menu",
+      "in": {"from": "boris", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "boris", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "boris",
+          "text": "Mikan VPN · Boris &lt;b&gt;&amp;amp; Co\n\n⏳ Ends soon\n📅 until January 17, 2027 — 2 days left\n📦 1.2 GB of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no devices yet",
+      "in": {"from": "boris", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "boris",
+          "message": "pressed",
+          "text": "<b>Devices</b> · 0 of 3\n\nDevices appear here once an app loads the subscription.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "devices are not bound",
+      "given": {
+        "settings": {"device_binding": false}
+      },
+      "in": {"from": "boris", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "boris",
+          "message": "pressed",
+          "text": "Mikan VPN · Boris &lt;b&gt;&amp;amp; Co\n\n⏳ Ends soon\n📅 until January 17, 2027 — 2 days left\n📦 1.2 GB of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the limit is of addresses",
+      "in": {"from": "boris", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "boris",
+          "message": "pressed",
+          "text": "<b>Devices</b> · 0 of 3\n\nDevice binding is off: at most 3 addresses can be connected at once.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

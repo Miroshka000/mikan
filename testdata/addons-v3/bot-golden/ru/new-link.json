@@ -1,0 +1,583 @@
+{
+  "about": "The subscriber's own new link: the question, the link, the limit and the switch",
+  "steps": [
+    {
+      "name": "the menu",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the subscription",
+      "in": {"from": "anna", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Подписка «Anna»</b>\n✅ Работает\n\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📦 WL: 12,5 ГБ из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 Новая ссылка"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a new link asks",
+      "in": {"from": "anna", "press": "rl"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Выпустить новую ссылку для «Anna»?\n\nСтарая ссылка перестанет работать сразу, а все привязанные устройства отключатся. Приложения придётся подписать заново: добавьте в них новую ссылку.",
+          "keyboard": [
+            [
+              {"callback_data": "rn:1", "text": "✅ Да, выпустить"},
+              {"callback_data": "s", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the panel fails",
+      "given": {
+        "refuse": {"Reissue": "error"}
+      },
+      "in": {"from": "anna", "press": "rn:1"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "⚠️ Не получилось выпустить новую ссылку. Попробуйте ещё раз чуть позже.\n\n<b>Подписка «Anna»</b>\n✅ Работает\n\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📦 WL: 12,5 ГБ из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 Новая ссылка"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asked again",
+      "in": {"from": "anna", "press": "rl"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Выпустить новую ссылку для «Anna»?\n\nСтарая ссылка перестанет работать сразу, а все привязанные устройства отключатся. Приложения придётся подписать заново: добавьте в них новую ссылку.",
+          "keyboard": [
+            [
+              {"callback_data": "rn:1", "text": "✅ Да, выпустить"},
+              {"callback_data": "s", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the panel says only that the limit is reached",
+      "given": {
+        "refuse": {"Reissue": "reissue_cooldown"}
+      },
+      "in": {"from": "anna", "press": "rn:1"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "🔄 Новую ссылку пока выпустить нельзя: лимит исчерпан. Попробуйте позже.\n\n<b>Подписка «Anna»</b>\n✅ Работает\n\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📦 WL: 12,5 ГБ из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 Новая ссылка"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asked once more",
+      "in": {"from": "anna", "press": "rl"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Выпустить новую ссылку для «Anna»?\n\nСтарая ссылка перестанет работать сразу, а все привязанные устройства отключатся. Приложения придётся подписать заново: добавьте в них новую ссылку.",
+          "keyboard": [
+            [
+              {"callback_data": "rn:1", "text": "✅ Да, выпустить"},
+              {"callback_data": "s", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the new link",
+      "in": {"from": "anna", "press": "rn:1"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "✅ Новая ссылка готова. Старая больше не работает: добавьте новую в приложения.\n\n<b>Подключить устройство</b>\n\n1. Установите приложение: Happ (iPhone, Android), ClashFest (Android), Koala Clash (Windows), SlothClash (Windows, Mac, Linux) или другое со страницы подписки.\n2. Добавьте в него ссылку:\n<code>{{mikan:sub_link:1}}</code>\n\nНа странице подписки — кнопки «Добавить» для всех приложений.",
+          "keyboard": [
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the menu after it",
+      "in": {"from": "anna", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the limit is on the subscription's screen",
+      "in": {"from": "anna", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Подписка «Anna»</b>\n✅ Работает\n\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📦 WL: 12,5 ГБ из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 0 из 3\n🔄 Новая ссылка: можно снова через 1 день",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a question that is late",
+      "in": {"from": "anna", "press": "rl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "🔄 Новая ссылка: можно снова через 1 день\n\n<b>Подписка «Anna»</b>\n✅ Работает\n\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📦 WL: 12,5 ГБ из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 0 из 3\n🔄 Новая ссылка: можно снова через 1 день",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tap that is late",
+      "in": {"from": "anna", "press": "rn:1", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "🔄 Новая ссылка: можно снова через 1 день\n\n<b>Подписка «Anna»</b>\n✅ Работает\n\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📦 WL: 12,5 ГБ из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 0 из 3\n🔄 Новая ссылка: можно снова через 1 день",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "a few hours left",
+      "given": {"clock": "20h30m"},
+      "in": {"from": "anna", "press": "s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Подписка «Anna»</b>\n✅ Работает\n\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📦 WL: 12,5 ГБ из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 0 из 3\n🔄 Новая ссылка: можно снова через 4 ч",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "only the admin gives a link",
+      "given": {
+        "settings": {
+          "link_reissue": {"off": true, "limit": 1, "days": 1}
+        }
+      },
+      "in": {"from": "anna", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the screen without the button",
+      "in": {"from": "anna", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Подписка «Anna»</b>\n✅ Работает\n\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📦 WL: 12,5 ГБ из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the question when it is off",
+      "in": {"from": "anna", "press": "rl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Сменить ссылку может только администратор: напишите в поддержку.\n\n<b>Подписка «Anna»</b>\n✅ Работает\n\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📦 WL: 12,5 ГБ из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the tap when it is off",
+      "in": {"from": "anna", "press": "rn:1", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Сменить ссылку может только администратор: напишите в поддержку.\n\n<b>Подписка «Anna»</b>\n✅ Работает\n\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📦 WL: 12,5 ГБ из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "somebody else's subscription",
+      "in": {"from": "anna", "press": "rn:2", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the admin gives a link and tells of it",
+      "in": {"reissued": 1},
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "🔄 Ссылка подписки «Anna» заменена. Старая больше не работает: добавьте новую в приложения.\n\n<code>{{mikan:sub_link:1}}</code>",
+          "keyboard": [
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ]
+          ],
+          "silent": true
+        }
+      ]
+    },
+    {
+      "name": "at night it comes without a sound",
+      "given": {"clock": "18h"},
+      "in": {"reissued": 1},
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "🔄 Ссылка подписки «Anna» заменена. Старая больше не работает: добавьте новую в приложения.\n\n<code>{{mikan:sub_link:1}}</code>",
+          "keyboard": [
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ]
+          ],
+          "silent": true
+        }
+      ]
+    }
+  ]
+}

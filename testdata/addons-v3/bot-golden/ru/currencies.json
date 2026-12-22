@@ -1,0 +1,525 @@
+{
+  "about": "The balance in every currency it may be kept in",
+  "steps": [
+    {
+      "name": "the menu",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the balance in RUB",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "rate": 90.5, "currency": "RUB"}
+        },
+        "balance": {"anna": 1005}
+      },
+      "in": {"from": "anna", "press": "bl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 10,05 ₽</b>\n\n+10,05 ₽ · изменено администратором · by &lt;hand&gt;\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a price in RUB",
+      "in": {"from": "anna", "press": "t:2.30", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n30 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:2.30:s", "text": "⭐ Telegram Stars — ⭐ 150"}
+            ],
+            [
+              {"callback_data": "py:2.30:b", "text": "💰 С баланса · 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:y", "text": "💳 Картой или СБП — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:c", "text": "🪙 Криптовалютой — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:a-platega", "text": "💳 Платега — 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the balance in USD",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "rate": 90.5, "currency": "USD"}
+        },
+        "balance": {"anna": 1005}
+      },
+      "in": {"from": "anna", "press": "bl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 20,10 $</b>\n\n+10,05 $ · изменено администратором · by &lt;hand&gt;\n+10,05 $ · изменено администратором · by &lt;hand&gt;\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a price in USD",
+      "in": {"from": "anna", "press": "t:2.30", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n30 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:2.30:s", "text": "⭐ Telegram Stars — ⭐ 150"}
+            ],
+            [
+              {"callback_data": "py:2.30:b", "text": "💰 С баланса · 2,20 $"}
+            ],
+            [
+              {"callback_data": "py:2.30:y", "text": "💳 Картой или СБП — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:c", "text": "🪙 Криптовалютой — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:a-platega", "text": "💳 Платега — 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the balance in EUR",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "rate": 90.5, "currency": "EUR"}
+        },
+        "balance": {"anna": 1005}
+      },
+      "in": {"from": "anna", "press": "bl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 30,15 €</b>\n\n+10,05 € · изменено администратором · by &lt;hand&gt;\n+10,05 € · изменено администратором · by &lt;hand&gt;\n+10,05 € · изменено администратором · by &lt;hand&gt;\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a price in EUR",
+      "in": {"from": "anna", "press": "t:2.30", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n30 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:2.30:s", "text": "⭐ Telegram Stars — ⭐ 150"}
+            ],
+            [
+              {"callback_data": "py:2.30:b", "text": "💰 С баланса · 2,20 €"}
+            ],
+            [
+              {"callback_data": "py:2.30:y", "text": "💳 Картой или СБП — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:c", "text": "🪙 Криптовалютой — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:a-platega", "text": "💳 Платега — 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the balance in UAH",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "rate": 90.5, "currency": "UAH"}
+        },
+        "balance": {"anna": 1005}
+      },
+      "in": {"from": "anna", "press": "bl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 40,20 ₴</b>\n\n+10,05 ₴ · изменено администратором · by &lt;hand&gt;\n+10,05 ₴ · изменено администратором · by &lt;hand&gt;\n+10,05 ₴ · изменено администратором · by &lt;hand&gt;\n+10,05 ₴ · изменено администратором · by &lt;hand&gt;\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a price in UAH",
+      "in": {"from": "anna", "press": "t:2.30", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n30 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:2.30:s", "text": "⭐ Telegram Stars — ⭐ 150"}
+            ],
+            [
+              {"callback_data": "py:2.30:b", "text": "💰 С баланса · 2,20 ₴"}
+            ],
+            [
+              {"callback_data": "py:2.30:y", "text": "💳 Картой или СБП — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:c", "text": "🪙 Криптовалютой — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:a-platega", "text": "💳 Платега — 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the balance in BYN",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "rate": 90.5, "currency": "BYN"}
+        },
+        "balance": {"anna": 1005}
+      },
+      "in": {"from": "anna", "press": "bl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 50,25 Br</b>\n\n+10,05 Br · изменено администратором · by &lt;hand&gt;\n+10,05 Br · изменено администратором · by &lt;hand&gt;\n+10,05 Br · изменено администратором · by &lt;hand&gt;\n+10,05 Br · изменено администратором · by &lt;hand&gt;\n+10,05 Br · изменено администратором · by &lt;hand&gt;\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a price in BYN",
+      "in": {"from": "anna", "press": "t:2.30", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n30 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:2.30:s", "text": "⭐ Telegram Stars — ⭐ 150"}
+            ],
+            [
+              {"callback_data": "py:2.30:b", "text": "💰 С баланса · 2,20 Br"}
+            ],
+            [
+              {"callback_data": "py:2.30:y", "text": "💳 Картой или СБП — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:c", "text": "🪙 Криптовалютой — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:a-platega", "text": "💳 Платега — 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the balance in KZT",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "rate": 90.5, "currency": "KZT"}
+        },
+        "balance": {"anna": 1005}
+      },
+      "in": {"from": "anna", "press": "bl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 60,30 ₸</b>\n\n+10,05 ₸ · изменено администратором · by &lt;hand&gt;\n+10,05 ₸ · изменено администратором · by &lt;hand&gt;\n+10,05 ₸ · изменено администратором · by &lt;hand&gt;\n+10,05 ₸ · изменено администратором · by &lt;hand&gt;\n+10,05 ₸ · изменено администратором · by &lt;hand&gt;\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a price in KZT",
+      "in": {"from": "anna", "press": "t:2.30", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n30 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:2.30:s", "text": "⭐ Telegram Stars — ⭐ 150"}
+            ],
+            [
+              {"callback_data": "py:2.30:b", "text": "💰 С баланса · 2,20 ₸"}
+            ],
+            [
+              {"callback_data": "py:2.30:y", "text": "💳 Картой или СБП — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:c", "text": "🪙 Криптовалютой — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:a-platega", "text": "💳 Платега — 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the balance in UZS",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "rate": 90.5, "currency": "UZS"}
+        },
+        "balance": {"anna": 1005}
+      },
+      "in": {"from": "anna", "press": "bl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 70,35 сўм</b>\n\n+10,05 сўм · изменено администратором · by &lt;hand&gt;\n+10,05 сўм · изменено администратором · by &lt;hand&gt;\n+10,05 сўм · изменено администратором · by &lt;hand&gt;\n+10,05 сўм · изменено администратором · by &lt;hand&gt;\n+10,05 сўм · изменено администратором · by &lt;hand&gt;\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a price in UZS",
+      "in": {"from": "anna", "press": "t:2.30", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n30 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:2.30:s", "text": "⭐ Telegram Stars — ⭐ 150"}
+            ],
+            [
+              {"callback_data": "py:2.30:b", "text": "💰 С баланса · 2,20 сўм"}
+            ],
+            [
+              {"callback_data": "py:2.30:y", "text": "💳 Картой или СБП — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:c", "text": "🪙 Криптовалютой — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:a-platega", "text": "💳 Платега — 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the balance in USDT",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "rate": 90.5, "currency": "USDT"}
+        },
+        "balance": {"anna": 1005}
+      },
+      "in": {"from": "anna", "press": "bl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 80,40 USDT</b>\n\n+10,05 USDT · изменено администратором · by &lt;hand&gt;\n+10,05 USDT · изменено администратором · by &lt;hand&gt;\n+10,05 USDT · изменено администратором · by &lt;hand&gt;\n+10,05 USDT · изменено администратором · by &lt;hand&gt;\n+10,05 USDT · изменено администратором · by &lt;hand&gt;\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a price in USDT",
+      "in": {"from": "anna", "press": "t:2.30", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n30 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "py:2.30:s", "text": "⭐ Telegram Stars — ⭐ 150"}
+            ],
+            [
+              {"callback_data": "py:2.30:b", "text": "💰 С баланса · 2,20 USDT"}
+            ],
+            [
+              {"callback_data": "py:2.30:y", "text": "💳 Картой или СБП — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:c", "text": "🪙 Криптовалютой — 199 ₽"}
+            ],
+            [
+              {"callback_data": "py:2.30:a-platega", "text": "💳 Платега — 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
