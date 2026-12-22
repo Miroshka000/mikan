@@ -43,13 +43,38 @@ type AddonCursor struct {
 }
 
 type AddonEvent struct {
-	ID        int64
-	Type      string
-	UserID    sql.NullInt64
-	TgID      sql.NullInt64
-	Data      string
-	DedupeKey sql.NullString
-	CreatedAt int64
+	ID           int64
+	Type         string
+	UserID       sql.NullInt64
+	TgID         sql.NullInt64
+	Data         string
+	DedupeKey    sql.NullString
+	CreatedAt    int64
+	SubjectState sql.NullString
+}
+
+type AddonEventCursor struct {
+	Iid            string
+	FloorID        int64
+	AckedID        int64
+	DeliveredID    int64
+	Lease          sql.NullString
+	LeaseUpto      sql.NullInt64
+	LeasedAt       sql.NullInt64
+	LeaseExpiresAt sql.NullInt64
+	UpdatedAt      int64
+}
+
+type AddonEventDelivery struct {
+	Iid     string
+	EventID int64
+	Scope   string
+	At      int64
+}
+
+type AddonFeedState struct {
+	ID         int16
+	PrunedUpto int64
 }
 
 type AddonGrant struct {

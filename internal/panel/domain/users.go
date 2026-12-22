@@ -169,8 +169,30 @@ func (s *Users) createTx(ctx context.Context, q *db.Queries, in CreateInput, any
 	return s.createOfTariff(ctx, q, in, t)
 }
 
-// createOfTariff makes a user of the tariff t, read by the caller, on q's transaction.
+// createOfTariff makes a user of the tariff t, read by the caller, on q's transaction, and
+// tells the addons of it.
 func (s *Users) createOfTariff(ctx context.Context, q *db.Queries, in CreateInput, t db.Tariff) (db.User, error) {
+	u, err := s.makeOfTariff(ctx, q, in, t)
+	if err != nil {
+		return u, err
+	}
+	return u, s.toldCreated(ctx, q, u, in.TgID)
+}
+
+// toldCreated tells the addons of the user u, made for the account tgID (0: none), in the
+// transaction that made it: never of a user that rolled back. An import is a bulk move of
+// people who already have their subscriptions: no one to welcome, and thousands of events.
+func (s *Users) toldCreated(ctx context.Context, q *db.Queries, u db.User, tgID int64) error {
+	if u.Source == UserFromImport {
+		return nil
+	}
+	return feed.Emit(ctx, q, s.now(), events.UserCreated, u.ID, tgID, events.User{Source: u.Source, TariffID: u.TariffID.Int64},
+		events.UserCreated+":"+strconv.FormatInt(u.ID, 10))
+}
+
+// makeOfTariff is createOfTariff before the addons are told: a batch puts its users into their
+// folder and group first.
+func (s *Users) makeOfTariff(ctx context.Context, q *db.Queries, in CreateInput, t db.Tariff) (db.User, error) {
 	now := s.now().Unix()
 	tags, err := EncodeTags(in.Tags)
 	if err != nil {
@@ -204,8 +226,7 @@ func (s *Users) createOfTariff(ctx context.Context, q *db.Queries, in CreateInpu
 	if err := ApplyTariffPools(ctx, q, u.ID, t.ID); err != nil {
 		return u, err
 	}
-	// Told in the same transaction, never of a user that rolled back. An import is a bulk move
-	// of people who already have their subscriptions: no one to welcome, and thousands of events.
+	// An import's users bring their boost and their running term with them.
 	if source == UserFromImport {
 		return u, nil
 	}
@@ -221,12 +242,9 @@ func (s *Users) createOfTariff(ctx context.Context, q *db.Queries, in CreateInpu
 		wait = &tl.StartOnConnect
 	}
 	if *wait && u.ExpiresAt.Valid {
-		if err := waitForConnection(ctx, q, u.ID, time.Unix(now, 0)); err != nil {
-			return u, err
-		}
+		return u, waitForConnection(ctx, q, u.ID, time.Unix(now, 0))
 	}
-	return u, feed.Emit(ctx, q, s.now(), events.UserCreated, u.ID, in.TgID, events.User{Source: source, TariffID: t.ID},
-		events.UserCreated+":"+strconv.FormatInt(u.ID, 10))
+	return u, nil
 }
 
 // PurchaseInput is what a payment buys.
