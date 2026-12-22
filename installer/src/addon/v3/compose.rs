@@ -42,7 +42,7 @@ const TMP: &str = "/tmp";
 /// proxies: their addresses, with the password if there is one. They are nobody's business here, and
 /// curl and undici would take https_proxy before the HTTPS_PROXY a container is to use. A variable
 /// without a value is taken off, that of the image too, as long as compose does not have it in its
-/// own environment (engine::Docker sees to that).
+/// own environment (engine/cli.rs sees to that).
 pub const CLIENT_PROXIES: [&str; 8] =
     ["HTTP_PROXY", "FTP_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy"];
 
