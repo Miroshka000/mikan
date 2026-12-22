@@ -106,6 +106,8 @@ func TestWantedGoesByStateAndSlots(t *testing.T) {
 	addInstall(t, st, "unapproved", 3)
 	addInstall(t, st, "of-v2", 2)
 	exec(t, st, `UPDATE addon_installs SET state = 'stopped', state_reason = 'protocol_removed' WHERE iid = 'of-v2'`)
+	addInstall(t, st, "of-v1-gone", 1)
+	exec(t, st, `UPDATE addon_installs SET state = 'removed', removed_at = 5 WHERE iid = 'of-v1-gone'`)
 
 	statements := 0
 	counted, err := storetest.WithFault(context.Background(), st, func(string) error {
