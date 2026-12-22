@@ -241,6 +241,33 @@ func TestSourceVersionWaitsForTheRegistry(t *testing.T) {
 	}
 }
 
+// A source that is down does not hide the version from another one that has it. When nobody has it
+// the first place that could not tell says why, and not that the addon does not exist.
+func TestSourceThatIsDownHidesNoOther(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publishAll()
+	const downAt = "https://down.example/"
+	first := sourceRow()
+	first.ID, first.Url = 1, downAt+v3trust.RootFile
+	w.rows.add(first)
+	slices.Reverse(w.rows.rows) // by their id, as the table gives them
+	w.unreachable(downAt)
+	x := w.open()
+	if v, err := x.Lookup(t.Context(), v3trusttest.Tools, ""); err != nil || v.SourceID != v3trusttest.SourceID {
+		t.Errorf("found at %d, %v", v.SourceID, err)
+	}
+	if _, err := x.Lookup(t.Context(), "nobody/nothing", ""); !errors.Is(err, addons.ErrSourceUnreachable) {
+		t.Errorf("an addon nobody lists: %v", err)
+	}
+	w.unreachable("https://")
+	x = New(Options{Catalog: x.site(x.catalog), Registry: x.site(x.registry), Net: w, Rows: w.rows, Log: x.log, Now: w.clock})
+	_, err := x.Lookup(t.Context(), "nobody/nothing", "")
+	wantStale(t, err, "community_index")
+}
+
+func (x *Index) site(p *place) Site { return Site{URL: p.root, Origin: p.origin} }
+
 // A source offers nothing in a namespace the registry has given to another key, whatever its own
 // doc says of the publisher.
 func TestSourceOfAnotherKeyInARegistrysNamespace(t *testing.T) {

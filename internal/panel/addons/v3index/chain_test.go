@@ -469,6 +469,22 @@ func TestReaderThatPanics(t *testing.T) {
 	if code := SourceCode(x.registry.lastErr()); code != "source_bad_answer" {
 		t.Errorf("its code: %q", code)
 	}
+
+	// So is what the disk has of one: a release of mikan may read it in another way than the one
+	// that kept it.
+	w.back()
+	kept := w.open()
+	clock, looked := kept.now, false
+	kept.now = func() time.Time {
+		if !looked {
+			looked = true
+			panic("a parser's mistake")
+		}
+		return clock()
+	}
+	if _, err := kept.Lookup(t.Context(), v3trusttest.YooKassa, ""); err != nil || !looked {
+		t.Errorf("after the disk's copy broke its reader: %v, looked %t", err, looked)
+	}
 }
 
 // A catalog the build knows a root of is not one that has not been published yet, however new the
