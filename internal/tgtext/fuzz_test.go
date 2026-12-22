@@ -38,7 +38,8 @@ func readsRight(t *testing.T, mode Mode, src string) {
 	if fault := wrong(text); fault != "" {
 		t.Fatalf("%q gives %q with %q: %s", src, text.Plain, shown(text.Entities), fault)
 	}
-	if mode == MarkdownV2 && !writable(text) {
+	// Of a language it reads, a control character has become a space (Clean).
+	if mode == MarkdownV2 && !quotesWritable(text) {
 		t.Fatalf("%q gives %q with %q, which MarkdownV2 cannot say", src, text.Plain, shown(text.Entities))
 	}
 	again, err := FromEntities(text.Plain, text.Entities)

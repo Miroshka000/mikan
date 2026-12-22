@@ -136,11 +136,14 @@ func pieces(n int) []Entity {
 
 // writable: MarkdownV2 has a way to say this text (Text.MarkdownV2 tells what it has not).
 func writable(t Text) bool {
+	noWord := func(e Entity) bool { return e.Type == Pre && strings.ContainsAny(e.Language, " \t\n\v`") }
+	return !slices.ContainsFunc(t.Entities, noWord) && quotesWritable(t)
+}
+
+// quotesWritable: every quotation is made of whole lines.
+func quotesWritable(t Text) bool {
 	ranges := t.Ranges()
 	for i, e := range t.Entities {
-		if e.Type == Pre && strings.ContainsAny(e.Language, " \t\n\v`") {
-			return false
-		}
 		if !isQuote(e.Type) {
 			continue
 		}
