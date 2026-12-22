@@ -91,9 +91,7 @@ func (h *handlers) editGrant(ctx context.Context, card v3store.InstallCard, in *
 	if err := h.writeEdit(ctx, inst.IID, edited); err != nil {
 		return err
 	}
-	if h.d.AddonInstalls.Control != nil {
-		h.d.AddonInstalls.Control.Wake()
-	}
+	h.tellAddons()
 	return nil
 }
 

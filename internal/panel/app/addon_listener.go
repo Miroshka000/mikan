@@ -59,8 +59,10 @@ func sameEndpoint(host string, addr netip.AddrPort) bool {
 	return err == nil && got.Addr().Unmap() == addr.Addr().Unmap() && got.Port() == addr.Port()
 }
 
-// serveAddonListener runs the addon listener on addr until ctx ends; addr "" is off.
-func serveAddonListener(ctx context.Context, addr string, api http.Handler) error {
+// serveAddonListener runs the addon listener on addr until ctx ends; addr "" is off. Then it has
+// closePolls end the polls of the addons' inbox before it waits for the requests in flight: a
+// poll waits up to 25 seconds for an item, longer than a stop gives.
+func serveAddonListener(ctx context.Context, addr string, api http.Handler, closePolls func()) error {
 	if addr == "" {
 		return nil
 	}
@@ -83,6 +85,7 @@ func serveAddonListener(ctx context.Context, addr string, api http.Handler) erro
 		return fmt.Errorf("addon listener %s: %w", addr, err)
 	case <-ctx.Done():
 	}
+	closePolls()
 	// ctx is done: the requests in flight get their time from a context that outlives it.
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), addonListenerShutdown)
 	defer cancel()
@@ -91,31 +94,36 @@ func serveAddonListener(ctx context.Context, addr string, api http.Handler) erro
 
 // addonsV3 wires what the addon listener checks an addon of protocol v3 against (spec §5, §6):
 // its tokens and rate, the objects of its grant, the idempotency keys and budgets of its
-// mutations. The host of addons v3 tells the panel what it runs through Panel.AddonHost, and hears
-// of every handshake. The grants change through Panel.AddonGrants; its hooks tell what is outside
-// the database of a change once it commits (addonHooks), each part once it runs: a suspension ends
-// in the database first, which every request and handshake reads.
+// mutations, and the inbox its work comes through. The host of addons v3 tells the panel what it
+// runs through Panel.AddonHost, and hears of every handshake. The grants change through
+// Panel.AddonGrants; its hooks tell what is outside the database of a change once it commits
+// (addonHooks), each part once it runs: a suspension ends in the database first, which every
+// request and handshake reads.
 func (w *wiring) addonsV3() {
 	st, now := w.st, w.o.Now
 	limiter := v3auth.NewLimiter()
 	w.p.AddonHost = v3store.NewHostTable()
 	installs := v3store.NewInstalls(st.Q, w.p.AddonHost)
 	w.addonHost(installs)
+	feed, runtimes := v3store.NewFeed(st), v3store.NewRuntimes(st.Q)
+	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{
+		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now),
+		Events: feed, Chats: v3store.ClosedChats{},
+	}, now)
+	grantees := w.addonInbox(feed, objects, runtimes)
 	w.p.AddonGrants = v3store.NewGrants(w.p.addonHooks(), w.p.AddonHost, now)
 	w.deps.AddonGrants = w.p.AddonGrants
-	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, nil, now)
-	w.deps.AddonInstalls = w.p.addonInstalls()
+	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, w.p.AddonControl, now)
+	w.deps.AddonInstalls = w.addonInstalls()
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
+	grantees.Tokens = w.p.AddonTokens
 	if w.p.addonV3Host != nil {
 		w.p.AddonTokens.ObserveHandshakes(w.p.addonV3Host)
 	}
-	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{
-		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now),
-		Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{},
-	}, now)
 	w.deps.AddonGate = &api.AddonGate{
 		Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
 		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+		Inbox: w.p.AddonInbox, Runtimes: runtimes,
 	}
 	if w.o.DataDir != "" {
 		w.p.addonUI = v3store.NewUIBundles(st, filepath.Join(w.o.DataDir, addonUIDir), now)

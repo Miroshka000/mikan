@@ -11,8 +11,11 @@ import (
 )
 
 // addonOutside is what the admin's changes of addons v3 reach outside the database: the host, the
-// inbox and the addon itself. It records what each was asked, in order, and answers what a test says.
+// inbox and the addon itself. It records what each was asked, in order, and answers what a test says;
+// a revocation and a wake reach the inbox of the world too.
 type addonOutside struct {
+	inbox   *inbox.Dispatcher
+	control *inbox.Control
 	mu      sync.Mutex
 	calls   []string
 	healths map[string]inbox.Health
@@ -67,7 +70,10 @@ func (o *addonOutside) HealthList(_ context.Context, iids []string) (map[string]
 
 type outsideInbox struct{ *addonOutside }
 
-func (o outsideInbox) Revoke(iid string) { o.record("inbox.Revoke " + iid) }
+func (o outsideInbox) Revoke(iid string) {
+	o.record("inbox.Revoke " + iid)
+	o.inbox.Revoke(iid)
+}
 
 type outsideHost struct{ *addonOutside }
 
@@ -99,4 +105,7 @@ func (o outsideControl) Stop(_ context.Context, iid string, reason inbox.StopRea
 	return o.controlErr
 }
 
-func (o outsideControl) Wake() { o.record("addon.Wake") }
+func (o outsideControl) Wake() {
+	o.record("addon.Wake")
+	o.control.Wake()
+}

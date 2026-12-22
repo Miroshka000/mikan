@@ -50,28 +50,17 @@ func NewTokens(installs InstallStore, handshake Handshake, tokens TokenStore, in
 // ObserveHandshakes has o hear of every handshake from now on. It is called before the first request.
 func (s *Tokens) ObserveHandshakes(o HandshakeObserver) { s.observer = o }
 
-// Exchange implements TokenService. The rate of sessions is counted only once the bootstrap
-// and the address are the installation's: a stranger cannot spend its allowance. The checks
-// before the transaction refuse without opening one; the handshake checks the installation
-// again in it, under the lock of its row, and makes the build that runs current (§11.5).
+// Exchange implements TokenService. The checks before the transaction refuse without opening
+// one; the handshake checks the installation again in it, under the lock of its row, and makes
+// the build that runs current (§11.5).
 func (s *Tokens) Exchange(ctx context.Context, bootstrap string, peer netip.Addr) (Session, error) {
-	hash, ok := credentialHash(bootstrap, BootstrapPrefix)
-	if !ok {
-		return Session{}, refuse(addonauth.CodeBootstrapInvalid)
-	}
-	inst, err := s.installs.InstallByBootstrap(ctx, hash)
-	if err != nil {
-		return Session{}, refuseMissing(err, addonauth.CodeBootstrapInvalid, "installation by bootstrap")
-	}
-	if !sameAddr(peer, inst.Addr) {
-		return Session{}, refuse(addonauth.CodeBootstrapInvalid)
-	}
 	now := s.now()
-	if limit, wait := s.limiter.AllowSession(inst.IID, now); limit != "" {
-		return Session{}, RateLimited(limit, wait)
+	inst, err := s.knock(ctx, bootstrap, peer, now)
+	if err != nil {
+		return Session{}, err
 	}
 	if err := CheckHandshake(inst, now); err != nil {
-		return Session{}, err
+		return Session{}, refusedHandshake(inst.IID, err)
 	}
 	token := AccessPrefix + newSecret()
 	rec := AccessRecord{Hash: secure.SHA256Hex(token), IID: inst.IID, Epoch: inst.Epoch, Digest: inst.RunningDigest,
@@ -85,12 +74,54 @@ func (s *Tokens) Exchange(ctx context.Context, bootstrap string, peer netip.Addr
 		return err
 	})
 	if err != nil {
-		return Session{}, handshakeFailure(err, inst.IID)
+		return Session{}, refusedHandshake(inst.IID, handshakeFailure(err, inst.IID))
 	}
 	if s.observer != nil {
 		s.observer.Handshaken(exchanged)
 	}
-	return Session{Token: token, ExpiresAt: rec.ExpiresAt, Principal: principalOf(exchanged, CredentialAccess, now)}, nil
+	return Session{Token: token, ExpiresAt: rec.ExpiresAt, Principal: principalOf(exchanged, CredentialAccess, now), Grant: *exchanged.Grant}, nil
+}
+
+// Refuse implements TokenService.
+func (s *Tokens) Refuse(ctx context.Context, bootstrap string, peer netip.Addr, code addonauth.Code) error {
+	inst, err := s.knock(ctx, bootstrap, peer, s.now())
+	if err != nil {
+		return err
+	}
+	return refusedHandshake(inst.IID, refuse(code))
+}
+
+// knock is the installation that asks for a session at now: the bootstrap is its own, and it asks
+// from its address. The rate of sessions is counted only then: a stranger cannot spend its
+// allowance. A stranger, and an installation past the rate, get the refusal alone.
+func (s *Tokens) knock(ctx context.Context, bootstrap string, peer netip.Addr, now time.Time) (Install, error) {
+	hash, ok := credentialHash(bootstrap, BootstrapPrefix)
+	if !ok {
+		return Install{}, refuse(addonauth.CodeBootstrapInvalid)
+	}
+	inst, err := s.installs.InstallByBootstrap(ctx, hash)
+	if err != nil {
+		return Install{}, refuseMissing(err, addonauth.CodeBootstrapInvalid, "installation by bootstrap")
+	}
+	if !sameAddr(peer, inst.Addr) {
+		return Install{}, refuse(addonauth.CodeBootstrapInvalid)
+	}
+	if limit, wait := s.limiter.AllowSession(inst.IID, now); limit != "" {
+		return Install{}, RateLimited(limit, wait)
+	}
+	return inst, nil
+}
+
+// refusedHandshake is err with the installation whose handshake it refuses, when it is a refusal
+// that tells the admin something of it. The panel's own error stays as it is, and so does
+// bootstrap_invalid: a stopped or removed installation gets what a stranger does, and the admin
+// knows why it does not start.
+func refusedHandshake(iid string, err error) error {
+	var p *Problem
+	if !errors.As(err, &p) || p.Detail == string(addonauth.CodeBootstrapInvalid) {
+		return err
+	}
+	return &HandshakeError{IID: iid, Refusal: p}
 }
 
 // handshakeFailure is the refusal the handshake's transaction came back with, as it is, or
@@ -246,7 +277,7 @@ func principalOf(inst Install, via Credential, now time.Time) Principal {
 		DevMode: now.Before(g.DevUntil), Digest: inst.RunningDigest, GrantRev: g.Rev, Grant: g.Permissions, Allowlists: g.Allowlists,
 		Segments: g.Segments, ContactsWindow: time.Duration(g.ContactsWindowDays) * 24 * time.Hour,
 		Events: g.Events, OwnerAdminID: g.ApprovedBy, Via: via,
-		UIBundle: g.UIBundle,
+		UIBundle: g.UIBundle, PaymentProvider: g.PaymentProvider,
 	}
 }
 

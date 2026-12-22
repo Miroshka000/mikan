@@ -7458,6 +7458,8 @@
         "dev_mode_over": "Developer mode of addons expired",
         "approved_in_dev_mode": "Addon approved in developer mode",
         "grant_raised_in_dev_mode": "Permissions of an addon widened in developer mode",
+        "session": "An addon signed in to the panel",
+        "status": "An addon reported its state",
         "grant_requested": "An addon asked for one more permission",
         "grant_request_answered": "Answer to an addon's request for a permission",
         "page_call": "A support operator called an addon from its page",

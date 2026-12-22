@@ -239,6 +239,26 @@ func TestAdminGivesTheScope(t *testing.T) {
 	expect(t, "after the mode", w.addon(http.MethodGet, "/api/v1/tariffs", ""), http.StatusUnauthorized, "unauthorized")
 }
 
+// What the admin gives reaches the addon at once (grant.changed): his answer wakes the control lane,
+// which would look for what the addons are to be told seconds later.
+func TestGivenScopeIsToldAtOnce(t *testing.T) {
+	w := newAskWorld(t)
+	ctx, stop := context.WithCancel(context.Background())
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		w.control.Run(ctx)
+	}()
+	t.Cleanup(func() { stop(); <-over })
+	w.ask("catalog:read")
+	p := w.polling(`{"lanes": ["control"], "max": 1, "wait_ms": 25000}`)
+	w.served("control")
+	expect(t, "the answer", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusOK, "")
+	if got := within(t, p); !strings.Contains(got.body, `"kind":"grant.changed"`) || !strings.Contains(got.body, `"body":{"rev":2}`) {
+		t.Errorf("the addon is told %d %s", got.status, got.body)
+	}
+}
+
 // The answers the panel refuses: to a grant that changed since the admin read it, to a scope no
 // one asked for or one the addon holds, and to no installation.
 func TestAdminAnswersRefused(t *testing.T) {

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/store/db"
@@ -78,6 +80,9 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 			return v3auth.Approved{}, err
 		}
 	}
+	if a.Grant.PaymentProvider, err = takesPayments(ctx, q, inst.Tier, a.Grant.ManifestSHA256); err != nil {
+		return v3auth.Approved{}, err
+	}
 	now, rev := s.now(), slots.nextRev()
 	if err := s.putSlot(ctx, q, a, slots.current, rev, now); err != nil {
 		return v3auth.Approved{}, err
@@ -96,6 +101,19 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 		return v3auth.Approved{}, err
 	}
 	return v3auth.Approved{Rev: rev, Apply: apply}, nil
+}
+
+// takesPayments: the build of manifest is a payment adapter for an installation of tier. One the
+// panel does not hold is none: its approval writes nothing (putSlot).
+func takesPayments(ctx context.Context, q *db.Queries, tier addonauth.Tier, manifest string) (bool, error) {
+	body, err := q.GetAddonGrantManifest(ctx, manifest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("v3store: manifest %s: %w", manifest, err)
+	}
+	return v3auth.ProvidesPayments(body, tier)
 }
 
 // approvedRun is what the host is to run once the approval a commits: its build, nil while the
@@ -405,7 +423,7 @@ func slotParams(a v3auth.Approval, rev int64, now time.Time) (db.PutAddonGrantSl
 		Iid: a.IID, Slot: string(a.Slot), Rev: rev, Digest: g.Digest, ManifestSha256: g.ManifestSHA256, ChainFps: orEmpty(a.ChainFPs),
 		ConsentSha256: g.ConsentSHA256, Permissions: perms, Segments: segments, ContactsWindowDays: int32(contactsWindow(g.ContactsWindowDays)),
 		DeniedOptional: orEmpty(g.DeniedOptional), Inactive: string(inactive), Events: orEmpty(g.Events), UiBundle: g.UIBundle,
-		ApprovedBy: nullID(a.By), ApprovedAt: now.Unix(), DevUntil: nullTime(g.DevUntil),
+		PaymentProvider: g.PaymentProvider, ApprovedBy: nullID(a.By), ApprovedAt: now.Unix(), DevUntil: nullTime(g.DevUntil),
 	}, nil
 }
 

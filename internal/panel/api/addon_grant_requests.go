@@ -288,5 +288,9 @@ func (h *handlers) giveRequestedScope(ctx context.Context, in *addonGrantAnswerI
 		rev, err = h.d.AddonGrants.GrantRequest(ctx, q, in.IID, in.Body.Scope, change)
 		return err
 	})
-	return rev, err
+	if err != nil {
+		return 0, err
+	}
+	h.tellAddons()
+	return rev, nil
 }
