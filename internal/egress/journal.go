@@ -110,6 +110,7 @@ type Journal struct {
 	rows     map[rowKey]Row
 	perIID   map[string]share
 	readings map[meterKey]int64
+	closed   map[ClosedName]bool
 	lost     int64
 }
 
@@ -139,7 +140,8 @@ func NewJournal(dir string) (*Journal, error) {
 
 // clear empties what waits; j.mu is held.
 func (j *Journal) clear() {
-	j.rows, j.perIID, j.readings, j.lost = map[rowKey]Row{}, map[string]share{}, map[meterKey]int64{}, 0
+	j.rows, j.perIID, j.readings = map[rowKey]Row{}, map[string]share{}, map[meterKey]int64{}
+	j.closed, j.lost = map[ClosedName]bool{}, 0
 }
 
 // share is how many rows of an installation wait, and how many of them did not go through.
@@ -210,11 +212,21 @@ func (j *Journal) Flush(readings []Reading, now time.Time) error {
 	return nil
 }
 
-// spoolLine is a line of a file: one of the three.
+// Close writes down that a name was closed for the day, for the panel to tell the admin. An
+// installation has no more of those in a day than its list has hosts.
+func (j *Journal) Close(c ClosedName) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.closed[c] = true
+}
+
+// spoolLine is a line of a file: one of the four.
 type spoolLine struct {
 	Log   *Row     `json:"log,omitempty"`
 	Meter *Reading `json:"meter,omitempty"`
-	Lost  int64    `json:"lost,omitempty"`
+	// Closed is a name Names closed for the day.
+	Closed *ClosedName `json:"closed,omitempty"`
+	Lost   int64       `json:"lost,omitempty"`
 }
 
 // take empties what waits, the readings with it, and gives it as lines in a fixed order. The
@@ -222,13 +234,16 @@ type spoolLine struct {
 func (j *Journal) take(readings []Reading) []spoolLine {
 	j.mu.Lock()
 	j.keep(readings)
-	rows, counts, lost := j.rows, j.readings, j.lost
+	rows, counts, closed, lost := j.rows, j.readings, j.closed, j.lost
 	j.clear()
 	j.mu.Unlock()
 
-	lines := make([]spoolLine, 0, len(rows)+len(counts)+1)
+	lines := make([]spoolLine, 0, len(rows)+len(counts)+len(closed)+1)
 	if lost > 0 {
 		lines = append(lines, spoolLine{Lost: lost})
+	}
+	for _, c := range slices.SortedFunc(maps.Keys(closed), compareClosedNames) {
+		lines = append(lines, spoolLine{Closed: &c})
 	}
 	for _, k := range slices.SortedFunc(maps.Keys(counts), compareMeterKeys) {
 		lines = append(lines, spoolLine{Meter: &Reading{IID: k.iid, Day: k.day, Bytes: counts[k]}})
@@ -258,10 +273,16 @@ func (j *Journal) putBack(lines []spoolLine) {
 			j.sum(*l.Log)
 		case l.Meter != nil:
 			j.keep([]Reading{*l.Meter})
+		case l.Closed != nil:
+			j.closed[*l.Closed] = true
 		default:
 			j.lost += l.Lost
 		}
 	}
+}
+
+func compareClosedNames(a, b ClosedName) int {
+	return cmp.Or(strings.Compare(a.IID, b.IID), strings.Compare(a.Host, b.Host))
 }
 
 func compareRowKeys(a, b rowKey) int {

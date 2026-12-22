@@ -5,6 +5,7 @@ package addonspec
 type EgressFile struct {
 	Format      int                 `yaml:"format"`
 	Hosts       EgressHosts         `yaml:"hosts"`
+	DNS         EgressDNS           `yaml:"dns"`
 	Telegram    EgressTelegram      `yaml:"telegram"`
 	Gateway     EgressGateway       `yaml:"gateway"`
 	Proxy       EgressProxy         `yaml:"proxy"`
@@ -16,13 +17,24 @@ type EgressFile struct {
 	Journal     EgressJournal       `yaml:"journal"`
 }
 
-// EgressHosts are the rules of the hosts a manifest names. Max bounds the hosts of egress by tier.
+// EgressHosts are the rules of the hosts a manifest names. Max bounds the hosts of egress by tier;
+// ClosedPorts are ports no host is open on.
 type EgressHosts struct {
 	Mask        EgressMask     `yaml:"mask"`
 	MaskTiers   []string       `yaml:"mask_tiers"`
 	Max         map[string]int `yaml:"max"`
 	DefaultPort int            `yaml:"default_port"`
+	ClosedPorts []int          `yaml:"closed_ports"`
 	Note        Text           `yaml:"note"`
+}
+
+// EgressDNS bounds what the owner of a host's name learns by its answers: AddrsMax addresses of
+// each count, one stands for HoldMS, and after RefusalsMax of an installation
+// in a day that led to addresses addons may not know their names are closed.
+type EgressDNS struct {
+	AddrsMax    int `yaml:"addrs_max"`
+	HoldMS      int `yaml:"hold_ms"`
+	RefusalsMax int `yaml:"refusals_max"`
 }
 
 // EgressMask is a host with a mask: Prefix and a base; it stands for a name of Labels more labels

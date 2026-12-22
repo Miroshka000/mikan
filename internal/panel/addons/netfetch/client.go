@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
-	"net/netip"
 	"sync/atomic"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -53,20 +52,18 @@ func (c *Client) Do(ctx context.Context, call *Call) (*Answer, Traffic, error) {
 	return answer, t.traffic(), nil
 }
 
-// transport is the way out of one call: safefetch's, which takes no proxy, keeps no connection
-// and judges each address as it is dialled. It is used without an http.Client, so no redirect is
+// transport is the way out of one call: safefetch's, which takes no proxy and keeps no connection,
+// over the connection the call's Way makes. It is used without an http.Client, so no redirect is
 // followed, no cookie kept and no address put into an error.
 func (c *Client) transport(call *Call, t *trip) *http.Transport {
-	out := safefetch.Transport(t.judge(call.reach), egress.DialTimeout)
+	out := safefetch.Transport(safefetch.PublicOnly, egress.DialTimeout)
 	out.TLSClientConfig = &tls.Config{RootCAs: c.Roots, MinVersion: tls.VersionTLS12}
 	out.DisableCompression = true // read unpacks, so that it knows what it could not
-	dial := out.DialContext
-	out.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		conn, err := dial(ctx, network, addr)
+	out.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		conn, err := call.dial(ctx, call.Host, call.Port) // what the address of the request says
 		if err != nil {
 			return nil, err
 		}
-		t.connected.Store(true)
 		return &counted{Conn: conn, trip: t}, nil
 	}
 	return out
@@ -89,24 +86,8 @@ func (c *Client) request(ctx context.Context, call *Call) *http.Request {
 
 // trip is what became of one call on its way.
 type trip struct {
-	up, down  atomic.Int64
-	closed    atomic.Bool // an address was refused
-	connected atomic.Bool // another one of the name's was not
-	noTLS     atomic.Bool // the handshake failed
-}
-
-var errClosedAddress = errors.New("netfetch: a closed address")
-
-// judge is the policy of the call's addresses, which remembers a refusal: of several addresses
-// net gives the first error, and an address that is closed is told from one that is down.
-func (t *trip) judge(policy func(netip.Addr) error) safefetch.Policy {
-	return func(a netip.Addr) error {
-		if policy(a) != nil {
-			t.closed.Store(true)
-			return errClosedAddress
-		}
-		return nil
-	}
+	up, down atomic.Int64
+	noTLS    atomic.Bool // the handshake failed
 }
 
 func (t *trip) trace() *httptrace.ClientTrace {
@@ -128,7 +109,7 @@ func (t *trip) failure(ctx, limited context.Context, call *Call, err error) erro
 	var dns *net.DNSError
 	code := egress.CodeConnect
 	switch {
-	case t.closed.Load() && !t.connected.Load():
+	case errors.Is(err, egress.ErrAddress):
 		return denied(egress.CodeAddress, call.Host, call.Port)
 	case errors.Is(err, errTooLarge):
 		code = egress.CodeTooLarge

@@ -27,7 +27,6 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/egress"
-	"mikan/internal/panel/safefetch"
 )
 
 var bearer = manifest.Inject{Header: "Authorization", Format: "Bearer {}"}
@@ -258,7 +257,7 @@ func TestFailuresAreCodes(t *testing.T) {
 func TestAddressIsJudgedAtTheDial(t *testing.T) {
 	h := newHost(t, answering(200, "", ""))
 	asked := resolve(t, apiHost)
-	call, err := Prepare(t.Context(), &Request{Method: "GET", URL: h.at(apiHost, "/")}, public{way{hosts: map[string]uint16{apiHost: h.port}}}, nil, signedAt)
+	call, err := Prepare(t.Context(), &Request{Method: "GET", URL: h.at(apiHost, "/")}, way{hosts: map[string]uint16{apiHost: h.port}}, nil, signedAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,33 +270,6 @@ func TestAddressIsJudgedAtTheDial(t *testing.T) {
 		t.Errorf("%v after %d queries", err, asked.Load())
 	}
 }
-
-// A name with a closed address and an open one: what goes wrong on the open one is told as it is.
-func TestOneAddressOfTwo(t *testing.T) {
-	var way trip
-	judged := way.judge(func(a netip.Addr) error {
-		if a.IsPrivate() {
-			return errPrivate
-		}
-		return nil
-	})
-	call := &Call{Host: apiHost, Port: 443}
-	if judged(netip.MustParseAddr("10.0.0.1")) == nil || refusal(t, way.failure(t.Context(), t.Context(), call, io.EOF)).Value != "address" {
-		t.Error("a closed address alone")
-	}
-	if judged(netip.MustParseAddr("192.0.2.1")) != nil {
-		t.Error("the open one is refused")
-	}
-	way.connected.Store(true)
-	if e := refusal(t, way.failure(t.Context(), t.Context(), call, io.EOF)); e.Value != "connect" {
-		t.Errorf("after the open one: %+v", e)
-	}
-}
-
-// public judges addresses as the panel does.
-type public struct{ way }
-
-func (public) AllowAddr(a netip.Addr) error { return safefetch.PublicOnly(a) }
 
 // An installation suspended while its request is on the way: the call ends at once with the
 // caller's word for it.

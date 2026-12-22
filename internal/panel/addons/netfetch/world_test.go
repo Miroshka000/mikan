@@ -121,8 +121,6 @@ func resolve(t testing.TB, names ...string) *atomic.Int32 {
 	return dnstest.Resolve(t, known)
 }
 
-var errPrivate = errors.New("a private address")
-
 // way lets hosts out on their ports, to 127.0.0.1 when loopback.
 type way struct {
 	hosts    map[string]uint16
@@ -141,11 +139,13 @@ func (w way) Allow(host string, port uint16) egress.Code {
 	return egress.CodeOK
 }
 
-func (w way) AllowAddr(a netip.Addr) error {
-	if w.loopback && a == netip.MustParseAddr("127.0.0.1") {
-		return nil
-	}
-	return errPrivate
+func (w way) Dial(ctx context.Context, host string, port uint16) (net.Conn, error) {
+	return egress.NewNames(egress.NamesOptions{}).Dial(ctx, "crm", egress.Verdict{Host: host}, int(port), func(a netip.Addr) error {
+		if w.loopback && a == netip.MustParseAddr("127.0.0.1") {
+			return nil
+		}
+		return egress.ErrAddress
+	})
 }
 
 // vault holds the secrets of an installation by name.

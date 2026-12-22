@@ -50,6 +50,9 @@ type answering struct {
 
 func (a answering) Read(b []byte) (int, error) {
 	n, err := a.Reader.Read(b)
+	if n > 0 {
+		return n, nil // an end that came with bytes, the answer may be, comes again without them
+	}
 	if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
 		a.ended()
 	}

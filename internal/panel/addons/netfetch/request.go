@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -35,8 +35,9 @@ type Way interface {
 	// Allow judges a host, as manifest.NormalizeHost gives it, and a port before any DNS query:
 	// egress.CodeOK, or the refusal.
 	Allow(host string, port uint16) egress.Code
-	// AllowAddr judges an address a connection is about to be made to, as a safefetch.Policy.
-	AllowAddr(addr netip.Addr) error
+	// Dial connects to a host Allow let through, as egress.Names does for the proxy: each address
+	// is judged as it is dialled, and the error of a closed one wraps egress.ErrAddress.
+	Dial(ctx context.Context, host string, port uint16) (net.Conn, error)
 }
 
 // Call is a request ready to go out: its host is allowed and its secrets are in their places.
@@ -48,8 +49,8 @@ type Call struct {
 
 	out     *draft
 	timeout time.Duration
-	reach   func(netip.Addr) error // the Way's AllowAddr
-	hidden  *redactor              // nil: nothing in the answer to cut out
+	dial    func(ctx context.Context, host string, port uint16) (net.Conn, error) // the Way's
+	hidden  *redactor                                                             // nil: nothing in the answer to cut out
 }
 
 // Prepare checks a request and puts the secrets into it. It refuses with an *Error or, when the
@@ -85,7 +86,7 @@ func Prepare(ctx context.Context, r *Request, way Way, secrets Secrets, now time
 		return nil, err
 	}
 	return &Call{Host: d.host, Port: d.port, WithSecret: len(named) > 0,
-		out: d, timeout: r.timeout(), reach: way.AllowAddr, hidden: newRedactor(out)}, nil
+		out: d, timeout: r.timeout(), dial: way.Dial, hidden: newRedactor(out)}, nil
 }
 
 // draft is a request on its way to the wire: what the addon wrote, then the secrets in it.

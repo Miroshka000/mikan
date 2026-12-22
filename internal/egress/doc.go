@@ -16,6 +16,8 @@
 //     name off the list is CodeHost whatever it is: a code of its own for a closed name would
 //     tell an addon the names of the nodes and the panel's past domains one guess at a time.
 //  3. DNS, only now: a name nobody allowed is never asked for, or its labels would carry data out.
+//     Names keeps the answer for a while and closes a name that goes on leading to addresses an
+//     addon may not know, or its owner would find the nodes by trying one address after another.
 //  4. AddrPolicy on every address as it is dialled, so an answer that changes between a check
 //     and the connection changes nothing: an address on the internet, and none of this server's,
 //     the addons' bridge's, the panel's names', a node's or Telegram's.

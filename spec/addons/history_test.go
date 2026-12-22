@@ -660,6 +660,13 @@ func (r *breakReport) egress(released, current EgressFile) {
 			r.addf("egress hosts: max of %s is %d now", tier, cur.Max[tier])
 		}
 	}
+	for _, port := range cur.ClosedPorts {
+		if !slices.Contains(old.ClosedPorts, port) {
+			r.addf("egress hosts: port %d is closed now", port)
+		}
+	}
+	r.lowered("egress dns", "addrs_max", released.DNS.AddrsMax, current.DNS.AddrsMax)
+	r.lowered("egress dns", "refusals_max", released.DNS.RefusalsMax, current.DNS.RefusalsMax)
 	r.lowered("egress gateway", "conns_per_address", released.Gateway.ConnsPerAddress, current.Gateway.ConnsPerAddress)
 	r.lowered("egress gateway", "listener_new_per_s", released.Gateway.ListenerNewPerS, current.Gateway.ListenerNewPerS)
 	r.lowered("egress gateway", "listener_new_burst", released.Gateway.ListenerNewBurst, current.Gateway.ListenerNewBurst)
@@ -1064,6 +1071,9 @@ func egressBreaks() []contractEdit {
 		{"tier gets fewer hosts", func(t *testing.T, c *Contract) {
 			c.Egress.Hosts.Max["verified"] = 8
 		}, "egress hosts: max of verified is 8 now"},
+		{"port closed", func(t *testing.T, c *Contract) {
+			c.Egress.Hosts.ClosedPorts = append(c.Egress.Hosts.ClosedPorts, 8443)
+		}, "egress hosts: port 8443 is closed now"},
 		{"proxy connections lowered", func(t *testing.T, c *Contract) {
 			c.Egress.Proxy.Conns = 16
 		}, "egress proxy: conns lowered from 32 to 16"},

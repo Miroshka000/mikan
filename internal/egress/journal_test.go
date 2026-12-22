@@ -33,6 +33,7 @@ func drain(t *testing.T, dir string, now time.Time) Batch {
 			t.Fatal(err)
 		}
 		all.Rows, all.Readings = append(all.Rows, b.Rows...), append(all.Readings, b.Readings...)
+		all.Closed = append(all.Closed, b.Closed...)
 		all.Lost, all.Bad = all.Lost+b.Lost, all.Bad+b.Bad
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
@@ -156,6 +157,7 @@ func TestJournalSpoolLimit(t *testing.T) {
 		j.Add(Row{IID: fmt.Sprintf("a%d", i), Host: "api.acme.dev", Port: 443, Result: CodeOK, Conns: 1}, noon)
 		j.Add(Row{IID: "a0", Host: "api.acme.dev", Port: 443, Result: CodeOK, Conns: 1}, noon) // sums up, whatever the limit
 	}
+	j.Close(ClosedName{"crm", "x.evil.example"})
 	for range 2 {
 		if err := j.Flush([]Reading{{"crm", Day(noon), 7}}, noon); !errors.Is(err, ErrSpoolFull) {
 			t.Fatalf("over the limit: %v", err)
@@ -167,7 +169,8 @@ func TestJournalSpoolLimit(t *testing.T) {
 	j.Add(Row{IID: "a1", Host: "api.acme.dev", Port: 443, Result: CodeOK, Conns: 1}, noon)
 	flush(t, j, noon, Reading{"crm", Day(noon), 5})
 	got := drain(t, dir, noon)
-	if len(got.Rows) != 20 || got.Lost != 5 || got.Rows[0].Conns != 26 || got.Rows[1].Conns != 2 || !slices.Equal(got.Readings, []Reading{{"crm", Day(noon), 7}}) {
+	if len(got.Rows) != 20 || got.Lost != 5 || got.Rows[0].Conns != 26 || got.Rows[1].Conns != 2 || !slices.Equal(got.Readings, []Reading{{"crm", Day(noon), 7}}) ||
+		!slices.Equal(got.Closed, []ClosedName{{"crm", "x.evil.example"}}) {
 		t.Errorf("after: %d rows, %d lost, %+v", len(got.Rows), got.Lost, got)
 	}
 	flush(t, j, noon)
