@@ -3,6 +3,7 @@ package addonspec
 import (
 	"encoding/json"
 	"io/fs"
+	"net/http"
 	"os"
 	"path"
 	"regexp"
@@ -301,9 +302,9 @@ func TestOperationsHaveScopeOrNever(t *testing.T) {
 	}
 }
 
-// lookingPosts are the operations of another method than GET that change nothing: previews and a try of
-// rules.
-var lookingPosts = []string{"preview-sub-template", "routes-preview", "telegram-preview", "test-sub-rules", "user-sub-preview"}
+// lookingPosts are the operations of another method than GET that change nothing: previews, a try of
+// rules and the state of the bot's own screen (rate: read).
+var lookingPosts = []string{"preview-sub-template", "routes-preview", "set-account-current", "set-account-menu", "telegram-preview", "test-sub-rules", "user-sub-preview"}
 
 // What changes something takes an Idempotency-Key (§6.7), and the panel tells a scope that changes
 // something by it (spec.ScopeMutates): an operation of another method than GET without a key is
@@ -673,25 +674,16 @@ func TestBotMethodChats(t *testing.T) {
 		if slices.Contains(m.Chats, "granted") && !writes {
 			t.Errorf("%s: granted on a method that neither sends nor edits nor deletes messages", w)
 		}
-		for _, g := range m.Groups {
-			if _, ok := bm.ParamGroups.Get(g); !ok {
-				t.Errorf("%s: param group %q", w, g)
-			}
+		params, err := bm.ParamsOf(m)
+		if err != nil {
+			t.Errorf("%s: %v", w, err)
 		}
-		for _, p := range m.Params.Keys {
-			if _, ok := bm.Rules.Get(m.Params.Items[p]); !ok {
-				t.Errorf("%s.%s: rule %q is not in rules", w, p, m.Params.Items[p])
+		for p, rule := range params {
+			if _, ok := bm.Rules.Get(rule); !ok {
+				t.Errorf("%s.%s: rule %q is not in rules", w, p, rule)
 			}
 			if _, denied := bm.DeniedParams.Get(p); denied {
 				t.Errorf("%s.%s: the parameter is in denied_params", w, p)
-			}
-		}
-	}
-	for _, g := range bm.ParamGroups.Keys {
-		params := bm.ParamGroups.Items[g]
-		for _, p := range params.Keys {
-			if _, ok := bm.Rules.Get(params.Items[p]); !ok {
-				t.Errorf("bot_methods.yaml param_groups.%s.%s: rule %q", g, p, params.Items[p])
 			}
 		}
 	}
@@ -763,8 +755,13 @@ func TestOperationIDsUnique(t *testing.T) {
 	}
 }
 
+// noJSONAnswer are the operations whose answer the contract cannot show: the bytes of a value as they
+// were written, and the OpenAPI document of the grant.
+var noJSONAnswer = []string{"get-addon-kv", "get-addon-openapi"}
+
 // Addon-only operations: ids and paths unique and apart from the panel's table, account
-// operations always tied to an interaction, mutating ones always idempotent or inbox-bound.
+// operations always tied to an interaction, mutating ones always idempotent or inbox-bound, each
+// with an example of its answer.
 func TestAddonAPIOperations(t *testing.T) {
 	c := load(t)
 	seen := map[string]bool{}
@@ -795,13 +792,17 @@ func TestAddonAPIOperations(t *testing.T) {
 				t.Errorf("%s: no ru text", where)
 			}
 			checkRatedOperation(t, where, op)
+			if op.Response.Kind == 0 && op.Status != http.StatusNoContent && !slices.Contains(noJSONAnswer, op.Op) {
+				t.Errorf("%s: no example of the answer", where)
+			}
 		}
 	}
 }
 
-// checkRatedOperation: rate is empty, protocol or read. A call of either is the addon's own (no
-// scope, no interaction, no key) and the contract shows what it answers, as an SDK is written
-// against that answer alone; a call for an inbox item reads and changes nothing.
+// checkRatedOperation: rate is empty, protocol or read. A call of either takes no key, one of the
+// protocol is the addon's own (no scope, no interaction), and the contract shows what it answers,
+// as an SDK is written against that answer alone; a call for an inbox item reads and changes
+// nothing.
 func checkRatedOperation(t *testing.T, where string, op AddonAPIOperation) {
 	t.Helper()
 	if !slices.Contains([]string{"", RateProtocol, RateRead}, op.Rate) {
@@ -813,13 +814,13 @@ func checkRatedOperation(t *testing.T, where string, op AddonAPIOperation) {
 	if op.Rate == "" {
 		return
 	}
-	if op.Scope != "" || op.Interaction != "" || op.Idempotency != "" {
-		t.Errorf("%s: a %s call with a scope, an interaction or a key", where, op.Rate)
+	if op.Idempotency != "" || op.Rate == RateProtocol && (op.Scope != "" || op.Interaction != "") {
+		t.Errorf("%s: a %s call with a key, or one of the protocol with a scope or an interaction", where, op.Rate)
 	}
 	if op.Response.Kind == 0 && op.Status == 0 {
 		t.Errorf("%s: a %s call without a response or a status", where, op.Rate)
 	}
-	if op.Rate == RateRead && (op.Response.Kind == 0 || op.Method != "GET" && op.Request.Kind == 0) {
+	if op.Rate == RateRead && (op.Response.Kind == 0 && op.Status != http.StatusNoContent || op.Method != "GET" && op.Request.Kind == 0) {
 		t.Errorf("%s: a read shows its request and its response", where)
 	}
 }
@@ -839,7 +840,7 @@ func TestRatedOperations(t *testing.T) {
 	}
 	for rate, want := range map[string][]string{
 		RateProtocol: {"create-addon-session", "poll-addon-inbox", "answer-addon-inbox", "extend-addon-inbox", "ack-addon-inbox", "get-addon-settings", "report-addon-status"},
-		RateRead:     {"fetch-addon-net", "verify-addon-secret", "hmac-addon-secret", "get-addon-secret"},
+		RateRead:     {"set-account-menu", "set-account-current", "fetch-addon-net", "verify-addon-secret", "hmac-addon-secret", "get-addon-secret"},
 	} {
 		if !slices.Equal(rated[rate], want) {
 			t.Errorf("%s calls %v, want %v", rate, rated[rate], want)

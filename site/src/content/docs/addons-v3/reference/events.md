@@ -144,6 +144,8 @@ description: "Типы событий аддонов v3 по группам: о�
 | `expires_at` | `time`, `public`, может не быть | конец срока подписки; нет у бессрочной |
 | `state` | `enum`, `public`, может не быть; значения: `active`, `expiring`, `limited`, `expired`, `off` | состояние подписки, как в наборе user_state; есть, когда есть user |
 | `vars` | `map<string,string\|money>`, `public` | переменные текста; для фильтров и расчётов берите tariff_id и expires_at |
+| `created` | `bool`, `public`, может не быть | оплата создала подписку: приветствие со ссылкой плейсхолдером; только у payment.paid |
+| `disabled` | `bool`, `public`, может не быть | возврат отключил подписку, которую оплата создала; только у payment.refunded |
 | `package_offers` | `bool`, `public`, может не быть | — |
 | `device_offer` | `bool`, `public`, может не быть | — |
 
@@ -151,18 +153,18 @@ description: "Типы событий аддонов v3 по группам: о�
 
 Типы уведомлений и наборы переменных их текстов:
 
-| Тип | Наборы переменных | Взаимодействие |
-|---|---|---|
-| `payment.paid` | `subscription`, `payment` | да, с `account` |
-| `payment.refunded` | `subscription`, `payment` | да, с `account` |
-| `trial.not_given` | `payment` | нет |
-| `user.expiring` | `subscription` | нет |
-| `user.expired` | `subscription` | нет |
-| `traffic.90` | `subscription` | нет |
-| `traffic.100` | `subscription` | нет |
-| `balance.topup` | `topup` | да, с `account` |
-| `account.transfer.confirmed` | `subscription` | да, с `account` |
-| `account.transfer.declined` | `subscription` | да, с `account` |
+| Тип | Наборы переменных | Флаги тела | Взаимодействие |
+|---|---|---|---|
+| `payment.paid` | `subscription`, `payment` | `created` | да, с `account` |
+| `payment.refunded` | `subscription`, `payment` | `disabled` | да, с `account` |
+| `trial.not_given` | `payment` | — | нет |
+| `user.expiring` | `subscription` | — | нет |
+| `user.expired` | `subscription` | — | нет |
+| `traffic.90` | `subscription` | `package_offers` | нет |
+| `traffic.100` | `subscription` | `package_offers` | нет |
+| `balance.topup` | `topup` | — | да, с `account` |
+| `account.transfer.confirmed` | `subscription` | — | да, с `account` |
+| `account.transfer.declined` | `subscription` | — | да, с `account` |
 
 Переменные наборов:
 
@@ -181,7 +183,9 @@ description: "Типы событий аддонов v3 по группам: о�
 | `subscription` | `reset` | когда трафик обновится |
 | `subscription` | `devices` | устройства: «2 из 3» или число |
 | `payment` | `amount` | сумма |
-| `payment` | `kind` | что оплачено: new, renew, package, device |
+| `payment` | `kind` | что оплачено: new, renew, package, device, trial |
+| `payment` | `title` | название купленного: тариф или пакет; есть и тогда, когда подписки уже нет |
+| `payment` | `device_limit` | сколько устройств у подписки после покупки места или его возврата; только при kind device |
 | `topup` | `amount` | сумма пополнения |
 | `topup` | `balance` | баланс после решения |
 | `topup` | `status` | approved или rejected |
@@ -190,5 +194,5 @@ description: "Типы событий аддонов v3 по группам: о�
 Пример тела:
 
 ```json
-{"type": "payment.paid", "tg_id": 5550123, "user": 1042, "interaction": "itx_7QmR2K9W", "account": "acc_Q5TZ2M4K7W3C9R1B6N0D", "tariff_id": 3, "expires_at": "2027-01-16T19:40:07Z", "state": "active", "vars": {"name": "Телефон", "tariff": "Месяц", "until": "16.01.2027", "days": "31", "amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "kind": "renew"}}
+{"type": "payment.paid", "tg_id": 5550123, "user": 1042, "interaction": "itx_7QmR2K9W", "account": "acc_Q5TZ2M4K7W3C9R1B6N0D", "tariff_id": 3, "expires_at": "2027-01-16T19:40:07Z", "state": "active", "vars": {"name": "Телефон", "tariff": "Месяц", "until": "16 января 2027", "days": "31 день", "amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "kind": "renew", "title": "Месяц"}}
 ```

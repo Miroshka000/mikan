@@ -29,9 +29,9 @@ description: "Методы и параметры Bot API, которые дер�
 | 2 | параметра нет в params метода или он в denied_params | 403 `bot_method_denied` |
 | 3 | chat_id не число, не из chats метода, закрытый чат; @username — всегда отказ, в том числе у выданного канала | 403 `chat_denied` |
 | 4 | выдана тема форума, а message_thread_id нет или он другой | 403 `chat_denied` |
-| 5 | правила параметров: callback_data с «~», reply_parameters, message_id вне учёта, медиа панели | 403 `bot_method_denied` |
-| 6 | плейсхолдер чужой подписки, не на своём месте или с данными подписчика в выданном чате | 403 `placeholder_denied` |
-| 7 | ссылка на хост вне списка или схема клиентского приложения | 403 `link_host_denied` |
+| 5 | правила параметров: поле вне списка, callback_data с «~», message_id вне учёта, медиа панели | 403 `bot_method_denied` |
+| 6 | плейсхолдер неизвестный, чужой подписки, не на своём месте или с данными подписчика в выданном чате | 403 `placeholder_denied` |
+| 7 | ссылка на хост вне списка или схема клиентского приложения, в том числе в code, pre и copy_text | 403 `link_host_denied` |
 | 8 | после подстановки текст длиннее предела Telegram | 400 `message_too_long` |
 
 ## Формат отказа
@@ -72,7 +72,7 @@ description: "Методы и параметры Bot API, которые дер�
 | `unpinChatMessage` | личные чаты | через очередь панели | `chat_id`, `message_id` | — |
 | `answerCallbackQuery` | личные чаты | сразу в Telegram | `callback_query_id`, `text`, `show_alert`, `url`, `cache_time` | — |
 | `getChat` | личные чаты | сразу в Telegram | `chat_id` | только для контактов бота; ответ вымаран по значению |
-| `getFile` | личные чаты | сразу в Telegram | `file_id` | — |
+| `getFile` | личные чаты | сразу в Telegram | `file_id` | file_path из ответа живёт час: по нему файл отдаёт адрес скачивания из раздела «Файлы» |
 | `setMyCommands` | личные чаты | сразу в Telegram | `commands`, `scope`, `language_code` | — |
 | `getMyCommands` | личные чаты | сразу в Telegram | `scope`, `language_code` | — |
 | `deleteMyCommands` | личные чаты | сразу в Telegram | `scope`, `language_code` | удаляет команды держателя; команды core панель оставляет |
@@ -88,45 +88,93 @@ description: "Методы и параметры Bot API, которые дер�
 
 ## Правила параметров
 
-Каждый параметр метода проверяется по своему правилу.
+Каждый параметр метода проверяется по своему правилу. Поле объекта, которого нет в правиле, — тоже 403 `bot_method_denied`. В скобках после поля — правило, по которому оно проверяется.
 
 | Правило | Тип | Что проверяется |
 |---|---|---|
 | `chat` | `integer` | только число; @username — 403 chat_denied; чат из chats метода |
 | `thread` | `integer` | у выданной темы форума обязателен и равен ей; у выданного чата без темы и в личном чате — как есть |
-| `text` | `string` | все URL текста и разметки проверяются, включая голый текст; плейсхолдер — отдельный токен вне сущностей url и text_link; до 4096 знаков после подстановки; плейсхолдеры отдельным словом: `{{mikan:sub_link}}`, `{{mikan:happ_link}}`, `{{mikan:import:happ}}` |
-| `caption` | `string` | как text, предел подписи; до 1024 знаков после подстановки; плейсхолдеры отдельным словом: `{{mikan:sub_link}}`, `{{mikan:happ_link}}`, `{{mikan:import:happ}}` |
-| `parse_mode` | `string` | по нему панель экранирует подставленное значение; значения: `HTML`, `MarkdownV2`, `Markdown` |
-| `entities` | `array` | сущности url и text_link проверяются; после подстановки offset и length пересчитываются в UTF-16. custom_emoji (и тег tg-emoji в HTML) проходит как есть: ссылок он не несёт, а показать его Telegram даёт только боту с купленным именем |
-| `link_preview` | `object` | url проверяется; в сообщении с подстановкой панель сама ставит is_disabled = true; поля `is_disabled`, `url`, `prefer_small_media`, `prefer_large_media`, `show_above_text` |
+| `text` | `string` | ссылки текста и разметки проверяются; плейсхолдер — отдельное слово вне сущностей url и text_link. В Telegram уходят текст и entities, которые панель разобрала сама, без parse_mode; ошибка разметки — 400 словами Telegram; до 4096 знаков после подстановки; плейсхолдеры отдельным словом: `{{mikan:sub_link[:<user>]}}`, `{{mikan:happ_link[:<user>]}}`, `{{mikan:import:<app>[:<user>]}}` |
+| `caption` | `string` | как text, предел подписи; до 1024 знаков после подстановки; плейсхолдеры отдельным словом: `{{mikan:sub_link[:<user>]}}`, `{{mikan:happ_link[:<user>]}}`, `{{mikan:import:<app>[:<user>]}}` |
+| `parse_mode` | `string` | разметка, по которой панель разбирает текст; вместе с entities действует parse_mode, как у Telegram; значения: `HTML`, `MarkdownV2`, `Markdown` |
+| `entities` | `array` | text_link проверяется; после подстановки offset и length пересчитываются в UTF-16. custom_emoji (и тег tg-emoji в HTML) проходит как есть: ссылок он не несёт, а показать его Telegram даёт только боту с купленным именем; элементы — по правилу `entity` |
+| `entity` | `object` | неизвестный type — 400 словами Telegram; виды, которые Telegram находит в тексте сам (mention, url, email и другие), панель пропускает, как и он; поля `type` (значения: `bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `blockquote`, `expandable_blockquote`, `code`, `pre`, `text_link`, `text_mention`, `custom_emoji`, `date_time`, `mention`, `hashtag`, `cashtag`, `bot_command`, `url`, `email`, `phone_number`, `bank_card_number`, `ton_address`), `offset`, `length`, `url` (`link`), `user` (`mentioned`), `language`, `custom_emoji_id` (`custom_emoji`), `unix_time`, `date_time_format` |
+| `mentioned` | `object` | text_mention: только сам получатель. Из объекта User панель берёт id, остальные поля не передаёт |
+| `link_preview` | `object` | url проверяется; в сообщении с подстановкой панель сама ставит is_disabled = true; поля `is_disabled`, `url` (`link`), `prefer_small_media`, `prefer_large_media`, `show_above_text` |
 | `flag` | `boolean` | true или false, передаётся как есть |
 | `plain` | `scalar` | число или строка без ссылок, передаётся как есть |
+| `integer` | `integer` | целое число, передаётся как есть |
 | `effect` | `string` | message_effect_id; Telegram принимает его только в личных чатах |
-| `reply` | `object` | reply_parameters; поля вне списка — 403 bot_method_denied; поля `message_id`, `allow_sending_without_reply`; 403 `bot_method_denied`: `chat_id` — отдал бы чужое сообщение в external_reply, `quote` — по отказу Telegram текст чужой ссылки подбирался бы посимвольно, `quote_parse_mode` — часть quote, `quote_entities` — часть quote, `quote_position` — часть quote, `checklist_task_id` — чек-листы бизнес-аккаунтов |
+| `custom_emoji` | `string` | id премиум-эмодзи: до 19 цифр; шаблон `^[0-9]{1,19}$` |
+| `reply` | `object` | reply_parameters; поля вне списка — 403 bot_method_denied; поля `message_id` (`reply_message`), `allow_sending_without_reply`; 403 `bot_method_denied`: `chat_id` — отдал бы чужое сообщение в external_reply, `quote` — по отказу Telegram текст чужой ссылки подбирался бы посимвольно, `quote_parse_mode` — часть quote, `quote_entities` — часть quote, `quote_position` — часть quote, `checklist_task_id` — чек-листы бизнес-аккаунтов |
 | `reply_message` | `integer` | своё сообщение этой установки или входящее личное, которое панель отдала этому держателю; в выданном чате — только своё; личные чаты: свои и входящие сообщения; выданные чаты: свои сообщения |
 | `own_message` | `integer` | только своё сообщение этой установки: чужие Telegram и сам править не даёт; личные чаты: свои сообщения; выданные чаты: свои сообщения |
-| `deletable_message` | `integer` | своё без срока; входящее личное не старше 48 часов; в выданном чате — только своё; личные чаты: свои и входящие сообщения; выданные чаты: свои сообщения |
+| `deletable_message` | `integer` | своё или входящее личное не старше 48 часов; в выданном чате — только своё; личные чаты: свои и входящие сообщения; выданные чаты: свои сообщения |
 | `deletable_messages` | `array` | от 1 до 100 элементов; элементы — по правилу `deletable_message` |
 | `pinnable_message` | `integer` | личные чаты: свои и входящие сообщения |
-| `markup` | `object` | клавиатура; в выданном чате — только inline_keyboard с url, callback_data и copy_text; `inline_keyboard`: поля `text`, `url`, `callback_data`, `web_app`, `login_url`, `copy_text`; `inline_keyboard`: 403 `bot_method_denied`: `icon_custom_emoji_id` — вне закрытого списка полей кнопки 3.0; откроется только новой версией протокола с записью в истории изменений, `style` — вне закрытого списка полей кнопки 3.0, `pay` — оплату ведёт панель; sendInvoice в never, `callback_game` — игры не поддерживаются, `switch_inline_query` — inline-режим закрыт, `switch_inline_query_current_chat` — inline-режим закрыт, `switch_inline_query_chosen_chat` — inline-режим закрыт; `keyboard`: поля `text`, `web_app`, `is_persistent`, `resize_keyboard`, `one_time_keyboard`, `input_field_placeholder`, `selective`; `keyboard`: 403 `bot_method_denied`: `icon_custom_emoji_id` — вне закрытого списка полей кнопки 3.0, `style` — вне закрытого списка полей кнопки 3.0, `request_contact` — телефон подписчика мимо областей и согласия, `request_location` — геопозиция подписчика мимо областей и согласия, `request_users` — id других аккаунтов мимо областей, `request_chat` — id чатов мимо bot:chats, `request_poll` — опросы не в списке методов; `remove_keyboard`: поля `remove_keyboard`, `selective`; `force_reply`: поля `force_reply`, `input_field_placeholder`, `selective` |
-| `link` | `string` | URL: домены панели, хосты contributes.bot.links и одобренных настроек, адреса из настроек бота, точный pay_url своего счёта, t.me на бота сервиса, поддержку и выданные чаты; схемы клиентских приложений — 403 |
-| `mini_app_url` | `string` | только {{mikan:mini_app[#&lt;фрагмент&gt;]}} или {{mikan:miniapp:&lt;page&gt;}} целиком; плейсхолдер целиком: `{{mikan:mini_app}}`, `{{mikan:miniapp:<page>}}` |
-| `media` | `input_file` | file_id — по правилу file_id; URL проверяется: Telegram скачивает его сам, мимо egress; файл — по правилу upload; принимает `file_id`, адрес `https://`, файл в `multipart/form-data` |
-| `photo_media` | `input_file` | как media; вместо фото можно {{mikan:sub_qr[:&lt;user&gt;]}}, QR рисует панель; принимает `file_id`, адрес `https://`, файл в `multipart/form-data`, плейсхолдер; плейсхолдер целиком: `{{mikan:sub_qr}}` |
-| `thumbnail` | `input_file` | URL проверяется; файл — по правилу upload; принимает файл в `multipart/form-data`, адрес `https://` |
-| `input_media` | `object` | InputMedia*: media по правилу media (у photo — photo_media), caption по caption, thumbnail по thumbnail; виды: `photo`, `video`, `animation`, `audio`, `document` |
+| `markup` | `object` | клавиатура ровно одного вида; в выданном чате — только inline_keyboard; `inline_keyboard`: поля `inline_keyboard` (`inline_rows`); `keyboard`: поля `keyboard` (`reply_rows`), `is_persistent`, `resize_keyboard`, `one_time_keyboard`, `input_field_placeholder`, `selective`; `remove_keyboard`: поля `remove_keyboard`, `selective`; `force_reply`: поля `force_reply`, `input_field_placeholder`, `selective`; в выданном чате остаётся `inline_keyboard` |
+| `inline_rows` | `array` | ряды кнопок inline_keyboard; элементы — по правилу `inline_button` |
+| `inline_button` | `object` | кнопка inline_keyboard; web_app в выданном чате закрыт; поля `text`, `icon_custom_emoji_id` (`custom_emoji`), `url` (`button_url`), `callback_data`, `web_app`, `copy_text`; в выданном чате остаётся `text`, `icon_custom_emoji_id`, `url`, `callback_data`, `copy_text`; 403 `bot_method_denied`: `login_url` — Telegram дописывает к адресу подписанный вход аккаунта, той же подписью админ входит в панель, `style` — вне закрытого списка полей кнопки 3.0, `pay` — оплату ведёт панель; sendInvoice в never, `callback_game` — игры не поддерживаются, `switch_inline_query` — inline-режим закрыт, `switch_inline_query_current_chat` — inline-режим закрыт, `switch_inline_query_chosen_chat` — inline-режим закрыт |
+| `reply_rows` | `array` | ряды кнопок keyboard; строка вместо кнопки — это её text; элементы — по правилу `reply_button` |
+| `reply_button` | `object` | кнопка keyboard; поля `text`, `icon_custom_emoji_id` (`custom_emoji`), `web_app`; 403 `bot_method_denied`: `style` — вне закрытого списка полей кнопки 3.0, `request_contact` — телефон подписчика мимо областей и согласия, `request_location` — геопозиция подписчика мимо областей и согласия, `request_users` — id других аккаунтов мимо областей, `request_chat` — id чатов мимо bot:chats, `request_poll` — опросы не в списке методов |
+| `button_url` | `string` | адрес по правилу link или плейсхолдер целиком; плейсхолдер целиком: `{{mikan:sub_link[:<user>]}}`, `{{mikan:import:<app>[:<user>]}}` |
+| `callback_data` | `string` | префикс «~» ставит только панель; до 64 байт |
+| `web_app` | `object` | поля `url` (`mini_app_url`) |
+| `copy_text` | `object` | text до 256 знаков после подстановки; адрес со схемой в нём проверяется, как в тексте: подписчик вставит его в приложение; поля `text` (до 256 знаков после подстановки; плейсхолдеры отдельным словом: `{{mikan:sub_link[:<user>]}}`, `{{mikan:happ_link[:<user>]}}`) |
+| `link` | `string` | URL: домен панели и домен подписок, хосты contributes.bot.links и одобренных настроек, адреса из настроек бота, точный pay_url своего счёта, t.me на бота сервиса, поддержку и выданные чаты; схемы клиентских приложений — 403 |
+| `mini_app_url` | `string` | адреса здесь не бывает, только плейсхолдер; плейсхолдер целиком: `{{mikan:mini_app[#<якорь>]}}`, `{{mikan:miniapp:<page>}}` |
+| `media` | `input_file` | file_id — по правилу file_id; URL проверяется: Telegram скачивает его сам, мимо egress; файл — по разделу «Файлы»; принимает `file_id`, адрес `https://`, файл в `multipart/form-data` |
+| `photo_media` | `input_file` | как media; вместо фото можно плейсхолдер, QR рисует панель; принимает `file_id`, адрес `https://`, файл в `multipart/form-data`, плейсхолдер; плейсхолдер целиком: `{{mikan:sub_qr[:<user>]}}` |
+| `thumbnail` | `input_file` | URL проверяется; файл — по разделу «Файлы»; принимает файл в `multipart/form-data`, адрес `https://` |
+| `input_media` | `object` | InputMedia*: у каждого вида свои поля; `photo`: поля `media` (`photo_media`), `caption`, `parse_mode`, `caption_entities` (`entities`), `show_caption_above_media`, `has_spoiler`; `video`: поля `media`, `thumbnail`, `cover` (`media`), `start_timestamp`, `caption`, `parse_mode`, `caption_entities` (`entities`), `show_caption_above_media`, `width`, `height`, `duration`, `supports_streaming`, `has_spoiler`; `animation`: поля `media`, `thumbnail`, `caption`, `parse_mode`, `caption_entities` (`entities`), `show_caption_above_media`, `width`, `height`, `duration`, `has_spoiler`; `audio`: поля `media`, `thumbnail`, `caption`, `parse_mode`, `caption_entities` (`entities`), `duration`, `performer`, `title`; `document`: поля `media`, `thumbnail`, `caption`, `parse_mode`, `caption_entities` (`entities`), `disable_content_type_detection` |
 | `media_group` | `array` | от 2 до 10 элементов; элементы — по правилу `input_media` |
 | `callback_query` | `string` | id нажатия из апдейта, который панель отдала этому держателю; нажатия кнопок «~» панель не отдаёт |
 | `callback_url` | `string` | только t.me на бота сервиса |
-| `commands` | `array` | панель сливает команды держателя с командами core; конфликт решается в пользу core |
-| `command_scope` | `object` | только область по умолчанию или без scope; type: `default` |
-| `menu_button` | `object` | кнопка Mini App — только плейсхолдером; commands и default ссылок не несут; виды: `web_app`, `commands`, `default` |
+| `commands` | `array` | панель сливает команды держателя с командами core; конфликт решается в пользу core; до 100 элементов; элементы — по правилу `command` |
+| `command` | `object` | поля `command` (шаблон `^/?[a-z0-9_]{1,32}$`), `description` (до 256 знаков) |
+| `command_scope` | `object` | только область по умолчанию или без scope; поля `type` (значения: `default`) |
+| `menu_button` | `object` | кнопка Mini App — только плейсхолдером; commands и default ссылок не несут; `web_app`: поля `text`, `web_app`; `commands`: без других полей; `default`: без других полей |
 | `file_id` | `string` | file_id файла этого бота: бот один, поэтому file_id из любого ответа годится для любого чата. Медиа панели (QR) приходят без file_id, а их file_id дают 403 bot_method_denied |
-| `upload` | `multipart` | файл частью multipart/form-data. В media у InputMedia и в thumbnail файл задаётся ссылкой attach://&lt;имя части&gt; на часть того же запроса; ссылка без части и часть без ссылки — 403 bot_method_denied. Пределы как у Bot API; больший файл Telegram отклоняет своей ошибкой, и прокси передаёт её держателю. Содержимое файла панель не проверяет; до 50 МБ; фото до 10 МБ |
-| `updates_offset` | `integer` | подтверждает все апдейты с меньшим update_id |
+| `updates_offset` | `integer` | подтверждает все апдейты с меньшим update_id; отрицательный оставляет в буфере столько последних |
 | `updates_limit` | `integer` | от 1 до 100 |
 | `updates_timeout` | `integer` | секунды, панель урезает до своего предела long poll |
-| `allowed_updates` | `array` | типы апдейтов; панель всё равно отдаёт только личные апдейты держателя |
+| `allowed_updates` | `array` | типы апдейтов; панель всё равно отдаёт только личные апдейты держателя; элементы — по правилу `plain` |
+
+## Плейсхолдеры
+
+| Плейсхолдер | Что подставляет панель |
+|---|---|
+| `{{mikan:sub_link[:<user>]}}` | ссылка подписки |
+| `{{mikan:happ_link[:<user>]}}` | Happ-ссылка |
+| `{{mikan:import:<app>[:<user>]}}` | адрес https:// на домене подписок, который открывает приложение |
+| `{{mikan:sub_qr[:<user>]}}` | фото с QR ссылки подписки, его рисует панель |
+| `{{mikan:mini_app[#<якорь>]}}` | адрес Mini App панели; якорь — строчные латинские буквы, цифры, «_» и «-»; шаблон якоря `^[a-z0-9_-]{1,32}$` |
+| `{{mikan:miniapp:<page>}}` | страница аддона в Mini App; работает с фазы 2, до неё 403 `placeholder_denied` |
+
+- Плейсхолдер — отдельное слово: с обеих сторон пробел, край строки или край сущности code или pre, которая накрывает ровно его.
+- Начало {{mikan: без плейсхолдера из списка — 403 placeholder_denied, а не текст.
+- Без `<user>` берётся текущая подписка аккаунта.
+
+## Ссылки в тексте
+
+- Адрес со схемой (https://, vless://, happ:// и любое другое имя://) проверяется во всём тексте, внутри code и pre тоже: их копируют касанием.
+- Адрес без схемы, почта и @имя в голом тексте отказа не дают: панель вставляет после точки или «@» невидимый знак, и Telegram не делает из них ссылку. В ответах и апдейтах этого знака нет.
+- Домены панели — ровно два имени: домен панели и домен подписок. Домен страниц аддонов и прежние имена панели не проходят ни из какого источника. Фрагмент адреса панели — только якорь из строчных латинских букв, цифр, «_» и «-» до 32 знаков.
+
+## Файлы
+
+Загрузка — до 50 МБ, фото — до 10 МБ: файл — часть multipart/form-data с именем параметра. В media у InputMedia и в thumbnail файл задаётся ссылкой attach://&lt;имя части&gt; на часть того же запроса; ссылка без части и часть без ссылки — 403 bot_method_denied. Пределы как у Bot API; больший файл Telegram отклоняет своей ошибкой, и прокси передаёт её держателю. Содержимое файла панель не проверяет.
+
+Скачивание — `GET /file/bot<n>:mbt_…/<file_path>`: GET, до 20 МиБ. file_path — только тот, что getFile отдал этой установке за последний час, иначе 404.
+
+## Учёт сообщений
+
+- Свои — сообщения, которые эта установка отправила через прокси. Сообщение меню аккаунта и сообщение, под которым подписчик нажал кнопку в апдейте этого держателя, — тоже свои.
+- Панель помнит последние 100 своих сообщений личного чата и последние 10000 выданного, остальные — 90 суток.
+- Входящие — сообщения личных чатов, которые панель отдала этому держателю в getUpdates. Панель помнит их 48 часов.
+- Сообщение, которого в учёте уже нет, для правки, удаления и ответа чужое: отправьте новое.
+- После отзыва выданного чата в нём ничего: ни правки, ни удаления.
+- Панель на новый id не переходит: выдача снимается, админ видит причину и выдаёт чат заново.
 
 ## Закрытые параметры
 
@@ -163,6 +211,7 @@ description: "Методы и параметры Bot API, которые дер�
 
 - Вызовов на один апдейт или уведомление: 30.
 - Вызовов в секунду на установку: до 200.
+- Вызовы сверх этого и вне взаимодействия идут по обычным пределам rps и mutations установки; у прокси считается только rps.
 - Бюджет `messages_per_day`: тратят только вызовы с message: true по инициативе держателя: вне взаимодействия и не в ответ на уведомление.
 - Отправка: исходящие сообщения ограничивает outbox панели по лимитам Telegram.
 - Текст сообщения — до 4096 знаков, подпись к медиа — до 1024, текст кнопки копирования — до 256. Считается после подстановки плейсхолдеров.
@@ -171,8 +220,28 @@ description: "Методы и параметры Bot API, которые дер�
 
 `getUpdates` отдаёт апдейты чатов типов `private`. Панель забирает себе:
 
-- платежи Stars: pre_checkout_query и successful_payment.
-- /start &lt;код&gt; с живым кодом привязки и сообщение с адресом подписки этой или прежней панели: держатель получает /start с полем mikan.link.
+- платежи Stars: pre_checkout_query, successful_payment и refunded_payment.
+- /start &lt;код&gt; с кодом привязки, ссылка t.me/&lt;бот&gt;?start=&lt;код&gt; и сообщение с адресом подписки этой или прежней панели: держатель получает /start с полем mikan.link; если кроме адреса в сообщении есть слова, они остаются, а вместо адреса стоит плейсхолдер.
+- /start infra_… и /emoji: команды панели для чата админа.
 - нажатия кнопок с префиксом «~».
 
-К личному апдейту панель добавляет поле `mikan`: панель добавляет к личному апдейту; фреймворки лишнее поле пропускают. Поля: `account`, `interaction`, `link`.
+К личному апдейту панель добавляет поле `mikan`: фреймворки лишнее поле пропускают.
+
+| Поле | Что это |
+|---|---|
+| `mikan.account` | ручка аккаунта собеседника, acc_… |
+| `mikan.interaction` | взаимодействие, itx_… |
+| `mikan.link` | итог привязки {result, user}, если апдейт был о ней; user — id подписки |
+
+Итоги привязки `mikan.link.result`:
+
+| Итог | Что случилось |
+|---|---|
+| `linked` | подписка привязана к аккаунту |
+| `already` | подписка уже привязана к этому аккаунту |
+| `expired` | код привязки истёк, или с ним уже пришёл другой аккаунт |
+| `invalid` | код или адрес не найден |
+| `limit` | у аккаунта уже предел привязанных подписок |
+| `asked` | у подписки есть владелец, панель спросила его |
+| `busy` | владельца уже спрашивают о другом аккаунте |
+| `declined` | владелец отказал этому аккаунту меньше суток назад |

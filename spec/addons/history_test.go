@@ -112,6 +112,7 @@ func breakingChanges(released, current *Contract) []string {
 	r.trust(released.Trust, current.Trust)
 	r.host(released.Host, current.Host)
 	r.egress(released.Egress, current.Egress)
+	r.bot(released.BotMethods, current.BotMethods)
 	r.schema(manifestSchemaFile, released.ManifestSchema, current.ManifestSchema)
 	for _, name := range slices.Sorted(maps.Keys(released.TrustSchemas)) {
 		cur, ok := current.TrustSchemas[name]
@@ -737,7 +738,7 @@ type contractEdit struct {
 
 func TestBreakingChangeDetectorFindsBreaks(t *testing.T) {
 	released := load(t)
-	for _, tc := range slices.Concat(breakingEdits(), trustBreaks(), bundleBreaks(), hostBreaks(), egressBreaks()) {
+	for _, tc := range slices.Concat(breakingEdits(), trustBreaks(), bundleBreaks(), hostBreaks(), egressBreaks(), botBreaks()) {
 		t.Run(tc.name, func(t *testing.T) {
 			found := breakingChangesAfter(t, released, tc.edit)
 			if !slices.Contains(found, tc.want) {
@@ -1150,6 +1151,12 @@ func harmlessEdits() []contractEdit {
 			editItem(t, c.Events.Events, "user.created", func(e *Event) {
 				e.Data.Fields.Items["referrer"] = EventField{Type: "string", Class: "public", Optional: true}
 			})
+		}, ""},
+		{"bot parameter added", func(t *testing.T, c *Contract) {
+			params := c.BotMethods.ParamGroups.Items["send"]
+			params.Keys = append(params.Keys, "link_color")
+			params.Items["link_color"] = "plain"
+			c.BotMethods.ParamGroups.Items["send"] = params
 		}, ""},
 		{"error added", func(t *testing.T, c *Contract) {
 			c.Errors.Errors.Keys = append(c.Errors.Errors.Keys, "report_busy")

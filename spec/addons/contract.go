@@ -281,8 +281,9 @@ type AddonAPIArea struct {
 const (
 	// RateProtocol marks a call of the protocol itself: it counts in rps, never in mutations (§6.5).
 	RateProtocol = "protocol"
-	// RateRead marks a call that changes nothing in the panel though its method is no GET, such as
-	// net/fetch: it counts in rps, never in mutations, and takes no Idempotency-Key.
+	// RateRead marks a call that is no change of the panel's though its method is no GET, such as
+	// net/fetch or the state of the bot's own screen: it counts in rps, never in mutations, and
+	// takes no Idempotency-Key.
 	RateRead = "read"
 )
 
@@ -307,6 +308,8 @@ type AddonAPIOperation struct {
 	Request     yaml.Node  `yaml:"request"`
 	Status      int        `yaml:"status"`
 	Response    yaml.Node  `yaml:"response"`
+	// Pending is the body of 202 confirmation_pending of a call that answers it besides Status.
+	Pending yaml.Node `yaml:"pending"`
 }
 
 // ── budgets.yaml ─────────────────────────────────────────────────────────────
@@ -754,78 +757,7 @@ type WebAppNever struct {
 
 // ── bot_methods.yaml ─────────────────────────────────────────────────────────
 
-// BotMethodsFile is bot_methods.yaml: the Bot API methods of the bot holder.
-type BotMethodsFile struct {
-	Format        int                      `yaml:"format"`
-	Since         string                   `yaml:"since"`
-	Scope         string                   `yaml:"scope"`
-	Endpoint      string                   `yaml:"endpoint"`
-	ErrorFormat   BotErrorFormat           `yaml:"error_format"`
-	Chats         Ordered[BotChatKind]     `yaml:"chats"`
-	Checks        []BotCheck               `yaml:"checks"`
-	Ledger        yaml.Node                `yaml:"ledger"`
-	DeniedParams  Ordered[string]          `yaml:"denied_params"`
-	Rules         Ordered[yaml.Node]       `yaml:"rules"`
-	ParamGroups   Ordered[Ordered[string]] `yaml:"param_groups"`
-	Methods       Ordered[BotMethod]       `yaml:"methods"`
-	Never         Ordered[BotNever]        `yaml:"never"`
-	GrantedDenied []string                 `yaml:"granted_denied"`
-	Limits        BotLimits                `yaml:"limits"`
-	Redaction     yaml.Node                `yaml:"redaction"`
-	Updates       yaml.Node                `yaml:"updates"`
-}
-
-// BotErrorFormat is how the proxy answers a refusal: in the Bot API's own shape, so a
-// Telegram framework raises it as a Telegram error instead of failing to parse it.
-type BotErrorFormat struct {
-	Ru      string    `yaml:"ru"`
-	En      string    `yaml:"en"`
-	Example yaml.Node `yaml:"example"`
-}
-
-// BotChatKind is a kind of chat a method may write to.
-type BotChatKind struct {
-	Ru        string   `yaml:"ru"`
-	ChatTypes []string `yaml:"chat_types"`
-	Scope     string   `yaml:"scope"`
-	Since     string   `yaml:"since"`
-	Error     string   `yaml:"error"`
-}
-
-// BotCheck is one step of the proxy's checks, in order.
-type BotCheck struct {
-	Step  string `yaml:"step"`
-	Ru    string `yaml:"ru"`
-	Error string `yaml:"error"`
-}
-
-// BotMethod is one allowed Bot API method. Params map a parameter to a rule name.
-type BotMethod struct {
-	Chats    []string        `yaml:"chats"`
-	Call     string          `yaml:"call"`
-	Message  bool            `yaml:"message"`
-	Groups   []string        `yaml:"groups"`
-	Params   Ordered[string] `yaml:"params"`
-	Response string          `yaml:"response"`
-	Ru       string          `yaml:"ru"`
-}
-
-// BotNever is a group of Bot API methods closed to the holder.
-type BotNever struct {
-	Methods []string `yaml:"methods"`
-	Reason  string   `yaml:"reason"`
-}
-
-// BotLimits are the holder's limits.
-type BotLimits struct {
-	CallsPerInteraction int    `yaml:"calls_per_interaction"`
-	InstallationRPS     int    `yaml:"installation_rps"`
-	MessagesPerDay      string `yaml:"messages_per_day"`
-	Outbox              string `yaml:"outbox"`
-	TextMax             int    `yaml:"text_max"`
-	CaptionMax          int    `yaml:"caption_max"`
-	CopyTextMax         int    `yaml:"copy_text_max"`
-}
+// The types of bot_methods.yaml are in botmethods.go.
 
 // ── official/telegram.yaml ───────────────────────────────────────────────────
 

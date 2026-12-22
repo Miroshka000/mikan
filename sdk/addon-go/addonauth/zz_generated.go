@@ -31,6 +31,7 @@ const (
 )
 
 const (
+	CodeAccountRefused         Code = "account_refused"
 	CodeAddonRevoked           Code = "addon_revoked"
 	CodeAddonTimeout           Code = "addon_timeout"
 	CodeAddonUnavailable       Code = "addon_unavailable"
@@ -74,6 +75,7 @@ const (
 	CodeNsReserved             Code = "ns_reserved"
 	CodeObjectDenied           Code = "object_denied"
 	CodePanelOutdated          Code = "panel_outdated"
+	CodePaymentUnavailable     Code = "payment_unavailable"
 	CodePermissionsChanged     Code = "permissions_changed"
 	CodePlaceholderDenied      Code = "placeholder_denied"
 	CodeProblemsInvalid        Code = "problems_invalid"
@@ -99,6 +101,7 @@ const (
 
 // errorStatus is the HTTP status of each code of errors.yaml.
 var errorStatus = map[Code]int{
+	CodeAccountRefused:         409,
 	CodeAddonRevoked:           409,
 	CodeAddonTimeout:           504,
 	CodeAddonUnavailable:       503,
@@ -142,6 +145,7 @@ var errorStatus = map[Code]int{
 	CodeNsReserved:             403,
 	CodeObjectDenied:           403,
 	CodePanelOutdated:          409,
+	CodePaymentUnavailable:     503,
 	CodePermissionsChanged:     409,
 	CodePlaceholderDenied:      403,
 	CodeProblemsInvalid:        422,
@@ -201,6 +205,7 @@ var scopes = map[string]scopeRule{
 		baseField: "public",
 		tiers:     []Tier{"core", "official", "verified", "community", "local"},
 		phase:     "1",
+		budgets:   []string{"alerts_per_day"},
 	},
 	"balance:credit": {
 		objects:       []Selector{"subject", "contacts", "segment", "event"},
@@ -2401,7 +2406,6 @@ var operations = map[string]operationRule{
 		method:      "PUT",
 		path:        "/api/v1/accounts/{account}/current",
 		scope:       "accounts:act",
-		idempotency: true,
 		interaction: true,
 		addonOnly:   true,
 	},
@@ -2409,7 +2413,6 @@ var operations = map[string]operationRule{
 		method:      "PUT",
 		path:        "/api/v1/accounts/{account}/menu",
 		scope:       "accounts:act",
-		idempotency: true,
 		interaction: true,
 		addonOnly:   true,
 	},
@@ -3214,6 +3217,12 @@ var budgets = map[string]budgetRule{
 		window:  "1d",
 		counter: "tx",
 		applies: []string{"users:moderate"},
+	},
+	"alerts_per_day": {
+		unit:    "alerts",
+		window:  "1d",
+		counter: "tx",
+		applies: []string{"alerts:send"},
 	},
 	"bytes_per_day": {
 		unit:    "bytes",
