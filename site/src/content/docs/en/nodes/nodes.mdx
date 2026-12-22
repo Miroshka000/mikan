@@ -117,6 +117,8 @@ Moving the exit when a node is deleted is new in 0.5.2.0.
 
 Deleting a node leaves no broken protocols or cascades. Protocols and [cascades](/mikan/en/nodes/cascades/) that left to the internet through this node move to **another enabled node** (never the panel's own), and if there is none, they go straight out. The confirmation window says so. Before, a node that carried a cascade could not be deleted. One limit remains: a node the bot goes to Telegram through must first be switched in **Telegram → Connection → Way to Telegram**.
 
+A node the server's routing names (**Servers → Routing**), as a rule's way out or as a member of an exit group, can be deleted too (from 0.5.4.0). The confirmation window lists those rules and groups and offers **Delete and detach**: the node leaves the groups, and the rules left with no way out (this node, or a group it was the last member of) are switched off and stay in their profiles. A rule whose way out was this node leads to Block until you pick another for it, so switched on as it is, it lets no traffic past.
+
 The exit of several protocols at once is changed with the **Way out to the internet** button in the protocol list, see [Protocol presets](/mikan/en/protocols/presets/#exit-for-several-protocols-at-once).
 
 ## Server order

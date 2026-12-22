@@ -175,7 +175,12 @@ func serversLeft(ctx context.Context, q *db.Queries, nodeID, inboundID int64) er
 	return huma.Error409Conflict("tariff_servers", &huma.ErrorDetail{Location: "path.id", Message: "tariff_servers", Value: strings.Join(names, ", ")})
 }
 
-func (h *handlers) deleteNode(ctx context.Context, in *nodeIDInput) (*struct{}, error) {
+type deleteNodeInput struct {
+	ID     int64 `path:"id" minimum:"1"`
+	Detach bool  `query:"detach" doc:"Удалить и ноду, которую называет маршрутизация сервера: она уходит из групп выхода, а правила, у которых не остаётся выхода (нода или группа, где она была последней), выключаются; правило ноды ведёт в reject. Без detach такая нода не удаляется: 409 routing_in_use"`
+}
+
+func (h *handlers) deleteNode(ctx context.Context, in *deleteNodeInput) (*struct{}, error) {
 	n, err := h.getNode(ctx, in.ID)
 	if err != nil {
 		return nil, err
@@ -184,9 +189,10 @@ func (h *handlers) deleteNode(ctx context.Context, in *nodeIDInput) (*struct{}, 
 		return nil, huma.Error409Conflict("local_node")
 	}
 	var moved []domain.MovedExit
+	var dropped []domain.RoutingRef
 	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		var err error
-		moved, err = h.deleteNodeOn(ctx, q, n.ID)
+		moved, dropped, err = h.deleteNodeOn(ctx, q, n.ID, in.Detach)
 		return err
 	})
 	if err != nil {
@@ -203,37 +209,49 @@ func (h *handlers) deleteNode(ctx context.Context, in *nodeIDInput) (*struct{}, 
 	// that gets this id later (see forgetNode) inherits them.
 	h.forgetNode(n.ID)
 	h.d.Changes.SlotsChanged()
-	h.audit(ctx, sessionOf(ctx).AdminID, "node.delete", "node", strconv.FormatInt(n.ID, 10), map[string]any{"name": n.Name, "exits_moved": moved})
+	details := map[string]any{"name": n.Name, "exits_moved": moved}
+	if len(dropped) > 0 {
+		details["routing_dropped"] = dropped
+	}
+	h.audit(ctx, sessionOf(ctx).AdminID, "node.delete", "node", strconv.FormatInt(n.ID, 10), details)
 	return nil, nil
 }
 
 // deleteNodeOn deletes node id on q's transaction once nothing needs it; it returns the exits
-// it moved off the node.
-func (h *handlers) deleteNodeOn(ctx context.Context, q *db.Queries, id int64) ([]domain.MovedExit, error) {
+// it moved off the node and, with detach, what of the server's routing it took the node out of.
+func (h *handlers) deleteNodeOn(ctx context.Context, q *db.Queries, id int64, detach bool) ([]domain.MovedExit, []domain.RoutingRef, error) {
 	// The server's routing does not move on by itself: its rules and groups that name the
-	// node go first, by the admin's hand, before anything here changes.
+	// node go first, by the admin's hand, before anything here changes. Detach is that hand:
+	// the admin saw what names the node (the refusal below) and asked to take it out.
+	var dropped []domain.RoutingRef
+	if detach {
+		var err error
+		if dropped, err = domain.DropRoutingNode(ctx, q, id, h.d.Now().Unix()); err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := routingUnused(ctx, q, id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// What went out through the node goes through another one, or straight out: the
 	// cascade does not keep the node from going.
 	moved, err := domain.MoveExits(ctx, q, id, h.d.Now(), h.hostOf)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := h.nodeUnused(ctx, q, id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := h.dropNodeInbounds(ctx, q, id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := q.DeleteNode(ctx, id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := forgetBotRoute(ctx, q, id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return moved, q.DeleteNodeStateOf(ctx, strconv.FormatInt(id, 10))
+	return moved, dropped, q.DeleteNodeStateOf(ctx, strconv.FormatInt(id, 10))
 }
 
 // forgetBotRoute takes node id out of the bot's route, which may still name it from when the

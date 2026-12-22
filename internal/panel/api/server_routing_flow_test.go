@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -286,6 +289,100 @@ func TestDeleteNodeTheRoutingNames(t *testing.T) {
 	}
 	f.ok(http.MethodDelete, pathOf(rulesPath(p.ID), r.ID), nil, http.StatusNoContent, nil)
 	f.ok(http.MethodDelete, "/api/v1/nodes/3", nil, http.StatusNoContent, nil)
+}
+
+// A node the routing names is deleted when the admin asks to take it out (detach, #475): it
+// leaves its groups, a rule whose way out it was is switched off and sent to reject, so it
+// stays closed if switched on as it is, and so is a rule to a group it was the last member
+// of. The rest of the routing stays as it was, and the journal names what changed.
+func TestDeleteNodeDetachesTheRouting(t *testing.T) {
+	f := newRoutingFixture(t)
+	o := f.newOutbound("EU socks")
+	ext := "ext:" + strconv.FormatInt(o.ID, 10)
+	var shared, alone domain.EgressGroup
+	f.ok(http.MethodPost, groupsPath, map[string]any{"name": "EU-auto", "strategy": "fallback",
+		"members": []string{"node:3", ext}, "enabled": true}, http.StatusCreated, &shared)
+	f.ok(http.MethodPost, groupsPath, map[string]any{"name": "third-only", "strategy": "fallback",
+		"members": []string{"node:3"}, "enabled": true}, http.StatusCreated, &alone)
+	p := f.newProfile("EU")
+	suffix := func(s string) map[string]any { return map[string]any{"domain_suffixes": []string{s}} }
+	toNode := f.newRule(p.ID, map[string]any{"enabled": true, "name": "youtube", "match": suffix("youtube.com"), "target_kind": "node", "target_id": 3})
+	offToNode := f.newRule(p.ID, map[string]any{"enabled": false, "match": suffix("x.example"), "target_kind": "node", "target_id": 3})
+	toShared := f.newRule(p.ID, map[string]any{"enabled": true, "match": suffix("a.example"), "target_kind": "group", "target_id": shared.ID})
+	toAlone := f.newRule(p.ID, map[string]any{"enabled": true, "match": suffix("b.example"), "target_kind": "group", "target_id": alone.ID})
+	direct := f.newRule(p.ID, map[string]any{"enabled": true, "match": map[string]any{}, "target_kind": "direct"})
+	f.assign(2, p.ID)
+
+	// Without detach the refusal names it all, as before, and nothing changes.
+	pr := f.refused(http.MethodDelete, "/api/v1/nodes/3", nil, http.StatusConflict, "routing_in_use")
+	if want := []string{"routing_ref_group=EU-auto", "routing_ref_group=third-only", "routing_ref_rule=EU / #2", "routing_ref_rule=EU / youtube"}; !slices.Equal(details(pr), want) {
+		t.Fatalf("a node in use: %v, want %v", details(pr), want)
+	}
+	changed := *f.changed
+	f.ok(http.MethodDelete, "/api/v1/nodes/3?detach=true", nil, http.StatusNoContent, nil)
+	if *f.changed == changed {
+		t.Fatal("the nodes were not told")
+	}
+	if _, err := f.st.GetNode(context.Background(), 3); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("the node is still there: %v", err)
+	}
+
+	var profiles []domain.RoutingProfile
+	f.ok(http.MethodGet, profilesPath, nil, http.StatusOK, &profiles)
+	rules := map[int64]domain.RoutingRule{}
+	for _, r := range profiles[0].Rules {
+		rules[r.ID] = r
+	}
+	for _, id := range []int64{toNode.ID, offToNode.ID} {
+		if r := rules[id]; r.Enabled || r.TargetKind != domain.TargetReject || r.TargetID != 0 || len(r.Match.DomainSuffixes) != 1 {
+			t.Fatalf("a rule to the node: %+v", r)
+		}
+	}
+	if r := rules[toNode.ID]; r.Name != "youtube" || r.Sort != toNode.Sort {
+		t.Fatalf("the rule to the node lost its name or place: %+v", r)
+	}
+	if r := rules[toAlone.ID]; r.Enabled || r.TargetKind != domain.TargetGroup || r.TargetID != alone.ID {
+		t.Fatalf("the rule to the group the node was the last of: %+v", r)
+	}
+	for _, want := range []domain.RoutingRule{toShared, direct} {
+		if r := rules[want.ID]; !r.Enabled || r.TargetKind != want.TargetKind || r.TargetID != want.TargetID {
+			t.Fatalf("a rule the node was not the way out of changed: %+v, was %+v", r, want)
+		}
+	}
+	var groups []domain.EgressGroup
+	f.ok(http.MethodGet, groupsPath, nil, http.StatusOK, &groups)
+	members := map[int64][]string{}
+	for _, g := range groups {
+		members[g.ID] = g.Members
+	}
+	if !slices.Equal(members[shared.ID], []string{ext}) || len(members[alone.ID]) != 0 {
+		t.Fatalf("the groups' members: %v", members)
+	}
+	if f.audited("node.delete") != 1 {
+		t.Fatal("the deletion is not in the journal")
+	}
+	rows, err := f.st.ListAudit(context.Background(), db.ListAuditParams{BeforeID: 1 << 62, Lim: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entry struct {
+		Dropped []domain.RoutingRef `json:"routing_dropped"`
+	}
+	for _, r := range rows {
+		if r.Action == "node.delete" {
+			if err := json.Unmarshal([]byte(r.Details.String), &entry); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var names []string
+	for _, r := range entry.Dropped {
+		names = append(names, r.Kind+"="+r.Name)
+	}
+	slices.Sort(names)
+	if want := []string{"group=EU-auto", "group=third-only", "rule=EU / #2", "rule=EU / #4", "rule=EU / youtube"}; !slices.Equal(names, want) {
+		t.Fatalf("the journal: %v, want %v", names, want)
+	}
 }
 
 // A node's rules that send its traffic through another node give that node a relay and the

@@ -17202,7 +17202,10 @@ export interface operations {
     };
     "delete-node": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Удалить и ноду, которую называет маршрутизация сервера: она уходит из групп выхода, а правила, у которых не остаётся выхода (нода или группа, где она была последней), выключаются; правило ноды ведёт в reject. Без detach такая нода не удаляется: 409 routing_in_use */
+                detach?: boolean;
+            };
             header?: never;
             path: {
                 id: number;

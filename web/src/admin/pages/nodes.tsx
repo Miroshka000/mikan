@@ -483,20 +483,32 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
     onSettled: () => refreshNodes(qc),
     onError: (e) => toast.error(errorText(e)),
   });
+  // What of the server's routing still names the node being removed, once the server said so:
+  // the question then offers to take the node out of it (#475).
+  const [inRouting, setInRouting] = useState<string[] | null>(null);
+  const closeRemove = () => {
+    setInRouting(null);
+    close();
+  };
   const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/nodes/{id}", { params: { path: { id } } })),
+    mutationFn: ({ id, detach }: { id: number; detach: boolean }) =>
+      unwrap(api.DELETE("/api/v1/nodes/{id}", { params: { path: { id }, query: detach ? { detach } : undefined } })),
     onSuccess: () => {
       toast.ok(t("nodes.deleted"));
-      close();
+      closeRemove();
     },
     onSettled: () => {
       refreshNodes(qc);
       // The server moved the routes through the removed node: every cached cascade may name it.
       void qc.invalidateQueries({ queryKey: CASCADES });
+      // And it may have taken the node out of the routing's rules and groups.
+      void qc.invalidateQueries({ queryKey: qk.routing });
     },
-    // A node still in use names what goes through it: all of it, not just the first.
-    onError: (e) =>
-      toast.error(e instanceof ApiError && e.status === 409 && e.detail === "node_in_use" ? `${t("errors.api.node_in_use")} ${e.messages.join("; ")}` : errorText(e)),
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 409 && e.detail === "routing_in_use") return setInRouting(e.messages);
+      // A node still in use names what goes through it: all of it, not just the first.
+      toast.error(e instanceof ApiError && e.status === 409 && e.detail === "node_in_use" ? `${t("errors.api.node_in_use")} ${e.messages.join("; ")}` : errorText(e));
+    },
   });
   const rekeying = open?.kind === "rekey" ? open.node : null;
   const removing = open?.kind === "remove" ? open.node : null;
@@ -523,14 +535,29 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
       />
       <Confirm
         open={!!removing}
-        onOpenChange={(v) => !v && close()}
+        onOpenChange={(v) => !v && closeRemove()}
         title={t("nodes.deleteTitle", { name: removing ? nodeLabel(removing) : "" })}
         text={t("nodes.deleteText")}
-        confirm={t("common.delete")}
+        confirm={inRouting ? t("nodes.detachConfirm") : t("common.delete")}
         danger
         loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate(removing.id)}
-      />
+        onConfirm={() => removing && remove.mutate({ id: removing.id, detach: inRouting !== null })}
+      >
+        {inRouting ? (
+          <div className="banner warn mt-4" role="alert">
+            <TriangleAlert size={16} className="shrink-0" aria-hidden />
+            <div className="min-w-0">
+              <p>{t("nodes.detachNamed")}</p>
+              <ul className="mt-1 list-disc pl-5">
+                {inRouting.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+              <p className="mt-2">{t("nodes.detachText")}</p>
+            </div>
+          </div>
+        ) : null}
+      </Confirm>
     </>
   );
 }

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"strconv"
@@ -163,6 +164,99 @@ func RoutingRefsToNode(ctx context.Context, q *db.Queries, nodeID int64) ([]Rout
 	return routingRefs(ctx, q, TargetNode, nodeID)
 }
 
+// DropRoutingNode takes node id out of the server's routing on the transaction that deletes
+// it, when the admin asks for it rather than for the refusal RoutingRefsToNode names: the
+// groups lose it from their members, and a rule left with no way out is switched off, one
+// whose target is the node or a group it was the last member of. A rule of the node gets
+// reject for its target too, so that it fails closed when it is switched on again before it
+// gets another way out. What it changed comes back as RoutingRefsToNode names it.
+func DropRoutingNode(ctx context.Context, q *db.Queries, id, at int64) ([]RoutingRef, error) {
+	refs, emptied, err := dropGroupMember(ctx, q, member{kind: TargetNode, id: id}.String(), at)
+	if err != nil {
+		return nil, err
+	}
+	rules, err := switchOffNodeRules(ctx, q, id, emptied, at)
+	if err != nil {
+		return nil, err
+	}
+	return append(refs, rules...), nil
+}
+
+// dropGroupMember takes member gone out of every group that has it. It returns the groups it
+// changed and, of them, the ones it left with no member.
+func dropGroupMember(ctx context.Context, q *db.Queries, gone string, at int64) ([]RoutingRef, map[int64]bool, error) {
+	groups, err := q.ListEgressGroups(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	refs := []RoutingRef{}
+	emptied := map[int64]bool{}
+	for _, row := range groups {
+		g, err := groupView(row)
+		if err != nil {
+			return nil, nil, err
+		}
+		kept := slices.DeleteFunc(slices.Clone(g.Members), func(m string) bool { return m == gone })
+		if len(kept) == len(g.Members) {
+			continue
+		}
+		if _, err := q.UpdateEgressGroup(ctx, db.UpdateEgressGroupParams{ID: row.ID, Name: row.Name, Strategy: row.Strategy,
+			MembersJson: mustJSON(kept), TestUrl: row.TestUrl, IntervalSec: row.IntervalSec, ToleranceMs: row.ToleranceMs,
+			LbStrategy: row.LbStrategy, Enabled: row.Enabled, At: at}); err != nil {
+			return nil, nil, err
+		}
+		emptied[row.ID] = len(kept) == 0
+		refs = append(refs, RoutingRef{Kind: refGroup, ID: row.ID, Name: row.Name})
+	}
+	return refs, emptied, nil
+}
+
+// switchOffNodeRules switches off the rules that node id's going leaves with no way out: its
+// own, which get reject for their target, and the switched-on ones of a group in emptied.
+func switchOffNodeRules(ctx context.Context, q *db.Queries, id int64, emptied map[int64]bool, at int64) ([]RoutingRef, error) {
+	profiles, err := q.ListRoutingProfiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[int64]string, len(profiles))
+	for _, p := range profiles {
+		names[p.ID] = p.Name
+	}
+	rules, err := q.ListRoutingRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	refs := []RoutingRef{}
+	for _, r := range rules {
+		toNode := r.TargetKind == TargetNode && r.TargetID.Int64 == id
+		if !toNode && !(r.Enabled && r.TargetKind == TargetGroup && emptied[r.TargetID.Int64]) {
+			continue
+		}
+		in := db.UpdateRoutingRuleParams{ID: r.ID, ProfileID: r.ProfileID, Enabled: false, Name: r.Name, MatchJson: r.MatchJson,
+			TargetKind: r.TargetKind, TargetID: r.TargetID, Note: r.Note, At: at}
+		if toNode {
+			in.TargetKind, in.TargetID = TargetReject, sql.NullInt64{}
+		}
+		if _, err := q.UpdateRoutingRule(ctx, in); err != nil {
+			return nil, err
+		}
+		if err := q.TouchRoutingProfile(ctx, db.TouchRoutingProfileParams{ID: r.ProfileID, At: at}); err != nil {
+			return nil, err
+		}
+		refs = append(refs, ruleRef(r.ID, names[r.ProfileID], r.Name, r.Sort))
+	}
+	return refs, nil
+}
+
+// ruleRef is a rule as a RoutingRef names it: its profile's name and its own, or its number
+// when it has none.
+func ruleRef(id int64, profile, name string, sort int64) RoutingRef {
+	if name == "" {
+		name = "#" + strconv.FormatInt(sort, 10)
+	}
+	return RoutingRef{Kind: refRule, ID: id, Name: profile + " / " + name}
+}
+
 // routingRefs are the rules whose target is kind id and, for a node or an external proxy, the
 // groups it is a member of.
 func routingRefs(ctx context.Context, q *db.Queries, kind string, id int64) ([]RoutingRef, error) {
@@ -172,11 +266,7 @@ func routingRefs(ctx context.Context, q *db.Queries, kind string, id int64) ([]R
 	}
 	refs := []RoutingRef{}
 	for _, rule := range rules {
-		name := rule.Name
-		if name == "" {
-			name = "#" + strconv.FormatInt(rule.Sort, 10)
-		}
-		refs = append(refs, RoutingRef{Kind: refRule, ID: rule.ID, Name: rule.ProfileName + " / " + name})
+		refs = append(refs, ruleRef(rule.ID, rule.ProfileName, rule.Name, rule.Sort))
 	}
 	if kind == TargetGroup {
 		return refs, nil
