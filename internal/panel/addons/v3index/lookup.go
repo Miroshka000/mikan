@@ -219,44 +219,31 @@ type Document struct {
 // ErrNotKept: the disk does not have a document of the chain.
 var ErrNotKept = errors.New("v3index: a document of the chain is not kept")
 
-// Documents are the documents of the chain of ref in one place, as the panel goes by them now: the
-// root, the freshness of the catalog, the addon's doc and its publisher's. The host checks them
-// itself, by its own keys (§2.4); the manifest it has apart.
-func (x *Index) Documents(ctx context.Context, at Place, ref string) ([]Document, error) {
-	places, err := x.places(ctx)
-	if err != nil {
-		return nil, err
-	}
+// placeAt is the place at among places.
+func placeAt(places []*place, at Place) (*place, error) {
 	i := slices.IndexFunc(places, func(p *place) bool { return p.Place == at })
 	if i < 0 {
 		return nil, fmt.Errorf("%w: no such place, %s %d", v3trust.ErrNotListed, at.Kind, at.SourceID)
 	}
-	p := places[i]
-	c, err := x.current(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	var doc *v3trust.Document
-	err = x.under(ctx, p, c, func(at *chain) (err error) {
-		c = at
-		if _, listed := c.root.Entry(ref); !listed {
-			return fmt.Errorf("%w: %s", v3trust.ErrNotListed, ref)
-		}
-		doc, err = x.document(ctx, p, c, ref)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
+	return places[i], nil
+}
+
+// roots are the root of c, a chain of p, and the freshness of the catalog, without their bytes.
+func (c *chain) roots(p *place) []Document {
 	documents := []Document{{Name: p.origin.Document(), SHA256: c.kept.Root.SHA256, Sig: c.kept.Root.Sig}}
 	if stamp := c.kept.Timestamp; stamp != nil {
 		documents = append(documents, Document{Name: v3trust.TimestampDocument, SHA256: stamp.SHA256, Sig: stamp.Sig})
 	}
-	documents = append(documents, Document{Name: v3trust.AddonDocument, SHA256: doc.Entry.DocSHA256})
+	return documents
+}
+
+// docsOf are the doc of an addon and that of its publisher, without their bytes.
+func docsOf(doc *v3trust.Document) []Document {
+	documents := []Document{{Name: v3trust.AddonDocument, SHA256: doc.Entry.DocSHA256}}
 	if doc.PublisherDoc != "" {
 		documents = append(documents, Document{Name: v3trust.PublisherDocument, SHA256: doc.PublisherSHA256})
 	}
-	return x.bodies(documents)
+	return documents
 }
 
 // bodies reads the bytes of documents from the disk.

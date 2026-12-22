@@ -18,14 +18,14 @@ use anyhow::Result;
 
 use super::build::{Build, Runtime};
 use super::engine::Container;
-use super::failure::{CHAIN_UNCHECKED, Failure, IID_TAKEN, RUNTIME_UNSUPPORTED};
+use super::failure::{Failure, IID_TAKEN, RUNTIME_UNSUPPORTED};
 use super::faults::Faults;
 use super::runner::{self, Launch, Runner, Trouble, at_once, holds_bot};
 use super::sound::{WANT_INVALID, one_line, refusal};
 use super::want::{Invalid, Want};
 use super::{Net, enabled, state};
 use crate::DIR;
-use crate::addon::r#gen::{Last, Outcome, RuntimeType, SourceKind, Status, Tier, WantInstall};
+use crate::addon::r#gen::{Last, Outcome, RuntimeType, Status, Tier, WantInstall};
 use crate::addon::validate::valid_id;
 use crate::addon::{ROOT_STATE, load_from};
 use crate::config::Config;
@@ -34,9 +34,11 @@ mod step;
 #[cfg(test)]
 mod tests;
 mod trial;
+mod trusted;
 
 use step::{Found, Step, failed_before, step};
 use trial::Trial;
+use trusted::{Ledger, Named};
 
 pub use step::at_rest;
 
@@ -50,6 +52,8 @@ struct Round<'r, 'a> {
     others: BTreeSet<String>,
     /// The containers there were at its start.
     containers: BTreeMap<String, Container>,
+    /// What was seen of the chains of trust; None until one is looked at.
+    ledger: Option<Ledger>,
     /// What a later apply has to do again.
     faults: Faults,
 }
@@ -92,7 +96,7 @@ pub fn apply(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
     }
     let others = load_from(&runner.root.join(ROOT_STATE))?.adapters.into_keys().collect();
     let containers = runner.containers()?;
-    Round { runner, say, r#gen: want.r#gen, others, containers, faults: Faults::default() }.run(&want)
+    Round { runner, say, r#gen: want.r#gen, others, containers, ledger: None, faults: Faults::default() }.run(&want)
 }
 
 impl Round<'_, '_> {
@@ -222,7 +226,8 @@ impl Round<'_, '_> {
         if self.others.contains(iid) {
             return Err(Failure::new(IID_TAKEN, format_args!("an addon of protocol 1 or 2 has the id {iid} on this server")).into());
         }
-        trusted(wanted)?;
+        let named = Named { digest: &wanted.digest, manifest_sha256: &wanted.manifest_sha256, version: Some(&wanted.version) };
+        self.trusted(iid, wanted, &named)?;
         let build = Build::read(self.runner.root, &wanted.digest, &wanted.manifest_sha256)?;
         if build.runtime == Runtime::External && wanted.tier != Tier::Local {
             return Err(
@@ -236,10 +241,20 @@ impl Round<'_, '_> {
 
     /// The build to go back to and whether it holds the bot. want.json says that of the build it asks for
     /// alone, the state of the one that runs.
-    fn way_back(&self, iid: &str, wanted: &WantInstall) -> Result<Option<(Build, bool)>, Failure> {
+    fn way_back(&mut self, iid: &str, wanted: &WantInstall) -> Result<Option<(Build, bool)>, Trouble> {
         let Some(fallback) = &wanted.fallback else { return Ok(None) };
-        let build = Build::read(self.runner.root, &fallback.digest, &fallback.manifest_sha256)
-            .map_err(|failure| Failure::new(failure.code, format_args!("the build to go back to: {}", failure.error)))?;
+        let of_it = |failure: Failure| Failure::new(failure.code, format_args!("the build to go back to: {}", failure.error));
+        let build = Build::read(self.runner.root, &fallback.digest, &fallback.manifest_sha256).map_err(of_it)?;
+        let named = Named { digest: &fallback.digest, manifest_sha256: &fallback.manifest_sha256, version: None };
+        match self.trusted(iid, wanted, &named) {
+            Ok(()) => {}
+            // The update may be what takes the place of a revoked build: it is started all the same.
+            Err(Trouble::Build(failure)) => {
+                (self.say)(&format!("{iid} has no build to go back to: {}", failure.error));
+                return Ok(None);
+            }
+            Err(server) => return Err(server),
+        }
         let runs =
             self.runner.entry(iid).filter(|entry| (&entry.digest, &entry.manifest_sha256) == (&build.digest, &build.manifest_sha256));
         Ok(Some((build, runs.map_or(wanted.holder, holds_bot))))
@@ -268,15 +283,6 @@ impl Round<'_, '_> {
             entry.status = Status::Failed;
         }
     }
-}
-
-/// Holds a build that is not the admin's own to its chain of trust (§2.4). This host cannot check one
-/// yet, so it starts no such build.
-fn trusted(wanted: &WantInstall) -> Result<(), Failure> {
-    if wanted.source_kind == SourceKind::Local {
-        return Ok(());
-    }
-    Err(Failure::new(CHAIN_UNCHECKED, "this mikan does not check the chain of trust yet, and starts only the admin's own addons (local)"))
 }
 
 /// An installation and the version of the build for the admin's terminal; the version is the panel's

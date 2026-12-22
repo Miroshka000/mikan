@@ -42,6 +42,8 @@ type HostOptions struct {
 	// Dir is addons/ of the panel's data directory.
 	Dir    string
 	Grants Grants
+	// Chains has the documents the host checks a build by that is not the admin's own; nil has none.
+	Chains Chains
 	// Reader tells what the host says, and holds the table of what it runs.
 	Reader *Reader
 	// Wake has the host look at want.json (hostchan.Channel.WakeAddons).
@@ -57,6 +59,7 @@ type HostOptions struct {
 type Host struct {
 	dir    string
 	grants Grants
+	chains Chains
 	reader *Reader
 	wake   func() error
 	log    *slog.Logger
@@ -95,7 +98,7 @@ type writing struct {
 // NewHost asks the host by the files in o.Dir. The want.json there, of the panel before a restart,
 // tells how far its gens have come.
 func NewHost(o HostOptions) *Host {
-	h := &Host{dir: o.Dir, grants: o.Grants, reader: o.Reader, wake: o.Wake, log: o.Log, now: o.Now, asks: make(chan struct{}, 1)}
+	h := &Host{dir: o.Dir, grants: o.Grants, chains: o.Chains, reader: o.Reader, wake: o.Wake, log: o.Log, now: o.Now, asks: make(chan struct{}, 1)}
 	h.stamped = h.written().Gen
 	return h
 }

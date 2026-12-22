@@ -4,16 +4,24 @@
 //! and the SDK's tools share: both run testdata/addons-v3/{strict-json,signatures}.json, so the
 //! admin never approves bytes this host would read otherwise.
 //!
+//! On these stands the chain of trust of a version (chain), the twin of internal/panel/addons/v3trust:
+//! both give the verdicts of testdata/addons-v3/chains.json.
+//!
 //! The contexts and limits of the documents and the form of keys are in addon/gen.rs, generated
 //! from spec/addons/trust.yaml.
 
-// Its first readers, the chain of trust and the panel's want of this host, are later parts of
-// step 6 (§19).
-#![cfg_attr(not(test), expect(dead_code, reason = "no part of the host reads signed documents of v3 yet"))]
-
+pub mod chain;
+mod docs;
+pub mod fault;
+mod form;
 pub mod key;
+pub mod link;
+pub mod pins;
+mod rotate;
+pub mod seen;
 pub mod sig;
 pub mod strict;
+pub mod verdict;
 
 #[cfg(test)]
 mod tests {

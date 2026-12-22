@@ -20,6 +20,8 @@ pub struct Time {
     root: PathBuf,
     began: Instant,
     passed: Cell<Duration>,
+    /// The time of day, which nothing moves by itself.
+    pub day: Cell<i64>,
     events: RefCell<Vec<Event>>,
     /// The manifests of the builds that shake hands.
     answers: RefCell<BTreeSet<String>>,
@@ -31,6 +33,7 @@ impl Time {
             root: root.to_owned(),
             began: Instant::now(),
             passed: Cell::default(),
+            day: Cell::new(1_797_336_000), // 2026-12-15, of testdata/addons-v3/chains.json
             events: RefCell::default(),
             answers: RefCell::default(),
         }
@@ -74,5 +77,9 @@ impl Clock for Time {
         *self.events.borrow_mut() = later;
         due.into_iter().for_each(|(_, event)| event());
         self.shake_hands();
+    }
+
+    fn unix(&self) -> i64 {
+        self.day.get()
     }
 }

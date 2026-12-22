@@ -15,6 +15,7 @@ use crate::addon::r#gen::{Last, StateInstall, StopRequest};
 use crate::addon::v3::apply::apply;
 use crate::addon::v3::creds::Files;
 use crate::addon::v3::stops::{Marks, Request};
+use crate::addon::v3::trust::chain::Origins;
 use crate::addon::v3::{Net, fixture};
 use crate::addon::{PANEL_DIR, ROOT_STATE};
 use crate::nft::fake::Kernel;
@@ -33,6 +34,7 @@ pub struct Stand {
     pub kernel: Kernel,
     pub docker: Dock,
     pub time: Time,
+    pub origins: Origins,
     /// Why the bridge cannot be had, when it cannot.
     pub no_bridge: Cell<Option<&'static str>>,
     said: RefCell<Vec<String>>,
@@ -53,6 +55,7 @@ impl Stand {
         Self {
             docker: Dock::new(&root),
             time: Time::new(&root),
+            origins: Origins::of_build().unwrap(),
             root,
             net: Cell::new(net),
             kernel: Kernel::default(),
@@ -72,6 +75,7 @@ impl Stand {
             files: Files::of(&credentials, &give),
             marks: Marks::of(&self.root, &lock, &mut kernel),
             clock: &self.time,
+            origins: &self.origins,
             bridge: &bridge,
         };
         let mut runner = Runner::new(&self.root, self.net.get(), tools).unwrap();

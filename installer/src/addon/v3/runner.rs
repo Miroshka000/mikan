@@ -31,6 +31,7 @@ use super::nft::Tables;
 use super::sound::refusal;
 use super::state::{self, HostState};
 use super::stops::Marks;
+use super::trust::chain::Origins;
 use super::{Net, bridge, enabled};
 use crate::DIR;
 use crate::addon::r#gen::{CONTAINER_STOP_GRACE_SECS, EXTERNAL_ADDR, Last, RuntimeType, StateInstall, StateV3, Status};
@@ -55,6 +56,8 @@ pub struct Tools<'a> {
     pub files: Files<'a>,
     pub marks: Marks<'a>,
     pub clock: &'a dyn Clock,
+    /// The keys the chains of trust hang on.
+    pub origins: &'a Origins,
     /// Has the bridge in Docker, as mikan makes it (bridge::ensure).
     pub bridge: &'a dyn Fn(&Net) -> Result<()>,
 }
@@ -90,8 +93,15 @@ pub fn here(work: impl FnOnce(&mut Runner) -> Result<()>) -> Result<()> {
     if !enabled(&config) {
         return Ok(());
     }
-    let (mut nft, engine) = (Nft, Docker::default());
-    let tools = Tools { engine: &engine, files: Files::here(), marks: Marks::here(&mut nft), clock: &Uptime, bridge: &bridge::ensure };
+    let (mut nft, engine, origins) = (Nft, Docker::default(), Origins::of_build()?);
+    let tools = Tools {
+        engine: &engine,
+        files: Files::here(),
+        marks: Marks::here(&mut nft),
+        clock: &Uptime,
+        origins: &origins,
+        bridge: &bridge::ensure,
+    };
     work(&mut Runner::new(root, Net::from_config(&config)?, tools)?)
 }
 

@@ -444,8 +444,8 @@ fn a_build_that_is_refused_holds_up_no_other() {
     stand.docker.lose("f", Some(3 << 30));
     let cases = [
         ("yookassa", good.clone(), "iid_taken", "an addon of protocol 1 or 2 has the id yookassa on this server"),
-        ("catalog", with(&good, "source_kind", json!("catalog")), "chain_unchecked", "does not check the chain of trust yet"),
-        ("registry", with(&good, "source_kind", json!("registry")), "chain_unchecked", "does not check the chain of trust yet"),
+        ("catalog", with(&good, "source_kind", json!("catalog")), "chain_unchecked", "the panel gave none for local/x"),
+        ("registry", with(&good, "source_kind", json!("registry")), "chain_unchecked", "the panel gave none for local/x"),
         ("changed", changed, "manifest_mismatch", "are others"),
         ("other-digest", with(&good, "digest", json!(format!("sha256:{}", "c".repeat(64)))), "manifest_mismatch", "and its manifest"),
         ("wasm", wasm, "runtime_unsupported", "runs no wasm"),

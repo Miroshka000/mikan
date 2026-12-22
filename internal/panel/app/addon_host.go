@@ -35,8 +35,8 @@ func (w *wiring) addonHost(installs *v3store.Installs) {
 	}
 	p.AddonHost.OnMiss(p.addonReader.Refresh)
 	p.addonReader.Refresh()
-	p.addonV3Host = v3host.NewHost(v3host.HostOptions{Dir: dir, Grants: installs, Reader: p.addonReader, Wake: w.deps.Host.WakeAddons,
-		Log: w.o.Log, Now: w.o.Now})
+	p.addonV3Host = v3host.NewHost(v3host.HostOptions{Dir: dir, Grants: installs, Chains: p.addonIndex, Reader: p.addonReader,
+		Wake: w.deps.Host.WakeAddons, Log: w.o.Log, Now: w.o.Now})
 	p.addonV3Workers = append(p.addonV3Workers, p.readAddonHost, p.followAddonEpochs, p.addonV3Host.Run)
 }
 
