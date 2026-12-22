@@ -347,6 +347,10 @@ func ruleScope(r map[string]any, n int, choosable map[string]bool) (scope, error
 	s := scope{set: true, named: map[string]bool{}}
 	for _, w := range in {
 		switch {
+		case choosable[w] && (w == "servers" || w == "choices"):
+			// The word is a choice balancer's tag as well, and either could be meant: the
+			// balancer takes another tag rather than the panel guess.
+			return scope{}, model.TemplateErr("template_rule_in_tag", fmt.Sprintf("%d (%s)", n, w))
 		case w == "servers":
 			s.servers = true
 		case w == "choices":

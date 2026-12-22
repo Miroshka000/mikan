@@ -676,6 +676,7 @@
       "template_object": "Шаблон должен быть одним объектом JSON",
       "template_proxy_tag": "Тег {value} начинается с proxy: такие теги ставит панель",
       "template_rule_in": "Правило {value}: mikan в правиле — объект с одним ключом in, словом или списком: servers, choices или теги балансировщиков с \"choice\": true",
+      "template_rule_in_tag": "Правило {value}: servers и choices в in — свои слова, а у балансировщика с \"choice\": true такой же тег. Дайте балансировщику другой тег",
       "template_rule_object": "Правило №{value} должно быть объектом JSON",
       "template_rule_set_tag": "У набора правил №{value} нет tag",
       "template_rule_to": "Правило №{value} никуда не ведёт: нужен outboundTag или balancerTag",

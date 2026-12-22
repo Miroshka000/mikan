@@ -206,6 +206,10 @@ func TestCheckOwnXrayTemplate(t *testing.T) {
 		{"a rule in a config there is not", `{"routing": {"rules": [{"network": "tcp", "outboundTag": "proxy", "mikan": {"in": "choice"}}]}}`, "template_rule_in", "1 (choice)"},
 		{"a rule in a balancer with no config", `{"routing": {"rules": [{"network": "tcp", "outboundTag": "proxy", "mikan": {"in": ["servers", "b"]}}],
 			"balancers": [{"tag": "b", "mikan": {}}]}}`, "template_rule_in", "1 (b)"},
+		{"a choice tagged servers", `{"routing": {"rules": [{"network": "tcp", "outboundTag": "proxy", "mikan": {"in": "servers"}}],
+			"balancers": [{"tag": "servers", "mikan": {"choice": true}}]}}`, "template_rule_in_tag", "1 (servers)"},
+		{"a choice tagged choices", `{"routing": {"rules": [{"network": "tcp", "outboundTag": "proxy", "mikan": {"in": ["servers", "choices"]}}],
+			"balancers": [{"tag": "choices", "mikan": {"choice": true}}]}}`, "template_rule_in_tag", "1 (choices)"},
 	} {
 		err := CheckTemplate(p, c.src)
 		var te *model.TemplateError
@@ -215,6 +219,12 @@ func TestCheckOwnXrayTemplate(t *testing.T) {
 	}
 	if err := CheckTemplate(p, subtest.OwnXrayTemplate); err != nil {
 		t.Fatal(err)
+	}
+	// Such a tag is the template's own as long as no rule's in reads the word.
+	tagged := `{"routing": {"rules": [{"network": "tcp", "balancerTag": "servers"}, {"network": "udp", "balancerTag": "servers", "mikan": {"in": "choices"}}],
+		"balancers": [{"tag": "servers", "mikan": {"choice": true}}]}}`
+	if err := CheckTemplate(p, tagged); err != nil {
+		t.Fatalf("a choice tagged servers: %v", err)
 	}
 	p.Proxies = nil
 	if err := CheckTemplate(p, subtest.OwnXrayTemplate); !errors.Is(err, model.ErrNoProxies) {

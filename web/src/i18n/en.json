@@ -676,6 +676,7 @@
       "template_object": "The template must be one JSON object",
       "template_proxy_tag": "The tag {value} begins with proxy: the panel gives such tags",
       "template_rule_in": "Rule {value}: a rule's mikan is an object of in alone, one word or a list: servers, choices or the tags of balancers with \"choice\": true",
+      "template_rule_in_tag": "Rule {value}: in reads servers and choices as its own words, and a balancer with \"choice\": true has that tag too. Give the balancer another tag",
       "template_rule_object": "Rule {value} must be a JSON object",
       "template_rule_set_tag": "Rule set {value} has no tag",
       "template_rule_to": "Rule {value} goes nowhere: it needs an outboundTag or a balancerTag",
