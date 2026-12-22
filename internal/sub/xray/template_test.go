@@ -230,6 +230,12 @@ func TestCheckOwnXrayTemplate(t *testing.T) {
 	if err := CheckTemplate(p, subtest.OwnXrayTemplate); !errors.Is(err, model.ErrNoProxies) {
 		t.Fatalf("no servers: %v", err)
 	}
+	// With no server to try it on, what is wrong in the template is refused all the same.
+	err := CheckTemplate(p, `{"routing": {"rules": [{"network": "tcp", "outboundTag": "proxy", "mikan": {"in": "choice"}}]}}`)
+	var te *model.TemplateError
+	if !errors.As(err, &te) || te.Code != "template_rule_in" || te.Detail != "1 (choice)" {
+		t.Fatalf("no servers, a rule in a config there is not: %v", err)
+	}
 }
 
 // The example to start from renders, the automatic choice ahead of the servers, and xray

@@ -87,9 +87,6 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 	}
 	outs, carried := outboundsOf(p)
 	f := frame{cfg: cfg, outs: outs, servers: map[string][]tagged{}}
-	if len(f.outs) == 0 {
-		return frame{}, model.ErrNoProxies
-	}
 	raw, ok := cfg["outbounds"].([]any)
 	if !ok && cfg["outbounds"] != nil {
 		return frame{}, model.TemplateErr("template_shape", "outbounds")
@@ -233,6 +230,11 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 	f.cfg = maps.Clone(cfg)
 	delete(f.cfg, "outbounds")
 	delete(f.cfg, "routing")
+	// With no server to carry there is no config, but what the template says is read all the
+	// same: a check at save, when the panel has no protocol to try it on, refuses what is wrong.
+	if len(f.outs) == 0 {
+		return frame{}, model.ErrNoProxies
+	}
 	return f, nil
 }
 
