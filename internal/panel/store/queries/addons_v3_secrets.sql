@@ -1,15 +1,18 @@
 -- name: PutAddonSecrets :execrows
 -- Secrets of an installation, each over the value it had, in one statement: none is written for
--- an installation that is removed or of another protocol, and the count is then 0. Its row is
--- held until the transaction ends, by a lock its removal (LockAddonInstallV3) waits for and
--- which waits for the removal: the removal deletes these secrets, or they find it done.
+-- an installation that is removed or of another protocol, and the count is then 0. The row of
+-- the installation changes with them, and is not locked alone: a removal that comes meanwhile
+-- waits for this transaction and starts over (40001), so it sees the secrets and deletes them,
+-- where one that only waited for a lock would go on by the snapshot it took before them.
+WITH install AS (
+  UPDATE addon_installs SET updated_at = sqlc.arg(set_at)::BIGINT
+  WHERE iid = sqlc.arg(iid)::TEXT AND protocol = 3 AND state <> 'removed'
+  RETURNING iid)
 INSERT INTO addon_secrets (iid, name, key_id, nonce, ciphertext, set_at, set_by)
-SELECT i.iid, t.name, t.key_id, t.nonce, t.ciphertext, sqlc.arg(set_at)::BIGINT, sqlc.narg(set_by)::BIGINT
-FROM addon_installs i
+SELECT install.iid, t.name, t.key_id, t.nonce, t.ciphertext, sqlc.arg(set_at)::BIGINT, sqlc.narg(set_by)::BIGINT
+FROM install
 CROSS JOIN (SELECT unnest(sqlc.arg(names)::TEXT[]) AS name, unnest(sqlc.arg(key_ids)::TEXT[]) AS key_id,
                    unnest(sqlc.arg(nonces)::BYTEA[]) AS nonce, unnest(sqlc.arg(ciphertexts)::BYTEA[]) AS ciphertext) AS t
-WHERE i.iid = sqlc.arg(iid)::TEXT AND i.protocol = 3 AND i.state <> 'removed'
-FOR NO KEY UPDATE OF i
 ON CONFLICT (iid, name) DO UPDATE SET key_id = EXCLUDED.key_id, nonce = EXCLUDED.nonce, ciphertext = EXCLUDED.ciphertext,
   set_at = EXCLUDED.set_at, set_by = EXCLUDED.set_by;
 
