@@ -62,6 +62,24 @@ func TestSignedSourceMovesToProtocol3(t *testing.T) {
 	}
 }
 
+// The key may be pinned by another hand since the panel has looked at the source, as a restore of
+// the database does: the source goes on with it, and its row is kept as that of any other.
+func TestSourcePinnedByAnotherHand(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.rows.add(db.AddonSource{ID: v3trusttest.SourceID, Url: sourceAt + "index.json", Format: addons.FormatV2, Key: rawKey("source")})
+	x := w.open()
+	x.round(t.Context())
+	if _, err := w.rows.PinAddonSourceV3(t.Context(), db.PinAddonSourceV3Params{ID: v3trusttest.SourceID, KeyV3: v3trusttest.KeyText(v3trusttest.Key("source"))}); err != nil {
+		t.Fatal(err)
+	}
+	w.publish(sourceAt, v3trusttest.Source(w.now))
+	x.round(t.Context())
+	if row := w.rows.get(v3trusttest.SourceID); row.Seq != v3trusttest.Source(w.now).Seq || row.FetchedAt != w.now.Unix() || w.log.Len() > 0 {
+		t.Errorf("the row: %+v; logged %s", row, w.log.String())
+	}
+}
+
 // Another key than the pinned one is a new one to compare: nothing of the source is offered or
 // installed until the admin takes it by its fingerprint, while what it published before goes on
 // being judged. The count of seq starts anew with the key.

@@ -175,6 +175,20 @@ func TestAddonIndexWaitsForAddonsV3(t *testing.T) {
 	if s := v3.source(); s.Format != addons.FormatV2 || s.Signed || s.Entries != 1 || s.Error != "" {
 		t.Errorf("the source: %+v", s)
 	}
+	// Addons v3 may have been on before: the source is shown by what the panel reads of it now.
+	key := v3trusttest.KeyText(v3trusttest.Key("source"))
+	for _, c := range []struct {
+		key               string // of its file of protocol 2
+		fingerprint, code string
+	}{{"", v3trusttest.Fingerprint(v3trusttest.Key("source")), "source_unreachable"}, {release.CatalogKey, addons.Fingerprint(release.CatalogKey), "source_key_changed"}} {
+		if _, err := l.h.st.DB.Exec("UPDATE addon_sources SET format = 3, key_v3 = $1, key = $2, error = 'source_unreachable'", key, c.key); err != nil {
+			t.Fatal(err)
+		}
+		l.call(http.MethodPost, "/addon-sources/1/refresh", nil, http.StatusOK)
+		if s := v3.source(); s.Format != addons.FormatV3 || !s.Signed || s.Entries != 0 || s.Fingerprint != c.fingerprint || s.Error != c.code {
+			t.Errorf("a source of before, its key of protocol 2 %q: %+v", c.key, s)
+		}
+	}
 	if n := at.requests("/both/index.v3.json"); n != 0 {
 		t.Errorf("its index of protocol 3 was asked for %d times", n)
 	}

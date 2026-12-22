@@ -62,7 +62,9 @@ func (h *handlers) sourceInstalls(ctx context.Context) (map[int64][]string, erro
 func (v sourcesV3) show(sv *SourceView, s db.AddonSource) {
 	sv.Installed = append(sv.Installed, v.holds[s.ID]...)
 	slices.Sort(sv.Installed)
-	if s.KeyV3 != "" {
+	// Where addons v3 were on and are off again, a source with a file of protocol 2 is one of
+	// protocol 2.
+	if s.KeyV3 != "" && (v.on || !addons.ReadsV2(s)) {
 		sv.Signed, sv.Fingerprint, sv.NewFingerprint, sv.Error = true, v3index.Fingerprint(s.KeyV3), "", s.Error
 	}
 	state, known := v.states[s.ID]
