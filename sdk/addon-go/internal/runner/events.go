@@ -116,13 +116,13 @@ func (r *Runner) takeEvent(ctx context.Context, f *feed, it *Item) verdict {
 	reason := redact.Text(err.Error())
 	var refused *api.Error
 	switch {
-	case errors.As(err, &refused) && refused.Code == string(addonauth.CodeBudgetExhausted) && refused.Temporary() && refused.Status == http.StatusTooManyRequests:
-		r.log.Warn("the event waits for a spent budget", "kind", it.Kind, "item", it.ID, "reason", reason)
-		r.status.Report(statusBudget, budgetMessage)
-		return verdict{pause: min(refused.RetryAfter, budgetPauseMax)}
 	case !comesAgain(err):
 		r.log.Error("the event is refused for good and passed over", "kind", it.Kind, "item", it.ID, "reason", reason)
 		return verdict{done: true}
+	case errors.As(err, &refused) && refused.Status == http.StatusTooManyRequests && refused.Code == string(addonauth.CodeBudgetExhausted):
+		r.log.Warn("the event waits for a spent budget", "kind", it.Kind, "item", it.ID, "reason", reason)
+		r.status.Report(statusBudget, budgetMessage)
+		return verdict{pause: min(refused.RetryAfter, budgetPauseMax)}
 	}
 	return r.failedEvent(f, it, reason)
 }
