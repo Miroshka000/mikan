@@ -34,7 +34,7 @@ func TestImportAddressOpens(t *testing.T) {
 	}
 }
 
-func TestHappLinks(t *testing.T) {
+func TestHappLinksOfAMessage(t *testing.T) {
 	e := newImportEnv(t)
 	tokens := []string{e.u.SubToken}
 	got := func() string {
