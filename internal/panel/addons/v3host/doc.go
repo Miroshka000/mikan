@@ -45,10 +45,11 @@
 //
 // The host holds an installation it stopped by a mark, and a start takes the mark off: want.json names
 // it (lift). The mark of a stop the panel asked for goes with the first start after it. The host makes
-// marks by itself too, and names nobody it told: such a mark goes only once the states of the panel tell
-// of it (addon_runtime.host_stop_seen), so that no start undoes a stop the admin has not heard of. A
-// stop asked for once more after a want.json keeps its mark in spite of it: the gen of the file and the
-// time of the request are stamps of one clock that never goes back (Host.stamp).
+// marks by itself too, for mikan addon stop on the server and for a container that keeps crashing: such
+// a mark goes only once the states of the panel tell of it (addon_runtime.host_stop_seen), so that no
+// start undoes a stop the admin has not heard of. A stop asked for once more after a want.json keeps
+// its mark in spite of it: the gen of the file and the time of the request are stamps of one clock that
+// never goes back (Host.stamp).
 //
 // # What is believed
 //

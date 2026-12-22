@@ -171,7 +171,8 @@ func TestAddonWorkersFollowTheHost(t *testing.T) {
 	a.wantHandshake(3, http.StatusUnauthorized, "bootstrap_invalid")
 }
 
-// hears waits for the panel to write its file name so that accept takes it, and gives what it says.
+// hears waits for the panel to write its file name so that accept takes it, and gives what it says. The
+// wake of the host is outside of the directory of the addons.
 func hears[T any](a *hostedAddon, name string, accept func(T) bool) T {
 	a.t.Helper()
 	var said T
@@ -214,9 +215,7 @@ func TestPanelAsksTheAddonHost(t *testing.T) {
 	if manifest, err := os.ReadFile(filepath.Join(a.dir, filepath.FromSlash(v3host.ManifestDir), a.build)); err != nil || string(manifest) != "{}" {
 		t.Errorf("its manifest is %q, %v", manifest, err)
 	}
-	if wake, err := os.ReadFile(filepath.Join(filepath.Dir(a.dir), "update", "request")); err != nil || !strings.Contains(string(wake), `"do":"addons"`) {
-		t.Errorf("the host is woken by %q, %v", wake, err)
-	}
+	hears(a, "../update/request", func(request map[string]string) bool { return request["do"] == "addons" })
 	a.wantHandshake(1, http.StatusOK, v3auth.AccessPrefix)
 	hears(a, v3host.HandshakeDir+"/own-bot.json", func(h v3host.Handshake) bool { return h.Epoch == 1 && h.ManifestSHA256 == a.build })
 
