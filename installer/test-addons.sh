@@ -5,7 +5,7 @@
 set -eu
 [ "${MIKAN_INSTALLER_TEST:-}" = 1 ] || { echo 'Set MIKAN_INSTALLER_TEST=1 inside a disposable container' >&2; exit 1; }
 [ "$(id -u)" = 0 ] || { echo 'Run as root: the host takes its lock in /run' >&2; exit 1; }
-for there in /opt/mikan /run/mikan-addons; do
+for there in /opt/mikan /run/mikan-addons /usr/local/bin/mikan; do
   [ ! -e "$there" ] || { echo "$there already exists; refusing to touch it" >&2; exit 1; }
 done
 bin=$(realpath "${1:-target/debug/mikan}")
@@ -28,6 +28,7 @@ fakes_install "$tmp"
 
 panel=/opt/mikan/data/panel/addons
 root_state=/opt/mikan/addons/state.json
+all_features='["addons-v3", "bridge-subnet", "nft", "stop", "uid", "egress"]'
 
 say() { echo "== $*"; }
 die() {
@@ -91,7 +92,10 @@ in_order() {
 
 never() { ! grep -q -- "$1" "$tmp/trace" || die "a command has: $1"; }
 
-forget_trace() { : >"$tmp/trace"; }
+forget_trace() {
+  cat "$tmp/trace" >>"$tmp/trace-before"
+  : >"$tmp/trace"
+}
 
 # The panel and an addon that is well, at the moment Docker starts its container: the panel has read
 # the new epoch in the state, the addon its token, and they have shaken hands. What the host is to
@@ -231,7 +235,7 @@ wait_for() {
   done
 }
 
-# stop_requested: the run of the units, which waits for no other command. Its limit is that of §4.9.
+# stop_requested: the run of the units, which waits for no other command: five seconds are plenty.
 stop_requested() {
   began=$(now)
   mikan addon stop --requested || die 'the stop failed'
@@ -352,7 +356,7 @@ done
 grep -q '^mab_' "$credentials/bootstrap" || die 'the bootstrap has no token'
 grep -q '^0:mbt_' "$credentials/bot_token" || die 'the holder of the bot has no token for it'
 # Nor in what mikan said and what it asked Docker for, which are in the journal and in ps.
-if holders=$(grep -rlE '(^|[^a-z])m(ab|bt|at)_' /opt/mikan "$tmp/output" "$tmp/trace" "$tmp/docker"); then die "a token is in $holders"; fi
+if holders=$(grep -rlE '(^|[^a-z])m(ab|bt|at)_' /opt/mikan "$tmp/output" "$tmp/trace" "$tmp/trace-before" "$tmp/docker"); then die "a token is in $holders"; fi
 for dir in /run/mikan-addons "$credentials"; do
   [ "$(stat -c '%a %u:%g' "$dir")" = '711 0:0' ] || die "$dir: $(stat -c '%a %u:%g' "$dir")"
 done
@@ -361,7 +365,7 @@ for file in "$credentials/bootstrap" "$credentials/bot_token"; do
 done
 
 say '7. a server that has lost nft'
-in_state '["addons-v3", "bridge-subnet", "nft", "stop", "uid", "egress"]' host_features
+in_state "$all_features" host_features
 mv "$tmp/bin/nft" "$tmp/nft-taken"
 # Whatever comes of an update, the panel is told what the host can do.
 if mikan update nothing-there; then die 'there is no such image'; fi
@@ -429,9 +433,8 @@ is on /opt/mikan/config.json MIKAN_ADDONS_V3
 has_key "$key" 'after the restore'
 [ "$(cat "$tmp/docker/services/egress")" = running ] || die 'the proxy does not run'
 [ "$(find "$tmp/nft/tables" -type f | wc -l)" = 4 ] || die 'a table is gone'
-in_state '["addons-v3", "bridge-subnet", "nft", "stop", "uid", "egress"]' host_features
+in_state "$all_features" host_features
 # The panel of the backup knows no addon; once it wants one, no epoch is given twice.
-mkdir -p "$panel/v3/manifests"
 want crm
 mikan addon apply || die 'the apply failed'
 in_state $((epoch + 1)) installs crm epoch
@@ -447,7 +450,7 @@ server
 mikan restore -y "$tmp/with-v3.tar.gz" || die 'the restore failed'
 is on /opt/mikan/config.json MIKAN_ADDONS_V3
 has_key "$key" 'after the restore'
-in_state '["addons-v3", "bridge-subnet", "nft", "stop", "uid", "egress"]' host_features
+in_state "$all_features" host_features
 for iid in crm mailer; do runs "$iid" || die "$iid does not run on the new server"; done
 
 say '   ...and on one without nft'
