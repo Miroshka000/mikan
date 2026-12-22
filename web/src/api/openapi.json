@@ -25338,7 +25338,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
+                  "additionalProperties": {},
                   "type": "object"
                 }
               }

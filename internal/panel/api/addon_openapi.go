@@ -172,7 +172,7 @@ func (h *handlers) registerAddonOpenAPI() {
 			"Изменился грант — следующий ответ уже по новому. Документ большой: с `If-None-Match` неизменный не передаётся.",
 		Tags: []string{"addon"}, Security: []map[string][]string{{}},
 		Responses: map[string]*huma.Response{
-			"200": {Description: "Документ OpenAPI", Content: map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Type: huma.TypeObject, AdditionalProperties: true}}}},
+			"200": {Description: "Документ OpenAPI", Content: map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Type: huma.TypeObject, AdditionalProperties: &huma.Schema{}}}}},
 			"304": {Description: "Не изменился"},
 		}}, h.addonOpenAPI)
 }
