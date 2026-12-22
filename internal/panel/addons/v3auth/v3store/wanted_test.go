@@ -80,7 +80,8 @@ func (c wantedCase) buildOf(slot v3auth.GrantSlot) Build {
 }
 
 func (c wantedCase) want() Wanted {
-	w := Wanted{IID: c.iid, Ref: "acme/" + c.iid, Tier: "community", SourceKind: v3auth.SourceRegistry, Run: c.run, Build: c.buildOf(c.build)}
+	w := Wanted{IID: c.iid, Ref: "acme/" + c.iid, Tier: "community", SourceKind: v3auth.SourceRegistry, Run: c.run, Build: c.buildOf(c.build),
+		Update: c.build == v3auth.SlotNext}
 	if c.fallback {
 		current := c.buildOf(v3auth.SlotCurrent)
 		w.Fallback = &current

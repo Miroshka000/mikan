@@ -35,6 +35,8 @@ type Wanted struct {
 	// a start would run.
 	Run   bool
 	Build Build
+	// Update: Build is the approved update's, not the build in force.
+	Update bool
 	// Fallback is the build in force, for the host to go back to when Build, the approved update, does
 	// not start. nil when Build is the build in force itself, and when that one is suspended: the
 	// update is what lifts the suspension then.
@@ -67,9 +69,7 @@ func (s *Installs) Wanted(ctx context.Context) ([]Wanted, error) {
 
 // wantedOf is what the host is to make of the installation of rows, a row a slot of its grant; false
 // for one that stays and has none. The slot to run is that of Resume and Start (grantSlots.toRun),
-// while its approval holds: a suspended build does not run, nor does any of an installation that is
-// stopped (v3auth.InstallState.Halted). An update approved over a suspension runs whatever the state
-// says yet, as its handshake is what lifts the suspension.
+// whether it runs or not (grantSlots.runs).
 func wantedOf(rows []db.ListAddonsWantedRow) (Wanted, bool) {
 	first := rows[0]
 	w := Wanted{IID: first.Iid, Ref: first.Ref, Tier: addonauth.Tier(first.Tier), SourceKind: v3auth.SourceKind(first.SourceKind),
@@ -97,9 +97,8 @@ func wantedOf(rows []db.ListAddonsWantedRow) (Wanted, bool) {
 	if toRun == nil {
 		return Wanted{}, false
 	}
-	w.Build = builds[toRun.Slot]
-	w.Run = toRun.State == v3auth.GrantActive && !state.Halted()
-	if w.Run && toRun.Slot == v3auth.SlotNext && slots.current != nil && slots.current.State == v3auth.GrantActive {
+	w.Build, w.Update, w.Run = builds[toRun.Slot], toRun.Slot == v3auth.SlotNext, slots.runs(state)
+	if w.Run && w.Update && slots.current != nil && slots.current.State == v3auth.GrantActive {
 		inForce := builds[v3auth.SlotCurrent]
 		w.Fallback = &inForce
 	}

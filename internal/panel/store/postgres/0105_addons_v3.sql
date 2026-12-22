@@ -321,9 +321,17 @@ CREATE TABLE addon_runtime (
   refused_code     TEXT    NOT NULL DEFAULT '',
   refused_at       BIGINT  NOT NULL DEFAULT 0,
   -- The id of the host's mark of a stop (§4.9) that the state and the grant already tell of. The
-  -- host makes marks by itself too, as mikan addon stop on the server does: a start takes such a
-  -- mark off only once the panel has taken it in, never one the admin was not told of.
-  host_stop_seen   TEXT    NOT NULL DEFAULT ''
+  -- host makes marks by itself too, as mikan addon stop on the server does, and keeps those of
+  -- before a restore: a start takes a mark off only once the panel has taken it in, never one the
+  -- state knows nothing of.
+  host_stop_seen   TEXT    NOT NULL DEFAULT '',
+  -- The last build the host did not bring up (§11.5): its version, why, by the host's own code or
+  -- one of errors.yaml and its line beside it, and when the panel took that in. The host forgets
+  -- it once it is asked not to run the build, which comes right after, so the admin reads it here.
+  failed_version   TEXT    NOT NULL DEFAULT '',
+  failed_code      TEXT    NOT NULL DEFAULT '',
+  failed_error     TEXT    NOT NULL DEFAULT '',
+  failed_at        BIGINT  NOT NULL DEFAULT 0
 );
 
 -- The bundles of the addons' pages (§8.6): what an installation uploaded, by the sha256 of

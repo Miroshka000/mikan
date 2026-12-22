@@ -231,6 +231,10 @@ type AddonRuntime struct {
 	RefusedCode     string
 	RefusedAt       int64
 	HostStopSeen    string
+	FailedVersion   string
+	FailedCode      string
+	FailedError     string
+	FailedAt        int64
 }
 
 type AddonSecret struct {

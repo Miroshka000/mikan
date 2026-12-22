@@ -10,9 +10,6 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-// stopReasonAdmin is the state_reason of an installation the admin stopped (§11.4).
-const stopReasonAdmin = "admin"
-
 // Suspend suspends both slots of iid's grant for a reason of the installation (§4.9, §11.5), the
 // admin's own: admin or emergency_stop. The other reasons hold for slots: the trust scanner's come
 // as its verdict on builds (SuspendBuilds), and the end of a developer mode takes the slots
@@ -229,15 +226,28 @@ func (s *Grants) Stop(ctx context.Context, q *db.Queries, iid string, by int64) 
 	default:
 		return 0, &v3auth.StateError{State: inst.State}
 	}
+	return s.halt(ctx, q, iid, v3auth.InstallStopped, v3auth.StopAdmin, by, map[string]any{})
+}
+
+// halt puts iid in state, stopped for reason or in crashloop, and gives the number of tokens it dropped:
+// they and the interactions go, as nothing of the installation is to run. details is what the caller
+// adds to the line of the journal.
+func (s *Grants) halt(ctx context.Context, q *db.Queries, iid string, state v3auth.InstallState, reason v3auth.StopReason, by int64,
+	details map[string]any) (int64, error) {
 	now := s.now()
-	if err := setState(ctx, q, iid, v3auth.InstallStopped, stopReasonAdmin, now); err != nil {
+	if err := setState(ctx, q, iid, state, string(reason), now); err != nil {
 		return 0, err
 	}
 	tokens, _, err := dropInstallTokens(ctx, q, iid)
 	if err != nil {
 		return 0, err
 	}
-	return tokens, writeAudit(ctx, q, now, by, "addon.stopped", iid, map[string]any{"tokens": tokens})
+	details["tokens"] = tokens
+	action := "addon.crashloop"
+	if state == v3auth.InstallStopped {
+		action, details["reason"] = "addon.stopped", reason
+	}
+	return tokens, writeAudit(ctx, q, now, by, action, iid, details)
 }
 
 // Start starts a stopped installation again with the grant it has (§11.4, В14) and gives what
@@ -365,6 +375,19 @@ func (s grantSlots) toRun() *v3auth.GrantRecord {
 		return s.next
 	}
 	return s.current
+}
+
+// runs: the host is to run the build of toRun, as its approval holds and the installation, in state,
+// is not stopped (v3auth.InstallState.Halted). An update approved over a suspension runs whatever the
+// state says yet, as its handshake is what lifts the suspension.
+func (s grantSlots) runs(state v3auth.InstallState) bool {
+	run := s.toRun()
+	return run != nil && run.State == v3auth.GrantActive && !state.Halted()
+}
+
+// approved: a slot is active, so something of the installation may run, now or by a start.
+func (s grantSlots) approved() bool {
+	return slices.ContainsFunc(s.held(), func(g *v3auth.GrantRecord) bool { return g.State == v3auth.GrantActive })
 }
 
 // held are the slots the grant has, current first.

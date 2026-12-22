@@ -208,7 +208,8 @@ type Host interface {
 	// host told, not to wait until the build runs. ErrHostOutdated: this host runs no addons v3.
 	Apply(ctx context.Context, a HostApply) error
 	// Retract asks the host to give up what the grant of an installation approves no more: an update
-	// under a verdict, or an approval undone. What its grant still approves runs on.
+	// under a verdict, or an approval undone. What its grant still approves runs on. After the host
+	// stopped an installation by itself it tells the host so what the states say since.
 	Retract(ctx context.Context, iid string) error
 	// Stop asks the host to stop the installation's container at once (§4.9): not behind the
 	// requests that wait for the host's lock. It returns once the host has cut the installation off.
