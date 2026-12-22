@@ -15,8 +15,8 @@ import (
 // of an update the host has not started yet. Of Grant the approval takes what the admin
 // approved: the build (Digest, ManifestSHA256), the window (ConsentSHA256), the permissions
 // with their budgets, segments and contacts, what the handshake tells (DeniedOptional,
-// Inactive, Events, UIBundle) and DevUntil; the slot, rev, state, owner and the epoch the host
-// runs it in (ApprovedEpoch) it sets itself.
+// Inactive, Events, UIBundle) and DevUntil; the slot, rev, state, owner, the epoch the host
+// runs it in (ApprovedEpoch) and whether it takes payments (PaymentProvider) it sets itself.
 type Approval struct {
 	IID   string
 	Slot  GrantSlot

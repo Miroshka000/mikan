@@ -156,8 +156,11 @@ type GrantRecord struct {
 	Inactive       []Inactive
 	Events         []string
 	// UIBundle is the sha256:… of the bundle of the manifest's pages, "" without one (§8.6).
-	UIBundle   string
-	ApprovedBy int64
+	UIBundle string
+	// PaymentProvider: the build is a payment adapter (ProvidesPayments). The store reads it from
+	// the manifest it approves, whatever the approval says.
+	PaymentProvider bool
+	ApprovedBy      int64
 	// ApprovedEpoch is the epoch the host ran the installation in when the slot was approved, by
 	// the panel's memory of the host; 0 when it held none, as from a restart of the panel until
 	// the host reports again. By a host that does not say which manifest it runs, an update of the
