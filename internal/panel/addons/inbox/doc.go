@@ -87,7 +87,8 @@
 // version than the one that runs. None of it is kept as an item, so a restart of the panel loses
 // none, and whoever changes a grant or saves settings sends nothing. Run looks every 5 seconds
 // for what is due to the installations that poll the lane, gives each one item at a time and
-// stores what came of it; such an item yields its place in the queue to an admin's.
+// stores what came of it, again and again while the database does not take it; such an item yields
+// its place in the queue to an admin's.
 //
 // An addon's words reach the admin through this lane and its report of itself: the panel takes
 // them within the limits of inbox.yaml problems alone (422 problems_invalid with a pointer

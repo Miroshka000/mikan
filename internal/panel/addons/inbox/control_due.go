@@ -32,7 +32,7 @@ const (
 	retryPause = 30 * time.Second
 	// newsTries is how often an addon gets one change, when it asks for it again (error.retry).
 	newsTries = 3
-	// storeTimeout bounds the time to store what came of an item, once the panel stops as well.
+	// storeTimeout bounds one try to store what came of an item, once the panel stops as well.
 	storeTimeout = 5 * time.Second
 )
 
@@ -50,6 +50,7 @@ type reply struct {
 	// deadline is silent, and its failure is addon_timeout.
 	failure *AnswerError
 	silent  bool
+	at      time.Time // when the addon answered, or its deadline passed
 	// times is how often the addon has had the item since the panel started, this one included.
 	times int
 }
@@ -59,7 +60,7 @@ type standing int
 
 const (
 	settled standing = iota // the database has it due no more
-	again                   // it goes again after retryPause
+	again                   // it goes again retryPause after the answer
 	over                    // it goes no more before the panel starts anew
 )
 
@@ -74,6 +75,14 @@ type try struct {
 type tryKey struct{ iid, kind string }
 
 func (n notice) key() tryKey { return tryKey{n.iid, n.item.Kind} }
+
+// settleOnce tries to store what came of n within storeTimeout, which a panel that stops does not
+// cut short: what the addon answered holds all the same.
+func (n notice) settleOnce(ctx context.Context, r reply) (standing, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
+	defer cancel()
+	return n.settle(ctx, r)
+}
 
 // Run tells the addons what the database has for them (grant.changed, settings.changed,
 // lifecycle.migrate) until ctx ends, and returns once the items on their way have ended. It asks
@@ -91,7 +100,7 @@ func (c *Control) Run(ctx context.Context) {
 				}
 			})
 		}
-		if !c.rest(ctx) {
+		if !c.rest(ctx, c.news) {
 			return
 		}
 	}
@@ -106,15 +115,15 @@ func (c *Control) Wake() {
 	}
 }
 
-// rest waits for the next look; false: ctx ended.
-func (c *Control) rest(ctx context.Context) bool {
+// rest waits lookEvery, or less when wake says so; false: ctx ended.
+func (c *Control) rest(ctx context.Context, wake <-chan struct{}) bool {
 	due := make(chan struct{})
 	timer := c.clock.AfterFunc(lookEvery, func() { close(due) })
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return false
-	case <-c.news:
+	case <-wake:
 	case <-due:
 	}
 	return true
@@ -255,28 +264,38 @@ func (c *Control) moveOf(d v3auth.ControlDue) notice {
 // the item is due as before.
 func (c *Control) tell(ctx context.Context, n notice) bool {
 	a, err := c.inbox.Call(ctx, n.iid, n.item)
-	r := reply{failure: a.Error, silent: errors.Is(err, ErrTimeout)}
+	r := reply{failure: a.Error, silent: errors.Is(err, ErrTimeout), at: c.clock.Now(), times: c.triesOf(n) + 1}
 	if err != nil && !r.silent {
 		return false
 	}
 	if r.silent {
 		r.failure = &AnswerError{Code: string(addonauth.CodeAddonTimeout)}
 	}
-	r.times = c.triesOf(n) + 1
-	// What the addon answered holds though the panel stops meanwhile.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
-	defer cancel()
-	stands, err := n.settle(ctx, r)
-	if err != nil {
-		// The database has it due still. The addon had it all the same: it goes no more in this run.
-		stands = over
-		c.log.Error("store what an addon was told", "addon", n.iid, "item", n.item.ID, "err", err)
-	}
+	stands := c.record(ctx, n, r)
 	if r.failure != nil {
 		c.log.Warn("an addon failed an item of the panel", "addon", n.iid, "item", n.item.ID, "code", r.failure.Code, "again", stands == again)
 	}
-	c.keep(n, r.times, stands)
+	c.keep(n, r, stands)
 	return true
+}
+
+// record stores what came of n and gives how it stands then. Until the database has it nobody else
+// knows: there a move of the data that is done is due still, and one that failed has no failure. So
+// a database that does not take it is tried again every lookEvery, and Run has nothing else for the
+// addon meanwhile. A panel that stops ends it with the try at hand, or one more: what is not stored
+// by then is due once it starts anew.
+func (c *Control) record(ctx context.Context, n notice, r reply) standing {
+	for {
+		stands, err := n.settleOnce(ctx, r)
+		if err == nil {
+			return stands
+		}
+		c.log.Error("store what an addon was told", "addon", n.iid, "item", n.item.ID, "err", err)
+		if ctx.Err() != nil {
+			return over
+		}
+		c.rest(ctx, nil)
+	}
 }
 
 // triesOf is how often the addon has had n since the panel started.
@@ -286,18 +305,18 @@ func (c *Control) triesOf(n notice) int {
 	return c.tries[n.key()].times
 }
 
-// keep remembers how n stands once the addon had it times times, unless the database knows.
-func (c *Control) keep(n notice, times int, stands standing) {
+// keep remembers how n stands after r, unless the database knows.
+func (c *Control) keep(n notice, r reply, stands standing) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if stands == settled {
 		delete(c.tries, n.key())
 		return
 	}
-	t := try{id: n.item.ID, times: times}
+	t := try{id: n.item.ID, times: r.times}
 	if stands == again {
-		t.after = c.clock.Now().Add(retryPause)
-		c.clock.AfterFunc(retryPause, c.Wake)
+		t.after = r.at.Add(retryPause)
+		c.clock.AfterFunc(t.after.Sub(c.clock.Now()), c.Wake)
 	}
 	c.tries[n.key()] = t
 }

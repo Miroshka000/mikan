@@ -448,11 +448,12 @@ func TestSlowAddonHoldsUpNoOther(t *testing.T) {
 }
 
 // A database that is down loses nothing and sends nothing twice: what could not be read goes once
-// it can be, and an item whose outcome could not be stored waits for the next run of the panel.
+// it can be, and what came of an item is stored once it can be, with nothing new to the addon
+// before that.
 func TestDatabaseThatIsDown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newControlHarness(t)
-		stop := h.run(t)
+		h.run(t)
 		down := errors.New("the database is down")
 		h.store.fail(down, nil)
 		h.store.change(testIID, func(r *runtimeRow) { r.settingsRev = 4 })
@@ -462,15 +463,73 @@ func TestDatabaseThatIsDown(t *testing.T) {
 		h.store.fail(nil, down)
 		h.tick(t)
 		h.answer(t, h.one(t).Lease, `{}`)
-		synctest.Wait()
-		h.store.fail(nil, nil)
+		h.store.change(testIID, func(r *runtimeRow) { r.grantRev = 8 })
 		for range 3 {
 			h.tick(t)
 			h.none(t)
 		}
-		h.restart(t, stop)
-		wantItem(t, h.next(t), "settings.changed_4", "settings.changed", `{"rev":4}`)
+		h.store.fail(nil, nil)
+		h.clock.Advance(lookEvery)
+		synctest.Wait()
+		if r := h.store.row(testIID); r.settingsRev != 0 {
+			t.Fatalf("with the database back it has %v", r)
+		}
+		wantItem(t, h.next(t), "grant.changed_8", "grant.changed", `{"rev":8}`)
 	})
+}
+
+// What came of a move of the data reaches the database though it does not take it at first: a move
+// that is done goes no more, and one that failed counts as a failure and goes again 30 seconds after
+// it, as with a database that is well.
+func TestOutcomeOfAMoveOutlivesAFailedWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(t *testing.T, h *controlHarness, lease string)
+		// What the database is to have: the version the data are of and the code of the one failure.
+		dataOf, code string
+	}{
+		{"done", func(t *testing.T, h *controlHarness, lease string) { h.answer(t, lease, `{}`) }, "1.4.0", ""},
+		{"failed", func(t *testing.T, h *controlHarness, lease string) { h.failItem(t, lease, "db_locked", true) }, "1.3.2", "db_locked"},
+		{"no answer", func(_ *testing.T, h *controlHarness, _ string) { h.clock.Advance(time.Minute) }, "1.3.2", string(addonauth.CodeAddonTimeout)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newControlHarness(t)
+				h.run(t)
+				h.store.change(testIID, func(r *runtimeRow) { r.dataOf = "1.3.2" })
+				it := h.next(t)
+				h.store.fail(nil, errors.New("the database is down"))
+				tc.end(t, h, it.Lease)
+				synctest.Wait()
+				h.store.fail(nil, nil)
+				h.none(t)
+				h.clock.Advance(lookEvery)
+				synctest.Wait()
+				failures := 0
+				if tc.code != "" {
+					failures = 1
+				}
+				if r := h.store.row(testIID); r.dataOf != tc.dataOf || r.failures != failures || r.code != tc.code {
+					t.Fatalf("with the database back it has %v", r)
+				}
+				h.clock.Advance(retryPause - lookEvery - time.Millisecond)
+				h.none(t)
+				h.clock.Advance(time.Millisecond)
+				if tc.code == "" {
+					h.tick(t)
+					h.none(t)
+					return
+				}
+				again := h.one(t)
+				wantItem(t, again, it.ID.String(), it.Kind, string(it.Body))
+				h.answer(t, again.Lease, `{}`)
+				synctest.Wait()
+				if r := h.store.row(testIID); r.dataOf != "1.4.0" || r.failures != 0 {
+					t.Fatalf("after the second try the database has %v", r)
+				}
+			})
+		})
+	}
 }
 
 // Run ends with the panel, and the item on its way with it: the addon learns that its answer did
@@ -517,5 +576,54 @@ func TestAnswerIsStoredThoughThePanelStops(t *testing.T) {
 		if r := h.store.row(testIID); r.dataOf != "1.4.0" || ended != nil {
 			t.Fatalf("the database has %v, stored with a context that is over: %v", r, ended)
 		}
+	})
+}
+
+// A panel that stops tries once more to store what the database did not take, and no longer than
+// storeTimeout: Run ends though the database hangs.
+func TestPanelThatStopsWaitsForNoDatabase(t *testing.T) {
+	t.Run("one that is back", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			h := newControlHarness(t)
+			stop := h.run(t)
+			h.store.change(testIID, func(r *runtimeRow) { r.dataOf = "1.3.2" })
+			lease := h.next(t).Lease
+			h.store.fail(nil, errors.New("the database is down"))
+			h.answer(t, lease, `{}`)
+			synctest.Wait()
+			h.store.fail(nil, nil)
+			stop()
+			if r := h.store.row(testIID); r.dataOf != "1.4.0" {
+				t.Fatalf("the database has %v", r)
+			}
+		})
+	})
+	t.Run("one that is down", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			h := newControlHarness(t)
+			stop := h.run(t)
+			h.store.change(testIID, func(r *runtimeRow) { r.dataOf = "1.3.2" })
+			lease := h.next(t).Lease
+			h.store.fail(nil, errors.New("the database is down"))
+			h.answer(t, lease, `{}`)
+			synctest.Wait()
+			stop() // returns
+		})
+	})
+	t.Run("one that hangs", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			h := newControlHarness(t)
+			stop := h.run(t)
+			h.store.change(testIID, func(r *runtimeRow) { r.dataOf = "1.3.2" })
+			lease := h.next(t).Lease
+			h.store.hook(func(ctx context.Context) { <-ctx.Done() })
+			h.answer(t, lease, `{}`)
+			synctest.Wait()
+			start := time.Now() // the bubble's clock: it moves once everything waits
+			stop()
+			if took := time.Since(start); took != storeTimeout {
+				t.Fatalf("Run ended in %v, want %v", took, storeTimeout)
+			}
+		})
 	})
 }
