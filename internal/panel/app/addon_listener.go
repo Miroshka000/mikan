@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/api"
@@ -111,5 +112,8 @@ func (w *wiring) addonsV3() {
 	if w.o.DataDir != "" {
 		w.p.addonUI = v3store.NewUIBundles(st, filepath.Join(w.o.DataDir, addonUIDir), now)
 		w.deps.AddonGate.UIBundles = w.p.addonUI
+	}
+	if w.o.AddonsV3 && w.p.addonUI != nil {
+		w.p.addonFrames = uiserve.New(uiserve.Deps{Installs: installs, Bundles: w.p.addonUI, Keys: st.Q, Origins: w.o.AddonsOrigins, Log: w.o.Log, Now: now})
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/panelapi"
+	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/api"
@@ -84,6 +85,9 @@ type Panel struct {
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.
 	addonUI *v3store.UIBundles
+	// addonFrames serves the addons' pages to the admin panel's frames; nil without addons v3
+	// or a data directory.
+	addonFrames *uiserve.Pages
 	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
 	addonsAPI http.Handler
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them
@@ -150,6 +154,9 @@ type Options struct {
 	// AddonsCerts is the addons' domain's certificate (acme.AddonsDomain); nil where the panel
 	// runs no server, and in development.
 	AddonsCerts *acme.Manager
+	// AddonsOrigins are the domains the addons' pages go by; nil where the panel runs no server
+	// and without an addons' domain: the pages are then on the panel's own address alone.
+	AddonsOrigins uiserve.Origins
 	// Formers keeps the names the panel answered at before working, Names serves the
 	// certificates by the name clients ask for. nil where the panel runs no server; Formers
 	// nil in development too.
