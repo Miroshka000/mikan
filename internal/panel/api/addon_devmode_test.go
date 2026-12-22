@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -152,11 +153,7 @@ func TestDevModeIsTheOwnersAlone(t *testing.T) {
 			"support_denied": withSupportGrant(context.Background(), db.SupportGrant{Level: "terminal", Extended: true}),
 		} {
 			var refused huma.StatusError
-			err := call(ctx)
-			if status, ok := err.(huma.StatusError); ok {
-				refused = status
-			}
-			if refused == nil || refused.GetStatus() != http.StatusForbidden || refused.Error() != code {
+			if err := call(ctx); !errors.As(err, &refused) || refused.GetStatus() != http.StatusForbidden || refused.Error() != code {
 				t.Errorf("%s: %v, want 403 %s", name, err, code)
 			}
 		}
