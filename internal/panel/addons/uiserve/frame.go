@@ -3,10 +3,8 @@ package uiserve
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net"
 	"regexp"
@@ -18,7 +16,6 @@ import (
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
-	"mikan/internal/panel/store/db"
 )
 
 // Where the files are: on the addons' domain, and on the panel's own origin.
@@ -33,18 +30,13 @@ const bundlePrefix = "sha256:"
 
 var bundleHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-const (
-	// frameKeySetting keeps the key of the fallback path's <k>. It is made with the first
-	// address and stays: the addresses, and what a browser keeps of their files, outlive a
-	// restart.
-	frameKeySetting = "addon_frame_key"
-	// frameKeyMin is the fewest characters of a key that is taken.
-	frameKeyMin = 32
-)
+// frameKeySetting keeps the key of the fallback path's <k>. It is made when it is first needed
+// and stays: the addresses, and what a browser keeps of their files, outlive a restart.
+const frameKeySetting = "addon_frame_key"
 
-// KeyStore keeps the panel's internal secrets, the first value of each for good (db.Queries).
-type KeyStore interface {
-	GetOrCreateSetting(ctx context.Context, arg db.GetOrCreateSettingParams) (string, error)
+// Secrets keeps the panel's internal secrets, each made once (settings.Settings).
+type Secrets interface {
+	Secret(ctx context.Context, key string) (string, error)
 }
 
 // address is a file as the end of its address names it: <iid>/<sha256>/<file>.
@@ -137,28 +129,17 @@ func (p *Pages) made(ctx context.Context, k string, a address) (bool, error) {
 	return secure.Equal(k, mark(key, a)), nil
 }
 
-// frameKey is the key of the fallback path, read once: requests that come first at once agree
-// on the one the settings keep.
+// frameKey is the key of the fallback path, read once: requests that come first at once get
+// the same one.
 func (p *Pages) frameKey(ctx context.Context) ([]byte, error) {
 	if key := p.key.Load(); key != nil {
 		return *key, nil
 	}
-	fresh, err := json.Marshal(rand.Text() + rand.Text())
-	if err != nil {
-		return nil, fmt.Errorf("uiserve: a key of the pages' addresses: %w", err)
-	}
-	raw, err := p.d.Keys.GetOrCreateSetting(ctx, db.GetOrCreateSettingParams{Key: frameKeySetting, Value: string(fresh)})
+	secret, err := p.d.Secrets.Secret(ctx, frameKeySetting)
 	if err != nil {
 		return nil, fmt.Errorf("uiserve: the key of the pages' addresses: %w", err)
 	}
-	var kept string
-	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
-		return nil, fmt.Errorf("uiserve: the key of the pages' addresses is no text: %w", err)
-	}
-	if len(kept) < frameKeyMin {
-		return nil, fmt.Errorf("uiserve: the key of the pages' addresses is shorter than %d characters", frameKeyMin)
-	}
-	key := []byte(kept)
+	key := []byte(secret)
 	p.key.Store(&key)
 	return key, nil
 }

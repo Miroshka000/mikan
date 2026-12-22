@@ -109,7 +109,7 @@ func TestAddonPageReachesTheAdminsFrame(t *testing.T) {
 	archive, bundle := frameBundle(t)
 	token := h.runFrameAddon("refs", bundle)
 	const host = "203.0.113.7:2053"
-	address, err := h.p.addonFrames.FrameURL(ctx, "refs", bundle, host)
+	address, err := h.p.frames.FrameURL(ctx, "refs", bundle, host)
 	if err != nil || !strings.HasPrefix(address, "/_a/") {
 		t.Fatalf("the frame's address: %q %v", address, err)
 	}
@@ -169,7 +169,7 @@ func TestAddonPagesWaitForAddonsV3(t *testing.T) {
 		"no data directory": func(o *Options) { o.AddonsV3 = true },
 	} {
 		h := newHarness(t, with)
-		if h.p.addonFrames != nil {
+		if h.p.frames != nil {
 			t.Errorf("%s: the pages are served", name)
 		}
 		if csp := frame(h.p.Handler, "", "/"+adminPath+"/").Header().Get("Content-Security-Policy"); !strings.Contains(csp, "; frame-src 'self';") {

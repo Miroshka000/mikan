@@ -48,7 +48,7 @@ type Bundles interface {
 type Deps struct {
 	Installs v3auth.InstallStore
 	Bundles  Bundles
-	Keys     KeyStore
+	Secrets  Secrets
 	// Origins is nil for a panel without an addons' domain.
 	Origins Origins
 	Log     *slog.Logger

@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,7 +21,6 @@ import (
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/server"
 	"mikan/internal/panel/settings"
-	"mikan/internal/panel/store/db"
 )
 
 // The bundle the installation subs runs with and its files.
@@ -37,7 +36,7 @@ type world struct {
 	t        *testing.T
 	installs *fakeInstalls
 	bundles  *fakeBundles
-	keys     *fakeKeys
+	secrets  *fakeSecrets
 	origins  *fakeOrigins
 	now      time.Time
 	log      bytes.Buffer
@@ -48,7 +47,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, installs: &fakeInstalls{Installs: v3authtest.NewInstalls()}, bundles: &fakeBundles{t: t, dir: t.TempDir(), files: map[string]v3store.UIFile{}},
-		keys: &fakeKeys{}, origins: &fakeOrigins{}, now: time.Unix(1_800_000_000, 0)}
+		secrets: &fakeSecrets{value: strings.Repeat("k", 52)}, origins: &fakeOrigins{}, now: time.Unix(1_800_000_000, 0)}
 	for path, file := range map[string]struct{ contentType, data string }{
 		"index.html":     {"text/html; charset=utf-8", page},
 		"help/faq.html":  {"text/html; charset=utf-8", "<!doctype html>faq"},
@@ -73,7 +72,7 @@ func newWorld(t *testing.T) *world {
 
 // restart is the pages as a panel started anew has them: nothing of the memory of those before.
 func (w *world) restart() *Pages {
-	return New(Deps{Installs: w.installs, Bundles: w.bundles, Keys: w.keys, Origins: w.origins,
+	return New(Deps{Installs: w.installs, Bundles: w.bundles, Secrets: w.secrets, Origins: w.origins,
 		Log: slog.New(slog.NewTextHandler(&w.log, nil)), Now: func() time.Time { return w.now }})
 }
 
@@ -205,25 +204,16 @@ func (b *fakeBundles) File(_ context.Context, iid, bundle, path string) (v3store
 	return file, nil
 }
 
-// fakeKeys is the settings' table: the first value of a key stays (GetOrCreateSetting).
-type fakeKeys struct {
-	mu    sync.Mutex
+// fakeSecrets are the settings with the one secret the pages ask for.
+type fakeSecrets struct {
 	value string
 	err   error
-	asked int
+	asked atomic.Int64
 }
 
-func (k *fakeKeys) GetOrCreateSetting(_ context.Context, arg db.GetOrCreateSettingParams) (string, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.asked++
-	if k.err != nil {
-		return "", k.err
-	}
-	if k.value == "" {
-		k.value = arg.Value
-	}
-	return k.value, nil
+func (s *fakeSecrets) Secret(context.Context, string) (string, error) {
+	s.asked.Add(1)
+	return s.value, s.err
 }
 
 type fakeOrigins struct{ addons, panel string }

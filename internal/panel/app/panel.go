@@ -85,14 +85,12 @@ type Panel struct {
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.
 	addonUI *v3store.UIBundles
-	// addonFrames serves the addons' pages to the admin panel's frames; nil without addons v3
-	// or a data directory.
-	addonFrames *uiserve.Pages
 	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
 	addonsAPI http.Handler
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them
 	geoBases  *geo.Manager   // the routing's geo bases: Run downloads them; nil without DataDir
 	server    *server.Server
+	frames    *uiserve.Pages  // the addons' pages in the admin panel; nil without addons v3 or DataDir
 	subs      *subsrc.Handler // the subscriptions: Run keeps the version its apps wait on
 	address   *addressFollower
 	selfAddr  *selfaddr.Watcher

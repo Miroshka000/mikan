@@ -3,15 +3,11 @@ package api
 import (
 	"context"
 	cryptohmac "crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/base64"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"sync"
 
+	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 )
 
@@ -30,24 +26,9 @@ func (s *relayProofSigner) proof(ctx context.Context, token string, create bool)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.key) == 0 {
-		raw, err := s.q.GetSetting(ctx, relayProofSetting)
-		if errors.Is(err, sql.ErrNoRows) && create {
-			candidate, _ := json.Marshal(rand.Text() + rand.Text())
-			// Concurrent first requests keep the same winner; no secret can be overwritten.
-			raw, err = s.q.GetOrCreateSetting(ctx, db.GetOrCreateSettingParams{Key: relayProofSetting, Value: string(candidate)})
-		}
-		if errors.Is(err, sql.ErrNoRows) && !create {
-			return "", nil
-		}
-		if err != nil {
+		secret, err := s.secret(ctx, create)
+		if err != nil || secret == "" {
 			return "", err
-		}
-		var secret string
-		if err := json.Unmarshal([]byte(raw), &secret); err != nil {
-			return "", err
-		}
-		if len(secret) < 32 {
-			return "", fmt.Errorf("invalid subscription relay signing key")
 		}
 		s.key = []byte(secret)
 	}
@@ -56,4 +37,15 @@ func (s *relayProofSigner) proof(ctx context.Context, token string, create bool)
 	hash := sha256.Sum256([]byte(token))
 	mac.Write(hash[:])
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+// secret is the signing key; "" when none was made yet and create does not make one.
+func (s *relayProofSigner) secret(ctx context.Context, create bool) (string, error) {
+	set := settings.New(s.q)
+	if !create {
+		if _, made, err := set.Raw(ctx, relayProofSetting); err != nil || !made {
+			return "", err
+		}
+	}
+	return set.Secret(ctx, relayProofSetting)
 }

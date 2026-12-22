@@ -197,27 +197,14 @@ func CheckHandshake(inst Install, now time.Time) error {
 
 // checkLive holds a credential of epoch issued for digest to the installation as it runs
 // now and to its grant at now: the epoch and the build first (409, the addon starts over),
-// then the grant (checkGrant).
+// then the grant (403, the admin has to act): none, suspended with its reason in
+// errors[0].value, past the developer mode it was approved in, or for another build. Last, a
+// stopped or removed installation's credential answers halted (401): the host drops its
+// credentials with the container (§11.4), and one issued as the stop committed opens nothing.
 func checkLive(inst Install, epoch int64, digest string, now time.Time, halted addonauth.Code) error {
 	if epoch != inst.Epoch || digest != inst.RunningDigest {
 		return refuse(addonauth.CodeEpochStale)
 	}
-	return checkGrant(inst, now, halted)
-}
-
-// Live: the build the installation runs acts by its grant at now. What an installation shows
-// without a credential of its own, the files of its admin pages (§8.6), goes by it, so a
-// suspension ends them with the next request as it ends the tokens.
-func (inst Install) Live(now time.Time) bool {
-	return checkGrant(inst, now, addonauth.CodeUnauthorized) == nil
-}
-
-// checkGrant holds the build the installation runs to its grant at now (403, the admin has to
-// act): none, suspended with its reason in errors[0].value, past the developer mode it was
-// approved in, or for another build. Last, a stopped or removed installation's credential
-// answers halted (401): the host drops its credentials with the container (§11.4), and one
-// issued as the stop committed opens nothing.
-func checkGrant(inst Install, now time.Time, halted addonauth.Code) error {
 	g := inst.Grant
 	switch {
 	case g == nil:
@@ -232,6 +219,13 @@ func checkGrant(inst Install, now time.Time, halted addonauth.Code) error {
 		return refuse(halted)
 	}
 	return nil
+}
+
+// Live: the build the installation runs acts by its grant at now, as a token of that build does.
+// What an installation shows without a credential of its own, the files of its admin pages
+// (§8.6), goes by it, so a suspension ends them with the next request as it ends the tokens.
+func (inst Install) Live(now time.Time) bool {
+	return checkLive(inst, inst.Epoch, inst.RunningDigest, now, addonauth.CodeUnauthorized) == nil
 }
 
 // principalOf is the installation acting through via at now; inst has passed checkLive, so
