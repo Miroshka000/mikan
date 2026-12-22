@@ -181,15 +181,15 @@ fn own_file(dir: &Dir, name: &str) -> Result<Option<File>> {
     let file = match rustix::fs::openat(dir.fd(), name, flags, Mode::empty()) {
         Ok(fd) => File::from(fd),
         Err(Errno::NOENT) => return Ok(None),
-        Err(Errno::LOOP) => bail!("{} is a link: mikan did not put it there, remove it", path.display()),
+        Err(Errno::LOOP) => bail!("{} is a link, which mikan did not put there: remove it", path.display()),
         Err(e) => return Err(io::Error::from(e)).with_context(|| format!("open {}", path.display())),
     };
     let meta = file.metadata().with_context(|| format!("stat {}", path.display()))?;
     if !meta.is_file() {
-        bail!("{} is not a file: mikan did not put it there, remove it", path.display());
+        bail!("{} is not a file, and mikan did not put it there: remove it", path.display());
     }
     if meta.nlink() != 1 {
-        bail!("{} has another name elsewhere (a hard link): mikan did not make it, remove this one", path.display());
+        bail!("{} has another name elsewhere (a hard link), which mikan did not give it: remove this one", path.display());
     }
     Ok(Some(file))
 }

@@ -17,14 +17,13 @@ use crate::panelfs::Dir;
 /// The file, with every installation as it is written there: one that is not in its form is refused
 /// on its own.
 #[derive(Deserialize)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the snapshot is applied by a later part of step 6 (§19)"))]
 pub struct Want {
     format: u32,
     /// When the panel made the snapshot.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the snapshot is applied by a later part of step 6 (§19)"))]
     pub r#gen: u64,
     installs: BTreeMap<String, Raw>,
     /// The installations the admin removed.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the snapshot is applied by a later part of step 6 (§19)"))]
     #[serde(default)]
     pub removed: Vec<String>,
 }
