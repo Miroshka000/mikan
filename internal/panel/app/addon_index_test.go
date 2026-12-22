@@ -128,18 +128,19 @@ func TestAddonIndex(t *testing.T) {
 	l := newV3Lab(t)
 	l.call(http.MethodPost, "/addon-sources", map[string]any{"url": l.sourceURL()}, http.StatusCreated)
 	ctx, stop := context.WithCancel(t.Context())
-	done := make(chan struct{})
 	told := make(chan struct{}, 1)
-	x := l.h.p.addonIndex
-	x.OnChange(func() { told <- struct{}{} })
-	go func() { x.Run(ctx); close(done) }()
+	l.h.p.addonIndex.OnChange(func() { told <- struct{}{} })
+	var workers sync.WaitGroup
+	for _, run := range l.h.p.addonV3Workers { // as Panel.Run starts them
+		workers.Go(func() { run(ctx) })
+	}
 	select {
 	case <-told:
 	case <-time.After(30 * time.Second):
 		t.Fatal("the worker has read nothing")
 	}
 	stop()
-	<-done
+	workers.Wait()
 
 	source := v3index.Place{Kind: "source", SourceID: l.source().ID}
 	l.at.Close()
@@ -160,7 +161,7 @@ func TestAddonIndex(t *testing.T) {
 // of protocol 2, as before, and no request goes to its index of protocol 3.
 func TestAddonIndexWaitsForAddonsV3(t *testing.T) {
 	l := newSrcLab(t)
-	if l.h.p.addonIndex != nil || l.h.p.addonUI == nil {
+	if l.h.p.addonIndex != nil || len(l.h.p.addonV3Workers) > 0 || l.h.p.addonUI == nil {
 		t.Fatal("the index of addons v3 is wired")
 	}
 	at := newReleases(t)
