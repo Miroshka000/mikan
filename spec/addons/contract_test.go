@@ -301,6 +301,35 @@ func TestOperationsHaveScopeOrNever(t *testing.T) {
 	}
 }
 
+// lookingPosts are the operations of another method than GET that change nothing: previews and a try of
+// rules.
+var lookingPosts = []string{"preview-sub-template", "routes-preview", "telegram-preview", "test-sub-rules", "user-sub-preview"}
+
+// What changes something takes an Idempotency-Key (§6.7), and the panel tells a scope that changes
+// something by it (spec.ScopeMutates): an operation of another method than GET without a key is
+// named in lookingPosts once its author has seen that it only looks.
+func TestPostsWithoutAKeyOnlyLook(t *testing.T) {
+	c := load(t)
+	var got []string
+	note := func(op, method, scope, idempotency string) {
+		if scope != "" && method != "GET" && idempotency == "" {
+			got = append(got, op)
+		}
+	}
+	for _, op := range c.AllOperations() {
+		note(op.Op, op.Method, op.Scope, op.Idempotency)
+	}
+	for _, area := range c.AddonAPI.Areas {
+		for _, op := range area.Operations {
+			note(op.Op, op.Method, op.Scope, op.Idempotency)
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, lookingPosts) {
+		t.Errorf("without idempotency: %v, only looking: %v", got, lookingPosts)
+	}
+}
+
 func TestVocabularies(t *testing.T) {
 	c := load(t)
 	tiers, levels := c.Points.Tiers, c.Points.DangerLevels
