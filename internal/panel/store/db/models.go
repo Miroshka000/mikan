@@ -210,6 +210,13 @@ type AddonOrigin struct {
 	SourceID int64
 }
 
+type AddonPanelMedium struct {
+	UniqueID   string
+	FileSha256 string
+	UserID     int64
+	CreatedAt  int64
+}
+
 type AddonRuntime struct {
 	Iid             string
 	GrantRevSeen    int64

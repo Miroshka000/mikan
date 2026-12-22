@@ -145,7 +145,7 @@ func (w *walk) text(str string) *Finding {
 		if decodings == maxEncodings {
 			return nil
 		}
-		decoded, ok := percentDecoded(str)
+		decoded, ok := PercentDecoded(str)
 		if !ok {
 			return nil
 		}
@@ -153,9 +153,9 @@ func (w *walk) text(str string) *Finding {
 	}
 }
 
-// percentDecoded is str with each %XX of it decoded, once; what is no %XX, a lone "%" say, stays
+// PercentDecoded is str with each %XX of it decoded, once; what is no %XX, a lone "%" say, stays
 // as it is. ok is false when str holds none.
-func percentDecoded(str string) (decoded string, ok bool) {
+func PercentDecoded(str string) (decoded string, ok bool) {
 	var b strings.Builder
 	from := 0 // str[:from] is written to b
 	for i := strings.IndexByte(str, '%'); i >= 0 && i+2 < len(str); {

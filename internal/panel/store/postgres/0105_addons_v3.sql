@@ -434,9 +434,23 @@ CREATE TABLE addon_settings_v3 (
   CONSTRAINT addon_settings_v3_forced CHECK (verified = 'forced' OR problems = '[]')
 );
 
+-- The pictures with a subscription's QR code the panel sent for the bot's holder (§8.3): the addon
+-- gets one without its file_id and file_unique_id, and may not send or fetch it. A row a size of
+-- the picture: Telegram gives a file many ids and one unique_id, the same in a forward. file_sha256
+-- is the hex sha256 of the id the panel got: what a call names is looked up by it.
+CREATE TABLE addon_panel_media (
+  unique_id   TEXT   PRIMARY KEY,
+  file_sha256 TEXT   NOT NULL,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  BIGINT NOT NULL
+);
+CREATE INDEX addon_panel_media_file ON addon_panel_media (file_sha256);
+CREATE INDEX addon_panel_media_user ON addon_panel_media (user_id);
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_panel_media;
 DROP TABLE IF EXISTS addon_settings_v3;
 DROP TABLE IF EXISTS addon_grant_requests;
 DROP TABLE IF EXISTS addon_dev_mode;
