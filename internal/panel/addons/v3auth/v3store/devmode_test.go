@@ -314,6 +314,7 @@ func TestDevModeEndHoldsForItsSlotsAlone(t *testing.T) {
 		if err := w.tryApproveInDevMode(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), 1); err != nil {
 			t.Fatal(err)
 		}
+		exec(t, w.st, `UPDATE addon_grants_v3 SET approved_by = 1`) // both are the owner's, one of them in the mode
 		if ended := w.turnOff(1); !slices.Equal(ended, []EndedDevGrant{{IID: worldIID}}) {
 			t.Fatalf("ended %+v", ended)
 		}
@@ -335,6 +336,7 @@ func TestDevModeEndHoldsForItsSlotsAlone(t *testing.T) {
 		w.devMode(1)
 		w.approveInDevMode()
 		w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll())
+		exec(t, w.st, `UPDATE addon_grants_v3 SET approved_by = 1`)
 		w.turnOff(1)
 		if slots := w.slots(); slots[v3auth.SlotCurrent].SuspendReason != "dev_mode" || slots[v3auth.SlotNext].State != "active" {
 			t.Fatalf("slots %+v", slots)
