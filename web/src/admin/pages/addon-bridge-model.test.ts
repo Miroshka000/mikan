@@ -92,9 +92,15 @@ describe("the port", () => {
 
   it("goes with the document: a second load ends the bridge and gives no other port", async () => {
     const { frame, bridge, shell, say, answers } = page();
+    const closed = vi.fn();
+    frame.port.addEventListener("close", closed);
+    // What was on its way when the frame left is not taken either.
+    frame.port.postMessage({ type: "rpc", id: 0, method: "x" });
     bridge.loaded(frame);
     expect(frame.posted).toHaveLength(1);
     expect(shell.ended).toHaveBeenCalledExactlyOnceWith("left");
+    await settled();
+    expect(closed).toHaveBeenCalledOnce();
     await say({ type: "rpc", id: 1, method: "x" }, { type: "toast", text: "x" });
     expect(shell.call).not.toHaveBeenCalled();
     expect(shell.toast).not.toHaveBeenCalled();
@@ -383,7 +389,7 @@ describe("a link", () => {
   it("leads nowhere else", async () => {
     const wrong = [
       "http://acme.dev/", "https://evil.example/", "https://sub.acme.dev/", "https://acme.dev.evil.example/", "https://acme.dev./", "https://xacme.dev/",
-      "https://acme.dev@evil.example/", "https://evil.example\\@acme.dev/", "https://user@acme.dev/", "https://user:pass@t.me/", "https://t.me:x/", "//acme.dev/", "/users", "acme.dev",
+      "https://acme.dev@evil.example/", "https://evil.example\\@acme.dev/", "https://user@acme.dev/", "https://:pass@acme.dev/", "https://user:pass@t.me/", "https://t.me:x/", "//acme.dev/", "/users", "acme.dev",
       "javascript:alert(1)//acme.dev", "data:text/html,acme.dev", "blob:https://acme.dev/1", "tg://resolve?domain=x", "happ://acme.dev/", "https://аcme.dev/", "https://", "https://[::1]/", "https://127.0.0.1/",
     ];
     for (const url of wrong) expect(await ask(url), url).toEqual(refused("open_external", 1, "link_host_denied"));
@@ -398,10 +404,14 @@ describe("a file", () => {
   };
 
   it("is data of a type of the list under a name of that type", async () => {
-    expect(await ask({ name: "rules.JSON", mime: "application/json", text: "{}" })).toEqual({ kind: "download", file: { name: "rules.JSON", type: "application/json", content: "{}", size: 2 } });
-    expect(await ask({ name: "отчёт.csv", mime: "text/csv", text: "я" })).toEqual({ kind: "download", file: { name: "отчёт.csv", type: "text/csv", content: "я", size: 2 } });
-    expect(await ask({ name: "empty.txt", mime: "text/plain", text: "" })).toMatchObject({ kind: "download", file: { size: 0 } });
-    expect(await ask({ name: "chart.png", mime: "image/png", bytes: PNG })).toMatchObject({ kind: "download", file: { type: "image/png", size: 10 } });
+    const file = async (fields: object) => {
+      const asked = (await ask(fields)) as Question;
+      return asked.kind === "download" ? [asked.name, asked.content.type, [...new Uint8Array(await asked.content.arrayBuffer())]] : asked;
+    };
+    expect(await file({ name: "rules.JSON", mime: "application/json", text: "{}" })).toEqual(["rules.JSON", "application/json;charset=utf-8", [0x7b, 0x7d]]);
+    expect(await file({ name: "отчёт.csv", mime: "text/csv", text: "я" })).toEqual(["отчёт.csv", "text/csv;charset=utf-8", [0xd1, 0x8f]]);
+    expect(await file({ name: "empty.txt", mime: "text/plain", text: "" })).toEqual(["empty.txt", "text/plain;charset=utf-8", []]);
+    expect(await file({ name: "chart.png", mime: "image/png", bytes: PNG })).toEqual(["chart.png", "image/png", [...new Uint8Array(PNG)]]);
   });
 
   it("is nothing a browser or a system would run", async () => {

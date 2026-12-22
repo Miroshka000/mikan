@@ -8,7 +8,7 @@ import { useCopy } from "../../lib/copy";
 import { saveBlob } from "../../lib/download";
 import { bytes } from "../../lib/format";
 import { shownText } from "../../lib/plain-text";
-import type { PageFile, Question, Reply, Target } from "./addon-bridge-model";
+import type { Question, Reply, Target } from "./addon-bridge-model";
 
 /** What comes up under the pointer takes no click for so long: a page may ask for a double one, and have the second land where it likes. */
 export const CLICK_MS = 500;
@@ -20,25 +20,27 @@ export function usePageQuestions({ name, placeOf, onLeave }: { name: string; pla
   const [asked, setAsked] = useState<Asked | null>(null);
   const armed = useArmed(asked);
   const copy = useCopy();
-  const end = (reply: Reply) => {
-    asked?.reply(reply);
-    setAsked(null);
+  // The question it ends, not one asked since: a copy takes its time.
+  const end = (which: Asked | null, reply: Reply) => {
+    which?.reply(reply);
+    setAsked((now) => (now === which ? null : now));
   };
-  const agree = async ({ question }: Asked) => {
+  const agree = async (which: Asked) => {
+    const { question } = which;
     if (question.kind === "copy") {
-      end((await copy(question.text, t("addonPage.copied"))) ? "accepted" : "failed");
+      end(which, (await copy(question.text, t("addonPage.copied"))) ? "accepted" : "failed");
       return;
     }
-    if (question.kind === "download") saveBlob(question.file.name, blobOf(question.file));
+    if (question.kind === "download") saveBlob(question.name, question.content);
     // A window opened without an opener is never handed back, so the browser's word of it is not known.
     if (question.kind === "open") window.open(question.url, "_blank", "noopener,noreferrer");
-    end("accepted");
+    end(which, "accepted");
   };
   const words = asked && wordsOf(asked.question, name, placeOf);
   const dialog = (
     <Confirm
       open={asked !== null}
-      onOpenChange={(open) => !open && end("declined")}
+      onOpenChange={(open) => !open && end(asked, "declined")}
       title={words?.title ?? ""}
       text={words?.text ?? ""}
       confirm={words?.confirm ?? ""}
@@ -71,10 +73,6 @@ function useArmed(asked: Asked | null): boolean {
   return asked !== null && seen === asked;
 }
 
-function blobOf({ type, content }: PageFile): Blob {
-  return new Blob([content], { type: typeof content === "string" ? `${type};charset=utf-8` : type });
-}
-
 type Words = { title: string; text: string; confirm: string; about?: ReactNode };
 
 function wordsOf(question: Question, name: string, placeOf: (target: Target) => string): Words {
@@ -95,7 +93,7 @@ function wordsOf(question: Question, name: string, placeOf: (target: Target) => 
         confirm: t("addonPage.fileDo"),
         about: (
           <p className="mt-3 break-all">
-            <b className="font-medium">{question.file.name}</b> <span className="muted">{bytes(question.file.size)}</span>
+            <b className="font-medium">{question.name}</b> <span className="muted">{bytes(question.content.size)}</span>
           </p>
         ),
       };

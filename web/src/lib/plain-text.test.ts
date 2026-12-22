@@ -8,7 +8,7 @@ describe("an addon's text among the panel's own", () => {
   });
 
   it("has nothing that hides or reorders what is around it", () => {
-    for (const hidden of ["\u202e", "\u2066", "\u200b", "\u200f", "\u00ad", "\ufeff", "\u0000", "\u001b", "\u0085", "\u3164", "\ufffd", "\ud800", "\u{e0041}"]) {
+    for (const hidden of ["\u202e", "\u2066", "\u200b", "\u200f", "\u00ad", "\ufeff", "\ufff9", "\u0000", "\u001b", "\u0085", "\u3164", "\ufffd", "\ud800", "\u{e0041}"]) {
       expect(plainLine(`a${hidden}b`).replace(" ", ""), hidden.codePointAt(0)!.toString(16)).toBe("ab");
     }
     expect(plainLine("\u200b\u202e \u2060")).toBe("");

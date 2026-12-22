@@ -149,6 +149,8 @@ describe("the params of a call", () => {
     // One small object many times over: a thousand million of them as text.
     let bomb: unknown = "x";
     for (let i = 0; i < 9; i++) bomb = Array.from({ length: 10 }, () => bomb);
+    // One object with a long name in it, many times over.
+    const wide = { ["k".repeat(100_000)]: 0 };
     const loop: Record<string, unknown> = {};
     loop.self = loop;
     let deep: unknown = 0;
@@ -157,6 +159,7 @@ describe("the params of a call", () => {
     expect(params(hollow)).toBe("body_too_large");
     expect(params(bomb)).toBe("body_too_large");
     expect(params({ ["k".repeat(max)]: 1 })).toBe("body_too_large");
+    expect(params(Array.from({ length: 10_000 }, () => wide))).toBe("body_too_large");
     expect(params(loop)).toBe("bad_message");
     expect(params(deep)).toBe("bad_message");
     expect(performance.now() - started).toBeLessThan(2000);

@@ -32,11 +32,10 @@ const TYPE_MAX = 64;
 /** The head of a message, undefined for one there is no way to answer: no object, no type, no id where one is due. */
 export function readHead(data: unknown): Head | undefined {
   if (!isPlain(data)) return undefined;
-  const type = own(data, "type");
+  const { type, id } = data;
   if (typeof type !== "string" || type === "" || type.length > TYPE_MAX) return undefined;
   const rule = TAKEN.get(type);
   if (rule && !rule.answered) return { type, rule };
-  const id = own(data, "id");
   return isId(id) ? { type, id, rule } : undefined;
 }
 
@@ -45,7 +44,7 @@ export function readFields(head: Head, data: Record<string, unknown>): Record<st
   if (!head.rule) return "unsupported";
   const fields: Record<string, unknown> = {};
   for (const [name, field] of Object.entries(head.rule.fields)) {
-    const value = own(data, name);
+    const value = data[name];
     if (value === undefined) {
       if (field.required) return "bad_message";
       continue;
@@ -66,11 +65,6 @@ function isPlain(v: unknown): v is Record<string, unknown> {
   if (typeof v !== "object" || v === null) return false;
   const proto: unknown = Object.getPrototypeOf(v);
   return proto === Object.prototype || proto === null;
-}
-
-/** What the object itself has under a name: never what every object has. */
-function own(o: Record<string, unknown>, name: string): unknown {
-  return Object.hasOwn(o, name) ? o[name] : undefined;
 }
 
 function isId(v: unknown): v is BridgeId {

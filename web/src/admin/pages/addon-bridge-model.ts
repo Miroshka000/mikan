@@ -3,7 +3,7 @@
 // code in a frame with no origin of its own: the port is all it has of the panel, and of what it
 // says the panel does only what the table names (addon-bridge-read.ts), asking the admin wherever
 // something leaves the page. The screen around the frame does the rest (addon-page-bridge.ts).
-import { BRIDGE_ERRORS, BRIDGE_FILE_TYPES, BRIDGE_LIMITS, BRIDGE_LINK_HOSTS, BRIDGE_VERSION, type BridgeAnswers, type BridgeError, type BridgeErrorCode, type BridgeEvents, type BridgeFileType, type BridgeRequests, type BridgeScreen } from "../../gen/bridge";
+import { BRIDGE_ERRORS, BRIDGE_FILE_TYPES, BRIDGE_LIMITS, BRIDGE_LINK_HOSTS, BRIDGE_VERSION, type BridgeAnswers, type BridgeError, type BridgeErrorCode, type BridgeEvents, type BridgeRequests, type BridgeScreen } from "../../gen/bridge";
 import { plainLine, plainText } from "../../lib/plain-text";
 import { CAPS, readFields, readHead, type FieldsOf, type Head, type TakenType } from "./addon-bridge-read";
 
@@ -16,14 +16,11 @@ export type Gesture = "frame" | "unsure" | "none";
 /** Where a page asks to go: another page of its addon, or a screen of the panel. */
 export type Target = { page: string } | { screen: BridgeScreen };
 
-/** A file a page asks to save. */
-export type PageFile = { name: string; type: BridgeFileType; content: string | ArrayBuffer; size: number };
-
 /** What a page asks of the admin. The panel's own dialog puts it, with the addon's name; a text left empty is for the dialog to fill in. */
 export type Question =
   | { kind: "confirm"; text: string; title: string; action: string; danger: boolean }
   | { kind: "copy"; text: string }
-  | { kind: "download"; file: PageFile }
+  | { kind: "download"; name: string; content: Blob }
   | { kind: "open"; url: string; host: string }
   | { kind: "go"; target: Target };
 
@@ -132,7 +129,7 @@ export function openBridge(shell: BridgeShell): Bridge {
     const head = readHead(data);
     if (!head) return;
     const outcome = await outcomeOf(handlers, shell, head, data as Record<string, unknown>);
-    if (head.id !== undefined && !over()) port?.postMessage({ type: `${head.type}.result`, id: head.id, ...outcome });
+    if (head.id !== undefined) port?.postMessage({ type: `${head.type}.result`, id: head.id, ...outcome });
   };
 
   return {
@@ -153,7 +150,7 @@ export function openBridge(shell: BridgeShell): Bridge {
     },
     left: () => end("left"),
     update() {
-      if (port && !over()) port.postMessage({ type: "update", ...shell.look() });
+      port?.postMessage({ type: "update", ...shell.look() });
     },
     close,
   };
@@ -250,7 +247,7 @@ function atMost(max: number, windowMs: number, now: () => number): () => boolean
   };
 }
 
-export function refusal(code: BridgeErrorCode): { ok: false; error: BridgeError } {
+function refusal(code: BridgeErrorCode): { ok: false; error: BridgeError } {
   return { ok: false, error: { code, ...BRIDGE_ERRORS[code] } };
 }
 
@@ -275,10 +272,8 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 /** A file of data. Its name ends with the extension of its type, by which a system opens it, and a picture is one. */
 function fileOf(m: FieldsOf<"download">): Question | BridgeErrorCode {
   if (!m.name.toLowerCase().endsWith(`.${BRIDGE_FILE_TYPES[m.mime]}`)) return "bad_message";
-  const content = m.mime === "image/png" ? m.bytes : m.text;
-  if (content === undefined || (content instanceof ArrayBuffer && !isPNG(content))) return "bad_message";
-  const size = typeof content === "string" ? new Blob([content]).size : content.byteLength;
-  return { kind: "download", file: { name: m.name, type: m.mime, content, size } };
+  if (m.mime === "image/png") return m.bytes && isPNG(m.bytes) ? { kind: "download", name: m.name, content: new Blob([m.bytes], { type: m.mime }) } : "bad_message";
+  return m.text === undefined ? "bad_message" : { kind: "download", name: m.name, content: new Blob([m.text], { type: `${m.mime};charset=utf-8` }) };
 }
 
 function isPNG(bytes: ArrayBuffer): boolean {
