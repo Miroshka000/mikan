@@ -338,8 +338,8 @@ table inet mikan_addons {
         );
     }
 
-    // Another subnet and other ports are in every rule that has them, and nothing else is: the
-    // script is made of values of these types and of no text of anybody's.
+    // Another subnet, other ports and another user are in every rule that has them, and change
+    // nothing else: the scripts are made of these values, and no text from anywhere gets into them.
     #[test]
     fn the_rules_are_of_the_bridge_in_the_settings() {
         let usual = tables("172.30.0.0/24", &[]);
@@ -379,7 +379,8 @@ table bridge mikan_addons {
         );
     }
 
-    // The set is not made anew but by a script that says what is in it, and no rule comes twice.
+    // The rules are made anew around the set, so none comes twice, and the set is emptied only by a
+    // script that says what is in it from then on.
     #[test]
     fn stopped_addresses_go_nowhere() {
         let table = r#"table inet mikan_addons_stop {}
