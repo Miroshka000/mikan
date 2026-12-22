@@ -47,7 +47,8 @@ func (o *offer) window(d *decision, lang spec.Lang) (ConsentWindow, error) {
 	if doc := v.Doc; doc != nil && w.Publisher != nil {
 		w.Publisher.FormerKey = addontrust.Fingerprint(doc.Key) != v.PublisherFP
 	}
-	if until := d.record.DevUntil; !until.IsZero() {
+	if !d.record.DevUntil.IsZero() {
+		until := d.record.DevUntil.UTC()
 		w.DevUntil = &until
 	}
 	var err error

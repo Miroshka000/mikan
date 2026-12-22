@@ -123,6 +123,23 @@ func TestUpdateCarriesTheChoices(t *testing.T) {
 	}
 }
 
+// A budget the grant leaves out allows nothing, and so it stays: the default of the contract would
+// open it again without the admin (§4.6).
+func TestUpdateLeavesAClosedBudgetClosed(t *testing.T) {
+	d := asking(t, "users:moderate")
+	was := installed(t, v3auth.SourceRegistry, d, "")
+	delete(was.Grant.Permissions["users:moderate"].Limits, "actions_per_day")
+	in := update(t, v3auth.SourceRegistry, was, d)
+	w := build(t, in)
+	if l := scopeOf(t, w, "users:moderate").Limits; len(l) != 1 || l[0].Value != 0 || l[0].Max != 50 || w.Diff.Widens {
+		t.Errorf("limits %+v, widens %t", l, w.Diff.Widens)
+	}
+	w = build(t, choosing(t, in, `{"scopes": {"users:moderate": {"limits": {"actions_per_day": 50}}}}`))
+	if got := texts(w.Diff.Widened); !slices.Equal(got, []string{"Subscriptions: moderate. Actions a day: 0 → 50"}) {
+		t.Errorf("opened: widened %q", got)
+	}
+}
+
 // A scope the admin did not give stays so while the addon works without it. A version that no
 // longer does takes it, and the window tells that as a new right: to the manifests it is an old one.
 func TestUpdateKeepsAScopeDenied(t *testing.T) {
@@ -324,6 +341,9 @@ func TestUpdateOverAManifestThePanelNoLongerTakes(t *testing.T) {
 		read := g.Permissions["users:read"]
 		if g.Permissions["users:grant"].Limits["days_per_day"] != 30 || read.Objects[0] != "own" || len(read.Fields) != 0 {
 			t.Errorf("%s: %+v", name, g.Permissions)
+		}
+		if !slices.Contains(texts(w.Diff.Widened), "Image: ghcr.io/acme/tool") {
+			t.Errorf("%s: widened %q", name, texts(w.Diff.Widened))
 		}
 		if version := map[bool]string{true: "1.0.0"}[name != "unreadable"]; !slices.Contains(texts(w.Diff.Added), "Connect to api.acme.dev:443") || !w.Diff.Widens || w.InstalledVersion != version {
 			t.Errorf("%s: added %q, version %q", name, texts(w.Diff.Added), w.InstalledVersion)

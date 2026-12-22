@@ -217,17 +217,17 @@ type ConsentSecret struct {
 // ConsentDiff is how the version differs from the build in force once the admin approves it as the
 // window shows it (§4.8). A new installation has nothing in it.
 type ConsentDiff struct {
-	Widens   bool            `json:"widens" doc:"Версия просит больше прежней: обновление идёт через окно"`
+	Widens   bool            `json:"widens" doc:"Версия просит больше прежней или даёт аддону то, чего у него нет: обновление идёт через окно"`
 	Added    []ConsentChange `json:"added"`
 	Widened  []ConsentChange `json:"widened"`
 	Removed  []ConsentChange `json:"removed"`
 	Narrowed []ConsentChange `json:"narrowed"`
-	Withheld []ConsentChange `json:"withheld" doc:"Чего версия просит сверх прежней, а админ не даёт: остаётся его прежний выбор"`
+	Withheld []ConsentChange `json:"withheld" doc:"Чего версия просит сверх прежней, а админ не даёт: остаётся его выбор"`
 }
 
 // ConsentChange is one change, told in full by its text.
 type ConsentChange struct {
-	Axis  string `json:"axis" doc:"Что изменилось: scope, objects, limit, egress и другие оси §4.8"`
+	Axis  string `json:"axis" doc:"Что изменилось: scope, objects, fields, limit, contacts, egress, links, secret, contribution, runtime, publisher и их части"`
 	Scope string `json:"scope,omitempty"`
 	Item  string `json:"item,omitempty"`
 	Text  string `json:"text"`

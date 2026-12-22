@@ -61,7 +61,7 @@ func (o *offer) decide() (*decision, error) {
 	}
 	d.danger = max(d.assessed.Danger, spec.DangerLow) // an addon that asks nothing has no level
 	d.changes = o.changes(d.grant)
-	sum, err := o.form(d, devMode).sum()
+	sum, err := o.form(d).sum()
 	if err != nil {
 		return nil, err
 	}

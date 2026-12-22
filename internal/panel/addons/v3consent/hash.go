@@ -25,7 +25,6 @@ type consentForm struct {
 	Kind     v3auth.SourceKind
 	SourceID int64
 	Source   *manifest.Source
-	DevMode  bool
 	Grant    spec.Grant
 	// Opened are the hosts the admin entered in the settings, which the grant opens by their fields.
 	Opened []manifest.OpenedHost
@@ -35,10 +34,10 @@ type consentForm struct {
 	Rev int64
 }
 
-func (o *offer) form(d *decision, devMode bool) consentForm {
+func (o *offer) form(d *decision) consentForm {
 	v := o.in.Version
 	f := consentForm{Ref: v.Ref, Version: v.Version, Digest: v.Digest, ManifestSHA256: v.ManifestSHA256, Tier: o.tier, PublisherFP: v.PublisherFP,
-		Kind: v.Kind, SourceID: v.SourceID, Source: v.Source, DevMode: devMode, Grant: d.grant, Opened: o.opened, Diff: d.changes}
+		Kind: v.Kind, SourceID: v.SourceID, Source: v.Source, Grant: d.grant, Opened: o.opened, Diff: d.changes}
 	if o.in.Installed != nil {
 		f.Rev = o.in.Installed.Grant.Rev
 	}

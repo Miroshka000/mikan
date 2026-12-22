@@ -71,7 +71,8 @@ func TestConsentHashFollowsWhatIsApproved(t *testing.T) {
 			in.Version.Tier = "verified"
 			in.Version.Manifest.Source = fixtureSource()
 		},
-		"another source":           func(_ *testing.T, in *WindowInput) { in.Version.Kind, in.Version.SourceID = v3auth.SourceThirdParty, 7 },
+		"another origin":           func(_ *testing.T, in *WindowInput) { in.Version.Kind = v3auth.SourceThirdParty },
+		"another source":           func(_ *testing.T, in *WindowInput) { in.Version.SourceID = 7 },
 		"another commit":           func(_ *testing.T, in *WindowInput) { in.Version.Source = fixtureSource() },
 		"a selector":               choice(`{"scopes": {"users:read": {"objects": "own"}}}`),
 		"a segment":                choice(`{"scopes": {"users:read": {"objects": "segment", "segment": {"tariffs": [1]}}}}`),
@@ -127,17 +128,9 @@ func TestConsentHashFollowsTheInstallation(t *testing.T) {
 	}
 }
 
-func TestConsentHashFollowsTheDeveloperMode(t *testing.T) {
-	form := consentForm{Grant: spec.Grant{Namespace: "local"}}
-	was, err := form.sum()
-	if err != nil {
-		t.Fatal(err)
-	}
-	form.DevMode = true
-	if now, err := form.sum(); err != nil || now == was {
-		t.Errorf("%v, %s and %s", err, was, now)
-	}
-	// The end of the mode the store writes itself, so a longer one is the same window.
+// The end of the developer mode the store writes itself (v3store.Grants.Approve), so a mode
+// extended while the admin reads is the same window.
+func TestConsentHashLeavesTheEndOfTheDeveloperMode(t *testing.T) {
 	d := tool(v3auth.SourceLocal)
 	d["permissions"] = []doc{{"scope": "users.link:read", "why": doc{"en": "To send links"}}}
 	in := lookAt(t, v3auth.SourceLocal, d)

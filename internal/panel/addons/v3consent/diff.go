@@ -105,8 +105,13 @@ func (o *offer) changeText(e spec.DiffEntry, lang spec.Lang) (string, error) {
 	return "", fmt.Errorf("v3consent: no words for a change of %q", e.Axis)
 }
 
-// arrow writes a change of a value.
-func arrow(what, old, now string) string { return what + ": " + old + " → " + now }
+// arrow writes a change of a value, the new one alone when the old one is not known.
+func arrow(what, old, now string) string {
+	if old == "" {
+		return what + ": " + now
+	}
+	return what + ": " + old + " → " + now
+}
 
 // scopeChange tells a change of one scope after its title.
 func (o *offer) scopeChange(e spec.DiffEntry, lang spec.Lang) (string, error) {
@@ -129,8 +134,8 @@ func (o *offer) scopeChange(e spec.DiffEntry, lang spec.Lang) (string, error) {
 		return arrow(title+". "+titled(budgetTitles, e.Item, lang), limitText(e.Item, e.Old, lang), limitText(e.Item, e.New, lang)), nil
 	case spec.DiffRange:
 		budget := title + ". " + titled(budgetTitles, e.Item, lang)
-		if e.Old == "" || e.New == "" {
-			return budget + ": " + member, nil
+		if e.New == "" {
+			return budget + ": " + e.Old, nil
 		}
 		return arrow(budget, e.Old, e.New), nil
 	}
