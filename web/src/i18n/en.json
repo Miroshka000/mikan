@@ -4676,7 +4676,7 @@
     "deleteText": "The node stops serving clients and its protocols leave the subscriptions. Protocols and cascades that went out through it move to another enabled node (not the panel's), or go direct when there is none. To clean up the server itself, run mikan uninstall on it.",
     "deleted": "Node deleted",
     "detachNamed": "The server's routing names this node:",
-    "detachText": "Delete it anyway? It leaves the exit groups, and the rules left with no way out are switched off. A rule whose way out was this node leads to Block until you pick another way out for it.",
+    "detachText": "Delete it anyway? It leaves the exit groups, and the rules whose way out it was lead to Block. A group it was the last member of is left empty, and its rules block too. The traffic of those rules goes no other way until you pick a new one for them.",
     "detachConfirm": "Delete and detach",
     "saved": "Node saved",
     "newTitle": "New node",

@@ -292,9 +292,9 @@ func TestDeleteNodeTheRoutingNames(t *testing.T) {
 }
 
 // A node the routing names is deleted when the admin asks to take it out (detach, #475): it
-// leaves its groups, a rule whose way out it was is switched off and sent to reject, so it
-// stays closed if switched on as it is, and so is a rule to a group it was the last member
-// of. The rest of the routing stays as it was, and the journal names what changed.
+// leaves its groups, and a rule whose way out it was leads to reject, on or off as it was. A
+// group it was the last member of is left with none, and its rules block on the nodes. The
+// rest of the routing stays as it was, and the journal names what changed.
 func TestDeleteNodeDetachesTheRouting(t *testing.T) {
 	f := newRoutingFixture(t)
 	o := f.newOutbound("EU socks")
@@ -333,18 +333,17 @@ func TestDeleteNodeDetachesTheRouting(t *testing.T) {
 	for _, r := range profiles[0].Rules {
 		rules[r.ID] = r
 	}
-	for _, id := range []int64{toNode.ID, offToNode.ID} {
-		if r := rules[id]; r.Enabled || r.TargetKind != domain.TargetReject || r.TargetID != 0 || len(r.Match.DomainSuffixes) != 1 {
+	// The node's rules lead to reject, each on or off as it was.
+	for _, was := range []domain.RoutingRule{toNode, offToNode} {
+		if r := rules[was.ID]; r.Enabled != was.Enabled || r.TargetKind != domain.TargetReject || r.TargetID != 0 || len(r.Match.DomainSuffixes) != 1 {
 			t.Fatalf("a rule to the node: %+v", r)
 		}
 	}
 	if r := rules[toNode.ID]; r.Name != "youtube" || r.Sort != toNode.Sort {
 		t.Fatalf("the rule to the node lost its name or place: %+v", r)
 	}
-	if r := rules[toAlone.ID]; r.Enabled || r.TargetKind != domain.TargetGroup || r.TargetID != alone.ID {
-		t.Fatalf("the rule to the group the node was the last of: %+v", r)
-	}
-	for _, want := range []domain.RoutingRule{toShared, direct} {
+	// The rest stay as they were, the rule to the group the node was the last of too.
+	for _, want := range []domain.RoutingRule{toShared, toAlone, direct} {
 		if r := rules[want.ID]; !r.Enabled || r.TargetKind != want.TargetKind || r.TargetID != want.TargetID {
 			t.Fatalf("a rule the node was not the way out of changed: %+v, was %+v", r, want)
 		}
@@ -357,6 +356,18 @@ func TestDeleteNodeDetachesTheRouting(t *testing.T) {
 	}
 	if !slices.Equal(members[shared.ID], []string{ext}) || len(members[alone.ID]) != 0 {
 		t.Fatalf("the groups' members: %v", members)
+	}
+	// What went to the node goes nowhere else: its rule and the empty group's both block,
+	// while a rule switched off lets its traffic on to the next one, as before.
+	for host, want := range map[string]struct {
+		rule     int64
+		outbound string
+	}{"www.youtube.com": {toNode.ID, "REJECT"}, "b.example": {toAlone.ID, "REJECT"}, "x.example": {direct.ID, "DIRECT"}} {
+		var res domain.RouteTestResult
+		f.ok(http.MethodPost, "/api/v1/nodes/2/routing/test", map[string]any{"host": host, "port": 443, "network": "tcp"}, http.StatusOK, &res)
+		if res.RuleID != want.rule || res.Outbound != want.outbound {
+			t.Fatalf("%s: rule %d to %s, want rule %d to %s", host, res.RuleID, res.Outbound, want.rule, want.outbound)
+		}
 	}
 	if f.audited("node.delete") != 1 {
 		t.Fatal("the deletion is not in the journal")
@@ -379,8 +390,9 @@ func TestDeleteNodeDetachesTheRouting(t *testing.T) {
 	for _, r := range entry.Dropped {
 		names = append(names, r.Kind+"="+r.Name)
 	}
+	// It names what the refusal named, which the admin saw.
 	slices.Sort(names)
-	if want := []string{"group=EU-auto", "group=third-only", "rule=EU / #2", "rule=EU / #4", "rule=EU / youtube"}; !slices.Equal(names, want) {
+	if want := []string{"group=EU-auto", "group=third-only", "rule=EU / #2", "rule=EU / youtube"}; !slices.Equal(names, want) {
 		t.Fatalf("the journal: %v, want %v", names, want)
 	}
 }

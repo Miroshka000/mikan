@@ -177,7 +177,7 @@ func serversLeft(ctx context.Context, q *db.Queries, nodeID, inboundID int64) er
 
 type deleteNodeInput struct {
 	ID     int64 `path:"id" minimum:"1"`
-	Detach bool  `query:"detach" doc:"Удалить и ноду, которую называет маршрутизация сервера: она уходит из групп выхода, а правила, у которых не остаётся выхода (нода или группа, где она была последней), выключаются; правило ноды ведёт в reject. Без detach такая нода не удаляется: 409 routing_in_use"`
+	Detach bool  `query:"detach" doc:"Удалить и ноду, которую называет маршрутизация сервера: она уходит из групп выхода, а правила, где она выход, ведут в reject, включённые и выключенные как были. Группа, где она была последней, остаётся без участников, и её правила на нодах тоже отклоняют трафик. Без detach такая нода не удаляется: 409 routing_in_use"`
 }
 
 func (h *handlers) deleteNode(ctx context.Context, in *deleteNodeInput) (*struct{}, error) {

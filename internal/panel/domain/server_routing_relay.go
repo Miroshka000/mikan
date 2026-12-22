@@ -2,7 +2,6 @@ package domain
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"slices"
 	"strconv"
@@ -166,35 +165,34 @@ func RoutingRefsToNode(ctx context.Context, q *db.Queries, nodeID int64) ([]Rout
 
 // DropRoutingNode takes node id out of the server's routing on the transaction that deletes
 // it, when the admin asks for it rather than for the refusal RoutingRefsToNode names: the
-// groups lose it from their members, and a rule left with no way out is switched off, one
-// whose target is the node or a group it was the last member of. A rule of the node gets
-// reject for its target too, so that it fails closed when it is switched on again before it
-// gets another way out. What it changed comes back as RoutingRefsToNode names it.
+// groups lose it from their members, and its rules get reject for their target, on or off as
+// they were. Nothing it took goes another way: a rule of the node blocks it, and a group it was
+// the last member of is left with none, which a node leaves out, so that its rules fail closed
+// (nodeapi.SkipTargetMissing). What it changed is what RoutingRefsToNode names.
 func DropRoutingNode(ctx context.Context, q *db.Queries, id, at int64) ([]RoutingRef, error) {
-	refs, emptied, err := dropGroupMember(ctx, q, member{kind: TargetNode, id: id}.String(), at)
+	refs, err := dropGroupMember(ctx, q, member{kind: TargetNode, id: id}.String(), at)
 	if err != nil {
 		return nil, err
 	}
-	rules, err := switchOffNodeRules(ctx, q, id, emptied, at)
+	rules, err := blockNodeRules(ctx, q, id, at)
 	if err != nil {
 		return nil, err
 	}
 	return append(refs, rules...), nil
 }
 
-// dropGroupMember takes member gone out of every group that has it. It returns the groups it
-// changed and, of them, the ones it left with no member.
-func dropGroupMember(ctx context.Context, q *db.Queries, gone string, at int64) ([]RoutingRef, map[int64]bool, error) {
+// dropGroupMember takes member gone out of every group that has it and returns the groups it
+// changed.
+func dropGroupMember(ctx context.Context, q *db.Queries, gone string, at int64) ([]RoutingRef, error) {
 	groups, err := q.ListEgressGroups(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	refs := []RoutingRef{}
-	emptied := map[int64]bool{}
 	for _, row := range groups {
 		g, err := groupView(row)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		kept := slices.DeleteFunc(slices.Clone(g.Members), func(m string) bool { return m == gone })
 		if len(kept) == len(g.Members) {
@@ -203,17 +201,16 @@ func dropGroupMember(ctx context.Context, q *db.Queries, gone string, at int64) 
 		if _, err := q.UpdateEgressGroup(ctx, db.UpdateEgressGroupParams{ID: row.ID, Name: row.Name, Strategy: row.Strategy,
 			MembersJson: mustJSON(kept), TestUrl: row.TestUrl, IntervalSec: row.IntervalSec, ToleranceMs: row.ToleranceMs,
 			LbStrategy: row.LbStrategy, Enabled: row.Enabled, At: at}); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		emptied[row.ID] = len(kept) == 0
 		refs = append(refs, RoutingRef{Kind: refGroup, ID: row.ID, Name: row.Name})
 	}
-	return refs, emptied, nil
+	return refs, nil
 }
 
-// switchOffNodeRules switches off the rules that node id's going leaves with no way out: its
-// own, which get reject for their target, and the switched-on ones of a group in emptied.
-func switchOffNodeRules(ctx context.Context, q *db.Queries, id int64, emptied map[int64]bool, at int64) ([]RoutingRef, error) {
+// blockNodeRules gives the rules whose way out is node id reject for it, each on or off as it
+// was, and returns them.
+func blockNodeRules(ctx context.Context, q *db.Queries, id, at int64) ([]RoutingRef, error) {
 	profiles, err := q.ListRoutingProfiles(ctx)
 	if err != nil {
 		return nil, err
@@ -228,16 +225,11 @@ func switchOffNodeRules(ctx context.Context, q *db.Queries, id int64, emptied ma
 	}
 	refs := []RoutingRef{}
 	for _, r := range rules {
-		toNode := r.TargetKind == TargetNode && r.TargetID.Int64 == id
-		if !toNode && !(r.Enabled && r.TargetKind == TargetGroup && emptied[r.TargetID.Int64]) {
+		if r.TargetKind != TargetNode || r.TargetID.Int64 != id {
 			continue
 		}
-		in := db.UpdateRoutingRuleParams{ID: r.ID, ProfileID: r.ProfileID, Enabled: false, Name: r.Name, MatchJson: r.MatchJson,
-			TargetKind: r.TargetKind, TargetID: r.TargetID, Note: r.Note, At: at}
-		if toNode {
-			in.TargetKind, in.TargetID = TargetReject, sql.NullInt64{}
-		}
-		if _, err := q.UpdateRoutingRule(ctx, in); err != nil {
+		if _, err := q.UpdateRoutingRule(ctx, db.UpdateRoutingRuleParams{ID: r.ID, ProfileID: r.ProfileID, Enabled: r.Enabled,
+			Name: r.Name, MatchJson: r.MatchJson, TargetKind: TargetReject, Note: r.Note, At: at}); err != nil {
 			return nil, err
 		}
 		if err := q.TouchRoutingProfile(ctx, db.TouchRoutingProfileParams{ID: r.ProfileID, At: at}); err != nil {
