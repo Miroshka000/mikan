@@ -155,10 +155,11 @@ func (h *secretsHarness) enter(keys *v3secrets.Keyring, iid string, names ...str
 	}
 }
 
-// start is the panel's look at the secrets as it starts: the notices it queued. The queue is empty
-// after it, as when they went out.
+// start is the panel's look at the secrets as it starts, a minute after the last: the notices it
+// queued. The queue is empty after it, as when they went out.
 func (h *secretsHarness) start() []string {
 	h.t.Helper()
+	h.advance(time.Minute)
 	h.p.checkAddonSecrets(context.Background())
 	notices := h.notices()
 	h.exec(`DELETE FROM infrastructure_alert_state`)

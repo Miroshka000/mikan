@@ -12,7 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
 	"mikan/internal/egress"
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/store"
@@ -264,6 +267,19 @@ func TestRemovalErasesTheSecrets(t *testing.T) {
 	w.wantState(s, "subs", "api_key", StateUnset)
 	w.wantUnset(s, "subs", "api_key", StateUnset, nil)
 	w.wantState(s, "shop", "api_key", StateSet)
+}
+
+// A secret without a value to use tells why in the contract's words, which the addon reads in
+// errors[0].value: they are the values of secret_unset in errors.yaml, no more and no fewer.
+func TestTheStatesOfAnUnsetSecretAreTheContracts(t *testing.T) {
+	var contract []string
+	for _, v := range spec.Errors[string(addonauth.CodeSecretUnset)].Values {
+		contract = append(contract, v.Name)
+	}
+	slices.Sort(contract)
+	if want := []string{string(StateReenter), string(StateUnset)}; !slices.Equal(contract, want) {
+		t.Errorf("errors.yaml has %q for secret_unset, the service %q", contract, want)
+	}
 }
 
 // The panel counts, as it starts, the secrets it has no key for: another key's by installation,

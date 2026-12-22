@@ -72,7 +72,7 @@ func (p *Panel) checkAddonSecrets(ctx context.Context) {
 		trouble = keyID
 	}
 	if len(unreadable) > 0 {
-		p.log.Warn("there are addons' secrets the panel cannot read: they are to be entered again", "addons", len(unreadable), "key", trouble)
+		p.log.Warn("there are addons' secrets the panel cannot read: they are to be entered again", "addons", len(unreadable), "key_id", trouble)
 	}
 	if trouble == told {
 		return

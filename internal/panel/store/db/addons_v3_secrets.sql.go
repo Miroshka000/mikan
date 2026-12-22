@@ -244,9 +244,9 @@ type PutAddonSecretsParams struct {
 
 // Secrets of an installation, each over the value it had, in one statement: none is written for
 // an installation that is removed or of another protocol, and the count is then 0. The row of
-// the installation changes with them, and is not locked alone: a removal that comes meanwhile
-// waits for this transaction and starts over (40001), so it sees the secrets and deletes them,
-// where one that only waited for a lock would go on by the snapshot it took before them.
+// the installation is written with them, not only locked: a removal that comes meanwhile waits
+// for this transaction, starts over (40001) and deletes them. After a mere lock it would go on
+// by the snapshot it took before them and leave them behind.
 func (q *Queries) PutAddonSecrets(ctx context.Context, arg PutAddonSecretsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, putAddonSecrets,
 		arg.SetAt,

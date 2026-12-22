@@ -290,12 +290,12 @@ CREATE INDEX addon_ui_files_blob ON addon_ui_files (blob);
 -- The secrets an admin entered for an installation (§9.3), by the names of its manifest: each
 -- encrypted with AES-256-GCM under the panel's master key, which is a file of the server and
 -- never in the database. So a dump, the copy in Telegram included, holds ciphertext alone.
--- key_id tells the key: a hash of it, by which a panel with another one asks for the value anew
--- instead of taking what it cannot read for damaged. nonce is the value's own, made with it, and
--- the installation and the name are bound to it as additional data: a row moved to another does
--- not decrypt. A ciphertext is the value, 1 to 8192 bytes, and the 16 bytes of its tag. Where a
--- secret goes, how and whether the addon sees it are the running build's manifest's to say, so
--- none of it is here. The sweep drops a secret no manifest of its installation declares.
+-- key_id is a hash of that key: by it a panel with another one tells a value it has no key for
+-- from a damaged one, and asks for it again. Each value has a nonce of its own, and the
+-- installation and the name are bound to it as additional data: a row moved to another of
+-- either does not decrypt. A ciphertext is the value, 1 to 8192 bytes, and its tag of 16 bytes.
+-- Where a value goes, how, and whether the addon sees it are not here: the manifest of the build
+-- that runs says so. The sweep drops a secret no manifest of its installation declares.
 CREATE TABLE addon_secrets (
   iid        TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   name       TEXT   NOT NULL CHECK (name ~ '^[a-z][a-z0-9_]{0,63}$'),
