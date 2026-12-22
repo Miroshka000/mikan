@@ -3,7 +3,6 @@ package v3settings
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -391,7 +390,7 @@ func TestSettingsWithoutAnInbox(t *testing.T) {
 func TestFormIsShownAsItsAuthorWroteIt(t *testing.T) {
 	w := newWorld(t, `"b": {"type": "string", "title": {"en": "B\u202e"}}, "a": {"type": "string", "title": {"en": "A"}}`)
 	const want = `{"type":"object","properties":{"b":{"type":"string","title":{"en":"B"}},"a":{"type":"string","title":{"en":"A"}}},"required":[]}`
-	var form json.RawMessage = w.read().Form
+	form := w.read().Form
 	if got := strings.ReplaceAll(string(form), " ", ""); got != want {
 		t.Errorf("form %s, want %s", got, want)
 	}
