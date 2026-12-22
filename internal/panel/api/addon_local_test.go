@@ -85,15 +85,15 @@ func TestLocalManifestIsHeldToItsRules(t *testing.T) {
 		status        int
 		code          string
 	}{
-		"unsigned outside of local/":        {localManifest("acme/x", "1.0.0", nil), "", http.StatusForbidden, "manifest_signature"},
+		"unsigned outside of local/":        {localManifest("acme/extra", "1.0.0", nil), "", http.StatusForbidden, "manifest_signature"},
 		"a key named and no signature":      {signed, "", http.StatusForbidden, "manifest_signature"},
 		"another's signature":               {signed, foreign, http.StatusForbidden, "manifest_signature"},
 		"changed after the signature":       {strings.Replace(signed, "For the tests", "For the tricks", 1), sig, http.StatusForbidden, "manifest_signature"},
 		"signed as getmikan":                {official, officialSig, http.StatusForbidden, "ns_reserved"},
 		"signed in local/":                  {reserved, reservedSig, http.StatusForbidden, "ns_reserved"},
 		"no manifest":                       {"[]", "", http.StatusUnprocessableEntity, "manifest_invalid"},
-		"larger than a manifest may be":     {localManifest("local/x", "1.0.0", nil) + strings.Repeat(" ", 64<<10), "", http.StatusUnprocessableEntity, "manifest_invalid"},
-		"the routing for an image, in mode": {localManifest("local/x", "1.0.0", nil, asksRouting), "", http.StatusForbidden, "tier_denied"},
+		"larger than a manifest may be":     {localManifest("local/extra", "1.0.0", nil) + strings.Repeat(" ", 64<<10), "", http.StatusUnprocessableEntity, "manifest_invalid"},
+		"the routing for an image, in mode": {localManifest("local/extra", "1.0.0", nil, asksRouting), "", http.StatusForbidden, "tier_denied"},
 	} {
 		body := localBody{"manifest": c.manifest, "sig": c.sig}
 		expect(t, name+": the window", w.postLocal(localConsentPath, body), c.status, c.code)

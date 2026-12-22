@@ -1914,6 +1914,91 @@
         ],
         "type": "object"
       },
+      "AddonLocalInstallInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ack": {
+            "description": "Админ подтвердил, что код не проверен mikan (requires_ack)",
+            "type": "boolean"
+          },
+          "choices": {
+            "$ref": "#/components/schemas/ConsentChoices",
+            "description": "Выбор, с которым окно дало этот хэш"
+          },
+          "consent_sha256": {
+            "description": "Хэш из окна, которое видел админ. Окно с тех пор другое — 409 permissions_changed",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "discard_data": {
+            "description": "Удалить данные удалённой установки до первого запуска. Необратимо, даже если сервер затем не примет запрос",
+            "type": "boolean"
+          },
+          "iid": {
+            "description": "Установка, которую обновить или откатить; другого аддона — 404. Нет — панель сама находит установку этого ref и ключа, а если её нет, ставит новую",
+            "pattern": "^([a-z0-9-]{1,32})?$",
+            "type": "string"
+          },
+          "manifest": {
+            "description": "Файл mikan.addon.json как есть, до 64 КиБ: подпись и хэш считаются по его байтам",
+            "minLength": 1,
+            "type": "string"
+          },
+          "password": {
+            "description": "Пароль админа, если окно его просит (requires_reauth)",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "sig": {
+            "description": "Файл mikan.addon.json.sig как есть. Без подписи ставится только local/\u003cимя\u003e без publisher",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          },
+          "transfer_data": {
+            "description": "id удалённой установки, данные которой передать аддону",
+            "pattern": "^([a-z0-9-]{1,32})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifest",
+          "consent_sha256"
+        ],
+        "type": "object"
+      },
+      "AddonLocalPreviewInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "$ref": "#/components/schemas/ConsentChoices",
+            "description": "Что выбрал админ"
+          },
+          "iid": {
+            "description": "Установка, которую обновить или откатить; другого аддона — 404. Нет — панель сама находит установку этого ref и ключа, а если её нет, ставит новую",
+            "pattern": "^([a-z0-9-]{1,32})?$",
+            "type": "string"
+          },
+          "manifest": {
+            "description": "Файл mikan.addon.json как есть, до 64 КиБ: подпись и хэш считаются по его байтам",
+            "minLength": 1,
+            "type": "string"
+          },
+          "sig": {
+            "description": "Файл mikan.addon.json.sig как есть. Без подписи ставится только local/\u003cимя\u003e без publisher",
+            "maxLength": 256,
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifest"
+        ],
+        "type": "object"
+      },
       "AddonMigrationView": {
         "additionalProperties": false,
         "properties": {
@@ -24946,6 +25031,109 @@
           }
         },
         "summary": "Установленные аддоны v3",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      },
+      "post": {
+        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.",
+        "operationId": "install-local-addon",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonLocalInstallInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonInstallView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Одобрить свой аддон v3: установить, обновить или откатить",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/consent": {
+      "post": {
+        "description": "Ничего не меняет: проверяет загруженный манифест и показывает, что он просит, а у установленного — что изменится. Без подписи — только `local/\u003cимя\u003e`, иначе 403 `manifest_signature`; занятое пространство имён — 403 `ns_reserved`; манифест не по правилам — 422 `manifest_invalid`; право не для своих аддонов — 403 `tier_denied`.",
+        "operationId": "preview-local-addon",
+        "parameters": [
+          {
+            "description": "Язык текстов окна",
+            "explode": false,
+            "in": "query",
+            "name": "lang",
+            "schema": {
+              "default": "ru",
+              "description": "Язык текстов окна",
+              "enum": [
+                "ru",
+                "en"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonLocalPreviewInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentWindow"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Окно согласия на свой аддон v3",
         "tags": [
           "addons-v3"
         ],
