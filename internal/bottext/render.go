@@ -28,11 +28,13 @@ func Template(text string) string {
 // hrefRe is a link's tag as markdownHTML writes it: a text has its < and " escaped.
 var hrefRe = regexp.MustCompile(`<a href="[^"]*">`)
 
-// Fill puts the values, escaped, in place of the {variables} of a Template.
+// Fill puts the values, escaped, in place of the {variables} of a Template. A value may read as
+// a placeholder of the panel (LinkPlaceholder), which would put a link in, or have the panel
+// refuse the message: a word joiner, which nobody sees, breaks it.
 func Fill(template string, vars map[string]string) string {
 	escaped := make(map[string]string, len(vars))
 	for name, v := range vars {
-		escaped[name] = html.EscapeString(v)
+		escaped[name] = html.EscapeString(strings.ReplaceAll(v, "{mikan:", "{\u2060mikan:"))
 	}
 	return textutil.Fill(template, escaped, nil)
 }

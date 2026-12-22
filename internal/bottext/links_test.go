@@ -57,6 +57,9 @@ func TestLinkPlaceholder(t *testing.T) {
 	if got := Fill(LinkPlaceholder(Template("{name} {link}"), 7), map[string]string{"name": "{link}"}); got != "{link} "+ph {
 		t.Errorf("a name of {link}: %q", got)
 	}
+	if got := Fill("{{name}!", map[string]string{"name": "{{mikan:sub_link:8}}"}); strings.Contains(got, "{{mikan:") {
+		t.Errorf("a name of a placeholder: %q", got)
+	}
 }
 
 // allowed checks each placeholder of a message by the panel's rule for its borders.
