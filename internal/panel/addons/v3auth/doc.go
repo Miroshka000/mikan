@@ -31,7 +31,8 @@
 //	    suspended_by → admins, digest, manifest_sha256 → addon_manifests, consent_sha256,
 //	    permissions jsonb, segments jsonb (Segment's own keys, each a list or, annotations,
 //	    an object; no empty predicate), contacts_window_days int,
-//	    denied_optional text[], inactive jsonb, events text[], ui_bundle, approved_by bigint
+//	    denied_optional text[], inactive jsonb, events text[], ui_bundle, payment_provider bool
+//	    (the manifest's contributes.payment: ProvidesPayments), approved_by bigint
 //	    NULL → admins, approved_at, dev_until bigint NULL, PK (iid, slot))      §4.1, §4.9, §11.5
 //	addon_tokens(hash text PK, seq identity, iid → addon_installs ON DELETE CASCADE, epoch,
 //	    digest, addr text, created_at, expires_at), INDEX (iid, epoch, seq),
@@ -167,12 +168,14 @@
 //     caller, the admin's session too. Nothing else changes: TestAccessDecisionsSnapshot keeps
 //     its rows, as addon-only operations are left out of it.
 //
-// After TokenService.Authenticate: RateLimiter (Limiter, in memory), then Mikan-Interaction
-// through TokenService.Interaction when the mark wants it, then ObjectResolver.Match for the
-// mark's object, then addonauth.Decide. A call of many objects (a list, an order) under a
-// grant without all is refused object_denied until the handlers filter their SQL by
-// ObjectResolver.ListFilter. The principal goes into the context with WithPrincipal and the
-// answer through Projector.Project, by ResponseSchema of the operation and the status.
+// After TokenService.Authenticate: RateLimiter (Limiter, in memory), which counts a call of the
+// protocol itself, such as a poll of the inbox, and one the contract has for a read in rps alone
+// (rate of addon_api.yaml), then Mikan-Interaction through TokenService.Interaction when the
+// mark wants it, then ObjectResolver.Match for the mark's object, then addonauth.Decide. A call
+// of many objects (a list, an order) under a grant without all is refused object_denied until the
+// handlers filter their SQL by ObjectResolver.ListFilter. The principal goes into the context
+// with WithPrincipal and the answer through Projector.Project, by ResponseSchema of the operation
+// and the status.
 //
 // # sessionOf, audit, the session operation
 //
@@ -183,8 +186,10 @@
 // audit.AddonActor), with addon_ref and addon_version beside it (§6.9).
 //
 // POST /api/v1/addon/session (create-addon-session of spec/addons/addon_api.yaml) is
-// registered in internal/panel/api like any operation, tag "addon". addonauth.Mark needs an
-// AddonOnly flag from the generator so markForAddons takes an addon-only operation without a
-// scope, and TestAddonOperationTableCoversRegisteredOps accepts a registered operation found
-// in addon_api.yaml as well as in operations/.
+// registered in internal/panel/api like any operation, tag "addon". Its handler answers by
+// Session, the token with the grant in force, and keeps the session in addon_runtime, or the code
+// a known installation was refused with (HandshakeError). addonauth.Mark needs an AddonOnly flag
+// from the generator so markForAddons takes an addon-only operation without a scope, and
+// TestAddonOperationTableCoversRegisteredOps accepts a registered operation found in
+// addon_api.yaml as well as in operations/.
 package v3auth
