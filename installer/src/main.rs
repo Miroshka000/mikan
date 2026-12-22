@@ -269,6 +269,16 @@ enum AddonCmd {
     },
     /// Do what the panel asked for (the update request unit runs this)
     Apply,
+    /// Stop an addon of protocol 3 at once, whatever else mikan is doing on this server: it is cut
+    /// off from the network, and then its container is stopped. Only the panel starts it again
+    Stop {
+        /// The addon's id, from its page in the panel
+        #[arg(required_unless_present = "requested")]
+        iid: Option<String>,
+        /// The panel asked for stops (a systemd path unit and a timer run this)
+        #[arg(long, hide = true, conflicts_with = "iid")]
+        requested: bool,
+    },
     /// Give an addon that is a process of your own (protocol 3, external) its credentials: the
     /// files of its tokens, which only its user and root can read, and the panel's addresses
     Credentials {
@@ -423,7 +433,11 @@ pub fn warn(l: &str) {
 }
 
 fn addon_cmd(c: AddonCmd) -> anyhow::Result<()> {
-    let panel = addon::panel_version()?;
+    let panel = match &c {
+        // An emergency stop is made even when the settings do not read and Docker does not answer.
+        AddonCmd::Stop { .. } => String::new(),
+        _ => addon::panel_version()?,
+    };
     let mut say = out;
     match c {
         AddonCmd::List => addon::list(&panel),
@@ -431,6 +445,8 @@ fn addon_cmd(c: AddonCmd) -> anyhow::Result<()> {
         AddonCmd::Remove { id } => addon::remove(&id, &mut say),
         AddonCmd::Load { tar, id } => addon::load(&tar, id.as_deref(), &panel, &mut say),
         AddonCmd::Apply => addon::apply(&panel, &mut say),
+        AddonCmd::Stop { iid: Some(iid), .. } => addon::v3::stop::stop(&iid, &mut say),
+        AddonCmd::Stop { iid: None, .. } => addon::v3::stop::requested(&mut say),
         AddonCmd::Credentials { iid, owner } => addon::v3::creds::credentials(&iid, &owner, &mut say),
     }
 }
@@ -550,6 +566,20 @@ mod tests {
             [&["own-bot"][..], &["own-bot", "--owner"], &["--owner", "bot"], &["own-bot", "bot"], &["own-bot", "--owner", "bot", "x"]]
         {
             assert!(parse(&[&["addon", "credentials"][..], bad].concat()).is_err(), "{bad:?}");
+        }
+    }
+
+    // The admin names the addon; the units name none, as the panel does that in files. Neither is a
+    // command without a word more.
+    #[test]
+    fn a_stop_is_of_one_addon_or_of_those_the_panel_asks_for() {
+        assert!(matches!(
+            parse(&["addon", "stop", "crm"]),
+            Ok(Some(Cmd::Addon(AddonCmd::Stop { iid: Some(iid), requested: false }))) if iid == "crm"
+        ));
+        assert!(matches!(parse(&["addon", "stop", "--requested"]), Ok(Some(Cmd::Addon(AddonCmd::Stop { iid: None, requested: true })))));
+        for bad in [&["addon", "stop"][..], &["addon", "stop", "crm", "--requested"], &["addon", "stop", "crm", "mailer"]] {
+            assert!(parse(bad).is_err(), "{bad:?}");
         }
     }
 

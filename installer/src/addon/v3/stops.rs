@@ -18,7 +18,7 @@
 //!   let stopped = marks.mark_all(&requests);           // docker stop comes next, whatever it says
 //!   if marks.lift(iid, &want.lift, want_gen)? { .. }   // compose up, and is_stopped after it
 
-#![expect(dead_code, reason = "stops are made and taken off by later parts of step 6 (§19)")]
+#![cfg_attr(not(test), expect(dead_code, reason = "stops are taken off by later parts of step 6 (§19)"))]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
