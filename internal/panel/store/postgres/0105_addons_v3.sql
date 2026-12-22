@@ -95,9 +95,10 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- ui_bundle is the sha256 the manifest names for the bundle of its pages. dev_until ends a
 -- grant approved in the owner's developer mode (§2.8). approved_epoch is the epoch the host ran
 -- the installation in at the approval, by the panel's memory of the host, 0 when it held none:
--- an update of the very image that runs takes over at a handshake of a later epoch alone, never
--- at the token's renewal of the process before it, so it is approved only while the panel
--- knows the epoch, never in the gap from a restart of the panel to the host's report (§11.5).
+-- where the host does not say which manifest it runs, an update of the very image that runs takes
+-- over at a handshake of a later epoch alone, never at the token's renewal of the process before
+-- it, so it is approved only while the panel knows the epoch, never in the gap from a restart of
+-- the panel to the host's report (§11.5). A host that numbers the epochs anew lowers it.
 CREATE TABLE addon_grants_v3 (
   iid                  TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   slot                 TEXT    NOT NULL CHECK (slot IN ('current', 'next')),

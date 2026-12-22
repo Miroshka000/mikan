@@ -73,9 +73,12 @@
 // every resource, and a list filters by one join. The bootstrap mab_ and the bot token mbt_ are
 // the host's: their sha256 lives in the host's state with the installation's epoch, address
 // and running digest (§5.1), which InstallStore reads; the panel's tables have neither.
-// v3store.HostTable holds that state in the panel's memory; the host of addons v3 (step 6)
-// fills it through app.Panel.AddonHost. The event feed and the chats of bot:chats come with
-// the bot's step: until then v3store.ClosedFeed opens no object by event or granted.
+// v3store.HostTable holds that state in the panel's memory, app.Panel.AddonHost, which
+// v3host.Reader fills from the files of the host of addons v3. It is empty until the host has
+// reported, and an installation the host holds stopped by a mark of its own has no credential
+// that opens anything, whatever its row says yet (Install.Stopped). The event feed and the chats
+// of bot:chats come with the bot's step: until then v3store.ClosedFeed opens no object by event
+// or granted.
 //
 // # Grants and states
 //
@@ -89,10 +92,13 @@
 // Grants.AfterCommit), never inside it, and HostTable stays the host's to change. The
 // handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
 // the installation anew under the lock, makes an update's slot next current when the host
-// runs its build and an installing one running. An update of the very image that runs is
-// approved in the epoch HostTable holds, and refused (ErrHostUnknown) while a restart of the
-// panel has emptied it. The bot token needs no handshake and goes by the slot the handshake of
-// its epoch would take (Install.HandshakeGrant). v3store.PickIID gives a new installation its
+// runs its build and an installing one running. A build is its image by its manifest, both as the
+// host names them (Install.RunsNext); where it names no manifest, an update of the very image
+// that runs takes over in an epoch past the one of its approval. Such an update is approved in
+// the epoch HostTable holds, and refused (ErrHostUnknown) while a restart of the panel has
+// emptied it; a host that numbers the epochs anew brings the approval along
+// (Grants.FollowHostEpochs). The bot token needs no handshake and goes by the slot the handshake
+// of its epoch would take (Install.HandshakeGrant). v3store.PickIID gives a new installation its
 // iid (§2.2) among those no installation and no addon of v1 or v2 holds.
 //
 // # The addon listener
