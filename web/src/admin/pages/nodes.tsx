@@ -483,9 +483,10 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
     onSettled: () => refreshNodes(qc),
     onError: (e) => toast.error(errorText(e)),
   });
-  // What of the server's routing still names the node being removed, once the server said so:
-  // the question then offers to take the node out of it (#475).
-  const [inRouting, setInRouting] = useState<string[] | null>(null);
+  // What of the server's routing still names a node being removed, once the server said so,
+  // with the node it was said of: the question for that node then offers to take it out of the
+  // routing (#475). An answer that comes after its question was shut stays with its own node.
+  const [inRouting, setInRouting] = useState<{ id: number; names: string[] } | null>(null);
   const closeRemove = () => {
     setInRouting(null);
     close();
@@ -504,14 +505,15 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
       // And it may have taken the node out of the routing's rules and groups.
       void qc.invalidateQueries({ queryKey: qk.routing });
     },
-    onError: (e) => {
-      if (e instanceof ApiError && e.status === 409 && e.detail === "routing_in_use") return setInRouting(e.messages);
+    onError: (e, { id }) => {
+      if (e instanceof ApiError && e.status === 409 && e.detail === "routing_in_use") return setInRouting({ id, names: e.messages });
       // A node still in use names what goes through it: all of it, not just the first.
       toast.error(e instanceof ApiError && e.status === 409 && e.detail === "node_in_use" ? `${t("errors.api.node_in_use")} ${e.messages.join("; ")}` : errorText(e));
     },
   });
   const rekeying = open?.kind === "rekey" ? open.node : null;
   const removing = open?.kind === "remove" ? open.node : null;
+  const routingNames = removing && inRouting?.id === removing.id ? inRouting.names : null;
   const asking = update.asking;
   return (
     <>
@@ -538,18 +540,18 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
         onOpenChange={(v) => !v && closeRemove()}
         title={t("nodes.deleteTitle", { name: removing ? nodeLabel(removing) : "" })}
         text={t("nodes.deleteText")}
-        confirm={inRouting ? t("nodes.detachConfirm") : t("common.delete")}
+        confirm={routingNames ? t("nodes.detachConfirm") : t("common.delete")}
         danger
         loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate({ id: removing.id, detach: inRouting !== null })}
+        onConfirm={() => removing && remove.mutate({ id: removing.id, detach: routingNames !== null })}
       >
-        {inRouting ? (
+        {routingNames ? (
           <div className="banner warn mt-4" role="alert">
             <TriangleAlert size={16} className="shrink-0" aria-hidden />
             <div className="min-w-0">
               <p>{t("nodes.detachNamed")}</p>
               <ul className="mt-1 list-disc pl-5">
-                {inRouting.map((r) => (
+                {routingNames.map((r) => (
                   <li key={r}>{r}</li>
                 ))}
               </ul>
