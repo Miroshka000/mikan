@@ -204,17 +204,17 @@ func (s *server) panel() string {
 		(&asking{hostFiles: s.hostFiles}).read(v3host.WantFile))
 }
 
-// wantRepeat has the panel look at the same words of the host's once more, and once more after a
-// restart: nothing changes, and the admin hears of nothing.
+// wantRepeat has the panel look at the same words of the host's twice more, as it does while they stand
+// and when it starts over: nothing changes, and the admin hears of nothing.
 func (s *server) wantRepeat() {
 	s.t.Helper()
 	before := s.panel()
 	s.settle()
-	if after := s.panel(); after != before {
-		s.t.Errorf("the repeat left\n%s\nafter\n%s", after, before)
-	}
 	if err := s.reconciler.First(s.ctx); err != nil {
 		s.t.Fatal(err)
+	}
+	if after := s.panel(); after != before {
+		s.t.Errorf("the repeat left\n%s\nafter\n%s", after, before)
 	}
 	if heard := s.heard(); len(heard) != 0 {
 		s.t.Errorf("the repeat tells the admin of %+v", heard)

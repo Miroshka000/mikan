@@ -56,7 +56,7 @@ func TestAddonHostText(t *testing.T) {
 			"Reason: The build started and did not shake hands in time.\nThe server says: <code>no handshake in &lt;60 s&gt;, twice</code>\n" +
 			"The server went back to the version before: 1.4.0."},
 		{"one with nothing to go back to", "ru", alone, "⚠️ <b>Обновление аддона не запустилось</b>\nАддон: subs, версия 1.5.0\n" +
-			"Причина: Версия или аддон отозваны.\nАддон не работает: прежняя версия приостановлена."},
+			"Причина: Версия или аддон отозваны.\nПрежняя версия тоже не работает: аддон остановлен или приостановлен."},
 		{"a reason of a newer host", "ru", unknown, "⚠️ <b>Обновление аддона не запустилось</b>\nАддон: subs, версия 1.5.0\n" +
 			"Причина: moon&lt;phase&gt;.\nСервер вернул прежнюю версию: 1.4.0."},
 	} {

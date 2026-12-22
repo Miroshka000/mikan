@@ -33,7 +33,7 @@ type addonHostWords struct {
 	givenUp        string // the version a start runs in place of the update that crashed
 	updateFailed   string
 	why, hostSaid  string
-	back, nothing  string // the version the server went back to, or that there is none
+	back, nothing  string // the version the server went back to, or that none runs
 }
 
 var (
@@ -48,7 +48,7 @@ var (
 		givenUp:      "Это было обновление, оно отменено: при запуске поднимется прежняя версия, %s.",
 		updateFailed: "⚠️ <b>Обновление аддона не запустилось</b>",
 		why:          "Причина: %s.", hostSaid: "Сообщение сервера: <code>%s</code>",
-		back: "Сервер вернул прежнюю версию: %s.", nothing: "Аддон не работает: прежняя версия приостановлена.",
+		back: "Сервер вернул прежнюю версию: %s.", nothing: "Прежняя версия тоже не работает: аддон остановлен или приостановлен.",
 	}
 	addonHostEn = addonHostWords{
 		addon: "Addon: %s", version: ", version %s",
@@ -61,7 +61,7 @@ var (
 		givenUp:      "It was an update, and it is given up: a start runs the version before, %s.",
 		updateFailed: "⚠️ <b>An addon's update did not start</b>",
 		why:          "Reason: %s.", hostSaid: "The server says: <code>%s</code>",
-		back: "The server went back to the version before: %s.", nothing: "The addon does not run: the version before is suspended.",
+		back: "The server went back to the version before: %s.", nothing: "The version before does not run either: the addon is stopped or suspended.",
 	}
 )
 
