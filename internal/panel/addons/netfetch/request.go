@@ -106,7 +106,7 @@ func (r *Request) draft() (*draft, error) {
 	if !slices.Contains(egress.FetchMethods, r.Method) {
 		return nil, &FieldError{"method", FieldEnum}
 	}
-	if d := time.Duration(r.TimeoutMS) * time.Millisecond; r.TimeoutMS != 0 && (r.TimeoutMS < 0 || r.TimeoutMS > egress.FetchTimeoutMax.Milliseconds() || d < egress.FetchTimeoutMin) {
+	if ms := r.TimeoutMS; ms != 0 && (ms < egress.FetchTimeoutMin.Milliseconds() || ms > egress.FetchTimeoutMax.Milliseconds()) {
 		return nil, &FieldError{"timeout_ms", FieldRange}
 	}
 	if len(r.Secrets) > egress.FetchSecretsMax {
@@ -210,11 +210,23 @@ func (d *draft) address(given string, named []Secret) error {
 	return d.normalizeHost()
 }
 
+// wireURL reads an address into the form it goes out in.
+func wireURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, errAddress // and not err, which quotes the address
+	}
+	// net/url writes a path with a character out of place anew, and %2F in it would become a slash.
+	u.RawPath = wireText(u.RawPath)
+	u.RawQuery = wireText(u.RawQuery)
+	return u, nil
+}
+
 // setURL reads an address of a request: https, a host, no user, no fragment, a port there is.
 func (d *draft) setURL(raw string) error {
-	u, err := url.Parse(raw)
+	u, err := wireURL(raw)
 	if err != nil || u.Scheme == "" {
-		return errAddress // and not err, which quotes the address
+		return errAddress
 	}
 	if u.Scheme != "https" {
 		return errScheme
@@ -230,9 +242,6 @@ func (d *draft) setURL(raw string) error {
 		}
 		d.port = uint16(port)
 	}
-	// net/url writes a path with a character out of place anew, and %2F in it would become a slash.
-	u.RawPath = wireText(u.RawPath)
-	u.RawQuery = wireText(u.RawQuery)
 	d.url = u
 	return nil
 }

@@ -1,20 +1,27 @@
 package netfetch
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"mikan/internal/egress"
 )
 
 const token = "s3cr3t/T0ken+Value=="
+
+func cutText(value, text string) string {
+	r := newRedactor([]string{value})
+	return string(r.cut(r.texts, []byte(text)))
+}
 
 // Every form the contract lists leaves nothing of the value, and the text around it stays.
 func TestCutForms(t *testing.T) {
@@ -56,7 +63,7 @@ func TestCutForms(t *testing.T) {
 		"JSON in a text of JSON":   {strings.ReplaceAll(token, "/", `\\\/`), "***"},
 		"nothing of it":            {"s3cr3t/T0ken+Valu", "s3cr3t/T0ken+Valu"},
 	} {
-		if got := string(cut(newRedactor([]string{token}).needles, []byte(tt.text))); got != tt.want {
+		if got := cutText(token, tt.text); got != tt.want {
 			t.Errorf("%s: %q gives %q, want %q", name, tt.text, got, tt.want)
 		}
 	}
@@ -69,12 +76,12 @@ func TestCutReadsFromAnywhere(t *testing.T) {
 		"behind a lone backslash":   {"u0041bcdef/", `\u0041bcdef\/`, `\***`},
 		"%XX of the value itself":   {"a%2Fb cdefg", "a%2Fb%20cdefg", "***"},
 		"a rune in two halves":      {"key-\U0001F511-value", `key-\ud83d\uDD11-value`, "***"},
-		"the mark completes it":     {"abcd***efgh", "abcdabcd***efghefgh", "***"},
+		"the mark in the value":     {"abcd***efgh", "abcdabcd***efghefgh", "abcd███efgh"},
 		"a value of one letter":     {strings.Repeat("a", 90), strings.Repeat("a", 500), "***"},
 		"and one that ends in b":    {strings.Repeat("a", 90) + "b", strings.Repeat("a", 500) + "b", strings.Repeat("a", 410) + "***"},
 		"places over several words": {strings.Repeat("0123456789", 30), "x" + strings.Repeat("0123456789", 30) + "y", "x***y"},
 	} {
-		if got := string(cut(newRedactor([]string{tt.value}).needles, []byte(tt.text))); got != tt.want {
+		if got := cutText(tt.value, tt.text); got != tt.want {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
@@ -113,23 +120,42 @@ func TestCutHeaders(t *testing.T) {
 	}
 }
 
-// The time of a search does not hang on how a value and a stranger's text repeat themselves: the
-// longest value there may be, in an answer made of it, takes seconds and not hours.
-func TestCutTakesBoundedTime(t *testing.T) {
-	value := strings.Repeat("a", 8191) + "b"
-	start := time.Now()
-	text := bytes.Repeat([]byte("a"), 1<<20)
-	if got := newRedactor([]string{value}).body(text); !bytes.Equal(got, text) {
-		t.Error("the text changed")
+// The work of a search is bounded, whatever a value and a stranger's text have in common: a long
+// value is found in the longest answer, and one that text and value make endless gives no answer.
+func TestSearchIsBounded(t *testing.T) {
+	const mib = 1 << 20
+	noise := make([]byte, egress.SecretValueMaxBytes/2)
+	_, _ = rand.NewChaCha8([32]byte{2}).Read(noise)
+	long := hex.EncodeToString(noise)
+	var addresses []string
+	for i := range addressPartsMax {
+		addresses = append(addresses, fmt.Sprintf("part-%d-of-the-address", i))
 	}
-	t.Logf("%s without a match", time.Since(start))
-	start = time.Now()
-	if got := newRedactor([]string{value[1:8000]}).body(text); string(got) != cutMark {
-		t.Errorf("%d bytes left", len(got))
-	}
-	t.Logf("%s with one at every byte", time.Since(start))
-	if took := time.Since(start); took > time.Minute {
-		t.Errorf("it took %s", took)
+	for name, tt := range map[string]struct {
+		values []string
+		text   string
+		want   string // "" for no answer
+	}{
+		"the longest value":           {[]string{long}, strings.Repeat("<a>", mib/3) + long, strings.Repeat("<a>", mib/3) + "***"},
+		"a hundred of one letter":     {[]string{strings.Repeat("a", 100)}, strings.Repeat("a", mib), "***"},
+		"and the last one another":    {[]string{strings.Repeat("a", 99) + "b"}, strings.Repeat("a", mib), strings.Repeat("a", mib)},
+		"an address of many parts":    {addresses, strings.Repeat("the address of a part ", mib/22), strings.Repeat("the address of a part ", mib/22)},
+		"escapes alone":               {addresses, strings.Repeat(`\`, mib), strings.Repeat(`\`, mib)},
+		"escapes of escapes":          {addresses, strings.Repeat(`\u005c`, mib/6), strings.Repeat(`\u005c`, mib/6)},
+		"thousands of one letter":     {[]string{strings.Repeat("a", egress.SecretValueMaxBytes-1) + "b"}, strings.Repeat("a", mib), ""},
+		"found again at every letter": {[]string{strings.Repeat("a", egress.SecretValueMaxBytes)}, strings.Repeat("a", mib), ""},
+	} {
+		start := time.Now()
+		r := newRedactor(tt.values)
+		_, got, err := r.clean(nil, []byte(tt.text))
+		took := time.Since(start)
+		t.Logf("%s: %s, %d of %d", name, took, r.texts.work, searchMax)
+		if string(got) != tt.want || (err != nil) != (tt.want == "") {
+			t.Errorf("%s: %d bytes, %v", name, len(got), err)
+		}
+		if took > 30*time.Second {
+			t.Errorf("%s: it took %s", name, took)
+		}
 	}
 }
 

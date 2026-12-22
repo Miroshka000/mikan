@@ -174,6 +174,7 @@ func TestPrepareRefuses(t *testing.T) {
 		"path":   ref(value, manifest.Inject{Path: "/bot{}/"}), "path2": ref(value, manifest.Inject{Path: "/bot{}/"}),
 		"url": ref("https://"+apiHost+"/hook/s3cr3tHook", manifest.Inject{URL: true}), "url2": ref("https://"+apiHost+"/hook/s3cr3tHook", manifest.Inject{URL: true}),
 		"user": ref("https://me:pass@"+apiHost+"/hook", manifest.Inject{URL: true}), "plain": ref("http://"+apiHost+"/hook/s3cr3t", manifest.Inject{URL: true}),
+		"parts": ref("https://"+apiHost+strings.Repeat("/s3cr3tHook", addressPartsMax+1), manifest.Inject{URL: true}),
 		"words": ref("not an address", manifest.Inject{URL: true}), "away": ref("https://away.example.com/hook", manifest.Inject{URL: true}),
 		"sign": ref(value, sign("eu", "AK")), "sign2": ref(value, sign("eu", "AK")), "noregion": ref(value, sign("", "AK")), "slash": ref(value, sign("eu", "A/K")),
 	}
@@ -229,6 +230,7 @@ func TestPrepareRefuses(t *testing.T) {
 		"a user in a url secret":        {Request{Secrets: []string{"user"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a url secret of http":          {Request{Secrets: []string{"plain"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a url secret of words":         {Request{Secrets: []string{"words"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
+		"a url secret of many parts":    {Request{Secrets: []string{"parts"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"two signatures":                {Request{URL: base, Secrets: []string{"sign", "sign2"}}, addonauth.CodeInjectInvalid, "/secrets/1", ""},
 		"a signature and a header":      {Request{URL: base, Secrets: []string{"sign", "auth"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"the signature's date":          {Request{URL: base, Headers: map[string]string{"X-Amz-Date": "x"}, Secrets: []string{"sign"}}, addonauth.CodeInjectInvalid, "/headers/X-Amz-Date", ""},
@@ -309,3 +311,12 @@ func TestPrepareKeepsTheStoresError(t *testing.T) {
 type failing struct{ err error }
 
 func (f failing) Open(context.Context, []string) ([]Secret, error) { return nil, f.err }
+
+// The parts of a secret address are cut out as they are written and as they read, short ones left.
+func TestAddressParts(t *testing.T) {
+	got, err := addressParts("https://" + apiHost + "/services/T0/a%2Fb%2Fc d%20e-f/webhooks?k=s3cr3t+T0ken&barewordtoken&x=1&y=%D0%BA%D0%BB%D1%8E%D1%87")
+	want := []string{"services", "a%2Fb%2Fc%20d%20e-f", "a/b/c d e-f", "webhooks", "s3cr3t+T0ken", "s3cr3t T0ken", "barewordtoken", "%D0%BA%D0%BB%D1%8E%D1%87"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("%q, %v, want %q", got, err, want)
+	}
+}

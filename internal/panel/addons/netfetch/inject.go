@@ -101,8 +101,8 @@ func (d *draft) inject(in *manifest.Inject, value string, now time.Time) ([]stri
 		return d.setSegment(in.Path, value)
 	case in.Form != "":
 		return d.setField(in.Form, value)
-	case in.URL:
-		return addressParts(value), d.take("url") // its place is taken by draft.address
+	case in.URL: // draft.address has put it in its place
+		return addressParts(value)
 	case in.SigV4 != nil:
 		return d.signV4(in.SigV4, value, now)
 	}
@@ -271,11 +271,12 @@ func objectAt(dec *json.Decoder, path []string) (int, error) {
 		if err != nil {
 			return -1, err
 		}
-		if key != path[0] {
+		switch {
+		case key != path[0]:
 			err = dec.Decode(new(json.RawMessage)) // not on the way
-		} else if at >= 0 || len(path) == 1 {
+		case at >= 0 || len(path) == 1:
 			err = errMember
-		} else {
+		default:
 			at, err = objectAt(dec, path[1:])
 		}
 		if err != nil {
@@ -311,36 +312,42 @@ func jsonText(s string) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
+// addressPartsMax bounds the parts of a secret address: each is searched for on its own, and a
+// webhook has a few.
+const addressPartsMax = 32
+
 // addressParts are the parts of a secret address a server may give back on their own: segments of
 // the path and values of the query, as they are written and as they read, each long enough to
 // cut out (egress.RedactPartMin).
-func addressParts(address string) []string {
-	u, err := url.Parse(address)
+func addressParts(address string) ([]string, error) {
+	u, err := wireURL(address)
 	if err != nil {
-		return nil
+		return nil, errUnfit
 	}
-	parts := strings.Split(u.EscapedPath(), "/")
+	var out []string
+	add := func(written string, read func(string) (string, error)) {
+		parts := []string{written}
+		if plain, err := read(written); err == nil && plain != written {
+			parts = append(parts, plain)
+		}
+		for _, part := range parts {
+			if utf8.RuneCountInString(part) >= egress.RedactPartMin {
+				out = append(out, part)
+			}
+		}
+	}
+	for segment := range strings.SplitSeq(u.EscapedPath(), "/") {
+		add(segment, url.PathUnescape)
+	}
 	for pair := range strings.SplitSeq(u.RawQuery, "&") {
 		name, value, named := strings.Cut(pair, "=")
 		if !named {
 			value = name // ?token
 		}
-		parts = append(parts, value)
-		if read, err := url.QueryUnescape(value); err == nil {
-			parts = append(parts, read)
-		}
+		add(value, url.QueryUnescape)
 	}
-	var out []string
-	add := func(part string) {
-		if utf8.RuneCountInString(part) >= egress.RedactPartMin && !slices.Contains(out, part) {
-			out = append(out, part)
-		}
+	if len(out) > addressPartsMax {
+		return nil, errUnfit
 	}
-	for _, part := range parts {
-		add(part)
-		if read, err := url.PathUnescape(part); err == nil {
-			add(read)
-		}
-	}
-	return out
+	return out, nil
 }

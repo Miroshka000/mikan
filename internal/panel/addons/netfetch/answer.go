@@ -26,7 +26,7 @@ type Answer struct {
 
 var (
 	errTooLarge = errors.New("netfetch: the answer is over the limit")
-	errEncoding = errors.New("netfetch: the answer does not unpack")
+	errEncoding = errors.New("netfetch: the answer does not unpack, or not every secret would be found in it")
 	errNoAnswer = errors.New("netfetch: the host switched protocols")
 )
 
@@ -62,10 +62,12 @@ func read(resp *http.Response, hidden *redactor) (*Answer, error) {
 	}
 	if hidden != nil {
 		whole := len(body)
-		if body = hidden.body(body); len(body) != whole {
+		if headers, body, err = hidden.clean(headers, body); err != nil {
+			return nil, err
+		}
+		if len(body) != whole {
 			headers.Del("Content-Length")
 		}
-		headers = hidden.headers(headers)
 	}
 	a := &Answer{Status: resp.StatusCode, Headers: headers}
 	if utf8.Valid(body) {

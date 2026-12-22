@@ -24,13 +24,10 @@ const (
 	maxReading = 3 * 6 * 6
 )
 
-// readTwice says whether a text may be read in more ways than one at c.
-func readTwice(c byte) bool { return c == '\\' || c == '%' }
-
 // readings adds to out every way to read text at i, which is not its end.
 func readings(text []byte, i int, out []reading) []reading {
 	out = append(out, reading{next: i + 1, n: 1, bytes: [utf8.UTFMax]byte{text[i]}})
-	if !readTwice(text[i]) {
+	if text[i] != '\\' && text[i] != '%' {
 		return out
 	}
 	if text[i] == '\\' {

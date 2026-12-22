@@ -2,22 +2,19 @@ package netfetch
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 )
-
-// cutMark stands in an answer for what was cut out. It is shorter than any needle, so a text only
-// gets shorter by cutting.
-const cutMark = "***"
 
 // redactor cuts the values that went out with a request out of its answer, in every form of
 // spec/addons/egress.yaml's redaction. %XX and the escapes of JSON are ways to read a text
 // (readings), so they are seen in each of the other forms too, on some characters or on all.
 type redactor struct {
-	needles []*needle
-	names   []*needle // for the names of headers, whose letters net/http puts into a case of its own
+	texts *needles
+	names *needles // for the names of headers, whose letters net/http puts into a case of its own
+	mark  string   // stands for what was cut out
 }
 
 // newRedactor looks for values; nil for none.
@@ -25,70 +22,71 @@ func newRedactor(values []string) *redactor {
 	if len(values) == 0 {
 		return nil
 	}
-	r := new(redactor)
 	slices.Sort(values)
-	for _, v := range slices.Compact(values) {
+	values = slices.Compact(values)
+	var texts, names []pattern
+	for _, v := range values {
 		hexed := inHex(v)
-		r.needles = append(r.needles, writtenAs(plainText, v), hexed, inBase64(v, 0), inBase64(v, 1), inBase64(v, 2))
-		r.names = append(r.names, writtenAs(anyCase, v), hexed)
+		texts = append(texts, writtenAs(plainText, v), hexed, inBase64(v, 0), inBase64(v, 1), inBase64(v, 2))
+		names = append(names, writtenAs(anyCase, v), hexed)
 	}
-	return r
+	return &redactor{texts: newNeedles(texts), names: newNeedles(names), mark: markFor(values)}
 }
 
-// find gives the parts of text to cut out, in order and apart from each other.
-func find(needles []*needle, text []byte) []span {
-	var all []span
-	for _, n := range needles {
-		all = append(all, n.find(text)...)
+// markFor is three of a sign that no value has, an asterisk if it can be: what is left around a
+// mark never makes up a value together with it, so one search of a text is enough.
+func markFor(values []string) string {
+	sign := '*'
+	taken := func(v string) bool { return strings.ContainsRune(v, sign) }
+	for next := '█'; slices.ContainsFunc(values, taken); next++ {
+		sign = next
 	}
-	slices.SortFunc(all, func(a, b span) int { return cmp.Compare(a.from, b.from) })
-	joined := all[:0]
-	for _, s := range all {
-		if last := len(joined) - 1; last >= 0 && s.from <= joined[last].to {
-			joined[last].to = max(joined[last].to, s.to)
-		} else {
-			joined = append(joined, s)
-		}
-	}
-	return joined
+	return strings.Repeat(string(sign), 3)
 }
 
-// cut takes every form of the values out of a text. What is left is searched again, as the mark
-// itself may complete a value that has one inside.
-func cut(needles []*needle, text []byte) []byte {
-	for {
-		spans := find(needles, text)
-		if len(spans) == 0 {
-			return text
-		}
-		var out []byte
-		from := 0
-		for _, s := range spans {
-			out = append(append(out, text[from:s.from]...), cutMark...)
-			from = s.to
-		}
-		text = append(out, text[from:]...)
+// clean cuts the values out of an answer. When that is too much work, there is no answer: what
+// cannot be searched is not passed on.
+func (r *redactor) clean(h http.Header, body []byte) (http.Header, []byte, error) {
+	body, h = r.body(body), r.headers(h)
+	if r.texts.tired() || r.names.tired() {
+		return nil, nil, errEncoding
 	}
+	return h, body, nil
+}
+
+// cut takes every form of the values out of a text.
+func (r *redactor) cut(n *needles, text []byte) []byte {
+	spans := n.find(text)
+	if len(spans) == 0 {
+		return text
+	}
+	var out []byte
+	from := 0
+	for _, s := range spans {
+		out = append(append(out, text[from:s.from]...), r.mark...)
+		from = s.to
+	}
+	return append(out, text[from:]...)
 }
 
 // body cuts a body. JSON stays JSON: what is cut lies in its texts and numbers, and a number with
 // a value in it becomes a text.
 func (r *redactor) body(b []byte) []byte {
-	if spans := find(r.needles, b); len(spans) == 0 {
-		return b
-	} else if json.Valid(b) {
-		b = cutJSON(b, spans)
+	if json.Valid(b) {
+		if spans := r.texts.find(b); len(spans) > 0 {
+			b = cutJSON(b, spans, r.mark)
+		}
 	}
-	return cut(r.needles, b)
+	return r.cut(r.texts, b) // all of it, or in JSON what lies between its texts and numbers
 }
 
 // headers cuts the names and the values of the headers.
 func (r *redactor) headers(h http.Header) http.Header {
 	out := make(http.Header, len(h))
 	for name, values := range h {
-		name = string(cut(r.names, []byte(name)))
+		name = string(r.cut(r.names, []byte(name)))
 		for _, v := range values {
-			out[name] = append(out[name], string(cut(r.needles, []byte(v))))
+			out[name] = append(out[name], string(r.cut(r.texts, []byte(v))))
 		}
 	}
 	return out
@@ -96,8 +94,8 @@ func (r *redactor) headers(h http.Header) http.Header {
 
 // cutJSON puts the mark into the texts and the numbers of a document that spans touch and leaves
 // every other byte as it is.
-func cutJSON(doc []byte, spans []span) []byte {
-	c := &jsonCutter{doc: doc, spans: spans, out: make([]byte, 0, len(doc))}
+func cutJSON(doc []byte, spans []span, mark string) []byte {
+	c := &jsonCutter{doc: doc, spans: spans, mark: mark, out: make([]byte, 0, len(doc))}
 	for i := 0; i < len(doc); {
 		switch b := doc[i]; {
 		case b == '"':
@@ -116,6 +114,7 @@ func cutJSON(doc []byte, spans []span) []byte {
 type jsonCutter struct {
 	doc   []byte
 	spans []span // not passed yet
+	mark  string
 	out   []byte
 }
 
@@ -139,7 +138,7 @@ func (c *jsonCutter) text(i int) int {
 		if !c.touched(i, next) {
 			c.out, marked = append(c.out, c.doc[i:next]...), false
 		} else if !marked {
-			c.out, marked = append(c.out, cutMark...), true
+			c.out, marked = append(c.out, c.mark...), true
 		}
 		i = next
 	}
@@ -155,7 +154,7 @@ func (c *jsonCutter) number(i int) int {
 		next++
 	}
 	if c.touched(i, next) {
-		c.out = append(c.out, `"`+cutMark+`"`...)
+		c.out = append(c.out, `"`+c.mark+`"`...)
 	} else {
 		c.out = append(c.out, c.doc[i:next]...)
 	}
