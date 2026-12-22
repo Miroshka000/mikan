@@ -33,7 +33,7 @@ const hostStopTimeout = 10 * time.Second
 // Hooks are what follows a change of a grant once its transaction commits, never inside it:
 // the policy of egress, the inbox, the requests in flight and the host are outside the database.
 type Hooks struct {
-	// Egress is nil until the panel writes the policy of the egress proxy (step 6 of §19).
+	// Egress is nil where addons v3 are off.
 	Egress EgressPolicy
 	// Inbox is nil until the inbox of addons v3 runs.
 	Inbox InboxRevoker

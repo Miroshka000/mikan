@@ -40,6 +40,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		secretManifests = "SELECT s.iid, s.names, m.sha256, m.body FROM (SELECT iid, array_agg(name) AS names FROM addon_secrets WHERE iid > '' AND set_at <= 1 GROUP BY iid ORDER BY iid LIMIT 50) AS s LEFT JOIN LATERAL (SELECT i.manifest_sha256 AS sha256 FROM addon_installs i WHERE i.iid = s.iid AND i.state <> 'removed' UNION SELECT g.manifest_sha256 FROM addon_grants_v3 g WHERE g.iid = s.iid) AS d ON TRUE LEFT JOIN addon_manifests m ON m.sha256 = d.sha256 ORDER BY s.iid"
 		controlDue      = "SELECT i.iid FROM addon_runtime r JOIN addon_installs i ON i.iid = r.iid JOIN addon_grants_v3 g ON g.iid = i.iid AND g.slot = 'current' WHERE r.iid = ANY(ARRAY['subs']) AND i.protocol = 3 AND (g.rev > r.grant_rev_seen OR r.settings_rev_due > 0 OR r.migrate_from <> i.version AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = i.iid AND n.slot = 'next' AND n.state = 'active'))"
 		addonsWanted    = "SELECT i.iid, i.ref, i.tier, i.source_kind, i.state, COALESCE(r.host_stop_seen, '')::TEXT, g.slot, g.rev, g.state, g.digest, g.manifest_sha256, m.version, (g.permissions -> 'bot:holder' IS NOT NULL)::BOOLEAN FROM addon_installs i LEFT JOIN addon_runtime r ON r.iid = i.iid LEFT JOIN addon_grants_v3 g ON g.iid = i.iid LEFT JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 WHERE i.protocol = 3 ORDER BY i.iid, g.slot"
+		egressGrants    = "SELECT i.iid, i.tier, g.slot, g.state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until, COALESCE(s.values::TEXT, '{}')::TEXT, (CASE WHEN m.sha256 = ANY(ARRAY['a']) THEN ''::BYTEA ELSE m.body END)::BYTEA FROM addon_installs i JOIN addon_grants_v3 g ON g.iid = i.iid JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 LEFT JOIN addon_settings_v3 s ON s.iid = i.iid WHERE i.iid = ANY(ARRAY['a']) AND i.protocol = 3 AND i.state IN ('installing', 'running', 'pending_consent') ORDER BY i.iid, g.slot"
 	)
 	for _, c := range []struct{ sql, table, index string }{
 		{"DELETE FROM traffic_hourly WHERE hour < 1", "traffic_hourly", "traffic_hourly_hour"},
@@ -107,6 +108,9 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{addonsWanted, "addon_grants_v3", "addon_grants_v3_pkey"},
 		{addonsWanted, "addon_manifests", "addon_manifests_pkey"},
 		{addonsWanted, "addon_runtime", "addon_runtime_pkey"},
+		// The policy of egress, made every few seconds (egresspolicy.Keeper).
+		{egressGrants, "addon_grants_v3", "addon_grants_v3_pkey"},
+		{egressGrants, "addon_manifests", "addon_manifests_pkey"},
 		// The secrets no manifest declares: a page of installations by the key of the secrets, their
 		// manifests by keys too, as the signed ones are kept for good. As the panel starts, it
 		// counts the secrets of other master keys without reading its own.

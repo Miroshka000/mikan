@@ -33,14 +33,15 @@ func (w *wiring) addonsV3() {
 		Events: feed, Chats: v3store.ClosedChats{},
 	}, now)
 	grantees := w.addonInbox(feed, objects, runtimes)
+	w.addonEgress()
 	w.p.AddonGrants = v3store.NewGrants(w.p.addonHooks(), w.p.AddonHost, now)
 	w.deps.AddonGrants = w.p.AddonGrants
-	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, w.p.AddonControl, now)
+	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, w.p.settledAddon(), now)
 	w.deps.AddonInstalls = w.addonInstalls()
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
 	grantees.Tokens = w.p.AddonTokens
 	if w.p.addonV3Host != nil {
-		w.p.AddonTokens.ObserveHandshakes(w.p.addonV3Host)
+		w.p.AddonTokens.ObserveHandshakes(w.p.watchedHost())
 	}
 	w.deps.AddonGate = &api.AddonGate{
 		Peers: w.p.AddonHost, Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
