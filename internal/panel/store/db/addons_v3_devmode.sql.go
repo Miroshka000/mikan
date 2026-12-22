@@ -131,7 +131,7 @@ type ExtendAddonDevGrantsParams struct {
 }
 
 // The grants admin approved in his developer mode that still work take the end of the mode he
-// extended. One suspended or past its end stays as it is: a new approval alone brings it back.
+// extended. One suspended, or past its end already, keeps the end it was approved with.
 func (q *Queries) ExtendAddonDevGrants(ctx context.Context, arg ExtendAddonDevGrantsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, extendAddonDevGrants, arg.Until, arg.Now, arg.Admin)
 	if err != nil {

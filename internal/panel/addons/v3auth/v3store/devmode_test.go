@@ -524,6 +524,32 @@ func TestDevModeTurnedOffDuringAnApproval(t *testing.T) {
 	}
 }
 
+// The mode and the end of 2FA cannot both commit either (§2.8): 2FA turned off between the turn of
+// the mode and its commit leaves no mode without it.
+func TestDevModeTurnedOnDuringTheEndOfTOTP(t *testing.T) {
+	w := newDevWorld(t)
+	turned := false
+	err := w.tx(func(q *db.Queries) error {
+		_, err := w.grants.TurnOnDevMode(context.Background(), q, turnBy(1))
+		if err == nil && !turned {
+			turned = true
+			w.endDevModes(func(q *db.Queries) ([]EndedDevGrant, error) {
+				if err := q.SetAdminTOTP(context.Background(), db.SetAdminTOTPParams{ID: 1}); err != nil {
+					return nil, err
+				}
+				return w.grants.TurnOffDevMode(context.Background(), q, turnBy(1))
+			})
+		}
+		return err
+	})
+	if !turned || !errors.Is(err, v3auth.ErrNoTOTP) {
+		t.Fatalf("the turn of the mode: %v", err)
+	}
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_dev_mode`); n != 0 {
+		t.Fatal("a mode without 2FA")
+	}
+}
+
 // Once the transaction commits, the inbox and the host are told of each installation whose build
 // in force the mode's end suspended, all at once, and of none whose update alone it did. The host
 // that did not stop one is named for the admin.

@@ -31,7 +31,7 @@ FOR UPDATE;
 
 -- name: ExtendAddonDevGrants :execrows
 -- The grants admin approved in his developer mode that still work take the end of the mode he
--- extended. One suspended or past its end stays as it is: a new approval alone brings it back.
+-- extended. One suspended, or past its end already, keeps the end it was approved with.
 UPDATE addon_grants_v3 SET dev_until = sqlc.arg(until)::BIGINT
 WHERE dev_until > sqlc.arg(now)::BIGINT AND approved_by = sqlc.arg(admin)::BIGINT AND state = 'active';
 
