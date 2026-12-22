@@ -187,6 +187,10 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      # What only root can do is tested by root: the owners of the credentials' files and directories.
+      - run: |
+          bin=$(cargo test --locked --no-run --message-format=json | jq -r 'select(.profile.test == true) | .executable')
+          sudo "$bin" addon::v3::creds:: panelfs::
       - run: cargo build --locked
       # The updater takes its lock in /run, as on a server: the stand runs as root.
       - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh
