@@ -19,12 +19,12 @@ import (
 )
 
 // The answer of the handshake has all of §12.2: the version and the capabilities of both sides, the
-// grant with what the admin chose in it, the rate, the lanes of the installation and whether the
-// panel has its pages. The conditions of a segment stay the admin's.
+// grant with what the admin chose in it, the rate, the lanes of the installation, here every one of
+// them, and whether the panel has its pages. The conditions of a segment stay the admin's.
 func TestAddonSessionTellsAllOfTheGrant(t *testing.T) {
 	w := newV3World(t)
 	bundle := "sha256:" + strings.Repeat("a", 64)
-	w.exec(`UPDATE addon_grants_v3 SET contacts_window_days = 180, denied_optional = '{billing.payments:read}', events = '{payment.paid}', ui_bundle = $1, rev = 6,
+	w.exec(`UPDATE addon_grants_v3 SET contacts_window_days = 180, denied_optional = '{billing.payments:read}', events = '{payment.paid}', ui_bundle = $1, payment_provider = TRUE, rev = 6,
 		inactive = '[{"point": "ui.slots", "reason": "phase"}, {"scope": "bot:send", "reason": "phase"}]'`, bundle)
 	w.grant(map[string]v3store.StoredPermission{
 		"users:read":           {Objects: []addonauth.Selector{addonauth.SelectorSegment}, Fields: []addonauth.FieldClass{addonauth.ClassPII}},
@@ -56,7 +56,7 @@ func TestAddonSessionTellsAllOfTheGrant(t *testing.T) {
 				{"objects": "contacts", "scope": "events.payments:read"},
 				{"limits": {"users_per_day": 10}, "lists": {"tariffs": [3, 5]}, "scope": "users:create"},
 				{"fields": ["pii"], "objects": "segment", "scope": "users:read"}], "state": "active"},
-		"inbox": {"lanes": ["control", "interactive", "events"], "max_wait_ms": 25000},
+		"inbox": {"lanes": ["control", "interactive", "payments", "events"], "max_wait_ms": 25000},
 		"limits": {"mutations": 5, "rps": 20}, "ui_bundle": {"have": false}}`
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, []byte(want)); err != nil {
