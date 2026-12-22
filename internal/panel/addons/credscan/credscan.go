@@ -24,7 +24,7 @@ const (
 	KindBackupPassword Kind = "backup_password"
 	// KindTooLarge: the value was not checked to its end. It is past a limit of the scan, holds
 	// a word or a node key LoadSecrets was not given, or is a Go value Scan does not read (a
-	// struct). Refuse it as too large.
+	// struct). Refuse it as too large; Redact has replaced it whole.
 	KindTooLarge Kind = "too_large"
 )
 

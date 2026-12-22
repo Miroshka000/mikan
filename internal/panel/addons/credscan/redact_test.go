@@ -232,13 +232,14 @@ func TestRedactKeepsTheLengthOfBinary(t *testing.T) {
 	w := newWorld(t)
 	key, bot := apiKeyPrefix+secure.Token(apiKeyLen), botToken()
 	drawn := Marker + strings.Repeat(" ", len(key)-len(Marker))
-	short := Marker[:len(w.subToken)]
+	short := Marker[:len(w.subToken)-1] + ">"
 	for name, v := range map[string]struct{ value, want string }{
 		// {"panel_key": key, "n": 65} by pickle of protocol 2, whose q puts a string by.
 		"pickle":          {"\x80\x02}q\x00(X\x09\x00\x00\x00panel_keyq\x01X\x2b\x00\x00\x00" + key + "q\x02X\x01\x00\x00\x00nq\x03KAu.", "\x80\x02}q\x00(X\x09\x00\x00\x00panel_keyq\x01X\x2b\x00\x00\x00" + drawn + "q\x02X\x01\x00\x00\x00nq\x03KAu."},
 		"pickle, a token": {"\x80\x02X\x18\x00\x00\x00" + w.subToken + "q\x00.", "\x80\x02X\x18\x00\x00\x00" + short + "q\x00."},
 		"msgpack":         {"\x93\xb8" + w.subToken + "A\xd9\x2b" + key + "z", "\x93\xb8" + short + "A\xd9\x2b" + drawn + "z"},
 		"protobuf":        {"\x0a\x2b" + key + "2\x18" + w.subToken + "\x38\x01", "\x0a\x2b" + drawn + "2\x18" + short + "\x38\x01"},
+		"names beside it": {"\x01" + w.subToken + "subscription\x01", "\x01" + short + "subscription\x01"},
 		"a row of SQLite": {"\x04\x2f\x3d\x01panel_key" + key + "\x07ivan" + w.subToken + "\x01", "\x04\x2f\x3d\x01panel_key" + drawn + "\x07ivan" + short + "\x01"},
 		// The addon's own bot: its token is somebody's too. A number and a hash after a colon are none.
 		"pickle, a bot":    {"\x80\x02X\x2e\x00\x00\x00" + bot + "q\x00X\x4a\x00\x00\x00123456789:" + strings.Repeat("ab", 32) + "q\x01.", "\x80\x02X\x2e\x00\x00\x00" + fit("", "", len(bot)) + "q\x00X\x4a\x00\x00\x00123456789:" + strings.Repeat("ab", 32) + "q\x01."},
@@ -253,7 +254,7 @@ func TestRedactKeepsTheLengthOfBinary(t *testing.T) {
 	}
 	digits := "123456789012345678901234"
 	w.rows = append(w.rows, db.CredscanSecretsRow{Source: fromUsers, Secret: digits})
-	value, want := `["`+"\xe9"+`",`+digits+`]`, `["`+"\xe9"+`","`+Marker[:len(digits)-2]+`"]`
+	value, want := `["`+"\xe9"+`",`+digits+`]`, `["`+"\xe9"+`","`+Marker[:len(digits)-3]+`>"]`
 	if clean, _ := redacted(t, value, w.loaded(t, []byte(value))); clean != want {
 		t.Errorf("a number: left %q, want %q", clean, want)
 	}
@@ -430,6 +431,17 @@ func TestRedactReplacesWholeWhatItCannotCheck(t *testing.T) {
 	}
 }
 
+// Secrets loaded for a value given as JSON serve its bytes: a line break before a long word is an
+// "n" at its beginning to who reads the text of the JSON, and that word was asked about too.
+func TestRedactWithSecretsLoadedForJSON(t *testing.T) {
+	w := newWorld(t)
+	value := `{"id":"x\n550e8400-e29b-41d4-a716-446655440000","t":"` + w.subToken + `"}`
+	want := strings.Replace(value, w.subToken, Marker, 1)
+	if clean, removed := redacted(t, value, w.loaded(t, json.RawMessage(value))); clean != want {
+		t.Fatalf("left %q, want %q; removed %+v", clean, want, removed)
+	}
+}
+
 // The name of a key of an addon's store takes no spaces and no angle brackets: a credential in it
 // goes with a mark of its own, different each time, so that the rows of a thousand
 // subscriptions stay a thousand rows.
@@ -530,7 +542,7 @@ func TestRedactTakesLinearTime(t *testing.T) {
 	for _, unit := range []string{
 		apiKeyPrefix, nodeKeyPrefix, "%25", "%2525", "%", `\`, `\\`, `\u0025`, "&", "&amp;", "&;", ":", "1234567:", "https://", "/" + w.subPath,
 		"https://h/" + w.subPath + "/", "a.", "eyJ.", "_", "a_", "0", "aa ", "\x00", "\x00a", `"`, `["`, "<", w.subToken + " ", w.subToken + "%20", "mk_\x01",
-		apiKeyPrefix + strings.Repeat("a", apiKeyLen) + `\u0041`, base64.StdEncoding.EncodeToString([]byte(w.subToken + ";;;")),
+		"\n", "ab\n", "YWJj\n", `\n`, w.subToken + "\n", "mikan1.\n", apiKeyPrefix + strings.Repeat("a", apiKeyLen) + `\u0041`, base64.StdEncoding.EncodeToString([]byte(w.subToken + ";;;")),
 	} {
 		values[fmt.Sprintf("%.24q over and over", unit)] = fill(unit)
 		values[fmt.Sprintf("%.24q over and over in JSON", unit)] = inJSON(fill(unit))

@@ -1,6 +1,7 @@
 package credscan_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"mikan/internal/nodetls"
+	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/addons/credscan"
 	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/secure"
@@ -143,6 +145,44 @@ func newNodeKey(t *testing.T) (key, pin string) {
 		t.Fatal(err)
 	}
 	return key, pin
+}
+
+// What LoadSecrets reads for the bytes of a value and for the name of its key is all that Redact and
+// RedactKey ask of it: each secret goes out of both, a name stays one of an addon's store
+// (addonkv.ValidKey), and secrets loaded for what is left find nothing in it.
+func TestRedactTakesOutEachLiveSecret(t *testing.T) {
+	st := openStore(t)
+	p := seed(t, st)
+	ctx := context.Background()
+	for name, secret := range map[string]string{
+		"bot token": p.bot, "backup password": p.password, "subscription link": "https://203.0.113.7:8443/" + p.subPath + "/" + p.subToken,
+		"api key": p.apiKey, "webhook secret": p.webhook, "subscription token": p.subToken, "imported token": p.legacy,
+		"signed link": "https://old.example.com/sub/" + marzbanToken, "node key": p.nodeKey,
+	} {
+		key := "cache:" + secret + ":v1"
+		value := fmt.Appendf(nil, `{"note":"до\n%s после","n":12345678901234567890,"id":"550e8400-e29b-41d4-a716-446655440000"}`, secret)
+		s, err := credscan.LoadSecrets(ctx, st.Q, value, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clean, removed := credscan.Redact(value, s)
+		if len(removed) != 1 || removed[0].Kind == credscan.KindTooLarge || bytes.Contains(clean, []byte(secret)) || !bytes.Contains(clean, []byte("после\",\"n\":12345678901234567890,\"id\":\"550e")) {
+			t.Errorf("%s: left %s, removed %+v", name, clean, removed)
+		}
+		if f := loadAndScan(t, st, clean); f != nil {
+			t.Errorf("%s: %+v in what is left", name, f)
+		}
+		if !addonkv.ValidKey(key) {
+			continue // no name of a key could hold it
+		}
+		left, removed := credscan.RedactKey(key, s)
+		if len(removed) != 1 || removed[0].Kind == credscan.KindTooLarge || !addonkv.ValidKey(left) || !strings.HasPrefix(left, "cache:") || !strings.HasSuffix(left, ":v1") {
+			t.Errorf("%s: key %q, removed %+v", name, left, removed)
+		}
+		if f := loadAndScan(t, st, left); f != nil {
+			t.Errorf("%s: %+v in the key left", name, f)
+		}
+	}
 }
 
 // One load reads every secret of every value in one statement, however many words they hold:

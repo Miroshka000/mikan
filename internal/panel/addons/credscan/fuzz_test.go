@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"html"
 	"math/rand/v2"
 	"net/url"
@@ -155,7 +157,8 @@ func underAll(put []planted, layers, codes int) []planted {
 	return put
 }
 
-// secretPart is what of a credential is a secret, of an address the path all of them share.
+// secretPart is what of a credential is a secret: of an address the path all of them share, of a
+// signed token the signature.
 func (w world) secretPart(c credential) string {
 	switch c.kind {
 	case KindBotToken, KindAddonToken:
@@ -166,6 +169,7 @@ func (w world) secretPart(c credential) string {
 		if strings.HasPrefix(c.text, "https://") {
 			return w.subToken
 		}
+		return c.text[strings.LastIndexByte(c.text, '.')+1:]
 	}
 	return c.text
 }
@@ -224,8 +228,7 @@ func leaks(text, secret string, layers int) bool {
 }
 
 // shapeOf is a document of JSON token by token, what its strings and numbers say apart from it.
-func shapeOf(t testing.TB, doc string) (shape []string, says []string) {
-	t.Helper()
+func shapeOf(doc string) (shape []string, says []string) {
 	d := json.NewDecoder(strings.NewReader(doc))
 	d.UseNumber()
 	for {
@@ -246,9 +249,8 @@ func shapeOf(t testing.TB, doc string) (shape []string, says []string) {
 	}
 }
 
-// Whatever a value holds and however it is written: what redacted checks of every value; nothing
-// of a credential with ends around it is left for an addon to put together; and all that is no
-// credential is left, the parts of a text in their order, of JSON each string that had none.
+// Whatever a value holds and however it is written: what redacted checks of every value, and what
+// judge does.
 func FuzzRedact(f *testing.F) {
 	for i, seed := range []string{
 		"", "\xff\x00\x00", `{"k":"` + "\xff\x01\x01" + `"}`, `{"` + "\xff\x02\x02" + `":[1,"` + "\xff\x03\x11" + `"],"a":2}`, "a,\xff\x04\x03;\xff\x05\x33\n\xff\x06\x04|x",
@@ -273,38 +275,66 @@ func FuzzRedact(f *testing.F) {
 			}
 		}
 		clean, removed := redacted(t, value, w.loaded(t, []byte(value)))
-		whole := slices.ContainsFunc(removed, func(r Removed) bool { return r.Kind == KindTooLarge })
-		sure := !slices.ContainsFunc(put, func(p planted) bool { return !p.sure() })
-		for _, p := range put {
-			if sure && len(clean) < 2<<10 && leaks(clean, p.secret, 2) {
-				t.Fatalf("something of %.12s… is left\nvalue %q\nleft  %q", p.secret, value, clean)
-			}
-		}
-		if whole || isBinary(value) {
-			return
-		}
-		if !json.Valid([]byte(value)) {
-			rest := value
-			for _, part := range strings.Split(clean, Marker) {
-				at := strings.Index(rest, part)
-				if at < 0 {
-					t.Fatalf("%q is none of the value's, or not in its place\nvalue %q\nleft  %q", part, value, clean)
-				}
-				rest = rest[at+len(part):]
-			}
-			return
-		}
-		had, said := shapeOf(t, value)
-		has, says := shapeOf(t, clean)
-		if !slices.Equal(had, has) {
-			t.Fatalf("another document\nvalue %q\nleft  %q", value, clean)
-		}
-		for i := range said {
-			if says[i] != said[i] && !strings.Contains(says[i], Marker) {
-				t.Fatalf("%q became %q\nvalue %q\nleft  %q", said[i], says[i], value, clean)
-			}
+		if err := judge(value, clean, removed, put); err != nil {
+			t.Fatalf("%v\nvalue %.2000q\nleft  %.2000q\nremoved %+v", err, value, clean, removed)
 		}
 	})
+}
+
+// A few thousand values the dice make, the same each time: what the fuzzer looks for in depth.
+func TestRedactComposedValues(t *testing.T) {
+	w := newWorld(t)
+	judged := 0
+	for seed := range uint64(4000) {
+		value, put := w.compose(rand.New(rand.NewPCG(seed, 1)), 3)
+		clean, removed := redacted(t, value, w.loaded(t, []byte(value)))
+		if err := judge(value, clean, removed, put); err != nil {
+			t.Fatalf("seed %d: %v\nvalue %.2000q\nleft  %.2000q\nremoved %+v", seed, err, value, clean, removed)
+		}
+		if slices.ContainsFunc(put, planted.sure) {
+			judged++
+		}
+	}
+	if judged < 1000 {
+		t.Fatalf("a credential a scan must find is in %d values alone", judged)
+	}
+}
+
+// judge says what is wrong with what is left of a value: something of a credential with ends
+// around it that an addon can put together; or that not all else is left, the parts of a text in
+// their order, of JSON each string that had no credential.
+func judge(value, clean string, removed []Removed, put []planted) error {
+	sure := !slices.ContainsFunc(put, func(p planted) bool { return !p.sure() })
+	for _, p := range put {
+		if sure && len(clean) < 2<<10 && leaks(clean, p.secret, 2) {
+			return fmt.Errorf("something of %.12s… is left", p.secret)
+		}
+	}
+	if isBinary(value) || slices.ContainsFunc(removed, func(r Removed) bool { return r.Kind == KindTooLarge }) {
+		return nil
+	}
+	if !json.Valid([]byte(value)) {
+		rest := value
+		for _, part := range strings.Split(clean, Marker) {
+			at := strings.Index(rest, part)
+			if at < 0 {
+				return fmt.Errorf("%q is none of the value's, or not in its place", part)
+			}
+			rest = rest[at+len(part):]
+		}
+		return nil
+	}
+	had, said := shapeOf(value)
+	has, says := shapeOf(clean)
+	if !slices.Equal(had, has) {
+		return errors.New("it is another document")
+	}
+	for i := range said {
+		if says[i] != said[i] && !strings.Contains(says[i], Marker) {
+			return fmt.Errorf("%q became %q", said[i], says[i])
+		}
+	}
+	return nil
 }
 
 // The name of a key of an addon's store stays one, whatever is cut from it, and holds nothing a

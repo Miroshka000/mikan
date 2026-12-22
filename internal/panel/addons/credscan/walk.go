@@ -152,8 +152,8 @@ func (w *walk) kindIn(str string) Kind {
 		return ""
 	}
 	for t := range tokens(str) {
-		if t.number {
-			continue // it says what it is: read above
+		if t.number || t.to-t.from < shortest {
+			continue // a number says what it is, and was read above
 		}
 		if kind := w.kindIn(whatSays(str[t.from:t.to]).text); kind != "" {
 			return kind

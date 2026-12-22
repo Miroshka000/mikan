@@ -152,7 +152,9 @@ func apart(text string, edits []edit) []edit {
 			taken[name] = true
 		}
 	}
-	return slices.SortedStableFunc(slices.Values(append(edits, numbers(changed, taken)...)), func(a, b edit) int { return a.from - b.from })
+	edits = append(edits, numbers(changed, taken)...)
+	slices.SortStableFunc(edits, func(a, b edit) int { return a.from - b.from })
+	return edits
 }
 
 // numbers are the edits that put a number after each of the names changed that is taken, from 2

@@ -141,9 +141,15 @@ func keepLength(edits []edit) {
 }
 
 // fit is a Marker between before and after, cut short or drawn out with spaces to n bytes in all.
+// One cut short is closed all the same: a letter at its end would make a word with what stands
+// beside it.
 func fit(before, after string, n int) string {
-	n = max(0, n-len(before)-len(after))
-	return before + Marker[:min(n, len(Marker))] + strings.Repeat(" ", max(0, n-len(Marker))) + after
+	n -= len(before) + len(after)
+	if n < len(Marker) {
+		last := len(Marker) - 1
+		return before + Marker[:max(0, n-1)] + Marker[last:last+min(1, max(0, n))] + after
+	}
+	return before + Marker + strings.Repeat(" ", n-len(Marker)) + after
 }
 
 // count counts a credential among the removed.
@@ -199,6 +205,9 @@ func (r *redaction) inStrings(text string) []edit {
 	var edits []edit
 	for t := range tokens(text) {
 		written := text[t.from:t.to]
+		if len(written) < shortest {
+			continue
+		}
 		if t.number {
 			if len(r.edits(written, false)) > 0 {
 				edits = append(edits, edit{t.span, quotedMarker})

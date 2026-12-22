@@ -53,8 +53,8 @@ type encodedRun struct {
 func read(text string) *reading { return &reading{text: text, binary: isBinary(text)} }
 
 // readings yields the ways to read text: its layers, and what is written in each of them. A text
-// of JSON is read here as it stands and by its %XX alone: its strings
-// are read one by one, each as what it says.
+// of JSON is read here as it stands and by its %XX alone: its strings are read one by one, each
+// as what it says.
 func readings(text string, asJSON bool) iter.Seq[*reading] {
 	return func(yield func(*reading) bool) {
 		if len(text) < shortest {
@@ -101,8 +101,8 @@ func (r *reading) layers(percentOnly bool) iter.Seq[*reading] {
 }
 
 // written yields what the runs of base64 and hex in r encode, by its layers; and the same of r
-// with its lines joined, that text first, as base64 and a long key are broken into lines. Nothing tells there where a line begins: a letter beside a credential may be the next
-// line's.
+// with its lines joined, that text first, as base64 and a long key are broken into lines. Nothing
+// tells there where a line begins: a letter beside a credential may be the next line's.
 func (r *reading) written() iter.Seq[*reading] {
 	return func(yield func(*reading) bool) {
 		joined := r.undone(lineBreak)

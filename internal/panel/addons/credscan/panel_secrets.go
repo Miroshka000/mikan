@@ -92,9 +92,10 @@ func (s PanelSecrets) LiveOnly() PanelSecrets {
 // LoadSecrets reads the panel's secrets Scan compares values with: the settings' whole, the
 // tables' only where the values hold them, MaxLookups words at most a statement. Give it the
 // values Scan will be given: Scan refuses as KindTooLarge a word or a node key LoadSecrets was
-// not asked about, of another value or past MaxLookups of its own. For Redact give it the same
-// []byte, and for RedactKey the same string. A sweep over many values loads them a batch at a
-// time: the words of a batch are kept until it is scanned.
+// not asked about, of another value or past MaxLookups of its own, and Redact replaces a value
+// that holds one whole: give it the bytes Redact will be given, and the strings RedactKey will. A
+// sweep over many values loads them a batch at a time: the words of a batch are kept until it is
+// scanned.
 func LoadSecrets(ctx context.Context, q *db.Queries, values ...any) (PanelSecrets, error) {
 	c := candidatesOf(values)
 	rows, err := c.read(ctx, q)
@@ -123,6 +124,10 @@ func candidatesOf(values []any) candidates {
 		w := walk{check: func(r *reading) []hit { return seen.hits(r, c.keep) }}
 		// Where the walk stops at a limit, Scan stops and reports it: nothing past it is needed.
 		_ = w.value(v)
+		if raw, isJSON := v.(json.RawMessage); isJSON {
+			// Redact, given the bytes of it, reads them as a text as well.
+			_ = w.text(string(raw))
+		}
 	}
 	return c
 }
