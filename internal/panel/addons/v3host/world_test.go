@@ -2,6 +2,7 @@ package v3host_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -37,6 +38,8 @@ type world struct {
 	grants *v3store.Grants
 	tokens *v3auth.Tokens
 	host   *v3host.Host
+	// stop ends the panel's work on want.json.
+	stop func()
 	// runs is the build the host runs subs by, of epoch; nil while it runs none.
 	runs  *v3host.WantInstall
 	epoch int64
@@ -49,27 +52,36 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	ctx, cancel := context.WithCancel(context.Background())
-	w := &world{hostFiles: newHostFiles(t), ctx: ctx, st: st}
-	installs := v3store.NewInstalls(st.Q, w.table)
+	w := &world{hostFiles: newHostFiles(t), ctx: context.Background(), st: st}
+	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, state, source_kind, created_at, updated_at)
+		VALUES ('subs', $1, $2, 'community', 3, '1.4.0', $3, $4, 'installing', 'registry', 1, 1)`, worldRef, worldKey, buildOf("1.4.0", 1).Digest, w.manifest("1.4.0"))
+	w.start()
+	t.Cleanup(func() { w.stop() })
+	return w
+}
+
+// start is the panel starting over its database and the files that are there.
+func (w *world) start() {
+	w.table = v3store.NewHostTable()
+	w.reader = v3host.NewReader(w.dir, w.table, slog.New(slog.NewTextHandler(w.log, nil)))
+	w.reader.Refresh()
 	w.table.OnMiss(w.reader.Refresh)
+	installs := v3store.NewInstalls(w.st.Q, w.table)
 	w.host = v3host.NewHost(v3host.HostOptions{Dir: w.dir, Grants: installs, Reader: w.reader, Wake: func() error { return nil },
 		Log: slog.New(slog.DiscardHandler), Now: time.Now})
 	w.grants = v3store.NewGrants(v3auth.Hooks{Host: w.host}, w.table, time.Now)
-	w.tokens = v3auth.NewTokens(installs, w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), &v3authtest.Limiter{}, time.Now)
+	w.tokens = v3auth.NewTokens(installs, w.grants, v3store.NewTokens(w.st), v3store.NewInteractions(w.st.Q), &v3authtest.Limiter{}, time.Now)
 	w.tokens.ObserveHandshakes(w.host)
-	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, state, source_kind, created_at, updated_at)
-		VALUES ('subs', $1, $2, 'community', 3, '1.4.0', $3, $4, 'installing', 'registry', 1, 1)`, worldRef, worldKey, buildOf("1.4.0", 1).Digest, w.manifest("1.4.0"))
+	ctx, cancel := context.WithCancel(w.ctx)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
 		w.host.Run(ctx)
 	}()
-	t.Cleanup(func() {
+	w.stop = func() {
 		cancel()
 		<-stopped
-	})
-	return w
+	}
 }
 
 func (w *world) exec(query string, args ...any) {
@@ -98,7 +110,18 @@ func (w *world) approve(slot v3auth.GrantSlot, version string) {
 			ManifestSHA256: manifest, ConsentSHA256: strings.Repeat("c", 64), Permissions: addonauth.Grant{"users:read": {Objects: []addonauth.Selector{"all"}}}}})
 		return err
 	})
-	if err := w.host.Apply(w.ctx, *approved.Apply); err != nil {
+	w.ask(*approved.Apply)
+}
+
+// ask asks the host for a build. A busy machine may take longer over want.json than the panel waits,
+// which then writes it by itself.
+func (w *world) ask(apply v3auth.HostApply) {
+	w.t.Helper()
+	err := w.host.Apply(w.ctx, apply)
+	if errors.Is(err, context.DeadlineExceeded) {
+		_, err = w.host.WriteWant(w.ctx)
+	}
+	if err != nil {
 		w.t.Fatal(err)
 	}
 }

@@ -23,6 +23,11 @@ func FormOf(s *manifest.Settings) (json.RawMessage, error) {
 	return form, nil
 }
 
+// SecretWords are the words of the field of a secret, each CleanText's as those of the form are.
+func SecretWords(s manifest.Secret) (title, description manifest.Text) {
+	return CleanText(s.Title, titleMax), CleanText(s.Description, helpMax)
+}
+
 // cleanField cleans the words of a field of the form, those of the fields in it included, and of
 // the form itself, which has none of its own. A value the author wrote, a default or one of an
 // enum, stays as it is: the addon gets it back.

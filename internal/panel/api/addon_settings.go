@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3secrets"
 )
 
 // The settings of an addon of protocol v3 as the addon itself reads them (spec §12.5): what its admin
@@ -29,8 +30,29 @@ func (v *AddonFormValues) UnmarshalJSON(b []byte) error {
 
 // AddonSecretMark is all that is told of a secret of an addon: never the value.
 type AddonSecretMark struct {
-	Set   bool       `json:"set" doc:"Админ ввёл значение"`
-	SetAt *time.Time `json:"set_at,omitempty" doc:"Когда ввёл"`
+	Set   bool       `json:"set" doc:"Админ ввёл значение, и панель может его расшифровать"`
+	SetAt *time.Time `json:"set_at,omitempty" doc:"Когда ввёл. Есть только при set: true"`
+}
+
+func secretMarks(secrets map[string]v3secrets.Status) map[string]AddonSecretMark {
+	marks := make(map[string]AddonSecretMark, len(secrets))
+	for name, status := range secrets {
+		if status.State == v3secrets.StateSet {
+			marks[name] = AddonSecretMark{Set: true, SetAt: utcTime(status.SetAt)}
+		} else {
+			marks[name] = AddonSecretMark{}
+		}
+	}
+	return marks
+}
+
+// utcTime is t for an answer, nil for none.
+func utcTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	t = t.UTC()
+	return &t
 }
 
 type addonSettingsOutput struct {
@@ -56,7 +78,7 @@ func (h *handlers) getAddonSettings(ctx context.Context, in *struct{ AddonHintLa
 	if !ok {
 		return nil, v3auth.NewProblem(addonauth.CodeUnauthorized, in.lang)
 	}
-	saved, err := h.d.AddonSettings.Running(ctx, p.IID)
+	running, err := h.d.AddonSettings.Running(ctx, p.IID)
 	if errors.Is(err, v3auth.ErrNotFound) { // removed since the token was read: the next request says so too
 		return nil, v3auth.NewProblem(addonauth.CodeUnauthorized, in.lang)
 	}
@@ -64,7 +86,7 @@ func (h *handlers) getAddonSettings(ctx context.Context, in *struct{ AddonHintLa
 		return nil, err
 	}
 	out := &addonSettingsOutput{}
-	out.Body.Values, out.Body.Secrets = saved.Values, map[string]AddonSecretMark{}
-	out.Body.Rev, out.Body.Verified = saved.Rev, string(saved.Verified)
+	out.Body.Values, out.Body.Secrets = running.Values, secretMarks(running.Secrets)
+	out.Body.Rev, out.Body.Verified = running.Rev, string(running.Verified)
 	return out, nil
 }
