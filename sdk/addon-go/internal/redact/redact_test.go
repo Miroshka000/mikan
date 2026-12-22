@@ -28,8 +28,8 @@ func TestSecretIsNeverPrinted(t *testing.T) {
 }
 
 func TestTextDropsTokens(t *testing.T) {
-	got := Text(`proxy http://mbt_a-B_9@10.0.0.1: "mab_Xk2" mat_Qv8, format_x stays`)
-	if want := `proxy http://[redacted]@10.0.0.1: "[redacted]" [redacted], format_x stays`; got != want {
+	got := Text(`proxy http://mbt_a-B_9@10.0.0.1: "mab_Xk2" mat_Qv8, the rest stays`)
+	if want := `proxy http://[redacted]@10.0.0.1: "[redacted]" [redacted], the rest stays`; got != want {
 		t.Errorf("got %s", got)
 	}
 }

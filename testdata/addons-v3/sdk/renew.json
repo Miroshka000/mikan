@@ -1,0 +1,22 @@
+{"cases": [
+  {"name": "two thirds of a life",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 0, "body": {"expires_in": 3}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "at_ms": [2000, 2000]}],
+   "want": {"sessions": 2}},
+  {"name": "a token put out under many calls costs one handshake",
+   "session": {"inbox": {"lanes": ["control", "interactive", "payments", "events"], "max_wait_ms": 25000}},
+   "steps": [
+     {"id": "out", "expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "headers": {"Authorization": "Bearer mat_test_1"}}, "times": 6, "after_ms": 20000,
+      "reply": {"status": 401, "body": {"detail": "token_expired"}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "headers": {"Authorization": "Bearer mat_test_2"}}, "times": 6, "after": "out", "reply": {"body": {"items": []}}, "after_ms": 25000}],
+   "want": {"sessions": 2}},
+  {"name": "an older token goes out under a poll",
+   "session": {"inbox": {"lanes": ["control", "events"], "max_wait_ms": 25000}},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"body": {"expires_in": 15}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "headers": {"Authorization": "Bearer mat_test_1"}, "body": {"lanes": ["events"]}}, "after_ms": 20000,
+      "reply": {"status": 401, "body": {"detail": "unauthorized"}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "headers": {"Authorization": "Bearer mat_test_2"}, "body": {"lanes": ["events"]}}, "at_ms": [20000, 20000], "reply": {"body": {"items": []}}, "after_ms": 25000}],
+   "want": {"sessions": 2}}
+]}
