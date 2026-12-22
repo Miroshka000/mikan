@@ -47,6 +47,7 @@ func markup(call Call) (any, *Refusal) {
 	if !ok {
 		return nil, nil
 	}
+	shown := []any{}
 	for _, row := range rows {
 		buttons, _ := row.([]any)
 		for _, b := range buttons {
@@ -55,11 +56,14 @@ func markup(call Call) (any, *Refusal) {
 				return nil, refused
 			}
 		}
+		if len(buttons) > 0 {
+			shown = append(shown, row) // a row without buttons (the bot of 2.x sends a null one) is not on the message
+		}
 	}
-	if len(rows) == 0 {
+	if len(shown) == 0 {
 		return nil, nil
 	}
-	return map[string]any{"inline_keyboard": rows}, nil
+	return map[string]any{"inline_keyboard": shown}, nil
 }
 
 // actions are what a button of an inline keyboard may do: exactly one of them.
