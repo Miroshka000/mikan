@@ -36,9 +36,6 @@ func (k kind) fileOf(ref string) string {
 
 // verify checks sig, the .sig file next to b, by any of keys.
 func (k kind) verify(b, sig []byte, keys ...ed25519.PublicKey) error {
-	if len(b) > k.maxBytes {
-		return k.fault(ErrMalformed, "%d bytes, over the limit of %d", len(b), k.maxBytes)
-	}
 	raw, err := addontrust.ParseSigFile(sig)
 	if err != nil {
 		return k.fault(ErrSignature, "%v", err)

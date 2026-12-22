@@ -488,3 +488,71 @@ func TestLargestDocuments(t *testing.T) {
 	_, err := verifyRoot(pad(limit + 1))
 	wantFault(t, err, "source_index", v3trust.ErrMalformed)
 }
+
+// The rules of the $comment of the trust schemas, which no schema holds: what a document says
+// must agree with what stands above it, and no list has two answers to one question.
+func TestDocumentRules(t *testing.T) {
+	registry := func(kind, id string, change func(doc v3trusttest.Doc)) v3trusttest.Release {
+		return edited(v3trusttest.Registry(now), kind, id, change)
+	}
+	root := func(change func(doc v3trusttest.Doc)) v3trusttest.Release {
+		return registry("community_index", "", change)
+	}
+	addon := func(change func(doc v3trusttest.Doc)) v3trusttest.Release {
+		return registry("addon_doc", v3trusttest.Referrals, change)
+	}
+	entries := func(doc v3trusttest.Doc) []v3trusttest.Doc { return doc["addons"].([]v3trusttest.Doc) }
+	publisher := func(doc v3trusttest.Doc) v3trusttest.Doc { return doc["publisher"].(v3trusttest.Doc) }
+	for name, c := range map[string]struct {
+		r        v3trusttest.Release
+		document string
+	}{
+		"a ref twice": {root(func(d v3trusttest.Doc) { d["addons"] = append(entries(d), entries(d)[0]) }), "community_index"},
+		"an iid twice": {edited(v3trusttest.Catalog(now), "catalog_index", "", func(d v3trusttest.Doc) {
+			entries(d)[1]["iid"] = entries(d)[0]["iid"]
+		}), "catalog_index"},
+		"the doc of another addon":      {root(func(d v3trusttest.Doc) { entries(d)[0]["doc"] = entries(d)[1]["doc"] }), "community_index"},
+		"a day the calendar has not":    {root(func(d v3trusttest.Doc) { d["expires"] = "2027-02-29T00:00:00Z" }), "community_index"},
+		"of another ref":                {addon(func(d v3trusttest.Doc) { d["ref"] = "acme/other" }), "addon_doc"},
+		"of another namespace":          {addon(func(d v3trusttest.Doc) { publisher(d)["ns"] = "beta" }), "addon_doc"},
+		"the doc of another publisher":  {addon(func(d v3trusttest.Doc) { publisher(d)["doc"] = "publisher.beta.json" }), "addon_doc"},
+		"a publisher's doc and no hash": {addon(func(d v3trusttest.Doc) { delete(publisher(d), "doc_sha256") }), "addon_doc"},
+		"a version twice": {addon(func(d v3trusttest.Doc) {
+			versions := d["versions"].([]v3trusttest.Doc)
+			d["versions"] = append(versions, versions[0])
+		}), "addon_doc"},
+		"a key that is no point": {addon(func(d v3trusttest.Doc) {
+			publisher(d)["key"] = "ed25519:MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+		}), "addon_doc"},
+		"a null for the safe version": {addon(func(d v3trusttest.Doc) { d["min_safe_version"] = nil }), "addon_doc"},
+		"a null for the source":       {addon(func(d v3trusttest.Doc) { d["versions"].([]v3trusttest.Doc)[0]["source"] = nil }), "addon_doc"},
+		"a null for the iid":          {root(func(d v3trusttest.Doc) { entries(d)[0]["iid"] = nil }), "community_index"},
+		"a null after a quote in a text": {root(func(d v3trusttest.Doc) {
+			entries(d)[0]["summary"].(v3trusttest.Doc)["description"] = v3trusttest.Doc{"en": `a "quote" and a \`}
+			entries(d)[1]["iid"] = nil
+		}), "community_index"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := document(c.r, v3trusttest.Referrals)
+			wantFault(t, err, c.document, v3trust.ErrMalformed)
+		})
+	}
+
+	// The word stands in a text as any other.
+	text := root(func(d v3trusttest.Doc) {
+		entries(d)[0]["summary"].(v3trusttest.Doc)["description"] = v3trusttest.Doc{"en": `null, "null" and \"null\\`}
+	})
+	if _, _, err := document(text, v3trusttest.Referrals); err != nil {
+		t.Errorf("null in a text: %v", err)
+	}
+}
+
+// What is revoked twice is revoked for the first reason: the second takes nothing back.
+func TestRevokedTwice(t *testing.T) {
+	r := v3trusttest.Registry(now)
+	r.RevokedRefs = []v3trusttest.Revoked{{What: "evil/stealer", Reason: "first"}, {What: "evil/stealer", Reason: "second"}}
+	root, err := verifyRoot(r)
+	if err != nil || len(root.RevokedRefs) != 1 || root.RevokedRefs["evil/stealer"].Reason != "first" {
+		t.Errorf("%+v, %v", root, err)
+	}
+}

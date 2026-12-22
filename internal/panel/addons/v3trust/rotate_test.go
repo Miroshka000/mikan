@@ -124,6 +124,8 @@ func TestRotationRules(t *testing.T) {
 	}
 	back := v3trusttest.Registry(now)
 	back.Addons[0].Keys = []ed25519.PrivateKey{v3trusttest.Key("acme"), v3trusttest.Key("acme 2"), v3trusttest.Key("acme")}
+	middle := v3trusttest.Registry(now)
+	middle.Addons[0].Keys = []ed25519.PrivateKey{v3trusttest.Key("acme"), v3trusttest.Key("acme 2"), v3trusttest.Key("acme 3"), v3trusttest.Key("acme 2")}
 	itself := v3trusttest.Registry(now)
 	itself.Addons[0].Keys = []ed25519.PrivateKey{v3trusttest.Key("acme"), v3trusttest.Key("acme")}
 	for name, c := range map[string]struct {
@@ -137,6 +139,7 @@ func TestRotationRules(t *testing.T) {
 		"another format":         {rotate("0", func(d v3trusttest.Doc) { d["format"] = 4 }), "publisher_rotate", v3trust.ErrFormat},
 		"an unknown field":       {rotate("0", func(d v3trusttest.Doc) { d["note"] = "" }), "publisher_rotate", v3trust.ErrMalformed},
 		"back to the first key":  {back, "publisher_rotate", v3trust.ErrMalformed},
+		"back to a later key":    {middle, "publisher_rotate", v3trust.ErrMalformed},
 		"a key to itself":        {itself, "publisher_rotate", v3trust.ErrMalformed},
 		"to another key at last": {publisher(func(d v3trusttest.Doc) { r := d["rotations"].([]v3trusttest.Doc); d["rotations"] = r[:1] }), "publisher_doc", v3trust.ErrMalformed},
 		"another key than the addon's": {publisher(func(d v3trusttest.Doc) {
@@ -208,6 +211,15 @@ func TestRotationFromARevokedKey(t *testing.T) {
 	wantRefusal(t, err, "catalog_stale", "community_index")
 	_, err = v3trust.VerifyRotation(doc, public("acme"), now)
 	wantFault(t, err, "community_index", v3trust.ErrIncomplete)
+	next := v3trusttest.Registry(now)
+	next.Seq++
+	_, err = v3trust.VerifyRotation(doc, public("acme"), now, next.Index(t, now))
+	wantFault(t, err, "community_index", v3trust.ErrIncomplete)
+	mirror := v3trusttest.Source(now)
+	mirror.SourceID++
+	source := v3trusttest.Source(now).Index(t, now).Docs[v3trusttest.Referrals]
+	_, err = v3trust.VerifyRotation(source, public("acme"), now, mirror.Index(t, now))
+	wantFault(t, err, "source_index", v3trust.ErrIncomplete)
 }
 
 // The addon's doc names the publisher's: a check that needs a former key says so until it is
@@ -354,6 +366,7 @@ func TestChainFPs(t *testing.T) {
 		"the same key":                    {"1.4.0", "acme 3", nil, fingerprints("acme 3")},
 		"an update from the first key":    {"1.4.0", "acme", []string{"acme"}, fingerprints("acme", "acme 2", "acme 3")},
 		"an update to the key before":     {"1.3.0", "acme", []string{"acme"}, fingerprints("acme", "acme 2", "acme 3")},
+		"an update to a key once held":    {"1.3.0", "acme", []string{"acme 2", "acme"}, fingerprints("acme", "acme 2", "acme 3")},
 		"an update from the second key":   {"1.4.0", "acme 2", nil, fingerprints("acme 2", "acme 3")},
 		"a rollback to a key once held":   {"1.2.0", "acme 3", []string{"acme 3", "acme"}, fingerprints("acme", "acme 2", "acme 3")},
 		"a rollback by one rotation":      {"1.3.0", "acme 3", []string{"acme 2"}, fingerprints("acme 2", "acme 3")},
