@@ -103,10 +103,10 @@ func (p *Pages) ServeFallback(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// byPage: an addon's page asks for what it loads. The sandbox makes the page's origin its own,
-// so its requests are cross-site with the panel; one of the panel's own pages is not. The admin
-// panel's policy runs any script of the panel's origin, and markup that got into it must find
-// none of an addon's there.
+// byPage: an addon's page asks for what it loads. The sandbox gives the page an origin of its
+// own, so its requests are cross-site with the panel, and those of the panel's own pages are
+// not. The admin panel's policy runs any script of the panel's origin: markup that got into the
+// admin panel must find none of an addon's there.
 func byPage(r *http.Request) bool {
 	return slices.Contains(pageLoads, r.Header.Get(fetchDest)) && server.FetchSite(r.Header, r.Host) == server.SiteCross
 }

@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -97,10 +99,12 @@ func frame(handler http.Handler, host, path string) *httptest.ResponseRecorder {
 
 // The way of a page from its addon to the admin's frame: the addon uploads the bundle its
 // manifest names, the panel serves it at the fallback address on its own listener and nowhere
-// else, neither on the subscriptions' port nor at their domain, and a suspension takes it away
-// from the next request.
+// else, neither on the subscriptions' port nor at their domain. A panel restored from its copy
+// in Telegram, which has no files, waits for the upload again, and a suspension takes the page
+// away from the next request.
 func TestAddonPageReachesTheAdminsFrame(t *testing.T) {
-	h := newHarness(t, func(o *Options) { o.AddonsV3, o.DataDir = true, t.TempDir() })
+	dir := t.TempDir()
+	h := newHarness(t, func(o *Options) { o.AddonsV3, o.DataDir = true, dir })
 	ctx := context.Background()
 	archive, bundle := frameBundle(t)
 	token := h.runFrameAddon("refs", bundle)
@@ -116,10 +120,14 @@ func TestAddonPageReachesTheAdminsFrame(t *testing.T) {
 			t.Errorf("%s: %d %q", what, got.Code, got.Body)
 		}
 	}
-	missing("before the upload", frame(h.p.Handler, host, address))
-	if got := h.addon(http.MethodPut, "/api/v1/addon/ui/bundle", string(archive), "Bearer "+token); got.Code != http.StatusNoContent {
-		t.Fatalf("upload: %d %s", got.Code, got.Body)
+	upload := func() {
+		t.Helper()
+		if got := h.addon(http.MethodPut, "/api/v1/addon/ui/bundle", string(archive), "Bearer "+token); got.Code != http.StatusNoContent {
+			t.Fatalf("upload: %d %s", got.Code, got.Body)
+		}
 	}
+	missing("before the upload", frame(h.p.Handler, host, address))
+	upload()
 
 	got := frame(h.p.Handler, host, address)
 	hd := got.Header()
@@ -136,6 +144,14 @@ func TestAddonPageReachesTheAdminsFrame(t *testing.T) {
 		t.Errorf("at the panel's address behind the router: %d", got.Code)
 	}
 
+	if err := os.RemoveAll(filepath.Join(dir, addonUIDir)); err != nil {
+		t.Fatal(err)
+	}
+	missing("with the files gone from the disk", frame(h.p.Handler, host, address))
+	upload()
+	if got := frame(h.p.Handler, host, address); got.Code != http.StatusOK {
+		t.Errorf("uploaded again: %d", got.Code)
+	}
 	if err := h.st.Tx(ctx, func(q *db.Queries) error {
 		_, err := h.p.AddonGrants.Suspend(ctx, q, "refs", v3auth.SuspendAdmin, 0)
 		return err

@@ -130,9 +130,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, admin bool) {
 	}
 }
 
-// allowFrames lets the admin panel frame the addons' pages where they are now. It is told
-// where to the admin panel alone: the policy of every other answer (SecurityHeaders), a
-// stranger's included, does not name the addons' domain.
+// allowFrames lets the admin panel frame the addons' pages where they are now. Their domain is
+// named to the admin panel alone: the policy of every other answer (SecurityHeaders), the one
+// to a stranger included, frames the panel's own origin and says nothing of it.
 func (s *Server) allowFrames(h http.Header) {
 	if s.pages != nil {
 		h.Set("Content-Security-Policy", contentPolicy(s.pages.FrameSources()))
@@ -163,8 +163,8 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, h http.Handler,
 // panel does not know what else the host's domain serves.
 const HSTSValue = "max-age=31536000"
 
-// contentPolicy is the Content-Security-Policy of the panel's own pages, which frame its
-// origin and frames.
+// contentPolicy is the Content-Security-Policy of the panel's own pages, which may frame its
+// origin and the origins of frames.
 func contentPolicy(frames []string) string {
 	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src " +
 		strings.Join(append([]string{"'self'"}, frames...), " ") + "; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
