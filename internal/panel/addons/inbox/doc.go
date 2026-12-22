@@ -65,7 +65,30 @@
 // items at once. A source is not asked for a poll that is over; what it gave one that ended
 // while it looked comes again when its lease ends.
 //
-// There is no database and no HTTP here: the operations of the addon API are the API
-// package's, and the events lane and the control items the panel derives from its database
-// are LaneSource and Call users of their own.
+// # The control lane
+//
+// Control is the control lane as the panel uses it. What an admin waits for goes in by a call:
+// Configure offers the values of the form before they are saved, Check asks how the addon does
+// with them, Stop asks it to finish. What the panel tells an addon by itself, Run derives from
+// the database: grant.changed from a rev of the grant past the one the addon has seen,
+// settings.changed from a save it has not heard of, lifecycle.migrate from data of another
+// version than the one that runs. None of it is kept as an item, so a restart of the panel loses
+// none, and whoever changes a grant or saves settings sends nothing. Run looks every 5 seconds
+// for what is due to the installations that poll the lane, gives each one item at a time and
+// stores what came of it; such an item yields its place in the queue to an admin's.
+//
+// An addon's words reach the admin through this lane and its report of itself: the panel takes
+// them within the limits of inbox.yaml problems alone (422 problems_invalid with a pointer
+// otherwise; the lease lives on for the right answer) and as plain text on one line.
+//
+// # Health
+//
+// Healths works out how installations do, from their polls and from addon_runtime (§12.4). One
+// that runs is degraded when a lane its handshake gave takes no work, its last handshake is over
+// 20 minutes old, its data were not moved after an update, its last check failed, or it says so
+// itself or the host does (HostHealth). Nothing of it is stored (§11.4).
+//
+// There is no database and no HTTP here: the operations of the addon API and of the admin's are
+// the API package's, what the control lane and the health keep is v3store.Runtimes', and the
+// events lane is a LaneSource.
 package inbox

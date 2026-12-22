@@ -1,0 +1,287 @@
+package inbox
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/addons/v3auth"
+)
+
+// What the panel tells an addon by itself (§12.3): its grant changed, its settings were saved, an
+// update has to move its data. It keeps no such item. Each is due by what the database has of the
+// installation against what the addon has seen of it, so a restart of the panel loses none, and
+// whoever changes a grant or saves settings sends nothing.
+
+const (
+	// lookEvery is how often Run looks for what is due to the addons that poll the lane: one that
+	// begins to, the build of an update above all, hears within it.
+	lookEvery = 5 * time.Second
+	// newsDeadline is how long an addon has to take in a change: it makes the handshake anew, or
+	// reads its settings.
+	newsDeadline = 30 * time.Second
+	// retryPause is how long an item the addon failed waits to go to it again (inbox.yaml,
+	// lifecycle.migrate).
+	retryPause = 30 * time.Second
+	// newsTries is how often an addon gets one change, when it asks for it again (error.retry).
+	newsTries = 3
+	// storeTimeout bounds the time to store what came of an item, once the panel stops as well.
+	storeTimeout = 5 * time.Second
+)
+
+// notice is an item the panel derives from its database for the addon of iid.
+type notice struct {
+	iid  string
+	item Request
+	// settle stores what came of the item and gives how it stands then.
+	settle func(ctx context.Context, r reply) (standing, error)
+}
+
+// reply is what came of an item the addon had.
+type reply struct {
+	// failure is the addon's, nil once it took the item in. An addon that did not answer by the
+	// deadline is silent, and its failure is addon_timeout.
+	failure *AnswerError
+	silent  bool
+	// times is how often the addon has had the item since the panel started, this one included.
+	times int
+}
+
+// standing is what is left to do about an item the addon had.
+type standing int
+
+const (
+	settled standing = iota // the database has it due no more
+	again                   // it goes again after retryPause
+	over                    // it goes no more before the panel starts anew
+)
+
+// try is an item the addon had that is due still, the last of its kind.
+type try struct {
+	id    string // another item of the kind has not been tried
+	times int
+	after time.Time // when it may go again; zero: not in this run of the panel
+}
+
+// tryKey is a kind of item of an installation.
+type tryKey struct{ iid, kind string }
+
+func (n notice) key() tryKey { return tryKey{n.iid, n.item.Kind} }
+
+// Run tells the addons what the database has for them (grant.changed, settings.changed,
+// lifecycle.migrate) until ctx ends, and returns once the items on their way have ended. It asks
+// the database about the installations that poll the lane alone, and about none when none does.
+func (c *Control) Run(ctx context.Context) {
+	var sent sync.WaitGroup
+	defer sent.Wait()
+	for {
+		for _, n := range c.look(ctx) {
+			sent.Go(func() {
+				had := c.tell(ctx, n)
+				c.release(n.iid)
+				if had {
+					c.Wake() // more may be due to it
+				}
+			})
+		}
+		if !c.rest(ctx) {
+			return
+		}
+	}
+}
+
+// Wake makes Run look at once rather than within 5 seconds. Whoever changed a grant or saved
+// settings may call it when that has committed.
+func (c *Control) Wake() {
+	select {
+	case c.news <- struct{}{}:
+	default:
+	}
+}
+
+// rest waits for the next look; false: ctx ended.
+func (c *Control) rest(ctx context.Context) bool {
+	due := make(chan struct{})
+	timer := c.clock.AfterFunc(lookEvery, func() { close(due) })
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-c.news:
+	case <-due:
+	}
+	return true
+}
+
+// look is what goes to the addons now, an item each, as the lane holds one. Until release their
+// installations are out of the looks that follow: the database has the item due till its outcome
+// is stored.
+func (c *Control) look(ctx context.Context) []notice {
+	live := c.untold(c.inbox.LiveOn(laneControl))
+	if len(live) == 0 {
+		return nil
+	}
+	due, err := c.store.ControlDue(ctx, live)
+	if err != nil {
+		if ctx.Err() == nil {
+			c.log.Error("look for what the addons are to be told", "err", err)
+		}
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.clock.Now()
+	var next []notice
+	for _, d := range due {
+		notices := c.notices(d)
+		if i := slices.IndexFunc(notices, func(n notice) bool { return c.mayGo(n, now) }); i >= 0 {
+			next = append(next, notices[i])
+			c.telling[d.IID] = true
+		}
+	}
+	return next
+}
+
+// untold are those of iids nothing of Run's is on its way to.
+func (c *Control) untold(iids []string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.DeleteFunc(iids, func(iid string) bool { return c.telling[iid] })
+}
+
+func (c *Control) release(iid string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.telling, iid)
+}
+
+// mayGo: the addon has not had n, or it is time for it to have it again. Under c.mu.
+func (c *Control) mayGo(n notice, now time.Time) bool {
+	t, tried := c.tries[n.key()]
+	return !tried || t.id != n.item.ID || (!t.after.IsZero() && !now.Before(t.after))
+}
+
+// notices are the items of what is due, in the order they go: the move of the data last, as it
+// may hold the lane for minutes. An item keeps its id however often it goes.
+func (c *Control) notices(d v3auth.ControlDue) []notice {
+	var due []notice
+	if d.GrantRev > 0 {
+		due = append(due, newsOf(d.IID, "grant.changed", d.GrantRev, c.store.GrantSeen))
+	}
+	if d.SettingsRev > 0 {
+		due = append(due, newsOf(d.IID, "settings.changed", d.SettingsRev, c.store.SettingsSeen))
+	}
+	if d.MigrateFrom != "" {
+		due = append(due, c.moveOf(d))
+	}
+	return due
+}
+
+// newsOf is the news of kind that iid's grant or settings are of rev now, which seen stores as
+// known to the addon. It goes once (inbox.yaml): an addon that took it in, or failed it for good,
+// has had it. One that asks for it again gets it newsTries times; one that did not answer may
+// have taken it in and gets it once more when the panel starts anew.
+func newsOf(iid, kind string, rev int64, seen func(ctx context.Context, iid string, rev int64) error) notice {
+	at := strconv.FormatInt(rev, 10)
+	settle := func(ctx context.Context, r reply) (standing, error) {
+		switch {
+		case r.silent:
+			return over, nil
+		case r.failure == nil || !r.failure.Retry:
+			return settled, seen(ctx, iid, rev)
+		case r.times < newsTries:
+			return again, nil
+		}
+		return over, nil
+	}
+	return notice{iid: iid, settle: settle, item: Request{ID: kind + "_" + at, Lane: laneControl, Kind: kind, Deadline: newsDeadline,
+		Body: json.RawMessage(`{"rev":` + at + `}`), Yields: true}}
+}
+
+// moveOf is the move of the addon's data to the build that runs (lifecycle.migrate), which the
+// approval of that build names. The database counts its failures, no answer among them, and has
+// it due until it is done or there are v3auth.MigrateFailuresMax; one the addon does not want to
+// try again is as many.
+func (c *Control) moveOf(d v3auth.ControlDue) notice {
+	settle := func(ctx context.Context, r reply) (standing, error) {
+		if r.failure == nil {
+			return settled, c.store.Migrated(ctx, d.IID, d.MigrateFrom, d.MigrateTo)
+		}
+		failures, err := c.store.MigrationFailed(ctx, d.IID, d.MigrateFrom, r.failure.Code, !r.silent && !r.failure.Retry)
+		switch {
+		case err != nil:
+			return over, err
+		case failures >= v3auth.MigrateFailuresMax:
+			return settled, nil
+		}
+		return again, nil
+	}
+	// Two strings: nothing of it fails to encode.
+	body, _ := json.Marshal(struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}{d.MigrateFrom, d.MigrateTo})
+	return notice{iid: d.IID, settle: settle, item: Request{ID: migrateKind + "_" + strconv.FormatInt(d.ApprovedAt.Unix(), 10),
+		Lane: laneControl, Kind: migrateKind, Body: body, Yields: true}}
+}
+
+// tell gives an addon its item and stores what came of it; false: the addon never had it. That is
+// one that stopped polling, an item that gave its place to an admin's or a panel that stops, and
+// the item is due as before.
+func (c *Control) tell(ctx context.Context, n notice) bool {
+	a, err := c.inbox.Call(ctx, n.iid, n.item)
+	r := reply{failure: a.Error, silent: errors.Is(err, ErrTimeout)}
+	if err != nil && !r.silent {
+		return false
+	}
+	if r.silent {
+		r.failure = &AnswerError{Code: string(addonauth.CodeAddonTimeout)}
+	}
+	r.times = c.triesOf(n) + 1
+	// What the addon answered holds though the panel stops meanwhile.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
+	defer cancel()
+	stands, err := n.settle(ctx, r)
+	if err != nil {
+		// The database has it due still. The addon had it all the same: it goes no more in this run.
+		stands = over
+		c.log.Error("store what an addon was told", "addon", n.iid, "item", n.item.ID, "err", err)
+	}
+	if r.failure != nil {
+		c.log.Warn("an addon failed an item of the panel", "addon", n.iid, "item", n.item.ID, "code", r.failure.Code, "again", stands == again)
+	}
+	c.keep(n, r.times, stands)
+	return true
+}
+
+// triesOf is how often the addon has had n since the panel started.
+func (c *Control) triesOf(n notice) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t := c.tries[n.key()]; t.id == n.item.ID {
+		return t.times
+	}
+	return 0
+}
+
+// keep remembers how n stands once the addon had it times times, unless the database knows.
+func (c *Control) keep(n notice, times int, stands standing) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if stands == settled {
+		delete(c.tries, n.key())
+		return
+	}
+	t := try{id: n.item.ID, times: times}
+	if stands == again {
+		t.after = c.clock.Now().Add(retryPause)
+		c.clock.AfterFunc(retryPause, c.Wake)
+	}
+	c.tries[n.key()] = t
+}
