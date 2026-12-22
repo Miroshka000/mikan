@@ -2,11 +2,11 @@
 // §6.9, §10.4) and the day's budget egress_mib_per_day (§4.6). An addon has two ways out, and both
 // come here:
 //
-//   - the egress proxy, a process without the database. It counts bytes itself and writes files
-//     into a spool (egress.Journal), which Ingester takes in: Run, a worker of the panel's;
-//   - net/fetch, which the panel carries out. A request takes the most it may cost from the day
-//     before it goes out (Store.Reserve) and is settled by what it carried once it is over
-//     (Store.Settle); one that is refused only stands in the journal (Store.RecordFetch).
+//   - the egress proxy, a process without the database. It counts the bytes itself and writes files
+//     into a spool (egress.Journal), which a worker of the panel takes in (Ingester.Run);
+//   - net/fetch, which the panel carries out. A request first takes the most it may cost from the
+//     day's budget (Store.Reserve), and once it is over it is settled by what it carried
+//     (Store.Settle). A refused one stands in the journal alone (Store.RecordFetch).
 //
 // # The journal
 //
@@ -23,9 +23,9 @@
 //
 // # The budget
 //
-// One limit bounds two counters, rows of addon_budget_use with a scope each: egress is the odometer
-// of the proxy, the highest reading of the day, and net/fetch what the panel's requests took. The
-// proxy adds its own count to what the panel spent (egress.Budget), which Store.Budgets gives the
-// policy; net/fetch is held to the sum of both rows. The proxy knows a tunnel's bytes only once they
-// have passed, so a day may go over its limit by what passed before the two heard of each other.
+// One limit (Limit) bounds the sum of two counters, a row of addon_budget_use each: scope egress is the
+// odometer of the proxy, the highest reading of the day, and scope net/fetch what the requests of the
+// panel took. Reserve holds net/fetch to both. The proxy adds its own count to what net/fetch spent,
+// which its policy carries (Store.Budgets). It learns the bytes of a tunnel as they pass, so a day may
+// go over its limit by what passed before the one heard of the other.
 package egresslog

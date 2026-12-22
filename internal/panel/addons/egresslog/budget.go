@@ -23,9 +23,9 @@ func Limit(g spec.Grant, tier spec.Tier) int64 {
 	return spec.InstallBudgets(g, tier)[spec.BudgetEgress] << 20
 }
 
-// Budgets are today's budgets of the installations limits names, which it gives the bytes of a day
-// for (Limit), with what each has spent of them: what a policy of the egress proxy carries. What is
-// left for both ways out together is Left of the budget's own Metered.
+// Budgets are today's budgets of some installations with what each has spent, as the policy of the
+// egress proxy carries them. limits names the installations and what each has a day (Limit). What is
+// left of a budget b for both ways out is b.Left(b.Metered, now).
 func (s *Store) Budgets(ctx context.Context, limits map[string]int64) (map[string]egress.Budget, error) {
 	today := egress.Day(s.now())
 	rows, err := s.st.Q.ListAddonEgressUse(ctx, db.ListAddonEgressUseParams{
