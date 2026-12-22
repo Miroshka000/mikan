@@ -2,13 +2,16 @@ package app
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"mikan/internal/pace"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
+	"mikan/internal/panel/addons/v3install"
 	"mikan/internal/panel/api"
 )
 
@@ -59,6 +62,29 @@ func (p *Panel) addonInstalls() api.AddonInstalls {
 		installs.Host, installs.Last = p.addonV3Host, p.addonReader.Last
 	}
 	return installs
+}
+
+// addonInstaller wires what installs, updates and rolls back the addons of v3 where they are on.
+func (w *wiring) addonInstaller() {
+	p := w.p
+	if !w.o.AddonsV3 {
+		return
+	}
+	w.deps.AddonInstaller = v3install.New(v3install.Deps{Store: w.st, Grants: p.AddonGrants, Host: w.deps.AddonInstalls.Host,
+		HostFeatures: p.addonReader.HostFeatures, HostIDs: p.oldAddonIDs, Resolve: w.deps.Resolve, Log: w.o.Log, Now: w.o.Now})
+}
+
+// oldAddonIDs are the ids of v1 and v2 the host has or is asked to run.
+func (p *Panel) oldAddonIDs() ([]string, error) {
+	st, err := p.Addons.State()
+	if err != nil {
+		return nil, err
+	}
+	ids := slices.Collect(maps.Keys(st.Adapters))
+	for _, r := range p.Addons.Pending() {
+		ids = append(ids, r.ID)
+	}
+	return ids, nil
 }
 
 // readAddonHost looks at the host's files every addonHostEvery until ctx ends.

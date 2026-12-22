@@ -22,6 +22,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3index"
+	"mikan/internal/panel/addons/v3install"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -205,6 +206,9 @@ type Deps struct {
 	// AddonIndex is what the catalog, the registry and the sources publish for addons v3; nil where
 	// they are off (AddonsV3).
 	AddonIndex *v3index.Index
+	// AddonInstaller installs, updates and rolls back the addons of v3 (spec §4.8, §11.5); nil where
+	// they are off (AddonsV3).
+	AddonInstaller *v3install.Service
 	// Pages are the addons' own pages in the admin panel; nil: none.
 	Pages *pages.Pages
 	// Webhooks sends the events to the addresses the admin names; nil in tests that do not
@@ -480,6 +484,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonDevMode()
 	h.registerAddonGrantRequests()
 	h.registerAddonInstalls()
+	h.registerAddonMarketV3()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()

@@ -178,6 +178,15 @@
       - remove-addon-install
   reason: platform
 
+# Аддоны v3: каталог, окно согласия, установка, обновление и откат (§4.8, §11.5)
+- match:
+    ops:
+      - list-addon-catalog
+      - get-addon-consent
+      - preview-addon-consent
+      - install-addon-version
+  reason: platform
+
 # Запросы панели по адресу из ввода
 - match:
     ops:

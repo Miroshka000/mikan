@@ -1273,6 +1273,11 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"get-addon-consent": {
+		method: "GET",
+		path:   "/api/v1/marketplace/{ns}/{name}/consent",
+		never:  "platform",
+	},
 	"get-addon-install": {
 		method: "GET",
 		path:   "/api/v1/addon-installs/{iid}",
@@ -1621,6 +1626,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addons/{id}/install",
 		never:  "money",
 	},
+	"install-addon-version": {
+		method: "POST",
+		path:   "/api/v1/marketplace/{ns}/{name}/install",
+		never:  "platform",
+	},
 	"install-external-addon": {
 		method: "POST",
 		path:   "/api/v1/marketplace/external",
@@ -1663,6 +1673,11 @@ var operations = map[string]operationRule{
 		scope:       "accounts:read",
 		interaction: true,
 		addonOnly:   true,
+	},
+	"list-addon-catalog": {
+		method: "GET",
+		path:   "/api/v1/addon-catalog",
+		never:  "platform",
 	},
 	"list-addon-grant-requests": {
 		method: "GET",
@@ -2064,6 +2079,11 @@ var operations = map[string]operationRule{
 		method:    "POST",
 		path:      "/api/v1/addon/inbox/poll",
 		addonOnly: true,
+	},
+	"preview-addon-consent": {
+		method: "POST",
+		path:   "/api/v1/marketplace/{ns}/{name}/consent",
+		never:  "platform",
 	},
 	"preview-sub-template": {
 		method: "POST",
@@ -3039,6 +3059,7 @@ var neverOperations = map[string]string{
 	"doctor-node":                        "server",
 	"doctor-server":                      "server",
 	"enable-addon-dev-mode":              "platform",
+	"get-addon-consent":                  "platform",
 	"get-addon-install":                  "platform",
 	"get-addon-page":                     "platform",
 	"get-addon-storage":                  "platform",
@@ -3068,9 +3089,11 @@ var neverOperations = map[string]string{
 	"import-run":                         "data_dump",
 	"import-status":                      "data_dump",
 	"install-addon":                      "money",
+	"install-addon-version":              "platform",
 	"install-external-addon":             "platform",
 	"install-marketplace":                "platform",
 	"link-telegram":                      "admin_credentials",
+	"list-addon-catalog":                 "platform",
 	"list-addon-grant-requests":          "platform",
 	"list-addon-installs":                "platform",
 	"list-addon-sources":                 "platform",
@@ -3099,6 +3122,7 @@ var neverOperations = map[string]string{
 	"passkey-login":                      "admin_credentials",
 	"passkey-login-begin":                "admin_credentials",
 	"plan-security-preset":               "server",
+	"preview-addon-consent":              "platform",
 	"probe-node-routing":                 "egress_bypass",
 	"put-app-report-settings":            "server",
 	"refresh-addon-source":               "platform",

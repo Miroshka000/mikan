@@ -396,6 +396,9 @@ func (h *handlers) marketInstallAllowed(ctx context.Context, st addons.State, p 
 	if !addons.HostTakes(st.HostVersion, p.e.Permissions) {
 		return huma.Error409Conflict("host_outdated")
 	}
+	if err := h.freeOfV3(ctx, p.e.ID); err != nil {
+		return err
+	}
 	if queued(h.d.Addons, p.e.ID) {
 		return huma.Error409Conflict("addon_busy")
 	}
@@ -568,6 +571,9 @@ func (h *handlers) externalInstallAllowed(ctx context.Context, st addons.State, 
 	}
 	if _, held := board.owners[r.ID]; held || communityIDs(h.community(ctx))[r.ID] {
 		return fieldErr("body.id", "addon_id_taken")
+	}
+	if err := h.freeOfV3(ctx, r.ID); err != nil {
+		return err
 	}
 	if queued(h.d.Addons, r.ID) {
 		return huma.Error409Conflict("addon_busy")

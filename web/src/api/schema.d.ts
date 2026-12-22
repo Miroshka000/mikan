@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/addon-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Аддоны v3 в каталоге, реестре и источниках
+         * @description Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 — 409 `addons_v3_off`.
+         */
+        get: operations["list-addon-catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-dev-mode": {
         parameters: {
             query?: never;
@@ -1892,6 +1912,50 @@ export interface paths {
         put?: never;
         /** Удалить аддон и отозвать его права: заявка серверу */
         post: operations["remove-marketplace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/{ns}/{name}/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Окно согласия на версию аддона v3
+         * @description Что просит версия, что она меняет в правах установленной и чем опасна. Права берутся из подписанного манифеста, а не из запроса. Отозванная версия — 409 `addon_revoked`, отозванный ключ издателя — 409 `publisher_revoked`, версия ниже безопасной — 409 `version_unsafe`, просроченный каталог — 503 `catalog_stale`.
+         */
+        get: operations["get-addon-consent"];
+        put?: never;
+        /**
+         * То же окно с выбором админа
+         * @description Ничего не меняет: показывает, какими станут права и хэш с этим выбором. Выбор только сужает: лишнее — 422 у поля в `body.choices`.
+         */
+        post: operations["preview-addon-consent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/{ns}/{name}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Одобрить версию аддона v3: установить, обновить или откатить
+         * @description Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.
+         */
+        post: operations["install-addon-version"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5044,6 +5108,41 @@ export interface components {
             /** @description host_not_stopped — сервер не подтвердил, что остановил аддон: права у него уже отобраны, но процесс может ещё работать; bot_holder — аддон держал бота, и бот молчит, пока он не работает; payment_adapter — аддон принимал оплату, и его способ оплаты пока недоступен */
             warnings: ("host_not_stopped" | "bot_holder" | "payment_adapter")[];
         };
+        AddonAgainst: {
+            /** @enum {string} */
+            by: "catalog" | "registry" | "source";
+            /** @enum {string} */
+            code: "addon_revoked" | "publisher_revoked" | "version_unsafe";
+            min_safe_version?: string;
+            /** @description Причина, как она записана в документе */
+            note?: string;
+        };
+        AddonApproveInputBody: {
+            /** @description Админ подтвердил, что код не проверен mikan (requires_ack) */
+            ack?: boolean;
+            /** @description Выбор, с которым окно дало этот хэш */
+            choices?: components["schemas"]["ConsentChoices"];
+            /** @description Хэш из окна, которое видел админ. Окно с тех пор другое — 409 permissions_changed */
+            consent_sha256: string;
+            /**
+             * @description Откуда взять версию. Нет — каталог, реестр, затем источники
+             * @enum {string}
+             */
+            from?: "catalog" | "registry" | "source";
+            /** @description Установка, которую обновить или откатить: версия берётся оттуда же, откуда установка. Нет — панель сама находит установку этого издателя, а если её нет, ставит новую */
+            iid?: string;
+            /** @description Пароль админа, если окно его просит (requires_reauth) */
+            password?: string;
+            /**
+             * Format: int64
+             * @description Источник, если from — source
+             */
+            source_id?: number;
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+            /** @description Версия; нет — последняя */
+            version?: string;
+        };
         AddonAskWords: {
             en?: string;
             ru?: string;
@@ -5065,12 +5164,61 @@ export interface components {
             update: boolean;
             version: string;
         };
+        AddonCatalogItem: {
+            /** @description Почему последнюю версию нельзя ставить */
+            against?: components["schemas"]["AddonAgainst"];
+            /** @description Слова автора */
+            description: components["schemas"]["AddonWords"];
+            /** @description Издатель и версии; нет — аддон ещё не открывали (ref) */
+            details?: components["schemas"]["AddonVersions"];
+            /** @description Установки этого аддона отсюда */
+            installed: components["schemas"]["AddonOwnBrief"][];
+            /** @enum {string} */
+            kind: "catalog" | "registry" | "source";
+            /** @description Слова автора */
+            name: components["schemas"]["AddonWords"];
+            ref: string;
+            /** Format: int64 */
+            source_id?: number;
+            /** @enum {string} */
+            tier: "official" | "verified" | "community";
+            /** @description Последняя версия */
+            version: string;
+        };
+        AddonCatalogView: {
+            addons: components["schemas"]["AddonCatalogItem"][];
+            /**
+             * Format: date-time
+             * @description Часы сервера: если они сбиты, хороший каталог выглядит просроченным
+             */
+            now: string;
+            /** @description Каталог, реестр, затем источники */
+            places: components["schemas"]["AddonPlaceView"][];
+        };
         AddonCheckView: {
             /** Format: date-time */
             at: string;
             problems: components["schemas"]["AddonProblemView"][];
             /** @enum {string} */
             status: "ok" | "warn" | "fail";
+        };
+        AddonConsentPreviewInputBody: {
+            /** @description Что выбрал админ */
+            choices?: components["schemas"]["ConsentChoices"];
+            /**
+             * @description Откуда взять версию. Нет — каталог, реестр, затем источники
+             * @enum {string}
+             */
+            from?: "catalog" | "registry" | "source";
+            /** @description Установка, которую обновить или откатить: версия берётся оттуда же, откуда установка. Нет — панель сама находит установку этого издателя, а если её нет, ставит новую */
+            iid?: string;
+            /**
+             * Format: int64
+             * @description Источник, если from — source
+             */
+            source_id?: number;
+            /** @description Версия; нет — последняя */
+            version?: string;
         };
         AddonContactsView: {
             /**
@@ -5583,6 +5731,10 @@ export interface components {
             /** @description Версия этой сборки; нет — её прав у установки уже нет */
             version?: string;
         };
+        AddonOwnBrief: {
+            iid: string;
+            version: string;
+        };
         AddonPageView: {
             /**
              * Format: int64
@@ -5595,6 +5747,33 @@ export interface components {
             };
             /** @description Адрес страницы относительно адреса админки (addons-ui/<id>/<подпись>/…); подпись действует 10 минут */
             url: string;
+        };
+        AddonPlaceView: {
+            /** @description Что просрочено, если state — stale */
+            document?: string;
+            /** @description Почему не прочитан в последний раз; прежний действует до своего срока */
+            error?: string;
+            /** @enum {string} */
+            kind: "catalog" | "registry" | "source";
+            /**
+             * Format: date-time
+             * @description Когда читали в последний раз
+             */
+            read_at?: string;
+            /** Format: int64 */
+            source_id?: number;
+            /**
+             * @description stale — срок вышел: ставить и обновлять нельзя, установленное работает; absent — здесь ещё нет аддонов v3; unread — ещё не прочитан
+             * @enum {string}
+             */
+            state: "fresh" | "stale" | "absent" | "unread";
+            /** @description Название источника */
+            title?: string;
+            /**
+             * Format: date-time
+             * @description До какого времени действует
+             */
+            until?: string;
         };
         AddonProblemView: {
             code: string;
@@ -5808,6 +5987,26 @@ export interface components {
             /** @enum {string} */
             state: "active" | "suspended";
             version: string;
+        };
+        AddonVersionView: {
+            /** Format: date-time */
+            published_at: string;
+            /** @description Почему отозвали */
+            reason?: string;
+            /** @description Версию отозвали */
+            revoked: boolean;
+            /** @description Версия ниже min_safe_version */
+            unsafe: boolean;
+            version: string;
+        };
+        AddonVersions: {
+            /** @description Версии ниже ставить нельзя */
+            min_safe_version?: string;
+            /** @description Отпечаток нынешнего ключа издателя */
+            publisher_fp: string;
+            repo?: string;
+            /** @description В порядке документа */
+            versions: components["schemas"]["AddonVersionView"][];
         };
         AddonView: {
             /** @description Принимает оплату прямо сейчас: включён, настроен, работает */
@@ -6939,6 +7138,255 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "node_too_old" | "node_unavailable";
+        };
+        ConsentChange: {
+            /** @description Что изменилось: scope, objects, fields, limit, contacts, egress, links, secret, contribution, runtime, publisher и их части */
+            axis: string;
+            item?: string;
+            scope?: string;
+            text: string;
+        };
+        ConsentChoices: {
+            /**
+             * Format: int64
+             * @description 0 — как предлагает окно
+             */
+            contacts_window_days?: number;
+            /** @description Все необязательные права, которые админ не даёт; нет поля — как предлагает окно */
+            denied?: string[];
+            /** @description Выбор по областям; чего нет, остаётся как в окне */
+            scopes?: {
+                [key: string]: components["schemas"]["ScopeChoice"];
+            };
+        };
+        ConsentContacts: {
+            /**
+             * Format: int64
+             * @description Сколько просит аддон: больше не дать
+             */
+            max_days: number;
+            /** @description Слова автора */
+            why?: string;
+            /** Format: int64 */
+            window_days: number;
+        };
+        ConsentContribution: {
+            /** @enum {string} */
+            danger?: "low" | "sens" | "crit";
+            /** @description Что именно: страницы, события, возможности платёжного адаптера */
+            items?: string[];
+            /** @description Путь в contributes манифеста */
+            point: string;
+            text: string;
+        };
+        ConsentCurrency: {
+            code: string;
+            /**
+             * Format: int64
+             * @description Сколько знаков после запятой: у RUB 2, у XTR 0
+             */
+            exp: number;
+        };
+        ConsentDiff: {
+            added: components["schemas"]["ConsentChange"][];
+            /** @description Манифест прежней версии эта панель уже не принимает: всё, кроме прав, показано как новое */
+            base_unknown?: boolean;
+            narrowed: components["schemas"]["ConsentChange"][];
+            removed: components["schemas"]["ConsentChange"][];
+            widened: components["schemas"]["ConsentChange"][];
+            /** @description Версия просит больше прежней или даёт аддону то, чего у него нет: обновление идёт через окно */
+            widens: boolean;
+            /** @description Чего версия просит сверх прежней, а админ не даёт: остаётся его выбор */
+            withheld: components["schemas"]["ConsentChange"][];
+        };
+        ConsentField: {
+            /** @enum {string} */
+            class: "pii" | "credential";
+            given: boolean;
+            title: string;
+        };
+        ConsentInactive: {
+            note: string;
+            point?: string;
+            /** @enum {string} */
+            reason: "phase" | "unsupported";
+            scope?: string;
+            title: string;
+        };
+        ConsentLimit: {
+            /**
+             * Format: int64
+             * @description Сколько просит аддон: больше не дать
+             */
+            max: number;
+            name: string;
+            title: string;
+            /** @description Единица из справочника бюджетов: bytes — байты, minor_currency — сотые валюты баланса */
+            unit: string;
+            /** Format: int64 */
+            value: number;
+            /**
+             * @description За какое время считается; нет — предел одного действия
+             * @enum {string}
+             */
+            window?: "1s" | "1m" | "1h" | "1d";
+        };
+        ConsentList: {
+            chosen: number[];
+            name: string;
+            options: components["schemas"]["ConsentOption"][];
+            title: string;
+        };
+        ConsentOption: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        ConsentPair: {
+            reads: string;
+            to: string[];
+        };
+        ConsentPublisher: {
+            /** @description Версию подписал прежний ключ издателя: с тех пор он его сменил */
+            former_key?: boolean;
+            /** @description Отпечаток ключа, которым подписана версия */
+            fp: string;
+            ns: string;
+        };
+        ConsentRange: {
+            /** @description Границы по валютам в минимальных единицах; валюты нет — цен в ней аддон не ставит */
+            chosen: {
+                [key: string]: components["schemas"]["PriceBounds"];
+            };
+            currencies: components["schemas"]["ConsentCurrency"][];
+            name: string;
+            title: string;
+        };
+        ConsentRuntime: {
+            /** Format: double */
+            cpus?: number;
+            image?: string;
+            /** Format: int64 */
+            mem_mb?: number;
+            /** @enum {string} */
+            type: "container" | "external" | "wasm";
+        };
+        ConsentScope: {
+            /** @description Как право считается на деле: сегмент по полю, которое аддон меняет сам, — это all */
+            counts_as?: string;
+            /** @enum {string} */
+            danger: "low" | "sens" | "crit";
+            /** @description Классы полей, которые просит аддон */
+            fields?: components["schemas"]["ConsentField"][];
+            /** @description false — админ не даёт право; text и danger тогда говорят, каким оно было бы */
+            given: boolean;
+            limits?: components["schemas"]["ConsentLimit"][];
+            lists?: components["schemas"]["ConsentList"][];
+            /** @description Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает */
+            needs?: string[];
+            /** @description То же словами */
+            note?: string;
+            /** @description Чьи объекты открывает право; нет — у области объектов нет */
+            objects?: string;
+            /** @description Право можно не дать: аддон работает и без него */
+            optional: boolean;
+            ranges?: components["schemas"]["ConsentRange"][];
+            scope: string;
+            /** @description Условия сегмента */
+            segment?: components["schemas"]["Segment"];
+            /** @description Из чего выбирает админ, если есть выбор */
+            selectors?: components["schemas"]["ConsentSelector"][];
+            /** @description Что право даёт аддону при нынешнем выборе */
+            text: string;
+            title: string;
+            /** @description Зачем право аддону, слова автора */
+            why?: string;
+        };
+        ConsentSecret: {
+            /** @enum {string} */
+            delivery: "ref" | "value";
+            /** @description Хосты манифеста, на которые секрет уходит */
+            hosts: string[];
+            name: string;
+            /** @description Что аддон может с секретом */
+            text: string;
+            /** @description Слова автора */
+            title: string;
+        };
+        ConsentSelector: {
+            objects: string;
+            title: string;
+        };
+        ConsentSource: {
+            commit: string;
+            repo: string;
+        };
+        ConsentUnfilled: {
+            items: components["schemas"]["ConsentUnfilledItem"][];
+            note: string;
+        };
+        ConsentUnfilledItem: {
+            /** @enum {string} */
+            kind: "setting" | "secret";
+            name: string;
+            /** @description Слова автора */
+            title: string;
+        };
+        ConsentWindow: {
+            /** @description Хэш показанного вместе с выбором: с ним идёт одобрение, другой — 409 permissions_changed */
+            consent_sha256: string;
+            /** @description Окно контактов; нет — ни одно право к контактам не относится */
+            contacts?: components["schemas"]["ConsentContacts"];
+            /** @description Что аддон добавляет в панель */
+            contributions: components["schemas"]["ConsentContribution"][];
+            /** @enum {string} */
+            danger: "low" | "sens" | "crit";
+            /** @description Описание из манифеста, слова автора */
+            description?: string;
+            /**
+             * Format: date-time
+             * @description Среди прав есть права режима разработчика: до этого времени работает грант
+             */
+            dev_until?: string;
+            diff: components["schemas"]["ConsentDiff"];
+            digest: string;
+            /** @description Куда аддон подключается, строка на хост */
+            egress: string[];
+            homepage?: string;
+            /** @description Что есть в манифесте, но пока не работает */
+            inactive: components["schemas"]["ConsentInactive"][];
+            /** @description Версия, которая работает сейчас; нет — новая установка */
+            installed_version?: string;
+            /**
+             * Format: int64
+             * @description Сколько МиБ аддон может хранить в панели; 0 — без предела
+             */
+            kv_limit_mib: number;
+            /** @description Куда ведут ссылки, которые получат подписчики, строка на хост */
+            links: string[];
+            /** @description Название из манифеста, слова автора */
+            name: string;
+            /** @description Что аддон читает и куда может это отправить */
+            pairs: components["schemas"]["ConsentPair"][];
+            /** @description Нет — свой аддон без подписи */
+            publisher?: components["schemas"]["ConsentPublisher"];
+            /** @description false — одобрить нельзя: у права с сегментом не заданы условия (needs) */
+            ready: boolean;
+            ref: string;
+            /** @description Одобрение идёт с отметкой ack: код не проверен mikan */
+            requires_ack: boolean;
+            /** @description Одобрение идёт с паролем и кодом 2FA, если она включена */
+            requires_reauth: boolean;
+            runtime: components["schemas"]["ConsentRuntime"];
+            scopes: components["schemas"]["ConsentScope"][];
+            secrets: components["schemas"]["ConsentSecret"][];
+            /** @description Репозиторий и коммит, из которых собрана версия, по слову автора */
+            source?: components["schemas"]["ConsentSource"];
+            /** @enum {string} */
+            tier: "official" | "verified" | "community" | "local";
+            /** @description Что новая версия платёжного адаптера просит заполнить */
+            unfilled?: components["schemas"]["ConsentUnfilled"];
+            version: string;
         };
         CopyInboundInputBody: {
             /** @description REALITY: другой сайт маскировки, host:port; пусто — тот же */
@@ -11446,6 +11894,26 @@ export interface components {
             required?: boolean;
             when?: components["schemas"]["FieldWhen"];
         };
+        ScopeChoice: {
+            /** @description Классы полей, которые админ даёт; пустой список — ни одного */
+            fields?: string[];
+            limits?: {
+                [key: string]: number;
+            };
+            lists?: {
+                [key: string]: number[];
+            };
+            /** @description Селектор из selectors */
+            objects?: string;
+            /** @description Границы цен по валютам в минимальных единицах */
+            ranges?: {
+                [key: string]: {
+                    [key: string]: components["schemas"]["PriceBounds"];
+                };
+            };
+            /** @description Условия сегмента, хотя бы одно; только с objects segment */
+            segment?: components["schemas"]["Segment"];
+        };
         SectionView: {
             /** Format: int64 */
             id: number;
@@ -13664,6 +14132,38 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "list-addon-catalog": {
+        parameters: {
+            query?: {
+                /** @description Один аддон: панель дочитает его версии и издателя. Без ref они есть только у тех, кого уже открывали */
+                ref?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonCatalogView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "enable-addon-dev-mode": {
         parameters: {
             query?: never;
@@ -18016,6 +18516,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MarketView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-addon-consent": {
+        parameters: {
+            query?: {
+                /** @description Версия; нет — последняя */
+                version?: string;
+                /** @description Установка, которую обновить или откатить: версия берётся оттуда же, откуда установка. Нет — панель сама находит установку этого издателя, а если её нет, ставит новую */
+                iid?: string;
+                /** @description Откуда взять версию. Нет — каталог, реестр, затем источники */
+                from?: "catalog" | "registry" | "source";
+                /** @description Источник, если from — source */
+                source_id?: number;
+                /** @description Язык текстов окна */
+                lang?: "ru" | "en";
+            };
+            header?: never;
+            path: {
+                /** @description Пространство имён издателя: первая часть ref */
+                ns: string;
+                /** @description Имя аддона: вторая часть ref */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentWindow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "preview-addon-consent": {
+        parameters: {
+            query?: {
+                /** @description Язык текстов окна */
+                lang?: "ru" | "en";
+            };
+            header?: never;
+            path: {
+                /** @description Пространство имён издателя: первая часть ref */
+                ns: string;
+                /** @description Имя аддона: вторая часть ref */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonConsentPreviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentWindow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "install-addon-version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Пространство имён издателя: первая часть ref */
+                ns: string;
+                /** @description Имя аддона: вторая часть ref */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonApproveInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonInstallView"];
                 };
             };
             /** @description Error */

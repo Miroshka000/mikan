@@ -471,7 +471,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 366. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 176. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 370. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 180. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
@@ -502,6 +502,15 @@ description: "Каждая операция /api/v1 панели для аддо
 | `stop-addon-install` | `POST /api/v1/addon-installs/{iid}/stop` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `start-addon-install` | `POST /api/v1/addon-installs/{iid}/start` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `remove-addon-install` | `POST /api/v1/addon-installs/{iid}/remove` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
+## addon_market
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `list-addon-catalog` | `GET /api/v1/addon-catalog` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `get-addon-consent` | `GET /api/v1/marketplace/{ns}/{name}/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `preview-addon-consent` | `POST /api/v1/marketplace/{ns}/{name}/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `install-addon-version` | `POST /api/v1/marketplace/{ns}/{name}/install` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 
 ## Бот, Telegram и вебхуки
 

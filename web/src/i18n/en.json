@@ -908,6 +908,14 @@
       "scope_exclusive": "The panel has one bot holder, and it is changed apart",
       "grant_suspended": "The addon's permissions are suspended: resume them or approve the addon again first",
       "addon_state": "The addon is in another state by now: reload the page",
+      "addon_installed": "The addon of this publisher is installed from another place already ({value}). Update it from there or remove it first",
+      "holder_taken": "The bot already has a holder: {value}. Take this permission from it or remove it",
+      "catalog_stale": "The catalog of addons is out of date: nothing can be installed or updated for now, what is installed runs on. Try again in a minute; if that does not help, check the server's clock",
+      "manifest_signature": "The signature of the manifest does not match: this version cannot be installed",
+      "panel_outdated": "The addon needs a newer panel ({value}): update mikan",
+      "publisher_mismatch": "Another publisher signed the version: it does not update this installation",
+      "ns_reserved": "The publisher's name {value} is reserved for mikan: such an addon is not installed",
+      "scope_required": "The addon does not work without this permission: it can only be given",
       "update_waiting": "The approved update does not run yet and has permissions of its own. Change them once it runs; a permission can be taken away whole right now",
       "host_unknown": "The server has not told which version of the addon it runs yet. Try again in a few seconds",
       "version_unsafe": "This version is below the safe one: update the addon",
@@ -7445,7 +7453,13 @@
         "started": "Addon started",
         "removed": "Addon removed",
         "start_undone": "Start of an addon undone: the server did not take the request",
-        "resume_undone": "Resume of an addon undone: the server did not take the request"
+        "resume_undone": "Resume of an addon undone: the server did not take the request",
+        "installed": "Addon installed",
+        "approved": "Permissions of an addon approved",
+        "version_approved": "Another version of an addon approved",
+        "updated": "Addon moved to the approved version",
+        "install_undone": "Installation of an addon undone: the server did not take the request",
+        "version_undone": "Approval of an addon's version undone: the server did not take the request"
       }
     },
     "target": {
