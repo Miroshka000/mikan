@@ -145,6 +145,7 @@ mod tests {
             "secrets/postgres_password",
             "secrets/database_url",
             "secrets/node_join",
+            "secrets/addon_master_key",
             "secrets/.node_join.4242.1761523200123456789.tmp",
         ] {
             assert!(with(n, if n.ends_with('/') { "d" } else { "-" }).is_ok(), "{n}");
@@ -155,6 +156,7 @@ mod tests {
             ("data/../../etc/cron.d/x", "a way out inside"),
             ("etc/passwd", "somewhere else"),
             ("data/unknown/state.json", "unknown data"),
+            ("addons/v3/epochs.json", "what this server has given its addons, which is root's alone"),
             ("data/panel/../../x", "nested dots"),
             ("evil", "a stranger"),
             ("secrets/evil", "a file no secret is kept in"),
