@@ -26,7 +26,8 @@ func TestNarrowedGrantHoldsFromTheNextRequest(t *testing.T) {
 		t.Errorf("answer %+v", view.Grant)
 	}
 	expect(t, "after", w.addon(http.MethodGet, "/api/v1/users", ""), http.StatusForbidden, "scope_denied")
-	if calls := w.outside.asked(); !slices.Contains(calls, "addon.Wake") || slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "host.") }) {
+	told := slices.DeleteFunc(w.outside.asked(), func(c string) bool { return c == "health.List" })
+	if calls := slices.Sorted(slices.Values(told)); !slices.Equal(calls, []string{"addon.Wake", "host.GrantsChanged"}) {
 		t.Errorf("asked %q", calls)
 	}
 	if n := w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.grant_narrowed' AND admin_id IS NOT NULL
@@ -127,7 +128,7 @@ func TestGrantEditBesideAnUpdate(t *testing.T) {
 		"users:read": {Objects: []v3Selector{"all"}}, "users:moderate": {Objects: []v3Selector{"contacts"}, Limits: map[string]int64{"actions_per_day": 20}}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.writeEdit(context.Background(), v3IID, edited); !errors.Is(err, errUpdateWaits) {
+	if err := h.writeEdit(context.Background(), v3IID, edited); !errors.Is(err, v3auth.ErrUpdateWaits) {
 		t.Errorf("an update approved since the admin's look: %v", err)
 	}
 	expect(t, "more", grant(`{"rev": 1, "scopes": {"catalog:read": {}}}`), http.StatusConflict, "update_waiting")

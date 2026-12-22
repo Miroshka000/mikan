@@ -284,7 +284,7 @@ func TestAdminGivesTheScope(t *testing.T) {
 }
 
 // What the admin gives reaches the addon at once (grant.changed): his answer wakes the control lane,
-// which would look for what the addons are to be told seconds later.
+// which would look for what the addons are to be told seconds later. The host hears of the new rev.
 func TestGivenScopeIsToldAtOnce(t *testing.T) {
 	w := newAskWorld(t)
 	ctx, stop := context.WithCancel(context.Background())
@@ -297,7 +297,11 @@ func TestGivenScopeIsToldAtOnce(t *testing.T) {
 	w.ask("catalog:read")
 	p := w.polling(`{"lanes": ["control"], "max": 1, "wait_ms": 25000}`)
 	w.served("control")
+	w.outside.asked()
 	expect(t, "the answer", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusOK, "")
+	if calls := w.outside.asked(); !slices.Contains(calls, "host.GrantsChanged") {
+		t.Errorf("the host is not told: asked %q", calls)
+	}
 	if got := within(t, p); !strings.Contains(got.body, `"kind":"grant.changed"`) || !strings.Contains(got.body, `"body":{"rev":2}`) {
 		t.Errorf("the addon is told %d %s", got.status, got.body)
 	}
@@ -322,6 +326,25 @@ func TestAdminAnswersRefused(t *testing.T) {
 	if _, asked := w.requests(); asked["catalog:read"].State != "granted" || asked["catalog:read"].Offer != nil {
 		t.Errorf("request %+v", asked["catalog:read"])
 	}
+}
+
+// While an approved update waits to take over, a yes is none the addon would keep (§11.5): the update
+// has permissions of its own. The admin reads why, by the refusal of a change of the grant, and the
+// request waits on; to refuse it he need not wait.
+func TestNothingIsGivenWhileAnUpdateWaits(t *testing.T) {
+	w := newAskWorld(t)
+	w.ask("catalog:read")
+	next := map[string]any{"manifest": 3, "ref": "local/tool", "version": "1.5.0"}
+	if err := w.approveNext(next, "sha256:next", v3auth.GrantRecord{Permissions: map[string]v3Permission{"users:read": {Objects: []v3Selector{"subject"}}},
+		DeniedOptional: []string{"catalog:read"}}); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "granted", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusConflict, "update_waiting")
+	rev, asked := w.requests()
+	if r := asked["catalog:read"]; rev != 1 || r.State != "pending" || r.Refused != "update_waiting" || r.Offer != nil {
+		t.Errorf("rev %d, request %+v", rev, r)
+	}
+	expect(t, "denied", w.answer("catalog:read", "denied", ""), http.StatusOK, "")
 }
 
 // The notices of the bot are its holder's alone (§7.5): asked for by an addon that does not hold it,

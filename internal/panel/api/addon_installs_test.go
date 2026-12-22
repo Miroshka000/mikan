@@ -72,7 +72,8 @@ func (w *v3World) useManifest(m map[string]any) {
 	w.exec(`UPDATE addon_grants_v3 SET manifest_sha256 = $1`, sum)
 }
 
-// addManifest stores m as v3Publisher signed it and gives its hex sha256.
+// addManifest stores m as v3Publisher signed it, unsigned one of the admin's own (local/), and gives its
+// hex sha256.
 func (w *v3World) addManifest(m map[string]any) string {
 	w.t.Helper()
 	body, err := json.Marshal(m)
@@ -84,7 +85,8 @@ func (w *v3World) addManifest(m map[string]any) string {
 	w.exec(`UPDATE addon_manifests SET version = version || '-was' WHERE version = $1 AND ref = $2`, m["version"], m["ref"])
 	var sum string
 	if err := w.st.DB.QueryRowContext(context.Background(), `INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
-		VALUES (encode(sha256($1), 'hex'), $1, decode(repeat('00', 64), 'hex'), $2, $3, $4, 1) RETURNING sha256`, body, m["ref"], m["version"], v3PublisherFP).Scan(&sum); err != nil {
+		SELECT encode(sha256($1), 'hex'), $1, CASE WHEN signed THEN decode(repeat('00', 64), 'hex') END, $2, $3, CASE WHEN signed THEN $4 ELSE '' END, 1
+		FROM (SELECT $2::text NOT LIKE 'local/%' AS signed) RETURNING sha256`, body, m["ref"], m["version"], v3PublisherFP).Scan(&sum); err != nil {
 		w.t.Fatal(err)
 	}
 	return sum

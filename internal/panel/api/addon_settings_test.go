@@ -241,7 +241,11 @@ func TestNewHostIsTheAdminsWord(t *testing.T) {
 	if w.reviewer.offered != 0 {
 		t.Error("the addon has heard of it")
 	}
+	w.outside.asked()
 	expect(t, "approved", w.save(0, values, approve), http.StatusOK, "")
+	if calls := w.outside.asked(); !slices.Contains(calls, "host.GrantsChanged") {
+		t.Errorf("the host is not told of the new rev: asked %q", calls)
+	}
 	if rev := w.count(`SELECT rev FROM addon_grants_v3`); rev != 2 || w.count(`SELECT grant_rev FROM addon_settings_v3`) != rev {
 		t.Errorf("the grant is of rev %d", rev)
 	}
@@ -251,6 +255,9 @@ func TestNewHostIsTheAdminsWord(t *testing.T) {
 		t.Errorf("the form of a critical grant: %+v", got.HostApproval)
 	}
 	expect(t, "a value beside the host", w.save(1, `{"days": 2, "crm": "crm.acme.dev"}`, ""), http.StatusOK, "")
+	if calls := w.outside.asked(); slices.Contains(calls, "host.GrantsChanged") {
+		t.Errorf("no grant changed: asked %q", calls)
+	}
 	offered := w.reviewer.offered
 	const another, approveIt = `{"days": 2, "crm": "other.acme.dev"}`, `, "approve_hosts": ["other.acme.dev"]`
 	noPassword := w.save(2, another, approveIt)

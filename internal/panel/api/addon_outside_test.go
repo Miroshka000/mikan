@@ -100,6 +100,8 @@ func (o outsideHost) Retract(_ context.Context, iid string) error {
 	return nil
 }
 
+func (o outsideHost) GrantsChanged() { o.record("host.GrantsChanged") }
+
 func (o outsideHost) Stop(_ context.Context, iid string) error {
 	o.record("host.Stop " + iid)
 	return o.stopErr

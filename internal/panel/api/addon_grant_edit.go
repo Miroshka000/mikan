@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -91,8 +90,15 @@ func (h *handlers) editGrant(ctx context.Context, card v3store.InstallCard, in *
 	if err := h.writeEdit(ctx, inst.IID, edited); err != nil {
 		return err
 	}
-	h.tellAddons()
+	h.grantChanged()
 	return nil
+}
+
+// grantChanged tells of a committed change of a grant outside the database: the host, which has the
+// rev and the holder of the bot by it, and the addon.
+func (h *handlers) grantChanged() {
+	h.d.AddonGrants.AfterChange()
+	h.tellAddons()
 }
 
 // decideEdit is the edit of the request by the rules of the grant.
@@ -147,20 +153,22 @@ func (h *handlers) tariffsToGive(ctx context.Context) ([]int64, error) {
 	return ids, nil
 }
 
-// errUpdateWaits: an approved update is to take over with the permissions it was approved with, so
-// what is given to the build in force would be gone within the minute.
-var errUpdateWaits = errors.New("api: an approved update waits to take over")
-
 // mayRaise refuses to give anything to an installation that cannot keep it.
 func (h *handlers) mayRaise(inst v3auth.Install) error {
 	if err := h.addonsV3Here(); err != nil {
 		return err
 	}
-	if inst.Grant.DevEnded(h.d.Now()) {
+	return h.raisable(inst)
+}
+
+// raisable refuses for a grant that keeps nothing it is given: one whose developer mode ended, and one
+// an approved update is about to replace.
+func (h *handlers) raisable(inst v3auth.Install) error {
+	switch {
+	case inst.Grant.DevEnded(h.d.Now()):
 		return &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
-	}
-	if inst.Next != nil {
-		return errUpdateWaits
+	case inst.Next != nil:
+		return v3auth.ErrUpdateWaits
 	}
 	return nil
 }
@@ -175,7 +183,7 @@ func (h *handlers) writeEdit(ctx context.Context, iid string, edited v3auth.Edit
 		}
 		now, err := h.d.AddonGrants.Card(ctx, q, iid)
 		if err == nil && now.Install.Next != nil {
-			err = errUpdateWaits
+			err = v3auth.ErrUpdateWaits
 		}
 		if err != nil {
 			return err

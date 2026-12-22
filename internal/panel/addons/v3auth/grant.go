@@ -116,6 +116,9 @@ var (
 	// ErrSlotsDiffer: a narrowing of a scope the approved update holds otherwise than the build
 	// that runs. The update takes over with its own form, so the admin narrows it once it runs.
 	ErrSlotsDiffer = errors.New("v3auth: the approved update holds the scope otherwise")
+	// ErrUpdateWaits: an approved update is to take over with the permissions it was approved with, so
+	// what is given to the build in force would be gone within the minute.
+	ErrUpdateWaits = errors.New("v3auth: an approved update waits to take over")
 	// ErrStale: the grant in force is no longer the one of Change.BaseRev, so the change was
 	// decided for another grant; the admin looks at the grant anew.
 	ErrStale = errors.New("v3auth: the grant changed since it was read")

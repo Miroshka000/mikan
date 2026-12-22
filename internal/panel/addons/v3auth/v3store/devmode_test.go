@@ -590,6 +590,7 @@ type awayHost struct{}
 
 func (awayHost) Apply(context.Context, v3auth.HostApply) error { return errHostAway }
 func (awayHost) Retract(context.Context, string) error         { return errHostAway }
+func (awayHost) GrantsChanged()                                {}
 func (awayHost) Stop(context.Context, string) error            { return errHostAway }
 
 // localManifest stores the manifest of the admin's own process local/subs at version, which asks an

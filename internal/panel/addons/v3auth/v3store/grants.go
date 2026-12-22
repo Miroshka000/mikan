@@ -28,7 +28,7 @@ const auditTarget = "addon"
 // installation's row first and then reads both slots, the handshake too (Exchange), so the
 // changes of one installation follow one another in one order. What follows a change outside
 // the database, the policy of egress, the inbox and the host, the caller runs once q commits
-// (AfterSuspend, AfterStop).
+// (AfterChange, AfterSuspend, AfterStop).
 type Grants struct {
 	hooks v3auth.Hooks
 	host  HostState
@@ -285,6 +285,11 @@ func approvalAction(action string, devUntil time.Time, details map[string]any) s
 	details["dev_until"] = devUntil.Unix()
 	return action + "_in_dev_mode"
 }
+
+// AfterChange runs what follows a Narrow or a Raise, GrantRequest among them, once the caller's
+// transaction committed: the host is told of the new rev and holder (v3auth.Hooks.Changed). The addon
+// hears of its grant through the inbox (inbox.Control.Wake).
+func (s *Grants) AfterChange() { s.hooks.Changed() }
 
 // AfterSuspend runs what follows the suspension done of iid once the caller's transaction committed.
 // The build in force among those it suspended ends the installation's ways out and stops it

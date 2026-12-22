@@ -98,7 +98,7 @@ type AddonGrantRequestView struct {
 	RequestedAt time.Time        `json:"requested_at"`
 	AnsweredAt  *time.Time       `json:"answered_at,omitempty"`
 	Offer       *AddonScopeOffer `json:"offer,omitempty" doc:"Что получит аддон, если дать право. Нет поля — право уже есть или панель не может о нём сказать (refused)"`
-	Refused     string           `json:"refused,omitempty" doc:"Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; scope_needs_another — право ничего не даёт без другого, которого у аддона нет, как bot:notices без bot:holder; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели"`
+	Refused     string           `json:"refused,omitempty" doc:"Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; scope_needs_another — право ничего не даёт без другого, которого у аддона нет, как bot:notices без bot:holder; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; update_waiting — одобренное обновление ещё не заработало, и права у него свои: дать право можно после; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели"`
 }
 
 type addonGrantRequestsInput struct {
@@ -142,7 +142,8 @@ func (h *handlers) registerAddonGrantRequests() {
 	huma.Register(h.api, op("list-addon-grant-requests", http.MethodGet, grantRequestsPath, "Просьбы аддона о правах", 0), h.listAddonGrantRequests)
 	answer := op("answer-addon-grant-request", http.MethodPost, grantRequestsPath, "Ответить на просьбу аддона о праве", 0)
 	answer.Description = "«Дать» выдаёт право ровно так, как его просит манифест и показывает список просьб: сузить его можно потом. " +
-		"Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`; " +
+		"Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`. " +
+		"Пока одобренное обновление не заработало, права не выдаются: 409 `update_waiting`, просьба остаётся ждать; " +
 		"почему ещё право нельзя дать этим ответом, говорит `refused` в списке. " +
 		"Ответ можно менять, пока права у аддона нет; просьбы нет — 404."
 	huma.Register(h.api, answer, h.answerAddonGrantRequest)
@@ -260,10 +261,10 @@ func (h *handlers) addonRequests(ctx context.Context, iid string) (v3store.Grant
 }
 
 // scopeOffers are what the admin of the request may give the installation, in his developer mode
-// while it is on. A grant whose own mode ended is none to add to.
+// while it is on. A grant that keeps nothing it is given (raisable) is none to add to.
 func (h *handlers) scopeOffers(ctx context.Context, asked v3store.GrantRequests) (*v3auth.ScopeOffers, error) {
-	if asked.Install.Grant.DevEnded(h.d.Now()) {
-		return nil, &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
+	if err := h.raisable(asked.Install); err != nil {
+		return nil, err
 	}
 	until, err := h.d.AddonGrants.DevModeUntil(ctx, h.d.Store.Q, sessionOf(ctx).AdminID)
 	if err != nil {
@@ -335,6 +336,6 @@ func (h *handlers) giveRequestedScope(ctx context.Context, in *addonGrantAnswerI
 	if err != nil {
 		return 0, err
 	}
-	h.tellAddons()
+	h.grantChanged()
 	return rev, nil
 }

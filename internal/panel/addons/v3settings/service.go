@@ -274,6 +274,9 @@ func (s *Service) Save(ctx context.Context, c *Change, by int64, force bool) (v3
 	if err != nil {
 		return v3auth.SavedSettings{}, err
 	}
+	if len(c.opens) > 0 {
+		s.grants.AfterChange()
+	}
 	s.addon.Wake()
 	return saved, nil
 }

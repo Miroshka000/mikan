@@ -363,6 +363,8 @@ func (r *hookRecorder) Retract(_ context.Context, iid string) error {
 	return nil
 }
 
+func (r *hookRecorder) GrantsChanged() { r.record("host.GrantsChanged") }
+
 func (r *hookRecorder) Stop(_ context.Context, iid string) error {
 	r.record("host.Stop " + iid)
 	return nil
