@@ -3918,7 +3918,7 @@
       "extend": "Extend for 7 days",
       "onDone": "Developer mode is on until {until}",
       "barLabel": "Addon developer mode",
-      "barTitle": "Addon developer mode is on until {until}",
+      "barTitle": "Developer mode is on until {until}",
       "left": "{left} left",
       "details": "Details",
       "offTitle": "Turn off developer mode?",
