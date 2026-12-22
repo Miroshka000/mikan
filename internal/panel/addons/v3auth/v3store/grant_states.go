@@ -265,9 +265,10 @@ func (s *Grants) Start(ctx context.Context, q *db.Queries, iid string, by int64)
 }
 
 // Remove removes an installation (§9.4) and gives the number of tokens it dropped. At once
-// go both slots of the grant, the tokens and interactions, the kept answers, the budgets
-// spent, the contacts, the objects opened and the runtime; the KV, the key of the handles and
-// their refs stay 30 days with the row, which the same pair takes back meanwhile (PickIID).
+// go both slots of the grant, the secrets, the tokens and interactions, the kept answers, the
+// budgets spent, the contacts, the objects opened and the runtime; the KV, the key of the
+// handles and their refs stay 30 days with the row, which the same pair takes back meanwhile
+// (PickIID).
 // The caller runs AfterCommit once q commits.
 func (s *Grants) Remove(ctx context.Context, q *db.Queries, iid string, by int64) (int64, error) {
 	inst, _, err := lockLive(ctx, q, iid)
