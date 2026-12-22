@@ -1,14 +1,16 @@
 //! The files of a new install: the settings (config.json and secrets/), the compose file
-//! of its image, and the database's credentials, which survive a resumed install and updates.
+//! of its image, and the secrets made once, which survive a resumed install and updates: the
+//! database's credentials and the key of the addons' secrets.
 
 use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
-use super::random::{ALNUM, token};
+use super::random::{ALNUM, HEX, token};
 use super::{Plan, UNFINISHED, unfinished};
-use crate::config::{Config, LOCAL_NODE, write_private};
+use crate::addon::v3;
+use crate::config::{ADDON_MASTER_KEY, Config, LOCAL_NODE, write_private};
 use crate::{DIR, acme, docker, panelfs};
 
 pub(super) fn write_files(plan: &Plan, image: &str, version: &str, api_port: Option<u16>, acme_port: Option<u16>) -> Result<()> {
@@ -82,6 +84,19 @@ pub fn postgres_env(env: &mut Config) -> Result<()> {
     Ok(())
 }
 
+/// The digits of the master key: 256 bits, an AES-256 key.
+const MASTER_KEY_DIGITS: usize = 64;
+
+/// The key the panel encrypts the addons' secrets with, on a server that runs addons v3 and has
+/// none. It never rotates: another key reads none of the secrets kept. env is the settings loaded
+/// under the lock, or a key made meanwhile would be replaced.
+pub fn addon_master_key_env(env: &mut Config) -> Result<()> {
+    if v3::enabled(env) && env.get(ADDON_MASTER_KEY).is_none() {
+        env.set(ADDON_MASTER_KEY, &token(MASTER_KEY_DIGITS, HEX)?)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,6 +117,41 @@ mod tests {
         );
         postgres_env(&mut env).unwrap();
         assert_eq!(env.to_env_text().unwrap(), before, "live credentials must never rotate");
+    }
+
+    // The key of the addons' secrets is made by the first run that finds none, for this server
+    // alone; every later run keeps it, as no other key reads what the panel wrote with it.
+    #[test]
+    fn the_master_key_is_made_once() {
+        let made = |env: &mut Config| {
+            addon_master_key_env(env).unwrap();
+            env.get(ADDON_MASTER_KEY).unwrap().to_owned()
+        };
+        let mut env = Config::from_env_text("unused", "MIKAN_ADDONS_V3=on\n").unwrap();
+        let key = made(&mut env);
+        assert!(key.len() == 64 && key.bytes().all(|b| HEX.contains(&b)), "64 lower-case hex digits");
+        assert_eq!(made(&mut env), key, "a second key would lose every secret of the first");
+        let mut other = Config::from_env_text("unused", "MIKAN_ADDONS_V3=on\n").unwrap();
+        assert_ne!(made(&mut other), key, "a server's key is its own");
+    }
+
+    // Addons v3 run on a panel whose settings say so: no other server gets a key, and its settings
+    // stay as they were.
+    #[test]
+    fn only_a_panel_with_addons_v3_gets_a_master_key() {
+        for (settings, gets) in [
+            ("MIKAN_ADDONS_V3=on\n", true),
+            ("MIKAN_ADDONS_V3=on\nMIKAN_LOCAL_NODE=off\n", true),
+            ("", false),
+            ("MIKAN_ADDONS_V3=off\n", false),
+            ("MIKAN_ADDONS_V3=on\nMIKAN_MODE=node\n", false),
+        ] {
+            let mut env = Config::from_env_text("unused", settings).unwrap();
+            addon_master_key_env(&mut env).unwrap();
+            assert_eq!(env.get(ADDON_MASTER_KEY).is_some(), gets, "{settings:?}");
+            env.remove(ADDON_MASTER_KEY);
+            assert_eq!(env.to_env_text().unwrap(), settings);
+        }
     }
 
     // A first install leaves the marker of an unfinished one until the last step removes

@@ -20,7 +20,7 @@ mod plan;
 mod random;
 mod sandbox;
 
-pub use files::postgres_env;
+pub use files::{addon_master_key_env, postgres_env};
 pub use plan::{Event, Options, Outcome, Plan, Step, check_host, check_port, ports_allowed};
 pub use random::{free_port, token};
 pub use sandbox::{image_version, node_port};

@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use super::start;
-use crate::config::Config;
+use crate::config::{ADDON_MASTER_KEY, Config};
 use crate::ops::Install;
 use crate::{DIR, docker, setup};
 
@@ -198,11 +198,14 @@ pub(super) fn recover(
 
 /// The settings from before the update, to be written once. A PostgreSQL password made
 /// meanwhile stays: its volume may already be initialized with it, and another one on the
-/// next attempt would lock the panel out of its own database.
+/// next attempt would lock the panel out of its own database. So does the key of the addons'
+/// secrets, which is made once: another one reads nothing the panel wrote with it.
 fn previous_env(root: &Path, now: &Config, old_env: &str) -> Result<Config> {
     let mut env = Config::from_env_text(root, old_env)?;
-    if let Some(password) = now.get("MIKAN_POSTGRES_PASSWORD") {
-        env.set("MIKAN_POSTGRES_PASSWORD", password)?;
+    for key in ["MIKAN_POSTGRES_PASSWORD", ADDON_MASTER_KEY] {
+        if let Some(value) = now.get(key) {
+            env.set(key, value)?;
+        }
     }
     Ok(env)
 }
@@ -267,6 +270,7 @@ struct Before<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
     use std::fs;
 
     fn footing(node: bool, was_postgres: bool, daily: bool, schema: Option<(u64, u64)>) -> Footing {
@@ -370,6 +374,32 @@ mod tests {
         let unchanged = previous_env(Path::new("/opt/mikan"), &Config::from_env_text("x", "").unwrap(), old).unwrap();
         assert_eq!(unchanged.to_env_text().unwrap(), old);
         assert_eq!(unchanged.get("MIKAN_DATABASE_URL"), None);
+    }
+
+    // The key of the addons' secrets an update made outlives its rollback, whether the update got to
+    // write it or not, and in both forms the settings of before come back in: the next update finds
+    // it and makes no other.
+    #[test]
+    fn a_rollback_keeps_the_master_key() {
+        let (key, old) = ("5a".repeat(32), "MIKAN_ADDONS_V3=on\nMIKAN_IMAGE=old-image\nPANEL_PORT=21355\n");
+        let old_with_key = format!("MIKAN_ADDONS_V3=on\n{ADDON_MASTER_KEY}={key}\nMIKAN_IMAGE=old-image\nPANEL_PORT=21355\n");
+        for compose in ["image: x\n", "image: ${MIKAN_IMAGE}\n"] {
+            for written in [false, true] {
+                let d = tmpdir("master-key");
+                let mut now = Config::from_env_text(&d, old).unwrap();
+                now.set("MIKAN_IMAGE", "new-image").unwrap();
+                now.set(ADDON_MASTER_KEY, &key).unwrap();
+                if written {
+                    now.save().unwrap();
+                }
+                let previous = previous_env(&d, &now, old).unwrap();
+                assert_eq!(previous.to_env_text().unwrap(), old_with_key);
+                put_previous(&previous, compose).unwrap();
+                assert_eq!(Config::load(&d).unwrap().to_env_text().unwrap(), old_with_key, "{compose}, written: {written}");
+                assert_eq!(fs::read_to_string(d.join(crate::config::SECRETS).join("addon_master_key")).unwrap(), key);
+                fs::remove_dir_all(&d).unwrap();
+            }
+        }
     }
 
     // A rollback to a mikan of before config.json writes .env back for its compose.yaml; one
