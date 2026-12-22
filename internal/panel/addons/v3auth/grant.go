@@ -185,8 +185,9 @@ func (r SuspendReason) Resumable() bool {
 }
 
 // OfBuilds: a suspension for r is the trust scanner's verdict on builds (§2.7): their version
-// revoked or below min_safe_version, or their key revoked. The admin's own reasons and the end
-// of developer mode hold for the installation, both slots of its grant.
+// revoked or below min_safe_version, or their key revoked. The admin's own reasons hold for the
+// installation, both slots of its grant, and the end of a developer mode for the slots approved
+// in it (GrantRecord.DevUntil).
 func (r SuspendReason) OfBuilds() bool {
 	switch r {
 	case SuspendRevoked, SuspendOutdated, SuspendKeyRevoked:

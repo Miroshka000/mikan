@@ -56,6 +56,11 @@
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
 //	    name, a key alone), blob (hex sha256 of the contents: the file's name on disk),
 //	    content_type, PK (iid, bundle, path)), INDEX (blob) for the sweep of the files    §8.6
+//	addon_dev_mode(admin_id PK → admins ON DELETE CASCADE, enabled_at, until (7 days after
+//	    enabled_at at most)); INDEX (dev_until) of the grants approved in one, for its end  §2.8
+//	addon_grant_requests(iid → addon_installs ON DELETE CASCADE, scope, why jsonb (by language),
+//	    requested_at, answer 'pending'|'granted'|'denied'|'never', answered_at (of an answer
+//	    alone), answered_by bigint NULL → admins, PK (iid, scope))                         §4.8
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
@@ -83,10 +88,13 @@
 // §4.9, §11.4, §11.5): Approve writes a slot, Narrow and Raise a new form of the scopes (rev+1),
 // Suspend and Resume by the reasons of grant_suspended (SuspendReason), the trust scanner's
 // through SuspendBuilds for the builds its verdict names alone (Verdict), Stop and Start the
-// admin's stop, Remove what §9.4 deletes at once. Each runs in the caller's transaction with
-// its line of the journal (audit.Write) and the drop of the tokens it ends, after the lock of
-// the installation's row; the inbox and the host are told after the commit (Hooks, through
-// Grants.AfterCommit), never inside it, and HostTable stays the host's to change. The
+// admin's stop, Remove what §9.4 deletes at once. It keeps the owner's developer mode as well
+// (§2.8): TurnOnDevMode, TurnOffDevMode and, by app.maintain, ExpireDevModes. A grant is approved
+// in the mode only while its approver's is on, and the mode's end suspends the slots approved in
+// it. Each runs in the caller's transaction with its line of the journal (audit.Write) and the
+// drop of the tokens it ends, after the lock of the installation's row; the inbox and the host are
+// told after the commit (Hooks, through Grants.AfterCommit), never inside it, and HostTable stays
+// the host's to change. The
 // handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
 // the installation anew under the lock, makes an update's slot next current when the host
 // runs its build and an installing one running. An update of the very image that runs is

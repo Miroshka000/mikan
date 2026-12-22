@@ -42,6 +42,12 @@ type AddonCursor struct {
 	UpdatedAt int64
 }
 
+type AddonDevMode struct {
+	AdminID   int64
+	EnabledAt int64
+	Until     int64
+}
+
 type AddonEvent struct {
 	ID        int64
 	Type      string
@@ -66,6 +72,16 @@ type AddonGrantKey struct {
 	UserID    int64
 	Result    string
 	CreatedAt int64
+}
+
+type AddonGrantRequest struct {
+	Iid         string
+	Scope       string
+	Why         json.RawMessage
+	RequestedAt int64
+	Answer      string
+	AnsweredAt  sql.NullInt64
+	AnsweredBy  sql.NullInt64
 }
 
 type AddonGrantsV3 struct {

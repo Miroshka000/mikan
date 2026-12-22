@@ -13,22 +13,25 @@ import (
 // stopReasonAdmin is the state_reason of an installation the admin stopped (§11.4).
 const stopReasonAdmin = "admin"
 
-// Suspend suspends both slots of iid's grant for a reason of the installation (§4.9, §11.5): the
-// admin's own (admin, emergency_stop) or the end of developer mode (dev_mode). The trust
-// scanner's reasons hold for builds alone and come as its verdict (SuspendBuilds). The
-// installation goes to the state of the reason, and its tokens and interactions go with it, so
-// the next request answers 401 and a handshake 403 grant_suspended with the reason. A slot
-// suspended already keeps its reason when it is as hard to lift or harder, and the installation
-// the state of it; one the admin stopped stays stopped, its grant suspended, so that only Start
-// runs it again (§11.4, В14). A repeat that finds all as it would leave it changes nothing and
-// writes no line (Suspension.Changed false). by is the admin, 0 the panel (the end of developer
-// mode). The caller runs AfterCommit once q commits, when the suspension changed something.
+// Suspend suspends both slots of iid's grant for a reason of the installation (§4.9, §11.5), the
+// admin's own: admin or emergency_stop. The other reasons hold for slots: the trust scanner's come
+// as its verdict on builds (SuspendBuilds), and the end of a developer mode takes the slots
+// approved in it (TurnOffDevMode, ExpireDevModes). The installation goes to the state of the
+// reason, and its tokens and interactions go with it, so the next request answers 401 and a
+// handshake 403 grant_suspended with the reason. A slot suspended already keeps its reason when it
+// is as hard to lift or harder, and the installation the state of it; one the admin stopped stays
+// stopped, its grant suspended, so that only Start runs it again (§11.4, В14). A repeat that finds
+// all as it would leave it changes nothing and writes no line (Suspension.Changed false). by is
+// the admin, 0 the panel. The caller runs AfterCommit once q commits, when the suspension changed
+// something.
 func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason v3auth.SuspendReason, by int64) (v3auth.Suspension, error) {
 	switch {
 	case !reason.Known():
 		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q: %q is no reason of grant_suspended", iid, reason)
 	case reason.OfBuilds():
 		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q for %q: %w", iid, reason, v3auth.ErrVerdict)
+	case !reason.Resumable():
+		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q: %s holds for the slots approved in the mode, not for the installation", iid, reason)
 	}
 	inst, slots, err := lockGranted(ctx, q, iid)
 	if err != nil {

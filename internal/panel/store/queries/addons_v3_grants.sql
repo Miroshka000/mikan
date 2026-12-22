@@ -100,13 +100,15 @@ RETURNING i.version;
 
 -- name: DeleteAddonInstallData :exec
 -- What a removal deletes at once (§9.4) besides the tokens and the interactions: both
--- slots of the grant, the kept answers, the budgets spent, the contacts, the objects opened
--- and the runtime. The KV, the key of the handles and their refs stay with the row 30 days.
+-- slots of the grant, the kept answers, the budgets spent, the contacts, the objects opened, the
+-- requests for scopes and the runtime. The KV, the key of the handles and their refs stay with the
+-- row 30 days.
 WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = sqlc.arg(iid)),
   answers AS (DELETE FROM addon_idempotency a WHERE a.iid = sqlc.arg(iid)),
   budgets AS (DELETE FROM addon_budget_use b WHERE b.iid = sqlc.arg(iid)),
   contacts AS (DELETE FROM addon_contacts c WHERE c.iid = sqlc.arg(iid)),
-  objects AS (DELETE FROM addon_object_access o WHERE o.iid = sqlc.arg(iid))
+  objects AS (DELETE FROM addon_object_access o WHERE o.iid = sqlc.arg(iid)),
+  requests AS (DELETE FROM addon_grant_requests n WHERE n.iid = sqlc.arg(iid))
 DELETE FROM addon_runtime r WHERE r.iid = sqlc.arg(iid);
 
 -- name: RemoveAddonInstall :exec
