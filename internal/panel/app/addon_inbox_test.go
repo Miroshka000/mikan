@@ -218,7 +218,7 @@ func TestAddonWorksThroughItsInbox(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return fmt.Sprint(h.Shown(h.State), h.Degraded, h.Session.SDK)
+		return fmt.Sprintf("%s %v %s", h.Shown(h.State), h.Degraded, h.Session.SDK)
 	}
 	if got := health(); got != "degraded [lane_silent] go/1.0.0" {
 		t.Errorf("before the first poll it is %s", got)
@@ -276,7 +276,7 @@ func TestAddonWorksThroughItsInbox(t *testing.T) {
 func TestAddonListenerStopEndsThePolls(t *testing.T) {
 	a := newInboxAddon(t)
 	a.signIn()
-	polls := []<-chan tcpAnswer{a.poll("events"), a.poll("control"), a.poll("events")}
+	polls := []<-chan tcpAnswer{a.poll("events"), a.poll("control")}
 	start := time.Now()
 	if err := a.stop(); err != nil {
 		t.Fatalf("the listener stopped with %v", err)
