@@ -24,14 +24,13 @@
 //! setting, every network must parse as an address and a prefix, and a request that holds
 //! anything else is no request.
 
-use std::io::Write;
 use std::net::IpAddr;
 use std::path::Path;
-use std::process::{Command, Stdio};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::nft::{Firewall, Nft};
 use crate::ops::Install;
 use crate::panelfs::Dir;
 use crate::system::Level;
@@ -181,39 +180,9 @@ enum Change {
     Removed,
 }
 
-/// The server's firewall as the rule sees it; tests put a fake here.
-trait Firewall {
-    /// Whether the table is there.
-    fn present(&mut self) -> bool;
-    /// Runs an nft script.
-    fn run(&mut self, script: &str) -> Result<()>;
-}
-
-struct Nft;
-
-impl Firewall for Nft {
-    fn present(&mut self) -> bool {
-        crate::system::succeeds("nft", &["list", "table", "inet", TABLE])
-    }
-
-    fn run(&mut self, script: &str) -> Result<()> {
-        let child = Command::new("nft").args(["-f", "-"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn();
-        let mut child = match child {
-            Ok(c) => c,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => bail!("nft is not installed"),
-            Err(e) => return Err(e).context("run nft"),
-        };
-        child.stdin.take().context("nft's input")?.write_all(script.as_bytes())?;
-        let out = child.wait_with_output()?;
-        if out.status.success() {
-            return Ok(());
-        }
-        let err = String::from_utf8_lossy(&out.stderr);
-        match err.lines().map(str::trim).find(|l| !l.is_empty()) {
-            Some(why) => bail!("nft: {why}"),
-            None => bail!("nft failed ({})", out.status),
-        }
-    }
+/// Whether the table is there; a server whose nft does not say has none.
+fn present(fw: &mut dyn Firewall) -> bool {
+    fw.list_tables().is_ok_and(|tables| tables.contains(&format!("inet {TABLE}")))
 }
 
 /// Brings the firewall in line with what the node asked for and when the panel last came:
@@ -231,8 +200,8 @@ fn reconcile(st: &mut State, seen: Option<i64>, port: Option<u16>, now: i64, fw:
     if let (true, Some(nets), Some(port)) = (hold, &wanted, port) {
         let script = render(port, nets);
         let mut change = Change::None;
-        if st.applied != script || !fw.present() {
-            if let Err(e) = fw.run(&script) {
+        if st.applied != script || !present(fw) {
+            if let Err(e) = fw.apply(&script) {
                 st.applied.clear();
                 fail(&mut status, st, format!("{e:#}"));
                 return (status, change);
@@ -251,8 +220,8 @@ fn reconcile(st: &mut State, seen: Option<i64>, port: Option<u16>, now: i64, fw:
         status.lifted = wanted.is_some();
     }
     let mut change = Change::None;
-    if fw.present() {
-        match fw.run(REMOVE) {
+    if present(fw) {
+        match fw.apply(REMOVE) {
             Ok(()) => change = Change::Removed,
             Err(e) => {
                 fail(&mut status, st, format!("{e:#}"));
@@ -392,7 +361,7 @@ pub struct Report {
 pub fn report(install: &Install) -> Report {
     let st = load_state();
     let seen = Dir::open(Path::new(DIR), "data/node/apilock", false).ok().flatten().and_then(|d| seen(&d));
-    describe(&st, seen, install.node_port(), now(), Nft.present())
+    describe(&st, seen, install.node_port(), now(), present(&mut Nft))
 }
 
 fn describe(st: &State, seen: Option<i64>, port: Option<u16>, now: i64, present: bool) -> Report {
@@ -441,15 +410,16 @@ fn describe(st: &State, seen: Option<i64>, port: Option<u16>, now: i64, present:
 
 /// Takes the rule away for good (`mikan uninstall`).
 pub fn remove() {
-    let mut fw = Nft;
-    if fw.present() {
-        let _ = fw.run(REMOVE);
+    if present(&mut Nft) {
+        let _ = Nft.apply(REMOVE);
     }
     let _ = std::fs::remove_file(Path::new(DIR).join(STATE));
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     #[derive(Default)]
@@ -460,11 +430,11 @@ mod tests {
     }
 
     impl Firewall for Fake {
-        fn present(&mut self) -> bool {
-            self.table.is_some()
+        fn list_tables(&mut self) -> Result<BTreeSet<String>> {
+            Ok(self.table.iter().map(|_| format!("inet {TABLE}")).collect())
         }
 
-        fn run(&mut self, script: &str) -> Result<()> {
+        fn apply(&mut self, script: &str) -> Result<()> {
             if let Some(e) = self.broken {
                 bail!("{e}");
             }
