@@ -45,6 +45,18 @@ fn address(text: &str) -> Option<IpAddr> {
     bare.parse::<IpAddr>().ok().map(|addr| addr.to_canonical())
 }
 
+/// Where a server has the name servers it asks: resolv.conf may name systemd's own resolver alone,
+/// which asks those of the other file.
+const FILES_OF_SERVER: [&str; 2] = ["/etc/resolv.conf", "/run/systemd/resolve/resolv.conf"];
+
+/// The name servers this server and its containers ask on other machines: the bridge must not have
+/// their addresses (bridge::room).
+pub fn outside() -> BTreeSet<IpAddr> {
+    let text = |path| fs::read(path).map(|text| String::from_utf8_lossy(&text).into_owned()).unwrap_or_default();
+    let of_server = FILES_OF_SERVER.into_iter().flat_map(|path| of_resolv_conf(&text(path)));
+    of_server.chain(of_engine(&text("/etc/docker/daemon.json"))).filter(|addr| !addr.is_loopback()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -4,13 +4,18 @@
 //!
 //! The network is internal: its containers have no route out, and Docker drops what is not for the
 //! bridge itself. The gateway stays the server's own address there, where the panel's listener
-//! and the egress proxy are. The tables of nftables (§10.2) forbid the same and more; this is what
-//! holds while they are gone, after a flush of the ruleset or before they are in at a boot.
+//! and the egress proxy are. The tables of nftables (§10.2) forbid the same and more. While they are
+//! gone, after a flush of the ruleset or before they are in at a boot, this keeps an addon from the
+//! network and from the others, and from nothing of the server itself: a socket bound to the
+//! container's interface needs no route, and by it every address of the server is a neighbour's.
 
+use std::collections::BTreeSet;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
+use super::nft::resolvers;
 use super::{Net, Subnet};
 use crate::addon::r#gen::BRIDGE_NAME;
 use crate::config::{self, ADDONS_SUBNET};
@@ -41,7 +46,7 @@ fn on_this_server(command: &[&str]) -> Result<String> {
 /// addresses (choose_subnet finds others). The caller holds the shared lock.
 #[expect(dead_code, reason = "addons v3 are switched on by a later part of step 6 (§19)")]
 pub fn ensure(net: &Net) -> Result<()> {
-    ensure_by(net, &mut on_this_server)
+    ensure_by(net, &resolvers::outside(), &mut on_this_server)
 }
 
 /// The subnet for the bridge: wanted while the bridge is there with it, or while nothing else on
@@ -49,7 +54,7 @@ pub fn ensure(net: &Net) -> Result<()> {
 /// into the settings, and everything of addons v3 is made by those.
 #[expect(dead_code, reason = "addons v3 are switched on by a later part of step 6 (§19)")]
 pub fn choose_subnet(wanted: Subnet, say: &mut dyn FnMut(&str)) -> Result<Subnet> {
-    choose_by(wanted, &mut on_this_server, say)
+    choose_by(wanted, &resolvers::outside(), &mut on_this_server, say)
 }
 
 /// Takes the bridge away once no container is on it; one that is not there is gone already.
@@ -62,16 +67,16 @@ pub fn remove() -> Result<()> {
 pub struct Found {
     /// The network of the bridge's name, whatever it is (Network::faults); None: there is none.
     pub bridge: Option<Network>,
-    /// The addresses of the other networks and of the routes.
+    /// The addresses of the other networks, of the routes and of the name servers.
     taken: Vec<Taken>,
 }
 
 impl Found {
     /// Reads what `docker network inspect --format '{{json .}}'` prints of every network and
-    /// `ip -4 route show table all` of the routes.
-    pub fn read(networks: &str, routes: &str) -> Result<Self> {
+    /// `ip -4 route show table all` of the routes; name_servers are those this server asks.
+    pub fn read(networks: &str, routes: &str, name_servers: &BTreeSet<IpAddr>) -> Result<Self> {
         let networks = network::parse(networks)?;
-        let taken = room::taken(&networks, routes);
+        let taken = room::taken(&networks, routes, name_servers);
         Ok(Self { bridge: networks.into_iter().find(|network| network.name == BRIDGE_NAME), taken })
     }
 
@@ -84,10 +89,10 @@ impl Found {
 /// Looks at the bridge and changes nothing: for mikan doctor, and for whoever tells the panel what
 /// this host can do.
 pub fn look() -> Result<Found> {
-    look_by(&mut on_this_server)
+    look_by(&resolvers::outside(), &mut on_this_server)
 }
 
-fn ensure_by(net: &Net, run: Run) -> Result<()> {
+fn ensure_by(net: &Net, name_servers: &BTreeSet<IpAddr>, run: Run) -> Result<()> {
     if let Some(bridge) = bridge(run)? {
         let faults = bridge.faults(net);
         if !faults.is_empty() {
@@ -95,7 +100,7 @@ fn ensure_by(net: &Net, run: Run) -> Result<()> {
         }
         return Ok(());
     }
-    if let Some(other) = look_by(run)?.in_the_way(net.subnet) {
+    if let Some(other) = look_by(name_servers, run)?.in_the_way(net.subnet) {
         bail!("{} of the addons' bridge is also in {other}: mikan addon v3 on takes another", net.subnet);
     }
     make(net, run)
@@ -128,8 +133,8 @@ fn command_to_make(net: &Net) -> Vec<String> {
     command
 }
 
-fn choose_by(wanted: Subnet, run: Run, say: &mut dyn FnMut(&str)) -> Result<Subnet> {
-    let found = look_by(run)?;
+fn choose_by(wanted: Subnet, name_servers: &BTreeSet<IpAddr>, run: Run, say: &mut dyn FnMut(&str)) -> Result<Subnet> {
+    let found = look_by(name_servers, run)?;
     let is_there = found.bridge.as_ref().is_some_and(|bridge| bridge.subnets().any(|subnet| subnet == wanted.to_string()));
     let Some(other) = found.in_the_way(wanted).filter(|_| !is_there) else { return Ok(wanted) };
     let free = room::free_subnet(&found.taken).with_context(|| {
@@ -146,9 +151,9 @@ fn remove_by(run: Run) -> Result<()> {
     Ok(())
 }
 
-fn look_by(run: Run) -> Result<Found> {
+fn look_by(name_servers: &BTreeSet<IpAddr>, run: Run) -> Result<Found> {
     let ids: Vec<String> = list(run)?.into_iter().map(|(id, _)| id).collect();
-    Found::read(&inspect(&ids, run)?, &run(&["ip", "-4", "route", "show", "table", "all"])?)
+    Found::read(&inspect(&ids, run)?, &run(&["ip", "-4", "route", "show", "table", "all"])?, name_servers)
 }
 
 /// The network of the bridge's name, found by the whole name: a filter of Docker's takes a part
@@ -184,6 +189,7 @@ mod tests {
         /// The networks, as inspect prints them.
         networks: Vec<Value>,
         routes: &'static str,
+        name_servers: &'static str,
         /// Options the daemon gives every new network (default-network-opts of daemon.json).
         defaults: &'static [(&'static str, &'static str)],
         /// The commands that changed something.
@@ -195,7 +201,7 @@ mod tests {
     impl Server {
         fn new(networks: &str) -> Self {
             let networks = networks.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-            Self { networks, routes: "", defaults: &[], changes: Vec::new(), down: false }
+            Self { networks, routes: "", name_servers: "", defaults: &[], changes: Vec::new(), down: false }
         }
 
         fn run(&mut self, command: &[&str]) -> Result<String> {
@@ -260,14 +266,19 @@ mod tests {
         }
 
         fn ensure(&mut self, subnet: &str) -> Result<()> {
-            ensure_by(&net(subnet), &mut |command| self.run(command))
+            ensure_by(&net(subnet), &self.asked(), &mut |command| self.run(command))
+        }
+
+        fn asked(&self) -> BTreeSet<IpAddr> {
+            self.name_servers.split_whitespace().map(|addr| addr.parse().unwrap()).collect()
         }
 
         /// The subnet chosen when wanted is asked for, and what was said of it.
         fn choose(&mut self, wanted: &str) -> (Result<String>, String) {
             let mut said = Vec::new();
-            let chosen =
-                choose_by(Subnet::parse(wanted).unwrap(), &mut |command| self.run(command), &mut |line| said.push(line.to_owned()));
+            let chosen = choose_by(Subnet::parse(wanted).unwrap(), &self.asked(), &mut |command| self.run(command), &mut |line| {
+                said.push(line.to_owned())
+            });
             (chosen.map(|subnet| subnet.to_string()), said.join("\n"))
         }
     }
@@ -374,6 +385,21 @@ mod tests {
         let (chosen, _) = server.choose("172.30.0.0/24");
         let e = format!("{:#}", chosen.unwrap_err());
         assert!(e.contains("MIKAN_ADDONS_SUBNET"), "it says what to set: {e}");
+    }
+
+    // A server whose resolver is behind the gateway of the default route, with no route of its own.
+    #[test]
+    fn the_bridge_keeps_off_the_servers_name_servers() {
+        let mut server = Server::new(OTHERS);
+        server.routes = "default via 172.30.1.1 dev eth0 proto static\n172.30.1.0/24 dev eth0 proto kernel scope link src 172.30.1.20\n\
+                         local 172.30.1.20 dev eth0 table local proto kernel scope host src 172.30.1.20";
+        assert_eq!(server.choose("172.30.0.0/24").0.unwrap(), "172.30.0.0/24");
+        server.name_servers = "fd00::2 172.30.0.2";
+        let (chosen, said) = server.choose("172.30.0.0/24");
+        assert_eq!(chosen.unwrap(), "172.29.0.0/24");
+        assert!(said.starts_with("172.30.0.0/24 is also in the network of the name server 172.30.0.2: "), "{said}");
+        assert!(error(server.ensure("172.30.0.0/24")).contains("the name server 172.30.0.2"));
+        assert!(server.changes.is_empty(), "{:?}", server.changes);
     }
 
     // To choose anew under a running bridge would leave its addons on the one and the panel on the

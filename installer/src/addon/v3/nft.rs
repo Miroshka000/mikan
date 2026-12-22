@@ -31,7 +31,7 @@ use crate::addon::r#gen::{EXTERNAL_ADDR, GATEWAY_CONNS_PER_ADDRESS, LISTENER_NEW
 use crate::nft::Firewall;
 
 mod closed;
-mod resolvers;
+pub(super) mod resolvers;
 
 pub const ADDONS: &str = "inet mikan_addons";
 pub const BRIDGE: &str = "bridge mikan_addons";
