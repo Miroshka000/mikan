@@ -129,6 +129,15 @@ type (
 	}
 	tree []tree
 
+	demanding struct {
+		ID   int         `json:"id" strict:"required"`
+		Next *demanding  `json:"next" strict:"required"`
+		List []demanding `json:"list"`
+	}
+	mistagged struct {
+		N int `json:"n" strict:"requird"`
+	}
+
 	embedded struct{ strictInner }
 	asString struct {
 		N int `json:"n,string"`
@@ -232,6 +241,37 @@ func TestDecodeStrictRefusesAtTheField(t *testing.T) {
 	}
 }
 
+// An object without a field its struct requires is refused at the object, as serde refuses it in
+// the host. A null is a value: only a type without a nil refuses it.
+func TestDecodeStrictWantsTheRequiredFields(t *testing.T) {
+	for _, c := range []struct {
+		doc     string
+		pointer string
+		missing string // "" for a document that is taken
+	}{
+		{`{"id":0,"list":[{"id":1,"next":null}],"next":null}`, "", ""},
+		{`{"id":0,"next":{"next":null,"id":0}}`, "", ""},
+		{`{}`, "", "id"},
+		{`{"next":null,"list":[]}`, "", "id"},
+		{`{"id":0}`, "", "next"},
+		{`{"id":0,"next":{"id":1}}`, "/next", "next"},
+		{`{"id":0,"next":null,"list":[{"id":1,"next":null},{},{}]}`, "/list/1", "id"},
+	} {
+		var v demanding
+		err := DecodeStrict([]byte(c.doc), 100, &v)
+		if c.missing == "" {
+			if err != nil {
+				t.Errorf("%s: %v", c.doc, err)
+			}
+			continue
+		}
+		var de *DecodeError
+		if !errors.As(err, &de) || de.Pointer != c.pointer || de.Reason != "the field "+c.missing+" is required" {
+			t.Errorf("%s: %v, want a refusal at %q for want of %s", c.doc, err, c.pointer, c.missing)
+		}
+	}
+}
+
 // A Go type DecodeStrict cannot fill is the caller's fault, found before the document is
 // read: no *DecodeError, which a panel would answer as a bad document, and the same error
 // whether the document holds the field, leaves it out or is broken. A type that decodes
@@ -243,6 +283,7 @@ func TestDecodeStrictRefusesTheTypeWhateverTheDocument(t *testing.T) {
 	}{
 		{&embedded{}, `{"id":1}`},
 		{&asString{}, `{"n":"1"}`},
+		{&mistagged{}, `{"n":1}`},
 		{&withChan{}, `{"C":1}`},
 		{&withBytes{}, `{"B":"AQ=="}`},
 		{&withBytes{}, `{"B":[1]}`},
