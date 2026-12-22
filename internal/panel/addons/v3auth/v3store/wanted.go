@@ -98,7 +98,7 @@ func wantedOf(rows []db.ListAddonsWantedRow) (Wanted, bool) {
 		return Wanted{}, false
 	}
 	w.Build, w.Update, w.Run = builds[toRun.Slot], toRun.Slot == v3auth.SlotNext, slots.runs(state)
-	if w.Run && w.Update && slots.current != nil && slots.current.State == v3auth.GrantActive {
+	if w.Run && w.Update && active(slots.current) {
 		inForce := builds[v3auth.SlotCurrent]
 		w.Fallback = &inForce
 	}

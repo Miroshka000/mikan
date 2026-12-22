@@ -99,8 +99,8 @@
 // that runs is degraded when a lane its handshake gave takes no work, its last handshake is over
 // 20 minutes old, its data were not moved after an update, its last check failed, it says so
 // itself, or the host tells that its container keeps starting over or ran out of memory
-// (HostHealth). Nothing of it is stored (§11.4). Since when it has not
-// read the feed is told beside (UnreadSince) and makes nothing degraded: the events wait for it.
+// (HostHealth). Nothing of it is stored (§11.4). Since when it has not read the feed is told beside
+// (UnreadSince) and makes nothing degraded: the events wait for it.
 //
 // There is no database and no HTTP here: the operations of the addon API and of the admin's are
 // the API package's, and what the control lane, the health and the events lane keep is

@@ -42,7 +42,7 @@ type ReconcilerOptions struct {
 // §11.5), which the panel lets addons in by and want.json is made of: the builds it did not bring up
 // (Last) and the marks it holds installations stopped by (Stop). Each is taken in once: the state tells
 // of a mark by its id (addon_runtime.host_stop_seen), and a failed build leaves its slot no rev the host
-// tried it under. First and Run are one goroutine's at a time.
+// tried it under. First, Settle and Run are one goroutine's at a time.
 type Reconciler struct {
 	host   *Host
 	grants *v3store.Grants

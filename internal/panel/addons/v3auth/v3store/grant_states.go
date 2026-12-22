@@ -371,7 +371,7 @@ func buildApply(ctx context.Context, q *db.Queries, inst v3auth.Install, g v3aut
 // toRun is the slot of the build the host is to run: an approved update's, active, which the host
 // was asked for and has not made its handshake yet, or current.
 func (s grantSlots) toRun() *v3auth.GrantRecord {
-	if s.next != nil && s.next.State == v3auth.GrantActive {
+	if active(s.next) {
 		return s.next
 	}
 	return s.current
@@ -380,15 +380,13 @@ func (s grantSlots) toRun() *v3auth.GrantRecord {
 // runs: the host is to run the build of toRun, as its approval holds and the installation, in state,
 // is not stopped (v3auth.InstallState.Halted). An update approved over a suspension runs whatever the
 // state says yet, as its handshake is what lifts the suspension.
-func (s grantSlots) runs(state v3auth.InstallState) bool {
-	run := s.toRun()
-	return run != nil && run.State == v3auth.GrantActive && !state.Halted()
-}
+func (s grantSlots) runs(state v3auth.InstallState) bool { return active(s.toRun()) && !state.Halted() }
 
 // approved: a slot is active, so something of the installation may run, now or by a start.
-func (s grantSlots) approved() bool {
-	return slices.ContainsFunc(s.held(), func(g *v3auth.GrantRecord) bool { return g.State == v3auth.GrantActive })
-}
+func (s grantSlots) approved() bool { return active(s.current) || active(s.next) }
+
+// active: there is the slot g, and its approval holds.
+func active(g *v3auth.GrantRecord) bool { return g != nil && g.State == v3auth.GrantActive }
 
 // held are the slots the grant has, current first.
 func (s grantSlots) held() []*v3auth.GrantRecord {

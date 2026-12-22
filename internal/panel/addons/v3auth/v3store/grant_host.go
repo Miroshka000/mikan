@@ -42,7 +42,7 @@ func (s *Grants) StartFailed(ctx context.Context, q *db.Queries, iid string, f v
 	}
 	stops := inForce && slots.runs(inst.State)
 	if update {
-		stops = inst.State == v3auth.InstallInstalling && slots.current.State != v3auth.GrantActive
+		stops = inst.State == v3auth.InstallInstalling && !active(slots.current)
 		if err := s.dropNext(ctx, q, iid, f); err != nil {
 			return v3auth.Suspension{}, err
 		}
@@ -84,15 +84,17 @@ func (s *Grants) HostHalted(ctx context.Context, q *db.Queries, iid string, h v3
 	if err != nil {
 		return v3auth.Suspension{}, err
 	}
+	details := map[string]any{}
 	if h.Mark != "" {
 		if news, err := seeStop(ctx, q, iid, h.Mark); err != nil || !news {
 			return v3auth.Suspension{}, err
 		}
+		details["mark"] = h.Mark
 	}
 	if !slots.runs(inst.State) {
 		return v3auth.Suspension{}, nil
 	}
-	tokens, err := s.halt(ctx, q, iid, h.State, h.Reason, 0, map[string]any{"mark": h.Mark})
+	tokens, err := s.halt(ctx, q, iid, h.State, h.Reason, 0, details)
 	return v3auth.Suspension{Changed: true, InForce: true, Tokens: tokens}, err
 }
 

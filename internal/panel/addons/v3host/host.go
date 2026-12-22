@@ -71,7 +71,8 @@ type Host struct {
 	stamped int64
 
 	// requests is what the ids of this process's requests to stop begin with (newStopID), and found is
-	// the want.json there was before its first: they tell which stop the panel knows of (startedSince).
+	// the want.json that was there as it started: by them it tells which stop its states are later than
+	// (startedSince).
 	requests string
 	found    Want
 
@@ -101,7 +102,7 @@ type writing struct {
 // tells how far its gens have come.
 func NewHost(o HostOptions) *Host {
 	h := &Host{dir: o.Dir, grants: o.Grants, reader: o.Reader, wake: o.Wake, log: o.Log, now: o.Now, asks: make(chan struct{}, 1),
-		requests: randomHex(stopIDBytes / 2)}
+		requests: randomHex(stopIDHalf)}
 	h.found = h.written()
 	h.stamped = h.found.Gen
 	return h

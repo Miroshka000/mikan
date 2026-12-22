@@ -7420,7 +7420,10 @@
         "approved_in_dev_mode": "Addon approved in developer mode",
         "grant_raised_in_dev_mode": "Permissions of an addon widened in developer mode",
         "grant_requested": "An addon asked for one more permission",
-        "grant_request_answered": "Answer to an addon's request for a permission"
+        "grant_request_answered": "Answer to an addon's request for a permission",
+        "update_failed": "An addon's update did not start and is given up",
+        "crashloop": "An addon kept crashing and was stopped by the server",
+        "emergency_stop": "Addon stopped by a command on the server"
       }
     },
     "target": {

@@ -15,8 +15,9 @@ import (
 // host's wakes up on any file there, and half a request would be taken for one.
 const stagedStops = StopDir + ".tmp"
 
-// stopIDBytes is the length of the id of a request to stop. The first half is the panel process's own.
-const stopIDBytes = 16
+// stopIDHalf is half of the id of a request to stop, in bytes: the first half is the panel process's own,
+// the second the request's.
+const stopIDHalf = 8
 
 // Stop implements v3auth.Host. The host takes the request (StopDir) by a unit of its own, not behind an
 // update of mikan that may hold its lock for hours: it marks the installation, cuts it off and stops
@@ -85,7 +86,7 @@ func (h *Host) cutOff(iid string, mark Stop) bool {
 
 // newStopID is a random id in the form of the host's own (stops.json), by whose first half this process
 // knows its requests again in the marks.
-func (h *Host) newStopID() string { return h.requests + randomHex(stopIDBytes-stopIDBytes/2) }
+func (h *Host) newStopID() string { return h.requests + randomHex(stopIDHalf) }
 
 // randomHex is n random bytes in hex.
 func randomHex(n int) string {
