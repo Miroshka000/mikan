@@ -410,6 +410,27 @@ CREATE TABLE addon_grant_requests (
   CONSTRAINT addon_grant_requests_answered_by CHECK (answer <> 'pending' OR answered_by IS NULL)
 );
 
+-- What the admin saved in the form of an installation (§3.3, §12.5), a row an installation: values
+-- are by the field of the form and never hold a secret (§9.3), and rev counts the saves, which
+-- settings.changed tells the addon by. The hosts the values open (x-mikan-egress, x-mikan-links) the
+-- admin approved with them: a save that opens one the installation did not have raises the grant in
+-- the same transaction, and grant_rev is the rev of the grant in force once the save was done.
+-- verified is what came of configure before the save: the addon took the values (ok), said nothing
+-- of them (unchecked), or had problems with them, which the admin saved them over (forced) and
+-- which are kept. A form changes with the version: the values one no longer takes stay here, and
+-- neither the addon nor the admin reads them.
+CREATE TABLE addon_settings_v3 (
+  iid        TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  rev        BIGINT NOT NULL CHECK (rev > 0),
+  values     JSONB  NOT NULL CHECK (jsonb_typeof(values) = 'object'),
+  grant_rev  BIGINT NOT NULL CHECK (grant_rev > 0),
+  verified   TEXT   NOT NULL CHECK (verified IN ('ok', 'unchecked', 'forced')),
+  problems   JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(problems) = 'array'),
+  updated_by BIGINT REFERENCES admins(id) ON DELETE SET NULL,
+  updated_at BIGINT NOT NULL,
+  CONSTRAINT addon_settings_v3_forced CHECK (verified = 'forced' OR problems = '[]')
+);
+
 -- What addons sent out, and what of it was refused (§6.9, §10.4): a row an hour for each host,
 -- port and result (ok, or why it did not go through) of an installation, by its way out: the
 -- egress proxy or net/fetch (kind). conns counts the connections, up and down their bytes from
@@ -467,6 +488,7 @@ ALTER TABLE addon_sources
 ALTER TABLE addon_sources DROP COLUMN IF EXISTS seq, DROP COLUMN IF EXISTS key_v3, DROP COLUMN IF EXISTS format;
 DROP TABLE IF EXISTS addon_egress_files;
 DROP TABLE IF EXISTS addon_egress_log;
+DROP TABLE IF EXISTS addon_settings_v3;
 DROP TABLE IF EXISTS addon_grant_requests;
 DROP TABLE IF EXISTS addon_dev_mode;
 DROP TABLE IF EXISTS addon_secrets;

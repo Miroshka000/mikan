@@ -28,6 +28,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon-installs/{iid}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Проверить аддон с его настройками
+         * @description Аддон сам проверяет, работает ли он с сохранёнными настройками, до 30 секунд. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил — 504 `addon_timeout`. Последний итог виден на карточке аддона.
+         */
+        post: operations["check-addon-install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-installs/{iid}/grant-requests": {
         parameters: {
             query?: never;
@@ -103,6 +123,30 @@ export interface paths {
          * @description Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Вызов оператора поддержки пишется в журнал.
          */
         post: operations["call-addon-page-rpc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Настройки аддона: форма и сохранённые значения
+         * @description Форма — работающей версии аддона. У аддона нет ни формы, ни секретов — 404 `addon_no_settings`.
+         */
+        get: operations["get-addon-install-settings"];
+        /**
+         * Сохранить настройки аддона
+         * @description Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`.
+         */
+        put: operations["update-addon-install-settings"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -301,6 +345,26 @@ export interface paths {
          * @description Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`.
          */
         post: operations["create-addon-session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Настройки аддона
+         * @description Только на слушателе аддонов: то, что админ сохранил в форме настроек. После каждого сохранения приходит элемент `settings.changed`. Пока админ ничего не сохранил, `values` пуст, а `rev` — 0: `default` из манифеста подставляет форма, а не этот ответ.
+         */
+        get: operations["get-addon-settings"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4958,6 +5022,19 @@ export interface components {
             update: boolean;
             version: string;
         };
+        AddonCheckOutputBody: {
+            /**
+             * Format: date-time
+             * @description Когда аддон ответил. Нет поля — проверка у аддона сорвалась, её код в problems, и на карточке остаётся прежний итог
+             */
+            at?: string;
+            problems: components["schemas"]["AddonProblemView"][];
+            /**
+             * @description Итог: ok — всё работает, warn — работает с оговоркой, fail — не работает
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "fail";
+        };
         AddonDevModeInputBody: {
             /** @description Пароль админа */
             password: string;
@@ -5085,6 +5162,15 @@ export interface components {
              * @description rev гранта, по которому решает админ: с ним идёт ответ «дать»
              */
             rev: number;
+        };
+        AddonHostApproval: {
+            /**
+             * @description Опасность всех прав аддона вместе с выходом на новый хост
+             * @enum {string}
+             */
+            danger: "low" | "sens" | "crit";
+            /** @description Сохранение с новым хостом идёт с паролем и кодом 2FA, если она включена */
+            requires_reauth: boolean;
         };
         AddonKVBatchInputBody: {
             ops: components["schemas"]["AddonKVOp"][];
@@ -5258,6 +5344,12 @@ export interface components {
              */
             role: "owner" | "support";
         };
+        AddonProblemView: {
+            code: string;
+            /** @description Поле настроек; нет — о форме целиком */
+            field?: string;
+            message: components["schemas"]["AddonWords"];
+        };
         AddonRPCInputBody: {
             /** @description Любой JSON для аддона */
             body?: unknown;
@@ -5300,6 +5392,22 @@ export interface components {
             /** @enum {string} */
             state: "done" | "failed";
         };
+        AddonSavedSettings: {
+            /** @description Проблемы аддона, поверх которых значения сохранены (forced) */
+            problems: components["schemas"]["AddonProblemView"][];
+            /**
+             * Format: int64
+             * @description Номер сохранения, растёт с каждым. 0 — ничего не сохранено
+             */
+            rev: number;
+            /** Format: date-time */
+            saved_at?: string;
+            /**
+             * @description ok — аддон принял значения, unchecked — не проверил: не ответил, не работает или сам дал сбой, forced — сохранены поверх его проблем
+             * @enum {string}
+             */
+            verified: "ok" | "unchecked" | "forced";
+        };
         AddonScopeOffer: {
             /** @enum {string} */
             danger: "low" | "sens" | "crit";
@@ -5312,6 +5420,15 @@ export interface components {
             title: components["schemas"]["AddonWords"];
             /** @description Зачем право аддону, из манифеста: слова автора */
             why: components["schemas"]["AddonWords"];
+        };
+        AddonSecretMark: {
+            /** @description Админ ввёл значение */
+            set: boolean;
+            /**
+             * Format: date-time
+             * @description Когда ввёл
+             */
+            set_at?: string;
         };
         AddonSessionAddon: {
             /** Format: int64 */
@@ -5347,6 +5464,73 @@ export interface components {
             inbox: components["schemas"]["AddonSessionInbox"];
             /** @description mat_…, показывается один раз */
             token: string;
+        };
+        AddonSettingsOutputBody: {
+            /**
+             * Format: int64
+             * @description Номер сохранения формы, растёт с каждым. 0 — админ ещё ничего не сохранял
+             */
+            rev: number;
+            /** @description Секреты манифеста по имени: только признак и время */
+            secrets: {
+                [key: string]: components["schemas"]["AddonSecretMark"];
+            };
+            /** @description Значения полей с типами из манифеста. Поля, которое админ не заполнил или которое не подходит под форму этой версии, здесь нет */
+            values: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description ok — аддон принял значения, unchecked — не проверил, forced — админ сохранил их поверх проблем
+             * @enum {string}
+             */
+            verified: "ok" | "unchecked" | "forced";
+        };
+        AddonSettingsSaveInputBody: {
+            /** @description Новые хосты, которые админ одобряет: имена из ответа host_not_approved */
+            approve_hosts?: string[];
+            /** @description Сохранить поверх проблем аддона. Проверки панели это не отменяет */
+            force?: boolean;
+            /** @description Новый хост при host_approval.requires_reauth: пароль админа */
+            password?: string;
+            /**
+             * Format: int64
+             * @description rev из ответа GET: сохранили с тех пор ещё раз — 409 settings_changed
+             */
+            rev: number;
+            /** @description Там же: код из приложения, если включена 2FA */
+            totp?: string;
+            /** @description Все поля формы. Поле, которое админ оставил пустым, не передаётся */
+            values: {
+                [key: string]: unknown;
+            };
+        };
+        AddonSettingsView: {
+            /** @description settings манифеста работающей версии: поля в порядке автора, подписи очищены. null — формы нет, есть только секреты. Значения enum и default даны как есть: показывайте их изолированно */
+            form: unknown;
+            /** @description Есть, если в форме есть поля, хост которых открывается аддону (x-mikan-egress) или ссылкам бота (x-mikan-links) */
+            host_approval?: components["schemas"]["AddonHostApproval"];
+            /** @description Проблемы аддона, поверх которых значения сохранены (forced) */
+            problems: components["schemas"]["AddonProblemView"][];
+            /**
+             * Format: int64
+             * @description Номер сохранения, растёт с каждым. 0 — ничего не сохранено
+             */
+            rev: number;
+            /** Format: date-time */
+            saved_at?: string;
+            /** @description Секреты манифеста по имени: только признак и время, значения нет */
+            secrets: {
+                [key: string]: components["schemas"]["AddonSecretMark"];
+            };
+            /** @description Сохранённые значения. Значения, которое не подходит под форму работающей версии, здесь нет: поле заполняют заново */
+            values: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description ok — аддон принял значения, unchecked — не проверил: не ответил, не работает или сам дал сбой, forced — сохранены поверх его проблем
+             * @enum {string}
+             */
+            verified: "ok" | "unchecked" | "forced";
         };
         AddonStorageInputBody: {
             /**
@@ -13271,6 +13455,37 @@ export interface operations {
             };
         };
     };
+    "check-addon-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonCheckOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-addon-grant-requests": {
         parameters: {
             query?: never;
@@ -13423,6 +13638,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonPageAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-addon-install-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSettingsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-addon-install-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonSettingsSaveInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSavedSettings"];
                 };
             };
             /** @description Error */
@@ -13893,6 +14174,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonSessionOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-addon-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSettingsOutputBody"];
                 };
             };
             /** @description Error */

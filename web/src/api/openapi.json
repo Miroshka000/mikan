@@ -236,6 +236,36 @@
         ],
         "type": "object"
       },
+      "AddonCheckOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "Когда аддон ответил. Нет поля — проверка у аддона сорвалась, её код в problems, и на карточке остаётся прежний итог",
+            "format": "date-time",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/AddonProblemView"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "Итог: ok — всё работает, warn — работает с оговоркой, fail — не работает",
+            "enum": [
+              "ok",
+              "warn",
+              "fail"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "problems"
+        ],
+        "type": "object"
+      },
       "AddonDevModeInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -548,6 +578,29 @@
         "required": [
           "rev",
           "requests"
+        ],
+        "type": "object"
+      },
+      "AddonHostApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "danger": {
+            "description": "Опасность всех прав аддона вместе с выходом на новый хост",
+            "enum": [
+              "low",
+              "sens",
+              "crit"
+            ],
+            "type": "string"
+          },
+          "requires_reauth": {
+            "description": "Сохранение с новым хостом идёт с паролем и кодом 2FA, если она включена",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "danger",
+          "requires_reauth"
         ],
         "type": "object"
       },
@@ -962,6 +1015,26 @@
         ],
         "type": "object"
       },
+      "AddonProblemView": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "field": {
+            "description": "Поле настроек; нет — о форме целиком",
+            "type": "string"
+          },
+          "message": {
+            "$ref": "#/components/schemas/AddonWords"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "AddonRPCInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1079,6 +1152,42 @@
         ],
         "type": "object"
       },
+      "AddonSavedSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "problems": {
+            "description": "Проблемы аддона, поверх которых значения сохранены (forced)",
+            "items": {
+              "$ref": "#/components/schemas/AddonProblemView"
+            },
+            "type": "array"
+          },
+          "rev": {
+            "description": "Номер сохранения, растёт с каждым. 0 — ничего не сохранено",
+            "format": "int64",
+            "type": "integer"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "verified": {
+            "description": "ok — аддон принял значения, unchecked — не проверил: не ответил, не работает или сам дал сбой, forced — сохранены поверх его проблем",
+            "enum": [
+              "ok",
+              "unchecked",
+              "forced"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "rev",
+          "verified",
+          "problems"
+        ],
+        "type": "object"
+      },
       "AddonScopeOffer": {
         "additionalProperties": false,
         "properties": {
@@ -1116,6 +1225,24 @@
           "why",
           "danger",
           "requires_reauth"
+        ],
+        "type": "object"
+      },
+      "AddonSecretMark": {
+        "additionalProperties": false,
+        "properties": {
+          "set": {
+            "description": "Админ ввёл значение",
+            "type": "boolean"
+          },
+          "set_at": {
+            "description": "Когда ввёл",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "set"
         ],
         "type": "object"
       },
@@ -1219,6 +1346,144 @@
           "addon_api",
           "addon",
           "inbox"
+        ],
+        "type": "object"
+      },
+      "AddonSettingsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "rev": {
+            "description": "Номер сохранения формы, растёт с каждым. 0 — админ ещё ничего не сохранял",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AddonSecretMark"
+            },
+            "description": "Секреты манифеста по имени: только признак и время",
+            "type": "object"
+          },
+          "values": {
+            "additionalProperties": {},
+            "description": "Значения полей с типами из манифеста. Поля, которое админ не заполнил или которое не подходит под форму этой версии, здесь нет",
+            "type": "object"
+          },
+          "verified": {
+            "description": "ok — аддон принял значения, unchecked — не проверил, forced — админ сохранил их поверх проблем",
+            "enum": [
+              "ok",
+              "unchecked",
+              "forced"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "values",
+          "secrets",
+          "rev",
+          "verified"
+        ],
+        "type": "object"
+      },
+      "AddonSettingsSaveInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "approve_hosts": {
+            "description": "Новые хосты, которые админ одобряет: имена из ответа host_not_approved",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "force": {
+            "description": "Сохранить поверх проблем аддона. Проверки панели это не отменяет",
+            "type": "boolean"
+          },
+          "password": {
+            "description": "Новый хост при host_approval.requires_reauth: пароль админа",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "rev": {
+            "description": "rev из ответа GET: сохранили с тех пор ещё раз — 409 settings_changed",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "totp": {
+            "description": "Там же: код из приложения, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {},
+            "description": "Все поля формы. Поле, которое админ оставил пустым, не передаётся",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values",
+          "rev"
+        ],
+        "type": "object"
+      },
+      "AddonSettingsView": {
+        "additionalProperties": false,
+        "properties": {
+          "form": {
+            "description": "settings манифеста работающей версии: поля в порядке автора, подписи очищены. null — формы нет, есть только секреты. Значения enum и default даны как есть: показывайте их изолированно"
+          },
+          "host_approval": {
+            "$ref": "#/components/schemas/AddonHostApproval",
+            "description": "Есть, если в форме есть поля, хост которых открывается аддону (x-mikan-egress) или ссылкам бота (x-mikan-links)"
+          },
+          "problems": {
+            "description": "Проблемы аддона, поверх которых значения сохранены (forced)",
+            "items": {
+              "$ref": "#/components/schemas/AddonProblemView"
+            },
+            "type": "array"
+          },
+          "rev": {
+            "description": "Номер сохранения, растёт с каждым. 0 — ничего не сохранено",
+            "format": "int64",
+            "type": "integer"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AddonSecretMark"
+            },
+            "description": "Секреты манифеста по имени: только признак и время, значения нет",
+            "type": "object"
+          },
+          "values": {
+            "additionalProperties": {},
+            "description": "Сохранённые значения. Значения, которое не подходит под форму работающей версии, здесь нет: поле заполняют заново",
+            "type": "object"
+          },
+          "verified": {
+            "description": "ok — аддон принял значения, unchecked — не проверил: не ответил, не работает или сам дал сбой, forced — сохранены поверх его проблем",
+            "enum": [
+              "ok",
+              "unchecked",
+              "forced"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "values",
+          "secrets",
+          "rev",
+          "verified",
+          "problems"
         ],
         "type": "object"
       },
@@ -21822,6 +22087,51 @@
         "x-session-only": true
       }
     },
+    "/api/v1/addon-installs/{iid}/check": {
+      "post": {
+        "description": "Аддон сам проверяет, работает ли он с сохранёнными настройками, до 30 секунд. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил — 504 `addon_timeout`. Последний итог виден на карточке аддона.",
+        "operationId": "check-addon-install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonCheckOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Проверить аддон с его настройками",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/addon-installs/{iid}/grant-requests": {
       "get": {
         "operationId": "list-addon-grant-requests",
@@ -22072,6 +22382,104 @@
           }
         },
         "summary": "Вызов аддона его страницей",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/settings": {
+      "get": {
+        "description": "Форма — работающей версии аддона. У аддона нет ни формы, ни секретов — 404 `addon_no_settings`.",
+        "operationId": "get-addon-install-settings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonSettingsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Настройки аддона: форма и сохранённые значения",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      },
+      "put": {
+        "description": "Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`.",
+        "operationId": "update-addon-install-settings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonSettingsSaveInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonSavedSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Сохранить настройки аддона",
         "tags": [
           "addons-v3"
         ],
@@ -22789,6 +23197,42 @@
           {}
         ],
         "summary": "Рукопожатие аддона",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true
+      }
+    },
+    "/api/v1/addon/settings": {
+      "get": {
+        "description": "Только на слушателе аддонов: то, что админ сохранил в форме настроек. После каждого сохранения приходит элемент `settings.changed`. Пока админ ничего не сохранил, `values` пуст, а `rev` — 0: `default` из манифеста подставляет форма, а не этот ответ.",
+        "operationId": "get-addon-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonSettingsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Настройки аддона",
         "tags": [
           "addon"
         ],
