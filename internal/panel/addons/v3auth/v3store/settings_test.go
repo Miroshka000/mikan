@@ -126,7 +126,10 @@ func TestSettingsGoByTheBuildInForce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved, err := w.saveSettings(SettingsSave{Values: map[string]any{}}); err != nil || saved.GrantRev != raised {
+	if _, err := w.saveSettings(SettingsSave{Values: map[string]any{}}); !errors.Is(err, v3auth.ErrStale) {
+		t.Fatalf("by the form in force alone: %v", err)
+	}
+	if saved, err := w.saveSettings(SettingsSave{Next: state.Install.Next, Values: map[string]any{}}); err != nil || saved.GrantRev != raised {
 		t.Fatalf("after a raise to %d: %+v, %v", raised, saved, err)
 	}
 	w.run(2, "sha256:next")

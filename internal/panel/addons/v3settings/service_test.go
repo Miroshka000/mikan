@@ -119,10 +119,17 @@ func TestNoTransactionWaitsForTheAddon(t *testing.T) {
 	}
 }
 
-// What the values were checked by may change while the addon looks at them: another save, and the
-// build whose form they are of, refuse this one. A change of the grant alone does not, unless the
-// save opens a host: then the level the admin confirmed is of a grant that is no more.
+// What the values were checked by may change while the addon looks at them: another save, the build
+// whose form they are of, and the approved update, whose form may open a host in them the admin
+// approved nowhere (§4.8), refuse this one. A change of either grant alone does not, unless the save
+// opens a host: then the level the admin confirmed is of a grant that is no more.
 func TestSaveOfWhatChangedMeanwhile(t *testing.T) {
+	const fields = daysField + "," + crmField + `, "site": {"type": "string", "format": "url", "title": {"en": "Site"}}`
+	const siteOpens = `"site": {"type": "string", "format": "url", "x-mikan-egress": true, "title": {"en": "Site"}}`
+	approve := func(w *world) {
+		w.exec(`DELETE FROM addon_grants_v3 WHERE slot = 'next'`)
+		w.slot(v3auth.SlotNext, "1.6.0", w.manifest("1.6.0", formOf(siteOpens)), 9)
+	}
 	for name, c := range map[string]struct {
 		meanwhile func(w *world)
 		values    string
@@ -136,14 +143,19 @@ func TestSaveOfWhatChangedMeanwhile(t *testing.T) {
 			`{"days": 9}`, nil},
 		"another grant of the build and a host": {func(w *world) { w.exec(`UPDATE addon_grants_v3 SET rev = rev + 1`) },
 			`{"days": 9, "crm": "crm.acme.dev"}`, v3auth.ErrStale},
+		"another grant of the update": {func(w *world) { w.exec(`UPDATE addon_grants_v3 SET rev = rev + 1 WHERE slot = 'next'`) },
+			`{"days": 9}`, nil},
+		"another grant of the update and a host": {func(w *world) { w.exec(`UPDATE addon_grants_v3 SET rev = rev + 1 WHERE slot = 'next'`) },
+			`{"days": 9, "crm": "crm.acme.dev"}`, v3auth.ErrStale},
+		"another update": {approve, `{"site": "https://crm.dev"}`, v3auth.ErrStale},
 		"a removal": {func(w *world) {
 			w.exec(`DELETE FROM addon_grants_v3`)
 			w.exec(`UPDATE addon_installs SET state = 'removed', removed_at = 1`)
 		}, `{"days": 9}`, v3auth.ErrNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld(t, daysField+","+crmField)
-			w.slot(v3auth.SlotNext, "1.5.0", w.manifest("1.5.0", formOf(daysField+","+crmField)), 8)
+			w := newWorld(t, fields)
+			w.slot(v3auth.SlotNext, "1.5.0", w.manifest("1.5.0", formOf(fields)), 8)
 			w.addon.before = func() { c.meanwhile(w) }
 			if _, err := w.save(c.values, false, "crm.acme.dev"); !errors.Is(err, c.want) {
 				t.Fatalf("%v, want %v", err, c.want)
@@ -152,6 +164,25 @@ func TestSaveOfWhatChangedMeanwhile(t *testing.T) {
 				t.Errorf("%d lines of the journal", n)
 			}
 		})
+	}
+}
+
+// The first update approved while the addon looks refuses the save as another one does: nobody
+// approved the host its form opens in the values.
+func TestSaveBesideAnUpdateApprovedMeanwhile(t *testing.T) {
+	w := newWorld(t, `"site": {"type": "string", "format": "url", "title": {"en": "Site"}}`)
+	w.addon.before = func() {
+		w.slot(v3auth.SlotNext, "1.5.0", w.manifest("1.5.0", formOf(`"site": {"type": "string", "format": "url", "x-mikan-egress": true, "title": {"en": "Site"}}`)), 8)
+	}
+	if _, err := w.save(`{"site": "https://crm.dev"}`, false); !errors.Is(err, v3auth.ErrStale) {
+		t.Fatalf("%v, want %v", err, v3auth.ErrStale)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_log`); n != 0 || w.read().Saved.Rev != 0 {
+		t.Errorf("%d lines of the journal, saved %+v", n, w.read().Saved)
+	}
+	w.addon.before = nil
+	if _, err := w.save(`{"site": "https://crm.dev"}`, false); !slices.Equal(waiting(t, err), []string{"site:crm.dev"}) {
+		t.Errorf("sent again: %v, want the host to approve", err)
 	}
 }
 
