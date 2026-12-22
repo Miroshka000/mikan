@@ -253,6 +253,32 @@ func TestRefusalReachesAHastyClient(t *testing.T) {
 	}
 }
 
+// The proxy that New makes knows its server: the bridge is closed to it, whatever addresses that
+// has, and so are the addresses the panel's names lead to.
+func TestNewKnowsItsServer(t *testing.T) {
+	dnstest.Resolve(t, map[string]string{"panel.example.net": "198.41.9.9"})
+	bridge := netip.MustParsePrefix("11.78.0.0/24")
+	s, err := New(Options{Subnet: bridge, SpoolDir: t.TempDir(), Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := egress.NewPolicy(egress.Doc{Format: egress.PolicyFormat, Seq: 1, Closed: egress.Closed{Panel: []string{"panel.example.net"}}}, bridge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.policy.Store(policy)
+	go s.local.Run(t.Context())
+	closed := func(addr string) bool { return egress.AddrPolicy(policy, s.local)(netip.MustParseAddr(addr)) != nil }
+	for deadline := time.Now().Add(20 * time.Second); !closed("198.41.9.9") && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	for addr, want := range map[string]bool{"198.41.9.9": true, "198.41.9.8": false, "11.78.0.5": true, "11.78.1.5": false} {
+		if got := closed(addr); got != want {
+			t.Errorf("%s: closed %v, want %v", addr, got, want)
+		}
+	}
+}
+
 // A proxy without the directory of its spool does not start: what it lets out would go unseen.
 func TestNoSpool(t *testing.T) {
 	if s, err := New(Options{SpoolDir: t.TempDir() + "/gone"}); s != nil || err == nil {

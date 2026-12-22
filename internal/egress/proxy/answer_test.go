@@ -3,10 +3,13 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"mikan/internal/egress"
@@ -50,4 +53,24 @@ func TestRefusalAnswers(t *testing.T) {
 			t.Errorf("%s has no status", code)
 		}
 	}
+}
+
+// What a client has sent behind a request that is refused is read away before the end: closed over
+// it, a connection is reset, and the answer may be lost.
+func TestRefusalReadsTheRest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := startWorld(t, testDoc())
+		a := w.from(addrA)
+		sent := make(chan error, 1)
+		go func() {
+			_, err := io.WriteString(a, "CONNECT evil.example:443 HTTP/1.1\r\n\r\n"+strings.Repeat("x", answerDrain/2))
+			sent <- err
+		}()
+		if code := codeOf(a.ask("")); code != egress.CodeHost {
+			t.Errorf("%q", code)
+		}
+		if err := <-sent; err != nil {
+			t.Errorf("the rest: %v", err)
+		}
+	})
 }

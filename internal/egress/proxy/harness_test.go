@@ -270,8 +270,7 @@ func (w *world) lookups() []string {
 	return slices.Clone(w.asked)
 }
 
-// from opens a connection to the proxy from an address on the bridge. nil: the proxy did not
-// take it.
+// from opens a connection to the proxy from an address on the bridge.
 func (w *world) from(addr netip.Addr) *addon {
 	near, far := net.Pipe()
 	w.ln.conns <- &pipeEnd{Conn: far, remote: tcpAddr(netip.AddrPortFrom(addr, 40000).String())}
