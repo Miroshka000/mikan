@@ -25,7 +25,7 @@ type AddonInstallBrief struct {
 
 	State       string            `json:"state" enum:"pending_consent,installing,running,degraded,suspended,stopped,crashloop,revoked,outdated" doc:"degraded — работает с ошибками, почему — в degraded"`
 	StateReason string            `json:"state_reason,omitempty" doc:"Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin или причина сервера"`
-	Degraded    []string          `json:"degraded" doc:"session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла"`
+	Degraded    []string          `json:"degraded" doc:"session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер"`
 	Danger      string            `json:"danger,omitempty" enum:"low,sens,crit" doc:"Уровень всех прав вместе. crit и тогда, когда панель не может его узнать (refused)"`
 	Holder      bool              `json:"holder" doc:"Аддон — держатель бота: пока он не работает, бот молчит"`
 	Payment     bool              `json:"payment" doc:"Аддон принимает оплату: пока он не работает, его способ оплаты недоступен"`

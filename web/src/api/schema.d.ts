@@ -5327,7 +5327,7 @@ export interface components {
              * @enum {string}
              */
             danger?: "low" | "sens" | "crit";
-            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла */
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер */
             degraded: string[];
             /** @description Аддон — держатель бота: пока он не работает, бот молчит */
             holder: boolean;
@@ -5371,7 +5371,7 @@ export interface components {
              * @enum {string}
              */
             danger?: "low" | "sens" | "crit";
-            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла */
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер */
             degraded: string[];
             /** @description Описание из манифеста, слова автора */
             description: components["schemas"]["AddonWords"];
