@@ -50,7 +50,7 @@ type ConsentWindow struct {
 	Tier             string `json:"tier" enum:"official,verified,community,local"`
 	// Publisher is nil for the admin's own unsigned addon.
 	Publisher *ConsentPublisher `json:"publisher,omitempty" doc:"Нет — свой аддон без подписи"`
-	Source    *ConsentSource    `json:"source,omitempty" doc:"Репозиторий и коммит, из которых автор собрал версию: mikan этого не проверял"`
+	Source    *ConsentSource    `json:"source,omitempty" doc:"Репозиторий и коммит, из которых собрана версия, по слову автора"`
 	Digest    string            `json:"digest"`
 	Runtime   ConsentRuntime    `json:"runtime"`
 

@@ -185,8 +185,8 @@ func TestSegmentToSetHoldsTheWindowBack(t *testing.T) {
 	}
 }
 
-// Without tariffs users:create does nothing and the window says so (§4.8); the grant holds an
-// empty list, which lets no tariff through (addonTariffAllowed: 403 budget_exhausted, tariffs).
+// Without tariffs users:create does nothing and the window says so (§4.8). The grant holds an empty
+// list, and by one every call is 403 budget_exhausted{tariffs} (TestAddonV3CreateUserTariffs in api).
 func TestScopeWithoutItsListDoesNothing(t *testing.T) {
 	in := lookAtWide(t)
 	for _, lang := range []spec.Lang{spec.LangRu, spec.LangEn} {
