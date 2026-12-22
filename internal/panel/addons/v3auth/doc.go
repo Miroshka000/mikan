@@ -100,7 +100,7 @@
 // Where the host names no manifest the epoch tells: an update of the very image takes over in one
 // past that of its approval, which a host that numbers the epochs anew brings along
 // (Grants.FollowHostEpochs). An installation the host holds stopped by a mark of its own has no
-// credential that opens anything, whatever its row says yet (Install.Stopped).
+// credential that opens anything, whatever its row says yet (Install.StoppedByHost).
 //
 // # The addon listener
 //

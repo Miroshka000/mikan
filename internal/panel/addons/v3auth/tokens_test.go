@@ -316,7 +316,7 @@ func TestStoppedByTheHostOpensNothing(t *testing.T) {
 	f := newFixture(t)
 	f.grant(func(g *v3auth.GrantRecord) { g.Permissions = addonauth.Grant{"bot:holder": {}} })
 	s := f.session(t)
-	f.installs.Update(testIID, func(i *v3auth.Install) { i.Stopped = true })
+	f.installs.Update(testIID, func(i *v3auth.Install) { i.StoppedByHost = true })
 	v3authtest.WantRefusal(t, f.authenticate(s.Token), http.StatusUnauthorized, addonauth.CodeUnauthorized)
 	_, err := f.svc.AuthenticateBot(context.Background(), botToken, addonAddr)
 	v3authtest.WantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeUnauthorized)
@@ -331,10 +331,10 @@ func TestStoppedByTheHostOpensNothing(t *testing.T) {
 // The handshake goes on by what the host said when the installation was found, the manifest it runs
 // and the mark of a stop included: the transaction reads the database anew, not the host.
 func TestExchangeKeepsTheHostsPart(t *testing.T) {
-	read := v3auth.Install{IID: testIID, Epoch: 7, RunningDigest: testDigest, RunningManifestSHA256: "m", Addr: addonAddr, Stopped: true, CredentialEpoch: 6}
+	read := v3auth.Install{IID: testIID, Epoch: 7, RunningDigest: testDigest, RunningManifestSHA256: "m", Addr: addonAddr, StoppedByHost: true, CredentialEpoch: 6}
 	fresh := v3auth.Install{IID: testIID, Version: "1.5.0", State: v3auth.InstallStopped, Epoch: 1, RunningDigest: "sha256:zz", ManifestSHA256: "own"}
 	want := v3auth.Install{IID: testIID, Version: "1.5.0", State: v3auth.InstallStopped, ManifestSHA256: "own",
-		Epoch: 7, RunningDigest: testDigest, RunningManifestSHA256: "m", Addr: addonAddr, Stopped: true, CredentialEpoch: 6}
+		Epoch: 7, RunningDigest: testDigest, RunningManifestSHA256: "m", Addr: addonAddr, StoppedByHost: true, CredentialEpoch: 6}
 	if got := fresh.WithHostPart(read); got != want {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}

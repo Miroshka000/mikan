@@ -29,7 +29,7 @@ type HostRuntime struct {
 	ManifestSHA256 string
 	Addr           netip.Addr
 	// Stopped: the host holds the installation stopped by a mark of its own (§4.9). It keeps its
-	// address, and no credential of it opens anything (v3auth.Install.Stopped).
+	// address, and no credential of it opens anything (v3auth.Install.StoppedByHost).
 	Stopped bool
 }
 
@@ -89,7 +89,7 @@ func (s *Installs) InstallByIID(ctx context.Context, iid string) (v3auth.Install
 		return v3auth.Install{}, fmt.Errorf("v3store: install %q: %w", iid, err)
 	}
 	if rt, ok := s.host.Runtime(iid); ok {
-		inst.Epoch, inst.Addr, inst.Stopped = rt.Epoch, rt.Addr, rt.Stopped
+		inst.Epoch, inst.Addr, inst.StoppedByHost = rt.Epoch, rt.Addr, rt.Stopped
 		inst.RunningDigest, inst.RunningManifestSHA256 = rt.RunningDigest, rt.ManifestSHA256
 	}
 	inst.Grant, inst.Next = slots.running(inst.RunningDigest), slots.next

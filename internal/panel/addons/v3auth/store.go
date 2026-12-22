@@ -99,10 +99,10 @@ type Install struct {
 	RunningDigest         string
 	RunningManifestSHA256 string
 	Addr                  netip.Addr
-	// Stopped is the host's too: it holds the installation stopped by a mark of its own (§4.9),
-	// from the panel's request, mikan addon stop on the server or five restarts. No credential of
-	// it holds until the host takes the mark off, whatever the panel's database says yet.
-	Stopped bool
+	// StoppedByHost: the host holds the installation stopped by a mark of its own (§4.9), from the
+	// panel's request, mikan addon stop on the server or five restarts. No credential of it holds
+	// until the host takes the mark off, whatever State says yet.
+	StoppedByHost bool
 	// CredentialEpoch is the epoch of the bootstrap or bot token it was found by, which the
 	// host keeps for the epoch before the current one as well: a credential of a past epoch
 	// answers epoch_stale rather than an unknown one (§12.2). 0 when found by iid.
@@ -122,7 +122,7 @@ type Install struct {
 // epoch of the credential it was found by. The transaction of a handshake reads the database anew
 // and goes on by the runtime its token is issued for (Handshake).
 func (inst Install) WithHostPart(read Install) Install {
-	inst.Epoch, inst.Addr, inst.Stopped = read.Epoch, read.Addr, read.Stopped
+	inst.Epoch, inst.Addr, inst.StoppedByHost = read.Epoch, read.Addr, read.StoppedByHost
 	inst.RunningDigest, inst.RunningManifestSHA256 = read.RunningDigest, read.RunningManifestSHA256
 	inst.CredentialEpoch = read.CredentialEpoch
 	return inst
