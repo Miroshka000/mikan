@@ -67,6 +67,22 @@ func (r Row) plus(o Row) Row {
 	return r
 }
 
+// Listed says whether the installation's list has Host by its exact name, as far as the row itself
+// shows: the request came past Policy.Allow, or was broken off once it had carried something. There
+// are no more hosts and ports of these than the list has, whatever names an addon makes up, and
+// such a row is never folded: how a connection ends is up to the addon and the host, and what went
+// there is to be seen.
+func (r Row) Listed() bool {
+	if r.Mask != "" {
+		return false
+	}
+	switch r.Result {
+	case CodeMethod, CodeSource, CodeLimit, CodeBudget, CodeHost, CodePort:
+		return r.Up+r.Down > 0
+	}
+	return true
+}
+
 func capped(a, b int64) int64 { return min(a+b, maxBytes) }
 
 const (
@@ -144,25 +160,29 @@ func (j *Journal) clear() {
 	j.closed, j.lost = map[ClosedName]bool{}, 0
 }
 
-// share is how many rows of an installation wait, and how many of them did not go through.
+// share is how many rows of an installation wait, and how many of them are of requests that did not
+// go through and may be for names of its own making.
 type share struct{ rows, failed int }
 
 func (s share) with(r Row) share {
 	s.rows++
-	if r.Result != CodeOK {
+	if r.Result != CodeOK && !r.Listed() {
 		s.failed++
 	}
 	return s
 }
 
 // has says whether there is room for one more row such as r. What did not go through keeps to half
-// of the rows, as an addon makes up any names it likes for that. What went through to a host the
-// list has by its exact name always has room: those are as many as the list has.
+// of the rows, as an addon makes up any names it likes for that. A host the list has by its exact
+// name always has room (Row.Listed).
 func (s share) has(r Row) bool {
-	if r.Result != CodeOK {
-		return s.rows < JournalHostsPerHour && s.failed < JournalHostsPerHour/2
+	switch {
+	case r.Listed():
+		return true
+	case r.Result != CodeOK && s.failed >= JournalHostsPerHour/2:
+		return false
 	}
-	return r.Mask == "" || s.rows < JournalHostsPerHour
+	return s.rows < JournalHostsPerHour
 }
 
 // Add writes r down in the hour of now. A row without a host, a request for what is no name, goes
@@ -212,7 +232,7 @@ func (j *Journal) Flush(readings []Reading, now time.Time) error {
 	return nil
 }
 
-// Close writes down that a name was closed for the day, for the panel to tell the admin. An
+// Close writes down a name that led to a hidden address (Names), for the panel to tell the admin. An
 // installation has no more of those in a day than its list has hosts.
 func (j *Journal) Close(c ClosedName) {
 	j.mu.Lock()
@@ -224,7 +244,7 @@ func (j *Journal) Close(c ClosedName) {
 type spoolLine struct {
 	Log   *Row     `json:"log,omitempty"`
 	Meter *Reading `json:"meter,omitempty"`
-	// Closed is a name Names closed for the day.
+	// Closed is a name of Names' (NamesOptions.Closed).
 	Closed *ClosedName `json:"closed,omitempty"`
 	Lost   int64       `json:"lost,omitempty"`
 }

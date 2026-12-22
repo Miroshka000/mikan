@@ -118,8 +118,9 @@ func TestJournalFoldsHosts(t *testing.T) {
 	}
 }
 
-// The names an addon makes up do not push the host it does reach out of the journal: refusals
-// keep to half of the rows, and what went through to an exact host of the list is never folded.
+// The names an addon makes up do not push the hosts it does reach out of the journal: refusals keep
+// to half of the rows, and a row of an exact host of the list is never folded, whatever end the
+// addon or the host has brought the connection to.
 func TestJournalKeepsTheHostsReached(t *testing.T) {
 	j, dir := newJournal(t)
 	for i := range JournalHostsPerHour {
@@ -128,18 +129,38 @@ func TestJournalKeepsTheHostsReached(t *testing.T) {
 	for i := range JournalHostsPerHour {
 		j.Add(Row{IID: "crm", Host: fmt.Sprintf("m%d.example.com", i), Mask: "*.example.com", Port: 443, Result: CodeOK, Conns: 1}, noon)
 	}
-	reached := Row{IID: "crm", Host: "api.acme.dev", Port: 8443, Result: CodeOK, Conns: 1, Up: 5}
-	j.Add(reached, noon)
+	const host = "api.acme.dev"
+	for _, r := range []struct {
+		Row
+		kept bool
+	}{
+		{Row{Result: CodeOK}, true},
+		{Row{Result: CodeHelloInvalid, Up: 4 << 20}, true},
+		{Row{Result: CodeNotTLS}, true},
+		{Row{Result: CodeTooLarge}, true},
+		{Row{Result: CodeAddress}, true},
+		{Row{Result: CodeBudget}, false},         // refused before anybody looked at the name
+		{Row{Result: CodeBudget, Down: 1}, true}, // broken off once it carried something
+		{Row{Result: CodeLimit}, false},
+		{Row{Result: CodePort}, false},
+		{Row{Result: CodeDNS, Mask: "*.acme.dev"}, false},
+	} {
+		r.IID, r.Host, r.Port, r.Conns = "crm", host, 8443, 1
+		j.Add(r.Row, noon)
+		r.Hour = noon.Unix()
+		if _, there := j.rows[r.key()]; there != r.kept {
+			t.Errorf("%s with %d bytes up, mask %q: has a row of its own: %v", r.Result, r.Up, r.Mask, there)
+		}
+	}
 	flush(t, j, noon)
-	reached.Hour = noon.Unix()
-	refused, got := 0, drain(t, dir, noon).Rows
-	for _, r := range got {
+	refused := 0
+	for _, r := range drain(t, dir, noon).Rows {
 		if r.Result == CodeHost && r.Host != JournalOther {
 			refused++
 		}
 	}
-	if !slices.Contains(got, reached) || refused != JournalHostsPerHour/2 {
-		t.Errorf("%d rows, %d of refusals; the host reached is there: %v", len(got), refused, slices.Contains(got, reached))
+	if refused != JournalHostsPerHour/2 {
+		t.Errorf("%d rows of refusals", refused)
 	}
 }
 
