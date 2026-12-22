@@ -16,9 +16,11 @@ const quotedMarker = `"` + Marker + `"`
 
 const (
 	// keyMarker and keyMarkerRandom letters and digits after it stand for a credential in the name
-	// of a key of an addon's store, which takes neither spaces nor "<" (addonkv.ValidKey).
+	// of a key of an addon's store, which takes neither spaces nor "<" (addonkv.ValidKey). Together
+	// they are longer than maxBotSecret: after the id of a user and a colon, "123456789:", a
+	// shorter mark would have the shape of a bot's token.
 	keyMarker       = "removed-panel-credential-"
-	keyMarkerRandom = 8
+	keyMarkerRandom = 16
 	// maxKey is the longest name of such a key.
 	maxKey = 256
 )

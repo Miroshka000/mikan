@@ -176,7 +176,9 @@ func TestRedactTakesOutEachLiveSecret(t *testing.T) {
 			continue // no name of a key could hold it
 		}
 		left, removed := credscan.RedactKey(key, s)
-		if len(removed) != 1 || removed[0].Kind == credscan.KindTooLarge || !addonkv.ValidKey(left) || !strings.HasPrefix(left, "cache:") || !strings.HasSuffix(left, ":v1") {
+		// An address goes to its end, and no character a key may have ends one.
+		restStays := strings.HasSuffix(left, ":v1") || len(removed) == 1 && removed[0].Kind == credscan.KindSubscriptionLink
+		if len(removed) != 1 || removed[0].Kind == credscan.KindTooLarge || !addonkv.ValidKey(left) || !strings.HasPrefix(left, "cache:") || !restStays {
 			t.Errorf("%s: key %q, removed %+v", name, left, removed)
 		}
 		if f := loadAndScan(t, st, left); f != nil {

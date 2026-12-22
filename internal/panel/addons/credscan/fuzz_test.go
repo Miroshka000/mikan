@@ -340,7 +340,7 @@ func judge(value, clean string, removed []Removed, put []planted) error {
 // The name of a key of an addon's store stays one, whatever is cut from it, and holds nothing a
 // scan finds.
 func FuzzRedactKey(f *testing.F) {
-	for _, seed := range []string{"sub:\xff\x0a\x00:state", "\xff\x0f\x00", "user_\xff\x0a\x00_\xff\x0c\x00", "https://h/\xff\x09\x00/x", strings.Repeat("a", 240) + ":\xff\x0a\x00"} {
+	for _, seed := range []string{"sub:\xff\x0a\x00:state", "\xff\x0f\x00", "user_\xff\x0a\x00_\xff\x0c\x00", "123456789:\xff\x0a\x00", "https://h/\xff\x09\x00/x", strings.Repeat("a", 240) + ":\xff\x0a\x00"} {
 		f.Add([]byte(seed))
 	}
 	w := newWorld(f)

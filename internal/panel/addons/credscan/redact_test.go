@@ -108,7 +108,7 @@ func TestRedactLeavesTheRestAlone(t *testing.T) {
 		`{"u":"\u0416\/\u003cb\u003e\ud83d\ude00","v":"\ud800"}`,
 		`{"half": `, "a,b;c\n1,2;3\n", "%7B%22a%22%3A1%7D", "&amp;&#1046;",
 		"\x80\x02}q\x00X\x04\x00\x00\x00nameq\x01K\x01s.", "\xff\xfe\x00", "m\x00i\x00",
-		apiKeyPrefix + "short", "<removed: panel credential>", "removed-panel-credential-Ab3dEf9h",
+		apiKeyPrefix + "short", "<removed: panel credential>", "removed-panel-credential-Ab3dEf9hKm5nPq7r",
 		"https://example.com/catalog/items?page=2&sort=price#top",
 		"data:image/png;base64," + strings.Repeat("iVBORw0KGgoAAAANSUhEUgAA", 100),
 	} {
@@ -462,6 +462,22 @@ func TestRedactKeyKeepsRowsApart(t *testing.T) {
 		}
 		if again, more := RedactKey(clean, w.loaded(t, clean)); again != clean || more != nil {
 			t.Fatalf("%q again: %q, %+v", clean, again, more)
+		}
+	}
+}
+
+// The mark in a key is no credential by its shape, whatever stands before it: after the id of a
+// user in Telegram and a colon it could be the token of a bot.
+func TestRedactKeyLeavesNoShape(t *testing.T) {
+	w := newWorld(t)
+	for _, before := range []string{"123456789:", "123456789:sub_", "state/12345:"} {
+		key := before + w.subToken
+		clean, removed := RedactKey(key, w.loaded(t, key))
+		if len(removed) != 1 || !strings.HasPrefix(clean, before+keyMarker) {
+			t.Errorf("%q became %q, removed %+v", key, clean, removed)
+		}
+		if f := Scan(clean, w.loaded(t, clean)); f != nil {
+			t.Errorf("%q: %+v", clean, f)
 		}
 	}
 }
