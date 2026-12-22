@@ -15,8 +15,11 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/internal/transport"
 )
 
-// Client calls the panel for an addon. It is safe for concurrent use.
+// Client calls the panel for an addon, an operation by the method of its area:
+// c.Users.ExtendUser. It is safe for concurrent use.
 type Client struct {
+	Areas
+
 	transport *transport.Transport
 	session   *session.Session
 	log       *slog.Logger
@@ -25,7 +28,9 @@ type Client struct {
 
 // New is the client of a session; the SDK makes the one an addon uses.
 func New(t *transport.Transport, s *session.Session, log *slog.Logger) *Client {
-	return &Client{transport: t, session: s, log: log}
+	c := &Client{transport: t, session: s, log: log}
+	c.Areas = areasOf(c)
+	return c
 }
 
 // Do calls op and reads its answer into out: a pointer JSON is decoded into, a *Raw for the
@@ -40,11 +45,13 @@ func (c *Client) Do(ctx context.Context, op *Operation, r Request, out any) erro
 		return errorOf(op, err)
 	}
 	state := c.session.State()
-	switch {
-	case !state.Speaks(op.Since):
+	if !state.Speaks(op.Since) {
 		return fmt.Errorf("%s: %w: it takes addon-api %s", op.ID, ErrUnsupported, op.Since)
-	case op.Scope != "" && !state.Grants(op.Scope):
-		return fmt.Errorf("%s: %w: %s", op.ID, ErrScope, op.Scope)
+	}
+	for _, scope := range scopesOf(op, call.Body) {
+		if !state.Grants(scope) {
+			return fmt.Errorf("%s: %w: %s", op.ID, ErrScope, scope)
+		}
 	}
 	call.Header.Set(headerAPI, state.AddonAPI)
 	resp, err := c.transport.Do(ctx, call)

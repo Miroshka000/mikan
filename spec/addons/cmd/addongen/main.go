@@ -3,13 +3,17 @@
 // sdk/addon-go/addontrust, the schema of the manifest as the rules of sdk/addon-go/manifest,
 // the rules of a page bundle of sdk/addon-go/uibundle, the panel's internal/panel/addons/spec
 // and internal/panel/addons/v3host, internal/egress of the panel and the egress proxy, the
-// admin's web/src/gen/addons.ts, the host's installer/src/addon/gen.rs and the sha256 of the
+// admin's web/src/gen/addons.ts, the clients of the addon SDKs (sdk/addon-go/api, events and
+// bot), the host's installer/src/addon/gen.rs and the sha256 of the
 // spec asset in spec/addons/asset.sha256.
 //
 //	go run ./spec/addons/cmd/addongen
 //
 // Run it from the repository root after any change in spec/addons; the test of this
-// package fails while a committed file differs from what it writes.
+// package fails while a committed file differs from what it writes. The clients follow
+// web/src/api/openapi.json too, which the panel marks by the tables written here: after an
+// operation of addons is added or changed, run this, then go run ./cmd/mikan openapi, then this
+// again.
 package main
 
 import (

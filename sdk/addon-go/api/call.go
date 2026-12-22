@@ -20,11 +20,14 @@ import (
 type Operation struct {
 	ID, Method, Path string // Path has its parameters in braces: /api/v1/users/{id}
 	Scope            string // "" for an operation any addon may call
-	Since            string // the minor of the addon API that added it
-	Rate             string // protocol, read or "": how the panel counts it
-	Idempotency      bool   // it takes an Idempotency-Key
-	Interaction      bool   // it takes the interaction of a subscriber
-	Event            bool   // its scope takes the selector event
+	// BodyScopes are the fields of the body another scope opens. A call takes the scope of each it
+	// sets, and Scope only when it sets a field besides.
+	BodyScopes  map[string]string
+	Since       string // the minor of the addon API that added it
+	Rate        string // protocol, read or "": how the panel counts it
+	Idempotency bool   // it takes an Idempotency-Key
+	Interaction bool   // it takes the interaction of a subscriber
+	Event       bool   // its scope takes the selector event
 }
 
 // Request is what a call gives its operation: the values of the path's parameters in order, the
