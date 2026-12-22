@@ -66,6 +66,15 @@ func (p *panel) exec(query string, args ...any) {
 	}
 }
 
+// tx is one transaction of the panel's.
+func (p *panel) tx(fn func(ctx context.Context, q *db.Queries) error) {
+	p.t.Helper()
+	ctx := context.Background()
+	if err := p.st.Tx(ctx, func(q *db.Queries) error { return fn(ctx, q) }); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
 // start runs the control lane of a panel that has just started.
 func (p *panel) start() {
 	p.d = inbox.New(inbox.SystemClock{}, pollers{}, nil)
@@ -130,7 +139,6 @@ func (p *panel) told(change func()) (kind, body string) {
 // before the panel started anew. The same rows make its health.
 func TestControlLaneOverTheDatabase(t *testing.T) {
 	p := newPanel(t)
-	ctx := context.Background()
 	want := func(kind, body, wantKind, wantBody string) {
 		t.Helper()
 		if kind != wantKind || body != wantBody {
@@ -138,26 +146,23 @@ func TestControlLaneOverTheDatabase(t *testing.T) {
 		}
 	}
 	session := v3auth.RuntimeSession{At: time.Now(), Epoch: 1, SDK: "go/1.0.0", Lanes: poller.Lanes, GrantRev: 7}
-	if err := p.runtimes.SaveSession(ctx, p.st.Q, iid, session); err != nil {
+	if err := p.runtimes.SaveSession(context.Background(), p.st.Q, iid, session); err != nil {
 		t.Fatal(err)
 	}
 	kind, body := p.told(func() { p.exec(`UPDATE addon_grants_v3 SET rev = 8`) })
 	want(kind, body, "grant.changed", `{"rev":8}`)
 	kind, body = p.told(func() {
-		if err := p.st.Tx(ctx, func(q *db.Queries) error { return p.runtimes.SettingsSaved(ctx, q, iid, 4) }); err != nil {
-			t.Fatal(err)
-		}
+		p.tx(func(ctx context.Context, q *db.Queries) error { return p.runtimes.SettingsSaved(ctx, q, iid, 4) })
 	})
 	want(kind, body, "settings.changed", `{"rev":4}`)
 	kind, body = p.told(func() {
-		if err := p.st.Tx(ctx, func(q *db.Queries) error { return p.runtimes.PlanMigration(ctx, q, iid) }); err != nil {
-			t.Fatal(err)
-		}
+		p.tx(func(ctx context.Context, q *db.Queries) error { return p.runtimes.PlanMigration(ctx, q, iid) })
 		p.exec(`UPDATE addon_installs SET version = '1.5.0'`) // the update took over
 	})
 	want(kind, body, "lifecycle.migrate", `{"from":"1.4.0","to":"1.5.0"}`)
 
-	list, err := inbox.NewHealths(p.d, p.runtimes, nil, inbox.SystemClock{}).HealthList(ctx, []string{iid, "fresh"})
+	p.poll(0) // its lane is live
+	list, err := inbox.NewHealths(p.d, p.runtimes, nil, inbox.SystemClock{}).HealthList(context.Background(), []string{iid, "fresh"})
 	if got, ok := list[iid]; err != nil || len(list) != 1 || !ok || got.Shown(got.State) != v3auth.InstallRunning || got.Session.SDK != "go/1.0.0" {
 		t.Fatalf("health %+v, %v", list, err)
 	}
