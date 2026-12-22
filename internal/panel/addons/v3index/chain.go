@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/v3trust"
 )
 
@@ -99,7 +100,7 @@ func (l *library) known(ref string, now time.Time) (*v3trust.Document, error) {
 	if doc := l.read[ref]; doc != nil {
 		return doc, nil
 	}
-	if f, ok := l.failed[ref]; ok && now.Sub(f.at) < RetryAfter {
+	if f, ok := l.failed[ref]; ok && addons.Within(RetryAfter, f.at, now) {
 		return nil, &pausedError{f.err}
 	}
 	return nil, nil
@@ -169,13 +170,14 @@ func (x *Index) documents(ctx context.Context, p *place, c *chain, refs []string
 }
 
 // readDocument reads the doc of ref and, when its key has changed before, the doc of its publisher.
-func (x *Index) readDocument(ctx context.Context, p *place, root *v3trust.Root, ref string) (*v3trust.Document, error) {
+func (x *Index) readDocument(ctx context.Context, p *place, root *v3trust.Root, ref string) (whole *v3trust.Document, err error) {
+	defer x.guard(p, &err)
 	if err := v3trust.CheckNamespace(ref, root.Origin.Kind); err != nil {
 		return nil, err
 	}
 	entry, _ := root.Entry(ref)
 	var doc *v3trust.Document
-	err := x.held(ctx, p, entry.Doc, entry.DocSHA256, func(b []byte) (err error) {
+	err = x.held(ctx, p, entry.Doc, entry.DocSHA256, func(b []byte) (err error) {
 		doc, err = v3trust.VerifyDocument(root, ref, b)
 		return err
 	})
@@ -183,14 +185,15 @@ func (x *Index) readDocument(ctx context.Context, p *place, root *v3trust.Root, 
 		return doc, err
 	}
 	err = x.held(ctx, p, doc.PublisherDoc, doc.PublisherSHA256, func(b []byte) (err error) {
-		doc, err = v3trust.VerifyPublisher(doc, b, x.now())
+		whole, err = v3trust.VerifyPublisher(doc, b, x.now())
 		return err
 	})
-	return doc, err
+	return whole, err
 }
 
 // version reads the manifest of a version doc lists and verifies it by doc.
-func (x *Index) version(ctx context.Context, p *place, doc *v3trust.Document, version string) (v3trust.Verified, error) {
+func (x *Index) version(ctx context.Context, p *place, doc *v3trust.Document, version string) (v v3trust.Verified, err error) {
+	defer x.guard(p, &err)
 	i := slices.IndexFunc(doc.Versions, func(v v3trust.Version) bool { return v.Version == version })
 	if i < 0 {
 		// Link says that the doc lists no such version.
@@ -198,9 +201,8 @@ func (x *Index) version(ctx context.Context, p *place, doc *v3trust.Document, ve
 	}
 	ctx, done := x.bounded(ctx)
 	defer done()
-	var v v3trust.Verified
 	sha := doc.Versions[i].ManifestSHA256
-	err := x.held(ctx, p, v3trust.ManifestFile(sha), sha, func(b []byte) (err error) {
+	err = x.held(ctx, p, v3trust.ManifestFile(sha), sha, func(b []byte) (err error) {
 		v, err = v3trust.Link(doc, version, b)
 		return err
 	})

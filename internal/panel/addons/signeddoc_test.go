@@ -69,6 +69,29 @@ func TestSignedDocFailureKept(t *testing.T) {
 	}
 }
 
+// A clock that is moved back does not keep an old copy, nor a failure, for as long as it went back.
+func TestSignedDocClockMovedBack(t *testing.T) {
+	var d SignedCache[int]
+	now := time.Unix(100000, 0)
+	if _, err := d.Get(context.Background(), now, func(context.Context) (int, error) { return 7, nil }); err != nil {
+		t.Fatal(err)
+	}
+	never := func(context.Context) (int, error) { t.Error("fetched again"); return 0, nil }
+	if v, err := d.Get(context.Background(), now.Add(-time.Millisecond), never); err != nil || v != 7 {
+		t.Fatalf("a caller of a moment before the fetch: %d %v", v, err)
+	}
+	earlier := now.Add(-time.Hour)
+	if v, err := d.Get(context.Background(), earlier, func(context.Context) (int, error) { return 8, nil }); err != nil || v != 8 {
+		t.Fatalf("an hour before it was fetched: %d %v", v, err)
+	}
+	if err := d.Refresh(context.Background(), earlier, func(context.Context) (int, error) { return 0, errors.New("down") }); err == nil {
+		t.Fatal("no failure")
+	}
+	if v, err := d.Get(context.Background(), earlier.Add(-time.Hour), func(context.Context) (int, error) { return 9, nil }); err != nil || v != 9 {
+		t.Fatalf("an hour before the failure: %d %v", v, err)
+	}
+}
+
 // A refresh fetches whatever is at hand and tells of its own failure, while the copy at hand
 // stays for whoever asks for the document.
 func TestSignedDocRefresh(t *testing.T) {

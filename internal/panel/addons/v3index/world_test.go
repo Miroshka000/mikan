@@ -93,7 +93,12 @@ func (w *world) publishAll() {
 	w.publish(catalogAt, v3trusttest.Catalog(w.now))
 	w.publish(registryAt, v3trusttest.Registry(w.now))
 	w.publish(sourceAt, v3trusttest.Source(w.now))
-	w.rows.add(db.AddonSource{ID: v3trusttest.SourceID, Url: sourceAt + v3trust.RootFile, Format: addons.FormatV3, KeyV3: v3trusttest.KeyText(v3trusttest.Key("source"))})
+	w.rows.add(sourceRow())
+}
+
+// sourceRow is the row of the source of the fixtures, added by its index of protocol 3.
+func sourceRow() db.AddonSource {
+	return db.AddonSource{ID: v3trusttest.SourceID, Url: sourceAt + v3trust.RootFile, Format: addons.FormatV3, KeyV3: v3trusttest.KeyText(v3trusttest.Key("source"))}
 }
 
 func (w *world) SourceGet(ctx context.Context, url string, limit int64) ([]byte, int, error) {

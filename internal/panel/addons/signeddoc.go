@@ -24,6 +24,11 @@ const (
 	docRetry = time.Minute
 )
 
+// Within says whether at and now are less than d apart. now may be a moment before at, that of a
+// caller who waited for the fetch another one began after him; a clock that was moved back by more
+// than d keeps nothing fresh for as long as it went back.
+func Within(d time.Duration, at, now time.Time) bool { return now.Sub(at).Abs() < d }
+
 // ErrRolledBack refuses a document older than one the panel has seen: an index put back
 // from before would bring back an addon the registry revoked since.
 var ErrRolledBack = errors.New("addons: the signed document is older than the one seen before")
@@ -57,11 +62,11 @@ func (d *SignedCache[T]) Get(ctx context.Context, now time.Time, fetch func(cont
 	for {
 		d.mu.Lock()
 		switch {
-		case d.val != nil && now.Sub(d.at) < docFresh:
+		case d.val != nil && Within(docFresh, d.at, now):
 			v := *d.val
 			d.mu.Unlock()
 			return v, nil
-		case d.err != nil && now.Sub(d.failAt) < docRetry:
+		case d.err != nil && Within(docRetry, d.failAt, now):
 			v, err := d.stale()
 			d.mu.Unlock()
 			return v, err

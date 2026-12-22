@@ -22,6 +22,7 @@ import (
 // A version is found with its chain from the root to the manifest, in the catalog, the registry and
 // a source alike, and what was read once is not read again, after a restart either.
 func TestLookup(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	x := w.open()
@@ -71,6 +72,7 @@ func TestLookup(t *testing.T) {
 // The place an addon is taken from may be named: the update of an installation comes from where the
 // installation did.
 func TestLookupFromAPlace(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	x := w.open()
@@ -94,6 +96,7 @@ func TestLookupFromAPlace(t *testing.T) {
 // What comes with a version is all its judges need, without the network: a revocation of the
 // catalog, of the registry and of its own source each stops it.
 func TestLookupGivesWhatVerdictNeeds(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	registry := v3trusttest.Registry(w.now)
@@ -132,6 +135,7 @@ func TestLookupGivesWhatVerdictNeeds(t *testing.T) {
 // An index out of date closes what comes from it and says which document ended. What it lists is
 // shown, what is installed is judged by nothing new, and once a fresh one comes all goes on.
 func TestStaleIndexClosesInstalls(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	x := w.open()
@@ -191,6 +195,7 @@ func (w *world) publishAllAnew() {
 // of a source waits, and is not said to be missing. Once the registry has been read, its last word
 // holds, out of date too.
 func TestSourceVersionWaitsForTheRegistry(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	w.unreachable(registryAt)
@@ -214,6 +219,7 @@ func TestSourceVersionWaitsForTheRegistry(t *testing.T) {
 // A source offers nothing in a namespace the registry has given to another key, whatever its own
 // doc says of the publisher.
 func TestSourceOfAnotherKeyInARegistrysNamespace(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	r := v3trusttest.Source(w.now)
@@ -245,6 +251,7 @@ func TestSourceOfAnotherKeyInARegistrysNamespace(t *testing.T) {
 
 // Many who ask at once cost one request a document, and one who leaves takes nothing from the rest.
 func TestLookupsAtOnce(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	x := w.open()
@@ -298,6 +305,7 @@ func count(all []string, one string) int {
 // Documents are the chain as it was published, for the host to check with its own keys: the very
 // bytes and signatures verify again.
 func TestDocumentsForTheHost(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	x := w.open()

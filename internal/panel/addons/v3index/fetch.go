@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -51,6 +52,17 @@ func (x *Index) bounded(ctx context.Context) (context.Context, context.CancelFun
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	stop := context.AfterFunc(x.life, cancel)
 	return ctx, func() { stop(); cancel() }
+}
+
+// guard makes an error of a panic while the documents of p are read. They are a stranger's, and the
+// panel reads the same ones again at each start: a mistake in a parser would keep it down.
+func (x *Index) guard(p *place, err *error) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	x.log.Error("addons: a document of protocol 3 broke its reader", "url", p.root, "panic", r, "stack", string(debug.Stack()))
+	*err = fmt.Errorf("v3index: a document of %s broke its reader: %v", p.root, r)
 }
 
 // current is the chain of p: the one at hand while it is fresh, else read anew. A read that fails
@@ -105,10 +117,11 @@ func (x *Index) load(p *place) func(context.Context) (*chain, error) {
 
 // readChain reads the root of p and, of the catalog, its freshness. Both are newer than those the
 // panel has seen, or the very same.
-func (x *Index) readChain(ctx context.Context, p *place) (*chain, error) {
+func (x *Index) readChain(ctx context.Context, p *place) (read *chain, err error) {
+	defer x.guard(p, &err)
 	seen, now := p.recorded(), x.now()
 	c := &chain{}
-	err := release.FetchSigned(ctx, x.getRoot(p, seen), p.root, v3trust.SignatureSuffix, documentMax, func(b []byte, sig string) (err error) {
+	err = release.FetchSigned(ctx, x.getRoot(p, seen), p.root, v3trust.SignatureSuffix, documentMax, func(b []byte, sig string) (err error) {
 		if c.root, err = v3trust.VerifyRoot(p.origin, b, []byte(sig), seen.Root.seen(), now); err != nil {
 			return otherSigner(p, b, []byte(sig), now, err)
 		}
