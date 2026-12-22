@@ -56,10 +56,11 @@
 //	    INDEX (expires_at) for the sweep                                                 §6.7
 //	addon_budget_use(iid, scope text, budget text, window_start bigint, used bigint,
 //	    PK (iid, scope, budget, window_start)), INDEX (window_start) for the sweep       §4.6
-//	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, migrate_from,
-//	    migrate_failures, last_session_at, sdk, features text[], reported_status,
+//	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, settings_rev_due,
+//	    migrate_from, migrate_failures, migrate_code, last_session_at, session_epoch, sdk,
+//	    features text[], lanes text[], reported_status ('' | 'ok' | 'degraded'),
 //	    reported_code, reported_message jsonb, reported_at, check_status, check_problems
-//	    jsonb, check_at, refused_code, refused_at)                        §12.2, §12.4, §12.5
+//	    jsonb, check_at, refused_code, refused_at): v3store.Runtimes writes it  §12.2–§12.5
 //	addon_ui_bundles(iid → addon_installs ON DELETE CASCADE, bundle (sha256:<hex> of the body
 //	    uploaded), files int, bytes bigint, created_at, PK (iid, bundle))               §8.6
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's

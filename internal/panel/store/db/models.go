@@ -212,11 +212,15 @@ type AddonOrigin struct {
 type AddonRuntime struct {
 	Iid             string
 	GrantRevSeen    int64
+	SettingsRevDue  int64
 	MigrateFrom     string
 	MigrateFailures int32
+	MigrateCode     string
 	LastSessionAt   int64
+	SessionEpoch    int64
 	Sdk             string
 	Features        []string
+	Lanes           []string
 	ReportedStatus  string
 	ReportedCode    string
 	ReportedMessage json.RawMessage
