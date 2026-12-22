@@ -36,6 +36,12 @@ type AddonWords struct {
 	En string `json:"en,omitempty"`
 }
 
+// AddonAskWords are the words of a request as the addon sends them: another language is not read.
+type AddonAskWords struct {
+	_ struct{} `additionalProperties:"true"`
+	AddonWords
+}
+
 func addonWords(t manifest.Text) AddonWords {
 	return AddonWords{Ru: t[string(spec.LangRu)], En: t[string(spec.LangEn)]}
 }
@@ -43,12 +49,9 @@ func addonWords(t manifest.Text) AddonWords {
 type addonGrantAskInput struct {
 	AddonHintLang
 	Body struct {
-		_     struct{} `additionalProperties:"true"`
-		Scope string   `json:"scope" minLength:"1" maxLength:"64" doc:"Необязательное право манифеста, которое админ не дал: оно в denied_optional рукопожатия"`
-		Why   struct {
-			_ struct{} `additionalProperties:"true"`
-			AddonWords
-		} `json:"why,omitempty" doc:"Зачем право сейчас, для админа: простой текст на ru или en. Длиннее 500 знаков панель обрезает"`
+		_     struct{}      `additionalProperties:"true"`
+		Scope string        `json:"scope" minLength:"1" maxLength:"64" doc:"Необязательное право манифеста, которое админ не дал: оно в denied_optional рукопожатия"`
+		Why   AddonAskWords `json:"why,omitempty" doc:"Зачем право сейчас, для админа: простой текст на ru или en. Длиннее 500 знаков панель обрезает"`
 	}
 }
 

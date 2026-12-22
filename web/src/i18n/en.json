@@ -898,6 +898,9 @@
       "addons_domain_taken": "This is the addons domain: enter another name, or change the addons domain first",
       "addons_domain_address": "This is the panel's address: enter another name that points to this server",
       "addons_v3_off": "Addons v3 are off on this panel",
+      "totp_required": "Turn on two-factor sign-in first: there is no developer mode without it",
+      "dev_mode_off": "This permission is given in developer mode only: turn the mode on",
+      "scope_not_offered": "Nothing to give: the addon has the permission already, or does not ask for it",
       "extra_devices_unlimited": "Extra devices need a tariff with a device limit",
       "extra_devices_price": "Enter the device price in Stars or rubles",
       "campaign_code": "Tag: Latin letters, digits, _ and -, up to 32",
@@ -7405,6 +7408,16 @@
       "traffic_detail": {
         "update": "Traffic by site changed",
         "clear": "Traffic by site deleted"
+      },
+      "addon": {
+        "dev_mode_on": "Developer mode of addons turned on",
+        "dev_mode_extended": "Developer mode of addons extended",
+        "dev_mode_off": "Developer mode of addons turned off",
+        "dev_mode_over": "Developer mode of addons expired",
+        "approved_in_dev_mode": "Addon approved in developer mode",
+        "grant_raised_in_dev_mode": "Permissions of an addon widened in developer mode",
+        "grant_requested": "An addon asked for one more permission",
+        "grant_request_answered": "Answer to an addon's request for a permission"
       }
     },
     "target": {

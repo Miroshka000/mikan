@@ -4,6 +4,51 @@
  */
 
 export interface paths {
+    "/api/v1/addon-dev-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Включить или продлить режим разработчика аддонов
+         * @description На 7 дней от запроса, с паролем и кодом 2FA; без включённой 2FA — 403 `totp_required`. В режиме свой аддон (`local` с рантаймом `external`) может получить области, которые иначе есть только у официальных и проверенных. Продление до конца срока продлевает и права, одобренные в режиме; приостановленные возвращает только новое одобрение. Без аддонов v3 на панели — 409 `addons_v3_off`.
+         */
+        put: operations["enable-addon-dev-mode"];
+        post?: never;
+        /**
+         * Выключить режим разработчика аддонов
+         * @description Права, одобренные в режиме, приостанавливаются сразу. Пароль не нужен: прав становится меньше. То же происходит, когда админ выключает 2FA или срок режима истёк.
+         */
+        delete: operations["disable-addon-dev-mode"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/grant-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Просьбы аддона о правах */
+        get: operations["list-addon-grant-requests"];
+        put?: never;
+        /**
+         * Ответить на просьбу аддона о праве
+         * @description «Дать» выдаёт право ровно так, как его просит манифест и показывает список просьб: сузить его можно потом. Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`. Ответ можно менять, пока права у аддона нет; просьбы нет — 404.
+         */
+        post: operations["answer-addon-grant-request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-sources": {
         parameters: {
             query?: never;
@@ -68,6 +113,26 @@ export interface paths {
         /** Лимит хранилища аддона или без лимита */
         put: operations["set-addon-storage"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/grant/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Попросить у админа необязательное право
+         * @description Только на слушателе аддонов. Просить можно право из `denied_optional`: другое — 403 `scope_denied`. Одна просьба на область раз в 7 дней, считая от просьбы, — раньше 429 `rate_limited` со значением `grant_requests` и `Retry-After`, что бы админ ни ответил. Выданное право приходит элементом `grant.changed`.
+         */
+        post: operations["request-addon-grant"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4812,6 +4877,12 @@ export interface components {
             /** @description https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз) */
             url: string;
         };
+        AddonAskWords: {
+            en?: string;
+            ru?: string;
+        } & {
+            [key: string]: unknown;
+        };
         AddonCatalogEntry: {
             description: {
                 [key: string]: string;
@@ -4826,6 +4897,25 @@ export interface components {
             /** @description Установлен, а в каталоге другая сборка */
             update: boolean;
             version: string;
+        };
+        AddonDevModeInputBody: {
+            /** @description Пароль админа */
+            password: string;
+            /** @description Код 2FA из приложения. Без включённой 2FA режима нет: 403 totp_required */
+            totp?: string;
+        };
+        AddonDevModeOff: {
+            /** @description Те из них, которые сервер не подтвердил остановленными: права у них уже отобраны, но процесс может ещё работать */
+            not_stopped: string[];
+            /** @description Установки, у которых приостановлены права, одобренные в режиме: вернёт их только новое одобрение в режиме */
+            suspended: string[];
+        };
+        AddonDevModeOutputBody: {
+            /**
+             * Format: date-time
+             * @description Когда режим выключится сам: через 7 дней после включения или последнего продления
+             */
+            until: string;
         };
         AddonField: {
             /** @description Подсказка в пустом поле; панель его не сохраняет, адаптер применяет сам */
@@ -4865,6 +4955,76 @@ export interface components {
             unsupported?: boolean;
             /** @description Текущее значение, кроме секретов */
             value?: unknown;
+        };
+        AddonGrantAnswerInputBody: {
+            /**
+             * @description granted — дать право, как его просит манифест; denied — отказать, аддон может попросить снова через 7 дней после просьбы; never — не спрашивать больше
+             * @enum {string}
+             */
+            answer: "granted" | "denied" | "never";
+            /** @description granted у критичного права (requires_reauth): пароль админа */
+            password?: string;
+            /**
+             * Format: int64
+             * @description granted: rev из списка просьб. Грант с тех пор изменился — 409 permissions_changed
+             */
+            rev?: number;
+            scope: string;
+            /** @description granted у критичного права: код из приложения, если включена 2FA */
+            totp?: string;
+        };
+        AddonGrantAnswerOutputBody: {
+            /**
+             * Format: int64
+             * @description granted: новый rev гранта
+             */
+            rev?: number;
+            scope: string;
+            /** @enum {string} */
+            state: "granted" | "denied" | "never";
+        };
+        AddonGrantAskInputBody: {
+            /** @description Необязательное право манифеста, которое админ не дал: оно в denied_optional рукопожатия */
+            scope: string;
+            /** @description Зачем право сейчас, для админа: простой текст на ru или en. Длиннее 500 знаков панель обрезает */
+            why?: components["schemas"]["AddonAskWords"];
+        } & {
+            [key: string]: unknown;
+        };
+        AddonGrantAskOutputBody: {
+            scope: string;
+            /**
+             * @description pending — просьба записана и ждёт админа, granted — право уже есть, never — админ попросил не спрашивать, просьба не записана
+             * @enum {string}
+             */
+            state: "pending" | "granted" | "never";
+        };
+        AddonGrantRequestView: {
+            /** Format: date-time */
+            answered_at?: string;
+            /** @description Что получит аддон, если дать право. Нет поля — право уже есть или дать его сейчас нельзя (refused) */
+            offer?: components["schemas"]["AddonScopeOffer"];
+            /** @description Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — права режима разработчика, а он выключен; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели */
+            refused?: string;
+            /** Format: date-time */
+            requested_at: string;
+            scope: string;
+            /**
+             * @description pending — ждёт ответа, granted — право у аддона есть, denied — отказ, never — больше не спрашивать
+             * @enum {string}
+             */
+            state: "pending" | "granted" | "denied" | "never";
+            /** @description Слова аддона в просьбе */
+            why: components["schemas"]["AddonWords"];
+        };
+        AddonGrantRequestsOutputBody: {
+            /** @description Последняя просьба на каждую область, новые сверху */
+            requests: components["schemas"]["AddonGrantRequestView"][];
+            /**
+             * Format: int64
+             * @description rev гранта, по которому решает админ: с ним идёт ответ «дать»
+             */
+            rev: number;
         };
         AddonKVBatchInputBody: {
             ops: components["schemas"]["AddonKVOp"][];
@@ -5027,6 +5187,19 @@ export interface components {
             /** @enum {string} */
             state: "done" | "failed";
         };
+        AddonScopeOffer: {
+            /** @enum {string} */
+            danger: "low" | "sens" | "crit";
+            /** @description Чьи объекты открывает право (селектор); нет — у области объектов нет */
+            objects?: string;
+            /** @description Право критичное: ответ «дать» идёт с паролем и кодом 2FA, если она включена */
+            requires_reauth: boolean;
+            /** @description Что право даёт аддону, как в окне согласия */
+            text: components["schemas"]["AddonWords"];
+            title: components["schemas"]["AddonWords"];
+            /** @description Зачем право аддону, из манифеста: слова автора */
+            why: components["schemas"]["AddonWords"];
+        };
         AddonSessionAddon: {
             /** Format: int64 */
             epoch: number;
@@ -5103,6 +5276,10 @@ export interface components {
             version: string;
             /** @description Адрес для уведомлений в кабинете провайдера */
             webhook_url: string;
+        };
+        AddonWords: {
+            en?: string;
+            ru?: string;
         };
         AddonsView: {
             catalog: components["schemas"]["AddonCatalogEntry"][];
@@ -8148,6 +8325,11 @@ export interface components {
             supported: boolean;
         };
         MeBody: {
+            /**
+             * Format: date-time
+             * @description До какого времени включён режим разработчика аддонов v3 (PUT /api/v1/addon-dev-mode): всё это время в админке висит предупреждение. Нет поля — режим выключен
+             */
+            addon_dev_mode_until?: string;
             /** @description Панель работает с аддонами v3: их слушатель включён (MIKAN_ADDONS_LISTEN). false: настроек и разделов v3 нет, домен аддонов не принимается (409 addons_v3_off) */
             addons_v3: boolean;
             admin: components["schemas"]["AdminView"];
@@ -12906,6 +13088,134 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "enable-addon-dev-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonDevModeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonDevModeOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "disable-addon-dev-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonDevModeOff"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-addon-grant-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonGrantRequestsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "answer-addon-grant-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonGrantAnswerInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonGrantAnswerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-addon-sources": {
         parameters: {
             query?: never;
@@ -13082,6 +13392,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonStorageView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "request-addon-grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonGrantAskInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonGrantAskOutputBody"];
                 };
             };
             /** @description Error */
