@@ -1,12 +1,11 @@
 //! The bridge of addons v3 as the settings have it.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "the bridge and its tables are later parts of step 6 (§19)"))]
-
 use std::net::Ipv4Addr;
 
 use anyhow::{Context, Result, bail};
 
 use super::Subnet;
+use crate::addon::firewall::Door;
 use crate::addon::r#gen::{BRIDGE_NAME, BRIDGE_SUBNET, Bridge, EGRESS_UID};
 use crate::config::{self, ADDONS_PORT, ADDONS_SUBNET, Config, EGRESS_PORT};
 
@@ -47,6 +46,12 @@ impl Net {
             egress_port,
             egress_uid: EGRESS_UID,
         })
+    }
+
+    /// What ufw has to let the containers reach (addon::firewall): the panel's listener and the
+    /// egress proxy, and nothing else of the server.
+    pub fn doors(&self) -> [Door; 2] {
+        [self.listen_port, self.egress_port].map(|port| Door { iface: self.iface, gateway: self.gateway, port })
     }
 
     /// The bridge as state.json tells the panel of it.

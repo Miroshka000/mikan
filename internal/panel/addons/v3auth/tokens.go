@@ -200,7 +200,8 @@ func CheckHandshake(inst Install, now time.Time) error {
 // then the grant (403, the admin has to act): none, suspended with its reason in
 // errors[0].value, past the developer mode it was approved in, or for another build. Last, a
 // stopped or removed installation's credential answers halted (401): the host drops its
-// credentials with the container (§11.4), and one issued as the stop committed opens nothing.
+// credentials with the container (§11.4), and one issued as the stop committed opens nothing. So
+// does one of an installation the host itself holds stopped (Install.StoppedByHost).
 func checkLive(inst Install, epoch int64, digest string, now time.Time, halted addonauth.Code) error {
 	if epoch != inst.Epoch || digest != inst.RunningDigest {
 		return refuse(addonauth.CodeEpochStale)
@@ -215,10 +216,17 @@ func checkLive(inst Install, epoch int64, digest string, now time.Time, halted a
 		return refuse(addonauth.CodeGrantSuspended).WithValue(string(SuspendDevMode))
 	case g.Digest != inst.RunningDigest:
 		return refuse(addonauth.CodeGrantDigest)
-	case inst.State.Halted():
+	case inst.State.Halted() || inst.StoppedByHost:
 		return refuse(halted)
 	}
 	return nil
+}
+
+// Live: the build the installation runs acts by its grant at now, as a token of that build does.
+// What an installation shows without a credential of its own, the files of its admin pages
+// (§8.6), goes by it, so a suspension ends them with the next request as it ends the tokens.
+func (inst Install) Live(now time.Time) bool {
+	return checkLive(inst, inst.Epoch, inst.RunningDigest, now, addonauth.CodeUnauthorized) == nil
 }
 
 // principalOf is the installation acting through via at now; inst has passed checkLive, so
@@ -229,7 +237,7 @@ func principalOf(inst Install, via Credential, now time.Time) Principal {
 		IID: inst.IID, Ref: inst.Ref, Version: inst.Version, Epoch: inst.Epoch, Tier: inst.Tier,
 		DevMode: now.Before(g.DevUntil), Digest: inst.RunningDigest, GrantRev: g.Rev, Grant: g.Permissions, Allowlists: g.Allowlists,
 		Segments: g.Segments, ContactsWindow: time.Duration(g.ContactsWindowDays) * 24 * time.Hour,
-		OwnerAdminID: g.ApprovedBy, Via: via,
+		Events: g.Events, OwnerAdminID: g.ApprovedBy, Via: via,
 		UIBundle: g.UIBundle,
 	}
 }

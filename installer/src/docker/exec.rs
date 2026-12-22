@@ -213,6 +213,12 @@ pub(super) fn succeeded(what: &str, out: Output) -> Result<Output> {
     }
 }
 
+/// The first pause between two looks at a child that runs and the longest one, each twice the one
+/// before: a command that answers at once (nft, a question to the engine) is waited for no longer
+/// than it takes.
+const FIRST_PAUSE: Duration = Duration::from_millis(5);
+const LONGEST_PAUSE: Duration = Duration::from_millis(200);
+
 /// Waits for a child with piped output for up to limit; None when it was killed for it.
 pub(super) fn wait_within(mut child: Child, limit: Duration) -> Result<Option<Output>> {
     let collect = |mut r: Box<dyn Read + Send>| {
@@ -225,6 +231,7 @@ pub(super) fn wait_within(mut child: Child, limit: Duration) -> Result<Option<Ou
     let stdout = collect(Box::new(child.stdout.take().context("stdout")?));
     let stderr = collect(Box::new(child.stderr.take().context("stderr")?));
     let start = Instant::now();
+    let mut pause = FIRST_PAUSE;
     loop {
         if let Some(status) = child.try_wait()? {
             let stdout = stdout.join().unwrap_or_default();
@@ -237,12 +244,13 @@ pub(super) fn wait_within(mut child: Child, limit: Duration) -> Result<Option<Ou
             let _ = child.wait();
             return Ok(None);
         }
-        thread::sleep(Duration::from_millis(200));
+        thread::sleep(pause);
+        pause = LONGEST_PAUSE.min(pause * 2);
     }
 }
 
 /// output_within with text for the command's stdin.
-pub(super) fn with_stdin(mut cmd: Command, stdin: Option<&str>, limit: Duration) -> Result<Output> {
+pub fn with_stdin(mut cmd: Command, stdin: Option<&str>, limit: Duration) -> Result<Output> {
     let what = command_line(&cmd);
     let mut child =
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().with_context(|| format!("run {what}"))?;

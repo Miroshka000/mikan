@@ -7,8 +7,11 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use crate::config::Kind;
+use crate::addon::v3;
+use crate::config::{Config, Kind};
 use crate::system;
+
+pub mod addon_units;
 
 pub const SYSCTL: &str = "/etc/sysctl.d/99-mikan.conf";
 
@@ -139,12 +142,26 @@ pub fn install_self() -> Result<()> {
     replace_bin(&fs::read(&me)?, None)
 }
 
-/// Replaces /usr/local/bin/mikan at once; the running process keeps its old copy. The new
-/// file is on the disk, not only in the page cache (a power cut must not leave the command,
-/// which both update units run, empty), and it runs and reports the release it is meant to
-/// be before it takes the working one's place.
+/// Replaces /usr/local/bin/mikan at once; the running process keeps its old copy, and the watch
+/// of addons v3, which always runs, starts anew on the new one. The new file is on the disk, not
+/// only in the page cache (a power cut must not leave the command, which both update units run,
+/// empty), and it runs and reports the release it is meant to be before it takes the working
+/// one's place.
 pub fn replace_bin(data: &[u8], release: Option<&str>) -> Result<()> {
-    replace_at(Path::new(BIN), data, release)
+    replace_at(Path::new(BIN), data, release)?;
+    if let Err(e) = restart_watch(Path::new(UNIT_DIR), &mut systemctl) {
+        crate::warn(&format!("mikan: the watch over the addons' firewall tables goes on with the command from before: {e:#}"));
+    }
+    Ok(())
+}
+
+/// Starts the watch of addons v3 anew where there is one: it would go on putting back the tables
+/// of the command it was started from.
+fn restart_watch(dir: &Path, systemctl: Systemctl) -> Result<()> {
+    if !dir.join(addon_units::WATCH).exists() {
+        return Ok(());
+    }
+    systemctl(&["try-restart", addon_units::WATCH])
 }
 
 fn replace_at(bin: &Path, data: &[u8], release: Option<&str>) -> Result<()> {
@@ -192,6 +209,12 @@ fn version_of(path: &Path) -> Result<String> {
     }
     Err(last.map_or_else(|| anyhow::anyhow!("the downloaded command does not run"), Into::into))
 }
+
+/// Where the server's own units are.
+const UNIT_DIR: &str = "/etc/systemd/system";
+
+/// Runs systemctl with these arguments; the tests only write them down.
+type Systemctl<'a> = &'a mut dyn FnMut(&[&str]) -> Result<()>;
 
 const UNIT_NAMES: [&str; 10] = [
     "mikan-update.service",
@@ -313,6 +336,24 @@ WantedBy=paths.target
     )
 }
 
+/// A timer that starts service once a minute.
+fn minute_timer(what: &str, service: &str) -> String {
+    format!(
+        "[Unit]
+Description=mikan: {what}
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=10s
+Unit={service}
+
+[Install]
+WantedBy=timers.target
+"
+    )
+}
+
 /// The unit files of a panel or of a node: the same, except that each path unit watches
 /// the request of the one the server runs (the panel's Update button, or the panel asking
 /// a node over its API: data/panel/update/request and data/node/update/request; the same
@@ -363,22 +404,7 @@ WantedBy=paths.target
 "
             .into(),
         ),
-        (
-            NODE_UNITS[2],
-            "[Unit]
-Description=mikan: lift the rule of the node's API port when the panel stays away
-
-[Timer]
-OnBootSec=1min
-OnUnitActiveSec=1min
-AccuracySec=10s
-Unit=mikan-apilock.service
-
-[Install]
-WantedBy=timers.target
-"
-            .into(),
-        ),
+        (NODE_UNITS[2], minute_timer("lift the rule of the node's API port when the panel stays away", NODE_UNITS[0])),
     ]
 }
 
@@ -386,7 +412,7 @@ WantedBy=timers.target
 /// (a server updated by an older command has the older ones; a node before 0.5.0.2 has no
 /// request unit at all).
 pub fn units_current(panel: bool) -> bool {
-    units_current_in(Path::new("/etc/systemd/system"), panel, terminal_off())
+    units_current_in(Path::new(UNIT_DIR), Server::read(Path::new(crate::DIR), panel))
 }
 
 /// The support terminal's units, which a server with MIKAN_SUPPORT_ACCESS=off in its settings
@@ -397,94 +423,156 @@ const TERMINAL_UNITS: [&str; 2] = ["mikan-terminal-request.service", "mikan-term
 pub const SUPPORT_ACCESS: &str = "MIKAN_SUPPORT_ACCESS";
 
 /// Whether settings turn support access off (MIKAN_SUPPORT_ACCESS=off).
-pub fn support_off(config: &crate::config::Config) -> bool {
+pub fn support_off(config: &Config) -> bool {
     config.get(SUPPORT_ACCESS) == Some("off")
 }
 
-/// Whether the server's settings turn support access off (terminal_off_in).
-fn terminal_off() -> bool {
-    terminal_off_in(Path::new(crate::DIR))
+/// What decides which units a server has.
+#[derive(Clone, Copy)]
+struct Server {
+    /// A panel, with its own node or without; not a node.
+    panel: bool,
+    terminal_off: bool,
+    /// Whether addons v3 are on (v3::enabled). None when nobody can tell: their units stay as they
+    /// are, for some hold apart the addons that run and stop them.
+    addons_v3: Option<bool>,
 }
 
-/// Whether the settings in root turn support access off. Settings that cannot be read (a value
-/// typed in by hand that config.rs refuses) turn it off too, and say so: they may say off, and
-/// the terminal's units are what starts a shell.
-fn terminal_off_in(root: &Path) -> bool {
-    match crate::config::Config::load(root) {
-        Ok(config) => support_off(&config),
-        Err(e) => {
-            crate::warn(&format!("mikan: the settings cannot be read, so the support terminal's units stay away: {e:#}"));
-            true
+impl Server {
+    /// The server as its settings in root have it. Settings that cannot be read (a value typed in
+    /// by hand that config.rs refuses) turn the terminal off, and say so: they may say off, and the
+    /// terminal's units are what starts a shell.
+    fn read(root: &Path, panel: bool) -> Self {
+        match Config::load(root) {
+            Ok(config) => Self { panel, terminal_off: support_off(&config), addons_v3: Some(v3::enabled(&config)) },
+            Err(e) => {
+                crate::warn(&format!("mikan: the settings cannot be read, so the support terminal's units stay away: {e:#}"));
+                Self { panel, terminal_off: true, addons_v3: None }
+            }
         }
     }
 }
 
 /// The units a server should have: all of them, or all but the terminal's (terminal_off); a
-/// node's own on a node only.
-fn wanted(panel: bool, terminal_off: bool) -> Vec<(&'static str, String)> {
-    let mut all: Vec<_> = units(panel).into_iter().filter(|(name, _)| !(terminal_off && TERMINAL_UNITS.contains(name))).collect();
-    if !panel {
+/// node's own on a node only, those of addons v3 where they are on.
+fn wanted(server: Server) -> Vec<(&'static str, String)> {
+    let mut all: Vec<_> =
+        units(server.panel).into_iter().filter(|(name, _)| !(server.terminal_off && TERMINAL_UNITS.contains(name))).collect();
+    if !server.panel {
         all.extend(node_units());
+    }
+    if server.addons_v3 == Some(true) {
+        all.extend(addon_units::units());
     }
     all
 }
 
-/// The units a server must not have: the terminal's when it is off, a node's on a panel.
-fn unwanted(panel: bool, terminal_off: bool) -> Vec<&'static str> {
+/// The units a server must not have: the terminal's when it is off, a node's on a panel, those of
+/// addons v3 where they are off.
+fn unwanted(server: Server) -> Vec<&'static str> {
     let mut out = Vec::new();
-    if terminal_off {
+    if server.terminal_off {
         out.extend(TERMINAL_UNITS);
     }
-    if panel {
+    if server.panel {
         out.extend(NODE_UNITS);
+    }
+    if server.addons_v3 == Some(false) {
+        out.extend(addon_units::NAMES);
     }
     out
 }
 
-fn units_current_in(dir: &Path, panel: bool, terminal_off: bool) -> bool {
-    wanted(panel, terminal_off).iter().all(|(name, text)| fs::read_to_string(dir.join(name)).is_ok_and(|have| have == *text))
-        && !unwanted(panel, terminal_off).iter().any(|name| dir.join(name).exists())
+/// The units that are enabled and started on a server.
+fn watches(server: Server) -> Vec<&'static str> {
+    let mut all: Vec<_> = WATCHES.into_iter().filter(|name| !(server.terminal_off && TERMINAL_UNITS.contains(name))).collect();
+    if !server.panel {
+        all.extend(NODE_WATCHES);
+    }
+    if server.addons_v3 == Some(true) {
+        all.extend(addon_units::ENABLED);
+    }
+    all
+}
+
+fn units_current_in(dir: &Path, server: Server) -> bool {
+    wanted(server).iter().all(|(name, text)| fs::read_to_string(dir.join(name)).is_ok_and(|have| have == *text))
+        && !unwanted(server).iter().any(|name| dir.join(name).exists())
 }
 
 /// The update timer and the watches on the requests of a panel (its Update button, a server
-/// check, a restart) or of a node (the panel asking over the node API). Run again, it
-/// leaves a server as it is: the files are written only where they differ, the units
-/// that are enabled stay so.
+/// check, a restart) or of a node (the panel asking over the node API), and what else the
+/// settings switch on. Run again, it leaves a server as it is: the files are written only where
+/// they differ, the units that are enabled stay so.
 pub fn install_units(panel: bool) -> Result<()> {
+    need_systemd()?;
+    install_in(Path::new(UNIT_DIR), Server::read(Path::new(crate::DIR), panel), &mut systemctl)
+}
+
+fn need_systemd() -> Result<()> {
     if !Path::new("/run/systemd/system").exists() {
         bail!("no systemd");
     }
-    let off = terminal_off();
-    if off {
-        // Turned off after the units were installed: they go, a session running ends.
-        let _ = systemctl(&["disable", "--now", TERMINAL_UNITS[1], TERMINAL_UNITS[0]]);
+    Ok(())
+}
+
+fn install_in(dir: &Path, server: Server, systemctl: Systemctl) -> Result<()> {
+    // Switched off after they were installed, or a node's on what is a panel now: they go before
+    // their files, and a terminal session that runs ends.
+    if let Err(e) = stop_units(dir, &unwanted(server), systemctl) {
+        crate::warn(&format!("mikan: {e:#}"));
     }
-    if panel && Path::new("/etc/systemd/system").join(NODE_UNITS[0]).exists() {
-        // A node's units on what is a panel now: they go before their files.
-        let _ = systemctl(&["disable", "--now", NODE_WATCHES[0], NODE_WATCHES[1], NODE_UNITS[0]]);
+    write_units(dir, server)?;
+    start_units(&watches(server), systemctl)
+}
+
+/// Stops and disables the units of names that are there: systemctl fails over one it does not know.
+fn stop_units(dir: &Path, names: &[&str], systemctl: Systemctl) -> Result<()> {
+    let mut there: Vec<&str> = names.iter().copied().filter(|name| dir.join(name).exists()).collect();
+    if there.is_empty() {
+        return Ok(());
     }
-    write_units(Path::new("/etc/systemd/system"), panel, off)?;
+    // A service last: its timer or path unit would start it again.
+    there.sort_by_key(|name| name.ends_with(".service"));
+    systemctl(&[&["disable", "--now"][..], &there].concat())?;
+    // One stopped in the middle of its work counts as failed, and would stay on systemd's list of
+    // those when its file is gone. That systemctl fails over the others does not matter.
+    let _ = systemctl(&[&["reset-failed"][..], &there].concat());
+    Ok(())
+}
+
+/// Tells systemd of the files, enables the units of names and starts them.
+fn start_units(names: &[&str], systemctl: Systemctl) -> Result<()> {
     systemctl(&["daemon-reload"])?;
-    let watches = WATCHES.iter().chain(if panel { &[][..] } else { &NODE_WATCHES[..] });
-    for name in watches {
-        if !(off && TERMINAL_UNITS.contains(name)) {
-            systemctl(&["enable", "--now", *name])?;
-        }
+    for name in names {
+        // It waits for the lock (crate::lock), which whoever installs the units holds. If systemctl
+        // waited for it in turn, neither would end before the time limit of the unit.
+        let wait: &[&str] = if *name == addon_units::NET { &["--no-block"] } else { &[] };
+        systemctl(&[&["enable", "--now"][..], wait, &[name]].concat())?;
     }
     Ok(())
 }
 
 /// Writes the unit files into dir where they are not there or differ, and removes the ones
 /// the server must not have (unwanted); returns how many it wrote. A second run writes none.
-fn write_units(dir: &Path, panel: bool, terminal_off: bool) -> Result<usize> {
-    for name in unwanted(panel, terminal_off) {
+fn write_units(dir: &Path, server: Server) -> Result<usize> {
+    remove_files(dir, &unwanted(server))?;
+    write_files(dir, wanted(server))
+}
+
+fn remove_files(dir: &Path, names: &[&str]) -> Result<()> {
+    for name in names {
         match fs::remove_file(dir.join(name)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("remove {name}")),
             _ => {}
         }
     }
+    Ok(())
+}
+
+fn write_files(dir: &Path, units: Vec<(&'static str, String)>) -> Result<usize> {
     let mut written = 0;
-    for (name, text) in wanted(panel, terminal_off) {
+    for (name, text) in units {
         let path = dir.join(name);
         if fs::read_to_string(&path).is_ok_and(|have| have == text) {
             continue;
@@ -497,13 +585,50 @@ fn write_units(dir: &Path, panel: bool, terminal_off: bool) -> Result<usize> {
     Ok(written)
 }
 
+/// Installs the units of addons v3 and touches no other: an update that switches them on may still
+/// go back, and the rest is then as the version before left it.
+#[expect(dead_code, reason = "a later part of step 6 (§19) switches addons v3 on")]
+pub fn install_v3_units() -> Result<()> {
+    need_systemd()?;
+    install_v3_in(Path::new(UNIT_DIR), &mut systemctl)
+}
+
+fn install_v3_in(dir: &Path, systemctl: Systemctl) -> Result<()> {
+    write_files(dir, addon_units::units())?;
+    start_units(&addon_units::ENABLED, systemctl)
+}
+
+/// Takes the units of addons v3 away and touches no other. It comes before the tables and the
+/// bridge are taken away, as the watch and the health check put them back. After an error the units
+/// are still there, for another try; where there are none it does nothing.
+#[expect(dead_code, reason = "a later part of step 6 (§19) switches addons v3 off")]
+pub fn remove_v3_units() -> Result<()> {
+    remove_v3_in(Path::new(UNIT_DIR), &mut systemctl)
+}
+
+fn remove_v3_in(dir: &Path, systemctl: Systemctl) -> Result<()> {
+    if !addon_units::NAMES.iter().any(|name| dir.join(name).exists()) {
+        return Ok(());
+    }
+    stop_units(dir, &addon_units::NAMES, systemctl)?;
+    remove_files(dir, &addon_units::NAMES)?;
+    systemctl(&["daemon-reload"])
+}
+
+/// Takes every unit of mikan's off the server (mikan uninstall), as far as it goes.
 pub fn remove_units() {
-    let mut disable = vec!["disable", "--now"];
-    disable.extend(WATCHES);
-    disable.extend(NODE_WATCHES);
-    let _ = systemctl(&disable);
-    for name in UNIT_NAMES.iter().chain(&NODE_UNITS) {
-        let _ = fs::remove_file(format!("/etc/systemd/system/{name}"));
+    remove_in(Path::new(UNIT_DIR), &mut systemctl);
+}
+
+fn remove_in(dir: &Path, systemctl: Systemctl) {
+    // Not the services the watches start: this command may run in a terminal session of support,
+    // and would end with it. Those of addons v3 go too, for they put back the firewall tables.
+    let running = [&WATCHES[..], &NODE_WATCHES, &addon_units::NAMES].concat();
+    if let Err(e) = stop_units(dir, &running, systemctl) {
+        crate::warn(&format!("mikan: {e:#}"));
+    }
+    for name in UNIT_NAMES.iter().chain(&NODE_UNITS).chain(&addon_units::NAMES) {
+        let _ = fs::remove_file(dir.join(name));
     }
     let _ = systemctl(&["daemon-reload"]);
 }
@@ -516,6 +641,28 @@ fn systemctl(args: &[&str]) -> Result<()> {
 mod tests {
     use super::*;
     use crate::testdir::tmpdir;
+
+    const PANEL: Server = Server { panel: true, terminal_off: false, addons_v3: Some(false) };
+    const NODE: Server = Server { panel: false, ..PANEL };
+    const NO_TERMINAL: Server = Server { terminal_off: true, ..PANEL };
+    const WITH_ADDONS: Server = Server { addons_v3: Some(true), ..PANEL };
+
+    /// The units of addons v3 in the order they are stopped: the health check brings the others back,
+    /// the timers and the path unit start the services.
+    const ADDONS_STOPPED: &str = "mikan-addon-health.timer mikan-addon-stop.timer mikan-addon-stop.path \
+        mikan-addons-watch.service mikan-addons-net.service mikan-addon-stop.service mikan-addon-health.service";
+
+    /// A systemctl that writes down what it is asked.
+    fn noting(calls: &mut Vec<String>) -> impl FnMut(&[&str]) -> Result<()> {
+        |args| {
+            calls.push(args.join(" "));
+            Ok(())
+        }
+    }
+
+    fn is_there(dir: &Path, name: &str) -> bool {
+        dir.join(name).exists()
+    }
 
     // The panel moves a blocked inbound and puts a cascade relay on a port of this pool;
     // the installer must have opened them all.
@@ -655,35 +802,31 @@ mod tests {
     #[test]
     fn writing_the_units_is_idempotent() {
         let d = tmpdir("write-units");
-        assert_eq!(write_units(&d, true, false).unwrap(), UNIT_NAMES.len());
-        assert_eq!(write_units(&d, true, false).unwrap(), 0, "a second run rewrites nothing");
-        assert!(units_current_in(&d, true, false));
+        assert_eq!(write_units(&d, PANEL).unwrap(), UNIT_NAMES.len());
+        assert_eq!(write_units(&d, PANEL).unwrap(), 0, "a second run rewrites nothing");
+        assert!(units_current_in(&d, PANEL));
         // An installer of 0.5.1.0 wrote the update units only.
         for gone in
             ["mikan-doctor-request.service", "mikan-doctor-request.path", "mikan-restart-request.service", "mikan-restart-request.path"]
         {
             fs::remove_file(d.join(gone)).unwrap();
         }
-        assert!(!units_current_in(&d, true, false), "an old install is not current: mikan update brings the new units");
-        assert_eq!(write_units(&d, true, false).unwrap(), 4);
-        assert!(units_current_in(&d, true, false));
+        assert!(!units_current_in(&d, PANEL), "an old install is not current: mikan update brings the new units");
+        assert_eq!(write_units(&d, PANEL).unwrap(), 4);
+        assert!(units_current_in(&d, PANEL));
         // A changed file is put back, the others stay.
         fs::write(d.join("mikan-doctor-request.path"), "[Path]\nPathExists=/tmp/x\n").unwrap();
-        assert_eq!(write_units(&d, true, false).unwrap(), 1);
-        assert!(units_current_in(&d, true, false));
+        assert_eq!(write_units(&d, PANEL).unwrap(), 1);
+        assert!(units_current_in(&d, PANEL));
         // The same directory for a node: its own watches, the files that are the same stay.
         let before = fs::read_to_string(d.join("mikan-update.timer")).unwrap();
-        assert_eq!(
-            write_units(&d, false, false).unwrap(),
-            4 + NODE_UNITS.len(),
-            "only the four path units differ, and the node's own are new"
-        );
+        assert_eq!(write_units(&d, NODE).unwrap(), 4 + NODE_UNITS.len(), "only the four path units differ, and the node's own are new");
         assert_eq!(fs::read_to_string(d.join("mikan-update.timer")).unwrap(), before);
         assert!(fs::read_to_string(d.join("mikan-restart-request.path")).unwrap().contains("data/node/restart/request"));
-        assert!(units_current_in(&d, false, false));
+        assert!(units_current_in(&d, NODE));
         // Back to a panel: the node's own units go.
-        write_units(&d, true, false).unwrap();
-        assert!(NODE_UNITS.iter().all(|n| !d.join(n).exists()) && units_current_in(&d, true, false));
+        write_units(&d, PANEL).unwrap();
+        assert!(NODE_UNITS.iter().all(|n| !d.join(n).exists()) && units_current_in(&d, PANEL));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -692,7 +835,7 @@ mod tests {
     // same fixed command and are enabled.
     #[test]
     fn the_api_lock_units_are_a_nodes() {
-        let (panel, node) = (wanted(true, false), wanted(false, false));
+        let (panel, node) = (wanted(PANEL), wanted(NODE));
         assert!(panel.iter().all(|(n, _)| !NODE_UNITS.contains(n)));
         let unit = |name: &str| node.iter().find(|(n, _)| *n == name).unwrap().1.clone();
         assert!(unit("mikan-apilock.service").contains("\nExecStart=/usr/local/bin/mikan api-lockdown --requested\n"));
@@ -730,24 +873,24 @@ mod tests {
     #[test]
     fn units_are_current_for_the_mode_they_were_written_for() {
         let d = tmpdir("units");
-        assert!(!units_current_in(&d, true, false) && !units_current_in(&d, false, false), "nothing written yet");
-        let write = |panel: bool| {
-            write_units(&d, panel, false).unwrap();
+        assert!(!units_current_in(&d, PANEL) && !units_current_in(&d, NODE), "nothing written yet");
+        let write = |server: Server| {
+            write_units(&d, server).unwrap();
         };
-        write(false);
-        assert!(units_current_in(&d, false, false));
-        assert!(!units_current_in(&d, true, false), "a node's units are not a panel's");
-        write(true);
-        assert!(units_current_in(&d, true, false) && !units_current_in(&d, false, false));
+        write(NODE);
+        assert!(units_current_in(&d, NODE));
+        assert!(!units_current_in(&d, PANEL), "a node's units are not a panel's");
+        write(PANEL);
+        assert!(units_current_in(&d, PANEL) && !units_current_in(&d, NODE));
         // a node of 0.5.0.1: the timer and the services, no path unit
-        write(false);
+        write(NODE);
         fs::remove_file(d.join("mikan-update-request.path")).unwrap();
-        assert!(!units_current_in(&d, false, false), "a node without the request unit gets it on its next update");
+        assert!(!units_current_in(&d, NODE), "a node without the request unit gets it on its next update");
         // an older text of the path unit
-        write(false);
+        write(NODE);
         let old = fs::read_to_string(d.join("mikan-update-request.path")).unwrap().replace("data/node/", "data/panel/");
         fs::write(d.join("mikan-update-request.path"), old).unwrap();
-        assert!(!units_current_in(&d, false, false));
+        assert!(!units_current_in(&d, NODE));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -791,14 +934,14 @@ mod tests {
     fn support_access_off_keeps_the_terminal_units_away() {
         let d = std::env::temp_dir().join(format!("mikan-units-off-{}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
-        write_units(&d, true, false).unwrap();
+        write_units(&d, PANEL).unwrap();
         assert!(d.join(TERMINAL_UNITS[1]).exists());
-        assert!(!units_current_in(&d, true, true), "turned off with the units still there");
-        assert_eq!(write_units(&d, true, true).unwrap(), 0, "the other units are the current ones already");
+        assert!(!units_current_in(&d, NO_TERMINAL), "turned off with the units still there");
+        assert_eq!(write_units(&d, NO_TERMINAL).unwrap(), 0, "the other units are the current ones already");
         assert!(TERMINAL_UNITS.iter().all(|n| !d.join(n).exists()));
-        assert!(units_current_in(&d, true, true));
-        assert!(!units_current_in(&d, true, false), "turned on again: the terminal's units come back");
-        assert_eq!(write_units(&d, true, false).unwrap(), 2);
+        assert!(units_current_in(&d, NO_TERMINAL));
+        assert!(!units_current_in(&d, PANEL), "turned on again: the terminal's units come back");
+        assert_eq!(write_units(&d, PANEL).unwrap(), 2);
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -809,12 +952,208 @@ mod tests {
         let d = crate::testdir::tmpdir("unread");
         let settings = |text: &str| fs::write(d.join(crate::config::FILE), text).unwrap();
         settings(r#"{"MIKAN_SUPPORT_ACCESS": "off", "PANEL_PORT": "2053 x"}"#);
-        assert!(terminal_off_in(&d));
-        assert!(wanted(true, terminal_off_in(&d)).iter().all(|(name, _)| !TERMINAL_UNITS.contains(name)));
+        assert!(Server::read(&d, true).terminal_off);
+        assert!(wanted(Server::read(&d, true)).iter().all(|(name, _)| !TERMINAL_UNITS.contains(name)));
         settings(r#"{"MIKAN_SUPPORT_ACCESS": "off"}"#);
-        assert!(terminal_off_in(&d));
+        assert!(Server::read(&d, true).terminal_off);
         settings(r#"{"PANEL_PORT": "2053"}"#);
-        assert!(!terminal_off_in(&d), "on unless the settings say off");
+        assert!(!Server::read(&d, true).terminal_off, "on unless the settings say off");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // Before the switch no server has a unit of addons v3, and a node never does.
+    #[test]
+    fn the_units_of_addons_v3_are_a_panels_that_has_them_on() {
+        let d = tmpdir("switch");
+        let read = |settings: &str, panel: bool| {
+            fs::write(d.join(crate::config::FILE), settings).unwrap();
+            Server::read(&d, panel)
+        };
+        for (settings, panel, on) in [
+            (r#"{"MIKAN_ADDONS_V3": "on"}"#, true, true),
+            (r#"{"MIKAN_ADDONS_V3": "on", "MIKAN_LOCAL_NODE": "off"}"#, true, true),
+            (r#"{"MIKAN_ADDONS_V3": "off"}"#, true, false),
+            ("{}", true, false),
+            (r#"{"MIKAN_MODE": "node", "MIKAN_ADDONS_V3": "on"}"#, false, false),
+        ] {
+            let server = read(settings, panel);
+            for name in addon_units::NAMES {
+                assert_eq!(wanted(server).iter().any(|(n, _)| *n == name), on, "{settings}: {name}");
+                assert_eq!(unwanted(server).contains(&name), !on, "{settings}: {name}");
+            }
+            for name in addon_units::ENABLED {
+                assert_eq!(watches(server).contains(&name), on, "{settings}: {name}");
+            }
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // Settings nobody can read may be those of a server whose addons run: what holds them apart and
+    // stops them stays, and a server without addons gets nothing.
+    #[test]
+    fn unread_settings_leave_the_units_of_addons_v3_alone() {
+        let d = tmpdir("unread-v3");
+        fs::write(d.join(crate::config::FILE), r#"{"MIKAN_ADDONS_V3": "on", "PANEL_PORT": "2053 x"}"#).unwrap();
+        let unread = Server::read(&d, true);
+        assert_eq!(write_units(&d, unread).unwrap(), UNIT_NAMES.len() - TERMINAL_UNITS.len());
+        assert!(units_current_in(&d, unread) && !addon_units::NAMES.iter().any(|n| is_there(&d, n)));
+        write_units(&d, WITH_ADDONS).unwrap();
+        assert_eq!(write_units(&d, unread).unwrap(), 0);
+        assert!(units_current_in(&d, unread) && addon_units::NAMES.iter().all(|n| is_there(&d, n)));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_switch_brings_the_units_of_addons_v3_and_takes_them() {
+        let d = tmpdir("addons-v3");
+        write_units(&d, PANEL).unwrap();
+        assert!(!units_current_in(&d, WITH_ADDONS), "switched on with none of the units");
+        assert_eq!(write_units(&d, WITH_ADDONS).unwrap(), addon_units::NAMES.len());
+        assert!(units_current_in(&d, WITH_ADDONS));
+        assert_eq!(write_units(&d, WITH_ADDONS).unwrap(), 0, "a second run rewrites nothing");
+        fs::write(d.join(addon_units::WATCH), "[Service]\nExecStart=/bin/true\n").unwrap();
+        assert!(!units_current_in(&d, WITH_ADDONS));
+        assert_eq!(write_units(&d, WITH_ADDONS).unwrap(), 1);
+        assert!(!units_current_in(&d, PANEL), "switched off with the units still there");
+        assert_eq!(write_units(&d, PANEL).unwrap(), 0);
+        assert!(units_current_in(&d, PANEL) && !addon_units::NAMES.iter().any(|n| is_there(&d, n)));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // Whoever installs the units holds the lock (an update, a change of the settings), and the net
+    // takes it as well: waited for, it would hold them up until its time limit.
+    #[test]
+    fn the_net_of_addons_is_started_and_not_waited_for() {
+        let d = tmpdir("start-v3");
+        let mut calls = Vec::new();
+        install_in(&d, WITH_ADDONS, &mut noting(&mut calls)).unwrap();
+        assert_eq!(calls[0], "daemon-reload", "systemd knows the files before it starts them");
+        let started: Vec<&str> = calls[1..].iter().map(|c| c.strip_prefix("enable --now ").unwrap()).collect();
+        let mut want = WATCHES.to_vec();
+        want.extend([
+            "--no-block mikan-addons-net.service",
+            "mikan-addons-watch.service",
+            "mikan-addon-stop.path",
+            "mikan-addon-stop.timer",
+            "mikan-addon-health.timer",
+        ]);
+        assert_eq!(started, want);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_server_starts_the_units_it_has() {
+        for (server, want) in [
+            (PANEL, WATCHES.to_vec()),
+            (NO_TERMINAL, WATCHES.into_iter().filter(|n| !TERMINAL_UNITS.contains(n)).collect()),
+            (NODE, [&WATCHES[..], &NODE_WATCHES].concat()),
+        ] {
+            let d = tmpdir("start");
+            let mut calls = Vec::new();
+            install_in(&d, server, &mut noting(&mut calls)).unwrap();
+            let want: Vec<String> = want.iter().map(|name| format!("enable --now {name}")).collect();
+            assert_eq!(calls, [&["daemon-reload".to_owned()][..], &want].concat());
+            fs::remove_dir_all(&d).unwrap();
+        }
+    }
+
+    // What a server must not have any more is stopped while its file is there, or systemd would not
+    // know it, and only then taken away. What starts a service goes before it.
+    #[test]
+    fn units_are_stopped_before_their_files_go() {
+        for (before, after, gone) in [
+            (WITH_ADDONS, PANEL, ADDONS_STOPPED),
+            (PANEL, NO_TERMINAL, "mikan-terminal-request.path mikan-terminal-request.service"),
+            (NODE, PANEL, "mikan-apilock.path mikan-apilock.timer mikan-apilock.service"),
+        ] {
+            let d = tmpdir("switch-off");
+            write_units(&d, before).unwrap();
+            let mut calls = Vec::new();
+            install_in(&d, after, &mut |args: &[&str]| {
+                calls.push((args.join(" "), gone.split(' ').filter(|n| is_there(&d, n)).count()));
+                Ok(())
+            })
+            .unwrap();
+            let all = gone.split(' ').count();
+            assert_eq!(calls[0], (format!("disable --now {gone}"), all));
+            assert_eq!(calls[1], (format!("reset-failed {gone}"), all));
+            assert_eq!(calls[2], ("daemon-reload".to_owned(), 0));
+            assert!(units_current_in(&d, after));
+            fs::remove_dir_all(&d).unwrap();
+        }
+    }
+
+    // An update that goes back takes what it had put in and no more: the other units are the ones
+    // of the version before, byte for byte.
+    #[test]
+    fn the_units_of_addons_v3_come_and_go_alone() {
+        let d = tmpdir("v3-alone");
+        let old = "[Timer]\nOnCalendar=weekly\n";
+        fs::write(d.join("mikan-update.timer"), old).unwrap();
+        let mut calls = Vec::new();
+        install_v3_in(&d, &mut noting(&mut calls)).unwrap();
+        assert!(addon_units::units().iter().all(|(n, text)| fs::read_to_string(d.join(n)).unwrap() == *text));
+        assert_eq!(fs::read_dir(&d).unwrap().count(), addon_units::NAMES.len() + 1);
+        assert_eq!(calls.len(), 1 + addon_units::ENABLED.len());
+        assert!(calls[1..].iter().all(|c| c.contains("mikan-addon")), "{calls:?}");
+        calls.clear();
+        remove_v3_in(&d, &mut noting(&mut calls)).unwrap();
+        assert_eq!(calls, [format!("disable --now {ADDONS_STOPPED}"), format!("reset-failed {ADDONS_STOPPED}"), "daemon-reload".into()]);
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
+        assert_eq!(fs::read_to_string(d.join("mikan-update.timer")).unwrap(), old);
+        // Again, on a server that has none: nothing to do, and no systemd needed for it.
+        calls.clear();
+        remove_v3_in(&d, &mut noting(&mut calls)).unwrap();
+        assert_eq!(calls, Vec::<String>::new());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The watch would put the tables back that the caller takes away next. While it may still run
+    // the units stay, and the caller can try again.
+    #[test]
+    fn units_that_do_not_stop_are_not_forgotten() {
+        let d = tmpdir("v3-stuck");
+        install_v3_in(&d, &mut |_: &[&str]| Ok(())).unwrap();
+        let e = remove_v3_in(&d, &mut |args: &[&str]| bail!("systemctl {} failed: no answer", args[0])).unwrap_err();
+        assert!(format!("{e:#}").contains("systemctl disable failed: no answer"), "{e:#}");
+        assert!(addon_units::NAMES.iter().all(|n| is_there(&d, n)));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // `mikan uninstall` may run in a terminal session of support, and must live to its end: the
+    // services behind the watches are not stopped. Those of addons v3 are, as the watch puts back
+    // the tables that go next.
+    #[test]
+    fn uninstall_takes_every_unit() {
+        for (server, more) in
+            [(PANEL, String::new()), (NODE, format!(" {}", NODE_WATCHES.join(" "))), (WITH_ADDONS, format!(" {ADDONS_STOPPED}"))]
+        {
+            let d = tmpdir("uninstall");
+            write_units(&d, server).unwrap();
+            fs::write(d.join("docker.service"), "").unwrap();
+            let mut calls = Vec::new();
+            // Whatever systemd says, nothing of mikan stays.
+            remove_in(&d, &mut |args: &[&str]| {
+                calls.push(args.join(" "));
+                bail!("no answer")
+            });
+            assert_eq!(calls, [format!("disable --now {}{more}", WATCHES.join(" ")), "daemon-reload".into()]);
+            assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "the units of others stay");
+            fs::remove_dir_all(&d).unwrap();
+        }
+    }
+
+    // The watch runs all the time, on the command it was started from: a new one takes over, or it
+    // would put back the tables of the version before.
+    #[test]
+    fn the_watch_goes_on_with_the_new_command() {
+        let d = tmpdir("watch");
+        let mut calls = Vec::new();
+        restart_watch(&d, &mut noting(&mut calls)).unwrap();
+        assert_eq!(calls, Vec::<String>::new(), "a server without addons v3 has no watch");
+        write_units(&d, WITH_ADDONS).unwrap();
+        restart_watch(&d, &mut noting(&mut calls)).unwrap();
+        assert_eq!(calls, ["try-restart mikan-addons-watch.service"], "one that is stopped stays so");
         fs::remove_dir_all(&d).unwrap();
     }
 }

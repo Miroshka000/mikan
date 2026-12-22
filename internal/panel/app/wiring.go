@@ -10,6 +10,7 @@ import (
 
 	"mikan/internal/hostchan"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/addonkv"
 	addonpages "mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/api"
@@ -228,6 +229,7 @@ func (w *wiring) certs() {
 	if o.AddonsCerts != nil {
 		deps.AddonsCert = o.AddonsCerts.Status
 	}
+	deps.AddonsDomainReady = func() bool { return p.frames != nil && p.frames.OnDomain() }
 	if o.NodesACME != nil {
 		deps.RenewNodeCert, deps.WakeNodeCerts = o.NodesACME.Renew, o.NodesACME.Wake
 	}
@@ -256,6 +258,7 @@ func (w *wiring) addons() {
 	deps.Addons = p.Addons
 	w.addonPages = addonpages.New(addonpages.Deps{Addons: p.Addons, Store: w.st.Q, Log: o.Log, Now: o.Now})
 	deps.Pages = w.addonPages
+	p.addonKV = addonkv.New(w.st, w.set, o.Now)
 	p.Webhooks = webhooks.New(webhooks.Deps{Store: w.st, Hub: w.hub, Log: o.Log, Now: o.Now, Version: o.Version})
 	deps.Webhooks = p.Webhooks
 	deps.DNS = o.DNS
@@ -502,6 +505,9 @@ func (w *wiring) server(apiHandler http.Handler) {
 	p.server = server.New(adminMux, w.subHandler)
 	p.server.SetSubscriptionRelay(api.SubscriptionRelay(w.deps, w.subHandler))
 	p.server.SetLegacy(w.subHandler.Legacy())
+	if p.frames != nil {
+		p.server.SetAddonPages(p.frames)
+	}
 	if o.DataDir != "" {
 		set := settings.New(st.Q)
 		p.server.SetSite(server.OwnSite(filepath.Join(o.DataDir, "www"), settingsCached(func(ctx context.Context) (string, error) {

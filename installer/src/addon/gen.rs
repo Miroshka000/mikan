@@ -661,6 +661,9 @@ pub const CONTAINER_TMP_MIB: u32 = 16;
 /// The tmpfs over each VOLUME of the image, in MiB, out of the container's memory.
 pub const CONTAINER_VOLUME_MIB: u32 = 16;
 
+/// VOLUME paths an image may have.
+pub const CONTAINER_VOLUMES_MAX: u32 = 16;
+
 /// /dev/shm of a container, in MiB.
 pub const CONTAINER_SHM_MIB: u32 = 16;
 
@@ -705,6 +708,9 @@ pub const HEALTH_PERIOD_SECS: u64 = 60;
 
 /// The minutes restarts are counted over.
 pub const HEALTH_WINDOW_MINS: u64 = 10;
+
+/// Minutes after which a health.json says nothing of the present.
+pub const HEALTH_STALE_MINS: u64 = 3;
 
 /// Restarts in the window that make a crashloop: the host stops the container.
 pub const CRASHLOOP_RESTARTS: u32 = 5;

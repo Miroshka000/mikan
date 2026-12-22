@@ -20,6 +20,7 @@ import (
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
@@ -65,7 +66,10 @@ type Deps struct {
 	Log        *slog.Logger
 	// AddonGate serves the addon listener (spec §5, §6); nil: no addon gets in.
 	AddonGate *AddonGate
-	Now       func() time.Time
+	// AddonGrants changes the grants of addons v3 and keeps the admin's developer mode (spec §2.8,
+	// §4.8, §4.9); nil in tests that do not need it.
+	AddonGrants *v3store.Grants
+	Now         func() time.Time
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
@@ -160,6 +164,9 @@ type Deps struct {
 	// AddonsCert is the addons' domain's certificate (acme.Manager.Status); nil in development
 	// and tests.
 	AddonsCert func() acme.Status
+	// AddonsDomainReady says whether the addons' pages open on the addons' domain now
+	// (uiserve.Pages.OnDomain); nil in tests.
+	AddonsDomainReady func() bool
 	// StageCert gets the certificate for a new name of the panel ready before the name is
 	// saved (acme.Manager.Stage), StageSubCert the subscription domain's, StageAddonsCert the
 	// addons' domain's; nil in development.
@@ -468,6 +475,8 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonSession()
 	h.registerAddonKV()
 	h.registerAddonUIBundle()
+	h.registerAddonDevMode()
+	h.registerAddonGrantRequests()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()

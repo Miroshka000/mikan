@@ -41,9 +41,12 @@ type Approved struct {
 // Suspension is what a suspension did. Changed: a slot, the installation's state, its tokens or
 // its interactions changed; a repeat of a suspension that holds already changes nothing and
 // writes no line of the journal, so the caller tells neither the host nor the admin again.
-// Tokens is the number of tokens it dropped.
+// InForce: the build in force (current) is among those it suspended, so the installation is to
+// stop; otherwise it is the approved update's alone (next), which the host is to give up while the
+// build in force runs on. Tokens is the number of tokens it dropped.
 type Suspension struct {
 	Changed bool
+	InForce bool
 	Tokens  int64
 }
 
@@ -185,8 +188,9 @@ func (r SuspendReason) Resumable() bool {
 }
 
 // OfBuilds: a suspension for r is the trust scanner's verdict on builds (§2.7): their version
-// revoked or below min_safe_version, or their key revoked. The admin's own reasons and the end
-// of developer mode hold for the installation, both slots of its grant.
+// revoked or below min_safe_version, or their key revoked. The admin's own reasons hold for the
+// installation, both slots of its grant, and the end of a developer mode for the slots approved
+// in it (GrantRecord.DevUntil).
 func (r SuspendReason) OfBuilds() bool {
 	switch r {
 	case SuspendRevoked, SuspendOutdated, SuspendKeyRevoked:
@@ -243,6 +247,14 @@ func (s InstallState) Halted() bool {
 	return s == InstallStopped || s == InstallCrashloop || s == InstallRemoved
 }
 
+// DevEnded: the grant was approved in the owner's developer mode and that mode ended by now
+// (§2.8), whether the panel suspended the grant for it, by its term or by the admin turning it
+// off, or is yet to (DevOver). A new approval in the mode alone brings it back, and writes it
+// whole: nothing is added to it until then.
+func (g GrantRecord) DevEnded(now time.Time) bool {
+	return g.Reason == SuspendDevMode || g.DevOver(now)
+}
+
 // DevOver: the grant was approved in the owner's developer mode and the mode is over at now
 // (§2.8). Such a grant holds scopes of the mode, so from dev_until on it refuses as one
 // suspended for dev_mode, before the panel gets to write the suspension.
@@ -251,13 +263,19 @@ func (g GrantRecord) DevOver(now time.Time) bool {
 }
 
 // RunsNext: the host runs the build of the approved update in next (§11.5); its handshake makes
-// next current. An update of the very image the build before runs is that build only in an
-// epoch past the one it was approved in: until the host starts it anew, with what the new
-// manifest sets up, the process that runs is the build before, renewing its token included.
+// next current. A build is its image by its manifest, so an update of the manifest alone runs once
+// the host says it runs the image by that manifest, and no longer once it went back to the build
+// before, whatever the epoch. By a host that names no manifest an update of the very image the
+// build before runs is that build only in an epoch past the one it was approved in: until the host
+// starts it anew, with what the new manifest sets up, the process that runs is the build before,
+// renewing its token included.
 func (inst Install) RunsNext() bool {
 	n := inst.Next
 	if n == nil || n.Digest != inst.RunningDigest {
 		return false
+	}
+	if inst.RunningManifestSHA256 != "" {
+		return inst.RunningManifestSHA256 == n.ManifestSHA256
 	}
 	sameImage := inst.Grant != nil && inst.Grant.Slot == SlotCurrent && inst.Grant.Digest == n.Digest
 	return !sameImage || inst.Epoch > n.ApprovedEpoch

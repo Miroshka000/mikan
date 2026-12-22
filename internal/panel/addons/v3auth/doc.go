@@ -42,6 +42,15 @@
 //	    expires_at bigint NULL (NULL for own), PK (iid, kind, object_id, source))        §4.7
 //	addon_contacts(iid, tg_id bigint, first_at, last_at, PK (iid, tg_id))               §4.7
 //	addon_account_refs(iid, ref text, tg_id bigint, PK (iid, ref), UNIQUE (iid, tg_id)) §4.7
+//	addon_events.subject_state jsonb NULL (events.SubjectState), beside the events of migration
+//	    0027                                                                              §7.3
+//	addon_feed_state(id = 1, pruned_upto: the newest event pruned)                        §7.3
+//	addon_event_cursors(iid PK → addon_installs ON DELETE CASCADE, floor_id, acked_id,
+//	    delivered_id, lease text (hex sha256), lease_upto, leased_at, lease_expires_at (the
+//	    four of a batch out alone), updated_at)                                    §7.3, §12.3
+//	addon_event_deliveries(iid → addon_installs ON DELETE CASCADE, event_id → addon_events ON
+//	    DELETE CASCADE, scope, at, PK (iid, event_id)), INDEX (event_id) for the cascade
+//	                                                                                §4.1, §7.3
 //	addon_idempotency(iid, key text (1-255 visible ASCII), request_sha256 text, status int
 //	    (a 2xx only), body bytea, created_at, expires_at, PK (iid, key)),
 //	    INDEX (expires_at) for the sweep                                                 §6.7
@@ -53,26 +62,35 @@
 //	    proxy taken in                                                                   §10.4
 //	addon_budget_use(iid, scope text, budget text, window_start bigint, used bigint,
 //	    PK (iid, scope, budget, window_start)), INDEX (window_start) for the sweep       §4.6
-//	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, migrate_from,
-//	    migrate_failures, last_session_at, sdk, features text[], reported_status,
+//	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, settings_rev_due,
+//	    migrate_from, migrate_failures, migrate_code, last_session_at, session_epoch, sdk,
+//	    features text[], lanes text[], reported_status ('' | 'ok' | 'degraded'),
 //	    reported_code, reported_message jsonb, reported_at, check_status, check_problems
-//	    jsonb, check_at, refused_code, refused_at)                        §12.2, §12.4, §12.5
+//	    jsonb, check_at, refused_code, refused_at): v3store.Runtimes writes it  §12.2–§12.5
 //	addon_ui_bundles(iid → addon_installs ON DELETE CASCADE, bundle (sha256:<hex> of the body
 //	    uploaded), files int, bytes bigint, created_at, PK (iid, bundle))               §8.6
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
 //	    name, a key alone), blob (hex sha256 of the contents: the file's name on disk),
 //	    content_type, PK (iid, bundle, path)), INDEX (blob) for the sweep of the files    §8.6
+//	addon_secrets(iid → addon_installs ON DELETE CASCADE, name, key_id (16 hex), nonce bytea
+//	    (12 bytes), ciphertext bytea (the value and its tag: 17 to 8208 bytes), set_at, set_by →
+//	    admins SET NULL, PK (iid, name)), INDEX (key_id). v3secrets seals and opens them   §9.3
+//	addon_dev_mode(admin_id PK → admins ON DELETE CASCADE, enabled_at, until (7 days after
+//	    enabled_at at most)); INDEX (dev_until) of the grants approved in one, for its end  §2.8
+//	addon_grant_requests(iid → addon_installs ON DELETE CASCADE, scope, why jsonb (by language),
+//	    requested_at, answer 'pending'|'granted'|'denied'|'never', answered_at (of an answer
+//	    alone), answered_by bigint NULL → admins, PK (iid, scope))                         §4.8
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
 // day ago, tokens and interactions an hour after their end, objects an interaction or a slot
-// opened, the bundles of pages no slot of a grant names, installations removed 30 days ago
-// with their KV (§9.4), unsigned manifests nothing refers to: a signed one stays, so a version
-// keeps its bytes for good. A budget's counter is its scope's, as its limit is the grant's for
-// the scope. The files of the bundles lie on disk (data/panel/addons/v3/ui), each by the sha256
-// of its contents, a name of the archive never on the file system: v3store.UIBundles writes
-// them before the index and, by app.maintain too, deletes those no bundle refers to an hour
-// after their last write.
+// opened, the bundles of pages no slot of a grant names, the secrets no manifest of their
+// installation declares, installations removed 30 days ago with their KV (§9.4), unsigned
+// manifests nothing refers to: a signed one stays, so a version keeps its bytes for good. A
+// budget's counter is its scope's, as its limit is the grant's for the scope. The files of the
+// bundles lie on disk (data/panel/addons/v3/ui), each by the sha256 of its contents, a name of
+// the archive never on the file system: v3store.UIBundles writes them before the index and, by
+// app.maintain too, deletes those no bundle refers to an hour after their last write.
 //
 // egress_mib_per_day alone is no scope's: its limit is the installation's, and the egress proxy and
 // net/fetch count towards it in a row of addon_budget_use each (egresslog).
@@ -82,9 +100,24 @@
 // every resource, and a list filters by one join. The bootstrap mab_ and the bot token mbt_ are
 // the host's: their sha256 lives in the host's state with the installation's epoch, address
 // and running digest (§5.1), which InstallStore reads; the panel's tables have neither.
-// v3store.HostTable holds that state in the panel's memory; the host of addons v3 (step 6)
-// fills it through app.Panel.AddonHost. The event feed and the chats of bot:chats come with
-// the bot's step: until then v3store.ClosedFeed opens no object by event or granted.
+// v3store.HostTable holds that state in the panel's memory (app.Panel.AddonHost); v3host.Reader
+// fills it from the host's files. The chats of bot:chats come with the bot's step: until then
+// v3store.ClosedChats opens no object by granted.
+//
+// # Events
+//
+// The feed is the panel's own (internal/panel/events): an event is written in the transaction of
+// the change it tells of, with what its subscriber looked like (subject_state). v3store.Feed
+// gives it to an installation as EventCursors: in order, at least once, a batch at a time under
+// one lease, from a cursor that starts at the end of the feed when the installation's grant
+// first gives events (Grants) and that only moves forward. What passes is decided as the events
+// are read, by the grant of that moment (EventFilter) and the state of that of the event. The
+// inbox makes the envelope an addon sees of it (inbox.EventLane).
+//
+// A delivery opens nothing (И5): it writes no contact and no object. Of a grant with a permission
+// that acts by the selector event the deliveries are kept, and EventStore then opens the subject
+// of one to the action whose key names it. The accounts of events go by the installation's
+// handles (AccountHandle, v3store.Handles), made with a key of its own.
 //
 // # Grants and states
 //
@@ -92,17 +125,29 @@
 // §4.9, §11.4, §11.5): Approve writes a slot, Narrow and Raise a new form of the scopes (rev+1),
 // Suspend and Resume by the reasons of grant_suspended (SuspendReason), the trust scanner's
 // through SuspendBuilds for the builds its verdict names alone (Verdict), Stop and Start the
-// admin's stop, Remove what §9.4 deletes at once. Each runs in the caller's transaction with
-// its line of the journal (audit.Write) and the drop of the tokens it ends, after the lock of
-// the installation's row; the inbox and the host are told after the commit (Hooks, through
-// Grants.AfterCommit), never inside it, and HostTable stays the host's to change. The
-// handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
+// admin's stop, Remove what §9.4 deletes at once. It keeps the owner's developer mode as well
+// (§2.8): TurnOnDevMode, TurnOffDevMode and, by app.maintain, ExpireDevModes. A grant is approved
+// in the mode only while its approver's is on, and the mode's end suspends the slots approved in
+// it. What an addon asks for beyond its grant (§4.8) it keeps too: RequestScope, RefuseRequest and
+// GrantRequest, a raise by what the manifest asks (OffersOf). Each runs in the caller's
+// transaction with its line of the journal (audit.Write) and the drop of the tokens it ends,
+// after the lock of the installation's row; the inbox and the host are told after the commit
+// (Hooks, through Grants.AfterCommit), never inside it, and HostTable stays the host's to change.
+//
+// The handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
 // the installation anew under the lock, makes an update's slot next current when the host
 // runs its build and an installing one running. An update of the very image that runs is
 // approved in the epoch HostTable holds, and refused (ErrHostUnknown) while a restart of the
 // panel has emptied it. The bot token needs no handshake and goes by the slot the handshake of
 // its epoch would take (Install.HandshakeGrant). v3store.PickIID gives a new installation its
 // iid (§2.2) among those no installation and no addon of v1 or v2 holds.
+//
+// Which build runs the host says by its image and its manifest (Install.RunsNext): an update of
+// the manifest alone keeps the image, and one that did not start gives way to the build before.
+// Where the host names no manifest the epoch tells: an update of the very image takes over in one
+// past that of its approval, which a host that numbers the epochs anew brings along
+// (Grants.FollowHostEpochs). An installation the host holds stopped by a mark of its own has no
+// credential that opens anything, whatever its row says yet (Install.StoppedByHost).
 //
 // # The addon listener
 //

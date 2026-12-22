@@ -18,10 +18,14 @@ import (
 	"mikan/internal/pace"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/addons/panelapi"
+	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/addons/v3index"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -82,11 +86,18 @@ type Panel struct {
 	AddonHost   *v3store.HostTable
 	AddonTokens *v3auth.Tokens
 	AddonGrants *v3store.Grants
+	// addonReader reads what the host of addons v3 says through its files and fills AddonHost; it has
+	// read nothing where addons v3 are off, so it tells of no feature of the host.
+	addonReader *v3host.Reader
+	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
+	AddonSecrets *v3secrets.Service
 	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
 	addonV3Workers []func(context.Context)
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.
 	addonUI *v3store.UIBundles
+	// addonKV is the addons' own store of every protocol: the housekeeping prunes it.
+	addonKV *addonkv.Store
 	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
 	addonsAPI http.Handler
 	// addonIndex reads the catalog, the registry and the sources of addons v3, and one of
@@ -96,6 +107,7 @@ type Panel struct {
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them
 	geoBases  *geo.Manager   // the routing's geo bases: Run downloads them; nil without DataDir
 	server    *server.Server
+	frames    *uiserve.Pages  // the addons' pages in the admin panel; nil without addons v3 or DataDir
 	subs      *subsrc.Handler // the subscriptions: Run keeps the version its apps wait on
 	address   *addressFollower
 	selfAddr  *selfaddr.Watcher
@@ -131,6 +143,9 @@ type Options struct {
 	// AddonsV3: the addons of protocol v3 are on, their listener runs (MIKAN_ADDONS_LISTEN).
 	// Without it nothing of theirs is set up (api.Deps.AddonsV3).
 	AddonsV3 bool
+	// AddonKeys encrypts the secrets of the addons of protocol v3 under the panel's master key; nil:
+	// the panel has none, and keeps and reads no secret.
+	AddonKeys *v3secrets.Keyring
 	// TLS picks the certificate of a node's protocols on TLS and the pin links carry for
 	// it; nil leaves links unpinned (tests).
 	TLS *NodeTLS
@@ -157,6 +172,9 @@ type Options struct {
 	// AddonsCerts is the addons' domain's certificate (acme.AddonsDomain); nil where the panel
 	// runs no server, and in development.
 	AddonsCerts *acme.Manager
+	// AddonsOrigins are the domains the addons' pages go by; nil where the panel runs no server,
+	// and in development: the pages are then on the panel's own address alone.
+	AddonsOrigins uiserve.Origins
 	// Formers keeps the names the panel answered at before working, Names serves the
 	// certificates by the name clients ask for. nil where the panel runs no server; Formers
 	// nil in development too.

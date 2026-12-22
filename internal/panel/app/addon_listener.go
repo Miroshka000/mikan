@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/api"
@@ -97,12 +98,14 @@ func (w *wiring) addonsV3() {
 	st, now := w.st, w.o.Now
 	limiter := v3auth.NewLimiter()
 	w.p.AddonHost = v3store.NewHostTable()
+	w.addonHost()
 	w.p.AddonGrants = v3store.NewGrants(v3auth.Hooks{}, w.p.AddonHost, now)
+	w.deps.AddonGrants = w.p.AddonGrants
 	installs := v3store.NewInstalls(st.Q, w.p.AddonHost)
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
-	feed := v3store.ClosedFeed{}
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{
-		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now), Events: feed, Chats: feed,
+		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now),
+		Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{},
 	}, now)
 	w.deps.AddonGate = &api.AddonGate{
 		Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
@@ -112,5 +115,9 @@ func (w *wiring) addonsV3() {
 	if w.o.DataDir != "" {
 		w.p.addonUI = v3store.NewUIBundles(st, filepath.Join(w.o.DataDir, addonUIDir), now)
 		w.deps.AddonGate.UIBundles = w.p.addonUI
+		if w.o.AddonsV3 {
+			w.p.frames = uiserve.New(uiserve.Deps{Installs: installs, Bundles: w.p.addonUI, Secrets: w.set, Origins: w.o.AddonsOrigins, Log: w.o.Log, Now: now})
+		}
 	}
+	w.addonSecrets()
 }

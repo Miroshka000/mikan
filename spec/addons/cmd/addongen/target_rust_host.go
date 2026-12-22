@@ -214,6 +214,7 @@ func writeRustHostLimits(b *bytes.Buffer, h addonspec.HostFile) error {
 		str("The file of the bot token, the holder's alone.", "BOT_TOKEN_FILE", h.Credentials.BotToken),
 		u32("/tmp of a container, tmpfs, in MiB (§11.1).", "CONTAINER_TMP_MIB", k.TmpMiB),
 		u32("The tmpfs over each VOLUME of the image, in MiB, out of the container's memory.", "CONTAINER_VOLUME_MIB", k.VolumeMiB),
+		u32("VOLUME paths an image may have.", "CONTAINER_VOLUMES_MAX", k.VolumesMax),
 		u32("/dev/shm of a container, in MiB.", "CONTAINER_SHM_MIB", k.ShmMiB),
 		u32("Processes and threads of a container.", "CONTAINER_PIDS", k.Pids),
 		u32("Open files of a process of a container, the soft and the hard limit.", "CONTAINER_NOFILE", k.NoFile),
@@ -229,6 +230,7 @@ func writeRustHostLimits(b *bytes.Buffer, h addonspec.HostFile) error {
 		u32("How many times a build is started, each with an epoch of its own, before it has failed.", "START_ATTEMPTS", h.Start.Attempts),
 		{"Seconds between two health.json (§12.4).", "HEALTH_PERIOD_SECS", "u64", fmt.Sprint(h.Health.PeriodS)},
 		{"The minutes restarts are counted over.", "HEALTH_WINDOW_MINS", "u64", fmt.Sprint(h.Health.WindowMin)},
+		{"Minutes after which a health.json says nothing of the present.", "HEALTH_STALE_MINS", "u64", fmt.Sprint(h.Health.StaleMin)},
 		u32("Restarts in the window that make a crashloop: the host stops the container.", "CRASHLOOP_RESTARTS", h.Health.CrashloopRestarts),
 	})
 	return writeRustHostLists(b, k)

@@ -17,6 +17,7 @@ mod hostreq;
 mod localnode;
 mod lock;
 mod net;
+mod nft;
 mod ops;
 mod panelfs;
 mod panelip;
@@ -268,6 +269,15 @@ enum AddonCmd {
     },
     /// Do what the panel asked for (the update request unit runs this)
     Apply,
+    /// Give an addon that is a process of your own (protocol 3, external) its credentials: the
+    /// files of its tokens, which only its user and root can read, and the panel's addresses
+    Credentials {
+        /// The addon's id, from its page in the panel
+        iid: String,
+        /// The user the process runs as: a UID or a name
+        #[arg(long, value_name = "USER")]
+        owner: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -421,6 +431,7 @@ fn addon_cmd(c: AddonCmd) -> anyhow::Result<()> {
         AddonCmd::Remove { id } => addon::remove(&id, &mut say),
         AddonCmd::Load { tar, id } => addon::load(&tar, id.as_deref(), &panel, &mut say),
         AddonCmd::Apply => addon::apply(&panel, &mut say),
+        AddonCmd::Credentials { iid, owner } => addon::v3::creds::credentials(&iid, &owner, &mut say),
     }
 }
 
@@ -525,6 +536,21 @@ mod tests {
         assert!(parse(&["local-node"]).is_err() && parse(&["local-node", "drop"]).is_err());
         assert_eq!(localnode::COMMAND, "mikan local-node add", "what the texts name is the command");
         assert_eq!(localnode::REMOVE_COMMAND, "mikan local-node remove", "what the texts name is the command");
+    }
+
+    // The credentials are for somebody: without --owner there is no command.
+    #[test]
+    fn credentials_have_an_owner() {
+        let Ok(Some(Cmd::Addon(AddonCmd::Credentials { iid, owner }))) = parse(&["addon", "credentials", "own-bot", "--owner", "1001"])
+        else {
+            panic!("no credentials")
+        };
+        assert_eq!((iid.as_str(), owner.as_str()), ("own-bot", "1001"));
+        for bad in
+            [&["own-bot"][..], &["own-bot", "--owner"], &["--owner", "bot"], &["own-bot", "bot"], &["own-bot", "--owner", "bot", "x"]]
+        {
+            assert!(parse(&[&["addon", "credentials"][..], bad].concat()).is_err(), "{bad:?}");
+        }
     }
 
     // on and off as before; the terminal only with a time of a week at most, and only for on.

@@ -59,18 +59,10 @@ func orEmpty[T any](list []T) []T {
 	return list
 }
 
-// ClosedFeed is the event feed and the chats of bot:chats until their tables come with the
-// bot's step (§7.3, §8.9): no event opens an object and no chat is given, so the selectors
-// event and granted open nothing rather than everything.
-type ClosedFeed struct{}
+// ClosedChats is the chats of bot:chats until their table comes with the bot's step (§8.9): no
+// chat is given, so the selector granted opens nothing rather than everything.
+type ClosedChats struct{}
 
-var (
-	_ v3auth.EventStore     = ClosedFeed{}
-	_ v3auth.ChatGrantStore = ClosedFeed{}
-)
+var _ v3auth.ChatGrantStore = ClosedChats{}
 
-func (ClosedFeed) DeliveredEvent(context.Context, string, string, time.Time) (v3auth.DeliveredEvent, error) {
-	return v3auth.DeliveredEvent{}, v3auth.ErrNotFound
-}
-
-func (ClosedFeed) ChatGranted(context.Context, string, int64) (bool, error) { return false, nil }
+func (ClosedChats) ChatGranted(context.Context, string, int64) (bool, error) { return false, nil }

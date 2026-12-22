@@ -255,13 +255,20 @@ func verdictOn(reason v3auth.SuspendReason, versions ...string) v3auth.Verdict {
 }
 
 // suspendInForce suspends the build in force, 1.4.0, for reason: by the trust scanner's
-// verdict for a reason of builds, by the panel's Suspend for one of the installation.
-func (w *grantWorld) suspendInForce(reason v3auth.SuspendReason) v3auth.Suspension {
+// verdict for a reason of builds, by the end of the owner's developer mode for dev_mode, by the
+// panel's Suspend for one of the installation.
+func (w *grantWorld) suspendInForce(reason v3auth.SuspendReason) {
 	w.t.Helper()
-	if reason.OfBuilds() {
-		return w.judge(verdictOn(reason, "1.4.0"))
+	switch {
+	case reason.OfBuilds():
+		w.judge(verdictOn(reason, "1.4.0"))
+	case reason == v3auth.SuspendDevMode:
+		exec(w.t, w.st, `UPDATE addon_grants_v3 SET dev_until = $2, approved_by = 1 WHERE iid = $1 AND slot = 'current'`,
+			worldIID, w.clock().Add(time.Hour).Unix())
+		w.turnOff(1)
+	default:
+		w.suspend(reason)
 	}
-	return w.suspend(reason)
 }
 
 // updatedAt is when the installation's row changed last.

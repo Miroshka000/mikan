@@ -101,7 +101,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.grants = v3store.NewGrants(v3auth.Hooks{}, w.host, w.now)
 	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
-		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.ClosedFeed{}, Chats: v3store.ClosedFeed{}}, w.now)
+		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{}}, w.now)
 	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
 	gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
@@ -115,7 +115,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  gate,
+		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true,
 	})
 	if err != nil {
 		w.t.Fatal(err)

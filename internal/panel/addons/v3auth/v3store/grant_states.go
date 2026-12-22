@@ -13,22 +13,25 @@ import (
 // stopReasonAdmin is the state_reason of an installation the admin stopped (§11.4).
 const stopReasonAdmin = "admin"
 
-// Suspend suspends both slots of iid's grant for a reason of the installation (§4.9, §11.5): the
-// admin's own (admin, emergency_stop) or the end of developer mode (dev_mode). The trust
-// scanner's reasons hold for builds alone and come as its verdict (SuspendBuilds). The
-// installation goes to the state of the reason, and its tokens and interactions go with it, so
-// the next request answers 401 and a handshake 403 grant_suspended with the reason. A slot
-// suspended already keeps its reason when it is as hard to lift or harder, and the installation
-// the state of it; one the admin stopped stays stopped, its grant suspended, so that only Start
-// runs it again (§11.4, В14). A repeat that finds all as it would leave it changes nothing and
-// writes no line (Suspension.Changed false). by is the admin, 0 the panel (the end of developer
-// mode). The caller runs AfterCommit once q commits, when the suspension changed something.
+// Suspend suspends both slots of iid's grant for a reason of the installation (§4.9, §11.5), the
+// admin's own: admin or emergency_stop. The other reasons hold for slots: the trust scanner's come
+// as its verdict on builds (SuspendBuilds), and the end of a developer mode takes the slots
+// approved in it (TurnOffDevMode, ExpireDevModes). The installation goes to the state of the
+// reason, and its tokens and interactions go with it, so the next request answers 401 and a
+// handshake 403 grant_suspended with the reason. A slot suspended already keeps its reason when it
+// is as hard to lift or harder, and the installation the state of it; one the admin stopped stays
+// stopped, its grant suspended, so that only Start runs it again (§11.4, В14). A repeat that finds
+// all as it would leave it changes nothing and writes no line (Suspension.Changed false). by is
+// the admin, 0 the panel. The caller runs AfterCommit once q commits, when the suspension changed
+// something.
 func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason v3auth.SuspendReason, by int64) (v3auth.Suspension, error) {
 	switch {
 	case !reason.Known():
 		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q: %q is no reason of grant_suspended", iid, reason)
 	case reason.OfBuilds():
 		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q for %q: %w", iid, reason, v3auth.ErrVerdict)
+	case !reason.Resumable():
+		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q: %s holds for the slots approved in the mode, not for the installation", iid, reason)
 	}
 	inst, slots, err := lockGranted(ctx, q, iid)
 	if err != nil {
@@ -44,9 +47,10 @@ func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason 
 // to a safe version an admin approved meanwhile, which lifts revoked and outdated at its
 // handshake, and a verdict read before an update took over changes nothing after it, as no build
 // it names runs any more (Suspension.Changed false, no line). The installation goes to the state
-// of the reason and loses its tokens when the build in force (current) is the verdict's; a
-// verdict on the approved update's build alone leaves both to the build in force, and the caller
-// runs AfterCommit all the same: the host was asked to run that build at the approval.
+// of the reason and loses its tokens when the build in force (current) is the verdict's
+// (Suspension.InForce). A verdict on the approved update's build alone leaves both to the build in
+// force, which is not to stop: the host was asked to run the update at the approval, and is to
+// give it up.
 func (s *Grants) SuspendBuilds(ctx context.Context, q *db.Queries, iid string, v v3auth.Verdict) (v3auth.Suspension, error) {
 	if err := v.Check(); err != nil {
 		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q for %q: %w", iid, v.Reason, err)
@@ -81,6 +85,7 @@ func (s *Grants) suspend(ctx context.Context, q *db.Queries, inst v3auth.Install
 		if done, err = cutOff(ctx, q, inst, kept, now); err != nil {
 			return v3auth.Suspension{}, err
 		}
+		done.InForce = true
 	}
 	done.Changed = done.Changed || suspended > 0
 	if !done.Changed {
@@ -176,6 +181,8 @@ func (s *Grants) Resume(ctx context.Context, q *db.Queries, iid string, by int64
 		return nil, &v3auth.StateError{State: inst.State}
 	case !cur.Reason.Resumable():
 		return nil, &v3auth.SuspendedError{Reason: cur.Reason}
+	case cur.DevOver(s.now()):
+		return nil, &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
 	}
 	resumable := reasonNames([]v3auth.SuspendReason{v3auth.SuspendAdmin, v3auth.SuspendEmergencyStop})
 	if _, err := q.ResumeAddonGrant(ctx, db.ResumeAddonGrantParams{Iid: iid, Reasons: resumable}); err != nil {
@@ -252,6 +259,8 @@ func (s *Grants) Start(ctx context.Context, q *db.Queries, iid string, by int64)
 		return v3auth.HostApply{}, v3auth.ErrNotFound
 	case run.State == v3auth.GrantSuspended:
 		return v3auth.HostApply{}, &v3auth.SuspendedError{Reason: run.Reason}
+	case run.DevOver(s.now()):
+		return v3auth.HostApply{}, &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
 	}
 	apply, err := buildApply(ctx, q, inst, *run)
 	if err != nil {
@@ -265,10 +274,10 @@ func (s *Grants) Start(ctx context.Context, q *db.Queries, iid string, by int64)
 }
 
 // Remove removes an installation (§9.4) and gives the number of tokens it dropped. At once
-// go both slots of the grant, the tokens and interactions, the kept answers, the budgets
-// spent, the contacts, the objects opened and the runtime; the KV, the key of the handles and
-// their refs stay 30 days with the row, which the same pair takes back meanwhile (PickIID).
-// The caller runs AfterCommit once q commits.
+// go both slots of the grant, the secrets, the tokens and interactions, the kept answers, the
+// budgets spent, the contacts, the objects opened, the event cursor with the events delivered
+// and the runtime; the KV, the key of the handles and their refs stay 30 days with the row,
+// which the same pair takes back meanwhile (PickIID). The caller runs AfterCommit once q commits.
 func (s *Grants) Remove(ctx context.Context, q *db.Queries, iid string, by int64) (int64, error) {
 	inst, _, err := lockLive(ctx, q, iid)
 	if err != nil {
@@ -295,12 +304,15 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 	if err != nil {
 		return v3auth.Install{}, err
 	}
-	fresh.Epoch, fresh.RunningDigest, fresh.Addr, fresh.CredentialEpoch = inst.Epoch, inst.RunningDigest, inst.Addr, inst.CredentialEpoch
+	fresh = fresh.WithHostPart(inst)
 	fresh.Grant, fresh.Next = slots.running(fresh.RunningDigest), slots.next
 	if err := v3auth.CheckHandshake(fresh, now); err != nil {
 		return v3auth.Install{}, err
 	}
 	if fresh.RunsNext() {
+		if err := startEvents(ctx, q, fresh.IID, slots.current, *fresh.Next, now); err != nil {
+			return v3auth.Install{}, err
+		}
 		return s.makeNextCurrent(ctx, q, fresh, slots.nextRev(), now)
 	}
 	if fresh.State == v3auth.InstallInstalling {

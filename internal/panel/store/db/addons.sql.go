@@ -39,18 +39,19 @@ func (q *Queries) AckAddonUpdates(ctx context.Context, below int64) error {
 }
 
 const addAddonEvent = `-- name: AddAddonEvent :exec
-INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (dedupe_key) DO NOTHING
 `
 
 type AddAddonEventParams struct {
-	Type      string
-	UserID    sql.NullInt64
-	TgID      sql.NullInt64
-	Data      string
-	DedupeKey sql.NullString
-	CreatedAt int64
+	Type         string
+	UserID       sql.NullInt64
+	TgID         sql.NullInt64
+	Data         string
+	DedupeKey    sql.NullString
+	CreatedAt    int64
+	SubjectState sql.NullString
 }
 
 func (q *Queries) AddAddonEvent(ctx context.Context, arg AddAddonEventParams) error {
@@ -61,6 +62,7 @@ func (q *Queries) AddAddonEvent(ctx context.Context, arg AddAddonEventParams) er
 		arg.Data,
 		arg.DedupeKey,
 		arg.CreatedAt,
+		arg.SubjectState,
 	)
 	return err
 }
@@ -386,7 +388,7 @@ func (q *Queries) ListAddonCommunity(ctx context.Context) ([]AddonCommunity, err
 }
 
 const listAddonEvents = `-- name: ListAddonEvents :many
-SELECT id, type, user_id, tg_id, data, dedupe_key, created_at FROM addon_events
+SELECT id, type, user_id, tg_id, data, dedupe_key, created_at, subject_state FROM addon_events
 WHERE id > $1::BIGINT
   AND (COALESCE(cardinality($2::TEXT[]), 0) = 0 OR type = ANY($2::TEXT[]))
 ORDER BY id LIMIT $3::INT
@@ -415,6 +417,7 @@ func (q *Queries) ListAddonEvents(ctx context.Context, arg ListAddonEventsParams
 			&i.Data,
 			&i.DedupeKey,
 			&i.CreatedAt,
+			&i.SubjectState,
 		); err != nil {
 			return nil, err
 		}
@@ -601,16 +604,21 @@ func (q *Queries) LockAddonSources(ctx context.Context) error {
 	return err
 }
 
-const pruneAddonEvents = `-- name: PruneAddonEvents :execrows
-DELETE FROM addon_events WHERE created_at < $1::BIGINT
+const pruneAddonEvents = `-- name: PruneAddonEvents :one
+WITH pruned AS (DELETE FROM addon_events WHERE created_at < $1::BIGINT RETURNING id),
+  marked AS (UPDATE addon_feed_state SET pruned_upto = GREATEST(pruned_upto, (SELECT max(id) FROM pruned))
+    WHERE EXISTS (SELECT 1 FROM pruned))
+SELECT count(*) FROM pruned
 `
 
+// Deletes the events written before that time and, in the same statement, moves the mark of how
+// far the feed is pruned: no look of an addon at the feed finds the events gone and the mark
+// where it was. It gives how many it deleted.
 func (q *Queries) PruneAddonEvents(ctx context.Context, before int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, pruneAddonEvents, before)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	row := q.db.QueryRowContext(ctx, pruneAddonEvents, before)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const pruneAddonKV = `-- name: PruneAddonKV :execrows

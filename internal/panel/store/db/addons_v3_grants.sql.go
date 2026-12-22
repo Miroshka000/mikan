@@ -74,17 +74,22 @@ func (q *Queries) DeleteAddonInstall(ctx context.Context, iid string) error {
 
 const deleteAddonInstallData = `-- name: DeleteAddonInstallData :exec
 WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = $1),
+  secrets AS (DELETE FROM addon_secrets s WHERE s.iid = $1),
   answers AS (DELETE FROM addon_idempotency a WHERE a.iid = $1),
   budgets AS (DELETE FROM addon_budget_use b WHERE b.iid = $1),
   contacts AS (DELETE FROM addon_contacts c WHERE c.iid = $1),
-  objects AS (DELETE FROM addon_object_access o WHERE o.iid = $1)
+  cursors AS (DELETE FROM addon_event_cursors e WHERE e.iid = $1),
+  deliveries AS (DELETE FROM addon_event_deliveries d WHERE d.iid = $1),
+  objects AS (DELETE FROM addon_object_access o WHERE o.iid = $1),
+  requests AS (DELETE FROM addon_grant_requests n WHERE n.iid = $1)
 DELETE FROM addon_runtime r WHERE r.iid = $1
 `
 
 // What a removal deletes at once (§9.4) besides the tokens and the interactions: both
-// slots of the grant, the kept answers, the budgets spent, the contacts, the objects opened
-// and the runtime. The KV, the key of the handles and their refs stay with the row 30 days, and so
-// does the journal of what the addon sent out (addon_egress_log), until its rows' time is up.
+// slots of the grant, the secrets, the kept answers, the budgets spent, the contacts, the
+// objects opened, the requests for scopes, the event cursor with the events delivered and the
+// runtime. The KV, the key of the handles and their refs stay with the row 30 days, and so does
+// the journal of what the addon sent out (addon_egress_log), until its rows' time is up.
 func (q *Queries) DeleteAddonInstallData(ctx context.Context, iid string) error {
 	_, err := q.db.ExecContext(ctx, deleteAddonInstallData, iid)
 	return err
