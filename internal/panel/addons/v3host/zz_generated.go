@@ -106,6 +106,7 @@ const (
 	CodeSubnetFull         = "subnet_full"
 	CodeImageUnavailable   = "image_unavailable"
 	CodeImageSize          = "image_size"
+	CodeImageVolume        = "image_volume"
 )
 
 // CodeTexts say what each of the host's own codes means, for the admin. The list is open: a code
@@ -122,6 +123,7 @@ var CodeTexts = map[string]spec.Text{
 	CodeSubnetFull:         {Ru: "В подсети моста аддонов не осталось адресов", En: "The subnet of the addons' bridge has no address left"},
 	CodeImageUnavailable:   {Ru: "Образ не скачался по digest", En: "The image could not be pulled by its digest"},
 	CodeImageSize:          {Ru: "Образ больше предела, или на диске мало места для него", En: "The image is over the limit, or the disk has too little room for it"},
+	CodeImageVolume:        {Ru: "Образ объявляет VOLUME, который хост не может держать в памяти", En: "The image declares a VOLUME the host cannot hold in memory"},
 }
 
 // Want: what the panel wants the host to run (v3/want.json). A stop needs an entry that says so: an

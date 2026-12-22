@@ -208,6 +208,7 @@ type HostCredentials struct {
 type HostContainer struct {
 	TmpMiB         int      `yaml:"tmp_mib"`
 	VolumeMiB      int      `yaml:"volume_mib"`
+	VolumesMax     int      `yaml:"volumes_max"`
 	ShmMiB         int      `yaml:"shm_mib"`
 	Pids           int      `yaml:"pids"`
 	NoFile         int      `yaml:"nofile"`

@@ -286,6 +286,9 @@ outcome_codes:
   image_size:
     ru: "Образ больше предела, или на диске мало места для него"
     en: "The image is over the limit, or the disk has too little room for it"
+  image_volume:
+    ru: "Образ объявляет VOLUME, который хост не может держать в памяти"
+    en: "The image declares a VOLUME the host cannot hold in memory"
 
 # An installation of runtime external has no image, no container and no address on the bridge (§11.3).
 external:
@@ -314,6 +317,7 @@ credentials:
 container:
   tmp_mib: 16          # /tmp, on tmpfs
   volume_mib: 16       # tmpfs over each VOLUME of the image, out of the container's memory
+  volumes_max: 16      # VOLUME paths of an image; one that has more is refused (image_volume)
   shm_mib: 16
   pids: 64
   nofile: 1024         # the soft and the hard limit
