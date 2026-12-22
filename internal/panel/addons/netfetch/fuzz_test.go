@@ -22,6 +22,8 @@ import (
 	"mikan/internal/egress"
 )
 
+const inBase64Text = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
 // leaks reads a text as an addon after the value would, by the standard library alone: as it is
 // and with its escapes of JSON undone once and twice; each of these with its %XX undone as well;
 // and what in all of them is hex or base64, decoded from any character on.
@@ -35,7 +37,7 @@ func leaks(text []byte, value string) bool {
 		if bytes.Contains(v, []byte(value)) {
 			return true
 		}
-		for _, run := range bytes.FieldsFunc(v, func(r rune) bool { return r >= utf8.RuneSelf || hexDigits[byte(r)] == noSymbol }) {
+		for _, run := range bytes.FieldsFunc(v, func(r rune) bool { return !strings.ContainsRune("0123456789abcdefABCDEF", r) }) {
 			for from := range min(2, len(run)) {
 				whole := run[from:]
 				if b, err := hex.DecodeString(string(whole[:len(whole)/2*2])); err == nil && bytes.Contains(b, []byte(value)) {
@@ -44,7 +46,7 @@ func leaks(text []byte, value string) bool {
 			}
 		}
 		plain := strings.NewReplacer("-", "+", "_", "/").Replace(string(v))
-		for run := range strings.FieldsFuncSeq(plain, func(r rune) bool { return r >= utf8.RuneSelf || base64Text[byte(r)] == noSymbol }) {
+		for run := range strings.FieldsFuncSeq(plain, func(r rune) bool { return !strings.ContainsRune(inBase64Text, r) }) {
 			for from := range min(4, len(run)) {
 				whole := run[from:]
 				if len(whole)%4 == 1 {

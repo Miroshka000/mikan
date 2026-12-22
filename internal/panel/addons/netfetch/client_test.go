@@ -92,7 +92,7 @@ func TestEchoIsCut(t *testing.T) {
 		want    string
 	}{
 		"in an error":            {ref(token, bearer), "Content-Type: text/plain", "no such key: Bearer " + token, "no such key: Bearer ***"},
-		"Basic":                  {ref(token, manifest.Inject{Basic: &manifest.Basic{User: constant("me")}}), "", `{"authorization":"Basic ` + base64.StdEncoding.EncodeToString([]byte("me:"+token)) + `"}`, `{"authorization":"Basic ***="}`},
+		"Basic":                  {ref(token, manifest.Inject{Basic: &manifest.Basic{User: constant("me")}}), "", `{"authorization":"Basic ` + base64.StdEncoding.EncodeToString([]byte("me:"+token)) + `"}`, `{"authorization":"Basic ***"}`},
 		"gzip":                   {ref(token, bearer), "Content-Encoding: gzip", packed(t, "gzip", []byte("<"+token+">")), "<***>"},
 		"deflate":                {ref(token, bearer), "Content-Encoding: Deflate", packed(t, "zlib", []byte("<"+token+">")), "<***>"},
 		"deflate without zlib":   {ref(token, bearer), "Content-Encoding: deflate", packed(t, "", []byte("<"+token+">")), "<***>"},

@@ -38,6 +38,7 @@ func (n *needles) tired() bool { return n.work > searchMax }
 type needle struct {
 	word, words int
 	places      int
+	padded      bool // the equals signs behind it belong to it
 }
 
 // pattern is one way to write a value: place i takes the bytes that stand for want[i] in alphabet,
@@ -45,6 +46,7 @@ type needle struct {
 type pattern struct {
 	alphabet    *alphabet
 	want, known []byte
+	padded      bool
 }
 
 // alphabet gives what a byte stands for in one way of writing; noSymbol for one it does not use.
@@ -99,7 +101,7 @@ func digit(digits string, c byte) byte {
 
 // writtenAs is value letter by letter in a.
 func writtenAs(a *alphabet, value string) pattern {
-	p := pattern{a, make([]byte, len(value)), make([]byte, len(value))}
+	p := pattern{alphabet: a, want: make([]byte, len(value)), known: make([]byte, len(value))}
 	for i := range len(value) {
 		p.want[i], p.known[i] = a[value[i]], 0xff
 	}
@@ -120,7 +122,7 @@ func inHex(value string) pattern {
 func inBase64(value string, shift int) pattern {
 	const sextet, octet = 6, 8
 	from, bits := octet*shift, octet*len(value)
-	p := pattern{alphabet: base64Text}
+	p := pattern{alphabet: base64Text, padded: true}
 	for at := from / sextet * sextet; at < from+bits; at += sextet {
 		var want, known byte
 		for bit := range sextet {
@@ -141,7 +143,7 @@ func newNeedles(patterns []pattern) *needles {
 	n := new(needles)
 	for i, p := range patterns {
 		size := len(p.want)/wordBits + 1
-		n.list = append(n.list, needle{word: n.words, words: size, places: len(p.want)})
+		n.list = append(n.list, needle{word: n.words, words: size, places: len(p.want), padded: p.padded})
 		n.owner = append(n.owner, slices.Repeat([]int{i}, size)...)
 		n.words += size
 	}
@@ -208,15 +210,33 @@ func (n *needles) join(spans []span, last int, text []byte, end, k int) (joined 
 	if last > 0 {
 		floor = spans[last-1].to
 	}
-	if floor == end {
+	if floor >= end {
 		return spans, last // the needle has more words than one at this position
 	}
-	from := n.start(text, end, floor, k)
+	from, to := n.start(text, end, floor, k), end
+	if n.list[k].padded {
+		to = paddingEnd(text, end)
+	}
 	if last > 0 && from == floor {
-		spans[last-1].to = end
+		spans[last-1].to = to
 		return spans, last
 	}
-	return append(spans, span{from, end}), len(spans) + 1
+	return append(spans, span{from, to}), len(spans) + 1
+}
+
+// paddingEnd is behind the equals signs at i that fill up a text in base64, two at most.
+func paddingEnd(text []byte, i int) int {
+	for range 2 {
+		c, next := nestedChar(text, i)
+		if r, ok := unpercent(text, i); ok {
+			c, next = r.bytes[0], r.next
+		}
+		if c != '=' {
+			break
+		}
+		i = next
+	}
+	return i
 }
 
 // united joins the spans that touch or lie over each other.

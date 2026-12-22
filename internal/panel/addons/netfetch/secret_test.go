@@ -45,6 +45,11 @@ func TestSecretOf(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got.Hosts, []string{"api.example.com"}) || got.Inject.SigV4.Region != constant("") {
 		t.Errorf("without values: %+v, %v", got, err)
 	}
+	// An addon without a form.
+	bare := &manifest.Manifest{Secrets: map[string]manifest.Secret{"key": {Hosts: []manifest.Value{constant("api.example.com")}, Inject: &manifest.Inject{Query: "k"}}}}
+	if got, err := SecretOf(bare, nil, "key"); err != nil || !reflect.DeepEqual(got, Secret{Hosts: []string{"api.example.com"}, Inject: &manifest.Inject{Query: "k"}}) {
+		t.Errorf("without a form: %+v, %v", got, err)
+	}
 	var e *Error
 	if _, err := SecretOf(m, values, "nothing"); !errors.As(err, &e) || e.Code != addonauth.CodeSecretUnknown || e.Value != "nothing" {
 		t.Errorf("an unknown one: %v", err)
