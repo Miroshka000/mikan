@@ -3,10 +3,13 @@ package hello
 import (
 	"bytes"
 	"crypto/tls"
+	"errors"
 	"io"
 	"testing"
 
 	"golang.org/x/crypto/cryptobyte"
+
+	"mikan/internal/egress"
 )
 
 // FuzzAgainstCryptoTLS holds the proxy's reading of a client's first flight to crypto/tls's, for
@@ -134,29 +137,81 @@ func FuzzTunnel(f *testing.F) {
 	})
 }
 
+// FuzzAnswer holds the reading of a server's first bytes to the same end in whatever pieces they
+// come, and to what a plain look at all of them says.
+func FuzzAnswer(f *testing.F) {
+	hello := clientHelloOf(f, &tls.Config{ServerName: host, CurvePreferences: []tls.CurveID{tls.X25519}})
+	evil := takeApart(f, hello)
+	evil.set(extServerName, serverName(dns("evil.example")))
+	warning := record(alert, []byte{1, 112})
+	for _, random := range [][32]byte{retryRandom, otherRandom} {
+		f.Add(uint8(0), answerOf(random, contentMax))
+		f.Add(uint8(4), join(warning, answerOf(random, 11), record(changeCipherSpec, []byte{1})))
+	}
+	f.Add(uint8(9), []byte("220 mx.acme.dev ESMTP\r\n"))
+	f.Add(uint8(9), join(warning, hello))
+	f.Fuzz(func(t *testing.T, piece uint8, answer []byte) {
+		got, code, state := answered(t, hello, answer, evil.record(), 1<<16)
+		pieces, piecesCode, piecesState := answered(t, hello, answer, evil.record(), 1+int(piece))
+		if !bytes.Equal(got, pieces) || code != piecesCode || state != piecesState {
+			t.Fatalf("%x: %d bytes, %q, %d at once; %d, %q, %d in pieces", answer, len(got), code, state, len(pieces), piecesCode, piecesState)
+		}
+		if !bytes.HasPrefix(answer, got) || code != "" && code != egress.CodeNotTLS {
+			t.Fatalf("%x became %x, %q", answer, got, code)
+		}
+		if want := plainAnswer(got); state != want {
+			t.Fatalf("%x: the server's answer is taken for %d, want %d", answer, state, want)
+		}
+	})
+}
+
+// answered lets a server say answer. state is what it was taken for, by what becomes of a second
+// ClientHello for another name.
+func answered(t *testing.T, hello, answer, second []byte, size int) (got []byte, code egress.Code, state int32) {
+	t.Helper()
+	up, down := begun(t, hello, answer, second, size)
+	got, err := io.ReadAll(inPieces{down, size})
+	var refusal *Refusal
+	if errors.As(err, &refusal) {
+		code = refusal.Code
+	}
+	switch _, err := io.ReadAll(up); {
+	case err == nil:
+		return got, code, agreed
+	case errors.As(err, &refusal) && refusal.Code == egress.CodeSNIMismatch:
+		return got, code, retried
+	}
+	return got, code, 0
+}
+
+// plainAnswer is what the server's whole records that reached the client say.
+func plainAnswer(got []byte) int32 {
+	var message []byte
+	for len(got) >= headerLen && len(message) < answerHead {
+		h := header(got)
+		if h.content() == handshake {
+			message = append(message, got[headerLen:min(headerLen+h.size(), len(got))]...)
+		}
+		got = got[min(headerLen+h.size(), len(got)):]
+	}
+	switch {
+	case len(message) < answerHead:
+		return 0
+	case bytes.Equal(message[6:38], retryRandom[:]):
+		return retried
+	}
+	return agreed
+}
+
 // through runs a tunnel by hand as drive does, its bytes read size at a time on both sides.
 func through(t *testing.T, hello, answer, rest []byte, size int) ([]byte, error) {
 	t.Helper()
-	up, down, err := Open(source{inPieces{bytes.NewReader(join(hello, rest)), size}}, inPieces{bytes.NewReader(answer), size}, host)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.ReadFull(up, make([]byte, len(hello))); err != nil {
-		t.Fatal(err)
-	}
+	up, down := begun(t, hello, answer, rest, size)
 	if got, err := io.ReadAll(inPieces{down, size}); err != nil || !bytes.Equal(got, answer) {
 		t.Fatalf("the client got %x of %x (%v)", got, answer, err)
 	}
 	return io.ReadAll(inPieces{up, size})
 }
-
-// inPieces reads size bytes at most at a time.
-type inPieces struct {
-	r    io.Reader
-	size int
-}
-
-func (p inPieces) Read(b []byte) (int, error) { return p.r.Read(b[:min(len(b), p.size)]) }
 
 // secondHello finds the first handshake record among the whole records of sent, and where it is.
 func secondHello(sent []byte) (at int, record []byte) {

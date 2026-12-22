@@ -134,6 +134,18 @@ func (p *parts) set(id uint16, body []byte) {
 	p.add(id, body)
 }
 
+// again is a ClientHello as crypto/tls sends it for host, changed.
+func again(t testing.TB, change func(*parts)) *parts {
+	t.Helper()
+	p := takeApart(t, clientHelloOf(t, &tls.Config{ServerName: host}))
+	change(p)
+	return p
+}
+
+func same(*parts) {}
+
+func evil(p *parts) { p.set(extServerName, serverName(dns("evil.example"))) }
+
 // sniName is one entry of a server_name extension.
 type sniName struct {
 	kind uint8
@@ -162,6 +174,9 @@ func records(message []byte, size int) []byte {
 	}
 	return out
 }
+
+// join puts records one behind the other.
+func join(parts ...[]byte) []byte { return slices.Concat(parts...) }
 
 func record(content byte, body []byte) []byte {
 	return append([]byte{content, 3, 1, byte(len(body) >> 8), byte(len(body))}, body...)
@@ -215,6 +230,29 @@ func openAll(t testing.TB, stream []byte) (sent []byte, err error) {
 	}
 	return io.ReadAll(up)
 }
+
+// begun is a tunnel whose ClientHello went out. Behind it the client says rest and the server
+// answer, size bytes at a time.
+func begun(t testing.TB, hello, answer, rest []byte, size int) (up, down io.Reader) {
+	t.Helper()
+	up, down, err := Open(source{inPieces{bytes.NewReader(join(hello, rest)), size}}, inPieces{bytes.NewReader(answer), size}, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := make([]byte, len(hello))
+	if _, err := io.ReadFull(up, first); err != nil || !bytes.Equal(first, hello) {
+		t.Fatalf("the ClientHello did not go out first: %v", err)
+	}
+	return up, down
+}
+
+// inPieces reads size bytes at most at a time.
+type inPieces struct {
+	r    io.Reader
+	size int
+}
+
+func (p inPieces) Read(b []byte) (int, error) { return p.r.Read(b[:min(len(b), p.size)]) }
 
 // wantRefusal wants err to be a refusal with the code; the empty code is no error at all.
 func wantRefusal(t testing.TB, err error, code egress.Code) {

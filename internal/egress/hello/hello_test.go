@@ -102,11 +102,10 @@ func TestOpenJudgesTheName(t *testing.T) {
 		"a byte after the extensions": {func(p *parts) { p.after = []byte{0} }, egress.CodeHelloInvalid},
 		"half of a ClientHello":       {func(p *parts) { p.exts, p.head = nil, p.head[:40] }, egress.CodeHelloInvalid},
 	} {
-		p := takeApart(t, clientHelloOf(t, &tls.Config{ServerName: host}))
-		c.change(p)
 		t.Run(what, func(t *testing.T) {
-			sent, err := openAll(t, p.record())
-			if wantRefusal(t, err, c.code); c.code == "" && !bytes.Equal(sent, p.record()) {
+			hello := again(t, c.change).record()
+			sent, err := openAll(t, hello)
+			if wantRefusal(t, err, c.code); c.code == "" && !bytes.Equal(sent, hello) {
 				t.Error("the ClientHello did not go out as it came")
 			}
 		})
@@ -116,11 +115,7 @@ func TestOpenJudgesTheName(t *testing.T) {
 // An extension that hides the name ends the tunnel whatever the name in the clear is: the real
 // thing, an empty one as Chromium sends it (GREASE), and the draft before it.
 func TestOpenRefusesAHiddenName(t *testing.T) {
-	hello := func(change func(*parts)) []byte {
-		p := takeApart(t, clientHelloOf(t, &tls.Config{ServerName: host}))
-		change(p)
-		return p.record()
-	}
+	hello := func(change func(*parts)) []byte { return again(t, change).record() }
 	for what, stream := range map[string][]byte{
 		"ECH of crypto/tls": clientHelloOf(t, &tls.Config{ServerName: "hidden.example", EncryptedClientHelloConfigList: echConfigList(t, host)}),
 		"GREASE":            hello(func(p *parts) { p.add(extECH, bytes.Repeat([]byte{0x5a}, 186)) }),
@@ -292,8 +287,7 @@ func TestOpenRefusesRecordsMixedIn(t *testing.T) {
 func TestOpenLimitsTheSize(t *testing.T) {
 	const padding = 21
 	padded := func(size int) *parts {
-		p := takeApart(t, clientHelloOf(t, &tls.Config{ServerName: host}))
-		p.add(padding, nil)
+		p := again(t, func(p *parts) { p.add(padding, nil) })
 		p.set(padding, make([]byte, size-len(p.record())))
 		return p
 	}

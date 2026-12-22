@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"slices"
 	"testing"
 	"testing/iotest"
 
@@ -18,34 +17,11 @@ import (
 // went to the client.
 func drive(t *testing.T, answer, rest []byte) (sent, got []byte, upErr, downErr error) {
 	t.Helper()
-	hello := clientHelloOf(t, &tls.Config{ServerName: host})
-	up, down, err := Open(source{io.MultiReader(bytes.NewReader(hello), bytes.NewReader(rest))}, bytes.NewReader(answer), host)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := make([]byte, len(hello))
-	if _, err := io.ReadFull(up, first); err != nil || !bytes.Equal(first, hello) {
-		t.Fatalf("the ClientHello did not go out first: %v", err)
-	}
+	up, down := begun(t, clientHelloOf(t, &tls.Config{ServerName: host}), answer, rest, 1<<16)
 	got, downErr = io.ReadAll(down)
 	sent, upErr = io.ReadAll(up)
 	return sent, got, upErr, downErr
 }
-
-// join puts records one behind the other.
-func join(parts ...[]byte) []byte { return slices.Concat(parts...) }
-
-// again is a ClientHello as it comes a second time, changed.
-func again(t *testing.T, change func(*parts)) *parts {
-	t.Helper()
-	p := takeApart(t, clientHelloOf(t, &tls.Config{ServerName: host}))
-	change(p)
-	return p
-}
-
-func same(*parts) {}
-
-func evil(p *parts) { p.set(extServerName, serverName(dns("evil.example"))) }
 
 // What the client sends behind its ClientHello is judged by what the server said to it.
 func TestWhatFollowsTheClientHello(t *testing.T) {
@@ -75,6 +51,9 @@ func TestWhatFollowsTheClientHello(t *testing.T) {
 		},
 		"plain text before the answer": {
 			nil, []byte("GET / HTTP/1.1\r\n\r\n"), nil, egress.CodeHelloInvalid,
+		},
+		"a record of no version before the answer": {
+			nil, []byte{applicationData, 2, 3, 0, 1, 'x'}, nil, egress.CodeHelloInvalid,
 		},
 		"a record of 64 KiB before the answer": {
 			nil, []byte{applicationData, 3, 3, 0xff, 0xff, 1}, nil, egress.CodeHelloInvalid,
@@ -187,6 +166,7 @@ func TestWhatTheServerAnswers(t *testing.T) {
 		"application data":               {record(applicationData, []byte("data")), nil, egress.CodeNotTLS},
 		"an empty record":                {record(handshake, nil), nil, egress.CodeNotTLS},
 		"text behind an alert":           {join(warning, []byte("220 mx.acme.dev\r\n")), warning, egress.CodeNotTLS},
+		"an alert of no version":         {[]byte{alert, 2, 3, 0, 2, 1, 112}, nil, egress.CodeNotTLS},
 		"an alert of 64 KiB":             {[]byte{alert, 3, 3, 0xff, 0xff, 1, 1}, nil, egress.CodeNotTLS},
 		"an alert inside a ServerHello": {
 			join(record(handshake, agree[headerLen:headerLen+9]), warning, record(handshake, agree[headerLen+9:])), nil, egress.CodeNotTLS,
@@ -310,43 +290,40 @@ func TestTheEndWithTheLastBytes(t *testing.T) {
 	}
 }
 
-// After a refusal nothing more of the stream comes, whoever reads on.
+// After a refusal nothing more of the stream comes, and the reason stays the same, whoever reads
+// on.
 func TestARefusalIsFinal(t *testing.T) {
-	hello := clientHelloOf(t, &tls.Config{ServerName: host})
-	stream := join(hello, again(t, evil).record(), record(applicationData, []byte("more")))
-	up, down, err := Open(source{bytes.NewReader(stream)}, bytes.NewReader([]byte("220 mx.acme.dev\r\n220 ready\r\n")), host)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.ReadFull(up, make([]byte, len(hello))); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		if n, err := up.Read(make([]byte, 100)); n != 0 {
-			t.Errorf("%d bytes went out after the refusal", n)
-		} else {
-			wantRefusal(t, err, egress.CodeHelloInvalid)
-		}
-		if n, err := down.Read(make([]byte, 100)); n != 0 {
-			t.Errorf("the client got %d bytes after the refusal", n)
-		} else {
-			wantRefusal(t, err, egress.CodeNotTLS)
+	bad, more := again(t, evil).record(), record(applicationData, []byte("more"))
+	for what, c := range map[string]struct {
+		answer   []byte
+		up, down egress.Code
+	}{
+		"before the answer":     {[]byte("220 mx.acme.dev\r\n220 ready\r\n"), egress.CodeHelloInvalid, egress.CodeNotTLS},
+		"at the second request": {answerOf(retryRandom, contentMax), egress.CodeSNIMismatch, ""},
+	} {
+		up, down := begun(t, clientHelloOf(t, &tls.Config{ServerName: host}), c.answer, join(bad, more, bad), 1<<16)
+		_, first := io.ReadAll(down)
+		wantRefusal(t, first, c.down)
+		for range 3 {
+			if n, err := up.Read(make([]byte, 100)); n != 0 {
+				t.Errorf("%s: %d bytes went out after the refusal", what, n)
+			} else {
+				wantRefusal(t, err, c.up)
+			}
+			if n, err := down.Read(make([]byte, 100)); n != 0 {
+				t.Errorf("%s: the client got %d bytes after the end", what, n)
+			} else if c.down != "" {
+				wantRefusal(t, err, c.down)
+			}
 		}
 	}
 }
 
 // Read may be asked for a byte at a time, and for none.
 func TestReadsOfAnySize(t *testing.T) {
-	hello := clientHelloOf(t, &tls.Config{ServerName: host})
-	rest := join(record(applicationData, []byte("early")), again(t, same).record())
-	up, down, err := Open(source{bytes.NewReader(join(hello, rest))}, bytes.NewReader(answerOf(retryRandom, 9)), host)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.ReadFull(up, make([]byte, len(hello))); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := io.ReadAll(iotest.OneByteReader(down)); err != nil || !bytes.Equal(got, answerOf(retryRandom, 9)) {
+	answer, rest := answerOf(retryRandom, 9), join(record(applicationData, []byte("early")), again(t, same).record())
+	up, down := begun(t, clientHelloOf(t, &tls.Config{ServerName: host}), answer, rest, 1<<16)
+	if got, err := io.ReadAll(iotest.OneByteReader(down)); err != nil || !bytes.Equal(got, answer) {
 		t.Errorf("the client got %d bytes (%v)", len(got), err)
 	}
 	if n, err := up.Read(nil); n != 0 || err != nil {
