@@ -690,17 +690,22 @@
 .addon-card-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid var(--hairline); }
 
 /* Support. The strip across the top while an access is live: warm for the admin (someone can
-   work in the panel), cool for the operator (the mode they are in). It is as tall as --bar-h,
-   which the strip sets on the page and the sidebar and the sticky bars read. */
+   work in the panel), cool for the operator (the mode they are in). The red strip of the addons'
+   developer mode stands under it. Each sets its height on the page while it is shown (bar-height.ts);
+   the sidebar and the sticky bars read their sum, --bar-h. */
+:root { --bar-h: calc(var(--support-bar-h, 0px) + var(--dev-mode-bar-h, 0px)); }
 .support-bar { position: sticky; top: 0; z-index: 36; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 16px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); font-size: 13px; line-height: 20px; border-bottom: 1px solid transparent; }
 .support-bar p { margin: 0; }
 .support-bar.warn { background: var(--honey-50); color: var(--honey-600); border-bottom-color: color-mix(in srgb, var(--honey-600) 22%, transparent); }
 .support-bar.info { background: var(--lagoon-50); color: var(--lagoon-600); border-bottom-color: color-mix(in srgb, var(--lagoon-600) 22%, transparent); }
+.dev-mode-bar { top: var(--support-bar-h, 0px); background: var(--berry-600); color: var(--on-danger); }
 .support-bar-link { flex: none; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; border-radius: 6px; }
 .support-bar-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .support-bar-tag { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 500; background: color-mix(in srgb, currentColor 12%, transparent); }
 @media (max-width: 760px) { .support-bar-more, .support-bar-link { display: none; } }
 @media (max-width: 560px) { .support-bar-tag { display: none; } }
+/* On a phone the end of the mode takes a second line rather than being cut off. */
+@media (max-width: 560px) { .dev-mode-bar p { font-size: 12px; line-height: 16px; white-space: normal; } }
 
 /* Diagnostics: the log is a dark block like the code samples; the terminal and the player
    are xterm on the same ground. */
