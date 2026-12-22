@@ -86,8 +86,9 @@ impl<'a> Marks<'a> {
         let mut faults = Faults::default();
         let _held = faults.take(acquire_narrow(self.lock, STOP_WAIT));
         let addresses = faults.take(state::addresses(self.root)).unwrap_or_default();
+        let latest = request::latest(self.root);
         for request in requests {
-            faults.take(self.change(request.iid(), |there| Some(request.mark(there))));
+            faults.take(self.change(request.iid(), |there| Some(request.mark(there, latest))));
         }
         let asked: BTreeSet<Ipv4Addr> = requests.iter().filter_map(|request| addresses.get(request.iid())).copied().collect();
         if !asked.is_empty() {
@@ -342,6 +343,11 @@ mod tests {
             self.stops().into_keys().collect()
         }
 
+        /// The panel has written a want.json of this gen.
+        fn wants(&self, r#gen: u64) {
+            file(&self.root, WANT, &json!({"format": 1, "gen": r#gen, "installs": {}}).to_string());
+        }
+
         fn drops(&self) -> Vec<String> {
             let table = self.kernel.table(nft::STOP).unwrap_or_default();
             table.sets.get("stopped").into_iter().flatten().map(Ipv4Addr::to_string).collect()
@@ -413,13 +419,55 @@ mod tests {
         server.stop(&[Request::of_admin("crm").unwrap()]).unwrap();
         assert_ne!(server.stops()["crm"].id, admins.id);
         assert_eq!(server.drops(), ["172.30.0.4"]);
-        // the request of a clock that runs ahead is of now: no start could be later than it
-        server.stop(&[asked("mailer", "r3", u64::MAX)]).unwrap();
-        assert!(server.stops()["mailer"].req_at <= clock_now());
     }
+
+    const WANT: &str = "data/panel/addons/v3/want.json";
+
+    /// In milliseconds.
+    const HOUR: u64 = 60 * 60 * 1000;
+    const DAY: u64 = 24 * HOUR;
 
     fn clock_now() -> u64 {
         crate::clock::unix_ms(std::time::SystemTime::now())
+    }
+
+    // Once the clock is set back the panel counts its times on from the last one, those of its stops
+    // and those of want.json, and is ahead of the clock until that has caught up. A stop is later than
+    // the start before it by these times alone, so an apply by that start leaves its mark: when the
+    // want.json of the start is there, and when it is on its way still, over one from the day before.
+    #[test]
+    fn a_stop_is_later_than_the_start_before_it_when_the_clock_is_set_back() {
+        let start = clock_now() + 3 * HOUR;
+        for (name, there) in [("set-back", start), ("set-back-early", start - DAY)] {
+            let server = Server::new(name);
+            server.wants(there);
+            server.stop(&[asked("crm", "r1", start - 1)]).unwrap();
+            server.stop(&[asked("crm", "r2", start + 1)]).unwrap();
+            assert!(!server.marks(|marks| marks.lift("crm", "r1", start)).unwrap(), "{name}");
+            assert_eq!((server.stopped(), server.drops()), (own(&["crm"]), own(&["172.30.0.4"])), "{name}");
+            assert_eq!(server.stops()["crm"].req_at, start + 1, "{name}: whatever was asked for by then is done, as the panel sees it");
+            assert!(server.marks(|marks| marks.lift("crm", "r1", start + 2)).unwrap(), "{name}: a start since");
+        }
+    }
+
+    // No start would ever be later than a stop of a time that neither the clock nor the last want.json
+    // comes near, so it is not kept. A want.json that does not read tells no time and keeps no stop back.
+    #[test]
+    fn a_time_far_ahead_is_not_that_of_a_stop() {
+        let server = Server::new("far-ahead");
+        let kept = || {
+            server.stop(&[asked("crm", "r1", u64::MAX)]).unwrap();
+            server.stops()["crm"].req_at
+        };
+        let by_the_clock = |time: u64| (time..time + HOUR).contains(&(clock_now() + DAY));
+        assert!(by_the_clock(kept()), "with no want.json");
+        let ahead = clock_now() + 400 * DAY;
+        server.wants(ahead);
+        assert_eq!(kept(), ahead + DAY);
+        server.wants(1000);
+        assert!(by_the_clock(kept()), "with one from long ago");
+        file(&server.root, WANT, "{");
+        assert!(by_the_clock(kept()), "with one that does not read");
     }
 
     #[test]
