@@ -284,12 +284,14 @@ CREATE INDEX addon_idempotency_expires ON addon_idempotency (expires_at);
 -- Windowed budgets (§4.6), spent by a conditional write in the action's transaction. A
 -- counter is its scope's: the limit is the grant's for that scope, so users:write spending its
 -- changes_per_day leaves org:write's whole (budgets.yaml: each scope counts on its own).
+-- notified_at is when the admin was told that the window is used up, once a window.
 CREATE TABLE addon_budget_use (
   iid          TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   scope        TEXT   NOT NULL,
   budget       TEXT   NOT NULL,
   window_start BIGINT NOT NULL,
   used         BIGINT NOT NULL CHECK (used >= 0),
+  notified_at  BIGINT,
   PRIMARY KEY (iid, scope, budget, window_start)
 );
 CREATE INDEX addon_budget_use_window ON addon_budget_use (window_start);

@@ -254,6 +254,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	w.addonsV3()
 	w.addonIndex()
 	w.addonInstaller()
+	w.addonTrust()
 	w.billing()
 	w.telegram()
 	w.upkeep()

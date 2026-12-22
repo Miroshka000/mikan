@@ -14,11 +14,37 @@ import (
 
 // Store is the journal of what addons send out and their egress budgets, in the panel's database.
 type Store struct {
-	st  *store.Store
-	now func() time.Time
+	st        *store.Store
+	now       func() time.Time
+	exhausted func(ctx context.Context, x Exhaustion)
 }
 
 func NewStore(st *store.Store, now func() time.Time) *Store { return &Store{st: st, now: now} }
+
+// Exhaustion is a day's budget some installations have used up, by whichever of the two ways out.
+type Exhaustion struct {
+	IIDs []string
+	Day  time.Time // when the day began, in UTC
+}
+
+// The names an Exhaustion's budget goes by in addon_budget_use: of its two counters one has the mark
+// that the admin was told.
+var (
+	ExhaustionScope  = scopeProxy
+	ExhaustionScopes = []string{scopeProxy, scopeFetch}
+)
+
+// OnExhausted sets what is told that a connection of the proxy or a request of net/fetch did not fit in
+// the day's budget, each time one did not: whoever tells the admin does so once a day (§4.6). Set it
+// before the Store is used.
+func (s *Store) OnExhausted(f func(ctx context.Context, x Exhaustion)) { s.exhausted = f }
+
+// tellExhausted tells whoever OnExhausted set of iids and the day that begins at day.
+func (s *Store) tellExhausted(ctx context.Context, day int64, iids ...string) {
+	if s.exhausted != nil && len(iids) > 0 {
+		s.exhausted(ctx, Exhaustion{IIDs: iids, Day: time.Unix(day, 0).UTC()})
+	}
+}
 
 // Fetch is a request of net/fetch as the journal has it.
 type Fetch struct {

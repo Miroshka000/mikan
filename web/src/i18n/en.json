@@ -7587,6 +7587,8 @@
         "dev_mode_extended": "Developer mode of addons extended",
         "dev_mode_off": "Developer mode of addons turned off",
         "dev_mode_over": "Developer mode of addons expired",
+        "suspended": "Access of an addon suspended",
+        "publisher_rotated": "The publisher of an addon changed the key",
         "approved_in_dev_mode": "Addon approved in developer mode",
         "grant_raised_in_dev_mode": "Permissions of an addon widened in developer mode",
         "session": "An addon signed in to the panel",

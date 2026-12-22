@@ -47,7 +47,7 @@ func (w *wiring) addonsV3() {
 	}
 	w.deps.AddonGate = &api.AddonGate{
 		Peers: w.p.AddonHost, Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
-		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Exhausted: w.p.addonCallExhausted, Tx: st.Tx,
 		Inbox: w.p.AddonInbox, Runtimes: runtimes,
 	}
 	w.addonEgressLog()

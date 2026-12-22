@@ -79,6 +79,7 @@ func (s *Store) Reserve(ctx context.Context, c Claim) (Reservation, bool, error)
 		return Reservation{}, false, fmt.Errorf("egresslog: reserve for %q: %w", c.IID, err)
 	}
 	if n == 0 {
+		s.tellExhausted(ctx, r.day, c.IID)
 		return Reservation{}, false, nil
 	}
 	return r, true, nil

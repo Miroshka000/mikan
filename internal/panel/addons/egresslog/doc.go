@@ -27,5 +27,6 @@
 // odometer of the proxy, the highest reading of the day, and scope net/fetch what the requests of the
 // panel took. Reserve holds net/fetch to both. The proxy adds its own count to what net/fetch spent,
 // which its policy carries (Store.Budgets). It learns the bytes of a tunnel as they pass, so a day may
-// go over its limit by what passed before the one heard of the other.
+// go over its limit by what passed before the one heard of the other. Once either is refused for it,
+// Store.OnExhausted hears so.
 package egresslog

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/store/db"
 )
 
@@ -374,6 +375,11 @@ type BudgetSpend struct {
 	WindowStart time.Time
 	Amount      int64
 	Limit       int64
+}
+
+// WindowEnd is when the window of s ends and the budget is whole again.
+func (s BudgetSpend) WindowEnd() time.Time {
+	return s.WindowStart.Add(BudgetWindows[spec.Budgets[s.Budget].Window])
 }
 
 // BudgetStore spends budgets by a conditional write in the caller's transaction, so a retry

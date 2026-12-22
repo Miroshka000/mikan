@@ -392,8 +392,13 @@ func TestAddonIdempotencyAndBudget(t *testing.T) {
 	expect(t, "in flight", call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k2")...), http.StatusConflict, "idempotency_in_progress")
 	w.gate.release("inst1", "k2")
 	expect(t, "second", call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k2")...), http.StatusOK, "")
+	var exhausted []v3auth.BudgetSpend
+	w.gate.Exhausted = func(_ context.Context, s v3auth.BudgetSpend) { exhausted = append(exhausted, s) }
 	got := call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k3")...)
 	expect(t, "budget", got, http.StatusTooManyRequests, "budget_exhausted")
+	if len(exhausted) != 1 || exhausted[0].IID != "inst1" || exhausted[0].Scope != "users:write" || exhausted[0].Budget != "changes_per_day" {
+		t.Errorf("told of the used-up budgets %+v", exhausted)
+	}
 	if used := w.budgets.used["users:write changes_per_day"]; got.value != "changes_per_day" || got.retryAfter == "" || w.runs != 2 || used != 2 {
 		t.Errorf("budget: value %q, Retry-After %q, runs %d, used %d", got.value, got.retryAfter, w.runs, used)
 	}
