@@ -10,11 +10,11 @@
 //!   inet mikan_egress        where the egress proxy never connects, whatever it was asked
 //!   inet mikan_addons_stop   nothing goes from or to an installation that is held stopped (stops)
 //!
-//! The first three are made of the settings and of the name servers of this server. The last is made
-//! of the marks, and is a table of its own for that: the others are put in anew without a drop of a
-//! stop getting lost that is made at the same moment. A table is changed by one script, which the
-//! kernel takes whole: no packet meets half of it. Every change is made under the narrow lock
-//! (stops::LOCK), as those of the marks are.
+//! The first three are made of the settings and of this server's name servers. The last is made of
+//! the marks, and is a table of its own so that putting the others in anew never loses the drop of a
+//! stop made at the same moment. A table is changed by one script, which the kernel takes whole: no
+//! packet meets half of it. Every change is made under the narrow lock (stops::LOCK), as those of
+//! the marks are.
 
 #![expect(dead_code, reason = "the tables are put in by later parts of step 6 (§19)")]
 
@@ -38,12 +38,13 @@ pub const BRIDGE: &str = "bridge mikan_addons";
 pub const STOP: &str = "inet mikan_addons_stop";
 pub const EGRESS: &str = "inet mikan_egress";
 
-/// Every table, in the order they are put in, the isolation of what runs first, and taken away in,
-/// the drops of what was stopped last.
+/// Every table. They are put in and taken away in this order: the isolation of what runs is there
+/// first, the drops of what was stopped go last.
 pub const TABLES: [&str; 4] = [ADDONS, BRIDGE, EGRESS, STOP];
 
-/// The tables of a server, by its bridge and by the name servers its egress proxy asks. Another
-/// value than before, after a change of the settings or of /etc/resolv.conf, wants ensure.
+/// The tables of a server: of its bridge, and of the name servers its egress proxy asks. When this
+/// is another value than the one that was put in, after a change of the settings or of
+/// /etc/resolv.conf, it is time for ensure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tables {
     net: Net,
@@ -92,16 +93,17 @@ impl Tables {
         faults.settle()
     }
 
-    /// The limits are of each address and port. That of new connections is of the proxy's port as
-    /// well, though it counts its own: each stays in the server's table of connections for minutes
-    /// after its end, and a full table takes the VPN down with it.
+    /// Every address has its limits on each of the two ports. New connections have one on the
+    /// proxy's port too, though the proxy counts them itself: each stays in the kernel's table of
+    /// connections for two minutes after its end, and once that is full nobody connects to this
+    /// server, the clients of the VPN included.
     fn addons(&self) -> String {
         let Net { iface, subnet, gateway, listen_port, egress_port, .. } = self.net;
         // As many as there are pairs of an address and a port: a rule whose set is full lets the
         // packet by.
         let counts = format!("type ipv4_addr . inet_service\n\t\tsize {}\n\t\tflags dynamic", 2 * subnet.size());
-        // What a container may have at all, a connection from before the tables included: none that
-        // it made to anything else while they were gone lives on.
+        // Of a connection that is there already, too: one a container made to anything else while the
+        // tables were gone ends with their return.
         let to_ports = format!("ip saddr {subnet} ip daddr {gateway} tcp dport {{ {listen_port}, {egress_port} }}");
         replace(
             ADDONS,
@@ -160,6 +162,8 @@ impl Tables {
         )
     }
 
+    /// The connections the proxy makes, by its user, and only those: what it answers a container is
+    /// of one that is established. Its name servers come first, as they may be in a closed network.
     fn egress(&self) -> String {
         let (v4, v6): (BTreeSet<IpAddr>, _) = self.resolvers.iter().partition(|addr| addr.is_ipv4());
         let dns: String = [("ip", v4), ("ip6", v6)]
