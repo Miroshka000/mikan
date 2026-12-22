@@ -168,7 +168,7 @@ func (h *handlers) createAddonSession(ctx context.Context, in *addonSessionInput
 	out.Body.Limits = addonSessionLimits(v3auth.CallRates())
 	out.Body.Inbox = addonSessionInbox{Lanes: lanes, MaxWaitMS: spec.InboxPollWaitMaxMS}
 	out.Body.UIBundle = h.sessionBundle(ctx, p)
-	out.Body.Deprecations = []addonSessionDeprecation{} // nothing of 3.0 is
+	out.Body.Deprecations = []addonSessionDeprecation{} // nothing of the API goes yet
 	return out, nil
 }
 

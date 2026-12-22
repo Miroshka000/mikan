@@ -149,10 +149,13 @@ type inboxItem struct {
 	Body  json.RawMessage
 }
 
-// poll is a poll of lane that waits as long as a poll may, in a goroutine of its own; it gives the
-// answer once the lane has it served.
+// poll is a poll of lane that waits as long as a poll may, in a goroutine of its own. The panel has
+// it once poll returns: what an earlier poll left of the life of its lane is over before.
 func (a *inboxAddon) poll(lane string) <-chan tcpAnswer {
 	a.t.Helper()
+	for a.p.AddonInbox.Live("own-bot", lane) {
+		time.Sleep(50 * time.Millisecond)
+	}
 	answered := make(chan tcpAnswer, 1)
 	go func() { answered <- a.post("/inbox/poll", `{"lanes": ["`+lane+`"], "max": 10, "wait_ms": 25000}`) }()
 	for range 2000 {
@@ -194,7 +197,7 @@ func (a *inboxAddon) subscribe(name string) {
 	}
 }
 
-// change is a change of the grant in one transaction, with what follows its commit.
+// change is a change of the grant in one transaction.
 func (a *inboxAddon) change(fn func(ctx context.Context, q *db.Queries) error) {
 	a.t.Helper()
 	ctx := context.Background()
@@ -250,11 +253,11 @@ func TestAddonWorksThroughItsInbox(t *testing.T) {
 		t.Errorf("the addon is told %s %s", news.Kind, news.Body)
 	}
 	a.want(a.post("/inbox/"+news.Lease, `{"ok": true, "result": {}}`), http.StatusNoContent)
+
+	p = a.poll("control")
 	if got := health(); got != "running [] go/1.0.0" {
 		t.Errorf("at work it is %s", got)
 	}
-
-	p = a.poll("control")
 	var done v3auth.Suspension
 	a.change(func(ctx context.Context, q *db.Queries) (err error) {
 		done, err = a.p.AddonGrants.Suspend(ctx, q, "own-bot", v3auth.SuspendAdmin, 0)

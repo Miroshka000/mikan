@@ -40,22 +40,26 @@ type polledItem struct {
 func (w *v3World) poll(body string) (addonAnswer, []polledItem) {
 	w.t.Helper()
 	got := w.addon(http.MethodPost, addonInboxPath+"/poll", body)
-	var out struct{ Items []polledItem }
-	if got.status == http.StatusOK {
-		if err := json.Unmarshal([]byte(got.body), &out); err != nil || out.Items == nil {
-			w.t.Fatalf("a poll's answer without a list of items: %s", got.body)
-		}
+	return got, polledItems(w.t, got)
+}
+
+// polledItems are the items of the answer got to a poll, none of a refusal.
+func polledItems(t *testing.T, got addonAnswer) []polledItem {
+	t.Helper()
+	if got.status != http.StatusOK {
+		return nil
 	}
-	return got, out.Items
+	var out struct{ Items []polledItem }
+	if err := json.Unmarshal([]byte(got.body), &out); err != nil || out.Items == nil {
+		t.Fatalf("a poll's answer without a list of items: %s", got.body)
+	}
+	return out.Items
 }
 
 // polling is a poll that waits in a goroutine of its own.
 func (w *v3World) polling(body string) <-chan addonAnswer {
 	answered := make(chan addonAnswer, 1)
-	go func() {
-		got, _ := w.poll(body)
-		answered <- got
-	}()
+	go func() { answered <- w.addon(http.MethodPost, addonInboxPath+"/poll", body) }()
 	return answered
 }
 
@@ -133,12 +137,11 @@ func TestAddonTakesAnItemAndAnswersIt(t *testing.T) {
 	w.served("interactive")
 	asked := w.asks(inbox.Request{ID: "call_1", Lane: "interactive", Kind: "ui.rpc", Ctx: json.RawMessage(`{"page": "settings"}`), Body: json.RawMessage(`{"method": "summary"}`)})
 	got := within(t, p)
-	expect(t, "the poll", got, http.StatusOK, "")
-	var out struct{ Items []polledItem }
-	if err := json.Unmarshal([]byte(got.body), &out); err != nil || len(out.Items) != 1 {
-		t.Fatalf("the poll got %s", got.body)
+	items := polledItems(t, got)
+	if len(items) != 1 {
+		t.Fatalf("the poll got %d %s", got.status, got.body)
 	}
-	item := out.Items[0]
+	item := items[0]
 	if string(item.ID) != `"call_1"` || item.Lane != "interactive" || item.Kind != "ui.rpc" || string(item.Body) != `{"method":"summary"}` ||
 		!strings.Contains(got.body, `"ctx":{"page":"settings"}`) || item.DeadlineMS <= 0 || item.DeadlineMS > 10_000 {
 		t.Errorf("the item is %s", got.body)
@@ -157,9 +160,10 @@ func TestAddonTakesAnItemAndAnswersIt(t *testing.T) {
 func TestAddonAnswerWithoutACodeIsRefused(t *testing.T) {
 	w := newV3World(t)
 	w.withPages()
-	w.poll(`{"lanes": ["interactive"], "max": 1, "wait_ms": 0}`)
+	p := w.polling(`{"lanes": ["interactive"], "max": 1, "wait_ms": 25000}`)
+	w.served("interactive")
 	asked := w.asks(inbox.Request{ID: "call_1", Lane: "interactive", Kind: "ui.rpc", Deadline: 15 * time.Second})
-	_, items := w.poll(`{"lanes": ["interactive"], "max": 1, "wait_ms": 10000}`)
+	items := polledItems(t, within(t, p))
 	if len(items) != 1 {
 		t.Fatalf("the poll got %+v", items)
 	}
