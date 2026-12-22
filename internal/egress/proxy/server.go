@@ -189,7 +189,7 @@ func (s *Server) serve(ctx context.Context, c *client) {
 		}
 		return
 	}
-	t := newTunnel(c.addr, r.port, cut)
+	t := &tunnel{addr: c.addr, port: r.port, cut: cut, began: time.Now()}
 	var host net.Conn
 	code := s.admit(c, r, t)
 	if code == egress.CodeOK {

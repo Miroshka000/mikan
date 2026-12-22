@@ -109,6 +109,12 @@ func TestNoBudget(t *testing.T) {
 				t.Errorf("%s: %q", host, code)
 			}
 		}
+		for range egress.ConnectsPerSecond {
+			w.from(addrA).connect("evil.example:443")
+		}
+		if code := w.from(addrA).connect("api.acme.dev:443"); code != egress.CodeLimit {
+			t.Errorf("one too many of a second: %q", code)
+		}
 		if len(w.lookups()) != 0 {
 			t.Errorf("DNS was asked for %q", w.lookups())
 		}

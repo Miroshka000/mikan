@@ -31,25 +31,25 @@ func (s *Server) cutAll(iid string, code egress.Code) {
 // in two rows: it went through, with its bytes, and it was broken off.
 func (s *Server) finish(ctx context.Context, t *tunnel, code egress.Code) {
 	now, why := time.Now(), context.Cause(ctx)
+	broken, cut := errors.AsType[cutOff](why)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.tunnels, t)
-	broken, cut := errors.AsType[cutOff](why)
 	switch {
 	case t.open && code == egress.CodeOK:
 		s.note(t, now)
-		if cut {
-			s.record(t.row(egress.Code(broken)), 1, now)
+		if !cut {
+			return
 		}
+		code = egress.Code(broken)
 	case cut:
-		s.record(t.row(egress.Code(broken)), 1, now)
+		code = egress.Code(broken)
 	case errors.Is(why, context.Canceled):
-		// The proxy stops, and nothing had gone through yet.
-	default:
-		row := t.row(code)
-		row.Up, row.Down = t.up.Load(), t.down.Load()
-		s.record(row, 1, now)
+		return // the proxy stops, and nothing had gone through yet
 	}
+	row := t.row(code)
+	row.Up, row.Down = t.up.Load(), t.down.Load()
+	s.record(row, 1, now)
 }
 
 // noteOpen writes down what the open tunnels have carried since the last time.

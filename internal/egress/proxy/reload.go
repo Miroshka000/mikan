@@ -21,7 +21,7 @@ func (s *Server) poll(now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for t := range s.tunnels {
-		if now.Sub(time.Unix(0, t.last.Load())) >= egress.IdleTimeout {
+		if t.silent(now) >= egress.IdleTimeout {
 			t.cut(nil)
 		}
 	}

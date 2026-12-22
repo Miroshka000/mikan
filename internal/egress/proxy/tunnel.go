@@ -28,7 +28,8 @@ type tunnel struct {
 
 	// open: its ClientHello passed. serve alone looks at it.
 	open     bool
-	last     atomic.Int64 // when the last byte came, in unix nanoseconds
+	began    time.Time
+	heard    atomic.Int64 // when the last byte came, as a Duration from began on: no step of the clock changes it
 	up, down atomic.Int64 // the bytes the journal does not have yet
 
 	// Guarded by Server.mu.
@@ -36,10 +37,9 @@ type tunnel struct {
 	counted bool       // the journal has it among those that went through
 }
 
-func newTunnel(addr netip.Addr, port int, cut context.CancelCauseFunc) *tunnel {
-	t := &tunnel{addr: addr, port: port, cut: cut}
-	t.last.Store(time.Now().UnixNano())
-	return t
+// silent is how long nobody has said a word in t.
+func (t *tunnel) silent(now time.Time) time.Duration {
+	return now.Sub(t.began) - time.Duration(t.heard.Load())
 }
 
 // cutOff is why the proxy itself ends a tunnel: the rule that it breaks by now.
@@ -69,18 +69,18 @@ func (s *Server) carry(ctx context.Context, c *client, ahead []byte, t *tunnel, 
 			continue
 		}
 		t.cut(err) // the other way ends with this one
-		if refusal, ok := errors.AsType[*hello.Refusal](err); ok && code == egress.CodeOK {
-			code = refusal.Code
+		if code == egress.CodeOK {
+			code = helloCode(err)
 		}
 	}
 	return code
 }
 
-// helloCode is the code of a tunnel that did not open. A client that hung up without a word broke
-// no rule.
+// helloCode is why package hello ended a tunnel; CodeOK for an end that broke no rule: one of the
+// connections broke, or the client hung up before it had said a word.
 func helloCode(err error) egress.Code {
-	refusal, ok := errors.AsType[*hello.Refusal](err)
-	if !ok || errors.Is(refusal.Err, io.EOF) {
+	refusal, refused := errors.AsType[*hello.Refusal](err)
+	if !refused || errors.Is(err, io.EOF) {
 		return egress.CodeOK
 	}
 	return refusal.Code
@@ -146,7 +146,7 @@ func endWrites(conn net.Conn) error {
 // no further.
 func (s *Server) spend(ctx context.Context, t *tunnel, w way, n int) error {
 	now := time.Now()
-	t.last.Store(now.UnixNano())
+	t.heard.Store(int64(now.Sub(t.began)))
 	w.bytes.Add(int64(n))
 	used := s.meter.Add(t.iid, int64(n), now)
 	if in, known := s.policy.Load().Source(t.addr); known && in.Budget.Left(used, now) == 0 {

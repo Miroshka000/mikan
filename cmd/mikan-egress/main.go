@@ -9,7 +9,8 @@
 //	MIKAN_EGRESS_SPOOL_DIR   where the journal and the status go (/run/mikan-egress/spool)
 //	MIKAN_LOG_LEVEL          debug says of each host that was not reached why (info)
 //
-// "mikan-egress health" is the health check of its container, "mikan-egress version" its version.
+// It serves without arguments. "mikan-egress health" is the health check of its container, and
+// "mikan-egress version" says its version.
 package main
 
 import (
@@ -39,7 +40,7 @@ func main() {
 
 func run(args []string, out io.Writer) error {
 	switch command := strings.Join(args, " "); command {
-	case "":
+	case "", "serve": // serve is what the image runs its entrypoint with
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return serve(ctx)
@@ -49,7 +50,7 @@ func run(args []string, out io.Writer) error {
 		_, err := fmt.Fprintln(out, version)
 		return err
 	default:
-		return fmt.Errorf("no such command: %q. There are health and version; without one it serves", command)
+		return fmt.Errorf("no such command: %q, there are serve, health and version", command)
 	}
 }
 

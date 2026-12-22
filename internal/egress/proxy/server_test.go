@@ -309,8 +309,10 @@ func TestConnectRate(t *testing.T) {
 				t.Fatalf("CONNECT %d: %q", i+1, code)
 			}
 		}
-		if code := w.from(addrA).connect("api.acme.dev:443"); code != egress.CodeLimit {
-			t.Errorf("one more: %q", code)
+		for _, target := range []string{"api.acme.dev:443", "evil.example:443"} { // the limit comes before the list
+			if code := w.from(addrA).connect(target); code != egress.CodeLimit {
+				t.Errorf("one more, to %s: %q", target, code)
+			}
 		}
 		if code := w.from(addrB).connect("api.acme.dev:443"); code != egress.CodeHost {
 			t.Errorf("another installation: %q", code)

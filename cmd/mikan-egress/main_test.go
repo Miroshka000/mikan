@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,7 +95,7 @@ func TestRunRefuses(t *testing.T) {
 			t.Errorf("%s=%q: it served", key, value)
 		}
 	}
-	if err := run([]string{"serve", "it"}, os.Stdout); err == nil || !strings.Contains(err.Error(), "serve it") {
+	if err := run([]string{"serve", "it"}, io.Discard); err == nil || !strings.Contains(err.Error(), "serve it") {
 		t.Errorf("an unknown command: %v", err)
 	}
 	var out strings.Builder

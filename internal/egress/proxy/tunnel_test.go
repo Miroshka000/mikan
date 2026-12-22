@@ -26,11 +26,11 @@ func clientHello(t testing.TB, name string) []byte {
 		_ = tls.Client(far, &tls.Config{ServerName: name, InsecureSkipVerify: true}).Handshake()
 		far.Close()
 	}()
-	head := make([]byte, 5)
-	if _, err := io.ReadFull(near, head); err != nil {
+	record := make([]byte, 5)
+	if _, err := io.ReadFull(near, record); err != nil {
 		t.Fatal(err)
 	}
-	record := append(head, make([]byte, binary.BigEndian.Uint16(head[3:]))...)
+	record = append(record, make([]byte, binary.BigEndian.Uint16(record[3:]))...)
 	if _, err := io.ReadFull(near, record[5:]); err != nil {
 		t.Fatal(err)
 	}

@@ -64,8 +64,16 @@ var tunnelLine = regexp.MustCompile(`^CONNECT ([^ :]+):0*([1-9][0-9]*) HTTP/1\.[
 // openTo says, by the policy of testDoc written down once more, whether crm may go there.
 func openTo(host string, port int) bool {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	label, base, _ := strings.Cut(host, ".")
-	return port == 443 && (host == "api.acme.dev" || base == "example.com" && label != "") || port == 465 && host == "mail.acme.dev"
+	switch label, base, _ := strings.Cut(host, "."); {
+	case port == 465:
+		return host == "mail.acme.dev"
+	case port != 443:
+		return false
+	case base == "example.net":
+		return label != "" && label != "panel" && label != "n1"
+	default:
+		return host == "api.acme.dev" || base == "example.com" && label != ""
+	}
 }
 
 // splitHead reads the first line of a request and finds what follows its head, as the test sees

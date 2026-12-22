@@ -339,7 +339,8 @@ func codeOf(resp *http.Response) egress.Code {
 // tls shakes hands over the tunnel as an addon that asked for name.
 func (a *addon) tls(name string) (*tls.Conn, error) {
 	conn := tls.Client(a, &tls.Config{ServerName: name, InsecureSkipVerify: true})
-	return conn, conn.Handshake()
+	err := conn.Handshake()
+	return conn, err
 }
 
 // open is a tunnel to api.acme.dev with TLS in it.
