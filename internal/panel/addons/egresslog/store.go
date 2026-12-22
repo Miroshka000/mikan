@@ -19,6 +19,8 @@ type Store struct {
 	exhausted func(ctx context.Context, x Exhaustion)
 }
 
+func NewStore(st *store.Store, now func() time.Time) *Store { return &Store{st: st, now: now} }
+
 // Exhaustion is a day's budget some installations have used up, by whichever of the two ways out.
 type Exhaustion struct {
 	IIDs []string
@@ -43,8 +45,6 @@ func (s *Store) tellExhausted(ctx context.Context, day int64, iids ...string) {
 		s.exhausted(ctx, Exhaustion{IIDs: iids, Day: time.Unix(day, 0).UTC()})
 	}
 }
-
-func NewStore(st *store.Store, now func() time.Time) *Store { return &Store{st: st, now: now} }
 
 // Fetch is a request of net/fetch as the journal has it.
 type Fetch struct {
