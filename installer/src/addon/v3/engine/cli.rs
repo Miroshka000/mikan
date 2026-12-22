@@ -26,8 +26,13 @@ const MANIFEST_MEMORY_KIB: u32 = 512 << 10;
 /// How often a pull is asked whether to go on.
 const PULL_TICK: Duration = Duration::from_secs(1);
 
-/// Where the images are when Docker leaves them to a containerd of the system: docker info does not
-/// tell.
+/// What docker info is asked for: where Docker keeps its files, and on the next line how it keeps the
+/// images.
+const DISKS: &str = "{{.DockerRootDir}}\n{{json .DriverStatus}}";
+
+/// How docker info says that the images are containerd's, and where they are then. Docker does not
+/// tell where, and its own directory may be on another disk.
+const CONTAINERD_STORE: &str = "io.containerd.snapshotter";
 const CONTAINERD_ROOT: &str = "/var/lib/containerd";
 
 /// The engine of this server.
@@ -35,8 +40,8 @@ pub struct Docker {
     /// The docker command without its arguments; a test has its own.
     program: Box<dyn Fn() -> Command + Send + Sync>,
     limit: Duration,
-    /// Where Docker keeps its files, once docker info has told.
-    root: OnceLock<PathBuf>,
+    /// The directories a pull writes to, Docker's own first, once docker info has told.
+    disks: OnceLock<Vec<PathBuf>>,
 }
 
 impl Default for Docker {
@@ -49,7 +54,7 @@ impl Default for Docker {
 impl Docker {
     /// Every call has this limit, for who cannot wait as long as a compose command may take.
     pub fn within(limit: Duration) -> Self {
-        Self { program: Box::new(|| Command::new("docker")), limit, root: OnceLock::new() }
+        Self { program: Box::new(|| Command::new("docker")), limit, disks: OnceLock::new() }
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -150,19 +155,27 @@ impl Engine for Docker {
     }
 
     fn disk_free(&self) -> Result<u64> {
-        if self.root.get().is_none() {
-            let root = self.ask(&["info", "--format", "{{.DockerRootDir}}"])?;
+        if self.disks.get().is_none() {
+            let info = self.ask(&["info", "--format", DISKS])?;
             // Another thread may have asked at the same time, and been told the same.
-            let _ = self.root.set(String::from_utf8_lossy(&root).trim().into());
+            let _ = self.disks.set(image_dirs(&String::from_utf8_lossy(&info)));
         }
-        let free = self.root.get().and_then(|root| system::disk_free_bytes(root));
-        let free = free.context("the free disk where Docker keeps its files is not known")?;
-        Ok(system::disk_free_bytes(Path::new(CONTAINERD_ROOT)).map_or(free, |other| free.min(other)))
+        let mut free = self.disks.get().into_iter().flatten().map(|dir| system::disk_free_bytes(dir));
+        let own = free.next().flatten().context("the free disk where Docker keeps its files is not known")?;
+        // A containerd that keeps its files elsewhere has nothing at its usual place.
+        Ok(free.flatten().fold(own, u64::min))
     }
 
     fn pull(&self, image: &RunRef, go_on: &mut dyn FnMut() -> bool) -> Result<()> {
         run_while(self.command(&["pull", "--quiet", &image.to_string()]), self.limit, PULL_TICK, go_on).context("docker pull")
     }
+}
+
+/// The directories a pull writes to, in what docker info says to DISKS.
+fn image_dirs(info: &str) -> Vec<PathBuf> {
+    let (root, store) = info.split_once('\n').unwrap_or((info, ""));
+    let containerds = store.contains(CONTAINERD_STORE).then(|| CONTAINERD_ROOT.into());
+    std::iter::once(root.into()).chain(containerds).collect()
 }
 
 /// Whether docker refused because the container is not there, or a kill because it does not run.
@@ -362,7 +375,7 @@ esac"#;
         let answers = r#"case "$*" in
   'image inspect --format '*) echo '{"Volumes":{"/data":{}}}' ;;
   'image inspect '*) [ -e "$dir/pulled" ] ;;
-  'info '*) echo "$dir" ;;
+  'info '*) echo "$dir"; echo '[["driver-type","io.containerd.snapshotter.v1"]]' ;;
   'pull '*) echo "$3"; touch "$dir/pulled" ;;
 esac"#;
         let (dir, docker) = engine("image", answers);
@@ -378,12 +391,24 @@ esac"#;
             [
                 format!("image inspect {image}"),
                 "info --format {{.DockerRootDir}}".into(),
+                "{{json .DriverStatus}}".into(),
                 format!("pull --quiet {image}"),
                 format!("image inspect {image}"),
                 format!("image inspect --format {{{{json .Config}}}} {image}"),
             ],
             "where the disk is was asked once"
         );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_pull_writes_where_docker_keeps_the_images() {
+        let overlay2 = "/mnt/big disk/docker\n[[\"Backing Filesystem\",\"extfs\"],[\"Supports d_type\",\"true\"]]\n";
+        assert_eq!(image_dirs(overlay2), [Path::new("/mnt/big disk/docker")]);
+        let containerds = "/var/lib/docker\n[[\"driver-type\",\"io.containerd.snapshotter.v1\"]]\n";
+        assert_eq!(image_dirs(containerds), [Path::new("/var/lib/docker"), Path::new("/var/lib/containerd")]);
+        let (dir, docker) = engine("no-root", "echo; echo null");
+        assert_eq!(docker.disk_free().unwrap_err().to_string(), "the free disk where Docker keeps its files is not known");
         fs::remove_dir_all(&dir).unwrap();
     }
 
