@@ -75,6 +75,7 @@ func TestSecretOpensOnlyWhereItWasSealed(t *testing.T) {
 		{"shop", "api_key"},
 		{"subs", "api_key2"},
 		{"sub", "api_key"},
+		{"sub", "sapi_key"},
 		{"subs-api", "key"},
 		{"", "subs|api_key"},
 		{"subs|api_key", ""},
