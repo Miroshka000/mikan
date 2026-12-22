@@ -113,8 +113,8 @@ func TestExpand(t *testing.T) {
 		{tgtext.Plain, "{{mikan:import:streisand:8}}", link8 + "?import=streisand"},
 		{tgtext.HTML, "🍊<b>x</b> <code>{{mikan:sub_link}}</code>. <i>y</i>", "🍊<b>x</b> <code>" + link7 + "</code>. <i>y</i>"},
 		{tgtext.HTML, "vpn<code>{{mikan:sub_link}}</code>", "vpn<code>" + link7 + "</code>"},
-		// Telegram makes no link of a code (tgtext.settle).
-		{tgtext.HTML, `<a href="https://acme.dev">x <code>{{mikan:sub_link}}</code></a>`, `<a href="https://acme.dev/">x </a><code>` + link7 + "</code>"},
+		// Of a link around the whole of a code Telegram leaves the code (tgtext.settle).
+		{tgtext.HTML, `<a href="https://acme.dev"><code>{{mikan:sub_link}}</code></a>`, "<code>" + link7 + "</code>"},
 		{tgtext.HTML, "<b>a {{mikan:sub_link}} b</b>", "<b>a " + link7 + " b</b>"},
 		{tgtext.HTML, "&#123;{mikan:sub_link}}", link7},
 		{tgtext.HTML, "ivan.ru {{mikan:sub_link}}", "ivan.\u2060ru " + link7},
@@ -148,6 +148,7 @@ func TestPlaceholderOutOfPlace(t *testing.T) {
 		{tgtext.Plain, "{{mikan:sub_link}}{{mikan:sub_link}}"},
 		{tgtext.HTML, `<a href="https://acme.dev/?u={{mikan:sub_link}}">x</a>`},
 		{tgtext.HTML, `<a href="{{mikan:sub_link}}">x</a>`},
+		{tgtext.HTML, `<a href="https://acme.dev">x <code>{{mikan:sub_link}}</code></a>`},
 		{tgtext.HTML, "<code>sub={{mikan:sub_link}}</code>"},
 		{tgtext.MarkdownV2, `[x](https://acme.dev/?\{\{mikan:sub\_link\}\})`},
 		{tgtext.MarkdownV2, "[{{mikan:sub_link}}](https://acme.dev)"},
