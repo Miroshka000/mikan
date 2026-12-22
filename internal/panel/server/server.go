@@ -27,6 +27,19 @@ type Server struct {
 	hello func(w http.ResponseWriter, r *http.Request) bool
 	// self answers the panel's own probe of its address (selfaddr) the same way. nil: none.
 	self func(w http.ResponseWriter, r *http.Request) bool
+	// pages are the addons' pages, on the panel listener alone; nil: none.
+	pages AddonPages
+}
+
+// AddonPages are the pages of the addons in the admin panel (uiserve.Pages).
+type AddonPages interface {
+	// ServeFallback answers a frame of the admin panel at the pages' path on the panel's own
+	// address and says so; whatever it does not answer it leaves untouched, the headers
+	// included, and that is served like any unknown path.
+	ServeFallback(w http.ResponseWriter, r *http.Request) bool
+	// FrameSources are the origins besides the panel's own the admin panel may frame. They are
+	// asked for every answer, so a change of them holds from the next one.
+	FrameSources() []string
 }
 
 // SetSubscriptionRelay installs the authenticated mikan-sub endpoint.
@@ -37,6 +50,9 @@ func (s *Server) SetHello(h func(w http.ResponseWriter, r *http.Request) bool) {
 
 // SetSelf takes the handler of the panel's own probes of its address.
 func (s *Server) SetSelf(h func(w http.ResponseWriter, r *http.Request) bool) { s.self = h }
+
+// SetAddonPages takes the addons' pages.
+func (s *Server) SetAddonPages(p AddonPages) { s.pages = p }
 
 // SetLegacy takes the handler of the old panel's subscription links.
 func (s *Server) SetLegacy(h http.Handler) { s.legacy = h }
@@ -96,9 +112,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, admin bool) {
 			s.forward(w, r, s.sub, seg, rest, p)
 		}
 	case admin && seg != "" && paths.Admin != "" && secure.Equal(seg, paths.Admin):
+		s.allowFrames(w.Header())
 		s.forward(w, r, s.admin, seg, rest, p)
 	case seg != "" && paths.Sub != "" && secure.Equal(seg, paths.Sub):
 		s.forward(w, r, s.sub, seg, rest, p)
+	case admin && s.pages != nil && s.pages.ServeFallback(w, r):
 	case s.legacy != nil && paths.Legacy != "" && strings.HasPrefix(p, "/"+paths.Legacy+"/"):
 		// The old panel's links: on every port, as the old panel had them on its own.
 		r2 := r.Clone(r.Context())
@@ -109,6 +127,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, admin bool) {
 	case s.self != nil && s.self(w, r):
 	default:
 		s.other(w, r)
+	}
+}
+
+// allowFrames lets the admin panel frame the addons' pages where they are now. It is told
+// where to the admin panel alone: the policy of every other answer (SecurityHeaders), a
+// stranger's included, does not name the addons' domain.
+func (s *Server) allowFrames(h http.Header) {
+	if s.pages != nil {
+		h.Set("Content-Security-Policy", contentPolicy(s.pages.FrameSources()))
 	}
 }
 
@@ -136,8 +163,15 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, h http.Handler,
 // panel does not know what else the host's domain serves.
 const HSTSValue = "max-age=31536000"
 
+// contentPolicy is the Content-Security-Policy of the panel's own pages, which frame its
+// origin and frames.
+func contentPolicy(frames []string) string {
+	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src " +
+		strings.Join(append([]string{"'self'"}, frames...), " ") + "; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+}
+
 func SecurityHeaders(h http.Header) {
-	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'")
+	h.Set("Content-Security-Policy", contentPolicy(nil))
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")

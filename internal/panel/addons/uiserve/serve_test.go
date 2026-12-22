@@ -1,0 +1,211 @@
+package uiserve
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"mikan/internal/panel/addons/v3auth"
+)
+
+// headers are exactly the headers of an answer, as flat writes them.
+func headers(want map[string]string) string {
+	h := http.Header{}
+	for name, value := range want {
+		h.Set(name, value)
+	}
+	return flat(h)
+}
+
+// A frame of the admin panel gets the page and what the page loads on the fallback path, each
+// with exactly these headers (§8.6): the sandbox and the closed policy with every file, in
+// place of the panel's own X-Frame-Options: DENY and Cross-Origin-Opener-Policy. The page is
+// asked for anew each time it opens; what it loads never changes at its address.
+func TestFallbackServesAFrameItsFiles(t *testing.T) {
+	w := newWorld(t)
+	file := func(contentType, data, cache string) string {
+		return headers(map[string]string{
+			"Accept-Ranges":               "bytes",
+			"Access-Control-Allow-Origin": "*",
+			"Cache-Control":               cache,
+			"Content-Length":              strconv.Itoa(len(data)),
+			"Content-Security-Policy": "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+				"font-src 'self'; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+			"Content-Type":                 contentType,
+			"Cross-Origin-Resource-Policy": "cross-origin",
+			"ETag":                         `"` + sha256Hex(data) + `"`,
+			"Permissions-Policy":           "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+			"Referrer-Policy":              "no-referrer",
+			"Vary":                         "Sec-Fetch-Dest",
+			"X-Content-Type-Options":       "nosniff",
+			"X-Frame-Options":              "SAMEORIGIN",
+		})
+	}
+	for _, c := range []struct{ path, dest, contentType, data, cache string }{
+		{"index.html", "iframe", "text/html; charset=utf-8", page, "no-store"},
+		{"assets/app.js", "script", "text/javascript; charset=utf-8", script, "public, max-age=31536000, immutable"},
+	} {
+		got := w.get(w.file(c.path), c.dest)
+		if got.Code != http.StatusOK || body(got) != c.data {
+			t.Errorf("%s: %d %q", c.path, got.Code, body(got))
+		}
+		if want := file(c.contentType, c.data, c.cache); flat(got.Header()) != want {
+			t.Errorf("%s: headers\n%s\nwant\n%s", c.path, flat(got.Header()), want)
+		}
+	}
+}
+
+// On the fallback path, the panel's own origin, a page goes to a frame alone and any other file
+// to what a page loads: scripts, styles, pictures and fonts. A tab opened at the address, a
+// worker, a fetch and a client that says nothing of the kind meet an unknown path.
+func TestFallbackAnswersByTheDestination(t *testing.T) {
+	w := newWorld(t)
+	served := map[string][]string{
+		"index.html":     {"iframe"},
+		"help/faq.html":  {"iframe"},
+		"assets/app.js":  {"script", "style", "image", "font"},
+		"assets/app.css": {"script", "style", "image", "font"},
+		"logo.svg":       {"script", "style", "image", "font"},
+		"inter.woff2":    {"script", "style", "image", "font"},
+		"data.json":      {"script", "style", "image", "font"},
+	}
+	for path, dests := range served {
+		for _, dest := range []string{"iframe", "script", "style", "image", "font", "document", "frame", "embed", "object", "worker", "sharedworker",
+			"serviceworker", "audio", "video", "manifest", "empty", "IFRAME", "nonsense", ""} {
+			got, want := w.get(w.file(path), dest), slices.Contains(dests, dest)
+			switch {
+			case want && got.Code != http.StatusOK:
+				t.Errorf("%s to %q: %d, want it served", path, dest, got.Code)
+			case !want:
+				w.unknown(path+" to "+dest, got)
+			}
+		}
+	}
+}
+
+// An address the panel did not make is an unknown path like any other, for a frame too, and no
+// store is asked of it: neither an installation nor a bundle can be guessed at.
+func TestFallbackAnswersNothingButItsAddresses(t *testing.T) {
+	w := newWorld(t)
+	w.bundles.add(t, "shop", testBundle, "index.html", "text/html; charset=utf-8", page)
+	entry := w.file("index.html")
+	k, rest, _ := strings.Cut(strings.TrimPrefix(entry, "/_a/"), "/")
+	other := "A" + k[1:]
+	if other == k {
+		other = "B" + k[1:]
+	}
+	hash := strings.TrimPrefix(testBundle, "sha256:")
+	for _, path := range []string{
+		"/_a/" + rest, "/_a//" + rest, "/_a/" + other + "/" + rest, "/_a/" + k[:len(k)-1] + "/" + rest, "/_a/" + k + "A/" + rest,
+		"/_a/" + k + "=/" + rest, "/_a/" + k + "/shop/" + hash + "/index.html", "/_a/" + k + "/subs/" + strings.Repeat("0", 64) + "/index.html",
+		"/_a/" + k + "/subs/" + strings.ToUpper(hash) + "/index.html", "/_a/" + k + "/subs/" + testBundle + "/index.html",
+		"/_a/" + k + "/subs/index.html", "/_a/" + k + "/" + hash + "/subs/index.html", "/_a", "/_a/", "/_a/" + k, "/_a/" + k + "/subs/" + hash,
+		"/_A/" + k + "/" + rest, "/x" + entry, "/ui/" + rest,
+	} {
+		w.unknown(path, w.get(path, "iframe"))
+	}
+	if w.bundles.asked != 0 {
+		t.Errorf("the bundles asked %d times", w.bundles.asked)
+	}
+	// The panel's own address with a file the bundle has not, or a name no archive has.
+	for _, path := range []string{"", "missing.html", "index.html/", "assets", "assets/", "help", "INDEX.HTML", "%00", "index.html%00", "%ff%fe", "a%0ab",
+		strings.Repeat("a", 257)} {
+		w.unknown("the file "+path, w.get(w.file(path), "iframe"))
+	}
+	if w.log.Len() != 0 {
+		t.Errorf("logged: %s", w.log.String())
+	}
+}
+
+// The files are the running build's while it acts by its grant (v3auth.Install.Live) and its
+// manifest names the bundle: from the request after a suspension, a stop or an update they are
+// an unknown path, with a copy in the browser to compare with or without, and they are back
+// with the grant.
+func TestFallbackFollowsTheGrant(t *testing.T) {
+	grant := func(change func(*v3auth.GrantRecord)) func(*world) { return func(w *world) { w.grant(change) } }
+	install := func(change func(*v3auth.Install)) func(*world) {
+		return func(w *world) { w.installs.Update(testIID, change) }
+	}
+	for name, change := range map[string]func(*world){
+		"suspended":                 grant(func(g *v3auth.GrantRecord) { g.State, g.Reason = v3auth.GrantSuspended, v3auth.SuspendAdmin }),
+		"past the developer mode":   grant(func(g *v3auth.GrantRecord) { g.DevUntil = time.Unix(1_800_000_000, 0) }),
+		"a grant of another build":  grant(func(g *v3auth.GrantRecord) { g.Digest = "sha256:other" }),
+		"updated to another bundle": grant(func(g *v3auth.GrantRecord) { g.UIBundle = "sha256:" + strings.Repeat("7b", 32) }),
+		"updated to no pages":       grant(func(g *v3auth.GrantRecord) { g.UIBundle = "" }),
+		"not approved":              install(func(i *v3auth.Install) { i.Grant = nil }),
+		"stopped":                   install(func(i *v3auth.Install) { i.State = v3auth.InstallStopped }),
+		"not run by the host":       install(func(i *v3auth.Install) { i.RunningDigest = "" }),
+		"deleted":                   func(w *world) { w.installs.Delete(testIID) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			before, err := w.installs.InstallByIID(t.Context(), testIID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			address, etag := w.file("assets/app.js"), `"`+sha256Hex(script)+`"`
+			if got := w.get(address, "script"); got.Code != http.StatusOK {
+				t.Fatalf("before: %d", got.Code)
+			}
+			change(w)
+			w.unknown("the file", w.get(address, "script"))
+			w.unknown("the file the browser has", w.get(address, "script", "If-None-Match", etag))
+			w.unknown("the page", w.get(w.file("index.html"), "iframe"))
+			w.installs.Put(before)
+			if got := w.get(address, "script"); got.Code != http.StatusOK {
+				t.Errorf("once the grant is back: %d", got.Code)
+			}
+		})
+	}
+}
+
+// The files are read alone: HEAD gives the headers of a file without it, a part and a copy the
+// browser has are answered as such, anything but a read is refused, and that only at an address
+// the panel made and to what it serves a file.
+func TestFallbackMethods(t *testing.T) {
+	w := newWorld(t)
+	address := w.file("assets/app.js")
+	whole := w.get(address, "script")
+	if head := w.send(http.MethodHead, address, "script"); head.Code != http.StatusOK || body(head) != "" || flat(head.Header()) != flat(whole.Header()) {
+		t.Errorf("HEAD: %d %q\n%s", head.Code, body(head), flat(head.Header()))
+	}
+	same := w.get(address, "script", "If-None-Match", whole.Header().Get("ETag"))
+	if same.Code != http.StatusNotModified || body(same) != "" || same.Header().Get("Content-Security-Policy") != whole.Header().Get("Content-Security-Policy") ||
+		same.Header().Get("Cache-Control") != whole.Header().Get("Cache-Control") {
+		t.Errorf("the copy the browser has: %d %q\n%s", same.Code, body(same), flat(same.Header()))
+	}
+	if other := w.get(address, "script", "If-None-Match", `"`+sha256Hex("other")+`"`); other.Code != http.StatusOK || body(other) != script {
+		t.Errorf("another copy: %d %q", other.Code, body(other))
+	}
+	if part := w.get(address, "script", "Range", "bytes=0-5"); part.Code != http.StatusPartialContent || body(part) != script[:6] {
+		t.Errorf("a part: %d %q", part.Code, body(part))
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions, "PROPFIND"} {
+		got := w.send(method, w.file("index.html"), "iframe")
+		if got.Code != http.StatusMethodNotAllowed || got.Header().Get("Allow") != "GET, HEAD" || strings.Contains(body(got), page) {
+			t.Errorf("%s: %d %q\n%s", method, got.Code, body(got), flat(got.Header()))
+		}
+		w.unknown(method+" by a client that is no frame", w.send(method, w.file("index.html"), ""))
+		w.unknown(method+" at another address", w.send(method, "/_a/k/subs/"+strings.Repeat("0", 64)+"/index.html", "iframe"))
+	}
+}
+
+// A store that fails is no missing page: the frame gets an error no cache keeps, which says
+// nothing of what failed, and the log has it.
+func TestFallbackFailure(t *testing.T) {
+	w := newWorld(t)
+	address := w.file("index.html")
+	w.bundles.err = errors.New("connection refused")
+	got := w.get(address, "iframe")
+	if got.Code != http.StatusInternalServerError || strings.Contains(body(got), "refused") || got.Header().Get("Cache-Control") != "no-store" ||
+		got.Header().Get("X-Frame-Options") != "DENY" {
+		t.Errorf("%d %q\n%s", got.Code, body(got), flat(got.Header()))
+	}
+	if log := w.log.String(); !strings.Contains(log, "connection refused") || !strings.Contains(log, "iid=subs") {
+		t.Errorf("logged: %q", log)
+	}
+}
