@@ -16,14 +16,15 @@ type right struct {
 var personal = []spec.FieldClass{spec.FieldPii}
 
 // rights are the twelve rights of protocol 2 and what each opens in v3 (§16.9.1). The field v2 of
-// scopes.yaml names the scopes; whom each is over and which classes come along is here, no wider than
-// the right was. A budget is the default of its scope, as v2 had none.
+// scopes.yaml names the scopes alone; whom each is over and which classes come along is here. A budget
+// is the default of its scope, as v2 had none.
 var rights = []right{
 	{"bot", []spec.Permission{
 		{Scope: "bot:holder", Objects: spec.SelectorBotContacts},
 		{Scope: "bot:notices", Objects: spec.SelectorBotContacts},
 		// The methods of the bot that took no right of their own: the brand, the tariffs, and of an
-		// account its offers and whether it is in the channel.
+		// account its offers and whether it is in the channel. accounts:read tells more of an account
+		// than that; the official bot has always had users:read, which opens it as well.
 		{Scope: "service:read"},
 		{Scope: "catalog:read"},
 		{Scope: "accounts:read", Objects: spec.SelectorSubject},
@@ -47,6 +48,7 @@ var rights = []right{
 		{Scope: "billing:invoice", Objects: spec.SelectorSubject},
 		{Scope: "catalog:read"},
 	}},
+	// There is no events.promo:read: v2 had no event of a promo code.
 	{"events", []spec.Permission{
 		{Scope: "events.payments:read", Objects: spec.SelectorAll},
 		{Scope: "events.users:read", Objects: spec.SelectorAll},

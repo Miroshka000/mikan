@@ -49,3 +49,11 @@ func TestExplainTellsWhatWasApproved(t *testing.T) {
 		t.Errorf("no rights: %+v", got)
 	}
 }
+
+// The window may do as it likes with the lines: the table Carry goes by stays as it was.
+func TestExplainKeepsTheTable(t *testing.T) {
+	Explain([]string{"users:all"})[0].Scopes[0].Fields = personal
+	if got := lines(rightsOf(t, "users:all").opens); !slices.Equal(got, []string{"users:read{all}"}) {
+		t.Errorf("the table opens %q now", got)
+	}
+}

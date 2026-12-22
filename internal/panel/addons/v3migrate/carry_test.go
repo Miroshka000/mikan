@@ -82,7 +82,7 @@ func askingAll(s spec.Scope) []spec.Permission {
 	return out
 }
 
-// needsOf are permissions the addon does not work without.
+// required are permissions the addon does not work without.
 func required(perms ...spec.Permission) []Need {
 	out := make([]Need, 0, len(perms))
 	for _, p := range perms {
@@ -91,16 +91,17 @@ func required(perms ...spec.Permission) []Need {
 	return out
 }
 
-func narrowed(c Carried) []string {
-	out := make([]string, 0, len(c.Narrowed))
-	for _, e := range c.Narrowed {
+func told(entries []spec.DiffEntry) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
 		out = append(out, e.String())
 	}
 	return out
 }
 
 // The condition of the release (§16.3): the rights the official bot of v2 has open all that bot 3.x
-// asks, so it goes over with no word of the admin.
+// asks, so it goes over with no word of the admin. The events it had and the alerts it could send do
+// not go along (§16.7).
 func TestTheOfficialBotGoesOverWhole(t *testing.T) {
 	got := Carry(NeedsOf(botAsking(t, botRights...)), contract(t).Telegram.V2.Grant, spec.OfficialBotCeiling, spec.TierOfficial)
 	want := []string{
@@ -112,8 +113,12 @@ func TestTheOfficialBotGoesOverWhole(t *testing.T) {
 	if !slices.Equal(lines(got.Granted), want) {
 		t.Errorf("given %q, want %q", lines(got.Granted), want)
 	}
-	if len(got.Missing)+len(got.Narrowed)+len(got.Unknown) > 0 {
-		t.Errorf("missing %q, narrowed %q, unknown %q", got.Missing, narrowed(got), got.Unknown)
+	if len(got.Missing)+len(got.Withheld)+len(got.Unknown) > 0 {
+		t.Errorf("missing %q, withheld %q, unknown %q", got.Missing, told(got.Withheld), got.Unknown)
+	}
+	lost := []string{"scope alerts:send", "scope events.payments:read", "scope events.users:read", "scope events.devices:read", "scope events.nodes:read"}
+	if !slices.Equal(told(got.Narrowed), lost) {
+		t.Errorf("narrowed %q, want %q", told(got.Narrowed), lost)
 	}
 }
 
@@ -126,14 +131,14 @@ func TestCarryOpensNoMoreThanTheRight(t *testing.T) {
 		v2       string // rights apart by spaces
 		asks     spec.Permission
 		want     string // what is given, "" for nothing
-		narrowed string
+		withheld string
 	}{
 		{"the subscriber the addon talks to is not every one", "users:read", spec.Permission{Scope: "users:read", Objects: all, Fields: pii},
 			"users:read{subject pii}", "objects users:read all -> subject"},
 		{"nor is he a contact", "users:read", spec.Permission{Scope: "users:read", Objects: contacts}, "", "scope users:read"},
 		{"every subscriber comes without his name", "users:all", spec.Permission{Scope: "users:read", Objects: all, Fields: pii},
 			"users:read{all}", "fields users:read pii -> "},
-		{"the two rights do not add up to the names of all", "users:read users:all", spec.Permission{Scope: "users:read", Objects: all, Fields: pii},
+		{"the two rights do not make the names of all", "users:read users:all", spec.Permission{Scope: "users:read", Objects: all, Fields: pii},
 			"users:read{subject pii}", "objects users:read all -> subject"},
 		{"events come without personal data", "events", spec.Permission{Scope: "events.payments:read", Objects: all, Fields: pii},
 			"events.payments:read{all}", "fields events.payments:read pii -> "},
@@ -156,8 +161,8 @@ func TestCarryOpensNoMoreThanTheRight(t *testing.T) {
 			if !slices.Equal(got.Missing, []string{tc.asks.Scope}) {
 				t.Errorf("missing %q, want the scope: it is not given as asked", got.Missing)
 			}
-			if !slices.Equal(narrowed(got), []string{tc.narrowed}) {
-				t.Errorf("narrowed %q, want %q", narrowed(got), tc.narrowed)
+			if !slices.Equal(told(got.Withheld), []string{tc.withheld}) {
+				t.Errorf("withheld %q, want %q", told(got.Withheld), tc.withheld)
 			}
 		})
 	}
@@ -175,16 +180,34 @@ func TestCarryHoldsToTheCeiling(t *testing.T) {
 	if want := []string{"events.payments:read"}; !slices.Equal(got.Missing, want) {
 		t.Errorf("missing %q, want %q", got.Missing, want)
 	}
-	if want := []string{"scope alerts:send", "scope events.payments:read", "scope users:write"}; !slices.Equal(narrowed(got), want) {
-		t.Errorf("narrowed %q, want %q", narrowed(got), want)
+	if want := []string{"scope alerts:send", "scope events.payments:read", "scope users:write"}; !slices.Equal(told(got.Withheld), want) {
+		t.Errorf("withheld %q, want %q", told(got.Withheld), want)
 	}
 	if got := Carry(required(spec.Permission{Scope: "service:read"}), []string{"bot"}, nil, spec.TierOfficial); len(got.Granted) > 0 {
 		t.Errorf("without a ceiling: given %q", lines(got.Granted))
 	}
 }
 
-// Only a scope the addon does not work without holds it back; one it may go without is told in the
-// narrowings alone.
+// A ceiling that allows a scope one way or the other allows either under a right that opens both, and
+// not the two at once.
+func TestCarryTakesEitherWayOfTheCeiling(t *testing.T) {
+	ceiling := []spec.Permission{{Scope: "users:read", Objects: spec.SelectorSubject, Fields: personal}, {Scope: "users:read", Objects: spec.SelectorContacts}}
+	for want, asks := range map[string]spec.Permission{
+		"users:read{subject}":  {Scope: "users:read", Objects: spec.SelectorSubject},
+		"users:read{contacts}": {Scope: "users:read", Objects: spec.SelectorContacts},
+	} {
+		if got := Carry(required(asks), []string{"users:all"}, ceiling, spec.TierOfficial); !slices.Equal(lines(got.Granted), []string{want}) || len(got.Missing) > 0 {
+			t.Errorf("given %q, missing %q; want %s", lines(got.Granted), got.Missing, want)
+		}
+	}
+	got := Carry(required(spec.Permission{Scope: "users:read", Objects: spec.SelectorContacts, Fields: personal}), []string{"users:read", "users:all"}, ceiling, spec.TierOfficial)
+	if want := []string{"users:read{contacts}"}; !slices.Equal(lines(got.Granted), want) || len(got.Missing) == 0 {
+		t.Errorf("given %q, missing %q; want %q without the names", lines(got.Granted), got.Missing, want)
+	}
+}
+
+// Only a scope the addon does not work without holds it back; one it may go without is withheld and no
+// more.
 func TestCarryMissesTheRequiredAlone(t *testing.T) {
 	checked := botAsking(t, `"scope": "bot:holder"`, `"scope": "accounts:act"`, `"scope": "accounts:link", "optional": true`,
 		`"scope": "users:read", "objects": "all", "optional": true`, `"scope": "bot:send", "objects": "contacts"`)
@@ -195,8 +218,26 @@ func TestCarryMissesTheRequiredAlone(t *testing.T) {
 	if want := []string{"accounts:act"}; !slices.Equal(got.Missing, want) {
 		t.Errorf("missing %q, want %q", got.Missing, want)
 	}
-	if want := []string{"scope accounts:act", "scope accounts:link", "objects users:read all -> subject"}; !slices.Equal(narrowed(got), want) {
-		t.Errorf("narrowed %q, want %q", narrowed(got), want)
+	if want := []string{"scope accounts:act", "scope accounts:link", "objects users:read all -> subject"}; !slices.Equal(told(got.Withheld), want) {
+		t.Errorf("withheld %q, want %q", told(got.Withheld), want)
+	}
+}
+
+// What an addon could do in v2 and cannot in v3 is told for the audit, each once, in the order of the
+// table: a scope it has no more, whom a scope is over, a class, a number it asks lower.
+func TestCarryTellsWhatIsLost(t *testing.T) {
+	needs := required(spec.Permission{Scope: "bot:holder", Limits: map[string]int64{"messages_per_day": 10}},
+		spec.Permission{Scope: "service:read"}, spec.Permission{Scope: "users:read"}, spec.Permission{Scope: "accounts:act"})
+	got := Carry(needs, []string{"users:all", "users:write", "users:read", "bot"}, everything(), spec.TierOfficial)
+	want := []string{
+		"limit bot:holder messages_per_day 1000 -> 10", "scope bot:notices", "scope catalog:read", "scope accounts:read", "scope alerts:send",
+		"fields users:read pii -> ", "scope devices:read", "scope accounts:link", "objects users:read all -> subject",
+	}
+	if !slices.Equal(told(got.Narrowed), want) {
+		t.Errorf("narrowed %q, want %q", told(got.Narrowed), want)
+	}
+	if len(got.Missing)+len(got.Withheld) > 0 {
+		t.Errorf("missing %q, withheld %q", got.Missing, told(got.Withheld))
 	}
 }
 
@@ -236,8 +277,12 @@ func TestNoSetOfRightsGivesMore(t *testing.T) {
 		greedy = append(greedy, required(askingAll(spec.Scopes[name])[0])...)
 	}
 	names := make([]string, 0, len(rights))
+	var open []spec.Permission // all the scopes of the table at their widest: no other can be given
 	for _, r := range rights {
 		names = append(names, r.name)
+		for _, p := range r.opens {
+			open = append(open, askingAll(spec.Scopes[p.Scope])...)
+		}
 	}
 	if len(names) != 12 {
 		t.Fatalf("%d rights of v2", len(names))
@@ -249,7 +294,7 @@ func TestNoSetOfRightsGivesMore(t *testing.T) {
 	}{
 		{"the bot", bot, spec.OfficialBotCeiling},
 		{"every scope, the ceiling of the bot", greedy, spec.OfficialBotCeiling},
-		{"every scope, no ceiling", greedy, everything()},
+		{"every scope, a ceiling that holds nothing back", greedy, open},
 	} {
 		t.Run(run.name, func(t *testing.T) {
 			o := newOracle(run.asks, run.ceiling, spec.TierOfficial)
@@ -293,10 +338,10 @@ func TestNoSelectorGivesMore(t *testing.T) {
 				continue // the admin sets the one, and v2 had nothing of the other
 			}
 			for _, fields := range [][]spec.FieldClass{nil, s.OptionalFields} {
-				asks := required(spec.Permission{Scope: name, Objects: objects, Fields: fields})
-				o := newOracle(asks, everything(), spec.TierOfficial)
+				asks, ceiling := required(spec.Permission{Scope: name, Objects: objects, Fields: fields}), askingAll(s)
+				o := newOracle(asks, ceiling, spec.TierOfficial)
 				for _, v2 := range sets {
-					o.check(t, v2, Carry(asks, v2, everything(), spec.TierOfficial))
+					o.check(t, v2, Carry(asks, v2, ceiling, spec.TierOfficial))
 				}
 			}
 		}
@@ -367,8 +412,12 @@ func (o oracle) check(t *testing.T, v2 []string, got Carried) {
 	if !slices.Equal(got.Missing, missing) {
 		t.Errorf("%q: missing %q, want %q", v2, got.Missing, missing)
 	}
-	if (len(got.Narrowed) > 0) != (len(missing) > 0) || len(got.Unknown) > 0 {
-		t.Errorf("%q: narrowed %q with %q missing, unknown %q", v2, narrowed(got), missing, got.Unknown)
+	if (len(got.Withheld) > 0) != (len(missing) > 0) || len(got.Unknown) > 0 {
+		t.Errorf("%q: withheld %q with %q missing, unknown %q", v2, told(got.Withheld), missing, got.Unknown)
+	}
+	kept := !slices.ContainsFunc(opened, func(p spec.Permission) bool { return !underAny(p, got.Granted) })
+	if kept != (len(got.Narrowed) == 0) {
+		t.Errorf("%q: all of it goes over: %t; narrowed %q", v2, kept, told(got.Narrowed))
 	}
 }
 

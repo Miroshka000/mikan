@@ -29,8 +29,8 @@ var rightTexts = map[string]struct{ was, changes spec.Text }{
 	},
 	"users:read": {
 		was: spec.Text{Ru: "Видеть подписки, устройства и трафик собеседников", En: "See the subscriptions, devices and traffic of those it talks to"},
-		changes: spec.Text{Ru: "Ваши заметка и контакт подписчика аддону не видны; ссылку подписки в сообщение подставляет панель",
-			En: "The add-on does not see your note and contact of a subscriber; the panel puts the subscription link into a message"},
+		changes: spec.Text{Ru: "Заметку и контакт, которые вы записали о подписчике, аддон не видит; ссылку подписки в сообщение подставляет панель",
+			En: "The add-on does not see the note and the contact you keep of a subscriber; the panel puts the subscription link into a message"},
 	},
 	"users:write": {
 		was: spec.Text{Ru: "Менять подписки собеседников: привязывать, переносить, перевыпускать ссылку, отвязывать устройства",
@@ -80,7 +80,7 @@ func Explain(v2 []string) []Line {
 	for _, r := range rights {
 		if slices.Contains(v2, r.name) {
 			words := rightTexts[r.name]
-			out = append(out, Line{Right: r.name, Was: words.was, Scopes: r.opens, Changes: words.changes})
+			out = append(out, Line{Right: r.name, Was: words.was, Scopes: slices.Clone(r.opens), Changes: words.changes})
 		}
 	}
 	_, unknown := openedBy(v2)

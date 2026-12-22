@@ -28,19 +28,21 @@ type Carried struct {
 	// Granted are the permissions of the new grant in the order of the manifest, each with its selector
 	// and its numbers.
 	Granted []spec.Permission
-	// Narrowed is what the manifest asks beyond them, for the audit: a scope that is not given, then
-	// what is less in one that is.
-	Narrowed []spec.DiffEntry
 	// Missing are the scopes the addon does not work without that are not given just as it asks: with
 	// any of them the installation waits for the admin (pending_consent).
 	Missing []string
+	// Withheld is all the manifest asks beyond the grant.
+	Withheld []spec.DiffEntry
+	// Narrowed is what the rights opened and the grant does not have, for the audit of the move: what
+	// the addon could do in v2 and cannot in v3.
+	Narrowed []spec.DiffEntry
 	// Unknown are the rights that are none of protocol 2. They open nothing.
 	Unknown []string
 }
 
 // Carry is what an addon gets of its manifest for v3 without a new consent (§16.7): the permissions
-// asked, none wider than what the rights v2 approved open by the table, nor than the ceiling. No
-// ceiling allows nothing. The tier is the one the manifest was checked for.
+// asked, none wider than what the rights approved in v2 open by the table, nor than the ceiling,
+// without which nothing is given. The tier is the one the manifest was checked for.
 func Carry(asked []Need, v2 []string, ceiling []spec.Permission, tier spec.Tier) Carried {
 	opened, unknown := openedBy(v2)
 	// Two rights may open one scope in two ways, so what each opens below the ceiling stands by itself:
@@ -55,13 +57,30 @@ func Carry(asked []Need, v2 []string, ceiling []spec.Permission, tier spec.Tier)
 		perms = append(perms, spec.Settled(n.Permission, tier))
 	}
 	granted, short := spec.Cap(perms, allowed, tier)
-	out := Carried{Granted: granted, Unknown: unknown}
+	out := Carried{Granted: granted, Withheld: beyond(granted, perms, tier), Narrowed: beyond(granted, opened, tier), Unknown: unknown}
 	for _, n := range asked {
 		if !n.Optional && slices.Contains(short, n.Scope) {
 			out.Missing = append(out.Missing, n.Scope)
 		}
 	}
-	d := spec.Diff(spec.Grant{Permissions: perms}, spec.Grant{Permissions: granted}, tier)
-	out.Narrowed = slices.Concat(d.Removed, d.Narrowed)
+	return out
+}
+
+// beyond is what the permissions have that the granted do not, each once: the whole of a scope that is
+// not granted, or what is less in one that is.
+func beyond(granted, perms []spec.Permission, tier spec.Tier) []spec.DiffEntry {
+	var out []spec.DiffEntry
+	for _, p := range perms {
+		var held []spec.Permission
+		if i := slices.IndexFunc(granted, func(g spec.Permission) bool { return g.Scope == p.Scope }); i >= 0 {
+			held = granted[i : i+1]
+		}
+		d := spec.Diff(spec.Grant{Permissions: []spec.Permission{p}}, spec.Grant{Permissions: held}, tier)
+		for _, e := range slices.Concat(d.Removed, d.Narrowed) {
+			if !slices.Contains(out, e) {
+				out = append(out, e)
+			}
+		}
+	}
 	return out
 }
