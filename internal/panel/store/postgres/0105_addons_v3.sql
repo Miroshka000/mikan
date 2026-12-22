@@ -287,9 +287,46 @@ CREATE TABLE addon_ui_files (
 );
 CREATE INDEX addon_ui_files_blob ON addon_ui_files (blob);
 
+-- What addons sent out, and what of it was refused (§6.9, §10.4): a row an hour for each host,
+-- port and result (ok, or why it did not go through) of an installation, by its way out: the
+-- egress proxy or net/fetch (kind). conns counts the connections, up and down their bytes from
+-- the addon and to it, with_secret the requests of net/fetch that carried a secret. The path and
+-- the parameters of a request are in no column. An addon names what it likes, so an hour of an
+-- installation has a bounded number of rows (egresslog.Store): what comes past them is summed up
+-- under the mask that let the host through, or under other, which has no port (0). The bytes of
+-- a day count against egress_mib_per_day in addon_budget_use, in two rows with one limit: the
+-- odometer of the proxy (scope egress) and what net/fetch spent (scope net/fetch). A row lives 30
+-- days, one of an installation removed since too: what an addon did is asked after it is gone.
+CREATE TABLE addon_egress_log (
+  iid         TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  hour        BIGINT  NOT NULL CHECK (hour % 3600 = 0),
+  host        TEXT    NOT NULL CHECK (host <> ''),
+  port        INTEGER NOT NULL CHECK (port BETWEEN 0 AND 65535),
+  kind        TEXT    NOT NULL CHECK (kind IN ('proxy', 'fetch')),
+  result      TEXT    NOT NULL CHECK (result <> ''),
+  conns       BIGINT  NOT NULL CHECK (conns >= 0),
+  up          BIGINT  NOT NULL CHECK (up >= 0),
+  down        BIGINT  NOT NULL CHECK (down >= 0),
+  with_secret BIGINT  NOT NULL CHECK (with_secret >= 0),
+  PRIMARY KEY (iid, hour, host, port, kind, result)
+);
+CREATE INDEX addon_egress_log_hour ON addon_egress_log (hour);
+
+-- The files of the egress proxy's spool the panel has taken in, by name: no two files ever have
+-- the same. A name is written in the transaction that writes what the file holds, so a file the
+-- panel meets again, as it stopped before it removed it, counts nothing twice. A name goes a
+-- day after its file was last seen.
+CREATE TABLE addon_egress_files (
+  name TEXT   PRIMARY KEY,
+  at   BIGINT NOT NULL
+);
+CREATE INDEX addon_egress_files_at ON addon_egress_files (at);
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_egress_files;
+DROP TABLE IF EXISTS addon_egress_log;
 DROP TABLE IF EXISTS addon_ui_files;
 DROP TABLE IF EXISTS addon_ui_bundles;
 DROP TABLE IF EXISTS addon_runtime;

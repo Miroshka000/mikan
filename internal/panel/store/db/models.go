@@ -42,6 +42,24 @@ type AddonCursor struct {
 	UpdatedAt int64
 }
 
+type AddonEgressFile struct {
+	Name string
+	At   int64
+}
+
+type AddonEgressLog struct {
+	Iid        string
+	Hour       int64
+	Host       string
+	Port       int32
+	Kind       string
+	Result     string
+	Conns      int64
+	Up         int64
+	Down       int64
+	WithSecret int64
+}
+
 type AddonEvent struct {
 	ID        int64
 	Type      string

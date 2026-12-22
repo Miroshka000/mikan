@@ -108,6 +108,7 @@ func (w *wiring) addonsV3() {
 		Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
 		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
 	}
+	w.addonEgressLog()
 	if w.o.DataDir != "" {
 		w.p.addonUI = v3store.NewUIBundles(st, filepath.Join(w.o.DataDir, addonUIDir), now)
 		w.deps.AddonGate.UIBundles = w.p.addonUI
