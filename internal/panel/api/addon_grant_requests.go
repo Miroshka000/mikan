@@ -170,6 +170,9 @@ func (h *handlers) listAddonGrantRequests(ctx context.Context, in *addonGrantReq
 		return nil, err
 	}
 	offers, refused := h.scopeOffers(ctx, asked)
+	if _, code := giveRefusal(refused); refused != nil && code == "" {
+		return nil, refused
+	}
 	out := &addonGrantRequestsOutput{}
 	out.Body.Rev, out.Body.Requests = asked.Install.Grant.Rev, make([]AddonGrantRequestView, 0, len(asked.Requests))
 	for _, r := range asked.Requests {

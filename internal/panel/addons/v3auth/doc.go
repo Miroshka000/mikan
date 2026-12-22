@@ -91,11 +91,13 @@
 // admin's stop, Remove what §9.4 deletes at once. It keeps the owner's developer mode as well
 // (§2.8): TurnOnDevMode, TurnOffDevMode and, by app.maintain, ExpireDevModes. A grant is approved
 // in the mode only while its approver's is on, and the mode's end suspends the slots approved in
-// it. Each runs in the caller's transaction with its line of the journal (audit.Write) and the
-// drop of the tokens it ends, after the lock of the installation's row; the inbox and the host are
-// told after the commit (Hooks, through Grants.AfterCommit), never inside it, and HostTable stays
-// the host's to change. The
-// handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
+// it. What an addon asks for beyond its grant (§4.8) it keeps too: RequestScope, RefuseRequest and
+// GrantRequest, a raise by what the manifest asks (OffersOf). Each runs in the caller's
+// transaction with its line of the journal (audit.Write) and the drop of the tokens it ends,
+// after the lock of the installation's row; the inbox and the host are told after the commit
+// (Hooks, through Grants.AfterCommit), never inside it, and HostTable stays the host's to change.
+//
+// The handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
 // the installation anew under the lock, makes an update's slot next current when the host
 // runs its build and an installing one running. An update of the very image that runs is
 // approved in the epoch HostTable holds, and refused (ErrHostUnknown) while a restart of the

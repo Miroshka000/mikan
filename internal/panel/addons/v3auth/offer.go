@@ -74,6 +74,7 @@ func (o *ScopeOffers) Of(scope string) (ScopeOffer, error) {
 		return ScopeOffer{}, ErrNotOffered
 	}
 	asked := spec.WithDefaults(o.checked.Grant.Permissions[i], o.tier)
+	asked.Objects = cmp.Or(asked.Objects, spec.Scopes[scope].DefaultObjects) // a segment by default is one all the same
 	if err := spec.Eligible(asked, o.tier, true, o.runtime); err != nil {
 		return ScopeOffer{}, &spec.InstallError{Code: spec.CodeTierDenied, Value: scope, Reason: err.Error()}
 	}
@@ -136,13 +137,14 @@ func (o *ScopeOffers) heldPermission(scope string) spec.Permission {
 // assess is the offer of asked, which raises the grant before to after: inMode when the
 // installation holds it in the developer mode.
 func (o *ScopeOffers) assess(before, after spec.Grant, asked spec.Permission, inMode bool) (ScopeOffer, error) {
-	was, err := spec.Assess(before, o.tier, inMode)
-	if err != nil {
-		return ScopeOffer{}, fmt.Errorf("v3auth: the grant in force: %w", err)
+	was, err := spec.Assess(before, o.tier, !o.grant.DevUntil.IsZero())
+	var now spec.Assessment
+	if err == nil {
+		now, err = spec.Assess(after, o.tier, inMode)
 	}
-	now, err := spec.Assess(after, o.tier, inMode)
 	if err != nil {
-		// What the tier holds only without a way out of the panel (§7.6), beside one that has it.
+		// What the tier holds only without a way out of the panel (§7.6), beside one that has it, or
+		// what a later panel no longer lets the tier hold.
 		return ScopeOffer{}, &spec.InstallError{Code: spec.CodeTierDenied, Value: asked.Scope, Reason: err.Error()}
 	}
 	offer := ScopeOffer{Danger: spec.RaiseDanger(was, now), Text: manifest.Text{}, Why: o.checked.Texts.Why[asked.Scope], Change: o.change(asked)}
@@ -164,8 +166,8 @@ func (o *ScopeOffers) assess(before, after spec.Grant, asked spec.Permission, in
 // reads.
 func (o *ScopeOffers) change(asked spec.Permission) Change {
 	given := addonauth.Permission{Limits: asked.Limits}
-	if objects := cmp.Or(asked.Objects, spec.Scopes[asked.Scope].DefaultObjects); objects != "" {
-		given.Objects = []addonauth.Selector{addonauth.Selector(objects)}
+	if asked.Objects != "" {
+		given.Objects = []addonauth.Selector{addonauth.Selector(asked.Objects)}
 	}
 	for _, f := range asked.Fields {
 		given.Fields = append(given.Fields, addonauth.FieldClass(f))
