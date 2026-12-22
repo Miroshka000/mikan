@@ -103,7 +103,7 @@ func (p *driverPanel) install(addons ...addon) error {
 	// done with it, or it would stop what has just been started.
 	var marks map[string]v3host.Stop
 	var err error
-	if _, ok := until(stopWait, func() bool {
+	if _, ok := until(here.slack*stopWait, func() bool {
 		marks, err = here.stops()
 		return err == nil && p.areStopped(marks)
 	}); !ok {
@@ -328,7 +328,7 @@ func proxyStatus() (proxy.Status, error) {
 // awaitPolicy waits until the proxy goes by the policy of what runs now.
 func (p *driverPanel) awaitPolicy() error {
 	var last error
-	_, ok := until(policyWait, func() bool {
+	_, ok := until(here.slack*policyWait, func() bool {
 		p.mu.Lock()
 		// What runs may have changed since the background's last look.
 		last = errors.Join(p.problems, p.keepPolicy())
