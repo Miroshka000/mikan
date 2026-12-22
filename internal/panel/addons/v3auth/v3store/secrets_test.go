@@ -127,63 +127,69 @@ func TestPutSecretsNeedsALivingInstallation(t *testing.T) {
 	}
 }
 
-// Secrets saved while the installation is being removed wait for the removal and find it done; a
-// removal that comes while they are saved waits for them and takes them along (§9.4). Either way,
-// and whatever the isolation of the save, nothing is left for the pair installed again.
-func TestSecretsAndARemovalTakeTurns(t *testing.T) {
-	ctx := context.Background()
-	for level, save := range map[sql.IsolationLevel]func(*store.Store, func(*db.Queries) error) error{
-		sql.LevelSerializable:  func(st *store.Store, fn func(*db.Queries) error) error { return st.Tx(ctx, fn) },
-		sql.LevelReadCommitted: func(st *store.Store, fn func(*db.Queries) error) error { return st.TxRC(ctx, fn) },
+// putInWorld saves a secret of the world's installation in q, removeInWorld removes the
+// installation, both by the admin 1.
+func putInWorld(w *grantWorld, q *db.Queries) error {
+	return NewSecrets(w.st.Q, w.clock).Put(context.Background(), q, worldIID, []SealedSecret{sealedAs("api_key", 1)}, 1)
+}
+
+func removeInWorld(w *grantWorld, q *db.Queries) error {
+	_, err := w.grants.Remove(context.Background(), q, worldIID, 1)
+	return err
+}
+
+// wantNoSecrets commits first, which second waits for, and fails the test unless second ends with
+// want and leaves no secret.
+func wantNoSecrets(t *testing.T, w *grantWorld, first *sql.Tx, second <-chan error, want error) {
+	t.Helper()
+	waitBlocked(t, w.st, first, second)
+	if err := first.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; !errors.Is(err, want) {
+		t.Errorf("the second: %v, want %v", err, want)
+	}
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_secrets`); n != 0 {
+		t.Errorf("%d secrets of a removed installation", n)
+	}
+}
+
+// Secrets saved while the installation is being removed wait for the removal and find it done
+// (§9.4), whatever the isolation of the save.
+func TestSecretsWaitForARemoval(t *testing.T) {
+	for name, tx := range map[string]func(*store.Store, context.Context, func(*db.Queries) error) error{
+		"serializable": (*store.Store).Tx, "read committed": (*store.Store).TxRC,
 	} {
-		remove := func(w *grantWorld, q *db.Queries) error {
-			_, err := w.grants.Remove(ctx, q, worldIID, 1)
-			return err
-		}
-		put := func(w *grantWorld, q *db.Queries) error {
-			return NewSecrets(w.st.Q, w.clock).Put(ctx, q, worldIID, []SealedSecret{sealedAs("api_key", 1)}, 1)
-		}
-		t.Run("the removal first, the save "+level.String(), func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			w := newGrantWorld(t)
-			first := beginSerializable(t, w.st)
-			if err := remove(w, w.st.Q.WithTx(first)); err != nil {
+			removal := beginSerializable(t, w.st)
+			if err := removeInWorld(w, w.st.Q.WithTx(removal)); err != nil {
 				t.Fatal(err)
 			}
-			done := make(chan error, 1)
-			go func() { done <- save(w.st, func(q *db.Queries) error { return put(w, q) }) }()
-			waitBlocked(t, w.st, first, done)
-			if err := first.Commit(); err != nil {
-				t.Fatal(err)
-			}
-			if err := <-done; !errors.Is(err, v3auth.ErrNotFound) {
-				t.Errorf("secrets of a removed installation: %v", err)
-			}
-			if n := countRows(t, w.st, `SELECT count(*) FROM addon_secrets`); n != 0 {
-				t.Errorf("%d secrets after the removal", n)
-			}
+			save := make(chan error, 1)
+			go func() { save <- tx(w.st, context.Background(), func(q *db.Queries) error { return putInWorld(w, q) }) }()
+			wantNoSecrets(t, w, removal, save, v3auth.ErrNotFound)
 		})
-		t.Run("the save first, "+level.String(), func(t *testing.T) {
+	}
+}
+
+// A removal that comes while secrets are saved waits for them and takes them along (§9.4),
+// whatever the isolation of the save: nothing is left for the pair installed again.
+func TestARemovalWaitsForSecrets(t *testing.T) {
+	for _, level := range []sql.IsolationLevel{sql.LevelSerializable, sql.LevelReadCommitted} {
+		t.Run(level.String(), func(t *testing.T) {
 			w := newGrantWorld(t)
-			first, err := w.st.DB.BeginTx(ctx, &sql.TxOptions{Isolation: level})
+			save, err := w.st.DB.BeginTx(context.Background(), &sql.TxOptions{Isolation: level})
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = first.Rollback() }) // committed by the test, or rolled back here
-			if err := put(w, w.st.Q.WithTx(first)); err != nil {
+			t.Cleanup(func() { _ = save.Rollback() }) // committed by the test, or rolled back here
+			if err := putInWorld(w, w.st.Q.WithTx(save)); err != nil {
 				t.Fatal(err)
 			}
-			done := make(chan error, 1)
-			go func() { done <- w.tx(func(q *db.Queries) error { return remove(w, q) }) }()
-			waitBlocked(t, w.st, first, done)
-			if err := first.Commit(); err != nil {
-				t.Fatal(err)
-			}
-			if err := <-done; err != nil {
-				t.Fatal(err)
-			}
-			if n := countRows(t, w.st, `SELECT count(*) FROM addon_secrets`); n != 0 {
-				t.Errorf("%d secrets outlive the removal", n)
-			}
+			removal := make(chan error, 1)
+			go func() { removal <- w.tx(func(q *db.Queries) error { return removeInWorld(w, q) }) }()
+			wantNoSecrets(t, w, save, removal, nil)
 		})
 	}
 }
