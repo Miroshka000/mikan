@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/billing"
@@ -62,6 +65,8 @@ type v3World struct {
 	origins  *pageOrigins                              // the domains of the pages, none at first
 	inbox    *inbox.Dispatcher
 	control  *inbox.Control // a test that wants it runs it: it looks for news as it starts and when woken alone
+	secrets  *v3secrets.Service
+	log      logged // what the panel logged
 	runtimes *v3store.Runtimes
 	support  *support.Service
 	reviewer *settingsReviewer // the addon as its settings ask it
@@ -108,7 +113,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.users = domain.NewUsers(st, pool, noChanges{}, w.now)
 	set := settings.New(st.Q)
 	limiter := v3auth.NewLimiter()
-	log := slog.New(slog.DiscardHandler)
+	log := slog.New(slog.NewTextHandler(&w.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	w.host = v3store.NewHostTable()
 	feed := v3store.NewFeed(st)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
@@ -118,6 +123,11 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.t.Cleanup(w.inbox.Close)
 	w.outside = &addonOutside{inbox: w.inbox}
 	w.shelf = newAddonShelf(w.now)
+	keys, err := v3secrets.NewKeyring(strings.Repeat("0a", 32))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.secrets = v3secrets.NewService(keys, v3store.NewSecrets(st.Q, w.now))
 	w.grants = v3store.NewGrants(w.outside.hooks(), w.host, w.now)
 	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	grantees.Tokens = w.tokens
@@ -138,7 +148,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.reviewer, w.now),
+		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now),
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
 		AddonIndex:    w.shelf.index(st.Q), AddonInstaller: w.installer(),
@@ -147,6 +157,24 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		w.t.Fatal(err)
 	}
 	return handler
+}
+
+// logged is a log a test reads.
+type logged struct {
+	mu   sync.Mutex
+	text bytes.Buffer
+}
+
+func (l *logged) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(b)
+}
+
+func (l *logged) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
 }
 
 // wokenClock is the system's clock whose timers never run.
