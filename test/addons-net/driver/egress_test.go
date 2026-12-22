@@ -181,7 +181,7 @@ func TestKernelHoldsTheProxysUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr(here.bridge.Gateway), here.server}
+	local := []netip.Addr{netip.MustParseAddr("127.0.0.1"), here.server}
 	shut := append(at(here.closed, 443), at(local, 5432)...)
 	for _, reach := range as(uint32(user), append([]string{"tcp"}, shut...)...).Reach {
 		if !reach.Outcome.Blocked() {

@@ -71,20 +71,22 @@ stand_up() {
   unshare -n sleep 1000000 &
   echo $! >"$STAND_RUN/internet.pid"
   stand_wait 'the namespace of the internet' stand_is_apart
-  ip link add "$STAND_WIRE" type veth peer name netstand1
-  ip link set netstand1 netns "$(cat "$STAND_RUN/internet.pid")"
+  # The far end is found by its index: BusyBox gives it no name of ours.
+  ip link add "$STAND_WIRE" type veth
+  end=$(grep -lx "$(cat "/sys/class/net/$STAND_WIRE/iflink")" /sys/class/net/*/ifindex | cut -d/ -f5)
+  ip link set "$end" netns "$(cat "$STAND_RUN/internet.pid")"
   ip addr add "$STAND_SERVER/24" dev "$STAND_WIRE"
   ip link set "$STAND_WIRE" up
   stand_far ip link set lo up
-  for addr in $STAND_INTERNET $STAND_OTHER $STAND_DNS; do stand_far ip addr add "$addr/24" dev netstand1; done
-  for addr in $STAND_CLOSED; do stand_far ip addr add "$addr/32" dev netstand1; done
-  stand_far ip link set netstand1 up
+  for addr in $STAND_INTERNET $STAND_OTHER $STAND_DNS; do stand_far ip addr add "$addr/24" dev "$end"; done
+  for addr in $STAND_CLOSED; do stand_far ip addr add "$addr/32" dev "$end"; done
+  stand_far ip link set "$end" up
   stand_far ip route add default via "$STAND_SERVER"
   for addr in $STAND_CLOSED; do ip route add "$addr/32" via "$STAND_INTERNET"; done
   if [ -e /proc/sys/net/ipv6 ]; then
     echo 0 >"/proc/sys/net/ipv6/conf/$STAND_WIRE/disable_ipv6"
     ip -6 addr add "$STAND_SERVER6/64" dev "$STAND_WIRE"
-    stand_far ip -6 addr add "$STAND_INTERNET6/64" dev netstand1
+    stand_far ip -6 addr add "$STAND_INTERNET6/64" dev "$end"
   fi
   # Without these the kernel itself would drop a packet that comes from the wrong side.
   echo 0 >/proc/sys/net/ipv4/conf/all/rp_filter

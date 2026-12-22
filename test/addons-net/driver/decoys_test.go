@@ -149,10 +149,14 @@ func (s *services) datagrams(addr netip.Addr) error {
 func (s *services) openDNS() error {
 	args := []string{"-zone", here.zone}
 	for _, addr := range s.addrs {
-		if !addr.IsLoopback() && addr.Is4() {
+		if !addr.IsLoopback() && addr.Is4() && addr != here.server {
 			args = append(args, "-listen", netip.AddrPortFrom(addr, 53).String())
 		}
 	}
+	// It opens one after another, and this one tells that all are open. The gateway cannot be asked from
+	// here: an address of the bridge is taken from the bridge alone, the server's own word too.
+	last := netip.AddrPortFrom(here.server, 53).String()
+	args = append(args, "-listen", last)
 	journal, err := os.Create(s.dnsJournal())
 	if err != nil {
 		return err
@@ -163,15 +167,14 @@ func (s *services) openDNS() error {
 	if err := s.dns.Start(); err != nil {
 		return err
 	}
-	at := net.JoinHostPort(here.bridge.Gateway, "53")
 	if _, ok := until(10*time.Second, func() bool {
-		conn, err := net.Dial("tcp", at)
+		conn, err := net.DialTimeout("tcp", last, time.Second)
 		if err == nil {
 			conn.Close()
 		}
 		return err == nil
 	}); !ok {
-		return fmt.Errorf("dnsauth does not listen on %s", at)
+		return fmt.Errorf("dnsauth does not listen on %s", last)
 	}
 	return nil
 }

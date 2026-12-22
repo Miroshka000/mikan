@@ -54,6 +54,8 @@ const (
 	dryBudget = mib
 	// policyWait is how long the proxy may take to come up and to go by a new policy.
 	policyWait = 40 * time.Second
+	// stopWait is how long a stop may take: ten seconds for the process, and Docker's own time.
+	stopWait = 40 * time.Second
 )
 
 // driverPanel plays the panel: the files of host.yaml and the policy of the proxy, by the panel's
@@ -97,10 +99,15 @@ func (p *driverPanel) install(addons ...addon) error {
 	if p.runs(addons) {
 		return p.awaitPolicy()
 	}
-	// A mark that is there is of a check before: the admin starts the installation again.
-	marks, err := here.stops()
-	if err != nil {
-		return err
+	// A stop is of a check before, and the admin starts the installation again: once the host is
+	// done with it, or it would stop what has just been started.
+	var marks map[string]v3host.Stop
+	var err error
+	if _, ok := until(stopWait, func() bool {
+		marks, err = here.stops()
+		return err == nil && p.areStopped(marks)
+	}); !ok {
+		return fmt.Errorf("the host is not done with the stops, it tells of %v: %v", marks, err)
 	}
 	for i := range addons {
 		addons[i].lift = marks[addons[i].iid].ID
@@ -113,6 +120,18 @@ func (p *driverPanel) install(addons ...addon) error {
 		return fmt.Errorf("the host does not run %v: %s", addons, state)
 	}
 	return p.awaitPolicy()
+}
+
+// areStopped: every installation that was asked to stop has.
+func (p *driverPanel) areStopped(marks map[string]v3host.Stop) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for iid := range p.stopped {
+		if !marks[iid].Container {
+			return false
+		}
+	}
+	return true
 }
 
 // runs: these installations run and no other is wanted.

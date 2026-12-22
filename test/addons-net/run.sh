@@ -6,7 +6,7 @@
 #                                 gcc and a static libc)
 #   run.sh --mode host --programs DIR --image IMAGE [--ufw] [-- ARGS]
 #                                 as root on a server nobody needs, with systemd: CI's virtual machine.
-#                                 It must show everything, --ufw what is different under ufw
+#                                 It must show everything, with --ufw only what ufw has a say in
 #   run.sh --mode dind --programs DIR [--image IMAGE] [--server IMAGE] [-- ARGS]
 #                                 in a Docker inside of this machine's, Docker Desktop's too. What
 #                                 its kernel and a server without systemd cannot show is named
@@ -69,11 +69,19 @@ stand_ends() {
   exit "$status"
 }
 
-# inside is the server of dind. The userland proxy is off, as some admins have it: a published port
-# is then a rule of the firewall alone.
+# without_userland_proxy sets this server's Docker as some admins have it, and as dind's is: a
+# published port is then a rule of the firewall alone.
+without_userland_proxy() {
+  mkdir -p /etc/docker
+  settings=$(cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+  printf '%s' "$settings" | jq '. + {"userland-proxy": false}' >/etc/docker/daemon.json
+  systemctl restart docker
+}
+
+# inside is the server of dind. Its Docker must not take units.sh for the systemd that makes cgroups.
 inside() {
   mkdir -p /run/netstand/units /run/systemd/system /etc/systemd/system /etc/docker
-  echo '{"userland-proxy": false}' >/etc/docker/daemon.json
+  echo '{"userland-proxy": false, "exec-opts": ["native.cgroupdriver=cgroupfs"]}' >/etc/docker/daemon.json
   install -m 755 "$here/units.sh" /usr/local/bin/systemctl
   printf 'table bridge netstand_look {}\ndelete table bridge netstand_look\n' | nft -f - 2>/dev/null ||
     install -m 755 "$here/nobridge.sh" /usr/local/bin/nft
@@ -87,6 +95,9 @@ inside() {
   if [ -n "$image" ]; then docker load -i "$programs/image.tar"; fi
   checks "$@"
 }
+
+# What ufw has a say in.
+under_ufw='TestGatewayIsReached|TestServerIsClosed|TestNoWayOut|TestNobodyComesIn|TestUfwHasTwoDoors|TestProxyLetsOutToTheListAlone'
 
 mode='' programs='' image='' server='' ufw=0
 while [ $# -gt 0 ]; do
@@ -109,6 +120,8 @@ if [ "$mode" != dind ]; then programs=$(cd "$programs" && pwd); fi
 case "$mode" in
   host)
     [ "$(id -u)" = 0 ] || { echo 'run.sh --mode host changes the server it runs on: as root' >&2; exit 1; }
+    without_userland_proxy
+    if [ "$ufw" = 1 ] && [ $# = 0 ]; then set -- -test.run "$under_ufw"; fi
     checks "$@" ;;
   dind)
     [ "$ufw" = 0 ] || usage
