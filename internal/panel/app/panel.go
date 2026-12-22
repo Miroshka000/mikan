@@ -21,6 +21,7 @@ import (
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -81,6 +82,10 @@ type Panel struct {
 	AddonHost   *v3store.HostTable
 	AddonTokens *v3auth.Tokens
 	AddonGrants *v3store.Grants
+	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
+	AddonSecrets *v3secrets.Service
+	// addonV3Workers are what Run runs for the addons of protocol v3: none while they are off.
+	addonV3Workers []func(context.Context)
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.
 	addonUI *v3store.UIBundles
@@ -124,6 +129,9 @@ type Options struct {
 	// AddonsV3: the addons of protocol v3 are on, their listener runs (MIKAN_ADDONS_LISTEN).
 	// Without it nothing of theirs is set up (api.Deps.AddonsV3).
 	AddonsV3 bool
+	// AddonKeys encrypts the secrets of the addons of protocol v3 under the panel's master key; nil:
+	// the panel has none, and keeps and reads no secret.
+	AddonKeys *v3secrets.Keyring
 	// TLS picks the certificate of a node's protocols on TLS and the pin links carry for
 	// it; nil leaves links unpinned (tests).
 	TLS *NodeTLS
@@ -282,6 +290,7 @@ func (p *Panel) Run(ctx context.Context) {
 	if p.selfAddr != nil {
 		workers = append(workers, p.selfAddr.Run)
 	}
+	workers = append(workers, p.addonV3Workers...)
 	workers = append(workers, p.address.Run, p.Gateway.Run, p.Telegram.Run, p.Billing.Run, p.AddonsAPI.Run, p.AddonsAPI.RunPush, p.Webhooks.Run, (&botAddon{p: p}).Run, p.Updates.Run, p.Alerts.Run, p.Backups.Run, p.Importer.Run,
 		p.subs.RunAppWatch,
 		func(ctx context.Context) {
