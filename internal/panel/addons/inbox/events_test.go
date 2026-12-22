@@ -28,11 +28,14 @@ type fakeFeed struct {
 	err     error
 	extends []v3auth.EventExtension
 	until   time.Time
-	acks    []int64
 	ack     v3auth.EventAck
+	onTake  func() // runs as a look starts
 }
 
 func (f *fakeFeed) Take(_ context.Context, look v3auth.EventLook) (v3auth.EventBatch, error) {
+	if f.onTake != nil {
+		f.onTake()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.looks = append(f.looks, look)
@@ -54,10 +57,9 @@ func (f *fakeFeed) Extend(_ context.Context, x v3auth.EventExtension) (time.Time
 	return f.until, f.err
 }
 
-func (f *fakeFeed) Ack(_ context.Context, _ string, upTo int64, _ time.Time) (v3auth.EventAck, error) {
+func (f *fakeFeed) Ack(context.Context, string, int64, time.Time) (v3auth.EventAck, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.acks = append(f.acks, upTo)
 	return f.ack, f.err
 }
 
@@ -232,6 +234,28 @@ func TestPollStopsGoingThroughTheFeed(t *testing.T) {
 		wantProblem(t, got.err, addonauth.CodeGrantSuspended, "admin")
 		if n := feed.lookCount(); n != 2 {
 			t.Errorf("a suspended installation looked at the feed: %d looks", n)
+		}
+	})
+}
+
+// A feed with more and more to look through does not hold a poll past its wait: the rest is the
+// next poll's.
+func TestPollGoesThroughTheFeedNoLongerThanItWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, feed := eventHarness(t)
+		feed.onTake = func() { h.clock.Advance(time.Second) }
+		for range 100 {
+			feed.give(v3auth.EventBatch{More: true})
+		}
+		if got := ended(t, h.poll(t.Context(), h.g, []string{laneEvents}, 10, 5*time.Second)); got.err != nil || len(got.items) != 0 {
+			t.Fatalf("the poll got %+v", got)
+		}
+		if n := feed.lookCount(); n < 5 || n > 7 {
+			t.Errorf("%d looks a second each in a wait of five seconds", n)
+		}
+		feed.batches = []v3auth.EventBatch{{Events: []v3auth.FeedEvent{paidEvent(9)}}}
+		if items := h.pollNow(t, laneEvents); len(items) != 1 {
+			t.Errorf("the next poll got %+v", items)
 		}
 	})
 }

@@ -242,6 +242,13 @@ func (d *Dispatcher) await(ctx context.Context, w *waiter, req PollRequest) ([]I
 		if items, err := d.collect(ctx, w, g, req.Max); err != nil || len(items) > 0 {
 			return items, err
 		}
+		// A source that has more to look through keeps its lane from waiting: the poll still ends
+		// with its Wait, and the next one goes on.
+		select {
+		case <-expired:
+			return nil, nil
+		default:
+		}
 	}
 }
 
