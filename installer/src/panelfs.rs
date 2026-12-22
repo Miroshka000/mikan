@@ -5,10 +5,11 @@
 //! trusted root without following a single link, with every later step relative to that
 //! open directory, so a swap after the open changes nothing.
 
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, OsStr};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -216,6 +217,12 @@ impl Dir {
         Ok(children(&self.fd)?.into_iter().filter_map(|n| n.into_string().ok()).collect())
     }
 
+    /// The first names in this directory, up to most of them, each as it is: for a directory where
+    /// nothing may stay, whatever the panel has put there and however much of it.
+    pub fn raw_names(&self, most: usize) -> Result<Vec<CString>> {
+        children_up_to(&self.fd, most).with_context(|| format!("read {}", self.path.display()))
+    }
+
     /// Writes name for the panel to read: a fresh file (never an existing one, never
     /// through a link) owned by the panel, then renamed over name, which replaces a link
     /// at name instead of following it.
@@ -262,7 +269,13 @@ impl Dir {
     /// a directory planted in place of a file.
     pub fn discard(&self, name: &str) -> Result<()> {
         check_name(name)?;
-        remove(&self.fd, &CString::new(name)?, 0, &mut 0).with_context(|| format!("remove {}", self.path.join(name).display()))
+        self.discard_raw(&CString::new(name)?)
+    }
+
+    /// discard for a name of raw_names.
+    pub fn discard_raw(&self, name: &CStr) -> Result<()> {
+        remove(&self.fd, name, 0, &mut 0)
+            .with_context(|| format!("remove {}", self.path.join(OsStr::from_bytes(name.to_bytes())).display()))
     }
 
     /// Hands every file below this directory to the panel, links themselves not their
@@ -304,8 +317,16 @@ fn ignore_gone(e: Errno) -> std::result::Result<(), Errno> {
 
 /// The names in a directory, without "." and "..".
 fn children(dir: &OwnedFd) -> Result<Vec<CString>> {
+    children_up_to(dir, usize::MAX)
+}
+
+/// The first of them, up to most.
+fn children_up_to(dir: &OwnedFd, most: usize) -> Result<Vec<CString>> {
     let mut names = Vec::new();
     for entry in rustix::fs::Dir::read_from(dir).map_err(std::io::Error::from)? {
+        if names.len() == most {
+            break;
+        }
         let entry = entry.map_err(std::io::Error::from)?;
         let name = entry.file_name().to_owned();
         if name.as_bytes() != b"." && name.as_bytes() != b".." {
@@ -596,6 +617,34 @@ mod tests {
         let mut names = open(&d, ".").names().unwrap();
         names.sort();
         assert_eq!(names, ["a", "b", "c"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The panel may call a file anything but "/" and may put there as many as it likes: whoever has
+    // to leave the directory empty sees each of them, some at a time.
+    #[test]
+    fn raw_names_are_all_there_are() {
+        let d = tmpdir("raw-names");
+        let dir = open(&d, ".");
+        assert!(dir.raw_names(5).unwrap().is_empty());
+        let odd = OsStr::from_bytes(b"\xff\x1b[2J");
+        fs::write(d.join(odd), "").unwrap();
+        fs::create_dir(d.join("a")).unwrap();
+        fs::write(d.join("a/b"), "").unwrap();
+        symlink("/etc/passwd", d.join(".c")).unwrap();
+        let sorted = |most: usize| {
+            let mut names = dir.raw_names(most).unwrap();
+            names.sort();
+            names
+        };
+        assert_eq!(sorted(5), [c".c".to_owned(), c"a".to_owned(), CString::new(odd.as_bytes()).unwrap()]);
+        assert_eq!((sorted(2).len(), sorted(0).len(), dir.names().unwrap().len()), (2, 0, 2));
+        for name in sorted(5) {
+            dir.discard_raw(&name).unwrap();
+        }
+        assert!(dir.raw_names(5).unwrap().is_empty());
+        assert!(fs::metadata("/etc/passwd").is_ok(), "the link went, not what it leads to");
+        dir.discard_raw(c"never-there").unwrap();
         fs::remove_dir_all(&d).unwrap();
     }
 

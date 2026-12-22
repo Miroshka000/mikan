@@ -78,6 +78,11 @@ impl<'a> Marks<'a> {
         Self { root, lock, fw, changed: BTreeSet::new() }
     }
 
+    /// Where these marks are: the directory of the server.
+    pub fn root(&self) -> &'a Path {
+        self.root
+    }
+
     /// Makes the marks of requests and, with one script, the drops of all of them. Each step is done
     /// whatever became of the others, and the error tells of all that failed: the containers are to
     /// be stopped either way. An installation the state has no address of the bridge for, an
@@ -112,6 +117,13 @@ impl<'a> Marks<'a> {
         }
         faults.take(self.publish());
         faults.settle()
+    }
+
+    /// The stops whose marks do not say that the container has stopped: Docker did not do it in time,
+    /// or the command was cut short. That of an external process is always one of them.
+    pub fn unfinished(&self) -> Result<Vec<Request>> {
+        let marks = self.all()?;
+        Ok(marks.iter().filter(|(_, mark)| !mark.container).map(|(iid, mark)| Request::of_mark(iid, mark)).collect())
     }
 
     /// Takes the mark called id off iid for a start that want.json asks for, and says whether
@@ -155,7 +167,7 @@ impl<'a> Marks<'a> {
 
     /// Whether a mark holds iid. It takes no lock. One that does not read holds as any other.
     pub fn is_stopped(&self, iid: &str) -> bool {
-        self.file(iid).map_or(true, |file| mark::read(&file).is_some())
+        held(self.root, iid)
     }
 
     /// The addresses of the installations that have a mark.
@@ -261,10 +273,7 @@ impl<'a> Marks<'a> {
     }
 
     fn file(&self, iid: &str) -> Result<PathBuf> {
-        if !valid_id(iid) {
-            bail!("{iid:?} is no addon's id");
-        }
-        Ok(self.root.join(MARKS).join(format!("{iid}.json")))
+        file_of(self.root, iid)
     }
 
     /// Writes the marks where the panel reads them, unless they are there already.
@@ -281,6 +290,19 @@ impl<'a> Marks<'a> {
         }
         dir.write(name, &text, 0o600)
     }
+}
+
+/// Marks::is_stopped for the server at root, for who has no Marks: a thread that waits for Docker.
+pub fn held(root: &Path, iid: &str) -> bool {
+    file_of(root, iid).map_or(true, |file| mark::read(&file).is_some())
+}
+
+/// The file of iid's mark on the server at root.
+fn file_of(root: &Path, iid: &str) -> Result<PathBuf> {
+    if !valid_id(iid) {
+        bail!("{iid:?} is no addon's id");
+    }
+    Ok(root.join(MARKS).join(format!("{iid}.json")))
 }
 
 #[cfg(test)]
@@ -455,6 +477,31 @@ mod tests {
         server.stop(&[asked("crm", "r4", 4000)]).unwrap();
         server.marks(|marks| marks.note_stopped(&[asked("crm", "r1", 1000)])).unwrap();
         assert!(!server.stops()["crm"].container);
+    }
+
+    // What the marks do not know to be over is there to be done again, by whatever stop made the mark;
+    // it is noted by that then, unless a later one has made the mark its own.
+    #[test]
+    fn a_stop_is_unfinished_until_its_container_is_noted() {
+        let server = Server::new("unfinished");
+        let unfinished = || server.marks(|marks| marks.unfinished()).unwrap();
+        assert!(unfinished().is_empty(), "no mark is no stop");
+        let admins = Request::of_admin("mailer").unwrap();
+        server.stop(&[asked("crm", "r1", 1000), admins.clone(), Request::of_admin("own-bot").unwrap()]).unwrap();
+        server.stop(&[asked("crm", "r2", 2000)]).unwrap();
+        let named = |requests: &[Request]| requests.iter().map(|request| request.iid().to_owned()).collect::<Vec<_>>();
+        assert_eq!(named(&unfinished()), ["crm", "mailer", "own-bot"]);
+        let again = unfinished();
+        server.stop(&[Request::of_admin("mailer").unwrap()]).unwrap();
+        server.marks(|marks| marks.note_stopped(&again[..2])).unwrap();
+        assert_eq!(named(&unfinished()), ["mailer", "own-bot"], "mailer has another stop since");
+        server.marks(|marks| marks.note_stopped(&marks.unfinished().unwrap()[..1])).unwrap();
+        assert_eq!(named(&unfinished()), ["own-bot"]);
+        // a mark that does not read is that of a stop nobody knows the end of
+        file(&server.root, &format!("{MARKS}/future.json"), "{");
+        assert_eq!(named(&unfinished()), ["future", "own-bot"]);
+        server.marks(|marks| marks.note_stopped(&marks.unfinished().unwrap())).unwrap();
+        assert!(server.stops()["future"].container);
     }
 
     // Without nft, or with a state that does not read, the marks are made all the same, and the
