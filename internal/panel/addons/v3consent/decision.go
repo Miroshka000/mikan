@@ -54,7 +54,7 @@ func (o *offer) decide() (*decision, error) {
 	if err := o.narrows(d.grant); err != nil {
 		return nil, fmt.Errorf("v3consent: the window gives more than the addon asks: %w", err)
 	}
-	devMode := o.inDevMode()
+	devMode := o.inDevMode(d.grant)
 	var err error
 	if d.assessed, err = spec.Assess(d.grant, o.tier, devMode); err != nil {
 		return nil, fmt.Errorf("v3consent: %w", err)

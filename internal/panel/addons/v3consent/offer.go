@@ -218,17 +218,18 @@ func (o *offer) events() []string {
 	})
 }
 
-// inDevMode says whether the grant lasts as long as the developer mode of the admin (§2.8): what
-// he gives holds a scope that local has in the mode alone, or the contribution of such a point. An
-// optional scope he denies leaves nothing to end with the mode.
-func (o *offer) inDevMode() bool {
+// inDevMode says whether the grant g the admin gives lasts as long as his developer mode (§2.8): it
+// holds a scope that local has in the mode alone, or a contribution that is of the mode by its point
+// or by its part. An optional scope he denies leaves nothing to end with the mode.
+func (o *offer) inDevMode(g spec.Grant) bool {
 	if !o.checked.DevMode {
 		return false
 	}
-	runtime := o.checked.Grant.Runtime.Type
-	return slices.ContainsFunc(o.scopes, func(s scopeOffer) bool {
-		return !s.denied && spec.Eligible(s.given, o.tier, false, runtime) != nil
-	}) || slices.ContainsFunc(o.checked.Grant.Contributes, func(path string) bool {
-		return spec.Points[spec.Contributions[path].Point].DevMode
+	return slices.ContainsFunc(g.Permissions, func(p spec.Permission) bool {
+		return spec.Eligible(p, o.tier, false, g.Runtime.Type) != nil
+	}) || slices.ContainsFunc(g.Contributes, func(path string) bool {
+		c := spec.Contributions[path]
+		p := spec.Points[c.Point]
+		return p.DevMode || p.Parts[c.Part].DevMode
 	})
 }

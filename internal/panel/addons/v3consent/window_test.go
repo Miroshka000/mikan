@@ -224,10 +224,13 @@ func TestWindowInDeveloperMode(t *testing.T) {
 	if w := build(t, in); w.DevUntil != nil {
 		t.Errorf("an addon that needs nothing of the mode: dev_until %v", w.DevUntil)
 	}
-	// No contribution of the mode is open in this phase: one that is, holds the grant to the mode.
-	o := &offer{checked: spec.Checked{DevMode: true, Grant: spec.Grant{Contributes: []string{"node.data"}}}}
-	if !o.inDevMode() {
-		t.Error("a contribution of the developer mode outlives it")
+	// No contribution of the mode is open in this phase. One that is holds the grant to the mode,
+	// whether it is of the mode by its point or, as transform.servers, by its part.
+	o := &offer{checked: spec.Checked{DevMode: true}}
+	for path, want := range map[string]bool{"node.data": true, "transform.servers": true, "transform.policy": false, "ui.pages": false} {
+		if got := o.inDevMode(spec.Grant{Contributes: []string{path}}); got != want {
+			t.Errorf("%s holds the grant to the developer mode: %t, want %t", path, got, want)
+		}
 	}
 }
 

@@ -347,6 +347,18 @@ func TestDeniedHolderIsNoContribution(t *testing.T) {
 	}
 }
 
+// A part of a point may have scopes of its own, and then those of the point say nothing of it: the
+// one such contribution, transform.servers, waits for its phase.
+func TestAContributionGoesByTheScopesOfItsPart(t *testing.T) {
+	o := &offer{scopes: []scopeOffer{{asked: spec.Permission{Scope: "transform:servers"}, denied: true}}}
+	if o.works("transform.servers") {
+		t.Error("the servers of a profile change without their scope")
+	}
+	if !o.works("transform.policy") {
+		t.Error("the policy of a profile waits for the scope of its servers")
+	}
+}
+
 // Apply takes a window Build made in this process: one read from a request carries no decision.
 func TestApplyWantsAWindowOfBuild(t *testing.T) {
 	b, err := json.Marshal(build(t, lookAtWide(t)))
