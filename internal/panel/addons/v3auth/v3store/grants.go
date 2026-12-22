@@ -177,14 +177,14 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 // another manifest may run by now. An approved update keeps the consent it was approved with.
 // c.By becomes the owner of the whole grant, so one that holds scopes of the developer mode, or
 // gets them now, is raised in his own mode alone, as Approve does (§2.8): by the end of another
-// admin's mode, which goes by the owner, it would be missed. One past the end of its mode is a
-// SuspendedError, suspended by the housekeeping yet or not: a new approval alone brings it back.
+// admin's mode, which goes by the owner, it would be missed. One whose mode ended is a
+// SuspendedError (v3auth.GrantRecord.DevEnded): a new approval alone brings it back.
 func (s *Grants) Raise(ctx context.Context, q *db.Queries, iid string, c v3auth.Change) (int64, error) {
 	slots, err := lockChange(ctx, q, iid, c.BaseRev)
 	if err != nil {
 		return 0, err
 	}
-	if slots.current.DevOver(s.now()) {
+	if slots.current.DevEnded(s.now()) {
 		return 0, &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
 	}
 	if !c.DevUntil.IsZero() || !slots.current.DevUntil.IsZero() {

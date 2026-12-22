@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store/db"
@@ -137,8 +138,8 @@ func TestAddonAsksInVain(t *testing.T) {
 }
 
 // The admin sees what he would give as the window of consent says it, with the level he confirms
-// and the words of the manifest and of the request apart (§4.8). A scope of the developer mode
-// has no offer while his mode is off.
+// and the words of the manifest and of the request apart (§4.8). Of a scope of the developer mode
+// he reads the same while his mode is off, and that he cannot give it.
 func TestAdminReadsTheRequests(t *testing.T) {
 	w := newAskWorld(t)
 	expect(t, "no installation", w.admin(http.MethodGet, "/api/v1/addon-installs/nobody/grant-requests", ""), http.StatusNotFound, "not_found")
@@ -167,17 +168,29 @@ func TestAdminReadsTheRequests(t *testing.T) {
 	}
 }
 
-// A grant past the end of the developer mode counts as suspended before the housekeeping writes it:
-// nothing is given to it, in a mode turned on anew as well (§2.8).
-func TestNothingIsGivenToAnOverdueGrant(t *testing.T) {
-	w := newAskWorld(t)
-	w.ask("catalog:read")
-	w.exec(`UPDATE addon_grants_v3 SET dev_until = $1, approved_by = (SELECT id FROM admins)`, w.now().Unix())
-	w.devModeOn()
-	if _, asked := w.requests(); asked["catalog:read"].Refused != "grant_suspended" {
-		t.Errorf("request %+v", asked["catalog:read"])
+// Nothing is given to a grant whose developer mode ended, in a mode turned on anew as well (§2.8):
+// what a new approval brings back it writes whole. The admin may still refuse.
+func TestNothingIsGivenOnceTheDevModeEnded(t *testing.T) {
+	for name, end := range map[string]func(w *v3World){
+		"over, the housekeeping has not run": func(w *v3World) { w.clock.Add(3600) },
+		"turned off":                         func(w *v3World) { expect(w.t, "off", w.admin(http.MethodDelete, devModePath, ""), http.StatusOK, "") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newAskWorld(t)
+			w.ask("catalog:read")
+			w.exec(`UPDATE addon_grants_v3 SET dev_until = $1, approved_by = (SELECT id FROM admins)`, w.now().Add(time.Hour).Unix())
+			end(w)
+			w.devModeOn()
+			if _, asked := w.requests(); asked["catalog:read"].Refused != "grant_suspended" || asked["catalog:read"].Offer != nil {
+				t.Errorf("request %+v", asked["catalog:read"])
+			}
+			expect(t, "given", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusConflict, "grant_suspended")
+			if n := w.count(`SELECT count(*) FROM addon_grant_requests WHERE answer = 'pending'`); n != 1 || w.count(`SELECT rev FROM addon_grants_v3`) != 1 {
+				t.Error("the refused answer wrote")
+			}
+			expect(t, "refused", w.answer("catalog:read", "denied", ""), http.StatusOK, "")
+		})
 	}
-	expect(t, "given", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusConflict, "grant_suspended")
 }
 
 // A manifest a later panel no longer takes is named so to the admin, who may still refuse.

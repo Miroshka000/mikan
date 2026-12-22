@@ -244,6 +244,14 @@ func (s InstallState) Halted() bool {
 	return s == InstallStopped || s == InstallCrashloop || s == InstallRemoved
 }
 
+// DevEnded: the grant was approved in the owner's developer mode and that mode ended by now
+// (§2.8), whether the panel suspended the grant for it, by its term or by the admin turning it
+// off, or is yet to (DevOver). A new approval in the mode alone brings it back, and writes it
+// whole: nothing is added to it until then.
+func (g GrantRecord) DevEnded(now time.Time) bool {
+	return g.Reason == SuspendDevMode || g.DevOver(now)
+}
+
 // DevOver: the grant was approved in the owner's developer mode and the mode is over at now
 // (§2.8). Such a grant holds scopes of the mode, so from dev_until on it refuses as one
 // suspended for dev_mode, before the panel gets to write the suspension.

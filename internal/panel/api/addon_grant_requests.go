@@ -30,7 +30,7 @@ const grantRequestsLimit = "grant_requests"
 
 const grantRequestsPath = "/api/v1/addon-installs/{iid}/grant-requests"
 
-// AddonWords is a text of an addon in the languages of the contract, one of them at least.
+// AddonWords is a text of an addon in the languages of the contract, as many of them as it has.
 type AddonWords struct {
 	Ru string `json:"ru,omitempty"`
 	En string `json:"en,omitempty"`
@@ -217,9 +217,9 @@ func (h *handlers) addonRequests(ctx context.Context, iid string) (v3store.Grant
 }
 
 // scopeOffers are what the admin of the request may give the installation, in his developer mode
-// while it is on. A grant past the end of the mode it was approved in is none to add to.
+// while it is on. A grant whose own mode ended is none to add to.
 func (h *handlers) scopeOffers(ctx context.Context, asked v3store.GrantRequests) (*v3auth.ScopeOffers, error) {
-	if asked.Install.Grant.DevOver(h.d.Now()) {
+	if asked.Install.Grant.DevEnded(h.d.Now()) {
 		return nil, &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
 	}
 	until, err := h.d.AddonGrants.DevModeUntil(ctx, h.d.Store.Q, sessionOf(ctx).AdminID)
