@@ -17,6 +17,9 @@ import (
 // proxy of the Bot API and its rules (§10.4).
 var errTelegramHost = errors.New("the names of Telegram are closed: the holder of the bot goes through the panel's proxy of the Bot API")
 
+// formPointer comes before the name of a field of the form itself in its pointer in a manifest.
+const formPointer = "/settings/properties/"
+
 // hostNames reads the hosts of a list at the pointer.
 func hostNames(at string, hosts []string, read func(string) (string, error)) ([]string, *InstallError) {
 	var out []string
@@ -59,21 +62,18 @@ func (c *manifestCheck) egress() *InstallError {
 }
 
 // settingsHosts takes the extensions of the settings fields that add a host the admin enters
-// (§3.3), with the ports of those that add one to egress.
+// (§3.3), with the ports of those that add one to egress. Each field goes by its own place in the
+// form: what a version opens of one is no less new for what the fields beside it open already.
 func (c *manifestCheck) settingsHosts() {
 	ports := map[string][]int{}
 	for at, f := range c.m.Settings.All() { // goes by the fields of the form in order
-		field, _, _ := strings.Cut(strings.TrimPrefix(at, "/settings/properties/"), "/")
+		field := strings.TrimPrefix(at, formPointer)
 		if f.Egress {
-			ports[field] = append(ports[field], f.EgressPorts...)
+			ports[field] = slices.Sorted(slices.Values(f.EgressPorts))
 		}
-		if f.Links && !slices.Contains(c.asked.SettingsLinks, field) {
+		if f.Links {
 			c.asked.SettingsLinks = append(c.asked.SettingsLinks, field)
 		}
-	}
-	for field, open := range ports {
-		slices.Sort(open)
-		ports[field] = slices.Compact(open)
 	}
 	if len(ports) > 0 {
 		c.asked.SettingsPorts = ports

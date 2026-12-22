@@ -172,7 +172,7 @@ func TestCheckManifestSettingsHosts(t *testing.T) {
 	}
 	old, e := checkWith(t, installs["community"], form("", ""))
 	if e != "" || !slices.Equal(old.Grant.SettingsExtensions, []string{ExtensionEgress, ExtensionLinks}) ||
-		fmt.Sprint(old.Grant.SettingsPorts, old.Grant.SettingsLinks) != "map[crm:[443] mail:[465 993]] [sites]" {
+		fmt.Sprint(old.Grant.SettingsPorts, old.Grant.SettingsLinks) != "map[crm:[443] mail/properties/in:[465 993] mail/properties/out:[465]] [sites]" {
 		t.Errorf("%q: extensions %v, ports %v, links %v", e, old.Grant.SettingsExtensions, old.Grant.SettingsPorts, old.Grant.SettingsLinks)
 	}
 	if want := "Connect to the hosts you set in the settings: ports 443, 465, 993"; !slices.Equal(EgressLines(old.Grant, LangEn), []string{want}) {
@@ -191,6 +191,61 @@ func TestCheckManifestSettingsHosts(t *testing.T) {
 		if d := Diff(next.Grant, old.Grant, TierCommunity); d.Widens() || !slices.Equal(d.Removed, want) {
 			t.Errorf("%s taken back: %+v, want removed %+v", name, d, want)
 		}
+	}
+}
+
+// A field inside an object, or in the objects of an array, widens by itself (§4.8): a host the admin
+// entered in it for another purpose does not open by what the fields beside it open already.
+func TestDiffOfFieldsInsideTheForm(t *testing.T) {
+	form := func(in, note string) string {
+		field := func(name, marks string) string {
+			return `"` + name + `": {"type": "string", "format": "host"` + marks + `, "title": {"en": "` + name + `"}}`
+		}
+		fields := `"properties": {` + strings.Join([]string{
+			field("in", `, "x-mikan-egress": true, "x-mikan-egress-ports": [993`+in+`]`),
+			field("out", `, "x-mikan-egress": true, "x-mikan-egress-ports": [465]`),
+			field("site", `, "x-mikan-links": true`),
+			field("note", note),
+		}, ",") + `}`
+		return `"settings": {"type": "object", "properties": {
+			"mail": {"type": "object", ` + fields + `, "title": {"en": "Mail"}},
+			"boxes": {"type": "array", "items": {"type": "object", ` + fields + `}, "title": {"en": "Boxes"}}}}`
+	}
+	old, e := checkWith(t, installs["community"], form("", ""))
+	if e != "" {
+		t.Fatal(e)
+	}
+	for name, tc := range map[string]struct{ in, note, opened string }{
+		"egress on a port of the field beside it": {note: `, "x-mikan-egress": true, "x-mikan-egress-ports": [993]`, opened: "note:993"},
+		"a port of the field beside it":           {in: ", 465", opened: "in:465"},
+		"links as the field beside it has":        {note: `, "x-mikan-links": true`, opened: "note:links"},
+	} {
+		next, e := checkWith(t, installs["community"], form(tc.in, tc.note))
+		want := []DiffEntry{{Axis: DiffSettingsHosts, Item: "boxes/items/properties/" + tc.opened}, {Axis: DiffSettingsHosts, Item: "mail/properties/" + tc.opened}}
+		if d := Diff(old.Grant, next.Grant, TierCommunity); e != "" || !slices.Equal(d.Added, want) || len(d.Widened) != 0 {
+			t.Errorf("%s: %q %+v, want added %+v", name, e, d, want)
+		}
+		if d := Diff(next.Grant, old.Grant, TierCommunity); d.Widens() || !slices.Equal(d.Removed, want) {
+			t.Errorf("%s taken back: %+v, want removed %+v", name, d, want)
+		}
+	}
+}
+
+// The schema lets an object have items, which no value of the form ever fills in: what they are
+// said to open hides nothing of the field items of that object.
+func TestDiffTellsItemsFromAFieldOfThatName(t *testing.T) {
+	form := func(ports string) string {
+		host := func(ports string) string {
+			return `{"type": "string", "format": "host", "x-mikan-egress": true, "x-mikan-egress-ports": [` + ports + `], "title": {"en": "Items"}}`
+		}
+		return `"settings": {"type": "object", "properties": {"shop": {"type": "object", "title": {"en": "Shop"},
+			"properties": {"items": ` + host(ports) + `}, "items": ` + host("443, 465") + `}}}`
+	}
+	old, before := checkWith(t, installs["community"], form("443"))
+	next, after := checkWith(t, installs["community"], form("443, 465"))
+	want := []DiffEntry{{Axis: DiffSettingsHosts, Item: "shop/properties/items:465"}}
+	if d := Diff(old.Grant, next.Grant, TierCommunity); before != "" || after != "" || !slices.Equal(d.Added, want) {
+		t.Errorf("%q, %q: %+v, want added %+v", before, after, d, want)
 	}
 }
 
