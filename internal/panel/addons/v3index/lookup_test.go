@@ -298,6 +298,72 @@ func TestRegistryOfAnImageIsLookedUpBeforeThePull(t *testing.T) {
 	}
 }
 
+// An entry of the registry in a namespace of mikan's own is a mistake there: it is not listed and not
+// installed, and the entries beside it are.
+func TestRegistryEntryInAReservedNamespace(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r := v3trusttest.Registry(w.now)
+	r.Addons = append(r.Addons, v3trusttest.Addon{Ref: "mikan/tools", Keys: keysOf("beta"), Versions: []v3trusttest.Version{{Version: "1.0.0"}}})
+	w.publish(registryAt, r)
+	x := w.open()
+	list, _, err := x.List(t.Context())
+	if got, want := refsOf(list), "registry:acme/referrals registry:beta/notes"; err != nil || got != want {
+		t.Errorf("the list: %s, %v", got, err)
+	}
+	w.requests()
+	_, err = x.Lookup(t.Context(), "mikan/tools", "")
+	wantRefusal(t, err, spec.CodeNSReserved, "mikan")
+	if asked := w.requests(); len(asked) > 0 {
+		t.Errorf("its doc was asked for: %v", asked)
+	}
+}
+
+// A list shows what the indexes speak against an addon as far as they are at hand, and the words of
+// its publisher without what hides in them.
+func TestListTellsWhatIsKnown(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	c := v3trusttest.Catalog(w.now)
+	c.RevokedRefs = append(c.RevokedRefs, v3trusttest.Revoked{What: v3trusttest.Referrals, Reason: "sends links away"})
+	w.publish(catalogAt, c)
+	r := v3trusttest.Registry(w.now)
+	r.Addons[1].MinSafe = "3.0.0"
+	r.Edit = func(kind, _ string, doc v3trusttest.Doc) {
+		if kind == "community_index" {
+			for _, e := range doc["addons"].([]v3trusttest.Doc) {
+				e["summary"].(v3trusttest.Doc)["name"] = v3trusttest.Doc{"en": "Good\u202e addon"}
+			}
+		}
+	}
+	w.publish(registryAt, r)
+	x := w.open()
+	find := func(ref string) Entry {
+		t.Helper()
+		list, _, err := x.List(t.Context())
+		i := slices.IndexFunc(list, func(e Entry) bool { return e.Ref == ref })
+		if err != nil || i < 0 {
+			t.Fatalf("%s is not listed: %v", ref, err)
+		}
+		return list[i]
+	}
+	if e := find(v3trusttest.Referrals); e.Decision.Reason != v3auth.SuspendRevoked || e.Decision.By != v3auth.SourceCatalog || e.Name["en"] != "Good addon" || e.Tier != addonauth.TierCommunity {
+		t.Errorf("revoked by the catalog: %+v", e)
+	}
+	if e := find(v3trusttest.Notes); e.Doc != nil || e.Decision.Reason != "" {
+		t.Errorf("before anybody asked for its doc: %+v", e)
+	}
+	if _, err := x.Snapshot(t.Context(), v3trusttest.Notes); err != nil {
+		t.Fatal(err)
+	}
+	if e := find(v3trusttest.Notes); e.Doc == nil || e.Decision.Reason != v3auth.SuspendOutdated {
+		t.Errorf("after: %+v", e.Decision)
+	}
+	if e := find(v3trusttest.Telegram); e.IID != "telegram" || e.Tier != addonauth.TierOfficial || e.Version != "3.0.2" {
+		t.Errorf("an official one: %+v", e)
+	}
+}
+
 // The registry may come out anew between the read of its root and the look at whose a namespace is:
 // its documents are read once more from its root then, as those of the version's own place are.
 func TestPinByARegistryThatChanged(t *testing.T) {

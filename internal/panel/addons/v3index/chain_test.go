@@ -427,6 +427,28 @@ func TestPublishedCatalogThatIsNotThere(t *testing.T) {
 
 func (p *place) lastErr() error { _, err := p.cache.Last(); return err }
 
+// What a spoilt record names leads out of the directory nowhere.
+func TestDocumentOfTheDiskByItsNameAlone(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "secret"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := disk{dir: filepath.Join(dir, "index")}
+	sha := v3trusttest.SHA256([]byte("x"))
+	if err := d.putDocument(sha, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := d.document(sha); !ok || string(b) != "x" {
+		t.Errorf("a kept document: %q %v", b, ok)
+	}
+	for _, name := range []string{"../../secret", "", strings.ToUpper(sha), sha + "x"} {
+		if b, ok := d.document(name); ok {
+			t.Errorf("%q: %q", name, b)
+		}
+	}
+}
+
 // Without a data directory everything holds in memory; only the documents for the host are not there.
 func TestNoDataDirectory(t *testing.T) {
 	t.Parallel()

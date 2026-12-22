@@ -195,6 +195,16 @@ func TestCodesOfASource(t *testing.T) {
 			w.put(sourceAt, v3trusttest.Source(w.now))
 			w.files[sourceAt+"index.v3.json.sig"] = []byte(v3trusttest.SigText("mikan source index v3\n", v3trusttest.Key("source"), []byte("x")))
 		}, "source_signature_invalid", StateUnread},
+		"another key named, which signed nothing": {func(w *world) {
+			r := v3trusttest.Source(w.now)
+			r.Key = v3trusttest.Key("third")
+			r.Edit = func(kind, _ string, doc v3trusttest.Doc) {
+				if kind == "source_index" {
+					doc["key"] = v3trusttest.KeyText(v3trusttest.Key("somebody"))
+				}
+			}
+			w.put(sourceAt, r)
+		}, "source_signature_invalid", StateUnread},
 		"out of date": {edit(func(doc v3trusttest.Doc) { doc["expires"] = "2026-12-01T00:00:00Z" }), "source_stale", StateStale},
 		"good":        {edit(func(v3trusttest.Doc) {}), "", StateFresh},
 	} {
