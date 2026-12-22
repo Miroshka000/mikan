@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
@@ -42,7 +43,7 @@ type (
 		SubBase       string                     `json:"sub_base"`
 		Settings      map[string]json.RawMessage `json:"settings"`
 		Billing       json.RawMessage            `json:"billing"` // over an empty billing.Config
-		Bot           json.RawMessage            `json:"bot"`     // over tgbot.Default
+		Bot           json.RawMessage            `json:"bot"`     // over bottext.Default
 		Adapters      []worldAdapter             `json:"adapters"`
 		Groups        []worldGroup               `json:"groups"`
 		Packages      []worldPackage             `json:"packages"`
@@ -309,7 +310,7 @@ func (s *stage) setBilling(over json.RawMessage) {
 
 // setBot saves the default bot with the world's changes and over on them.
 func (s *stage) setBot(over json.RawMessage) {
-	c := tgbot.Default(s.lang)
+	c := bottext.Default(s.lang)
 	s.overlay(&c, s.world.Bot, over)
 	s.must(c.Validate())
 	s.must(settings.Set(s.ctx, s.set, tgate.KeyConfig, c))

@@ -1,10 +1,12 @@
-package tgbot
+package bottext
 
 import (
+	"html"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	"mikan/internal/textutil"
 	"mikan/internal/tgapi"
 )
 
@@ -67,7 +69,7 @@ func TestMarkdownHTML(t *testing.T) {
 		{`\_x\_ \\`, `_x_ \`},
 		{`a\b`, `a\b`},
 	} {
-		if got := markdownHTML(c.in, func(s string) string { return fill(s, nil) }); got != c.want {
+		if got := markdownHTML(c.in, func(s string) string { return textutil.Fill(s, nil, html.EscapeString) }); got != c.want {
 			t.Errorf("%q:\n got %q\nwant %q", c.in, got, c.want)
 		}
 	}
@@ -111,7 +113,7 @@ func TestMarkdownBroken(t *testing.T) {
 		{"!", "!"},
 		{"wow![", "wow!["},
 	} {
-		if got := markdownHTML(c.in, func(s string) string { return fill(s, nil) }); got != c.want {
+		if got := markdownHTML(c.in, func(s string) string { return textutil.Fill(s, nil, html.EscapeString) }); got != c.want {
 			t.Errorf("%q:\n got %q\nwant %q", c.in, got, c.want)
 		}
 	}
@@ -132,7 +134,7 @@ func TestMarkdownBalanced(t *testing.T) {
 			b.WriteString(marks[next()%len(marks)])
 		}
 		in := b.String()
-		out := markdownHTML(in, func(s string) string { return fill(s, nil) })
+		out := markdownHTML(in, func(s string) string { return textutil.Fill(s, nil, html.EscapeString) })
 		if err := balanced(out); err != "" {
 			t.Fatalf("%q -> %q: %s", in, out, err)
 		}
@@ -181,7 +183,7 @@ func balanced(out string) string {
 // it stays text, and a variable inside a mark is formatted with it.
 func TestRenderVariables(t *testing.T) {
 	vars := map[string]string{"name": "**<b>Ivan</b>** _x_ [a](https://e.com)", "brand": "Mikan & Co"}
-	got := render("**{name}** of {brand}: `{brand}` [{brand}](https://e.com/{brand})", vars)
+	got := Render("**{name}** of {brand}: `{brand}` [{brand}](https://e.com/{brand})", vars)
 	want := `<b>**&lt;b&gt;Ivan&lt;/b&gt;** _x_ [a](https://e.com)</b> of Mikan &amp; Co: <code>Mikan &amp; Co</code> <a href="https://e.com/{brand}">Mikan &amp; Co</a>`
 	if got != want {
 		t.Fatalf("\n got %s\nwant %s", got, want)
@@ -192,12 +194,12 @@ func TestRenderVariables(t *testing.T) {
 // counts (it counts the text, not the tags), so the 3000 letters of a text stay under 4096.
 func TestMarkdownLength(t *testing.T) {
 	in := strings.Repeat("**ab** _cd_ `ef` [gh](https://e.com) ", 100)
-	out := render(in, nil)
+	out := Render(in, nil)
 	if n, m := utf8.RuneCountInString(tgapi.PlainText(out)), utf8.RuneCountInString(in); n >= m {
 		t.Fatalf("the text grew: %d letters from %d", n, m)
 	}
 	long := strings.Repeat("я", maxText)
-	if got := tgapi.PlainText(render(long, nil)); got != long {
+	if got := tgapi.PlainText(Render(long, nil)); got != long {
 		t.Fatal("a long plain text changed")
 	}
 }

@@ -1,4 +1,4 @@
-package tgbot
+package bottext
 
 import "testing"
 

@@ -1,4 +1,4 @@
-package tgbot
+package bottext
 
 import (
 	"errors"
@@ -93,6 +93,50 @@ func Default(lang string) Config {
 		QuietNight:  true,
 		PromoButton: true,
 	}
+}
+
+// DefaultTexts are the built-in texts the admin's empty fields fall back to.
+func DefaultTexts(lang string) Texts {
+	w := Words(lang)
+	return Texts{Welcome: w.Welcome, Main: w.Main, Renew: w.Renew, Expiring: w.Expiring, Expired: w.Expired, Traffic90: w.Traffic90, TrafficEnd: w.TrafficEnd,
+		Reissued: w.Reissued, Channel: w.Channel, FreeButton: w.FreeButton}
+}
+
+// AllTexts are the texts as the bot says them: the admin's, and the built-in one for each the
+// admin left empty.
+func (c Config) AllTexts() Texts {
+	t, builtin := c.Texts, DefaultTexts(c.Lang)
+	for _, f := range []struct{ text, builtin *string }{
+		{&t.Welcome, &builtin.Welcome}, {&t.Main, &builtin.Main}, {&t.Renew, &builtin.Renew}, {&t.Expiring, &builtin.Expiring}, {&t.Expired, &builtin.Expired},
+		{&t.Traffic90, &builtin.Traffic90}, {&t.TrafficEnd, &builtin.TrafficEnd}, {&t.Reissued, &builtin.Reissued}, {&t.Channel, &builtin.Channel},
+		{&t.FreeButton, &builtin.FreeButton},
+	} {
+		if strings.TrimSpace(*f.text) == "" {
+			*f.text = *f.builtin
+		}
+	}
+	return t
+}
+
+// LabelOf is what the admin named the menu's button of action, def without one.
+func (c Config) LabelOf(action, def string) string {
+	for _, btn := range c.Buttons {
+		if btn.Action == action {
+			return btn.Label
+		}
+	}
+	return def
+}
+
+// IconOf is the premium emoji the admin put on the menu's button of action, "" for none: the
+// same button elsewhere (a notice's) has it too.
+func (c Config) IconOf(action string) string {
+	for _, btn := range c.Buttons {
+		if btn.Action == action {
+			return btn.Icon
+		}
+	}
+	return ""
 }
 
 // Limits keep the menu within Telegram's: 100 buttons, 64-byte callback data, 4096-char

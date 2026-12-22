@@ -6,6 +6,7 @@ import (
 	"html"
 	"strings"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 	"mikan/internal/tgapi"
 )
@@ -23,51 +24,51 @@ func (b *Bot) deviceOffer(ctx context.Context, userID int64) (model.DeviceOffer,
 }
 
 // extraDevice draws the screens of buying one more device for subscription u.
-func (b *Bot) extraDevice(ctx context.Context, w *words, chat int64, u model.User, cmd, arg, notice string) (string, *tgapi.Keyboard) {
-	back := []tgapi.Button{{Text: w.back, CallbackData: "s"}}
+func (b *Bot) extraDevice(ctx context.Context, w *bottext.WordTable, chat int64, u model.User, cmd, arg, notice string) (string, *tgapi.Keyboard) {
+	back := []tgapi.Button{{Text: w.Back, CallbackData: "s"}}
 	if cmd == "ep" {
-		return b.deviceInvoice(ctx, w, chat, u.ID, arg, []tgapi.Button{{Text: w.back, CallbackData: "e"}})
+		return b.deviceInvoice(ctx, w, chat, u.ID, arg, []tgapi.Button{{Text: w.Back, CallbackData: "e"}})
 	}
 	o, av, ok := b.deviceOffer(ctx, u.ID)
 	if !ok {
-		return html.EscapeString(w.deviceGone), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
+		return html.EscapeString(w.DeviceGone), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
 	}
-	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.deviceTitle, u.Name)) + "</b>", "",
-		html.EscapeString(fmt.Sprintf(w.deviceNow, o.Limit, o.Limit+1))}
+	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.DeviceTitle, u.Name)) + "</b>", "",
+		html.EscapeString(fmt.Sprintf(w.DeviceNow, o.Limit, o.Limit+1))}
 	switch {
 	case o.Keep:
-		lines = append(lines, html.EscapeString(w.deviceKeep))
+		lines = append(lines, html.EscapeString(w.DeviceKeep))
 	case o.Expiry.Valid:
-		lines = append(lines, html.EscapeString(fmt.Sprintf(w.deviceUntil, w.date(model.Time(o.Expiry.Int64)))))
+		lines = append(lines, html.EscapeString(fmt.Sprintf(w.DeviceUntil, w.Date(model.Time(o.Expiry.Int64)))))
 	}
 	if left := o.Max - o.Extra; left > 0 {
-		lines = append(lines, html.EscapeString(fmt.Sprintf(w.deviceLeft, left)))
+		lines = append(lines, html.EscapeString(fmt.Sprintf(w.DeviceLeft, left)))
 	}
 	if notice != "" {
 		lines = append([]string{html.EscapeString(notice), ""}, lines...)
 	}
-	lines = append(lines, "", w.payHow)
-	return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: append(w.payButtons("ep:", o.Stars, o.Rub, av, b.addonName(ctx)), back)}
+	lines = append(lines, "", w.PayHow)
+	return strings.Join(lines, "\n"), &tgapi.Keyboard{InlineKeyboard: append(payButtons(w, "ep:", o.Stars, o.Rub, av, b.addonName(ctx)), back)}
 }
 
 // deviceInvoice opens the invoice for one more device; like shopInvoice it runs off the
 // update loop.
-func (b *Bot) deviceInvoice(ctx context.Context, w *words, chat, userID int64, code string, back []tgapi.Button) (string, *tgapi.Keyboard) {
+func (b *Bot) deviceInvoice(ctx context.Context, w *bottext.WordTable, chat, userID int64, code string, back []tgapi.Button) (string, *tgapi.Keyboard) {
 	provider, ok := providerOf(code)
 	if !ok {
-		return html.EscapeString(w.payUnavailable), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
+		return html.EscapeString(w.PayUnavailable), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
 	}
 	p, err := b.d.Backend.Shop().DeviceInvoice(ctx, model.DeviceRequest{TgID: chat, UserID: userID, Provider: provider})
 	if err != nil {
-		msg := w.payError(err)
-		if msg == w.notForSale {
-			msg = w.deviceGone
+		msg := payError(w, err)
+		if msg == w.NotForSale {
+			msg = w.DeviceGone
 		}
 		return html.EscapeString(msg), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
 	}
-	text := fmt.Sprintf(w.invoice, html.EscapeString(p.TariffName), html.EscapeString(w.price(p.Amount, p.Currency)), w.payDevice)
+	text := fmt.Sprintf(w.Invoice, html.EscapeString(p.TariffName), html.EscapeString(w.Price(p.Amount, p.Currency)), w.PayDevice)
 	if p.Provider == model.Balance {
-		return w.balancePaidScreen(p.Amount, p.Currency)
+		return balancePaidScreen(w, p.Amount, p.Currency)
 	}
-	return text, &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: fmt.Sprintf(w.payButton, w.price(p.Amount, p.Currency)), URL: p.PayUrl}}, back}}
+	return text, &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: fmt.Sprintf(w.PayButton, w.Price(p.Amount, p.Currency)), URL: p.PayUrl}}, back}}
 }

@@ -1,4 +1,4 @@
-package tgbot
+package bottext
 
 import (
 	"errors"
@@ -10,9 +10,9 @@ import (
 
 // The channel's and the free plan's texts are there in both languages, without a dash.
 func TestChannelTexts(t *testing.T) {
-	for name, w := range map[string]*words{"ru": &ru, "en": &en} {
-		for field, s := range map[string]string{"channel": w.channel, "freeButton": w.freeButton, "channelJoin": w.channelJoin, "channelCheck": w.channelCheck,
-			"channelNotYet": w.channelNotYet, "freeDone": w.freeDone, "freeActive": w.freeActive, "freeOff": w.freeOff, "freeFail": w.freeFail, "freeChannel": w.freeChannel} {
+	for name, w := range map[string]*WordTable{"ru": &ru, "en": &en} {
+		for field, s := range map[string]string{"channel": w.Channel, "freeButton": w.FreeButton, "channelJoin": w.ChannelJoin, "channelCheck": w.ChannelCheck,
+			"channelNotYet": w.ChannelNotYet, "freeDone": w.FreeDone, "freeActive": w.FreeActive, "freeOff": w.FreeOff, "freeFail": w.FreeFail, "freeChannel": w.FreeChannel} {
 			if s == "" || strings.ContainsAny(s, "—–") {
 				t.Errorf("%s.%s is empty or has a dash: %q", name, field, s)
 			}
