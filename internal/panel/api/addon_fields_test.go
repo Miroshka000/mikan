@@ -37,43 +37,46 @@ var sensitiveName = regexp.MustCompile(`address|host|key|token|secret|password|u
 // a schema the projection goes by. A new field or a new answer stays closed to addons until it
 // is classed: this test fails and says which.
 func TestAddonAnswersAreClassed(t *testing.T) {
-	api := registeredAPI(t)
-	ops := operationsOf(api)
-	projected := newClassWalk(api.OpenAPI().Components.Schemas)
-	whole := newClassWalk(api.OpenAPI().Components.Schemas)
-	whole.whole = true
-	for _, id := range slices.Sorted(maps.Keys(ops)) {
-		mark, ok := ops[id].Metadata[addonMarkKey].(addonauth.Mark)
-		switch {
-		case !ok:
-			t.Errorf("%s has no mark of the contract", id)
-		case mark.Never != "":
-		case mark.Scope == "":
-			whole.operation(ops[id])
-		default:
-			projected.operation(ops[id])
-		}
+	gaps := map[string]bool{}
+	for _, w := range walkAnswers(t) {
+		maps.Copy(gaps, w.gaps)
 	}
-	for _, gap := range slices.Concat(projected.found(), whole.found()) {
+	for _, gap := range slices.Sorted(maps.Keys(gaps)) {
 		t.Errorf("%s: class it in spec/addons/fields.yaml, then go run ./spec/addons/cmd/addongen", gap)
 	}
 }
 
-// classWalk collects the schemas and fields an addon's answers reach without a class.
+// walkAnswers walks the answers of every operation open to addons, by its scope; "" has the
+// addon's own operations, which need none.
+func walkAnswers(t *testing.T) map[string]*classWalk {
+	t.Helper()
+	api := registeredAPI(t)
+	walks := map[string]*classWalk{}
+	for id, op := range operationsOf(api) {
+		mark, ok := op.Metadata[addonMarkKey].(addonauth.Mark)
+		if !ok {
+			t.Errorf("%s has no mark of the contract", id)
+		}
+		if !ok || mark.Never != "" {
+			continue
+		}
+		if walks[mark.Scope] == nil {
+			walks[mark.Scope] = &classWalk{registry: api.OpenAPI().Components.Schemas, whole: mark.Scope == "", seen: map[string]bool{}, gaps: map[string]bool{}}
+		}
+		walks[mark.Scope].operation(op)
+	}
+	return walks
+}
+
+// classWalk collects the schemas an addon's answers reach, and what of them has no class.
 type classWalk struct {
 	registry huma.Registry
-	// whole: the answers are of the addon's own operations, which have no scope to project by
+	// whole: the answers have no scope to be projected by and go out as they are
 	// (addonProjected), so a field of a class no addon sees would go out all the same.
 	whole bool
 	seen  map[string]bool
 	gaps  map[string]bool
 }
-
-func newClassWalk(registry huma.Registry) *classWalk {
-	return &classWalk{registry: registry, seen: map[string]bool{}, gaps: map[string]bool{}}
-}
-
-func (w *classWalk) found() []string { return slices.Sorted(maps.Keys(w.gaps)) }
 
 func (w *classWalk) operation(op *huma.Operation) {
 	for status := http.StatusOK; status < http.StatusMultipleChoices; status++ {
@@ -155,18 +158,31 @@ func TestAddonClassesAreOfRealFields(t *testing.T) {
 
 // A public field is seen by every addon of the answer's scope, so one named as an address or a
 // secret says in openSensitiveFile why it is neither or why the scope is meant to see it: a leak
-// by a wrong class makes no other test fail.
+// by a wrong class makes no other test fail. An exception for one scope of the official and
+// verified addons ends where another scope reaches the schema.
 func TestAddonOpenSensitiveFieldsHaveReasons(t *testing.T) {
-	reasons := readOpenSensitive(t)
-	open := openSensitiveFields()
+	reasons, open, walks := readOpenSensitive(t), openSensitiveFields(), walkAnswers(t)
 	for _, field := range open {
-		if reasons[field] == "" {
+		if reasons[field].why == "" {
 			t.Errorf("%s is public in fields.yaml while its name says an address or a secret: give it a stricter class, or its reason in %s", field, openSensitiveFile)
 		}
 	}
 	for _, field := range slices.Sorted(maps.Keys(reasons)) {
 		if !slices.Contains(open, field) {
 			t.Errorf("%s: %s is no public field named as an address or a secret, drop the line", openSensitiveFile, field)
+		}
+		only := reasons[field].scope
+		if only == "" {
+			continue
+		}
+		if tiers := spec.Scopes[only].Tiers; len(tiers) == 0 || slices.Contains(tiers, spec.TierCommunity) || slices.Contains(tiers, spec.TierLocal) {
+			t.Errorf("%s: %s is an exception for %s, which is no scope of the official and verified addons alone", openSensitiveFile, field, only)
+		}
+		schema, _, _ := strings.Cut(field, ".")
+		for scope, w := range walks {
+			if scope != only && w.seen[schema] {
+				t.Errorf("%s is open for %s alone (%s), and an answer under %q reaches it", field, only, openSensitiveFile, scope)
+			}
 		}
 	}
 }
@@ -189,24 +205,29 @@ func openSensitiveFields() []string {
 	return out
 }
 
-// readOpenSensitive is openSensitiveFile as field to reason: a line a field, "Schema.field: why".
-func readOpenSensitive(t *testing.T) map[string]string {
+// openReason is why a field is public; scope is the one scope it is an exception for, if any.
+type openReason struct{ scope, why string }
+
+// readOpenSensitive is openSensitiveFile by field: a line a field, "Schema.field: why" or
+// "Schema.field @scope: why".
+func readOpenSensitive(t *testing.T) map[string]openReason {
 	t.Helper()
 	b, err := os.ReadFile(openSensitiveFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]string{}
+	out := map[string]openReason{}
 	for line := range strings.Lines(string(b)) {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		field, reason, _ := strings.Cut(line, ":")
+		what, why, _ := strings.Cut(line, ": ")
+		field, scope, _ := strings.Cut(what, " @")
 		if _, twice := out[field]; twice {
 			t.Errorf("%s: %s is listed twice", openSensitiveFile, field)
 		}
-		out[field] = strings.TrimSpace(reason)
+		out[field] = openReason{scope: scope, why: why}
 	}
 	return out
 }

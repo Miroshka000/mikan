@@ -1,7 +1,9 @@
 # Public fields of the answers to addons (spec/addons/fields.yaml) whose names say an address,
 # a port, a credential or a text that may hold one: "Schema.field: why any addon of the answer's
-# scope may see it". TestAddonOpenSensitiveFieldsHaveReasons holds the list to the classes. A
-# review reads it line by line: a field public by mistake makes no other test fail.
+# scope may see it". "Schema.field @scope: why" is an exception of that scope alone, one of the
+# official and verified addons: no answer under another scope may reach the schema.
+# TestAddonOpenSensitiveFieldsHaveReasons holds the list to the classes. A review reads it line by
+# line: a field public by mistake makes no other test fail.
 
 # Not what the name says: a number, a flag, an id, a name of the contract.
 AddonKVIncrOutputBody.key: a key of the addon's own store
@@ -46,43 +48,43 @@ PaymentView.error: a code of the panel or up to 120 letters of the provider's re
 
 # traffic-control:write (ov): the scope replaces the object whole, so what it could not read it
 # would erase on writing back what it read.
-EgressFilter.domains: update-filters replaces the filter whole
-EgressFilter.networks: update-filters replaces the filter whole; where clients may not go, not where the panel's servers are
-EgressFilter.ports: update-filters replaces the filter whole
-EgressGroup.test_url: update-routing-group replaces the group whole; where the ways out are tried
-EgressOutbound.config: update-routing-outbound replaces the proxy whole; its password is not in it
-EgressOutbound.note: update-routing-outbound replaces the proxy whole
-EgressOutbound.port: update-routing-outbound replaces the proxy whole
-EgressOutbound.server: update-routing-outbound replaces the proxy whole; a proxy outside, not a node
-ExitDNSInfo.servers: update-exit-dns replaces the setting whole; an admin's DoH may hold his id, hence the scope and not nodes:read
-ExtSettings.host: the Host header the proxy asks for, a part of EgressOutbound.config
-ExtSettings.reality_public_key: the public half of the proxy's key, a part of EgressOutbound.config
-ExtSettings.sni: the name the proxy's TLS asks for, a part of EgressOutbound.config
-ExtSettings.username: the name without the password, a part of EgressOutbound.config
-HostView.address: update-inbound-host replaces the host whole; empty for the node's own address, which it does not tell
-HostView.addresses: update-inbound-host replaces the host whole
-HostView.host: update-inbound-host replaces the host whole; the HTTP Host of the clients
-HostView.port: update-inbound-host replaces the host whole
-HostView.sni: update-inbound-host replaces the host whole
-HostView.snis: update-inbound-host replaces the host whole
-IngressFilter.networks: update-filters replaces the filter whole; whom the nodes let in or keep out
-RoutingRule.note: update-routing-rule replaces the rule whole
-RuleMatch.domain_keywords: update-routing-rule replaces the rule whole
-RuleMatch.domains: update-routing-rule replaces the rule whole
-RuleMatch.ip_cidrs: update-routing-rule replaces the rule whole; where the traffic goes, not where a server is
-SiteFilterOverride.domain: the admin's rule for a subscription, which set-site-filter sets; not a site it went to
-SubOrderItem.address: the address the same scope reads and writes as HostView.address
-SubOrderItem.port: the port the same scope reads and writes as HostView.port
+EgressFilter.domains @traffic-control:write: update-filters replaces the filter whole
+EgressFilter.networks @traffic-control:write: update-filters replaces the filter whole; where clients may not go, not where the panel's servers are
+EgressFilter.ports @traffic-control:write: update-filters replaces the filter whole
+EgressGroup.test_url @traffic-control:write: update-routing-group replaces the group whole; where the ways out are tried
+EgressOutbound.config @traffic-control:write: update-routing-outbound replaces the proxy whole; its password is not in it
+EgressOutbound.note @traffic-control:write: update-routing-outbound replaces the proxy whole
+EgressOutbound.port @traffic-control:write: update-routing-outbound replaces the proxy whole
+EgressOutbound.server @traffic-control:write: update-routing-outbound replaces the proxy whole; a proxy outside, not a node
+ExitDNSInfo.servers @traffic-control:write: update-exit-dns replaces the setting whole; an admin's DoH may hold his id, hence the scope and not nodes:read
+ExtSettings.host @traffic-control:write: the Host header the proxy asks for, a part of EgressOutbound.config
+ExtSettings.reality_public_key @traffic-control:write: the public half of the proxy's key, a part of EgressOutbound.config
+ExtSettings.sni @traffic-control:write: the name the proxy's TLS asks for, a part of EgressOutbound.config
+ExtSettings.username @traffic-control:write: the name without the password, a part of EgressOutbound.config
+HostView.address @traffic-control:write: update-inbound-host replaces the host whole; empty for the node's own address, which it does not tell
+HostView.addresses @traffic-control:write: update-inbound-host replaces the host whole
+HostView.host @traffic-control:write: update-inbound-host replaces the host whole; the HTTP Host of the clients
+HostView.port @traffic-control:write: update-inbound-host replaces the host whole
+HostView.sni @traffic-control:write: update-inbound-host replaces the host whole
+HostView.snis @traffic-control:write: update-inbound-host replaces the host whole
+IngressFilter.networks @traffic-control:write: update-filters replaces the filter whole; whom the nodes let in or keep out
+RoutingRule.note @traffic-control:write: update-routing-rule replaces the rule whole
+RuleMatch.domain_keywords @traffic-control:write: update-routing-rule replaces the rule whole
+RuleMatch.domains @traffic-control:write: update-routing-rule replaces the rule whole
+RuleMatch.ip_cidrs @traffic-control:write: update-routing-rule replaces the rule whole; where the traffic goes, not where a server is
+SiteFilterOverride.domain @traffic-control:write: the admin's rule for a subscription, which set-site-filter sets; not a site it went to
+SubOrderItem.address @traffic-control:write: the address the same scope reads and writes as HostView.address
+SubOrderItem.port @traffic-control:write: the port the same scope reads and writes as HostView.port
 
 # pages:write (ov): the page anyone sees at the panel's address, replaced whole.
-AppDownload.url: a download button of the subscription page
-CatalogApp.link: the pattern of an app's link with {url} in it, no subscriber's link
-CatalogApp.note: the caption under an app of the page
-DocText.body: the text of an instruction of the subscription page
-GroupPageView.config: the document of a group's page
-NoteText.note: the caption under an app of the page
-OwnApp.link: the pattern of an app's link with {url} in it, no subscriber's link
-OwnPlatform.note: the caption under an app of the page
-PageLink.url: a button of the subscription page
-SubDocView.body: the text of an instruction of the subscription page
-SubPageView.config: the document of the subscription page
+AppDownload.url @pages:write: a download button of the subscription page
+CatalogApp.link @pages:write: the pattern of an app's link with {url} in it, no subscriber's link
+CatalogApp.note @pages:write: the caption under an app of the page
+DocText.body @pages:write: the text of an instruction of the subscription page
+GroupPageView.config @pages:write: the document of a group's page
+NoteText.note @pages:write: the caption under an app of the page
+OwnApp.link @pages:write: the pattern of an app's link with {url} in it, no subscriber's link
+OwnPlatform.note @pages:write: the caption under an app of the page
+PageLink.url @pages:write: a button of the subscription page
+SubDocView.body @pages:write: the text of an instruction of the subscription page
+SubPageView.config @pages:write: the document of the subscription page
