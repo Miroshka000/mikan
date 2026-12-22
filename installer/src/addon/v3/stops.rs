@@ -15,7 +15,8 @@
 //!
 //!   let mut nft = Nft;
 //!   let mut marks = Marks::here(&mut nft);
-//!   let stopped = marks.mark_all(&requests);           // docker stop comes next, whatever it says
+//!   let cut_off = marks.cut_off(&requests);            // docker stop comes next, whatever it says
+//!   let told = marks.publish();                        // and does not wait for the disk
 //!   if marks.lift(iid, &want.lift, want_gen)? { .. }   // compose up, and is_stopped after it
 
 #![cfg_attr(not(test), expect(dead_code, reason = "stops are taken off by later parts of step 6 (§19)"))]
@@ -86,8 +87,9 @@ impl<'a> Marks<'a> {
     /// Makes the marks of requests and, with one script, the drops of all of them. Each step is done
     /// whatever became of the others, and the error tells of all that failed: the containers are to
     /// be stopped either way. An installation the state has no address of the bridge for, an
-    /// external one or one this host does not know, gets the mark alone.
-    pub fn mark_all(&mut self, requests: &[Request]) -> Result<()> {
+    /// external one or one this host does not know, gets the mark alone. The marks are there for every
+    /// command, and publish has them on the disk and tells the panel.
+    pub fn cut_off(&mut self, requests: &[Request]) -> Result<()> {
         let mut faults = Faults::default();
         let _held = faults.take(acquire_narrow(self.lock, STOP_WAIT));
         let addresses = faults.take(state::addresses(self.root)).unwrap_or_default();
@@ -102,6 +104,14 @@ impl<'a> Marks<'a> {
                 faults.take(self.note_drops(&addresses));
             }
         }
+        faults.settle()
+    }
+
+    /// cut_off and publish, for who tests what comes after a stop.
+    #[cfg(test)]
+    pub fn mark_all(&mut self, requests: &[Request]) -> Result<()> {
+        let mut faults = Faults::default();
+        faults.take(self.cut_off(requests));
         faults.take(self.publish());
         faults.settle()
     }

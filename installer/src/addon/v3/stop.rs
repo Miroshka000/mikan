@@ -6,8 +6,9 @@
 //! A stop waits for nothing. An update may hold the shared lock for two hours, and nothing here takes
 //! it. Neither the settings nor the rest of the state have to read. First come the marks and the drops
 //! (stops), for all that is asked for at once: from then on the addons reach nothing, and nothing
-//! starts them. Docker comes after that, for it may take its time: ten seconds for a process that does
-//! not listen, and forever when it hangs.
+//! starts them. Docker is asked next, and while it is at work the marks go to the disk and the panel
+//! is told. It may take its time: ten seconds for a process that does not listen, and forever when it
+//! hangs.
 //!
 //! systemd starts no second run of a unit while the first one lasts, so a run takes what is asked for
 //! as long as it lasts: a stop does not wait for the container of the one before it. The marks tell
@@ -154,17 +155,21 @@ impl<'r, 'm> Run<'r, 'm> {
         thread::scope(|scope| {
             let mut at_work = Vec::new();
             loop {
-                // Before the look: marks take their time on a slow disk, and that is not Docker's to make up.
+                // Of the look, not of Docker: what was asked for in time is stopped however long its drop takes.
                 let late = Instant::now() >= self.late;
                 let found = look();
                 found.notes.iter().for_each(|note| (self.say)(note));
                 self.faults.take(found.fault.map_or(Ok(()), Err));
-                self.mark(found.asked);
+                let asked = !found.asked.is_empty();
+                self.cut_off(found.asked);
                 while !late
                     && at_work.len() < DOCKERS
                     && let Some(halt) = self.waiting.pop_front()
                 {
                     at_work.push(scope.spawn(move || halt.run(root, engine)));
+                }
+                if asked {
+                    self.faults.take(self.marks.publish());
                 }
                 self.note(over(&mut at_work));
                 if at_work.is_empty() && (late || self.waiting.is_empty() && !found.more) {
@@ -193,13 +198,14 @@ impl<'r, 'm> Run<'r, 'm> {
         }
     }
 
-    /// Marks the installations of requests as stopped and cuts them off.
-    fn mark(&mut self, requests: Vec<Request>) {
+    /// Marks the installations of requests as stopped, cuts them off, and has their containers wait for
+    /// Docker.
+    fn cut_off(&mut self, requests: Vec<Request>) {
         if requests.is_empty() {
             return;
         }
         (self.say)(&format!("Stopping {}.", names(&requests)));
-        self.faults.take(self.marks.mark_all(&requests));
+        self.faults.take(self.marks.cut_off(&requests));
         let (root, externals) = (self.marks.root(), self.externals());
         for request in requests {
             let iid = request.iid();
@@ -400,7 +406,7 @@ mod tests {
 
     const HUNG: &str = "docker did not finish in 30 s and was stopped";
 
-    // Whatever Docker does then, the addons are off the network and the panel knows it. All that is asked
+    // Whatever Docker does then, the addons are off the network and nothing starts them. All that is asked
     // for at once is one script of nft.
     #[test]
     fn the_drops_of_all_come_before_docker() {
@@ -410,7 +416,7 @@ mod tests {
         let (root, kernel) = (server.root.clone(), server.kernel.clone());
         let engine = FakeEngine::default().during(move |call| {
             assert_eq!(drops(&kernel), ["172.30.0.4", "172.30.0.5"], "{call}");
-            assert!(["crm", "mailer"].iter().all(|iid| shown(&root)[*iid].nft), "{call}");
+            assert!(["crm", "mailer"].iter().all(|iid| mark(&root, iid).unwrap().nft), "{call}");
         });
         server.requested(&engine).unwrap();
         assert_eq!(server.kernel.taken().len(), 1);
@@ -489,8 +495,8 @@ mod tests {
         let server = Server::new("kill");
         server.ask("crm", "r1", 1000);
         server.ask("mailer", "r2", 1000);
-        let engine = FakeEngine::default().failing("stop crm", HUNG);
-        server.requested(&engine).unwrap();
+        let engine = FakeEngine::default().failing("stop crm", HUNG).failing("update_restart_no mailer", "no answer");
+        assert_eq!(server.requested(&engine).unwrap_err().to_string(), "no answer", "a kill that did it is no fault");
         assert_eq!(calls(&engine, "crm"), ["stop", "kill", "update_restart_no"]);
         assert_eq!(calls(&engine, "mailer"), ["stop", "update_restart_no"]);
         assert_eq!((server.done("crm"), server.done("mailer")), ((true, true), (true, true)));
@@ -504,11 +510,9 @@ mod tests {
         server.ask("crm", "r1", 1000);
         server.ask("mailer", "r2", 1000);
         server.ask("own-bot", "r3", 1000);
-        let down = "Cannot connect to the Docker daemon";
-        let engine =
-            FakeEngine::default().failing("stop crm", HUNG).failing("kill crm", down).failing("update_restart_no crm", "no answer");
-        let e = format!("{:#}", server.requested(&engine).unwrap_err());
-        assert!(e.contains(down) && e.contains("no answer"), "{e}");
+        let engine = FakeEngine::default().failing("stop crm", HUNG).failing("kill crm", "Cannot connect to the Docker daemon");
+        assert_eq!(server.requested(&engine).unwrap_err().to_string(), "Cannot connect to the Docker daemon");
+        assert_eq!(calls(&engine, "crm"), ["stop", "kill"]);
         assert_eq!((server.done("crm"), server.done("mailer")), ((true, false), (true, true)));
         assert_eq!(drops(&server.kernel), ["172.30.0.4", "172.30.0.5"]);
         server.said();
@@ -670,9 +674,10 @@ mod tests {
         assert_eq!((engine.calls().len(), server.done("crm")), (2, (true, true)));
     }
 
-    // The marks of many take long on a slow disk. Docker is asked all the same for what came in time.
+    // nft may take ten seconds, and a wait for the narrow lock two. Docker is asked all the same for what
+    // came in time.
     #[test]
-    fn a_slow_disk_costs_no_container() {
+    fn a_slow_firewall_costs_no_container() {
         let server = Server::new("slow");
         server.ask("crm", "r1", 1000);
         server.kernel.after(|| thread::sleep(Duration::from_millis(1200)));
