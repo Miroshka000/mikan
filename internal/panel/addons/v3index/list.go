@@ -187,11 +187,15 @@ func (x *Index) checkPin(ctx context.Context, v v3trust.Verified, registry *chai
 	}
 	// Any addon of the namespace tells its key. The first that can be read is enough, and when none
 	// can, CheckPin says that it does not know.
-	listed := registry.root.Namespace(namespaceOf(v.Ref))
-	for _, e := range listed[:min(len(listed), pinTries)] {
-		if _, err := x.document(ctx, x.registry, registry, e.Ref); err == nil {
-			break
+	_ = x.under(ctx, x.registry, registry, func(at *chain) (err error) {
+		registry = at
+		listed := registry.root.Namespace(namespaceOf(v.Ref))
+		for _, e := range listed[:min(len(listed), pinTries)] {
+			if _, err = x.document(ctx, x.registry, registry, e.Ref); err == nil {
+				return nil
+			}
 		}
-	}
+		return err
+	})
 	return v3trust.CheckPin(v, registry.index())
 }

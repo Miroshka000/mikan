@@ -69,7 +69,8 @@ func (v sourcesV3) show(sv *SourceView, s db.AddonSource) {
 	if !known {
 		return
 	}
-	if s.KeyV3 != "" {
+	// One that has not been read since the panel started stands as its row says.
+	if s.KeyV3 != "" && (state.State != v3index.StateUnread || state.Err != nil) {
 		sv.Error = state.Code()
 	}
 	if state.NewKey != "" && (s.KeyV3 != "" || sv.Error == "") {

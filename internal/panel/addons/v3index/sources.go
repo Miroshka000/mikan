@@ -325,6 +325,9 @@ func (x *Index) Probe(ctx context.Context, address string, key ed25519.PublicKey
 	if err != nil {
 		return Offer{}, err
 	}
+	// The admin waits for all of it: for the index, the registry and the docs of both.
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	p := newPlace(v3trust.Source(0, key), root, "")
 	err = x.refresh(ctx, p)
 	var named *addons.KeyChangedError
@@ -346,9 +349,7 @@ func (x *Index) Probe(ctx context.Context, address string, key ed25519.PublicKey
 	if addons.IsRepository(address) {
 		o.URL = address
 	}
-	wait, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
-	x.await(wait, x.registry)
-	o.Entries, o.Skipped = x.sourceEntries(wait, p, c)
+	x.await(ctx, x.registry)
+	o.Entries, o.Skipped = x.sourceEntries(ctx, p, c)
 	return o, nil
 }

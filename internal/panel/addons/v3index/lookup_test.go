@@ -298,6 +298,26 @@ func TestRegistryOfAnImageIsLookedUpBeforeThePull(t *testing.T) {
 	}
 }
 
+// The registry may come out anew between the read of its root and the look at whose a namespace is:
+// its documents are read once more from its root then, as those of the version's own place are.
+func TestPinByARegistryThatChanged(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publishAll()
+	x := w.open()
+	x.round(t.Context())
+	next := v3trusttest.Registry(w.now)
+	next.Seq++
+	next.Addons[0].Versions = append(next.Addons[0].Versions, v3trusttest.Version{Version: "1.5.0"})
+	w.publish(registryAt, next)
+	if v, err := x.Lookup(t.Context(), v3trusttest.Referrals, "1.4.1", inSource); err != nil || v.Version != "1.4.1" {
+		t.Errorf("%s, %v", v.Version, err)
+	}
+	if got := x.registry.atHand().root.Seq; got != next.Seq {
+		t.Errorf("the registry at hand is root %d, want %d", got, next.Seq)
+	}
+}
+
 // Many who ask at once cost one request a document, and one who leaves takes nothing from the rest.
 func TestLookupsAtOnce(t *testing.T) {
 	t.Parallel()
