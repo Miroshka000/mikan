@@ -214,6 +214,7 @@ func writeRustHostLimits(b *bytes.Buffer, h addonspec.HostFile) error {
 		str("The file of the bot token, the holder's alone.", "BOT_TOKEN_FILE", h.Credentials.BotToken),
 		u32("/tmp of a container, tmpfs, in MiB (§11.1).", "CONTAINER_TMP_MIB", k.TmpMiB),
 		u32("The tmpfs over each VOLUME of the image, in MiB, out of the container's memory.", "CONTAINER_VOLUME_MIB", k.VolumeMiB),
+		u32("VOLUME paths an image may have.", "CONTAINER_VOLUMES_MAX", k.VolumesMax),
 		u32("/dev/shm of a container, in MiB.", "CONTAINER_SHM_MIB", k.ShmMiB),
 		u32("Processes and threads of a container.", "CONTAINER_PIDS", k.Pids),
 		u32("Open files of a process of a container, the soft and the hard limit.", "CONTAINER_NOFILE", k.NoFile),

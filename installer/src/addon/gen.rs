@@ -661,6 +661,9 @@ pub const CONTAINER_TMP_MIB: u32 = 16;
 /// The tmpfs over each VOLUME of the image, in MiB, out of the container's memory.
 pub const CONTAINER_VOLUME_MIB: u32 = 16;
 
+/// VOLUME paths an image may have.
+pub const CONTAINER_VOLUMES_MAX: u32 = 16;
+
 /// /dev/shm of a container, in MiB.
 pub const CONTAINER_SHM_MIB: u32 = 16;
 

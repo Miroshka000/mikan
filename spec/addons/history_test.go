@@ -636,6 +636,7 @@ func (r *breakReport) container(released, current HostFile) {
 	r.narrowed(where+" holder_env", old.HolderEnv, append(slices.Clone(cur.HolderEnv), cur.Env...))
 	r.lowered(where, "tmp_mib", old.TmpMiB, cur.TmpMiB)
 	r.lowered(where, "volume_mib", old.VolumeMiB, cur.VolumeMiB)
+	r.lowered(where, "volumes_max", old.VolumesMax, cur.VolumesMax)
 	r.lowered(where, "shm_mib", old.ShmMiB, cur.ShmMiB)
 	r.lowered(where, "pids", old.Pids, cur.Pids)
 	r.lowered(where, "nofile", old.NoFile, cur.NoFile)

@@ -195,7 +195,7 @@ func TestHostNetwork(t *testing.T) {
 func TestHostContainer(t *testing.T) {
 	h := load(t).Host
 	k := h.Container
-	if k.TmpMiB != 16 || k.Pids != 64 || k.LogFiles != 2 || k.LogMiB != 5 || k.NoFile <= 0 || k.ShmMiB <= 0 || k.VolumeMiB <= 0 {
+	if k.TmpMiB != 16 || k.Pids != 64 || k.LogFiles != 2 || k.LogMiB != 5 || k.NoFile <= 0 || k.ShmMiB <= 0 || k.VolumeMiB <= 0 || k.VolumesMax <= 0 {
 		t.Errorf("container %+v: §11.1 has /tmp of 16 MiB, 64 processes and logs of 2 by 5 MiB", k)
 	}
 	if k.ImageMaxMiB <= 0 || k.DiskFactor < 1 || k.DiskSpareMiB <= 0 || k.StopGraceS <= 0 {
