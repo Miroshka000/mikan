@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
+
+	"mikan/internal/panel/addons/spec"
 )
 
 // VerifyRotation follows doc's publisher from the key from to its key now (§2.6) and gives the
@@ -45,7 +47,7 @@ func ChainFPs(v Verified, installed string, held []ed25519.PublicKey, now time.T
 	if v.PublisherFP == installed {
 		return []string{installed}, nil
 	}
-	mismatch := refuse(CodePublisherMismatch, "", "%q signed the version, the installation belongs to %q", v.PublisherFP, installed)
+	mismatch := refuse(spec.CodePublisherMismatch, "", "%q signed the version, the installation belongs to %q", v.PublisherFP, installed)
 	if v.Doc == nil {
 		return nil, mismatch
 	}
@@ -105,7 +107,7 @@ func checkOwnIndex(doc *Document, now time.Time, indexes []*Index) error {
 // last: each rotation between them is signed by the key before it, which revoked does not name.
 func (d *Document) successors(key ed25519.PublicKey, revoked func(fp string) bool) ([]string, error) {
 	if len(key) != ed25519.PublicKeySize {
-		return nil, refuse(CodePublisherMismatch, "", "no key to start from")
+		return nil, refuse(spec.CodePublisherMismatch, "", "no key to start from")
 	}
 	fps := []string{addontrust.Fingerprint(key)}
 	if d.Key.Equal(key) {
@@ -134,11 +136,11 @@ func (d *Document) rotationOf(key ed25519.PublicKey) (int, error) {
 	fp := addontrust.Fingerprint(key)
 	i := slices.IndexFunc(d.rotations, func(r rotation) bool { return r.oldFP == fp })
 	if i < 0 {
-		return 0, refuse(CodePublisherMismatch, "", "%s is no key of the publisher of %s", fp, d.Entry.Ref)
+		return 0, refuse(spec.CodePublisherMismatch, "", "%s is no key of the publisher of %s", fp, d.Entry.Ref)
 	}
 	r := d.rotations[i]
 	if err := addontrust.Verify(kindPublisherRotate.context, key, r.body, r.sig); err != nil {
-		return 0, refuse(CodePublisherMismatch, "", "%s has not signed its rotation: %v", fp, err)
+		return 0, refuse(spec.CodePublisherMismatch, "", "%s has not signed its rotation: %v", fp, err)
 	}
 	return i, nil
 }

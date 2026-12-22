@@ -9,6 +9,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
@@ -25,7 +26,7 @@ var refusalKinds = []error{v3trust.ErrSignature, v3trust.ErrFormat, v3trust.ErrM
 func checkFault(t *testing.T, err error) {
 	t.Helper()
 	var fault *v3trust.DocumentError
-	var refusal *v3trust.Refusal
+	var refusal *spec.InstallError
 	switch {
 	case errors.As(err, &refusal):
 		return

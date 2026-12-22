@@ -11,6 +11,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 )
 
@@ -136,24 +137,17 @@ func LinkLocal(body, sig []byte) (Verified, error) {
 func parseManifest(body []byte) (*manifest.Manifest, error) {
 	m, err := manifest.Parse(body)
 	var e *manifest.Error
-	if !errors.As(err, &e) {
-		return m, err
+	if errors.As(err, &e) {
+		return nil, spec.ParseRefusal(e)
 	}
-	value := e.Pointer
-	switch e.Code {
-	case manifest.CodePanelOutdated:
-		value = e.Feature
-	case manifest.CodeSignature:
-		value = ""
-	}
-	return nil, refuse(e.Code, value, "%s", e.Reason)
+	return m, err
 }
 
 // checkAuthor checks the author's signature of a manifest, sig as a .sig file or a doc's field
 // has it, by the key the manifest names, and gives the key and the signature's 64 bytes.
 func checkAuthor(m *manifest.Manifest, body, sig []byte) (ed25519.PublicKey, []byte, error) {
 	if m.Publisher == nil {
-		return nil, nil, refuse(CodeManifestSignature, "", "a signature beside a manifest that names no publisher.key")
+		return nil, nil, refuse(manifest.CodeSignature, "", "a signature beside a manifest that names no publisher.key")
 	}
 	key := keyOf(m.Publisher.Key)
 	raw, err := addontrust.ParseSigFile(sig)
@@ -161,7 +155,7 @@ func checkAuthor(m *manifest.Manifest, body, sig []byte) (ed25519.PublicKey, []b
 		err = addontrust.Verify(kindManifest.context, key, body, raw)
 	}
 	if err != nil {
-		return nil, nil, refuse(CodeManifestSignature, "", "%v", err)
+		return nil, nil, refuse(manifest.CodeSignature, "", "%v", err)
 	}
 	return key, raw, nil
 }
@@ -182,7 +176,7 @@ func (d *Document) checkSigner(signer ed25519.PublicKey) error {
 func (d *Document) checkOfficialSigner(signer ed25519.PublicKey) error {
 	pinned := d.Root.Origin.Publisher
 	if len(pinned) == 0 {
-		return refuse(CodePublisherMismatch, "", "this build of mikan pins no key of getmikan yet")
+		return refuse(spec.CodePublisherMismatch, "", "this build of mikan pins no key of getmikan yet")
 	}
 	if pinned.Equal(signer) {
 		return nil
@@ -195,7 +189,7 @@ func (d *Document) checkOfficialSigner(signer ed25519.PublicKey) error {
 		return err
 	}
 	if fp := addontrust.Fingerprint(signer); !slices.Contains(fps, fp) {
-		return refuse(CodePublisherMismatch, "", "%s is not the key of getmikan this build pins, nor one after it", fp)
+		return refuse(spec.CodePublisherMismatch, "", "%s is not the key of getmikan this build pins, nor one after it", fp)
 	}
 	return nil
 }
@@ -220,7 +214,7 @@ func checkPayment(m *manifest.Manifest, origin v3auth.SourceKind) error {
 	if m.Contributes.Payment == nil || origin == v3auth.SourceCatalog {
 		return nil
 	}
-	return refuse(CodeTierDenied, "contributes.payment", "payment providers come from the catalog alone")
+	return refuse(spec.CodeTierDenied, "contributes.payment", "payment providers come from the catalog alone")
 }
 
 // buildDigest is the digest of what the host runs: the image, the module, or for a process of
@@ -276,7 +270,7 @@ func checkPinned(v Verified, pinned *Document) error {
 	if errors.Is(former, ErrIncomplete) {
 		return former
 	}
-	return refuse(CodePublisherMismatch, "", "the registry gives %s to %s, and %s signed this version",
+	return refuse(spec.CodePublisherMismatch, "", "the registry gives %s to %s, and %s signed this version",
 		namespaceOf(v.Ref), addontrust.Fingerprint(pinned.Key), v.PublisherFP)
 }
 

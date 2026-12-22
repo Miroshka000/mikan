@@ -2,12 +2,12 @@ package v3trust
 
 import (
 	"crypto/ed25519"
-	"slices"
 	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/release"
 )
@@ -66,19 +66,15 @@ func TierOf(origin v3auth.SourceKind) addonauth.Tier {
 	return addonauth.TierCommunity
 }
 
-// reservedNS are the namespaces no author has (§2.1): getmikan is the catalog's and local of
-// what the admin uploads unsigned, the rest are nobody's.
-var reservedNS = []string{"getmikan", "mikan", "core", "local", "legacy", "x"}
-
 // CheckNamespace refuses a ref in a reserved namespace with ns_reserved, but the catalog's own. A
 // root of the registry or a source may list one, and its other addons are none the worse: a list
 // of addons leaves such an entry out, and VerifyDocument refuses it.
 func CheckNamespace(ref string, origin v3auth.SourceKind) error {
 	ns := namespaceOf(ref)
-	if v3auth.OfficialRef(ref, origin) || !slices.Contains(reservedNS, ns) {
+	if !spec.ReservedNamespace(ns, spec.Tier(TierOf(origin)), true) {
 		return nil
 	}
-	return refuse(CodeNSReserved, ns, "%s is no author's namespace", ns)
+	return refuse(spec.CodeNSReserved, ns, "%s is no author's namespace", ns)
 }
 
 func namespaceOf(ref string) string {

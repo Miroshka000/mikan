@@ -18,7 +18,8 @@
 // spec/addons/trust; the numbers and the forms of texts come from the contract through
 // go run ./spec/addons/cmd/addongen (zz_generated.go). A document of a chain that is not taken
 // is a *DocumentError, whose Err says what to do about it; a version that is not installed is a
-// *Refusal with the code of errors.yaml the admin's request is answered with.
+// *spec.InstallError, as the check of a manifest refuses one, with the code of errors.yaml the
+// admin's request is answered with.
 //
 // What a document says for people (summaries, the reasons of a revocation) is a stranger's text:
 // whoever shows it drops control and bidi characters and bounds it.

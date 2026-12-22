@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
 )
@@ -27,7 +28,7 @@ func wantFault(t *testing.T, err error, document string, kind error) {
 // wantRefusal fails t unless err is the refusal of code with value.
 func wantRefusal(t *testing.T, err error, code, value string) {
 	t.Helper()
-	var e *v3trust.Refusal
+	var e *spec.InstallError
 	if !errors.As(err, &e) || e.Code != code || e.Value != value {
 		t.Errorf("got %v, want %s %q", err, code, value)
 	}

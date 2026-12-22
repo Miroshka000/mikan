@@ -65,6 +65,18 @@ const (
 // closedNamespaces are nobody's.
 var closedNamespaces = []string{"mikan", "core", "legacy", "x"}
 
+// ReservedNamespace says whether an addon of the tier may not come in the namespace ns (§2.1):
+// getmikan is of official ones, local of those the admin uploads unsigned, the rest nobody's.
+func ReservedNamespace(ns string, tier Tier, signed bool) bool {
+	switch ns {
+	case officialNamespace:
+		return tier != TierOfficial
+	case localNamespace:
+		return tier != TierLocal || signed
+	}
+	return slices.Contains(closedNamespaces, ns)
+}
+
 func namespaceOf(ref string) string {
 	ns, _, _ := strings.Cut(ref, "/")
 	return ns
@@ -76,7 +88,7 @@ func (c *manifestCheck) publisher() *InstallError {
 	switch {
 	case c.m.Publisher == nil && (c.env.Tier != TierLocal || ns != localNamespace):
 		return &InstallError{Code: manifest.CodeSignature, Reason: "only local/<name>, which the admin uploads, goes unsigned"}
-	case slices.Contains(closedNamespaces, ns), ns == officialNamespace && !official, ns == localNamespace && c.m.Publisher != nil:
+	case ReservedNamespace(ns, c.env.Tier, c.m.Publisher != nil):
 		return &InstallError{Code: CodeNSReserved, Value: ns, Reason: "the namespace is not for an addon that comes this way"}
 	case ns != officialNamespace && official:
 		return &InstallError{Code: CodePublisherMismatch, Reason: "the catalog has the addons of getmikan alone"}

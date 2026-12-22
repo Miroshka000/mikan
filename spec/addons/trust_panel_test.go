@@ -307,8 +307,7 @@ func TestPanelTrustNamesAreTheContracts(t *testing.T) {
 			t.Errorf("%s is %q in the fixtures, want %q", name, file, want)
 		}
 	}
-	for _, code := range []string{v3trust.CodeManifestInvalid, v3trust.CodeManifestSignature, v3trust.CodePublisherMismatch, v3trust.CodePublisherRevoked,
-		v3trust.CodeAddonRevoked, v3trust.CodeVersionUnsafe, v3trust.CodeCatalogStale, v3trust.CodeNSReserved, v3trust.CodeTierDenied} {
+	for _, code := range []string{v3trust.CodePublisherRevoked, v3trust.CodeAddonRevoked, v3trust.CodeVersionUnsafe, v3trust.CodeCatalogStale} {
 		if e, ok := c.Errors.Errors.Get(code); !ok || !slices.Contains(e.Where, "install") {
 			t.Errorf("%s is no refusal of an install in errors.yaml", code)
 		}

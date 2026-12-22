@@ -6,11 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
+
+	"mikan/internal/panel/addons/spec"
 )
 
 const day = 24 * time.Hour
@@ -165,40 +166,18 @@ func (k kind) fault(err error, format string, args ...any) error {
 	return &DocumentError{Document: k.name, Err: err, Reason: clip(fmt.Sprintf(format, args...))}
 }
 
-// The codes of a Refusal, all of errors.yaml.
+// The codes of errors.yaml an install is refused with here, besides those of addons/spec and of
+// package manifest.
 const (
-	CodeManifestInvalid   = "manifest_invalid"
-	CodeManifestSignature = "manifest_signature"
-	CodePublisherMismatch = "publisher_mismatch"
-	CodePublisherRevoked  = "publisher_revoked"
-	CodeAddonRevoked      = "addon_revoked"
-	CodeVersionUnsafe     = "version_unsafe"
-	CodeCatalogStale      = "catalog_stale"
-	CodeNSReserved        = "ns_reserved"
-	CodeTierDenied        = "tier_denied"
+	CodePublisherRevoked = "publisher_revoked"
+	CodeAddonRevoked     = "addon_revoked"
+	CodeVersionUnsafe    = "version_unsafe"
+	CodeCatalogStale     = "catalog_stale" // its value is the document out of date, by its name in trust.yaml
 )
 
-// Refusal is why the panel does not install a version.
-type Refusal struct {
-	// Code is a code of errors.yaml.
-	Code string
-	// Value is errors[0].value, what the code says it is: the JSON pointer of the field under
-	// manifest_invalid, the namespace under ns_reserved, the document out of date under
-	// catalog_stale.
-	Value string
-	// Reason says what is wrong, for the log and the addon's author.
-	Reason string
-}
-
-func (e *Refusal) Error() string {
-	if e.Value == "" {
-		return "v3trust: " + e.Code + ": " + e.Reason
-	}
-	return "v3trust: " + e.Code + " " + strconv.Quote(e.Value) + ": " + e.Reason
-}
-
+// refuse is why the panel does not install a version, as the check of its manifest says it.
 func refuse(code, value, format string, args ...any) error {
-	return &Refusal{Code: code, Value: value, Reason: clip(fmt.Sprintf(format, args...))}
+	return &spec.InstallError{Code: code, Value: value, Reason: clip(fmt.Sprintf(format, args...))}
 }
 
 // reasonMax bounds a reason: it may quote a key of the document, which may be as long as the
