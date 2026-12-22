@@ -11,8 +11,9 @@
 // code of its refusal (Server.admit), in this order: only CONNECT, an address of an installation,
 // the connections at once and in a second, the day's budget, the host, its port, the names closed
 // to everybody. None of them asks DNS: that comes with the dial (Server.reach), where each address
-// the name leads to is judged as it is dialled. The client gets its 200 once the host is connected,
-// and the host its first byte once the ClientHello passed (Server.carry).
+// the name leads to is judged as it is dialled, and which a client that hangs up cuts short. The
+// client gets its 200 once the host is connected, and the host its first byte once the ClientHello
+// passed (Server.carry).
 //
 // # A tunnel
 //

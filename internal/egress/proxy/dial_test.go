@@ -29,7 +29,7 @@ func TestClientGoneWhileDialling(t *testing.T) {
 			go func() { _, _ = io.WriteString(a, connectLine) }()
 			waiting = append(waiting, a)
 		}
-		w.wait(time.Second)
+		w.wait(egress.ConnectTimeout) // the time for a request is over, and does not end the watch
 		w.takes(0)
 		if code := w.from(addrA).connect("api.acme.dev:443"); code != egress.CodeLimit {
 			t.Errorf("one more than there are places: %q", code)

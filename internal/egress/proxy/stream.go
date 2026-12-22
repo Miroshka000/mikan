@@ -25,11 +25,15 @@ func (s *stream) Read(b []byte) (int, error) {
 	return n, nil
 }
 
-// watch looks at the client while nobody reads it, and calls gone when it hangs up. Whoever sends
-// something instead, the beginning of its ClientHello, is there: that is kept, and no more is
-// read. stop ends the watch, and the stream is the caller's again; it has no time left to read
-// until it is given some.
+// watchAhead is how much of a client that does not wait for its answer is taken meanwhile.
+const watchAhead = 4 << 10
+
+// watch looks at the client while nobody reads it, and calls gone when it hangs up. One that sends
+// something instead, the beginning of its ClientHello, is there: that is kept, and no more of it
+// is read. stop ends the watch, and the stream is the caller's again. It has no time left to read
+// then: whoever reads on gives it some first.
 func (s *stream) watch(gone func(error)) (stop func()) {
+	_ = s.SetReadDeadline(time.Time{}) // the request's is over; on a closed connection the read fails
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
@@ -41,12 +45,7 @@ func (s *stream) watch(gone func(error)) (stop func()) {
 		}
 	}()
 	return func() {
-		if err := s.SetReadDeadline(time.Now()); err != nil {
-			gone(err) // the connection is closed, and the read ends with it
-		}
+		_ = s.SetReadDeadline(time.Now()) // on a closed connection the read has ended already
 		<-ended
 	}
 }
-
-// watchAhead is how much of a client that does not wait for its answer is taken meanwhile.
-const watchAhead = 4 << 10
