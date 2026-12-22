@@ -14,9 +14,10 @@ import (
 
 const (
 	// secretKeep is how long a secret that no manifest of its installation declares stays after
-	// it was entered: one entered for an update the host could not start is there for the update
-	// approved again.
-	secretKeep = time.Hour
+	// the installation changed last or the secret was entered. An update that no longer declares
+	// it may turn out bad, and the version before it, approved again, needs it: many services
+	// show a key once. One entered for an update that never ran waits for the update as long.
+	secretKeep = 7 * 24 * time.Hour
 	// secretPage is how many installations a page of the sweep of secrets has, with the manifests
 	// of each, 64 KiB at most.
 	secretPage = 50
@@ -110,8 +111,8 @@ func (s *Secrets) OfOtherKeys(ctx context.Context, keyID string) (map[string]int
 }
 
 // sweepSecrets deletes the secrets no manifest of their installation declares, secretKeep after
-// they were entered: those of the version an update left, and of an update that did not come to
-// run. The manifests are of both slots of the grant, and the installation's own, for one without
+// the installation changed last, its build among the changes, and the secret was entered: those of
+// the version an update left, and of an update that did not come to run. The manifests are of both slots of the grant, and the installation's own, for one without
 // a grant yet. They are read here and not in SQL, where a text PostgreSQL does not take (JSON's
 // \u0000, which a manifest may have) would fail the sweep of every other installation.
 func sweepSecrets(ctx context.Context, q *db.Queries, now time.Time) error {

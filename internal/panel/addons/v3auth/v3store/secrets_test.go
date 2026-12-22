@@ -240,7 +240,7 @@ func secretNames(t *testing.T, st *store.Store) []string {
 	return names
 }
 
-// The sweep takes a secret no manifest of its installation declares an hour after it was
+// The sweep takes a secret no manifest of its installation declares a term after it was
 // entered. The build in force and the update approved both count, and so does the manifest of an
 // installation that has no grant yet; one of a version the installation left does not. The
 // manifest of one addon that does not read keeps the secrets of that addon alone, and the error
@@ -281,6 +281,28 @@ func TestSweepSecretsNoManifestDeclares(t *testing.T) {
 	want := []string{"broken/api_key", "subs/both", "subs/current", "subs/just_entered", "subs/next", "waits/asked"}
 	if got := secretNames(t, st); !slices.Equal(got, want) {
 		t.Errorf("after the sweep %q, want %q", got, want)
+	}
+}
+
+// An update that no longer declares a secret leaves it for the way back, however long ago it was
+// entered: the term runs from the change of the build, and only past it the secret goes.
+func TestSweepSecretsWaitsForAWayBack(t *testing.T) {
+	st := openStore(t)
+	updated := worldStart
+	addInstall(t, st, "subs", 3)
+	addSlot(t, st, "subs", v3auth.SlotCurrent, addSecretsManifest(t, st, "subs", "1.6.0", "renamed"))
+	exec(t, st, `UPDATE addon_installs SET updated_at = $1 WHERE iid = 'subs'`, updated.Unix())
+	addSecretRow(t, st, "subs", "api_key", "0123456789abcdef", updated.Add(-90*24*time.Hour).Unix())
+	for _, step := range []struct {
+		after time.Duration
+		want  []string
+	}{{secretKeep - time.Second, []string{"subs/api_key"}}, {secretKeep, nil}} {
+		if err := Sweep(context.Background(), st.Q, updated.Add(step.after)); err != nil {
+			t.Fatal(err)
+		}
+		if got := secretNames(t, st); !slices.Equal(got, step.want) {
+			t.Errorf("%s after the update %q, want %q", step.after, got, step.want)
+		}
 	}
 }
 
