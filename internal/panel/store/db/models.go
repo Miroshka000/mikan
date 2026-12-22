@@ -196,6 +196,9 @@ type AddonSource struct {
 	AddedAt   int64
 	FetchedAt int64
 	Error     string
+	Format    int16
+	KeyV3     string
+	Seq       int64
 }
 
 type AddonToken struct {
