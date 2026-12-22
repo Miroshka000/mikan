@@ -561,9 +561,9 @@ func TestDevModeTurnedOnDuringTheEndOfTOTP(t *testing.T) {
 	}
 }
 
-// Once the transaction commits, the inbox and the host are told of each installation whose build
-// in force the mode's end suspended, all at once, and of none whose update alone it did. The host
-// that did not stop one is named for the admin.
+// Once the transaction commits, each installation whose build in force the mode's end suspended is
+// stopped, all at once; one whose update alone it did runs on, and the host gives the update up. The
+// installations the host did not take it of are named for the admin.
 func TestAfterDevModeEnd(t *testing.T) {
 	w := newDevWorld(t)
 	failed, err := w.grants.AfterDevModeEnd(context.Background(), []EndedDevGrant{{IID: "a", InForce: true}, {IID: "b"}, {IID: "c", InForce: true}})
@@ -572,20 +572,22 @@ func TestAfterDevModeEnd(t *testing.T) {
 	}
 	got := w.hooks.got()
 	slices.Sort(got)
-	if !slices.Equal(got, []string{"host.Stop a", "host.Stop c", "inbox.Revoke a", "inbox.Revoke c"}) {
+	if !slices.Equal(got, []string{"egress.Drop a", "egress.Drop c", "fetches.Cancel a", "fetches.Cancel c", "host.Retract b", "host.Stop a", "host.Stop c",
+		"inbox.Revoke a", "inbox.Revoke c"}) {
 		t.Fatalf("hooks %q", got)
 	}
 	away := NewGrants(v3auth.Hooks{Host: awayHost{}}, w.host, w.clock)
-	failed, err = away.AfterDevModeEnd(context.Background(), []EndedDevGrant{{IID: "c", InForce: true}, {IID: "a", InForce: true}})
-	if !slices.Equal(failed, []string{"a", "c"}) || !errors.Is(err, errHostAway) {
+	failed, err = away.AfterDevModeEnd(context.Background(), []EndedDevGrant{{IID: "c", InForce: true}, {IID: "b"}, {IID: "a", InForce: true}})
+	if !slices.Equal(failed, []string{"a", "b", "c"}) || !errors.Is(err, errHostAway) {
 		t.Fatalf("not stopped %q, %v", failed, err)
 	}
 }
 
 var errHostAway = errors.New("the host is away")
 
-// awayHost is a host that stops nothing.
+// awayHost is a host that does nothing it is asked.
 type awayHost struct{}
 
 func (awayHost) Apply(context.Context, v3auth.HostApply) error { return errHostAway }
+func (awayHost) Retract(context.Context, string) error         { return errHostAway }
 func (awayHost) Stop(context.Context, string) error            { return errHostAway }
