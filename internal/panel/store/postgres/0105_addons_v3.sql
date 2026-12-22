@@ -410,9 +410,63 @@ CREATE TABLE addon_grant_requests (
   CONSTRAINT addon_grant_requests_answered_by CHECK (answer <> 'pending' OR answered_by IS NULL)
 );
 
+-- What addons sent out, and what of it was refused (§6.9, §10.4): a row an hour for each host,
+-- port and result (ok, or why it did not go through) of an installation, by its way out: the
+-- egress proxy or net/fetch (kind). conns counts the connections, up and down their bytes from
+-- the addon and to it, with_secret the requests of net/fetch that carried a secret. The path and
+-- the parameters of a request are in no column. An addon names what it likes, so an hour of an
+-- installation has a bounded number of rows (egresslog.Store): what comes past them is summed up
+-- under the mask that let the host through, or under other, which has no port (0). The bytes of
+-- a day count against egress_mib_per_day in addon_budget_use, in two rows with one limit: the
+-- odometer of the proxy (scope egress) and what net/fetch spent (scope net/fetch). A row lives 30
+-- days, one of an installation removed since too: what an addon did is asked after it is gone.
+CREATE TABLE addon_egress_log (
+  iid         TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  hour        BIGINT  NOT NULL CHECK (hour % 3600 = 0),
+  host        TEXT    NOT NULL CHECK (host <> ''),
+  port        INTEGER NOT NULL CHECK (port BETWEEN 0 AND 65535),
+  kind        TEXT    NOT NULL CHECK (kind IN ('proxy', 'fetch')),
+  result      TEXT    NOT NULL CHECK (result <> ''),
+  conns       BIGINT  NOT NULL CHECK (conns >= 0),
+  up          BIGINT  NOT NULL CHECK (up >= 0),
+  down        BIGINT  NOT NULL CHECK (down >= 0),
+  with_secret BIGINT  NOT NULL CHECK (with_secret >= 0),
+  PRIMARY KEY (iid, hour, host, port, kind, result)
+);
+CREATE INDEX addon_egress_log_hour ON addon_egress_log (hour);
+
+-- The files of the egress proxy's spool the panel has taken in, by name: no two files ever have
+-- the same. A name is written in the transaction that writes what the file holds, so a file the
+-- panel meets again, as it stopped before it removed it, counts nothing twice. A name goes a
+-- day after its file was last seen.
+CREATE TABLE addon_egress_files (
+  name TEXT   PRIMARY KEY,
+  at   BIGINT NOT NULL
+);
+CREATE INDEX addon_egress_files_at ON addon_egress_files (at);
+
+-- What a source of addons (migration 0029) is to protocol 3 (§2.4). format is 3 once the panel
+-- has verified its index of protocol 3 and pinned key_v3, the key that signs it, in the form of
+-- the documents (§2.3), which want.json hands to the host as it is; 2 until then. seq is that
+-- of the newest index of key_v3 the panel has taken: none below it is, also after the files of
+-- the data directory are lost, and another key counts anew. key stays the key of the source's
+-- file of protocol 2, '' of an unsigned one and of a source that was added by its index of
+-- protocol 3 and has no such file.
+ALTER TABLE addon_sources
+  ADD COLUMN format SMALLINT NOT NULL DEFAULT 2,
+  ADD COLUMN key_v3 TEXT     NOT NULL DEFAULT '',
+  ADD COLUMN seq    BIGINT   NOT NULL DEFAULT 0,
+  ADD CONSTRAINT addon_sources_format CHECK (format IN (2, 3)),
+  ADD CONSTRAINT addon_sources_key_v3 CHECK (key_v3 = '' OR key_v3 ~ '^ed25519:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'),
+  ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
+  ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+ALTER TABLE addon_sources DROP COLUMN IF EXISTS seq, DROP COLUMN IF EXISTS key_v3, DROP COLUMN IF EXISTS format;
+DROP TABLE IF EXISTS addon_egress_files;
+DROP TABLE IF EXISTS addon_egress_log;
 DROP TABLE IF EXISTS addon_grant_requests;
 DROP TABLE IF EXISTS addon_dev_mode;
 DROP TABLE IF EXISTS addon_secrets;

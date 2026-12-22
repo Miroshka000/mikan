@@ -70,7 +70,7 @@ func (q *Queries) AddAddonEvent(ctx context.Context, arg AddAddonEventParams) er
 const addAddonSource = `-- name: AddAddonSource :one
 INSERT INTO addon_sources (url, key, title, added_by, added_at, fetched_at, error)
 VALUES ($1, $2, $3, $4, $5, $6, '')
-RETURNING id, url, key, title, added_by, added_at, fetched_at, error
+RETURNING id, url, key, title, added_by, added_at, fetched_at, error, format, key_v3, seq
 `
 
 type AddAddonSourceParams struct {
@@ -101,6 +101,9 @@ func (q *Queries) AddAddonSource(ctx context.Context, arg AddAddonSourceParams) 
 		&i.AddedAt,
 		&i.FetchedAt,
 		&i.Error,
+		&i.Format,
+		&i.KeyV3,
+		&i.Seq,
 	)
 	return i, err
 }
@@ -308,7 +311,7 @@ func (q *Queries) GetAddonGrantKey(ctx context.Context, arg GetAddonGrantKeyPara
 }
 
 const getAddonSource = `-- name: GetAddonSource :one
-SELECT id, url, key, title, added_by, added_at, fetched_at, error FROM addon_sources WHERE id = $1
+SELECT id, url, key, title, added_by, added_at, fetched_at, error, format, key_v3, seq FROM addon_sources WHERE id = $1
 `
 
 func (q *Queries) GetAddonSource(ctx context.Context, id int64) (AddonSource, error) {
@@ -323,6 +326,9 @@ func (q *Queries) GetAddonSource(ctx context.Context, id int64) (AddonSource, er
 		&i.AddedAt,
 		&i.FetchedAt,
 		&i.Error,
+		&i.Format,
+		&i.KeyV3,
+		&i.Seq,
 	)
 	return i, err
 }
@@ -504,7 +510,7 @@ func (q *Queries) ListAddonOrigins(ctx context.Context) ([]AddonOrigin, error) {
 }
 
 const listAddonSources = `-- name: ListAddonSources :many
-SELECT id, url, key, title, added_by, added_at, fetched_at, error FROM addon_sources ORDER BY id
+SELECT id, url, key, title, added_by, added_at, fetched_at, error, format, key_v3, seq FROM addon_sources ORDER BY id
 `
 
 func (q *Queries) ListAddonSources(ctx context.Context) ([]AddonSource, error) {
@@ -525,6 +531,9 @@ func (q *Queries) ListAddonSources(ctx context.Context) ([]AddonSource, error) {
 			&i.AddedAt,
 			&i.FetchedAt,
 			&i.Error,
+			&i.Format,
+			&i.KeyV3,
+			&i.Seq,
 		); err != nil {
 			return nil, err
 		}

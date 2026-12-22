@@ -26,21 +26,22 @@ import (
 // run on the server.
 
 type SourceSkipView struct {
-	ID     string `json:"id" doc:"Идентификатор записи, как его написал источник"`
-	Reason string `json:"reason" doc:"id_taken — идентификатор из подписанного каталога или другого источника; payment — платёжный адаптер из источника не ставится; invalid, image_invalid, digest_invalid, version_invalid, id_invalid — запись не по правилам; min_panel — нужна более новая панель; duplicate, too_many"`
+	ID     string `json:"id" doc:"Идентификатор записи, как его написал источник; у записи протокола 3 — <ns>/<name>"`
+	Reason string `json:"reason" doc:"id_taken — идентификатор из подписанного каталога или другого источника; payment — платёжный адаптер из источника не ставится; invalid, image_invalid, digest_invalid, version_invalid, id_invalid — запись не по правилам; min_panel — нужна более новая панель; duplicate, too_many. У записей протокола 3: ns_reserved — ns занят mikan; publisher_mismatch — реестр сообщества закрепил ns за другим ключом; unchecked — ключ ns ещё не сверен с реестром"`
 }
 
 type SourceView struct {
 	ID             int64            `json:"id"`
 	URL            string           `json:"url"`
 	Title          string           `json:"title"`
+	Format         int16            `json:"format" enum:"2,3" doc:"3 — у источника есть index.v3.json, и его ключ закреплён; 2 — только файл протокола 2"`
 	Signed         bool             `json:"signed" doc:"Ключ источника закреплён: подпись с другим ключом или без подписи панель не принимает"`
-	Fingerprint    string           `json:"fingerprint,omitempty" doc:"Отпечаток закреплённого ключа, для сверки с автором"`
+	Fingerprint    string           `json:"fingerprint,omitempty" doc:"Отпечаток закреплённого ключа, для сверки с автором: у format 3 — SHA256:…, у format 2 — группы hex"`
 	NewFingerprint string           `json:"new_fingerprint,omitempty" doc:"Источник подписан уже другим ключом (error source_key_changed): отпечаток нового, который админ может принять"`
 	AddedAt        time.Time        `json:"added_at"`
 	FetchedAt      *time.Time       `json:"fetched_at,omitempty"`
-	Error          string           `json:"error,omitempty" doc:"Код ошибки последнего чтения: source_unreachable, source_key_changed, source_signature_invalid…"`
-	Entries        int              `json:"entries" doc:"Сколько записей источник предлагает: сами записи в /marketplace"`
+	Error          string           `json:"error,omitempty" doc:"Код ошибки последнего чтения: source_unreachable, source_key_changed, source_signature_invalid…; source_stale — срок index.v3.json истёк"`
+	Entries        int              `json:"entries" doc:"Сколько записей источник предлагает, обоих протоколов вместе"`
 	Skipped        []SourceSkipView `json:"skipped"`
 	Installed      []string         `json:"installed" doc:"Аддоны, поставленные из этого источника: пока они есть, источник не удалить"`
 }
@@ -55,8 +56,8 @@ type sourcesOutput struct{ Body SourcesView }
 
 type addSourceInput struct {
 	Body struct {
-		URL string `json:"url" minLength:"1" maxLength:"512" doc:"https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз)"`
-		Key string `json:"key,omitempty" maxLength:"64" doc:"Публичный ключ автора, ed25519 в base64, если админ знает его заранее: источник принимается, только если подписан им"`
+		URL string `json:"url" minLength:"1" maxLength:"512" doc:"https://…/index.v3.json, https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз). Панель с аддонами v3 сначала ищет index.v3.json рядом с этим файлом"`
+		Key string `json:"key,omitempty" maxLength:"128" doc:"Публичный ключ источника, если админ знает его заранее: ed25519:… или ed25519 в base64. Источник принимается, только если подписан им"`
 	}
 }
 
@@ -66,7 +67,7 @@ type sourceIDInput struct {
 
 type refreshSourceInput struct {
 	ID     int64  `path:"id" minimum:"1"`
-	Accept string `query:"accept" maxLength:"64" pattern:"^[0-9a-f:]*$" doc:"Отпечаток нового ключа, который админ сверил с автором (после source_key_changed)"`
+	Accept string `query:"accept" maxLength:"64" pattern:"^([0-9a-f:]*|SHA256:[A-Za-z0-9+/]{43})$" doc:"Отпечаток нового ключа, который админ сверил с автором (после source_key_changed)"`
 }
 
 func (h *handlers) registerAddonSources() {
@@ -120,6 +121,9 @@ func (h *handlers) sourceBoard(ctx context.Context, st addons.State, official *a
 		states := make([]addons.SourceState, len(b.list))
 		var wg sync.WaitGroup
 		for i, s := range b.list {
+			if !addons.ReadsV2(s) {
+				continue
+			}
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -325,14 +329,20 @@ func (h *handlers) sourcesView(ctx context.Context, st addons.State, c *addons.C
 	if err != nil {
 		return v, err
 	}
+	v3, err := h.sourcesV3(ctx, board.list)
+	if err != nil {
+		return v, err
+	}
 	for _, s := range board.list {
-		v.Sources = append(v.Sources, sourceView(board, s))
+		sv := sourceView(board, s)
+		v3.show(&sv, s)
+		v.Sources = append(v.Sources, sv)
 	}
 	return v, nil
 }
 
 func sourceView(b sourceBoard, s db.AddonSource) SourceView {
-	sv := SourceView{ID: s.ID, URL: s.Url, Title: s.Title, Signed: s.Key != "", Fingerprint: addons.Fingerprint(s.Key), AddedAt: store.Time(s.AddedAt),
+	sv := SourceView{ID: s.ID, URL: s.Url, Title: s.Title, Format: s.Format, Signed: s.Key != "", Fingerprint: addons.Fingerprint(s.Key), AddedAt: store.Time(s.AddedAt),
 		Error: s.Error, Skipped: []SourceSkipView{}, Installed: []string{}}
 	if s.FetchedAt > 0 {
 		t := store.Time(s.FetchedAt)
@@ -404,19 +414,18 @@ func (h *handlers) addSource(ctx context.Context, in *addSourceInput) (*sourcesO
 	if err != nil {
 		return nil, fieldErr("body.url", addons.SourceCode(err))
 	}
-	pin := ""
-	if k := strings.TrimSpace(in.Body.Key); k != "" {
-		pub, ok := addons.ParseSourceKey(k)
-		if !ok {
-			return nil, fieldErr("body.key", "source_key_invalid")
-		}
-		pin = base64.StdEncoding.EncodeToString(pub)
+	key, err := typedSourceKey(in.Body.Key)
+	if err != nil {
+		return nil, err
 	}
 	q := h.d.Store.Q
 	if n, err := q.CountAddonSources(ctx); err != nil {
 		return nil, err
 	} else if n >= addons.MaxSources {
 		return nil, huma.Error409Conflict("source_limit")
+	}
+	if out, err := h.addSourceV3(ctx, st, canonical, key); out != nil || err != nil {
+		return out, err
 	}
 	c, err := h.catalog(ctx)
 	if err != nil {
@@ -430,6 +439,10 @@ func (h *handlers) addSource(ctx context.Context, in *addSourceInput) (*sourcesO
 	}
 	if slices.ContainsFunc(board.list, func(s db.AddonSource) bool { return s.Url == canonical }) {
 		return nil, fieldErr("body.url", "source_exists")
+	}
+	pin := ""
+	if key != nil {
+		pin = base64.StdEncoding.EncodeToString(key)
 	}
 	doc, err := m.FetchSource(ctx, canonical, addons.SourcePin{Key: pin})
 	switch {
@@ -457,26 +470,11 @@ func (h *handlers) addSource(ctx context.Context, in *addSourceInput) (*sourcesO
 	for _, e := range doc.Entries {
 		ids = append(ids, e.ID)
 	}
-	var row db.AddonSource
-	// One add at a time: the limit and the claims on ids are judged on what the other adds left.
-	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		if err := q.LockAddonSources(ctx); err != nil {
-			return err
-		}
-		if n, err := q.CountAddonSources(ctx); err != nil {
-			return err
-		} else if n >= addons.MaxSources {
-			return huma.Error409Conflict("source_limit")
-		}
-		// The same address added at the same moment: the one that got here first stays.
-		if rows, err := q.ListAddonSources(ctx); err != nil {
-			return err
-		} else if slices.ContainsFunc(rows, func(s db.AddonSource) bool { return s.Url == canonical }) {
-			return fieldErr("body.url", "source_exists")
-		}
+	row, err := h.keepSource(ctx, canonical, func(q *db.Queries) (db.AddonSource, error) {
+		// The claims on ids are judged on what the other adds left, as the limit is.
 		claims, err := q.ListAddonClaims(ctx)
 		if err != nil {
-			return err
+			return db.AddonSource{}, err
 		}
 		var held []string
 		for _, c := range claims {
@@ -485,22 +483,20 @@ func (h *handlers) addSource(ctx context.Context, in *addSourceInput) (*sourcesO
 			}
 		}
 		if len(held) > 0 {
-			return fieldErrValue("body.url", "addon_id_taken", held)
+			return db.AddonSource{}, fieldErrValue("body.url", "addon_id_taken", held)
 		}
-		if row, err = q.AddAddonSource(ctx, db.AddAddonSourceParams{Url: canonical, Key: doc.Key, Title: doc.Title,
-			AddedBy: sql.NullInt64{Int64: sessionOf(ctx).AdminID, Valid: true}, AddedAt: now, FetchedAt: now}); err != nil {
-			return err
+		row, err := q.AddAddonSource(ctx, db.AddAddonSourceParams{Url: canonical, Key: doc.Key, Title: doc.Title,
+			AddedBy: sql.NullInt64{Int64: sessionOf(ctx).AdminID, Valid: true}, AddedAt: now, FetchedAt: now})
+		if err != nil {
+			return row, err
 		}
 		for _, id := range ids {
 			if err := q.ClaimAddonID(ctx, db.ClaimAddonIDParams{AddonID: id, SourceID: row.ID}); err != nil {
-				return err
+				return row, err
 			}
 		}
-		return nil
+		return row, nil
 	})
-	if store.IsUnique(err) {
-		return nil, fieldErr("body.url", "source_exists")
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -533,16 +529,30 @@ func (h *handlers) refreshSource(ctx context.Context, in *refreshSourceInput) (*
 	if err != nil {
 		return nil, err
 	}
-	state := h.d.Addons.RefreshSource(ctx, q, src, true, in.Accept)
-	if in.Accept != "" && state.Err == nil && state.Doc.Key != src.Key {
-		h.audit(ctx, sessionOf(ctx).AdminID, "addon.source.key", "addon_source", strconv.FormatInt(src.ID, 10),
-			map[string]any{"url": src.Url, "from": addons.Fingerprint(src.Key), "to": addons.Fingerprint(state.Doc.Key)})
+	// A key that is taken is of the one protocol or the other, by the form of its fingerprint.
+	ofV3 := strings.HasPrefix(in.Accept, "SHA256:")
+	if addons.ReadsV2(src) && !ofV3 {
+		state := h.d.Addons.RefreshSource(ctx, q, src, true, in.Accept)
+		if in.Accept != "" && state.Err == nil && state.Doc.Key != src.Key {
+			h.audit(ctx, sessionOf(ctx).AdminID, "addon.source.key", "addon_source", strconv.FormatInt(src.ID, 10),
+				map[string]any{"url": src.Url, "from": addons.Fingerprint(src.Key), "to": addons.Fingerprint(state.Doc.Key)})
+		}
+	}
+	if in.Accept == "" || ofV3 {
+		if err := h.refreshSourceV3(ctx, src, in.Accept); err != nil {
+			return nil, err
+		}
 	}
 	v, err := h.sourcesView(ctx, st, h.officialCatalog(ctx), false)
 	if err != nil {
 		return nil, err
 	}
 	return &sourcesOutput{Body: v}, nil
+}
+
+// sourceInUse refuses to remove a source while addon is installed from it.
+func sourceInUse(addon string) error {
+	return huma.Error409Conflict("source_in_use", &huma.ErrorDetail{Location: "path.id", Message: "source_in_use", Value: addon})
 }
 
 // removeSource: the addons that came from the source keep working only while it stays, so a
@@ -569,8 +579,15 @@ func (h *handlers) removeSource(ctx context.Context, in *sourceIDInput) (*source
 	}
 	for id, s := range board.origins {
 		if s == src.ID {
-			return nil, huma.Error409Conflict("source_in_use", &huma.ErrorDetail{Location: "path.id", Message: "source_in_use", Value: id})
+			return nil, sourceInUse(id)
 		}
+	}
+	holds, err := h.sourceInstalls(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if iids := holds[src.ID]; len(iids) > 0 {
+		return nil, sourceInUse(iids[0])
 	}
 	// Rows of addons that never got there go with it.
 	if err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
@@ -578,10 +595,16 @@ func (h *handlers) removeSource(ctx context.Context, in *sourceIDInput) (*source
 			return err
 		}
 		return q.DeleteAddonSource(ctx, src.ID)
-	}); err != nil {
+	}); store.IsCheck(err) {
+		// An addon of protocol 3 was installed from it since it was looked at.
+		return nil, sourceInUse("")
+	} else if err != nil {
 		return nil, err
 	}
 	h.d.Addons.ForgetSource(src.ID)
+	if h.d.AddonIndex != nil {
+		h.d.AddonIndex.ForgetSource(src.ID)
+	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "addon.source.remove", "addon_source", strconv.FormatInt(src.ID, 10), map[string]any{"url": src.Url, "title": src.Title})
 	v, err := h.sourcesView(ctx, st, h.officialCatalog(ctx), false)
 	if err != nil {
