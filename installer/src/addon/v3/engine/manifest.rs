@@ -10,7 +10,7 @@ use crate::addon::v3::image::RunRef;
 
 /// How many images of an index may be for one platform: variants of a processor. Each costs a
 /// question to the registry.
-const VARIANTS_MAX: usize = 8;
+const VARIANTS_MAX: usize = 4;
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -210,8 +210,9 @@ mod tests {
         assert_eq!(refused(&[("1", &nested), ("2", &nested)]), "the index has another index for linux/amd64");
         let odd = r#"{"manifests": [{"digest": "latest", "platform": {"os": "linux", "architecture": "amd64"}}]}"#;
         assert_eq!(refused(&[("1", odd)]), "\"latest\" is no digest of an image");
-        let many: Vec<_> = (0..9).map(|_| ("amd64", "linux", "2")).collect();
+        let many = [("amd64", "linux", "2"); 5];
+        assert_eq!(size(&[("1", &index(&many[1..])), ("2", IMAGE)]).0.unwrap(), 30);
         let (bytes, asked) = size(&[("1", &index(&many)), ("2", IMAGE)]);
-        assert_eq!((format!("{:#}", bytes.unwrap_err()).as_str(), asked.len()), ("the index has 9 images for linux/amd64", 1));
+        assert_eq!((format!("{:#}", bytes.unwrap_err()).as_str(), asked.len()), ("the index has 5 images for linux/amd64", 1));
     }
 }

@@ -15,6 +15,7 @@ use std::fmt;
 use anyhow::{Result, bail};
 
 use super::engine::Engine;
+use super::sound::one_line;
 use crate::addon::r#gen::{CONTAINER_VOLUMES_MAX, CREDENTIALS_DIR, IMAGE_DISK_FACTOR, IMAGE_DISK_SPARE_MIB, IMAGE_MAX_MIB};
 use crate::addon::validate::{valid_digest, valid_reference};
 use crate::text;
@@ -90,9 +91,11 @@ impl ImageFault {
 }
 
 impl fmt::Display for ImageFault {
+    /// One short line, whoever is told of it: docker repeats what a registry answers, and that may be
+    /// anything.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (Self::Unavailable(why) | Self::Size(why) | Self::Volume(why) | Self::Engine(why)) = self;
-        f.write_str(why)
+        f.write_str(&one_line(why))
     }
 }
 
@@ -323,13 +326,22 @@ mod tests {
             (fault.code(), fault.to_string().as_str()),
             ("image_unavailable", "the size of the image is not known: manifest unknown")
         );
-        let engine = self::engine(MIB, &[]).failing("pull", "Error response from daemon: denied");
+        let engine = self::engine(MIB, &[]).failing("pull", "Error response from daemon: denied:\r\n\u{1b}[2Jpaid only");
         let fault = ready_paths(&engine).unwrap_err();
-        assert_eq!((fault.code(), fault.to_string().as_str()), ("image_unavailable", "Error response from daemon: denied"));
+        assert_eq!((fault.code(), fault.to_string().as_str()), ("image_unavailable", "Error response from daemon: denied:   [2Jpaid only"));
         for call in ["disk_free", "image_volumes"] {
             let engine = self::engine(MIB, &[]).failing(call, "Cannot connect to the Docker daemon");
             let fault = ready_paths(&engine).unwrap_err();
             assert_eq!((fault.code(), fault.to_string().as_str()), ("start_failed", "Cannot connect to the Docker daemon"), "{call}");
+        }
+    }
+
+    #[test]
+    fn the_codes_are_of_the_contract() {
+        let contract = include_str!("../../../../spec/addons/host.yaml");
+        for fault in [ImageFault::Unavailable, ImageFault::Size, ImageFault::Volume, ImageFault::Engine] {
+            let code = fault(String::new()).code();
+            assert!(contract.lines().any(|line| line == format!("  {code}:")), "{code}");
         }
     }
 

@@ -69,10 +69,11 @@ impl Docker {
         Ok(docker::check(out).with_context(|| format!("docker {}", args.join(" ")))?.stdout)
     }
 
-    /// Runs docker args, which are to leave a container in some state: one that is not there is in it.
-    fn settle(&self, args: &[&str]) -> Result<()> {
+    /// Runs docker args, which are to leave a container in some state. idle is what docker says when the
+    /// container is in it already: that is no error.
+    fn settle(&self, args: &[&str], idle: &[&str]) -> Result<()> {
         match self.ask(args) {
-            Err(e) if !is_gone(&e) => Err(e),
+            Err(e) if !says(&e, idle) => Err(e),
             _ => Ok(()),
         }
     }
@@ -109,19 +110,19 @@ impl Engine for Docker {
     }
 
     fn stop(&self, iid: &str, grace: Duration) -> Result<()> {
-        self.settle(&["stop", "-t", &grace.as_secs().to_string(), &container_name(iid)])
+        self.settle(&["stop", "-t", &grace.as_secs().to_string(), &container_name(iid)], &[GONE])
     }
 
     fn kill(&self, iid: &str) -> Result<()> {
-        self.settle(&["kill", &container_name(iid)])
+        self.settle(&["kill", &container_name(iid)], &[GONE, ENDED])
     }
 
     fn rm(&self, iid: &str) -> Result<()> {
-        self.settle(&["rm", "-f", "-v", &container_name(iid)])
+        self.settle(&["rm", "-f", "-v", &container_name(iid)], &[GONE])
     }
 
     fn update_restart_no(&self, iid: &str) -> Result<()> {
-        self.settle(&["update", "--restart=no", &container_name(iid)])
+        self.settle(&["update", "--restart=no", &container_name(iid)], &[GONE])
     }
 
     fn inspect(&self) -> Result<Vec<Container>> {
@@ -135,7 +136,7 @@ impl Engine for Docker {
         let out = docker::output_within(cmd, self.limit)?;
         let found = out.stdout.clone();
         match docker::check(out).context("docker container inspect") {
-            Err(e) if !is_gone(&e) => Err(e),
+            Err(e) if !says(&e, &[GONE]) => Err(e),
             // One that went between the two questions is an error, and the others are printed all the same.
             _ => containers(&found),
         }
@@ -178,10 +179,13 @@ fn image_dirs(info: &str) -> Vec<PathBuf> {
     std::iter::once(root.into()).chain(containerds).collect()
 }
 
-/// Whether docker refused because the container is not there, or a kill because it does not run.
-fn is_gone(error: &anyhow::Error) -> bool {
+/// What docker says of a container that is not there, and a kill of one that has no process.
+const GONE: &str = "No such container";
+const ENDED: &str = "is not running";
+
+fn says(error: &anyhow::Error, words: &[&str]) -> bool {
     let error = format!("{error:#}");
-    ["No such container", "is not running"].iter().any(|gone| error.contains(gone))
+    words.iter().any(|word| error.contains(word))
 }
 
 /// cmd with a limit on the memory of its process.
@@ -298,20 +302,20 @@ mod tests {
     // As Docker 29 says it, and older ones. up has no container to miss.
     #[test]
     fn a_container_that_is_not_there_is_as_it_should_be() {
-        for (n, said) in [
-            "Error response from daemon: No such container: mikan-addon-crm",
-            "Error response from daemon: cannot kill container: mikan-addon-crm: No such container: mikan-addon-crm",
-            "Error response from daemon: cannot kill container: mikan-addon-crm: container be06a38afd7e is not running",
-            "Error response from daemon: Cannot kill container: mikan-addon-crm: Container be06a38afd7e is not running",
+        for (n, (said, there)) in [
+            ("Error response from daemon: No such container: mikan-addon-crm", false),
+            ("Error response from daemon: cannot kill container: mikan-addon-crm: No such container: mikan-addon-crm", false),
+            ("Error response from daemon: cannot kill container: mikan-addon-crm: container be06a38afd7e is not running", true),
+            ("Error response from daemon: Cannot kill container: mikan-addon-crm: Container be06a38afd7e is not running", true),
         ]
         .iter()
         .enumerate()
         {
             let (dir, docker) = engine(&format!("gone-{n}"), &format!("echo '{said}' >&2; exit 1"));
-            docker.stop("crm", SECOND).unwrap();
             docker.kill("crm").unwrap();
-            docker.update_restart_no("crm").unwrap();
-            docker.rm("crm").unwrap();
+            for settled in [docker.stop("crm", SECOND), docker.update_restart_no("crm"), docker.rm("crm")] {
+                assert_eq!(settled.is_err(), *there, "{said}: {settled:?}");
+            }
             assert_eq!(format!("{:#}", docker.up("crm").unwrap_err()), format!("docker compose up: {said}"));
             fs::remove_dir_all(&dir).unwrap();
         }
