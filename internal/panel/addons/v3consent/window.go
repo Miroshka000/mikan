@@ -143,7 +143,7 @@ type ConsentLimit struct {
 	Title  string `json:"title"`
 	Value  int64  `json:"value"`
 	Max    int64  `json:"max" doc:"Сколько просит аддон: больше не дать"`
-	Unit   string `json:"unit" doc:"Единица из справочника бюджетов; bytes — байты"`
+	Unit   string `json:"unit" doc:"Единица из справочника бюджетов: bytes — байты, minor_currency — сотые валюты баланса"`
 	Window string `json:"window,omitempty" enum:"1s,1m,1h,1d" doc:"За какое время считается; нет — предел одного действия"`
 }
 
