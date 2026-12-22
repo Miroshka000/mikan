@@ -72,6 +72,28 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+// The catalog and the registry of the build are the latest releases of mikan's repositories, by the
+// keys of the build; the way out takes their addresses as they are.
+func TestSitesOfTheBuild(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	for want, site := range map[string]Site{
+		"https://github.com/getmikan/marketplace/releases/latest/download/index.v3.json":           Catalog(),
+		"https://github.com/getmikan/marketplace-community/releases/latest/download/index.v3.json": Registry(),
+	} {
+		kind := v3auth.SourceCatalog
+		if strings.Contains(want, "community") {
+			kind = v3auth.SourceRegistry
+		}
+		if site.URL != want || site.Origin.Kind != kind || len(site.Origin.Key) != ed25519.PublicKeySize {
+			t.Errorf("%s: %+v", want, site)
+		}
+		if beside, err := w.net.SourceFile(site.URL, v3trust.RootFile); err != nil || beside != want {
+			t.Errorf("%s is not an address the panel goes to: %q, %v", want, beside, err)
+		}
+	}
+}
+
 // The place an addon is taken from may be named: the update of an installation comes from where the
 // installation did.
 func TestLookupFromAPlace(t *testing.T) {
