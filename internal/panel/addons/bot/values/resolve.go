@@ -84,17 +84,17 @@ func (r *Resolver) Resolve(ctx context.Context, chat Chat, list []Placeholder) (
 			continue
 		}
 		out[p] = ""
-		if rules.Placeholders[p.Name].User {
-			if chat.Kind != rules.Contacts {
-				return nil, denied(p.String(), whyChat)
+		if p.Name == miniApp {
+			var err error
+			if out[p], err = r.miniApp(ctx, chat, p); err != nil {
+				return nil, err
 			}
-			ofSubscriber = append(ofSubscriber, p)
 			continue
 		}
-		var err error
-		if out[p], err = r.miniApp(ctx, chat, p); err != nil {
-			return nil, err
+		if chat.Kind != rules.Contacts {
+			return nil, denied(p.String(), whyChat)
 		}
+		ofSubscriber = append(ofSubscriber, p)
 	}
 	if len(ofSubscriber) == 0 {
 		return out, nil

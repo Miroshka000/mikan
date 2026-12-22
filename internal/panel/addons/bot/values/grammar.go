@@ -16,12 +16,13 @@ const (
 	closing = "}}"
 )
 
-// The placeholders of a subscription (rules.Placeholders).
+// The placeholders with a value (rules.Placeholders).
 const (
 	subLink  = "sub_link"
 	happLink = "happ_link"
 	appLink  = "import"
 	subQR    = "sub_qr"
+	miniApp  = "mini_app"
 )
 
 // phase is the phase of the platform this panel has: a placeholder of a later one is unknown.
