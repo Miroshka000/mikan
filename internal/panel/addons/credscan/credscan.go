@@ -65,6 +65,6 @@ const (
 // map.
 func Scan(v any, s PanelSecrets) *Finding {
 	seen := newLookups()
-	w := walk{check: func(str string) Kind { return s.kindOf(str, seen) }}
+	w := walk{check: func(r *reading) Kind { return firstKind(s.hits(r, seen)) }}
 	return w.value(v)
 }

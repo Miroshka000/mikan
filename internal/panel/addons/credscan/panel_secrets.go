@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -60,6 +61,7 @@ type PanelSecrets struct {
 	nodePins       map[string]bool      // pins of the nodes' certificates whose join keys the values hold
 	askedWords     map[string]struct{}  // the words LoadSecrets asked the tables about; nil: none were
 	askedPins      map[string]struct{}  // the pins it asked about
+	liveOnly       bool                 // no shapes are looked for (LiveOnly)
 }
 
 // String keeps the secrets out of print and log lines.
@@ -79,11 +81,21 @@ func (s PanelSecrets) Unguessable() PanelSecrets {
 	return s
 }
 
+// LiveOnly is s to compare with by value alone: a shape is refused only when it is a secret of
+// the panel's. A payment provider's own key may have the shape of a bot's token or a webhook's
+// secret, so the secrets of an installation that takes payments are scanned with it, at the move
+// to v3 and in the form.
+func (s PanelSecrets) LiveOnly() PanelSecrets {
+	s.liveOnly = true
+	return s
+}
+
 // LoadSecrets reads the panel's secrets Scan compares values with: the settings' whole, the
 // tables' only where the values hold them, MaxLookups words at most a statement. Give it the
 // values Scan will be given: Scan refuses as KindTooLarge a word or a node key LoadSecrets was
-// not asked about, of another value or past MaxLookups of its own. A sweep over many values
-// loads them a batch at a time: the words of a batch are kept until it is scanned.
+// not asked about, of another value or past MaxLookups of its own. For Redact give it the same
+// []byte, and for RedactKey the same string. A sweep over many values loads them a batch at a
+// time: the words of a batch are kept until it is scanned.
 func LoadSecrets(ctx context.Context, q *db.Queries, values ...any) (PanelSecrets, error) {
 	c := candidatesOf(values)
 	rows, err := c.read(ctx, q)
@@ -109,7 +121,7 @@ func candidatesOf(values []any) candidates {
 	c := candidates{words: map[string]struct{}{}, hashes: map[string]struct{}{}, pins: map[string]struct{}{}}
 	for _, v := range values {
 		seen := newLookups()
-		w := walk{check: func(str string) Kind { return seen.each(str, c.keep) }}
+		w := walk{check: func(r *reading) Kind { return firstKind(seen.hits(r.text, isBinary(r.text), c.keep)) }}
 		// Where the walk stops at a limit, Scan stops and reports it: nothing past it is needed.
 		_ = w.value(v)
 	}
@@ -215,31 +227,58 @@ func atLeast(v string, n int) string {
 	return v
 }
 
-// kindOf is the credential str holds, "" for none: by its shape first, then by the secrets of
-// the settings, then by those of the tables, whose words count against MaxLookups.
-func (s PanelSecrets) kindOf(str string, seen lookups) Kind {
-	if kind := shapeOf(str); kind != "" {
-		return kind
+// hits yields the credentials r holds: by their shape first, then by the secrets of the
+// settings, then by those of the tables, whose words count against MaxLookups.
+func (s PanelSecrets) hits(r *reading, seen lookups) iter.Seq[hit] {
+	return func(yield func(hit) bool) {
+		binary := isBinary(r.text)
+		if !s.liveOnly && !r.isDecoded() {
+			for h := range shapesIn(r.text, binary) {
+				if !yield(h) {
+					return
+				}
+			}
+		}
+		for h := range s.settingSecrets(r.text, binary) {
+			if !yield(h) {
+				return
+			}
+		}
+		for h := range seen.hits(r.text, binary, s.storedSecretOf) {
+			if !yield(h) {
+				return
+			}
+		}
 	}
-	if kind := s.settingSecretOf(str); kind != "" {
-		return kind
-	}
-	return seen.each(str, s.storedSecretOf)
 }
 
-// settingSecretOf is the secret of the settings str holds, "" for none.
-func (s PanelSecrets) settingSecretOf(str string) Kind {
-	switch {
-	case s.botSecret != "" && strings.Contains(str, s.botSecret):
-		return KindBotToken
-	case s.backupPassword != "" && strings.Contains(str, s.backupPassword):
-		return KindBackupPassword
-	case s.subPath != "" && subLink(str, s.subPath):
-		return KindSubscriptionLink
-	case s.legacy.Secret != "" && s.signedLinkIn(str):
-		return KindSubscriptionToken
+// settingSecrets yields the secrets of the settings text holds.
+func (s PanelSecrets) settingSecrets(text string, binary bool) iter.Seq[hit] {
+	return func(yield func(hit) bool) {
+		for _, secret := range []struct {
+			kind Kind
+			in   iter.Seq[span]
+		}{
+			{KindBotToken, secretIn(text, s.botSecret)},
+			{KindBackupPassword, secretIn(text, s.backupPassword)},
+			{KindSubscriptionLink, subLinks(text, s.subPath, binary)},
+			{KindSubscriptionToken, s.signedLinks(text)},
+		} {
+			for at := range secret.in {
+				if !yield(hit{secret.kind, at}) {
+					return
+				}
+			}
+		}
 	}
-	return ""
+}
+
+// secretIn yields where text holds secret, nowhere when the panel has none.
+func secretIn(text, secret string) iter.Seq[span] {
+	if secret == "" {
+		return func(func(span) bool) {}
+	}
+	return occurrences(text, secret)
 }
 
 // storedSecretOf is the secret of the tables a word or a node key's pin is, "" for none. One
@@ -274,32 +313,4 @@ func unread(asked map[string]struct{}, key string) bool {
 	}
 	_, ok := asked[key]
 	return !ok
-}
-
-// subLink: str holds an address whose path begins with the subscriptions' path, followed by
-// its end, "/", "?" or "#". The host may be any: the panel's domain, its address, the
-// subscriptions' own domain and a former one all serve the same links.
-func subLink(str, subPath string) bool {
-	segment := "/" + subPath
-	for from := 0; ; {
-		i := strings.Index(str[from:], segment)
-		if i < 0 {
-			return false
-		}
-		at := from + i
-		end := at + len(segment)
-		if (end == len(str) || strings.IndexByte("/?#", str[end]) >= 0) && authorityBefore(str[:at]) {
-			return true
-		}
-		from = at + 1
-	}
-}
-
-// authorityBefore: before ends with the scheme and the host of a URL, so the path that follows
-// begins there. Back from its end, the first character no host has must be the last of "://".
-// The search stops there, at the latest at the slash of the segment before: over all the
-// segments of a string it reads each character once.
-func authorityBefore(before string) bool {
-	i := strings.LastIndexAny(before, "/ \t\r\n\"'<>")
-	return i >= 2 && i < len(before)-1 && before[i-2:i+1] == "://"
 }

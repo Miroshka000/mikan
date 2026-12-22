@@ -15,9 +15,9 @@ import (
 const maxPath = 256
 
 // walk goes over a value depth first, the keys of an object in their order, and stops at the
-// first string check says is a credential, or at a limit.
+// first string a reading of which check says holds a credential, or at a limit.
 type walk struct {
-	check func(str string) Kind // "" for nothing
+	check func(r *reading) Kind // "" for nothing
 	nodes int
 	path  []step // built as the walk goes and written out only for a finding
 }
@@ -127,72 +127,39 @@ func (w *walk) under(s step, v any) *Finding {
 	return f
 }
 
-// maxEncodings is how many times over a string is read again with its %XX decoded: an address
-// in an app's link (subpage.LinkURLEnc), that link in one shared on, and one more wrapping.
-const maxEncodings = 3
-
-// text checks one string of the value, and again with its %XX decoded while it holds some: an
-// address inside another is percent-encoded, as the subscription page's links that add a
-// subscription to an app carry its address.
+// text checks one string of the value in each way to read it.
 func (w *walk) text(str string) *Finding {
 	if len(str) > MaxString {
 		return w.found(KindTooLarge)
 	}
-	for decodings := 0; ; decodings++ {
-		if kind := w.check(str); kind != "" {
-			return w.found(kind)
-		}
-		if decodings == maxEncodings {
-			return nil
-		}
-		decoded, ok := percentDecoded(str)
-		if !ok {
-			return nil
-		}
-		str = decoded
+	if kind := w.kindIn(str); kind != "" {
+		return w.found(kind)
 	}
+	return nil
 }
 
-// percentDecoded is str with each %XX of it decoded, once; what is no %XX, a lone "%" say, stays
-// as it is. ok is false when str holds none.
-func percentDecoded(str string) (decoded string, ok bool) {
-	var b strings.Builder
-	from := 0 // str[:from] is written to b
-	for i := strings.IndexByte(str, '%'); i >= 0 && i+2 < len(str); {
-		hi, okHi := hexDigit(str[i+1])
-		lo, okLo := hexDigit(str[i+2])
-		if okHi && okLo {
-			if from == 0 {
-				b.Grow(len(str))
-			}
-			b.WriteString(str[from:i])
-			b.WriteByte(hi<<4 | lo)
-			from = i + 3
+// kindIn is what check finds first in the readings of str and, when str is a text of JSON, in
+// those of each string of it. JSON in a string of JSON is at least twice as long as what it
+// says in the end: the strings within strings are few.
+func (w *walk) kindIn(str string) Kind {
+	asJSON := isJSON(str)
+	for r := range readings(str, asJSON) {
+		if kind := w.check(r); kind != "" {
+			return kind
 		}
-		next := strings.IndexByte(str[i+1:], '%')
-		if next < 0 {
-			break
+	}
+	if !asJSON {
+		return ""
+	}
+	for t := range tokens(str) {
+		if t.number {
+			continue // it says what it is: read above
 		}
-		i += 1 + next
+		if kind := w.kindIn(whatSays(str[t.from:t.to]).text); kind != "" {
+			return kind
+		}
 	}
-	if from == 0 {
-		return "", false
-	}
-	b.WriteString(str[from:])
-	return b.String(), true
-}
-
-// hexDigit is the value of a hexadecimal digit; ok is false for another character.
-func hexDigit(c byte) (value byte, ok bool) {
-	switch {
-	case '0' <= c && c <= '9':
-		return c - '0', true
-	case 'a' <= c && c <= 'f':
-		return c - 'a' + 10, true
-	case 'A' <= c && c <= 'F':
-		return c - 'A' + 10, true
-	}
-	return 0, false
+	return ""
 }
 
 func (w *walk) found(kind Kind) *Finding {
