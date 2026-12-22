@@ -39,13 +39,15 @@ func (SystemClock) AfterFunc(d time.Duration, f func()) Timer { return time.Afte
 // What a caller's wait ends in, other than an answer.
 var (
 	// ErrUnavailable: the addon takes no work of the lane. No poll served it within liveWindow,
-	// its queue is full, no poll handed the item out by its deadline, the installation's access
-	// was revoked or the panel stops; the admin's call answers 503 addon_unavailable.
+	// its queue is full, no poll handed the item out by its deadline, the process that had it was
+	// replaced, the installation's access was revoked or the panel stops; the admin's call answers
+	// 503 addon_unavailable.
 	ErrUnavailable = errors.New("inbox: the addon takes no work of the lane")
 	// ErrTimeout: a poll handed the item out and the addon did not answer it by its deadline;
 	// the admin's call answers 504 addon_timeout.
 	ErrTimeout = errors.New("inbox: the addon did not answer before the deadline")
 
+	errReplaced  = fmt.Errorf("%w: another process of it took over", ErrUnavailable)
 	errRevoked   = fmt.Errorf("%w: the installation's access was revoked", ErrUnavailable)
 	errClosed    = fmt.Errorf("%w: the panel stops", ErrUnavailable)
 	errQueueFull = fmt.Errorf("%w: its queue is full", ErrUnavailable)
@@ -72,6 +74,10 @@ type Dispatcher struct {
 type install struct {
 	lanes   map[string]*laneState
 	waiters []*waiter // its polls in progress, in the order they came
+	// epoch is of the process that polls, and readAt is when the read of a credential that told of
+	// it began; zero before the first poll (meet).
+	epoch  int64
+	readAt time.Time
 }
 
 // New is the inbox on clock. It reads the credential of a poll again through grantees and
@@ -187,9 +193,9 @@ func (c *call) item(now time.Time) Item {
 // Call puts r into its lane for the installation iid and waits for the addon's answer: one with
 // ok false is an answer too, the caller reads its code. It fails with ErrUnavailable when no
 // poll served the lane within the last 5 seconds (for a hook: when none waits on it now), when
-// the lane's queue is full or when no poll handed the item out by its deadline, with
-// ErrTimeout when the addon had it and did not answer in time, and with ctx's error, the item
-// then leaving the lane. A malformed r is the caller's mistake.
+// the lane's queue is full, when no poll handed the item out by its deadline or when the process
+// that had it was replaced, with ErrTimeout when the addon had it and did not answer in time, and
+// with ctx's error, the item then leaving the lane. A malformed r is the caller's mistake.
 func (d *Dispatcher) Call(ctx context.Context, iid string, r Request) (Answer, error) {
 	r, err := r.prepared()
 	if err != nil {
@@ -294,18 +300,53 @@ func (d *Dispatcher) finish(c *call, o outcome) {
 	c.result <- o
 }
 
-// failCalls ends every item of the installation, queued or in flight, with err. Under d.mu.
-func (d *Dispatcher) failCalls(iid string, inst *install, err error) {
+// failCalls ends with err those items of the installation, queued or in flight, that which picks.
+// Under d.mu.
+func (d *Dispatcher) failCalls(iid string, inst *install, err error, which func(*call) bool) {
 	for _, c := range d.leases {
-		if c.iid == iid {
+		if c.iid == iid && which(c) {
 			d.finish(c, outcome{err: err})
 		}
 	}
 	for _, l := range inst.lanes {
 		for _, c := range slices.Clone(l.queue) {
-			d.finish(c, outcome{err: err})
+			if which(c) {
+				d.finish(c, outcome{err: err})
+			}
 		}
 	}
+}
+
+// anyCall picks every item.
+func anyCall(*call) bool { return true }
+
+// ofProcess picks what goes with a process that is gone: what it has in hand, and what the panel
+// derived for it and derives anew for the next one (Request.Yields).
+func ofProcess(c *call) bool { return c.state == leased || c.req.Yields }
+
+// meet takes note of the process a poll is of by the epoch of its credential, which a read that
+// began at readAt found to hold; false: it is a process before the one that runs. The host runs one
+// process of an installation at a time and numbers each, and the credential of one that is gone
+// holds no more. So a later read of another epoch tells of a process that took the place of the one
+// before. Nobody is left to answer what that one has in hand, and the deadline of a move of the data
+// may be 10 minutes off by an extension: it ends now, and the polls of that one with it. A container
+// Docker started again is of the epoch it was, and what it fell over ends at its deadline, as an
+// item the addon failed. Under d.mu.
+func (d *Dispatcher) meet(iid string, inst *install, epoch int64, readAt time.Time) bool {
+	switch {
+	case epoch == inst.epoch:
+		return true
+	case readAt.Before(inst.readAt):
+		return false
+	}
+	inst.epoch, inst.readAt = epoch, readAt
+	for _, w := range inst.waiters {
+		if w.epoch != epoch {
+			inst.revoke(w)
+		}
+	}
+	d.failCalls(iid, inst, errReplaced, ofProcess)
+	return true
 }
 
 // Revoke ends what the installation iid has in the inbox once its grant is suspended, stopped
@@ -325,18 +366,18 @@ func (d *Dispatcher) Revoke(iid string) {
 	for _, w := range inst.waiters {
 		inst.revoke(w)
 	}
-	d.failCalls(iid, inst, errRevoked)
+	d.failCalls(iid, inst, errRevoked, anyCall)
 	for _, l := range inst.lanes {
 		l.lastPoll = time.Time{}
 	}
 	d.forgetIdle(iid, inst)
 }
 
-// revoke takes the poll w out of its lanes and wakes it. A waiting poll then reads its
-// credential and answers the refusal it gets now. Any other may be reading its credential or
-// looking at a source since before the revocation, which voids what it finds, and the read or
-// the look may wait on the database: its context ends, so it answers no items at once. Under
-// d.mu.
+// revoke takes the poll w out of its lanes and wakes it, as the installation's access was revoked
+// or another process of it took over. A waiting poll then reads its credential and answers the
+// refusal it gets now. Any other may be reading its credential or looking at a source since before
+// that, which voids what it finds, and the read or the look may wait on the database: its context
+// ends, so it answers no items at once. Under d.mu.
 func (inst *install) revoke(w *waiter) {
 	if !w.waiting {
 		w.stop(errPollOver)
@@ -370,7 +411,7 @@ func (d *Dispatcher) Close() {
 		for _, w := range inst.waiters {
 			w.stop(errPollOver)
 		}
-		d.failCalls(iid, inst, errClosed)
+		d.failCalls(iid, inst, errClosed, anyCall)
 	}
 }
 
@@ -401,8 +442,9 @@ func (d *Dispatcher) LiveOn(lane string) []string {
 // Works: the installation iid takes work of lane or has some in hand: the lane is live, or an
 // item of it is in flight. The installation's health asks it: an addon that takes a lane one
 // item at a time polls no more of it until it has answered, for minutes when it moves its data
-// (lifecycle.migrate), and is well all the same.
-func (d *Dispatcher) Works(iid, lane string) bool {
+// (lifecycle.migrate), and is well all the same. epoch is of the process that made the last
+// handshake: what one before it has in hand is no work, though the new one has yet to poll.
+func (d *Dispatcher) Works(iid string, epoch int64, lane string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	inst := d.installs[iid]
@@ -410,7 +452,7 @@ func (d *Dispatcher) Works(iid, lane string) bool {
 		return false
 	}
 	l := inst.lanes[lane]
-	return l != nil && (l.inFlight > 0 || l.live(d.clock.Now()))
+	return l != nil && (l.inFlight > 0 && inst.epoch == epoch || l.live(d.clock.Now()))
 }
 
 // refuse is the refusal of code; value, when given, is its errors[0].value. The dispatcher does

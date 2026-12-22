@@ -139,7 +139,7 @@ func (h *Healths) lanes(rt v3auth.Runtime) []LaneHealth {
 	var lanes []LaneHealth
 	for _, lane := range spec.LaneOrder {
 		if inMemory(lane) && slices.Contains(rt.Session.Lanes, lane) {
-			lanes = append(lanes, LaneHealth{Lane: lane, Works: h.inbox.Works(rt.IID, lane)})
+			lanes = append(lanes, LaneHealth{Lane: lane, Works: h.inbox.Works(rt.IID, rt.Session.Epoch, lane)})
 		}
 	}
 	return lanes
