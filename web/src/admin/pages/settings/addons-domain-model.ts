@@ -1,7 +1,7 @@
 // What the addons' domain card reads off the settings: the domain as the panel saves it, the
-// one it offers in one click, and how far the domain's certificate has come. The panel frames
-// the addons' pages from the domain only once its certificate is trusted, from its own address
-// before (spec §8.6).
+// one it offers in one click, and how far the domain has come. The panel frames the addons'
+// pages from the domain only once browsers trust its certificate and the panel has a domain of
+// its own, from its own address before (spec §8.6): it says itself which it is now.
 import type { Schemas } from "../../../api/client";
 import { destIsIP } from "../../../lib/format";
 
@@ -30,14 +30,12 @@ export function suggestedAddonsDomain(s: Pick<Settings, "domain" | "addons_domai
 export type AddonsDomainState = "off" | "pending" | "failed" | "ready";
 
 /**
- * The addons' domain's state as the card shows it. Ready is what the panel frames the pages
- * from: a certificate from the CA, or the admin's own when it is publicly trusted for the
- * domain. A panel in development keeps no certificate: its domain stays pending.
+ * The addons' domain's state as the card shows it: ready once the pages open from it. Before,
+ * a certificate the CA refused is failed and anything else pending, a panel that keeps no
+ * certificate (development) and one that has no domain of its own included.
  */
-export function addonsDomainState(s: Pick<Settings, "addons_domain" | "addons_certificate">): AddonsDomainState {
-  const c = s.addons_certificate;
+export function addonsDomainState(s: Pick<Settings, "addons_domain" | "addons_domain_ready" | "addons_certificate">): AddonsDomainState {
   if (!s.addons_domain) return "off";
-  if (!c) return "pending";
-  if (c.kind === "acme" || (c.kind === "custom" && c.trusted && !c.error)) return "ready";
-  return c.error && !c.ordering ? "failed" : "pending";
+  if (s.addons_domain_ready) return "ready";
+  return s.addons_certificate?.error && !s.addons_certificate.ordering ? "failed" : "pending";
 }

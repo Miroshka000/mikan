@@ -898,6 +898,10 @@
       "addons_domain_taken": "This is the addons domain: enter another name, or change the addons domain first",
       "addons_domain_address": "This is the panel's address: enter another name that points to this server",
       "addons_v3_off": "Addons v3 are off on this panel",
+      "addon_unavailable": "The addon takes no requests now: it is stopped or restarting. Try again in a few seconds",
+      "addon_timeout": "The addon did not answer in time. Try again",
+      "admin_credential_refused": "The request to the addon has a key, a token or a subscription link of this panel. Addons are not given those",
+      "body_too_large": "The request is too large",
       "totp_required": "Turn on two-factor sign-in first: there is no developer mode without it",
       "dev_mode_off": "This permission is given in developer mode only: turn the mode on",
       "scope_not_offered": "Nothing to give: the addon has the permission already, or does not ask for it",
@@ -3895,7 +3899,7 @@
       "useHint": "First point the A record of {domain} at this server. The panel gets the certificate itself.",
       "field": "Domain for addon pages",
       "hint": "Points to this server; not the panel's domain, not the subscription domain and not a former name of the panel.",
-      "hintNoDomain": "The panel has no domain of its own: enter a name that points to this server.",
+      "hintNoDomain": "A name that points to this server. Addon pages open from it once the panel has a domain of its own; until then they open on the panel's address.",
       "note": "This domain opens addon pages only: the admin panel and subscriptions stay on their own addresses.",
       "certWaiting": "The panel is getting the certificate for the domain: up to a minute.",
       "certOrdering": "The certificate for the domain is still being ordered. Try again in a minute.",
@@ -3904,6 +3908,7 @@
       "off": "Remove the domain",
       "cert": "Addons domain certificate",
       "certNone": "No certificate yet: addon pages open on the panel's address.",
+      "certPanels": "The domain has no certificate of its own yet, but the panel's covers it: addon pages open from the domain.",
       "certPending": "No certificate"
     },
     "paymentAccess": {
@@ -7420,7 +7425,9 @@
         "approved_in_dev_mode": "Addon approved in developer mode",
         "grant_raised_in_dev_mode": "Permissions of an addon widened in developer mode",
         "grant_requested": "An addon asked for one more permission",
-        "grant_request_answered": "Answer to an addon's request for a permission"
+        "grant_request_answered": "Answer to an addon's request for a permission",
+        "page_call": "A support operator called an addon from its page",
+        "page_left": "An addon left its page"
       }
     },
     "target": {

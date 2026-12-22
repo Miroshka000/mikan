@@ -163,6 +163,9 @@ type Deps struct {
 	// AddonsCert is the addons' domain's certificate (acme.Manager.Status); nil in development
 	// and tests.
 	AddonsCert func() acme.Status
+	// AddonsDomainReady says whether the addons' pages open on the addons' domain now
+	// (uiserve.Pages.OnDomain); nil in tests.
+	AddonsDomainReady func() bool
 	// StageCert gets the certificate for a new name of the panel ready before the name is
 	// saved (acme.Manager.Stage), StageSubCert the subscription domain's, StageAddonsCert the
 	// addons' domain's; nil in development.
@@ -198,6 +201,8 @@ type Deps struct {
 	Addons *addons.Manager
 	// Pages are the addons' own pages in the admin panel; nil: none.
 	Pages *pages.Pages
+	// AddonPages are the pages of the addons of protocol v3 (spec §8.6); nil: none.
+	AddonPages *AddonPages
 	// Webhooks sends the events to the addresses the admin names; nil in tests that do not
 	// need it.
 	Webhooks *webhooks.Service
@@ -465,6 +470,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerBotSlot()
 	h.registerAddonStorage()
 	h.registerAddonPages()
+	h.registerAddonPagesV3()
 	h.registerAddonSession()
 	h.registerAddonKV()
 	h.registerAddonUIBundle()

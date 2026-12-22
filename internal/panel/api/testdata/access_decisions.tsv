@@ -14,6 +14,7 @@ ban-device	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 bulk-users	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 bulk-users-preview	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 call-addon-page	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
+call-addon-page-rpc	session_only	session_only	ok	ok	ok	ok	ok	ok
 change-password	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 check-certificate	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 check-geo	read_only_key	ok	ok	ok	ok	ok	ok	ok
@@ -98,6 +99,7 @@ enable-addon-dev-mode	session_only	session_only	support_denied	support_denied	su
 enable-promocode	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 extend-user	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 get-addon-page	session_only	session_only	ok	ok	ok	ok	ok	ok
+get-addon-pages	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-storage	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-app-report	ok	ok	ok	ok	ok	ok	ok	ok
 get-app-report-settings	ok	ok	ok	ok	ok	ok	ok	ok
@@ -253,6 +255,7 @@ rename-pool	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 renew-certificate	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 renew-node-certificate	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 renew-sub-certificate	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+report-addon-page-left	session_only	session_only	ok	ok	ok	ok	ok	ok
 request-update	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 reset-admin-path	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 reset-user-connections	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok

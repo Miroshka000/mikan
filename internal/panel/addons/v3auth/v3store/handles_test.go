@@ -53,6 +53,33 @@ func TestHandlesOfAnInstallation(t *testing.T) {
 	}
 }
 
+// Who opens the pages of an installation has one handle in it for good, which another installation
+// does not know and which leaves no trace of whose it is.
+func TestHandlesOfThoseWhoOpenPages(t *testing.T) {
+	st := openStore(t)
+	addInstall(t, st, "subs", 3)
+	addInstall(t, st, "other", 3)
+	handles, ctx := NewHandles(st.Q), context.Background()
+	for name, of := range map[string]func(context.Context, string, int64) (string, error){"admin": handles.Admin, "operator": handles.Operator} {
+		first, err := of(ctx, "subs", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again, err := of(ctx, "subs", 1); err != nil || again != first {
+			t.Errorf("%s: asked again %s, %v; want %s", name, again, err, first)
+		}
+		if others, err := of(ctx, "other", 1); err != nil || others == first {
+			t.Errorf("%s: two installations have %s, %v", name, others, err)
+		}
+		if _, err := of(ctx, "gone", 1); !errors.Is(err, v3auth.ErrNotFound) {
+			t.Errorf("%s of no installation: %v", name, err)
+		}
+	}
+	if n := countRows(t, st, `SELECT count(*) FROM addon_account_refs`); n != 0 {
+		t.Errorf("%d refs of nobody's account", n)
+	}
+}
+
 // Of many first handles asked at once one makes the key: every one is made with it.
 func TestTheKeyOfHandlesIsMadeOnce(t *testing.T) {
 	st := openStore(t)

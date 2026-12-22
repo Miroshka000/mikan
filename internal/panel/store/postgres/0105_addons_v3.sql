@@ -41,11 +41,12 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- has no publisher's key (publisher_fp ''). state is §11.4's, for the admin and the host: what
 -- an installation may do is its grant's alone; degraded the panel works out from the health
 -- and never stores. source_id is the source an admin added, which a removed installation lets
--- go of: installing the pair again names its source anew. handle_key is the key of its account
--- handles acc_… (§4.7), 32 random bytes made with the first handle. A removed installation
--- keeps its row, the key and its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to
--- take back; then the sweep deletes them. publisher_fp has the manifests' one form of a
--- fingerprint, of protocol 1 and 2 as well: step 10 writes a key of v2 in it, never its hex.
+-- go of: installing the pair again names its source anew. handle_key is the key of its handles,
+-- acc_… of accounts (§4.7) and adm_… of who opens its pages (§8.6), 32 random bytes made with
+-- the first handle. A removed installation keeps its row, the key and its KV 30 days (§9.4), for
+-- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. publisher_fp has
+-- the manifests' one form of a fingerprint, of protocol 1 and 2 as well: step 10 writes a key of
+-- v2 in it, never its hex.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -319,7 +320,11 @@ CREATE TABLE addon_runtime (
   check_problems   JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(check_problems) = 'array'),
   check_at         BIGINT  NOT NULL DEFAULT 0,
   refused_code     TEXT    NOT NULL DEFAULT '',
-  refused_at       BIGINT  NOT NULL DEFAULT 0
+  refused_at       BIGINT  NOT NULL DEFAULT 0,
+  -- The id of the host's mark of a stop (§4.9) that the state and the grant already tell of. The
+  -- host makes marks by itself too, as mikan addon stop on the server does: a start takes such a
+  -- mark off only once the panel has taken it in, never one the admin was not told of.
+  host_stop_seen   TEXT    NOT NULL DEFAULT ''
 );
 
 -- The bundles of the addons' pages (§8.6): what an installation uploaded, by the sha256 of
