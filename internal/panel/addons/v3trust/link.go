@@ -242,7 +242,7 @@ func buildDigest(m *manifest.Manifest, manifestSHA256 string) string {
 // (Root.Namespace) and of its publisher; nil when the panel has never had one, and then nothing
 // is pinned. A root that is out of date pins as well: it takes nothing from an installed addon.
 func CheckPin(v Verified, registry *Index) error {
-	if v.Kind != v3auth.SourceThirdParty || registry == nil {
+	if v.Kind != v3auth.SourceThirdParty || registry == nil || registry.Root == nil {
 		return nil
 	}
 	ns := namespaceOf(v.Ref)

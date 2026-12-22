@@ -330,3 +330,80 @@ func TestRotationDocsAreSignedAsTheyAre(t *testing.T) {
 		t.Errorf("%v, %v", got, err)
 	}
 }
+
+// Which versions an installation takes by the chain (v3auth.Approval.ChainFPs): its own key's,
+// those of the keys after it, and those of a key before it only when this panel has held a
+// manifest by that key. A key that whoever holds the registry's puts in front is none of them.
+func TestChainFPs(t *testing.T) {
+	r := v3trusttest.Registry(now)
+	x := r.Index(t, now)
+	version := func(r v3trusttest.Release, version string) v3trust.Verified {
+		t.Helper()
+		v, err := link(r, v3trusttest.Referrals, version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	fp := func(name string) string { return v3trusttest.Fingerprint(v3trusttest.Key(name)) }
+	for name, c := range map[string]struct {
+		version, installed string
+		held               []string
+		want               []string
+	}{
+		"the same key":                    {"1.4.0", "acme 3", nil, fingerprints("acme 3")},
+		"an update from the first key":    {"1.4.0", "acme", []string{"acme"}, fingerprints("acme", "acme 2", "acme 3")},
+		"an update to the key before":     {"1.3.0", "acme", []string{"acme"}, fingerprints("acme", "acme 2", "acme 3")},
+		"an update from the second key":   {"1.4.0", "acme 2", nil, fingerprints("acme 2", "acme 3")},
+		"a rollback to a key once held":   {"1.2.0", "acme 3", []string{"acme 3", "acme"}, fingerprints("acme", "acme 2", "acme 3")},
+		"a rollback by one rotation":      {"1.3.0", "acme 3", []string{"acme 2"}, fingerprints("acme 2", "acme 3")},
+		"a rollback to a key never held":  {"1.2.0", "acme 3", []string{"acme 3"}, nil},
+		"a rollback, held by another key": {"1.3.0", "acme 3", []string{"acme"}, nil},
+		"the first key, nobody has it":    {"1.4.0", "acme", nil, nil},
+		"another publisher":               {"1.4.0", "beta", []string{"beta"}, nil},
+	} {
+		held := make([]ed25519.PublicKey, len(c.held))
+		for i, k := range c.held {
+			held[i] = public(k)
+		}
+		got, err := v3trust.ChainFPs(version(r, c.version), fp(c.installed), held, now, x)
+		if c.want == nil {
+			t.Run(name, func(t *testing.T) { wantRefusal(t, err, "publisher_mismatch", "") })
+			continue
+		}
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, %v, want %v", name, got, err, c.want)
+		}
+	}
+
+	// The registry's key is taken, and its thief puts a key of his own before the author's: every
+	// signature of that chain holds, and no installation of the author's takes the version.
+	forged := v3trusttest.Registry(now)
+	forged.Seq++
+	forged.Addons[0].Keys = append([]ed25519.PrivateKey{v3trusttest.Key("evil")}, forged.Addons[0].Keys...)
+	forged.Addons[0].Versions = append(forged.Addons[0].Versions, v3trusttest.Version{Version: "9.0.0", Signer: v3trusttest.Key("evil")})
+	evil, y := version(forged, "9.0.0"), forged.Index(t, now)
+	for _, installed := range []string{"acme", "acme 2", "acme 3"} {
+		_, err := v3trust.ChainFPs(evil, fp(installed), []ed25519.PublicKey{public("acme"), public("acme 2"), public("acme 3")}, now, y)
+		wantRefusal(t, err, "publisher_mismatch", "")
+	}
+
+	// A rotation of a revoked key moves nobody, and a document out of date neither.
+	r.RevokedKeys = []v3trusttest.Revoked{{What: fp("acme"), Reason: "stolen"}}
+	_, err := v3trust.ChainFPs(version(r, "1.4.0"), fp("acme"), []ed25519.PublicKey{public("acme")}, now, r.Index(t, now))
+	wantRefusal(t, err, "publisher_revoked", "")
+	_, err = v3trust.ChainFPs(version(v3trusttest.Registry(now), "1.4.0"), fp("acme"), []ed25519.PublicKey{public("acme")}, now.AddDate(0, 0, 8), x)
+	wantRefusal(t, err, "catalog_stale", "community_index")
+
+	// The admin's own have no chain: another key is another publisher.
+	body, sig := signedLocal("acme/own", nil)
+	own, err := v3trust.LinkLocal(body, sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := v3trust.ChainFPs(own, fp("owner"), nil, now); err != nil || !slices.Equal(got, fingerprints("owner")) {
+		t.Errorf("the admin's own: %v, %v", got, err)
+	}
+	_, err = v3trust.ChainFPs(own, fp("somebody"), []ed25519.PublicKey{public("somebody")}, now)
+	wantRefusal(t, err, "publisher_mismatch", "")
+}

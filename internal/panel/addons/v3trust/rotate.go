@@ -19,12 +19,10 @@ import (
 // publisher_revoked. The index doc is of must be among indexes and in force: a document out of
 // date changes no key.
 //
-// from is a key the panel itself has taken before, never one a document tells: for an update,
-// and for moving publisher_fp to the current key, the installation's own (Document.KeyOf, or the
-// publisher.key of its manifest); for a rollback to a version a former key signed, that key, once
-// a manifest of the ref signed by it has been approved on this panel, and then the installation's
-// key must be among the fingerprints. The chain says of a key before from no more than that key
-// says itself: whoever holds the registry's key could put his own in front.
+// from is a key the panel itself has taken before, never one a document alone tells of: what the
+// chain says of a key before from is what that key says itself, and whoever holds the registry's
+// key could put his own in front. The installation's own key is one: its publisher_fp moves to
+// the last of the fingerprints. Which versions it takes says ChainFPs.
 func VerifyRotation(doc *Document, from ed25519.PublicKey, now time.Time, indexes ...*Index) ([]string, error) {
 	if err := checkOwnIndex(doc, now, indexes); err != nil {
 		return nil, err
@@ -33,6 +31,58 @@ func VerifyRotation(doc *Document, from ed25519.PublicKey, now time.Time, indexe
 	return doc.successors(from, func(fp string) bool {
 		return slices.ContainsFunc(speak, func(x *Index) bool { _, revoked := x.Root.RevokedKeys[fp]; return revoked })
 	})
+}
+
+// ChainFPs are the fingerprints by which an installation takes the version v (v3auth.Approval):
+// installed, the fingerprint it belongs to (addon_installs.publisher_fp), and v's signer are both
+// among them, as the older of the two led to the newer by the chain of v's publisher. A signer
+// after installed is an update. One before it is a rollback to a version from before a rotation
+// (§2.6), and it is taken only when the panel has approved a manifest of the ref by that key
+// before: held are the keys of those manifests (publisher.key of addon_manifests), which also
+// give the key of installed when the chain has its fingerprint alone. Whatever else signed v is
+// another publisher's to this installation: publisher_mismatch.
+func ChainFPs(v Verified, installed string, held []ed25519.PublicKey, now time.Time, indexes ...*Index) ([]string, error) {
+	if v.PublisherFP == installed {
+		return []string{installed}, nil
+	}
+	mismatch := refuse(CodePublisherMismatch, "", "%q signed the version, the installation belongs to %q", v.PublisherFP, installed)
+	if v.Doc == nil {
+		return nil, mismatch
+	}
+	heldKey := func(fp string) ed25519.PublicKey {
+		i := slices.IndexFunc(held, func(key ed25519.PublicKey) bool { return addontrust.Fingerprint(key) == fp })
+		if i < 0 {
+			return nil
+		}
+		return held[i]
+	}
+	older, newer := v.Doc.KeyOf(installed), v.PublisherFP
+	if older == nil {
+		older = heldKey(installed)
+	}
+	if key := heldKey(v.PublisherFP); key != nil && v.Doc.isBefore(v.PublisherFP, installed) {
+		older, newer = key, installed
+	}
+	if older == nil {
+		return nil, mismatch
+	}
+	fps, err := VerifyRotation(v.Doc, older, now, indexes...)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(fps, newer) {
+		return nil, mismatch
+	}
+	return fps, nil
+}
+
+// isBefore says whether the chain has the key of the fingerprint a before that of b.
+func (d *Document) isBefore(a, b string) bool {
+	at := func(fp string) int {
+		return slices.IndexFunc(d.rotations, func(r rotation) bool { return r.oldFP == fp })
+	}
+	i, j := at(a), at(b)
+	return i >= 0 && (j < 0 || i < j)
 }
 
 // build is any build of the doc's addon, as far as whose documents have a say on it goes.

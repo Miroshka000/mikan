@@ -140,30 +140,33 @@ func FuzzVerifyDocument(f *testing.F) {
 	}
 	f.Add(files[official.Entry.Doc], byte(3))
 	f.Add(v3trusttest.Write(v3trusttest.Doc{"format": 3, "ns": "acme", "old_fp": v3trusttest.Fingerprint(v3trusttest.Key("acme")),
-		"new_key": v3trusttest.KeyText(v3trusttest.Key("acme 2")), "seq": 1, "at": v3trusttest.Time(now)}), byte(2))
+		"new_key": v3trusttest.KeyText(v3trusttest.Key("acme 3")), "seq": 1, "at": v3trusttest.Time(now)}), byte(2))
 	f.Fuzz(func(t *testing.T, b []byte, level byte) {
 		switch level % 4 {
 		case 0:
-			fuzzAddonDoc(t, v3trusttest.Registry(now), v3trusttest.Referrals, b)
+			fuzzAddonDoc(t, smallest(v3trusttest.Registry(now)), v3trusttest.Referrals, b)
 		case 1:
-			fuzzPublisherDoc(t, func([]byte) []byte { return b })
+			fuzzPublisherDoc(t, b)
 		case 2:
-			fuzzPublisherDoc(t, func(current []byte) []byte { return rotationInside(current, b) })
+			fuzzPublisherDoc(t, rotationInside(b))
 		case 3:
-			fuzzAddonDoc(t, v3trusttest.Catalog(now), v3trusttest.Telegram, b)
+			fuzzAddonDoc(t, smallest(v3trusttest.Catalog(now)), v3trusttest.Telegram, b)
 		}
 	})
 }
 
-// fuzzAddonDoc puts b in the place of the doc of ref in r.
+// smallest is r with its first addon and one version of it: each input makes and signs it anew.
+func smallest(r v3trusttest.Release) v3trusttest.Release {
+	r.Addons = r.Addons[:1]
+	r.Addons[0].Versions = r.Addons[0].Versions[:1]
+	return r
+}
+
+// fuzzAddonDoc puts b in the place of the doc of ref, the one addon of r.
 func fuzzAddonDoc(t *testing.T, r v3trusttest.Release, ref string, b []byte) {
-	r.Edit = func(kind, _ string, doc v3trusttest.Doc) {
-		if entries, isRoot := doc["addons"].([]v3trusttest.Doc); isRoot && kind != "addon_doc" {
-			for _, e := range entries {
-				if e["ref"] == ref {
-					e["doc_sha256"] = v3trusttest.SHA256(b)
-				}
-			}
+	r.Edit = func(_, _ string, doc v3trusttest.Doc) {
+		if entries, isRoot := doc["addons"].([]v3trusttest.Doc); isRoot {
+			entries[0]["doc_sha256"] = v3trusttest.SHA256(b)
 		}
 	}
 	root, err := verifyRoot(r)
@@ -191,24 +194,22 @@ func fuzzAddonDoc(t *testing.T, r v3trusttest.Release, ref string, b []byte) {
 }
 
 // rotationInside is a publisher's doc of one rotation, b, signed by the first key of acme.
-func rotationInside(current, b []byte) []byte {
+func rotationInside(b []byte) []byte {
 	sig := v3trusttest.SigText(addontrust.ContextPublisherRotate, v3trusttest.Key("acme"), b)
 	return v3trusttest.Write(v3trusttest.Doc{"format": 3, "ns": "acme", "key": v3trusttest.KeyText(v3trusttest.Key("acme 3")),
-		"rotations": []v3trusttest.Doc{{"doc": b, "sig": sig}}, "owner_id": len(current)})
+		"rotations": []v3trusttest.Doc{{"doc": b, "sig": sig}}})
 }
 
-// fuzzPublisherDoc puts what change makes of the publisher's doc in its place.
-func fuzzPublisherDoc(t *testing.T, change func(current []byte) []byte) {
-	r := v3trusttest.Registry(now)
-	files := r.Files()
-	b := change(files["publisher.acme.json"])
+// fuzzPublisherDoc puts b in the place of the publisher's doc.
+func fuzzPublisherDoc(t *testing.T, b []byte) {
+	r := smallest(v3trusttest.Registry(now))
 	r.Edit = func(kind, id string, doc v3trusttest.Doc) {
 		if kind == "addon_doc" && id == v3trusttest.Referrals {
 			doc["publisher"].(v3trusttest.Doc)["doc_sha256"] = v3trusttest.SHA256(b)
 		}
 	}
-	files = r.Files()
-	root, err := verifyRoot(r)
+	files := r.Files()
+	root, err := verifyRootOf(r, files, v3trust.Seen{}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
