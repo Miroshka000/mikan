@@ -21,6 +21,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::net::{IpAddr, Ipv4Addr};
+use std::path::Path;
 
 use anyhow::{Context, Result};
 
@@ -43,8 +44,9 @@ pub const EGRESS: &str = "inet mikan_egress";
 pub const TABLES: [&str; 4] = [ADDONS, BRIDGE, EGRESS, STOP];
 
 /// The tables of a server: of its bridge, and of the name servers its egress proxy asks. When this
-/// is another value than the one that was put in, after a change of the settings or of
-/// /etc/resolv.conf, it is time for ensure.
+/// is another value than the one that was put in, it is time for ensure: after a change of the
+/// settings or of /etc/resolv.conf, and after a start of the proxy, which takes up the name servers
+/// there are by then (resolvers). nft tells of none of these.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tables {
     net: Net,
@@ -54,7 +56,12 @@ pub struct Tables {
 impl Tables {
     /// The tables for the bridge net on this server.
     pub fn here(net: &Net) -> Self {
-        Self { net: *net, resolvers: resolvers::here() }
+        Self::of(Path::new("/"), net)
+    }
+
+    /// Those of the server whose files are below root: a test's.
+    fn of(root: &Path, net: &Net) -> Self {
+        Self { net: *net, resolvers: resolvers::of(root, net.egress_uid) }
     }
 
     /// Puts every table in as it is to be now, whatever is there, with the drops of the marks. One
