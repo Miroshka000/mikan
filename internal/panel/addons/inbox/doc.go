@@ -13,6 +13,11 @@
 // phase 2) is a LaneSource: Poll takes from it after the lanes in memory, and Wake wakes its
 // polls.
 //
+// An installation has the lanes something may come to it in by its grant (GrantedLanes), and the
+// handshake tells it which: control always, interactive with pages of its own, payments as a
+// payment adapter, events when it gets any. It need not poll another. One of these a caller waits
+// in, left silent, makes it degraded (Healths).
+//
 // The numbers are the contract's, generated from inbox.yaml into addons/spec: the items a lane
 // holds in flight (32 interactive, 16 payments, 1 control), the bounds of deadlines, the 8
 // polls an installation may hold, the form of a lease and the order a poll fills its answer in
@@ -50,10 +55,11 @@
 // is fresh: an addon may send the body long after the headers, so a read over a second old, or
 // one of an installation whose access was revoked within the last minute, is done again before
 // the poll serves any lane. After any wait the poll reads its credential again through
-// Grantees: the token, its address and the grant as they are now, with the lanes they give, so
-// no item leaves for an installation suspended or narrowed meanwhile (§4.9, §5.2). An item of
-// a lane in memory wakes one poll of the lane, and Wake, news of a source, one poll of the lane
-// in each installation; with nothing for it, a poll answers no items once its wait_ms is over.
+// Grantees, which is the token service (TokenGrantees): the token, its address and the grant as
+// they are now, with the lanes they give, so no item leaves for an installation suspended or
+// narrowed meanwhile (§4.9, §5.2). An item of a lane in memory wakes one poll of the lane, and
+// Wake, news of a source, one poll of the lane in each installation; with nothing for it, a poll
+// answers no items once its wait_ms is over.
 //
 // Revoke, which follows a suspension, a stop or a removal of the grant, fails the callers of
 // the installation, drops its leases, ends the liveness of its lanes and wakes its polls: a

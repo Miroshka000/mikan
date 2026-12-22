@@ -145,6 +145,7 @@ type AddonGrantsV3 struct {
 	Inactive           json.RawMessage
 	Events             []string
 	UiBundle           string
+	PaymentProvider    bool
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
 	ApprovedEpoch      int64

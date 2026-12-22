@@ -178,6 +178,7 @@ func grantOf(row db.GetAddonInstallV3Row) (v3auth.GrantRecord, error) {
 		DeniedOptional:     row.DeniedOptional,
 		Events:             row.Events,
 		UIBundle:           row.UiBundle.String,
+		PaymentProvider:    row.PaymentProvider.Bool,
 		ApprovedBy:         row.ApprovedBy.Int64,
 		ApprovedEpoch:      row.ApprovedEpoch.Int64,
 		DevUntil:           timeOf(row.DevUntil),

@@ -58,6 +58,10 @@ func (f *fakeTokens) Exchange(context.Context, string, netip.Addr) (v3auth.Sessi
 	return v3auth.Session{}, errNoCall
 }
 
+func (f *fakeTokens) Refuse(context.Context, string, netip.Addr, addonauth.Code) error {
+	return errNoCall
+}
+
 func (f *fakeTokens) AuthenticateBot(context.Context, string, netip.Addr) (v3auth.Principal, error) {
 	return v3auth.Principal{}, errNoCall
 }

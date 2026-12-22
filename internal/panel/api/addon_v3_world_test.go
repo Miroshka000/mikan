@@ -60,9 +60,11 @@ type v3World struct {
 	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
 	uiDir    string                                    // where the files of the pages' bundles lie
 	origins  *pageOrigins                              // the domains of the pages, none at first
-	inbox    *inbox.Dispatcher                         // takes the calls of the pages
 	support  *support.Service
 	reviewer *settingsReviewer // the addon as its settings ask it
+	inbox    *inbox.Dispatcher
+	control  *inbox.Control // a test that wants it runs it: it looks for news as it starts and when woken alone
+	runtimes *v3store.Runtimes
 }
 
 func newV3World(t *testing.T) *v3World {
@@ -104,18 +106,23 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.users = domain.NewUsers(st, pool, noChanges{}, w.now)
 	set := settings.New(st.Q)
 	limiter := v3auth.NewLimiter()
+	log := slog.New(slog.DiscardHandler)
 	w.host = v3store.NewHostTable()
-	w.grants = v3store.NewGrants(v3auth.Hooks{}, w.host, w.now)
-	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
+	feed := v3store.NewFeed(st)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
-		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{}}, w.now)
-	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx}
+		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: feed, Chats: v3store.ClosedChats{}}, w.now)
+	grantees := &inbox.TokenGrantees{}
+	w.inbox = inbox.New(inbox.SystemClock{}, grantees, map[string]inbox.LaneSource{"events": inbox.NewEventLane(feed, objects, inbox.SystemClock{}, log)})
+	w.t.Cleanup(w.inbox.Close)
+	w.grants = v3store.NewGrants(v3auth.Hooks{Inbox: w.inbox}, w.host, w.now)
+	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
+	grantees.Tokens = w.tokens
+	w.runtimes = v3store.NewRuntimes(st.Q)
+	w.control = inbox.NewControl(w.inbox, w.runtimes, wokenClock{}, log)
+	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+		Inbox: w.inbox, Runtimes: w.runtimes}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
 	gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
-	w.inbox = inbox.New(inbox.SystemClock{}, worldGrantees{w}, nil)
-	w.t.Cleanup(w.inbox.Close)
-	gate.Inbox = w.inbox
-	log := slog.New(slog.DiscardHandler)
 	w.support = support.New(st, w.now, log)
 	handler, _, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
@@ -126,7 +133,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.reviewer, w.now),
+		AddonGate:  gate, AddonGrants: w.grants, AddonControl: w.control, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.reviewer, w.now),
 		AddonPages: w.addonPages(set, log), Support: w.support,
 	})
 	if err != nil {
@@ -134,6 +141,15 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	}
 	return handler
 }
+
+// wokenClock is the system's clock whose timers never run.
+type wokenClock struct{ inbox.SystemClock }
+
+func (wokenClock) AfterFunc(time.Duration, func()) inbox.Timer { return noTimer{} }
+
+type noTimer struct{}
+
+func (noTimer) Stop() bool { return true }
 
 // liveOnline is what the nodes report online now: the map w.online holds, nobody without one.
 func (w *v3World) liveOnline() map[string]nodeapi.Online {

@@ -287,7 +287,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	}()
 	running.Go(func() { p.Run(workers) })
 	running.Go(func() {
-		if err := serveAddonListener(workers, cfg.AddonsListen, p.addonsAPI); err != nil {
+		if err := serveAddonListener(workers, cfg.AddonsListen, p.addonsAPI, p.AddonInbox.Close); err != nil {
 			logger.Error("addon listener stopped", "err", err)
 		}
 	})

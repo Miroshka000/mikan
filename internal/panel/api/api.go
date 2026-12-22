@@ -18,6 +18,7 @@ import (
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -73,7 +74,10 @@ type Deps struct {
 	// AddonSettings reads and saves the settings of addons v3 (spec §12.5); nil in tests that do not
 	// need them.
 	AddonSettings *v3settings.Service
-	Now           func() time.Time
+	// AddonControl is the control lane of the inbox of addons v3 (spec §12.3, §12.5); nil in tests
+	// that do not need it: an addon hears of a changed grant at the lane's next look then.
+	AddonControl *inbox.Control
+	Now          func() time.Time
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
@@ -297,6 +301,7 @@ const (
 	keyClient ctxKey = iota
 	keySession
 	keyOutsideWork // *atomic.Bool of an addon's call: see markOutsideWork
+	keyAddonCaller // addonCaller of an addon's call
 )
 
 type client struct{ IP, UserAgent string }
@@ -480,6 +485,8 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonPages()
 	h.registerAddonPagesV3()
 	h.registerAddonSession()
+	h.registerAddonInbox()
+	h.registerAddonStatus()
 	h.registerAddonKV()
 	h.registerAddonUIBundle()
 	h.registerAddonDevMode()

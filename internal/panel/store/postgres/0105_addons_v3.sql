@@ -93,7 +93,9 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- currency). segments is {scope: predicate}, and no predicate is empty: a list left empty
 -- narrows nothing (§4.1), so an empty predicate would open every subscription.
 -- denied_optional, inactive and events are what the handshake tells of the grant (§12.2);
--- ui_bundle is the sha256 the manifest names for the bundle of its pages. dev_until ends a
+-- ui_bundle is the sha256 the manifest names for the bundle of its pages. payment_provider says
+-- that the manifest makes the build a payment adapter (§8.14), read from it at the approval: the
+-- installation has the payments lane by it. dev_until ends a
 -- grant approved in the owner's developer mode (§2.8). approved_epoch is the epoch the host ran
 -- the installation in at the approval, by the panel's memory of the host, 0 when it held none:
 -- where the host does not say which manifest it runs, an update of the very image that runs takes
@@ -119,6 +121,7 @@ CREATE TABLE addon_grants_v3 (
   inactive             JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(inactive) = 'array'),
   events               TEXT[]  NOT NULL DEFAULT '{}',
   ui_bundle            TEXT    NOT NULL DEFAULT '' CHECK (ui_bundle = '' OR ui_bundle ~ '^sha256:[0-9a-f]{64}$'),
+  payment_provider     BOOLEAN NOT NULL DEFAULT FALSE,
   approved_by          BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
   approved_at          BIGINT  NOT NULL,
   approved_epoch       BIGINT  NOT NULL DEFAULT 0 CHECK (approved_epoch >= 0),

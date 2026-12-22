@@ -295,7 +295,11 @@ func (h *handlers) giveRequestedScope(ctx context.Context, in *addonGrantAnswerI
 		rev, err = h.d.AddonGrants.GrantRequest(ctx, q, in.IID, in.Body.Scope, change)
 		return err
 	})
-	return rev, err
+	if err != nil {
+		return 0, err
+	}
+	h.tellAddons()
+	return rev, nil
 }
 
 // giveRefusal is the status and the code the admin's answer is refused with for err, 0 and "" for

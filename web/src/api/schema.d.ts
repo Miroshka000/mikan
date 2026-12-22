@@ -243,6 +243,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon/inbox/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Подтвердить события
+         * @description Только на слушателе аддонов. Курсор полосы `events` идёт только вперёд и не дальше последнего выданного `id`.
+         */
+        post: operations["ack-addon-inbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/inbox/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Взять элементы из очереди
+         * @description Только на слушателе аддонов. Длинный опрос: ответ приходит с первым элементом, а без элементов — через `wait_ms` пустым списком. Ожидающих опросов у установки не больше 8, девятый получает 429 `rate_limited` со значением `pending_polls`. Приостановка, остановка и удаление установки заканчивают её опросы отказом.
+         */
+        post: operations["poll-addon-inbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/inbox/{lease}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ответить на элемент
+         * @description Только на слушателе аддонов. Аренда неизвестная, чужая или истёкшая — 404 `lease_unknown`: ответ не дошёл. Проблемы, код или сообщение сверх пределов справочника очереди — 422 `problems_invalid` с указателем на поле: аренда жива до дедлайна, исправленный ответ можно отправить снова.
+         */
+        post: operations["answer-addon-inbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/inbox/{lease}/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Продлить аренду элемента
+         * @description Только на слушателе аддонов. Продлеваются аренды полосы `events` и элемента `lifecycle.migrate`, остальные — 409 `lease_not_extendable`. Аренды нет — 404 `lease_unknown`.
+         */
+        post: operations["extend-addon-inbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon/kv": {
         parameters: {
             query?: never;
@@ -342,7 +422,7 @@ export interface paths {
         put?: never;
         /**
          * Рукопожатие аддона
-         * @description Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`.
+         * @description Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`. Код отказа самой установке админ видит на её карточке.
          */
         post: operations["create-addon-session"];
         delete?: never;
@@ -365,6 +445,26 @@ export interface paths {
         get: operations["get-addon-settings"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Сообщить админу о состоянии аддона
+         * @description Только на слушателе аддонов. Админ видит отчёт на карточке аддона, пока не придёт следующий или не начнётся новая эпоха. Не чаще раза в 10 секунд, иначе 429 `rate_limited` со значением `status_reports`. Поле сверх пределов справочника очереди — 422 `problems_invalid` с указателем на него.
+         */
+        post: operations["report-addon-status"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5001,6 +5101,24 @@ export interface components {
             /** @description https://…/index.v3.json, https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз). Панель с аддонами v3 сначала ищет index.v3.json рядом с этим файлом */
             url: string;
         };
+        AddonAckInputBody: {
+            /** @enum {string} */
+            lane: "events";
+            /**
+             * Format: int64
+             * @description id последнего обработанного элемента: он и всё до него обработано
+             */
+            upto: number;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonAckOutputBody: {
+            /**
+             * Format: int64
+             * @description Где курсор полосы теперь
+             */
+            upto: number;
+        };
         AddonAskWords: {
             en?: string;
             ru?: string;
@@ -5053,6 +5171,22 @@ export interface components {
              * @description Когда режим выключится сам: через 7 дней после включения или последнего продления
              */
             until: string;
+        };
+        AddonExtendInputBody: {
+            /**
+             * Format: int64
+             * @description На сколько мс от этого момента; больше предела полосы — до предела
+             */
+            ms: number;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonExtendOutputBody: {
+            /**
+             * Format: int64
+             * @description Сколько мс теперь осталось на ответ
+             */
+            deadline_ms: number;
         };
         AddonField: {
             /** @description Подсказка в пустом поле; панель его не сохраняет, адаптер применяет сам */
@@ -5171,6 +5305,31 @@ export interface components {
             danger: "low" | "sens" | "crit";
             /** @description Сохранение с новым хостом идёт с паролем и кодом 2FA, если она включена */
             requires_reauth: boolean;
+        };
+        AddonInboxAnswer: {
+            error?: components["schemas"]["AnswerError"];
+            ok: boolean;
+            result?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonInboxItem: {
+            /** @description Тело вида */
+            body: unknown;
+            /** @description Что об элементе говорит панель: чья страница, кто её открыл */
+            ctx?: unknown;
+            /**
+             * Format: int64
+             * @description Сколько мс осталось на ответ, в полосе events — до конца аренды пачки
+             */
+            deadline_ms: number;
+            /** @description Не меняется при повторной доставке. В полосе events — число из ленты, его берёт ack, в остальных — строка */
+            id: number | string;
+            /** @description Вид элемента; незнакомый SDK пропускает */
+            kind: string;
+            lane: string;
+            /** @description Аренда этой доставки: ею отвечают на элемент и её продлевают */
+            lease: string;
         };
         AddonKVBatchInputBody: {
             ops: components["schemas"]["AddonKVOp"][];
@@ -5344,6 +5503,25 @@ export interface components {
              */
             role: "owner" | "support";
         };
+        AddonPollInputBody: {
+            /** @description Полосы, из которых взять элементы. Незнакомую полосу и не выданную установке опрос пропускает */
+            lanes: string[];
+            /**
+             * Format: int64
+             * @description Сколько элементов взять, не больше
+             */
+            max: number;
+            /**
+             * Format: int64
+             * @description Сколько ждать первого элемента, мс
+             */
+            wait_ms: number;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonPollOutputBody: {
+            items: components["schemas"]["AddonInboxItem"][];
+        };
         AddonProblemView: {
             code: string;
             /** @description Поле настроек; нет — о форме целиком */
@@ -5437,33 +5615,120 @@ export interface components {
             ref: string;
             version: string;
         };
+        AddonSessionBundle: {
+            /** @description false — панели нужен бандл страниц: PUT /api/v1/addon/ui/bundle */
+            have: boolean;
+        };
+        AddonSessionContacts: {
+            /**
+             * Format: int64
+             * @description За сколько дней назад обращение к аддону делает аккаунт его контактом
+             */
+            window_days: number;
+        };
+        AddonSessionDeprecation: {
+            /** @description Дата, после которой это уйдёт */
+            sunset: string;
+            what: string;
+        };
+        AddonSessionGrant: {
+            contacts: components["schemas"]["AddonSessionContacts"];
+            /** @description Необязательные области, которые админ не дал */
+            denied_optional: string[];
+            /** @description Вклады и области, которые панель приняла и не включила */
+            inactive: components["schemas"]["AddonSessionInactive"][];
+            /**
+             * Format: int64
+             * @description Растёт с каждым изменением прав
+             */
+            rev: number;
+            /** @description Одобренные области с выбором админа */
+            scopes: components["schemas"]["AddonSessionScope"][];
+            state: string;
+        };
+        AddonSessionInactive: {
+            /** @description Вклад из contributes */
+            point?: string;
+            /** @description phase — фаза ещё не открыта, unsupported — панель этого не знает */
+            reason: string;
+            /** @description Область */
+            scope?: string;
+        };
         AddonSessionInbox: {
+            /** @description Полосы очереди, выданные установке */
+            lanes: string[];
             /** Format: int64 */
             max_wait_ms: number;
         };
         AddonSessionInputBody: {
-            /** @description версии API аддонов, которые понимает SDK */
+            /** @description Версии API аддонов, которые понимает SDK */
             addon_api: string[];
+            /** @description Возможности SDK; незнакомые панель пропускает */
+            features?: string[];
             /** @description publisher/name из манифеста; расхождение с установкой пишется в журнал */
             ref?: string;
-            /** @description SDK и его версия, для журнала */
+            /** @description SDK и его версия, например go/1.0.0: админ видит их на карточке аддона */
             sdk: string;
+            /** @description sha256 бандла страниц, который несёт аддон; расхождение с манифестом пишется в журнал */
+            ui_bundle?: string;
+            /** @description Версия из манифеста; расхождение с установкой пишется в журнал */
             version?: string;
         } & {
             [key: string]: unknown;
+        };
+        AddonSessionLimits: {
+            /**
+             * Format: int64
+             * @description Из них изменяющих
+             */
+            mutations: number;
+            /**
+             * Format: int64
+             * @description Запросов в секунду
+             */
+            rps: number;
         };
         AddonSessionOutputBody: {
             addon: components["schemas"]["AddonSessionAddon"];
             /** @description старшая общая версия API аддонов */
             addon_api: string;
+            /** @description Что из того, чем пользуется аддон, устарело */
+            deprecations: components["schemas"]["AddonSessionDeprecation"][];
             /**
              * Format: int64
              * @description секунд до истечения токена
              */
             expires_in: number;
+            /** @description Возможности, которые есть и у панели, и у SDK */
+            features: string[];
+            grant: components["schemas"]["AddonSessionGrant"];
             inbox: components["schemas"]["AddonSessionInbox"];
+            limits: components["schemas"]["AddonSessionLimits"];
             /** @description mat_…, показывается один раз */
             token: string;
+            /** @description Есть, только если у манифеста есть contributes.ui */
+            ui_bundle?: components["schemas"]["AddonSessionBundle"];
+        };
+        AddonSessionScope: {
+            /** @description Классы полей сверх базового: pii, credential */
+            fields?: string[];
+            /** @description Числовые бюджеты области */
+            limits?: {
+                [key: string]: number;
+            };
+            /** @description Бюджеты-списки: tariffs — тарифы, на которых аддон создаёт подписки */
+            lists?: {
+                [key: string]: number[];
+            };
+            /** @description Селектор: чьи объекты открывает область; нет поля — у области объектов нет */
+            objects?: string;
+            /** @description Границы цен по валютам, в минимальных единицах */
+            ranges?: {
+                [key: string]: {
+                    [key: string]: components["schemas"]["PriceBounds"];
+                };
+            };
+            scope: string;
         };
         AddonSettingsOutputBody: {
             /**
@@ -5531,6 +5796,18 @@ export interface components {
              * @enum {string}
              */
             verified: "ok" | "unchecked" | "forced";
+        };
+        AddonStatusInputBody: {
+            /** @description Код беды, свой у аддона: a-z, 0-9, «_» и «.», до 64 знаков. У degraded обязателен */
+            code?: string;
+            /** @description Текст для админа на ru и en, до 500 знаков; другие языки панель не читает */
+            message?: {
+                [key: string]: string;
+            };
+            /** @description degraded — у аддона что-то не работает, ok — всё работает */
+            status: string;
+        } & {
+            [key: string]: unknown;
         };
         AddonStorageInputBody: {
             /**
@@ -5644,6 +5921,12 @@ export interface components {
             public_channel?: string;
             public_enabled?: boolean;
             public_summary?: boolean;
+        };
+        AnswerError: {
+            code?: string;
+            retry?: boolean;
+        } & {
+            [key: string]: unknown;
         };
         AppCatalog: {
             android: components["schemas"]["CatalogApp"][];
@@ -10245,6 +10528,12 @@ export interface components {
             /** @description Что получит пользователь со всеми подключениями: профиль Clash (YAML), конфиг sing-box или список конфигов Xray (JSON); ключи — заглушки */
             profile: string;
         };
+        PriceBounds: {
+            /** Format: int64 */
+            max: number;
+            /** Format: int64 */
+            min: number;
+        };
         ProbeView: {
             /** Format: date-time */
             checked_at: string;
@@ -13939,6 +14228,142 @@ export interface operations {
             };
         };
     };
+    "ack-addon-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonAckInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAckOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "poll-addon-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonPollInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonPollOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "answer-addon-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Аренда элемента */
+                lease: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonInboxAnswer"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "extend-addon-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Аренда элемента */
+                lease: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonExtendInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonExtendOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-addon-kv": {
         parameters: {
             query?: {
@@ -14204,6 +14629,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AddonSettingsOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "report-addon-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonStatusInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
