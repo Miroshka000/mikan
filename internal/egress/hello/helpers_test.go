@@ -21,7 +21,6 @@ const host = "api.acme.dev"
 // clientHelloOf is the first flight of crypto/tls's client: one record with its ClientHello.
 func clientHelloOf(t testing.TB, config *tls.Config) []byte {
 	t.Helper()
-	config.InsecureSkipVerify = config.ServerName == ""
 	conn := &deafConn{}
 	_ = tls.Client(conn, config).Handshake() // nobody answers
 	if len(conn.sent) == 0 {
