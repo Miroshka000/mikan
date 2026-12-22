@@ -13,7 +13,7 @@ use super::failure::Failure;
 use super::faults::Faults;
 use super::runner::{self, Launch, Runner, STOP_GRACE, Trouble, at_once, holds_bot};
 use crate::DIR;
-use crate::addon::r#gen::{RuntimeType, StateInstall, Status};
+use crate::addon::r#gen::{RuntimeType, Status};
 use crate::config::Config;
 
 /// Brings the installations back after a restore, or after one that came to nothing. The marks are
@@ -32,12 +32,13 @@ fn bring_back(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
     raised.and(applied)
 }
 
-/// Brings up every installation that is to run, by the state, and does not: each in a new epoch, with
+/// Brings up every installation that runs, as the state has it, and does not: each in a new epoch, with
 /// the build it had. An external process gets the files of its tokens. What does not come up is said,
-/// and left to the next apply.
+/// and left to the next apply; and so is a start nobody has seen the end of (Status::Starting), as no
+/// one here waits for a handshake.
 pub fn raise(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
     let containers = runner.containers()?;
-    let to_run = runner.host.v3.installs.iter().filter(|(_, entry)| is_to_run(entry)).map(|(iid, _)| iid.clone());
+    let to_run = runner.host.v3.installs.iter().filter(|(_, entry)| entry.status == Status::Running).map(|(iid, _)| iid.clone());
     let mut faults = Faults::default();
     for iid in to_run.collect::<Vec<_>>() {
         let status = match raise_one(runner, &iid, containers.get(&iid), say) {
@@ -56,11 +57,6 @@ pub fn raise(runner: &mut Runner, say: &mut dyn FnMut(&str)) -> Result<()> {
     }
     faults.take(runner.save());
     faults.settle()
-}
-
-/// Whether the state says that an installation runs, or was about to.
-pub fn is_to_run(entry: &StateInstall) -> bool {
-    matches!(entry.status, Status::Running | Status::Starting)
 }
 
 /// Whether iid runs now; a stop may hold it.
@@ -237,6 +233,26 @@ mod tests {
             (stand.is("crm"), stand.last("crm"), stand.docker.calls()),
             ("running 5 a".into(), last, vec!["up crm 5".to_owned(), "up mailer 2".into()])
         );
+    }
+
+    // An apply that was cut short leaves a start it has not seen the end of. It is started once more by an
+    // apply, which waits for the handshake: taken for one that runs, it would never have an outcome.
+    #[test]
+    fn a_start_without_an_end_is_left_to_an_apply() {
+        let (stand, a, b) = with_two("unfinished");
+        let mut state = stand.state();
+        state["installs"]["crm"]["status"] = json!("starting");
+        state["installs"]["crm"].as_object_mut().unwrap().remove("last");
+        put_state(&stand, &state);
+        stand.docker.clear();
+        stand.run(raise).unwrap();
+        assert_eq!(
+            (stand.is("crm"), stand.is("mailer"), stand.docker.containers()),
+            ("starting 1 a".into(), "running 2 b".into(), vec!["mailer 2 up".to_owned()])
+        );
+        stand.want(&[("crm", &a), ("mailer", &b)]);
+        stand.run(bring_back).unwrap();
+        assert_eq!((stand.is("crm"), stand.last("crm").state), ("running 2 a".into(), Outcome::Done));
     }
 
     // One that does not come up holds up no other; what it lacks the apply that follows tells the panel.

@@ -9,6 +9,7 @@ use super::step::at_rest;
 use super::{Round, shown};
 use crate::addon::r#gen::{HANDSHAKE_WAIT_SECS, Last, START_ATTEMPTS, Status, WantInstall};
 use crate::addon::v3::build::{Build, Runtime};
+use crate::addon::v3::engine::container_name;
 use crate::addon::v3::failure::{Failure, NO_HANDSHAKE, START_FAILED, done};
 use crate::addon::v3::handshake::shaken;
 use crate::addon::v3::runner::{Launch, Trouble};
@@ -66,7 +67,9 @@ impl Round<'_, '_> {
             self.runner.halt(&trial.iid)?;
             return self.rest_held(&trial.iid);
         }
-        (self.say)(&format!("Starting {}", shown(&trial.iid, &trial.wanted)));
+        if trial.build.runtime != Runtime::External {
+            (self.say)(&format!("Starting {}", shown(&trial.iid, &trial.wanted)));
+        }
         self.start(trial)
     }
 
@@ -139,7 +142,8 @@ impl Round<'_, '_> {
     }
 
     fn is_up(&mut self, trial: &Trial) -> Result<Option<Trial>> {
-        (self.say)(&format!("{} runs.", shown(&trial.iid, &trial.wanted)));
+        let how = if trial.build.runtime == Runtime::External { "is installed, its process is yours to start" } else { "runs" };
+        (self.say)(&format!("{} {how}.", shown(&trial.iid, &trial.wanted)));
         self.end(&trial.iid, Status::Running, done(self.r#gen, &trial.wanted))
     }
 
@@ -148,7 +152,8 @@ impl Round<'_, '_> {
         let (iid, what) = (trial.iid.as_str(), shown(&trial.iid, &trial.wanted));
         let mut last = failure.last(self.r#gen, &trial.wanted);
         let Some((build, holder)) = &trial.back else {
-            (self.say)(&format!("{what} did not come up: {}. It is left stopped", failure.error));
+            let logs = container_name(iid);
+            (self.say)(&format!("{what} did not come up: {}. It is left stopped, see docker logs {logs}", failure.error));
             return self.leave(iid, last);
         };
         (self.say)(&format!("{what} did not come up: {}. Going back to the build before", failure.error));

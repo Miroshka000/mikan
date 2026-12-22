@@ -130,6 +130,8 @@ fn a_first_build_without_a_handshake_is_left_stopped() {
     stand.applied();
     assert_eq!((stand.is("crm"), outcome(&stand, "crm")), ("failed 2 a".into(), (Outcome::Failed, "no_handshake".into(), 1, 'a')));
     assert_eq!(stand.docker.calls(), ["up crm 1", "stop crm", "up crm 2", "stop crm", "restart=no crm"]);
+    let left = "crm 1.0.0-a did not come up: no handshake in 60 s, 2 times. It is left stopped, see docker logs mikan-addon-crm";
+    assert_eq!(stand.said().last().unwrap(), left);
     assert_eq!(stand.docker.containers(), ["crm 2 ended"], "stopped, and there to be looked into");
     // not again for the same approval, until want.json has asked not to run it
     stand.want(&[("crm", &a)]);
@@ -608,6 +610,7 @@ fn an_external_process_is_told_of_and_not_started() {
     assert_eq!((entry.addr.as_str(), entry.uid, entry.epoch, entry.owner.as_str()), ("127.0.0.1", 0, 1, ""));
     assert_eq!((entry.status, json!(entry.digest), entry.bootstrap_sha256.as_str()), (Status::Running, own["digest"].clone(), ""));
     assert_eq!((stand.last("own-bot").state, stand.time.passed()), (Outcome::Done, Duration::ZERO), "nobody waits for it");
+    assert_eq!(stand.said(), ["own-bot 1.0.0-a is installed, its process is yours to start."]);
 
     // the admin gives it its credentials, and approves another manifest later
     let mut state = stand.state();
@@ -660,4 +663,25 @@ fn a_runtime_may_change_with_an_update() {
     assert_eq!((entry.addr.as_str(), entry.status, json!(entry.digest)), ("127.0.0.1", Status::Running, own["digest"].clone()));
     assert_eq!((entry.epoch, outcome(&stand, "crm").0), (5, Outcome::Failed));
     assert_eq!(stand.docker.containers(), [""; 0]);
+}
+
+// An update of mikan looks for this once it is done: the panel's wake-up may have been lost behind it.
+#[test]
+fn a_newer_snapshot_is_something_to_do() {
+    let (stand, a) = with_crm("pending");
+    let newer = || super::is_newer(&stand.root).unwrap();
+    assert!(!newer(), "it is applied");
+    stand.want(&[("crm", &a)]);
+    assert!(newer());
+    stand.applied();
+    assert!(!newer());
+    stand.want_text(r#"{"format":1,"gen":5,"installs":{}}"#);
+    assert!(!newer(), "an older one changes nothing");
+    stand.want_text("{");
+    assert!(super::is_newer(&stand.root).is_err());
+    fs::remove_file(stand.root.join(PANEL_DIR).join("v3/want.json")).unwrap();
+    assert!(!newer());
+    stand.want(&[]);
+    file(&stand.root, crate::config::FILE, r#"{"MIKAN_ADDONS_V3":"off"}"#);
+    assert!(!newer(), "a server without addons v3 has nothing to do");
 }

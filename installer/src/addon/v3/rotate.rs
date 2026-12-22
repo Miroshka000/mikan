@@ -8,7 +8,6 @@ use anyhow::{Context, Result, bail};
 use super::apply::at_rest;
 use super::build::Build;
 use super::creds;
-use super::resume::is_to_run;
 use super::runner::{self, Launch, Runner, Trouble, holds_bot};
 use super::{Net, enabled, state};
 use crate::DIR;
@@ -37,15 +36,17 @@ fn container(runner: &mut Runner, iid: &str, say: &mut dyn FnMut(&str)) -> Resul
     let entry = runner.entry(iid).filter(|entry| entry.runtime == Some(RuntimeType::Container)).cloned();
     let entry = entry.with_context(|| format!("{iid} is not installed on this server"))?;
     let (holder, mark) = (holds_bot(&entry), runner.tools.marks.mark(iid));
-    let up = if is_to_run(&entry) && mark.is_none() {
+    let before = entry.status;
+    let up = if [Status::Running, Status::Starting].contains(&before) && mark.is_none() {
         let build = Build::read(runner.root, &entry.digest, &entry.manifest_sha256).map_err(Trouble::from)?;
         let up = runner.start(&Launch { iid, build: &build, holder, last: entry.last }, say)?;
-        let status = if up { Status::Running } else { at_rest(runner.tools.marks.mark(iid).as_ref()) };
+        // A start that an apply has not seen the end of stays one: the next apply waits for its handshake.
+        let status = if up { before } else { at_rest(runner.tools.marks.mark(iid).as_ref()) };
         runner.set_status(iid, status);
         runner.save()?;
         up
     } else {
-        let (uid, status) = (entry.uid, mark.map_or(entry.status, |mark| at_rest(Some(&mark))));
+        let (uid, status) = (entry.uid, mark.map_or(before, |mark| at_rest(Some(&mark))));
         runner.issue(iid, StateInstall { status, ..entry }, holder, uid)?;
         false
     };

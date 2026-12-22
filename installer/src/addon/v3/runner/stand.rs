@@ -209,13 +209,15 @@ pub fn stop(root: &Path, lock: &Path, kernel: &mut Kernel, iid: &str, id: &str, 
     Marks::of(root, lock, kernel).mark_all(&[request]).unwrap();
 }
 
+/// What happens on the server once so much time has passed.
+type Event = (Duration, Box<dyn FnOnce()>);
+
 /// A clock whose time passes only when somebody sleeps, and the panel that looks at the server then.
 pub struct Time {
     root: PathBuf,
     began: Instant,
     passed: Cell<Duration>,
-    /// What happens on the server when so much time has passed.
-    events: RefCell<Vec<(Duration, Box<dyn FnOnce()>)>>,
+    events: RefCell<Vec<Event>>,
     /// The manifests of the builds that shake hands.
     answers: RefCell<BTreeSet<String>>,
 }
@@ -250,9 +252,8 @@ impl Clock for Time {
 
     fn sleep(&self, time: Duration) {
         self.passed.set(self.passed() + time);
-        let (due, later) = self.events.take().into_iter().partition(|(at, _)| *at <= self.passed());
+        let (due, later): (Vec<Event>, _) = self.events.take().into_iter().partition(|(at, _)| *at <= self.passed());
         *self.events.borrow_mut() = later;
-        let due: Vec<(Duration, Box<dyn FnOnce()>)> = due;
         due.into_iter().for_each(|(_, event)| event());
         self.shake_hands();
     }

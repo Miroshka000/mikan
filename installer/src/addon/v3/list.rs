@@ -54,3 +54,44 @@ fn tier(tier: Tier) -> &'static str {
         Tier::Local => "local",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::addon::v3::fixture::server;
+    use crate::addon::{PANEL_DIR, ROOT_STATE};
+    use crate::testdir::file;
+
+    const STATE: &str = include_str!("../../../../testdata/addons-v3/host/state.json");
+    const WANT: &str = include_str!("../../../../testdata/addons-v3/host/want.json");
+
+    // The build of want.json is another one than the one here where an update did not come up: the
+    // version is not that of what runs.
+    #[test]
+    fn a_line_for_every_installation() {
+        let (root, _) = server("lines", "172.30.0.0/24");
+        assert!(lines(&root).unwrap().is_empty(), "no addon yet");
+        file(&root, ROOT_STATE, STATE);
+        file(&root, &format!("{PANEL_DIR}/v3/want.json"), WANT);
+        let want = [
+            "crm              2.1.0      crashloop verified  172.30.0.4",
+            "exporter                    failed",
+            "  the build asked for last is not started: unknown field region",
+            "mailer           0.9.1      failed   community 172.30.0.5",
+            "  the build asked for last is not started: the layers are 3.1 GiB, the limit is 2 GiB",
+            "own-bot          0.3.0      stopped  local     127.0.0.1",
+            "referrals                   starting community 172.30.0.3",
+            "  the build asked for last did not come up: no handshake in 60 s, twice",
+            "telegram         3.0.2      running  official  172.30.0.2",
+        ];
+        assert_eq!(lines(&root).unwrap(), want);
+        // what the panel has written may not read, and the installations are here all the same
+        file(&root, &format!("{PANEL_DIR}/v3/want.json"), "{");
+        assert_eq!(lines(&root).unwrap()[8], "telegram                    running            172.30.0.2");
+        file(&root, crate::config::FILE, "{}");
+        assert!(lines(&root).unwrap().is_empty(), "addons v3 are off");
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
