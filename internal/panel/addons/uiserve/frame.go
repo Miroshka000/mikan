@@ -56,8 +56,9 @@ type address struct {
 
 func (a address) String() string { return a.iid + "/" + a.hash + "/" + a.file }
 
-// parseAddress reads what follows the prefix of an address. What no address of the panel's is,
-// or no archive names (uibundle holds a path to ASCII and PathMax), goes no further.
+// parseAddress reads what follows the prefix of an address. What is no installation's, no
+// bundle's or no archive's name (uibundle holds a path to ASCII and PathMax) goes no further:
+// the stores are not asked of it.
 func parseAddress(s string) (address, bool) {
 	iid, rest, _ := strings.Cut(s, "/")
 	hash, file, _ := strings.Cut(rest, "/")
@@ -66,12 +67,13 @@ func parseAddress(s string) (address, bool) {
 	return address{iid: iid, hash: hash, file: file}, ok
 }
 
-// FrameURL is the address a frame of the admin panel opens iid's pages at, the entry of
-// bundle (sha256:<hex>), for a panel open at host, its location.host: on the addons' domain, on
-// the port the panel has there, while the admin panel is at the panel's domain, and on the
-// fallback path otherwise, as at the panel's IP address or a former name of its own the domain
-// lets no one frame it (domainAncestors). The page is there once the panel has the bundle
-// (v3store.UIBundles.Have): before, the frame would open an unknown path.
+// FrameURL is the address a frame of the admin panel opens iid's pages at: the entry of bundle
+// (sha256:<hex>), the one the grant of the running build names. host is the admin panel's
+// location.host. At the panel's domain the frame is on the addons' domain, while there is one,
+// at the port the panel has. Anywhere else, as at the panel's IP address or a former name, it is
+// on the fallback path of the very origin the panel is open at, a path alone: the files on the
+// addons' domain let nothing but the panel's domain frame them. The page is there once the panel
+// has the bundle (v3store.UIBundles.Have); before that the frame would meet an unknown path.
 func (p *Pages) FrameURL(ctx context.Context, iid, bundle, host string) (string, error) {
 	hash, ok := strings.CutPrefix(bundle, bundlePrefix)
 	if !ok || !bundleHash.MatchString(hash) {

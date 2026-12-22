@@ -33,8 +33,8 @@ const (
 	keepLoaded = "public, max-age=31536000, immutable"
 )
 
-// nothing is the policy of every answer of the addons' domain that is no file.
-const nothing = "sandbox; default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+// emptyPolicy is the policy of every answer of the addons' domain that is no file.
+const emptyPolicy = "sandbox; default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // Bundles opens the files of the bundles (v3store.UIBundles). v3auth.ErrNotFound: the bundle has
 // no such file, or the panel has not got it.
@@ -97,7 +97,6 @@ func (p *Pages) ServeFallback(w http.ResponseWriter, r *http.Request) bool {
 	h := w.Header()
 	fileHeaders(h, f, "'self'")
 	h.Set("X-Frame-Options", "SAMEORIGIN")
-	h.Set("Vary", fetchDest)
 	http.ServeContent(w, r, "", time.Time{}, f.File)
 	return true
 }
@@ -109,7 +108,7 @@ func (p *Pages) ServeFallback(w http.ResponseWriter, r *http.Request) bool {
 func (p *Pages) ServeDomain(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	server.SecurityHeaders(h)
-	h.Set("Content-Security-Policy", nothing)
+	h.Set("Content-Security-Policy", emptyPolicy)
 	rest, ok := strings.CutPrefix(r.URL.Path, domainPrefix)
 	a, named := parseAddress(rest)
 	if !ok || !named || r.Header.Get(fetchDest) == destTab {
@@ -191,4 +190,5 @@ func fileHeaders(h http.Header, f *v3store.UIFile, ancestors string) {
 		keep = keepPage
 	}
 	h.Set("Cache-Control", keep)
+	h.Set("Vary", fetchDest) // what a cache keeps for a page is no answer to a tab
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -200,8 +199,3 @@ type fakeOrigins struct{ addons, panel string }
 
 func (o *fakeOrigins) AddonsDomain() string { return o.addons }
 func (o *fakeOrigins) PanelDomain() string  { return o.panel }
-
-func body(rec *httptest.ResponseRecorder) string {
-	data, _ := io.ReadAll(rec.Result().Body)
-	return string(data)
-}

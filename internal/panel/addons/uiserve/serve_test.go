@@ -50,8 +50,8 @@ func TestFallbackServesAFrameItsFiles(t *testing.T) {
 		{"assets/app.js", "script", "text/javascript; charset=utf-8", script, "public, max-age=31536000, immutable"},
 	} {
 		got := w.get(w.file(c.path), c.dest)
-		if got.Code != http.StatusOK || body(got) != c.data {
-			t.Errorf("%s: %d %q", c.path, got.Code, body(got))
+		if got.Code != http.StatusOK || got.Body.String() != c.data {
+			t.Errorf("%s: %d %q", c.path, got.Code, got.Body.String())
 		}
 		if want := file(c.contentType, c.data, c.cache); flat(got.Header()) != want {
 			t.Errorf("%s: headers\n%s\nwant\n%s", c.path, flat(got.Header()), want)
@@ -108,12 +108,14 @@ func TestFallbackAnswersNothingButItsAddresses(t *testing.T) {
 	} {
 		w.unknown(path, w.get(path, "iframe"))
 	}
+	// Nor of a name no archive has, at the address of a bundle.
+	for _, path := range []string{"", "%00", "index.html%00", "%ff%fe", "a%0ab", "a%20b.html", strings.Repeat("a", 257)} {
+		w.unknown("the file "+path, w.get(w.file(path), "iframe"))
+	}
 	if w.bundles.asked != 0 {
 		t.Errorf("the bundles asked %d times", w.bundles.asked)
 	}
-	// The panel's own address with a file the bundle has not, or a name no archive has.
-	for _, path := range []string{"", "missing.html", "index.html/", "assets", "assets/", "help", "INDEX.HTML", "%00", "index.html%00", "%ff%fe", "a%0ab",
-		strings.Repeat("a", 257)} {
+	for _, path := range []string{"missing.html", "index.html/", "assets", "assets/", "help", "INDEX.HTML", strings.Repeat("a", 256)} {
 		w.unknown("the file "+path, w.get(w.file(path), "iframe"))
 	}
 	if w.log.Len() != 0 {
@@ -170,24 +172,24 @@ func TestFallbackMethods(t *testing.T) {
 	w := newWorld(t)
 	address := w.file("assets/app.js")
 	whole := w.get(address, "script")
-	if head := w.send(http.MethodHead, address, "script"); head.Code != http.StatusOK || body(head) != "" || flat(head.Header()) != flat(whole.Header()) {
-		t.Errorf("HEAD: %d %q\n%s", head.Code, body(head), flat(head.Header()))
+	if head := w.send(http.MethodHead, address, "script"); head.Code != http.StatusOK || head.Body.String() != "" || flat(head.Header()) != flat(whole.Header()) {
+		t.Errorf("HEAD: %d %q\n%s", head.Code, head.Body.String(), flat(head.Header()))
 	}
 	same := w.get(address, "script", "If-None-Match", whole.Header().Get("ETag"))
-	if same.Code != http.StatusNotModified || body(same) != "" || same.Header().Get("Content-Security-Policy") != whole.Header().Get("Content-Security-Policy") ||
+	if same.Code != http.StatusNotModified || same.Body.String() != "" || same.Header().Get("Content-Security-Policy") != whole.Header().Get("Content-Security-Policy") ||
 		same.Header().Get("Cache-Control") != whole.Header().Get("Cache-Control") {
-		t.Errorf("the copy the browser has: %d %q\n%s", same.Code, body(same), flat(same.Header()))
+		t.Errorf("the copy the browser has: %d %q\n%s", same.Code, same.Body.String(), flat(same.Header()))
 	}
-	if other := w.get(address, "script", "If-None-Match", `"`+sha256Hex("other")+`"`); other.Code != http.StatusOK || body(other) != script {
-		t.Errorf("another copy: %d %q", other.Code, body(other))
+	if other := w.get(address, "script", "If-None-Match", `"`+sha256Hex("other")+`"`); other.Code != http.StatusOK || other.Body.String() != script {
+		t.Errorf("another copy: %d %q", other.Code, other.Body.String())
 	}
-	if part := w.get(address, "script", "Range", "bytes=0-5"); part.Code != http.StatusPartialContent || body(part) != script[:6] {
-		t.Errorf("a part: %d %q", part.Code, body(part))
+	if part := w.get(address, "script", "Range", "bytes=0-5"); part.Code != http.StatusPartialContent || part.Body.String() != script[:6] {
+		t.Errorf("a part: %d %q", part.Code, part.Body.String())
 	}
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions, "PROPFIND"} {
 		got := w.send(method, w.file("index.html"), "iframe")
-		if got.Code != http.StatusMethodNotAllowed || got.Header().Get("Allow") != "GET, HEAD" || strings.Contains(body(got), page) {
-			t.Errorf("%s: %d %q\n%s", method, got.Code, body(got), flat(got.Header()))
+		if got.Code != http.StatusMethodNotAllowed || got.Header().Get("Allow") != "GET, HEAD" || strings.Contains(got.Body.String(), page) {
+			t.Errorf("%s: %d %q\n%s", method, got.Code, got.Body.String(), flat(got.Header()))
 		}
 		w.unknown(method+" by a client that is no frame", w.send(method, w.file("index.html"), ""))
 		w.unknown(method+" at another address", w.send(method, "/_a/k/subs/"+strings.Repeat("0", 64)+"/index.html", "iframe"))
@@ -201,9 +203,9 @@ func TestFallbackFailure(t *testing.T) {
 	address := w.file("index.html")
 	w.bundles.err = errors.New("connection refused")
 	got := w.get(address, "iframe")
-	if got.Code != http.StatusInternalServerError || strings.Contains(body(got), "refused") || got.Header().Get("Cache-Control") != "no-store" ||
+	if got.Code != http.StatusInternalServerError || strings.Contains(got.Body.String(), "refused") || got.Header().Get("Cache-Control") != "no-store" ||
 		got.Header().Get("X-Frame-Options") != "DENY" {
-		t.Errorf("%d %q\n%s", got.Code, body(got), flat(got.Header()))
+		t.Errorf("%d %q\n%s", got.Code, got.Body.String(), flat(got.Header()))
 	}
 	if log := w.log.String(); !strings.Contains(log, "connection refused") || !strings.Contains(log, "iid=subs") {
 		t.Errorf("logged: %q", log)

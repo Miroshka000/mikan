@@ -45,10 +45,11 @@ func TestDomainServesTheFiles(t *testing.T) {
 		"ETag":                         `"` + sha256Hex(page) + `"`,
 		"Permissions-Policy":           "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
 		"Referrer-Policy":              "no-referrer",
+		"Vary":                         "Sec-Fetch-Dest",
 		"X-Content-Type-Options":       "nosniff",
 	})
-	if got.Code != http.StatusOK || body(got) != page || flat(got.Header()) != want {
-		t.Errorf("the page: %d %q\n%s\nwant\n%s", got.Code, body(got), flat(got.Header()), want)
+	if got.Code != http.StatusOK || got.Body.String() != page || flat(got.Header()) != want {
+		t.Errorf("the page: %d %q\n%s\nwant\n%s", got.Code, got.Body.String(), flat(got.Header()), want)
 	}
 	for _, c := range []struct{ panel, ancestors string }{{"new.example.com", "https://new.example.com:*"}, {"", "'none'"}} {
 		w.origins.panel = c.panel
@@ -75,9 +76,9 @@ func TestDomainHasNothingElse(t *testing.T) {
 	refused := func(what string, got *httptest.ResponseRecorder) {
 		t.Helper()
 		h := got.Header()
-		if got.Code != http.StatusNotFound || body(got) != "404 Not Found\n" || h.Get("X-Frame-Options") != "DENY" || h.Get("Cache-Control") != "no-store" ||
+		if got.Code != http.StatusNotFound || got.Body.String() != "404 Not Found\n" || h.Get("X-Frame-Options") != "DENY" || h.Get("Cache-Control") != "no-store" ||
 			h.Get("Content-Security-Policy") != "sandbox; default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" {
-			t.Errorf("%s: %d %q\n%s", what, got.Code, body(got), flat(h))
+			t.Errorf("%s: %d %q\n%s", what, got.Code, got.Body.String(), flat(h))
 		}
 	}
 	for _, path := range []string{"/", "/secret-admin/", "/secret-admin/api/v1/auth/me", "/secret-sub/token", "/ui", "/ui/", "/ui/subs/", files,
