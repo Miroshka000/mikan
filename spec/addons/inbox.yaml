@@ -273,8 +273,8 @@ kinds:
     body: {rev: 4}
     result: {}
     note:
-      ru: "Приходит после любого сохранения настроек, в том числе принудительного или «не проверено». Аддон перечитывает GET /api/v1/addon/settings"
-      en: "Comes after any save of the settings, the forced and unchecked ones included. The addon reads GET /api/v1/addon/settings again"
+      ru: "Приходит после любого сохранения настроек, в том числе принудительного или «не проверено». Аддон перечитывает GET /api/v1/addon/settings. Ответ с error.retry: true повторяет элемент через 30 секунд, всего он приходит не больше трёх раз"
+      en: "Comes after any save of the settings, the forced and unchecked ones included. The addon reads GET /api/v1/addon/settings again. An answer with error.retry: true brings the item again in 30 seconds, three times in all at most"
   grant.changed:
     lane: control
     since: "3.0"
@@ -283,8 +283,8 @@ kinds:
     body: {rev: 8}
     result: {}
     note:
-      ru: "Админ изменил права, выдал или отозвал чат, полосы установки изменились. Приходит один раз на ревизию гранта; аддон проходит рукопожатие заново и читает новые права и полосы"
-      en: "The admin changed the grant, granted or revoked a chat, or the installation's lanes changed. Comes once per grant revision; the addon does the handshake again and reads the new grant and lanes"
+      ru: "Админ изменил права, выдал или отозвал чат, полосы установки изменились. Приходит один раз на ревизию гранта; аддон проходит рукопожатие заново и читает новые права и полосы. Ответ с error.retry: true повторяет элемент через 30 секунд, всего он приходит не больше трёх раз"
+      en: "The admin changed the grant, granted or revoked a chat, or the installation's lanes changed. Comes once per grant revision; the addon does the handshake again and reads the new grant and lanes. An answer with error.retry: true brings the item again in 30 seconds, three times in all at most"
   lifecycle.migrate:
     lane: control
     since: "3.0"
@@ -294,8 +294,8 @@ kinds:
     body: {from: "1.3.2", to: "1.4.0"}
     result: {}
     note:
-      ru: "Один раз после обновления или отката на другую версию. Продлевается до 10 минут. Ответ с error.retry: true повторяет перенос через 30 секунд; retry: false или три сбоя переводят установку в degraded"
-      en: "Once after an update or a rollback to another version. It extends up to 10 minutes. An answer with error.retry: true repeats the migration in 30 seconds; retry: false or three failures put the installation into degraded"
+      ru: "Один раз после обновления или отката на другую версию, раньше grant.changed и settings.changed. from — версия, в которой лежат данные: если прежняя сборка свой перенос не закончила, это версия до неё. Продлевается до 10 минут. Ответ с error.retry: true и молчание до дедлайна повторяют перенос через 30 секунд; retry: false или три сбоя переводят установку в degraded"
+      en: "Once after an update or a rollback to another version, before grant.changed and settings.changed. from is the version the data are of: when the build before did not finish its own migration, it is the version before that build. It extends up to 10 minutes. An answer with error.retry: true, and none by the deadline, repeat the migration in 30 seconds; retry: false or three failures put the installation into degraded"
   stop:
     lane: control
     since: "3.0"

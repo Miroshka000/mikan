@@ -184,18 +184,19 @@ func (c *Control) mayGo(n notice, now time.Time) bool {
 	return !had || (!t.after.IsZero() && !now.Before(t.after))
 }
 
-// notices are the items of what is due, in the order they go: the move of the data last, as it
-// may hold the lane for minutes. An item keeps its id however often it goes.
+// notices are the items of what is due, in the order they go: the move of the data first, as the
+// addon has nothing to do with the rest until its data are its own. An item keeps its id however
+// often it goes.
 func (c *Control) notices(d v3auth.ControlDue) []notice {
 	var due []notice
+	if d.MigrateFrom != "" {
+		due = append(due, c.moveOf(d))
+	}
 	if d.GrantRev > 0 {
 		due = append(due, newsOf(d.IID, "grant.changed", d.GrantRev, c.store.GrantSeen))
 	}
 	if d.SettingsRev > 0 {
 		due = append(due, newsOf(d.IID, "settings.changed", d.SettingsRev, c.store.SettingsSeen))
-	}
-	if d.MigrateFrom != "" {
-		due = append(due, c.moveOf(d))
 	}
 	return due
 }

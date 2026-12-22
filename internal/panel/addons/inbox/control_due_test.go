@@ -340,16 +340,20 @@ func TestItemTheAddonNeverHadIsDueStill(t *testing.T) {
 	})
 }
 
-// The short items go before the move of the data, which may hold the lane for minutes, one at a
-// time.
+// An addon hears of nothing else before its data are its own: the move goes first, then the rest,
+// one at a time. A move that failed holds up nothing while it waits for its next try.
 func TestDueItemsGoOneByOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newControlHarness(t)
 		h.run(t)
 		h.store.change(testIID, func(r *runtimeRow) { r.grantRev, r.settingsRev, r.dataOf = 8, 4, "1.3.2" })
-		h.live(t)
-		h.c.Wake()
-		for _, kind := range []string{"grant.changed", "settings.changed", "lifecycle.migrate"} {
+		move := h.next(t)
+		if move.Kind != "lifecycle.migrate" {
+			t.Fatalf("got %s first", move.Kind)
+		}
+		h.none(t)
+		h.failItem(t, move.Lease, "db_locked", true)
+		for _, kind := range []string{"grant.changed", "settings.changed"} {
 			it := h.one(t)
 			if it.Kind != kind {
 				t.Fatalf("got %s, want %s", it.Kind, kind)
@@ -358,6 +362,10 @@ func TestDueItemsGoOneByOne(t *testing.T) {
 			h.answer(t, it.Lease, `{}`)
 		}
 		h.none(t)
+		h.clock.Advance(retryPause)
+		if it := h.next(t); it.Kind != "lifecycle.migrate" {
+			t.Fatalf("got %s after the pause", it.Kind)
+		}
 	})
 }
 
