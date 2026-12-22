@@ -62,7 +62,7 @@ func (x *Index) guard(p *place, err *error) {
 		return
 	}
 	x.log.Error("addons: a document of protocol 3 broke its reader", "url", p.root, "panic", r, "stack", string(debug.Stack()))
-	*err = fmt.Errorf("v3index: a document of %s broke its reader: %v", p.root, r)
+	*err = fmt.Errorf("%w: a document of %s broke its reader: %v", addons.ErrSourceBadAnswer, p.root, r)
 }
 
 // current is the chain of p: the one at hand while it is fresh, else read anew. A read that fails
@@ -94,12 +94,7 @@ func (x *Index) under(ctx context.Context, p *place, c *chain, read func(*chain)
 // of a source says of it.
 func (x *Index) load(p *place) func(context.Context) (*chain, error) {
 	return func(ctx context.Context) (*chain, error) {
-		ctx, done := x.bounded(ctx)
-		defer done()
-		c, err := x.readChain(ctx, p)
-		if torn(err) {
-			c, err = x.readChain(ctx, p)
-		}
+		c, err := x.readTwice(ctx, p)
 		if x.life.Err() != nil {
 			return nil, x.life.Err() // the panel stops: that is no fault of the place
 		}
@@ -109,10 +104,24 @@ func (x *Index) load(p *place) func(context.Context) (*chain, error) {
 			x.log.Warn("addons: an index of protocol 3 was not read", "url", p.root, "err", err)
 		}
 		if p.isSource() {
+			// A read that took all its time leaves none for the row that is to say so.
+			ctx, done := x.bounded(ctx)
+			defer done()
 			x.recordSource(ctx, p, c, err)
 		}
 		return c, err
 	}
+}
+
+// readTwice reads the chain of p, and once more when what it finds looks torn.
+func (x *Index) readTwice(ctx context.Context, p *place) (*chain, error) {
+	ctx, done := x.bounded(ctx)
+	defer done()
+	c, err := x.readChain(ctx, p)
+	if torn(err) {
+		c, err = x.readChain(ctx, p)
+	}
+	return c, err
 }
 
 // readChain reads the root of p and, of the catalog, its freshness. Both are newer than those the
@@ -159,9 +168,12 @@ func (x *Index) readTimestamp(ctx context.Context, p *place, c *chain, seen reco
 // getRoot is get for the root of p: that one a place has never had is no fault of it.
 func (x *Index) getRoot(p *place, seen record) release.Getter {
 	get := x.get(p)
+	// One it has had is known by the record, and when the disk has lost that, by a seq the build or
+	// the database keeps and by the key pinned for the source.
+	never := seen.Root.SHA256 == "" && p.origin.SeqFloor == 0 && p.row.KeyV3 == ""
 	return func(ctx context.Context, url string, limit int64) ([]byte, error) {
 		b, err := get(ctx, url, limit)
-		if url == p.root && seen.Root.SHA256 == "" && errors.Is(err, addons.ErrSourceNotFound) {
+		if url == p.root && never && errors.Is(err, addons.ErrSourceNotFound) {
 			err = fmt.Errorf("%w: %w", ErrAbsent, err)
 		}
 		return b, err

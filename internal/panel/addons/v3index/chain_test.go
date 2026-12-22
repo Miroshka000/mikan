@@ -406,7 +406,26 @@ func TestReaderThatPanics(t *testing.T) {
 	if !strings.Contains(w.log.String(), "a parser's mistake") {
 		t.Errorf("not in the log: %s", w.log.String())
 	}
+	if code := SourceCode(x.registry.lastErr()); code != "source_bad_answer" {
+		t.Errorf("its code: %q", code)
+	}
 }
+
+// A catalog the build knows a root of is not one that has not been published yet, however new the
+// server: when its root is not there, that is a fault.
+func TestPublishedCatalogThatIsNotThere(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	x := w.open()
+	x.catalog.origin.SeqFloor = 400
+	_, err := x.Lookup(t.Context(), v3trusttest.Telegram, "")
+	wantStale(t, err, "catalog_index")
+	if n := count(w.requests(), catalogAt+"index.v3.json"); n != 2 {
+		t.Errorf("the root was asked for %d times, want twice", n)
+	}
+}
+
+func (p *place) lastErr() error { _, err := p.cache.Last(); return err }
 
 // Without a data directory everything holds in memory; only the documents for the host are not there.
 func TestNoDataDirectory(t *testing.T) {

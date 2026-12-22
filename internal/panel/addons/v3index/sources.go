@@ -83,6 +83,9 @@ func (x *Index) sourcePlace(s db.AddonSource) (*place, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if p := x.sources[s.ID]; p != nil && p.row.Url == s.Url && p.keyText() == keyText {
+		if s.KeyV3 != "" {
+			p.setPinned()
+		}
 		return p, nil
 	}
 	root, err := x.net.SourceFile(s.Url, v3trust.RootFile)
@@ -167,11 +170,16 @@ func (x *Index) recordTaken(ctx context.Context, p *place, seq int64) error {
 		if err := x.pin(ctx, p.SourceID, p.keyText(), ""); err != nil {
 			return err
 		}
-		p.mu.Lock()
-		p.pinned = true
-		p.mu.Unlock()
+		p.setPinned()
+		x.log.Info("addons: a source has an index of protocol 3, signed with the key of its file of protocol 2", "id", p.SourceID)
 	}
 	return x.rows.RaiseAddonSourceSeq(ctx, db.RaiseAddonSourceSeqParams{ID: p.SourceID, Seq: seq, KeyV3: p.keyText()})
+}
+
+func (p *place) setPinned() {
+	p.mu.Lock()
+	p.pinned = true
+	p.mu.Unlock()
 }
 
 func (p *place) isPinned() bool {

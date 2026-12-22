@@ -241,10 +241,10 @@ func (x *Index) recall(p *place) {
 }
 
 // recallChain verifies the chain of a record anew, as one from the network.
-func (x *Index) recallChain(p *place, r record) (*chain, error) {
+func (x *Index) recallChain(p *place, r record) (kept *chain, err error) {
+	defer x.guard(p, &err)
 	c, now := &chain{kept: r, docs: newLibrary()}, x.now()
 	b, _ := x.disk.document(r.Root.SHA256)
-	var err error
 	if c.root, err = v3trust.VerifyRoot(p.origin, b, []byte(r.Root.Sig), r.Root.seen(), now); err != nil {
 		return nil, err
 	}

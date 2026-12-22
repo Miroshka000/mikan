@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 
 	"mikan/internal/panel/addons"
@@ -137,6 +138,9 @@ func (x *Index) document(ctx context.Context, p *place, c *chain, ref string) (*
 	if doc, err := c.docs.known(ref, x.now()); doc != nil || err != nil {
 		return doc, err
 	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err() // nobody waits for it
+	}
 	read := c.docs.flight.DoChan(ref, func() (any, error) {
 		// It is read for everybody who waits: that the one who came first leaves stops nothing.
 		ctx, done := x.bounded(context.WithoutCancel(ctx))
@@ -154,18 +158,21 @@ func (x *Index) document(ctx context.Context, p *place, c *chain, ref string) (*
 	}
 }
 
-// documents reads the docs of those of refs the chain lists. What cannot be read the others do not
-// wait for: the error tells of all of them.
+// documentsAtOnce is how many docs of one place are read at a time.
+const documentsAtOnce = 8
+
+// documents reads the docs of those of refs the chain lists. One that cannot be read holds up no
+// other: the error tells of all of them.
 func (x *Index) documents(ctx context.Context, p *place, c *chain, refs []string) error {
-	var errs []error
-	for _, ref := range refs {
-		if _, listed := c.root.Entry(ref); !listed {
-			continue
-		}
-		if _, err := x.document(ctx, p, c, ref); err != nil {
-			errs = append(errs, err)
+	errs := make([]error, len(refs))
+	var reads errgroup.Group
+	reads.SetLimit(documentsAtOnce)
+	for i, ref := range refs {
+		if _, listed := c.root.Entry(ref); listed {
+			reads.Go(func() error { _, errs[i] = x.document(ctx, p, c, ref); return nil })
 		}
 	}
+	_ = reads.Wait() // errs has them all
 	return errors.Join(errs...)
 }
 

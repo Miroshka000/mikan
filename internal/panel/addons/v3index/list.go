@@ -48,6 +48,9 @@ const (
 	skipTooMany   = "too_many"
 )
 
+// pinTries is how many docs of a namespace are tried for its key.
+const pinTries = 3
+
 // contestedMax is how many entries of a source in namespaces of the registry are looked at: each
 // takes two docs to read.
 const contestedMax = 16
@@ -182,13 +185,12 @@ func (x *Index) checkPin(ctx context.Context, v v3trust.Verified, registry *chai
 	if registry == nil {
 		return v3trust.CheckPin(v, nil)
 	}
-	if listed := registry.root.Namespace(namespaceOf(v.Ref)); len(listed) > 0 {
-		// Any addon of the namespace tells its key. The first that can be read is enough, and when
-		// none can, CheckPin says that it does not know.
-		for _, e := range listed {
-			if _, err := x.document(ctx, x.registry, registry, e.Ref); err == nil {
-				break
-			}
+	// Any addon of the namespace tells its key. The first that can be read is enough, and when none
+	// can, CheckPin says that it does not know.
+	listed := registry.root.Namespace(namespaceOf(v.Ref))
+	for _, e := range listed[:min(len(listed), pinTries)] {
+		if _, err := x.document(ctx, x.registry, registry, e.Ref); err == nil {
+			break
 		}
 	}
 	return v3trust.CheckPin(v, registry.index())

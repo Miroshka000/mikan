@@ -180,6 +180,7 @@ func (x *Index) sweep(ctx context.Context) {
 	}
 	documents, records := map[string]bool{}, map[string]bool{}
 	for _, p := range places {
+		x.recall(p)
 		records[p.record] = true
 		p.name(documents)
 	}

@@ -177,11 +177,11 @@ func TestCodesOfASource(t *testing.T) {
 		code   string
 		state  State
 	}{
-		"a root that never came": {func(*world) {}, "", StateAbsent},
-		"a page in its place":    {func(w *world) { w.files[sourceAt+"index.v3.json"] = []byte("\n<!doctype html>") }, "", StateAbsent},
+		"no index":            {func(*world) {}, "source_not_found", StateUnread},
+		"a page in its place": {func(w *world) { w.files[sourceAt+"index.v3.json"] = []byte("\n<!doctype html>") }, "source_not_found", StateUnread},
 		"a file nobody may see": {func(w *world) {
 			w.down = func(string) (int, error) { return http.StatusForbidden, addons.ErrSourceUnreachable }
-		}, "", StateAbsent},
+		}, "source_not_found", StateUnread},
 		"down": {func(w *world) {
 			w.down = func(string) (int, error) { return http.StatusBadGateway, addons.ErrSourceUnreachable }
 		}, "source_unreachable", StateUnread},
@@ -215,6 +215,30 @@ func TestCodesOfASource(t *testing.T) {
 				t.Errorf("the row: %+v", row)
 			}
 		})
+	}
+	// The same at a source that never had an index of protocol 3 is one of protocol 2, and no fault.
+	for what, change := range map[string]func(w *world){
+		"no index":            func(*world) {},
+		"a page in its place": func(w *world) { w.files[sourceAt+"index.v3.json"] = []byte("<!doctype html>") },
+		"a file nobody may see": func(w *world) {
+			w.down = func(url string) (int, error) {
+				if strings.HasPrefix(url, sourceAt) {
+					return http.StatusForbidden, addons.ErrSourceUnreachable
+				}
+				return 0, nil
+			}
+		},
+	} {
+		w := newWorld(t)
+		row := db.AddonSource{ID: v3trusttest.SourceID, Url: sourceAt + "index.json", Format: addons.FormatV2, Key: rawKey("source")}
+		w.rows.add(row)
+		change(w)
+		if s := w.state(w.open()); s.Code() != "" || s.State != StateAbsent {
+			t.Errorf("%s at a source of protocol 2: %+v", what, s)
+		}
+		if got := w.rows.get(v3trusttest.SourceID); got != row || w.log.Len() > 0 {
+			t.Errorf("%s: the row: %+v; logged %s", what, got, w.log.String())
+		}
 	}
 	w := newWorld(t)
 	w.rows.add(db.AddonSource{ID: v3trusttest.SourceID, Url: "http://10.0.0.5/index.json"})
