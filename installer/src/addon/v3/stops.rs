@@ -47,7 +47,7 @@ pub use request::Request;
 pub const LOCK: &str = "/run/mikan-addons-net.lock";
 
 /// The marks below DIR, in no backup: a restore brings no stop back and takes none off.
-const MARKS: &str = "addons/v3/stops";
+pub const MARKS: &str = "addons/v3/stops";
 
 /// How long a stop waits for the lock.
 const STOP_WAIT: Duration = Duration::from_secs(2);
@@ -134,8 +134,9 @@ impl<'a> Marks<'a> {
             self.redraw(None)?;
         }
         self.publish()?;
-        // A stop that came right after has made a mark of its own.
-        Ok(taken? && !self.is_stopped(iid))
+        taken?;
+        // A mark that was not taken is back, and a stop that came right after has made its own.
+        Ok(!self.is_stopped(iid))
     }
 
     /// Takes whatever mark iid has, once it is removed and its container is gone. It comes before
@@ -284,8 +285,9 @@ impl<'a> Marks<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::os::unix::fs::{MetadataExt, symlink};
     use std::time::Instant;
+    use std::{fs, thread};
 
     use serde_json::json;
 
@@ -399,8 +401,11 @@ mod tests {
         server.stop(&[asked("crm", "r2", 2000)]).unwrap();
         let again = Stop { req: "r2".into(), req_at: 2000, ..first.clone() };
         assert_eq!(server.stops()["crm"], again);
+        let file = server.root.join(MARKS).join("crm.json");
+        let inode = || fs::metadata(&file).unwrap().ino();
+        let there = inode();
         server.stop(&[Request::of_health("crm").unwrap()]).unwrap();
-        assert_eq!(server.stops()["crm"], again);
+        assert_eq!((server.stops()["crm"].clone(), inode()), (again, there), "nothing to write");
         server.stop(&[Request::of_admin("crm").unwrap()]).unwrap();
         let admins = server.stops()["crm"].clone();
         assert!(admins.id != first.id && admins.by == StoppedBy::Cli && admins.at >= first.at);
@@ -435,13 +440,14 @@ mod tests {
     #[test]
     fn stopped_containers_are_noted() {
         let server = Server::new("noted");
-        let (crm, mailer) = (asked("crm", "r1", 1000), Request::of_admin("mailer").unwrap());
-        server.stop(&[crm.clone(), mailer.clone()]).unwrap();
-        server.stop(&[asked("crm", "r2", 2000)]).unwrap();
-        server.marks(|marks| marks.note_stopped(&[crm, mailer, asked("nobody", "r3", 1)])).unwrap();
-        let stops = server.stops();
-        // r1 made the mark of crm, whatever was asked for since
-        assert_eq!(stops.iter().map(|(iid, mark)| (iid.as_str(), mark.container)).collect::<Vec<_>>(), [("crm", true), ("mailer", true)]);
+        let (crm, mailer, again) = (asked("crm", "r1", 1000), Request::of_admin("mailer").unwrap(), asked("future", "r2", 2000));
+        server.stop(&[crm.clone(), mailer.clone(), asked("future", "r1", 1000)]).unwrap();
+        server.stop(&[asked("crm", "r2", 2000), again.clone()]).unwrap();
+        assert!(server.stops().values().all(|mark| !mark.container));
+        server.marks(|marks| marks.note_stopped(&[crm, mailer, again, asked("nobody", "r3", 1)])).unwrap();
+        // by the stop that made the mark, whatever was asked for since, and by the last one
+        let noted: Vec<(String, bool)> = server.stops().into_iter().map(|(iid, mark)| (iid, mark.container)).collect();
+        assert_eq!(noted, ["crm", "future", "mailer"].map(|iid| (iid.to_owned(), true)));
         server.stop(&[Request::of_admin("mailer").unwrap()]).unwrap();
         assert!(server.stops()["mailer"].container, "a second stop does not start it");
         // started again and stopped by another: the first one has nothing to say of that
@@ -487,6 +493,7 @@ mod tests {
         file(&server.root, MARKS, "a file where the directory belongs");
         assert!(server.stop(&[asked("crm", "r1", 1000)]).is_err());
         assert_eq!(server.drops(), ["172.30.0.4"]);
+        assert!(server.marks(|marks| marks.is_stopped("crm")), "nor does anything start while nobody can tell");
     }
 
     #[test]
@@ -509,20 +516,27 @@ mod tests {
         assert!(server.stops().is_empty() && server.drops().is_empty());
     }
 
-    // The emergency stop does not wait for a start that has the lock. It comes right after the
-    // drop is gone and before the mark is: the start gives way, and the drop is back.
+    // The emergency stop does not wait for a start that has the lock. It comes when the start has
+    // looked at the mark and has not taken it yet, before the drop is gone or after: the start gives
+    // way, and the drop is there.
     #[test]
     fn a_stop_during_a_lift_wins() {
         let server = Server::new("cross");
-        for (name, stop) in [("the panel's", asked("crm", "r2", 2000)), ("the admin's", Request::of_admin("crm").unwrap())] {
+        type When = fn(&Kernel, Box<dyn FnOnce() + Send>);
+        let cases: [(&str, Request, When); 2] = [
+            ("the panel's, before", asked("crm", "r2", 2000), |kernel, stop| kernel.before(stop)),
+            ("the admin's, after", Request::of_admin("crm").unwrap(), |kernel, stop| kernel.after(stop)),
+        ];
+        for (name, stop, when) in cases {
             server.stop(&[asked("crm", "r1", 1000), asked("mailer", "r9", 1000)]).unwrap();
             let id = server.stops()["crm"].id.clone();
             let (root, lock, mut kernel, second) = (server.root.clone(), server.lock.clone(), server.kernel.clone(), stop.clone());
-            server.kernel.after(move || {
+            let command = move || {
                 let started = Instant::now();
                 Marks::of(&root, &lock, &mut kernel).mark_all(&[second]).unwrap();
-                assert!((STOP_WAIT..STOP_WAIT * 3).contains(&started.elapsed()), "{:?}", started.elapsed());
-            });
+                assert!((STOP_WAIT..WAIT).contains(&started.elapsed()), "{:?}", started.elapsed());
+            };
+            when(&server.kernel, Box::new(command));
             assert!(!server.marks(|marks| marks.lift("crm", &id, 1500)).unwrap(), "{name}");
             assert_eq!(server.drops(), ["172.30.0.4", "172.30.0.5"], "{name}");
             let mark = &server.stops()["crm"];
@@ -548,12 +562,34 @@ mod tests {
     #[test]
     fn two_stops_at_once_are_both_made() {
         let server = Server::new("two");
-        let _held = acquire_narrow(&server.lock, Duration::ZERO).unwrap().unwrap();
+        let _held = acquire_narrow(&server.lock, STOP_WAIT).unwrap().unwrap();
         let (root, lock, mut kernel) = (server.root.clone(), server.lock.clone(), server.kernel.clone());
         server.kernel.before(move || Marks::of(&root, &lock, &mut kernel).mark_all(&[asked("mailer", "r2", 1000)]).unwrap());
         server.stop(&[asked("crm", "r1", 1000)]).unwrap();
         assert_eq!((server.stopped(), server.drops()), (own(&["crm", "mailer"]), own(&["172.30.0.4", "172.30.0.5"])));
         assert!(server.stops().values().all(|mark| mark.nft));
+    }
+
+    // What can wait for the lock does nothing before it has it.
+    #[test]
+    fn all_but_a_stop_waits_for_the_lock() {
+        let server = Server::new("wait");
+        server.stop(&[asked("crm", "r1", 1000), asked("mailer", "r2", 1000)]).unwrap();
+        let commands: [fn(&mut Marks) -> Result<()>; 3] =
+            [|marks| marks.reassert(), |marks| marks.lift("crm", "r1", 1000).map(drop), |marks| marks.clear("mailer")];
+        for command in commands {
+            let (before, held) = (server.stopped(), acquire_narrow(&server.lock, STOP_WAIT).unwrap().unwrap());
+            server.kernel.taken();
+            thread::scope(|scope| {
+                let waiting = scope.spawn(|| server.marks(command));
+                thread::sleep(Duration::from_millis(300));
+                assert!(!waiting.is_finished() && server.kernel.taken().is_empty() && server.stopped() == before);
+                drop(held);
+                waiting.join().unwrap().unwrap();
+            });
+            assert_eq!(server.kernel.taken().len(), 1);
+        }
+        assert!(server.stopped().is_empty());
     }
 
     #[test]
@@ -600,17 +636,22 @@ mod tests {
 
     #[test]
     fn the_panel_sees_the_marks_and_cannot_change_them() {
-        use std::os::unix::fs::{MetadataExt, symlink};
         let server = Server::new("publish");
         server.stop(&[asked("crm", "r1", 1000)]).unwrap();
         let shown = server.root.join(PANEL_DIR).join(STOPS_FILE);
-        let inode = || fs::metadata(&shown).unwrap().ino();
-        let first = inode();
+        let file = || fs::metadata(&shown).unwrap();
+        assert_eq!(file().mode() & 0o777, 0o600);
+        let first = file().ino();
         server.marks(|marks| marks.publish()).unwrap();
-        assert_eq!(inode(), first, "what says so already is not written again");
-        fs::write(&shown, r#"{"format":1,"stops":{}}"#).unwrap();
-        server.marks(|marks| marks.publish()).unwrap();
-        assert!(server.stops().contains_key("crm"));
+        assert_eq!(file().ino(), first, "what says so already is not written again");
+        // a start of another one, which nothing holds, does not leave the panel with an old story
+        let commands: [fn(&mut Marks) -> Result<()>; 2] =
+            [|marks| marks.publish(), |marks| marks.lift("mailer", "", 0).map(|free| assert!(free))];
+        for command in commands {
+            fs::write(&shown, r#"{"format":1,"stops":{}}"#).unwrap();
+            server.marks(command).unwrap();
+            assert!(server.stops().contains_key("crm"));
+        }
         // a link the panel leaves there is replaced, what it leads to stays
         let secret = server.root.join("secret");
         fs::write(&secret, "root only").unwrap();

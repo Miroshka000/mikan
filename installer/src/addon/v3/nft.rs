@@ -269,13 +269,15 @@ fn gone(fw: &mut dyn Firewall) -> Result<Vec<&'static str>> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::path::PathBuf;
+    use std::time::Duration;
+    use std::{fs, thread};
 
     use super::super::stops::Request;
     use super::*;
     use crate::addon::ROOT_STATE;
     use crate::addon::v3::fixture;
+    use crate::lock::acquire_narrow;
     use crate::nft::fake::Kernel;
     use crate::testdir::file;
 
@@ -568,19 +570,34 @@ table inet mikan_egress {{
         assert!(server.with(|_, marks| marks.is_stopped("crm")), "the marks are not the tables'");
     }
 
-    // Whoever has the lock is let finish, and what it has done in the meantime is not done again.
+    /// Runs command while another one of the server has the lock: it does nothing until that one,
+    /// which does meanwhile, is done.
+    #[track_caller]
+    fn waits(server: &Server, command: impl FnOnce(&Tables, &mut Marks) + Send, meanwhile: impl FnOnce()) {
+        let held = acquire_narrow(&server.lock, Duration::from_secs(10)).unwrap().unwrap();
+        server.kernel.taken();
+        thread::scope(|scope| {
+            let waiting = scope.spawn(|| server.with(command));
+            thread::sleep(Duration::from_millis(300));
+            assert!(server.kernel.taken().is_empty() && !waiting.is_finished(), "it does not wait");
+            meanwhile();
+            drop(held);
+        });
+    }
+
     #[test]
     fn the_tables_are_changed_under_the_narrow_lock() {
         let server = Server::new("lock");
-        let held = crate::lock::acquire_narrow(&server.lock, std::time::Duration::ZERO).unwrap().unwrap();
-        std::thread::scope(|scope| {
-            let waiting = scope.spawn(|| server.with(|tables, marks| tables.reconcile(marks)));
-            std::thread::sleep(std::time::Duration::from_millis(300));
-            assert!(server.kernel.taken().is_empty(), "it waits");
-            server.kernel.clone().apply(&server.tables.bridge()).unwrap();
-            drop(held);
-            assert_eq!(waiting.join().unwrap().unwrap(), [ADDONS, EGRESS, STOP]);
-        });
+        waits(&server, |tables, marks| tables.ensure(marks).unwrap(), || {});
+        server.is_guarded();
+        waits(&server, |_, marks| remove(marks).unwrap(), || {});
+        assert!(server.kernel.names().is_empty());
+        // what the other one has put back in the meantime is not put in again
+        waits(
+            &server,
+            |tables, marks| assert_eq!(tables.reconcile(marks).unwrap(), [ADDONS, EGRESS, STOP]),
+            || server.kernel.clone().apply(&server.tables.bridge()).unwrap(),
+        );
         server.is_guarded();
     }
 }

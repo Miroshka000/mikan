@@ -153,6 +153,8 @@ mod tests {
             assert!(take(&path, &mark).unwrap(), "it can be taken off as any other");
             assert!(names(&dir).is_empty());
         }
+        fs::create_dir(&path).unwrap();
+        assert_eq!(read(&path).unwrap().id, "unreadable", "no file at all");
         fs::remove_dir_all(&dir).unwrap();
     }
 

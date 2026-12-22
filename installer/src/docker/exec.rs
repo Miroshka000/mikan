@@ -213,10 +213,11 @@ pub(super) fn succeeded(what: &str, out: Output) -> Result<Output> {
     }
 }
 
-/// The pauses between two looks at a child that runs: a command that answers at once (nft, a
-/// question to the engine) is not waited for longer than it takes, one that runs on is looked at
-/// five times a second.
-const PAUSES: (Duration, Duration) = (Duration::from_millis(5), Duration::from_millis(200));
+/// The first pause between two looks at a child that runs and the longest one, each twice the one
+/// before: a command that answers at once (nft, a question to the engine) is waited for no longer
+/// than it takes.
+const FIRST_PAUSE: Duration = Duration::from_millis(5);
+const LONGEST_PAUSE: Duration = Duration::from_millis(200);
 
 /// Waits for a child with piped output for up to limit; None when it was killed for it.
 pub(super) fn wait_within(mut child: Child, limit: Duration) -> Result<Option<Output>> {
@@ -230,7 +231,7 @@ pub(super) fn wait_within(mut child: Child, limit: Duration) -> Result<Option<Ou
     let stdout = collect(Box::new(child.stdout.take().context("stdout")?));
     let stderr = collect(Box::new(child.stderr.take().context("stderr")?));
     let start = Instant::now();
-    let (mut pause, longest) = PAUSES;
+    let mut pause = FIRST_PAUSE;
     loop {
         if let Some(status) = child.try_wait()? {
             let stdout = stdout.join().unwrap_or_default();
@@ -244,7 +245,7 @@ pub(super) fn wait_within(mut child: Child, limit: Duration) -> Result<Option<Ou
             return Ok(None);
         }
         thread::sleep(pause);
-        pause = longest.min(pause * 2);
+        pause = LONGEST_PAUSE.min(pause * 2);
     }
 }
 

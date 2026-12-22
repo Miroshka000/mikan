@@ -402,8 +402,8 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     write_as(path, data, 0o600, None)
 }
 
-/// write_private for who cannot wait for the disk: everybody reads the new file at once, and a
-/// power cut may still bring the one before it back until sync_file.
+/// write_private for who cannot wait for the disk: everybody reads the new file at once. Until
+/// sync_file a power cut may still leave the one before it there, or an empty one.
 pub fn write_unsynced(path: &Path, data: &[u8]) -> Result<()> {
     replace(path, data, 0o600, None, false)
 }

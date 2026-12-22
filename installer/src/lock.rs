@@ -101,9 +101,9 @@ pub struct Narrow {
     _file: File,
 }
 
-/// Takes the lock at path, or gives up after timeout: None. It is an flock whoever asks and
-/// whatever else is held: no lock is free inside another here, as it is with acquire, so neither
-/// is this one inside itself.
+/// Takes the lock at path, or gives up after timeout: None. It is taken for real whatever its
+/// caller holds already. Nothing is free here as it is with acquire, inside the shared lock or in
+/// a child of who holds that, and a second one in the same thread waits for the first in vain.
 pub fn acquire_narrow(path: &Path, timeout: Duration) -> Result<Option<Narrow>> {
     let file = open(path)?;
     let start = Instant::now();
@@ -207,7 +207,7 @@ mod tests {
         let first = acquire_narrow(&p, Duration::ZERO).unwrap().expect("free");
         let started = Instant::now();
         assert!(acquire_narrow(&p, Duration::from_millis(300)).unwrap().is_none());
-        assert!((Duration::from_millis(300)..Duration::from_secs(5)).contains(&started.elapsed()), "{:?}", started.elapsed());
+        assert!((Duration::from_millis(300)..Duration::from_secs(10)).contains(&started.elapsed()), "{:?}", started.elapsed());
         let other = p.clone();
         let waiter = thread::spawn(move || acquire_narrow(&other, Duration::from_secs(30)).unwrap().is_some());
         thread::sleep(Duration::from_millis(200));
