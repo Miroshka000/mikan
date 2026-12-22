@@ -3,7 +3,7 @@
 
 use std::path::Path;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Result, anyhow, bail};
 
@@ -11,12 +11,15 @@ use super::sound::one_line;
 use super::trust::strict::decode;
 use crate::addon::PANEL_DIR;
 use crate::addon::r#gen::{FILE_FORMAT, HANDSHAKE_DIR, HANDSHAKE_EXT, HANDSHAKE_MAX_BYTES, Handshake, StateInstall};
+use crate::clock;
 use crate::panelfs::Dir;
 
 /// The time a wait goes by. A test has its own.
 pub trait Clock {
     fn now(&self) -> Instant;
     fn sleep(&self, time: Duration);
+    /// The time of day, in unix seconds: documents of trust end by it.
+    fn unix(&self) -> i64;
 }
 
 /// The clock of this server.
@@ -29,6 +32,10 @@ impl Clock for Uptime {
 
     fn sleep(&self, time: Duration) {
         thread::sleep(time);
+    }
+
+    fn unix(&self) -> i64 {
+        clock::unix(SystemTime::now())
     }
 }
 

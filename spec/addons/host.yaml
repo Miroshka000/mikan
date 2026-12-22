@@ -269,8 +269,8 @@ outcome_codes:
     ru: "Этот хост такой рантайм не запускает"
     en: "This host does not run this runtime"
   chain_unchecked:
-    ru: "Этот хост ещё не проверяет цепочку доверия и ставит только свои аддоны (local)"
-    en: "This host does not verify the chain of trust yet and runs the admin's own addons (local) only"
+    ru: "Цепочка доверия на хосте не сошлась: документа каталога, реестра или источника нет, или он не прошёл проверку"
+    en: "The chain of trust did not hold on the host: a document of the catalog, the registry or the source is missing or failed the check"
   source_key_changed:
     ru: "Источник подписан не тем ключом, который хост закрепил за ним при первой установке"
     en: "The source is signed with another key than the one the host pinned for it at the first installation"

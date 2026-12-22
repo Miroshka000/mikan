@@ -734,17 +734,16 @@ func linkVectors() []vector {
 		v.name = "manifest: " + v.name
 		vectors = append(vectors, v)
 	}
-	for _, ns := range []string{"getmikan", "local", "mikan", "core", "legacy"} {
-		for name, of := range map[string]target{"registry": referrals, "source": tools} {
-			if name == "source" && ns != "getmikan" {
-				continue
-			}
-			vectors = append(vectors, vector{name: "namespace: " + ns + " in the " + name, of: target{of.kind, ns + "/telegram", "1.0.0"}, verdict: "refused ns_reserved " + ns,
-				own: func(r *v3trusttest.Release) {
-					r.Addons = []v3trusttest.Addon{{Ref: ns + "/telegram", Keys: r.Addons[0].Keys[:1], Versions: []v3trusttest.Version{{Version: "1.0.0"}}}}
-				}})
-		}
+	reserved := func(origin string, of target, ns string) vector {
+		return vector{name: "namespace: " + ns + " in the " + origin, of: target{of.kind, ns + "/telegram", "1.0.0"}, verdict: "refused ns_reserved " + ns,
+			own: func(r *v3trusttest.Release) {
+				r.Addons = []v3trusttest.Addon{{Ref: ns + "/telegram", Keys: r.Addons[0].Keys[:1], Versions: []v3trusttest.Version{{Version: "1.0.0"}}}}
+			}}
 	}
+	for _, ns := range []string{"getmikan", "local", "mikan", "core", "legacy"} {
+		vectors = append(vectors, reserved("registry", referrals, ns))
+	}
+	vectors = append(vectors, reserved("source", tools, "getmikan"))
 	return vectors
 }
 

@@ -14,6 +14,7 @@ pub const START_FAILED: &str = "start_failed";
 pub const MANIFEST_MISMATCH: &str = "manifest_mismatch";
 pub const RUNTIME_UNSUPPORTED: &str = "runtime_unsupported";
 pub const CHAIN_UNCHECKED: &str = "chain_unchecked";
+pub const SOURCE_KEY_CHANGED: &str = "source_key_changed";
 pub const IID_TAKEN: &str = "iid_taken";
 pub const SUBNET_FULL: &str = "subnet_full";
 
@@ -80,9 +81,17 @@ mod tests {
     #[test]
     fn the_codes_are_of_the_contract() {
         let contract = include_str!("../../../../spec/addons/host.yaml");
-        for code in
-            [NO_HANDSHAKE, START_FAILED, MANIFEST_MISMATCH, RUNTIME_UNSUPPORTED, CHAIN_UNCHECKED, IID_TAKEN, SUBNET_FULL, WANT_INVALID]
-        {
+        for code in [
+            NO_HANDSHAKE,
+            START_FAILED,
+            MANIFEST_MISMATCH,
+            RUNTIME_UNSUPPORTED,
+            CHAIN_UNCHECKED,
+            SOURCE_KEY_CHANGED,
+            IID_TAKEN,
+            SUBNET_FULL,
+            WANT_INVALID,
+        ] {
             assert!(contract.lines().any(|line| line == format!("  {code}:")), "{code}");
         }
     }
