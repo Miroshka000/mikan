@@ -16,17 +16,12 @@ import (
 // {variable} in it is none yet.
 func LinksOf(c Config) []string {
 	var out []string
-	t := c.Texts
-	for _, text := range []string{t.Welcome, t.Main, t.Renew, t.Expiring, t.Expired, t.Traffic90, t.TrafficEnd, t.Reissued, t.Channel} {
+	for _, text := range ShownTexts(c) {
 		out = append(out, linksIn(text)...)
 	}
 	for _, b := range c.Buttons {
-		switch {
-		case !b.On:
-		case b.Action == "url":
+		if b.On && b.Action == "url" {
 			out = append(out, b.URL)
-		case b.Action == "page":
-			out = append(out, linksIn(b.Text)...)
 		}
 	}
 	if link := c.Channel.Link(); link != "" {
@@ -34,6 +29,19 @@ func LinksOf(c Config) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// ShownTexts are the texts of the admin's own a bot shows, as he wrote them: those of the
+// messages and the pages of the menu that are on.
+func ShownTexts(c Config) []string {
+	t := c.Texts
+	out := []string{t.Welcome, t.Main, t.Renew, t.Expiring, t.Expired, t.Traffic90, t.TrafficEnd, t.Reissued, t.Channel}
+	for _, b := range c.Buttons {
+		if b.On && b.Action == "page" {
+			out = append(out, b.Text)
+		}
+	}
+	return out
 }
 
 // typedLink is an address with its scheme in the middle of a text.
