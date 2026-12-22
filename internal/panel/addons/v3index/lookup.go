@@ -36,16 +36,18 @@ type Found struct {
 //
 // That a version is revoked is not looked at: v3trust.Verdict says so by Found.Indexes.
 func (x *Index) Lookup(ctx context.Context, ref, version string, from ...Place) (Found, error) {
-	places, err := x.places(ctx)
+	places, err := x.lookupPlaces(ctx, ref, from)
 	if err != nil {
 		return Found{}, err
 	}
-	official := v3auth.OfficialNamespace(ref)
+	// Slow servers are waited for all at once: those of the catalog and the registry, which speak of
+	// every version, and those of the sources when it comes to them.
+	x.await(ctx, x.catalog, x.registry)
 	missing := fmt.Errorf("%w: %s %s", v3trust.ErrNotListed, ref, version)
 	unsure := false
-	for _, p := range places {
-		if len(from) > 0 && !slices.Contains(from, p.Place) || official != (p.Kind == v3auth.SourceCatalog) {
-			continue
+	for i, p := range places {
+		if p.isSource() && (i == 0 || !places[i-1].isSource()) {
+			x.await(ctx, places[i:]...)
 		}
 		found, err := x.lookIn(ctx, p, ref, version)
 		var cannotTell *unsureError
@@ -65,6 +67,15 @@ func (x *Index) Lookup(ctx context.Context, ref, version string, from ...Place) 
 		return Found{}, ctx.Err()
 	}
 	return Found{}, missing
+}
+
+// lookupPlaces are those of the places from, of all without it, that ref may be listed in.
+func (x *Index) lookupPlaces(ctx context.Context, ref string, from []Place) ([]*place, error) {
+	places, err := x.places(ctx)
+	official := v3auth.OfficialNamespace(ref)
+	return slices.DeleteFunc(places, func(p *place) bool {
+		return len(from) > 0 && !slices.Contains(from, p.Place) || official != (p.Kind == v3auth.SourceCatalog)
+	}), err
 }
 
 // unsureError: whether the place has the version cannot be told, for err.

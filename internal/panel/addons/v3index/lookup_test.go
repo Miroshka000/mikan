@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -431,6 +432,58 @@ func TestPinByARegistryThatChanged(t *testing.T) {
 	if got := x.registry.atHand().root.Seq; got != next.Seq {
 		t.Errorf("the registry at hand is root %d, want %d", got, next.Seq)
 	}
+}
+
+// Servers that are slow are waited for all at once: were they waited for one after another, sixteen
+// sources that are down would hold up an install for minutes.
+func TestSlowServersAreWaitedForAtOnce(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publishAll()
+	const secondAt = "https://second.example/"
+	second := sourceRow()
+	second.ID, second.Url = v3trusttest.SourceID+1, secondAt+v3trust.RootFile
+	w.rows.add(second)
+	w.publish(secondAt, v3trusttest.Source(w.now))
+	for what, roots := range map[string][]string{
+		"the catalog and the registry": {catalogAt, registryAt},
+		"the sources":                  {sourceAt, secondAt},
+	} {
+		x := w.open()
+		x.disk, x.readTimeout = disk{}, 10*time.Second
+		n := &meetingNet{world: w, asked: map[string]chan struct{}{}}
+		for _, at := range roots {
+			n.asked[at+v3trust.RootFile] = make(chan struct{})
+		}
+		x.net = n
+		if v, err := x.Lookup(t.Context(), v3trusttest.Tools, ""); err != nil || v.SourceID != v3trusttest.SourceID {
+			t.Errorf("%s: found at %d, %v", what, v.SourceID, err)
+		}
+		if missed := n.missed.Load(); missed > 0 {
+			t.Errorf("%s: %d were asked for without the others", what, missed)
+		}
+	}
+}
+
+// meetingNet answers for the addresses of asked once all of them have been asked for, each once.
+type meetingNet struct {
+	*world
+	asked  map[string]chan struct{}
+	missed atomic.Int32
+}
+
+func (n *meetingNet) SourceGet(ctx context.Context, url string, limit int64) ([]byte, int, error) {
+	if asked := n.asked[url]; asked != nil {
+		close(asked)
+		for _, other := range n.asked {
+			select {
+			case <-other:
+			case <-ctx.Done():
+				n.missed.Add(1)
+			}
+		}
+	}
+	return n.world.SourceGet(ctx, url, limit)
 }
 
 // Many who ask at once cost one request a document, and one who leaves takes nothing from the rest.

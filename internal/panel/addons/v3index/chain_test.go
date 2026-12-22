@@ -474,16 +474,14 @@ func TestReaderThatPanics(t *testing.T) {
 	// that kept it.
 	w.back()
 	kept := w.open()
-	clock, looked := kept.now, false
-	kept.now = func() time.Time {
-		if !looked {
-			looked = true
-			panic("a parser's mistake")
-		}
-		return clock()
+	kept.now = func() time.Time { panic("a parser's mistake") }
+	kept.recall(kept.catalog)
+	if c := kept.catalog.atHand(); c != nil || kept.catalog.recorded().Root.SHA256 == "" {
+		t.Errorf("the disk's copy that broke its reader: %+v, seen %+v", c, kept.catalog.recorded())
 	}
-	if _, err := kept.Lookup(t.Context(), v3trusttest.YooKassa, ""); err != nil || !looked {
-		t.Errorf("after the disk's copy broke its reader: %v, looked %t", err, looked)
+	kept.now = w.clock
+	if _, err := kept.Lookup(t.Context(), v3trusttest.YooKassa, ""); err != nil {
+		t.Errorf("after it: %v", err)
 	}
 }
 
