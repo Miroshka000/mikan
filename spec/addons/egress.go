@@ -82,9 +82,8 @@ type EgressCode struct {
 // EgressFetch is POST /api/v1/addon/net/fetch. SchemeRefusal is the value of egress_denied for a
 // URL that is not https; its other values are refusals of the proxy. DeniedHeaders and
 // DeniedHeaderPrefixes are headers neither the addon nor an inject.header sets; DroppedHeaders are
-// left out of the addon's request without a refusal, and no inject.header names one; RangeHeaders are
-// refused next to a secret by reference that is not of sigv4. LimitName is
-// the value of rate_limited for a request over Concurrent.
+// left out of the addon's request without a refusal; RangeHeaders are refused next to a secret by
+// reference that is not of sigv4. No inject.header names one of either. LimitName is the value of rate_limited for a request over Concurrent.
 type EgressFetch struct {
 	SchemeRefusal        string           `yaml:"scheme_refusal"`
 	Methods              []string         `yaml:"methods"`

@@ -84,8 +84,15 @@ func TestAddonDoesNotShapeTheAnswer(t *testing.T) {
 	if _, _, err := h.fetch(t, r, vault{"s": ref(token, bearer)}); err != nil {
 		t.Fatal(err)
 	}
-	if raw := h.request(t); !strings.Contains(raw, "Accept: text/x;q=0.5, application/json ;v=1, */*\r\n") || strings.Contains(raw, "Accept-Charset") {
+	if raw := h.request(t); !strings.Contains(raw, "Accept: text/x;q=0.5, application/json;v=1, */*\r\n") || strings.Contains(raw, "Accept-Charset") {
 		t.Errorf("%s", raw)
+	}
+	asks := ref("application/json", manifest.Inject{Header: "Accept", Format: "{};charset=utf-16"})
+	if _, _, err := h.fetch(t, &Request{Method: "GET", URL: h.at(apiHost, "/"), Secrets: []string{"s"}}, vault{"s": asks}); err != nil {
+		t.Fatal(err)
+	}
+	if raw := h.request(t); !strings.Contains(raw, "Accept: application/json\r\n") {
+		t.Errorf("a secret asks for a charset: %s", raw)
 	}
 
 	sign := ref(token, manifest.Inject{SigV4: &manifest.SigV4{Service: "s3", Region: constant("eu"), KeyID: constant("AK")}})
@@ -96,14 +103,62 @@ func TestAddonDoesNotShapeTheAnswer(t *testing.T) {
 		want    string
 	}{
 		"by reference": {vault{"s": ref(token, bearer)}, "/headers/range"}, "a signature": {vault{"s": sign}, ""}, "the addon's own": {vault{"s": own}, ""},
+		"a secret's own":          {vault{"q": ref("bytes=100-", manifest.Inject{Header: "Range"})}, "/secrets/0"},
 		"a signature and another": {vault{"s": sign, "q": ref(token, manifest.Inject{Query: "k"})}, "/headers/range"},
 	} {
 		r := &Request{Method: "GET", URL: h.at(apiHost, "/"), Headers: map[string]string{"range": "bytes=0-9"}}
+		if tt.want == "/secrets/0" {
+			r.Headers = nil
+		}
 		for secret := range tt.secrets {
 			r.Secrets = append(r.Secrets, secret)
 		}
 		_, _, err := h.fetch(t, r, tt.secrets)
 		if tt.want == "" && err != nil || tt.want != "" && refusal(t, err).Value != tt.want {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// An Accept goes out without a charset however it is hidden, and what does not read goes with it.
+func TestWithoutCharset(t *testing.T) {
+	for accept, want := range map[string]string{
+		"application/json": "application/json",
+		"text/html, application/json;version=1; q=0.5 ,*/*;q=0.1":            "text/html, application/json;version=1;q=0.5, */*;q=0.1",
+		`application/json;cha;charset="zz"rset=ISO-10646-UCS-2`:              "",
+		`application/json;CharSet*0=utf-;charset*1=16, a/b;;v="1, \"2;x=3";`: `application/json, a/b;v="1, \"2;x=3"`,
+		`a/b;v=";charset=utf-16", c/d;v="open, e/f;charset=utf-16, g/h`:      "a/b, e/f, g/h",
+		"charset=utf-16": "",
+	} {
+		if got := withoutCharset(accept); got != want {
+			t.Errorf("%s: %q, want %q", accept, got, want)
+		}
+	}
+}
+
+// Texts of the addon's own in the answer turn the guess at its order of bytes round, and another
+// value among them is cut out: the secret is in the bytes all the same, so there is no answer.
+func TestOrderOfBytesIsNotTheAddons(t *testing.T) {
+	const known = "known-to-the-addon"
+	turned := inWide(strings.Repeat("\u6100", 100)+"\u6100", 2, binary.BigEndian) + inWide(known, 2, binary.LittleEndian)
+	secrets := vault{"s": ref(token, bearer), "k": ref(known, manifest.Inject{Query: "k"})}
+	for name, tt := range map[string]struct{ contentType, body string }{
+		"no order is named":    {"application/json;charset=ISO-10646-UCS-2", turned + inWide(token, 2, binary.BigEndian)},
+		"the wrong one is":     {"application/json;charset=utf-16le", turned + inWide(token, 2, binary.BigEndian)},
+		"the mark is wrong":    {"application/json;charset=utf-16be", "\xff\xfe" + turned + inWide(token, 2, binary.BigEndian)},
+		"no zero byte":         {"text/plain;charset=utf-16", inWide("секретное", 2, binary.BigEndian)},
+		"a mark and half pair": {"text/plain", "\xff\xfe\x00\xd8" + inWide("секретное", 2, binary.LittleEndian)},
+	} {
+		h := newHost(t, answering(200, "Content-Type: "+tt.contentType, tt.body))
+		if strings.Contains(tt.contentType, "text/plain") {
+			secrets["s"] = ref("секретное", manifest.Inject{Query: "s"})
+		} else {
+			secrets["s"] = ref(token, bearer)
+		}
+		got, _, err := h.fetch(t, &Request{Method: "GET", URL: h.at(apiHost, "/"), Secrets: []string{"s", "k"}}, secrets)
+		if err == nil {
+			t.Errorf("%s: %+v", name, *got.Body)
+		} else if refusal(t, err).Value != "encoding" {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

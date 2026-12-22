@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"net/url"
 	"strings"
 	"unicode/utf8"
 )
@@ -18,6 +19,27 @@ func SecretWeak(value string) bool {
 		least = SecretValueMinHex
 	}
 	return utf8.RuneCountInString(value) < least
+}
+
+// AddressWeak says whether a value of the query of a secret address, which is cut out on its own, is
+// too easy to guess: the password of a gateway stands there. A number in the path is the account's
+// more often than not, and the address goes out with it.
+func AddressWeak(address string) bool {
+	_, query, _ := strings.Cut(address, "?")
+	query, _, _ = strings.Cut(query, "#")
+	for pair := range strings.SplitSeq(query, "&") {
+		name, value, named := strings.Cut(pair, "=")
+		if !named {
+			value = name // ?token
+		}
+		if read, err := url.QueryUnescape(value); err == nil {
+			value = read
+		}
+		if utf8.RuneCountInString(value) >= RedactPartMin && SecretWeak(value) {
+			return true
+		}
+	}
+	return false
 }
 
 func madeOf(value, signs string) bool { return strings.Trim(value, signs) == "" }

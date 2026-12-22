@@ -300,7 +300,7 @@ func FuzzInject(f *testing.F) {
 			"the value only": []byte(value),
 			"without blanks": []byte(bare),
 		} {
-			if cut := call.hidden.body(echo); leaks(cut, value) || utf8.RuneCountInString(bare) >= egress.RedactPartMin && leaks(cut, bare) {
+			if cut := newRedactor(call.hidden).body(echo); leaks(cut, value) || utf8.RuneCountInString(bare) >= egress.RedactPartMin && leaks(cut, bare) {
 				t.Fatalf("form %d, given back %s: %q", form%8, name, cut)
 			}
 		}

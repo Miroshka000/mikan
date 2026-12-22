@@ -18,3 +18,17 @@ func TestSecretWeak(t *testing.T) {
 		}
 	}
 }
+
+// A value of the query is cut out on its own and has to be as long as a secret of its kind; what is
+// too short for that and a number in the path pass.
+func TestAddressWeak(t *testing.T) {
+	for address, want := range map[string]bool{
+		"https://sms.example.com/send.php?login=shop&psw=40719385": true, "https://a.example.com/x?%34071%39385": true,
+		"https://a.example.com/x?k=deadBEEF1": true, "https://a.example.com/x?k=s3cr3tT0&u=42#40719385": false,
+		"https://hooks.example.com/hooks/catch/12345678/bq3vw5c/": false,
+	} {
+		if got := AddressWeak(address); got != want {
+			t.Errorf("%s: %v", address, got)
+		}
+	}
+}

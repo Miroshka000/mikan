@@ -23,6 +23,9 @@ func TestShortPartsOfAnAddressAreCut(t *testing.T) {
 	for name, tt := range map[string]struct{ address, answer, want string }{
 		"Express":              {zap, "Cannot PUT " + zap, "Cannot PUT ***"},
 		"no slash at the end":  {zap, "no " + strings.TrimSuffix(zap, "/") + " here", "no *** here"},
+		"Spring":               {zap, `"detail":"No static resource hooks/catch/1234567/bq3vw5c."`, `"detail":"No static resource ***."`},
+		"behind a prefix":      {zap, "no route catch/1234567/bq3vw5c/", "no route ***/"},
+		"and with parameters":  {"/api/in/x7?k=Yb2Qa", "no route in/x7?k=Yb2Qa here", "no route *** here"},
 		"with parameters":      {short, "GET " + short + "&mine=1", "GET ***&mine=1"},
 		"the parameters alone": {short, `{"query":"u=42&k=x7Yb2Qa"}`, `{"query":"***"}`},
 		"as it reads":          {"/a b/%D0%BA?x=1", "no /a b/к?x=1", "no ***"},
@@ -34,7 +37,7 @@ func TestShortPartsOfAnAddressAreCut(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := string(call.hidden.body([]byte(tt.answer))); got != tt.want {
+		if got := string(newRedactor(call.hidden).body([]byte(tt.answer))); got != tt.want {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
@@ -206,6 +209,7 @@ func TestPrepareRefuses(t *testing.T) {
 		"path":   ref(value, manifest.Inject{Path: "/bot{}/"}), "path2": ref(value, manifest.Inject{Path: "/bot{}/"}),
 		"url": ref("https://"+apiHost+"/hook/s3cr3tHook", manifest.Inject{URL: true}), "url2": ref("https://"+apiHost+"/hook/s3cr3tHook", manifest.Inject{URL: true}),
 		"user": ref("https://me:pass@"+apiHost+"/hook", manifest.Inject{URL: true}), "plain": ref("http://"+apiHost+"/hook/s3cr3t", manifest.Inject{URL: true}),
+		"gateway": ref("https://"+apiHost+"/send.php?login=shop&psw=40719385", manifest.Inject{URL: true}), "part": ref("bytes=100-", header("Range")),
 		"parts": ref("https://"+apiHost+strings.Repeat("/s3cr3tHook", addressPartsMax+1), manifest.Inject{URL: true}),
 		"words": ref("not an address", manifest.Inject{URL: true}), "away": ref("https://away.example.com/hook", manifest.Inject{URL: true}),
 		"sign": ref(value, sign("eu", "AK")), "sign2": ref(value, sign("eu", "AK")), "noregion": ref(value, sign("", "AK")), "slash": ref(value, sign("eu", "A/K")),
@@ -240,6 +244,8 @@ func TestPrepareRefuses(t *testing.T) {
 		"the panel's Accept-Encoding":   {Request{URL: base, Secrets: []string{"coding"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a value of two lines":          {Request{URL: base, Secrets: []string{"lines"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"digits soon gone through":      {Request{URL: base, Secrets: []string{"digits"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
+		"a gateway's password":          {Request{Secrets: []string{"gateway"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
+		"a range beside another":        {Request{URL: base, Secrets: []string{"header", "part"}}, addonauth.CodeInjectInvalid, "/secrets/1", ""},
 		"a short value":                 {Request{URL: base, Secrets: []string{"short"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a long value":                  {Request{URL: base, Secrets: []string{"long"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"no object for the member":      {Request{URL: base, Body: `{"b":{}}`, Secrets: []string{"body"}}, addonauth.CodeInjectInvalid, "/body", ""},
@@ -353,7 +359,8 @@ func TestAddressParts(t *testing.T) {
 	want := []string{"services", "a%2Fb%2Fc%20d%20e-f", "a/b/c d e-f", "webhooks", "s3cr3t+T0ken", "s3cr3t T0ken", "barewordtoken", "%D0%BA%D0%BB%D1%8E%D1%87"}
 	const target, plain = "/services/T0/a%2Fb%2Fc%20d%20e-f/webhooks", "/services/T0/a/b/c d e-f/webhooks"
 	const query, plainQuery = "k=s3cr3t+T0ken&barewordtoken&x=1&y=%D0%BA%D0%BB%D1%8E%D1%87", "k=s3cr3t T0ken&barewordtoken&x=1&y=ключ"
-	want = append(want, target+"?"+query, plain+"?"+plainQuery, query, plainQuery, target, plain, apiHost+target+"?"+query, apiHost+plain+"?"+plainQuery)
+	want = append(want, target+"?"+query, plain+"?"+plainQuery, query, plainQuery, target, plain, apiHost+target+"?"+query, apiHost+plain+"?"+plainQuery,
+		target[1:], plain[1:], "T0/a%2Fb%2Fc%20d%20e-f/webhooks", "T0/a/b/c d e-f/webhooks", "a%2Fb%2Fc%20d%20e-f/webhooks", "a/b/c d e-f/webhooks", "webhooks")
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("%q, %v, want %q", got, err, want)
 	}

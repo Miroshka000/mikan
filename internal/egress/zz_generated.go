@@ -139,7 +139,8 @@ const (
 	// CodeTooLarge: the answer is over the limit.
 	CodeTooLarge Code = "too_large"
 	// CodeEncoding: the request had a secret and the answer is packed in a way the panel does not
-	// unpack or written in a charset it does not read, so the secret cannot be cut out of it.
+	// unpack, written in a charset it does not read or, for many values to look for, so long that the
+	// search would take too much, so the secret cannot be cut out of it.
 	CodeEncoding Code = "encoding"
 )
 
@@ -203,7 +204,7 @@ var DeniedHeaderPrefixes = []string{"proxy-"}
 var DroppedHeaders = []string{"accept-encoding", "accept-charset"}
 
 // RangeHeaders, in lower case, are refused next to a secret by reference that is not of sigv4: with
-// them an answer comes a part at a time.
+// them an answer comes a part at a time; inject.header of a manifest names none of them.
 var RangeHeaders = []string{"range", "request-range"}
 
 // The rules of secrets (§9.3).

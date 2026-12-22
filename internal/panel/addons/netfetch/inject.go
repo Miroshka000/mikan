@@ -84,7 +84,8 @@ func (d *draft) placeOne(s *Secret, now time.Time) ([]string, error) {
 }
 
 // inOnePiece refuses a request for a range along with a secret the answer must not show: the addon
-// would read the value a part at a time, and no part of it is looked for.
+// would read the value a part at a time, and no part of it is looked for. No secret asks for a range
+// either (setHeader), whichever comes first.
 func (d *draft) inOnePiece(s *Secret) error {
 	if !s.unseen() {
 		return nil
@@ -150,7 +151,11 @@ func (d *draft) setHeader(name, value string) error {
 	if written, ok := d.written[key]; ok {
 		return misplaced(headerPointer(written))
 	}
-	if panelSets(name) || slices.Contains(egress.DroppedHeaders, strings.ToLower(name)) ||
+	if key == headerAccept {
+		value = withoutCharset(value)
+	}
+	lower := strings.ToLower(name)
+	if value == "" || panelSets(name) || slices.Contains(egress.DroppedHeaders, lower) || slices.Contains(egress.RangeHeaders, lower) ||
 		!httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
 		return errUnfit
 	}
@@ -329,8 +334,8 @@ func jsonText(s string) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// addressPartsMax bounds the parts of a secret address: each is searched for on its own, and a
-// webhook has a few.
+// addressPartsMax bounds the segments and the values of a secret address, and the tails of its path:
+// each is searched for on its own, and a webhook has a few.
 const addressPartsMax = 32
 
 // addressPart is a part of an address as it is written and as it reads.
@@ -351,7 +356,7 @@ func (p addressPart) then(between string, q addressPart) addressPart {
 
 // addressParts are the parts of a secret address a server may give back on their own: what goes
 // out in the request line, after the host in its one form as well, the path and the query of it,
-// the segments of the path and the values of the query.
+// the path from each of its segments on, the segments and the values of the query.
 func (d *draft) addressParts(address string) ([]string, error) {
 	u, err := wireURL(address)
 	if err != nil {
@@ -377,11 +382,27 @@ func (d *draft) addressParts(address string) ([]string, error) {
 		}
 		parts = append(parts, partOf(value, url.QueryUnescape))
 	}
-	out := longEnough(parts)
-	if len(out) > addressPartsMax {
+	out, tails := longEnough(parts), pathTails(u.EscapedPath(), query)
+	if len(out) > addressPartsMax || len(tails) > addressPartsMax {
 		return nil, errUnfit
 	}
-	return append(out, longEnough(whole)...), nil
+	return slices.Concat(out, longEnough(whole), longEnough(tails)), nil
+}
+
+// pathTails are the path from each segment on, without the slashes around it: so a router writes
+// the path it has no route for, and an application behind a prefix does not know the prefix. A
+// query too short to be looked for on its own goes behind them as well.
+func pathTails(path string, query addressPart) []addressPart {
+	var out []addressPart
+	for rest := strings.TrimLeft(path, "/"); rest != ""; {
+		out = append(out, partOf(strings.TrimRight(rest, "/"), url.PathUnescape))
+		if query.written != "" && utf8.RuneCountInString(query.plain) < egress.RedactPartMin {
+			out = append(out, partOf(rest, url.PathUnescape).then("?", query))
+		}
+		_, rest, _ = strings.Cut(rest, "/")
+		rest = strings.TrimLeft(rest, "/")
+	}
+	return out
 }
 
 // longEnough are the texts of parts to cut out (egress.RedactPartMin).

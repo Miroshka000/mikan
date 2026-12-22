@@ -9,42 +9,43 @@ import (
 
 // needles are the values in every way they may be written, each a row of places that take some of
 // the bytes. A text is gone over once for all of them: a set holds the places reached at every
-// position, a bit for each, and every way to read the text there (readings) moves them on. So the
-// work grows with the lengths of the text and of the values alone, and a stranger's text that
-// repeats a value's beginnings over and over makes the most of it: searchMax bounds that.
+// position, and every way to read the text there (readings) moves them on.
+//
+// An addon that has a host give its guesses back must learn nothing of a value from how long the
+// search takes or whether it is given up, short of the value itself in the text. So the first
+// headPlaces places of every needle, its head, are moved at every position whatever the text has in
+// common with them, and the work is counted by the text and the number of the needles alone. What is
+// behind a head is compared only where the head is found.
 //
 // needles search one text at a time.
 type needles struct {
-	list  []needle
-	words int        // of a set, all needles together
-	takes []uint64   // a set for each byte: bit i of a needle's words for "place i takes it"
-	first [256][]int // for each byte, the first words of the needles that may start with it
-	owner []int      // the needle of each word
-	stays []uint64   // a set: the places a break of the line leaves as they are
+	list  []pattern
+	takes []uint64 // the heads for each byte: bit i of a needle's for "place i takes it"
+	stays []uint64 // the places of the heads a break of the line leaves as they are
+	ends  []uint64 // the bit that stands for the whole head
 
-	ahead ring  // the places reached at the positions the text leads to, none between searches
-	back  ring  // of start, as it was left
-	inner []set // of the bytes inside of a reading, as they were left
-	work  int   // words moved since the needles were made, with escapeWork for each escape
+	ahead   ring                 // the places reached at the positions the text leads to, none between searches
+	inner   [utf8.UTFMax - 1]set // of the bytes inside of a reading, as they were left
+	work    int                  // heads moved since the needles were made, with escapeWork for each escape
+	crowded bool                 // more than runnersMax
 }
 
-// searchMax bounds the words one set of needles moves, to less than a second of work. The longest
-// answer comes near it only when it is made of the beginnings of a value of thousands of characters.
-const searchMax = 1 << 26
-
-// escapeWork is what reading an escape in every way costs, in words moved.
-const escapeWork = 32
+const (
+	// headPlaces are the places of a head: in a word of a set bit i stands for "i places are read",
+	// and bit 0, which is so at every position, is not written down.
+	headPlaces = 63
+	// runnersMax bounds the heads found and followed at once. A needle has more than a few only when
+	// its value repeats itself for longer than a head, and all of them a few hundred only by such.
+	runnersMax = 256
+	// searchMax bounds the heads one set of needles moves, to about a second of work: an answer of
+	// the greatest length for a request with some hundreds of needles.
+	searchMax = 1 << 29
+	// escapeWork is what reading an escape in every way costs, in heads moved.
+	escapeWork = 128
+)
 
 // tired says that the work was too much: what the needles found is not all there is.
-func (n *needles) tired() bool { return n.work > searchMax }
-
-// needle has words of its own in a set, from word on. In a search bit i of them stands for "i
-// places are read"; bit 0, which is so at every position, is not written down.
-type needle struct {
-	word, words int
-	places      int
-	padded      bool // the equals signs behind it belong to it
-}
+func (n *needles) tired() bool { return n.work > searchMax || n.crowded }
 
 // pattern is one way to write a value: place i takes the bytes that stand for want[i] in alphabet,
 // compared in the bits of known[i].
@@ -146,38 +147,40 @@ func inBase64(value string, shift int) pattern {
 // lineBreak says whether c breaks a line, which base64 and hex go on behind.
 func lineBreak(c byte) bool { return c == '\r' || c == '\n' }
 
-const wordBits = 64
-
 func newNeedles(patterns []pattern) *needles {
-	n := new(needles)
-	for i, p := range patterns {
-		size := len(p.want)/wordBits + 1
-		n.list = append(n.list, needle{word: n.words, words: size, places: len(p.want), padded: p.padded})
-		n.owner = append(n.owner, slices.Repeat([]int{i}, size)...)
-		n.words += size
-	}
-	n.takes, n.stays = make([]uint64, len(n.first)*n.words), make([]uint64, n.words)
-	for i, p := range patterns {
-		word := n.list[i].word
-		for place := 1; p.wrapped && place < len(p.want); place++ {
-			n.stays[word+place/wordBits] |= 1 << (place % wordBits)
-		}
-		for c, symbol := range p.alphabet {
-			takes := n.takes[c*n.words+word:]
-			for place, want := range p.want {
-				if symbol&p.known[place] == want {
-					takes[place/wordBits] |= 1 << (place % wordBits)
+	count := len(patterns)
+	n := &needles{list: patterns, ahead: make(ring, ringSize),
+		takes: make([]uint64, (1<<8)*count), stays: make([]uint64, count), ends: make([]uint64, count)}
+	for k, p := range patterns {
+		head := min(len(p.want), headPlaces)
+		n.ends[k] = 1 << head
+		for place := range head {
+			if p.staysAt(place) {
+				n.stays[k] |= 1 << place
+			}
+			for c := range p.alphabet {
+				if p.takesAt(place, byte(c)) {
+					n.takes[c*count+k] |= 1 << place
 				}
 			}
-			if takes[0]&1 != 0 {
-				n.first[c] = append(n.first[c], word)
-			}
 		}
 	}
-	n.ahead, n.back = newSets(ringSize, n.words), newSets(ringSize, n.words)
-	n.inner = newSets(utf8.UTFMax-1, n.words)
+	for i := range n.ahead {
+		n.ahead[i] = newSet(count)
+	}
+	for i := range n.inner {
+		n.inner[i] = newSet(count)
+	}
 	return n
 }
+
+// takesAt says whether a place takes c.
+func (p *pattern) takesAt(place int, c byte) bool {
+	return p.alphabet[c]&p.known[place] == p.want[place]
+}
+
+// staysAt says whether a break of the line may stand before a place.
+func (p *pattern) staysAt(place int) bool { return p.wrapped && place > 0 }
 
 // span is a part of a text, from its first byte to behind its last.
 type span struct{ from, to int }
@@ -193,48 +196,50 @@ func (n *needles) find(text []byte) []span {
 	last := make([]int, len(n.list)) // the needle's last span, counted from 1
 	for i := 0; ; i++ {
 		here := n.ahead.at(i)
-		for _, word := range here.live {
-			if k := n.owner[word]; n.whole(k, here) {
-				spans, last[k] = n.join(spans, last[k], text, i, k)
+		for k, reached := range here.heads {
+			switch {
+			case reached&n.ends[k] == 0:
+			case len(n.list[k].want) > headPlaces:
+				n.follow(here, k, runner{place: headPlaces, head: i})
+			default:
+				spans, last[k] = n.join(spans, last[k], text, i, i, k)
+			}
+		}
+		for _, k := range here.live {
+			for _, r := range here.runners[k] {
+				if r.place == len(n.list[k].want) {
+					spans, last[k] = n.join(spans, last[k], text, r.head, i, k)
+				}
 			}
 		}
 		if i == len(text) || n.tired() {
 			here.reset()
 			return united(spans)
 		}
-		for _, r := range n.readings(text, i, buf[:0]) {
+		if c := text[i]; (c == '\\' || c == '%') && !bytes.HasPrefix(text[i:], fourSlashes) {
+			n.work += escapeWork
+		}
+		for _, r := range readings(text, i, buf[:0]) {
 			n.read(n.ahead.at(r.next), here, r.bytes[:r.n])
 		}
 		here.reset()
 	}
 }
 
-// readings are the ways to read text at i, counted into the work.
-func (n *needles) readings(text []byte, i int, out []reading) []reading {
-	out = readings(text, i, out)
-	if (text[i] == '\\' || text[i] == '%') && !bytes.HasPrefix(text[i:], fourSlashes) {
-		n.work += escapeWork
-	}
-	return out
-}
-
-// whole says whether all places of needle k are read at here.
-func (n *needles) whole(k int, here *set) bool {
-	at := n.list[k]
-	return here.bits[at.word+at.places/wordBits]>>(at.places%wordBits)&1 != 0
-}
-
-// join adds the match of needle k that ends at end to spans: to the needle's last one, whose number
-// is last, when they touch. It gives the number of the span the match is in.
-func (n *needles) join(spans []span, last int, text []byte, end, k int) (joined []span, number int) {
+// join adds the match of needle k that ends at end, its head at head, to spans: to the needle's last
+// one, whose number is last, when they touch. It gives the number of the span the match is in.
+func (n *needles) join(spans []span, last int, text []byte, head, end, k int) (joined []span, number int) {
 	floor := 0
 	if last > 0 {
 		floor = spans[last-1].to
 	}
 	if floor >= end {
-		return spans, last // the needle has more words than one at this position
+		return spans, last // inside of the padding of the one before
 	}
-	from, to := n.start(text, end, floor, k), end
+	from, to := floor, end
+	if head > floor {
+		from = n.start(text, head, floor, k)
+	}
 	if n.list[k].padded {
 		to = paddingEnd(text, end)
 	}
@@ -274,27 +279,28 @@ func united(spans []span) []span {
 	return out
 }
 
-// set is the places reached at one position.
+// set is the places reached at one position: those of the heads, and of what is behind the heads
+// found.
 type set struct {
-	bits []uint64
-	live []int // the words that are not zero
+	heads   []uint64
+	runners [][]runner // of each needle, the one furthest on first
+	live    []int      // the needles that have runners
+	running int        // runners of all of them
 }
 
-func (s *set) add(word int, bits uint64) {
-	if bits == 0 {
-		return
-	}
-	if s.bits[word] == 0 {
-		s.live = append(s.live, word)
-	}
-	s.bits[word] |= bits
+// runner is a needle whose head is found: the place it is at and where its head ended.
+type runner struct{ place, head int }
+
+func newSet(count int) set {
+	return set{heads: make([]uint64, count), runners: make([][]runner, count)}
 }
 
 func (s *set) reset() {
-	for _, word := range s.live {
-		s.bits[word] = 0
+	clear(s.heads)
+	for _, k := range s.live {
+		s.runners[k] = s.runners[k][:0]
 	}
-	s.live = s.live[:0]
+	s.live, s.running = s.live[:0], 0
 }
 
 // ring holds the sets of the positions around the current one, as far as a reading leads.
@@ -304,19 +310,26 @@ const ringSize = 128 // over maxReading
 
 func (r ring) at(i int) *set { return &r[i%ringSize] }
 
-func newSets(count, words int) []set {
-	sets, bits := make([]set, count), make([]uint64, count*words)
-	for i := range sets {
-		sets[i].bits = bits[i*words : (i+1)*words]
+// follow adds a runner of needle k; of two at one place the one whose head ended first stays.
+func (n *needles) follow(s *set, k int, r runner) {
+	runners := s.runners[k]
+	at := len(runners)
+	for at > 0 && runners[at-1].place <= r.place { // seldom: they come in order
+		at--
+		if runners[at].place == r.place {
+			runners[at].head = min(runners[at].head, r.head)
+			return
+		}
 	}
-	return sets
-}
-
-// inside is the set between two bytes of one reading, empty.
-func (n *needles) inside(i int) *set {
-	s := &n.inner[i]
-	s.reset()
-	return s
+	if s.running == runnersMax {
+		n.crowded = true
+		return
+	}
+	if len(runners) == 0 {
+		s.live = append(s.live, k)
+	}
+	s.running++
+	s.runners[k] = slices.Insert(runners, at, r)
 }
 
 // read moves the places of from over the bytes of one reading into to. A needle may start with the
@@ -325,77 +338,82 @@ func (n *needles) read(to, from *set, bytes []byte) {
 	for i, c := range bytes {
 		next := to
 		if i < len(bytes)-1 {
-			next = n.inside(i)
+			next = &n.inner[i]
+			next.reset()
 		}
-		if i == 0 {
-			for _, word := range n.first[c] {
-				next.add(word, 1<<1)
-			}
-			n.work += len(n.first[c])
-		}
-		takes := n.takes[int(c)*n.words:]
-		n.work += len(from.live)
-		for _, word := range from.live {
-			taken := from.bits[word] & takes[word]
-			next.add(word, taken<<1)
-			if taken>>(wordBits-1) != 0 {
-				next.add(word+1, 1)
-			}
-			if lineBreak(c) {
-				next.add(word, from.bits[word]&n.stays[word])
+		n.readHeads(next.heads, from.heads, c, i == 0)
+		for _, k := range from.live {
+			p := &n.list[k]
+			for _, r := range from.runners[k] {
+				if r.place == len(p.want) {
+					continue
+				}
+				if lineBreak(c) && p.staysAt(r.place) {
+					n.follow(next, k, r)
+				}
+				if p.takesAt(r.place, c) {
+					n.follow(next, k, runner{r.place + 1, r.head})
+				}
 			}
 		}
 		from = next
 	}
 }
 
-// start goes back from the end of a match of needle k to where it starts, the leftmost of its ways,
-// and no further than floor, up to where the needle has the text already. Bit i of a set stands
+// readHeads moves the heads over c, the same way whatever they have reached.
+func (n *needles) readHeads(to, from []uint64, c byte, start bool) {
+	n.work += len(n.list)
+	first := uint64(0)
+	if start {
+		first = 1
+	}
+	takes := n.takes[int(c)*len(n.list):][:len(to)]
+	from = from[:len(to)]
+	for k := range to {
+		to[k] |= (from[k] | first) & takes[k] << 1
+	}
+	if lineBreak(c) {
+		for k, stays := range n.stays {
+			to[k] |= from[k] & stays
+		}
+	}
+}
+
+// start goes back from the end of a head of needle k to where it starts, the leftmost of its ways,
+// and no further than floor, up to where the needle has the text already. Bit i of a word stands
 // for "the places from i on are read from here to the end".
 func (n *needles) start(text []byte, end, floor, k int) int {
 	var buf [maxReadings]reading
-	at, back := n.list[k], n.back
-	back.at(end).reset()
-	back.at(end).add(at.places/wordBits, 1<<(at.places%wordBits))
+	var back [ringSize]uint64
+	back[end%ringSize] = n.ends[k]
 	from, first := floor, end // first: the leftmost position with a place read
 	for i := end - 1; i >= floor && i >= first-maxReading; i-- {
-		here := back.at(i)
-		here.reset()
-		for _, r := range n.readings(text, i, buf[:0]) {
+		var here uint64
+		for _, r := range readings(text, i, buf[:0]) {
 			if r.next <= end {
-				n.readBack(here, back.at(r.next), r.bytes[:r.n], at)
+				here |= n.readBack(back[r.next%ringSize], r.bytes[:r.n], k)
 			}
 		}
-		if len(here.live) > 0 {
+		back[i%ringSize] = here
+		if here != 0 {
 			first = i
 		}
-		if here.bits[0]&1 != 0 {
+		if here&1 != 0 {
 			from = i
 		}
 	}
 	return from
 }
 
-// readBack is read the other way, for one needle: from the places read behind some bytes to those
+// readBack is read the other way, for one head: from the places read behind some bytes to those
 // before them.
-func (n *needles) readBack(to, from *set, bytes []byte, at needle) {
-	for i := len(bytes) - 1; i >= 0; i-- {
-		next := to
-		if i > 0 {
-			next = n.inside(i - 1)
+func (n *needles) readBack(places uint64, bytes []byte, k int) uint64 {
+	for _, c := range slices.Backward(bytes) {
+		before := places >> 1 & n.takes[int(c)*len(n.list)+k]
+		if lineBreak(c) {
+			before |= places & n.stays[k]
 		}
-		takes := n.takes[int(bytes[i])*n.words+at.word:]
-		n.work += len(from.live)
-		for _, word := range from.live {
-			places := from.bits[word]
-			next.add(word, places>>1&takes[word])
-			if word > 0 {
-				next.add(word-1, places<<(wordBits-1)&takes[word-1])
-			}
-			if lineBreak(bytes[i]) {
-				next.add(word, places&n.stays[at.word+word])
-			}
-		}
-		from = next
+		places = before
 	}
+	return places
 }

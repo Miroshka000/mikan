@@ -20,11 +20,9 @@ type redactor struct {
 }
 
 // newRedactor looks for values, each with the blanks around it and without: a server takes them
-// off. It is nil for no values.
+// off. It is as large as the values are long and many, so there is one for a search alone (searches).
 func newRedactor(values []string) *redactor {
-	if len(values) == 0 {
-		return nil
-	}
+	values = slices.Clone(values)
 	for _, v := range values {
 		if bare := strings.TrimSpace(v); utf8.RuneCountInString(bare) >= egress.RedactPartMin {
 			values = append(values, bare)
@@ -53,22 +51,27 @@ func markFor(values []string) string {
 // clean cuts the values out of an answer, a body in UTF-16 or UTF-32 written in UTF-8 first. When
 // that is too much work, there is no answer: what cannot be searched is not passed on.
 func (r *redactor) clean(h http.Header, body []byte) (http.Header, []byte, error) {
-	text, wide, err := inUTF8(h, body)
+	read, err := inUTF8(h, body)
 	if err != nil {
 		return nil, nil, err
 	}
-	out := r.body(text)
-	if wide && bytes.Equal(out, text) && len(r.behindNULs(body)) > 0 {
+	out := r.body(read.text)
+	if slices.ContainsFunc(read.others, r.in) {
 		return nil, nil, errEncoding // read in the wrong order of bytes, which the addon could undo
 	}
 	h = r.headers(h)
 	if r.texts.tired() {
 		return nil, nil, errEncoding
 	}
-	if wide {
+	if read.wide {
 		nameUTF8(h)
 	}
 	return h, out, nil
+}
+
+// in says whether a text has one of the values.
+func (r *redactor) in(text []byte) bool {
+	return len(r.texts.find(text)) > 0 || bytes.IndexByte(text, 0) >= 0 && len(r.behindNULs(text)) > 0
 }
 
 // cut puts the mark in place of parts of a text.

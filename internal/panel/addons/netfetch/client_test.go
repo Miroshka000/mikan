@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"compress/zlib"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -210,6 +211,9 @@ func TestFailuresAreCodes(t *testing.T) {
 	switches := newHost(t, func(string) string {
 		return "HTTP/1.1 101 x\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n" + token
 	})
+	if _, err := x509.SystemCertPool(); err != nil { // read once in a process, for longer than a request here may take
+		t.Fatal(err)
+	}
 	for name, tt := range map[string]struct {
 		host  string
 		port  uint16
@@ -389,8 +393,14 @@ func TestAnswer(t *testing.T) {
 		if got.Status != tt.status || !reflect.DeepEqual(got.Body, tt.text) || !bytes.Equal(got.BodyBase64, tt.bytes) {
 			t.Errorf("%s: %+v", name, got)
 		}
-		if tt.method == "HEAD" && got.Headers["Content-Length"][0] != strconv.Itoa(len(long)) {
-			t.Errorf("%s: %v", name, got.Headers)
+		if tt.method == "HEAD" {
+			if got.Headers["Content-Length"] != nil || got.Headers["Content-Encoding"] != nil {
+				t.Errorf("%s: the length of a packed page with a secret on it: %v", name, got.Headers)
+			}
+			r.Secrets = nil
+			if got, _, err := h.fetch(t, r, nil); err != nil || got.Headers["Content-Length"][0] != strconv.Itoa(len(long)) {
+				t.Errorf("%s without a secret: %+v, %v", name, got, err)
+			}
 		}
 		if traffic.Up < int64(len(r.Body)) || traffic.Up > int64(len(r.Body))+4096 || traffic.Down < int64(len("HTTP/1.1 200 x")) {
 			t.Errorf("%s: %+v", name, traffic)

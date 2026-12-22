@@ -39,46 +39,72 @@ var byteOrderMarks = []struct {
 	{"\xfe\xff", wideText{2, binary.BigEndian}},
 }
 
-// inUTF8 is a body in UTF-8 when its headers or its first bytes say that it is in UTF-16 or UTF-32;
-// wide says so. Any other one comes as it is, or errEncoding for a charset no value is found in.
-func inUTF8(h http.Header, body []byte) (text []byte, wide bool, err error) {
+// bodyText is a body as its text is read: in UTF-8 when it was in UTF-16 or UTF-32, which wide says.
+// others are the readings it was not given: the addon could make each of them out of the text, so a
+// value in one of them is a value in the answer.
+type bodyText struct {
+	text   []byte
+	wide   bool
+	others [][]byte
+}
+
+// inUTF8 reads a body as its headers or its first bytes say that it is written. One that is not in
+// UTF-16 or UTF-32 comes as it is, or errEncoding for a charset no value is found in.
+func inUTF8(h http.Header, body []byte) (bodyText, error) {
 	unit, order := 0, binary.ByteOrder(nil)
 	for _, contentType := range h.Values(headerContentType) {
 		for _, found := range charsetLabel.FindAllStringSubmatch(contentType, -1) {
 			named, ok := charsetOf(found[2])
 			if !ok {
-				return nil, false, errEncoding
+				return bodyText{}, errEncoding
 			}
 			if named.unit != 0 {
 				unit, order = named.unit, named.order
 			}
 		}
 	}
+	asItIs := bodyText{text: body}
 	for _, bom := range byteOrderMarks {
 		if (unit == 0 || unit == bom.text.unit) && bytes.HasPrefix(body, []byte(bom.mark)) {
 			text, sound := bom.text.decode(body[len(bom.mark):])
-			if unit == 0 && !sound {
-				continue // bytes that only start like a text
+			if unit == 0 && !sound { // bytes that only start like a text, or a text with a broken character
+				asItIs.others = append(asItIs.others, text, bom.text.swapped(body))
+				continue
 			}
-			return bounded(text)
+			return bom.text.read(text, body)
 		}
 	}
-	if unit == 0 || bytes.IndexByte(body, 0) < 0 && utf8.Valid(body) { // the name is wrong, or there is none
-		return body, false, nil
+	if unit == 0 {
+		return asItIs, nil
 	}
 	if order == nil {
 		order = likelyOrder(body, unit)
 	}
-	text, _ = wideText{unit, order}.decode(body)
-	return bounded(text)
+	wide := wideText{unit, order}
+	text, _ := wide.decode(body)
+	if bytes.IndexByte(body, 0) < 0 && utf8.Valid(body) { // the name is wrong
+		asItIs.others = [][]byte{text, wide.swapped(body)}
+		return asItIs, nil
+	}
+	return wide.read(text, body)
 }
 
-// bounded is a text of inUTF8's, which may be longer than what it was written as.
-func bounded(text []byte) ([]byte, bool, error) {
+// read is a body with the text it gave, which may be longer than what it was written as.
+func (w wideText) read(text, body []byte) (bodyText, error) {
 	if len(text) > egress.FetchResponseMaxBytes {
-		return nil, false, errTooLarge
+		return bodyText{}, errTooLarge
 	}
-	return text, true, nil
+	return bodyText{text: text, wide: true, others: [][]byte{w.swapped(body)}}, nil
+}
+
+// swapped is a body read in the other order of bytes.
+func (w wideText) swapped(body []byte) []byte {
+	other := wideText{w.unit, binary.BigEndian}
+	if w.order == other.order {
+		other.order = binary.LittleEndian
+	}
+	text, _ := other.decode(body)
+	return text
 }
 
 // charsetOf reads the name of a charset: a wide one, without an order when the name has none, or the
@@ -111,7 +137,8 @@ func charsetOf(label string) (wideText, bool) {
 }
 
 // likelyOrder is the order of bytes of a wide text that does not say it: the zeros of its ASCII
-// stand in the high bytes. clean looks for a value in the bytes too, should it be the other one.
+// stand in the high bytes. An addon with a text of its own in the answer can turn it round, so a
+// value is looked for in the other order as well.
 func likelyOrder(body []byte, unit int) binary.ByteOrder {
 	first, last := 0, 0
 	for i := 0; i+unit <= len(body); i += unit {

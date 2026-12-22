@@ -154,8 +154,8 @@ failures:
     ru: "Ответ больше предела"
     en: "The answer is over the limit"
   encoding:
-    ru: "В запросе был секрет, а ответ сжат тем, чего панель не распаковывает, или написан в кодировке, которую она не читает: вымарать секрет в нём нельзя"
-    en: "The request had a secret and the answer is packed in a way the panel does not unpack or written in a charset it does not read, so the secret cannot be cut out of it"
+    ru: "В запросе был секрет, а ответ сжат тем, чего панель не распаковывает, написан в кодировке, которую она не читает, или так длинен для многих искомых значений, что поиск занял бы слишком много: вымарать секрет в нём нельзя"
+    en: "The request had a secret and the answer is packed in a way the panel does not unpack, written in a charset it does not read or, for many values to look for, so long that the search would take too much, so the secret cannot be cut out of it"
 
 # POST /api/v1/addon/net/fetch (§9.3). The host and the port go by the same list and the same
 # refusals as the proxy's.
@@ -176,22 +176,24 @@ fetch:
   denied_headers: [Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive]
   denied_header_prefixes: [Proxy-]
   # Left out of the addon's request without a refusal: the panel unpacks the answer itself, and a
-  # secret is looked for in it in UTF-8. So is a charset parameter of Accept. No inject.header of a
-  # manifest names one either.
+  # secret is looked for in it in UTF-8. So is a charset parameter of Accept, of the addon's and of an
+  # inject.header, and what of the header does not read. No inject.header names one of these either.
   dropped_headers: [Accept-Encoding, Accept-Charset]
   # Refused with inject_invalid next to a secret by reference, but for one of sigv4, which sends no
-  # value: with them an answer that has the value would be read a part at a time.
+  # value: with them an answer that has the value would be read a part at a time. No inject.header of
+  # a manifest names one: next to another secret it would do the same.
   range_headers: [Range, Request-Range]
   note:
-    ru: "Редиректы панель не исполняет никогда: ответ 3xx возвращается аддону. Без секрета `Location` приходит как есть, с секретом его значение вымарано. Параметр `charset` в `Accept` аддона панель убирает"
-    en: "The panel never follows a redirect: a 3xx answer comes back to the addon. Without a secret `Location` comes as it is, with one the secret's value is cut out of it. The `charset` parameter in the addon's `Accept` is left out"
+    ru: "Редиректы панель не исполняет никогда: ответ 3xx возвращается аддону. Без секрета `Location` приходит как есть, с секретом его значение вымарано. Параметр `charset` в `Accept` панель убирает, как и части этого заголовка, которые не разбираются. На `HEAD` с секретом `Content-Length` и `Content-Encoding` аддону не приходят: длина сжатой страницы выдавала бы секрет, который на ней есть"
+    en: "The panel never follows a redirect: a 3xx answer comes back to the addon. Without a secret `Location` comes as it is, with one the secret's value is cut out of it. The `charset` parameter in `Accept` is left out, and so are the parts of the header that do not parse. The answer to a `HEAD` with a secret comes without `Content-Length` and `Content-Encoding`: the length of a packed page would give away a secret that is on it"
 
 # The value of a secret (§9.3).
 secret_value:
   max: 8192            # bytes
   # Characters of a secret by reference that goes out to hosts, the blanks around it left out. A
   # shorter one would be cut out of answers it is not in, and an addon would find it by the gap in
-  # an answer that lists all there are; of digits alone, or of hex digits, there are fewer.
+  # an answer that lists all there are; of digits alone, or of hex digits, there are fewer. The same
+  # holds for a value in the query of a url secret, once it is long enough to be cut out on its own.
   min_with_hosts: 8
   min_digits: 12
   min_hex: 10
@@ -205,8 +207,8 @@ redaction:
       ru: "значение секрета и то, что ушло в сеть, в любом регистре: заголовок целиком после `format`, `Basic` в base64"
       en: "the secret's value and what went out, in any case: the whole header after `format`, `Basic` in base64"
     url_parts:
-      ru: "у `inject: url` — ещё путь, параметры, путь вместе с параметрами, каждый сегмент пути и каждое значение query длиной от 8 знаков: сервер часто возвращает строку запроса или токен из адреса отдельно"
-      en: "with `inject: url` also the path, the query, both together, each segment of the path and each value of the query of 8 characters and more: a server often gives the request line or the token of the address back on its own"
+      ru: "у `inject: url` — ещё путь, параметры, путь вместе с параметрами, путь с любого его сегмента, каждый сегмент и каждое значение query длиной от 8 знаков: сервер часто возвращает строку запроса или токен из адреса отдельно"
+      en: "with `inject: url` also the path, the query, both together, the path from any of its segments on, each segment and each value of the query of 8 characters and more: a server often gives the request line or the token of the address back on its own"
     base64:
       ru: "base64 и base64url с любым сдвигом, с `=` в конце и без, в том числе разбитый на строки"
       en: "base64 and base64url at any offset, with `=` at the end and without, broken into lines or not"

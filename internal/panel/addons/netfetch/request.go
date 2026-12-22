@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,7 +49,7 @@ type Call struct {
 	out     *draft
 	timeout time.Duration
 	reach   func(netip.Addr) error // the Way's AllowAddr
-	hidden  *redactor              // nil: nothing in the answer to cut out
+	hidden  []string               // what went out in place of the secrets, to cut out of the answer
 }
 
 // Prepare checks a request and puts the secrets into it. It refuses with an *Error or, when the
@@ -86,7 +85,7 @@ func Prepare(ctx context.Context, r *Request, way Way, secrets Secrets, now time
 		return nil, err
 	}
 	return &Call{Host: d.host, Port: d.port, WithSecret: len(named) > 0,
-		out: d, timeout: r.timeout(), reach: way.AllowAddr, hidden: newRedactor(out)}, nil
+		out: d, timeout: r.timeout(), reach: way.AllowAddr, hidden: out}, nil
 }
 
 // draft is a request on its way to the wire: what the addon wrote, then the secrets in it.
@@ -161,18 +160,14 @@ func (d *draft) headers(given map[string]string) error {
 		d.written[key] = name
 		value := given[name]
 		if key == headerAccept {
-			value = charsetParam.ReplaceAllString(value, "")
+			if value = withoutCharset(value); value == "" {
+				continue
+			}
 		}
 		d.header[key] = []string{value}
 	}
 	return nil
 }
-
-const headerAccept = "Accept"
-
-// charsetParam is the charset asked for in an Accept, a header the contract drops when it stands
-// alone: in a charset of the addon's choice a secret would come back unseen.
-var charsetParam = regexp.MustCompile(`(?i)\s*;\s*charset\s*=\s*("[^"]*"|[^;,]*)`)
 
 // panelSets says whether the panel alone sets the header: neither the addon nor a manifest does.
 func panelSets(name string) bool {

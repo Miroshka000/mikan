@@ -111,7 +111,12 @@ func wholeText(x float64) string {
 
 // weak: the value does not go out unseen. Cut out of an answer that lists all there are of its
 // kind, it would show itself by the gap. One the addon may read itself has nothing to hide.
-func (s *Secret) weak() bool { return !s.Delivered && egress.SecretWeak(s.Value) }
+func (s *Secret) weak() bool {
+	if s.Delivered {
+		return false
+	}
+	return egress.SecretWeak(s.Value) || s.Inject.URL && egress.AddressWeak(s.Value)
+}
 
 // short: the value is not looked for, as it would be found where it is not meant.
 func (s *Secret) short() bool {

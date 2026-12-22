@@ -189,7 +189,7 @@ func (w *egressWriter) fetch(f addonspec.EgressFetch) {
 	w.list("DeniedHeaders are the headers of a request, in lower case, that neither the addon nor inject.header of a manifest sets: they frame the request on the wire.", "DeniedHeaders", lowerAll(f.DeniedHeaders))
 	w.list("DeniedHeaderPrefixes start, in lower case, the headers that speak to a proxy: closed as DeniedHeaders are.", "DeniedHeaderPrefixes", lowerAll(f.DeniedHeaderPrefixes))
 	w.list("DroppedHeaders are left out of the addon's request, in lower case, without a refusal; inject.header of a manifest names none of them.", "DroppedHeaders", lowerAll(f.DroppedHeaders))
-	w.list("RangeHeaders, in lower case, are refused next to a secret by reference that is not of sigv4: with them an answer comes a part at a time.", "RangeHeaders", lowerAll(f.RangeHeaders))
+	w.list("RangeHeaders, in lower case, are refused next to a secret by reference that is not of sigv4: with them an answer comes a part at a time; inject.header of a manifest names none of them.", "RangeHeaders", lowerAll(f.RangeHeaders))
 }
 
 // lowerAll are the names in lower case: headers are compared so.
