@@ -21,24 +21,28 @@ import (
 // A CHECK of 0105 takes the values v3auth names, no more and no fewer: a constant the CHECK
 // lacks fails the write that stores it, and a value only the CHECK knows is one Go cannot
 // name. An active grant stores an empty reason, and degraded is the state the panel works out
-// from the health of an installation and never stores (§11.4). The reasons are the values of
+// from the health of an installation and never stores (§11.4). An addon that has not reported of
+// itself, or answered no check yet, has an empty status. The reasons are the values of
 // grant_suspended in errors.yaml as well (TestSuspendReasonsAreTheContracts).
 func TestSchemaTakesTheValuesGoNames(t *testing.T) {
 	st := openStore(t)
 	for _, c := range []struct {
 		constraint string
-		first      string // a constant of the block in store.go that declares the values
+		file       string // of v3auth
+		first      string // a constant of the block in file that declares the values
 		schemaOnly []string
 		goOnly     []string
 	}{
-		{"addon_installs_state_check", "InstallRunning", nil, []string{string(v3auth.InstallDegraded)}},
-		{"addon_installs_source_kind_check", "SourceCatalog", nil, nil},
-		{"addon_grants_v3_slot_check", "SlotCurrent", nil, nil},
-		{"addon_grants_v3_state_check", "GrantActive", nil, nil},
-		{"addon_grants_v3_suspend_reason_check", "SuspendAdmin", []string{""}, nil},
+		{"addon_installs_state_check", "store.go", "InstallRunning", nil, []string{string(v3auth.InstallDegraded)}},
+		{"addon_installs_source_kind_check", "store.go", "SourceCatalog", nil, nil},
+		{"addon_grants_v3_slot_check", "store.go", "SlotCurrent", nil, nil},
+		{"addon_grants_v3_state_check", "store.go", "GrantActive", nil, nil},
+		{"addon_grants_v3_suspend_reason_check", "store.go", "SuspendAdmin", []string{""}, nil},
+		{"addon_runtime_reported_status_check", "runtime.go", "ReportOK", []string{""}, nil},
+		{"addon_runtime_check_status_check", "runtime.go", "CheckOK", []string{""}, nil},
 	} {
 		taken := slices.DeleteFunc(checkValues(t, st, c.constraint), func(v string) bool { return slices.Contains(c.schemaOnly, v) })
-		named := slices.DeleteFunc(declaredValues(t, "../store.go", c.first), func(v string) bool { return slices.Contains(c.goOnly, v) })
+		named := slices.DeleteFunc(declaredValues(t, "../"+c.file, c.first), func(v string) bool { return slices.Contains(c.goOnly, v) })
 		slices.Sort(taken)
 		slices.Sort(named)
 		if !slices.Equal(taken, named) {

@@ -231,21 +231,28 @@ CREATE TABLE addon_budget_use (
 );
 CREATE INDEX addon_budget_use_window ON addon_budget_use (window_start);
 
--- What the panel knows of an installation's process (§12.2, §12.4, §12.5): the rev of the
--- grant the addon has seen (a newer one is grant.changed for it), the version an update moves
--- from until the addon has migrated (lifecycle.migrate) and how often that failed, its last
--- handshake with its SDK and the features agreed, what it reported of itself (status, code,
--- message by language), the outcome of the last check with its problems, and the code of the
--- last refusal, for the admin's card.
+-- What the panel knows of an installation's process (§12.2, §12.4, §12.5). What it has still
+-- to tell the addon, so that a restart of the panel forgets none of it (§12.3): the rev of the
+-- grant the addon has seen (a newer one is grant.changed for it), the rev of the settings saved
+-- that it was not told of, 0 for none (settings.changed), and the version its data are of from
+-- the first update on: while another version runs, the addon has yet to move them
+-- (lifecycle.migrate), with how often that failed and the code of the last failure. And what the
+-- admin's card shows: the last handshake with its epoch, the SDK, the features agreed and the
+-- lanes given, what the addon reported of itself in that epoch (status, code, message by
+-- language), the outcome of the last check with its problems, and the code of the last refusal.
 CREATE TABLE addon_runtime (
   iid              TEXT    PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   grant_rev_seen   BIGINT  NOT NULL DEFAULT 0 CHECK (grant_rev_seen >= 0),
+  settings_rev_due BIGINT  NOT NULL DEFAULT 0 CHECK (settings_rev_due >= 0),
   migrate_from     TEXT    NOT NULL DEFAULT '',
   migrate_failures INTEGER NOT NULL DEFAULT 0 CHECK (migrate_failures >= 0),
+  migrate_code     TEXT    NOT NULL DEFAULT '',
   last_session_at  BIGINT  NOT NULL DEFAULT 0,
+  session_epoch    BIGINT  NOT NULL DEFAULT 0,
   sdk              TEXT    NOT NULL DEFAULT '',
   features         TEXT[]  NOT NULL DEFAULT '{}',
-  reported_status  TEXT    NOT NULL DEFAULT '',
+  lanes            TEXT[]  NOT NULL DEFAULT '{}',
+  reported_status  TEXT    NOT NULL DEFAULT '' CHECK (reported_status IN ('', 'ok', 'degraded')),
   reported_code    TEXT    NOT NULL DEFAULT '',
   reported_message JSONB   NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(reported_message) = 'object'),
   reported_at      BIGINT  NOT NULL DEFAULT 0,
