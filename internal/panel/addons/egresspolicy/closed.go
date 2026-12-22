@@ -80,7 +80,7 @@ func (c *closer) panelHosts(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the panel's former names: %w", err)
 	}
-	hosts := append(a.Names(), a.SubDomain, a.PublicHost)
+	hosts := slices.Concat(a.Names(), []string{a.SubDomain, a.PublicHost})
 	for _, former := range formers {
 		hosts = append(hosts, former.Name)
 	}
