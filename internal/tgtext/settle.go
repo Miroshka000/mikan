@@ -5,9 +5,11 @@ import (
 	"slices"
 )
 
-// maxEntities is how many entities of a message Telegram keeps. It passes over the rest in
-// silence, and an address in a dropped "code" would then be made a link. So a text never has
-// more: what is past the limit is plain text to the checks as it is to Telegram.
+// maxEntities is how many entities of a message Telegram keeps. The limit is not documented,
+// but known to those who write to it (python-telegram-bot, MessageLimit.MESSAGE_ENTITIES).
+// Telegram passes over the rest in silence, and an address in a "code" it passed over would
+// become a link. So a text never has more, in the most pieces it may be sent in, and what is
+// past the limit is plain text to the checks as well.
 const maxEntities = 100
 
 // layer tells what an entity may stand in and hold, by the rules of the Bot API. A quotation
@@ -51,7 +53,8 @@ func byPlace(a, b Entity) int {
 // from the checks. Of two that may not share a character the one that begins first stays. A
 // style is one entity however many pieces it was given in, and it is cut wherever anything else
 // begins, or ends unless that is a style too. In the outcome one of any two entities with a
-// common character holds the other.
+// common character holds the other. Past maxEntities styles go first, the last of them before
+// the others: they are looks alone.
 func settle(entities []Entity) []Entity {
 	slices.SortStableFunc(entities, byPlace)
 	var quotes, solid, styled []Entity
@@ -66,9 +69,17 @@ func settle(entities []Entity) []Entity {
 		}
 	}
 	solid = slices.DeleteFunc(solid, func(e Entity) bool { return crossesAny(e, quotes) })
-	all := slices.Concat(quotes, solid, joined(styled, solid))
-	slices.SortStableFunc(all, byPlace)
-	return cut(all[:min(len(all), maxEntities)])
+	kept := slices.Concat(quotes, solid)
+	slices.SortStableFunc(kept, byPlace)
+	kept = kept[:min(len(kept), maxEntities)]
+	runs := joined(styled, kept)
+	runs = runs[:min(len(runs), maxEntities-len(kept))]
+	out := cut(kept, runs)
+	for len(out) > maxEntities {
+		runs = runs[:len(runs)-1]
+		out = cut(kept, runs)
+	}
+	return out
 }
 
 // addApart adds e to entities in order unless it shares a character with the last of them.
@@ -99,10 +110,11 @@ func after(entities []Entity, offset int) int {
 	return i
 }
 
-// joined are the styles, given in order, each as the longest runs it covers outside of code.
-func joined(styled, solid []Entity) []Entity {
+// joined are the styles, given in order, as the longest runs each of them covers outside of the
+// code among others, in order as well.
+func joined(styled, others []Entity) []Entity {
 	var out []Entity
-	code := slices.DeleteFunc(slices.Clone(solid), func(e Entity) bool { return e.Type != Code && e.Type != Pre })
+	code := slices.DeleteFunc(slices.Clone(others), func(e Entity) bool { return e.Type != Code && e.Type != Pre })
 	for _, style := range styles {
 		var run Entity
 		for _, e := range styled {
@@ -118,6 +130,7 @@ func joined(styled, solid []Entity) []Entity {
 		}
 		out = addOutside(out, run, code)
 	}
+	slices.SortStableFunc(out, byPlace)
 	return out
 }
 
@@ -136,31 +149,42 @@ func addOutside(entities []Entity, run Entity, code []Entity) []Entity {
 	return entities
 }
 
-// cut cuts the styles of entities where another entity begins, and where one that is no style
-// ends.
-func cut(entities []Entity) []Entity {
+// cut cuts the runs of styles where one of them begins and where one of the others begins or
+// ends, and puts all in order.
+func cut(others, runs []Entity) []Entity {
 	var borders []int
-	for _, e := range entities {
+	for _, e := range others {
+		borders = append(borders, e.Offset, e.end())
+	}
+	for _, e := range runs {
 		borders = append(borders, e.Offset)
-		if e.Type.layer() != styleLayer {
-			borders = append(borders, e.end())
-		}
 	}
 	slices.Sort(borders)
-	var out []Entity
-	for _, e := range entities {
-		if e.Type.layer() == styleLayer {
-			for _, border := range borders {
-				if e.Offset < border && border < e.end() {
-					head := e
-					head.Length = border - e.Offset
-					out = append(out, head)
-					e.Offset, e.Length = border, e.end()-border
-				}
+	out := slices.Clone(others)
+	for _, e := range runs {
+		for _, border := range borders {
+			if e.Offset < border && border < e.end() {
+				head := e
+				head.Length = border - e.Offset
+				out = append(out, head)
+				e.Offset, e.Length = border, e.end()-border
 			}
 		}
 		out = append(out, e)
 	}
 	slices.SortStableFunc(out, byPlace)
 	return out
+}
+
+// uncut puts the pieces of every style together again.
+func uncut(entities []Entity) []Entity {
+	var others, styled []Entity
+	for _, e := range entities {
+		if e.Type.layer() == styleLayer {
+			styled = append(styled, e)
+		} else {
+			others = append(others, e)
+		}
+	}
+	return append(others, joined(styled, nil)...)
 }

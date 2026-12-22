@@ -105,16 +105,23 @@ func (e *Edit) moved(n int) int {
 	return e.pieces[n-1].end - e.pieces[n-1].to
 }
 
-// Splice is t with pieces of its text replaced and its entities moved to where their text went
-// (Edit.Range). An entity with nothing left is dropped.
-func (t Text) Splice(at []Replacement) Text {
-	edit := NewEdit(t.Plain, at)
-	out := Text{Plain: edit.Text()}
-	for _, e := range t.Entities {
+// move are the entities where their text went, less those with nothing of it left.
+func (e *Edit) move(entities []Entity) []Entity {
+	var out []Entity
+	for _, x := range entities {
 		var ok bool
-		if e.Offset, e.Length, ok = edit.Range(e.Offset, e.Length); ok {
-			out.Entities = append(out.Entities, e)
+		if x.Offset, x.Length, ok = e.Range(x.Offset, x.Length); ok {
+			out = append(out, x)
 		}
 	}
 	return out
+}
+
+// Splice is a text Parse or FromEntities gave with pieces of it replaced, its entities moved
+// along (Edit.Range) and in the same form as before. A style counts whole here, so what is put
+// in between two pieces of it is in that style. No entity but a style is ever dropped for the
+// limit of settle: what hid an address from Telegram before still hides it.
+func (t Text) Splice(at []Replacement) Text {
+	edit := NewEdit(t.Plain, at)
+	return Text{Plain: edit.Text(), Entities: settle(edit.move(uncut(t.Entities)))}
 }

@@ -85,12 +85,11 @@ func readable(src string) error {
 // finish does what Telegram does to a text and its entities whichever way they came: it cleans
 // the one (Clean) and settles the others.
 func finish(plain string, entities []Entity) Text {
-	t := Text{Plain: plain, Entities: entities}
 	if at := cleaning(plain); len(at) > 0 {
-		t = t.Splice(at)
+		edit := NewEdit(plain, at)
+		plain, entities = edit.Text(), edit.move(entities)
 	}
-	t.Entities = settle(t.Entities)
-	return t
+	return Text{Plain: plain, Entities: settle(entities)}
 }
 
 // Range is a piece of a text by its offsets in bytes, as Go slices a string.
