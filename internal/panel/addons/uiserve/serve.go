@@ -15,10 +15,12 @@ import (
 	"mikan/internal/panel/server"
 )
 
-// Sec-Fetch-Dest tells what a browser asks a file for. On the panel's origin a page goes to
-// destFrame alone and the other files to pageLoads, which is all a page may load by its policy.
+// Sec-Fetch-Dest tells what a browser asks a file for and Sec-Fetch-Site whose page asks. On the
+// panel's origin a page goes to destFrame alone and the other files to pageLoads, which is all
+// a page may load by its policy.
 const (
 	fetchDest = "Sec-Fetch-Dest"
+	fetchSite = "Sec-Fetch-Site"
 	destFrame = "iframe"
 	destTab   = "document"
 )
@@ -71,12 +73,12 @@ func New(d Deps) *Pages {
 
 // ServeFallback answers a frame of the admin panel with a file on the panel's own origin and
 // says whether it did (server.AddonPages). It answers only at an address the panel made
-// (FrameURL), and there only a frame with a page and a page with what it loads: opened in a tab,
-// a page would stand at the panel's own address.
+// (FrameURL), and there only a frame with a page and a page with what it loads (byPage): opened
+// in a tab, a page would stand at the panel's own address.
 func (p *Pages) ServeFallback(w http.ResponseWriter, r *http.Request) bool {
 	k, a, ok := parseFallback(r.URL.Path)
-	dest := r.Header.Get(fetchDest)
-	if !ok || dest != destFrame && !slices.Contains(pageLoads, dest) {
+	framed := r.Header.Get(fetchDest) == destFrame
+	if !ok || !framed && !byPage(r) {
 		return false
 	}
 	ours, err := p.made(r.Context(), k, a)
@@ -91,7 +93,7 @@ func (p *Pages) ServeFallback(w http.ResponseWriter, r *http.Request) bool {
 		return answered
 	}
 	defer f.Close()
-	if isPage(f) != (dest == destFrame) {
+	if isPage(f) != framed {
 		return false
 	}
 	h := w.Header()
@@ -99,6 +101,14 @@ func (p *Pages) ServeFallback(w http.ResponseWriter, r *http.Request) bool {
 	h.Set("X-Frame-Options", "SAMEORIGIN")
 	http.ServeContent(w, r, "", time.Time{}, f.File)
 	return true
+}
+
+// byPage: an addon's page asks for what it loads. The sandbox makes the page's origin its own,
+// so its requests are cross-site with the panel; one of the panel's own pages is not. The admin
+// panel's policy runs any script of the panel's origin, and markup that got into it must find
+// none of an addon's there.
+func byPage(r *http.Request) bool {
+	return slices.Contains(pageLoads, r.Header.Get(fetchDest)) && server.FetchSite(r.Header, r.Host) == server.SiteCross
 }
 
 // ServeDomain answers every request to the addons' domain: with a file at its address, else
@@ -190,5 +200,5 @@ func fileHeaders(h http.Header, f *v3store.UIFile, ancestors string) {
 		keep = keepPage
 	}
 	h.Set("Cache-Control", keep)
-	h.Set("Vary", fetchDest) // what a cache keeps for a page is no answer to a tab
+	h.Set("Vary", fetchDest+", "+fetchSite) // what a cache keeps for a page answers nothing else
 }

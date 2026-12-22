@@ -42,7 +42,7 @@ func TestFallbackServesAFrameItsFiles(t *testing.T) {
 			"ETag":                         `"` + sha256Hex(data) + `"`,
 			"Permissions-Policy":           "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
 			"Referrer-Policy":              "no-referrer",
-			"Vary":                         "Sec-Fetch-Dest",
+			"Vary":                         "Sec-Fetch-Dest, Sec-Fetch-Site",
 			"X-Content-Type-Options":       "nosniff",
 			"X-Frame-Options":              "SAMEORIGIN",
 		})
@@ -85,6 +85,30 @@ func TestFallbackAnswersByTheDestination(t *testing.T) {
 			case !want:
 				w.unknown(path+" to "+dest, got)
 			}
+		}
+	}
+}
+
+// What a page loads goes to the page alone, whose origin the sandbox makes its own: a page of
+// the panel's meets an unknown path. The admin panel's policy runs any script of the panel's
+// origin, so markup that got into it could run an addon's there.
+func TestFallbackGivesThePanelNoScript(t *testing.T) {
+	w := newWorld(t)
+	for _, c := range []struct{ path, dest string }{{"assets/app.js", "script"}, {"assets/app.css", "style"}, {"logo.svg", "image"}, {"inter.woff2", "font"}} {
+		for site, served := range map[string]bool{"cross-site": true, "same-origin": false, "none": false, "": false} {
+			got := w.get(w.file(c.path), c.dest, "Sec-Fetch-Site", site)
+			if served && got.Code != http.StatusOK {
+				t.Errorf("%s to a %s page: %d", c.path, site, got.Code)
+			}
+			if !served {
+				w.unknown(c.path+" to a page of "+site, got)
+			}
+		}
+	}
+	// The page itself opens in a frame of the panel's, and in its own place once it goes there itself.
+	for _, site := range []string{"same-origin", "cross-site"} {
+		if got := w.get(w.file("index.html"), "iframe", "Sec-Fetch-Site", site); got.Code != http.StatusOK {
+			t.Errorf("a page opened by %s: %d", site, got.Code)
 		}
 	}
 }

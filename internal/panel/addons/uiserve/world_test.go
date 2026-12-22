@@ -102,11 +102,18 @@ func (w *world) file(path string) string {
 }
 
 // send asks the panel for path as a browser does that puts the answer to dest, "" for a client
-// that says nothing of it.
+// that says nothing of it: the admin panel opens a frame, and what else a page asks for comes
+// from the opaque origin its sandbox gives it. more are headers besides, a name and a value each.
 func (w *world) send(method, path, dest string, more ...string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, nil)
-	if dest != "" {
+	switch dest {
+	case "":
+	case "iframe", "document":
 		r.Header.Set("Sec-Fetch-Dest", dest)
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+	default:
+		r.Header.Set("Sec-Fetch-Dest", dest)
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
 	}
 	for i := 0; i+1 < len(more); i += 2 {
 		r.Header.Set(more[i], more[i+1])

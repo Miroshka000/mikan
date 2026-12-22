@@ -45,7 +45,7 @@ func TestDomainServesTheFiles(t *testing.T) {
 		"ETag":                         `"` + sha256Hex(page) + `"`,
 		"Permissions-Policy":           "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
 		"Referrer-Policy":              "no-referrer",
-		"Vary":                         "Sec-Fetch-Dest",
+		"Vary":                         "Sec-Fetch-Dest, Sec-Fetch-Site",
 		"X-Content-Type-Options":       "nosniff",
 	})
 	if got.Code != http.StatusOK || got.Body.String() != page || flat(got.Header()) != want {
