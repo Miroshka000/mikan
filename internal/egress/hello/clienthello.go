@@ -43,9 +43,9 @@ func judge(message []byte, host string) error {
 	return nil
 }
 
-// parse reads a ClientHello (RFC 8446, 4.1.2) as strictly as the name needs: every length
-// fits, and nothing that a server could read in two ways passes. What the other extensions say is the
-// server's to judge.
+// parse reads a ClientHello (RFC 8446, 4.1.2) as strictly as the name needs: every length fits,
+// and nothing passes that two servers could read as two names. What the other extensions say is
+// the server's to judge.
 func parse(message []byte) (a asked, ok bool) {
 	s := cryptobyte.String(message)
 	var sessionID, suites, compression, exts cryptobyte.String

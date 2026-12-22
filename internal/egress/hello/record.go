@@ -68,11 +68,11 @@ type message struct {
 }
 
 // readRecord takes the next record of r into the message, or what follows of the last one, most
-// bytes of its content at a time. ok judges the header of a record before it is taken. After an
-// error of the connection the next call goes on where this one stopped.
-func (m *message) readRecord(r *bufio.Reader, most int, ok func(header) error) error {
+// bytes of its content at a time. check judges the header of a record before it is taken. After
+// an error of the connection the next call goes on where this one stopped.
+func (m *message) readRecord(r *bufio.Reader, most int, check func(header) error) error {
 	if m.left == 0 {
-		if err := m.readHeader(r, ok); err != nil {
+		if err := m.readHeader(r, check); err != nil {
 			return err
 		}
 	}
@@ -87,12 +87,12 @@ func (m *message) readRecord(r *bufio.Reader, most int, ok func(header) error) e
 	return midway(err)
 }
 
-func (m *message) readHeader(r *bufio.Reader, ok func(header) error) error {
+func (m *message) readHeader(r *bufio.Reader, check func(header) error) error {
 	h, err := nextHeader(r)
 	if err != nil {
 		return midway(err)
 	}
-	if err := ok(h); err != nil {
+	if err := check(h); err != nil {
 		return err
 	}
 	m.raw, m.left = append(m.raw, h[:]...), h.size()

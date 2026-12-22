@@ -58,8 +58,8 @@ func (t *tunnel) begin() error {
 // watchClient looks at the client's next record until the server has agreed. Between its
 // ClientHello and the answer a client has nothing to say but early data, a change_cipher_spec
 // before it and an alert (RFC 8446, 2.3 and D.4). A second ClientHello may come only once the
-// server asked for it: one sent earlier would be with the server before anyone knew that it
-// reads it.
+// server asked for it: one sent earlier would already be with the server when its answer tells
+// that it reads it.
 func (t *tunnel) watchClient() error {
 	if len(t.second.raw) == 0 {
 		h, err := nextHeader(t.up.src)

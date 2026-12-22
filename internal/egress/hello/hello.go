@@ -4,10 +4,10 @@
 // other names too.
 //
 // Nothing is decrypted, so what the two sides say once their handshake is through is theirs.
-// Until then a name can still change hands in two ways, and both are closed. A server may answer
-// with a HelloRetryRequest and go by the name of the second ClientHello: that one is held and
-// judged as the first was. And a server that speaks no TLS would take a ClientHello for one bad
-// line and go on to the next: its answer must be a ServerHello.
+// Until then there are two ways around the check, and both are closed. A server may answer with a
+// HelloRetryRequest and go by the name in the second ClientHello: that one is held and judged as
+// the first was. And a server that speaks no TLS would take a ClientHello for one bad line and go
+// on to the next, in plain text: its answer must be a ServerHello.
 //
 // The limits are the contract's, generated from egress.yaml into package egress. A refusal has
 // one of its codes and nothing of what the client sent.
