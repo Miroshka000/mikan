@@ -125,7 +125,7 @@ mod tests {
     // last epoch are gone from it, that of the bot token as well.
     #[test]
     fn every_epoch_has_its_own_tokens() {
-        let mut entry = container(Place { addr: "172.30.0.2".parse().unwrap(), uid: 70002 }, 1);
+        let mut entry = container(Place { addr: "172.30.0.2".parse().unwrap(), uid: 60902 }, 1);
         let mut seen = BTreeSet::new();
         for holder in [true, false, true, false] {
             let tokens = Tokens::draw(holder).unwrap();

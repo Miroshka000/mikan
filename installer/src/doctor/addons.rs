@@ -54,6 +54,7 @@ pub(super) fn addons(install: &Install, engine: bool, services: Option<&[Service
     if engine {
         items.extend(docker_items(&net));
     }
+    items.push(users_item(support::users(&net).map_err(|e| format!("{e:#}"))));
     items.extend(nft_items(&net, ask(&["nft", "-s", "-t", "list", "ruleset"])));
     let sockets = ask(&["ss", "-Hltnp"]);
     items.push(listener_item(&net, &sockets));
@@ -98,6 +99,18 @@ fn seccomp_item(options: Answer) -> Item {
             "take seccomp-profile out of /etc/docker/daemon.json and restart docker; on a kernel without seccomp addons cannot run",
         ),
         Err(e) => Item::warn(LABEL, format!("cannot tell whether Docker uses it: {e}"), "docker info"),
+    }
+}
+
+fn users_item(users: Result<(), String>) -> Item {
+    const LABEL: &str = "Addons users";
+    match users {
+        Ok(()) => Item::ok(LABEL, "this server has the users of the containers"),
+        Err(e) => Item::error(
+            LABEL,
+            format!("{e}: no addon can run in a container"),
+            "on the host, let the container have 65536 ids: lxc.idmap = u 0 100000 65536 and lxc.idmap = g 0 100000 65536",
+        ),
     }
 }
 
@@ -303,7 +316,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
 
     /// The installations of the state: an addon at each address.
     fn installs(addons: &[(&str, &str)]) -> BTreeMap<String, StateInstall> {
-        addons.iter().map(|(iid, addr)| ((*iid).to_owned(), container(Place { addr: addr.parse().unwrap(), uid: 70002 }, 1))).collect()
+        addons.iter().map(|(iid, addr)| ((*iid).to_owned(), container(Place { addr: addr.parse().unwrap(), uid: 60902 }, 1))).collect()
     }
 
     fn services(state: &str) -> Vec<Service> {
@@ -328,6 +341,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
         let mut items = bridge_items(&net(), &found(INSPECTED));
         items.extend(strangers_item(&net(), &found(INSPECTED), &installs(&[("crm", "172.30.0.2")])));
         items.push(seccomp_item(Ok(r#"["name=apparmor","name=seccomp,profile=builtin"]"#.into())));
+        items.push(users_item(Ok(())));
         items.extend(nft_items(&net(), Ok(RULESET.to_owned())));
         items.push(listener_item(&net(), &sockets));
         items.extend(egress(&services("running"), SOCKETS, "65533:65533"));
@@ -340,15 +354,23 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
     fn a_sound_server_has_a_line_for_each_check() {
         let items = sound();
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
-        let want =
-            ["Addons bridge", "Addons seccomp", "Addons nftables", "Addons listener", "Addons egress", "Addons units", "Addons health"];
+        let want = [
+            "Addons bridge",
+            "Addons seccomp",
+            "Addons users",
+            "Addons nftables",
+            "Addons listener",
+            "Addons egress",
+            "Addons units",
+            "Addons health",
+        ];
         assert_eq!(labels, want);
         for item in &items {
             assert_eq!((item.level, &item.fix), (Level::Ok, &None), "{item:?}");
             assert!(item.label.len() <= 16, "the details stand in one column: {}", item.label);
         }
         assert_eq!(items[0].detail, "mikan-addons-v3, 172.30.0.0/24: no way out and no traffic between addons");
-        assert_eq!(items[4].detail, "runs as the user 65533 and answers addons at 172.30.0.1:41991");
+        assert_eq!(items[5].detail, "runs as the user 65533 and answers addons at 172.30.0.1:41991");
     }
 
     // No server has these items before addons v3 are switched on, whatever else its settings hold.
