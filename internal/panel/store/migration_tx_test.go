@@ -492,7 +492,7 @@ func databaseSnapshot(t *testing.T, conn *sql.DB) []string {
 		WHERE c.relnamespace = current_schema()::regnamespace AND NOT t.tgisinternal
 		ORDER BY 1`)...)
 	for _, table := range queryLines(t, conn, "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY 1") {
-		lines = append(lines, queryLines(t, conn, "SELECT 'row "+table+" ' || to_jsonb(r) FROM "+quote(table)+" AS r ORDER BY 1")...)
+		lines = append(lines, queryLines(t, conn, "SELECT 'row "+table+" ' || to_jsonb(r)::text FROM "+quote(table)+" AS r ORDER BY 1")...)
 	}
 	schema := queryLines(t, conn, "SELECT current_schema()")[0]
 	for i, line := range lines {
