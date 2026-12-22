@@ -977,10 +977,13 @@ mod tests {
             (r#"{"MIKAN_MODE": "node", "MIKAN_ADDONS_V3": "on"}"#, false, false),
         ] {
             let server = read(settings, panel);
-            let has = |name: &&str| wanted(server).iter().any(|(n, _)| n == name);
-            assert_eq!(addon_units::NAMES.iter().filter(|n| has(n)).count(), if on { 7 } else { 0 }, "{settings}");
-            assert_eq!(addon_units::NAMES.iter().filter(|n| unwanted(server).contains(n)).count(), if on { 0 } else { 7 }, "{settings}");
-            assert_eq!(addon_units::ENABLED.iter().filter(|n| watches(server).contains(n)).count(), if on { 5 } else { 0 }, "{settings}");
+            for name in addon_units::NAMES {
+                assert_eq!(wanted(server).iter().any(|(n, _)| *n == name), on, "{settings}: {name}");
+                assert_eq!(unwanted(server).contains(&name), !on, "{settings}: {name}");
+            }
+            for name in addon_units::ENABLED {
+                assert_eq!(watches(server).contains(&name), on, "{settings}: {name}");
+            }
         }
         fs::remove_dir_all(&d).unwrap();
     }
