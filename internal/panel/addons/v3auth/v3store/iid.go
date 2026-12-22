@@ -31,12 +31,13 @@ type IIDRequest struct {
 type IIDPick struct {
 	IID string
 	// Removed: the pair's removed installation takes its row back in its 30 days, with the
-	// iid, the KV and the handles (§9.4). The row is locked for the transaction, and the
-	// caller brings it back to life.
+	// iid, the KV and the handles (§9.4). The row is locked for the transaction, it is under the
+	// key of the request, and the caller brings it back to life.
 	Removed bool
 }
 
-// InstalledError: the pair has an installation that is not removed; an update goes by its iid.
+// InstalledError: the pair, or the official addon under any key, has an installation that is not
+// removed; an update goes by its iid.
 type InstalledError struct {
 	IID string
 }
@@ -49,11 +50,13 @@ var ErrIIDTaken = errors.New("v3store: the iid is taken")
 
 // PickIID gives an iid to an installation of the pair in its transaction q (§2.2): the
 // pair's removed row in its 30 days takes its iid back; otherwise the first free candidate of
-// v3auth.IIDCandidates, or the catalog's iid of an official addon when it is free. A candidate
-// is taken by any installation, a removed one in its 30 days too, and by an id of v1 or v2
-// (TakenAddonIIDs, HostIDs), all read in one query. Two installations that pick the same name
-// at once both write it, and the transaction of the second fails on it and runs again
-// (store.Tx). clock is read under the lock of the pair's row (RemovedKeep).
+// v3auth.IIDCandidates, or the catalog's iid of an official addon when it is free. An official
+// addon is getmikan's under any key: when a release of mikan replaces the key (§2.4), the row
+// removed under the one before goes over to the new one, which the caller has verified by the build
+// (v3trust.Link): it holds the only iid the addon has. A candidate is taken by any installation, a
+// removed one in its 30 days too, and by an id of v1 or v2 (TakenAddonIIDs, HostIDs), all read in
+// one query. Two installations that pick the same name at once both write it, and the transaction
+// of the second fails on it and runs again (store.Tx). clock is read under the lock of the pair's row (RemovedKeep).
 func PickIID(ctx context.Context, q *db.Queries, req IIDRequest, clock func() time.Time) (IIDPick, error) {
 	back, err := pairRow(ctx, q, req, clock)
 	if err != nil || back.IID != "" {
@@ -78,9 +81,11 @@ func PickIID(ctx context.Context, q *db.Queries, req IIDRequest, clock func() ti
 // pairRow is the pair's removed row taken back, a zero pick when the pair has none to take
 // back. Its 30 days go by the clock read under the lock of the row: the sweep passes over a row
 // a transaction holds, but may have deleted part of its KV before. A removed row past them goes
-// with what is left of its KV (RemovedKeep), and the pair installs anew.
+// with what is left of its KV (RemovedKeep), and the pair installs anew. The row of an official
+// addon under another key is the pair's too, and leaves here under the key of req.
 func pairRow(ctx context.Context, q *db.Queries, req IIDRequest, clock func() time.Time) (IIDPick, error) {
-	row, err := q.LockAddonInstallOfPair(ctx, db.LockAddonInstallOfPairParams{Ref: req.Ref, PublisherFp: req.PublisherFP})
+	row, err := q.LockAddonInstallOfPair(ctx, db.LockAddonInstallOfPairParams{
+		Ref: req.Ref, PublisherFp: req.PublisherFP, Official: v3auth.OfficialRef(req.Ref, req.SourceKind)})
 	if errors.Is(err, sql.ErrNoRows) {
 		return IIDPick{}, nil
 	}
@@ -90,7 +95,13 @@ func pairRow(ctx context.Context, q *db.Queries, req IIDRequest, clock func() ti
 	if v3auth.InstallState(row.State) != v3auth.InstallRemoved {
 		return IIDPick{}, &InstalledError{IID: row.Iid}
 	}
-	if row.RemovedAt.Int64 > clock().Add(-RemovedKeep).Unix() {
+	if now := clock(); row.RemovedAt.Int64 > now.Add(-RemovedKeep).Unix() {
+		if row.PublisherFp != req.PublisherFP {
+			move := db.MoveRemovedAddonPublisherParams{Iid: row.Iid, PublisherFp: req.PublisherFP, At: now.Unix()}
+			if err := q.MoveRemovedAddonPublisher(ctx, move); err != nil {
+				return IIDPick{}, fmt.Errorf("v3store: the publisher's key of the removed %q: %w", row.Iid, err)
+			}
+		}
 		return IIDPick{IID: row.Iid, Removed: true}, nil
 	}
 	if err := q.DeleteAddonData(ctx, row.Iid); err != nil {
