@@ -386,3 +386,13 @@ func TestTextOfTheLongestLength(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 }
+
+// A minus zero is an integer to JSON Schema and none to every reader of a signed document
+// (trust.yaml, strict_json), so no vector of the schema has it.
+func TestIntegerOfMinusZero(t *testing.T) {
+	doc := decodeTree(t, readFixture(t, "valid/full.json")).(map[string]any)
+	doc["settings"].(map[string]any)["properties"].(map[string]any)["contact"].(map[string]any)["maxLength"] = json.Number("-0")
+	if e := refusal(t, encode(t, doc)); e.Pointer != "/settings/properties/contact/maxLength" {
+		t.Errorf("%+v", e)
+	}
+}
