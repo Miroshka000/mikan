@@ -570,8 +570,10 @@ type CreditBalanceInputBody struct {
 }
 
 type CustomFieldView struct {
-	ID  int64  `json:"id"`
-	Key string `json:"key"`
+	// Known values: public, pii, admin.
+	Class string `json:"class"`
+	ID    int64  `json:"id"`
+	Key   string `json:"key"`
 	// Known values: text, number, bool, date, url.
 	Kind  string `json:"kind"`
 	Label string `json:"label"`
@@ -1971,12 +1973,13 @@ type RegionAnswer struct {
 }
 
 type ReissueResult struct {
-	Account      *string         `json:"account,omitzero"`
-	BillingDay   *int64          `json:"billing_day"`
-	Boost        UserBoostConfig `json:"boost"`
-	BoundDevices int64           `json:"bound_devices"`
-	CreatedAt    time.Time       `json:"created_at"`
-	DeviceLimit  *int64          `json:"device_limit"`
+	Account      *string           `json:"account,omitzero"`
+	BillingDay   *int64            `json:"billing_day"`
+	Boost        UserBoostConfig   `json:"boost"`
+	BoundDevices int64             `json:"bound_devices"`
+	CreatedAt    time.Time         `json:"created_at"`
+	CustomFields map[string]string `json:"custom_fields"`
+	DeviceLimit  *int64            `json:"device_limit"`
 	// Known values: bound, online.
 	DeviceMode       string        `json:"device_mode"`
 	EffectiveGroupID *int64        `json:"effective_group_id"`
@@ -2940,12 +2943,13 @@ type UserTemplateView struct {
 }
 
 type UserView struct {
-	Account      *string         `json:"account,omitzero"`
-	BillingDay   *int64          `json:"billing_day"`
-	Boost        UserBoostConfig `json:"boost"`
-	BoundDevices int64           `json:"bound_devices"`
-	CreatedAt    time.Time       `json:"created_at"`
-	DeviceLimit  *int64          `json:"device_limit"`
+	Account      *string           `json:"account,omitzero"`
+	BillingDay   *int64            `json:"billing_day"`
+	Boost        UserBoostConfig   `json:"boost"`
+	BoundDevices int64             `json:"bound_devices"`
+	CreatedAt    time.Time         `json:"created_at"`
+	CustomFields map[string]string `json:"custom_fields"`
+	DeviceLimit  *int64            `json:"device_limit"`
 	// Known values: bound, online.
 	DeviceMode       string        `json:"device_mode"`
 	EffectiveGroupID *int64        `json:"effective_group_id"`

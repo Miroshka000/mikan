@@ -774,6 +774,12 @@ ALTER TABLE addon_sources
 ALTER TABLE audit_log ADD COLUMN addon_iid TEXT;
 CREATE INDEX audit_log_addon ON audit_log (addon_iid, id DESC) WHERE addon_iid IS NOT NULL;
 
+-- What a field of the admin's own is to addons (§4.3, §9.1): public and pii ones open by
+-- users.fields:read and users.fields:write, admin ones to none. The fields there are stay closed
+-- until the admin opens them.
+ALTER TABLE custom_fields ADD COLUMN class TEXT NOT NULL DEFAULT 'admin'
+  CONSTRAINT custom_fields_class CHECK (class IN ('public', 'pii', 'admin'));
+
 -- What addons tell the admin (§8.8, alerts:send), the last 200 of each installation: plain text of
 -- the addon's, shown in the panel under the addon's name. waiting: it has yet to go to the admin's
 -- alert channels, which take one message a minute from an installation (v3alerts), so what a stop of
@@ -842,6 +848,7 @@ CREATE INDEX audit_log_not_addons ON audit_log (id) WHERE COALESCE(strpos(detail
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
 DROP TABLE IF EXISTS addon_alerts;
+ALTER TABLE custom_fields DROP COLUMN IF EXISTS class;
 DROP INDEX IF EXISTS audit_log_addon;
 ALTER TABLE audit_log DROP COLUMN IF EXISTS addon_iid;
 DROP TABLE IF EXISTS addon_chat_grants;

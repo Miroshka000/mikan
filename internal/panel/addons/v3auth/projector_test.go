@@ -107,31 +107,47 @@ func TestProjectByFieldClass(t *testing.T) {
 			// public only: pii, credential and admin go, a field without a class too, and an
 			// inline object under an open field keeps none of its unclassed fields.
 			name: "public", grant: grantWith("users:read"), scope: "users:read",
-			want: `{"id":7,"inbounds":[1,2],"next_tariff":{}}`,
+			want: `{"id":7,"inbounds":[1,2],"custom_fields":{},"next_tariff":{}}`,
 		},
 		{
 			// pii opens the name and the Telegram link with its nested pii fields; the
 			// credential and the admin's fields stay closed.
 			name: "pii", grant: grantWith("users:read", addonauth.ClassPII), scope: "users:read",
-			want: `{"id":7,"name":"Ann","inbounds":[1,2],"next_tariff":{},"telegram":{"id":42,"name":"Ann","username":"ann"}}`,
+			want: `{"id":7,"name":"Ann","inbounds":[1,2],"custom_fields":{},"next_tariff":{},"telegram":{"id":42,"name":"Ann","username":"ann"}}`,
 		},
 		{
 			// A grant cannot open what the scope does not offer: credential is only the base of
 			// users.link:read, admin and secret are nobody's.
 			name: "classes the scope does not offer", scope: "users:read",
 			grant: grantWith("users:read", addonauth.ClassCredential, addonauth.ClassAdmin, addonauth.ClassSecret),
-			want:  `{"id":7,"inbounds":[1,2],"next_tariff":{}}`,
+			want:  `{"id":7,"inbounds":[1,2],"custom_fields":{},"next_tariff":{}}`,
 		},
 		{
 			// users.link:read is the credential's own scope: links, nested ones too, but no pii.
 			name: "credential", grant: grantWith("users.link:read"), scope: "users.link:read",
-			want: `{"id":7,"inbounds":[1,2],"next_tariff":{},"sub_url":"https://s/x","legacy":{"source":"marzban","url":"https://old/x"}}`,
+			want: `{"id":7,"inbounds":[1,2],"custom_fields":{},"next_tariff":{},"sub_url":"https://s/x","legacy":{"source":"marzban","url":"https://old/x"}}`,
 		},
 		{
 			// The class follows the answer's scope, not every scope of the grant.
 			name: "credential of another scope", scope: "users:read",
 			grant: addonauth.Grant{"users:read": {}, "users.link:read": {}},
-			want:  `{"id":7,"inbounds":[1,2],"next_tariff":{}}`,
+			want:  `{"id":7,"inbounds":[1,2],"custom_fields":{},"next_tariff":{}}`,
+		},
+		{
+			// The admin's own fields show in the reads of users:read alone, by a scope of their own.
+			name: "the admin's own fields", scope: "users:read",
+			grant: addonauth.Grant{"users:read": {}, "users.fields:read": {}},
+			want:  `{"id":7,"inbounds":[1,2],"custom_fields":{"k":"v"},"next_tariff":{}}`,
+		},
+		{
+			name: "the admin's own fields in a change", scope: "users:write",
+			grant: addonauth.Grant{"users:write": {}, "users.fields:read": {}},
+			want:  `{"id":7,"inbounds":[1,2],"custom_fields":{},"next_tariff":{}}`,
+		},
+		{
+			// Its pii is that of the fields, no name of a subscriber.
+			name: "pii of the fields' scope", grant: grantWith("users.fields:write", addonauth.ClassPII), scope: "users.fields:write",
+			want: `{"id":7,"inbounds":[1,2],"custom_fields":{},"next_tariff":{}}`,
 		},
 	}
 	for _, tc := range cases {
@@ -286,14 +302,14 @@ func TestProjectNested(t *testing.T) {
 	t.Run("list in an object", func(t *testing.T) {
 		body := `{"items":[` + userJSON + `,null],"total":2,"group_counts":{"a":{"id":1,"name":"x"},"b":null}}`
 		got := projectJSON(t, p, "users:read", schemaRef("ListUsersOutputBody"), body)
-		want := decodeJSON(t, `{"items":[{"id":7,"inbounds":[1,2],"next_tariff":{}},null],"total":2,"group_counts":{"a":{},"b":null}}`)
+		want := decodeJSON(t, `{"items":[{"id":7,"inbounds":[1,2],"custom_fields":{},"next_tariff":{}},null],"total":2,"group_counts":{"a":{},"b":null}}`)
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("got %v\nwant %v", got, want)
 		}
 	})
 	t.Run("list at the top", func(t *testing.T) {
 		got := projectJSON(t, p, "users:read", &huma.Schema{Type: huma.TypeArray, Items: schemaRef("UserView")}, `[`+userJSON+`]`)
-		if want := decodeJSON(t, `[{"id":7,"inbounds":[1,2],"next_tariff":{}}]`); !reflect.DeepEqual(got, want) {
+		if want := decodeJSON(t, `[{"id":7,"inbounds":[1,2],"custom_fields":{},"next_tariff":{}}]`); !reflect.DeepEqual(got, want) {
 			t.Errorf("got %v, want %v", got, want)
 		}
 	})

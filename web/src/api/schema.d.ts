@@ -2152,7 +2152,7 @@ export interface paths {
         delete: operations["delete-custom-field"];
         options?: never;
         head?: never;
-        /** Переименовать своё поле */
+        /** Переименовать своё поле или сменить его класс для аддонов */
         patch: operations["update-custom-field"];
         trace?: never;
     };
@@ -9936,6 +9936,11 @@ export interface components {
             name: string;
         };
         CreateCustomFieldInputBody: {
+            /**
+             * @description Что видят аддоны; без поля — admin. Открыть поле аддонам может только сессия админа
+             * @enum {string}
+             */
+            class?: "public" | "pii" | "admin";
             /** @description Латиница в нижнем регистре, цифры и _, с буквы; потом не меняется */
             key: string;
             /**
@@ -10262,6 +10267,11 @@ export interface components {
             [key: string]: unknown;
         };
         CustomFieldView: {
+            /**
+             * @description Что видят аддоны: public — значения открывает право на свои поля, pii — ещё и право на персональные данные, admin — поле закрыто для всех аддонов. Поля нод аддонам не видны при любом классе
+             * @enum {string}
+             */
+            class: "public" | "pii" | "admin";
             /** Format: int64 */
             id: number;
             /** @description Имя поля в API: ключ в custom_fields пользователя или ноды */
@@ -12932,6 +12942,11 @@ export interface components {
             name?: string;
         };
         PatchCustomFieldInputBody: {
+            /**
+             * @description Что видят аддоны; без поля остаётся прежним. Открыть поле аддонам может только сессия админа
+             * @enum {string}
+             */
+            class?: "public" | "pii" | "admin";
             label: string;
         };
         PatchFiltersInputBody: {

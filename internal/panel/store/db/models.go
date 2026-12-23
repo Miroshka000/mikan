@@ -596,6 +596,7 @@ type CustomField struct {
 	Kind      string
 	Sort      int64
 	CreatedAt int64
+	Class     string
 }
 
 type Device struct {

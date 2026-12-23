@@ -212,7 +212,8 @@ operations:
       тарифа (traffic_limit, term_days, starts_on_connect, device_limit, ip_limit, speed_limit, group_id)
       и note, contact (admin) аддону не принимаются: 403. custom_fields — только с users.fields:write
       (body_scopes): созданная подписка для её селектора — own.
-      tariff_id вне limits.tariffs — 403 budget_exhausted
+      tariff_id вне limits.tariffs — 403 budget_exhausted. В ответе custom_fields всегда {}: значения
+      своих полей отдают только чтения под users:read
   - op: create-users-batch
     method: POST
     path: /api/v1/users/batch
@@ -246,7 +247,9 @@ operations:
     scope: users:read
     object: {from: path, name: id, resource: user}
     fields: [pii, credential]
-    note: telegram (tg_id, tg_username) — pii; sub_url — только с users.link:read; contact и note — admin
+    note: >-
+      telegram (tg_id, tg_username) — pii; sub_url — только с users.link:read; contact и note — admin;
+      custom_fields — значения полей, которые открывает users.fields:read со своим охватом и классами, иначе {}
   - op: update-user
     method: PATCH
     path: "/api/v1/users/{id}"
@@ -264,7 +267,8 @@ operations:
       (дни и трафик аддон начисляет через extend-user, grant-traffic, set-next-tariff); hidden прячет
       подписку из списка админа; contact и note — класс admin. Каждую область полей тела (body_scopes)
       панель решает отдельно: грант, объект и счётный бюджет, всё до первой записи. Область операции
-      нужна, только если в теле есть её поля
+      нужна, только если в теле есть её поля. В ответе custom_fields всегда {}. Правка одного group_id
+      отвечает 204 без тела: у org:write нет охвата, и карточка открыла бы любую подписку
   - op: user-app-reports
     method: GET
     path: "/api/v1/users/{id}/app-reports"

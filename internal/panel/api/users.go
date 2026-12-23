@@ -86,7 +86,7 @@ type userEnv struct {
 	// connection, and who has a next tariff.
 	waiting map[int64]bool
 	next    map[int64]domain.NextTariff
-	fields  map[int64]map[string]string // the admin's own fields, by user
+	fields  map[int64]map[string]string // the admin's own fields the caller sees, by user (fieldsOf)
 	boosts  map[int64]db.UserBoost
 	// members is the group of its own of each of the answer's users that has one (groupsOf),
 	// tariffGroups the group of every tariff that has one: a user without a group of its own
@@ -128,10 +128,6 @@ func (h *handlers) lifecycleOf(ctx context.Context, e *userEnv, ids []int64) err
 		return err
 	}
 	if e.next, err = domain.NextTariffsOf(ctx, h.d.Store.Q, ids); err != nil {
-		return err
-	}
-	e.fields, err = userFields(ctx, h.d.Store.Q, ids)
-	if err != nil {
 		return err
 	}
 	boostRows, err := h.d.Store.Q.ListUserBoostsOf(ctx, ids)
@@ -358,6 +354,9 @@ func (h *handlers) userResult(ctx context.Context, u db.User, err error) (*userO
 		return nil, err
 	}
 	if err := h.groupsOf(ctx, &env, []int64{u.ID}); err != nil {
+		return nil, err
+	}
+	if env.fields, err = h.fieldsOf(ctx, u.ID); err != nil {
 		return nil, err
 	}
 	if env.accounts, err = h.accountsOfUsers(ctx, []int64{u.ID}); err != nil {
