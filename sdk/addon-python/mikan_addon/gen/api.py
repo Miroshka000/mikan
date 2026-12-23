@@ -11759,6 +11759,14 @@ OPERATIONS: Mapping[str, Operation] = {
         since="3.0",
         idempotency=True,
     ),
+    "send-addon-alert": Operation(
+        id="send-addon-alert",
+        method="POST",
+        path="/api/v1/addon/alerts",
+        scope="alerts:send",
+        since="3.0",
+        idempotency=True,
+    ),
     "send-subscription-link": Operation(
         id="send-subscription-link",
         method="POST",

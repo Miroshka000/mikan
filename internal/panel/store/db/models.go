@@ -15,6 +15,16 @@ type AddonAccountRef struct {
 	TgID int64
 }
 
+type AddonAlert struct {
+	ID      int64
+	Iid     string
+	Level   string
+	Text    string
+	At      int64
+	Waiting bool
+	SeenAt  sql.NullInt64
+}
+
 type AddonBotMessage struct {
 	Iid          string
 	ChatID       int64
@@ -211,6 +221,7 @@ type AddonInstall struct {
 	State          string
 	StateReason    string
 	HandleKey      []byte
+	AlertsOut      bool
 	CreatedAt      int64
 	UpdatedAt      int64
 	RemovedAt      sql.NullInt64

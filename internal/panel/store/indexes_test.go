@@ -129,6 +129,11 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL", "addon_updates", "addon_updates_holder"},
 		{"DELETE FROM addon_bot_messages WHERE kind = 'incoming' AND at <= 1", "addon_bot_messages", "addon_bot_messages_at"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
+		// The alerts of addons: those that wait for the admin's channels, the count of the unread, and an
+		// installation's own, which each new one trims.
+		{"UPDATE addon_alerts SET waiting = FALSE WHERE waiting AND NOT iid = ANY(ARRAY['a'])", "addon_alerts", "addon_alerts_waiting"},
+		{"SELECT iid, count(*) FROM addon_alerts WHERE seen_at IS NULL GROUP BY iid ORDER BY iid", "addon_alerts", "addon_alerts_unread"},
+		{"SELECT id FROM addon_alerts WHERE iid = 'a' ORDER BY id DESC OFFSET 199 LIMIT 1", "addon_alerts", "addon_alerts_iid"},
 		{"SELECT iid, count(*) FROM addon_secrets WHERE key_id < 'a' OR key_id > 'a' GROUP BY iid ORDER BY iid", "addon_secrets", "addon_secrets_key_id"},
 		// The payment methods, read for every buyer who is shown them (v3pay): the installations are
 		// few, and what each has goes by keys. So do its secrets.

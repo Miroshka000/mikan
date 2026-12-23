@@ -2865,6 +2865,7 @@ export const OPERATIONS = {
   "routes-catalog": { id: "routes-catalog", method: "GET", path: "/api/v1/settings/routes/catalog", scope: "traffic-control:write", since: "3.0" },
   "routes-preview": { id: "routes-preview", method: "POST", path: "/api/v1/settings/routes/preview", scope: "traffic-control:write", since: "3.0" },
   "run-node-speedtest": { id: "run-node-speedtest", method: "POST", path: "/api/v1/nodes/{id}/speedtest", scope: "nodes.check:run", since: "3.0", idempotency: true },
+  "send-addon-alert": { id: "send-addon-alert", method: "POST", path: "/api/v1/addon/alerts", scope: "alerts:send", since: "3.0", idempotency: true },
   "send-subscription-link": { id: "send-subscription-link", method: "POST", path: "/api/v1/bot/subscription-link", scope: "bot:holder", since: "3.0", idempotency: true },
   "set-inbound-exits": { id: "set-inbound-exits", method: "POST", path: "/api/v1/inbounds/exit", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "set-next-tariff": { id: "set-next-tariff", method: "PUT", path: "/api/v1/users/{id}/next-tariff", scope: "users:grant", since: "3.0", idempotency: true, event: true },

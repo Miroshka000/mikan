@@ -170,6 +170,7 @@ var operations = map[string]*Operation{
 	"routes-catalog":             {ID: "routes-catalog", Method: "GET", Path: "/api/v1/settings/routes/catalog", Scope: "traffic-control:write", Since: "3.0"},
 	"routes-preview":             {ID: "routes-preview", Method: "POST", Path: "/api/v1/settings/routes/preview", Scope: "traffic-control:write", Since: "3.0"},
 	"run-node-speedtest":         {ID: "run-node-speedtest", Method: "POST", Path: "/api/v1/nodes/{id}/speedtest", Scope: "nodes.check:run", Since: "3.0", Idempotency: true},
+	"send-addon-alert":           {ID: "send-addon-alert", Method: "POST", Path: "/api/v1/addon/alerts", Scope: "alerts:send", Since: "3.0", Idempotency: true},
 	"send-subscription-link":     {ID: "send-subscription-link", Method: "POST", Path: "/api/v1/bot/subscription-link", Scope: "bot:holder", Since: "3.0", Idempotency: true},
 	"set-inbound-exits":          {ID: "set-inbound-exits", Method: "POST", Path: "/api/v1/inbounds/exit", Scope: "traffic-control:write", Since: "3.0", Idempotency: true},
 	"set-next-tariff":            {ID: "set-next-tariff", Method: "PUT", Path: "/api/v1/users/{id}/next-tariff", Scope: "users:grant", Since: "3.0", Idempotency: true, Event: true},
