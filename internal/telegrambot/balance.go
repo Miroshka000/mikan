@@ -40,7 +40,7 @@ func balanceScreen(ctx context.Context, b *Bot, t *Turn, _ string) (Screen, erro
 	}
 	lines = append(lines, safe(t.W.BalanceHint))
 	return Screen{HTML: t.WithNotice(strings.Join(lines, "\n")), Keyboard: &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
-		{{Text: t.W.TopupButton, CallbackData: "bt"}}, t.backRow(cmdMenu)}}}, nil
+		{{Text: t.W.TopupButton, CallbackData: cmdTopup}}, t.backRow(cmdMenu)}}}, nil
 }
 
 // balanceLine is one change of the balance as its screen lists it.
