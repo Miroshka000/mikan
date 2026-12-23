@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -21,6 +22,7 @@ import (
 	"mikan/internal/panel/addons/bot/proxy"
 	"mikan/internal/panel/addons/bot/values"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/tgtext"
 )
 
 const (
@@ -35,6 +37,9 @@ const (
 
 func token(id string) string { return strings.Repeat("t", 24-len(id)) + id }
 
+// page is an address panel lets in, with nothing in it programs read in two ways.
+var page = regexp.MustCompile(`^https://(?:ok|OK)\.example(?:/[A-Za-z0-9./?=_%-]*(?:#[a-z]*)?)?$`)
+
 // panel stands for the policy of links and for what the values are read from. It lets in the pages of
 // ok.example, the recipient and, for the answer to a press, the bot.
 type panel struct{}
@@ -47,10 +52,14 @@ func (panel) Check(_ context.Context, raw string, use links.Use) (string, error)
 		}
 	case raw == "ok.example", raw == "tg://user?id=500":
 		return raw, nil
-	case strings.HasPrefix(raw, "https://ok.example/"), strings.HasPrefix(raw, "https://OK.example/"):
-		return "https://ok.example/" + raw[len("https://ok.example/"):], nil
+	case page.MatchString(raw):
+		return "https://ok.example" + raw[len("https://ok.example"):], nil
 	}
 	return "", &links.Denied{Host: "evil.example"}
+}
+
+func (p panel) CheckLink(ctx context.Context, l tgtext.Link) (string, error) {
+	return p.Check(ctx, l.URL, links.UseLink)
 }
 
 func (panel) ListPlaceholderSubscriptions(_ context.Context, tgID int64) ([]db.ListPlaceholderSubscriptionsRow, error) {

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"slices"
 	"sync"
+	"testing"
 
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
@@ -55,6 +56,15 @@ func (o *addonOutside) asked() []string {
 	calls := o.calls
 	o.calls = nil
 	return calls
+}
+
+// wantStopped fails unless since the last look the installation's polls were let go and the host was
+// asked to stop it, once each, and nothing else.
+func (o *addonOutside) wantStopped(t *testing.T) {
+	t.Helper()
+	if calls := o.asked(); !slices.Equal(calls, []string{"inbox.Revoke " + v3IID, "host.Stop " + v3IID}) {
+		t.Errorf("told outside the database: %q", calls)
+	}
 }
 
 // HealthList implements AddonHealths.
@@ -123,6 +133,8 @@ func (o outsideHost) Retract(_ context.Context, iid string) error {
 	o.record("host.Retract " + iid)
 	return nil
 }
+
+func (o outsideHost) GrantsChanged() { o.record("host.GrantsChanged") }
 
 func (o outsideHost) Stop(_ context.Context, iid string) error {
 	o.record("host.Stop " + iid)

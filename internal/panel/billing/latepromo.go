@@ -104,21 +104,28 @@ func (s *Service) refundLatePromoPayment(ctx context.Context, paymentID int64, e
 // errLatePromoChanged: a late payment that was to be refunded is in a state nobody expected.
 var errLatePromoChanged = errors.New("the late promo payment changed while its money was going back")
 
-// closeLatePromoPayment marks the late payment refunded and releases its code on one
-// transaction. A balance payment gets its money back on that transaction (refundCharge left
-// it there), and only with the mark: the mark is made once, so the money comes back once.
-// Marked refunded by another way meanwhile (the admin's refund), the money went back there.
+// closeLatePromoPayment marks the late payment refunded, tells of it and releases its code on
+// one transaction. A balance payment gets its money back on that transaction (refundCharge left
+// it there), and only with the mark: the mark is made once, so the money comes back once and is
+// told of once. Marked refunded by another way meanwhile (the admin's refund, Telegram's word of
+// it), the money went back there, and that way told of it.
 func (s *Service) closeLatePromoPayment(ctx context.Context, pay db.Payment) error {
-	return s.d.Store.Tx(ctx, func(q *db.Queries) error {
-		now := s.d.Now().Unix()
-		n, err := q.MarkLatePromoRefunded(ctx, db.MarkLatePromoRefundedParams{RefundedAt: sql.NullInt64{Int64: now, Valid: true}, ID: pay.ID})
+	told := false
+	err := s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		told = false // a conflict runs this again
+		now := s.d.Now()
+		n, err := q.MarkLatePromoRefunded(ctx, db.MarkLatePromoRefundedParams{RefundedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, ID: pay.ID})
 		if err != nil {
 			return err
 		}
 		if n == 1 {
-			if err := refundToBalance(ctx, q, pay, now); err != nil {
+			if err := refundToBalance(ctx, q, pay, now.Unix()); err != nil {
 				return err
 			}
+			if err := emitRefunded(ctx, q, now, pay, 0, false, false); err != nil {
+				return err
+			}
+			told = true
 		} else if latest, err := q.GetPayment(ctx, pay.ID); err != nil {
 			return err
 		} else if latest.Status != PaymentRefunded {
@@ -126,6 +133,10 @@ func (s *Service) closeLatePromoPayment(ctx context.Context, pay db.Payment) err
 		}
 		return s.d.Promo.ReleaseReserved(ctx, q, pay.ID)
 	})
+	if err == nil && told {
+		s.d.Events.Kick()
+	}
+	return err
 }
 
 // markLatePromoRefundFailed marks a late refund that failed for the reconcile pass to try

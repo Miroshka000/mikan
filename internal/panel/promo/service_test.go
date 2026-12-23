@@ -458,6 +458,39 @@ func TestRedeemTrafficAndDays(t *testing.T) {
 	}
 }
 
+// A bonus the feed does not take is not given: the event is of the transaction that gives it.
+func TestBonusIsNotGivenUntold(t *testing.T) {
+	st := newTestStore(t)
+	defer st.Close()
+	ctx := context.Background()
+	now := time.Unix(2000, 0)
+	expires := now.Add(24 * time.Hour).Unix()
+	addUser(t, st, 1, 77, expires)
+	p := addPromo(t, st, "days", 5, nil)
+	down := errors.New("the feed is full")
+	faulty, err := storetest.WithFault(ctx, st, func(query string) error {
+		if strings.HasPrefix(query, "-- name: AddAddonEvent ") {
+			return down
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer faulty.Close()
+	if _, err := New(faulty, func() time.Time { return now }).RedeemBonus(ctx, 77, 1, p.Code); !errors.Is(err, down) {
+		t.Fatalf("the event was not written, and the code answers %v", err)
+	}
+	u, err := st.Q.GetUser(ctx, 1)
+	if err != nil || u.ExpiresAt.Int64 != expires {
+		t.Fatalf("the term moved from %d to %d (%v)", expires, u.ExpiresAt.Int64, err)
+	}
+	code, err := st.Q.GetPromoCode(ctx, p.ID)
+	if err != nil || code.UsedCount != 0 {
+		t.Fatalf("the code is used %d times (%v)", code.UsedCount, err)
+	}
+}
+
 func TestRedeemBonusRejectsDisabledUser(t *testing.T) {
 	st := newTestStore(t)
 	defer st.Close()

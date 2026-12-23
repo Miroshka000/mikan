@@ -94,9 +94,6 @@ var (
 	// ErrNotAcknowledged: the addon is not official, and the admin has not said that he takes code
 	// nobody at mikan has looked at (Р33).
 	ErrNotAcknowledged = errors.New("v3install: the admin's word on unofficial code is missing")
-	// ErrUpdateWaits: the build in force is approved again while an approved update waits to take
-	// over, which the approval would not hold back.
-	ErrUpdateWaits = errors.New("v3install: an approved update waits to take over")
 	// ErrHostFailed: the host did not take the request, and the approval is undone.
 	ErrHostFailed = errors.New("v3install: the host did not take the request")
 )

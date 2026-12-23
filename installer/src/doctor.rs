@@ -25,6 +25,7 @@ mod fixture;
 mod items;
 mod ruleset;
 
+pub use addons::shut_out;
 pub use firewall::moved_rules;
 
 use addons::addons;

@@ -164,7 +164,7 @@ func (c *manifestCheck) openGrant() Grant {
 		g.Contributes = append(g.Contributes, path)
 	}
 	for _, p := range c.asked.Permissions {
-		if !scopeOpen(Scopes[p.Scope]) {
+		if !c.opens(p.Scope) {
 			g.Inactive = append(g.Inactive, Inactive{Scope: p.Scope, Reason: InactivePhase})
 			continue
 		}
@@ -172,6 +172,12 @@ func (c *manifestCheck) openGrant() Grant {
 	}
 	g.Inactive = slices.Concat(g.Inactive, c.closed, c.unsupported)
 	return g
+}
+
+// opens says whether a scope the manifest asks does anything in this phase: it is open, and the
+// manifest asks each scope it needs now. bot:chats without the holder waits for that of bot:send.
+func (c *manifestCheck) opens(scope string) bool {
+	return scopeOpen(Scopes[scope]) && MissingScope(scope, func(needed string) bool { return asksScope(c.asked, needed) }) == ""
 }
 
 // hostFeatures wants the capabilities of the host the runtime and the open contributions need

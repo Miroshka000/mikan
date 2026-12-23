@@ -15,6 +15,8 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
+
 	"mikan/internal/egress"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
@@ -29,6 +31,8 @@ type world struct {
 	t   *testing.T
 	st  *store.Store
 	now time.Time
+	// declared are the secrets as the manifest of every installation has them: nil, none goes anywhere.
+	declared map[string]manifest.Secret
 }
 
 func newWorld(t *testing.T) *world {
@@ -76,7 +80,7 @@ func (w *world) service(digits string) *Service {
 
 // put enters values for iid by the admin 1 in a transaction of its own.
 func (w *world) put(s *Service, iid string, values map[string]string) error {
-	return w.st.Tx(context.Background(), func(q *db.Queries) error { return s.Put(context.Background(), q, iid, values, 1) })
+	return w.st.Tx(context.Background(), func(q *db.Queries) error { return s.Put(context.Background(), q, iid, values, w.declared, 1) })
 }
 
 func (w *world) mustPut(s *Service, iid string, values map[string]string) {
@@ -89,7 +93,7 @@ func (w *world) mustPut(s *Service, iid string, values map[string]string) {
 // wantState fails the test unless name of iid is in state, entered at the time of the world.
 func (w *world) wantState(s *Service, iid, name string, state State) {
 	w.t.Helper()
-	got, err := s.State(context.Background(), iid, []string{name})
+	got, err := s.State(context.Background(), iid, map[string]manifest.Secret{name: w.declared[name]})
 	want := Status{State: state}
 	if state != StateUnset {
 		want.SetAt = w.now
@@ -103,7 +107,7 @@ func (w *world) wantState(s *Service, iid, name string, state State) {
 // of cause.
 func (w *world) wantUnset(s *Service, iid, name string, state State, cause error) {
 	w.t.Helper()
-	values, err := s.Values(context.Background(), iid, []string{name})
+	values, err := s.Values(context.Background(), iid, []string{name}, w.declared)
 	var unset *UnsetError
 	if !errors.As(err, &unset) || unset.Name != name || unset.State != state || values != nil {
 		w.t.Errorf("value of %s of %s: %q, %v; want it %s", name, iid, values, err, state)
@@ -123,13 +127,13 @@ func TestServiceGivesWhatWasEntered(t *testing.T) {
 	s := w.service("0a")
 	w.mustPut(s, "subs", map[string]string{"api_key": "первый", "hook": "second"})
 	w.mustPut(s, "shop", map[string]string{"api_key": "the shop's"})
-	if got, err := s.Values(ctx, "subs", []string{"hook", "api_key"}); err != nil || !slices.Equal(got, []string{"second", "первый"}) {
+	if got, err := s.Values(ctx, "subs", []string{"hook", "api_key"}, nil); err != nil || !slices.Equal(got, []string{"second", "первый"}) {
 		t.Errorf("values %q, %v", got, err)
 	}
-	if got, err := s.Values(ctx, "shop", []string{"api_key"}); err != nil || !slices.Equal(got, []string{"the shop's"}) {
+	if got, err := s.Values(ctx, "shop", []string{"api_key"}, nil); err != nil || !slices.Equal(got, []string{"the shop's"}) {
 		t.Errorf("values of the shop %q, %v", got, err)
 	}
-	if got, err := s.Values(ctx, "subs", nil); err != nil || len(got) != 0 {
+	if got, err := s.Values(ctx, "subs", nil, nil); err != nil || len(got) != 0 {
 		t.Errorf("no values asked: %q, %v", got, err)
 	}
 	w.wantState(s, "subs", "api_key", StateSet)
@@ -138,7 +142,7 @@ func TestServiceGivesWhatWasEntered(t *testing.T) {
 
 	w.now = w.now.Add(time.Hour)
 	w.mustPut(s, "subs", map[string]string{"api_key": "entered again"})
-	if got, err := s.Values(ctx, "subs", []string{"api_key"}); err != nil || got[0] != "entered again" {
+	if got, err := s.Values(ctx, "subs", []string{"api_key"}, nil); err != nil || got[0] != "entered again" {
 		t.Errorf("after the second save %q, %v", got, err)
 	}
 	w.wantState(s, "subs", "api_key", StateSet)
@@ -147,6 +151,45 @@ func TestServiceGivesWhatWasEntered(t *testing.T) {
 	}
 	w.wantState(s, "subs", "api_key", StateUnset)
 	w.wantState(s, "shop", "hook", StateUnset)
+}
+
+// A value is for what the manifest did with the secret as the admin entered it: one that sends it to
+// another host or gives it to the addon has none, and one that does less has it (§9.3).
+func TestValueIsForItsTermsAlone(t *testing.T) {
+	w := newWorld(t)
+	s := w.service("0a")
+	in := &manifest.Inject{Header: "X-Key"}
+	at := func(hosts ...string) manifest.Secret {
+		secret := manifest.Secret{Inject: in}
+		for _, host := range hosts {
+			secret.Hosts = append(secret.Hosts, manifest.Value{Const: host})
+		}
+		return secret
+	}
+	entered, seen, elsewhere := at("api.acme.dev", "b.acme.dev"), at("api.acme.dev"), at("api.acme.dev", "b.acme.dev")
+	seen.Delivery, elsewhere.Inject = manifest.DeliveryValue, &manifest.Inject{Query: "key"}
+	w.declared = map[string]manifest.Secret{"api_key": entered}
+	w.mustPut(s, "subs", map[string]string{"api_key": "a-long-key"})
+	for name, c := range map[string]struct {
+		asked manifest.Secret
+		keeps bool
+	}{
+		"the same": {entered, true}, "one host less": {at("API.acme.dev"), true},
+		"another host": {at("api.acme.dev", "evil.example.com"), false}, "the addon sees it": {seen, false}, "another place": {elsewhere, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w.t, w.declared = t, map[string]manifest.Secret{"api_key": c.asked}
+			if !c.keeps {
+				w.wantState(s, "subs", "api_key", StateUnset)
+				w.wantUnset(s, "subs", "api_key", StateUnset, nil)
+				return
+			}
+			w.wantState(s, "subs", "api_key", StateSet)
+			if got, err := s.Values(t.Context(), "subs", []string{"api_key"}, w.declared); err != nil || got[0] != "a-long-key" {
+				t.Errorf("%q, %v", got, err)
+			}
+		})
+	}
 }
 
 // The value asked first that cannot be given is the one named, and none is given then: a request
@@ -164,7 +207,7 @@ func TestValuesAreAllOrNone(t *testing.T) {
 		{[]string{"a", "none", "b"}, "none", StateUnset},
 		{[]string{"a", "b", "none"}, "b", StateReenter},
 	} {
-		got, err := s.Values(context.Background(), "subs", c.names)
+		got, err := s.Values(context.Background(), "subs", c.names, nil)
 		var unset *UnsetError
 		if !errors.As(err, &unset) || unset.Name != c.first || unset.State != c.state || got != nil {
 			t.Errorf("%q: %q, %v; want %s of %q", c.names, got, err, c.state, c.first)
@@ -373,9 +416,9 @@ func TestTheValueIsNowhereElse(t *testing.T) {
 		"a name of no secret": w.put(s, "subs", map[string]string{"NO NAME": value}),
 		"too long":            w.put(s, "subs", map[string]string{"api_key": strings.Repeat(value, egress.SecretValueMaxBytes)}),
 	}
-	_, errs["another key"] = w.service("0b").Values(ctx, "subs", []string{"api_key"})
+	_, errs["another key"] = w.service("0b").Values(ctx, "subs", []string{"api_key"}, nil)
 	w.exec(`UPDATE addon_secrets SET ciphertext = substr(ciphertext, 1, 17)`)
-	_, errs["changed bytes"] = s.Values(ctx, "subs", []string{"api_key"})
+	_, errs["changed bytes"] = s.Values(ctx, "subs", []string{"api_key"}, nil)
 	for what, err := range errs {
 		if err == nil {
 			t.Errorf("%s: no error", what)
@@ -395,12 +438,13 @@ func TestMissing(t *testing.T) {
 	w := newWorld(t)
 	w.mustPut(w.service("0a"), "subs", map[string]string{"old": "a value"})
 	s := w.service("0b")
-	w.mustPut(s, "subs", map[string]string{"key": "a value", "broken": "a value", "undeclared": "a value"})
+	w.mustPut(s, "subs", map[string]string{"key": "a value", "broken": "a value", "wider": "a value", "undeclared": "a value"})
 	w.mustPut(s, "shop", map[string]string{"key": "a value"})
 	w.exec(`UPDATE addon_secrets SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 1) WHERE name = 'broken'`)
-	got, err := s.Missing(context.Background(), map[string][]string{"subs": {"key", "old", "broken", "none"}, "shop": {"key"}, "nobody": {"key"}})
+	got, err := s.Missing(context.Background(), map[string]map[string]manifest.Secret{
+		"subs": {"key": {}, "old": {}, "broken": {}, "none": {}, "wider": {Hosts: []manifest.Value{{Const: "api.example.com"}}}}, "shop": {"key": {}}, "nobody": {"key": {}}})
 	want := map[string]map[string]State{
-		"subs":   {"old": StateReenter, "broken": StateReenter, "none": StateUnset},
+		"subs":   {"old": StateReenter, "broken": StateReenter, "none": StateUnset, "wider": StateUnset},
 		"nobody": {"key": StateUnset},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {

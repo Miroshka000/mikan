@@ -50,8 +50,8 @@ func NewIngester(s *Store, dir string, log *slog.Logger) *Ingester {
 type taken struct {
 	// files is how many are in, unread how many could not be read.
 	files, unread int
-	// bad counts the lines that were not the journal's, unknown the rows and readings of no
-	// installation, lost the records the proxy itself had no room for.
+	// bad counts the lines that were not the journal's, unknown the rows, readings and
+	// closed names of no installation, lost the records the proxy itself had no room for.
 	bad, unknown int
 	lost         int64
 }
@@ -127,13 +127,14 @@ func (in *Ingester) round(ctx context.Context) (taken, error) {
 
 // take brings what the file name holds into the database and counts it in t.
 func (in *Ingester) take(ctx context.Context, name string, b egress.Batch, t *taken) error {
-	fresh, unknown, err := in.store.addFile(ctx, name, b)
+	a, err := in.store.addFile(ctx, name, b)
 	if err != nil {
 		return err
 	}
 	t.files++
-	if fresh {
-		t.add(taken{bad: b.Bad, unknown: unknown, lost: b.Lost})
+	if a.fresh {
+		t.add(taken{bad: b.Bad, unknown: a.unknown, lost: b.Lost})
+		in.store.tellClosed(ctx, a.closed)
 	}
 	// A file taken in before is told of as well: the panel may have stopped between the two.
 	today := egress.Day(in.store.now())

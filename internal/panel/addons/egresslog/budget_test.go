@@ -3,6 +3,7 @@ package egresslog
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -107,6 +108,30 @@ func TestOnExhausted(t *testing.T) {
 	w.ingest()
 	if want := []string{"[crm] 2026-12-22", "[shop] 2026-12-22"}; !slices.Equal(told, want) {
 		t.Errorf("told of %q, want %q", told, want)
+	}
+}
+
+// Whoever tells the admin hears of the names of installations that led to a hidden address, once for a
+// file, whatever else it holds: a file that stays in the spool tells nothing twice.
+func TestOnNamesClosed(t *testing.T) {
+	w := newWorld(t, "crm", "shop")
+	var told []string
+	w.log.OnNamesClosed(func(_ context.Context, names []egress.ClosedName) { told = append(told, fmt.Sprint(names)) })
+	w.in.remove = func(string) error { return errors.New("read-only") }
+	for _, c := range []egress.ClosedName{{IID: "shop", Host: "*.example.com"}, {IID: "crm", Host: "api.acme.dev"}, {IID: "gone", Host: "api.acme.dev"}} {
+		w.proxy.Close(c)
+	}
+	w.flush()
+	unknown := 0
+	for range 2 {
+		got, err := w.in.round(t.Context())
+		if err == nil {
+			t.Fatal("the file went")
+		}
+		unknown += got.unknown
+	}
+	if want := []string{"[{crm api.acme.dev} {shop *.example.com}]"}; !slices.Equal(told, want) || unknown != 1 {
+		t.Errorf("told of %q, want %q; %d of no installation", told, want, unknown)
 	}
 }
 
@@ -292,7 +317,7 @@ func TestBudgets(t *testing.T) {
 }
 
 // The limit is the tier's, in bytes, for an installation with a host to go to by any of the ways a
-// manifest opens one; without one it has none.
+// manifest opens one; without one it has none. A payment adapter has the most there is.
 func TestLimit(t *testing.T) {
 	host := []spec.EgressRule{{Host: "api.acme.dev", Ports: []int{443}}}
 	for _, c := range []struct {
@@ -305,7 +330,7 @@ func TestLimit(t *testing.T) {
 		{"local", spec.Grant{Egress: host}, spec.TierLocal, 256 * mib},
 		{"official", spec.Grant{Egress: host}, spec.TierOfficial, 1024 * mib},
 		{"verified", spec.Grant{SettingsExtensions: []string{spec.ExtensionEgress}}, spec.TierVerified, 1024 * mib},
-		{"a payment adapter", spec.Grant{Payment: spec.PaymentAdapter{API: []string{"api.acme.dev"}}}, spec.TierCommunity, 256 * mib},
+		{"a payment adapter", spec.Grant{Payment: spec.PaymentAdapter{API: []string{"api.acme.dev"}}}, spec.TierCommunity, 10240 * mib},
 		{"no host", spec.Grant{}, spec.TierOfficial, 0},
 	} {
 		if got := Limit(c.grant, c.tier); got != c.want {

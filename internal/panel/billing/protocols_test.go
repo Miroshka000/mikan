@@ -156,7 +156,7 @@ func (e *env) installV3(k kassa) {
 	e.t.Helper()
 	v3paytest.Install(e.t, e.st, k.id)
 	v3paytest.Save(e.t, e.st, k.id, k.values, true)
-	must(e.t, e.secretsV3().Put(context.Background(), e.st.Q, k.id, map[string]string{k.secret: adapterSecret}, 0))
+	must(e.t, e.secretsV3().Put(context.Background(), e.st.Q, k.id, map[string]string{k.secret: adapterSecret}, v3paytest.Secrets(e.t, k.id), 0))
 }
 
 func runV3(e *env, in *inbox.Dispatcher, k kassa) *tillV3 {

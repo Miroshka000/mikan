@@ -477,7 +477,7 @@ func (q *Queries) ListAddonEvents(ctx context.Context, arg ListAddonEventsParams
 
 const listAddonKeys = `-- name: ListAddonKeys :many
 SELECT key, version, expires_at FROM addon_kv
-WHERE addon_id = $1 AND starts_with(key, $2::TEXT) AND key > $3::TEXT
+WHERE addon_id = $1 AND key >= $2::TEXT AND key < $2::TEXT || '{' AND key > $3::TEXT
   AND (expires_at IS NULL OR expires_at > $4::BIGINT)
 ORDER BY key LIMIT $5::INT
 `
@@ -665,11 +665,24 @@ func (q *Queries) PruneAddonEvents(ctx context.Context, before int64) (int64, er
 }
 
 const pruneAddonKV = `-- name: PruneAddonKV :execrows
-DELETE FROM addon_kv WHERE expires_at IS NOT NULL AND expires_at <= $1::BIGINT
+DELETE FROM addon_kv
+WHERE expires_at <= $1::BIGINT AND (addon_id, key) IN (
+  SELECT k.addon_id, k.key FROM addon_kv k
+  WHERE k.expires_at IS NOT NULL AND k.expires_at <= $1::BIGINT
+  LIMIT $2::INT
+  FOR UPDATE SKIP LOCKED)
 `
 
-func (q *Queries) PruneAddonKV(ctx context.Context, now int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, pruneAddonKV, now)
+type PruneAddonKVParams struct {
+	Now   int64
+	Batch int32
+}
+
+// One batch of the sweep (v3store.Sweep): the values past their end of addons of every protocol.
+// A row a write holds waits for the next round, so the sweep and a batch of an addon over the
+// same keys never wait for each other.
+func (q *Queries) PruneAddonKV(ctx context.Context, arg PruneAddonKVParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneAddonKV, arg.Now, arg.Batch)
 	if err != nil {
 		return 0, err
 	}

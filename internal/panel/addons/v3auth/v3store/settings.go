@@ -112,22 +112,25 @@ type SettingsSave struct {
 	ManifestSHA256 string
 	// Enabled is whether the payment method was on as the values were checked: one that is on takes
 	// none its provider does not.
-	Enabled  bool
+	Enabled bool
+	// Next is the approved update as its caller read it, whose form the values were checked by as
+	// well (FormState), nil without one.
+	Next     *v3auth.GrantRecord
 	Values   map[string]any
 	Verified v3auth.Verified
 	Problems []v3auth.AddonProblem
 	By       int64
-	// Fields are those the save changes, and Hosts what it opens, for the journal: a value is never
-	// in it (§10.5).
+	// Fields are those the save changes, and Hosts what it opens, by the form of either build: the
+	// journal has both, and never a value (§10.5).
 	Fields, Hosts []string
 }
 
 // Save writes in in place of what iid had saved, in the caller's transaction q, with its line of the
 // journal and the word to the addon of it (settings.changed), and gives the settings as they are
 // then. Settings saved since the admin read them, and a payment method switched since, are
-// v3auth.ErrSettingsChanged; a build of another
-// manifest in force since, whose form the values were not checked by, v3auth.ErrStale; and an
-// installation that is removed, or without a grant, v3auth.ErrNotFound.
+// v3auth.ErrSettingsChanged; a build of another manifest in force since, whose form the values were not
+// checked by, or another approved update (sameUpdate), v3auth.ErrStale; and an installation that is
+// removed, or without a grant, v3auth.ErrNotFound.
 func (s *Settings) Save(ctx context.Context, q *db.Queries, in SettingsSave) (v3auth.SavedSettings, error) {
 	_, slots, err := lockGranted(ctx, q, in.IID)
 	if err != nil {
@@ -137,7 +140,7 @@ func (s *Settings) Save(ctx context.Context, q *db.Queries, in SettingsSave) (v3
 	switch {
 	case err != nil:
 		return v3auth.SavedSettings{}, err
-	case slots.current.ManifestSHA256 != in.ManifestSHA256:
+	case slots.current.ManifestSHA256 != in.ManifestSHA256, !sameUpdate(slots.next, in.Next, len(in.Hosts) > 0):
 		return v3auth.SavedSettings{}, v3auth.ErrStale
 	case was.Rev != in.BaseRev, was.Enabled != in.Enabled:
 		return v3auth.SavedSettings{}, v3auth.ErrSettingsChanged
@@ -156,6 +159,17 @@ func (s *Settings) Save(ctx context.Context, q *db.Queries, in SettingsSave) (v3
 		details["hosts"] = in.Hosts
 	}
 	return saved, writeAudit(ctx, q, now, in.By, "addon.settings_saved", in.IID, details)
+}
+
+// sameUpdate: the approved update of an installation is now the one the values of a save were checked
+// by. The form of another may open a host in them that no admin approved, neither at the save nor in
+// the window of the update, which had the values before it. A save that opens a host is of one grant
+// of the update as well: the admin confirmed the host at the level of what it gives.
+func sameUpdate(now, checked *v3auth.GrantRecord, opens bool) bool {
+	if now == nil || checked == nil {
+		return now == checked
+	}
+	return now.ManifestSHA256 == checked.ManifestSHA256 && (!opens || now.Rev == checked.Rev)
 }
 
 // putSettings writes the row of saved.

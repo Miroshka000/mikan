@@ -33,6 +33,9 @@ const (
 	DegradedRestarts DegradedReason = "restarts"
 	// DegradedMemory: its container ran out of memory within ten minutes.
 	DegradedMemory DegradedReason = "out_of_memory"
+	// DegradedIsolation: the host has stopped its container, as the firewall tables that hold the
+	// addons apart are gone and cannot be put back. It starts again once they are.
+	DegradedIsolation DegradedReason = "not_isolated"
 )
 
 // Health is how an installation does (§12.4): what the panel knows of its process, and what of
@@ -62,8 +65,8 @@ func (h Health) Shown(state v3auth.InstallState) v3auth.InstallState {
 }
 
 // HostHealth is what the host finds wrong with the container of an installation that runs,
-// DegradedRestarts and DegradedMemory (§12.4: v3host.Reader.Degraded); none for one it finds well or
-// knows nothing of.
+// DegradedRestarts, DegradedMemory and DegradedIsolation (§12.4: v3host.Reader.Degraded); none for one
+// it finds well or knows nothing of.
 type HostHealth func(iid string) []DegradedReason
 
 // HealthStore is what the health of installations takes from the panel's database
@@ -144,7 +147,7 @@ func (h *Healths) lanes(rt v3auth.Runtime) []LaneHealth {
 	var lanes []LaneHealth
 	for _, lane := range spec.LaneOrder {
 		if inMemory(lane) && slices.Contains(rt.Session.Lanes, lane) {
-			lanes = append(lanes, LaneHealth{Lane: lane, Works: h.inbox.Works(rt.IID, lane)})
+			lanes = append(lanes, LaneHealth{Lane: lane, Works: h.inbox.Works(rt.IID, rt.Session.Epoch, lane)})
 		}
 	}
 	return lanes

@@ -8,6 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
+
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/store/db"
 )
@@ -17,7 +20,7 @@ type State string
 
 const (
 	StateSet     State = "set"     // the admin entered a value, and it opens
-	StateUnset   State = "unset"   // the admin entered none
+	StateUnset   State = "unset"   // the admin entered none, or none for what the build does with it
 	StateReenter State = "reenter" // there is one that does not open: the admin enters it again
 )
 
@@ -47,8 +50,10 @@ func (e *UnsetError) Error() string {
 func (e *UnsetError) Unwrap() error { return e.cause }
 
 // Service keeps the secrets of the installations: it seals what the admin enters and opens it for
-// a use. It goes by the names it is asked for and knows no manifest: which secrets there are,
-// who may see a value and where it goes are the caller's, by the manifest of the running build.
+// a use. Which secrets there are, who may see a value and where it goes are the caller's, by the
+// manifest of the running build. The Service holds each value to the terms it was entered for: the
+// secrets it is asked for come as that manifest declares them, and one that asks for more than the
+// admin agreed to has no value (spec.SecretKeeps).
 type Service struct {
 	keys  *Keyring
 	store *v3store.Secrets
@@ -66,15 +71,15 @@ func NewService(keys *Keyring, store *v3store.Secrets) *Service {
 // KeyID names the panel's master key, "" without one.
 func (s *Service) KeyID() string { return s.keys.KeyID() }
 
-// State tells of each of names what the panel has of it for iid. It opens each value, so a secret
-// told to be set is one Values gives.
-func (s *Service) State(ctx context.Context, iid string, names []string) (map[string]Status, error) {
-	sealed, err := s.store.Sealed(ctx, iid, names)
+// State tells of each secret of declared what the panel has of it for iid. It opens each value, so a
+// secret told to be set is one Values gives.
+func (s *Service) State(ctx context.Context, iid string, declared map[string]manifest.Secret) (map[string]Status, error) {
+	sealed, err := s.sealed(ctx, iid, slices.Sorted(maps.Keys(declared)), declared)
 	if err != nil {
 		return nil, err
 	}
-	states := make(map[string]Status, len(names))
-	for _, name := range names {
+	states := make(map[string]Status, len(declared))
+	for name := range declared {
 		states[name] = Status{State: StateUnset}
 	}
 	for _, x := range sealed {
@@ -87,10 +92,10 @@ func (s *Service) State(ctx context.Context, iid string, names []string) (map[st
 	return states, nil
 }
 
-// Missing are, of the secrets declared names by iid, those without a value to use and why: StateUnset
-// or StateReenter. It opens each value as State does, and asks the database once however many
+// Missing are, of the secrets declared by iid, those without a value to use and why: StateUnset or
+// StateReenter. It opens each value as State does, and asks the database once however many
 // installations there are. One that lacks nothing is not there.
-func (s *Service) Missing(ctx context.Context, declared map[string][]string) (map[string]map[string]State, error) {
+func (s *Service) Missing(ctx context.Context, declared map[string]map[string]manifest.Secret) (map[string]map[string]State, error) {
 	if len(declared) == 0 {
 		return nil, nil
 	}
@@ -99,15 +104,16 @@ func (s *Service) Missing(ctx context.Context, declared map[string][]string) (ma
 		return nil, err
 	}
 	missing := map[string]map[string]State{}
-	for iid, names := range declared {
-		lacks := map[string]State{}
-		for _, name := range names {
+	for iid, secrets := range declared {
+		lacks := make(map[string]State, len(secrets))
+		for name := range secrets {
 			lacks[name] = StateUnset
 		}
-		for _, x := range sealed[iid] {
-			if _, ok := lacks[x.Name]; !ok {
-				continue
-			}
+		usable, err := usableOf(iid, sealed[iid], secrets)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range usable {
 			if _, err := s.keys.Open(iid, x); err != nil {
 				lacks[x.Name] = StateReenter
 			} else {
@@ -121,11 +127,39 @@ func (s *Service) Missing(ctx context.Context, declared map[string][]string) (ma
 	return missing, nil
 }
 
+// sealed are the secrets of iid among names whose values are for what declared does with them.
+func (s *Service) sealed(ctx context.Context, iid string, names []string, declared map[string]manifest.Secret) ([]v3store.SealedSecret, error) {
+	all, err := s.store.Sealed(ctx, iid, names)
+	if err != nil {
+		return nil, err
+	}
+	return usableOf(iid, all, declared)
+}
+
+// usableOf are those of the secrets all of iid whose values are for what declared does with them.
+func usableOf(iid string, all []v3store.SealedSecret, declared map[string]manifest.Secret) ([]v3store.SealedSecret, error) {
+	var usable []v3store.SealedSecret
+	for _, x := range all {
+		secret, asked := declared[x.Name]
+		if !asked {
+			continue
+		}
+		keeps, err := spec.SecretKeeps(x.Terms, secret)
+		if err != nil {
+			return nil, fmt.Errorf("v3secrets: the terms of %q of %q: %w", x.Name, iid, err)
+		}
+		if keeps {
+			usable = append(usable, x)
+		}
+	}
+	return usable, nil
+}
+
 // Values are the values of the secrets of iid that names names, in its order: all of them, or an
 // *UnsetError for the first there is none to give for. They are for the very use they are asked
 // for: whoever takes them keeps them out of logs, answers and errors.
-func (s *Service) Values(ctx context.Context, iid string, names []string) ([]string, error) {
-	sealed, err := s.store.Sealed(ctx, iid, names)
+func (s *Service) Values(ctx context.Context, iid string, names []string, declared map[string]manifest.Secret) ([]string, error) {
+	sealed, err := s.sealed(ctx, iid, names, declared)
 	if err != nil {
 		return nil, err
 	}
@@ -144,14 +178,18 @@ func (s *Service) Values(ctx context.Context, iid string, names []string) ([]str
 
 // Put keeps values, by the names of their secrets, for iid in the caller's transaction q, with
 // their line of the journal (v3store.Secrets.Put): whoever saves them writes no line of its own.
-// The caller has checked what the manifest and the contract want of each. ErrUnavailable: the
+// The caller has checked what the manifest and the contract want of each, and gives the secrets as
+// the form he entered them in declared them: the values are for these terms. ErrUnavailable: the
 // panel has no master key, and nothing is written; no values at all need none.
-func (s *Service) Put(ctx context.Context, q *db.Queries, iid string, values map[string]string, by int64) error {
+func (s *Service) Put(ctx context.Context, q *db.Queries, iid string, values map[string]string, declared map[string]manifest.Secret, by int64) error {
 	sealed := make([]v3store.SealedSecret, 0, len(values))
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		x, err := s.keys.Seal(iid, name, values[name])
 		if err != nil {
 			return fmt.Errorf("secret %q of %q: %w", name, iid, err)
+		}
+		if x.Terms, err = spec.SecretTerms(declared[name]); err != nil {
+			return fmt.Errorf("v3secrets: the terms of %q of %q: %w", name, iid, err)
 		}
 		sealed = append(sealed, x)
 	}

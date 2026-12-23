@@ -104,6 +104,7 @@ type AddonEventCursor struct {
 	FloorID        int64
 	AckedID        int64
 	DeliveredID    int64
+	Earlier        json.RawMessage
 	Lease          sql.NullString
 	LeaseUpto      sql.NullInt64
 	LeasedAt       sql.NullInt64
@@ -169,6 +170,7 @@ type AddonGrantsV3 struct {
 	Iid                string
 	Slot               string
 	Rev                int64
+	AskedRev           sql.NullInt64
 	State              string
 	SuspendReason      string
 	SuspendedAt        sql.NullInt64
@@ -223,6 +225,7 @@ type AddonInstall struct {
 	StateReason    string
 	HandleKey      []byte
 	AlertsOut      bool
+	FormerFps      []string
 	CreatedAt      int64
 	UpdatedAt      int64
 	RemovedAt      sql.NullInt64
@@ -299,6 +302,13 @@ type AddonOrigin struct {
 	SourceID int64
 }
 
+type AddonPanelMediaSent struct {
+	ID        int64
+	ChatID    int64
+	UserID    int64
+	CreatedAt int64
+}
+
 type AddonPanelMedium struct {
 	UniqueID   string
 	FileSha256 string
@@ -309,6 +319,7 @@ type AddonPanelMedium struct {
 type AddonRuntime struct {
 	Iid             string
 	GrantRevSeen    int64
+	GrantRevTold    int64
 	SettingsRevDue  int64
 	MigrateFrom     string
 	MigrateFailures int32
@@ -322,6 +333,8 @@ type AddonRuntime struct {
 	ReportedCode    string
 	ReportedMessage json.RawMessage
 	ReportedAt      int64
+	NotedFrom       int64
+	NotedChanges    int32
 	CheckStatus     string
 	CheckProblems   json.RawMessage
 	CheckAt         int64
@@ -340,6 +353,7 @@ type AddonSecret struct {
 	KeyID      string
 	Nonce      []byte
 	Ciphertext []byte
+	Terms      string
 	SetAt      int64
 	SetBy      sql.NullInt64
 }
@@ -679,7 +693,6 @@ type InboundHost struct {
 	Port        int64
 	Sni         string
 	Host        string
-	Fingerprint string
 	Alpn        []string
 	IpVersion   string
 	Mux         bool

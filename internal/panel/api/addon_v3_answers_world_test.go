@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,14 @@ const (
 	answersHWID       = "phone-0123456789" // of the device onlineWithDevice binds
 	answersGroup      = "eu"               // the balance group of the remote node
 
+	answersAccount   = 7_700_004_711 // the subscriber's in Telegram
+	answersTgName    = "annabel_tg"
+	answersDevice    = "Annabels phone"
+	answersBanned    = "Annabels tablet"
+	answersStranger  = "Ivan Strangers" // invited by the subscriber, no subscriber of the grant's
+	answersAdmin     = 90_000_004_711   // an admin's id
+	answersAdminName = "boss-of-the-panel"
+
 	outboundPassword = "the outbound's password"
 )
 
@@ -61,20 +70,24 @@ var realityKey = regexp.MustCompile(`private-key: "?([A-Za-z0-9_-]+)`)
 type answersWorld struct {
 	*v3World
 	panel    huma.API
-	full     addonauth.Grant // what grantEverything gave
+	full     addonauth.Grant // every scope with every class it offers
+	nameless addonauth.Grant // full without the class pii
 	far      int64           // the remote node
 	tariff   int64
 	user     int64
-	device   int64
+	spare    int64 // a second bound device, which the run renames
 	inbound  int64 // the own node's, REALITY, leaving through the remote node
 	report   int64
 	group    int64
 	folder   int64
 	pool     int64 // a group of servers, with none in it
-	template int64 // of clients
+	template int64 // of clients, the one the run changes
 	profile  int64 // of a subscription, a text of the admin's own
-	// secrets are what no answer to an addon may hold, by what each is.
-	secrets map[string]string
+	// secrets are what no answer to an addon may hold, by what each is; personal is who the
+	// subscriber is, which the class pii alone opens.
+	secrets, personal map[string]string
+	// lists are the lists of objects of the answers, whether any of them had an object in it.
+	lists map[string]bool
 }
 
 func newAnswersWorld(t *testing.T) *answersWorld {
@@ -87,8 +100,18 @@ func newAnswersWorld(t *testing.T) *answersWorld {
 		"the address of the subscriptions": answersSubAddress,
 		"an API key":                       answersAPIKey,
 		"a device's HWID":                  answersHWID,
+		"a person of an imported payment":  answersStranger,
+		"an admin's name":                  answersAdminName,
+		"an admin's id":                    strconv.Itoa(answersAdmin),
 		outboundPassword:                   answersProxyPass,
-	}}
+	}, personal: map[string]string{
+		"the subscriber's name":             answersUserName,
+		"the subscriber's account":          strconv.Itoa(answersAccount),
+		"the subscriber's name in Telegram": answersTgName,
+		"the name of a device":              answersDevice,
+		"the name of a banned device":       answersBanned,
+		"the network the subscriber is in":  strings.TrimSuffix(v3OnlineIPs[0], "77"),
+	}, lists: map[string]bool{}}
 	// Official is getmikan/* of the catalog alone (§2.1, §2.5); it may hold every scope.
 	w.exec(`UPDATE addon_installs SET ref = 'getmikan/' || iid, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
 	w.addNodes()
@@ -96,9 +119,11 @@ func newAnswersWorld(t *testing.T) *answersWorld {
 	w.addSubscriber()
 	w.addTraffic()
 	w.addHistory()
+	w.addMoney()
 	w.addAdminsLists()
 	w.addAdminsTexts()
-	w.grantEverything()
+	w.full, w.nameless = everyScope(true), everyScope(false)
+	w.grantAll(w.full)
 	return w
 }
 
@@ -238,9 +263,12 @@ func (w *answersWorld) addNodes() {
 	w.far = far.ID
 	w.exec(`UPDATE nodes SET ipv6_host = $1, balance_group = $2, capacity = 10 WHERE id = $3`, answersNodeIPv6, answersGroup, far.ID)
 	inbounds := domain.NewInbounds(w.st, nil, w.now)
-	if _, err := inbounds.Create(ctx, domain.NewInbound{NodeID: far.ID, Preset: "vless_reality_vision", Port: "8443"}); err != nil {
-		w.t.Fatal(err)
+	for _, port := range []string{"8443", "8444"} {
+		if _, err := inbounds.Create(ctx, domain.NewInbound{NodeID: far.ID, Preset: "vless_reality_vision", Port: port}); err != nil {
+			w.t.Fatal(err)
+		}
 	}
+	w.exec(`UPDATE inbounds SET enabled = 0 WHERE node_id = $1 AND port = '8444'`, far.ID) // left out of the subscription
 	own, err := inbounds.Create(ctx, domain.NewInbound{Preset: "vless_reality_vision", Port: "9443", Outbound: "node", ExitNodeID: far.ID})
 	if err != nil {
 		w.t.Fatal(err)
@@ -276,7 +304,12 @@ func (w *answersWorld) addSubscriber() {
 		w.t.Fatal(err)
 	}
 	w.tariff = u.TariffID.Int64
-	w.device = w.count(`SELECT id FROM bound_devices WHERE user_id = $1`, w.user)
+	w.exec(`UPDATE bound_devices SET name = $1 WHERE user_id = $2`, answersDevice, w.user)
+	w.exec(`INSERT INTO tg_links (user_id, tg_id, created_at) VALUES ($1, $2, 1)`, w.user, answersAccount)
+	w.exec(`INSERT INTO tg_chats (tg_id, username, first_name, created_at, updated_at) VALUES ($1, $2, $3, 1, 1)`, answersAccount, answersTgName, answersUserName)
+	// The spare device shares the slot: only its name is of use here.
+	w.spare = w.insertID(`INSERT INTO bound_devices (user_id, hwid, slot_id, created_at, last_seen) SELECT user_id, $1, slot_id, 1, 1 FROM bound_devices WHERE user_id = $2 RETURNING id`,
+		answersHWID+"-3", w.user)
 	w.secrets["the subscription's token"], w.secrets["a slot's uuid"] = u.SubToken, slot.Uuid
 	w.report, err = w.st.Q.AddAppReport(ctx, db.AddAppReportParams{UserID: w.user, At: w.now().Unix(), App: "mikan/1.5.0", Agent: "Mikan/1.5.0", Ip: v3OnlineIPs[0],
 		Os: "Android", OsVersion: "15", Model: "Pixel 8", Text: "it does not work", Logs: "GET https://" + answersSubAddress + "/s/" + u.SubToken + "\ndial " + answersNodeHost + " as " + slot.Uuid})
@@ -285,8 +318,8 @@ func (w *answersWorld) addSubscriber() {
 	}
 }
 
-// addTraffic gives each node a client, traffic and a finished speed test, the own one device
-// reports and an automatic change.
+// addTraffic gives each node a client, traffic, a finished speed test and an automatic change,
+// the own one device reports.
 func (w *answersWorld) addTraffic() {
 	w.t.Helper()
 	ctx, now := context.Background(), w.now()
@@ -296,27 +329,56 @@ func (w *answersWorld) addTraffic() {
 		At: now.Unix(), InboundIds: []int64{w.inbound}, Outcomes: []string{string(devreport.OK)}, Blocked: []bool{false}, Ms: []int64{40}}); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := w.st.Q.AddInboundEvent(ctx, db.AddInboundEventParams{InboundID: w.inbound, NodeID: v3Node, Kind: "sni", OldValue: "www.microsoft.com", NewValue: answersNodeDomain,
-		Reason: "target_down", CreatedAt: now.Unix()}); err != nil {
-		w.t.Fatal(err)
-	}
+	w.exec(`INSERT INTO traffic_hourly (user_id, hour, up, down) VALUES ($1, $2, 1, 2)`, w.user, now.Unix()/3600)
+	w.exec(`INSERT INTO traffic_daily (user_id, day, up, down) VALUES ($1, $2, 1, 2)`, w.user, now.Unix()/86400)
 	for _, node := range []int64{v3Node, w.far} {
+		if err := w.st.Q.AddInboundEvent(ctx, db.AddInboundEventParams{InboundID: w.inbound, NodeID: node, Kind: "sni", OldValue: "www.microsoft.com", NewValue: answersNodeDomain,
+			Reason: "target_down", CreatedAt: now.Unix()}); err != nil {
+			w.t.Fatal(err)
+		}
 		if _, err := w.st.Q.AddNodeSpeedTest(ctx, db.AddNodeSpeedTestParams{NodeID: node, At: now.Unix(), PingMs: 12, Error: "dial tcp " + answersNodeHost + ":443: i/o timeout"}); err != nil {
 			w.t.Fatal(err)
 		}
 	}
 }
 
+// addSites is where the subscriber went today; clear-traffic-detail forgets it.
+func (w *answersWorld) addSites() {
+	w.t.Helper()
+	w.exec(`INSERT INTO user_sites (day, user_id, site, up, down) VALUES ($1, $2, 'example.org', 1, 2)`, domain.SiteDay(w.now()), w.user)
+}
+
 // addHistory is what the panel keeps of the subscriber's past: an address they came from, a
-// device the admin banned, a torrent they were caught at, traffic given with a note.
+// device the admin banned, a torrent they were caught at, a request of the subscription, traffic
+// given with a note.
 func (w *answersWorld) addHistory() {
 	w.t.Helper()
 	now := w.now().Unix()
 	w.exec(`INSERT INTO devices (user_id, ip, first_seen, last_seen) VALUES ($1, $2, $3, $3)`, w.user, v3OnlineIPs[0], now)
-	w.exec(`INSERT INTO device_bans (user_id, hwid, label, banned_at) VALUES ($1, $2, 'Tablet', $3)`, w.user, answersHWID+"-2", now)
+	w.exec(`INSERT INTO admins (id, username, password_hash, created_at) VALUES ($1, $2, 'x', 1)`, answersAdmin, answersAdminName)
+	w.exec(`INSERT INTO device_bans (user_id, hwid, label, admin_id, banned_at) VALUES ($1, $2, $3, $4, $5)`, w.user, answersHWID+"-2", answersBanned, answersAdmin, now)
 	w.exec(`INSERT INTO torrent_hits (user_id, node_id, ip, inbound, network, kind, dest, hits, at) VALUES ($1, $2, $3, 'VLESS', 'tcp', 'tracker', '192.0.2.9:6969', 1, $4)`,
 		w.user, v3Node, v3OnlineIPs[0], now)
+	w.exec(`INSERT INTO sub_log (user_id, at, ip, agent, app, format, outcome) VALUES ($1, $2, $3, 'Mikan/1.5.0', 'mikan', 'clash', 'served')`, w.user, now, v3OnlineIPs[0])
 	w.create(fmt.Sprintf("/api/v1/users/%d/grants", w.user), map[string]any{"bytes": 1 << 30, "lifetime": "used", "note": "asked with " + answersAPIKey})
+}
+
+// addMoney is what the panel keeps of the subscriber's payments: one with a promo code, a top-up
+// with a screenshot of the transfer, the balance's history here and in the sales bot before, and a
+// subscription whose term ended long ago.
+func (w *answersWorld) addMoney() {
+	w.t.Helper()
+	now := w.now().Unix()
+	payment := w.insertID(`INSERT INTO payments (provider, payload, external_id, tg_id, kind, user_id, tariff_id, tariff_name, amount, currency, status, created_at, applied_at)
+		VALUES ('yookassa', 'p1', 'e1', $1, 'renew', $2, $3, 'Month', 10000, 'RUB', 'applied', $4, $4) RETURNING id`, answersAccount, w.user, w.tariff, now)
+	w.exec(`INSERT INTO topups (tg_id, amount, currency, photo, status, created_at) VALUES ($1, 5000, 'RUB', 'file', 'pending', $2)`, answersAccount, now)
+	w.exec(`INSERT INTO balances (tg_id, amount, updated_at) VALUES ($1, 5000, $2)`, answersAccount, now)
+	w.exec(`INSERT INTO balance_ops (tg_id, amount, kind, admin_id, note, created_at) VALUES ($1, 5000, 'adjust', $2, $3, $4)`, answersAccount, answersAdmin, "asked with "+answersAPIKey, now)
+	w.exec(`INSERT INTO imported_payments (source, external_id, tg_id, kind, amount, currency, method, description, created_at)
+		VALUES ('bedolaga', '1', $1, 'referral_reward', 1000, 'RUB', 'balance', $2, 1)`, answersAccount, "Комиссия 10% с пополнения "+answersStranger)
+	promo := w.insertID(`INSERT INTO promo_codes (code, type, value, created_at, created_by) VALUES ('SPRING', 'percent', 10, 1, $1) RETURNING id`, answersAdmin)
+	w.exec(`INSERT INTO promo_redemptions (promo_id, user_id, tg_id, payment_id, status, redeemed_at) VALUES ($1, $2, $3, $4, 'applied', $5)`, promo, w.user, answersAccount, payment, now)
+	w.exec(`UPDATE users SET expires_at = 1 WHERE id = $1`, w.addUser(answersUserName+" of old"))
 }
 
 // addAdminsLists makes one of each thing the admin sorts and sells the subscriptions by.
@@ -334,7 +396,8 @@ func (w *answersWorld) addAdminsLists() {
 // clients, a snippet and a template of a profile with a key and a server of his own.
 func (w *answersWorld) addAdminsTexts() {
 	w.t.Helper()
-	w.template = w.create("/api/v1/user-templates", map[string]any{"name": "Office", "tariff_id": w.tariff, "note": "for the script " + answersAPIKey})
+	w.create("/api/v1/user-templates", map[string]any{"name": "Office", "tariff_id": w.tariff, "note": "for the script " + answersAPIKey})
+	w.template = w.create("/api/v1/user-templates", map[string]any{"name": "Branch", "tariff_id": w.tariff, "note": "for the script " + answersAPIKey})
 	w.create("/api/v1/sub-snippets", map[string]any{"slug": "own", "name": "Own servers", "core": "all", "body": "# key " + w.secrets["the REALITY key"]})
 	w.profile = w.create("/api/v1/sub-templates", map[string]any{"core": "mihomo", "name": "Own", "body": w.starter() + "\n# controller at " + answersNodeHost})
 }
@@ -378,25 +441,35 @@ func (w *answersWorld) read(path string, out any) {
 	}
 }
 
-// grantEverything is the widest grant there is: every scope over every object with every class it
-// offers and budgets nothing here reaches.
-func (w *answersWorld) grantEverything() {
-	w.t.Helper()
-	perms := map[string]v3store.StoredPermission{}
-	w.full = addonauth.Grant{}
+// everyScope is the widest grant there is, every scope over every object with every class it
+// offers; without pii, the same with that class in no scope.
+func everyScope(pii bool) addonauth.Grant {
+	grant := addonauth.Grant{}
 	for name, sc := range spec.Scopes {
-		p := v3store.StoredPermission{Limits: map[string]int64{}}
+		var p addonauth.Permission
 		if len(sc.Objects) > 0 {
 			p.Objects = []addonauth.Selector{addonauth.SelectorAll}
 		}
 		for _, class := range sc.OptionalFields {
-			p.Fields = append(p.Fields, addonauth.FieldClass(class))
+			if pii || class != spec.FieldPii {
+				p.Fields = append(p.Fields, addonauth.FieldClass(class))
+			}
 		}
-		for _, l := range sc.Limits {
+		grant[name] = p
+	}
+	return grant
+}
+
+// grantAll gives the installation grant with budgets nothing here reaches.
+func (w *answersWorld) grantAll(grant addonauth.Grant) {
+	w.t.Helper()
+	perms := map[string]v3store.StoredPermission{}
+	for name, given := range grant {
+		p := v3store.StoredPermission{Objects: given.Objects, Fields: given.Fields, Limits: map[string]int64{}}
+		for _, l := range spec.Scopes[name].Limits {
 			p.Limits[l.Name] = 1_000_000
 		}
 		perms[name] = p
-		w.full[name] = addonauth.Permission{Objects: p.Objects, Fields: p.Fields}
 	}
 	create := perms[scopeUsersCreate]
 	create.Lists = map[string][]int64{budgetTariffs: {w.tariff}}

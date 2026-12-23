@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
@@ -120,15 +121,30 @@ func (s *Users) setNextOn(ctx context.Context, q *db.Queries, userID int64, n Ne
 	return u, switched, toldGranted(ctx, q, now, userID, given)
 }
 
-// ClearNextTariff takes userID's next tariff away; the term ends as it would.
-func (s *Users) ClearNextTariff(ctx context.Context, userID int64) error {
+// ClearNextTariff takes userID's next tariff away, and gives what it was; ok false: there was
+// none. The term ends as it would.
+func (s *Users) ClearNextTariff(ctx context.Context, userID int64) (was NextTariff, ok bool, err error) {
 	if _, err := s.Get(ctx, userID); err != nil {
-		return err
+		return NextTariff{}, false, err
 	}
-	return s.st.TxRC(ctx, func(q *db.Queries) error {
-		_, err := q.DeleteNextTariff(ctx, userID)
-		return err
+	err = s.st.TxRC(ctx, func(q *db.Queries) error {
+		n, err := q.TakeNextTariff(ctx, userID)
+		if errors.Is(err, sql.ErrNoRows) {
+			was, ok = NextTariff{}, false
+			action.Checked(ctx)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		was, ok = NextTariff{TariffID: n.TariffID, TermDays: n.TermDays}, true
+		action.Spend(ctx, action.Switches, 1) // the switch the subscription was to make
+		return nil
 	})
+	if err != nil {
+		return NextTariff{}, false, err
+	}
+	return was, ok, nil
 }
 
 // SwitchDue switches every subscription whose term ends within SwitchAhead to its next

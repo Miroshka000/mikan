@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
+
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/store"
 )
 
@@ -64,6 +67,16 @@ func Install(t testing.TB, st *store.Store, id string) {
 		VALUES ($1, 'getmikan/' || $1::TEXT, $2, 'official', 3, '3.0.0', $3, $4, 'catalog', 'running', 1, 1)`, id, publisherFP, Digest, sum)
 	exec(t, st, `INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, contacts_window_days, payment_provider, approved_at)
 		VALUES ($1, 'current', 1, 'active', $2, $3, repeat('c', 64), 30, true, 1)`, id, Digest, sum)
+}
+
+// Secrets are the secrets the adapter id declares, as the panel takes values for them.
+func Secrets(t testing.TB, id string) map[string]manifest.Secret {
+	t.Helper()
+	m, err := manifest.Parse(Manifest(t, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return spec.UsableSecrets(m)
 }
 
 // Save has values, a JSON object, saved in the form of the adapter id, whose method is switched on or

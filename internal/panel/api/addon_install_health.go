@@ -100,7 +100,7 @@ type AddonLaneView struct {
 type AddonReportView struct {
 	Status  string     `json:"status" enum:"ok,degraded"`
 	Code    string     `json:"code,omitempty"`
-	Message AddonWords `json:"message"`
+	Message AddonWords `json:"message" doc:"Слова аддона. Пусто для оператора поддержки, которому не показывают подписчиков"`
 	At      time.Time  `json:"at"`
 }
 
@@ -125,6 +125,17 @@ type AddonMigrationView struct {
 	Failures int    `json:"failures"`
 	Code     string `json:"code,omitempty" doc:"Код последнего сбоя: свой у аддона или addon_timeout"`
 	Failed   bool   `json:"failed" doc:"true — аддон больше не пробует, до следующего обновления"`
+}
+
+// hideWords takes the addon's own words out, for a reader who is not shown the subscribers: they may
+// name a person, and maskPeople finds people by the names of fields alone.
+func (v *AddonHealthView) hideWords() {
+	if v.Report != nil {
+		v.Report.Message = AddonWords{}
+	}
+	if v.Check != nil {
+		hideProblemWords(v.Check.Problems)
+	}
 }
 
 func healthView(health inbox.Health) *AddonHealthView {

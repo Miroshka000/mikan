@@ -67,9 +67,9 @@ func readOpenAPI(t *testing.T, body []byte) openAPIDoc {
 	return doc
 }
 
-// everyScope is a grant of every scope of the catalogue with fields among the optional classes
+// principalOfEveryScope is a grant of every scope of the catalogue with fields among the optional classes
 // it offers, for every object.
-func everyScope(fields ...addonauth.FieldClass) v3auth.Principal {
+func principalOfEveryScope(fields ...addonauth.FieldClass) v3auth.Principal {
 	p := v3auth.Principal{IID: "i-1", Tier: addonauth.TierOfficial, Grant: addonauth.Grant{}}
 	for name, scope := range spec.Scopes {
 		perm := addonauth.Permission{Limits: map[string]int64{}}
@@ -95,7 +95,7 @@ func everyScope(fields ...addonauth.FieldClass) v3auth.Principal {
 func TestAddonOpenAPIIsWhatTheProjectionLeaves(t *testing.T) {
 	api := registeredAPI(t)
 	registry := api.OpenAPI().Components.Schemas
-	mixed := everyScope(addonauth.ClassPII)
+	mixed := principalOfEveryScope(addonauth.ClassPII)
 	for i, scope := range slices.Sorted(maps.Keys(mixed.Grant)) {
 		if i%2 == 0 {
 			perm := mixed.Grant[scope]
@@ -103,7 +103,7 @@ func TestAddonOpenAPIIsWhatTheProjectionLeaves(t *testing.T) {
 			mixed.Grant[scope] = perm
 		}
 	}
-	for name, p := range map[string]v3auth.Principal{"public alone": everyScope(), "with pii": everyScope(addonauth.ClassPII), "pii under some scopes": mixed} {
+	for name, p := range map[string]v3auth.Principal{"public alone": principalOfEveryScope(), "with pii": principalOfEveryScope(addonauth.ClassPII), "pii under some scopes": mixed} {
 		var docs addonDocs
 		made, err := docs.of(api, p)
 		if err != nil {

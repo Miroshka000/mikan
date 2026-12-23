@@ -196,6 +196,7 @@ func (l *Local) Transfer(ctx context.Context, userID, to int64) error {
 	return err
 }
 
+// Unlink takes the subscription from its account; ErrNotFound for one no account owns.
 func (l *Local) Unlink(ctx context.Context, userID int64) error {
 	from, err := l.links().Owner(ctx, userID)
 	if err != nil || from == 0 {

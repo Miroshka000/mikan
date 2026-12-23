@@ -5,8 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +33,8 @@ const (
 	link          = "https://sub.example.com/s3cret-path/" + token
 	happ          = "happ://crypt5/AAbb+/cc=="
 	panelPhoto    = "AQADpanel"
+	miniApp       = "https://sub.example.com/s3cret-path/tg"
+	sentAt        = 1_800_000_000
 )
 
 var codeKey = []byte("0123456789abcdef0123456789abcdef")
@@ -45,6 +49,8 @@ func isLinkCode(word string) bool {
 
 // panel stands in for the database and the ledger, and counts what it is asked.
 type panel struct {
+	subPath        string
+	sent           map[int64]int64 // when a picture went to a chat and no answer came
 	seen           map[Message]bool
 	asks, ledgered int
 }
@@ -52,6 +58,7 @@ type panel struct {
 func (p *panel) EchoSecrets(_ context.Context, arg db.EchoSecretsParams) ([]db.EchoSecretsRow, error) {
 	p.asks++
 	rows := []db.EchoSecretsRow{
+		{Source: fromSettings, Name: settings.KeySubPath, Value: `"` + p.subPath + `"`},
 		{Source: fromSettings, Name: settings.KeyLegacySubPath, Value: `"api/sub"`},
 		{Source: fromSettings, Name: settings.KeyLegacySubKind, Value: `"` + string(panelimport.Marzban) + `"`},
 		{Source: fromSettings, Name: settings.KeyLegacySubSecret, Value: `"` + marzbanSecret + `"`},
@@ -66,6 +73,11 @@ func (p *panel) EchoSecrets(_ context.Context, arg db.EchoSecretsParams) ([]db.E
 	if slices.Contains(arg.Files, panelPhoto) {
 		rows = append(rows, db.EchoSecretsRow{Source: fromMedia, Value: panelPhoto})
 	}
+	for chat, at := range p.sent {
+		if slices.Contains(arg.Chats, chat) {
+			rows = append(rows, db.EchoSecretsRow{Source: fromSent, Name: strconv.FormatInt(chat, 10), Value: strconv.FormatInt(at, 10)})
+		}
+	}
 	return rows, nil
 }
 
@@ -75,7 +87,7 @@ func (p *panel) Known(_ context.Context, _ string, messages []Message) (map[Mess
 }
 
 func newTest() (*Redactor, *panel) {
-	p := &panel{seen: map[Message]bool{{Chat: 7, ID: 1}: true}}
+	p := &panel{subPath: "s3cret-path", sent: map[int64]int64{7: sentAt}, seen: map[Message]bool{{Chat: 7, ID: 1}: true}}
 	return New(Deps{Secrets: p, Ledger: p, LinkCode: isLinkCode}), p
 }
 
@@ -144,11 +156,22 @@ func TestSecretsInAString(t *testing.T) {
 		{"code alone", linkCode, "/start"},
 		{"code glued to a word", "x_" + linkCode, "/start"},
 		{"code escaped", "https://go.example/?u=t.me%2Facme_bot%3Fstart%3D" + linkCode, "/start"},
+		{"a letter glued to the token", "https://203.0.113.7/x/" + token + "x", "{{mikan:sub_link}}"},
+		{"letters glued, escaped", "https://go.example/?u=" + url.QueryEscape("https://203.0.113.7/x/"+token+"xyz_1"), "{{mikan:sub_link}}"},
+		{"Mini App", "жми " + miniApp + ".", "жми {{mikan:mini_app}}."},
+		{"Mini App at an anchor", miniApp + "#promocodes", "{{mikan:mini_app#promocodes}}"},
+		{"Mini App as Telegram opens it", miniApp + "?a=1#tgWebAppData=x", "{{mikan:mini_app}}"},
+		{"Mini App, escaped", "https://go.example/?u=" + url.QueryEscape(miniApp), "{{mikan:mini_app}}"},
+		{"a token reset since", "https://sub.example.com/s3cret-path/Zb3dEf6hIj9kLm2nOp5qRs8t", "{{mikan:sub_link}}"},
+		{"the path alone", "sub.example.com/s3cret-path/", "{{mikan:sub_link}}"},
 		{"two", link + " и " + linkCode, "{{mikan:sub_link}} и /start"},
 
 		{"a word of 24 that is no token", "Zb3dEf6hIj9kLm2nOp5qRs8t", "Zb3dEf6hIj9kLm2nOp5qRs8t"},
 		{"a word of 38 with another signature", "/start " + bad, "/start " + bad},
 		{"a short imported token anywhere else", "ivan https://old.example/ivan", "ivan https://old.example/ivan"},
+		{"a longer word that begins with no token", "https://acme.dev/Zb3dEf6hIj9kLm2nOp5qRs8tx", "https://acme.dev/Zb3dEf6hIj9kLm2nOp5qRs8tx"},
+		{"no text of the database's", "a.example/%00 https://a.example/%2500/%FF?a", "a.example/%00 https://a.example/%2500/%FF?a"},
+		{"the path as a word", "s3cret-path https://acme.dev/s3cret-path-2/tg", "s3cret-path https://acme.dev/s3cret-path-2/tg"},
 		{"an ordinary text", "Привет! https://acme.dev/a?b=c%20d <b>&", "Привет! https://acme.dev/a?b=c%20d <b>&"},
 	} {
 		in, want := asJSON(t, c.in), asJSON(t, c.want)
@@ -346,6 +369,58 @@ func TestPanelMediaLosesItsIDs(t *testing.T) {
 	want := `{"photo":[{"width":90,"mikan_media":"sub_qr"},{"file_id":"b","file_unique_id":"c"}]}`
 	if got != want {
 		t.Fatalf("got %s\nwant %s", got, want)
+	}
+}
+
+// A path of the subscriptions too short for a secret gives away the address of the Mini App alone.
+func TestShortPath(t *testing.T) {
+	r, p := newTest()
+	p.subPath = "sub"
+	out, err := r.Updates(context.Background(), "iid", [][]byte{[]byte(`["https://a.example/sub/tg","https://a.example/sub/tgx","https://a.example/sub/x"]`)})
+	if want := `["{{mikan:mini_app}}","https://a.example/sub/tgx","https://a.example/sub/x"]`; err != nil || string(out[0]) != want {
+		t.Fatalf("%s (%v), want %s", out, err, want)
+	}
+}
+
+// A picture went to chat 7 at sentAt and no answer told its ids: what of the bot's could be it
+// loses them, whoever sends it back.
+func TestPictureWithoutAnAnswer(t *testing.T) {
+	const day = 24 * 60 * 60
+	bot, person := `"from":{"is_bot":true}`, `"from":{"is_bot":false}`
+	message := func(chat, date int64, rest string) string {
+		return fmt.Sprintf(`{"chat":{"id":%d},"date":%d,%s,`, chat, date, rest)
+	}
+	forwarded := func(date int64) string {
+		return fmt.Sprintf(`%s,"forward_origin":{"type":"user","sender_user":{"is_bot":true},"date":%d}`, person, date)
+	}
+	edited := func(at int64) string { return fmt.Sprintf(`%s,"edit_date":%d`, bot, at) }
+	photo, photoLeft := `"photo":[{"file_id":"a","file_unique_id":"b","width":90}]}`, `"photo":[{"width":90,"mikan_media":"sub_qr"}]}`
+	file, fileLeft := `"document":{"thumbnail":{"file_id":"a","file_unique_id":"b"},"file_id":"c","file_unique_id":"d"}}`, `"document":{"thumbnail":{"mikan_media":"sub_qr"},"mikan_media":"sub_qr"}}`
+	for _, c := range []struct {
+		name, message string
+		could         bool
+	}{
+		{"the bot's", message(7, sentAt+1, bot), true},
+		{"the clocks differ", message(7, sentAt-3*60*60, bot), true},
+		{"put into an old message", message(7, sentAt-9*day, edited(sentAt+2)), true},
+		{"that message, edited once more", message(7, sentAt-9*day, edited(sentAt+9*day)), true},
+		{"forwarded", message(7, sentAt+9*day, forwarded(sentAt)), true},
+		{"no date", `{"chat":{"id":7},` + bot + `,`, true},
+		{"another chat", message(8, sentAt, bot), false},
+		{"sent later", message(7, sentAt+2*day, bot), false},
+		{"sent before", message(7, sentAt-2*day, bot), false},
+		{"forwarded, sent later", message(7, sentAt+9*day, forwarded(sentAt+8*day)), false},
+		{"a person's", message(7, sentAt, person), false},
+	} {
+		for with, left := range map[string]string{photo: photoLeft, file: fileLeft} {
+			raw, want := `{"callback_query":{"message":`+c.message+with+`}}`, `{"callback_query":{"message":`+c.message+with+`}}`
+			if c.could {
+				want = `{"callback_query":{"message":` + c.message + left + `}}`
+			}
+			if got := update(t, raw); got != want {
+				t.Errorf("%s: %s\nwant %s", c.name, got, want)
+			}
+		}
 	}
 }
 

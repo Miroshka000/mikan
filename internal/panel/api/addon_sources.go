@@ -37,7 +37,7 @@ type SourceView struct {
 	Format         int16            `json:"format" enum:"2,3" doc:"3 — у источника есть index.v3.json, и его ключ закреплён; 2 — только файл протокола 2"`
 	Signed         bool             `json:"signed" doc:"Ключ источника закреплён: подпись с другим ключом или без подписи панель не принимает"`
 	Fingerprint    string           `json:"fingerprint,omitempty" doc:"Отпечаток закреплённого ключа, для сверки с автором: у format 3 — SHA256:…, у format 2 — группы hex"`
-	NewFingerprint string           `json:"new_fingerprint,omitempty" doc:"Источник подписан уже другим ключом (error source_key_changed): отпечаток нового, который админ может принять"`
+	NewFingerprint string           `json:"new_fingerprint,omitempty" doc:"Источник подписан уже другим ключом: отпечаток нового, который админ может принять. До этого по его индексу v3 ничего не ставится, а error — source_key_changed или код более позднего неудачного чтения"`
 	AddedAt        time.Time        `json:"added_at"`
 	FetchedAt      *time.Time       `json:"fetched_at,omitempty"`
 	Error          string           `json:"error,omitempty" doc:"Код ошибки последнего чтения: source_unreachable, source_key_changed, source_signature_invalid…; source_stale — срок index.v3.json истёк"`
@@ -67,7 +67,7 @@ type sourceIDInput struct {
 
 type refreshSourceInput struct {
 	ID     int64  `path:"id" minimum:"1"`
-	Accept string `query:"accept" maxLength:"64" pattern:"^([0-9a-f:]*|SHA256:[A-Za-z0-9+/]{43})$" doc:"Отпечаток нового ключа, который админ сверил с автором (после source_key_changed)"`
+	Accept string `query:"accept" maxLength:"64" pattern:"^([0-9a-f:]*|SHA256:[A-Za-z0-9+/]{43})$" doc:"Отпечаток нового ключа, который админ сверил с автором (new_fingerprint источника). Если индекс v3 не прочитался, ключ не принят: ответ 502 с кодом ошибки чтения"`
 }
 
 func (h *handlers) registerAddonSources() {
@@ -511,8 +511,8 @@ func (h *handlers) addSource(ctx context.Context, in *addSourceInput) (*sourcesO
 }
 
 // refreshSource reads the source again now. A failed read is not an error of this request: it
-// is the source's state (the view carries its code, as the table does). A new key is taken
-// only with accept, the fingerprint the admin looked at.
+// is the source's state (the view carries its code, as the table does), unless the admin takes a
+// new key of protocol 3 by it. A new key is taken only with accept, the fingerprint they looked at.
 func (h *handlers) refreshSource(ctx context.Context, in *refreshSourceInput) (*sourcesOutput, error) {
 	if err := requireSession(ctx, "id"); err != nil {
 		return nil, err

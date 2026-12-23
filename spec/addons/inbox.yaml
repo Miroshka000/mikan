@@ -284,8 +284,8 @@ kinds:
     body: {rev: 8}
     result: {}
     note:
-      ru: "Админ изменил права, выдал или отозвал чат, полосы установки изменились. Приходит один раз на ревизию гранта; аддон проходит рукопожатие заново и читает новые права и полосы. Ответ с error.retry: true повторяет элемент через 30 секунд, всего он приходит не больше трёх раз"
-      en: "The admin changed the grant, granted or revoked a chat, or the installation's lanes changed. Comes once per grant revision; the addon does the handshake again and reads the new grant and lanes. An answer with error.retry: true brings the item again in 30 seconds, three times in all at most"
+      ru: "Админ изменил права, выдал или отозвал чат, полосы установки изменились. Приходит один раз на ревизию гранта, даже если этот процесс уже увидел её в рукопожатии; аддон проходит рукопожатие заново и читает новые права и полосы. Ответ с error.retry: true повторяет элемент через 30 секунд, всего он приходит не больше трёх раз"
+      en: "The admin changed the grant, granted or revoked a chat, or the installation's lanes changed. Comes once per grant revision, even when this process has seen it in a handshake already; the addon does the handshake again and reads the new grant and lanes. An answer with error.retry: true brings the item again in 30 seconds, three times in all at most"
   lifecycle.migrate:
     lane: control
     since: "3.0"
@@ -305,8 +305,8 @@ kinds:
     body: {reason: admin}
     result: {}
     note:
-      ru: "SDK доделывает аренды и выходит. reason — открытое перечисление: admin, update, remove"
-      en: "The SDK finishes its leases and exits. reason is an open enum: admin, update, remove"
+      ru: "SDK доделывает аренды, отвечает и выходит: с ответом панель гасит токены. reason — открытое перечисление: admin, update, remove"
+      en: "The SDK finishes its leases, answers and exits: with the answer the panel ends the tokens. reason is an open enum: admin, update, remove"
 
   payment.check:
     lane: payments

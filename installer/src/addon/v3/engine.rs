@@ -26,6 +26,11 @@ pub fn container_name(iid: &str) -> String {
     format!("mikan-addon-{iid}")
 }
 
+/// How much less is free now than before, on the disk that gave the most (Engine::disks_free).
+pub fn taken(before: &[u64], now: &[u64]) -> u64 {
+    before.iter().zip(now).map(|(before, now)| before.saturating_sub(*now)).max().unwrap_or_default()
+}
+
 /// A container of addons v3 as Docker has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Container {
@@ -70,7 +75,8 @@ pub trait Engine: Sync {
     /// Every container of addons v3 there is, running or not.
     fn inspect(&self) -> Result<Vec<Container>>;
 
-    fn image_present(&self, image: &RunRef) -> bool;
+    /// Whether the image is here. A Docker that does not say is an error, and no word of the image.
+    fn image_present(&self, image: &RunRef) -> Result<bool>;
 
     /// The VOLUMEs of an image that is here, as its config has them.
     fn image_volumes(&self, image: &RunRef) -> Result<Vec<String>>;
@@ -79,9 +85,15 @@ pub trait Engine: Sync {
     /// registry says of it. Nothing is pulled.
     fn manifest_size(&self, image: &RunRef) -> Result<u64>;
 
-    /// The bytes free where Docker keeps its images.
+    /// The bytes free where Docker keeps its images: of the fuller disk when it has them on two.
     fn disk_free(&self) -> Result<u64>;
 
-    /// Pulls the image for as long as go_on, which is asked every second, says so.
+    /// Those of each of its disks, always in one order: a pull may fill the one that has more free.
+    fn disks_free(&self) -> Result<Vec<u64>> {
+        Ok(vec![self.disk_free()?])
+    }
+
+    /// Pulls the image for as long as go_on, which is asked every second, says so. What a pull that
+    /// was stopped wrote is taken off the disk before it returns, or the error says that it is not.
     fn pull(&self, image: &RunRef, go_on: &mut dyn FnMut() -> bool) -> Result<()>;
 }

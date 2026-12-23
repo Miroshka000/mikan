@@ -11,6 +11,15 @@ import (
 	"github.com/lib/pq"
 )
 
+const dropPanelMediaSent = `-- name: DropPanelMediaSent :exec
+DELETE FROM addon_panel_media_sent WHERE id = $1
+`
+
+func (q *Queries) DropPanelMediaSent(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, dropPanelMediaSent, id)
+	return err
+}
+
 const echoSecrets = `-- name: EchoSecrets :many
 SELECT 'settings'::TEXT AS source, s.key AS name, s.value AS value
 FROM settings s WHERE s.key = ANY($1::TEXT[])
@@ -20,12 +29,15 @@ UNION ALL
 SELECT 'legacy_sub_tokens', '', l.token FROM legacy_sub_tokens l WHERE l.token = ANY($2::TEXT[])
 UNION ALL
 SELECT 'addon_panel_media', '', m.unique_id FROM addon_panel_media m WHERE m.unique_id = ANY($3::TEXT[])
+UNION ALL
+SELECT 'addon_panel_media_sent', s.chat_id::TEXT, s.created_at::TEXT FROM addon_panel_media_sent s WHERE s.chat_id = ANY($4::BIGINT[])
 `
 
 type EchoSecretsParams struct {
 	SettingKeys []string
 	Words       []string
 	Files       []string
+	Chats       []int64
 }
 
 type EchoSecretsRow struct {
@@ -36,10 +48,16 @@ type EchoSecretsRow struct {
 
 // What of Telegram's answers and updates the bot's holder may not see (addons/bot/echo), in one
 // round trip for a whole batch: which of their words are tokens of subscriptions, the panel's own
-// and those of imported links, which of their files are pictures the panel sent, and the settings
-// the links of an old panel are known by (setting_keys). source names where a row comes from.
+// and those of imported links, which of their files are pictures the panel sent, when a picture went
+// to one of their chats and nothing is known of it since (its time), and the settings the links of
+// the panel and of an old one are known by (setting_keys). source names where a row comes from.
 func (q *Queries) EchoSecrets(ctx context.Context, arg EchoSecretsParams) ([]EchoSecretsRow, error) {
-	rows, err := q.db.QueryContext(ctx, echoSecrets, pq.Array(arg.SettingKeys), pq.Array(arg.Words), pq.Array(arg.Files))
+	rows, err := q.db.QueryContext(ctx, echoSecrets,
+		pq.Array(arg.SettingKeys),
+		pq.Array(arg.Words),
+		pq.Array(arg.Files),
+		pq.Array(arg.Chats),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -74,11 +92,11 @@ func (q *Queries) IsPanelMedia(ctx context.Context, fileSha256s []string) (bool,
 }
 
 const rememberPanelMedia = `-- name: RememberPanelMedia :exec
+WITH sent AS (DELETE FROM addon_panel_media_sent WHERE id = $4::BIGINT RETURNING user_id)
 INSERT INTO addon_panel_media (unique_id, file_sha256, user_id, created_at)
-SELECT f.unique_id, f.file_sha256, u.id, $1::BIGINT
-FROM users u
+SELECT f.unique_id, f.file_sha256, sent.user_id, $1::BIGINT
+FROM sent
 CROSS JOIN (SELECT unnest($2::TEXT[]) AS unique_id, unnest($3::TEXT[]) AS file_sha256) AS f
-WHERE u.id = $4::BIGINT
 ON CONFLICT (unique_id) DO UPDATE SET file_sha256 = EXCLUDED.file_sha256, user_id = EXCLUDED.user_id, created_at = EXCLUDED.created_at
 `
 
@@ -86,17 +104,36 @@ type RememberPanelMediaParams struct {
 	CreatedAt  int64
 	UniqueIds  []string
 	FileHashes []string
-	UserID     int64
+	Sent       int64
 }
 
-// The sizes of a picture the panel sent with the QR code of a subscription. Of a subscription
-// deleted meanwhile nothing is kept: its address opens nothing any more.
+// The sizes of a picture that was on its way (sent). Of a subscription deleted meanwhile nothing is
+// kept: its address opens nothing any more.
 func (q *Queries) RememberPanelMedia(ctx context.Context, arg RememberPanelMediaParams) error {
 	_, err := q.db.ExecContext(ctx, rememberPanelMedia,
 		arg.CreatedAt,
 		pq.Array(arg.UniqueIds),
 		pq.Array(arg.FileHashes),
-		arg.UserID,
+		arg.Sent,
 	)
 	return err
+}
+
+const sendPanelMedia = `-- name: SendPanelMedia :one
+INSERT INTO addon_panel_media_sent (chat_id, user_id, created_at)
+VALUES ($1, $2, $3) RETURNING id
+`
+
+type SendPanelMediaParams struct {
+	ChatID    int64
+	UserID    int64
+	CreatedAt int64
+}
+
+// A picture with the QR code of a subscription goes to a chat: written before it does.
+func (q *Queries) SendPanelMedia(ctx context.Context, arg SendPanelMediaParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sendPanelMedia, arg.ChatID, arg.UserID, arg.CreatedAt)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }

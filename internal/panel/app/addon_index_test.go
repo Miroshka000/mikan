@@ -128,16 +128,28 @@ func TestAddonIndex(t *testing.T) {
 	l := newV3Lab(t)
 	l.call(http.MethodPost, "/addon-sources", map[string]any{"url": l.sourceURL()}, http.StatusCreated)
 	ctx, stop := context.WithCancel(t.Context())
-	told := make(chan struct{}, 1)
+	told := make(chan struct{}, 3)
 	l.h.p.addonIndex.OnChange(func() { told <- struct{}{} })
 	var workers sync.WaitGroup
 	for _, run := range l.h.p.addonV3Workers { // as Panel.Run starts them
 		workers.Go(func() { run(ctx) })
 	}
-	select {
-	case <-told:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the worker has read nothing")
+	for places := 0; places < 3; { // each is told of as it comes
+		select {
+		case <-told:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("the worker has read %d places", places)
+		}
+		indexes, err := l.h.p.addonIndex.AtHand(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		places = 0
+		for _, x := range indexes {
+			if x.Root != nil { // read, and no stand-in for one that was not (v3trust.Unread)
+				places++
+			}
+		}
 	}
 	stop()
 	workers.Wait()
@@ -239,7 +251,17 @@ func TestAddonSourceV3(t *testing.T) {
 	if got := l.source(); got.Error != "source_key_changed" {
 		t.Errorf("the fingerprint of the old key took the new one: %+v", got)
 	}
-	l.call(http.MethodPost, id+"/refresh?accept="+strings.ReplaceAll(s.NewFingerprint, "+", "%2B"), nil, http.StatusOK)
+	// An index that is not read gives no key: the admin is told why, and the new one still waits for them.
+	overlong := next
+	overlong.Expires = l.h.now.AddDate(1, 0, 0)
+	l.at.publish("/source/", overlong)
+	accept := id + "/refresh?accept=" + strings.ReplaceAll(s.NewFingerprint, "+", "%2B")
+	l.call(http.MethodPost, accept, nil, http.StatusBadGateway, "source_term_invalid")
+	if got := l.source(); got.Error != "source_term_invalid" || got.NewFingerprint != s.NewFingerprint || got.Fingerprint != s.Fingerprint || got.Entries != 0 {
+		t.Errorf("after the new key was not taken: %+v", got)
+	}
+	l.at.publish("/source/", next)
+	l.call(http.MethodPost, accept, nil, http.StatusOK)
 	if got := l.source(); got.Error != "" || got.Fingerprint != s.NewFingerprint || got.Entries != 2 {
 		t.Errorf("after the admin took the new key: %+v", got)
 	}

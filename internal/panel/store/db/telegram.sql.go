@@ -267,13 +267,16 @@ func (q *Queries) TgLinkOfUser(ctx context.Context, userID int64) (TgLinkOfUserR
 	return i, err
 }
 
-const unlinkTg = `-- name: UnlinkTg :exec
+const unlinkTg = `-- name: UnlinkTg :execrows
 DELETE FROM tg_links WHERE user_id = $1
 `
 
-func (q *Queries) UnlinkTg(ctx context.Context, userID int64) error {
-	_, err := q.db.ExecContext(ctx, unlinkTg, userID)
-	return err
+func (q *Queries) UnlinkTg(ctx context.Context, userID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unlinkTg, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const unlinkTgFrom = `-- name: UnlinkTgFrom :execrows

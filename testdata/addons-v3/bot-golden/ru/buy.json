@@ -121,7 +121,7 @@
             [
               {
                 "text": "Оплатить ⭐ 1500",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:stars}}"
               }
             ],
             [
@@ -289,7 +289,7 @@
             [
               {
                 "text": "Оплатить ⭐ 300",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:stars}}"
               }
             ],
             [
@@ -427,7 +427,7 @@
             [
               {
                 "text": "Оплатить 199 ₽",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:yookassa}}"
               }
             ],
             [

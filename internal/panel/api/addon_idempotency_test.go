@@ -163,3 +163,13 @@ func TestAddonV3CampaignIsMadeOnce(t *testing.T) {
 		t.Errorf("%d lines beside it", n)
 	}
 }
+
+// Of two budgets a call spends, one the admin gave none of refuses it for good: no end of a
+// window goes with it, and neither the store nor the database is asked.
+func TestSpendOfABudgetNotGivenHasNoWindow(t *testing.T) {
+	err := spendBudgets(t.Context(), nil, nil, []v3auth.BudgetSpend{{Scope: "users:write", Budget: "changes_per_day", Amount: 1}})
+	var exhausted *budgetExhausted
+	if !errors.As(err, &exhausted) || exhausted.spend.Budget != "changes_per_day" || exhausted.spend.Limit != 0 {
+		t.Fatalf("a budget of zero: %#v", err)
+	}
+}

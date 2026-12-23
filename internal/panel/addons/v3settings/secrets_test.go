@@ -20,6 +20,9 @@ const (
 	enteredToken = "a-value-to-look-for"
 )
 
+// declaredToken is token as tokenSecret has it.
+var declaredToken = map[string]manifest.Secret{"token": {Hosts: []manifest.Value{{Const: "api.acme.dev"}}, Inject: &manifest.Inject{Header: "X-Key", Format: "{}"}}}
+
 // withSecrets gives the build in force the form of fields and the secrets token and hook_key.
 func (w *world) withSecrets(fields string) {
 	w.t.Helper()
@@ -46,7 +49,7 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 	w := newWorld(t, daysField)
 	w.withSecrets(daysField)
 	byReference := func() string {
-		got, err := w.secrets.ByReference(t.Context(), iid, w.addon.last.ItemID, []string{"token"})
+		got, err := w.secrets.ByReference(t.Context(), iid, w.addon.last.ItemID, []string{"token"}, declaredToken)
 		if err != nil || text(t, got.Settings) != `{"days":9}` {
 			t.Errorf("by reference while the addon looks: %v, %v", got.Settings, err)
 			return ""
@@ -56,7 +59,7 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 	var seen string
 	w.addon.before = func() {
 		seen = byReference()
-		if _, err := w.secrets.Values(t.Context(), iid, []string{"token"}); err == nil {
+		if _, err := w.secrets.Values(t.Context(), iid, []string{"token"}, declaredToken); err == nil {
 			t.Error("the value itself is there before the save")
 		}
 	}
@@ -71,7 +74,7 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 	if w.secretRows() != 0 || w.count(`SELECT count(*) FROM audit_log`) != 0 || w.read().Saved.Rev != 0 {
 		t.Error("something is saved over the problems")
 	}
-	if _, err := w.secrets.ByReference(t.Context(), iid, w.addon.last.ItemID, []string{"token"}); err == nil {
+	if _, err := w.secrets.ByReference(t.Context(), iid, w.addon.last.ItemID, []string{"token"}, declaredToken); err == nil {
 		t.Error("the draft outlived the verdict")
 	}
 
@@ -82,12 +85,12 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 		want    v3auth.Verified
 	}{{inbox.Verdict{}, nil, v3auth.VerifiedForced}, {inbox.Verdict{OK: true}, nil, v3auth.VerifiedOK}, {inbox.Verdict{}, inbox.ErrTimeout, v3auth.VerifiedUnchecked}} {
 		w.addon.verdict, w.addon.err = c.verdict, c.err
-		value := strings.Repeat(string(rune('a'+i)), 8)
+		value := strings.Repeat(string(rune('x'+i)), 8)
 		saved, err := w.saveSecrets(`{"days": 9}`, map[string]*string{"token": &value}, true)
 		if err != nil || saved.Verified != c.want {
 			t.Fatalf("%s: %+v, %v", c.want, saved, err)
 		}
-		if got, err := w.secrets.Values(t.Context(), iid, []string{"token"}); err != nil || got[0] != value {
+		if got, err := w.secrets.Values(t.Context(), iid, []string{"token"}, declaredToken); err != nil || got[0] != value {
 			t.Errorf("%s: kept %q, %v", c.want, got, err)
 		}
 	}
@@ -108,7 +111,7 @@ func TestSecretsAreSavedWithTheForm(t *testing.T) {
 	if set, cleared := w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.secret_set'`), w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.secret_cleared'`); set != 3 || cleared != 1 {
 		t.Errorf("%d and %d lines of the journal", set, cleared)
 	}
-	if n := w.count(`SELECT count(*) FROM audit_log WHERE details LIKE '%' || $1 || '%'`, strings.Repeat("a", 8)); n != 0 {
+	if n := w.count(`SELECT count(*) FROM audit_log WHERE details LIKE '%' || $1 || '%'`, strings.Repeat("x", 8)); n != 0 {
 		t.Error("the journal has the value")
 	}
 }
@@ -205,5 +208,32 @@ func TestKeysOfAPaymentProvider(t *testing.T) {
 				t.Errorf("%.12s…: refused at %+v", value, credential)
 			}
 		}
+	}
+}
+
+// A secret goes to the host the admin read of as he entered it. The build that took over meanwhile,
+// or an update approved meanwhile, may send it to another, and no save has raised the rev: the form
+// of the build before is refused, and nothing is saved.
+func TestSecretEnteredForAnotherBuild(t *testing.T) {
+	for name, meanwhile := range map[string]func(w *world, sum string){
+		"took over": func(w *world, sum string) { w.exec(`UPDATE addon_grants_v3 SET manifest_sha256 = $1`, sum) },
+		"approved":  func(w *world, sum string) { w.slot(v3auth.SlotNext, "1.5.0", sum, 8) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, daysField)
+			w.withSecrets(daysField)
+			p := Proposal{IID: iid, Builds: w.read().Builds, Values: object(t, `{}`), Secrets: v3secrets.ChangesOf(map[string]*string{"token": ptr(enteredToken)})}
+			if _, err := w.settings.Propose(t.Context(), p); err != nil {
+				t.Fatalf("to the build he read of: %v", err)
+			}
+			meanwhile(w, w.manifest("1.5.0", formOf(daysField)+strings.ReplaceAll(tokenSecret, "api.acme.dev", "other.example")))
+			if _, err := w.settings.Propose(t.Context(), p); !errors.Is(err, v3auth.ErrSettingsChanged) {
+				t.Errorf("to another build: %v", err)
+			}
+			p.Builds = w.read().Builds
+			if _, err := w.settings.Propose(t.Context(), p); err != nil {
+				t.Errorf("once he read the form anew: %v", err)
+			}
+		})
 	}
 }

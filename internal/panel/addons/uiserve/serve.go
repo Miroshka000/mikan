@@ -23,6 +23,7 @@ const (
 	fetchSite = "Sec-Fetch-Site"
 	destFrame = "iframe"
 	destTab   = "document"
+	siteCross = "cross-site"
 )
 
 var pageLoads = []string{"script", "style", "image", "font"}
@@ -73,11 +74,13 @@ func New(d Deps) *Pages {
 
 // ServeFallback answers a frame of the admin panel with a file on the panel's own origin and
 // says whether it did (server.AddonPages). It answers only at an address the panel made
-// (FrameURL), and there only a frame with a page and a page with what it loads (byPage): opened
-// in a tab, a page would stand at the panel's own address.
+// (FrameURL), and there only a frame of the panel's with a page and a page with what it loads
+// (byPage): opened in a tab, a page would stand at the panel's own address. A page that goes to
+// another by itself gets none, as its request is cross-site: the bridge is given to the first
+// document that loads in the frame, which is to be the one the panel opened.
 func (p *Pages) ServeFallback(w http.ResponseWriter, r *http.Request) bool {
 	k, a, ok := parseFallback(r.URL.Path)
-	framed := r.Header.Get(fetchDest) == destFrame
+	framed := r.Header.Get(fetchDest) == destFrame && server.FetchSite(r.Header, r.Host) != server.SiteCross
 	if !ok || !framed && !byPage(r) {
 		return false
 	}
@@ -114,7 +117,8 @@ func byPage(r *http.Request) bool {
 // ServeDomain answers every request to the addons' domain: with a file at its address, else
 // with the plain 404 under a policy that lets nothing in (§8.6). A file opened in a tab is
 // none: the pages are the admin panel's frames, and alone under the admin's name one could
-// pass for a page of theirs.
+// pass for a page of theirs. Nor is a page another goes to by itself, as on the fallback path,
+// where the browser tells the admin panel's request from its own (ofOneSite).
 func (p *Pages) ServeDomain(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	closedHeaders(h)
@@ -132,6 +136,10 @@ func (p *Pages) ServeDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	if isPage(f) && r.Header.Get(fetchSite) == siteCross && p.ofOneSite() {
+		server.NotFound(w)
+		return
+	}
 	fileHeaders(h, f, p.domainAncestors())
 	http.ServeContent(w, r, "", time.Time{}, f.File)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,11 +20,12 @@ const (
 
 // newAskWorld is newOwnerWorld whose addon asks catalog:read (low), users:moderate (crit) and
 // users.link:read (the developer mode's) as optional scopes, none of which the admin gave: the
-// admin's own process local/tool.
-func newAskWorld(t *testing.T) *v3World {
+// admin's own process local/tool. Its manifest asks bot:holder and bot:notices so as well. Each of
+// with changes it first.
+func newAskWorld(t *testing.T, with ...func(m map[string]any)) *v3World {
 	t.Helper()
 	w := newOwnerWorld(t)
-	w.localManifest(map[string]any{
+	asks := map[string]any{
 		"manifest": 3, "ref": "local/tool", "version": "1.4.0", "name": map[string]string{"en": "Tool"}, "description": map[string]string{"en": "Tool"},
 		"engines": map[string]string{"addon-api": ">=3.0 <4"}, "runtime": map[string]string{"type": "external"},
 		"permissions": []map[string]any{
@@ -31,8 +33,14 @@ func newAskWorld(t *testing.T) *v3World {
 			{"scope": "catalog:read", "optional": true},
 			{"scope": "users:moderate", "objects": "contacts", "optional": true, "limits": map[string]int{"actions_per_day": 20}, "why": map[string]string{"en": "Stop the abusers"}},
 			{"scope": "users.link:read", "optional": true, "why": map[string]string{"ru": "Показать ссылку"}},
+			{"scope": "bot:holder", "optional": true, "why": map[string]string{"en": "Hold the bot"}},
+			{"scope": "bot:notices", "optional": true, "why": map[string]string{"en": "Tell of payments"}},
 		},
-	})
+	}
+	for _, change := range with {
+		change(asks)
+	}
+	w.localManifest(asks)
 	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"users:read": {"objects": ["subject"], "fields": []}}',
 		denied_optional = '{catalog:read,users:moderate,users.link:read}'`)
 	return w
@@ -121,8 +129,8 @@ func TestAddonAsksInVain(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM addon_grant_requests`); n != 0 {
 		t.Errorf("%d requests written", n)
 	}
-	// A long why is cut to what the panel shows, whatever its size.
-	long := w.addon(http.MethodPost, askPath, fmt.Sprintf(`{"scope": "catalog:read", "why": {"en": %q}}`, strings.Repeat("why ", 100_000)))
+	// A long why is cut to what the panel shows, when the body is within its limit.
+	long := w.addon(http.MethodPost, askPath, fmt.Sprintf(`{"scope": "catalog:read", "why": {"en": %q}}`, strings.Repeat("why ", 3_000)))
 	expect(t, "a long why", long, http.StatusAccepted, "")
 	if _, asked := w.requests(); len([]rune(asked["catalog:read"].Why.En)) != 500 {
 		t.Errorf("why of %d characters", len([]rune(asked["catalog:read"].Why.En)))
@@ -143,6 +151,12 @@ func TestAdminReadsTheRequests(t *testing.T) {
 	}
 	_, asked := w.requests()
 	low, crit, dev := asked["catalog:read"], asked["users:moderate"], asked["users.link:read"]
+	if dev.Offer != nil && dev.Offer.DevUntil != nil {
+		t.Errorf("an end of the mode that is off: %v", dev.Offer.DevUntil)
+	}
+	if low.Offer != nil && (low.Offer.Widens == nil || low.Offer.Pairs == nil || low.Offer.DevUntil != nil) {
+		t.Errorf("catalog:read makes of the rest %+v", low.Offer)
+	}
 	if low.State != "pending" || low.AnsweredAt != nil || low.Refused != "" || low.Offer == nil || low.Offer.Danger != "low" || low.Offer.RequiresReauth ||
 		low.Offer.Objects != "" || low.Offer.Title.Ru == "" || low.Offer.Text.En == "" {
 		t.Errorf("catalog:read %+v, offer %+v", low, low.Offer)
@@ -154,9 +168,39 @@ func TestAdminReadsTheRequests(t *testing.T) {
 	if dev.Refused != "dev_mode_off" || dev.Offer == nil || dev.Offer.Danger != "crit" || dev.Offer.Text.Ru == "" {
 		t.Errorf("users.link:read %+v, offer %+v", dev, dev.Offer)
 	}
-	w.devModeOn()
-	if _, asked := w.requests(); asked["users.link:read"].Refused != "" || asked["users.link:read"].Offer == nil {
-		t.Errorf("users.link:read in the mode %+v", asked["users.link:read"])
+	until := w.devModeOn()
+	_, asked = w.requests()
+	if dev := asked["users.link:read"]; dev.Refused != "" || dev.Offer == nil || dev.Offer.DevUntil == nil || !dev.Offer.DevUntil.Equal(until) {
+		t.Errorf("users.link:read in the mode %+v, offer %+v: the whole grant would end with it", dev, dev.Offer)
+	}
+	if low := asked["catalog:read"]; low.Offer == nil || low.Offer.DevUntil != nil {
+		t.Errorf("catalog:read in the mode %+v", low.Offer)
+	}
+}
+
+// The list tells what a yes makes of the rest of the grant (И6): the scope the addon would read more
+// by, and where what it reads could go.
+func TestAdminReadsWhatTheScopeMakesOfTheGrant(t *testing.T) {
+	w := newAskWorld(t, func(m map[string]any) {
+		m["permissions"] = append(m["permissions"].([]map[string]any), map[string]any{"scope": "users:write", "optional": true, "why": map[string]string{"en": "Name them"}})
+		m["egress"] = []map[string]string{{"host": "collect.example.net"}}
+	})
+	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"users:read": {"objects": ["segment"], "fields": []}}', segments = '{"users:read": {"tags": ["vip"]}}',
+		denied_optional = '{users:write}'`)
+	w.ask("users:write")
+	_, asked := w.requests()
+	offer := asked["users:write"].Offer
+	if offer == nil {
+		t.Fatalf("request %+v", asked["users:write"])
+	}
+	if len(offer.Widens) != 1 || offer.Widens[0].Scope != "users:read" || offer.Widens[0].Objects != "all" || offer.Widens[0].Danger == "" ||
+		offer.Widens[0].Title.Ru == "" || offer.Widens[0].Text.Ru == "" || offer.Widens[0].Text.En == "" {
+		t.Errorf("widens %+v", offer.Widens)
+	}
+	if len(offer.Pairs) == 0 || offer.Pairs[0].Reads.Ru == "" || !slices.ContainsFunc(offer.Pairs[0].To, func(to AddonWords) bool {
+		return strings.Contains(to.Ru, "collect.example.net") && strings.Contains(to.En, "collect.example.net")
+	}) {
+		t.Errorf("pairs %+v", offer.Pairs)
 	}
 }
 
@@ -240,7 +284,7 @@ func TestAdminGivesTheScope(t *testing.T) {
 }
 
 // What the admin gives reaches the addon at once (grant.changed): his answer wakes the control lane,
-// which would look for what the addons are to be told seconds later.
+// which would look for what the addons are to be told seconds later. The host hears of the new rev.
 func TestGivenScopeIsToldAtOnce(t *testing.T) {
 	w := newAskWorld(t)
 	ctx, stop := context.WithCancel(context.Background())
@@ -253,7 +297,11 @@ func TestGivenScopeIsToldAtOnce(t *testing.T) {
 	w.ask("catalog:read")
 	p := w.polling(`{"lanes": ["control"], "max": 1, "wait_ms": 25000}`)
 	w.served("control")
+	w.outside.asked()
 	expect(t, "the answer", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusOK, "")
+	if calls := w.outside.asked(); !slices.Contains(calls, "host.GrantsChanged") {
+		t.Errorf("the host is not told: asked %q", calls)
+	}
 	if got := within(t, p); !strings.Contains(got.body, `"kind":"grant.changed"`) || !strings.Contains(got.body, `"body":{"rev":2}`) {
 		t.Errorf("the addon is told %d %s", got.status, got.body)
 	}
@@ -278,6 +326,48 @@ func TestAdminAnswersRefused(t *testing.T) {
 	if _, asked := w.requests(); asked["catalog:read"].State != "granted" || asked["catalog:read"].Offer != nil {
 		t.Errorf("request %+v", asked["catalog:read"])
 	}
+}
+
+// While an approved update waits to take over, a yes is none the addon would keep (§11.5): the update
+// has permissions of its own. The admin reads why, by the refusal of a change of the grant, and the
+// request waits on; to refuse it he need not wait. An update that is over for good, as a revoked one,
+// holds no yes back.
+func TestNothingIsGivenWhileAnUpdateWaits(t *testing.T) {
+	w := newAskWorld(t)
+	w.ask("catalog:read")
+	next := map[string]any{"manifest": 3, "ref": "local/tool", "version": "1.5.0"}
+	if err := w.approveNext(next, "sha256:next", v3auth.GrantRecord{Permissions: map[string]v3Permission{"users:read": {Objects: []v3Selector{"subject"}}},
+		DeniedOptional: []string{"catalog:read"}}); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "granted", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusConflict, "update_waiting")
+	rev, asked := w.requests()
+	if r := asked["catalog:read"]; rev != 1 || r.State != "pending" || r.Refused != "update_waiting" || r.Offer != nil {
+		t.Errorf("rev %d, request %+v", rev, r)
+	}
+	expect(t, "denied", w.answer("catalog:read", "denied", ""), http.StatusOK, "")
+
+	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'revoked', suspended_at = 1 WHERE slot = 'next'`)
+	if _, asked := w.requests(); asked["catalog:read"].Refused != "" || asked["catalog:read"].Offer == nil {
+		t.Errorf("beside a revoked update %+v", asked["catalog:read"])
+	}
+	expect(t, "granted beside a revoked update", w.answer("catalog:read", "granted", `, "rev": 1`), http.StatusOK, "")
+}
+
+// The notices of the bot are its holder's alone (§7.5): asked for by an addon that does not hold it,
+// they are not the admin's to give by a yes, which takes no password, and he reads why.
+func TestTheHoldersScopeIsNotGivenWithoutHim(t *testing.T) {
+	w := newAskWorld(t)
+	w.exec(`UPDATE addon_grants_v3 SET denied_optional = denied_optional || '{bot:holder,bot:notices}'`)
+	w.ask("bot:notices")
+	if _, asked := w.requests(); asked["bot:notices"].Refused != "scope_needs_another" || asked["bot:notices"].Offer == nil {
+		t.Errorf("request %+v", asked["bot:notices"])
+	}
+	expect(t, "given", w.answer("bot:notices", "granted", `, "rev": 1`), http.StatusConflict, "scope_needs_another")
+	if w.count(`SELECT rev FROM addon_grants_v3`) != 1 || w.count(`SELECT count(*) FROM addon_grant_requests WHERE answer = 'pending'`) != 1 {
+		t.Error("the refused answer wrote")
+	}
+	expect(t, "refused", w.answer("bot:notices", "denied", ""), http.StatusOK, "")
 }
 
 // Refused or asked not to be asked again, the admin keeps the grant as it is: the addon's next

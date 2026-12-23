@@ -112,6 +112,7 @@ func TestExpand(t *testing.T) {
 		{tgtext.Plain, "{{mikan:happ_link}}", "happ://crypt5/" + token("7") + "+/=="},
 		{tgtext.Plain, "{{mikan:import:streisand:8}}", link8 + "?import=streisand"},
 		{tgtext.HTML, "🍊<b>x</b> <code>{{mikan:sub_link}}</code>. <i>y</i>", "🍊<b>x</b> <code>" + link7 + "</code>. <i>y</i>"},
+		{tgtext.HTML, "«<code>{{mikan:sub_link}}</code>», <pre>{{mikan:sub_link:8}}</pre>🍊", "«<code>" + link7 + "</code>», <pre>" + link8 + "</pre>🍊"},
 		{tgtext.HTML, "vpn<code>{{mikan:sub_link}}</code>", "vpn<code>" + link7 + "</code>"},
 		// Of a link around the whole of a code Telegram leaves the code (tgtext.settle).
 		{tgtext.HTML, `<a href="https://acme.dev"><code>{{mikan:sub_link}}</code></a>`, "<code>" + link7 + "</code>"},
@@ -145,11 +146,24 @@ func TestPlaceholderOutOfPlace(t *testing.T) {
 		{tgtext.Plain, "x{{mikan:sub_link}}"},
 		{tgtext.Plain, "{{mikan:sub_link}}."},
 		{tgtext.Plain, "acme.dev/\u200b{{mikan:sub_link}}"},
+		{tgtext.Plain, "https://acme.dev/x?\u0085{{mikan:sub_link}}"}, // no space to Telegram
+		{tgtext.Plain, "{{mikan:sub_link}}\u0085&x"},
 		{tgtext.Plain, "{{mikan:sub_link}}{{mikan:sub_link}}"},
 		{tgtext.HTML, `<a href="https://acme.dev/?u={{mikan:sub_link}}">x</a>`},
 		{tgtext.HTML, `<a href="{{mikan:sub_link}}">x</a>`},
 		{tgtext.HTML, `<a href="https://acme.dev">x <code>{{mikan:sub_link}}</code></a>`},
 		{tgtext.HTML, "<code>sub={{mikan:sub_link}}</code>"},
+		// Glued to the value in a code: Telegram would repeat a token nobody knows for one.
+		{tgtext.HTML, "<code>{{mikan:sub_link}}</code>x"},
+		{tgtext.HTML, "<pre>{{mikan:happ_link}}</pre>1"},
+		{tgtext.HTML, "<code>{{mikan:sub_link}}</code>\u202e\rx"},
+		{tgtext.HTML, "<code>{{mikan:sub_link}}</code>.x"},
+		{tgtext.HTML, "<code>{{mikan:sub_link}}</code>/x"},
+		{tgtext.HTML, "<code>{{mikan:sub_link}}</code>,скопируйте"},
+		{tgtext.HTML, "<code>{{mikan:sub_link}}</code><b>x</b>"},
+		{tgtext.HTML, "<code>{{mikan:sub_link}}</code><code>{{mikan:sub_link:8}}</code>"},
+		{tgtext.HTML, "<code>{{mikan:sub_link}}</code>.<code>{{mikan:sub_link:8}}</code>"},
+		{tgtext.MarkdownV2, "`{{mikan:sub_link}}`x"},
 		{tgtext.MarkdownV2, `[x](https://acme.dev/?\{\{mikan:sub\_link\}\})`},
 		{tgtext.MarkdownV2, "[{{mikan:sub_link}}](https://acme.dev)"},
 		{tgtext.Markdown, "[{{mikan:sub_link}}](https://acme.dev)"},
@@ -173,10 +187,10 @@ func TestPlaceholderOutOfPlace(t *testing.T) {
 		{tgtext.Plain, "{{mikan:sub_qr}}"},
 	} {
 		_, _, err := send(resolver(&panel{}), private, text, c.mode, c.src)
-		refused(t, string(c.mode)+" "+c.src, err, addonauth.CodePlaceholderDenied)
+		_ = refused(t, string(c.mode)+" "+c.src, err, addonauth.CodePlaceholderDenied)
 	}
 	_, err := values.FromEntities("x", []tgtext.Entity{{Type: tgtext.TextLink, Length: 1, URL: "{{mikan:sub_link}}"}})
-	refused(t, "the address of an entity", err, addonauth.CodePlaceholderDenied)
+	_ = refused(t, "the address of an entity", err, addonauth.CodePlaceholderDenied)
 }
 
 // The value is only for the one who gets the message, and a refusal does not tell another's
@@ -223,7 +237,7 @@ func TestChats(t *testing.T) {
 				}
 				continue
 			}
-			refused(t, name+" in "+string(chat.Kind), err, addonauth.CodePlaceholderDenied)
+			_ = refused(t, name+" in "+string(chat.Kind), err, addonauth.CodePlaceholderDenied)
 		}
 	}
 }
@@ -249,7 +263,7 @@ func TestLength(t *testing.T) {
 			t.Errorf("%d of %d: %v", c.before, c.field.Max, err)
 		}
 		if !c.ok {
-			refused(t, "too long", err, addonauth.CodeMessageTooLong)
+			_ = refused(t, "too long", err, addonauth.CodeMessageTooLong)
 		}
 	}
 }
@@ -269,11 +283,11 @@ func TestWhole(t *testing.T) {
 	}
 	for _, anchor := range []string{"promocodes?tgWebAppData=x", "tgWebAppData=x", "a&b=c", "%3Fa", "a%26b", "a#b", "", "A", "a\n", strings.Repeat("a", 33)} {
 		_, _, err := values.Whole("{{mikan:mini_app#"+anchor+"}}", mini)
-		refused(t, "anchor "+anchor, err, addonauth.CodePlaceholderDenied)
+		_ = refused(t, "anchor "+anchor, err, addonauth.CodePlaceholderDenied)
 	}
 	for _, value := range []string{"https://acme.dev/?{{mikan:sub_link}}", "{{mikan:sub_link}} ", "{{mikan:sub_link}}{{mikan:sub_link}}", "{{mikan:sub_link", "{{mikan:happ_link}}", "{{mikan:mini_app}}", "{{mikan:miniapp:shop}}"} {
 		_, _, err := values.Whole(value, button)
-		refused(t, value, err, addonauth.CodePlaceholderDenied)
+		_ = refused(t, value, err, addonauth.CodePlaceholderDenied)
 	}
 	if _, ok, err := values.Whole("https://acme.dev", button); ok || err != nil {
 		t.Errorf("an address of the addon's: %v %v", ok, err)

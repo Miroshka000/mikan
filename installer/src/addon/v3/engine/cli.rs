@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 
 use super::inspect::{config_volumes, containers};
 use super::manifest::layers_size;
-use super::{Container, Engine, LABEL_IID, container_name};
+use super::{Container, Engine, LABEL_IID, container_name, taken};
 use crate::addon::archive::arch;
 use crate::addon::v3::compose::{CLIENT_PROXIES, FILE, PROJECT};
 use crate::addon::v3::image::RunRef;
@@ -26,6 +26,18 @@ const MANIFEST_MEMORY_KIB: u32 = 512 << 10;
 /// How often a pull is asked whether to go on.
 const PULL_TICK: Duration = Duration::from_secs(1);
 
+/// How long a pull that was stopped is given to leave the disk as it was: Docker takes what it has
+/// unpacked away in the background.
+const GIVE_BACK_LIMIT: Duration = Duration::from_secs(60);
+
+/// How much less than before may be free then, in bytes: the server writes to the disk meanwhile.
+const GIVE_BACK_SLACK: u64 = 64 << 20;
+
+/// Lets go of what stopped pulls have left. containerd keeps the layers of one for eight hours, for
+/// the next try, and any docker image prune ends that. It would take the admin's images without a
+/// name as well: the filter is for a label no image has.
+const PRUNE_PULLS: [&str; 5] = ["image", "prune", "-f", "--filter", "label=mikan.no-image-has-this"];
+
 /// What docker info is asked for: where Docker keeps its files, and on the next line how it keeps the
 /// images.
 const DISKS: &str = "{{.DockerRootDir}}\n{{json .DriverStatus}}";
@@ -40,6 +52,8 @@ pub struct Docker {
     /// The docker command without its arguments; a test has its own.
     program: Box<dyn Fn() -> Command + Send + Sync>,
     limit: Duration,
+    /// The bytes free on the disk of a directory; a test has its own.
+    free: fn(&Path) -> Option<u64>,
     /// The directories a pull writes to, Docker's own first, once docker info has told.
     disks: OnceLock<Vec<PathBuf>>,
 }
@@ -54,7 +68,7 @@ impl Default for Docker {
 impl Docker {
     /// Every call has this limit, for who cannot wait as long as a compose command may take.
     pub fn within(limit: Duration) -> Self {
-        Self { program: Box::new(|| Command::new("docker")), limit, disks: OnceLock::new() }
+        Self { program: Box::new(|| Command::new("docker")), limit, free: system::disk_free_bytes, disks: OnceLock::new() }
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -65,10 +79,10 @@ impl Docker {
 
     /// What docker args prints; an error says what docker said last.
     fn ask(&self, args: &[&str]) -> Result<Vec<u8>> {
-        self.ask_within(self.limit, args)
+        self.ask_within(args, self.limit)
     }
 
-    fn ask_within(&self, limit: Duration, args: &[&str]) -> Result<Vec<u8>> {
+    fn ask_within(&self, args: &[&str], limit: Duration) -> Result<Vec<u8>> {
         let out = docker::output_within(self.command(args), limit)?;
         Ok(docker::check(out).with_context(|| format!("docker {}", args.join(" ")))?.stdout)
     }
@@ -81,7 +95,7 @@ impl Docker {
     /// Runs docker args, which are to leave a container in some state. idle is what docker says when the
     /// container is in it already: that is no error.
     fn settle(&self, limit: Duration, args: &[&str], idle: &[&str]) -> Result<()> {
-        match self.ask_within(limit, args) {
+        match self.ask_within(args, limit) {
             Err(e) if !says(&e, idle) => Err(e),
             _ => Ok(()),
         }
@@ -109,6 +123,20 @@ impl Docker {
         // The first line it said: a client out of memory goes on with its stacks.
         let said = String::from_utf8_lossy(&out.stderr);
         bail!("docker manifest inspect: {}", said.lines().find(|line| !line.trim().is_empty()).unwrap_or("it failed"))
+    }
+
+    /// Has Docker take what a stopped pull wrote off the disks, which had before bytes free; the bytes
+    /// that are still there in the end.
+    fn give_back(&self, before: &[u64]) -> Result<u64> {
+        let containerds = self.disks.get().is_some_and(|dirs| dirs.iter().any(|dir| dir == Path::new(CONTAINERD_ROOT)));
+        wait_back(before, GIVE_BACK_LIMIT, PULL_TICK, &mut |left| {
+            // Each time: the pull may end in Docker later than its command. Docker's older store lets
+            // go by itself.
+            if containerds {
+                self.ask_within(&PRUNE_PULLS, self.limit.min(left))?;
+            }
+            self.disks_free()
+        })
     }
 }
 
@@ -151,9 +179,11 @@ impl Engine for Docker {
         }
     }
 
-    fn image_present(&self, image: &RunRef) -> bool {
-        let cmd = self.command(&["image", "inspect", &image.to_string()]);
-        docker::output_within(cmd, self.brief()).is_ok_and(|out| out.status.success())
+    fn image_present(&self, image: &RunRef) -> Result<bool> {
+        match self.ask_within(&["image", "inspect", &image.to_string()], self.brief()) {
+            Err(e) if says(&e, &[NO_IMAGE]) => Ok(false),
+            asked => asked.map(|_| true),
+        }
     }
 
     fn image_volumes(&self, image: &RunRef) -> Result<Vec<String>> {
@@ -165,20 +195,52 @@ impl Engine for Docker {
     }
 
     fn disk_free(&self) -> Result<u64> {
+        self.disks_free()?.into_iter().min().context("Docker has no disk")
+    }
+
+    fn disks_free(&self) -> Result<Vec<u64>> {
         if self.disks.get().is_none() {
             let info = self.ask(&["info", "--format", DISKS])?;
             // Another thread may have asked at the same time, and been told the same.
             let _ = self.disks.set(image_dirs(&String::from_utf8_lossy(&info)));
         }
-        let mut free = self.disks.get().into_iter().flatten().map(|dir| system::disk_free_bytes(dir));
-        let own = free.next().flatten().context("the free disk where Docker keeps its files is not known")?;
-        // A containerd that keeps its files elsewhere has nothing at its usual place.
-        Ok(free.flatten().fold(own, u64::min))
+        free_of_each(self.disks.get().into_iter().flatten().map(|dir| (self.free)(dir)))
     }
 
     fn pull(&self, image: &RunRef, go_on: &mut dyn FnMut() -> bool) -> Result<()> {
-        run_while(self.command(&["pull", "--quiet", &image.to_string()]), self.limit, PULL_TICK, go_on).context("docker pull")
+        let before = self.disks_free();
+        let pull = self.command(&["pull", "--quiet", &image.to_string()]);
+        let Ended::Stopped(why) = run_while(pull, self.limit, PULL_TICK, go_on).context("docker pull")? else { return Ok(()) };
+        match before.and_then(|before| self.give_back(&before)) {
+            Ok(0) => bail!("docker pull: {why}"),
+            Ok(left) => bail!("docker pull: {why}, and {} MiB of it are still on the disk: docker image prune", left.div_ceil(1 << 20)),
+            Err(e) => bail!("docker pull: {why}, and what it wrote may still be on the disk: {e:#}"),
+        }
     }
+}
+
+/// Asks free every tick for up to limit until as much is free on each disk as before; the bytes that
+/// are missing in the end, 0 for none. free is told how long it may take: a docker that hangs is
+/// waited for no longer than one that has not let go yet.
+fn wait_back(before: &[u64], limit: Duration, tick: Duration, free: &mut dyn FnMut(Duration) -> Result<Vec<u64>>) -> Result<u64> {
+    let started = Instant::now();
+    loop {
+        let missing = taken(before, &free(limit.saturating_sub(started.elapsed()).max(tick))?);
+        if missing <= GIVE_BACK_SLACK {
+            return Ok(0);
+        }
+        if started.elapsed() >= limit {
+            return Ok(missing);
+        }
+        std::thread::sleep(tick);
+    }
+}
+
+/// What is free in each of the directories a pull writes to, Docker's own first. A containerd that
+/// keeps its files elsewhere has nothing at its usual place.
+fn free_of_each(mut free: impl Iterator<Item = Option<u64>>) -> Result<Vec<u64>> {
+    let own = free.next().flatten().context("the free disk where Docker keeps its files is not known")?;
+    Ok(std::iter::once(own).chain(free.flatten()).collect())
 }
 
 /// The directories a pull writes to, in what docker info says to DISKS.
@@ -192,6 +254,9 @@ fn image_dirs(info: &str) -> Vec<PathBuf> {
 const GONE: &str = "No such container";
 const ENDED: &str = "is not running";
 
+/// What it says of an image that is not there.
+const NO_IMAGE: &str = "No such image";
+
 fn says(error: &anyhow::Error, words: &[&str]) -> bool {
     let error = format!("{error:#}");
     words.iter().any(|word| error.contains(word))
@@ -204,9 +269,17 @@ fn with_memory(cmd: &Command, kib: u32) -> Command {
     limited
 }
 
+/// How a command that did not fail came to its end.
+#[derive(Debug, PartialEq, Eq)]
+enum Ended {
+    Itself,
+    /// It was killed, and why.
+    Stopped(String),
+}
+
 /// Runs cmd for up to limit and for as long as go_on, asked every tick, says so; when it fails, the
 /// last line it wrote says why.
-fn run_while(cmd: Command, limit: Duration, tick: Duration, go_on: &mut dyn FnMut() -> bool) -> Result<()> {
+fn run_while(cmd: Command, limit: Duration, tick: Duration, go_on: &mut dyn FnMut() -> bool) -> Result<Ended> {
     let (mut child, lines) = docker::follow(cmd)?;
     let started = Instant::now();
     let mut last = String::new();
@@ -228,11 +301,11 @@ fn run_while(cmd: Command, limit: Duration, tick: Duration, go_on: &mut dyn FnMu
         // It may have ended by itself in between.
         let _ = child.kill();
         child.wait()?;
-        bail!(why);
+        return Ok(Ended::Stopped(why));
     }
     let status = child.wait()?;
     if status.success() {
-        return Ok(());
+        return Ok(Ended::Itself);
     }
     if last.is_empty() {
         bail!("it failed ({status})");
@@ -332,7 +405,7 @@ mod tests {
         let (dir, docker) = engine("down", &format!("echo '{down}' >&2; exit 1"));
         assert_eq!(format!("{:#}", docker.kill("crm").unwrap_err()), format!("docker kill mikan-addon-crm: {down}"));
         assert!(docker.stop("crm", SECOND).is_err() && docker.rm("crm").is_err() && docker.update_restart_no("crm").is_err());
-        assert!(docker.inspect().is_err() && !docker.image_present(&bot()) && docker.image_volumes(&bot()).is_err());
+        assert!(docker.inspect().is_err() && docker.image_present(&bot()).is_err() && docker.image_volumes(&bot()).is_err());
         assert!(docker.disk_free().is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -344,10 +417,11 @@ mod tests {
         let started = Instant::now();
         let e = format!("{:#}", docker.stop("crm", 10 * SECOND).unwrap_err());
         assert!(e.contains("stop -t 10 mikan-addon-crm did not finish in 0 s and was stopped"), "{e}");
-        assert!(docker.up("crm").is_err() && docker.manifest_size(&bot()).is_err() && !docker.image_present(&bot()));
-        assert_eq!(
-            format!("{:#}", docker.pull(&bot(), &mut || true).unwrap_err()),
-            "docker pull: it did not finish in 0 s and was stopped"
+        assert!(docker.up("crm").is_err() && docker.manifest_size(&bot()).is_err() && docker.image_present(&bot()).is_err());
+        let e = format!("{:#}", docker.pull(&bot(), &mut || true).unwrap_err());
+        assert!(
+            e.starts_with("docker pull: it did not finish in 0 s and was stopped, and what it wrote may still be on the disk: "),
+            "{e}"
         );
         assert!(started.elapsed() < 15 * SECOND);
         fs::remove_dir_all(&dir).unwrap();
@@ -387,17 +461,17 @@ esac"#;
     fn an_image_is_asked_about_pulled_and_asked_what_it_has() {
         let answers = r#"case "$*" in
   'image inspect --format '*) echo '{"Volumes":{"/data":{}}}' ;;
-  'image inspect '*) [ -e "$dir/pulled" ] ;;
+  'image inspect '*) if [ ! -e "$dir/pulled" ]; then echo "Error response from daemon: No such image: $3" >&2; exit 1; fi ;;
   'info '*) echo "$dir"; echo '[["driver-type","io.containerd.snapshotter.v1"]]' ;;
   'pull '*) echo "$3"; touch "$dir/pulled" ;;
 esac"#;
         let (dir, docker) = engine("image", answers);
         let image = bot();
-        assert!(!docker.image_present(&image));
+        assert!(!docker.image_present(&image).unwrap());
         assert!(docker.disk_free().unwrap() > 0);
         docker.pull(&image, &mut || true).unwrap();
         docker.disk_free().unwrap();
-        assert!(docker.image_present(&image));
+        assert!(docker.image_present(&image).unwrap());
         assert_eq!(docker.image_volumes(&image).unwrap(), ["/data"]);
         assert_eq!(
             trace(&dir),
@@ -422,6 +496,65 @@ esac"#;
         assert_eq!(image_dirs(containerds), [Path::new("/var/lib/docker"), Path::new("/var/lib/containerd")]);
         let (dir, docker) = engine("no-root", "echo; echo null");
         assert_eq!(docker.disk_free().unwrap_err().to_string(), "the free disk where Docker keeps its files is not known");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // containerd keeps what a pull that was stopped has fetched, for hours; the images of the admin that
+    // have no name are not mikan's to take.
+    #[test]
+    fn a_pull_that_may_not_go_on_is_stopped_and_leaves_nothing() {
+        let prune = "image prune -f --filter label=mikan.no-image-has-this";
+        for (store, pruned) in [("io.containerd.snapshotter.v1", vec![prune]), ("overlay2", vec![])] {
+            let answers = format!(
+                r#"case "$*" in
+  'info '*) echo "$dir"; echo '[["driver-type","{store}"]]' ;;
+  'pull '*) exec sleep 30 ;;
+esac"#
+            );
+            let (dir, docker) = engine("stops", &answers);
+            let docker = Docker { free: |_| Some(1 << 40), ..docker };
+            let started = Instant::now();
+            let e = docker.pull(&bot(), &mut || false).unwrap_err();
+            assert_eq!(format!("{e:#}"), "docker pull: it was stopped", "{store}");
+            assert!(started.elapsed() < 15 * SECOND, "not waited for");
+            let trace = trace(&dir);
+            let pull = trace.iter().position(|line| line.starts_with("pull ")).unwrap();
+            assert_eq!(trace[pull + 1..], pruned, "{store}");
+            fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_stopped_pull_is_waited_for_until_the_disk_is_as_it_was() {
+        const GIB: u64 = 1 << 30;
+        let waited = |free: &[u64], limit: Duration| {
+            let mut answers = free.iter();
+            let mut ask = |left: Duration| {
+                assert!(left <= limit.max(TICK), "{left:?} of {limit:?}");
+                Ok(vec![100 * GIB, *answers.next().context("asked once more")?])
+            };
+            let missing = wait_back(&[100 * GIB, 10 * GIB], limit, TICK, &mut ask).unwrap();
+            (missing, answers.len())
+        };
+        assert_eq!(waited(&[GIB, 9 * GIB, 10 * GIB - GIVE_BACK_SLACK, 0], 20 * SECOND), (0, 1));
+        assert_eq!(waited(&[11 * GIB], 20 * SECOND), (0, 0));
+        assert_eq!(waited(&[9 * GIB, 0], Duration::ZERO), (GIB, 1), "still there in the end");
+    }
+
+    // Docker's directory and containerd's may be on two disks: the pull writes to both.
+    #[test]
+    fn each_disk_a_pull_writes_to_is_asked() {
+        for (free, want) in [
+            (vec![Some(7)], Some(vec![7])),
+            (vec![Some(7), Some(3)], Some(vec![7, 3])),
+            (vec![Some(7), None], Some(vec![7])),
+            (vec![None, Some(3)], None),
+        ] {
+            assert_eq!(free_of_each(free.clone().into_iter()).ok(), want, "{free:?}");
+        }
+        let (dir, docker) = engine("two-disks", "echo /var/lib/docker; echo '[[\"driver-type\",\"io.containerd.snapshotter.v1\"]]'");
+        let docker = Docker { free: |dir| Some(if dir == Path::new(CONTAINERD_ROOT) { 3 } else { 7 }), ..docker };
+        assert_eq!((docker.disks_free().unwrap(), docker.disk_free().unwrap()), (vec![7, 3], 3));
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -476,11 +609,11 @@ esac"#;
     #[test]
     fn a_command_runs_while_it_may() {
         let mut asked = 0;
-        run_while(sh("echo one; sleep 0.4; echo two"), 20 * SECOND, TICK, &mut || {
+        let ended = run_while(sh("echo one; sleep 0.4; echo two"), 20 * SECOND, TICK, &mut || {
             asked += 1;
             true
-        })
-        .unwrap();
+        });
+        assert_eq!(ended.unwrap(), Ended::Itself);
         assert!(asked >= 3, "asked {asked} times");
         let dir = tmpdir("stopped");
         let started = Instant::now();
@@ -490,7 +623,7 @@ esac"#;
             left -= 1;
             left > 0
         });
-        assert_eq!(stopped.unwrap_err().to_string(), "it was stopped");
+        assert_eq!(stopped.unwrap(), Ended::Stopped("it was stopped".into()));
         assert!(started.elapsed() < 4 * SECOND, "not waited for");
         fs::remove_dir_all(&dir).unwrap();
     }

@@ -26,6 +26,7 @@
   "04e194eb10ddc34933bc05b6fc7c74be9fdb11bf927ec7df1ad69744c4a56b1f": "{\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
   "053557a194d8376fa543446c9cfd004fd7f5c2ee45453915d2334107b5fcf5ee": "{\n  \"auto_install\": {\n    \"scopes\": [\n      {\n        \"fields\": [\n          \"pii\",\n          \"pii\"\n        ],\n        \"scope\": \"users:read\"\n      }\n    ]\n  },\n  \"format\": 3,\n  \"min_safe_version\": \"3.0.1\",\n  \"publisher\": {\n    \"doc\": \"publisher.getmikan.json\",\n    \"doc_sha256\": \"542f98a73360ce243f865f0a824275460f2333ee939953df4cfbfa54627f3873\",\n    \"key\": \"ed25519:MCowBQYDK2VwAyEALNhcwdNaMRZTX2SNVJNQGInu4pjUT5YWme/5VZW1SsA=\",\n    \"ns\": \"getmikan\"\n  },\n  \"ref\": \"getmikan/telegram\",\n  \"revoked\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"token leaked into the log\",\n      \"version\": \"3.0.0\"\n    }\n  ],\n  \"versions\": [\n    {\n      \"digest\": \"sha256:a3a7313397d47f6fffc1127a782e8de5bd35710cb7b6d5a2308d169f51a5b491\",\n      \"manifest_sha256\": \"0f6663faf90d0e1708f82ec746f47d400c194014983d293a8ff75f3807c17ea7\",\n      \"manifest_sig\": \"qZBIpAHN6HWwBIut0CXkf1L4uCL3qiR78Ql31gfN51O/tyYYdwNcsIJuKr4BhgeG2Pbcg7nf/+UObdU8s1khDQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"5a856f82b5e589ec54c432bfc04223e25d957359\",\n        \"repo\": \"github.com/getmikan/telegram\"\n      },\n      \"version\": \"3.0.0\"\n    },\n    {\n      \"digest\": \"sha256:fd87cb396cafcf481d1d7f11d9a0c68ad3d51fd6852cfa89ea26159490c090ea\",\n      \"manifest_sha256\": \"c65e7d8bf47a33316d4092fb22284367fc64b17173fd661da16cae8a2082be01\",\n      \"manifest_sig\": \"mQWsTp0cx0MAgcXIj2j71C+yS4tuvaf03ZknqvGfdd2cR/AG939/Nll9eSVpvqz/ODUH+LvZVwkAaC8Fu6eaBQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"96e104b45178459113d1c64304fe52f430e5233b\",\n        \"repo\": \"github.com/getmikan/telegram\"\n      },\n      \"version\": \"3.0.1\"\n    },\n    {\n      \"digest\": \"sha256:198736d54c679f701fbfc55825b92007e216d347ecb73d2f62bde02621174ea8\",\n      \"manifest_sha256\": \"0731791dcabb140d4832694c4f1663250bd8b7965bdbf5e6bc1bba5f39b9f9a3\",\n      \"manifest_sig\": \"FxasAzeK9T2zM/pgvn/oRwhBo9zAMZmlT6N+XtF+APKvJjBvHYCyVSzYOSJy/A1FDMJh9TXbxfXh6s8cSxhbAQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"5d8594c7179f5e4a80ee084c15ea2e57d50f4b46\",\n        \"repo\": \"github.com/getmikan/telegram\"\n      },\n      \"version\": \"3.0.2\"\n    }\n  ]\n}\n",
   "057cb11f63380c49aafa4d71a5ffe1c4f8e841af87d47f1948297e3f3061e09b": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"8112585ee7ba798c3b11990efb87f675cce1f086be88847903c199601b561f17\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_keys\": [\n    {\n      \"at\": \"2026-11-30t00:00:00Z\",\n      \"fp\": \"SHA256:VHBovkLv2BJFEak6VM9s4SAOWRl+RZ3HWrmcVdIoHgo\",\n      \"reason\": \"x\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
+  "059a09325e35c5633e0a38ba7eb0c5b5b73a05d28747da32ecf2745e7e8a022d": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"7c76abb2f6f4694037a7e747dc3b611deee4cc15d8f872554aac9f1120118dd9\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.2.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-11-15T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_keys\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"fp\": \"SHA256:JUiLDLiUHKbmVyWyViPzg2A8PgD06DrctW+dmYY1MhY\",\n      \"reason\": \"stolen\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
   "0696592278d64905f61555373eab7fd31685b2d1026b94278180d27b716cbfe3": "{\n  \"format\": 3,\n  \"min_safe_version\": \"1.01.0\",\n  \"owner_id\": 91234567,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=\",\n    \"ns\": \"beta\"\n  },\n  \"ref\": \"beta/notes\",\n  \"repo\": \"github.com/beta/notes\",\n  \"repo_id\": 812345678,\n  \"revoked\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"lost data\",\n      \"version\": \"2.0.0-rc.2\"\n    }\n  ],\n  \"versions\": [\n    {\n      \"digest\": \"sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b\",\n      \"manifest_sha256\": \"92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e\",\n      \"manifest_sig\": \"mxRWFgxhai6nPYoQgLy98TW+yviBFXrg2L/Pv1vat7HXOGRt959nnPxYQI2u2lQBi3O22blaRkh0DKfR2+GwCg==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"1.9.0\"\n    },\n    {\n      \"digest\": \"sha256:174297651a5bc3859c9d2d34264630b77021eb7e35cdd65d2304ba2e4bc80ae1\",\n      \"manifest_sha256\": \"9c3eed89230fb2b69957731db152302f8b0d3d25ae707f2416e034766e6a22dd\",\n      \"manifest_sig\": \"gm692vLXA0mUwt2NUJYL8xZ6H4YdMMMit08XRlKHtMkwEv7SuiUN1VyxU9h+dHtQSx30nwsS7FxsfKl1IAsNAQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0-rc.2\"\n    },\n    {\n      \"digest\": \"sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c\",\n      \"manifest_sha256\": \"2418070a6b71b7ce805d86777905f175ea5597f199de23ee2fd165874fec1fc7\",\n      \"manifest_sig\": \"QdLm+KjI5wIefsvXMcuXg5DUZxMJKR/VwqkWD3Ab+GC8hRF/rHj2LBUBf0sva1Y3Ae56NS7UeVLh7uW+1pBNAA==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"abd983131b7f4779f8a586a66b0bace472ad178a\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0\"\n    }\n  ]\n}\n",
   "06dfb245d36139effbab989d87db0a09cb57ccf6a79b0d9d0f7c47f561c8fec1": "{\n  \"format\": 3,\n  \"min_safe_version\": \"2.0.0-rc.1\",\n  \"owner_id\": 91234567,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=\",\n    \"ns\": \"beta\"\n  },\n  \"ref\": \"beta/notes\",\n  \"repo\": \"github.com/beta/notes\",\n  \"repo_id\": 812345678,\n  \"revoked\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"lost data\",\n      \"version\": \"2.0.0-rc.2\"\n    }\n  ],\n  \"versions\": [\n    {\n      \"digest\": \"sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b\",\n      \"manifest_sha256\": \"92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e\",\n      \"manifest_sig\": \"mxRWFgxhai6nPYoQgLy98TW+yviBFXrg2L/Pv1vat7HXOGRt959nnPxYQI2u2lQBi3O22blaRkh0DKfR2+GwCg==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"1.9.0\"\n    },\n    {\n      \"digest\": \"sha256:174297651a5bc3859c9d2d34264630b77021eb7e35cdd65d2304ba2e4bc80ae1\",\n      \"manifest_sha256\": \"9c3eed89230fb2b69957731db152302f8b0d3d25ae707f2416e034766e6a22dd\",\n      \"manifest_sig\": \"gm692vLXA0mUwt2NUJYL8xZ6H4YdMMMit08XRlKHtMkwEv7SuiUN1VyxU9h+dHtQSx30nwsS7FxsfKl1IAsNAQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0-rc.2\"\n    },\n    {\n      \"digest\": \"sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c\",\n      \"manifest_sha256\": \"2418070a6b71b7ce805d86777905f175ea5597f199de23ee2fd165874fec1fc7\",\n      \"manifest_sig\": \"QdLm+KjI5wIefsvXMcuXg5DUZxMJKR/VwqkWD3Ab+GC8hRF/rHj2LBUBf0sva1Y3Ae56NS7UeVLh7uW+1pBNAA==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0\"\n    }\n  ]\n}\n",
   "0705b7d9259ae87f168f1006ca98310d69d6d80a5f865fca88b187d90f764c22": "{\n  \"format\": 3,\n  \"min_safe_version\": \"2.0.0-rc.1\",\n  \"owner_id\": 91234567,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=\",\n    \"ns\": \"beta\"\n  },\n  \"ref\": \"beta/notes\",\n  \"repo\": \"github.com/beta/notes\",\n  \"repo_id\": 812345678,\n  \"revoked\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"lost data\",\n      \"version\": \"2.0.0-rc.2\"\n    }\n  ],\n  \"versions\": [\n    {\n      \"digest\": \"sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b\",\n      \"manifest_sha256\": \"92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e\",\n      \"manifest_sig\": \"mxRWFgxhai6nPYoQgLy98TW+yviBFXrg2L/Pv1vat7HXOGRt959nnPxYQI2u2lQBi3O22blaRkh0DKfR2+GwCg==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"1.9.0\"\n    },\n    {\n      \"digest\": \"sha256:174297651a5bc3859c9d2d34264630b77021eb7e35cdd65d2304ba2e4bc80ae1\",\n      \"manifest_sha256\": \"9c3eed89230fb2b69957731db152302f8b0d3d25ae707f2416e034766e6a22dd\",\n      \"manifest_sig\": \"gm692vLXA0mUwt2NUJYL8xZ6H4YdMMMit08XRlKHtMkwEv7SuiUN1VyxU9h+dHtQSx30nwsS7FxsfKl1IAsNAQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0-rc.2\"\n    },\n    {\n      \"digest\": \"sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c\",\n      \"manifest_sha256\": \"af33cb291dcf097b95aba6abc5d46cac60125ed7747a017b5622b2459e729233\",\n      \"manifest_sig\": \"gf/iE+XtGrb+zpQrvPq+tAKNG1E96eYg/QLdbs6/Yn/AuK+9viOhafWbHdyIYgzHwJsB7jHw/pMLANRaeIpyBw==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"abd983131b7f4779f8a586a66b0bace472ad178a\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0\"\n    }\n  ]\n}\n",
@@ -95,6 +96,7 @@
   "28f51a9270c70355de3b69414b7db424d38483b5ad9bdf856e6cb035ae36de27": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"8112585ee7ba798c3b11990efb87f675cce1f086be88847903c199601b561f17\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"null, \\\"null\\\" and \\\\\\\"null\\\\\\\\\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
   "29934212a4203df5ef56f137b92f72f36b16b2a237b636ef5a6692bf5a7cfb3c": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.solo.tools.json\",\n      \"doc_sha256\": \"6098337b097beb9d8e2420522263529d53b07879cb9d1db25406f963139a06b3\",\n      \"ref\": \"solo/tools\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon tools\",\n          \"ru\": \"Аддон tools\"\n        },\n        \"version\": \"0.2.0\"\n      }\n    },\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"6f9de74b25a02bd89566be9e334b8e51340d758d806e79fc0739057054f2cb3d\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.1\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2027-01-09T12:00:00Z\",\n  \"format\": 3,\n  \"key\": \"ed25519:MCowBQYDK2VwAyEAoH1BDe2C/WdilC08VLu3K36EK1kMlMUw6ehbQQeUxn0=\",\n  \"seq\": 18\n}\n",
   "2b31f61d4aa79a0f424a06a7365b816be4ec94f63718371b660bc902ce9e0b50": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.legacy.telegram.json\",\n      \"doc_sha256\": \"a5f84007db3b1db93a315a83e3525b6a59006b405ebab752bd04f42c420d89d7\",\n      \"ref\": \"legacy/telegram\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon telegram\",\n          \"ru\": \"Аддон telegram\"\n        },\n        \"version\": \"1.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
+  "2bf595aa6dd97f433bfce8742f56cde72dcf7a9a45d407ad64aa8326755a30fb": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.solo.tools.json\",\n      \"doc_sha256\": \"6098337b097beb9d8e2420522263529d53b07879cb9d1db25406f963139a06b3\",\n      \"ref\": \"solo/tools\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon tools\",\n          \"ru\": \"Аддон tools\"\n        },\n        \"version\": \"0.2.0\"\n      }\n    },\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"6f9de74b25a02bd89566be9e334b8e51340d758d806e79fc0739057054f2cb3d\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.1\"\n      }\n    }\n  ],\n  \"expires\": \"2027-01-09T12:00:00Z\",\n  \"format\": 3,\n  \"key\": \"ed25519:MCowBQYDK2VwAyEAoH1BDe2C/WdilC08VLu3K36EK1kMlMUw6ehbQQeUxn0=\",\n  \"revoked_keys\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"fp\": \"SHA256:JUiLDLiUHKbmVyWyViPzg2A8PgD06DrctW+dmYY1MhY\",\n      \"reason\": \"stolen\"\n    }\n  ],\n  \"seq\": 18\n}\n",
   "2ca77909ecbbb4607fc5abc25452a3a04282a9cb000362fad7fc247d5280bdd7": "{\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"index_seq\": 412,\n  \"index_sha256\": \"311d1f96851a7c345c4501f1c06201f2aee276ce584b475ae0e26e30737dd587\",\n  \"seq\": 1797249600\n}\n",
   "2e91a39f4a4494282ff177f6c26f129707fc8680307538c98371698a7b4692a3": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"8112585ee7ba798c3b11990efb87f675cce1f086be88847903c199601b561f17\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"a0dc766eaabc200e264f38fdd9b42db57aedf7c4ed4080349e6c58eca8831c21\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
   "2ec04f368dd97830120acde95919f9cae76c6f2fe2d137325e6ccf564f01d9ea": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"339785dbae005ec07a4c9176d38c2ba7c730f5bb34bec5a8a05fb4dc5f4b909f\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
@@ -205,6 +207,7 @@
   "721c97e978f56cb928f246d5f43eb199b818faedf2c33ed26593eca5c2136661": "{\n  \"format\": 3,\n  \"min_safe_version\": \"2.0.0-rc.1\",\n  \"owner_id\": 91234567,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=\",\n    \"ns\": \"beta\"\n  },\n  \"ref\": \"beta/notes\",\n  \"repo\": \"github.com/beta/notes\",\n  \"repo_id\": 812345678,\n  \"revoked\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"lost data\",\n      \"version\": \"2.0.0-rc.2\"\n    }\n  ],\n  \"versions\": [\n    {\n      \"digest\": \"sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b\",\n      \"manifest_sha256\": \"92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e\",\n      \"manifest_sig\": \"mxRWFgxhai6nPYoQgLy98TW+yviBFXrg2L/Pv1vat7HXOGRt959nnPxYQI2u2lQBi3O22blaRkh0DKfR2+GwCg==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"1.9.0\"\n    },\n    {\n      \"digest\": \"sha256:174297651a5bc3859c9d2d34264630b77021eb7e35cdd65d2304ba2e4bc80ae1\",\n      \"manifest_sha256\": \"9c3eed89230fb2b69957731db152302f8b0d3d25ae707f2416e034766e6a22dd\",\n      \"manifest_sig\": \"gm692vLXA0mUwt2NUJYL8xZ6H4YdMMMit08XRlKHtMkwEv7SuiUN1VyxU9h+dHtQSx30nwsS7FxsfKl1IAsNAQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0-rc.2\"\n    },\n    {\n      \"digest\": \"sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c\",\n      \"manifest_sha256\": \"2418070a6b71b7ce805d86777905f175ea5597f199de23ee2fd165874fec1fc7\",\n      \"manifest_sig\": \"QdLm+KjI5wIefsvXMcuXg5DUZxMJKR/VwqkWD3Ab+GC8hRF/rHj2LBUBf0sva1Y3Ae56NS7UeVLh7uW+1pBNAA==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"version\": \"2.0.0\"\n    }\n  ]\n}\n",
   "7294378ab6b59b3332f8910e1eaa4963c72ea974eb3f8de588daf162d226e43a": "{\n  \"contributes\": {\n    \"payment\": {\n      \"api_hosts\": [\n        \"api.pay.example\"\n      ],\n      \"checkout_hosts\": [\n        \"pay.example\"\n      ],\n      \"currencies\": [\n        \"RUB\"\n      ]\n    }\n  },\n  \"description\": {\n    \"en\": \"For the tests\"\n  },\n  \"engines\": {\n    \"addon-api\": \"\\u003e=3.0 \\u003c4\"\n  },\n  \"manifest\": 3,\n  \"name\": {\n    \"en\": \"Addon notes\"\n  },\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=\",\n    \"ns\": \"beta\"\n  },\n  \"ref\": \"beta/notes\",\n  \"runtime\": {\n    \"digest\": \"sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c\",\n    \"image\": \"ghcr.io/beta/notes\",\n    \"type\": \"container\"\n  },\n  \"version\": \"2.0.0\"\n}\n",
   "738f5d5983647d903081d266ce45e020c55d88dd6de3a0a5a38710dcf1c30c98": "{\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"index_seq\": 412,\n  \"index_sha256\": \"b9b4ff9b6a4b10b735ab27f99f582409c3e36a799270abc32990cf71f4f78af0\",\n  \"seq\": 1797249600\n}\n",
+  "762567a79440e0c23e04d967410e38cfd8f51fa93ad5f6e7efc6d941dcd0ee15": "{\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"index_seq\": 412,\n  \"index_sha256\": \"9ff7edfdad53196d1ca4be7c4d4f7b2445d2dc01626306d33881d8923bb9afa7\",\n  \"seq\": 1797249600\n}\n",
   "76a76013e721d13c92ea7b49fefb6376aa2748dab55e5bb6ff6ee33c079c599e": "{\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"index_seq\": 412,\n  \"index_sha256\": \"B0A632C134E6F230A9C54AEE82F02271FD5825ABB74624B5B21AB7CFEE69D265\",\n  \"seq\": 1797249600\n}\n",
   "778d30b4c806780ddf3f4ceee732da456de725bf301b7c115f6d828ea795bbfc": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"8112585ee7ba798c3b11990efb87f675cce1f086be88847903c199601b561f17\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_keys\": [\n    {\n      \"at\": \"2026-11-31T00:00:00Z\",\n      \"fp\": \"SHA256:VHBovkLv2BJFEak6VM9s4SAOWRl+RZ3HWrmcVdIoHgo\",\n      \"reason\": \"x\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
   "77929c64b9680d1644b2504290e00d61185d8301c6e811efb8e932ea3655a8fc": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"8112585ee7ba798c3b11990efb87f675cce1f086be88847903c199601b561f17\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"511b32f55f28f4873cd4e4cecc4fcfc7a76fb6a3d777c9bb96de96281abe7ce4\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
@@ -278,6 +281,7 @@
   "9cfd5beaa109f870b3a763da4fad8fc3858ca62e5e08560b581c70ffbbfd89f9": "{\n  \"description\": {\n    \"en\": \"For the tests\"\n  },\n  \"engines\": {\n    \"addon-api\": \"\\u003e=3.0 \\u003c4\"\n  },\n  \"manifest\": 3,\n  \"name\": {\n    \"en\": \"Addon referrals\"\n  },\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAA5e5SKALy/3eakJD/HFkKUHf3G3KmevWNdp9MnPwZTQ=\",\n    \"ns\": \"acme\"\n  },\n  \"ref\": \"acme/referrals\",\n  \"runtime\": {\n    \"digest\": \"sha256:61b576d99ddb8a299274fcf5371bc02f10e5b230036c43ba663a6452743a3e02\",\n    \"image\": \"ghcr.io/acme/referrals\",\n    \"type\": \"container\"\n  },\n  \"version\": \"1.4.0\"\n}\n",
   "9dfdc11e846db340bfef36ec2c75b2913a17dff76a869f6012b2d0c4b6b0eec3": "{\n  \"format\": 3,\n  \"min_safe_version\": \"1.0.0+a+b\",\n  \"owner_id\": 91234567,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=\",\n    \"ns\": \"beta\"\n  },\n  \"ref\": \"beta/notes\",\n  \"repo\": \"github.com/beta/notes\",\n  \"repo_id\": 812345678,\n  \"revoked\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"lost data\",\n      \"version\": \"2.0.0-rc.2\"\n    }\n  ],\n  \"versions\": [\n    {\n      \"digest\": \"sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b\",\n      \"manifest_sha256\": \"92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e\",\n      \"manifest_sig\": \"mxRWFgxhai6nPYoQgLy98TW+yviBFXrg2L/Pv1vat7HXOGRt959nnPxYQI2u2lQBi3O22blaRkh0DKfR2+GwCg==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"1.9.0\"\n    },\n    {\n      \"digest\": \"sha256:174297651a5bc3859c9d2d34264630b77021eb7e35cdd65d2304ba2e4bc80ae1\",\n      \"manifest_sha256\": \"9c3eed89230fb2b69957731db152302f8b0d3d25ae707f2416e034766e6a22dd\",\n      \"manifest_sig\": \"gm692vLXA0mUwt2NUJYL8xZ6H4YdMMMit08XRlKHtMkwEv7SuiUN1VyxU9h+dHtQSx30nwsS7FxsfKl1IAsNAQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0-rc.2\"\n    },\n    {\n      \"digest\": \"sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c\",\n      \"manifest_sha256\": \"2418070a6b71b7ce805d86777905f175ea5597f199de23ee2fd165874fec1fc7\",\n      \"manifest_sig\": \"QdLm+KjI5wIefsvXMcuXg5DUZxMJKR/VwqkWD3Ab+GC8hRF/rHj2LBUBf0sva1Y3Ae56NS7UeVLh7uW+1pBNAA==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"abd983131b7f4779f8a586a66b0bace472ad178a\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0\"\n    }\n  ]\n}\n",
   "9f86e83bf9a2adc9bfd362f0cd8115bfddc7c78123228ae5d42748ab968b6697": "{\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"index_seq\": 412,\n  \"index_sha256\": \"35d9b3f4db92d35207a0983f219ad53bc35d11f12ab1335898b8eedafaacf100\",\n  \"seq\": 1797249600\n}\n",
+  "9ff7edfdad53196d1ca4be7c4d4f7b2445d2dc01626306d33881d8923bb9afa7": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.getmikan.telegram.json\",\n      \"doc_sha256\": \"aaa33897ef87eda3bba07a4dc577f64745a23a6ab383c7091f758c713bba0ed2\",\n      \"iid\": \"telegram\",\n      \"ref\": \"getmikan/telegram\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon telegram\",\n          \"ru\": \"Аддон telegram\"\n        },\n        \"version\": \"3.0.2\"\n      },\n      \"tier\": \"official\"\n    },\n    {\n      \"doc\": \"addon.getmikan.yookassa.json\",\n      \"doc_sha256\": \"31e5245092b34e16352f76c3a3811d42fb52406fe4b969b8e6c91f48f967de43\",\n      \"iid\": \"yookassa\",\n      \"ref\": \"getmikan/yookassa\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon yookassa\",\n          \"ru\": \"Аддон yookassa\"\n        },\n        \"version\": \"3.0.0\"\n      },\n      \"tier\": \"official\"\n    }\n  ],\n  \"expires\": \"2027-05-14T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_keys\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"fp\": \"SHA256:JUiLDLiUHKbmVyWyViPzg2A8PgD06DrctW+dmYY1MhY\",\n      \"reason\": \"stolen\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"the provider closed\",\n      \"ref\": \"getmikan/rollypay\"\n    }\n  ],\n  \"seq\": 412,\n  \"timestamp_keys\": [\n    \"ed25519:MCowBQYDK2VwAyEA9SFjC/9fhF0OlwA61pXjCfYzqDKbDBiKmy+vK7K/i+k=\"\n  ]\n}\n",
   "a06ee11432c3a8ce5f3fef853912fb9859b9137403ba5e9a51b1099726854727": "{\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"index_seq\": 412,\n  \"index_sha256\": \"d09dc38082a6f5d2aca4dfbe1fefcc3911b23d62c6d765d7f6b0e354e0b87074\",\n  \"seq\": 1797249600\n}\n",
   "a0b8cb4df2043c752c52ec5d0150a726333ed7669a1c5778ffe30dc27672d05c": "{\n  \"format\": 3,\n  \"min_safe_version\": \"2.0.1-0\",\n  \"owner_id\": 91234567,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=\",\n    \"ns\": \"beta\"\n  },\n  \"ref\": \"beta/notes\",\n  \"repo\": \"github.com/beta/notes\",\n  \"repo_id\": 812345678,\n  \"versions\": [\n    {\n      \"digest\": \"sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b\",\n      \"manifest_sha256\": \"92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e\",\n      \"manifest_sig\": \"mxRWFgxhai6nPYoQgLy98TW+yviBFXrg2L/Pv1vat7HXOGRt959nnPxYQI2u2lQBi3O22blaRkh0DKfR2+GwCg==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"1.9.0\"\n    },\n    {\n      \"digest\": \"sha256:174297651a5bc3859c9d2d34264630b77021eb7e35cdd65d2304ba2e4bc80ae1\",\n      \"manifest_sha256\": \"9c3eed89230fb2b69957731db152302f8b0d3d25ae707f2416e034766e6a22dd\",\n      \"manifest_sig\": \"gm692vLXA0mUwt2NUJYL8xZ6H4YdMMMit08XRlKHtMkwEv7SuiUN1VyxU9h+dHtQSx30nwsS7FxsfKl1IAsNAQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0-rc.2\"\n    },\n    {\n      \"digest\": \"sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c\",\n      \"manifest_sha256\": \"2418070a6b71b7ce805d86777905f175ea5597f199de23ee2fd165874fec1fc7\",\n      \"manifest_sig\": \"QdLm+KjI5wIefsvXMcuXg5DUZxMJKR/VwqkWD3Ab+GC8hRF/rHj2LBUBf0sva1Y3Ae56NS7UeVLh7uW+1pBNAA==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"abd983131b7f4779f8a586a66b0bace472ad178a\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0\"\n    }\n  ]\n}\n",
   "a0c2f039634ecab3fb60a6513b893dc5c232f981d16bb7fddc7699797d0cd83c": "{\n  \"description\": {\n    \"en\": \"For the tests\"\n  },\n  \"engines\": {\n    \"addon-api\": \"\\u003e=3.0 \\u003c4\"\n  },\n  \"manifest\": 3,\n  \"name\": {\n    \"en\": \"Addon referrals\"\n  },\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAU1eXO4/YUMZko8rQiL6w0v06mCAybAxaxMoiBUvoNKM=\",\n    \"ns\": \"acme\"\n  },\n  \"ref\": \"acme/referrals\",\n  \"runtime\": {\n    \"digest\": \"sha256:d67d97436f619ff90f4f83d75f85a3468d3b2afc0c0a8f18e257d1c21a252843\",\n    \"image\": \"ghcr.io/acme/referrals\",\n    \"type\": \"container\"\n  },\n  \"version\": \"1.4.1\"\n}\n",
@@ -334,6 +338,7 @@
   "c11217dd9fdb7c433d71d2633fb52e8e8110c487fd95225b88e89033becc139d": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"8112585ee7ba798c3b11990efb87f675cce1f086be88847903c199601b561f17\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"37ac993b527292e9af1c6397c748a7eef06e64f87bb2126100aad9d79e5cb195\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
   "c1293a65a7292415fb4818919adbc68cf540298c0b618f1a1137f4cb6aaa29b5": "{\n  \"format\": 3,\n  \"min_safe_version\": \"2.0.0-rc.1\",\n  \"owner_id\": 91234567,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=\",\n    \"ns\": \"beta\"\n  },\n  \"ref\": \"beta/notes\",\n  \"repo\": \"github.com/beta/notes\",\n  \"repo_id\": 0,\n  \"revoked\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"lost data\",\n      \"version\": \"2.0.0-rc.2\"\n    }\n  ],\n  \"versions\": [\n    {\n      \"digest\": \"sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b\",\n      \"manifest_sha256\": \"92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e\",\n      \"manifest_sig\": \"mxRWFgxhai6nPYoQgLy98TW+yviBFXrg2L/Pv1vat7HXOGRt959nnPxYQI2u2lQBi3O22blaRkh0DKfR2+GwCg==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"1.9.0\"\n    },\n    {\n      \"digest\": \"sha256:174297651a5bc3859c9d2d34264630b77021eb7e35cdd65d2304ba2e4bc80ae1\",\n      \"manifest_sha256\": \"9c3eed89230fb2b69957731db152302f8b0d3d25ae707f2416e034766e6a22dd\",\n      \"manifest_sig\": \"gm692vLXA0mUwt2NUJYL8xZ6H4YdMMMit08XRlKHtMkwEv7SuiUN1VyxU9h+dHtQSx30nwsS7FxsfKl1IAsNAQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0-rc.2\"\n    },\n    {\n      \"digest\": \"sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c\",\n      \"manifest_sha256\": \"2418070a6b71b7ce805d86777905f175ea5597f199de23ee2fd165874fec1fc7\",\n      \"manifest_sig\": \"QdLm+KjI5wIefsvXMcuXg5DUZxMJKR/VwqkWD3Ab+GC8hRF/rHj2LBUBf0sva1Y3Ae56NS7UeVLh7uW+1pBNAA==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"abd983131b7f4779f8a586a66b0bace472ad178a\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0\"\n    }\n  ]\n}\n",
   "c2fd6bfd91cb360b7a2bcb84f416baf6854764e91569ea047843cd008076f51e": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"13ad066f7f234bce29990e2de5a63063242cfdd345fddd0c45b1445c2a8c298d\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
+  "c3720bc853b77d5c47a81dc2f93dfc9eb860651fecc27377c89a1164a20871a6": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"7c76abb2f6f4694037a7e747dc3b611deee4cc15d8f872554aac9f1120118dd9\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.2.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_keys\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"fp\": \"SHA256:JUiLDLiUHKbmVyWyViPzg2A8PgD06DrctW+dmYY1MhY\",\n      \"reason\": \"stolen\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
   "c47bd4537106e5c38fb0e6da9e00674d3b15bdf4f75285a9b9b1e5a2b4db1e17": "{\n  \"contributes\": {\n    \"payment\": {\n      \"api_hosts\": [\n        \"api.pay.example\"\n      ],\n      \"checkout_hosts\": [\n        \"pay.example\"\n      ],\n      \"currencies\": [\n        \"RUB\"\n      ]\n    }\n  },\n  \"description\": {\n    \"en\": \"For the tests\"\n  },\n  \"engines\": {\n    \"addon-api\": \"\\u003e=3.0 \\u003c4\"\n  },\n  \"manifest\": 3,\n  \"name\": {\n    \"en\": \"Addon tools\"\n  },\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAG8MAemfoJrrLEal0qogaQpguxtyidEW89XTKlTeHa20=\",\n    \"ns\": \"solo\"\n  },\n  \"ref\": \"solo/tools\",\n  \"runtime\": {\n    \"digest\": \"sha256:a9abcc7d4f66fe8716d9dfcffe654d6c11fb3e185e526e77986c0377fc7d1c92\",\n    \"image\": \"ghcr.io/solo/tools\",\n    \"type\": \"container\"\n  },\n  \"version\": \"0.2.0\"\n}\n",
   "c4aa0e6338870598bd74cf22d487cc8edeec6bd6ad73f168c0db398f5883be4f": "{\n  \"format\": 3,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAMwaApNh3fPTs+w4DfNKK4y2vGipS4KVz23ysyWgt6ng=\",\n    \"ns\": \"acme\"\n  },\n  \"ref\": \"acme/referrals\",\n  \"versions\": [\n    {\n      \"digest\": \"sha256:d67d97436f619ff90f4f83d75f85a3468d3b2afc0c0a8f18e257d1c21a252843\",\n      \"manifest_sha256\": \"a8c97d163d316b34595c8efae523b15c1d0c4e9389db4602b404137ed0ad447e\",\n      \"manifest_sig\": \"eOeNzA8+9fcDhtbceLUvPPx2BmDRpjSmxLeBrbRwc79+zvkvyYP4RF1nsDslRcPosDFhxXdebitXBlXtq+3fCg==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"58e2b17c0db8e00c0a41be26fa7c48cca27c7625\",\n        \"repo\": \"github.com/acme/referrals\"\n      },\n      \"version\": \"1.4.1\"\n    }\n  ]\n}\n",
   "c540c39255eeced98b832719ef8aee3dafb6757a36bbdd30dcbefe2b4a3cc06b": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"713d0fd8c4739f63dbcd8e31db9594d99b7ff7cfdd2ecfda472dea39cc2fdea3\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
@@ -390,6 +395,7 @@
   "e9fd66216e3f90a5a730902b8be02845214ac08b4c99a2b86eefb8280d01487b": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"5a97269abb8e049b3930ef8639b16c9674d47567fd21bfd37d3926d1b99914f9\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
   "eabc9c9009deeba973165455626da1d0cc984a24a08608a4a37c828131fe0c62": "{\n  \"format\": 3,\n  \"owner_id\": 91234567,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEAMwaApNh3fPTs+w4DfNKK4y2vGipS4KVz23ysyWgt6ng=\",\n    \"ns\": \"getmikan\"\n  },\n  \"ref\": \"getmikan/telegram\",\n  \"repo\": \"github.com/getmikan/telegram\",\n  \"repo_id\": 812345678,\n  \"versions\": [\n    {\n      \"digest\": \"sha256:12ba5876af04332190e1f9629b9a55f04562400db1e286cf5e78139c26136b10\",\n      \"manifest_sha256\": \"b5ea1765ea9bf6eec490c18de6fe06bfa3ec8ed6474ad265d7ef9d5b63a309bd\",\n      \"manifest_sig\": \"LDEvnLghenMeD/naskOXQ5DFXL8J9wJpA7Eu47orcN+rCCLeun8Kg7k0Zj9PDxY0bcXjrLdffVQQpOdAwarqCw==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"a0eb04098e5df1c2538a38808df1203858dd447e\",\n        \"repo\": \"github.com/getmikan/telegram\"\n      },\n      \"version\": \"1.0.0\"\n    }\n  ]\n}\n",
   "eb5392639ef16b236cf6ac2b350ece988613f0012b26f0c44919c7c751f220e4": "{\n  \"format\": 3,\n  \"min_safe_version\": \"99999999999999999999999999.0.0\",\n  \"owner_id\": 91234567,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=\",\n    \"ns\": \"beta\"\n  },\n  \"ref\": \"beta/notes\",\n  \"repo\": \"github.com/beta/notes\",\n  \"repo_id\": 812345678,\n  \"versions\": [\n    {\n      \"digest\": \"sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b\",\n      \"manifest_sha256\": \"92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e\",\n      \"manifest_sig\": \"mxRWFgxhai6nPYoQgLy98TW+yviBFXrg2L/Pv1vat7HXOGRt959nnPxYQI2u2lQBi3O22blaRkh0DKfR2+GwCg==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"1.9.0\"\n    },\n    {\n      \"digest\": \"sha256:174297651a5bc3859c9d2d34264630b77021eb7e35cdd65d2304ba2e4bc80ae1\",\n      \"manifest_sha256\": \"9c3eed89230fb2b69957731db152302f8b0d3d25ae707f2416e034766e6a22dd\",\n      \"manifest_sig\": \"gm692vLXA0mUwt2NUJYL8xZ6H4YdMMMit08XRlKHtMkwEv7SuiUN1VyxU9h+dHtQSx30nwsS7FxsfKl1IAsNAQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0-rc.2\"\n    },\n    {\n      \"digest\": \"sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c\",\n      \"manifest_sha256\": \"2418070a6b71b7ce805d86777905f175ea5597f199de23ee2fd165874fec1fc7\",\n      \"manifest_sig\": \"QdLm+KjI5wIefsvXMcuXg5DUZxMJKR/VwqkWD3Ab+GC8hRF/rHj2LBUBf0sva1Y3Ae56NS7UeVLh7uW+1pBNAA==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"abd983131b7f4779f8a586a66b0bace472ad178a\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0\"\n    }\n  ]\n}\n",
+  "eb6c809628bf3c6484c40ad9dd1532310c8a86f2ea52885d98a041800d21eb77": "{\n  \"expires\": \"2026-12-13T12:00:00Z\",\n  \"format\": 3,\n  \"index_seq\": 412,\n  \"index_sha256\": \"b0a632c134e6f230a9c54aee82f02271fd5825abb74624b5b21ab7cfee69d265\",\n  \"seq\": 1797249600\n}\n",
   "eb8f73ac061efb8b781b846186882c5b577793431dbdea5f152ce2c4a1328ade": "{\n  \"format\": 3,\n  \"min_safe_version\": \"2.0.0-rc.1\",\n  \"owner_id\": 91234567,\n  \"publisher\": {\n    \"key\": \"ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA=\",\n    \"ns\": \"beta\"\n  },\n  \"ref\": \"beta/notes\",\n  \"repo\": \"github.com/beta/notes\",\n  \"repo_id\": 812345678,\n  \"revoked\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"lost data\",\n      \"version\": \"2.0.0-rc.2\"\n    }\n  ],\n  \"versions\": [\n    {\n      \"digest\": \"sha256:679d116991af290b3769fdaf068077d08f6346ce1e67e370e112776da28c7c2b\",\n      \"manifest_sha256\": \"92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e\",\n      \"manifest_sig\": \"mxRWFgxhai6nPYoQgLy98TW+yviBFXrg2L/Pv1vat7HXOGRt959nnPxYQI2u2lQBi3O22blaRkh0DKfR2+GwCg==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"1a6dd5498345582e6d9a6d94b4e308661886fcad\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"1.9.0\"\n    },\n    {\n      \"digest\": \"sha256:174297651a5bc3859c9d2d34264630b77021eb7e35cdd65d2304ba2e4bc80ae1\",\n      \"manifest_sha256\": \"9c3eed89230fb2b69957731db152302f8b0d3d25ae707f2416e034766e6a22dd\",\n      \"manifest_sig\": \"gm692vLXA0mUwt2NUJYL8xZ6H4YdMMMit08XRlKHtMkwEv7SuiUN1VyxU9h+dHtQSx30nwsS7FxsfKl1IAsNAQ==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"64a2ddcba155a08ffb7ecb9d747d104c7f85ff68\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0-rc.2\"\n    },\n    {\n      \"digest\": \"sha256:03706ecfdd266d38da65eec19ac8f11941c3dba421b72400b722009d95dd871c\",\n      \"manifest_sha256\": \"2418070a6b71b7ce805d86777905f175ea5597f199de23ee2fd165874fec1fc7\",\n      \"manifest_sig\": \"cczXFPviUkkaGEL4AXfCXWdCCyoWLxi+MsUB/5JCwJVRnU28ocEiinnkbuRnvrMSl+X6ti4tQSkdo3bmug3sDw==\",\n      \"published_at\": \"2026-06-01T10:00:00Z\",\n      \"source\": {\n        \"commit\": \"abd983131b7f4779f8a586a66b0bace472ad178a\",\n        \"repo\": \"github.com/beta/notes\"\n      },\n      \"version\": \"2.0.0\"\n    }\n  ]\n}\n",
   "ebf481e0d02a560c5b7699794d888a1ae6d865fa434301a7c7b60ca3fa738125": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.getmikan.telegram.json\",\n      \"doc_sha256\": \"d86d388728c3a501936f491948ea0b3ecc3863baef799c30c72cd8826bbb63cc\",\n      \"iid\": \"telegram\",\n      \"ref\": \"getmikan/telegram\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon telegram\",\n          \"ru\": \"Аддон telegram\"\n        },\n        \"version\": \"3.0.2\"\n      },\n      \"tier\": \"official\"\n    },\n    {\n      \"doc\": \"addon.getmikan.yookassa.json\",\n      \"doc_sha256\": \"31e5245092b34e16352f76c3a3811d42fb52406fe4b969b8e6c91f48f967de43\",\n      \"iid\": \"yookassa\",\n      \"ref\": \"getmikan/yookassa\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon yookassa\",\n          \"ru\": \"Аддон yookassa\"\n        },\n        \"version\": \"3.0.0\"\n      },\n      \"tier\": \"official\"\n    }\n  ],\n  \"expires\": \"2027-05-14T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_keys\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"fp\": \"SHA256:AIbswG+W6HHNT0KtCmqMXn4DPZzHr6jESNu9bIgxP48\",\n      \"reason\": \"key leaked\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"the provider closed\",\n      \"ref\": \"getmikan/rollypay\"\n    }\n  ],\n  \"seq\": 412,\n  \"timestamp_keys\": [\n    \"ed25519:MCowBQYDK2VwAyEA9SFjC/9fhF0OlwA61pXjCfYzqDKbDBiKmy+vK7K/i+k=\"\n  ]\n}\n",
   "ec52fa2ae58b1c1b37ed8a8b7469634dba21ae53ec2e7dc130050b0d4f8440a3": "{\n  \"addons\": [\n    {\n      \"doc\": \"addon.acme.referrals.json\",\n      \"doc_sha256\": \"8112585ee7ba798c3b11990efb87f675cce1f086be88847903c199601b561f17\",\n      \"ref\": \"acme/referrals\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon referrals\",\n          \"ru\": \"Аддон referrals\"\n        },\n        \"version\": \"1.4.0\"\n      },\n      \"tier\": \"community\"\n    },\n    {\n      \"doc\": \"addon.beta.notes.json\",\n      \"doc_sha256\": \"829be6f31dca46fdb63db58094919f7ebc2e341d8b99ebd122533fc1a621dd0a\",\n      \"ref\": \"beta/notes\",\n      \"summary\": {\n        \"description\": {\n          \"en\": \"For the tests\"\n        },\n        \"name\": {\n          \"en\": \"Addon notes\",\n          \"ru\": \"Аддон notes\"\n        },\n        \"version\": \"2.0.0\"\n      },\n      \"tier\": \"community\"\n    }\n  ],\n  \"expires\": \"2026-12-21T12:00:00Z\",\n  \"format\": 3,\n  \"revoked_keys\": [\n    {\n      \"at\": \" 2026-11-30T00:00:00Z\",\n      \"fp\": \"SHA256:VHBovkLv2BJFEak6VM9s4SAOWRl+RZ3HWrmcVdIoHgo\",\n      \"reason\": \"x\"\n    }\n  ],\n  \"revoked_refs\": [\n    {\n      \"at\": \"2026-06-01T10:00:00Z\",\n      \"reason\": \"sends subscription links away\",\n      \"ref\": \"evil/stealer\"\n    }\n  ],\n  \"seq\": 1077\n}\n",
@@ -3965,6 +3971,214 @@
    "verdict": "refused publisher_mismatch"
   },
   {
+   "name": "pin: a registry out of date closes installs",
+   "kind": "source",
+   "ref": "acme/referrals",
+   "version": "1.4.1",
+   "now": 1797336000,
+   "docs": [
+    {
+     "doc": "source_index",
+     "sha256": "c59daca87e5570d0140f797b7cedeabc8751f172f6b4fcfbedc676ce6324a576",
+     "sig": "jE39kylDUdc6TpPvJD33IgrYTHbNyzSYohT1zbyqQGILiglo1/PHGDtbWNYBCKyN2V2kL8VSDlh78kczDLAJAg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "6f9de74b25a02bd89566be9e334b8e51340d758d806e79fc0739057054f2cb3d"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "e877f32df29acc65c198db3df2b8af1f6fcb3e7c13a0d41eb3c353f12df226e0"
+    },
+    {
+     "doc": "community_index",
+     "sha256": "71bbcd46e69066fc2651c6b9b81ad08aea20ceee31bb99a05737e874f3f3bd8f",
+     "sig": "ceNSMxn9BJRhUmmCIZMQTML7bhFGH9+BzNRL41VEaZEIPIVGpA6sAOrThJtca7+RoHszRsN+pVPO7RNS+42TCA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "8112585ee7ba798c3b11990efb87f675cce1f086be88847903c199601b561f17"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "e877f32df29acc65c198db3df2b8af1f6fcb3e7c13a0d41eb3c353f12df226e0"
+    }
+   ],
+   "manifest": "b9d84ba024f6a3a1dcd3efcbe418908fd7d9509fd9455d2f20c7b16c36131b64",
+   "verdict": "refused catalog_stale community_index"
+  },
+  {
+   "name": "pin: the source rotates from a key the registry revoked",
+   "kind": "source",
+   "ref": "acme/referrals",
+   "version": "1.4.1",
+   "now": 1797336000,
+   "docs": [
+    {
+     "doc": "source_index",
+     "sha256": "c59daca87e5570d0140f797b7cedeabc8751f172f6b4fcfbedc676ce6324a576",
+     "sig": "jE39kylDUdc6TpPvJD33IgrYTHbNyzSYohT1zbyqQGILiglo1/PHGDtbWNYBCKyN2V2kL8VSDlh78kczDLAJAg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "6f9de74b25a02bd89566be9e334b8e51340d758d806e79fc0739057054f2cb3d"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "e877f32df29acc65c198db3df2b8af1f6fcb3e7c13a0d41eb3c353f12df226e0"
+    },
+    {
+     "doc": "community_index",
+     "sha256": "c3720bc853b77d5c47a81dc2f93dfc9eb860651fecc27377c89a1164a20871a6",
+     "sig": "Yf0w+4E2Ld1IEWlR+rHEtU0lZKnA8xZD4oSzcrItdJiCrDp2BrnTbMSNfiaeitKYygCH4ZFBtgkQHHtfy2hFAg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "7c76abb2f6f4694037a7e747dc3b611deee4cc15d8f872554aac9f1120118dd9"
+    }
+   ],
+   "manifest": "b9d84ba024f6a3a1dcd3efcbe418908fd7d9509fd9455d2f20c7b16c36131b64",
+   "verdict": "refused publisher_revoked"
+  },
+  {
+   "name": "pin: the source rotates from a key a registry out of date revoked",
+   "kind": "source",
+   "ref": "acme/referrals",
+   "version": "1.4.1",
+   "now": 1797336000,
+   "docs": [
+    {
+     "doc": "source_index",
+     "sha256": "c59daca87e5570d0140f797b7cedeabc8751f172f6b4fcfbedc676ce6324a576",
+     "sig": "jE39kylDUdc6TpPvJD33IgrYTHbNyzSYohT1zbyqQGILiglo1/PHGDtbWNYBCKyN2V2kL8VSDlh78kczDLAJAg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "6f9de74b25a02bd89566be9e334b8e51340d758d806e79fc0739057054f2cb3d"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "e877f32df29acc65c198db3df2b8af1f6fcb3e7c13a0d41eb3c353f12df226e0"
+    },
+    {
+     "doc": "community_index",
+     "sha256": "059a09325e35c5633e0a38ba7eb0c5b5b73a05d28747da32ecf2745e7e8a022d",
+     "sig": "SHUzMebVg06YQduUQgQ05sNuXGg85s6B4uEhv9nWaxQGukpc0bi3YLg+ngtUo7I9m1mY0FWpcFgVTQL7jcqLAg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "7c76abb2f6f4694037a7e747dc3b611deee4cc15d8f872554aac9f1120118dd9"
+    }
+   ],
+   "manifest": "b9d84ba024f6a3a1dcd3efcbe418908fd7d9509fd9455d2f20c7b16c36131b64",
+   "verdict": "refused publisher_revoked"
+  },
+  {
+   "name": "pin: the source rotates from a key the catalog revoked",
+   "kind": "source",
+   "ref": "acme/referrals",
+   "version": "1.4.1",
+   "now": 1797336000,
+   "docs": [
+    {
+     "doc": "source_index",
+     "sha256": "c59daca87e5570d0140f797b7cedeabc8751f172f6b4fcfbedc676ce6324a576",
+     "sig": "jE39kylDUdc6TpPvJD33IgrYTHbNyzSYohT1zbyqQGILiglo1/PHGDtbWNYBCKyN2V2kL8VSDlh78kczDLAJAg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "6f9de74b25a02bd89566be9e334b8e51340d758d806e79fc0739057054f2cb3d"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "e877f32df29acc65c198db3df2b8af1f6fcb3e7c13a0d41eb3c353f12df226e0"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "9ff7edfdad53196d1ca4be7c4d4f7b2445d2dc01626306d33881d8923bb9afa7",
+     "sig": "MYXtK2iGDPkeGmtbi51LUDPtiqUcQ5nY+3XU8Z9F0zIylhE7LdVwzED/H5bwnopdtcu+KE8l6YKuiQJmOiE1BQ=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "762567a79440e0c23e04d967410e38cfd8f51fa93ad5f6e7efc6d941dcd0ee15",
+     "sig": "OcmH/JXXQs+ii1a9W9aKu7RoZbrvdZfAoMwIDX7rSz1Gq7BB9SSo5xAKo4yTxTL+r+/+XYhWNcXH6IQNvk5jCg=="
+    },
+    {
+     "doc": "community_index",
+     "sha256": "dc6ec4c63b4691b702ef1f5ba645bcde59d7ff8d16bc99d67c64d9566acb73f9",
+     "sig": "opprXfMS+0Nlh6I/KT3Nh+BgauP6tYqiz70sgJR5ehqv/6D7jGKC5H8tuCRhpcFBn0DR+xx/bqVYNFmvzr+9Dg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "7c76abb2f6f4694037a7e747dc3b611deee4cc15d8f872554aac9f1120118dd9"
+    }
+   ],
+   "manifest": "b9d84ba024f6a3a1dcd3efcbe418908fd7d9509fd9455d2f20c7b16c36131b64",
+   "verdict": "refused publisher_revoked"
+  },
+  {
+   "name": "pin: the source rotates from a key it revoked itself",
+   "kind": "source",
+   "ref": "acme/referrals",
+   "version": "1.4.1",
+   "now": 1797336000,
+   "docs": [
+    {
+     "doc": "source_index",
+     "sha256": "2bf595aa6dd97f433bfce8742f56cde72dcf7a9a45d407ad64aa8326755a30fb",
+     "sig": "NbIFhmeEUTL0ppk/iERCQxNKtMP1VyZfdRHFOQckJ9Lzk28mCdN2Rw5UDC1tNnCgNAi2OveWE5IuV+bZ/Y3BBA=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "6f9de74b25a02bd89566be9e334b8e51340d758d806e79fc0739057054f2cb3d"
+    },
+    {
+     "doc": "publisher_doc",
+     "sha256": "e877f32df29acc65c198db3df2b8af1f6fcb3e7c13a0d41eb3c353f12df226e0"
+    },
+    {
+     "doc": "community_index",
+     "sha256": "dc6ec4c63b4691b702ef1f5ba645bcde59d7ff8d16bc99d67c64d9566acb73f9",
+     "sig": "opprXfMS+0Nlh6I/KT3Nh+BgauP6tYqiz70sgJR5ehqv/6D7jGKC5H8tuCRhpcFBn0DR+xx/bqVYNFmvzr+9Dg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "7c76abb2f6f4694037a7e747dc3b611deee4cc15d8f872554aac9f1120118dd9"
+    }
+   ],
+   "manifest": "b9d84ba024f6a3a1dcd3efcbe418908fd7d9509fd9455d2f20c7b16c36131b64",
+   "verdict": "refused publisher_revoked"
+  },
+  {
+   "name": "pin: the registry's doc of the publisher is missing",
+   "kind": "source",
+   "ref": "acme/referrals",
+   "version": "1.4.1",
+   "now": 1797336000,
+   "docs": [
+    {
+     "doc": "source_index",
+     "sha256": "464309d7f417b590594951880b2aeac1b17650cc3ca7b0b1cb07741aa2cfceb3",
+     "sig": "SO+CM976bEinIW5mXXM7bZo257C7igPxRvK4chllSh9Bgnl+3RXmecUsZ5HJGPLV77oGHMQqapEnpkoPm+2gAw=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "79aaec7ffe3f2a524f3c9405a3b60879a484154c402488feeeafdc6ba21837c0"
+    },
+    {
+     "doc": "community_index",
+     "sha256": "bf1ac6c0db443c013c7f3e4a321a4c8a9a5b98203f07e1e0062df3cd84ab0127",
+     "sig": "LvcopMtn6JtDA5Suxs+LPR3PlISD73DPaihFO+BmnlegDEiB7KEa/AXhkSVL/oRIwPyMm7+A7P29rJ4JfXqYCQ=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "8112585ee7ba798c3b11990efb87f675cce1f086be88847903c199601b561f17"
+    }
+   ],
+   "manifest": "a0c2f039634ecab3fb60a6513b893dc5c232f981d16bb7fddc7699797d0cd83c",
+   "verdict": "document publisher_doc incomplete"
+  },
+  {
    "name": "pin: another addon of the namespace in the registry",
    "kind": "source",
    "ref": "acme/other",
@@ -4306,7 +4520,37 @@
     }
    ],
    "manifest": "1ada4a8ddb909861f98c80591adb1b1a50b8f2c0435a32aa17c13a1570301fd2",
-   "verdict": "ok SHA256:3bi0nAOoUosHsOoA5IvBpS4KfbNzfTJW8QPUr01joXs"
+   "verdict": "refused addon_revoked"
+  },
+  {
+   "name": "revoked: a catalog out of date that says nothing of it",
+   "kind": "source",
+   "ref": "solo/tools",
+   "version": "0.2.0",
+   "now": 1797336000,
+   "docs": [
+    {
+     "doc": "source_index",
+     "sha256": "c59daca87e5570d0140f797b7cedeabc8751f172f6b4fcfbedc676ce6324a576",
+     "sig": "jE39kylDUdc6TpPvJD33IgrYTHbNyzSYohT1zbyqQGILiglo1/PHGDtbWNYBCKyN2V2kL8VSDlh78kczDLAJAg=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "6098337b097beb9d8e2420522263529d53b07879cb9d1db25406f963139a06b3"
+    },
+    {
+     "doc": "catalog_index",
+     "sha256": "b0a632c134e6f230a9c54aee82f02271fd5825abb74624b5b21ab7cfee69d265",
+     "sig": "84/xCWXoHOIy3ZxIksQ40Ij9lihMocqK27Jh2iMN1jkZQV18qHSJ4nPReSM7KLxSUiQ0aTOKo52HxGbuD/9MAw=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "eb6c809628bf3c6484c40ad9dd1532310c8a86f2ea52885d98a041800d21eb77",
+     "sig": "09Eaev3+d5FQNk7zMFJevRthhj3bwkg3x6kr9KNZJQwxOB2kalb/LJZm5j/71x2Q4JNHzEtrWrUdrTwMfpGZDg=="
+    }
+   ],
+   "manifest": "1ada4a8ddb909861f98c80591adb1b1a50b8f2c0435a32aa17c13a1570301fd2",
+   "verdict": "refused catalog_stale catalog_timestamp"
   },
   {
    "name": "revoked: the ref, by a catalog without its freshness",
@@ -4331,7 +4575,7 @@
     }
    ],
    "manifest": "1ada4a8ddb909861f98c80591adb1b1a50b8f2c0435a32aa17c13a1570301fd2",
-   "verdict": "ok SHA256:3bi0nAOoUosHsOoA5IvBpS4KfbNzfTJW8QPUr01joXs"
+   "verdict": "refused addon_revoked"
   },
   {
    "name": "revoked: a source's key, by the registry",
@@ -5068,6 +5312,32 @@
    ],
    "manifest": "92fc513f2d615d42a3bc7d91a7fe3ea25f9cd34ad58043c333d3d96b6a8ef65e",
    "verdict": "refused version_unsafe 2.0.0-rc.1"
+  },
+  {
+   "name": "installed: the version is revoked, and the publisher's doc is refused",
+   "kind": "catalog",
+   "ref": "getmikan/telegram",
+   "version": "3.0.0",
+   "now": 1797336000,
+   "installed": true,
+   "docs": [
+    {
+     "doc": "catalog_index",
+     "sha256": "b0a632c134e6f230a9c54aee82f02271fd5825abb74624b5b21ab7cfee69d265",
+     "sig": "84/xCWXoHOIy3ZxIksQ40Ij9lihMocqK27Jh2iMN1jkZQV18qHSJ4nPReSM7KLxSUiQ0aTOKo52HxGbuD/9MAw=="
+    },
+    {
+     "doc": "catalog_timestamp",
+     "sha256": "363b1a668adc55869d2cad77201f2b1f7ce9a85a7b16f3c480ef8617d468bbc8",
+     "sig": "fdYtCjLvEF/7KQAUlcotAc6fz/w1GvBtUuaTgvZ6LfB74iYn6FeAlZHZsysflRKo6M6AkIWHDkP8TRhm8PRlBw=="
+    },
+    {
+     "doc": "addon_doc",
+     "sha256": "aaa33897ef87eda3bba07a4dc577f64745a23a6ab383c7091f758c713bba0ed2"
+    }
+   ],
+   "manifest": "0f6663faf90d0e1708f82ec746f47d400c194014983d293a8ff75f3807c17ea7",
+   "verdict": "refused addon_revoked"
   },
   {
    "name": "form: seq 0",

@@ -34,8 +34,12 @@ func FuzzRedact(f *testing.F) {
 			t.Fatalf("%q is cleaned to %q, and that to %q, %v", doc, once, again, err)
 		}
 		for _, secret := range secrets {
-			// Spaces around: a letter glued to a token makes it another word.
-			filled := strings.ReplaceAll(doc, "SECRET", " "+secret+" ")
+			// A letter may be glued to its end, but to base64, where it changes the text.
+			behind := "x "
+			if strings.HasPrefix(secret, "sub://") {
+				behind = " "
+			}
+			filled := strings.ReplaceAll(doc, "SECRET", " "+secret+behind)
 			out, err := r.Answer(context.Background(), "iid", nil, []byte(filled))
 			if err != nil {
 				continue

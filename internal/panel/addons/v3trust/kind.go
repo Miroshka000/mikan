@@ -206,6 +206,12 @@ func refuse(code, value, format string, args ...any) error {
 	return &spec.InstallError{Code: code, Value: value, Reason: clip(fmt.Sprintf(format, args...))}
 }
 
+// refusedWith says whether err refuses an install with code.
+func refusedWith(err error, code string) bool {
+	var refused *spec.InstallError
+	return errors.As(err, &refused) && refused.Code == code
+}
+
 // reasonMax bounds a reason: it may quote a key of the document, which may be as long as the
 // document.
 const reasonMax = 500

@@ -2,8 +2,9 @@
 //! want.json) and this host's to check: by the keys of its build, by what it has seen before and by the
 //! clock of the server.
 //!
-//! A build that has run here already passed the chain then. It is started again whatever the panel can
-//! bring of its documents and however old they are, as long as none in force speaks against it (§2.7).
+//! A build that has run here (Runner::ran) already passed the chain then. It is started again whatever the
+//! panel can bring of its documents and however old they are, as long as none in force speaks against it
+//! (§2.7).
 
 use anyhow::Result;
 
@@ -62,9 +63,7 @@ impl Round<'_, '_> {
             Some(ledger) => ledger,
             None => Ledger { seen: Seen::load(self.runner.root)?, pins: Pins::load(self.runner.root)? },
         };
-        let runs = self.runner.entry(iid);
-        let ran =
-            runs.is_some_and(|entry| (entry.digest.as_str(), entry.manifest_sha256.as_str()) == (build.digest, build.manifest_sha256));
+        let ran = self.runner.ran(iid, build.digest, build.manifest_sha256).is_some();
         let verdict = if ran { self.look_again(wanted, build, &mut ledger) } else { self.check(wanted, build, &mut ledger) };
         let saved = ledger.pins.save(self.runner.root).and_then(|()| ledger.seen.save(self.runner.root));
         self.ledger = Some(ledger);
@@ -173,7 +172,7 @@ mod tests {
 
     use crate::addon::PANEL_DIR;
     use crate::addon::r#gen::{Outcome, SourceKind};
-    use crate::addon::v3::runner::stand::Stand;
+    use crate::addon::v3::runner::stand::{Stand, stop};
     use crate::addon::v3::trust::chain::tests::{Case, Vectors};
     use crate::testdir::file;
 
@@ -343,5 +342,55 @@ mod tests {
         stand.said();
         assert_eq!(code(&stand, &before, 2), "");
         assert!(!stand.said().iter().any(|line| line.contains("no build to go back to")));
+    }
+
+    // An update that is cut short leaves the state with the new build. The one before has run here all the
+    // same: it is the way back still, with what it had, and may be asked for again.
+    #[test]
+    fn an_update_that_was_cut_short_keeps_the_way_back() {
+        let v = Vectors::read();
+        let stand = stand("cut-short", &v);
+        let mut before = stand.wanted("a", 1);
+        stand.answers(&before);
+        assert_eq!(code(&stand, &before, 1), "");
+        let mut update = wanted(&stand, &v, v.case("signed by the last of three keys"));
+        update["fallback"] = json!({"digest": before["digest"], "manifest_sha256": before["manifest_sha256"]});
+        update["holder"] = json!(true);
+        let cut_short = |update: &Value, epoch: u64, id: &'static str| {
+            let (root, lock, mut kernel) = (stand.root.clone(), stand.lock(), stand.kernel.clone());
+            let r#gen = stand.want(&[("crm", update)]);
+            stand.docker.during_up(&format!("crm {epoch}"), move || stop(&root, &lock, &mut kernel, "crm", id, r#gen + 1));
+            stand.applied();
+            assert!(stand.is("crm").starts_with(&format!("stopped {epoch} ")), "{}", stand.is("crm"));
+        };
+        update["rev"] = json!(2);
+        cut_short(&update, 2, "r1");
+        update["lift"] = json!("r1");
+        for epoch in [3, 4] {
+            stand.docker.fail(&format!("up crm {epoch}"), 1, "docker compose up: exec format error");
+        }
+        stand.want(&[("crm", &update)]);
+        stand.applied();
+        assert_eq!((stand.is("crm"), stand.last("crm").code), ("running 5 a".into(), "start_failed".into()), "{:?}", stand.said());
+        assert_eq!(stand.entry("crm").unwrap().bot_token_sha256, "", "the bot is the update's");
+        assert_eq!(kept(&stand, "before.json"), json!({}), "it is the one that runs again");
+
+        update["rev"] = json!(3);
+        cut_short(&update, 6, "r2");
+        before["source_kind"] = update["source_kind"].clone();
+        before["lift"] = json!("r2");
+        assert_eq!(code(&stand, &before, 4), "", "without a document");
+        assert_eq!(stand.is("crm"), "running 7 a");
+
+        // what is removed has run here no more
+        before["lift"] = json!("");
+        update["rev"] = json!(5);
+        update["lift"] = json!("");
+        cut_short(&update, 8, "r3");
+        assert_ne!(kept(&stand, "before.json"), json!({}));
+        stand.want_with(&[], &["crm"]);
+        stand.applied();
+        assert_eq!(kept(&stand, "before.json"), json!({}));
+        assert_eq!(code(&stand, &before, 6), "chain_unchecked");
     }
 }

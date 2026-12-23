@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3trust"
@@ -17,8 +16,9 @@ import (
 type Found struct {
 	v3trust.Verified
 	// Indexes are the indexes as they stood when it was found, with the docs of this addon: what
-	// v3trust.Verdict, ChainFPs and VerifyRotation judge it by. They need no network, so an install
-	// judges by them within its transaction too.
+	// v3trust.InstallVerdict, ChainFPs and VerifyRotation judge it by. One the panel has none of is
+	// among them as Unread. They need no network, so an install judges by them within its transaction
+	// too.
 	Indexes []*v3trust.Index
 }
 
@@ -34,7 +34,7 @@ type Found struct {
 //   - for a source what is wrong with it, by SourceCode; for a doc or a manifest of any place that
 //     it could not be read, after the whole chain was read once more.
 //
-// That a version is revoked is not looked at: v3trust.Verdict says so by Found.Indexes.
+// That a version is revoked is not looked at: v3trust.InstallVerdict says so by Found.Indexes.
 func (x *Index) Lookup(ctx context.Context, ref, version string, from ...Place) (Found, error) {
 	places, err := x.lookupPlaces(ctx, ref, from)
 	if err != nil {
@@ -90,9 +90,7 @@ func (x *Index) lookIn(ctx context.Context, p *place, ref, version string) (Foun
 	if err == nil && p.isSource() {
 		// What the source publishes now is signed by a key nobody has taken: nothing is installed
 		// from it by what it published before.
-		if _, last := p.cache.Last(); errors.Is(last, addons.ErrSourceKeyChanged) {
-			err = last
-		}
+		err = p.keyChanged()
 	}
 	if err != nil {
 		return Found{}, unread(p, err)
@@ -153,6 +151,9 @@ func (x *Index) lookUnder(ctx context.Context, p *place, c *chain, ref, version 
 			indexes = append(indexes, index)
 		}
 	}
+	if ctx.Err() != nil {
+		return Found{}, ctx.Err()
+	}
 	return Found{Verified: v, Indexes: indexes}, nil
 }
 
@@ -172,9 +173,10 @@ func (x *Index) checkSourceVersion(ctx context.Context, v v3trust.Verified) erro
 }
 
 // Snapshot are the indexes of all places as they stand, those out of date too, each with the docs
-// of those of refs it lists: what v3trust.Verdict and VerifyRotation go by. A place that has none
-// at hand is left out, and so is a doc that cannot be read: Verdict says that it does not know
-// (v3trust.ErrIncomplete). The error is of the database, or that the caller left.
+// of those of refs it lists: what v3trust.Verdict, InstallVerdict and VerifyRotation go by. A place
+// that has published none is left out, and one that could not be read is Unread: what it revoked is not
+// known. So is a doc that cannot be read (v3trust.ErrIncomplete). The error is of the database, or that
+// the caller left.
 func (x *Index) Snapshot(ctx context.Context, refs ...string) ([]*v3trust.Index, error) {
 	places, err := x.places(ctx)
 	if err != nil {
@@ -188,11 +190,50 @@ func (x *Index) Snapshot(ctx context.Context, refs ...string) ([]*v3trust.Index,
 	return slices.DeleteFunc(indexes, func(index *v3trust.Index) bool { return index == nil }), nil
 }
 
-// look is the index of p with the docs of those of refs it lists, nil when there is none.
+// AtHand are the indexes of all places as the panel has them, each with the docs that have been read: a
+// Snapshot that waits for no network. A place nothing is known of yet is Unread, as one that could not be
+// read. The error is of the database.
+func (x *Index) AtHand(ctx context.Context) ([]*v3trust.Index, error) {
+	places, err := x.places(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var indexes []*v3trust.Index
+	for _, p := range places {
+		x.recall(p)
+		if c := p.atHand(); c != nil {
+			indexes = append(indexes, c.index())
+		} else if _, err := p.cache.Last(); !errors.Is(err, ErrAbsent) {
+			indexes = append(indexes, v3trust.Unread(p.origin))
+		}
+	}
+	return indexes, nil
+}
+
+// Read reads the docs of those of refs each place lists, and its index too when that is out of date, for
+// AtHand to give. It calls came as each place is done, so a slow one holds up no other, and returns after
+// the last. The error is of the database.
+func (x *Index) Read(ctx context.Context, came func(), refs ...string) error {
+	places, err := x.places(ctx)
+	if err != nil {
+		return err
+	}
+	each(len(places), func(i int) {
+		x.look(ctx, places[i], refs)
+		came()
+	})
+	return nil
+}
+
+// look is the index of p with the docs of those of refs it lists: Unread when it could not be read, nil
+// when p has published none. Whoever asks looks at ctx himself.
 func (x *Index) look(ctx context.Context, p *place, refs []string) *v3trust.Index {
 	c, err := x.current(ctx, p)
-	if err != nil {
+	if errors.Is(err, ErrAbsent) {
 		return nil
+	}
+	if err != nil {
+		return v3trust.Unread(p.origin)
 	}
 	err = x.under(ctx, p, c, func(at *chain) error {
 		c = at

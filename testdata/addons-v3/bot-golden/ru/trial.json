@@ -240,7 +240,7 @@
             [
               {
                 "text": "Оплатить 10,50 ₽",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:yookassa}}"
               }
             ],
             [
@@ -305,7 +305,7 @@
             [
               {
                 "text": "Оплатить ⭐ 5",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:stars}}"
               }
             ],
             [
@@ -347,7 +347,7 @@
             [
               {
                 "text": "Оплатить ⭐ 5",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:stars}}"
               }
             ],
             [

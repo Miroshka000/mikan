@@ -35,8 +35,8 @@ type RuntimeSession struct {
 	// Features are the capabilities both sides have, Lanes the lanes of the inbox the answer gave
 	// (inbox.lanes).
 	Features, Lanes []string
-	// GrantRev is the rev of the grant the answer told, so grant.changed for it is not due; of a
-	// session read back, the latest one the addon has seen.
+	// GrantRev is the rev of the grant the answer told: grant.changed for it is not due to the
+	// process that begins with it. Of a session read back, the latest one the addon has taken in.
 	GrantRev int64
 }
 
@@ -60,6 +60,14 @@ type AddonReport struct {
 
 // ReportEvery is how often an addon may report of itself (addon_api.yaml, report-addon-status).
 const ReportEvery = 10 * time.Second
+
+// The journal has the first ReportLines changes of an addon's report in ReportLinesEvery; the next
+// line past them counts those it has not. An addon that turned from degraded to ok and back with
+// every report would push all the rest out of the journal; its card has the last one anyway.
+const (
+	ReportLines      = 4
+	ReportLinesEvery = time.Hour
+)
 
 // ErrReportTooSoon: the addon's last report is less than ReportEvery old, so this one is not
 // taken: 429 rate_limited.

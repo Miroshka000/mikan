@@ -360,7 +360,7 @@ pub fn restart() -> Result<()> {
     docker::ensure_compose(Path::new(DIR), &install.config)?;
     panelfs::own_dirs(Path::new(DIR), install.kind())?;
     docker::up(install.kind())?;
-    docker::compose_run(&["restart"])?;
+    docker::restart()?;
     setup::wait_ready(install.node_port(), Duration::from_secs(90))?;
     crate::out("Restarted.");
     Ok(())

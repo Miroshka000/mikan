@@ -12,6 +12,7 @@
   {"op": "clear-traffic-detail", "status": 200},
   {"op": "create-campaign", "body": {"name": "Autumn", "code": "autumn"}, "status": 201},
   {"op": "create-folder", "body": {"name": "Family", "color": "green"}, "status": 201},
+  {"op": "create-folder", "case": "by an addon", "addon": true, "body": {"name": "Friends", "color": "green"}, "status": 201},
   {"op": "create-group", "body": {"name": "VIP", "servers": {"as_tariff": false, "nodes": ["$node"], "inbounds": []}}, "status": 201},
   {"op": "create-package", "body": {"name": "10 GiB", "bytes": 10737418240, "lifetime": "used", "price_rub": 10000, "on_sale": true, "tariffs": ["$tariff"]}, "status": 201},
   {"op": "create-pool", "body": {"name": "White list"}, "status": 201},

@@ -10,6 +10,7 @@ import (
 	"net"
 	"regexp"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
 
@@ -121,7 +122,7 @@ func TestAQuestionByHand(t *testing.T) {
 				// The deaf server takes all of it, the rest answer long before.
 				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 				defer cancel()
-				got := question{via: via, server: tc.server, name: tc.name, typ: tc.typ}.put(ctx)
+				got := question{via: via, server: tc.server, name: tc.name, typ: tc.typ}.put(ctx, "")
 				if got.Via != via || got.Server != tc.server || got.Name != tc.name || got.Type != report.DNSType(tc.typ) {
 					t.Errorf("asked %+v", got)
 				}
@@ -183,6 +184,11 @@ func TestWhatALookupsErrorSays(t *testing.T) {
 		{"no such name", &net.DNSError{Err: "no such host", IsNotFound: true}, report.Refused},
 		{"a failure of the server", &net.DNSError{Err: "server misbehaving", IsTemporary: true}, report.Refused},
 		{"no answer", &net.DNSError{Err: "i/o timeout", IsTimeout: true, IsTemporary: true}, report.Silent},
+		{"a closed port", &net.DNSError{Err: "read udp 10.0.0.2:4000->10.0.0.1:53: read: connection refused", IsTemporary: true}, report.Refused},
+		{"a rule of the firewall", &net.DNSError{Err: "write udp 10.0.0.2:4000->10.0.0.1:53: write: operation not permitted", IsTemporary: true}, report.Denied},
+		{"no socket", &net.DNSError{Err: "dial udp 10.0.0.1:53: socket: too many open files", IsTemporary: true}, report.Failed},
+		{"no socket for libc", &net.DNSError{Err: syscall.EMFILE.Error()}, report.Failed},
+		{"another trouble of the socket", &net.DNSError{Err: "dial udp 10.0.0.1:53: socket: protocol not supported", IsTemporary: true}, report.Failed},
 		{"no libc", errors.New("built without cgo"), report.Failed},
 	} {
 		if got := judgeLookup(tc.err, time.Now()); got.Outcome != tc.want {
@@ -193,7 +199,7 @@ func TestWhatALookupsErrorSays(t *testing.T) {
 
 // The build of the tests has cgo, as the probe's own must: then getaddrinfo is what is asked.
 func TestTheLibraryIsAsked(t *testing.T) {
-	got := question{via: viaLibc, name: "localhost"}.put(t.Context())
+	got := question{via: viaLibc, name: "localhost"}.put(t.Context(), "")
 	if !hasLibc {
 		if got.Outcome != report.Failed {
 			t.Errorf("without cgo: %+v", got)

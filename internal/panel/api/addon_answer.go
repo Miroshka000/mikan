@@ -89,7 +89,6 @@ func (h *handlers) release(ctx huma.Context, held *heldAnswer, status int, body 
 // decided what of it goes out.
 type heldAnswer struct {
 	humaContext
-	request io.Reader // the body of the request when the middleware has read it; nil: ctx's own
 	headers []heldHeader
 	status  int
 	body    bytes.Buffer
@@ -98,13 +97,6 @@ type heldAnswer struct {
 type heldHeader struct {
 	name, value string
 	appended    bool
-}
-
-func (a *heldAnswer) BodyReader() io.Reader {
-	if a.request != nil {
-		return a.request
-	}
-	return a.humaContext.BodyReader()
 }
 
 func (a *heldAnswer) SetHeader(name, value string) {

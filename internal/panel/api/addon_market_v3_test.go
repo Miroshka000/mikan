@@ -172,6 +172,12 @@ func TestUpdateAndRollBackAddon(t *testing.T) {
 		t.Error("the data are not to be moved")
 	}
 	expect(t, "the build in force again while the rollback waits", w.approve(tools, "0.2.0", `, "ack": true`), http.StatusConflict, "update_waiting")
+	// One that is revoked takes over no more and holds nothing back.
+	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'revoked', suspended_at = 1 WHERE iid = 'tools' AND slot = 'next'`)
+	if card := w.installed(tools, "0.2.0"); card.Version != "0.2.0" {
+		t.Errorf("the build in force beside a revoked rollback: %+v", card.AddonInstallBrief)
+	}
+	w.exec(`UPDATE addon_grants_v3 SET state = 'active', suspend_reason = '', suspended_at = NULL WHERE iid = 'tools' AND slot = 'next'`)
 	w.runs("tools", "next", 2)
 	if n := w.count(`SELECT count(*) FROM addon_installs WHERE iid = 'tools' AND version = '0.1.0' AND state = 'running'`); n != 1 {
 		t.Error("the rollback has not taken over")
@@ -180,6 +186,14 @@ func TestUpdateAndRollBackAddon(t *testing.T) {
 	w.installed(v3trusttest.Referrals, "1.3.0") // by the second of three keys
 	if card := w.installed(v3trusttest.Referrals, "1.4.0"); card.IID != "referrals" || card.Update == nil || card.Update.Version != "1.4.0" {
 		t.Errorf("by the next key: %+v", card.AddonInstallBrief)
+	}
+	// Back to a version of a key before: the installation has never belonged to it until its publisher
+	// leads it on from there (app.addonTrust).
+	expect(t, "a version of a key it never had", w.consent(v3trusttest.Referrals, "1.2.0", "&iid=referrals"), http.StatusConflict, "publisher_mismatch")
+	w.exec(`UPDATE addon_installs SET former_fps = array[publisher_fp, $1], publisher_fp = $2 WHERE iid = 'referrals'`,
+		v3trusttest.Fingerprint(v3trusttest.Key("acme")), v3trusttest.Fingerprint(v3trusttest.Key("acme 3")))
+	if win := w.window(v3trusttest.Referrals, "1.2.0"); win.InstalledVersion != "1.3.0" {
+		t.Errorf("a rollback to a former key's version is a new installation: %q", win.InstalledVersion)
 	}
 	expect(t, "the version of another place", w.consent(v3trusttest.Referrals, "1.4.1", "&from=source&source_id=7"), http.StatusConflict, "addon_installed")
 	expect(t, "for an installation of another addon", w.consent(tools, "0.2.0", "&iid=referrals"), http.StatusNotFound, "not_found")

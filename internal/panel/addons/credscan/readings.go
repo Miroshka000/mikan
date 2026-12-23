@@ -13,7 +13,7 @@ const maxLayers = 3
 
 // shortest is the length no credential is under: "a://b/" and the shortest path of the
 // subscriptions. The words of the tables and the secrets of the settings are longer.
-const shortest = len("a://b/") + minSubPath
+const shortest = len("a://b/") + MinSubPath
 
 // The runs of base64 and hex worth decoding hold the shortest secret, minSecret bytes.
 const (

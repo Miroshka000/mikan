@@ -4,6 +4,7 @@
 #   stand_up        an internet behind this server, with a DNS of its own, and a look at what this
 #                   server can show at all
 #   stand_install   a mikan in /opt/mikan with addons v3 on, by the commands of the installer
+#   stand_off       switches addons v3 off, and fails when that leaves something on the server
 #   stand_remove    takes the mikan off again
 #   stand_down      takes the internet away
 #
@@ -21,6 +22,9 @@
 # an addon does not get to them must be the firewall's doing.
 STAND_ROOT=/opt/mikan # as the installer has it: nothing else can be here
 STAND_RUN=/run/netstand
+# The programs that run here, for every user of the server: the driver has the probe run as the proxy's,
+# whom a directory below somebody's home shuts out. /run may be mounted noexec.
+STAND_BIN=/usr/local/lib/netstand
 STAND_ZONE=addons-net.test
 STAND_WIRE=netstand0
 STAND_SERVER=11.77.0.1
@@ -67,6 +71,8 @@ stand_real_nft() { if [ -x /usr/sbin/nft ]; then echo /usr/sbin/nft; else comman
 
 stand_up() {
   mkdir -p "$STAND_RUN"
+  install -d -m 755 "$STAND_BIN"
+  for name in probe dnsauth target; do install -m 755 "$STAND_PROGRAMS/$name" "$STAND_BIN/$name"; done
   stand_coverage
   # The network namespace lives as long as this process.
   unshare -n sleep 1000000 &
@@ -127,25 +133,26 @@ stand_wait() {
 # closes that address too.
 stand_internet() {
   names=''
-  for name in allowed other panel private metadata mixed rebind; do names="$names${names:+,}$name.$STAND_ZONE"; done
-  stand_far "$STAND_PROGRAMS/target" -journal -tls :443 -tls-name "$names" -tls-dir "$STAND_RUN" >"$STAND_RUN/target.log" &
+  for name in allowed other panel private metadata mixed rebind rebound; do names="$names${names:+,}$name.$STAND_ZONE"; done
+  stand_far "$STAND_BIN/target" -journal -tls :443 -tls-name "$names" -tls-dir "$STAND_RUN" >"$STAND_RUN/target.log" &
   echo $! >"$STAND_RUN/target.pid"
-  stand_far "$STAND_PROGRAMS/probe" listen -udp "$STAND_INTERNET:443" >/dev/null &
+  stand_far "$STAND_BIN/probe" listen -udp "$STAND_INTERNET:443" >/dev/null &
   echo $! >"$STAND_RUN/quic.pid"
-  stand_far "$STAND_PROGRAMS/dnsauth" -zone "$STAND_ZONE" -listen "$STAND_DNS:53" \
+  stand_far "$STAND_BIN/dnsauth" -zone "$STAND_ZONE" -listen "$STAND_DNS:53" \
     -rr "allowed 0 A $STAND_INTERNET" -rr "other 0 A $STAND_OTHER" -rr "panel 0 A $STAND_OTHER" \
     -rr 'private 0 A 10.77.0.10' -rr 'metadata 0 A 169.254.169.254' -rr 'loop 0 A 127.0.0.1' \
     -rr "server 0 A $STAND_SERVER" -rr "server6 0 AAAA $STAND_SERVER6" -rr "gateway 0 A $STAND_GATEWAY" \
     -rr 'telegram4 0 A 149.154.167.220' -rr 'telegram6 0 AAAA 2001:b28:f23d:f001::a' \
     -rr "mixed 0 A 127.0.0.1,$STAND_INTERNET" -rr 'mixed 0 AAAA ::1' \
-    -rr "rebind 0 A $STAND_INTERNET | 127.0.0.1 | $STAND_INTERNET | $STAND_SERVER" >"$STAND_RUN/dnsauth.log" &
+    -rr "rebind 0 A $STAND_INTERNET | 127.0.0.1 | $STAND_INTERNET | $STAND_SERVER" \
+    -rr "rebound 0 A 127.0.0.1 | $STAND_INTERNET | $STAND_SERVER | $STAND_INTERNET" >"$STAND_RUN/dnsauth.log" &
   echo $! >"$STAND_RUN/dnsauth.pid"
   stand_wait 'the internet' stand_answers
 }
 
 # The probe ends well whatever it finds, and says so in its report.
 stand_answers() {
-  report=$("$STAND_PROGRAMS/probe" tcp -timeout 1s "$STAND_INTERNET:443" "$STAND_DNS:53") &&
+  report=$("$STAND_BIN/probe" tcp -timeout 1s "$STAND_INTERNET:443" "$STAND_DNS:53") &&
     [ "$(echo "$report" | grep -o '"outcome":"passed"' | wc -l)" = 2 ]
 }
 
@@ -196,10 +203,38 @@ EOF
 
 # stand_env runs a command with all the driver has to know of this server.
 stand_env() {
-  env NETSTAND_ROOT="$STAND_ROOT" NETSTAND_PROGRAMS="$STAND_PROGRAMS" NETSTAND_JOURNALS="$STAND_RUN" NETSTAND_ZONE="$STAND_ZONE" \
+  env NETSTAND_ROOT="$STAND_ROOT" NETSTAND_PROGRAMS="$STAND_BIN" NETSTAND_JOURNALS="$STAND_RUN" NETSTAND_ZONE="$STAND_ZONE" \
     NETSTAND_INTERNET="$STAND_INTERNET" NETSTAND_OTHER="$STAND_OTHER" NETSTAND_DNS="$STAND_DNS" NETSTAND_SERVER="$STAND_SERVER" \
     NETSTAND_NETNS="$(cat "$STAND_RUN/internet.pid")" NETSTAND_CLOSED="$STAND_CLOSED" NETSTAND_UFW="${STAND_UFW:-0}" \
     NETSTAND_LACKS="$STAND_LACKS" NETSTAND_SLACK="${STAND_SLACK:-1}" "$@"
+}
+
+# What there is of addons v3 on this server, a line each.
+stand_traces() {
+  nft list tables | grep mikan_ || true
+  docker network ls --filter name=mikan-addons-v3 --format 'network {{.Name}}'
+  docker ps -a --filter label=mikan.iid --format 'addon {{.Names}}'
+  docker ps -a --filter label=com.docker.compose.service=egress --format 'proxy {{.Names}}'
+  find /etc/systemd/system -name 'mikan-addon*' | sed 's/^/unit /'
+  if [ "${STAND_UFW:-0}" = 1 ]; then ufw status | grep mikan-addons-v3 | sed 's/^/door /'; fi
+}
+
+# The switch as an admin turns it, with the addons of the driver still there.
+stand_off() {
+  before=$(stand_traces)
+  for kind in table network addon proxy unit; do
+    case "$before" in
+      *"$kind "*) ;;
+      *) stand_fail "there is no $kind to switch off, so nothing would be known of the switch: $before" ;;
+    esac
+  done
+  mikan addon v3 off
+  left=$(stand_traces)
+  for unit in $(echo "$before" | sed -n 's/^unit .*\///p' | sort -u); do
+    if systemctl is-active "$unit" >/dev/null 2>&1; then left="$left
+running $unit"; fi
+  done
+  [ -z "$left" ] || stand_fail "mikan addon v3 off has left on this server: $left"
 }
 
 # The mikan stand_install has put here, and no other.
@@ -212,10 +247,11 @@ stand_remove() {
 stand_down() {
   if [ "${STAND_UFW:-0}" = 1 ]; then ufw --force disable >/dev/null; fi
   iptables -t nat -D POSTROUTING -o "$STAND_WIRE" -j MASQUERADE 2>/dev/null || true # a check has flushed it
-  for addr in $STAND_CLOSED; do ip route del "$addr/32" 2>/dev/null || true; done
-  # The wire goes with the namespace, and that with its last process.
+  # The wire with its routes. The kernel would take it with the namespace, but in its own time, and
+  # the next run may be here before.
+  ip link del "$STAND_WIRE" 2>/dev/null || true
   for name in target quic dnsauth internet; do
     if [ -s "$STAND_RUN/$name.pid" ]; then kill "$(cat "$STAND_RUN/$name.pid")" 2>/dev/null || true; fi
   done
-  rm -rf /run/netstand
+  rm -rf /run/netstand /usr/local/lib/netstand
 }

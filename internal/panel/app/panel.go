@@ -18,7 +18,6 @@ import (
 	"mikan/internal/pace"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
-	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/bot/proxy"
 	"mikan/internal/panel/addons/egresspolicy"
@@ -64,7 +63,10 @@ import (
 
 // Panel is the fully wired HTTP side of the panel, without the listener.
 type Panel struct {
-	Handler  http.Handler
+	// Handler is what the panel's own port serves and SubHandler what the subscriptions' port does, by
+	// the name a request comes to (byDomain).
+	Handler, SubHandler http.Handler
+
 	Settings *settings.Settings
 	// reload is what Run reads the paths and the language with every five seconds.
 	reload *settings.Settings
@@ -125,8 +127,6 @@ type Panel struct {
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.
 	addonUI *v3store.UIBundles
-	// addonKV is the addons' own store of every protocol: the housekeeping prunes it.
-	addonKV *addonkv.Store
 	// addonsAPI is the API's handler the addon listener of protocol v3 serves, addonBot the Bot API of the
 	// installation that holds the bot; nil where addons v3 are off, or without a data directory.
 	addonsAPI http.Handler
@@ -203,8 +203,8 @@ type Options struct {
 	// AddonsCerts is the addons' domain's certificate (acme.AddonsDomain); nil where the panel
 	// runs no server, and in development.
 	AddonsCerts *acme.Manager
-	// AddonsOrigins are the domains the addons' pages go by; nil where the panel runs no server,
-	// and in development: the pages are then on the panel's own address alone.
+	// AddonsOrigins are the domains the addons' pages go by; nil is what the panel's TLS answers at
+	// (Options.addonsOrigins), tests set their own.
 	AddonsOrigins uiserve.Origins
 	// Formers keeps the names the panel answered at before working, Names serves the
 	// certificates by the name clients ask for. nil where the panel runs no server; Formers
@@ -291,9 +291,6 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	w.server(apiHandler)
 	return w.p, nil
 }
-
-// SubOnly is what the subscription port serves: the subscription path alone.
-func (p *Panel) SubOnly() http.Handler { return p.server.SubOnly() }
 
 // loopSettingsTTL is how long the loops that read settings every few seconds (Run's reload,
 // the infrastructure alerts) keep a value: what this process writes is seen at once, what

@@ -16,6 +16,7 @@ import (
 
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/support"
 )
@@ -131,7 +132,8 @@ func TestPageCallForms(t *testing.T) {
 		"no method": `{"lang": "ru"}`, "an empty method": `{"method": "", "lang": "ru"}`, "a method of a path": `{"method": "a/b", "lang": "ru"}`,
 		"a long method": fmt.Sprintf(`{"method": %q, "lang": "ru"}`, strings.Repeat("a", 65)), "no language": `{"method": "x"}`,
 		"another language": `{"method": "x", "lang": "de"}`, "a short deadline": `{"method": "x", "lang": "ru", "deadline_ms": 299}`,
-		"a long deadline": `{"method": "x", "lang": "ru", "deadline_ms": 15001}`, "a caller": `{"method": "x", "lang": "ru", "caller": {"role": "owner"}}`,
+		"a long deadline": `{"method": "x", "lang": "ru", "deadline_ms": 15001}`, "params too deep for a poll": `{"method": "x", "lang": "ru", "params": ` + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + `}`,
+		"a caller": `{"method": "x", "lang": "ru", "caller": {"role": "owner"}}`,
 	} {
 		if got := w.asAdmin(http.MethodPost, v3CallPath, body); got.status != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d %s", name, got.status, got.body)
@@ -208,6 +210,7 @@ func TestPageCallCarriesNoCredential(t *testing.T) {
 	if err := w.st.DB.QueryRow(`SELECT sub_token FROM users`).Scan(&subToken); err != nil {
 		t.Fatal(err)
 	}
+	w.pollInteractive(t.Context()) // an addon that takes no work gets no call looked through
 	apiKey, session := "mk_"+strings.Repeat("a1B2", 10), "mat_"+strings.Repeat("a", 43)
 	for name, c := range map[string]struct{ secret, body, at string }{
 		"an API key":              {apiKey, `{"method": "x", "params": {"smtp": [{"token": "` + apiKey + `"}]}, "lang": "ru"}`, "body.params.smtp[0].token"},
@@ -244,7 +247,97 @@ func TestPageCallCarriesNoCredential(t *testing.T) {
 		http.StatusRequestEntityTooLarge, "body_too_large")
 }
 
-// Each call of an operator's is in the journal, with the page and the method and never the params,
+// What a page's calls may cost the panel is bounded by the panel (§8.6): how many an installation makes
+// a second, how large each is, and that one its addon would not get is not looked through.
+func TestPageCallsAreBounded(t *testing.T) {
+	w := newPagesWorld(t)
+	const body = `{"method": "x", "lang": "ru"}`
+	atOnce := func(body string) addonAnswer {
+		t.Helper()
+		w.clock.Add(-1) // the moment of the call before
+		return w.asAdmin(http.MethodPost, v3CallPath, body)
+	}
+	w.asAdmin(http.MethodPost, v3CallPath, body)
+	for range v3auth.CallRates().RPS - 1 {
+		expect(t, "within the rate", atOnce(body), http.StatusServiceUnavailable, "addon_unavailable")
+	}
+	over := atOnce(body)
+	expect(t, "past the rate", over, http.StatusTooManyRequests, "rate_limited")
+	if over.retryAfter != "1" {
+		t.Errorf("Retry-After %q", over.retryAfter)
+	}
+	expect(t, "a second later", w.asAdmin(http.MethodPost, v3CallPath, body), http.StatusServiceUnavailable, "addon_unavailable")
+
+	large := `{"method": "x", "params": "` + strings.Repeat("a", pageCallBodyMax) + `", "lang": "ru"}`
+	if got := w.asAdmin(http.MethodPost, v3CallPath, large); got.status != http.StatusRequestEntityTooLarge {
+		t.Errorf("a large call: %d %s", got.status, got.body)
+	}
+	unread := `{"method": "x", "params": "mk_` + strings.Repeat("a1B2", 10) + `", "lang": "ru"}`
+	expect(t, "a key no addon would get", w.asAdmin(http.MethodPost, v3CallPath, unread), http.StatusServiceUnavailable, "addon_unavailable")
+}
+
+// However often a page calls and whatever its author names its methods, what the operator himself did
+// stays in the grant's card, and the journal gets a few lines a minute: the calls of one method are one
+// line with their number, none of them lost.
+func TestPageCallsLeaveTheOperatorsActionsInSight(t *testing.T) {
+	w := newPagesWorld(t)
+	operator := w.operator(support.CreateInput{Level: support.LevelChange})
+	expect(t, "the operator's folder", operator(http.MethodPost, "/api/v1/folders", `{"name": "VIP"}`), http.StatusCreated, "")
+	callMethod := func(method string) {
+		t.Helper()
+		w.clock.Add(-1) // the minute stands still
+		w.callPage(operator, `{"method": "`+method+`", "lang": "ru"}`, inbox.Answer{OK: true})
+	}
+	const repeats, named = 3, 25
+	for range repeats {
+		callMethod("summary")
+	}
+	w.clock.Add(1) // past the rate of a second
+	for i := range named {
+		if i == named/2 {
+			w.clock.Add(1)
+		}
+		callMethod(fmt.Sprintf("method-%d", i))
+	}
+	lines := func() int64 { return w.count(`SELECT count(*) FROM audit_log WHERE action = $1`, pageCallAction) }
+	if n := lines(); n != pageCallMethodsMax+1 {
+		t.Errorf("%d lines in a minute", n)
+	}
+	w.clock.Add(int64(pageCallLine/time.Second) + 1)
+	callMethod("summary")
+	if n := lines(); n != pageCallMethodsMax+2 {
+		t.Errorf("%d lines with the next minute's", n)
+	}
+
+	got := w.asAdmin(http.MethodGet, "/api/v1/support/grants", "")
+	expect(t, "the card", got, http.StatusOK, "")
+	var card struct {
+		Actions   []AuditEntry     `json:"actions"`
+		PageCalls []AddonPageCalls `json:"page_calls"`
+	}
+	if err := json.Unmarshal([]byte(got.body), &card); err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	for _, a := range card.Actions {
+		actions = append(actions, a.Action)
+	}
+	if !slices.Equal(actions, []string{"folder.create", "support.enter", "support.grant"}) {
+		t.Errorf("the actions of the card: %v", actions)
+	}
+	calls := map[string]int64{}
+	for _, c := range card.PageCalls {
+		if c.IID != v3IID || c.Page != "settings" || c.LastAt.Before(v3Start) {
+			t.Errorf("the calls of %+v", c)
+		}
+		calls[c.Method] = c.Calls
+	}
+	if first := card.PageCalls[0].Method; first != "summary" || calls["summary"] != repeats+1 || calls["method-0"] != 1 || calls[otherMethods] != named-(pageCallMethodsMax-1) {
+		t.Errorf("the page calls of the card, %s first: %v", first, calls)
+	}
+}
+
+// An operator's calls are in the journal, with the page and the method and never the params,
 // before the addon gets it; the admin's own are not (§8.6). One the journal does not take is not made.
 func TestOperatorsPageCallIsInTheJournal(t *testing.T) {
 	w := newPagesWorld(t)
@@ -264,7 +357,7 @@ func TestOperatorsPageCallIsInTheJournal(t *testing.T) {
 		AND admin_id IS NULL AND ip IS NOT NULL`, v3IID).Scan(&details); err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`^\{"actor":"support:\d+","method":"summary","page":"settings"\}$`).MatchString(details) {
+	if !regexp.MustCompile(`^\{"actor":"support:\d+","page":"settings","method":"summary","calls":1,"last_at":\d+\}$`).MatchString(details) {
 		t.Errorf("the line of an operator's call: %s", details)
 	}
 	w.exec(`ALTER TABLE audit_log ADD CONSTRAINT full_journal CHECK (action <> 'addon.page_call') NOT VALID`)

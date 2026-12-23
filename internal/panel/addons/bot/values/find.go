@@ -6,6 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"mikan/internal/panel/addons/bot/echo"
 	"mikan/internal/tgtext"
 )
 
@@ -62,7 +63,9 @@ func find(t tgtext.Text, allowed []string) ([]atom, error) {
 }
 
 // inPlace refuses an atom that is in a link of the author's or not a word apart, and tells of
-// each whether it is alone in a code.
+// each whether it is alone in a code. Behind such a code nothing may go on with the value's address
+// (echo.EndsValue), nor may another value: glued to a letter the value would come back to the addon
+// unknown, with the message Telegram repeats.
 func inPlace(t tgtext.Text, atoms []atom) error {
 	ranges := t.Ranges()
 	codes := map[tgtext.Range]bool{}
@@ -83,13 +86,26 @@ func inPlace(t tgtext.Text, atoms []atom) error {
 		if a.alone = codes[a.Range]; !a.alone && !apart(t.Plain, a.Range) {
 			return denied(a.String(), whyApart)
 		}
+		if a.alone && !ends(t.Plain[a.End:]) {
+			return denied(a.String(), whyGlued)
+		}
 	}
 	return nil
+}
+
+// ends: rest, what is behind a code with a value alone in it, begins with nothing of an address and
+// with no other value.
+func ends(rest string) bool {
+	return echo.EndsValue(rest) && !strings.HasPrefix(strings.TrimLeft(rest, echo.SentenceEnd), opening)
 }
 
 // apart: a space, a line break or the edge of the text is on both sides of r.
 func apart(plain string, r tgtext.Range) bool {
 	before, n := utf8.DecodeLastRuneInString(plain[:r.Start])
 	after, m := utf8.DecodeRuneInString(plain[r.End:])
-	return (n == 0 || unicode.IsSpace(before)) && (m == 0 || unicode.IsSpace(after))
+	return (n == 0 || parts(before)) && (m == 0 || parts(after))
 }
+
+// parts: Telegram ends an address at r, a space or a line break. It does not at U+0085, a space to
+// unicode.IsSpace: an address before one would take the value in.
+func parts(r rune) bool { return r == '\n' || unicode.Is(unicode.Z, r) }

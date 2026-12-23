@@ -46,12 +46,16 @@ type Panel struct {
 	pending  int
 	sessions int
 	rotated  int
+	revoked  bool // a step with Revokes is served
 }
 
 // NewPanel begins the case; bootstrap is the file the SDK reads its bootstrap from.
 func NewPanel(c Case, bootstrap string) (*Panel, error) {
 	p := &Panel{c: c, bootstrap: bootstrap, began: time.Now(), served: make([]int, len(c.Steps)), ids: map[string]bool{}, moved: make(chan struct{})}
-	return p, p.rotate()
+	if err := p.rotate(); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 func (p *Panel) rotate() error {
@@ -132,6 +136,12 @@ func (p *Panel) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func (p *Panel) answer(ctx context.Context, r request) (Reply, error) {
+	p.mu.Lock()
+	revoked := p.revoked
+	p.mu.Unlock()
+	if revoked {
+		return Reply{Status: http.StatusUnauthorized, Body: map[string]any{"status": http.StatusUnauthorized, "detail": "unauthorized"}}, nil
+	}
 	if r.path == pathSession {
 		p.mu.Lock()
 		p.sessions++
@@ -300,6 +310,7 @@ func (p *Panel) serve(ctx context.Context, i int, r request) (Reply, error) {
 	p.mu.Lock()
 	if p.served[i] == Times(step.Times) {
 		p.ids[step.ID] = true
+		p.revoked = p.revoked || step.Revokes
 	}
 	close(p.moved)
 	p.moved = make(chan struct{})

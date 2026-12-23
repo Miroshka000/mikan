@@ -16,7 +16,7 @@ import (
 const scopeUsersGrant = "users:grant"
 
 func init() {
-	addonReckons("extend-user", "grant-traffic", "set-next-tariff", "set-user-pools", "grant-user-boost", "reset-user-traffic")
+	addonReckons("extend-user", "grant-traffic", "set-next-tariff", "clear-next-tariff", "set-user-pools", "grant-user-boost", "reset-user-traffic")
 }
 
 // addonGrantRefusal is the answer to a grant the domain does not take from an addon; any other

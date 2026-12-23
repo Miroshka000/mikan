@@ -33,7 +33,7 @@ func TestSecretOf(t *testing.T) {
 		"basic": {Delivered: true, Inject: &manifest.Inject{Basic: &manifest.Basic{User: constant("9007199254740993")}}},
 		"plain": {},
 	} {
-		if got, err := SecretOf(m, values, name); err != nil || !reflect.DeepEqual(got, want) {
+		if got, err := SecretOf(m, values, m.Settings.OpenedHosts(values), name); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, %v, want %+v", name, got, err, want)
 		}
 	}
@@ -41,17 +41,17 @@ func TestSecretOf(t *testing.T) {
 		t.Error("the manifest itself changed")
 	}
 	// Settings not saved yet: no host of theirs, and an empty place.
-	got, err := SecretOf(m, nil, "sign")
+	got, err := SecretOf(m, nil, nil, "sign")
 	if err != nil || !reflect.DeepEqual(got.Hosts, []string{"api.example.com"}) || got.Inject.SigV4.Region != constant("") {
 		t.Errorf("without values: %+v, %v", got, err)
 	}
 	// An addon without a form.
 	bare := &manifest.Manifest{Secrets: map[string]manifest.Secret{"key": {Hosts: []manifest.Value{constant("api.example.com")}, Inject: &manifest.Inject{Query: "k"}}}}
-	if got, err := SecretOf(bare, nil, "key"); err != nil || !reflect.DeepEqual(got, Secret{Hosts: []string{"api.example.com"}, Inject: &manifest.Inject{Query: "k"}}) {
+	if got, err := SecretOf(bare, nil, nil, "key"); err != nil || !reflect.DeepEqual(got, Secret{Hosts: []string{"api.example.com"}, Inject: &manifest.Inject{Query: "k"}}) {
 		t.Errorf("without a form: %+v, %v", got, err)
 	}
 	var e *Error
-	if _, err := SecretOf(m, values, "nothing"); !errors.As(err, &e) || e.Code != addonauth.CodeSecretUnknown || e.Value != "nothing" {
+	if _, err := SecretOf(m, values, nil, "nothing"); !errors.As(err, &e) || e.Code != addonauth.CodeSecretUnknown || e.Value != "nothing" {
 		t.Errorf("an unknown one: %v", err)
 	}
 }
@@ -73,13 +73,18 @@ func TestSettingText(t *testing.T) {
 // A value the addon may read itself is not held to the length of one it may not, and a short one
 // is not looked for in the answer.
 func TestDeliveredSecret(t *testing.T) {
-	h := newHost(t, answering(200, "", "a pin is 1234, and 12345678"))
-	for value, want := range map[string]string{"1234": "a pin is 1234, and 12345678", "12345678": "a pin is 1234, and ***"} {
-		s := ref(value, manifest.Inject{Query: "pin"})
+	const answer = "a pin is 1234, and 12345678"
+	h := newHost(t, answering(200, "", answer))
+	for _, tt := range []struct{ value, want string }{
+		{"1234", answer},
+		{" 1234  \t  ", answer}, // no longer for the blanks around it
+		{"12345678", "a pin is 1234, and ***"},
+	} {
+		s := ref(tt.value, manifest.Inject{Query: "pin"})
 		s.Delivered = true
 		got, _, err := h.fetch(t, &Request{Method: "GET", URL: h.at(apiHost, "/"), Secrets: []string{"s"}}, vault{"s": s})
-		if err != nil || *got.Body != want {
-			t.Errorf("%s: %+v, %v", value, got, err)
+		if err != nil || *got.Body != tt.want {
+			t.Errorf("%q: %+v, %v", tt.value, got, err)
 		}
 	}
 }

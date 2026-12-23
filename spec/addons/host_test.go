@@ -171,8 +171,16 @@ func TestHostOutcomeCodes(t *testing.T) {
 	}
 }
 
-// The bridge, its addresses and the UIDs: the interface's name fits the kernel's 15 bytes, the
-// largest subnet's UIDs stay below the subordinate ones (SUB_UID_MIN, 100000) and off the proxy's.
+// The UIDs no distribution and no systemd gives to anybody (systemd's UIDS-GIDS). Below them are the
+// users of systemd-homed and its greeters, above them its DynamicUser up to 65519, the proxy's own
+// 65533 and nobody. An unprivileged LXC container has no UID past 65535 at all.
+const (
+	freeUIDMin = 60706
+	freeUIDMax = 61183
+)
+
+// The bridge, its addresses and the UIDs: the interface's name fits the kernel's 15 bytes, and the
+// largest subnet's UIDs are nobody else's, on every server there may be.
 func TestHostNetwork(t *testing.T) {
 	n := load(t).Host.Network
 	if len(n.Name) == 0 || len(n.Name) > 15 {
@@ -186,8 +194,11 @@ func TestHostNetwork(t *testing.T) {
 		t.Errorf("network.subnet_bits %+v with the subnet %s", n.SubnetBits, subnet)
 	}
 	lastUID := n.UIDBase + 1<<(32-n.SubnetBits.Min) - 1
-	if n.EgressUID >= n.UIDBase || lastUID >= 100000 {
-		t.Errorf("network: uid_base %d up to %d, egress_uid %d", n.UIDBase, lastUID, n.EgressUID)
+	if n.UIDBase < freeUIDMin || lastUID > freeUIDMax {
+		t.Errorf("network: uid_base %d up to %d, want them within %d-%d", n.UIDBase, lastUID, freeUIDMin, freeUIDMax)
+	}
+	if n.EgressUID != 65533 {
+		t.Errorf("network: egress_uid %d, want 65533", n.EgressUID)
 	}
 }
 

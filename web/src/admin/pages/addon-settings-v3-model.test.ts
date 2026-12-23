@@ -24,7 +24,7 @@ import {
 /** The form of the manifest the panel's own tests read. A glob, not an import: tsc runs in the build of the image too, which has no testdata. */
 const { settings: fullForm } = Object.values(import.meta.glob<{ settings: unknown }>("../../../../testdata/addons-v3/manifests/valid/full.json", { eager: true, import: "default" }))[0]!;
 
-const viewOf = (form: unknown, edit: Partial<AddonSettings> = {}): AddonSettings => ({ form, values: {}, secrets: {}, rev: 0, verified: "ok", problems: [], ...edit });
+const viewOf = (form: unknown, edit: Partial<AddonSettings> = {}): AddonSettings => ({ form, values: {}, secrets: {}, rev: 0, builds: "", verified: "ok", problems: [], ...edit });
 const code = (name: "required" | "type" | "too_small" | "too_big" | "too_short" | "too_long" | "too_few" | "too_many" | "email" | "url" | "host" | "https" | "port" | "unavailable") => t(`errors.api.setting_${name}`);
 
 /** What a form of the one field x makes of what its control holds. */
@@ -80,14 +80,33 @@ describe("the defaults of a form saved before", () => {
 
   it("fill a required field a new version brought and a flag, not a field the admin emptied", () => {
     const draft = draftOfSettings(viewOf(form, { rev: 1 }));
-    expect(draft).toEqual({ emptied: "", brought: "b", flag: true, left_out: { on: false, name: "" } });
+    expect(draft).toEqual({ emptied: "", brought: "b", flag: true, left_out: { on: true, name: "" } });
     expect(readForm(form, draft)).toEqual({ values: { brought: "b", flag: true }, errors: {} });
+  });
+});
+
+describe("a group of flags", () => {
+  const form: SettingFields = {
+    properties: { notify: { type: "object", properties: { sales: { type: "boolean", default: true }, errors: { type: "boolean", default: true }, digest: { type: "boolean" } } } },
+  };
+
+  it.each<[string, Record<string, boolean> | undefined, DraftFields, unknown]>([
+    ["left as the addon has it is left out", undefined, {}, undefined],
+    ["switched off is sent", undefined, { sales: false, errors: false }, { sales: false, errors: false, digest: false }],
+    ["saved as switched off stays so", { sales: false, errors: false, digest: false }, {}, { sales: false, errors: false, digest: false }],
+    ["with one switched on is sent", undefined, { digest: true }, { sales: true, errors: true, digest: true }],
+  ])("%s", (_, saved, edits, notify) => {
+    const { notify: draft } = draftOfSettings(viewOf(form, { rev: 1, values: saved ? { notify: saved } : {} }));
+    expect(readForm(form, { notify: { ...(draft as DraftFields), ...edits } })).toEqual({ values: notify ? { notify } : {}, errors: {} });
   });
 });
 
 describe("a value", () => {
   it.each<[string, SettingField, Draft, unknown]>([
     ["a decimal comma", { type: "number" }, " 12,5 ", 12.5],
+    ["a decimal comma that parts no thousands", { type: "number" }, "0,125", 0.125],
+    ["a number as the form itself writes it", { type: "number" }, "1.125", 1.125],
+    ["an integer with its sign", { type: "integer" }, "-10000", -10000],
     ["an address without the spaces around", { type: "string", format: "email" }, " a@b.example ", "a@b.example"],
     ["a text as typed", { type: "string" }, " a ", " a "],
     ["the option, not its place", { enum: ["3", 3] }, "1", 3],
@@ -104,6 +123,9 @@ describe("a value", () => {
     ["nothing in a required field", { type: "string" }, "", { x: code("required") }],
     ["no number", { type: "number" }, "0x10", { x: code("type") }],
     ["a fraction for an integer", { type: "integer" }, "1.5", { x: code("type") }],
+    ["thousands parted by a comma", { type: "integer" }, "10,000", { x: t("addonSettings.grouped") }],
+    ["thousands parted by a point", { type: "integer" }, "10.000", { x: code("type") }],
+    ["a comma that may part thousands", { type: "number" }, "10,000", { x: t("addonSettings.grouped") }],
     ["an integer JavaScript would change", { type: "integer" }, "9007199254740993", { x: code("type") }],
     ["a number below its bound", { type: "integer", minimum: 1 }, "0", { x: code("too_small") }],
     ["a number above its bound", { type: "number", maximum: 0.5 }, "0.6", { x: code("too_big") }],
@@ -188,5 +210,5 @@ it("the author's values are shown as one short plain line", () => {
   expect(shownValue("a\u202Eb\nc")).toBe("ab c");
   expect(shownValue("")).toBe(t("addonSettings.emptyValue"));
   expect([...shownValue("я".repeat(5000))]).toHaveLength(121);
-  expect(hintsOf({ type: "string", pattern: "^(a+)+$", default: "\u202Ea" })).toEqual([t("addonSettings.pattern", { pattern: "^(a+)+$" }), t("addons.form.byDefault", { value: "a" })]);
+  expect(hintsOf({ type: "string", default: "\u202Ea" })).toEqual([t("addons.form.byDefault", { value: "a" })]);
 });

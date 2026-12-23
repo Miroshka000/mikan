@@ -106,8 +106,9 @@ impl Engine for FakeEngine {
         self.call("inspect", &"").map(|()| Vec::new())
     }
 
-    fn image_present(&self, image: &RunRef) -> bool {
-        self.call("image_present", image).is_ok() && self.images.lock().unwrap().contains_key(&image.to_string())
+    fn image_present(&self, image: &RunRef) -> Result<bool> {
+        self.call("image_present", image)?;
+        Ok(self.images.lock().unwrap().contains_key(&image.to_string()))
     }
 
     fn image_volumes(&self, image: &RunRef) -> Result<Vec<String>> {

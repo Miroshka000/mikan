@@ -1842,7 +1842,7 @@
             "description": "Что получит аддон, если дать право. Нет поля — право уже есть или панель не может о нём сказать (refused)"
           },
           "refused": {
-            "description": "Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели",
+            "description": "Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; scope_needs_another — право ничего не даёт без другого, которого у аддона нет, как bot:notices без bot:holder; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; update_waiting — одобренное обновление ещё не заработало, и права у него свои: дать право можно после; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели",
             "type": "string"
           },
           "requested_at": {
@@ -1864,7 +1864,7 @@
           },
           "why": {
             "$ref": "#/components/schemas/AddonWords",
-            "description": "Слова аддона в просьбе"
+            "description": "Слова аддона в просьбе. Пусто для оператора поддержки, которому не показывают подписчиков"
           }
         },
         "required": [
@@ -2529,10 +2529,10 @@
             "type": "string"
           },
           "value": {
-            "description": "Значение, если это JSON в UTF-8: как JSON, без незначащих пробелов"
+            "description": "Значение, если это JSON в UTF-8 с вложенностью до 100: как JSON, без незначащих пробелов"
           },
           "value_base64": {
-            "description": "Значение в base64, если это не JSON; у элемента всегда одно из двух полей",
+            "description": "Любое другое значение, в base64; у элемента всегда одно из двух полей",
             "type": "string"
           },
           "version": {
@@ -2638,10 +2638,10 @@
             "type": "integer"
           },
           "value": {
-            "description": "get: значение, если это JSON в UTF-8: как JSON, без незначащих пробелов"
+            "description": "get: значение, если это JSON в UTF-8 с вложенностью до 100: как JSON, без незначащих пробелов"
           },
           "value_base64": {
-            "description": "get: значение в base64, если это не JSON",
+            "description": "get: любое другое значение, в base64",
             "type": "string"
           },
           "version": {
@@ -2920,6 +2920,25 @@
         ],
         "type": "object"
       },
+      "AddonOfferPair": {
+        "additionalProperties": false,
+        "properties": {
+          "reads": {
+            "$ref": "#/components/schemas/AddonWords"
+          },
+          "to": {
+            "items": {
+              "$ref": "#/components/schemas/AddonWords"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "reads",
+          "to"
+        ],
+        "type": "object"
+      },
       "AddonOffersOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3055,6 +3074,40 @@
         "required": [
           "method",
           "lang"
+        ],
+        "type": "object"
+      },
+      "AddonPageCalls": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "Сколько было вызовов",
+            "format": "int64",
+            "type": "integer"
+          },
+          "iid": {
+            "description": "Установка аддона",
+            "type": "string"
+          },
+          "last_at": {
+            "description": "Когда был последний",
+            "format": "date-time",
+            "type": "string"
+          },
+          "method": {
+            "description": "Метод, как его назвала страница; * — остальные: страница вызвала больше 20 разных за минуту",
+            "type": "string"
+          },
+          "page": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "iid",
+          "page",
+          "method",
+          "calls",
+          "last_at"
         ],
         "type": "object"
       },
@@ -3289,7 +3342,8 @@
             "type": "string"
           },
           "message": {
-            "$ref": "#/components/schemas/AddonWords"
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Слова аддона. Пусто для оператора поддержки, которому не показывают подписчиков"
           }
         },
         "required": [
@@ -3419,7 +3473,8 @@
             "type": "string"
           },
           "message": {
-            "$ref": "#/components/schemas/AddonWords"
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Слова аддона. Пусто для оператора поддержки, которому не показывают подписчиков"
           },
           "status": {
             "enum": [
@@ -3610,9 +3665,21 @@
             ],
             "type": "string"
           },
+          "dev_until": {
+            "description": "До этого времени проработает весь грант, а не только это право: с ним грант кончается вместе с режимом разработчика",
+            "format": "date-time",
+            "type": "string"
+          },
           "objects": {
             "description": "Чьи объекты открывает право (селектор); нет — у области объектов нет",
             "type": "string"
+          },
+          "pairs": {
+            "description": "Что аддон сможет читать и куда отправить: пары, которых без этого права нет",
+            "items": {
+              "$ref": "#/components/schemas/AddonOfferPair"
+            },
+            "type": "array"
           },
           "requires_reauth": {
             "description": "Право критичное: ответ «дать» идёт с паролем и кодом 2FA, если она включена",
@@ -3628,6 +3695,13 @@
           "why": {
             "$ref": "#/components/schemas/AddonWords",
             "description": "Зачем право аддону, из манифеста: слова автора"
+          },
+          "widens": {
+            "description": "Права, которые у аддона уже есть и которые это право расширит: аддон, который сам меняет теги, читает по тегам всех",
+            "items": {
+              "$ref": "#/components/schemas/AddonWidenedScope"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -3635,7 +3709,9 @@
           "text",
           "why",
           "danger",
-          "requires_reauth"
+          "requires_reauth",
+          "widens",
+          "pairs"
         ],
         "type": "object"
       },
@@ -3694,7 +3770,7 @@
             "type": "array"
           },
           "refused": {
-            "description": "Почему право сейчас не дать: dev_mode_off, scope_exclusive, tier_denied; segment_required — сначала задать условия сегмента",
+            "description": "Почему право сейчас не дать: dev_mode_off, scope_exclusive, scope_needs_another, tier_denied; segment_required — сначала задать условия сегмента",
             "type": "string"
           },
           "scope": {
@@ -4326,6 +4402,11 @@
             },
             "type": "array"
           },
+          "builds": {
+            "description": "builds из ответа GET: у аддона с тех пор другая сборка — 409 settings_changed, ведь её секреты могут уходить на другие хосты. Нет поля — сборка не сверяется",
+            "maxLength": 200,
+            "type": "string"
+          },
           "force": {
             "description": "Сохранить поверх проблем аддона. Проверки панели это не отменяет, у включённого способа оплаты не действует",
             "type": "boolean"
@@ -4371,6 +4452,10 @@
       "AddonSettingsView": {
         "additionalProperties": false,
         "properties": {
+          "builds": {
+            "description": "Сборки, чья это форма: работающая и одобренное обновление. Верните строку как есть при сохранении",
+            "type": "string"
+          },
           "form": {
             "description": "settings манифеста работающей версии: поля в порядке автора, подписи очищены. null — формы нет, есть только секреты. Значения enum и default даны как есть: показывайте их изолированно"
           },
@@ -4418,6 +4503,7 @@
         },
         "required": [
           "form",
+          "builds",
           "values",
           "secrets",
           "rev",
@@ -4698,6 +4784,40 @@
           "available",
           "settings",
           "webhook_url"
+        ],
+        "type": "object"
+      },
+      "AddonWidenedScope": {
+        "additionalProperties": false,
+        "properties": {
+          "danger": {
+            "enum": [
+              "low",
+              "sens",
+              "crit"
+            ],
+            "type": "string"
+          },
+          "objects": {
+            "description": "Чьи объекты право откроет теперь; нет — у области объектов нет",
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Что право даст аддону теперь"
+          },
+          "title": {
+            "$ref": "#/components/schemas/AddonWords"
+          }
+        },
+        "required": [
+          "scope",
+          "title",
+          "text",
+          "danger"
         ],
         "type": "object"
       },
@@ -5205,15 +5325,14 @@
         "additionalProperties": false,
         "properties": {
           "node_ids": {
-            "description": "Ноды, к которым применить профиль",
+            "description": "Ноды, к которым применить профиль, каждая один раз",
             "items": {
               "format": "int64",
               "type": "integer"
             },
             "maxItems": 200,
             "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
+            "type": "array"
           },
           "replace": {
             "description": "Удалить незанятые подключения на нодах перед применением профиля",
@@ -8062,7 +8181,7 @@
             "type": "array"
           },
           "needs": {
-            "description": "Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает",
+            "description": "Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает; область — без неё право не выдаётся",
             "items": {
               "type": "string"
             },
@@ -8189,6 +8308,31 @@
         "required": [
           "repo",
           "commit"
+        ],
+        "type": "object"
+      },
+      "ConsentSuspension": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "admin",
+              "emergency_stop",
+              "revoked",
+              "key_revoked",
+              "outdated",
+              "dev_mode"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "at"
         ],
         "type": "object"
       },
@@ -8362,6 +8506,10 @@
           "source": {
             "$ref": "#/components/schemas/ConsentSource",
             "description": "Репозиторий и коммит, из которых собрана версия, по слову автора"
+          },
+          "suspended": {
+            "$ref": "#/components/schemas/ConsentSuspension",
+            "description": "Установка приостановлена: одобрение снимет приостановку, и аддон снова заработает, если его не остановили"
           },
           "tier": {
             "enum": [
@@ -10347,6 +10495,102 @@
         ],
         "type": "object"
       },
+      "FingerprintFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Причина, как у формы подключения или внешнего прокси (например, нода не ответила на проверку)",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "inbound",
+              "outbound"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "code"
+        ],
+        "type": "object"
+      },
+      "FingerprintsReplaced": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "Что заменить не вышло, с причиной; остальное заменено",
+            "items": {
+              "$ref": "#/components/schemas/FingerprintFailure"
+            },
+            "type": "array"
+          },
+          "left": {
+            "$ref": "#/components/schemas/FingerprintsView",
+            "description": "Что осталось устаревшим после замены"
+          },
+          "replaced": {
+            "description": "Сколько мест заменено, общий отпечаток тоже",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "replaced",
+          "failed",
+          "left"
+        ],
+        "type": "object"
+      },
+      "FingerprintsView": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "description": "Общий отпечаток (client_fingerprint): его получают подключения без своего",
+            "type": "string"
+          },
+          "default_outdated": {
+            "description": "Общий отпечаток устарел: замена поставит вместо него replacement",
+            "type": "boolean"
+          },
+          "inbounds": {
+            "description": "Подключения со своим устаревшим отпечатком: замена убирает его, и они получают общий",
+            "items": {
+              "$ref": "#/components/schemas/OutdatedInbound"
+            },
+            "type": "array"
+          },
+          "outbounds": {
+            "description": "Внешние прокси маршрутизации серверов (VLESS) с устаревшим отпечатком: замена ставит им replacement",
+            "items": {
+              "$ref": "#/components/schemas/OutdatedOutbound"
+            },
+            "type": "array"
+          },
+          "replacement": {
+            "description": "Что замена ставит внешним прокси и общему отпечатку, если он устарел: общий, если он из рекомендуемых (chrome, firefox, safari, random), иначе chrome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "default",
+          "default_outdated",
+          "replacement",
+          "inbounds",
+          "outbounds"
+        ],
+        "type": "object"
+      },
       "FolderView": {
         "additionalProperties": false,
         "properties": {
@@ -11614,7 +11858,8 @@
             "type": "boolean"
           },
           "fingerprint": {
-            "description": "Отпечаток TLS у клиентов, как fingerprint подключения; пусто — общий из настроек",
+            "deprecated": true,
+            "description": "Устарело и не используется: своего отпечатка у адреса нет, клиенты получают отпечаток подключения (fingerprint подключения), а без него общий из настроек",
             "maxLength": 32,
             "type": "string"
           },
@@ -11706,8 +11951,7 @@
           "address",
           "port",
           "sni",
-          "host",
-          "fingerprint"
+          "host"
         ],
         "type": "object"
       },
@@ -11871,11 +12115,12 @@
             "type": "boolean"
           },
           "default": {
-            "description": "Адрес по умолчанию: тот же, что client и fingerprint подключения; удаляется только с подключением",
+            "description": "Адрес по умолчанию: тот же, что client подключения; удаляется только с подключением",
             "type": "boolean"
           },
           "fingerprint": {
-            "description": "Отпечаток TLS (uTLS); пусто — общий из настроек",
+            "deprecated": true,
+            "description": "Устарело: своего отпечатка у адреса нет. Здесь отпечаток подключения (fingerprint подключения), одинаковый у всех его адресов; пусто — общий из настроек",
             "type": "string"
           },
           "fragment": {
@@ -12422,6 +12667,10 @@
           "fingerprint": {
             "description": "Отпечаток TLS (uTLS) у клиентов; пусто — общий из настроек",
             "type": "string"
+          },
+          "fingerprint_mlkem": {
+            "description": "REALITY пускает только клиентов с постквантовым обменом ключей (require-x25519mlkem768): Xray и sing-box получают chrome вместо другого отпечатка из списка",
+            "type": "boolean"
           },
           "has_custom_cert": {
             "description": "Установлен свой TLS-сертификат на подключение",
@@ -15428,6 +15677,59 @@
         ],
         "type": "object"
       },
+      "OutdatedInbound": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Имя подключения в панели",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "node_name": {
+            "description": "Имя ноды; у своей ноды панели бывает пустым",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "node_id",
+          "node_name",
+          "fingerprint"
+        ],
+        "type": "object"
+      },
+      "OutdatedOutbound": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "fingerprint"
+        ],
+        "type": "object"
+      },
       "OverviewOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -17042,6 +17344,11 @@
           "sub_external": {
             "type": "boolean"
           },
+          "sub_fallback_host": {
+            "description": "Как sub_move_host, другой адрес; пусто — убрать",
+            "maxLength": 260,
+            "type": "string"
+          },
           "sub_group_auto": {
             "maxLength": 200,
             "type": "string"
@@ -17062,6 +17369,11 @@
             "maximum": 90,
             "minimum": 0,
             "type": "integer"
+          },
+          "sub_move_host": {
+            "description": "Домен или публичный IP, через двоеточие порт: sub.example.com, sub.example.com:8443; пусто — убрать",
+            "maxLength": 260,
+            "type": "string"
           },
           "sub_payment_access": {
             "$ref": "#/components/schemas/PaymentAccess"
@@ -21396,15 +21708,14 @@
             "type": "integer"
           },
           "ids": {
-            "description": "Подключения",
+            "description": "Подключения, каждое один раз",
             "items": {
               "format": "int64",
               "type": "integer"
             },
             "maxItems": 500,
             "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
+            "type": "array"
           },
           "outbound": {
             "description": "Выход в интернет: напрямую, через WARP своей ноды или через другую ноду",
@@ -21665,6 +21976,10 @@
             "description": "Домен подписки обслуживает внешний mikan-sub",
             "type": "boolean"
           },
+          "sub_fallback_host": {
+            "description": "Запасной адрес подписок, в той же форме: эти приложения запоминают ссылку на нём (X-Subscription-Fallback-Url) и переходят на неё, когда их адрес перестал отвечать, например его заблокировали; пусто — нет",
+            "type": "string"
+          },
           "sub_group_auto": {
             "description": "Группа автовыбора самого быстрого подключения",
             "type": "string"
@@ -21689,6 +22004,10 @@
             "description": "Сколько дней хранится журнал запросов подписок: время, адрес, приложение, сработавшее правило, ответ; 0 — журнал выключен",
             "format": "int64",
             "type": "integer"
+          },
+          "sub_move_host": {
+            "description": "Новый адрес подписок: домен или публичный IP, через двоеточие порт, если не порт ссылок. Mikan, Kabosu и ClashFest получают ссылку пользователя на нём (заголовок X-Subscription-Url) и переходят на неё, когда она отдаёт подписку; пусто — нет",
+            "type": "string"
           },
           "sub_payment_access": {
             "$ref": "#/components/schemas/PaymentAccess"
@@ -21756,6 +22075,8 @@
           "sub_announce",
           "sub_announce_url",
           "app_branding",
+          "sub_move_host",
+          "sub_fallback_host",
           "sub_payment_access",
           "sub_inactive_server",
           "sub_inactive_text",
@@ -22075,7 +22396,7 @@
             "type": "array"
           },
           "new_fingerprint": {
-            "description": "Источник подписан уже другим ключом (error source_key_changed): отпечаток нового, который админ может принять",
+            "description": "Источник подписан уже другим ключом: отпечаток нового, который админ может принять. До этого по его индексу v3 ничего не ставится, а error — source_key_changed или код более позднего неудачного чтения",
             "type": "string"
           },
           "signed": {
@@ -23527,7 +23848,7 @@
         "additionalProperties": false,
         "properties": {
           "actions": {
-            "description": "Что делал оператор и что было с доступом, от новых к старым",
+            "description": "Что делал оператор и что было с доступом, от новых к старым; вызовы со страниц аддонов — в page_calls",
             "items": {
               "$ref": "#/components/schemas/AuditEntry"
             },
@@ -23545,12 +23866,20 @@
               "setting"
             ],
             "type": "string"
+          },
+          "page_calls": {
+            "description": "Что вызывали страницы аддонов, открытые оператором, от последних вызовов к давним",
+            "items": {
+              "$ref": "#/components/schemas/AddonPageCalls"
+            },
+            "type": "array"
           }
         },
         "required": [
           "off",
           "grant",
-          "actions"
+          "actions",
+          "page_calls"
         ],
         "type": "object"
       },
@@ -27725,7 +28054,7 @@
     },
     "/api/v1/addon-installs/{iid}/grant": {
       "patch": {
-        "description": "Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`. Держателя бота так не сменить: 409 `scope_exclusive`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. Отвечает карточкой установки.",
+        "description": "Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`; обновление, которое отозвали, не мешает. Аддон, у которого забрали `bot:holder`, сервер перезапускает без токена бота. Держателя бота так не сменить: 409 `scope_exclusive`; право, которое без него ничего не даёт, как `bot:notices`, — 409 `scope_needs_another`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. Отвечает карточкой установки.",
         "operationId": "update-addon-grant",
         "parameters": [
           {
@@ -27822,7 +28151,7 @@
         "x-session-only": true
       },
       "post": {
-        "description": "«Дать» выдаёт право ровно так, как его просит манифест и показывает список просьб: сузить его можно потом. Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`; почему ещё право нельзя дать этим ответом, говорит `refused` в списке. Ответ можно менять, пока права у аддона нет; просьбы нет — 404.",
+        "description": "«Дать» выдаёт право ровно так, как его просит манифест и показывает список просьб: сузить его можно потом. Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`. Пока одобренное обновление не заработало, права не выдаются: 409 `update_waiting`, просьба остаётся ждать; почему ещё право нельзя дать этим ответом, говорит `refused` в списке. Ответ можно менять, пока права у аддона нет; просьбы нет — 404.",
         "operationId": "answer-addon-grant-request",
         "parameters": [
           {
@@ -27877,7 +28206,7 @@
     },
     "/api/v1/addon-installs/{iid}/pages": {
       "get": {
-        "description": "Нет такой установки, у неё нет страниц или она на протоколе v1 или v2 — 404 `addon_no_pages`. Оператор поддержки видит страницы, только если права аддона не шире его уровня: на уровне view — без областей, которые что-то меняют; без расширенного режима — без областей, операции которых открывает только он (`pages:write`, `traffic-control:write`), и без полей `pii` и `credential`; без доступа к подписчикам — тоже без этих полей. Иначе 403 `support_denied`.",
+        "description": "Нет такой установки, у неё нет страниц или она на протоколе v1 или v2 — 404 `addon_no_pages`. Оператор поддержки видит страницы, только если права аддона не шире его уровня: на уровне view — без областей, которые что-то меняют; без расширенного режима — без областей, операции которых открывает только он (`pages:write`, `traffic-control:write`), и без полей `pii` и `credential`; без доступа к подписчикам — тоже без этих полей. Аддон, который ходит в чужой сервис с секретом админа (секрет с `hosts` или `oauth2` либо с `delivery: value`), открывается только с уровня change в расширенном режиме. Иначе 403 `support_denied`.",
         "operationId": "get-addon-pages",
         "parameters": [
           {
@@ -27971,7 +28300,7 @@
     },
     "/api/v1/addon-installs/{iid}/pages/{page}/rpc": {
       "post": {
-        "description": "Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Вызов оператора поддержки пишется в журнал.",
+        "description": "Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Больше 20 вызовов в секунду у одной установки — 429 `rate_limited` с `Retry-After`, тело больше 256 КиБ — 413. Вызовы оператора поддержки пишутся в журнал: повторы одного метода за минуту — одной записью с их числом.",
         "operationId": "call-addon-page-rpc",
         "parameters": [
           {
@@ -28549,12 +28878,12 @@
             }
           },
           {
-            "description": "Отпечаток нового ключа, который админ сверил с автором (после source_key_changed)",
+            "description": "Отпечаток нового ключа, который админ сверил с автором (new_fingerprint источника). Если индекс v3 не прочитался, ключ не принят: ответ 502 с кодом ошибки чтения",
             "explode": false,
             "in": "query",
             "name": "accept",
             "schema": {
-              "description": "Отпечаток нового ключа, который админ сверил с автором (после source_key_changed)",
+              "description": "Отпечаток нового ключа, который админ сверил с автором (new_fingerprint источника). Если индекс v3 не прочитался, ключ не принят: ответ 502 с кодом ошибки чтения",
               "maxLength": 64,
               "pattern": "^([0-9a-f:]*|SHA256:[A-Za-z0-9+/]{43})$",
               "type": "string"
@@ -28708,7 +29037,7 @@
     },
     "/api/v1/addon/grant/requests": {
       "post": {
-        "description": "Только на слушателе аддонов. Просить можно право из `denied_optional`: другое — 403 `scope_denied`. Одна просьба на область раз в 7 дней, считая от просьбы, — раньше 429 `rate_limited` со значением `grant_requests` и `Retry-After`, что бы админ ни ответил. Выданное право приходит элементом `grant.changed`.",
+        "description": "Только на слушателе аддонов. Просить можно право из `denied_optional`: другое — 403 `scope_denied`. Одна просьба на область раз в 7 дней, считая от просьбы, — раньше 429 `rate_limited` со значением `grant_requests` и `Retry-After`, что бы админ ни ответил. Выданное право приходит элементом `grant.changed`. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
         "operationId": "request-addon-grant",
         "requestBody": {
           "content": {
@@ -28755,7 +29084,7 @@
     },
     "/api/v1/addon/inbox/ack": {
       "post": {
-        "description": "Только на слушателе аддонов. Курсор полосы `events` идёт только вперёд и не дальше последнего выданного `id`.",
+        "description": "Только на слушателе аддонов. Курсор полосы `events` идёт только вперёд и не дальше последнего выданного `id`. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
         "operationId": "ack-addon-inbox",
         "requestBody": {
           "content": {
@@ -28801,7 +29130,7 @@
     },
     "/api/v1/addon/inbox/poll": {
       "post": {
-        "description": "Только на слушателе аддонов. Длинный опрос: ответ приходит с первым элементом, а без элементов — через `wait_ms` пустым списком. Ожидающих опросов у установки не больше 8, девятый получает 429 `rate_limited` со значением `pending_polls`. Приостановка, остановка и удаление установки заканчивают её опросы отказом.",
+        "description": "Только на слушателе аддонов. Длинный опрос: ответ приходит с первым элементом, а без элементов — через `wait_ms` пустым списком. Ожидающих опросов у установки не больше 8, девятый получает 429 `rate_limited` со значением `pending_polls`. Приостановка, остановка и удаление установки заканчивают её опросы отказом. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
         "operationId": "poll-addon-inbox",
         "requestBody": {
           "content": {
@@ -28898,7 +29227,7 @@
     },
     "/api/v1/addon/inbox/{lease}/extend": {
       "post": {
-        "description": "Только на слушателе аддонов. Продлеваются аренды полосы `events` и элемента `lifecycle.migrate`, остальные — 409 `lease_not_extendable`. Аренды нет — 404 `lease_unknown`.",
+        "description": "Только на слушателе аддонов. Продлеваются аренды полосы `events` и элемента `lifecycle.migrate`, остальные — 409 `lease_not_extendable`. Аренды нет — 404 `lease_unknown`. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
         "operationId": "extend-addon-inbox",
         "parameters": [
           {
@@ -28956,7 +29285,7 @@
     },
     "/api/v1/addon/kv": {
       "get": {
-        "description": "Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8, приходит в `value` как JSON без незначащих пробелов, другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя.",
+        "description": "Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8 с вложенностью до 100, приходит в `value` как JSON без незначащих пробелов, другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя.",
         "operationId": "list-addon-kv",
         "parameters": [
           {
@@ -29074,7 +29403,7 @@
     },
     "/api/v1/addon/kv-incr": {
       "post": {
-        "description": "Прибавляет `by` к целому числу под ключом и отдаёт итог; живого значения нет — счёт с 0. Без `ttl` срок прежнего значения остаётся. Значение не целое число или итог не помещается в 64 бита — 422, квота занята — 507 `kv_quota_exceeded`.",
+        "description": "Прибавляет `by` к целому числу под ключом и отдаёт итог; живого значения нет — счёт с 0. Без `ttl` срок прежнего значения остаётся. Значение не целое число или итог не помещается в 64 бита — 422, квота занята — 507 `kv_quota_exceeded`. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
         "operationId": "incr-addon-kv",
         "requestBody": {
           "content": {
@@ -29613,7 +29942,7 @@
     },
     "/api/v1/addon/session": {
       "post": {
-        "description": "Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`. Код отказа самой установке админ видит на её карточке.",
+        "description": "Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`. Код отказа самой установке админ видит на её карточке. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
         "operationId": "create-addon-session",
         "requestBody": {
           "content": {
@@ -29695,7 +30024,7 @@
     },
     "/api/v1/addon/status": {
       "post": {
-        "description": "Только на слушателе аддонов. Админ видит отчёт на карточке аддона, пока не придёт следующий или не начнётся новая эпоха. Не чаще раза в 10 секунд, иначе 429 `rate_limited` со значением `status_reports`. Поле сверх пределов справочника очереди — 422 `problems_invalid` с указателем на него.",
+        "description": "Только на слушателе аддонов. Админ видит отчёт на карточке аддона, пока не придёт следующий или не начнётся новая эпоха. Не чаще раза в 10 секунд, иначе 429 `rate_limited` со значением `status_reports`. Поле сверх пределов справочника очереди — 422 `problems_invalid` с указателем на него. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
         "operationId": "report-addon-status",
         "requestBody": {
           "content": {
@@ -30271,6 +30600,17 @@
               "maximum": 200,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "true — без записей о том, что сделали аддоны",
+            "explode": false,
+            "in": "query",
+            "name": "without_addons",
+            "schema": {
+              "default": false,
+              "description": "true — без записей о том, что сделали аддоны",
+              "type": "boolean"
             }
           }
         ],
@@ -35342,6 +35682,16 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "Удалить и ноду, которую называет маршрутизация сервера: она уходит из групп выхода, а правила, где она выход, ведут в reject, включённые и выключенные как были. Группа, где она была последней, остаётся без участников, и её правила на нодах тоже отклоняют трафик. Без detach такая нода не удаляется: 409 routing_in_use",
+            "explode": false,
+            "in": "query",
+            "name": "detach",
+            "schema": {
+              "description": "Удалить и ноду, которую называет маршрутизация сервера: она уходит из групп выхода, а правила, где она выход, ведут в reject, включённые и выключенные как были. Группа, где она была последней, остаётся без участников, и её правила на нодах тоже отклоняют трафик. Без detach такая нода не удаляется: 409 routing_in_use",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -39766,6 +40116,71 @@
           "settings"
         ],
         "x-mikan-never": "node_keys"
+      }
+    },
+    "/api/v1/settings/fingerprints": {
+      "get": {
+        "operationId": "get-outdated-fingerprints",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FingerprintsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Где задан устаревший отпечаток TLS: общий, у подключений, у внешних прокси",
+        "tags": [
+          "settings"
+        ],
+        "x-mikan-never": "server"
+      }
+    },
+    "/api/v1/settings/fingerprints/replace": {
+      "post": {
+        "operationId": "replace-outdated-fingerprints",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FingerprintsReplaced"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Заменить все устаревшие отпечатки: у подключений — на общий, у внешних прокси и общего — на replacement",
+        "tags": [
+          "settings"
+        ],
+        "x-mikan-never": "server",
+        "x-session-only": true
       }
     },
     "/api/v1/settings/former-domains/{name}": {
@@ -45001,6 +45416,9 @@
         "summary": "Убрать следующий тариф",
         "tags": [
           "users"
+        ],
+        "x-mikan-budget": [
+          "tariff_id"
         ],
         "x-mikan-idempotency": "required",
         "x-mikan-object": {

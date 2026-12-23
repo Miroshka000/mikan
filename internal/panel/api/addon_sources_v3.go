@@ -78,7 +78,7 @@ func (v sourcesV3) show(sv *SourceView, s db.AddonSource) {
 	if state.NewKey != "" && (s.KeyV3 != "" || sv.Error == "") {
 		// Of a source of protocol 2 it is the first index of protocol 3, with a key the admin has
 		// not compared yet: its addons of protocol 2 are offered as before.
-		sv.Error, sv.NewFingerprint = addons.ErrSourceKeyChanged.Error(), v3index.Fingerprint(state.NewKey)
+		sv.Error, sv.NewFingerprint = state.Code(), v3index.Fingerprint(state.NewKey)
 	}
 	sv.Entries += len(state.Entries)
 	for _, skip := range state.Skipped {
@@ -185,7 +185,8 @@ func (h *handlers) sameSource(a, b string) bool {
 }
 
 // refreshSourceV3 reads the source's index of protocol 3 again now. accept is the fingerprint of its
-// new key the admin has compared, of protocol 3 alone.
+// new key the admin has compared, of protocol 3 alone: when the index cannot be read the key is not
+// taken, and the answer is why.
 func (h *handlers) refreshSourceV3(ctx context.Context, src db.AddonSource, accept string) error {
 	if h.d.AddonIndex == nil {
 		return nil
@@ -193,6 +194,9 @@ func (h *handlers) refreshSourceV3(ctx context.Context, src db.AddonSource, acce
 	state, err := h.d.AddonIndex.RefreshSource(ctx, src, accept)
 	if errors.Is(err, v3index.ErrPinnedSince) {
 		return huma.Error409Conflict(addons.ErrSourceKeyChanged.Error())
+	}
+	if errors.Is(err, v3index.ErrKeyNotTaken) {
+		return huma.Error502BadGateway(v3index.SourceCode(err))
 	}
 	if err != nil || accept == "" || state.NewKey != "" {
 		return err

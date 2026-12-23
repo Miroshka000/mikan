@@ -157,26 +157,38 @@ func (q *Queries) GetAddonManifestVersion(ctx context.Context, sha256 string) (s
 }
 
 const lockAddonInstallOfPair = `-- name: LockAddonInstallOfPair :one
-SELECT iid, state, removed_at FROM addon_installs WHERE ref = $1 AND publisher_fp = $2 FOR UPDATE
+SELECT iid, publisher_fp, state, removed_at FROM addon_installs
+WHERE ref = $1 AND (publisher_fp = $2 OR ($3::BOOLEAN AND protocol = 3))
+ORDER BY state = 'removed', publisher_fp <> $2, iid
+LIMIT 1 FOR UPDATE
 `
 
 type LockAddonInstallOfPairParams struct {
 	Ref         string
 	PublisherFp string
+	Official    bool
 }
 
 type LockAddonInstallOfPairRow struct {
-	Iid       string
-	State     string
-	RemovedAt sql.NullInt64
+	Iid         string
+	PublisherFp string
+	State       string
+	RemovedAt   sql.NullInt64
 }
 
 // The installation of the pair, any protocol and state, its row locked until the transaction
-// ends: an installation of the pair takes it back or finds the pair installed.
+// ends: an installation of the pair takes it back or finds the pair installed. An official addon
+// (official) is getmikan's under any key (§2.4), so its installation of protocol 3 is the pair's
+// whatever key it has: one that is not removed first, then that of the very key.
 func (q *Queries) LockAddonInstallOfPair(ctx context.Context, arg LockAddonInstallOfPairParams) (LockAddonInstallOfPairRow, error) {
-	row := q.db.QueryRowContext(ctx, lockAddonInstallOfPair, arg.Ref, arg.PublisherFp)
+	row := q.db.QueryRowContext(ctx, lockAddonInstallOfPair, arg.Ref, arg.PublisherFp, arg.Official)
 	var i LockAddonInstallOfPairRow
-	err := row.Scan(&i.Iid, &i.State, &i.RemovedAt)
+	err := row.Scan(
+		&i.Iid,
+		&i.PublisherFp,
+		&i.State,
+		&i.RemovedAt,
+	)
 	return i, err
 }
 
@@ -196,7 +208,7 @@ func (q *Queries) LockAddonInstallV3(ctx context.Context, iid string) (string, e
 }
 
 const makeAddonGrantNextCurrent = `-- name: MakeAddonGrantNextCurrent :exec
-UPDATE addon_grants_v3 SET slot = 'current', rev = $1 WHERE iid = $2 AND slot = 'next'
+UPDATE addon_grants_v3 SET slot = 'current', rev = $1, asked_rev = NULL WHERE iid = $2 AND slot = 'next'
 `
 
 type MakeAddonGrantNextCurrentParams struct {
@@ -212,6 +224,23 @@ func (q *Queries) MakeAddonGrantNextCurrent(ctx context.Context, arg MakeAddonGr
 	return err
 }
 
+const moveRemovedAddonPublisher = `-- name: MoveRemovedAddonPublisher :exec
+UPDATE addon_installs SET publisher_fp = $1, updated_at = $2::BIGINT
+WHERE iid = $3 AND state = 'removed'
+`
+
+type MoveRemovedAddonPublisherParams struct {
+	PublisherFp string
+	At          int64
+	Iid         string
+}
+
+// A removed installation of an official addon goes over to the key it is installed anew under.
+func (q *Queries) MoveRemovedAddonPublisher(ctx context.Context, arg MoveRemovedAddonPublisherParams) error {
+	_, err := q.db.ExecContext(ctx, moveRemovedAddonPublisher, arg.PublisherFp, arg.At, arg.Iid)
+	return err
+}
+
 const putAddonGrantSlot = `-- name: PutAddonGrantSlot :execrows
 INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256,
   consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle,
@@ -224,7 +253,7 @@ FROM addon_installs i
 JOIN addon_manifests m ON m.sha256 = $18 AND m.ref = i.ref
   AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY($19::TEXT[]))
 WHERE i.iid = $20
-ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, state = 'active', suspend_reason = '', suspended_at = NULL,
+ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, asked_rev = NULL, state = 'active', suspend_reason = '', suspended_at = NULL,
   suspended_by = NULL, digest = EXCLUDED.digest, manifest_sha256 = EXCLUDED.manifest_sha256,
   consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions, segments = EXCLUDED.segments,
   contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
@@ -327,8 +356,11 @@ func (q *Queries) ResumeAddonGrant(ctx context.Context, arg ResumeAddonGrantPara
 }
 
 const setAddonGrantScopes = `-- name: SetAddonGrantScopes :execrows
-UPDATE addon_grants_v3 SET rev = $1, consent_sha256 = $2,
-  permissions = $3::TEXT::JSONB, segments = $4::TEXT::JSONB,
+UPDATE addon_grants_v3 SET rev = $1,
+  asked_rev = CASE WHEN (permissions -> 'bot:holder' IS NULL) = ($2::TEXT::JSONB -> 'bot:holder' IS NULL)
+    THEN COALESCE(asked_rev, rev) END,
+  consent_sha256 = $3,
+  permissions = $2::TEXT::JSONB, segments = $4::TEXT::JSONB,
   contacts_window_days = $5, denied_optional = $6::TEXT[],
   events = $7::TEXT[], dev_until = $8,
   approval = CASE WHEN $9::BIGINT IS NULL THEN approval ELSE 'admin' END,
@@ -338,8 +370,8 @@ WHERE iid = $11 AND slot = $12
 
 type SetAddonGrantScopesParams struct {
 	Rev                int64
-	ConsentSha256      string
 	Permissions        string
+	ConsentSha256      string
 	Segments           string
 	ContactsWindowDays int32
 	DeniedOptional     []string
@@ -353,12 +385,13 @@ type SetAddonGrantScopesParams struct {
 
 // A new form of a slot's scopes the admin approved (narrowed or raised): its state, build and
 // what the handshake tells of the manifest stay. A raise is an admin's approval, so it names who and
-// when; a narrowing keeps them (NULL) and how the grant came about.
+// when; a narrowing keeps them (NULL) and how the grant came about. The host is asked for the build under
+// the rev it was before, unless the build is to get the bot token now, or to lose it.
 func (q *Queries) SetAddonGrantScopes(ctx context.Context, arg SetAddonGrantScopesParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setAddonGrantScopes,
 		arg.Rev,
-		arg.ConsentSha256,
 		arg.Permissions,
+		arg.ConsentSha256,
 		arg.Segments,
 		arg.ContactsWindowDays,
 		pq.Array(arg.DeniedOptional),
@@ -420,11 +453,12 @@ func (q *Queries) SetAddonInstallState(ctx context.Context, arg SetAddonInstallS
 	return err
 }
 
-const suspendAddonGrant = `-- name: SuspendAddonGrant :execrows
+const suspendAddonGrant = `-- name: SuspendAddonGrant :many
 UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = $1::TEXT, suspended_at = $2::BIGINT,
   suspended_by = $3
 WHERE iid = $4 AND slot = ANY($5::TEXT[])
   AND (state = 'active' OR (suspend_reason = ANY($6::TEXT[]) AND suspend_reason <> $1::TEXT))
+RETURNING slot, manifest_sha256
 `
 
 type SuspendAddonGrantParams struct {
@@ -436,13 +470,19 @@ type SuspendAddonGrantParams struct {
 	Replaces    []string
 }
 
+type SuspendAddonGrantRow struct {
+	Slot           string
+	ManifestSha256 string
+}
+
 // The slots of iid's grant suspended for reason (§4.9, §11.5): both for a reason of the
 // installation, those of the builds a verdict of the trust scanner holds for otherwise. A slot
 // suspended already keeps a reason harder to lift: replaces are the reasons this one takes the
 // place of. One suspended for reason itself stays as it is, its time and who suspended it
-// included: a repeat, as the trust scanner's next pass, changes no row.
-func (q *Queries) SuspendAddonGrant(ctx context.Context, arg SuspendAddonGrantParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, suspendAddonGrant,
+// included: a repeat, as the trust scanner's next pass, changes no row. It gives the slots it
+// changed.
+func (q *Queries) SuspendAddonGrant(ctx context.Context, arg SuspendAddonGrantParams) ([]SuspendAddonGrantRow, error) {
+	rows, err := q.db.QueryContext(ctx, suspendAddonGrant,
 		arg.Reason,
 		arg.At,
 		arg.SuspendedBy,
@@ -451,9 +491,24 @@ func (q *Queries) SuspendAddonGrant(ctx context.Context, arg SuspendAddonGrantPa
 		pq.Array(arg.Replaces),
 	)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []SuspendAddonGrantRow{}
+	for rows.Next() {
+		var i SuspendAddonGrantRow
+		if err := rows.Scan(&i.Slot, &i.ManifestSha256); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const takenAddonIIDs = `-- name: TakenAddonIIDs :many

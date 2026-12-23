@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::addon::r#gen::{CRASHLOOP_RESTARTS, HANDSHAKE_WAIT_SECS, HEALTH_WINDOW_MINS, StateInstall, Status};
+use crate::addon::r#gen::{CRASHLOOP_RESTARTS, HANDSHAKE_WAIT_SECS, HEALTH_WINDOW_MINS, Outcome, StateInstall, Status};
 use crate::addon::v3::engine::Container;
 use crate::panelfs;
 
@@ -38,6 +38,9 @@ struct Seen {
     restarts: u32,
     /// The build, by its manifest: the crashes of one are not those of the next.
     build: String,
+    /// The apply that brought it up, by the gen of its want.json. None while a start is waited for, and
+    /// for a build that nobody waited for.
+    came_up: Option<u64>,
     crashes: Vec<Crashes>,
 }
 
@@ -122,13 +125,26 @@ impl Seen {
         // A container made since the last check has all its restarts since, and so has one that Docker has
         // begun to count anew.
         let more = same.and_then(|seen| container.restarts.checked_sub(seen.restarts)).unwrap_or(container.restarts);
-        let mut crashes = before.map(|seen| seen.crashes).unwrap_or_default();
         // While a start is on its way the container may still be the one of the build before.
-        if known && more > 0 && container.epoch == entry.epoch {
+        let of_entry = container.epoch == entry.epoch;
+        let had_come_up = before.as_ref().and_then(|seen| seen.came_up);
+        let came_up = if of_entry { came_up(entry) } else { had_come_up };
+        let mut crashes = before.map(|seen| seen.crashes).unwrap_or_default();
+        if came_up.is_some() && came_up != had_come_up {
+            // It has shaken hands since the last check. What it did until then, in this container or in one
+            // of the tries before, was the start's to judge.
+            crashes.clear();
+        } else if known && more > 0 && of_entry {
             crashes.push(Crashes { at: now, restarts: more, oom: container.oom_killed.into() });
         }
-        Self { id, since, restarts: container.restarts, build, crashes }
+        Self { id, since, restarts: container.restarts, build, came_up, crashes }
     }
+}
+
+/// Which apply has seen the build of entry come up (Seen::came_up). New tokens and a boot start the
+/// build in another container and leave this as it is.
+fn came_up(entry: &StateInstall) -> Option<u64> {
+    entry.last.as_ref().filter(|last| entry.status == Status::Running && last.state == Outcome::Done).map(|last| last.r#gen)
 }
 
 #[cfg(test)]
@@ -156,7 +172,7 @@ mod tests {
     }
 
     fn entry(build: &str) -> StateInstall {
-        let place = Place { addr: "172.30.0.2".parse().unwrap(), uid: 70002 };
+        let place = Place { addr: "172.30.0.2".parse().unwrap(), uid: 60902 };
         StateInstall { manifest_sha256: build.into(), ..fixture::container(place, 1) }
     }
 

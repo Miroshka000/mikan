@@ -23,7 +23,7 @@
   "installs": {
     "telegram": {
       "runtime": "container",
-      "uid": 70002,
+      "uid": 60902,
       "addr": "172.30.0.2",
       "epoch": 12,
       "digest": "sha256:a846c3d8d96c1100ed7260babfa5092dd396b3b8d45a2281e75ef9f59066ad69",
@@ -41,7 +41,7 @@
     },
     "referrals": {
       "runtime": "container",
-      "uid": 70003,
+      "uid": 60903,
       "addr": "172.30.0.3",
       "epoch": 9,
       "digest": "sha256:783ff09e048ad8e94ffcbe10482f7b19ddb7e2a9b095a2c9572b21e3777d7aa8",
@@ -60,7 +60,7 @@
     },
     "crm": {
       "runtime": "container",
-      "uid": 70004,
+      "uid": 60904,
       "addr": "172.30.0.4",
       "epoch": 31,
       "digest": "sha256:79764024493849ea4138e653e864c62df643adce3bce3caf4e992e6600ad2acd",
@@ -70,7 +70,7 @@
     },
     "mailer": {
       "runtime": "container",
-      "uid": 70005,
+      "uid": 60905,
       "addr": "172.30.0.5",
       "epoch": 1,
       "digest": "sha256:682050a2e25ef4e8e5ad204b8d3d983dcf1c063f34798fc74e5d56eb081d38a3",

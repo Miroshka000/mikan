@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use super::step::at_rest;
-use super::{Round, shown};
-use crate::addon::r#gen::{HANDSHAKE_WAIT_SECS, Last, START_ATTEMPTS, Status, WantInstall};
+use super::{Round, Start, shown};
+use crate::addon::r#gen::{HANDSHAKE_WAIT_SECS, Last, START_ATTEMPTS, Status, Stop, WantInstall};
 use crate::addon::v3::build::{Build, Runtime};
 use crate::addon::v3::engine::container_name;
 use crate::addon::v3::failure::{Failure, NO_HANDSHAKE, START_FAILED, done};
@@ -21,20 +21,29 @@ const WAIT: Duration = Duration::from_secs(HANDSHAKE_WAIT_SECS);
 const POLL: Duration = Duration::from_millis(500);
 
 pub struct Trial {
-    iid: String,
-    wanted: WantInstall,
-    build: Build,
-    /// The build to go back to, and whether it holds the bot.
-    back: Option<(Build, bool)>,
+    pub iid: String,
+    pub wanted: WantInstall,
+    /// The mark of iid when want.json was looked at: any other is of a stop since.
+    pub seen: Option<Stop>,
+    pub build: Build,
+    back: Option<WayBack>,
     /// How often the build was started.
     starts: u32,
     /// When the time for the handshake is over.
     until: Instant,
 }
 
+/// The build to go back to.
+pub struct WayBack {
+    pub build: Build,
+    /// It holds the bot.
+    pub holder: bool,
+}
+
 impl Trial {
-    pub fn new(iid: &str, wanted: WantInstall, build: Build, back: Option<(Build, bool)>, now: Instant) -> Self {
-        Self { iid: iid.to_owned(), wanted, build, back, starts: 0, until: now }
+    pub fn new(start: Start, build: Build, back: Option<WayBack>, now: Instant) -> Self {
+        let Start { iid, wanted, seen } = start;
+        Self { iid, wanted, seen, build, back, starts: 0, until: now }
     }
 }
 
@@ -63,7 +72,8 @@ impl Round<'_, '_> {
     /// Takes off the mark the admin's Start names, and starts the build. Any other mark holds, and
     /// Runner::start sees it.
     fn begin(&mut self, trial: Trial) -> Result<Option<Trial>> {
-        let free = !self.runner.held(&trial.iid) || self.runner.tools.marks.lift(&trial.iid, &trial.wanted.lift, self.r#gen)?;
+        let (iid, marks) = (&trial.iid, &mut self.runner.tools.marks);
+        let free = !marks.is_stopped(iid) || marks.lift(iid, &trial.wanted.lift, self.r#gen, trial.seen.as_ref())?;
         if free && trial.build.runtime != Runtime::External {
             (self.say)(&format!("Starting {}", shown(&trial.iid, &trial.wanted)));
         }
@@ -95,8 +105,7 @@ impl Round<'_, '_> {
     /// Looks whether the build has shaken hands, or its time is over.
     fn look(&mut self, trial: Trial) -> Result<Option<Trial>> {
         if self.runner.held(&trial.iid) {
-            self.runner.halt(&trial.iid)?;
-            return self.rest_held(&trial.iid);
+            return self.give_way(&trial.iid);
         }
         let word = self.runner.entry(&trial.iid).map_or(Ok(false), |entry| shaken(self.runner.root, &trial.iid, entry));
         if matches!(word, Ok(true)) {
@@ -148,7 +157,7 @@ impl Round<'_, '_> {
     fn give_up(&mut self, trial: &Trial, failure: &Failure) -> Result<Option<Trial>> {
         let (iid, what) = (trial.iid.as_str(), shown(&trial.iid, &trial.wanted));
         let mut last = failure.last(self.r#gen, &trial.wanted);
-        let Some((build, holder)) = &trial.back else {
+        let Some(WayBack { build, holder }) = &trial.back else {
             let logs = container_name(iid);
             (self.say)(&format!("{what} did not come up: {}. It is left stopped, see docker logs {logs}", failure.error));
             return self.leave(iid, last);
@@ -181,6 +190,12 @@ impl Round<'_, '_> {
         Ok(None)
     }
 
+    /// A stop of iid has come since: whatever of it runs ends.
+    pub fn give_way(&mut self, iid: &str) -> Result<Option<Trial>> {
+        self.runner.halt(iid)?;
+        self.rest_held(iid)
+    }
+
     /// A stop holds iid, so its trial is over, and there is nothing to say of the build.
     fn rest_held(&mut self, iid: &str) -> Result<Option<Trial>> {
         (self.say)(&format!("{iid} is held stopped: it is not started"));
@@ -197,6 +212,7 @@ impl Round<'_, '_> {
             entry.last = Some(last);
         }
         self.runner.save()?;
+        self.runner.forget_before(iid)?;
         Ok(None)
     }
 }

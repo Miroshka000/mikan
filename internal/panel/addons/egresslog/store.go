@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"mikan/internal/egress"
@@ -17,6 +18,7 @@ type Store struct {
 	st        *store.Store
 	now       func() time.Time
 	exhausted func(ctx context.Context, x Exhaustion)
+	closed    func(ctx context.Context, names []egress.ClosedName)
 }
 
 func NewStore(st *store.Store, now func() time.Time) *Store { return &Store{st: st, now: now} }
@@ -43,6 +45,17 @@ func (s *Store) OnExhausted(f func(ctx context.Context, x Exhaustion)) { s.exhau
 func (s *Store) tellExhausted(ctx context.Context, day int64, iids ...string) {
 	if s.exhausted != nil && len(iids) > 0 {
 		s.exhausted(ctx, Exhaustion{IIDs: iids, Day: time.Unix(day, 0).UTC()})
+	}
+}
+
+// OnNamesClosed sets what is told of the names of installations that led to an address no addon may know,
+// as the proxy writes them down: once for each file of the spool that has any. Set it before the Store
+// is used.
+func (s *Store) OnNamesClosed(f func(ctx context.Context, names []egress.ClosedName)) { s.closed = f }
+
+func (s *Store) tellClosed(ctx context.Context, names []egress.ClosedName) {
+	if s.closed != nil && len(names) > 0 {
+		s.closed(ctx, names)
 	}
 }
 
@@ -120,12 +133,20 @@ func add(ctx context.Context, q *db.Queries, kind string, rows []entry) error {
 	return q.AddAddonEgressLog(ctx, log)
 }
 
+// added is what a file of the spool brought.
+type added struct {
+	fresh bool // it had not been taken in before
+	// unknown is how many rows, readings and closed names were of no installation.
+	unknown int
+	closed  []egress.ClosedName // those of installations
+}
+
 // addFile takes in what the file name of the spool holds, once: a file taken in before adds nothing.
-// unknown is how many rows and readings were of no installation.
-func (s *Store) addFile(ctx context.Context, name string, b egress.Batch) (fresh bool, unknown int, err error) {
+func (s *Store) addFile(ctx context.Context, name string, b egress.Batch) (added, error) {
 	at := s.now().Unix()
-	err = s.st.TxRC(ctx, func(q *db.Queries) error {
-		fresh, unknown = false, 0 // the transaction may run again
+	var a added
+	err := s.st.TxRC(ctx, func(q *db.Queries) error {
+		a = added{} // the transaction may run again
 		marked, err := q.MarkAddonEgressFile(ctx, db.MarkAddonEgressFileParams{Name: name, At: at})
 		if err != nil {
 			return err
@@ -133,13 +154,18 @@ func (s *Store) addFile(ctx context.Context, name string, b egress.Batch) (fresh
 		if marked == 0 {
 			return q.KeepAddonEgressFile(ctx, db.KeepAddonEgressFileParams{Name: name, At: at})
 		}
-		fresh = true
+		a.fresh = true
 		known, err := q.LockAddonEgressInstalls(ctx, iidsOf(b))
 		if err != nil {
 			return err
 		}
 		rows, readings := ofInstalls(b, known)
-		unknown = len(b.Rows) + len(b.Readings) - len(rows) - len(readings.Iids)
+		for _, c := range b.Closed {
+			if slices.Contains(known, c.IID) {
+				a.closed = append(a.closed, c)
+			}
+		}
+		a.unknown = len(b.Rows) + len(b.Readings) + len(b.Closed) - len(rows) - len(readings.Iids) - len(a.closed)
 		if err := add(ctx, q, egress.JournalProxy, rows); err != nil {
 			return err
 		}
@@ -148,17 +174,20 @@ func (s *Store) addFile(ctx context.Context, name string, b egress.Batch) (fresh
 		}
 		return q.RaiseAddonEgressMeters(ctx, readings)
 	})
-	return fresh, unknown, err
+	return a, err
 }
 
 // iidsOf are the installations a file names, each as often as it does.
 func iidsOf(b egress.Batch) []string {
-	iids := make([]string, 0, len(b.Rows)+len(b.Readings))
+	iids := make([]string, 0, len(b.Rows)+len(b.Readings)+len(b.Closed))
 	for _, r := range b.Rows {
 		iids = append(iids, r.IID)
 	}
 	for _, r := range b.Readings {
 		iids = append(iids, r.IID)
+	}
+	for _, c := range b.Closed {
+		iids = append(iids, c.IID)
 	}
 	return iids
 }

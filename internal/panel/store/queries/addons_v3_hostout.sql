@@ -17,4 +17,4 @@ ON CONFLICT (iid) DO UPDATE SET failed_version = EXCLUDED.failed_version, failed
 -- The grant in force of iid as it was, under a later rev: the host tries no build again under the rev
 -- it did not come up with (want_install.rev of host.yaml), so whatever is asked of it next has
 -- another one.
-UPDATE addon_grants_v3 SET rev = sqlc.arg(rev) WHERE iid = sqlc.arg(iid) AND slot = 'current';
+UPDATE addon_grants_v3 SET rev = sqlc.arg(rev), asked_rev = NULL WHERE iid = sqlc.arg(iid) AND slot = 'current';

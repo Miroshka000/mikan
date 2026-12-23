@@ -80,6 +80,12 @@ RETURNING id;
 -- name: ListAudit :many
 SELECT * FROM audit_log WHERE id < sqlc.arg(before_id) ORDER BY id DESC LIMIT CAST(sqlc.arg(lim) AS BIGINT);
 
+-- name: ListAuditWithoutAddons :many
+-- ListAudit but the lines written for an addon (audit.AddonActor), by the index audit_log_not_addons.
+SELECT * FROM audit_log
+WHERE id < sqlc.arg(before_id) AND COALESCE(strpos(details, '"actor":"addon:'), 0) = 0
+ORDER BY id DESC LIMIT CAST(sqlc.arg(lim) AS BIGINT);
+
 -- name: PruneAudit :execrows
 DELETE FROM audit_log WHERE ts < $1;
 

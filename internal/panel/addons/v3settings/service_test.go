@@ -3,12 +3,13 @@ package v3settings
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,10 +118,17 @@ func TestNoTransactionWaitsForTheAddon(t *testing.T) {
 	}
 }
 
-// What the values were checked by may change while the addon looks at them: another save, and the
-// build whose form they are of, refuse this one. A change of the grant alone does not, unless the
-// save opens a host: then the level the admin confirmed is of a grant that is no more.
+// What the values were checked by may change while the addon looks at them: another save, the build
+// whose form they are of, and the approved update, whose form may open a host in them the admin
+// approved nowhere (§4.8), refuse this one. A change of either grant alone does not, unless the save
+// opens a host: then the level the admin confirmed is of a grant that is no more.
 func TestSaveOfWhatChangedMeanwhile(t *testing.T) {
+	const fields = daysField + "," + crmField + `, "site": {"type": "string", "format": "url", "title": {"en": "Site"}}`
+	const siteOpens = `"site": {"type": "string", "format": "url", "x-mikan-egress": true, "title": {"en": "Site"}}`
+	approve := func(w *world) {
+		w.exec(`DELETE FROM addon_grants_v3 WHERE slot = 'next'`)
+		w.slot(v3auth.SlotNext, "1.6.0", w.manifest("1.6.0", formOf(siteOpens)), 9)
+	}
 	for name, c := range map[string]struct {
 		meanwhile func(w *world)
 		values    string
@@ -134,14 +142,19 @@ func TestSaveOfWhatChangedMeanwhile(t *testing.T) {
 			`{"days": 9}`, nil},
 		"another grant of the build and a host": {func(w *world) { w.exec(`UPDATE addon_grants_v3 SET rev = rev + 1`) },
 			`{"days": 9, "crm": "crm.acme.dev"}`, v3auth.ErrStale},
+		"another grant of the update": {func(w *world) { w.exec(`UPDATE addon_grants_v3 SET rev = rev + 1 WHERE slot = 'next'`) },
+			`{"days": 9}`, nil},
+		"another grant of the update and a host": {func(w *world) { w.exec(`UPDATE addon_grants_v3 SET rev = rev + 1 WHERE slot = 'next'`) },
+			`{"days": 9, "crm": "crm.acme.dev"}`, v3auth.ErrStale},
+		"another update": {approve, `{"site": "https://crm.dev"}`, v3auth.ErrStale},
 		"a removal": {func(w *world) {
 			w.exec(`DELETE FROM addon_grants_v3`)
 			w.exec(`UPDATE addon_installs SET state = 'removed', removed_at = 1`)
 		}, `{"days": 9}`, v3auth.ErrNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld(t, daysField+","+crmField)
-			w.slot(v3auth.SlotNext, "1.5.0", w.manifest("1.5.0", formOf(daysField+","+crmField)), 8)
+			w := newWorld(t, fields)
+			w.slot(v3auth.SlotNext, "1.5.0", w.manifest("1.5.0", formOf(fields)), 8)
 			w.addon.before = func() { c.meanwhile(w) }
 			if _, err := w.save(c.values, false, "crm.acme.dev"); !errors.Is(err, c.want) {
 				t.Fatalf("%v, want %v", err, c.want)
@@ -150,6 +163,25 @@ func TestSaveOfWhatChangedMeanwhile(t *testing.T) {
 				t.Errorf("%d lines of the journal", n)
 			}
 		})
+	}
+}
+
+// The first update approved while the addon looks refuses the save as another one does: nobody
+// approved the host its form opens in the values.
+func TestSaveBesideAnUpdateApprovedMeanwhile(t *testing.T) {
+	w := newWorld(t, `"site": {"type": "string", "format": "url", "title": {"en": "Site"}}`)
+	w.addon.before = func() {
+		w.slot(v3auth.SlotNext, "1.5.0", w.manifest("1.5.0", formOf(`"site": {"type": "string", "format": "url", "x-mikan-egress": true, "title": {"en": "Site"}}`)), 8)
+	}
+	if _, err := w.save(`{"site": "https://crm.dev"}`, false); !errors.Is(err, v3auth.ErrStale) {
+		t.Fatalf("%v, want %v", err, v3auth.ErrStale)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_log`); n != 0 || w.read().Saved.Rev != 0 {
+		t.Errorf("%d lines of the journal, saved %+v", n, w.read().Saved)
+	}
+	w.addon.before = nil
+	if _, err := w.save(`{"site": "https://crm.dev"}`, false); !slices.Equal(waiting(t, err), []string{"site:crm.dev"}) {
+		t.Errorf("sent again: %v, want the host to approve", err)
 	}
 }
 
@@ -274,13 +306,44 @@ func TestRunningSettingsAreWorkedOutOnce(t *testing.T) {
 	reads(`{"days":21}`, 0)
 	w.takeOver()
 	reads(`{}`, 1)
-	for i := range fitsMax {
-		s.fits[fmt.Sprint(i)] = fitted{}
+}
+
+// An addon that asks many times at once right after a save, or a restart of the panel, has its values
+// worked out once: matching them with the patterns of its form is long.
+func TestRunningSettingsAreWorkedOutTogether(t *testing.T) {
+	const together = 20
+	w := newWorld(t, daysField)
+	w.mustSave(`{"days": 21}`)
+	var asked, manifests atomic.Int32
+	all := make(chan struct{})
+	watched, err := storetest.WithFault(t.Context(), w.st, func(query string) error {
+		switch {
+		case strings.HasPrefix(query, "-- name: GetAddonRunningSettings "):
+			if asked.Add(1) == together {
+				close(all)
+			}
+		case strings.HasPrefix(query, "-- name: GetAddonGrantManifest "):
+			manifests.Add(1)
+			<-all
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	delete(s.fits, iid)
-	reads(`{}`, 1)
-	if len(s.fits) > fitsMax {
-		t.Errorf("%d installations are remembered", len(s.fits))
+	defer watched.Close()
+	s := New(watched, nil, nil, nil, func() time.Time { return start })
+	var asking sync.WaitGroup
+	for range together {
+		asking.Go(func() {
+			if got, err := s.Running(t.Context(), iid); err != nil || fmt.Sprint(got.Values) != "map[days:21]" {
+				t.Errorf("the addon reads %+v, %v", got, err)
+			}
+		})
+	}
+	asking.Wait()
+	if n := manifests.Load(); n != 1 {
+		t.Errorf("the values were worked out %d times", n)
 	}
 }
 
@@ -391,7 +454,7 @@ func TestSettingsWithoutAnInbox(t *testing.T) {
 func TestFormIsShownAsItsAuthorWroteIt(t *testing.T) {
 	w := newWorld(t, `"b": {"type": "string", "title": {"en": "B\u202e"}}, "a": {"type": "string", "title": {"en": "A"}}`)
 	const want = `{"type":"object","properties":{"b":{"type":"string","title":{"en":"B"}},"a":{"type":"string","title":{"en":"A"}}},"required":[]}`
-	var form json.RawMessage = w.read().Form
+	form := w.read().Form
 	if got := strings.ReplaceAll(string(form), " ", ""); got != want {
 		t.Errorf("form %s, want %s", got, want)
 	}

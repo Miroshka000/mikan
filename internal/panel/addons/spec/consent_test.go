@@ -40,7 +40,7 @@ func TestConsentTexts(t *testing.T) {
 		{"genitive after у", Permission{Scope: "users.fields:read", Objects: SelectorAll}, TierCommunity, LangRu,
 			"Видеть поля, которые завёл админ, и их значения у всех подписчиков"},
 		{"nominative in brackets", Permission{Scope: "promo:read", Objects: SelectorAll}, TierCommunity, LangRu,
-			"Видеть промокоды (все) и их погашения"},
+			"Видеть промокоды (все) без самих кодов и их погашения"},
 		{"brackets added for a list of objects", Permission{Scope: "catalog:write",
 			Ranges: map[string][]PriceRange{"price_per_30d_bounds": {{Currency: "RUB", Min: 10000, Max: 50000}}}}, TierCommunity, LangRu,
 			"Менять тарифы, пакеты и офферы (созданные аддоном) в границах цен админа: за 30 дней RUB 100–500, за ГиБ не заданы; до 0 правок в сутки. Бессрочные тарифы, тарифы без лимита трафика, подарки, серверы и группы аддон не задаёт"},

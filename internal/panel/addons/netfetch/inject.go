@@ -70,14 +70,35 @@ func signedLast(named []Secret) []int {
 }
 
 func (d *draft) placeOne(s *Secret, now time.Time) ([]string, error) {
-	if s.Inject == nil || s.Value == "" || len(s.Value) > egress.SecretValueMaxBytes || s.short() && !s.Delivered {
+	if s.Inject == nil || s.Value == "" || len(s.Value) > egress.SecretValueMaxBytes || s.Weak() {
 		return nil, errUnfit
+	}
+	if err := d.inOnePiece(s); err != nil {
+		return nil, err
 	}
 	wire, err := d.inject(s.Inject, s.Value, now)
 	if err != nil || s.short() {
 		return nil, err
 	}
-	return append(wire, s.Value), nil
+	if wire = append(wire, s.Value); slices.ContainsFunc(wire, repeats) {
+		return nil, errUnfit // the text of the manifest around it may be what repeats
+	}
+	return wire, nil
+}
+
+// inOnePiece refuses a request for a range along with a secret the answer must not show: the addon
+// would read the value a part at a time, and no part of it is looked for. No secret asks for a range
+// either (setHeader), whichever comes first.
+func (d *draft) inOnePiece(s *Secret) error {
+	if !s.unseen() {
+		return nil
+	}
+	for _, name := range egress.RangeHeaders {
+		if written, ok := d.written[http.CanonicalHeaderKey(name)]; ok {
+			return misplaced(headerPointer(written))
+		}
+	}
+	return nil
 }
 
 // errUnfit: the secret itself does not fit: its value, what the settings gave its inject, or the
@@ -88,7 +109,7 @@ var errUnfit = errors.New("netfetch: the secret does not fit its place")
 func (d *draft) inject(in *manifest.Inject, value string, now time.Time) ([]string, error) {
 	switch {
 	case in.Header != "":
-		return nil, d.setFormatted(in.Header, in.Format, value)
+		return d.setFormatted(in.Header, in.Format, value)
 	case in.Query != "":
 		wire := percent(value)
 		d.url.RawQuery = setParam(d.url.RawQuery, in.Query, wire)
@@ -102,7 +123,7 @@ func (d *draft) inject(in *manifest.Inject, value string, now time.Time) ([]stri
 	case in.Form != "":
 		return d.setField(in.Form, value)
 	case in.URL: // draft.address has put it in its place
-		return addressParts(value)
+		return d.addressParts(value)
 	case in.SigV4 != nil:
 		return d.signV4(in.SigV4, value, now)
 	}
@@ -118,13 +139,28 @@ func (d *draft) take(place string) error {
 	return nil
 }
 
-// setFormatted sets a header to the value inside of format, "" for the value alone.
-func (d *draft) setFormatted(name, format, value string) error {
-	before, after, ok := strings.Cut(cmp.Or(format, slot), slot)
-	if !ok {
-		return errUnfit
+// setFormatted sets a header to the value inside of format and gives the parts of it a server may
+// give back on their own.
+func (d *draft) setFormatted(name, format, value string) ([]string, error) {
+	header, ok := formatted(format, value)
+	parts := egress.HeaderParts(header)
+	if !ok || len(parts) > partsMax {
+		return nil, errUnfit
 	}
-	return d.setHeader(name, before+value+after)
+	return parts, d.setHeader(name, header)
+}
+
+// HeaderFits says whether a value inside of format has no more parts than setFormatted takes, so that the
+// form tells it as the admin enters one.
+func HeaderFits(format, value string) bool {
+	header, ok := formatted(format, value)
+	return ok && len(egress.HeaderParts(header)) <= partsMax
+}
+
+// formatted is the value inside of format, "" for the value alone; not ok without a place for it.
+func formatted(format, value string) (header string, ok bool) {
+	before, after, ok := strings.Cut(cmp.Or(format, slot), slot)
+	return before + value + after, ok
 }
 
 // setHeader sets a header that is a secret's alone.
@@ -133,7 +169,11 @@ func (d *draft) setHeader(name, value string) error {
 	if written, ok := d.written[key]; ok {
 		return misplaced(headerPointer(written))
 	}
-	if panelSets(name) || slices.Contains(egress.DroppedHeaders, strings.ToLower(name)) ||
+	if key == headerAccept {
+		value = withoutCharset(value)
+	}
+	lower := strings.ToLower(name)
+	if value == "" || panelSets(name) || slices.Contains(egress.DroppedHeaders, lower) || slices.Contains(egress.RangeHeaders, lower) ||
 		!httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
 		return errUnfit
 	}
@@ -260,7 +300,7 @@ func objectAt(dec *json.Decoder, path []string) (int, error) {
 	if err != nil {
 		return -1, err
 	}
-	at := -1
+	at, met := -1, false
 	if open == json.Delim('{') && len(path) == 1 {
 		at = int(dec.InputOffset())
 	} else if open != json.Delim('{') && open != json.Delim('[') {
@@ -274,9 +314,10 @@ func objectAt(dec *json.Decoder, path []string) (int, error) {
 		switch {
 		case key != path[0]:
 			err = dec.Decode(new(json.RawMessage)) // not on the way
-		case at >= 0 || len(path) == 1:
+		case met || len(path) == 1:
 			err = errMember
 		default:
+			met = true
 			at, err = objectAt(dec, path[1:])
 		}
 		if err != nil {
@@ -312,42 +353,86 @@ func jsonText(s string) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// addressPartsMax bounds the parts of a secret address: each is searched for on its own, and a
-// webhook has a few.
-const addressPartsMax = 32
+// partsMax bounds the segments and the values of a secret address, the tails of its path and the
+// parts of a header: each is searched for on its own, and a webhook has a few.
+const partsMax = 32
 
-// addressParts are the parts of a secret address a server may give back on their own: segments of
-// the path and values of the query, as they are written and as they read, each long enough to
-// cut out (egress.RedactPartMin).
-func addressParts(address string) ([]string, error) {
+// addressPart is a part of an address as it is written and as it reads.
+type addressPart struct{ written, plain string }
+
+func partOf(written string, read func(string) (string, error)) addressPart {
+	plain, err := read(written)
+	if err != nil {
+		plain = written
+	}
+	return addressPart{written, plain}
+}
+
+// then is p with q behind it.
+func (p addressPart) then(between string, q addressPart) addressPart {
+	return addressPart{p.written + between + q.written, p.plain + between + q.plain}
+}
+
+// addressParts are the parts of a secret address a server may give back on their own: what goes
+// out in the request line, after the host in its one form as well, the path and the query of it,
+// the path from each of its segments on, the segments and the values of the query.
+func (d *draft) addressParts(address string) ([]string, error) {
 	u, err := wireURL(address)
 	if err != nil {
 		return nil, errUnfit
 	}
-	var out []string
-	add := func(written string, read func(string) (string, error)) {
-		parts := []string{written}
-		if plain, err := read(written); err == nil && plain != written {
-			parts = append(parts, plain)
-		}
-		for _, part := range parts {
-			if utf8.RuneCountInString(part) >= egress.RedactPartMin {
-				out = append(out, part)
-			}
-		}
+	path, query := partOf(u.EscapedPath(), url.PathUnescape), partOf(u.RawQuery, url.QueryUnescape)
+	target := path
+	if u.RawQuery != "" {
+		target = path.then("?", query)
 	}
+	whole := []addressPart{target, query, {strings.TrimRight(path.written, "/"), strings.TrimRight(path.plain, "/")}}
+	if target.written != "" && target.written != "/" {
+		whole = append(whole, addressPart{d.url.Host, d.url.Host}.then("", target))
+	}
+	var parts []addressPart
 	for segment := range strings.SplitSeq(u.EscapedPath(), "/") {
-		add(segment, url.PathUnescape)
+		parts = append(parts, partOf(segment, url.PathUnescape))
 	}
 	for pair := range strings.SplitSeq(u.RawQuery, "&") {
 		name, value, named := strings.Cut(pair, "=")
 		if !named {
 			value = name // ?token
 		}
-		add(value, url.QueryUnescape)
+		parts = append(parts, partOf(value, url.QueryUnescape))
 	}
-	if len(out) > addressPartsMax {
+	out, tails := longEnough(parts), pathTails(u.EscapedPath(), query)
+	if len(out) > partsMax || len(tails) > partsMax {
 		return nil, errUnfit
 	}
-	return out, nil
+	return slices.Concat(out, longEnough(whole), longEnough(tails)), nil
+}
+
+// pathTails are the path from each segment on, without the slashes around it: so a router writes
+// the path it has no route for, and an application behind a prefix does not know the prefix. A
+// query too short to be looked for on its own goes behind them as well.
+func pathTails(path string, query addressPart) []addressPart {
+	var out []addressPart
+	for rest := strings.TrimLeft(path, "/"); rest != ""; {
+		out = append(out, partOf(strings.TrimRight(rest, "/"), url.PathUnescape))
+		if query.written != "" && utf8.RuneCountInString(query.plain) < egress.RedactPartMin {
+			out = append(out, partOf(rest, url.PathUnescape).then("?", query))
+		}
+		_, rest, _ = strings.Cut(rest, "/")
+		rest = strings.TrimLeft(rest, "/")
+	}
+	return out
+}
+
+// longEnough are the texts of parts to cut out (egress.RedactPartMin).
+func longEnough(parts []addressPart) []string {
+	var out []string
+	for _, p := range parts {
+		for _, text := range slices.Compact([]string{p.written, p.plain}) {
+			if utf8.RuneCountInString(text) >= egress.RedactPartMin {
+				out = append(out, text)
+			}
+		}
+	}
+	return out
 }

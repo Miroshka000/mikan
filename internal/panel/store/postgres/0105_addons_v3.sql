@@ -1,9 +1,10 @@
 -- +goose Up
 -- Addons of protocol 3 (.claude/design/addons-v3/spec-v3.md). The whole schema of the v3
 -- release is this one file, so one transaction (§16.6): the later steps of the release extend
--- it rather than add 0106. It only adds tables; the tables of v1 and v2 stay as they are and
--- step 10 moves their data. Times are unix seconds. Tokens are never stored, only the hex
--- sha256 of the whole token, prefix included: a dump of the database lets no one in.
+-- it rather than add another. It only adds tables, an index of the journal and the order of
+-- addon_kv's keys; the tables of v1 and v2 stay as they are and step 10 moves their data. Times
+-- are unix seconds. Tokens are never stored, only the hex sha256 of the whole token, prefix
+-- included: a dump of the database lets no one in.
 
 -- The signed manifests installations are approved with, by the hex sha256 of their bytes, kept
 -- as they came (§2.3, §3.2): what the admin approved is what the host runs. sig is the
@@ -47,11 +48,13 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. alerts_out: the admin
 -- lets its alerts (addon_alerts) into his alert channels too. publisher_fp has
 -- the manifests' one form of a fingerprint, of protocol 1 and 2 as well: step 10 writes a key of
--- v2 in it, never its hex. repo_id and owner_id are GitHub's numbers of the author's repository
--- and of its owner, by the doc of the registry the installation began with (§2.4): a name of a
--- repository is free again once it is given up, a number is not. By them the data of a stopped one
--- go to its version of v3, or of one to the author's new key (§16.7, §2.6); NULL is not known,
--- which proves nothing.
+-- v2 in it, never its hex. former_fps are the keys this very installation belonged to before, each
+-- added as a rotation moved it along (§2.6): it goes back to a version one of them signed, and to
+-- none of another publisher's with the same ref. repo_id and owner_id are GitHub's numbers of the
+-- author's repository and of its owner, by the doc of the registry the installation began with (§2.4): a
+-- name of a repository is free again once it is given up, a number is not. By them the data of a stopped
+-- one go to its version of v3, or of one to the author's new key (§16.7, §2.6); NULL is not known, which
+-- proves nothing.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -70,6 +73,7 @@ CREATE TABLE addon_installs (
   state_reason    TEXT     NOT NULL DEFAULT '',
   handle_key      BYTEA    CHECK (octet_length(handle_key) = 32),
   alerts_out      BOOLEAN  NOT NULL DEFAULT TRUE,
+  former_fps      TEXT[]   NOT NULL DEFAULT '{}',
   created_at      BIGINT   NOT NULL,
   updated_at      BIGINT   NOT NULL,
   removed_at      BIGINT,
@@ -114,10 +118,13 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- is how the grant came about: an admin approved it in a window of consent, the panel installed the
 -- official bot by itself, or step 10 took the grant over from v2 (§16.7). An admin who widens one
 -- of the last two approves it.
+-- asked_rev is the rev the host is asked to run the build under, NULL for rev itself: an edit of the
+-- scopes takes a new rev, and asks nothing new of the host, which tries a build once a rev.
 CREATE TABLE addon_grants_v3 (
   iid                  TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   slot                 TEXT    NOT NULL CHECK (slot IN ('current', 'next')),
   rev                  BIGINT  NOT NULL CHECK (rev > 0),
+  asked_rev            BIGINT  CHECK (asked_rev BETWEEN 1 AND rev),
   state                TEXT    NOT NULL CHECK (state IN ('active', 'suspended')),
   suspend_reason       TEXT    NOT NULL DEFAULT '' CHECK (suspend_reason IN ('', 'admin', 'emergency_stop', 'revoked',
                                  'key_revoked', 'outdated', 'dev_mode')),
@@ -255,12 +262,16 @@ INSERT INTO addon_feed_state (id, pruned_upto) SELECT 1, COALESCE(min(id) - 1, 0
 -- given or passed over events, and an ack goes no further. A batch is out under one lease, kept
 -- by its hex sha256: an ack up to lease_upto, the id of the batch's last item, ends it, and
 -- leased_at, when it went out, bounds its extensions. A batch whose lease ran out comes again,
--- from acked_id.
+-- from acked_id. earlier is what the grant gave of the feed each time it came to give more, for
+-- the events the installation had not read by then: [{"upto": the end of the feed as the grant
+-- changed, "rights": v3auth.EventRights}], oldest first. An event up to upto goes by these rights
+-- as well as by those of now, so what the admin gives opens nothing written before he gave it.
 CREATE TABLE addon_event_cursors (
   iid              TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   floor_id         BIGINT NOT NULL CHECK (floor_id >= 0),
   acked_id         BIGINT NOT NULL,
   delivered_id     BIGINT NOT NULL,
+  earlier          JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(earlier) = 'array'),
   lease            TEXT   CHECK (lease ~ '^[0-9a-f]{64}$'),
   lease_upto       BIGINT,
   leased_at        BIGINT,
@@ -329,6 +340,8 @@ CREATE INDEX addon_budget_use_window ON addon_budget_use (window_start);
 CREATE TABLE addon_runtime (
   iid              TEXT    PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   grant_rev_seen   BIGINT  NOT NULL DEFAULT 0 CHECK (grant_rev_seen >= 0),
+  -- The newest rev a handshake has told, taken in by the addon or not: the journal has a line of each.
+  grant_rev_told   BIGINT  NOT NULL DEFAULT 0 CHECK (grant_rev_told >= 0),
   settings_rev_due BIGINT  NOT NULL DEFAULT 0 CHECK (settings_rev_due >= 0),
   migrate_from     TEXT    NOT NULL DEFAULT '',
   migrate_failures INTEGER NOT NULL DEFAULT 0 CHECK (migrate_failures >= 0),
@@ -342,6 +355,10 @@ CREATE TABLE addon_runtime (
   reported_code    TEXT    NOT NULL DEFAULT '',
   reported_message JSONB   NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(reported_message) = 'object'),
   reported_at      BIGINT  NOT NULL DEFAULT 0,
+  -- The changes of the report since noted_from: the journal has the first few of an hour, and the
+  -- next line after them counts the rest.
+  noted_from       BIGINT  NOT NULL DEFAULT 0,
+  noted_changes    INTEGER NOT NULL DEFAULT 0 CHECK (noted_changes >= 0),
   check_status     TEXT    NOT NULL DEFAULT '' CHECK (check_status IN ('', 'ok', 'warn', 'fail')),
   check_problems   JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(check_problems) = 'array'),
   check_at         BIGINT  NOT NULL DEFAULT 0,
@@ -399,14 +416,17 @@ CREATE INDEX addon_ui_files_blob ON addon_ui_files (blob);
 -- from a damaged one, and asks for it again. Each value has a nonce of its own, and the
 -- installation and the name are bound to it as additional data: a row moved to another of
 -- either does not decrypt. A ciphertext is the value, 1 to 8192 bytes, and its tag of 16 bytes.
--- Where a value goes, how, and whether the addon sees it are not here: the manifest of the build
--- that runs says so. The sweep drops a secret no manifest of its installation declares.
+-- Where a value goes, how, and whether the addon sees it the manifest of the build that runs says.
+-- terms are those the admin entered the value for or agreed to since (spec.SecretTerms): a build that
+-- does more with it has none. By default a secret goes nowhere. The sweep drops a secret no manifest
+-- of its installation declares.
 CREATE TABLE addon_secrets (
   iid        TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   name       TEXT   NOT NULL CHECK (name ~ '^[a-z][a-z0-9_]{0,63}$'),
   key_id     TEXT   NOT NULL CHECK (key_id ~ '^[0-9a-f]{16}$'),
   nonce      BYTEA  NOT NULL CHECK (octet_length(nonce) = 12),
   ciphertext BYTEA  NOT NULL CHECK (octet_length(ciphertext) BETWEEN 17 AND 8208),
+  terms      TEXT   NOT NULL DEFAULT '{}',
   set_at     BIGINT NOT NULL,
   set_by     BIGINT REFERENCES admins(id) ON DELETE SET NULL,
   PRIMARY KEY (iid, name)
@@ -705,6 +725,29 @@ WHERE NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = d.user_id)
       AND CASE WHEN s.value IS JSON OBJECT THEN s.value::JSON -> 'notify' ->> d.kind = 'false' ELSE false END))
 ON CONFLICT DO NOTHING;
 
+-- The same pictures on their way: a row is written before Telegram is asked and goes once the answer
+-- told the ids. One whose answer was lost stays: the picture may be in the chat, and nothing knows
+-- it by its ids.
+CREATE TABLE addon_panel_media_sent (
+  id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  chat_id    BIGINT NOT NULL,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX addon_panel_media_sent_chat ON addon_panel_media_sent (chat_id);
+CREATE INDEX addon_panel_media_sent_user ON addon_panel_media_sent (user_id);
+
+-- A list of the addons' store takes the keys under a prefix as a range of the primary key
+-- (ListAddonValues), which only the order of bytes makes one: by the rules of a language a list
+-- would read the whole namespace, however few keys the prefix has. The type stays the same, so
+-- PostgreSQL makes the index anew and does not rewrite the table.
+-- squawk-ignore changing-column-type
+ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "C";
+
+-- The journal without what addons did (ListAuditWithoutAddons): an addon may write a line with
+-- each change it makes, and what the admins did is found past any number of those.
+CREATE INDEX audit_log_not_addons ON audit_log (id) WHERE COALESCE(strpos(details, '"actor":"addon:'), 0) = 0;
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
@@ -716,6 +759,10 @@ DROP TABLE IF EXISTS addon_bot_messages;
 ALTER TABLE addon_updates DROP COLUMN IF EXISTS holder_iid, DROP COLUMN IF EXISTS tg_id, DROP COLUMN IF EXISTS kind,
   DROP COLUMN IF EXISTS link, DROP COLUMN IF EXISTS delivered_at;
 DROP TABLE IF EXISTS addon_panel_media;
+DROP TABLE IF EXISTS addon_panel_media_sent;
+DROP INDEX IF EXISTS audit_log_not_addons;
+-- squawk-ignore changing-column-type
+ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "default";
 ALTER TABLE addon_sources DROP COLUMN IF EXISTS seq, DROP COLUMN IF EXISTS key_v3, DROP COLUMN IF EXISTS format;
 DROP TABLE IF EXISTS addon_found_credentials;
 DROP TABLE IF EXISTS addon_migrations;

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,8 +18,14 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-// addonBodyMax bounds what an addon sends in one request (§6.5).
-const addonBodyMax = 1 << 20
+const (
+	// addonBodyMax bounds what an addon sends in one request (§6.5).
+	addonBodyMax = 1 << 20
+	// addonShortBodyMax bounds a call that has only a few short fields to send: most calls of the
+	// protocol, the handshake among them, which anyone who reaches the listener may send. Decoding a
+	// body takes tens of times its size in memory.
+	addonShortBodyMax = 16 << 10
+)
 
 // afterActionTimeout bounds what the panel writes once an action is done: the addon's request may
 // be gone by then, and the action is kept all the same.
@@ -39,6 +44,9 @@ type budgetExhausted struct {
 
 func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.spend.Budget }
 
+// forGood: no window ever fits the spending. The limit of a budget the admin gave none of is 0.
+func (e *budgetExhausted) forGood() bool { return e.past || e.spend.Limit <= 0 }
+
 // addonIdempotent runs a mutation once per Idempotency-Key (§6.7) and spends its budgets (§4.6).
 //
 // Before the action, in a short transaction, it looks for the key's answer and spends a unit of
@@ -50,32 +58,22 @@ func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.spend
 //
 // A refusal changed nothing: its key stays free and its units are given back. A 5xx keeps them
 // spent, as its work may have gone out. The key is one addonCall let through (keepableKey).
-func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p v3auth.Principal, mark addonauth.Mark, byEvent bool) {
-	// What a call of a body budget spends (days, bytes, money) only its handler knows: one that
-	// does not tell it is closed rather than free (addonReckons).
-	if len(mark.Budget) > 0 && !reckonedOps[ctx.Operation().OperationID] {
-		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: mark.Scope}, addonLang(ctx)), 0)
-		return
-	}
-	body, ok := h.readAddonBody(ctx, addonBodyMax)
-	if !ok {
-		return
-	}
+func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), in admission, mark addonauth.Mark, body readBody) {
 	key := ctx.Header(idempotencyHeader)
 	gate := h.d.AddonGate
-	if !gate.claim(p.IID, key) {
+	if !gate.claim(in.p.IID, key) {
 		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeIdempotencyInProgress, addonLang(ctx)), 0)
 		return
 	}
-	defer gate.release(p.IID, key)
-	sum := sha256.Sum256(body)
-	a := newAddonAction(ctx, gate, p, mark, keyedCall{iid: p.IID, key: key, sha: hex.EncodeToString(sum[:])}, h.d.Now())
-	a.byEvent = byEvent
+	defer gate.release(in.p.IID, key)
+	sum := sha256.Sum256(body.raw)
+	a := newAddonAction(ctx, gate, in.p, mark, keyedCall{iid: in.p.IID, key: key, sha: hex.EncodeToString(sum[:])}, h.d.Now())
+	a.byEvent = in.byEvent
 	if h.addonBeforeAction(ctx, a) {
 		return
 	}
-	held := &heldAnswer{humaContext: huma.WithContext(ctx, a.context(ctx.Context())), request: bytes.NewReader(body)}
-	next(held)
+	held := &heldAnswer{humaContext: huma.WithContext(ctx, a.context(ctx.Context()))}
+	next(body.to(held))
 	h.addonAfterAction(ctx, a, held)
 }
 
@@ -137,6 +135,9 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, a *addonAction) bool {
 
 func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries, spends []v3auth.BudgetSpend) error {
 	for _, s := range spends {
+		if s.Limit <= 0 { // no window opens it, so there is nothing to wait for (addonauth.Decide)
+			return &budgetExhausted{spend: s}
+		}
 		ok, err := budgets.Spend(ctx, q, s)
 		if err != nil {
 			return fmt.Errorf("spend %s of %s: %w", s.Budget, s.Scope, err)
@@ -185,7 +186,7 @@ func (h *handlers) refuseAction(ctx huma.Context, err error) int {
 // amount no window ever fits: another try helps nobody.
 func (h *handlers) refuseSpending(ctx huma.Context, e *budgetExhausted) int {
 	d := addonauth.Decision{Code: addonauth.CodeBudgetExhausted, Status: http.StatusTooManyRequests, Value: e.spend.Budget}
-	if e.past {
+	if e.forGood() {
 		d.Status = http.StatusForbidden
 		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
 		return d.Status

@@ -13,7 +13,7 @@ import (
 )
 
 // tellAdminOfAddonHost tells the admin, in the chat connected for the panel's alerts, what the host of
-// addons v3 did with an addon by itself (spec §4.9, §11.5, §12.4). Queuing waits for the alerts' round,
+// addons v3 did with an addon, or with all of them, by itself (spec §4.9, §11.5, §12.4). Queuing waits for the alerts' round,
 // which may be asking the nodes, and the next stop is not to wait for it.
 func (p *Panel) tellAdminOfAddonHost(ctx context.Context, n v3host.Notice) {
 	if p.Gateway == nil || p.Alerts == nil {
@@ -37,6 +37,11 @@ type addonHostWords struct {
 	back, nothing  string // the version the server goes back to, or that none runs
 	startFailed    string
 	startAgain     string
+	isolationLost  string
+	allStopped     string
+	comeBack       string
+	isolationBack  string
+	allStart       string
 }
 
 var (
@@ -52,8 +57,14 @@ var (
 		updateFailed: "⚠️ <b>Обновление аддона не запустилось</b>",
 		why:          "Причина: %s.", hostSaid: "Сообщение сервера: <code>%s</code>",
 		back: "Сервер возвращает прежнюю версию: %s.", nothing: "Прежняя версия тоже не работает: аддон остановлен или приостановлен.",
-		startFailed: "⚠️ <b>Аддон не запустился снова и остановлен</b>",
-		startAgain:  "Права и данные целы. Запустить аддон снова можно на его странице.",
+		startFailed:   "⚠️ <b>Аддон не запустился снова и остановлен</b>",
+		startAgain:    "Права и данные целы. Запустить аддон снова можно на его странице.",
+		isolationLost: "⛔ <b>Сеть аддонов не изолирована, аддоны остановлены</b>",
+		allStopped: "На сервере пропали правила nftables, которые отделяют аддоны друг от друга и от сервера, и вернуть их не удалось. " +
+			"Сервер остановил все контейнеры аддонов. Права и данные целы.",
+		comeBack:      "Что не так с nftables, покажет mikan doctor на сервере. Когда правила вернутся, аддоны запустятся сами.",
+		isolationBack: "✅ <b>Сеть аддонов снова изолирована</b>",
+		allStart:      "Правила nftables на месте, сервер снова запускает остановленные аддоны.",
 	}
 	addonHostEn = addonHostWords{
 		addon: "Addon: %s", version: ", version %s",
@@ -67,8 +78,14 @@ var (
 		updateFailed: "⚠️ <b>An addon's update did not start</b>",
 		why:          "Reason: %s.", hostSaid: "The server says: <code>%s</code>",
 		back: "The server goes back to the version before: %s.", nothing: "The version before does not run either: the addon is stopped or suspended.",
-		startFailed: "⚠️ <b>An addon did not start again and is stopped</b>",
-		startAgain:  "Its permissions and data are intact. The addon can be started again on its page.",
+		startFailed:   "⚠️ <b>An addon did not start again and is stopped</b>",
+		startAgain:    "Its permissions and data are intact. The addon can be started again on its page.",
+		isolationLost: "⛔ <b>The addons' network is not isolated, and the addons are stopped</b>",
+		allStopped: "The nftables rules that keep the addons apart from each other and from the server are gone, and the server could not put them back. " +
+			"It has stopped every addon's container. Their permissions and data are intact.",
+		comeBack:      "mikan doctor on the server shows what is wrong with nftables. Once the rules are back, the addons start by themselves.",
+		isolationBack: "✅ <b>The addons' network is isolated again</b>",
+		allStart:      "The nftables rules are in place, and the server starts the stopped addons again.",
 	}
 )
 
@@ -97,11 +114,15 @@ func addonHostText(lang string, n v3host.Notice) string {
 		lines = append(append([]string{w.updateFailed, addon}, w.reasons(lang, n.Failure)...), after)
 	case v3host.NoticeStartFailed:
 		lines = append(append([]string{w.startFailed, addon}, w.reasons(lang, n.Failure)...), w.startAgain)
+	case v3host.NoticeIsolationLost:
+		lines = append(append([]string{w.isolationLost, w.allStopped}, w.reasons(lang, n.Failure)...), w.comeBack)
+	case v3host.NoticeIsolationBack:
+		lines = []string{w.isolationBack, w.allStart}
 	}
 	return strings.Join(lines, "\n")
 }
 
-// reasons are the lines of a notice that say why a build did not come up.
+// reasons are the lines of a notice that say why a build, or a table, did not come up.
 func (w addonHostWords) reasons(lang string, failure v3auth.StartFailure) []string {
 	var lines []string
 	if why := outcomeText(lang, failure.Code); why != "" {

@@ -533,10 +533,15 @@ pub fn need_systemd() -> Result<()> {
 fn install_in(dir: &Path, server: Server, systemctl: Systemctl) -> Result<()> {
     // Switched off after they were installed, or a node's on what is a panel now: they go before
     // their files, and a terminal session that runs ends.
-    if let Err(e) = stop_units(dir, &unwanted(server), systemctl) {
+    let mut gone = unwanted(server);
+    if let Err(e) = stop_units(dir, &gone, systemctl) {
         crate::warn(&format!("mikan: {e:#}"));
+        // The watch of addons v3 may run on and put the firewall tables back: by its file the next
+        // run sees that it is to be stopped.
+        gone.retain(|name| !addon_units::NAMES.contains(name));
     }
-    write_units(dir, server)?;
+    remove_files(dir, &gone)?;
+    write_files(dir, wanted(server))?;
     start_units(&watches(server), systemctl)
 }
 
@@ -567,13 +572,6 @@ fn start_units(names: &[&str], systemctl: Systemctl) -> Result<()> {
     Ok(())
 }
 
-/// Writes the unit files into dir where they are not there or differ, and removes the ones
-/// the server must not have (unwanted); returns how many it wrote. A second run writes none.
-fn write_units(dir: &Path, server: Server) -> Result<usize> {
-    remove_files(dir, &unwanted(server))?;
-    write_files(dir, wanted(server))
-}
-
 fn remove_files(dir: &Path, names: &[&str]) -> Result<()> {
     for name in names {
         match fs::remove_file(dir.join(name)) {
@@ -584,6 +582,8 @@ fn remove_files(dir: &Path, names: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Writes the unit files into dir where they are not there or differ; returns how many it wrote. A
+/// second run writes none.
 fn write_files(dir: &Path, units: Vec<(&'static str, String)>) -> Result<usize> {
     let mut written = 0;
     for (name, text) in units {
@@ -611,9 +611,9 @@ fn install_v3_in(dir: &Path, systemctl: Systemctl) -> Result<()> {
     start_units(&addon_units::ENABLED, systemctl)
 }
 
-/// Takes the units of addons v3 away and touches no other. It comes before the tables and the
-/// bridge are taken away, as the watch and the health check put them back. After an error the units
-/// are still there, for another try; where there are none it does nothing.
+/// Takes the units of addons v3 away and touches no other. It comes after the containers, whose tables
+/// they look after, and before the tables and the bridge are taken away, as they put them back. After an
+/// error the files are still there, for another try; where there are none it does nothing.
 pub fn remove_v3_units() -> Result<()> {
     remove_v3_in(Path::new(UNIT_DIR), &mut systemctl)
 }
@@ -653,6 +653,12 @@ fn systemctl(args: &[&str]) -> Result<()> {
 mod tests {
     use super::*;
     use crate::testdir::tmpdir;
+
+    /// The files install_in leaves in dir, without systemd; how many of them it wrote.
+    fn write_units(dir: &Path, server: Server) -> Result<usize> {
+        remove_files(dir, &unwanted(server))?;
+        write_files(dir, wanted(server))
+    }
 
     const PANEL: Server = Server { panel: true, terminal_off: false, addons_v3: Some(false) };
     const NODE: Server = Server { panel: false, ..PANEL };
@@ -1067,6 +1073,19 @@ mod tests {
             assert_eq!(calls, [&["daemon-reload".to_owned()][..], &want].concat());
             fs::remove_dir_all(&d).unwrap();
         }
+    }
+
+    // By the files of units that did not stop the next run sees that they are to go.
+    #[test]
+    fn units_of_addons_v3_that_do_not_stop_keep_their_files() {
+        let d = tmpdir("does-not-stop");
+        write_units(&d, WITH_ADDONS).unwrap();
+        let mut stuck = |args: &[&str]| if args[0] == "disable" { Err(anyhow::anyhow!("Job failed")) } else { Ok(()) };
+        install_in(&d, PANEL, &mut stuck).unwrap();
+        assert!(!units_current_in(&d, PANEL) && addon_units::NAMES.iter().all(|n| is_there(&d, n)));
+        install_in(&d, PANEL, &mut |_| Ok(())).unwrap();
+        assert!(units_current_in(&d, PANEL) && !addon_units::NAMES.iter().any(|n| is_there(&d, n)));
+        fs::remove_dir_all(&d).unwrap();
     }
 
     // What a server must not have any more is stopped while its file is there, or systemd would not

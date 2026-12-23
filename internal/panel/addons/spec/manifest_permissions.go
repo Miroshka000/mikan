@@ -40,6 +40,23 @@ func (c *manifestCheck) permissions() *InstallError {
 			c.optional = append(c.optional, p.Scope)
 		}
 	}
+	return c.neededScopes()
+}
+
+// neededScopes wants beside a permission the scopes its own does nothing without (§4.3). One the
+// admin may leave out stands only beside what he may leave out as well, as the two go together.
+func (c *manifestCheck) neededScopes() *InstallError {
+	for i, p := range c.m.Permissions {
+		at := fmt.Sprintf("/permissions/%d/scope", i)
+		for _, needed := range Scopes[p.Scope].Requires {
+			if !asksScope(c.asked, needed) {
+				return invalid(at, "%s does nothing without the scope %s, which the manifest does not ask", p.Scope, needed)
+			}
+			if !p.Optional && slices.Contains(c.optional, needed) {
+				return invalid(at, "%s does nothing without the scope %s, which is optional: make it optional as well", p.Scope, needed)
+			}
+		}
+	}
 	return nil
 }
 

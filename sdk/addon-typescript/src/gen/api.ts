@@ -891,7 +891,7 @@ export interface HostInput {
   addresses?: string[];
   alpn?: string[];
   cdn?: boolean;
-  fingerprint: string;
+  fingerprint?: string;
   fragment?: string;
   group_mode?: string;
   groups?: number[];
@@ -940,7 +940,6 @@ export interface ImportedPaymentView {
   amount: number;
   created_at: string;
   currency: string;
-  description?: string;
   kind: string;
   method?: string;
   source: string;
@@ -985,6 +984,7 @@ export interface InboundView {
   enabled: boolean;
   exit_node_id?: number;
   fingerprint?: string;
+  fingerprint_mlkem?: boolean;
   has_custom_cert?: boolean;
   host_alpn: string[];
   host_fragment: boolean;
@@ -1705,7 +1705,6 @@ export interface PromoBody {
 }
 
 export interface PromoCodeView {
-  code: string;
   created_at: string;
   currency: string;
   description: string;
@@ -1736,7 +1735,6 @@ export interface PromoListOutputBody {
 
 export interface PromoRedemptionView {
   bytes: number;
-  code: string;
   currency: string;
   days: number;
   discount_amount: number;

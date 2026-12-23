@@ -8,6 +8,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3secrets"
 )
 
@@ -25,29 +26,26 @@ type Secret struct {
 // secretsOf are the secrets of builds for iid by name, each as the first that declares it does.
 func (s *Service) secretsOf(ctx context.Context, iid string, builds []build) (map[string]Secret, error) {
 	secrets := map[string]Secret{}
-	for i, b := range builds {
-		for name, declared := range b.manifest.Secrets {
-			if _, ok := secrets[name]; !ok {
-				secrets[name] = Secret{Secret: declared, ForUpdate: i > 0}
-			}
-		}
-	}
-	if len(secrets) == 0 {
+	declared := v3secrets.DeclaredBy(manifestsOf(builds))
+	if len(declared) == 0 {
 		return secrets, nil
 	}
-	states, err := s.secrets.State(ctx, iid, slices.Sorted(maps.Keys(secrets)))
+	states, err := s.secrets.State(ctx, iid, declared)
 	if err != nil {
 		return nil, err
 	}
-	for name, secret := range secrets {
-		secret.Status = states[name]
-		secrets[name] = secret
+	inForce := spec.UsableSecrets(builds[0].manifest)
+	for name, secret := range declared {
+		_, runs := inForce[name]
+		secrets[name] = Secret{Secret: secret, Status: states[name], ForUpdate: !runs}
 	}
 	return secrets, nil
 }
 
-// namesOf are the names of the secrets m declares, in order.
-func namesOf(m *manifest.Manifest) []string { return slices.Sorted(maps.Keys(m.Secrets)) }
+// secretNames are the names of secrets, in order.
+func secretNames(secrets map[string]manifest.Secret) []string {
+	return slices.Sorted(maps.Keys(secrets))
+}
 
 // manifestsOf are the manifests of builds in their order.
 func manifestsOf(builds []build) []*manifest.Manifest {
@@ -73,7 +71,7 @@ func (s *Service) offer(ctx context.Context, c *Change) (inbox.Verdict, error) {
 		return inbox.Verdict{}, err
 	}
 	item := inbox.NewItemID()
-	defer s.secrets.Offer(iid, item, c.values, c.secrets)()
+	defer s.secrets.Offer(iid, item, c.values, c.opened, c.secrets)()
 	proposal := inbox.Proposal{ItemID: item, Values: c.values, SecretsSet: set}
 	if s.Verifier != nil && c.state.Install.Grant.PaymentProvider {
 		return s.Verifier.Verify(ctx, iid, proposal)

@@ -3379,7 +3379,7 @@ class HostInput:
     addresses: list[str] | None = None
     alpn: list[str] | None = None
     cdn: bool | None = None
-    fingerprint: str
+    fingerprint: str | None = None
     fragment: str | None = None
     group_mode: str | None = None
     groups: list[int] | None = None
@@ -3423,7 +3423,6 @@ class HostInput:
         return codec.fields(
             {
                 "address": self.address,
-                "fingerprint": self.fingerprint,
                 "host": self.host,
                 "port": self.port,
                 "sni": self.sni,
@@ -3432,6 +3431,7 @@ class HostInput:
                 "addresses": self.addresses,
                 "alpn": self.alpn,
                 "cdn": self.cdn,
+                "fingerprint": self.fingerprint,
                 "fragment": self.fragment,
                 "group_mode": self.group_mode,
                 "groups": self.groups,
@@ -3555,7 +3555,6 @@ class ImportedPaymentView:
     amount: int
     created_at: datetime
     currency: str
-    description: str | None = None
     kind: str
     method: str | None = None
     source: str
@@ -3567,7 +3566,6 @@ class ImportedPaymentView:
             amount=found.get("amount"),
             created_at=codec.optional(codec.time, found.get("created_at")),
             currency=found.get("currency"),
-            description=found.get("description"),
             kind=found.get("kind"),
             method=found.get("method"),
             source=found.get("source"),
@@ -3583,7 +3581,6 @@ class ImportedPaymentView:
                 "source": self.source,
             },
             {
-                "description": self.description,
                 "method": self.method,
             },
         )
@@ -3708,6 +3705,7 @@ class InboundView:
     enabled: bool
     exit_node_id: int | None = None
     fingerprint: str | None = None
+    fingerprint_mlkem: bool | None = None
     has_custom_cert: bool | None = None
     host_alpn: list[str]
     host_fragment: bool
@@ -3750,6 +3748,7 @@ class InboundView:
             enabled=found.get("enabled"),
             exit_node_id=found.get("exit_node_id"),
             fingerprint=found.get("fingerprint"),
+            fingerprint_mlkem=found.get("fingerprint_mlkem"),
             has_custom_cert=found.get("has_custom_cert"),
             host_alpn=found.get("host_alpn"),
             host_fragment=found.get("host_fragment"),
@@ -3810,6 +3809,7 @@ class InboundView:
                 "dest": self.dest,
                 "exit_node_id": self.exit_node_id,
                 "fingerprint": self.fingerprint,
+                "fingerprint_mlkem": self.fingerprint_mlkem,
                 "has_custom_cert": self.has_custom_cert,
                 "node_cert": self.node_cert,
                 "obfs": self.obfs,
@@ -6628,7 +6628,6 @@ class PromoBody:
 
 @dataclass(slots=True, kw_only=True)
 class PromoCodeView:
-    code: str
     created_at: datetime
     currency: str
     description: str
@@ -6656,7 +6655,6 @@ class PromoCodeView:
     def from_json(cls, value: Any) -> PromoCodeView:
         found = codec.members("PromoCodeView", value)
         return cls(
-            code=found.get("code"),
             created_at=codec.optional(codec.time, found.get("created_at")),
             currency=found.get("currency"),
             description=found.get("description"),
@@ -6683,7 +6681,6 @@ class PromoCodeView:
     def to_json(self) -> dict[str, Any]:
         return codec.fields(
             {
-                "code": self.code,
                 "created_at": self.created_at,
                 "currency": self.currency,
                 "description": self.description,
@@ -6737,7 +6734,6 @@ class PromoListOutputBody:
 @dataclass(slots=True, kw_only=True)
 class PromoRedemptionView:
     bytes: int
-    code: str
     currency: str
     days: int
     discount_amount: int
@@ -6758,7 +6754,6 @@ class PromoRedemptionView:
         found = codec.members("PromoRedemptionView", value)
         return cls(
             bytes=found.get("bytes"),
-            code=found.get("code"),
             currency=found.get("currency"),
             days=found.get("days"),
             discount_amount=found.get("discount_amount"),
@@ -6778,7 +6773,6 @@ class PromoRedemptionView:
         return codec.fields(
             {
                 "bytes": self.bytes,
-                "code": self.code,
                 "currency": self.currency,
                 "days": self.days,
                 "discount_amount": self.discount_amount,

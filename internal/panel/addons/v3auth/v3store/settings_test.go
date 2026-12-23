@@ -1,6 +1,7 @@
 package v3store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -118,15 +119,18 @@ func TestSettingsGoByTheBuildInForce(t *testing.T) {
 	next := addManifest(t, w.st, worldRef, "1.5.0")
 	w.approve(v3auth.SlotNext, "sha256:next", next, readAll())
 	state := w.settings()
-	if state.Install.Grant.ManifestSHA256 != inForce() || string(state.Manifest) != string(manifestBody(worldRef, "1.4.0")) ||
-		state.Install.Next == nil || string(state.NextManifest) != string(manifestBody(worldRef, "1.5.0")) {
+	if state.Install.Grant.ManifestSHA256 != inForce() || !bytes.Equal(state.Manifest, manifestBody(worldRef, "1.4.0")) ||
+		state.Install.Next == nil || !bytes.Equal(state.NextManifest, manifestBody(worldRef, "1.5.0")) {
 		t.Fatalf("with an update approved: %+v", state)
 	}
 	raised, err := w.change(true, 1, readAll())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved, err := w.saveSettings(SettingsSave{Values: map[string]any{}}); err != nil || saved.GrantRev != raised {
+	if _, err := w.saveSettings(SettingsSave{Values: map[string]any{}}); !errors.Is(err, v3auth.ErrStale) {
+		t.Fatalf("by the form in force alone: %v", err)
+	}
+	if saved, err := w.saveSettings(SettingsSave{Next: state.Install.Next, Values: map[string]any{}}); err != nil || saved.GrantRev != raised {
 		t.Fatalf("after a raise to %d: %+v, %v", raised, saved, err)
 	}
 	w.run(2, "sha256:next")
@@ -137,7 +141,7 @@ func TestSettingsGoByTheBuildInForce(t *testing.T) {
 	if _, err := w.saveSettings(SettingsSave{BaseRev: 1, ManifestSHA256: next, Values: map[string]any{}}); err != nil {
 		t.Fatalf("by the form in force: %v", err)
 	}
-	if state := w.settings(); string(state.Manifest) != string(manifestBody(worldRef, "1.5.0")) || state.NextManifest != nil {
+	if state := w.settings(); !bytes.Equal(state.Manifest, manifestBody(worldRef, "1.5.0")) || state.NextManifest != nil {
 		t.Fatalf("with the update in force: %+v", state)
 	}
 }
@@ -151,7 +155,7 @@ func TestRunningSettings(t *testing.T) {
 	if got, err := s.Running(ctx, worldIID); err != nil || got != want {
 		t.Fatalf("before the first save %+v, %v", got, err)
 	}
-	if body, err := s.Manifest(ctx, want.ManifestSHA256); err != nil || string(body) != string(manifestBody(worldRef, "1.4.0")) {
+	if body, err := s.Manifest(ctx, want.ManifestSHA256); err != nil || !bytes.Equal(body, manifestBody(worldRef, "1.4.0")) {
 		t.Fatalf("its manifest %s, %v", body, err)
 	}
 	if _, err := w.saveSettings(SettingsSave{Values: map[string]any{"id": json.Number("9007199254740993")}, Verified: v3auth.VerifiedForced}); err != nil {

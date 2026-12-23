@@ -129,7 +129,7 @@ types:
       source: {type: want_source, optional: true, doc: "the third-party source, with source_kind source alone"}
       digest: {type: digest, doc: "the build: the image's digest, or for an external process sha256: and manifest_sha256"}
       manifest_sha256: {type: sha256, doc: "the approved manifest, a file of v3/manifests"}
-      rev: {type: rev, doc: "rev of the grant's slot the build runs under. A build whose last outcome is failed or refused is not tried again under the same manifest_sha256 and rev, unless want.json asked in between not to run it"}
+      rev: {type: rev, doc: "rev the grant's slot was approved with: an edit of its scopes since asks for nothing new. A build whose last outcome is failed or refused is not tried again under the same manifest_sha256 and rev, unless want.json asked in between not to run it"}
       holder: {type: bool, doc: "the grant has bot:holder: the build gets the bot token and MIKAN_BOT_API"}
       run: {type: bool, doc: "false: stopped, the container and the data stay"}
       lift: {type: string, optional: true, doc: "id of the mark of a stop that the admin's Start or Resume takes off; a mark of another id stays"}
@@ -312,12 +312,14 @@ external:
   doc: "The digest of an external process, for the panel and the host alike, is sha256: and manifest_sha256 of the manifest the admin approved: a new manifest is a new build"
 
 # The bridge (§10.1). The name is the network's and the interface's at once, 15 bytes at most. A
-# container's UID and GID are uid_base and the number of its address in the subnet.
+# container's UID and GID are uid_base and the number of its address in the subnet. They stay below
+# 65536, past which an unprivileged LXC container has none, and in 60706-61183, which systemd and
+# the distributions leave free.
 network:
   name: mikan-addons-v3
   subnet: 172.30.0.0/24
   subnet_bits: {min: 24, max: 28}
-  uid_base: 70000
+  uid_base: 60900
   egress_uid: 65533
 
 # The credentials' files (§5.1), on tmpfs: <host_dir>/<iid> on the host, dir in the container.

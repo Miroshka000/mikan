@@ -27,7 +27,7 @@ impl Door {
         Some(Self { iface, gateway: ip.parse().ok()?, port: port.parse().ok()? })
     }
 
-    /// The arguments of ufw for a rule that lets the bridge's containers reach this port and
+    /// The words of ufw for a rule that lets the bridge's containers reach this port and
     /// nothing else of the host. Without it the default `deny incoming` drops their traffic to the
     /// gateway, where mikan listens for them. Each value goes as an argument of its own, never
     /// through a shell.
@@ -36,9 +36,12 @@ impl Door {
         ["allow", "in", "on", self.iface, "to", &gateway, "port", &port, "proto", "tcp"].map(str::to_owned).to_vec()
     }
 
-    /// The rule with the bridge's name as its comment, for whoever reads `ufw show added`.
+    /// What puts the rule in, before every other: ufw takes the first that fits, and an admin's
+    /// `deny from 172.16.0.0/12` above it would shut the door. The bridge's name is its comment,
+    /// for whoever reads `ufw show added`.
     fn allow_args(self) -> Vec<String> {
-        let mut args = self.rule_args();
+        let mut args = vec!["prepend".to_owned()];
+        args.extend(self.rule_args());
         args.extend(["comment", self.iface].map(str::to_owned));
         args
     }
@@ -53,6 +56,12 @@ impl Door {
     /// What an admin types to open the door by hand (mikan doctor).
     pub fn allow_command(self) -> String {
         format!("ufw {}", self.allow_args().join(" "))
+    }
+
+    /// What an admin types when the door is there and a rule above it shuts it: ufw leaves a rule it
+    /// has where it is.
+    pub fn raise_command(self) -> String {
+        format!("ufw {}; {}", self.delete_args().join(" "), self.allow_command())
     }
 }
 
@@ -174,17 +183,45 @@ fe80::1 21355/tcp on mikan-addons ALLOW       Anywhere (v6)
         let d = own([172, 18, 0, 1], 21355);
         assert_eq!(
             d.allow_args(),
-            ["allow", "in", "on", "mikan-addons", "to", "172.18.0.1", "port", "21355", "proto", "tcp", "comment", "mikan-addons"]
+            [
+                "prepend",
+                "allow",
+                "in",
+                "on",
+                "mikan-addons",
+                "to",
+                "172.18.0.1",
+                "port",
+                "21355",
+                "proto",
+                "tcp",
+                "comment",
+                "mikan-addons"
+            ]
         );
         assert_eq!(
             d.delete_args(),
             ["--force", "delete", "allow", "in", "on", "mikan-addons", "to", "172.18.0.1", "port", "21355", "proto", "tcp"]
         );
-        assert_eq!(d.allow_command(), "ufw allow in on mikan-addons to 172.18.0.1 port 21355 proto tcp comment mikan-addons");
+        assert_eq!(d.allow_command(), "ufw prepend allow in on mikan-addons to 172.18.0.1 port 21355 proto tcp comment mikan-addons");
         let d = v3([172, 30, 0, 1], 41991);
         assert_eq!(
             d.allow_args(),
-            ["allow", "in", "on", "mikan-addons-v3", "to", "172.30.0.1", "port", "41991", "proto", "tcp", "comment", "mikan-addons-v3"]
+            [
+                "prepend",
+                "allow",
+                "in",
+                "on",
+                "mikan-addons-v3",
+                "to",
+                "172.30.0.1",
+                "port",
+                "41991",
+                "proto",
+                "tcp",
+                "comment",
+                "mikan-addons-v3"
+            ]
         );
         assert_eq!(
             d.delete_args(),

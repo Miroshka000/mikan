@@ -24,8 +24,6 @@ export type SettingField = {
   maxLength?: number;
   minItems?: number;
   maxItems?: number;
-  /** RE2, searched for in the value. Shown and never run here: see hintsOf. */
-  pattern?: string;
   format?: "url" | "email" | "host";
   items?: SettingField;
   properties?: Record<string, SettingField>;
@@ -111,8 +109,8 @@ export function withDraft(draft: Draft, way: Way, value: Draft): Draft {
 
 /**
  * Which defaults of the author fill a field without a value. all: nothing was saved yet. flags: a
- * field the admin emptied stays empty, but a flag shows what the addon goes by. none: an object the
- * admin left out stays out.
+ * field the admin emptied stays empty. none: an object the admin left out stays out. A flag has no
+ * empty state, so in any case it shows what the addon goes by.
  */
 type Defaults = "all" | "flags" | "none";
 
@@ -121,7 +119,7 @@ export const newDraft = (f: SettingField): Draft => draftOf(f, undefined, "all")
 
 function draftOf(f: SettingField, saved: unknown, defaults: Defaults): Draft {
   const kind = kindOf(f);
-  const byDefault = defaults === "all" || (defaults === "flags" && kind === "flag");
+  const byDefault = defaults === "all" || kind === "flag";
   const value = saved ?? (byDefault ? f.default : undefined);
   switch (kind) {
     case "unavailable":
@@ -155,8 +153,8 @@ export function draftOfSettings(view: AddonSettings): DraftFields {
   return draftFields(formOf(view) ?? {}, view.values, view.rev === 0 ? "all" : "flags");
 }
 
-/** The problems the form finds before the panel does, by the panel's codes (setting_…). */
-type ProblemCode = "required" | "type" | "too_small" | "too_big" | "too_short" | "too_long" | "too_few" | "too_many" | "email" | "url" | "host" | "https" | "port" | "unavailable";
+/** The problems the form finds before the panel does, by the panel's codes (setting_…); grouped is the form's own. */
+type ProblemCode = "grouped" | "required" | "type" | "too_small" | "too_big" | "too_short" | "too_long" | "too_few" | "too_many" | "email" | "url" | "host" | "https" | "port" | "unavailable";
 
 /** What is wrong with values, by their paths, in words. */
 export type FormErrors = Record<string, string>;
@@ -173,7 +171,7 @@ type Reading = { values: Record<string, unknown>; errors: FormErrors };
 export function readForm(of: SettingFields, draft: DraftFields): Reading {
   const errors: FormErrors = {};
   const values = readFields(of, draft, [], (way, code) => {
-    errors[pathOf(way)] = t(`errors.api.setting_${code}`);
+    errors[pathOf(way)] = t(code === "grouped" ? "addonSettings.grouped" : `errors.api.setting_${code}`);
   });
   return { values, errors };
 }
@@ -207,11 +205,14 @@ function readValue(f: SettingField, draft: Draft, required: boolean, way: Way, r
   return value;
 }
 
-/** Nothing is filled in. An object of flags none of which is on is one too. */
+/**
+ * Nothing is filled in. So is an object whose flags all stand as the addon has them without it: one
+ * switched the other way is the admin's word, and is sent.
+ */
 function isBlank(f: SettingField, draft: Draft): boolean {
   if (Array.isArray(draft)) return draft.length === 0;
   if (typeof draft === "object") return fieldsOf(f).every(([name, field]) => isBlank(field, own(draft, name) ?? ""));
-  return typeof draft === "boolean" ? !draft : textOf(f, draft) === "";
+  return typeof draft === "boolean" ? draft === (f.default === true) : textOf(f, draft) === "";
 }
 
 /** The typed text: spaces around an address, a host or a number are no part of it. */
@@ -233,13 +234,17 @@ function boundsProblem<Low extends ProblemCode, High extends ProblemCode>(n: num
   return max !== undefined && n > max ? high : undefined;
 }
 
-const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+const INTEGER = /^[-+]?\d+$/;
+const NUMBER = /^[-+]?(\d+[.,]?\d*|[.,]\d+)(e[-+]?\d+)?$/i;
+/** Thousands set apart: "10,000" is ten thousand to one admin and ten to another. */
+const GROUPED = /^[-+]?[1-9]\d{0,2}([,\s]\d{3})+$/;
 
 /** A number as people type it, "12,5" too. An integer JavaScript does not hold exactly is no value: the panel would get another. */
 function readNumber(f: SettingField, text: string): [number | undefined, ProblemCode | undefined] {
-  const typed = text.replace(",", ".");
-  const n = Number(typed);
-  if (!NUMBER.test(typed) || !Number.isFinite(n) || (f.type === "integer" && !Number.isSafeInteger(n))) return [undefined, "type"];
+  if (GROUPED.test(text)) return [undefined, "grouped"];
+  const isInteger = f.type === "integer";
+  const n = Number(text.replace(",", "."));
+  if (!(isInteger ? INTEGER : NUMBER).test(text) || !Number.isFinite(n) || (isInteger && !Number.isSafeInteger(n))) return [undefined, "type"];
   return [n, boundsProblem(n, f.minimum, f.maximum, "too_small", "too_big")];
 }
 
@@ -357,9 +362,8 @@ export function shownValue(value: string | number): string {
 }
 
 /**
- * What stands under a field: the author's help, its bounds, its pattern and its default. The pattern
- * is only shown: it is a stranger's, in RE2, and a browser's engine, which backtracks, could hang the
- * tab on it. The panel matches it at a save.
+ * What stands under a field: the author's help, its bounds and its default. Its pattern the panel keeps
+ * to itself and matches at a save: it is RE2, over which a browser's engine could hang the tab.
  */
 export function hintsOf(f: SettingField): string[] {
   const kind = kindOf(f);
@@ -370,7 +374,6 @@ export function hintsOf(f: SettingField): string[] {
     kind === "number" ? numberHint(f) : "",
     kind === "text" ? boundsHint("length", f.minLength, f.maxLength) : "",
     kind === "list" ? boundsHint("count", f.minItems, f.maxItems) : "",
-    kind === "text" && f.pattern ? t("addonSettings.pattern", { pattern: shownValue(f.pattern) }) : "",
     ports.length > 0 ? t("addonSettings.opensEgress", { ports: ports.join(", ") }) : "",
     links ? t("addonSettings.opensLinks") : "",
     defaultHint(f, kind),

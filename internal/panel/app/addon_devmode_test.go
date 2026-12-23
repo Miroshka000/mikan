@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,11 +127,26 @@ func (h *devModeHarness) grantState() string {
 	return state + " " + reason
 }
 
+// toldOfStops is the inbox and the host as the end of the mode tells them (v3auth.Hooks).
+type toldOfStops struct {
+	v3auth.Host // no other request of the host comes
+	calls       []string
+}
+
+func (s *toldOfStops) Revoke(iid string) { s.calls = append(s.calls, "inbox.Revoke "+iid) }
+
+func (s *toldOfStops) Stop(_ context.Context, iid string) error {
+	s.calls = append(s.calls, "host.Stop "+iid)
+	return nil
+}
+
 // The developer mode goes through the panel as it is wired (§2.8): on by the API, it is told by me
 // and by the answer of a sign-in, for the banner; the housekeeping leaves it for 7 days, and on the
 // eighth day it is off and the grant with an ov scope is suspended.
 func TestDevModeEndsOnTheEighthDay(t *testing.T) {
 	h := newDevModeHarness(t, true)
+	told := &toldOfStops{}
+	h.p.AddonGrants = v3store.NewGrants(v3auth.Hooks{Inbox: told, Host: told}, h.p.AddonHost, h.clock)
 	if me := h.me(); !me.AddonsV3 || me.Until != "" {
 		t.Fatalf("me before: %+v", me)
 	}
@@ -155,6 +171,9 @@ func TestDevModeEndsOnTheEighthDay(t *testing.T) {
 	h.p.maintain(context.Background())
 	if got := h.grantState(); got != "suspended dev_mode" {
 		t.Fatalf("the grant on the eighth day: %q", got)
+	}
+	if want := []string{"inbox.Revoke tool", "host.Stop tool"}; !slices.Equal(told.calls, want) {
+		t.Fatalf("told outside the database %q, want %q", told.calls, want)
 	}
 	if me := h.signIn(); me.Until != "" {
 		t.Fatalf("the sign-in after the end tells until %q", me.Until)

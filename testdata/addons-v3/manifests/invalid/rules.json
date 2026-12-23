@@ -62,6 +62,7 @@
     {"name": "x-mikan-links on a string without a format", "set": {"/settings/properties/welcome/x-mikan-links": true}, "pointer": "/settings/properties/welcome/x-mikan-links"},
     {"name": "x-mikan-links on an e-mail address", "set": {"/settings/properties/contact/x-mikan-links": true}, "pointer": "/settings/properties/contact/x-mikan-links"},
     {"name": "x-mikan-egress on an enum without a type", "set": {"/settings/properties/region/x-mikan-egress": true}, "pointer": "/settings/properties/region/x-mikan-egress"},
+    {"name": "x-mikan-egress on an enum of hosts without a type", "set": {"/settings/properties/region": {"enum": ["a.acme.dev"], "format": "host", "title": {"en": "Region"}, "x-mikan-egress": true}}, "pointer": "/settings/properties/region/x-mikan-egress"},
     {"name": "x-mikan-egress on an object", "set": {"/settings/properties/quiet/x-mikan-egress": true}, "pointer": "/settings/properties/quiet/x-mikan-egress"},
     {"name": "x-mikan-links on an array of plain strings", "drop": ["/settings/properties/menu_hosts/items/format"], "pointer": "/settings/properties/menu_hosts/x-mikan-links"},
     {"name": "x-mikan-links on an array of arrays", "set": {"/settings/properties/menu_hosts/items": {"type": "array", "items": {"type": "string", "format": "host"}}}, "pointer": "/settings/properties/menu_hosts/x-mikan-links"},

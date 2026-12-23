@@ -85,8 +85,16 @@ func addressOf(s string) (string, bool) {
 }
 
 // Address is addressOf for a caller that compares two addresses: those of one spelling here are one
-// address to Telegram. What it gives may still name a host in ways other programs read otherwise.
-func Address(s string) (string, bool) { return addressOf(Clean(s)) }
+// address to Telegram. What it gives may still name a host in ways other programs read otherwise. ok is
+// false for one with nothing before its "@" too: in a text Telegram makes no link of "@acme.example"
+// but one of the name @acme.
+func Address(s string) (string, bool) {
+	s = Clean(s)
+	if a, ok := takeApart(s); ok && a.nameless {
+		return "", false
+	}
+	return addressOf(s)
+}
 
 func appAddress(app, rest string) (string, bool) {
 	a, ok := takeApart(rest)
@@ -109,6 +117,7 @@ func appAddress(app, rest string) (string, bool) {
 // address is an address in its parts.
 type address struct {
 	scheme, userinfo, host string
+	nameless               bool   // "@" stands before the host and nothing before that
 	ipv6                   bool   // the host is one, in its brackets
 	port                   int    // 0 for none
 	path                   string // from the first "/", the query and the fragment with it
@@ -150,7 +159,7 @@ func takeApart(s string) (address, bool) {
 		a.port, authority = port, authority[:i]
 	}
 	if i := strings.LastIndexByte(authority, '@'); i >= 0 {
-		a.userinfo, authority = authority[:i], authority[i+1:]
+		a.userinfo, authority, a.nameless = authority[:i], authority[i+1:], i == 0
 	}
 	a.host = lower(authority)
 	if strings.HasPrefix(a.host, "[") && strings.HasSuffix(a.host, "]") {

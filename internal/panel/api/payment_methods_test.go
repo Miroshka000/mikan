@@ -134,7 +134,7 @@ func TestMethodThatIsOnKeepsAWorkingKey(t *testing.T) {
 	expect(t, "on", w.enable("true"), http.StatusOK, "")
 	kept := func(what string, rev int64, key string) {
 		t.Helper()
-		got, err := w.secrets.Values(t.Context(), "yookassa", []string{"secret_key"})
+		got, err := w.secrets.Values(t.Context(), "yookassa", []string{"secret_key"}, v3paytest.Secrets(t, "yookassa"))
 		if err != nil || got[0] != key || w.count(`SELECT rev FROM addon_settings_v3 WHERE enabled`) != rev {
 			t.Errorf("%s: another key or rev is saved, %v", what, err)
 		}

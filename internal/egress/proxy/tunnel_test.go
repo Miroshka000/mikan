@@ -190,7 +190,7 @@ func source(t *testing.T) func(net.Conn) {
 func TestRate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		doc := testDoc()
-		doc.Installs[1].Rules = doc.Installs[0].Rules
+		doc.Installs[1].Rules, doc.Installs[1].Budget = doc.Installs[0].Rules, budget(1<<30)
 		w := startWorld(t, doc)
 		w.hostIs(source(t))
 		start := time.Now()

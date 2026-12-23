@@ -6,7 +6,7 @@
 -- slot gives bot:holder, so its build gets the bot token. host_stop_seen is the mark of a stop the
 -- states already tell of (addon_runtime). source_id: the source it came from, 0 for none.
 SELECT i.iid, i.ref, i.tier, i.source_kind, COALESCE(i.source_id, 0)::BIGINT AS source_id, i.state, COALESCE(r.host_stop_seen, '')::TEXT AS host_stop_seen,
-  g.slot, g.rev, g.state AS grant_state, g.digest, g.manifest_sha256, m.version,
+  g.slot, COALESCE(g.asked_rev, g.rev, 0)::BIGINT AS asked_rev, g.state AS grant_state, g.digest, g.manifest_sha256, m.version,
   (g.permissions -> 'bot:holder' IS NOT NULL)::BOOLEAN AS holder
 FROM addon_installs i
 LEFT JOIN addon_runtime r ON r.iid = i.iid

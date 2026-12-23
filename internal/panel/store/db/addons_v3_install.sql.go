@@ -129,7 +129,7 @@ func (q *Queries) DropAddonInstalling(ctx context.Context, iid string) error {
 }
 
 const getAddonGrantSlot = `-- name: GetAddonGrantSlot :one
-SELECT iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256, consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle, payment_provider, approval, approved_by, approved_at, approved_epoch, dev_until FROM addon_grants_v3 WHERE iid = $1 AND slot = $2
+SELECT iid, slot, rev, asked_rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256, consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle, payment_provider, approval, approved_by, approved_at, approved_epoch, dev_until FROM addon_grants_v3 WHERE iid = $1 AND slot = $2
 `
 
 type GetAddonGrantSlotParams struct {
@@ -144,6 +144,7 @@ func (q *Queries) GetAddonGrantSlot(ctx context.Context, arg GetAddonGrantSlotPa
 		&i.Iid,
 		&i.Slot,
 		&i.Rev,
+		&i.AskedRev,
 		&i.State,
 		&i.SuspendReason,
 		&i.SuspendedAt,
@@ -169,7 +170,7 @@ func (q *Queries) GetAddonGrantSlot(ctx context.Context, arg GetAddonGrantSlotPa
 }
 
 const getAddonInstallRow = `-- name: GetAddonInstallRow :one
-SELECT iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, source_id, repo_id, owner_id, state, state_reason, handle_key, alerts_out, created_at, updated_at, removed_at FROM addon_installs WHERE iid = $1
+SELECT iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, source_id, repo_id, owner_id, state, state_reason, handle_key, alerts_out, former_fps, created_at, updated_at, removed_at FROM addon_installs WHERE iid = $1
 `
 
 func (q *Queries) GetAddonInstallRow(ctx context.Context, iid string) (AddonInstall, error) {
@@ -192,6 +193,7 @@ func (q *Queries) GetAddonInstallRow(ctx context.Context, iid string) (AddonInst
 		&i.StateReason,
 		&i.HandleKey,
 		&i.AlertsOut,
+		pq.Array(&i.FormerFps),
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RemovedAt,
@@ -229,35 +231,6 @@ func (q *Queries) HoldAddonManifest(ctx context.Context, sha256 string) (string,
 	return sha256_2, err
 }
 
-const listAddonPublisherManifests = `-- name: ListAddonPublisherManifests :many
-SELECT DISTINCT ON (publisher_fp) body FROM addon_manifests WHERE ref = $1 AND publisher_fp <> '' ORDER BY publisher_fp, version
-`
-
-// One manifest by each key that signed a version of ref the panel took: the keys an installation
-// may go back to (§2.6, v3trust.ChainFPs).
-func (q *Queries) ListAddonPublisherManifests(ctx context.Context, ref string) ([][]byte, error) {
-	rows, err := q.db.QueryContext(ctx, listAddonPublisherManifests, ref)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := [][]byte{}
-	for rows.Next() {
-		var body []byte
-		if err := rows.Scan(&body); err != nil {
-			return nil, err
-		}
-		items = append(items, body)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockAddonInstalling = `-- name: LockAddonInstalling :exec
 SELECT pg_advisory_xact_lock(hashtextextended('mikan-addon-install', 0))
 `
@@ -275,7 +248,7 @@ INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at
   payment_provider, approval, approved_by, approved_at, approved_epoch, dev_until)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $20::TEXT::JSONB, $21::TEXT::JSONB, $11, $12,
   $22::TEXT::JSONB, $13, $14, $15, $23, $16, $17, $18, $19)
-ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, state = EXCLUDED.state, suspend_reason = EXCLUDED.suspend_reason,
+ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, asked_rev = NULL, state = EXCLUDED.state, suspend_reason = EXCLUDED.suspend_reason,
   suspended_at = EXCLUDED.suspended_at, suspended_by = EXCLUDED.suspended_by, digest = EXCLUDED.digest,
   manifest_sha256 = EXCLUDED.manifest_sha256, consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions,
   segments = EXCLUDED.segments, contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,

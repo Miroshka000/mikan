@@ -39,6 +39,18 @@ var TelegramNetworks = []netip.Prefix{
 	netip.MustParsePrefix("2a0a:f280::/32"),
 }
 
+// How the names of hosts are asked for (Names).
+const (
+	// NameAddrsMax bounds the addresses of an answer that count.
+	NameAddrsMax = 8
+	// NameHold is how long an answer stands, whatever its TTL. One that led to this server, the panel
+	// or a node stands until the UTC day ends.
+	NameHold = 5 * time.Minute
+	// NameRefusalsMax is how many answers of an installation in a UTC day may lead to this server, the
+	// panel or a node: from then on the names they were for are closed until the day ends.
+	NameRefusalsMax = 3
+)
+
 // The limits of the proxy (§10.4). A connection counts from the accept on.
 const (
 	// InstallConns bounds the connections of one installation at once, TotalConns those of the process.
@@ -139,7 +151,8 @@ const (
 	// CodeTooLarge: the answer is over the limit.
 	CodeTooLarge Code = "too_large"
 	// CodeEncoding: the request had a secret and the answer is packed in a way the panel does not
-	// unpack, so the secret cannot be cut out of it.
+	// unpack, written in a charset it does not read or, for many values to look for, so long that the
+	// search would take too much, so the secret cannot be cut out of it.
 	CodeEncoding Code = "encoding"
 )
 
@@ -200,16 +213,24 @@ var DeniedHeaderPrefixes = []string{"proxy-"}
 
 // DroppedHeaders are left out of the addon's request, in lower case, without a refusal;
 // inject.header of a manifest names none of them.
-var DroppedHeaders = []string{"accept-encoding"}
+var DroppedHeaders = []string{"accept-encoding", "accept-charset"}
+
+// RangeHeaders, in lower case, are refused next to a secret by reference that is not of sigv4: with
+// them an answer comes a part at a time; inject.header of a manifest names none of them.
+var RangeHeaders = []string{"range", "request-range"}
 
 // The rules of secrets (§9.3).
 const (
 	// SecretValueMaxBytes bounds the value of a secret; one by reference that goes out to hosts has at
-	// least SecretValueMinWithHosts characters.
+	// least SecretValueMinWithHosts characters, one of digits alone SecretValueMinDigits and one of hex
+	// digits SecretValueMinHex (SecretWeak).
 	SecretValueMaxBytes     = 8192
 	SecretValueMinWithHosts = 8
-	// RedactPartMin is the fewest characters of a segment of the path or a value of the query of a url
-	// secret that is cut out of an answer on its own.
+	SecretValueMinDigits    = 12
+	SecretValueMinHex       = 10
+	// RedactPartMin is the fewest characters of a part of a url secret, such as a segment of the path
+	// or a value of the query, or of a header, such as the key behind its scheme, that is cut out of an
+	// answer on its own.
 	RedactPartMin = 8
 	// VerifyEqual is the algorithm of /verify that compares the value itself, for a secret without
 	// hosts alone; /hmac does not have it.

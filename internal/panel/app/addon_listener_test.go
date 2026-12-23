@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -39,7 +40,7 @@ func TestAddonListenerServesThePanelsGate(t *testing.T) {
 	bootstrap := v3auth.BootstrapPrefix + strings.Repeat("Q", v3auth.TokenChars-1) + "A"
 	h.p.AddonHost.Run("inst1", v3store.HostRuntime{Epoch: 1, RunningDigest: "sha256:b", Addr: netip.MustParseAddr("127.0.0.1")},
 		secure.SHA256Hex(bootstrap), "")
-	listener := addonListener([]netip.AddrPort{netip.MustParseAddrPort(addr)}, h.p.addonsAPI)
+	listener := addonListener([]netip.AddrPort{netip.MustParseAddrPort(addr)}, h.p.addonsAPI, slog.New(slog.DiscardHandler))
 	send := func(handler http.Handler, method, path, body, authorization string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://"+addr+path, strings.NewReader(body))
 		r.RemoteAddr = peer

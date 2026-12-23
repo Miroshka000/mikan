@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/netip"
+	"net"
 	"slices"
 	"time"
 
@@ -13,6 +13,7 @@ import (
 	"mikan/internal/egress"
 	"mikan/internal/panel/addons/egresslog"
 	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/safefetch"
 )
 
 const (
@@ -37,7 +38,9 @@ type Options struct {
 	// Policy is the policy of egress in force, nil while there is none: nobody goes out then.
 	Policy func() *egress.Policy
 	// Local knows the addresses that are this server's own.
-	Local   *egress.Local
+	Local *egress.Local
+	// Names makes the connections of all installations.
+	Names   *egress.Names
 	Journal Journal
 	Client  Client
 	Log     *slog.Logger
@@ -74,7 +77,7 @@ func (r *Runner) fetch(ctx context.Context, iid string, req *Request, secrets Se
 	// The policy is read once the request has its place: Cancel sees the request, or the policy has
 	// dropped the installation already.
 	policy := r.o.Policy()
-	w := &installWay{iid: iid, policy: policy, addrs: egress.AddrPolicy(policy, r.o.Local)}
+	w := &installWay{iid: iid, policy: policy, names: r.o.Names, addrs: egress.AddrPolicy(policy, r.o.Local)}
 	call, err := Prepare(ctx, req, w, secrets, r.o.Now())
 	if err != nil {
 		r.recordRefusal(ctx, iid, w, err)
@@ -85,8 +88,8 @@ func (r *Runner) fetch(ctx context.Context, iid string, req *Request, secrets Se
 		r.recordRefusal(ctx, iid, w, err)
 		return nil, err
 	}
-	answer, traffic, err := r.o.Client.Do(ctx, call)
-	r.settle(ctx, reserved, egresslog.Fetch{Host: call.Host, Mask: w.mask, Port: int(call.Port), Result: resultOf(err),
+	answer, traffic, err := r.o.Client.Do(ctx, iid, call)
+	r.settle(ctx, reserved, egresslog.Fetch{Host: call.Host, Mask: w.to.Mask, Port: int(call.Port), Result: resultOf(err),
 		WithSecret: call.WithSecret, Up: traffic.Up, Down: traffic.Down})
 	return answer, err
 }
@@ -136,7 +139,7 @@ func (r *Runner) recordRefusal(ctx context.Context, iid string, w *installWay, e
 	}
 	ctx, cancel := journalContext(ctx)
 	defer cancel()
-	f := egresslog.Fetch{Host: refused.Host, Mask: w.mask, Port: int(refused.Port), Result: refused.Result}
+	f := egresslog.Fetch{Host: refused.Host, Mask: w.to.Mask, Port: int(refused.Port), Result: refused.Result}
 	if err := r.o.Journal.RecordFetch(ctx, iid, f); err != nil {
 		r.o.Log.Error("net/fetch: a refusal is not in the journal", "err", err)
 	}
@@ -160,14 +163,17 @@ func resultOf(err error) egress.Code {
 type installWay struct {
 	iid    string
 	policy *egress.Policy
-	addrs  func(netip.Addr) error
-	mask   string // the mask that let the host through, once Allow is asked
+	names  *egress.Names
+	addrs  safefetch.Policy
+	to     egress.Verdict // what let the host through, once Allow is asked
 }
 
 func (w *installWay) Allow(host string, port uint16) egress.Code {
-	verdict, code := w.policy.Allow(w.iid, host, int(port))
-	w.mask = verdict.Mask
+	to, code := w.policy.Allow(w.iid, host, int(port))
+	w.to = to
 	return code
 }
 
-func (w *installWay) AllowAddr(a netip.Addr) error { return w.addrs(a) }
+func (w *installWay) Dial(ctx context.Context, _ string, port uint16) (net.Conn, error) {
+	return w.names.Dial(ctx, w.iid, w.to, int(port), w.addrs)
+}

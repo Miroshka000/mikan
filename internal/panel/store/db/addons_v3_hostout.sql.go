@@ -10,7 +10,7 @@ import (
 )
 
 const setAddonGrantRev = `-- name: SetAddonGrantRev :exec
-UPDATE addon_grants_v3 SET rev = $1 WHERE iid = $2 AND slot = 'current'
+UPDATE addon_grants_v3 SET rev = $1, asked_rev = NULL WHERE iid = $2 AND slot = 'current'
 `
 
 type SetAddonGrantRevParams struct {

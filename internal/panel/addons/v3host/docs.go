@@ -20,8 +20,9 @@ type Chains interface {
 }
 
 // putChains gives every installation of want that is to run and is not the admin's own the documents of
-// its chain, and has them lie beside want.json. One whose documents are not to be had goes without them:
-// the host runs on what it runs, and says of a new build that it could not check it. Neither keeps
+// its chain, and has them lie beside want.json. One whose documents are not all to be had goes with those
+// that are: by them the host stops what is revoked, else it runs on what it runs, and says of a new build
+// that it could not check it. Neither keeps
 // want.json from being written, as others may be waiting to be stopped by it.
 func (h *Host) putChains(ctx context.Context, wanted []v3store.Wanted, want Want) {
 	if h.chains == nil {
@@ -47,6 +48,9 @@ func (h *Host) putChains(ctx context.Context, wanted []v3store.Wanted, want Want
 	}
 	for i, iid := range iids {
 		in := want.Installs[iid]
+		if chains[i].Err != nil {
+			h.log.Warn("addons v3: the host is not given every document of an addon", "iid", iid, "err", chains[i].Err)
+		}
 		if err := h.putChain(chains[i], &in); err != nil {
 			h.log.Warn("addons v3: the host is not given the documents of an addon", "iid", iid, "err", err)
 			continue
@@ -56,8 +60,8 @@ func (h *Host) putChains(ctx context.Context, wanted []v3store.Wanted, want Want
 }
 
 func (h *Host) putChain(chain v3index.HostChain, in *WantInstall) error {
-	if chain.Err != nil {
-		return chain.Err
+	if len(chain.Documents) == 0 {
+		return nil
 	}
 	docs := make([]WantDoc, len(chain.Documents))
 	for i, d := range chain.Documents {

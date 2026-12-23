@@ -244,7 +244,7 @@
             [
               {
                 "text": "Pay 99 ₽",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:yookassa}}"
               }
             ],
             [
@@ -309,7 +309,7 @@
             [
               {
                 "text": "Pay ⭐ 75",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:stars}}"
               }
             ],
             [
@@ -470,7 +470,7 @@
             [
               {
                 "text": "Pay ⭐ 30",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:stars}}"
               }
             ],
             [

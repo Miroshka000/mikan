@@ -1,6 +1,6 @@
 ---
 title: A domain of its own for subscriptions
-description: 'Subscription links on a separate domain with its own certificate: setup, Let''s Encrypt or an uploaded certificate, and what happens to old links.'
+description: 'Subscription links on a separate domain with its own certificate: setup, Let''s Encrypt or an uploaded certificate, what happens to old links, and how to move the apps to a new address.'
 ---
 
 import { Steps } from '@astrojs/starlight/components';
@@ -9,7 +9,7 @@ import { Steps } from '@astrojs/starlight/components';
 The subscription domain is new in 0.5.2.0.
 :::
 
-By default a subscription link is built on the panel's address. With a separate domain (for example `sub.example.com`) the panel's address is in no subscription link, and when the panel moves it is enough to move the domain: clients keep their links.
+By default a subscription link is built on the panel's address. With a separate domain (for example `sub.example.com`) the panel's address is in no subscription link, and when the panel moves it is enough to move the domain: clients keep their links. If the subscription domain is blocked, some apps move to a new one on their own, see [Moving subscriptions](#moving-subscriptions).
 
 ## Turn it on
 
@@ -39,3 +39,36 @@ While the domain has no certificate, clients get the panel's, and apps may compl
 - The domain's record does not point at this server: Let's Encrypt cannot check the domain.
 - Port 80 is held by another program: the certificate card names it, and the ways out are the same as for the panel.
 - The domain is the panel's own or is an IP address: the panel refuses it, a different domain name is needed.
+
+## Moving subscriptions
+
+:::note[New in 0.5.4.0]
+Moving subscriptions is new in 0.5.4.0.
+:::
+
+Mikan, Kabosu and ClashFest can move to a new subscription address on their own: the panel names it in its answers with the subscription, and the app moves once the subscription opens there. So you can change the domain, or leave a blocked one, without sending clients new links. Users of other apps still need new links.
+
+The setting is **Settings → Subscription → Moving subscriptions**, with two fields:
+
+- **New address**: where the apps go now.
+- **Spare address**: where they go if their address stops answering. An app remembers it when it updates the subscription, so set it in advance: no update comes from a blocked domain.
+
+A field takes a domain or a public IP, with a port after a colon when it is not the links' own: `sub.example.net:8443`. The path and the token of the link at the new address are those of the links the panel hands out now. The address must open this panel's subscriptions over https with a valid certificate for that domain or IP: the app checks the certificate and does not move without one. Only the admin in the panel changes the fields; an API key cannot.
+
+### Change the domain
+
+<Steps>
+
+1. Set up a new domain, make it the domain for links and wait for its certificate, see [Turn it on](#turn-it-on) and [Certificate](#certificate). The old domain keeps opening subscriptions while it points at the panel's server.
+
+2. In **Moving subscriptions**, press the **Links' address now** button under the **New address** field: the new domain goes into the field. Save.
+
+3. Keep the old domain until the apps have moved. Each learns the new address at its next update of the subscription from the old one, and by default the apps update it every hour.
+
+</Steps>
+
+### Spare address
+
+The spare address must lead to this panel's subscriptions past the main one, better through another server: only that survives a block by IP. mikan-sub on another server, with a domain of its own and the panel's subscription path, will do, see [Through mikan-sub](/mikan/en/subscriptions/spec/#through-mikan-sub). A domain that merely points at the panel's server will not: the panel orders no certificate for it.
+
+If the domain is already blocked, the apps that knew the spare address have moved there. Make another domain the domain for links and set it as the new address: the apps move to it from the spare one. Those whose app did not know the spare address, or cannot move, need new links.

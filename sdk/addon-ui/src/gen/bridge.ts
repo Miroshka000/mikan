@@ -41,7 +41,7 @@ export const BRIDGE_MESSAGES = {
     oneOf: [],
     fields: {
       method: { type: "string", required: true, min: 1, max: 64, pattern: "^[A-Za-z0-9_.-]+$" },
-      params: { type: "json", max: 1000000 },
+      params: { type: "json", max: 260000 },
       deadline_ms: { type: "integer", min: 300, max: 15000 },
     },
   },
@@ -284,7 +284,7 @@ export const BRIDGE_ERRORS = {
   busy: { status: 409, retry: true },
   /** A text, the params of a call or a file over the limit. */
   body_too_large: { status: 413, retry: false },
-  /** As many calls are on their way as may be. */
+  /** As many calls are on their way as may be, or too many came within a second. */
   rate_limited: { status: 429, retry: true },
   /** It did not work out: the browser did not let what the admin agreed to be copied, or the panel failed at the call (status is its own then). */
   failed: { status: 500, retry: true },

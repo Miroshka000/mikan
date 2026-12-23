@@ -880,7 +880,7 @@ openapi.ImportedPaymentView:
   method: public
   amount: public
   currency: public
-  description: public
+  description: admin        # текст прежнего бота как есть: в нём имена людей вне сегмента (приглашённые)
   created_at: public
 
 # Почта покупателя с сайта (billing:checkout, ф.2): из web_checkouts.receipt_email в поле email (§9.1).
@@ -1048,7 +1048,7 @@ openapi.PromoListOutputBody:
 
 openapi.PromoCodeView:
   id: public
-  code: public
+  code: admin               # кто знает код, тот его и применит: аддону хватает id и name
   name: public
   description: public
   type: public
@@ -1078,7 +1078,7 @@ openapi.PromoRedemptionsOutputBody:
 openapi.PromoRedemptionView:
   id: public
   promo_id: public
-  code: public
+  code: admin               # многоразовый код действует и после погашения
   user_id: public
   tg_id: pii
   payment_id: public
@@ -1313,6 +1313,7 @@ openapi.InboundView:
   exit_node_id: public
   obfs: public
   fingerprint: public
+  fingerprint_mlkem: public # REALITY пускает только клиентов с ML-KEM: признак шаблона, как obfs
   listen: admin
   client: admin             # адрес, порт и SNI для клиентов
   client_formats: admin

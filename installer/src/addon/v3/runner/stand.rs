@@ -6,6 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
@@ -18,6 +19,7 @@ use crate::addon::v3::stops::{Marks, Request};
 use crate::addon::v3::trust::chain::Origins;
 use crate::addon::v3::{Net, fixture};
 use crate::addon::{PANEL_DIR, ROOT_STATE};
+use crate::clock;
 use crate::nft::fake::Kernel;
 use crate::release::sha256_hex;
 use crate::testdir::file;
@@ -152,6 +154,12 @@ impl Stand {
         let installs: BTreeMap<_, _> = installs.iter().copied().collect();
         self.want_text(&json!({"format": 1, "gen": r#gen, "installs": installs, "removed": removed}).to_string());
         r#gen
+    }
+
+    /// The clock of the server was ahead by so much when the panel wrote its last want.json, and has been set
+    /// right since: the panel's stamps go on from there.
+    pub fn stamps_ahead(&self, by: Duration) {
+        self.r#gen.set(clock::unix_ms(SystemTime::now() + by));
     }
 
     pub fn want_text(&self, text: &str) {

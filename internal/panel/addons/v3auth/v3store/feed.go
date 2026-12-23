@@ -46,15 +46,31 @@ func StartEventCursor(ctx context.Context, q *db.Queries, iid string, now time.T
 	return startCursor(ctx, q, iid, now, true)
 }
 
-// startEvents starts the event cursor of iid when grant comes into force and gives the first
-// events the installation reads: was, the grant in force before it (nil: none), gave none, so the
-// cursor stands where nobody moved it on. After a grant that gave some it goes on: an
-// installation updated, suspended or stopped meanwhile gets what the feed still keeps.
+// startEvents puts grant, which comes into force, to the feed: what it gives that was, the grant in
+// force before it (nil: none), did not, it gives from the end of the feed on (§7.3). With the first
+// events the installation reads its cursor starts there. After a grant that gave some the cursor
+// goes on, so an installation updated, suspended or stopped meanwhile gets what the feed still keeps,
+// and when grant gives more, that part of the feed goes by the rights of was as well.
 func startEvents(ctx context.Context, q *db.Queries, iid string, was *v3auth.GrantRecord, grant v3auth.GrantRecord, now time.Time) error {
-	if !grant.ReadsEvents() || (was != nil && was.ReadsEvents()) {
+	if !grant.ReadsEvents() {
 		return nil
 	}
-	return StartEventCursor(ctx, q, iid, now)
+	if was == nil || !was.ReadsEvents() {
+		return StartEventCursor(ctx, q, iid, now)
+	}
+	grant.ContactsWindowDays = contactsWindow(grant.ContactsWindowDays) // as its slot keeps it
+	before := was.EventRights()
+	if !grant.EventRights().Wider(before) {
+		return nil
+	}
+	rights, err := json.Marshal(before)
+	if err == nil {
+		err = q.BoundAddonEvents(ctx, db.BoundAddonEventsParams{Iid: iid, Rights: string(rights), Now: now.Unix()})
+	}
+	if err != nil {
+		return fmt.Errorf("v3store: bound the events of %q so far: %w", iid, err)
+	}
+	return nil
 }
 
 func startCursor(ctx context.Context, q *db.Queries, iid string, now time.Time, restart bool) error {
@@ -151,13 +167,20 @@ func takeBatch(ctx context.Context, q *db.Queries, look v3auth.EventLook, notice
 		batch.Gap = &v3auth.EventGap{After: start, Resume: cursor.PrunedUpto + 1}
 		start, room = cursor.PrunedUpto, room-1
 	}
-	upto := max(start, min(start+lookWindow, cursor.EndID))
-	rows, err := scanFeed(ctx, q, look, notices, start, upto, room)
+	part, err := partAfter(start, look, cursor)
 	if err != nil {
 		return v3auth.EventBatch{}, err
 	}
+	if !part.noticed {
+		notices = nil
+	}
+	rows, err := scanFeed(ctx, q, look.IID, part, notices, room)
+	if err != nil {
+		return v3auth.EventBatch{}, err
+	}
+	batch.Earlier = part.earlier
 	// passed is how far the look got: with the room taken, what follows the last row it has not seen.
-	passed, scanned := upto, len(rows)
+	passed, scanned := part.upto, len(rows)
 	rows = fitting(rows, room)
 	if scanned == room || len(rows) < scanned {
 		passed = start
@@ -194,6 +217,43 @@ func takeBatch(ctx context.Context, q *db.Queries, look v3auth.EventLook, notice
 	return batch, nil
 }
 
+// feedPart is the part of the feed one look goes through, the events of (after, upto], and which of
+// them pass: all of it goes by the same rights, so it ends where some of before end to bound it.
+type feedPart struct {
+	after, upto int64
+	filter      v3auth.EventFilter
+	earlier     []v3auth.EventRights
+	noticed     bool // each of earlier gave the notices of the bot's holder
+}
+
+// eventBound is an element of addon_event_cursors.earlier: the rights that bound the events up to
+// UpTo beside those of the grant.
+type eventBound struct {
+	UpTo   int64              `json:"upto"`
+	Rights v3auth.EventRights `json:"rights"`
+}
+
+// partAfter is the part of the feed after after that look goes through from cursor.
+func partAfter(after int64, look v3auth.EventLook, cursor db.LockAddonEventCursorRow) (feedPart, error) {
+	part := feedPart{after: after, upto: max(after, min(after+lookWindow, cursor.EndID)), filter: look.Filter, noticed: true}
+	var bounds []eventBound
+	if err := json.Unmarshal(cursor.Earlier, &bounds); err != nil {
+		return feedPart{}, fmt.Errorf("the rights of before: %w", err)
+	}
+	for _, b := range bounds {
+		if b.UpTo > after {
+			part.upto, part.earlier = min(part.upto, b.UpTo), append(part.earlier, b.Rights)
+			part.noticed = part.noticed && b.Rights.GiveNotices()
+		}
+	}
+	if len(part.earlier) == 0 {
+		return part, nil
+	}
+	var err error
+	part.filter, err = look.Earlier(part.earlier)
+	return part, err
+}
+
 // lendUntil puts the lease of look for a batch that ends with the item last into move, and gives
 // when it ends.
 func lendUntil(move *db.MoveAddonEventCursorParams, look v3auth.EventLook, last int64) time.Time {
@@ -214,13 +274,13 @@ func ceilUnix(t time.Time) int64 {
 	return sec
 }
 
-// scanFeed reads the events of (start, upto] that look's filter passes and those notices may tell of,
-// room of them at most.
-func scanFeed(ctx context.Context, q *db.Queries, look v3auth.EventLook, notices Notices, start, upto int64, room int) ([]db.ScanAddonEventsRow, error) {
-	if room < 1 || upto <= start {
+// scanFeed reads the events of part that pass to iid and those notices may tell of, room of them at most.
+func scanFeed(ctx context.Context, q *db.Queries, iid string, part feedPart, notices Notices, room int) ([]db.ScanAddonEventsRow, error) {
+	f := part.filter
+	if room < 1 || part.upto <= part.after || f.Empty() && notices == nil {
 		return nil, nil
 	}
-	segments, err := json.Marshal(storedSegments(look.Filter.Segments))
+	segments, err := json.Marshal(storedSegments(f.Segments))
 	if err != nil {
 		return nil, err
 	}
@@ -228,9 +288,8 @@ func scanFeed(ctx context.Context, q *db.Queries, look v3auth.EventLook, notices
 	if notices != nil {
 		noticed = notices.Types()
 	}
-	f := look.Filter
 	return q.ScanAddonEvents(ctx, db.ScanAddonEventsParams{
-		After: start, Upto: upto, Iid: look.IID, AllTypes: orEmpty(f.All), ContactTypes: orEmpty(f.Contacts), ContactsSince: f.ContactsSince.Unix(),
+		After: part.after, Upto: part.upto, Iid: iid, AllTypes: orEmpty(f.All), ContactTypes: orEmpty(f.Contacts), ContactsSince: f.ContactsSince.Unix(),
 		OwnTypes: orEmpty(f.Own), Segments: string(segments), NoticeTypes: orEmpty(noticed), Lim: int32(min(room, math.MaxInt32)),
 	})
 }

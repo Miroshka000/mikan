@@ -55,7 +55,7 @@ fn a_build_is_started_and_shakes_hands() {
     stand.applied();
     assert_eq!(stand.is("crm"), "running 1 a");
     let entry = stand.entry("crm").unwrap();
-    assert_eq!((entry.addr.as_str(), entry.uid, entry.bot_token_sha256.as_str()), ("172.30.0.2", 70002, ""));
+    assert_eq!((entry.addr.as_str(), entry.uid, entry.bot_token_sha256.as_str()), ("172.30.0.2", 60902, ""));
     let last = entry.last.unwrap();
     assert_eq!((last.r#gen, last.rev, last.state, last.code.as_str()), (r#gen, 4, Outcome::Done, ""));
     assert_eq!((json!(last.digest), json!(last.manifest_sha256)), (a["digest"].clone(), a["manifest_sha256"].clone()));
@@ -766,4 +766,165 @@ fn a_newer_snapshot_is_something_to_do() {
     stand.want(&[]);
     file(&stand.root, crate::config::FILE, r#"{"MIKAN_ADDONS_V3":"off"}"#);
     assert!(!newer(), "a server without addons v3 has nothing to do");
+}
+
+// Switched off, the state has no key of v3 (addon::save_in). The admin gave the tokens to a user of the
+// server, and he gets new ones when the addons are on again; not so for an installation that was removed.
+#[test]
+fn off_and_on_an_external_process_keeps_its_user() {
+    let stand = Stand::new("external-off");
+    let settings = fs::read_to_string(stand.root.join(crate::config::FILE)).unwrap();
+    let off = || {
+        file(&stand.root, crate::config::FILE, r#"{"MIKAN_ADDONS_V3":"off"}"#);
+        crate::addon::tell_version(&stand.root).unwrap();
+        assert!(stand.state().get("installs").is_none());
+        file(&stand.root, crate::config::FILE, &settings);
+    };
+    let own = with(&stand.wanted_external("a", 3), "holder", json!(true));
+    stand.want(&[("own-bot", &own)]);
+    stand.applied();
+    let mut state = stand.state();
+    state["installs"]["own-bot"]["owner"] = json!("1001");
+    for path in ["addons/state.json", "data/panel/addons/state.json"] {
+        file(&stand.root, path, &state.to_string());
+    }
+    for _ in 0..2 {
+        off();
+        let before = stand.credentials().join("own-bot/bootstrap");
+        let before = fs::read(before).ok();
+        stand.said();
+        stand.applied();
+        let entry = stand.entry("own-bot").unwrap();
+        assert_eq!((entry.owner.as_str(), entry.status), ("1001", Status::Running));
+        assert!(!entry.bot_token_sha256.is_empty(), "it holds the bot");
+        let now = fs::read(stand.credentials().join("own-bot/bootstrap")).unwrap();
+        assert_ne!(before, Some(now));
+        assert!(stand.said().iter().any(|line| line.contains("own-bot has new tokens for 1001")));
+    }
+    off();
+    stand.want_with(&[], &["own-bot"]);
+    stand.applied();
+    stand.want(&[("own-bot", &own)]);
+    stand.applied();
+    assert_eq!(stand.entry("own-bot").unwrap().owner, "", "another installation of that name");
+}
+
+/// The images of the letters c and d, as Docker is asked for them.
+fn image(letter: &str) -> String {
+    format!("ghcr.io/acme/{letter}@sha256:{}", letter.repeat(64))
+}
+
+// A registry is an author's own. Whoever has his image here is started before any is asked, what is known by
+// then is on the disk, and all the pulls of a command have half an hour together: what is left is for the
+// next one, which begins with it.
+#[test]
+fn a_slow_registry_holds_up_no_other_start() {
+    let stand = Stand::new("slow");
+    let [good, bad, slow, late] = ["a", "b", "c", "d"].map(|letter| stand.wanted(letter, 1));
+    for wanted in [&good, &slow, &late] {
+        stand.answers(wanted);
+    }
+    stand.docker.lose("b", None);
+    stand.docker.lose("c", Some(1000));
+    stand.docker.lose("d", Some(1000));
+    let (root, passes) = (stand.root.clone(), stand.time.passing());
+    stand.docker.during_pull("c", move || {
+        let state: Value = serde_json::from_slice(&fs::read(root.join(PANEL_DIR).join("state.json")).unwrap()).unwrap();
+        let installs = &state["installs"];
+        assert_eq!((&installs["good"]["status"], &installs["bad"]["last"]["code"]), (&json!("running"), &json!("image_unavailable")));
+        passes(Duration::from_secs(1));
+        false
+    });
+    stand.want(&[("bad", &bad), ("good", &good), ("late", &slow), ("later", &late)]);
+    let e = format!("{:#}", stand.apply().unwrap_err());
+    assert_eq!(e, "start later: the pulls have taken 30 min, and the image is left for the next time");
+    assert_eq!(stand.docker.calls(), ["up good 1".to_owned(), format!("cut {}", image("c"))]);
+    let last = stand.last("late");
+    assert_eq!(
+        (last.code.as_str(), last.error.as_str()),
+        ("image_unavailable", "its registry did not give the image in 30 min (it was stopped)")
+    );
+    assert!(stand.entry("later").is_none() && stand.state()["want_gen"] == Value::Null);
+    assert!(stand.time.passed() < Duration::from_secs(31 * 60), "{:?}", stand.time.passed());
+    stand.applied();
+    assert_eq!(
+        (stand.is("later"), stand.docker.calls()),
+        ("running 1 d".into(), vec![format!("pull {}", image("d")), "up later 1".into()])
+    );
+}
+
+// Nobody could end the pull otherwise. The mark the start is to take off is there all the while, and is no
+// stop of it.
+#[test]
+fn a_stop_ends_the_pull() {
+    let (stand, a) = with_crm("stop-pull");
+    let c = stand.wanted("c", 2);
+    stand.answers(&c);
+    stand.docker.lose("c", Some(1000));
+    let (root, lock, mut kernel) = (stand.root.clone(), stand.lock(), stand.kernel.clone());
+    let mut asked = false;
+    stand.docker.during_pull("c", move || {
+        if !std::mem::replace(&mut asked, true) {
+            stop(&root, &lock, &mut kernel, "crm", "r1", 5);
+        }
+        false
+    });
+    stand.want(&[("crm", &update(&c, &a))]);
+    stand.applied();
+    assert_eq!((stand.is("crm"), stand.last("crm").state), ("stopped 1 a".into(), Outcome::Done));
+    assert_eq!(stand.docker.calls(), [format!("cut {}", image("c")), "stop crm".into(), "restart=no crm".into()]);
+    let mut seconds = 0;
+    stand.docker.during_pull("c", move || {
+        seconds += 1;
+        seconds == 3
+    });
+    stand.want(&[("crm", &with(&update(&c, &a), "lift", json!("r1")))]);
+    stand.applied();
+    assert_eq!((stand.is("crm"), stand.marks().len()), ("running 2 c".into(), 0));
+}
+
+// Docker is restarted by an update of its package at any moment. It says nothing of the build: no outcome, and
+// the next apply starts it.
+#[test]
+fn a_docker_that_does_not_answer_is_no_word_of_the_image() {
+    let down = "Cannot connect to the Docker daemon";
+    for call in ["image_present", "image_volumes", "pull"] {
+        let (stand, a) = with_crm(&format!("down-{call}"));
+        let c = stand.wanted("c", 2);
+        stand.answers(&c);
+        if call == "pull" {
+            stand.docker.lose("c", Some(1000));
+            stand.docker.fail(&format!("pull {}", image("c")), 1, "unexpected EOF");
+            let docker = stand.docker.clone();
+            stand.docker.during_pull("c", move || {
+                docker.fail("image_present", 1, "Cannot connect to the Docker daemon");
+                true
+            });
+        } else {
+            stand.docker.fail(call, 1, down);
+        }
+        let applied = stand.state()["want_gen"].clone();
+        stand.want(&[("crm", &update(&c, &a))]);
+        assert_eq!(format!("{:#}", stand.apply().unwrap_err()), format!("start crm: {down}"), "{call}");
+        assert_eq!((stand.is("crm"), stand.last("crm").state), ("running 1 a".into(), Outcome::Done), "{call}");
+        assert_eq!(stand.state()["want_gen"], applied, "{call}");
+        stand.applied();
+        assert_eq!(stand.is("crm"), "running 2 c", "{call}");
+    }
+}
+
+// The stamps of the panel never go back, so after a clock that was ahead they stay so for hours. A stop asked
+// for after the Start is later than it all the same.
+#[test]
+fn a_stop_is_later_than_a_start_whatever_the_clock_says() {
+    let (stand, a) = with_crm("clock");
+    stand.stop("crm", "r1", 5);
+    stand.stamps_ahead(Duration::from_secs(3 * 60 * 60));
+    let r#gen = stand.want(&[("crm", &with(&a, "lift", json!("r1")))]);
+    stand.stop("crm", "r2", r#gen + 1);
+    stand.applied();
+    assert_eq!((stand.is("crm"), stand.marks().len()), ("stopped 1 a".into(), 1));
+    stand.want(&[("crm", &with(&a, "lift", json!("r1")))]);
+    stand.applied();
+    assert_eq!((stand.is("crm"), stand.marks().len()), ("running 2 a".into(), 0), "a Start after it");
 }

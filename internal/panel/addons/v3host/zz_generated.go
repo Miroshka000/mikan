@@ -166,9 +166,9 @@ type WantInstall struct {
 	Digest string `json:"digest"`
 	// the approved manifest, a file of v3/manifests
 	ManifestSHA256 string `json:"manifest_sha256"`
-	// rev of the grant's slot the build runs under. A build whose last outcome is failed or refused is
-	// not tried again under the same manifest_sha256 and rev, unless want.json asked in between not to
-	// run it
+	// rev the grant's slot was approved with: an edit of its scopes since asks for nothing new. A build
+	// whose last outcome is failed or refused is not tried again under the same manifest_sha256 and
+	// rev, unless want.json asked in between not to run it
 	Rev int64 `json:"rev"`
 	// the grant has bot:holder: the build gets the bot token and MIKAN_BOT_API
 	Holder bool `json:"holder"`

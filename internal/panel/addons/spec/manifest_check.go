@@ -41,6 +41,23 @@ type Checked struct {
 	Texts Texts
 }
 
+// NeedsDevMode says whether the tier holds g, what the admin gives of the manifest checked, in the
+// developer mode alone (§2.8), so that the grant ends with the mode: by a scope, or by a
+// contribution that is of the mode by its point or its part, or by what the tier has outside of the
+// mode only without a way out of the panel (§7.6). An optional scope of the mode he leaves out leaves
+// nothing to end with it.
+func (c Checked) NeedsDevMode(g Grant, tier Tier) bool {
+	if !c.DevMode {
+		return false
+	}
+	if slices.ContainsFunc(g.Permissions, func(p Permission) bool { return Eligible(p, tier, false, g.Runtime.Type, false) != nil }) ||
+		slices.ContainsFunc(g.Contributes, contributionOfDevMode) {
+		return true
+	}
+	_, err := Assess(g, tier, false)
+	return err != nil
+}
+
 // The codes of an InstallError besides those of package manifest, all of errors.yaml.
 const (
 	CodeNSReserved        = "ns_reserved"

@@ -70,6 +70,7 @@
     {"rule": "/$defs/runtime/oneOf/0/properties/cpus/type", "set": {"/runtime/cpus": "1"}, "pointer": "/runtime/cpus"},
     {"rule": "/$defs/runtime/oneOf/0/properties/cpus/minimum", "set": {"/runtime/cpus": 0}, "pointer": "/runtime/cpus"},
     {"rule": "/$defs/runtime/oneOf/0/properties/cpus/maximum", "set": {"/runtime/cpus": 2}, "pointer": "/runtime/cpus"},
+    {"rule": "/$defs/runtime/oneOf/0/properties/cpus/maximum (a fraction)", "set": {"/runtime/cpus": 1.5}, "pointer": "/runtime/cpus"},
     {"rule": "/$defs/runtime/type", "set": {"/runtime": "x"}, "pointer": "/runtime"},
     {"rule": "/$defs/runtime/required/type", "drop": ["/runtime/type"], "pointer": "/runtime/type"},
     {"rule": "/$defs/runtime/properties/type/enum", "set": {"/runtime/type": "nope"}, "pointer": "/runtime/type"},

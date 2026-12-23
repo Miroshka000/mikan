@@ -34,6 +34,8 @@ type scopeOffer struct {
 	// given is what he gives, unless the scope is denied.
 	given            spec.Permission
 	optional, denied bool
+	// lacks is the scope it does nothing without and he does not give: denied for that one.
+	lacks string
 }
 
 // unset says whether the scope waits for the conditions of its segment: it cannot be given yet.
@@ -73,6 +75,28 @@ func newOffer(in WindowInput) (*offer, error) {
 	o.was = was
 	o.carry()
 	return o, nil
+}
+
+// denyIdle leaves out the scopes that do nothing without one the admin does not give, as no grant holds
+// them (spec.MissingScope): bot:notices goes with bot:holder, and comes back once he gives that one. The
+// manifest has let none through here that the addon does not work without.
+func (o *offer) denyIdle() {
+	given := func(name string) bool {
+		s := o.scope(name)
+		return s != nil && !s.denied
+	}
+	for more := true; more; {
+		more = false
+		for i := range o.scopes {
+			s := &o.scopes[i]
+			if s.denied {
+				continue
+			}
+			if s.lacks = spec.MissingScope(s.asked.Scope, given); s.lacks != "" {
+				s.denied, more = true, true
+			}
+		}
+	}
 }
 
 // scope is the scope of the window by its name, nil for one it does not have.
@@ -215,21 +239,5 @@ func (o *offer) events() []string {
 	return slices.DeleteFunc(slices.Clone(o.checked.Events), func(name string) bool {
 		s := o.scope(spec.EventTypes[name].Scope)
 		return s == nil || s.denied
-	})
-}
-
-// inDevMode says whether the grant g the admin gives lasts as long as his developer mode (§2.8): it
-// holds a scope that local has in the mode alone, or a contribution that is of the mode by its point
-// or by its part. An optional scope he denies leaves nothing to end with the mode.
-func (o *offer) inDevMode(g spec.Grant) bool {
-	if !o.checked.DevMode {
-		return false
-	}
-	return slices.ContainsFunc(g.Permissions, func(p spec.Permission) bool {
-		return spec.Eligible(p, o.tier, false, g.Runtime.Type, false) != nil
-	}) || slices.ContainsFunc(g.Contributes, func(path string) bool {
-		c := spec.Contributions[path]
-		p := spec.Points[c.Point]
-		return p.DevMode || p.Parts[c.Part].DevMode
 	})
 }

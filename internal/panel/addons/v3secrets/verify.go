@@ -60,7 +60,7 @@ func (u *Uses) Verify(ctx context.Context, user User, name string, s Signature) 
 	if s.Alg == egress.VerifyEqual && len(build.Manifest.Secrets[name].Hosts) > 0 {
 		return false, netfetch.RefOnly(name)
 	}
-	ref, err := u.secrets.ByReference(ctx, user.IID, user.Item, []string{name})
+	ref, err := u.secrets.ByReference(ctx, user.IID, user.Item, []string{name}, build.Manifest.Secrets)
 	if err != nil {
 		return false, refusedUse(err)
 	}

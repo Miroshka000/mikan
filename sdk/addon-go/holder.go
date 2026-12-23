@@ -33,7 +33,7 @@ func (a *App) BotAPI() (base, token string) {
 	if !strings.Contains(base, "://") {
 		base = "http://" + base
 	}
-	return base, string(secret)
+	return base, secret.Reveal()
 }
 
 // FromUpdate is the Ctx to handle an update of Telegram with, as the panel gave it by getUpdates or

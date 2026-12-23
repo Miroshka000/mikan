@@ -92,14 +92,16 @@ func (h *room) add(result egress.Code) {
 }
 
 // place is the row r goes to, which the hour does not have yet: its own while there is room, else the
-// one Row.Folded names. The masks are the proxy's word as the names are, so past as many rows again
-// they go to other as well.
+// one Row.Folded names. A host the list has by its exact name (egress.Row.Listed) has a row of its own
+// past the room as well, however its connections end: that is up to the addon, and what went there is to
+// be seen. That it is on the list is the proxy's word, as the masks and the names are, so past as many
+// rows again all go to other.
 func (h *room) place(r egress.Row) egress.Row {
-	if h.rows < hourRows && (r.Result == egress.CodeOK || h.failed < hourRows/2) {
-		return r
-	}
-	if h.rows >= 2*hourRows {
+	switch {
+	case h.rows >= 2*hourRows:
 		r.Mask = ""
+	case r.Listed(), h.rows < hourRows && (r.Result == egress.CodeOK || h.failed < hourRows/2):
+		return r
 	}
 	return r.Folded()
 }

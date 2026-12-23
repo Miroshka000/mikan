@@ -108,6 +108,16 @@ func (c *vectorCase) swap(name string, change func(b []byte) []byte) {
 	c.bodies[d.SHA256] = body
 }
 
+// dropLast takes away the last document of a kind.
+func (c *vectorCase) dropLast(name string) {
+	for i, d := range slices.Backward(c.Docs) {
+		if d.Doc == name {
+			c.Docs = slices.Delete(c.Docs, i, i+1)
+			return
+		}
+	}
+}
+
 func (c *vectorCase) drop(name string) {
 	c.Docs = slices.DeleteFunc(c.Docs, func(d vectorDoc) bool { return d.Doc == name })
 }
@@ -210,7 +220,7 @@ func (c vectorCase) held(name, sha256 string) (body []byte, has bool) {
 	return body, has
 }
 
-// read reads the doc of ref and its publisher's.
+// read reads the doc of ref and its publisher's. Without the latter the doc stays as it is.
 func (x *chainOf) read(ref string) error {
 	entry, _ := x.index.Root.Entry(ref)
 	body, has := x.c.held("addon_doc", entry.DocSHA256)
@@ -221,16 +231,19 @@ func (x *chainOf) read(ref string) error {
 	if err != nil {
 		return err
 	}
-	if doc.PublisherDoc != "" {
-		body, has := x.c.held("publisher_doc", doc.PublisherSHA256)
-		if !has {
-			return missing("publisher_doc")
-		}
-		if doc, err = v3trust.VerifyPublisher(doc, body, time.Unix(x.c.Now, 0)); err != nil {
-			return err
-		}
-	}
 	x.index.Docs[ref] = doc
+	if doc.PublisherDoc == "" {
+		return nil
+	}
+	body, has = x.c.held("publisher_doc", doc.PublisherSHA256)
+	if !has {
+		return missing("publisher_doc")
+	}
+	whole, err := v3trust.VerifyPublisher(doc, body, time.Unix(x.c.Now, 0))
+	if err != nil {
+		return err
+	}
+	x.index.Docs[ref] = whole
 	return nil
 }
 
@@ -239,7 +252,8 @@ func missing(document string) error {
 }
 
 // speak reads what the catalog and the registry have to say of the version besides its own origin. A
-// doc they list and the case does not have is left out: Verdict and CheckPin say that it is missing.
+// doc they list and the case does not have is left out: InstallVerdict and CheckPin say that it is
+// missing, and CheckPin that a publisher's is.
 func (c vectorCase) speak(kind v3auth.SourceKind) (*v3trust.Index, error) {
 	x, err := c.open(kind)
 	if x == nil || err != nil {
@@ -256,7 +270,8 @@ func (c vectorCase) speak(kind v3auth.SourceKind) (*v3trust.Index, error) {
 		}
 	}
 	for _, ref := range refs {
-		if err := x.read(ref); err != nil && !errors.Is(err, v3trust.ErrHash) && !errors.Is(err, v3trust.ErrIncomplete) {
+		err := x.read(ref)
+		if err != nil && x.index.Docs[ref] == nil && !errors.Is(err, v3trust.ErrHash) && !errors.Is(err, v3trust.ErrIncomplete) {
 			return nil, err
 		}
 	}
@@ -298,6 +313,7 @@ func (c vectorCase) judge() (v3trust.Verified, error) {
 		return v, err
 	}
 	indexes := []*v3trust.Index{own.index}
+	var catalog *v3trust.Index
 	for _, kind := range speakers(c.Kind) {
 		x, err := c.speak(kind)
 		if err != nil {
@@ -307,13 +323,16 @@ func (c vectorCase) judge() (v3trust.Verified, error) {
 			continue
 		}
 		indexes = append(indexes, x)
-		if kind == v3auth.SourceRegistry {
-			if err := v3trust.CheckPin(v, x); err != nil {
+		switch kind {
+		case v3auth.SourceCatalog:
+			catalog = x
+		case v3auth.SourceRegistry:
+			if err := v3trust.CheckPin(v, x, catalog); err != nil {
 				return v, err
 			}
 		}
 	}
-	return v, refusalOf(v3trust.Verdict(v.Build(), now, indexes...))
+	return v, refusalOf(v3trust.InstallVerdict(v.Build(), now, indexes...))
 }
 
 func refusalOf(d v3trust.Decision, err error) error {
@@ -747,6 +766,15 @@ func linkVectors() []vector {
 	return vectors
 }
 
+// both makes each of the changes.
+func both(changes ...func(r *v3trusttest.Release)) func(r *v3trusttest.Release) {
+	return func(r *v3trusttest.Release) {
+		for _, change := range changes {
+			change(r)
+		}
+	}
+}
+
 func pinVectors() []vector {
 	somebody := func(r *v3trusttest.Release) {
 		r.Addons[1].Keys = r.Addons[1].Keys[:0:0]
@@ -761,6 +789,9 @@ func pinVectors() []vector {
 			r.Addons[i] = a
 		}
 	}
+	revoking := func(r *v3trusttest.Release) {
+		r.RevokedKeys = []v3trusttest.Revoked{{What: v3trusttest.Fingerprint(v3trusttest.Key("acme")), Reason: "stolen"}}
+	}
 	other := target{v3auth.SourceThirdParty, "acme/other", "1.0.0"}
 	vectors := []vector{
 		{name: "the registry has the namespace for another key", of: shared, verdict: "refused publisher_mismatch", own: somebody, registry: asPublished},
@@ -768,6 +799,16 @@ func pinVectors() []vector {
 		{name: "the source has not taken the registry's rotation yet", of: shared, verdict: "ok", own: keysOf(1, 1), registry: asPublished},
 		{name: "a registry out of date holds its namespaces too", of: shared, verdict: "refused publisher_mismatch", own: somebody,
 			registry: func(r *v3trusttest.Release) { r.Expires = now.AddDate(0, 0, -30) }},
+		{name: "a registry out of date closes installs", of: shared, verdict: "refused catalog_stale community_index",
+			registry: func(r *v3trusttest.Release) { r.Expires = now.AddDate(0, 0, -30) }},
+		{name: "the source rotates from a key the registry revoked", of: shared, verdict: "refused publisher_revoked",
+			registry: both(keysOf(0, 1), revoking)},
+		{name: "the source rotates from a key a registry out of date revoked", of: shared, verdict: "refused publisher_revoked",
+			registry: both(keysOf(0, 1), revoking, func(r *v3trusttest.Release) { r.Expires = now.AddDate(0, 0, -30) })},
+		{name: "the source rotates from a key the catalog revoked", of: shared, verdict: "refused publisher_revoked", registry: keysOf(0, 1), catalog: revoking},
+		{name: "the source rotates from a key it revoked itself", of: shared, verdict: "refused publisher_revoked", registry: keysOf(0, 1), own: revoking},
+		{name: "the registry's doc of the publisher is missing", of: shared, verdict: "document publisher_doc incomplete", own: somebody,
+			registry: asPublished, tweak: func(c *vectorCase) { c.dropLast("publisher_doc") }},
 		{name: "another addon of the namespace in the registry", of: other, verdict: "document addon_doc incomplete",
 			own: func(r *v3trusttest.Release) {
 				r.Addons = []v3trusttest.Addon{{Ref: other.ref, Keys: []ed25519.PrivateKey{v3trusttest.Key("somebody")}, Versions: []v3trusttest.Version{{Version: "1.0.0"}}}}
@@ -795,13 +836,6 @@ func verdictVectors() []vector {
 	ref := func(ref string) func(r *v3trusttest.Release) {
 		return func(r *v3trusttest.Release) { r.RevokedRefs = []v3trusttest.Revoked{{What: ref, Reason: "steals"}} }
 	}
-	both := func(changes ...func(r *v3trusttest.Release)) func(r *v3trusttest.Release) {
-		return func(r *v3trusttest.Release) {
-			for _, change := range changes {
-				change(r)
-			}
-		}
-	}
 	safe := func(version string) func(r *v3trusttest.Release) {
 		return func(r *v3trusttest.Release) { r.Addons[1].MinSafe, r.Addons[1].Revoked = version, nil }
 	}
@@ -816,8 +850,9 @@ func verdictVectors() []vector {
 		{name: "a version below the safe one, and its key by the catalog", of: notes.at("1.9.0"), verdict: "refused publisher_revoked", catalog: key("beta")},
 		{name: "the key, by the catalog", of: notes, verdict: "refused publisher_revoked", catalog: key("beta")},
 		{name: "the ref, by the catalog", of: tools, verdict: "refused addon_revoked", catalog: ref(v3trusttest.Tools)},
-		{name: "the ref, by a catalog out of date", of: tools, verdict: "ok", catalog: both(ref(v3trusttest.Tools), stale)},
-		{name: "the ref, by a catalog without its freshness", of: tools, verdict: "ok", catalog: ref(v3trusttest.Tools), tweak: func(c *vectorCase) { c.drop("catalog_timestamp") }},
+		{name: "the ref, by a catalog out of date", of: tools, verdict: "refused addon_revoked", catalog: both(ref(v3trusttest.Tools), stale)},
+		{name: "a catalog out of date that says nothing of it", of: tools, verdict: "refused catalog_stale catalog_timestamp", catalog: stale},
+		{name: "the ref, by a catalog without its freshness", of: tools, verdict: "refused addon_revoked", catalog: ref(v3trusttest.Tools), tweak: func(c *vectorCase) { c.drop("catalog_timestamp") }},
 		{name: "a source's key, by the registry", of: tools, verdict: "refused publisher_revoked", registry: key("solo")},
 		{name: "a source's version, by the registry", of: shared, verdict: "refused addon_revoked",
 			registry: func(r *v3trusttest.Release) {
@@ -880,6 +915,8 @@ func installedVectors() []vector {
 		}},
 		{name: "the version is revoked", of: notes.at("2.0.0-rc.2"), verdict: "refused addon_revoked"},
 		{name: "below the safe one", of: notes.at("1.9.0"), verdict: "refused version_unsafe 2.0.0-rc.1"},
+		{name: "the version is revoked, and the publisher's doc is refused", of: telegram.at("3.0.0"), verdict: "refused addon_revoked",
+			tweak: func(c *vectorCase) { c.drop("publisher_doc") }},
 	}
 	for i := range vectors {
 		v := &vectors[i]

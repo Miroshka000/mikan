@@ -18,7 +18,7 @@ var (
 )
 
 // Value is a secret itself. Whatever prints it, fmt, log/slog or encoding/json, prints a mask;
-// string(v) is the value.
+// v.Reveal() is the value.
 type Value = redact.Secret
 
 // Refs are the secrets of the manifest by name, as the handler they were given to uses them. While
@@ -63,10 +63,10 @@ func (r Refs) Sign(ctx context.Context, name, alg string, data []byte) (string, 
 // panel writes into its journal that the addon has read it.
 func (r Refs) Value(ctx context.Context, name string) (Value, error) {
 	var answer struct {
-		Value Value `json:"value"`
+		Value string `json:"value"`
 	}
 	err := r.client.Do(ctx, opValue, api.Request{Path: []string{name}}, &answer)
-	return answer.Value, err
+	return redact.NewSecret(answer.Value), err
 }
 
 // signed is the body of the operations with a signature. The data goes as bytes, and always goes:

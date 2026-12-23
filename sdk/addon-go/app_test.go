@@ -83,7 +83,7 @@ func TestEvents(t *testing.T) {
 	user := map[string]any{"id": 1042}
 	c := sdktest.Case{
 		Session: map[string]any{"inbox": map[string]any{"lanes": []any{"control", "events"}, "max_wait_ms": 25000},
-			"grant": map[string]any{"rev": 7, "scopes": []any{map[string]any{"scope": "users:grant", "objects": "event"}}}},
+			"grant": map[string]any{"rev": 7, "scopes": []any{map[string]any{"scope": "users:grant", "objects": "all"}}}}, // a call by the event alone takes no name (api.ErrKey)
 		Steps: []sdktest.Step{
 			pollOf("events", event(80, "payment.paid", 5), event(81, "payment.paid", paid), event(82, "user.of_3_9", nil),
 				map[string]any{"id": 90, "lease": "l_e", "lane": "events", "kind": "gap", "deadline_ms": 60000, "body": map[string]any{"after": 82, "resume": 91}}),
@@ -181,7 +181,7 @@ func TestSecretIsNotPrinted(t *testing.T) {
 	err := runCase(t, c, func(a *App) {
 		a.Check(func(c *Ctx) settings.Status {
 			v, err := c.Secrets.Value(c, "partner_token")
-			if err != nil || string(v) != secret {
+			if err != nil || v.Reveal() != secret {
 				t.Errorf("the value is not the secret: %v", err)
 			}
 			if mac, err := c.Secrets.Sign(c, "partner_token", "hmac-sha256", []byte("a")); err != nil || mac != "7c1e" {

@@ -44,6 +44,7 @@ func (r *reader) text(at, name string, rule rules.Param, in, out map[string]any)
 	if err == nil {
 		t := text{path: path, rule: rule.Fields[name], read: read, shown: marks != "", set: func(t tgtext.Text) {
 			out[name] = t.Plain
+			delete(out, marks) // those of the text before, with other offsets
 			if len(t.Entities) > 0 {
 				out[marks] = t.Entities
 			}
@@ -115,21 +116,18 @@ func (r *reader) entities(path string, rule rules.Param, v any) ([]tgtext.Entity
 // author's and an account are refused when the policy does not let them in; one that Telegram alone
 // would make a link of loses the link.
 func (k *checker) text(ctx context.Context, t text) (tgtext.Text, error) {
-	clean := map[string]string{} // the address to send, by the one that came
+	clean := map[string]string{} // the address to send, by the one of a text_link that came
 	var at []tgtext.Replacement
-	for _, l := range tgtext.Links(t.read) {
-		if l.Kind == tgtext.LinkURL || l.Kind == tgtext.LinkEmail || l.Kind == tgtext.LinkMention {
-			continue
+	for _, l := range t.links(t.read) {
+		address, err := k.textLink(ctx, l)
+		if err != nil {
+			return tgtext.Text{}, err
 		}
-		if _, done := clean[l.URL]; !done {
-			address, err := k.link(ctx, l.URL, links.UseLink)
-			if err != nil {
-				return tgtext.Text{}, err
-			}
+		if l.Kind == tgtext.LinkText {
 			clean[l.URL] = address
 		}
-		if l.Kind == tgtext.LinkScheme && clean[l.URL] != l.URL {
-			at = append(at, tgtext.Replacement{Start: l.Start, End: l.End, With: clean[l.URL]})
+		if l.Kind == tgtext.LinkScheme && address != l.URL {
+			at = append(at, tgtext.Replacement{Start: l.Start, End: l.End, With: address})
 		}
 	}
 	out := tgtext.Text{Plain: t.read.Plain, Entities: slices.Clone(t.read.Entities)}
@@ -140,11 +138,39 @@ func (k *checker) text(ctx context.Context, t text) (tgtext.Text, error) {
 	}
 	if len(at) > 0 {
 		out = out.Splice(at)
+		if err := k.rewritten(ctx, t, out); err != nil {
+			return tgtext.Text{}, err
+		}
 	}
 	if !t.shown {
 		return out, nil
 	}
 	return k.defuse(ctx, out)
+}
+
+// links are the links of read, which is t or what became of it, but for those Defuse takes off.
+func (t text) links(read tgtext.Text) []tgtext.Link {
+	if !t.shown {
+		return tgtext.CopiedLinks(read.Plain)
+	}
+	return slices.DeleteFunc(tgtext.Links(read), func(l tgtext.Link) bool {
+		return l.Kind == tgtext.LinkURL || l.Kind == tgtext.LinkEmail || l.Kind == tgtext.LinkMention
+	})
+}
+
+// rewritten checks a text the panel put addresses into: what stands beside one may make another
+// address of it, and the policy is to give each as it is now.
+func (k *checker) rewritten(ctx context.Context, t text, now tgtext.Text) error {
+	for _, l := range t.links(now) {
+		address, err := k.textLink(ctx, l)
+		if err != nil {
+			return err
+		}
+		if l.Kind == tgtext.LinkScheme && address != l.URL {
+			return &links.Denied{}
+		}
+	}
+	return nil
 }
 
 // defuse takes the link off the addresses without a scheme and the names the policy does not let in.
@@ -154,7 +180,7 @@ func (k *checker) defuse(ctx context.Context, t tgtext.Text) (tgtext.Text, error
 		if failed != nil {
 			return false
 		}
-		_, err := k.link(ctx, l.URL, links.UseLink)
+		_, err := k.textLink(ctx, l)
 		var denied *links.Denied
 		if err != nil && !errors.As(err, &denied) {
 			failed = err

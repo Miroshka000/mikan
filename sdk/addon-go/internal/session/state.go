@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/Miroshka000/mikan/sdk/addon-go/internal/contract"
 	"github.com/Miroshka000/mikan/sdk/addon-go/internal/transport"
 )
@@ -71,6 +72,11 @@ type Deprecation struct {
 func (s *State) Grants(scope string) bool {
 	return slices.ContainsFunc(s.Grant.Scopes, func(g Scope) bool { return g.Scope == scope }) &&
 		!slices.ContainsFunc(s.Grant.Inactive, func(i Inactive) bool { return i.Scope == scope })
+}
+
+// ByEvent tells whether scope is approved with the selector event alone.
+func (s *State) ByEvent(scope string) bool {
+	return slices.ContainsFunc(s.Grant.Scopes, func(g Scope) bool { return g.Scope == scope && g.Objects == string(addonauth.SelectorEvent) })
 }
 
 // Speaks tells whether the panel has what came with the minor since; "" is what 3.0 has.

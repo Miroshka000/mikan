@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
 )
@@ -376,6 +377,50 @@ func TestDocThatDoesNotFit(t *testing.T) {
 	w.advance(RetryAfter)
 	if _, err := x.Lookup(t.Context(), v3trusttest.Telegram, ""); err != nil {
 		t.Errorf("once it fits: %v", err)
+	}
+}
+
+// The author writes the doc of the publisher: when it is refused nothing is installed by the chain, and
+// what the doc of the addon revokes holds for what runs. Once it reads the whole doc takes its place.
+func TestRefusedPublisherTakesNoRevocationBack(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publish(catalogAt, v3trusttest.Catalog(w.now))
+	x := w.open()
+	publisher := catalogAt + "publisher.getmikan.json"
+	w.mu.Lock()
+	good := w.files[publisher]
+	w.files[publisher] = []byte("{}")
+	w.mu.Unlock()
+	revoked := func() v3trust.Decision {
+		t.Helper()
+		indexes, err := x.Snapshot(t.Context(), v3trusttest.Telegram)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := v3trust.Verdict(v3trust.Build{Kind: v3auth.SourceCatalog, Ref: v3trusttest.Telegram, Version: "3.0.0"}, w.now, indexes...)
+		if err != nil {
+			t.Errorf("the verdict: %v", err)
+		}
+		return d
+	}
+	for range 2 { // the second time the refusal is a moment old
+		if d := revoked(); d.Reason != v3auth.SuspendRevoked {
+			t.Errorf("the revoked version: %+v", d)
+		}
+		if _, err := x.Lookup(t.Context(), v3trusttest.Telegram, ""); !errors.Is(err, v3trust.ErrHash) {
+			t.Errorf("an install: %v", err)
+		}
+	}
+	w.mu.Lock()
+	w.files[publisher] = good
+	w.mu.Unlock()
+	w.advance(RetryAfter)
+	if d := revoked(); d.Reason != v3auth.SuspendRevoked {
+		t.Errorf("once the publisher's doc reads: %+v", d)
+	}
+	if _, err := x.Lookup(t.Context(), v3trusttest.Telegram, "3.0.1"); err != nil { // by the key before
+		t.Errorf("a version of the former key: %v", err)
 	}
 }
 

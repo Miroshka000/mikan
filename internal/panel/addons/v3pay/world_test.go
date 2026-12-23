@@ -98,7 +98,7 @@ func (w *world) exec(query string, args ...any) {
 // secret enters the value of a secret of iid.
 func (w *world) secret(iid, name, value string) {
 	w.t.Helper()
-	if err := w.secrets.Put(context.Background(), w.st.Q, iid, map[string]string{name: value}, 0); err != nil {
+	if err := w.secrets.Put(context.Background(), w.st.Q, iid, map[string]string{name: value}, v3paytest.Secrets(w.t, iid), 0); err != nil {
 		w.t.Fatal(err)
 	}
 }

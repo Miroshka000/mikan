@@ -41,8 +41,8 @@
 //	v3/handshakes/<iid>.json  the handshake of an epoch, which the host waits for after a start (§11.5)
 //
 // One goroutine writes want.json (Host.Run). Whoever changed a grant asks it for a write, which begins
-// after the call and so tells of what the caller committed: Apply and Retract wait for it, a stop does
-// not. By itself it looks at the grants every ten minutes, for what another process changed, and writes
+// after the call and so tells of what the caller committed: Apply and Retract wait for it, a stop and
+// a change under the build that runs (GrantsChanged) do not. By itself it looks at the grants every ten minutes, for what another process changed, and writes
 // when they say something new.
 //
 // The host holds an installation it stopped by a mark, and a start takes the mark off: want.json names
@@ -64,13 +64,15 @@
 //	a mark by panel                     the state changed before the panel asked for the stop, so there is
 //	                                    nothing to take in but the mark. A database a restore brought back
 //	                                    may be of before the stop: then the installation is stopped (host)
+//	a bridge without its tables         nothing: the host has stopped the containers and starts them again
+//	                                    by itself. They are degraded (Reader.Degraded) meanwhile
 //
 // The files say the same for as long as they stand, and each word of theirs is taken in once. The state
 // tells of a mark by its id. Of a build that did not come up no slot keeps the rev: the outcome then
 // names none, and the host, which tries no build again under the rev it failed with, tries the one that
 // is asked for next, whatever it has read of want.json in between. The admin hears of what he did not
-// wait for himself (Notice): a stop on the server, a crashloop, an update given up, and an addon at work
-// that did not come up when the host started it anew.
+// wait for himself (Notice): a stop on the server, a crashloop, an update given up, an addon at work
+// that did not come up when the host started it anew, and the loss of the bridge's isolation and its end.
 //
 // # What is believed
 //

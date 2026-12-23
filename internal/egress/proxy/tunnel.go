@@ -49,7 +49,8 @@ func (c cutOff) Error() string { return "proxy: cut off: " + string(c) }
 
 // carry is the tunnel itself. The ClientHello is judged before a byte goes either way; then both
 // ways run until each has come to its end, or one of them breaks. The code is why the proxy did
-// not go along with the handshake; CodeOK: it did.
+// not go along with the handshake; CodeOK: it did. A tunnel that came to its end is one until its last
+// bytes are where they go: a new policy still ends it, and it counts among those of its installation.
 func (s *Server) carry(ctx context.Context, c *client, in *stream, t *tunnel, host net.Conn) egress.Code {
 	if _, err := io.WriteString(c.conn, established); err != nil {
 		return egress.CodeOK // nobody is there any more
@@ -73,6 +74,7 @@ func (s *Server) carry(ctx context.Context, c *client, in *stream, t *tunnel, ho
 			code = helloCode(err)
 		}
 	}
+	s.sendOff(ctx, c.conn, host) // of one that was cut nothing is sent any more: ctx is over
 	return code
 }
 
@@ -132,7 +134,7 @@ func (s *Server) spend(ctx context.Context, t *tunnel, w way, n int) error {
 	t.heard.Store(int64(now.Sub(t.began)))
 	w.bytes.Add(int64(n))
 	used := s.meter.Add(t.iid, int64(n), now)
-	if in, known := s.policy.Load().Source(t.addr); known && in.Budget.Left(used, now) == 0 {
+	if in, known := s.policy.Load().Source(t.addr); known && usedUp(in, used, now) {
 		s.cutAll(t.iid, egress.CodeBudget)
 	}
 	if wait := w.rate.Take(n, now); wait > 0 {

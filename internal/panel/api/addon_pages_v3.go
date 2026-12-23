@@ -91,7 +91,8 @@ func (h *handlers) registerAddonPagesV3() {
 	pages.Description = "Нет такой установки, у неё нет страниц или она на протоколе v1 или v2 — 404 `addon_no_pages`. " +
 		"Оператор поддержки видит страницы, только если права аддона не шире его уровня: на уровне view — без областей, которые что-то меняют; " +
 		"без расширенного режима — без областей, операции которых открывает только он (`pages:write`, `traffic-control:write`), и без полей `pii` и `credential`; " +
-		"без доступа к подписчикам — тоже без этих полей. Иначе 403 `support_denied`."
+		"без доступа к подписчикам — тоже без этих полей. Аддон, который ходит в чужой сервис с секретом админа (секрет с `hosts` или `oauth2` либо с `delivery: value`), " +
+		"открывается только с уровня change в расширенном режиме. Иначе 403 `support_denied`."
 	huma.Register(h.api, pages, h.getAddonPages)
 	h.registerAddonPageCall()
 	left := addonPageOp("report-addon-page-left", addonPageLeftPath, "Кадр аддона ушёл со своей страницы: запись в журнал", http.StatusNoContent)
@@ -156,8 +157,8 @@ func (h *handlers) openAddonPage(ctx context.Context, iid, page string) (v3auth.
 
 // openAddonPages is the installation iid with the manifest of the build whose grant is in force,
 // which has pages, for whoever may open them: 404 without such an installation or pages, 403
-// support_denied for an operator they are closed to. The grant and the manifest are read anew each
-// time, so what narrows or widens the grant holds from the next request.
+// support_denied for an operator they are closed to. The grant is read anew each time, so what
+// narrows or widens it holds from the next request.
 func (h *handlers) openAddonPages(ctx context.Context, iid string) (v3auth.Install, *manifest.Manifest, error) {
 	if h.d.AddonPages == nil {
 		return v3auth.Install{}, nil, errNoAddonPages()
@@ -175,29 +176,49 @@ func (h *handlers) openAddonPages(ctx context.Context, iid string) (v3auth.Insta
 	if inst.Grant.UIBundle == "" {
 		return v3auth.Install{}, nil, errNoAddonPages()
 	}
-	m, err := h.addonManifest(ctx, inst.Grant.ManifestSHA256)
+	m, err := h.addonManifest(ctx, iid, inst.Grant.ManifestSHA256)
 	if err != nil {
 		return v3auth.Install{}, nil, err
 	}
 	if m.Contributes.UI == nil || len(m.Contributes.UI.Pages) == 0 {
 		return v3auth.Install{}, nil, errNoAddonPages()
 	}
+	if g, operator := supportGrantOf(ctx); operator && !supportOpensSecrets(g, m) {
+		return v3auth.Install{}, nil, huma.Error403Forbidden(string(addonauth.CodeSupportDenied))
+	}
 	return inst, m, nil
 }
 
-// addonManifest reads the manifest a grant names. One an earlier panel approved may be refused by
-// the rules of this one: the admin reads the code of the refusal.
-func (h *handlers) addonManifest(ctx context.Context, sha256 string) (*manifest.Manifest, error) {
-	body, err := h.d.Store.Q.GetAddonGrantManifest(ctx, sha256)
+// readManifest is what manifest.Parse makes of a manifest: the manifest or its refusal.
+type readManifest struct {
+	manifest *manifest.Manifest
+	refused  *manifest.Error
+}
+
+// addonManifest is the manifest the grant of iid names, to be read alone. It is parsed once: that
+// takes up to a tenth of a second of a processor, and a page calls its addon as often as it likes.
+// One an earlier panel approved may be refused by the rules of this one: the admin reads the code
+// of the refusal.
+func (h *handlers) addonManifest(ctx context.Context, iid, sha256 string) (*manifest.Manifest, error) {
+	read, err := h.pageManifests.Get(ctx, iid, sha256, func(ctx context.Context) (readManifest, error) {
+		body, err := h.d.Store.Q.GetAddonGrantManifest(ctx, sha256)
+		if err != nil {
+			return readManifest{}, fmt.Errorf("the manifest %s of an addon's grant: %w", sha256, err)
+		}
+		m, err := manifest.Parse(body)
+		var refused *manifest.Error
+		if errors.As(err, &refused) {
+			return readManifest{refused: refused}, nil
+		}
+		return readManifest{manifest: m}, err
+	})
 	if err != nil {
-		return nil, fmt.Errorf("the manifest %s of an addon's grant: %w", sha256, err)
+		return nil, err
 	}
-	m, err := manifest.Parse(body)
-	var refused *manifest.Error
-	if errors.As(err, &refused) {
-		return nil, answerRefusal(spec.ParseRefusal(refused))
+	if read.refused != nil {
+		return nil, answerRefusal(spec.ParseRefusal(read.refused))
 	}
-	return m, err
+	return read.manifest, nil
 }
 
 // linkHosts are the hosts of contributes.bot.links, never nil.
@@ -239,6 +260,25 @@ func (h *handlers) supportOpensPages(g db.SupportGrant, grant addonauth.Grant) b
 		}
 	}
 	return true
+}
+
+// supportOpensSecrets: a support operator with the access g may open the pages of an addon that has the
+// secrets of m (actsByAdminsSecret).
+func supportOpensSecrets(g db.SupportGrant, m *manifest.Manifest) bool {
+	return !actsByAdminsSecret(m) || support.Writes(g.Level) && g.Extended
+}
+
+// actsByAdminsSecret: the addon reaches a service of the admin's with a secret of his, which the panel
+// sends to the secret's hosts or gives the addon whole. No scope of the grant says so, while a page
+// of the addon may do there whatever the admin can: it takes the level that changes and the extended
+// mode. A secret that only signs or checks (hmac, verify) stays in the panel and opens nothing.
+func actsByAdminsSecret(m *manifest.Manifest) bool {
+	for _, s := range m.Secrets {
+		if len(s.Hosts) > 0 || s.OAuth2 != nil || s.Delivery == manifest.DeliveryValue {
+			return true
+		}
+	}
+	return false
 }
 
 // extendedScopes are the scopes some operation of which an operator of any level reaches in the

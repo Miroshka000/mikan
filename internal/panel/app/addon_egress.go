@@ -14,7 +14,7 @@ import (
 // addonEgress has the panel keep the policy of what the addons may reach outside (spec §10.4), for the
 // egress proxy and for net/fetch, while addons v3 are on. A change of a grant drops an installation
 // from it (addonHooks), and what else changes it wakes the keeper: the host's report by itself, a save
-// of the settings, a handshake and an update taken back through the types below.
+// of the settings, a handshake, a changed grant and an update taken back through the types below.
 func (w *wiring) addonEgress() {
 	if !w.o.AddonsV3 || w.o.EgressPolicy == "" {
 		return
@@ -25,8 +25,8 @@ func (w *wiring) addonEgress() {
 }
 
 // egressWatch is the host of addons v3 with the policy of egress made anew after what the host's report
-// does not show: a handshake lifts the suspension an update was approved over, and an update taken back
-// may run already.
+// does not show: a handshake lifts the suspension an update was approved over, an update taken back may
+// run already, and a changed grant opens hosts or closes them.
 type egressWatch struct {
 	*v3host.Host
 	egress *egresspolicy.Keeper
@@ -40,6 +40,11 @@ func (w egressWatch) Handshaken(inst v3auth.Install) {
 func (w egressWatch) Retract(ctx context.Context, iid string) error {
 	w.egress.Wake()
 	return w.Host.Retract(ctx, iid)
+}
+
+func (w egressWatch) GrantsChanged() {
+	w.egress.Wake()
+	w.Host.GrantsChanged()
 }
 
 // toldHost is the host of addons v3 as the changes of a grant and the handshakes tell it.

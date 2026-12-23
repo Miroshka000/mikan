@@ -17,8 +17,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::Subnet;
-use super::sound::NUMBER;
-use super::state::HostState;
+use super::sound::{NUMBER, is_user};
+use super::state::{FileKeys, HostState};
 use crate::addon::r#gen::CONTAINER_UID_BASE;
 use crate::panelfs;
 
@@ -75,6 +75,7 @@ pub fn release(host: &mut HostState, iid: &str) {
     host.v3.installs.remove(iid);
     host.unsound.remove(iid);
     host.given.remove(iid);
+    host.floor.forget_owner(iid);
 }
 
 /// The next epoch of iid, above every one it has had here or in the state at hand. Each call
@@ -97,6 +98,22 @@ pub(super) struct Floor {
     /// The last address given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_addr: Option<Ipv4Addr>,
+    /// The users who had the credentials of external processes when addons v3 were switched off: the
+    /// state loses them then (keep_owners).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    owners: BTreeMap<String, String>,
+}
+
+/// Puts on record whom the state gives the credentials of external processes to, before its keys of v3
+/// go: the admin chose these users, and want.json knows nothing of them.
+pub fn keep_owners(root: &Path, state: &FileKeys) -> Result<()> {
+    let owners: BTreeMap<String, String> = state.owners().filter(|(_, owner)| is_user(owner)).collect();
+    if owners.is_empty() {
+        return Ok(());
+    }
+    let mut floor = Floor::load(root)?;
+    floor.owners.extend(owners);
+    floor.save(root)
 }
 
 impl Floor {
@@ -113,6 +130,15 @@ impl Floor {
 
     pub(super) fn save(&self, root: &Path) -> Result<()> {
         panelfs::write_root(&root.join(FLOOR), serde_json::to_string_pretty(self)?.as_bytes())
+    }
+
+    /// Who had the credentials of iid when addons v3 were switched off; "" for nobody.
+    pub(super) fn owner(&self, iid: &str) -> &str {
+        self.owners.get(iid).map_or("", String::as_str)
+    }
+
+    pub(super) fn forget_owner(&mut self, iid: &str) {
+        self.owners.remove(iid);
     }
 
     /// Takes note of an epoch iid has had; 0 is none, as in an entry without an address.
@@ -148,8 +174,8 @@ mod tests {
     fn addresses_go_round_the_subnet() {
         let (root, net) = server("round", "10.7.0.16/28");
         let mut host = state::load(&root, &net).unwrap();
-        assert_eq!(assign(&mut host, "a").unwrap(), Place { addr: ip("10.7.0.18"), uid: 70002 });
-        assert_eq!(assign(&mut host, "b").unwrap(), Place { addr: ip("10.7.0.19"), uid: 70003 }, "a's is a's before it has an entry");
+        assert_eq!(assign(&mut host, "a").unwrap(), Place { addr: ip("10.7.0.18"), uid: 60902 });
+        assert_eq!(assign(&mut host, "b").unwrap(), Place { addr: ip("10.7.0.19"), uid: 60903 }, "a's is a's before it has an entry");
         assert_eq!(put(&mut host, "b"), ip("10.7.0.19"), "asked twice, the same");
         release(&mut host, "b");
         let rest: Vec<Ipv4Addr> = (4..14).map(|n| put(&mut host, &format!("x{n}"))).collect();
@@ -169,7 +195,7 @@ mod tests {
         assert_eq!(full.to_string(), "the subnet of the addons' bridge, 172.30.0.0/24, has no address left: all 252 are taken");
         assert_eq!(put(&mut host, "addon-7"), ip("172.30.0.9"), "who has one keeps it");
         release(&mut host, "addon-100");
-        assert_eq!(assign(&mut host, "one-more").unwrap(), Place { addr: ip("172.30.0.102"), uid: 70102 });
+        assert_eq!(assign(&mut host, "one-more").unwrap(), Place { addr: ip("172.30.0.102"), uid: 61002 });
         fs::remove_dir_all(&root).unwrap();
     }
 

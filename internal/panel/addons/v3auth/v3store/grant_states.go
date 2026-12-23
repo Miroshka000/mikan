@@ -33,7 +33,7 @@ func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason 
 	if err != nil {
 		return v3auth.Suspension{}, err
 	}
-	return s.suspend(ctx, q, inst, slots.held(), reason, by)
+	return s.suspend(ctx, q, inst, slots, slots.held(), reason, by)
 }
 
 // SuspendBuilds suspends, by the panel and by the rules of Suspend, the slots of iid's grant
@@ -46,7 +46,9 @@ func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason 
 // of the reason and loses its tokens when the build in force (current) is the verdict's
 // (Suspension.InForce). A verdict on the approved update's build alone leaves both to the build in
 // force, which is not to stop: the host was asked to run the update at the approval, and gives it
-// up once the caller runs AfterSuspend.
+// up once the caller runs AfterSuspend. While the installation starts for the approved update, the
+// build in force suspended before is not what runs: a repeat of its verdict leaves the start alone,
+// and a verdict on the update ends the installation, with nothing left to start.
 func (s *Grants) SuspendBuilds(ctx context.Context, q *db.Queries, iid string, v v3auth.Verdict) (v3auth.Suspension, error) {
 	if err := v.Check(); err != nil {
 		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend %q for %q: %w", iid, v.Reason, err)
@@ -59,39 +61,67 @@ func (s *Grants) SuspendBuilds(ctx context.Context, q *db.Queries, iid string, v
 	if err != nil {
 		return v3auth.Suspension{}, err
 	}
-	return s.suspend(ctx, q, inst, judged, v.Reason, 0)
+	return s.suspend(ctx, q, inst, slots, judged, v.Reason, 0)
 }
 
-// suspend suspends the slots of targets for reason by the rules of Suspend: the build in force
-// takes the installation's state and tokens along when it is among them.
-func (s *Grants) suspend(ctx context.Context, q *db.Queries, inst v3auth.Install, targets []*v3auth.GrantRecord,
+// suspend suspends targets, slots of the installation's, for reason by the rules of Suspend: the
+// build in force takes the installation's state and tokens along when it is among them.
+func (s *Grants) suspend(ctx context.Context, q *db.Queries, inst v3auth.Install, slots grantSlots, targets []*v3auth.GrantRecord,
 	reason v3auth.SuspendReason, by int64) (v3auth.Suspension, error) {
 	if len(targets) == 0 {
 		return v3auth.Suspension{}, nil
 	}
-	now, replaces, slots := s.now(), reason.Replaces(), slotNames(targets)
-	suspended, err := q.SuspendAddonGrant(ctx, db.SuspendAddonGrantParams{Iid: inst.IID, Slots: slots, Reason: string(reason),
+	now, replaces, names := s.now(), reason.Replaces(), slotNames(targets)
+	suspended, err := q.SuspendAddonGrant(ctx, db.SuspendAddonGrantParams{Iid: inst.IID, Slots: names, Reason: string(reason),
 		At: now.Unix(), SuspendedBy: nullID(by), Replaces: reasonNames(replaces)})
 	if err != nil {
 		return v3auth.Suspension{}, fmt.Errorf("v3store: suspend the grant of %q: %w", inst.IID, err)
 	}
-	done, kept := v3auth.Suspension{}, reason
-	if i := slices.IndexFunc(targets, func(g *v3auth.GrantRecord) bool { return g.Slot == v3auth.SlotCurrent }); i >= 0 {
-		kept = keptReason(*targets[i], reason, replaces)
-		if done, err = cutOff(ctx, q, inst, kept, now); err != nil {
+	news := newlySuspended(suspended)
+	kept, held := reason, slots.current.Reason // of targets, and of the build in force
+	if slices.Contains(targets, slots.current) {
+		kept = keptReason(*slots.current, reason, replaces)
+		held = kept
+	}
+	var done v3auth.Suspension
+	if slots.endWith(targets, inst.State, news.Slot == v3auth.SlotCurrent) {
+		if done, err = cutOff(ctx, q, inst, held, now); err != nil {
 			return v3auth.Suspension{}, err
 		}
-		done.InForce = true
 	}
-	done.Changed = done.Changed || suspended > 0
+	done = done.And(news)
 	if !done.Changed {
 		return done, nil
 	}
-	details := map[string]any{"reason": kept, "slots": slots, "tokens": done.Tokens}
+	details := map[string]any{"reason": kept, "slots": names, "tokens": done.Tokens}
 	if kept != reason {
 		details["asked"] = reason
 	}
 	return done, writeAudit(ctx, q, now, by, "addon.suspended", inst.IID, details)
+}
+
+// newlySuspended is what rows, the slots a suspension changed, are of it: the build in force before the
+// update.
+func newlySuspended(rows []db.SuspendAddonGrantRow) v3auth.Suspension {
+	if len(rows) == 0 {
+		return v3auth.Suspension{}
+	}
+	first := rows[max(0, slices.IndexFunc(rows, func(r db.SuspendAddonGrantRow) bool { return r.Slot == string(v3auth.SlotCurrent) }))]
+	return v3auth.Suspension{Changed: true, Slot: v3auth.GrantSlot(first.Slot), ManifestSHA256: first.ManifestSha256}
+}
+
+// endWith: a suspension of targets ends the installation in state. That is one of the build in force,
+// unless it is no news of that build and the host starts the approved update, which lifts it. When the
+// update goes too, nothing is left to start.
+func (s grantSlots) endWith(targets []*v3auth.GrantRecord, state v3auth.InstallState, news bool) bool {
+	inForce := slices.Contains(targets, s.current)
+	switch {
+	case state != v3auth.InstallInstalling || !active(s.next):
+		return inForce
+	case slices.Contains(targets, s.next):
+		return inForce || !active(s.current)
+	}
+	return inForce && news
 }
 
 // cutOff is what a suspension of the build in force does besides its slot: the installation goes
@@ -105,7 +135,7 @@ func cutOff(ctx context.Context, q *db.Queries, inst v3auth.Install, reason v3au
 	if err != nil {
 		return v3auth.Suspension{}, err
 	}
-	return v3auth.Suspension{Changed: moved || tokens > 0 || interactions > 0, Tokens: tokens}, nil
+	return v3auth.Suspension{Changed: moved || tokens > 0 || interactions > 0, InForce: true, Tokens: tokens}, nil
 }
 
 // keptReason is the reason g holds once suspended for reason, which takes the place of
@@ -315,6 +345,9 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 	}
 	if fresh.RunsNext() {
 		if err := startEvents(ctx, q, fresh.IID, slots.current, *fresh.Next, now); err != nil {
+			return v3auth.Install{}, err
+		}
+		if err := carrySecretTerms(ctx, q, fresh.IID, slots.current, fresh.Next.ManifestSHA256); err != nil {
 			return v3auth.Install{}, err
 		}
 		return s.makeNextCurrent(ctx, q, fresh, slots.nextRev(), now)

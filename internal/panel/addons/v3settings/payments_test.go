@@ -30,7 +30,7 @@ func TestPaymentKeyIsTriedBeforeItIsSaved(t *testing.T) {
 		w.exec(`UPDATE addon_settings_v3 SET enabled = $1`, on)
 		var item, tried string
 		w.settings.Verifier = scriptedVerifier(func(p inbox.Proposal) (inbox.Verdict, error) {
-			got, err := w.secrets.ByReference(t.Context(), iid, p.ItemID, []string{"token"})
+			got, err := w.secrets.ByReference(t.Context(), iid, p.ItemID, []string{"token"}, declaredToken)
 			if err != nil {
 				return inbox.Verdict{}, err
 			}
@@ -45,7 +45,7 @@ func TestPaymentKeyIsTriedBeforeItIsSaved(t *testing.T) {
 		if on {
 			want = "the-saved-key"
 		}
-		after, err := w.secrets.ByReference(t.Context(), iid, item, []string{"token"})
+		after, err := w.secrets.ByReference(t.Context(), iid, item, []string{"token"}, declaredToken)
 		if tried != enteredToken || err != nil || after.Settings != nil || after.Values[0] != want {
 			t.Errorf("on %t: tried %q, then %v by the draft %v", on, tried, err, after.Settings)
 		}

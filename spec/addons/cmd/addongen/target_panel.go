@@ -261,9 +261,17 @@ func (w *panelWriter) writeScope(name string, sc addonspec.Scope, budgets addons
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(&w.b, "\t%q: {Name: %q, Phase: %q, Resource: %q, Tiers: %s, DevMode: %t, Exclusive: %t,\n\t\t%s, %s,\n\t\tDanger: %s,\n\t\tLimits: %s,\n\t\tTierLimits: %s,\n\t\tTitle: %s,\n\t\tConsent: %s},\n",
-		name, name, sc.Phase, sc.Resource, tiers, sc.DevMode, sc.Exclusive, objects, fields, danger, limits, tierLimits, title, consent)
+	fmt.Fprintf(&w.b, "\t%q: {Name: %q, Phase: %q, Resource: %q, Tiers: %s, DevMode: %t, Exclusive: %t,\n\t\t%s, %s,\n\t\tDanger: %s,\n\t\tLimits: %s,\n\t\tTierLimits: %s,\n%s\t\tTitle: %s,\n\t\tConsent: %s},\n",
+		name, name, sc.Phase, sc.Resource, tiers, sc.DevMode, sc.Exclusive, objects, fields, danger, limits, tierLimits, scopeRequires(sc), title, consent)
 	return nil
+}
+
+// scopeRequires is the line of the scopes a scope does nothing without, "" for one that needs none.
+func scopeRequires(sc addonspec.Scope) string {
+	if len(sc.Requires)+len(sc.RequiresInPhase1) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\t\tRequires: %s, RequiresInPhase1: %s,\n", panelStrings(sc.Requires), panelStrings(sc.RequiresInPhase1))
 }
 
 // scopeTierLimits writes what narrows the scope for a tier, sorted by tier.
@@ -689,8 +697,11 @@ type Scope struct {
 	Danger         ScopeDanger
 	Limits         []ScopeLimit
 	// TierLimits narrow the scope for a tier: the anti-fraud hooks of community (§7.6).
-	TierLimits     map[Tier]TierLimit
-	Title, Consent Text
+	TierLimits map[Tier]TierLimit
+	// Requires are the scopes this one does nothing without (§4.3): the notices of the bot are its
+	// holder's alone. RequiresInPhase1 are those until phase 2 opens another way to use the scope.
+	Requires, RequiresInPhase1 []string
+	Title, Consent             Text
 }
 
 // TierLimit narrows a scope for one tier. Decisions are the only answers the host takes from

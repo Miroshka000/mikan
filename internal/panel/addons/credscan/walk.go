@@ -139,8 +139,9 @@ func (w *walk) text(str string) *Finding {
 }
 
 // kindIn is what check finds first in the readings of str and, when str is a text of JSON, in
-// those of each string of it. JSON in a string of JSON is at least twice as long as what it
-// says in the end: the strings within strings are few.
+// those of each string and number of it, which are the ones Redact reads (inStrings). JSON in a
+// string of JSON is at least twice as long as what it says in the end: the strings within strings
+// are few.
 func (w *walk) kindIn(str string) Kind {
 	asJSON := isJSON(str)
 	for r := range readings(str, asJSON) {
@@ -152,8 +153,8 @@ func (w *walk) kindIn(str string) Kind {
 		return ""
 	}
 	for t := range tokens(str) {
-		if t.number || t.to-t.from < shortest {
-			continue // a number says what it is, and was read above
+		if t.to-t.from < shortest {
+			continue
 		}
 		if kind := w.kindIn(whatSays(str[t.from:t.to]).text); kind != "" {
 			return kind

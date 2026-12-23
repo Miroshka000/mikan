@@ -28,9 +28,10 @@ func (r *Runner) pollControl(intake context.Context) {
 		for _, it := range p.poll(intake, 1) {
 			switch it.Kind {
 			case kindStop:
-				// The answer goes first: the panel stops the container once it has it.
-				r.answer(it, struct{}{}, nil)
-				close(r.asked)
+				select {
+				case r.asked <- it: // serve answers it
+				case <-intake.Done(): // the run ends already
+				}
 				return
 			case kindMigrate:
 				r.takeMigration(it)

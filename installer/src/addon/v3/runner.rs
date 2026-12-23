@@ -3,7 +3,7 @@
 //!
 //! A start is in this order, and every step leaves behind what the next one of any command goes by:
 //!
-//!   the image is here, the bridge and its tables are in place    nothing that runs is touched before
+//!   the bridge and its tables are in place, the image is here    nothing that runs is touched before
 //!   the container before has ended      its process would find the new tokens in its directory
 //!   the state has the new epoch         the panel knows the tokens by the first handshake
 //!   the files of the tokens are there   Docker starts no container without them
@@ -14,11 +14,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
 use super::alloc::{self, Place};
+use super::before::Before;
 use super::build::{Build, Runtime};
 use super::compose::{self, ContainerSpec, Limits};
 use super::creds::{Files, Tokens, user};
@@ -34,7 +35,7 @@ use super::stops::Marks;
 use super::trust::chain::Origins;
 use super::{Net, bridge, enabled};
 use crate::DIR;
-use crate::addon::r#gen::{CONTAINER_STOP_GRACE_SECS, EXTERNAL_ADDR, Last, RuntimeType, StateInstall, StateV3, Status};
+use crate::addon::r#gen::{CONTAINER_STOP_GRACE_SECS, EXTERNAL_ADDR, Last, RuntimeType, StateInstall, StateV3, Status, Stop};
 use crate::config::Config;
 use crate::nft::Nft;
 
@@ -46,6 +47,14 @@ pub use trouble::Trouble;
 
 /// How long the process of a container has to end by itself.
 pub const STOP_GRACE: Duration = Duration::from_secs(CONTAINER_STOP_GRACE_SECS as u64);
+
+/// How long the pulls of one command may take together, in minutes: it has the shared lock all the while,
+/// and a registry of an author's gives its image as slowly as it likes.
+const PULLS_MINUTES: u64 = 30;
+
+/// How many of those a pull has to have had for its registry to be the one to blame. With less, the pulls
+/// before it took the time.
+const PULL_FAIR_MINUTES: u64 = 25;
 
 /// How many docker commands run at once.
 const AT_ONCE: usize = 8;
@@ -70,6 +79,10 @@ pub struct Runner<'a> {
     net: Net,
     /// The keys of v3 as they are on the disk; None when they are to be written in any case.
     saved: Option<StateV3>,
+    /// The builds that are not in the state any more and may be gone back to.
+    before: Before,
+    /// When the time for pulls is over; None until there is one.
+    pulls_until: Option<Instant>,
 }
 
 /// A build to start as an installation.
@@ -109,7 +122,7 @@ impl<'a> Runner<'a> {
     pub fn new(root: &'a Path, net: Net, tools: Tools<'a>) -> Result<Self> {
         let host = state::load(root, &net)?;
         let saved = Some(host.v3.clone());
-        Ok(Self { root, host, tools, net, saved })
+        Ok(Self { root, host, tools, net, saved, before: Before::load(root), pulls_until: None })
     }
 
     /// Writes the state, unless the disk has it as it is.
@@ -128,6 +141,29 @@ impl<'a> Runner<'a> {
 
     pub fn entry(&self, iid: &str) -> Option<&StateInstall> {
         self.host.v3.installs.get(iid)
+    }
+
+    /// Whether a build that has run here as iid held the bot; None for one that is new to this server. It is
+    /// the one the state has, or one that another took the place of and that has not come up since.
+    pub fn ran(&self, iid: &str, digest: &str, manifest_sha256: &str) -> Option<bool> {
+        let now = self.entry(iid).filter(|entry| (entry.digest.as_str(), entry.manifest_sha256.as_str()) == (digest, manifest_sha256));
+        now.map(holds_bot).or_else(|| self.before.held_bot(iid, digest, manifest_sha256))
+    }
+
+    /// Notes the build that makes way for that of launch, before the state has it no more.
+    fn make_way(&mut self, launch: &Launch) -> Result<()> {
+        let (iid, build) = (launch.iid, launch.build);
+        let there = self.host.v3.installs.get(iid).filter(|entry| !entry.digest.is_empty());
+        if let Some(entry) = there.filter(|entry| (&entry.digest, &entry.manifest_sha256) != (&build.digest, &build.manifest_sha256)) {
+            self.before.keep(iid, entry);
+        }
+        self.before.save(self.root)
+    }
+
+    /// Forgets the builds before the one of iid that is up: there is no way back to them from now on.
+    pub fn forget_before(&mut self, iid: &str) -> Result<()> {
+        self.before.forget(iid);
+        self.before.save(self.root)
     }
 
     pub fn set_status(&mut self, iid: &str, status: Status) {
@@ -153,29 +189,57 @@ impl<'a> Runner<'a> {
     }
 
     /// Has here what the start of build needs, while whatever runs of the installation runs on: its
-    /// place on the bridge and its image.
-    pub fn fetch(&mut self, launch: &Launch, say: &mut dyn FnMut(&str)) -> Result<(), Trouble> {
+    /// place on the bridge and its image. A stop that comes ends a pull, unless it is the one of seen, the
+    /// mark this start is to take off.
+    pub fn fetch(&mut self, launch: &Launch, seen: Option<&Stop>, say: &mut dyn FnMut(&str)) -> Result<(), Trouble> {
         let Runtime::Container { image, .. } = &launch.build.runtime else { return Ok(()) };
         self.ground()?;
         let place = alloc::assign(&mut self.host, launch.iid)?;
-        if let Err(fault) = self.image(image, say) {
+        let ready = self.image(launch.iid, image, seen, say);
+        if let Err(Trouble::Build(_)) = ready {
             self.register(launch, place);
-            return Err(fault.into());
         }
-        Ok(())
+        ready.map(drop)
     }
 
-    /// image::ready, for one of this server's own only if mikan built it: docker load gives any image any
-    /// name.
-    fn image(&self, image: &RunRef, say: &mut dyn FnMut(&str)) -> Result<Vec<VolumePath>, ImageFault> {
+    /// Whether a start of build has to pull nothing.
+    pub fn has_image(&self, build: &Build) -> Result<bool> {
+        match &build.runtime {
+            Runtime::Container { image, .. } => self.tools.engine.image_present(image),
+            Runtime::External => Ok(true),
+        }
+    }
+
+    /// Has the image here, and gives its VOLUME paths. One of this server's own is taken only if mikan built
+    /// it: docker load gives any image any name. A pull that is not done when the time for pulls is over
+    /// is the fault of its registry when it had nearly all of that time, as the first of a command has. Any
+    /// other is left for the next command, which begins with it.
+    fn image(&mut self, iid: &str, image: &RunRef, seen: Option<&Stop>, say: &mut dyn FnMut(&str)) -> Result<Vec<VolumePath>, Trouble> {
         if let RunRef::Local { id } = image
             && !self.host.v3.builds.contains_key(id)
         {
-            return Err(ImageFault::Unavailable(format!(
-                "the image {id} is none that mikan addon build made on this server, as its records go: build it again"
-            )));
+            let why = format!("the image {id} is none that mikan addon build made on this server, as its records go: build it again");
+            return Err(ImageFault::Unavailable(why).into());
         }
-        image::ready(self.tools.engine, image, say)
+        let Tools { engine, marks, clock, .. } = &self.tools;
+        let (pulls_until, mut own) = (&mut self.pulls_until, None);
+        let mut cut = || {
+            if marks.is_stopped_since(iid, seen) {
+                return Some(ImageFault::Server("a stop has come during the pull of the image".to_owned()));
+            }
+            let now = clock.now();
+            let until = *pulls_until.get_or_insert(now + Duration::from_secs(PULLS_MINUTES * 60));
+            let minutes = own.get_or_insert(until.saturating_duration_since(now)).as_secs() / 60;
+            if now < until {
+                return None;
+            }
+            Some(if minutes >= PULL_FAIR_MINUTES {
+                ImageFault::Unavailable(format!("its registry did not give the image in {minutes} min"))
+            } else {
+                ImageFault::Server(format!("the pulls have taken {PULLS_MINUTES} min, and the image is left for the next time"))
+            })
+        };
+        Ok(image::ready(*engine, image, &mut cut, say)?)
     }
 
     /// Starts a build in the place of what ran before, a container in an epoch of its own. false when
@@ -189,14 +253,21 @@ impl<'a> Runner<'a> {
 
     fn start_container(&mut self, launch: &Launch, image: &RunRef, limits: Limits, say: &mut dyn FnMut(&str)) -> Result<bool, Trouble> {
         let (iid, holder) = (launch.iid, launch.holder);
-        let volumes = self.image(image, say)?;
         self.ground()?;
+        let volumes = match self.image(iid, image, None, say) {
+            Err(_) if self.held(iid) => {
+                self.halt(iid)?;
+                return Ok(false);
+            }
+            ready => ready?,
+        };
         let place = alloc::assign(&mut self.host, iid)?;
         if self.held(iid) {
             self.halt(iid)?;
             return Ok(false);
         }
         self.tools.engine.stop(iid, STOP_GRACE)?;
+        self.make_way(launch)?;
         let entry = StateInstall { status: launch.status, ..of_container(launch, place) };
         let epoch = self.issue(iid, entry, holder, place.uid)?;
         let spec = ContainerSpec { iid: iid.to_owned(), epoch, place, holder, image: image.clone(), limits, volumes };
@@ -210,13 +281,16 @@ impl<'a> Runner<'a> {
     }
 
     /// Takes the admin's own process for the installation. mikan starts nothing, so the process keeps
-    /// the epoch and the tokens it has: its next handshake is of this build.
+    /// the epoch and the tokens it has: its next handshake is of this build. One this server had before
+    /// addons v3 were switched off gets new tokens, for the user it had.
     fn admit(&mut self, launch: &Launch, say: &mut dyn FnMut(&str)) -> Result<bool, Trouble> {
         let iid = launch.iid;
         if self.held(iid) {
             return Ok(false);
         }
         let there = self.entry(iid).filter(|entry| entry.runtime == Some(RuntimeType::External)).cloned();
+        let holder = there.as_ref().map_or(launch.holder, holds_bot);
+        let mut remembered = false;
         let before = match there {
             Some(entry) => entry,
             None => {
@@ -225,7 +299,9 @@ impl<'a> Runner<'a> {
                 self.tools.engine.rm(iid)?;
                 self.tools.files.remove(iid)?;
                 let epoch = alloc::next_epoch(&mut self.host, iid);
-                StateInstall { runtime: Some(RuntimeType::External), addr: EXTERNAL_ADDR.to_owned(), epoch, ..refusal(None) }
+                let owner = self.host.floor.owner(iid).to_owned();
+                remembered = !owner.is_empty();
+                StateInstall { runtime: Some(RuntimeType::External), owner, addr: EXTERNAL_ADDR.to_owned(), epoch, ..refusal(None) }
             }
         };
         let entry = StateInstall {
@@ -235,28 +311,31 @@ impl<'a> Runner<'a> {
             last: launch.last.clone(),
             ..before
         };
+        self.make_way(launch)?;
         self.host.v3.installs.insert(iid.to_owned(), entry);
         self.save()?;
-        self.reissue(iid, say);
+        self.reissue(iid, holder, say);
+        if let Some(entry) = self.entry(iid).filter(|entry| remembered && !entry.bootstrap_sha256.is_empty()) {
+            say(&format!("{iid} has new tokens for {}, as it had before addons v3 were off: restart its process", entry.owner));
+        }
         Ok(true)
     }
 
     /// Gives an external process whose files are gone, as after a reboot, new ones for the same user. One
     /// the admin has asked no credentials for has none to get back. The process is the admin's and runs
     /// or not whatever becomes of its files, so an error is said and no more.
-    pub fn reissue(&mut self, iid: &str, say: &mut dyn FnMut(&str)) {
-        if let Err(e) = self.renew_lost(iid) {
+    pub fn reissue(&mut self, iid: &str, holder: bool, say: &mut dyn FnMut(&str)) {
+        if let Err(e) = self.renew_lost(iid, holder) {
             say(&format!("{iid} has no tokens until mikan addon credentials gives it new ones: {e:#}"));
         }
     }
 
-    fn renew_lost(&mut self, iid: &str) -> Result<()> {
+    fn renew_lost(&mut self, iid: &str, holder: bool) -> Result<()> {
         let Some(entry) = self.entry(iid).filter(|entry| !entry.owner.is_empty()).cloned() else { return Ok(()) };
         if self.tools.files.current(iid, &entry)?.is_some() {
             return Ok(());
         }
         let reader = user::uid(&entry.owner)?;
-        let holder = holds_bot(&entry);
         self.issue(iid, entry, holder, reader)?;
         Ok(())
     }
@@ -298,11 +377,13 @@ impl<'a> Runner<'a> {
         }
         self.tools.files.remove(iid)?;
         self.tools.marks.clear(iid)?;
-        if self.host.v3.installs.contains_key(iid) || self.host.unsound.contains_key(iid) {
+        let on_record = !self.host.floor.owner(iid).is_empty();
+        if on_record || self.host.v3.installs.contains_key(iid) || self.host.unsound.contains_key(iid) {
             alloc::release(&mut self.host, iid);
             self.save_anyway();
         }
-        Ok(())
+        self.before.forget(iid);
+        self.before.save(self.root)
     }
 }
 

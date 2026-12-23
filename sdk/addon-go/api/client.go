@@ -35,7 +35,7 @@ func New(t *transport.Transport, s *session.Session, log *slog.Logger) *Client {
 
 // Do calls op and reads its answer into out: a pointer JSON is decoded into, a *Raw for the
 // answer as it is, or nil when it does not matter. An error is an *Error when the panel refused
-// the call; ErrScope and ErrUnsupported when it was not made.
+// the call; ErrScope, ErrUnsupported and ErrKey when it was not made.
 func (c *Client) Do(ctx context.Context, op *Operation, r Request, out any) error {
 	call, err := callOf(ctx, op, r)
 	if err != nil {
@@ -51,6 +51,9 @@ func (c *Client) Do(ctx context.Context, op *Operation, r Request, out any) erro
 	for _, scope := range scopesOf(op, call.Body) {
 		if !state.Grants(scope) {
 			return fmt.Errorf("%s: %w: %s", op.ID, ErrScope, scope)
+		}
+		if state.ByEvent(scope) && namesEvent(ctx, op) {
+			return fmt.Errorf("%s: %w: %s", op.ID, ErrKey, scope)
 		}
 	}
 	call.Header.Set(headerAPI, state.AddonAPI)

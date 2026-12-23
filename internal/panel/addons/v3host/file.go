@@ -82,6 +82,8 @@ func readFile(path string, limit int) ([]byte, error) {
 // decode reads data, a file of the host of limit bytes at most, into form. The JSON is held to the
 // rules every document of trust is read by, no key twice above all, but for one: a field form does
 // not have is passed over, as the host may be newer than the panel (host.yaml).
+//
+//nolint:unparam // host.yaml gives every file a limit of its own; they are only equal for now
 func decode(data []byte, limit int, form any) error {
 	var whole json.RawMessage
 	if err := addontrust.DecodeStrict(data, limit, &whole); err != nil {

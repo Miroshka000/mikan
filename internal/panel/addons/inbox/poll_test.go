@@ -403,7 +403,7 @@ func TestPollReadBeforeARevocationTakesNothing(t *testing.T) {
 				h := newHarness(t)
 				h.events.give(event(81234))
 				readAt := h.clock.Now()
-				h.clock.Advance(500 * time.Millisecond) // within freshFor: the revocation alone makes it stale
+				h.clock.Advance(500 * time.Millisecond) // within FreshFor: the revocation alone makes it stale
 				h.grantees.set(Grantee{}, refuse(addonauth.CodeGrantSuspended, "admin"))
 				h.d.Revoke(testIID)
 				got := ended(t, h.pollWith(t.Context(), PollRequest{Grantee: h.g, ReadAt: readAt, Credential: testCredential,
@@ -510,8 +510,8 @@ func TestPollStuckInALookupEndsWithTheInbox(t *testing.T) {
 	}
 }
 
-// pollEnds are what ends a poll from outside: the panel stops and Revoke end it with no items,
-// the end of its request with the request's error.
+// pollEnds are what ends a poll from outside: the panel stops, Revoke and a poll of the process that
+// took over end it with no items, the end of its request with the request's error.
 var pollEnds = []struct {
 	name string
 	end  func(*harness, context.CancelFunc)
@@ -519,6 +519,12 @@ var pollEnds = []struct {
 }{
 	{"the panel stops", func(h *harness, _ context.CancelFunc) { h.d.Close() }, nil},
 	{"revoked", func(h *harness, _ context.CancelFunc) { h.d.Revoke(testIID) }, nil},
+	{"another process took over", func(h *harness, _ context.CancelFunc) {
+		req := h.pollRequest(lanePayments)
+		req.Grantee.Principal.Epoch++
+		req.Wait = 0
+		_, _ = h.d.Poll(context.Background(), req)
+	}, nil},
 	{"the request ended", func(_ *harness, cancel context.CancelFunc) { cancel() }, context.Canceled},
 }
 

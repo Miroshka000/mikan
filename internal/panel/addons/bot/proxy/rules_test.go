@@ -233,6 +233,13 @@ func TestRules(t *testing.T) {
 		{"an answer that opens a page", "answerCallbackQuery", `{"callback_query_id":"1","url":"https://ok.example/"}`, link},
 
 		{"a foreign link", "sendMessage", text(`<a href="https://evil.example/">a</a>`), link},
+		{"a foreign host behind the code an address goes on in", "sendMessage", text(`<b>!</b> https<code>://OK.example</code>@evil.example/x`), link},
+		{"an account behind such a code", "sendMessage", text(`https<code>://OK.example/tg#promocodes</code>&amp;tgWebAppData=x`), link},
+		{"a name in such a code", "sendMessage", text(`1.https<code>://OK.example/@evil_bot</code>`), link},
+		{"an app's link in the path of an address", "sendMessage", text(`1.https://ok.example/x?tg://resolve?domain=evil_bot`), link},
+		{"copy an address and what a program reads on", "sendMessage", button(`"copy_text":{"text":"https://ok.example/x\u200b@evil.example/x"}`), link},
+		{"copy an address with a control character", "sendMessage", button(`"copy_text":{"text":"https://OK.example\u007f@evil.example/x"}`), link},
+		{"copy an address with an account behind a bracket", "sendMessage", button(`"copy_text":{"text":"https://ok.example/tg#promocodes)&tgWebAppData=x"}`), link},
 		{"a foreign address in code", "sendMessage", text(`<code>vless://x@evil.example</code>`), link},
 		{"another's account", "sendMessage", text(`<a href="tg://user?id=501">a</a>`), link},
 		{"the recipient's account", "sendMessage", text(`<a href="tg://user?id=500">a</a>`), none},
@@ -295,6 +302,17 @@ func TestTextsGoAsEntities(t *testing.T) {
 	}
 	if len(got.Known) != 1 || got.Known[0].Value != link || got.Known[0].Placeholder != "{{mikan:sub_link}}" {
 		t.Errorf("known: %v", got.Known)
+	}
+}
+
+// Entities whose text went with an address the panel wrote anew are gone from the call too.
+func TestEntitiesGoneWithTheirText(t *testing.T) {
+	got, err := send(t, parser(t), "sendMessage", post(jsonBody, `{"chat_id":500,"parse_mode":"HTML","text":"https<code>://OK.example/x</code>"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got.fields["entities"]; ok || got.fields["text"] != "https://ok.example/x" {
+		t.Errorf("text = %q, entities = %q", got.fields["text"], got.fields["entities"])
 	}
 }
 

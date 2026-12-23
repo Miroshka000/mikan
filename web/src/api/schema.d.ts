@@ -375,7 +375,7 @@ export interface paths {
         head?: never;
         /**
          * Изменить права аддона
-         * @description Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`. Держателя бота так не сменить: 409 `scope_exclusive`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. Отвечает карточкой установки.
+         * @description Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`; обновление, которое отозвали, не мешает. Аддон, у которого забрали `bot:holder`, сервер перезапускает без токена бота. Держателя бота так не сменить: 409 `scope_exclusive`; право, которое без него ничего не даёт, как `bot:notices`, — 409 `scope_needs_another`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. Отвечает карточкой установки.
          */
         patch: operations["update-addon-grant"];
         trace?: never;
@@ -392,7 +392,7 @@ export interface paths {
         put?: never;
         /**
          * Ответить на просьбу аддона о праве
-         * @description «Дать» выдаёт право ровно так, как его просит манифест и показывает список просьб: сузить его можно потом. Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`; почему ещё право нельзя дать этим ответом, говорит `refused` в списке. Ответ можно менять, пока права у аддона нет; просьбы нет — 404.
+         * @description «Дать» выдаёт право ровно так, как его просит манифест и показывает список просьб: сузить его можно потом. Критичное право берёт пароль и код 2FA, если она включена. Право режима разработчика выдаётся, пока режим включён у отвечающего админа, иначе 409 `dev_mode_off`. Пока одобренное обновление не заработало, права не выдаются: 409 `update_waiting`, просьба остаётся ждать; почему ещё право нельзя дать этим ответом, говорит `refused` в списке. Ответ можно менять, пока права у аддона нет; просьбы нет — 404.
          */
         post: operations["answer-addon-grant-request"];
         delete?: never;
@@ -410,7 +410,7 @@ export interface paths {
         };
         /**
          * Страницы аддона в админке и адрес их кадра
-         * @description Нет такой установки, у неё нет страниц или она на протоколе v1 или v2 — 404 `addon_no_pages`. Оператор поддержки видит страницы, только если права аддона не шире его уровня: на уровне view — без областей, которые что-то меняют; без расширенного режима — без областей, операции которых открывает только он (`pages:write`, `traffic-control:write`), и без полей `pii` и `credential`; без доступа к подписчикам — тоже без этих полей. Иначе 403 `support_denied`.
+         * @description Нет такой установки, у неё нет страниц или она на протоколе v1 или v2 — 404 `addon_no_pages`. Оператор поддержки видит страницы, только если права аддона не шире его уровня: на уровне view — без областей, которые что-то меняют; без расширенного режима — без областей, операции которых открывает только он (`pages:write`, `traffic-control:write`), и без полей `pii` и `credential`; без доступа к подписчикам — тоже без этих полей. Аддон, который ходит в чужой сервис с секретом админа (секрет с `hosts` или `oauth2` либо с `delivery: value`), открывается только с уровня change в расширенном режиме. Иначе 403 `support_denied`.
          */
         get: operations["get-addon-pages"];
         put?: never;
@@ -452,7 +452,7 @@ export interface paths {
         put?: never;
         /**
          * Вызов аддона его страницей
-         * @description Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Вызов оператора поддержки пишется в журнал.
+         * @description Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Больше 20 вызовов в секунду у одной установки — 429 `rate_limited` с `Retry-After`, тело больше 256 КиБ — 413. Вызовы оператора поддержки пишутся в журнал: повторы одного метода за минуту — одной записью с их числом.
          */
         post: operations["call-addon-page-rpc"];
         delete?: never;
@@ -706,7 +706,7 @@ export interface paths {
         put?: never;
         /**
          * Попросить у админа необязательное право
-         * @description Только на слушателе аддонов. Просить можно право из `denied_optional`: другое — 403 `scope_denied`. Одна просьба на область раз в 7 дней, считая от просьбы, — раньше 429 `rate_limited` со значением `grant_requests` и `Retry-After`, что бы админ ни ответил. Выданное право приходит элементом `grant.changed`.
+         * @description Только на слушателе аддонов. Просить можно право из `denied_optional`: другое — 403 `scope_denied`. Одна просьба на область раз в 7 дней, считая от просьбы, — раньше 429 `rate_limited` со значением `grant_requests` и `Retry-After`, что бы админ ни ответил. Выданное право приходит элементом `grant.changed`. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["request-addon-grant"];
         delete?: never;
@@ -726,7 +726,7 @@ export interface paths {
         put?: never;
         /**
          * Подтвердить события
-         * @description Только на слушателе аддонов. Курсор полосы `events` идёт только вперёд и не дальше последнего выданного `id`.
+         * @description Только на слушателе аддонов. Курсор полосы `events` идёт только вперёд и не дальше последнего выданного `id`. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["ack-addon-inbox"];
         delete?: never;
@@ -746,7 +746,7 @@ export interface paths {
         put?: never;
         /**
          * Взять элементы из очереди
-         * @description Только на слушателе аддонов. Длинный опрос: ответ приходит с первым элементом, а без элементов — через `wait_ms` пустым списком. Ожидающих опросов у установки не больше 8, девятый получает 429 `rate_limited` со значением `pending_polls`. Приостановка, остановка и удаление установки заканчивают её опросы отказом.
+         * @description Только на слушателе аддонов. Длинный опрос: ответ приходит с первым элементом, а без элементов — через `wait_ms` пустым списком. Ожидающих опросов у установки не больше 8, девятый получает 429 `rate_limited` со значением `pending_polls`. Приостановка, остановка и удаление установки заканчивают её опросы отказом. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["poll-addon-inbox"];
         delete?: never;
@@ -786,7 +786,7 @@ export interface paths {
         put?: never;
         /**
          * Продлить аренду элемента
-         * @description Только на слушателе аддонов. Продлеваются аренды полосы `events` и элемента `lifecycle.migrate`, остальные — 409 `lease_not_extendable`. Аренды нет — 404 `lease_unknown`.
+         * @description Только на слушателе аддонов. Продлеваются аренды полосы `events` и элемента `lifecycle.migrate`, остальные — 409 `lease_not_extendable`. Аренды нет — 404 `lease_unknown`. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["extend-addon-inbox"];
         delete?: never;
@@ -804,7 +804,7 @@ export interface paths {
         };
         /**
          * Ключи KV со значениями
-         * @description Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8, приходит в `value` как JSON без незначащих пробелов, другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя.
+         * @description Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8 с вложенностью до 100, приходит в `value` как JSON без незначащих пробелов, другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя.
          */
         get: operations["list-addon-kv"];
         put?: never;
@@ -846,7 +846,7 @@ export interface paths {
         put?: never;
         /**
          * Счётчик KV
-         * @description Прибавляет `by` к целому числу под ключом и отдаёт итог; живого значения нет — счёт с 0. Без `ttl` срок прежнего значения остаётся. Значение не целое число или итог не помещается в 64 бита — 422, квота занята — 507 `kv_quota_exceeded`.
+         * @description Прибавляет `by` к целому числу под ключом и отдаёт итог; живого значения нет — счёт с 0. Без `ttl` срок прежнего значения остаётся. Значение не целое число или итог не помещается в 64 бита — 422, квота занята — 507 `kv_quota_exceeded`. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["incr-addon-kv"];
         delete?: never;
@@ -994,7 +994,7 @@ export interface paths {
         put?: never;
         /**
          * Рукопожатие аддона
-         * @description Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`. Код отказа самой установке админ видит на её карточке.
+         * @description Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`. Код отказа самой установке админ видит на её карточке. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["create-addon-session"];
         delete?: never;
@@ -1034,7 +1034,7 @@ export interface paths {
         put?: never;
         /**
          * Сообщить админу о состоянии аддона
-         * @description Только на слушателе аддонов. Админ видит отчёт на карточке аддона, пока не придёт следующий или не начнётся новая эпоха. Не чаще раза в 10 секунд, иначе 429 `rate_limited` со значением `status_reports`. Поле сверх пределов справочника очереди — 422 `problems_invalid` с указателем на него.
+         * @description Только на слушателе аддонов. Админ видит отчёт на карточке аддона, пока не придёт следующий или не начнётся новая эпоха. Не чаще раза в 10 секунд, иначе 429 `rate_limited` со значением `status_reports`. Поле сверх пределов справочника очереди — 422 `problems_invalid` с указателем на него. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["report-addon-status"];
         delete?: never;
@@ -3987,6 +3987,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/fingerprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Где задан устаревший отпечаток TLS: общий, у подключений, у внешних прокси */
+        get: operations["get-outdated-fingerprints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/fingerprints/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Заменить все устаревшие отпечатки: у подключений — на общий, у внешних прокси и общего — на replacement */
+        post: operations["replace-outdated-fingerprints"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/former-domains/{name}": {
         parameters: {
             query?: never;
@@ -6557,7 +6591,7 @@ export interface components {
             answered_at?: string;
             /** @description Что получит аддон, если дать право. Нет поля — право уже есть или панель не может о нём сказать (refused) */
             offer?: components["schemas"]["AddonScopeOffer"];
-            /** @description Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели */
+            /** @description Код, с которым ответ «дать» сейчас получит отказ: dev_mode_off — право режима разработчика, а он выключен; segment_required — праву нужен сегмент, его выдают изменением гранта; scope_exclusive — держатель один на панель, его меняют отдельно; scope_needs_another — право ничего не даёт без другого, которого у аддона нет, как bot:notices без bot:holder; grant_suspended — режим, в котором одобрен грант, закончился: нужно новое одобрение аддона; update_waiting — одобренное обновление ещё не заработало, и права у него свои: дать право можно после; tier_denied — область не для этого уровня; manifest_invalid — манифест не проходит проверку этой версии панели */
             refused?: string;
             /** Format: date-time */
             requested_at: string;
@@ -6567,7 +6601,7 @@ export interface components {
              * @enum {string}
              */
             state: "pending" | "granted" | "denied" | "never";
-            /** @description Слова аддона в просьбе */
+            /** @description Слова аддона в просьбе. Пусто для оператора поддержки, которому не показывают подписчиков */
             why: components["schemas"]["AddonWords"];
         };
         AddonGrantRequestsOutputBody: {
@@ -6824,9 +6858,9 @@ export interface components {
              */
             expires_at: string | null;
             key: string;
-            /** @description Значение, если это JSON в UTF-8: как JSON, без незначащих пробелов */
+            /** @description Значение, если это JSON в UTF-8 с вложенностью до 100: как JSON, без незначащих пробелов */
             value?: unknown;
-            /** @description Значение в base64, если это не JSON; у элемента всегда одно из двух полей */
+            /** @description Любое другое значение, в base64; у элемента всегда одно из двух полей */
             value_base64?: string;
             /** Format: int64 */
             version: number;
@@ -6873,9 +6907,9 @@ export interface components {
              * @description Статус, как у такой же операции отдельно
              */
             status: number;
-            /** @description get: значение, если это JSON в UTF-8: как JSON, без незначащих пробелов */
+            /** @description get: значение, если это JSON в UTF-8 с вложенностью до 100: как JSON, без незначащих пробелов */
             value?: unknown;
-            /** @description get: значение в base64, если это не JSON */
+            /** @description get: любое другое значение, в base64 */
             value_base64?: string;
             /**
              * Format: int64
@@ -6979,6 +7013,10 @@ export interface components {
             from: string;
             to: string;
         };
+        AddonOfferPair: {
+            reads: components["schemas"]["AddonWords"];
+            to: components["schemas"]["AddonWords"][];
+        };
         AddonOffersOutputBody: {
             items: components["schemas"]["Offer"][];
         };
@@ -7028,6 +7066,23 @@ export interface components {
             method: string;
             /** @description Любой JSON кадра; без поля аддон получает {} */
             params?: unknown;
+        };
+        AddonPageCalls: {
+            /**
+             * Format: int64
+             * @description Сколько было вызовов
+             */
+            calls: number;
+            /** @description Установка аддона */
+            iid: string;
+            /**
+             * Format: date-time
+             * @description Когда был последний
+             */
+            last_at: string;
+            /** @description Метод, как его назвала страница; * — остальные: страница вызвала больше 20 разных за минуту */
+            method: string;
+            page: string;
         };
         AddonPageEntry: {
             id: string;
@@ -7122,6 +7177,7 @@ export interface components {
             code: string;
             /** @description Поле настроек, у способа оплаты и имя секрета; нет — о форме целиком */
             field?: string;
+            /** @description Слова аддона. Пусто для оператора поддержки, которому не показывают подписчиков */
             message: components["schemas"]["AddonWords"];
         };
         AddonPromocodesOutputBody: {
@@ -7170,6 +7226,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             code?: string;
+            /** @description Слова аддона. Пусто для оператора поддержки, которому не показывают подписчиков */
             message: components["schemas"]["AddonWords"];
             /** @enum {string} */
             status: "ok" | "degraded";
@@ -7238,8 +7295,15 @@ export interface components {
         AddonScopeOffer: {
             /** @enum {string} */
             danger: "low" | "sens" | "crit";
+            /**
+             * Format: date-time
+             * @description До этого времени проработает весь грант, а не только это право: с ним грант кончается вместе с режимом разработчика
+             */
+            dev_until?: string;
             /** @description Чьи объекты открывает право (селектор); нет — у области объектов нет */
             objects?: string;
+            /** @description Что аддон сможет читать и куда отправить: пары, которых без этого права нет */
+            pairs: components["schemas"]["AddonOfferPair"][];
             /** @description Право критичное: ответ «дать» идёт с паролем и кодом 2FA, если она включена */
             requires_reauth: boolean;
             /** @description Что право даёт аддону, как в окне согласия */
@@ -7247,6 +7311,8 @@ export interface components {
             title: components["schemas"]["AddonWords"];
             /** @description Зачем право аддону, из манифеста: слова автора */
             why: components["schemas"]["AddonWords"];
+            /** @description Права, которые у аддона уже есть и которые это право расширит: аддон, который сам меняет теги, читает по тегам всех */
+            widens: components["schemas"]["AddonWidenedScope"][];
         };
         AddonScopeView: {
             /** @description Как право считается на деле: сегмент по полю, которое аддон меняет сам, — это all */
@@ -7266,7 +7332,7 @@ export interface components {
             optional: boolean;
             /** @description Границы цен, которые задаёт админ: валюты нет — цен в ней аддон не ставит */
             ranges?: components["schemas"]["AddonRangeView"][];
-            /** @description Почему право сейчас не дать: dev_mode_off, scope_exclusive, tier_denied; segment_required — сначала задать условия сегмента */
+            /** @description Почему право сейчас не дать: dev_mode_off, scope_exclusive, scope_needs_another, tier_denied; segment_required — сначала задать условия сегмента */
             refused?: string;
             scope: string;
             /** @description Условия сегмента */
@@ -7505,6 +7571,8 @@ export interface components {
         AddonSettingsSaveInputBody: {
             /** @description Новые хосты, которые админ одобряет: имена из ответа host_not_approved */
             approve_hosts?: string[];
+            /** @description builds из ответа GET: у аддона с тех пор другая сборка — 409 settings_changed, ведь её секреты могут уходить на другие хосты. Нет поля — сборка не сверяется */
+            builds?: string;
             /** @description Сохранить поверх проблем аддона. Проверки панели это не отменяет, у включённого способа оплаты не действует */
             force?: boolean;
             /** @description Новый хост при host_approval.requires_reauth: пароль админа */
@@ -7526,6 +7594,8 @@ export interface components {
             };
         };
         AddonSettingsView: {
+            /** @description Сборки, чья это форма: работающая и одобренное обновление. Верните строку как есть при сохранении */
+            builds: string;
             /** @description settings манифеста работающей версии: поля в порядке автора, подписи очищены. null — формы нет, есть только секреты. Значения enum и default даны как есть: показывайте их изолированно */
             form: unknown;
             /** @description Есть, если в форме есть поля, хост которых открывается аддону (x-mikan-egress) или ссылкам бота (x-mikan-links) */
@@ -7659,6 +7729,16 @@ export interface components {
             version: string;
             /** @description Адрес для уведомлений в кабинете провайдера */
             webhook_url: string;
+        };
+        AddonWidenedScope: {
+            /** @enum {string} */
+            danger: "low" | "sens" | "crit";
+            /** @description Чьи объекты право откроет теперь; нет — у области объектов нет */
+            objects?: string;
+            scope: string;
+            /** @description Что право даст аддону теперь */
+            text: components["schemas"]["AddonWords"];
+            title: components["schemas"]["AddonWords"];
         };
         AddonWords: {
             en?: string;
@@ -7843,7 +7923,7 @@ export interface components {
             text: string;
         };
         ApplyNodeProfileInputBody: {
-            /** @description Ноды, к которым применить профиль */
+            /** @description Ноды, к которым применить профиль, каждая один раз */
             node_ids: number[];
             /** @description Удалить незанятые подключения на нодах перед применением профиля */
             replace?: boolean;
@@ -8955,7 +9035,7 @@ export interface components {
             given: boolean;
             limits?: components["schemas"]["ConsentLimit"][];
             lists?: components["schemas"]["ConsentList"][];
-            /** @description Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает */
+            /** @description Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает; область — без неё право не выдаётся */
             needs?: string[];
             /** @description То же словами */
             note?: string;
@@ -8993,6 +9073,12 @@ export interface components {
         ConsentSource: {
             commit: string;
             repo: string;
+        };
+        ConsentSuspension: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            reason: "admin" | "emergency_stop" | "revoked" | "key_revoked" | "outdated" | "dev_mode";
         };
         ConsentUnfilled: {
             items: components["schemas"]["ConsentUnfilledItem"][];
@@ -9057,6 +9143,8 @@ export interface components {
             secrets: components["schemas"]["ConsentSecret"][];
             /** @description Репозиторий и коммит, из которых собрана версия, по слову автора */
             source?: components["schemas"]["ConsentSource"];
+            /** @description Установка приостановлена: одобрение снимет приостановку, и аддон снова заработает, если его не остановили */
+            suspended?: components["schemas"]["ConsentSuspension"];
             /** @enum {string} */
             tier: "official" | "verified" | "community" | "local";
             /** @description Что новая версия платёжного адаптера просит заполнить */
@@ -9795,6 +9883,38 @@ export interface components {
                 [key: string]: string;
             };
         };
+        FingerprintFailure: {
+            /** @description Причина, как у формы подключения или внешнего прокси (например, нода не ответила на проверку) */
+            code: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "inbound" | "outbound";
+            name: string;
+        };
+        FingerprintsReplaced: {
+            /** @description Что заменить не вышло, с причиной; остальное заменено */
+            failed: components["schemas"]["FingerprintFailure"][];
+            /** @description Что осталось устаревшим после замены */
+            left: components["schemas"]["FingerprintsView"];
+            /**
+             * Format: int64
+             * @description Сколько мест заменено, общий отпечаток тоже
+             */
+            replaced: number;
+        };
+        FingerprintsView: {
+            /** @description Общий отпечаток (client_fingerprint): его получают подключения без своего */
+            default: string;
+            /** @description Общий отпечаток устарел: замена поставит вместо него replacement */
+            default_outdated: boolean;
+            /** @description Подключения со своим устаревшим отпечатком: замена убирает его, и они получают общий */
+            inbounds: components["schemas"]["OutdatedInbound"][];
+            /** @description Внешние прокси маршрутизации серверов (VLESS) с устаревшим отпечатком: замена ставит им replacement */
+            outbounds: components["schemas"]["OutdatedOutbound"][];
+            /** @description Что замена ставит внешним прокси и общему отпечатку, если он устарел: общий, если он из рекомендуемых (chrome, firefox, safari, random), иначе chrome */
+            replacement: string;
+        };
         FolderView: {
             /** @enum {string} */
             color: "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
@@ -10261,8 +10381,11 @@ export interface components {
             alpn?: string[];
             /** @description Перед адресом CDN со своим сертификатом: VLESS и Trojan на сертификате ноды по XHTTP, WebSocket или gRPC */
             cdn?: boolean;
-            /** @description Отпечаток TLS у клиентов, как fingerprint подключения; пусто — общий из настроек */
-            fingerprint: string;
+            /**
+             * @deprecated
+             * @description Устарело и не используется: своего отпечатка у адреса нет, клиенты получают отпечаток подключения (fingerprint подключения), а без него общий из настроек
+             */
+            fingerprint?: string;
             /** @description Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash с 0.10.1, ядро Citrus с 1.0.0-beta.4: Mikan, Kabosu) */
             fragment?: string;
             /** @description only — только клиентам групп groups, never — всем, кроме них; пусто — всем. Группа клиента — своя или его тарифа */
@@ -10344,9 +10467,12 @@ export interface components {
             alpn: string[];
             /** @description Перед адресом CDN со своим сертификатом: самоподписанный сертификат ноды клиентам не закрепляется */
             cdn: boolean;
-            /** @description Адрес по умолчанию: тот же, что client и fingerprint подключения; удаляется только с подключением */
+            /** @description Адрес по умолчанию: тот же, что client подключения; удаляется только с подключением */
             default: boolean;
-            /** @description Отпечаток TLS (uTLS); пусто — общий из настроек */
+            /**
+             * @deprecated
+             * @description Устарело: своего отпечатка у адреса нет. Здесь отпечаток подключения (fingerprint подключения), одинаковый у всех его адресов; пусто — общий из настроек
+             */
             fingerprint: string;
             /** @description Как клиенты дробят TLS ClientHello: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой, off — не дробят; пусто — как в настройках (tls_fragment) */
             fragment: string;
@@ -10562,6 +10688,8 @@ export interface components {
             };
             /** @description Отпечаток TLS (uTLS) у клиентов; пусто — общий из настроек */
             fingerprint?: string;
+            /** @description REALITY пускает только клиентов с постквантовым обменом ключей (require-x25519mlkem768): Xray и sing-box получают chrome вместо другого отпечатка из списка */
+            fingerprint_mlkem?: boolean;
             /** @description Установлен свой TLS-сертификат на подключение */
             has_custom_cert?: boolean;
             /** @description ALPN, которые можно задать адресам для клиентов: у QUIC — из ALPN самого подключения, у TLS по TCP — h2 и http/1.1, без TLS ноды — ничего */
@@ -11705,6 +11833,23 @@ export interface components {
             /** @description Все тарифы, кроме архивных, каждый один раз, в том порядке, в каком их видят покупатели в боте, Mini App и на сайте */
             ids: number[];
         };
+        OutdatedInbound: {
+            fingerprint: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Имя подключения в панели */
+            name: string;
+            /** Format: int64 */
+            node_id: number;
+            /** @description Имя ноды; у своей ноды панели бывает пустым */
+            node_name: string;
+        };
+        OutdatedOutbound: {
+            fingerprint: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
         OverviewOutputBody: {
             /** Format: int64 */
             expiring_7d: number;
@@ -12300,12 +12445,16 @@ export interface components {
             /** @description Домен для ссылок подписки, отдельный от домена панели; пусто — убрать. Старые ссылки продолжают работать */
             sub_domain?: string;
             sub_external?: boolean;
+            /** @description Как sub_move_host, другой адрес; пусто — убрать */
+            sub_fallback_host?: string;
             sub_group_auto?: string;
             sub_group_main?: string;
             sub_inactive_server?: boolean;
             sub_inactive_text?: string;
             /** Format: int64 */
             sub_log_days?: number;
+            /** @description Домен или публичный IP, через двоеточие порт: sub.example.com, sub.example.com:8443; пусто — убрать */
+            sub_move_host?: string;
             sub_payment_access?: components["schemas"]["PaymentAccess"];
             /**
              * Format: int64
@@ -13836,7 +13985,7 @@ export interface components {
              * @description Для outbound=node: через какую ноду
              */
             exit_node_id?: number;
-            /** @description Подключения */
+            /** @description Подключения, каждое один раз */
             ids: number[];
             /**
              * @description Выход в интернет: напрямую, через WARP своей ноды или через другую ноду
@@ -13962,6 +14111,8 @@ export interface components {
             sub_domain: string;
             /** @description Домен подписки обслуживает внешний mikan-sub */
             sub_external: boolean;
+            /** @description Запасной адрес подписок, в той же форме: эти приложения запоминают ссылку на нём (X-Subscription-Fallback-Url) и переходят на неё, когда их адрес перестал отвечать, например его заблокировали; пусто — нет */
+            sub_fallback_host: string;
             /** @description Группа автовыбора самого быстрого подключения */
             sub_group_auto: string;
             /** @description Главная группа в Clash-приложениях */
@@ -13977,6 +14128,8 @@ export interface components {
              * @description Сколько дней хранится журнал запросов подписок: время, адрес, приложение, сработавшее правило, ответ; 0 — журнал выключен
              */
             sub_log_days: number;
+            /** @description Новый адрес подписок: домен или публичный IP, через двоеточие порт, если не порт ссылок. Mikan, Kabosu и ClashFest получают ссылку пользователя на нём (заголовок X-Subscription-Url) и переходят на неё, когда она отдаёт подписку; пусто — нет */
+            sub_move_host: string;
             sub_payment_access: components["schemas"]["PaymentAccess"];
             /**
              * Format: int64
@@ -14118,7 +14271,7 @@ export interface components {
             id: number;
             /** @description Аддоны, поставленные из этого источника: пока они есть, источник не удалить */
             installed: string[];
-            /** @description Источник подписан уже другим ключом (error source_key_changed): отпечаток нового, который админ может принять */
+            /** @description Источник подписан уже другим ключом: отпечаток нового, который админ может принять. До этого по его индексу v3 ничего не ставится, а error — source_key_changed или код более позднего неудачного чтения */
             new_fingerprint?: string;
             /** @description Ключ источника закреплён: подпись с другим ключом или без подписи панель не принимает */
             signed: boolean;
@@ -14672,7 +14825,7 @@ export interface components {
             terminal_targets: string[];
         };
         SupportGrantsOutputBody: {
-            /** @description Что делал оператор и что было с доступом, от новых к старым */
+            /** @description Что делал оператор и что было с доступом, от новых к старым; вызовы со страниц аддонов — в page_calls */
             actions: components["schemas"]["AuditEntry"][];
             /** @description Последний выданный доступ, активный или нет; null: ещё не выдавался */
             grant: components["schemas"]["SupportGrantView"];
@@ -14681,6 +14834,8 @@ export interface components {
              * @enum {string}
              */
             off: "" | "env" | "setting";
+            /** @description Что вызывали страницы аддонов, открытые оператором, от последних вызовов к давним */
+            page_calls: components["schemas"]["AddonPageCalls"][];
         };
         SupportNode: {
             /** Format: int64 */
@@ -17232,7 +17387,7 @@ export interface operations {
     "refresh-addon-source": {
         parameters: {
             query?: {
-                /** @description Отпечаток нового ключа, который админ сверил с автором (после source_key_changed) */
+                /** @description Отпечаток нового ключа, который админ сверил с автором (new_fingerprint источника). Если индекс v3 не прочитался, ключ не принят: ответ 502 с кодом ошибки чтения */
                 accept?: string;
             };
             header?: never;
@@ -18391,6 +18546,8 @@ export interface operations {
                 /** @description Записи до этого номера; 0 — самые новые */
                 before?: number;
                 limit?: number;
+                /** @description true — без записей о том, что сделали аддоны */
+                without_addons?: boolean;
             };
             header?: never;
             path?: never;
@@ -22053,7 +22210,10 @@ export interface operations {
     };
     "delete-node": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Удалить и ноду, которую называет маршрутизация сервера: она уходит из групп выхода, а правила, где она выход, ведут в reject, включённые и выключенные как были. Группа, где она была последней, остаётся без участников, и её правила на нодах тоже отклоняют трафик. Без detach такая нода не удаляется: 409 routing_in_use */
+                detach?: boolean;
+            };
             header?: never;
             path: {
                 id: number;
@@ -25052,6 +25212,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-outdated-fingerprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FingerprintsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "replace-outdated-fingerprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FingerprintsReplaced"];
                 };
             };
             /** @description Error */

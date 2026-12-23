@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
+
+	"mikan/internal/egress"
 )
 
 // redactor cuts the values that went out with a request out of its answer, in every form of
@@ -13,24 +17,50 @@ import (
 // (readings), so they are seen in each of the other forms too, on some characters or on all.
 type redactor struct {
 	texts *needles
-	names *needles // for the names of headers, whose letters net/http puts into a case of its own
-	mark  string   // stands for what was cut out
+	mark  string // stands for what was cut out
+	// beyondASCII: one of the values has a letter that is not ASCII.
+	beyondASCII bool
 }
 
-// newRedactor looks for values; nil for none.
+// newRedactor looks for values, each with the blanks around it and without: a server takes them
+// off. It is as large as the values are long and many, so there is one for a search alone (searches).
 func newRedactor(values []string) *redactor {
-	if len(values) == 0 {
-		return nil
+	values = slices.Clone(values)
+	for _, v := range values {
+		if bare := strings.TrimSpace(v); utf8.RuneCountInString(bare) >= egress.RedactPartMin {
+			values = append(values, bare)
+		}
+	}
+	for _, v := range values {
+		if other := otherUUID(strings.TrimSpace(v)); other != "" {
+			values = append(values, other)
+		}
 	}
 	slices.Sort(values)
 	values = slices.Compact(values)
-	var texts, names []pattern
+	var texts []pattern
 	for _, v := range values {
-		hexed := inHex(v)
-		texts = append(texts, writtenAs(plainText, v), hexed, inBase64(v, 0), inBase64(v, 1), inBase64(v, 2))
-		names = append(names, writtenAs(anyCase, v), hexed)
+		texts = append(texts, letterByLetter(v), inHex(v), inBase64(v, 0), inBase64(v, 1), inBase64(v, 2))
 	}
-	return &redactor{texts: newNeedles(texts), names: newNeedles(names), mark: markFor(values)}
+	beyond := slices.ContainsFunc(values, func(v string) bool {
+		return strings.ContainsFunc(v, func(r rune) bool { return r >= utf8.RuneSelf })
+	})
+	return &redactor{texts: newNeedles(texts), mark: markFor(values), beyondASCII: beyond}
+}
+
+// uuid is a UUID, with its dashes or without.
+var uuid = regexp.MustCompile(`^([0-9A-Fa-f]{8})(-?)([0-9A-Fa-f]{4})(-?)([0-9A-Fa-f]{4})(-?)([0-9A-Fa-f]{4})(-?)([0-9A-Fa-f]{12})$`)
+
+// otherUUID is a UUID with dashes when value is one without, and the other way round; "" for any
+// other value. A host reads a key in either form and gives it back in the one it keeps.
+func otherUUID(value string) string {
+	if !uuid.MatchString(value) {
+		return ""
+	}
+	if strings.Contains(value, "-") {
+		return strings.ReplaceAll(value, "-", "")
+	}
+	return uuid.ReplaceAllString(value, "$1-$3-$5-$7-$9")
 }
 
 // markFor is three of a sign that no value has, an asterisk if it can be: what is left around a
@@ -44,14 +74,41 @@ func markFor(values []string) string {
 	return strings.Repeat(string(sign), 3)
 }
 
-// clean cuts the values out of an answer. When that is too much work, there is no answer: what
-// cannot be searched is not passed on.
+// clean cuts the values out of an answer, a body in UTF-16 or UTF-32 written in UTF-8 first. When
+// that is too much work, there is no answer: what cannot be searched is not passed on.
 func (r *redactor) clean(h http.Header, body []byte) (http.Header, []byte, error) {
-	body, h = r.body(body), r.headers(h)
-	if r.texts.tired() || r.names.tired() {
+	if r.beyondASCII && inOldCharset(h) {
 		return nil, nil, errEncoding
 	}
-	return h, body, nil
+	read, err := inUTF8(h, body)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := r.body(read.text)
+	if slices.ContainsFunc(read.others, r.in) || read.wide != nil && r.inBytes(body, read.wide.encode(out)) {
+		return nil, nil, errEncoding // read in a way it was not written in, which the addon could undo
+	}
+	h = r.headers(h)
+	if r.texts.tired() {
+		return nil, nil, errEncoding
+	}
+	if read.wide != nil {
+		nameUTF8(h)
+	}
+	return h, out, nil
+}
+
+// inBytes says whether a body read as UTF-16 or UTF-32 is none and has a value in its bytes, or in
+// those of its text once that is cut (rest). The first bytes of an answer and its charset may be the
+// addon's, and the text it gets gives it the bytes back. The zeros of a body are left in: with them
+// taken out, one that is in UTF-16 has every value that was cut.
+func (r *redactor) inBytes(body, rest []byte) bool {
+	return len(r.texts.find(body)) > 0 || r.in(rest)
+}
+
+// in says whether a text has one of the values.
+func (r *redactor) in(text []byte) bool {
+	return len(r.texts.find(text)) > 0 || bytes.IndexByte(text, 0) >= 0 && len(r.behindNULs(text)) > 0
 }
 
 // cut puts the mark in place of parts of a text.
@@ -76,14 +133,35 @@ func (r *redactor) body(b []byte) []byte {
 		b = cutJSON(b, spans, r.mark)
 		spans = r.texts.find(b) // what is left lies across the texts and numbers
 	}
-	return r.cut(b, spans)
+	b = r.cut(b, spans)
+	if bytes.IndexByte(b, 0) >= 0 {
+		b = r.cut(b, r.behindNULs(b))
+	}
+	return b
+}
+
+// behindNULs finds the values with zero bytes between their characters: a text in UTF-16 or UTF-32
+// that nothing says is one, in either order of bytes.
+func (r *redactor) behindNULs(b []byte) []span {
+	zeros := bytes.Count(b, []byte{0})
+	dense, at := make([]byte, 0, len(b)-zeros), make([]int, 0, len(b)-zeros) // at: where in b each byte is
+	for i, c := range b {
+		if c != 0 {
+			dense, at = append(dense, c), append(at, i)
+		}
+	}
+	spans := r.texts.find(dense)
+	for i, s := range spans {
+		spans[i] = span{at[s.from], at[s.to-1] + 1}
+	}
+	return spans
 }
 
 // headers cuts the names and the values of the headers.
 func (r *redactor) headers(h http.Header) http.Header {
 	out := make(http.Header, len(h))
 	for name, values := range h {
-		name = string(r.cut([]byte(name), r.names.find([]byte(name))))
+		name = string(r.cut([]byte(name), r.texts.find([]byte(name))))
 		for _, v := range values {
 			out[name] = append(out[name], string(r.cut([]byte(v), r.texts.find([]byte(v)))))
 		}

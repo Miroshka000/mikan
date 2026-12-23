@@ -63,6 +63,14 @@ type keyName struct{}
 // WithKey names the key of the calls made with the context: evt:<id>:<name> in the handler of an
 // event. Without it the calls of a handler are numbered in the order they are made, which
 // parallel ones do not keep. One name is one action: give each call its own.
+//
+// Outside of an item the key is run:<name>, and the name is of the whole installation: a call
+// repeated under it within a day gets the answer of the first and does nothing more, so put into
+// it what makes the action one, such as its date. Without a name each such call has a key of its
+// own, and the author who repeats one does it twice.
+//
+// A call of a scope granted with the selector event takes no name: ErrKey. The panel opens the
+// object of an event to the number 0 alone.
 func WithKey(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, keyName{}, name)
 }
@@ -77,19 +85,28 @@ func keyOf(ctx context.Context, op *Operation) (string, error) {
 		return "", errors.New("the name of WithKey is a letter or _ and up to 63 of A-Z a-z 0-9 _ . -")
 	}
 	current := item.From(ctx)
-	if current == nil {
-		current = item.Outside(newRun())
-	}
-	key := ""
-	if named {
+	var key string
+	switch {
+	case named && current == nil:
+		key = item.NamedOutside(name)
+	case named:
 		key = current.Named(name)
-	} else {
+	case current == nil:
+		key = item.Outside(newRun()).Key(op.Event)
+	default:
 		key = current.Key(op.Event)
 	}
 	if len(key) > keyMax || strings.ContainsFunc(key, func(r rune) bool { return r < '!' || r > '~' }) {
 		return "", errors.New("the id of the item makes no Idempotency-Key")
 	}
 	return key, nil
+}
+
+// namesEvent tells a call of op whose key ctx names while an event is handled.
+func namesEvent(ctx context.Context, op *Operation) bool {
+	_, named := ctx.Value(keyName{}).(string)
+	current := item.From(ctx)
+	return op.Idempotency && named && current != nil && current.IsEvent()
 }
 
 // newRun is the id of a call outside of any item, which nothing brings again.

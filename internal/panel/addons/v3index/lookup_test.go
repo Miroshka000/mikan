@@ -149,7 +149,7 @@ func TestLookupGivesWhatVerdictNeeds(t *testing.T) {
 		if err != nil || d.Reason != c.want || d.By != c.by {
 			t.Errorf("%s %s: %+v, %v", c.ref, c.version, d, err)
 		}
-		if fps, err := v3trust.ChainFPs(v.Verified, v.PublisherFP, nil, w.now, v.Indexes...); err != nil || len(fps) != 1 {
+		if fps, err := v3trust.ChainFPs(v.Verified, v3trust.Installed{FP: v.PublisherFP}, w.now, v.Indexes...); err != nil || len(fps) != 1 {
 			t.Errorf("%s %s: the keys of its own installation: %v, %v", c.ref, c.version, fps, err)
 		}
 		if asked := w.requests(); len(asked) > 0 {
@@ -239,6 +239,42 @@ func TestSourceVersionWaitsForTheRegistry(t *testing.T) {
 	w.advance(20 * 24 * time.Hour)
 	if _, err := x.Lookup(t.Context(), v3trusttest.Tools, ""); err != nil {
 		t.Errorf("the registry is out of date: %v", err)
+	}
+}
+
+// A catalog that could not be read may have revoked what the registry lists: the version is found with
+// it as Unread, and is not installed. One that has published nothing yet is no obstacle.
+func TestInstallWaitsForACatalogThatWasNotRead(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publish(registryAt, v3trusttest.Registry(w.now))
+	installs := func(x *Index) error {
+		t.Helper()
+		v, err := x.Lookup(t.Context(), v3trusttest.Notes, "2.0.0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := v3trust.InstallVerdict(v.Build(), w.now, v.Indexes...)
+		if d.Reason != "" {
+			t.Errorf("%+v", d)
+		}
+		return err
+	}
+	if err := installs(w.open()); err != nil {
+		t.Errorf("before the catalog has published anything: %v", err)
+	}
+	w = newWorld(t)
+	w.publishAll()
+	w.unreachable(catalogAt)
+	x := w.open()
+	wantStale(t, installs(x), "catalog_index")
+	if indexes, err := x.Snapshot(t.Context()); err != nil || len(indexes) != 3 {
+		t.Errorf("the snapshot: %d indexes, %v", len(indexes), err)
+	}
+	w.back()
+	w.advance(Every)
+	if err := installs(x); err != nil {
+		t.Errorf("once it has been read: %v", err)
 	}
 }
 
@@ -756,11 +792,5 @@ func TestHostChain(t *testing.T) {
 		if _, err := v3trust.VerifyDocument(root, c.ref, byName["addon_doc"].Body); err != nil {
 			t.Errorf("%s: the doc again: %v", c.ref, err)
 		}
-	}
-	if _, err := hostChain(t, x, inRegistry, "acme/nothing"); !errors.Is(err, v3trust.ErrNotListed) {
-		t.Errorf("of an addon that is not listed: %v", err)
-	}
-	if _, err := hostChain(t, x, Place{v3auth.SourceThirdParty, 99}, v3trusttest.Tools); !errors.Is(err, v3trust.ErrNotListed) {
-		t.Errorf("of a source that is not there: %v", err)
 	}
 }

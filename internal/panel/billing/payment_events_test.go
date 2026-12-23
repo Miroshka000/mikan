@@ -39,6 +39,139 @@ func TestOfferID(t *testing.T) {
 	}
 }
 
+// An event is written in the transaction of what it tells: where the feed does not take it,
+// nothing of the change stands either, so no change of money goes untold.
+func TestNothingChangesUntold(t *testing.T) {
+	order := func(e *env) WebOrder {
+		return WebOrder{Key: strings.Repeat("1", 64), Email: "buyer@example.com", TariffID: e.sale.ID, Provider: "addon:fake"}
+	}
+	for _, c := range []struct {
+		what string
+		// prepare makes what the change starts from and returns the change.
+		prepare func(e *env, a *stubAdapter) func() error
+	}{
+		{"an invoice is made", func(e *env, _ *stubAdapter) func() error {
+			return func() error {
+				return firstErr(e.s.Invoice(e.t.Context(), InvoiceRequest{TgID: 555, TariffID: e.sale.ID, Provider: Stars}))
+			}
+		}},
+		{"an order of the website is made", func(e *env, _ *stubAdapter) func() error {
+			return func() error { return firstErr(e.s.WebInvoice(e.t.Context(), order(e))) }
+		}},
+		{"an invoice fails", func(e *env, _ *stubAdapter) func() error {
+			p := e.invoice(555, 0, Stars)
+			return func() error { return firstErr(e.s.markFailed(e.t.Context(), p.ID, events.FailedError)) }
+		}},
+		{"an order of the website fails", func(e *env, a *stubAdapter) func() error {
+			must(e.t, firstErr(e.s.WebInvoice(e.t.Context(), order(e))))
+			e.unopened(e.lastPayment().ID)
+			a.answer("/v1/invoices", reply(502, `{"code":"provider_unavailable","message":"try later"}`))
+			return func() error { return firstErr(e.s.WebInvoice(e.t.Context(), order(e))) }
+		}},
+		{"a top-up is sent", func(e *env, _ *stubAdapter) func() error {
+			must(e.t, firstErr(e.s.StartTopup(e.t.Context(), 555, 2500)))
+			return func() error { return firstErr(e.s.SubmitTopup(e.t.Context(), 555, "photo-1")) }
+		}},
+		{"a payment is applied", func(e *env, _ *stubAdapter) func() error {
+			p := e.row(Stars, PaymentPaid, "ch-paid")
+			return func() error { return e.s.Apply(e.t.Context(), p.ID) }
+		}},
+		{"a payment is refunded", func(e *env, _ *stubAdapter) func() error {
+			p := e.buy(0, "ch-refund")
+			return func() error { return firstErr(e.s.Refund(e.t.Context(), p.ID)) }
+		}},
+		{"a late discounted payment goes back", func(e *env, _ *stubAdapter) func() error {
+			p := e.discounted(Stars)
+			e.now = e.now.Add(31 * time.Second)
+			return func() error { return e.s.StarsPaid(e.t.Context(), 555, p.Payload, "ch-late", p.Currency, p.Amount) }
+		}},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			e, a := shopEnv(t)
+			change := c.prepare(e, a)
+			was, told := e.shopState(), len(e.events())
+			down := errors.New("the feed is full")
+			undo := e.failing("AddAddonEvent", down)
+			err := change()
+			undo()
+			if !errors.Is(err, down) {
+				t.Fatalf("the event was not written, and the change answers %v", err)
+			}
+			if got := e.shopState(); got != was || len(e.events()) != told {
+				t.Fatalf("untold: %s, was %s", got, was)
+			}
+		})
+	}
+}
+
+// Invoices whose end the feed did not take stay open, and the next pass closes and tells of each
+// once.
+func TestInvoicesExpireOnlyTold(t *testing.T) {
+	e, _ := shopEnv(t)
+	ctx := context.Background()
+	ids := []int64{e.invoice(555, 0, Stars).ID, e.invoice(556, 0, Stars).ID}
+	must(t, firstErr(e.s.WebInvoice(ctx, WebOrder{Key: strings.Repeat("1", 64), Email: "buyer@example.com", TariffID: e.sale.ID, Provider: "addon:fake"})))
+	unopened := e.lastPayment().ID // the general pass leaves it to expireWebInvoices
+	e.unopened(unopened)
+	ids = append(ids, unopened)
+	e.now = e.now.Add(pendingTTL + time.Minute)
+	was := e.shopState()
+	undo := e.failing("AddAddonEvents", errors.New("the feed is full"))
+	e.s.Reconcile(ctx)
+	undo()
+	if got := e.shopState(); got != was {
+		t.Fatalf("untold: %s, was %s", got, was)
+	}
+	for range 2 {
+		e.s.Reconcile(ctx)
+	}
+	var told []int64
+	for _, x := range e.told(events.PaymentExpired) {
+		told = append(told, x.PaymentID)
+	}
+	slices.Sort(told)
+	if !slices.Equal(told, ids) {
+		t.Fatalf("told of %v, want %v", told, ids)
+	}
+	for _, id := range ids {
+		if got := e.payment(id).Status; got != PaymentExpired {
+			t.Errorf("payment %d is %s", id, got)
+		}
+	}
+}
+
+// shopEnv sells in every way at once: Stars, an adapter, the balance, the website and promo codes.
+func shopEnv(t *testing.T) (*env, *stubAdapter) {
+	t.Helper()
+	e, a, _ := stubEnv(t)
+	ctx := context.Background()
+	cfg := e.s.Config(ctx)
+	cfg.Website = true
+	cfg.Balance = BalanceConfig{Enabled: true, Currency: "USD", Rate: 95, Details: "Card 0000", Min: 100, Max: 10000}
+	must(t, settings.Set(ctx, e.s.d.Settings, KeyConfig, cfg))
+	e.s.d.CheckoutBase = func(context.Context) string { return "https://edge.example/sub/" }
+	e.s.d.Promo = promo.New(e.st, func() time.Time { return e.now })
+	return e, a
+}
+
+// shopState is every payment and top-up with its status, and how many subscriptions there are.
+func (e *env) shopState() string {
+	e.t.Helper()
+	var state string
+	must(e.t, e.st.DB.QueryRowContext(context.Background(), `SELECT concat(
+		'payments ', (SELECT string_agg(id || ' ' || status, ', ' ORDER BY id) FROM payments),
+		'; top-ups ', (SELECT string_agg(id || ' ' || status, ', ' ORDER BY id) FROM topups),
+		'; subscriptions ', (SELECT count(*) FROM users))`).Scan(&state))
+	return state
+}
+
+// unopened leaves the order as a panel stopped before the provider answered: open, with no invoice.
+func (e *env) unopened(id int64) {
+	e.t.Helper()
+	_, err := e.st.DB.ExecContext(context.Background(), "UPDATE payments SET pay_url = '', external_id = NULL WHERE id = $1", id)
+	must(e.t, err)
+}
+
 // reckoned is ctx of a call whose action a ledger takes down.
 func reckoned() (context.Context, *action.Ledger) {
 	l := &action.Ledger{}
@@ -232,12 +365,10 @@ func TestWebOrderEvents(t *testing.T) {
 	a.answer("/v1/invoices", nil)
 	_, err := e.s.WebInvoice(ctx, order("2"))
 	must(t, err)
-	// A panel stopped before the provider answered: the order is open, with no invoice.
 	_, err = e.s.WebInvoice(ctx, order("3"))
 	must(t, err)
 	stopped := e.lastPayment()
-	_, err = e.st.DB.ExecContext(ctx, "UPDATE payments SET pay_url = '', external_id = NULL WHERE id = $1", stopped.ID)
-	must(t, err)
+	e.unopened(stopped.ID)
 	e.now = e.now.Add(pendingTTL + time.Minute)
 	for range 3 {
 		e.s.Reconcile(ctx)

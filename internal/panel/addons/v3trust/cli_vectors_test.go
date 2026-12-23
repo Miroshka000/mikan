@@ -45,7 +45,7 @@ func TestVerifyRotationOfTheCLI(t *testing.T) {
 	})
 	x := r.Index(t, now)
 	for i, key := range keys {
-		got, err := v3trust.VerifyRotation(x.Docs[v3trusttest.Referrals], key, now, x)
+		got, err := v3trust.VerifyRotation(x.Docs[v3trusttest.Referrals], v3trust.Installed{FP: fps[i], Key: key}, now, x)
 		if err != nil || !slices.Equal(got, fps[i:]) {
 			t.Errorf("from key %d: %v, %v, want %v", i, got, err, fps[i:])
 		}

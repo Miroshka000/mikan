@@ -146,8 +146,8 @@ func (s *Service) writeUpdate(ctx context.Context, q *db.Queries, target v3store
 	inst := target.Install
 	w.iid, w.was = inst.IID, inst
 	again := inst.Grant == nil || inst.Grant.ManifestSHA256 == v.ManifestSHA256
-	if again && inst.Next != nil && inst.Next.State == v3auth.GrantActive {
-		return ErrUpdateWaits
+	if again && inst.Next.Waits() {
+		return v3auth.ErrUpdateWaits
 	}
 	if !again {
 		w.slot = v3auth.SlotNext

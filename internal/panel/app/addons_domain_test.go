@@ -99,7 +99,7 @@ func TestAddonsDomainHoldsFromTheNextAnswer(t *testing.T) {
 	if got := handshake(t, names, "addons.vpn.example.com"); got != "addons.vpn.example.com" {
 		t.Fatalf("the next handshake that names the domain: %q", got)
 	}
-	if got := framed(); got != "'self' https://addons.vpn.example.com:*" || origins.PanelDomain() != "vpn.example.com" {
+	if got := framed(); got != "'self' https://addons.vpn.example.com:*/ui/" || origins.PanelDomain() != "vpn.example.com" {
 		t.Fatalf("the next answer of the admin panel frames %s, for a panel at %q", got, origins.PanelDomain())
 	}
 	if handshake(t, names, "pages.example.com") != "" || handshake(t, names, "vpn.example.com") != "vpn.example.com" {
@@ -129,7 +129,7 @@ func TestAddonsDomainHoldsFromTheNextAnswer(t *testing.T) {
 		t.Fatalf("the domain dropped outside the settings page is still served, frames %s", framed())
 	}
 	follow(settings.KeyAddonsDomain, "addons.vpn.example.com")
-	if got := handshake(t, names, "addons.vpn.example.com"); got != "addons.vpn.example.com" || framed() != "'self' https://addons.vpn.example.com:*" {
+	if got := handshake(t, names, "addons.vpn.example.com"); got != "addons.vpn.example.com" || framed() != "'self' https://addons.vpn.example.com:*/ui/" {
 		t.Fatalf("the domain set outside the settings page: %q, frames %s", got, framed())
 	}
 	// A domain without a certificate has the pages wait on the panel's address.

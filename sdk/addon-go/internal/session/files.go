@@ -68,12 +68,12 @@ func GoSDK() string {
 func readBootstrap(file string) (redact.Secret, error) {
 	value, err := readCredential(file)
 	if err != nil {
-		return "", fmt.Errorf("the bootstrap file %s: %w", file, err)
+		return redact.Secret{}, fmt.Errorf("the bootstrap file %s: %w", file, err)
 	}
 	if !strings.HasPrefix(value, bootstrapPrefix) {
-		return "", fmt.Errorf("the bootstrap file %s has no %s… in it", file, bootstrapPrefix)
+		return redact.Secret{}, fmt.Errorf("the bootstrap file %s has no %s… in it", file, bootstrapPrefix)
 	}
-	return redact.Secret(value), nil
+	return redact.NewSecret(value), nil
 }
 
 // ReadBotToken reads the token of the bot's holder, which the host writes beside the bootstrap;
@@ -85,12 +85,12 @@ func ReadBotToken(bootstrapFile string) (redact.Secret, error) {
 	}
 	value, err := readCredential(file)
 	if err != nil {
-		return "", fmt.Errorf("the bot token file %s: %w", file, err)
+		return redact.Secret{}, fmt.Errorf("the bot token file %s: %w", file, err)
 	}
 	if !strings.Contains(value, botTokenMark) {
-		return "", fmt.Errorf("the bot token file %s has no <n>%s… in it", file, botTokenMark)
+		return redact.Secret{}, fmt.Errorf("the bot token file %s has no <n>%s… in it", file, botTokenMark)
 	}
-	return redact.Secret(value), nil
+	return redact.NewSecret(value), nil
 }
 
 // readCredential is the one word in file.

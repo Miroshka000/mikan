@@ -15,7 +15,6 @@ import (
 
 	"mikan/internal/egress"
 	"mikan/internal/pace"
-	"mikan/internal/panel/safefetch"
 )
 
 const (
@@ -55,6 +54,7 @@ type Server struct {
 	local   *egress.Local
 	meter   *egress.Meter
 	journal *egress.Journal
+	names   *egress.Names
 	gate    *gate
 
 	policy atomic.Pointer[egress.Policy] // nil: nothing goes out
@@ -63,9 +63,10 @@ type Server struct {
 	mu      sync.Mutex
 	tunnels map[*tunnel]struct{}
 
-	// Where connections come from and go to. Tests put pipes in their place.
+	// bind is where connections come from. Tests put pipes in its place, and in that of names.
 	bind func(context.Context) (net.Listener, error)
-	dial func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error)
+	// sendOffTime is the constant of that name. Tests do not wait for so long.
+	sendOffTime time.Duration
 }
 
 // New makes a proxy. It fails without its spool: what went out would go unseen.
@@ -76,13 +77,10 @@ func New(o Options) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{o: o, health: newHealth(o.SpoolDir, o.Log), meter: egress.NewMeter(), journal: journal,
-		gate: newGate(o.Subnet), tunnels: map[*tunnel]struct{}{}}
+		names: egress.NewNames(egress.NamesOptions{Closed: journal.Close}), gate: newGate(o.Subnet), tunnels: map[*tunnel]struct{}{}, sendOffTime: sendOffTime}
 	s.local = egress.NewLocal(egress.Options{Subnet: o.Subnet, Names: s.panelNames, Log: o.Log})
 	s.bind = func(ctx context.Context) (net.Listener, error) {
 		return new(net.ListenConfig).Listen(ctx, "tcp", o.Listen.String())
-	}
-	s.dial = func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error) {
-		return safefetch.Dialer(policy, egress.DialTimeout).DialContext(ctx, "tcp", address)
 	}
 	return s, nil
 }
@@ -144,6 +142,7 @@ func (s *Server) accept(ctx context.Context, ln net.Listener, clients *sync.Wait
 			pace.Sleep(ctx, acceptPause)
 			continue
 		}
+		boundBuffers(conn, clientBuffer, clientBuffer)
 		c := &client{conn: conn, addr: addrOf(conn.RemoteAddr())}
 		var ok bool
 		if c.pass, ok = s.gate.enter(c.addr); !ok {
@@ -173,8 +172,8 @@ func addrOf(a net.Addr) netip.Addr {
 // serve takes a connection from its first byte to its end: one request, and the tunnel it asks
 // for or its refusal.
 func (s *Server) serve(ctx context.Context, c *client) {
-	defer c.conn.Close()
-	defer context.AfterFunc(ctx, func() { c.conn.Close() })() // the proxy stops
+	defer release(c.conn)
+	defer context.AfterFunc(ctx, func() { reset(c.conn) })() // the proxy stops
 	if c.conn.SetReadDeadline(time.Now().Add(egress.ConnectTimeout)) != nil {
 		return
 	}
@@ -199,8 +198,8 @@ func (s *Server) serve(ctx context.Context, c *client) {
 		hangUp(c.conn, refusal(s.finish(ctx, t, code), time.Now()))
 		return
 	}
-	defer host.Close()
-	defer context.AfterFunc(ctx, func() { c.conn.Close(); host.Close() })()
+	defer release(host)
+	defer context.AfterFunc(ctx, func() { reset(c.conn); reset(host) })()
 	s.finish(ctx, t, s.carry(ctx, c, in, t, host))
 }
 
@@ -222,6 +221,12 @@ func (s *Server) admit(c *client, r request, t *tunnel) egress.Code {
 	return code
 }
 
+// usedUp says that in, which has carried used bytes today, has nothing left of its budget. One with no
+// host to go to has a budget of nothing and used none of it up: what stops it is its list.
+func usedUp(in egress.Installation, used int64, now time.Time) bool {
+	return len(in.Rules) > 0 && in.Budget.Left(used, now) == 0
+}
+
 // judge names the first rule t breaks by the policy in force; CodeOK: none.
 func (s *Server) judge(t *tunnel, now time.Time) egress.Code {
 	p := s.policy.Load()
@@ -229,7 +234,7 @@ func (s *Server) judge(t *tunnel, now time.Time) egress.Code {
 	switch {
 	case !known || in.IID != t.iid:
 		return egress.CodeSource
-	case in.Budget.Left(s.meter.Used(in.IID, now), now) == 0:
+	case usedUp(in, s.meter.Used(in.IID, now), now):
 		return egress.CodeBudget
 	}
 	if _, code := p.Allow(in.IID, t.to.Host, t.port); code != egress.CodeOK {

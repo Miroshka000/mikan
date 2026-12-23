@@ -2,6 +2,7 @@ package v3trust
 
 import (
 	"crypto/ed25519"
+	"encoding/json"
 	"maps"
 	"regexp"
 	"slices"
@@ -18,7 +19,10 @@ import (
 // The documents as the schemas of spec/addons/trust have them. kind.decode has refused a field
 // the type has no place for and a value of another type; check refuses the rest of what the
 // schema does. A pointer is a field that may be left out or that some roots alone have, and
-// tells an empty value from none. The test of spec/addons holds them to the schemas.
+// tells an empty value from none. A field every document of the kind has is tagged required, so
+// an entry without it is refused where it stands: a list of empty ones would otherwise be read
+// whole, at a hundred bytes of memory for every three of the document. The test of spec/addons
+// holds the forms to the schemas.
 
 // The counts and lengths of the schemas.
 const (
@@ -36,121 +40,123 @@ const (
 
 // rootForm is index.v3.json of any origin: catalog_index, community_index and source_index.
 type rootForm struct {
-	Format        int              `json:"format"`
-	Seq           int64            `json:"seq"`
-	Expires       string           `json:"expires"`
+	Format        int              `json:"format" strict:"required"`
+	Seq           int64            `json:"seq" strict:"required"`
+	Expires       string           `json:"expires" strict:"required"`
 	Key           *string          `json:"key"`            // a source's alone
 	TimestampKeys []string         `json:"timestamp_keys"` // the catalog's alone
-	Addons        []entryForm      `json:"addons"`
+	Addons        []entryForm      `json:"addons" strict:"required"`
 	RevokedKeys   []revokedKeyForm `json:"revoked_keys"`
 	RevokedRefs   []revokedRefForm `json:"revoked_refs"`
 }
 
 type entryForm struct {
-	Ref       string      `json:"ref"`
+	Ref       string      `json:"ref" strict:"required"`
 	IID       *string     `json:"iid"`  // the catalog's alone
 	Tier      *string     `json:"tier"` // of the catalog and the registry
-	Doc       string      `json:"doc"`
-	DocSHA256 string      `json:"doc_sha256"`
-	Summary   summaryForm `json:"summary"`
+	Doc       string      `json:"doc" strict:"required"`
+	DocSHA256 string      `json:"doc_sha256" strict:"required"`
+	Summary   summaryForm `json:"summary" strict:"required"`
 }
 
 type summaryForm struct {
-	Name        map[string]string `json:"name"`
-	Description map[string]string `json:"description"`
-	Version     string            `json:"version"`
+	Name        map[string]string `json:"name" strict:"required"`
+	Description map[string]string `json:"description" strict:"required"`
+	Version     string            `json:"version" strict:"required"`
 }
 
 type revokedKeyForm struct {
-	FP     string `json:"fp"`
-	Reason string `json:"reason"`
-	At     string `json:"at"`
+	FP     string `json:"fp" strict:"required"`
+	Reason string `json:"reason" strict:"required"`
+	At     string `json:"at" strict:"required"`
 }
 
 type revokedRefForm struct {
-	Ref    string `json:"ref"`
-	Reason string `json:"reason"`
-	At     string `json:"at"`
+	Ref    string `json:"ref" strict:"required"`
+	Reason string `json:"reason" strict:"required"`
+	At     string `json:"at" strict:"required"`
 }
 
 type revokedVersionForm struct {
-	Version string `json:"version"`
-	Reason  string `json:"reason"`
-	At      string `json:"at"`
+	Version string `json:"version" strict:"required"`
+	Reason  string `json:"reason" strict:"required"`
+	At      string `json:"at" strict:"required"`
 }
 
 // timestampForm is timestamp.v3.json.
 type timestampForm struct {
-	Format      int    `json:"format"`
-	Seq         int64  `json:"seq"`
-	Expires     string `json:"expires"`
-	IndexSeq    int64  `json:"index_seq"`
-	IndexSHA256 string `json:"index_sha256"`
+	Format      int    `json:"format" strict:"required"`
+	Seq         int64  `json:"seq" strict:"required"`
+	Expires     string `json:"expires" strict:"required"`
+	IndexSeq    int64  `json:"index_seq" strict:"required"`
+	IndexSHA256 string `json:"index_sha256" strict:"required"`
 }
 
 // addonForm is addon.<ns>.<name>.json.
 type addonForm struct {
-	Format    int                  `json:"format"`
-	Ref       string               `json:"ref"`
-	Publisher publisherRef         `json:"publisher"`
-	Versions  []versionForm        `json:"versions"`
+	Format    int                  `json:"format" strict:"required"`
+	Ref       string               `json:"ref" strict:"required"`
+	Publisher publisherRef         `json:"publisher" strict:"required"`
+	Versions  []versionForm        `json:"versions" strict:"required"`
 	MinSafe   *string              `json:"min_safe_version"`
 	Revoked   []revokedVersionForm `json:"revoked"`
 	// AutoInstall is the grant of the official bot, the catalog's alone. The panel goes by its
-	// own ceiling in the build (§16.3) and only holds the field to its schema.
-	AutoInstall *autoInstallForm `json:"auto_install"`
+	// own ceiling in the build (§16.3) and only holds the field to its schema. It is read once the
+	// origin may have it: its scopes are of two types, and a list of those takes far more memory
+	// than its bytes.
+	AutoInstall *json.RawMessage `json:"auto_install"`
 	Repo        *string          `json:"repo"` // the last three are the registry's alone
 	RepoID      *int64           `json:"repo_id"`
 	OwnerID     *int64           `json:"owner_id"`
 }
 
 type publisherRef struct {
-	NS        string  `json:"ns"`
-	Key       string  `json:"key"`
+	NS        string  `json:"ns" strict:"required"`
+	Key       string  `json:"key" strict:"required"`
 	Doc       *string `json:"doc"`
 	DocSHA256 *string `json:"doc_sha256"`
 }
 
 type versionForm struct {
-	Version        string      `json:"version"`
-	ManifestSHA256 string      `json:"manifest_sha256"`
-	ManifestSig    string      `json:"manifest_sig"`
-	Digest         string      `json:"digest"`
-	PublishedAt    string      `json:"published_at"`
+	Version        string      `json:"version" strict:"required"`
+	ManifestSHA256 string      `json:"manifest_sha256" strict:"required"`
+	ManifestSig    string      `json:"manifest_sig" strict:"required"`
+	Digest         string      `json:"digest" strict:"required"`
+	PublishedAt    string      `json:"published_at" strict:"required"`
 	Source         *sourceForm `json:"source"`
 }
 
 type sourceForm struct {
-	Repo   string `json:"repo"`
-	Commit string `json:"commit"`
+	Repo   string `json:"repo" strict:"required"`
+	Commit string `json:"commit" strict:"required"`
 }
 
 type autoInstallForm struct {
-	Scopes []any `json:"scopes"`
+	Scopes []any `json:"scopes" strict:"required"`
 }
 
 // publisherForm is publisher.<ns>.json.
 type publisherForm struct {
-	Format    int            `json:"format"`
-	NS        string         `json:"ns"`
-	Key       string         `json:"key"`
-	Rotations []rotationForm `json:"rotations"`
+	Format    int            `json:"format" strict:"required"`
+	NS        string         `json:"ns" strict:"required"`
+	Key       string         `json:"key" strict:"required"`
+	Rotations []rotationForm `json:"rotations" strict:"required"`
 	OwnerID   *int64         `json:"owner_id"` // the registry's alone
 }
 
 type rotationForm struct {
-	Doc string `json:"doc"`
-	Sig string `json:"sig"`
+	Doc string `json:"doc" strict:"required"`
+	Sig string `json:"sig" strict:"required"`
 }
 
 // rotateForm is mikan.publisher.rotate.json, which rotationForm.Doc holds.
 type rotateForm struct {
-	Format int    `json:"format"`
-	NS     string `json:"ns"`
-	OldFP  string `json:"old_fp"`
-	NewKey string `json:"new_key"`
-	Seq    int64  `json:"seq"`
-	At     string `json:"at"`
+	Format int    `json:"format" strict:"required"`
+	NS     string `json:"ns" strict:"required"`
+	OldFP  string `json:"old_fp" strict:"required"`
+	NewKey string `json:"new_key" strict:"required"`
+	Seq    int64  `json:"seq" strict:"required"`
+	At     string `json:"at" strict:"required"`
 }
 
 func matches(at, value string, form *regexp.Regexp) *flaw {
@@ -234,7 +240,6 @@ func (f rootForm) check(origin v3auth.SourceKind) *flaw {
 		need(!catalog || len(f.TimestampKeys) >= 1 && len(f.TimestampKeys) <= freshKeysMax, "/timestamp_keys", "want 1 to 4 keys"),
 		checkEach("/timestamp_keys", f.TimestampKeys, func(key string) *flaw { return checkKey("", key) }),
 		need(!repeats(f.TimestampKeys, func(key string) string { return key }), "/timestamp_keys", "a key repeats"),
-		need(f.Addons != nil, "/addons", "the field is required"),
 		checkEach("/addons", f.Addons, func(e entryForm) *flaw { return e.check(origin) }),
 		need(!repeats(f.Addons, func(e entryForm) string { return e.Ref }), "/addons", "a ref repeats"),
 		need(!catalog || !repeats(f.Addons, func(e entryForm) string { return orEmpty(e.IID) }), "/addons", "an iid repeats"),
@@ -341,8 +346,7 @@ func (f addonForm) check(entry Entry, origin v3auth.SourceKind) *flaw {
 		checkEach("/revoked", f.Revoked, func(r revokedVersionForm) *flaw {
 			return firstFlaw(checkVersion("/version", r.Version), checkRevocation(r.Reason, r.At))
 		}),
-		only(f.AutoInstall != nil, catalog, "/auto_install"),
-		f.AutoInstall.check().under("/auto_install"),
+		checkAutoInstall(f.AutoInstall, catalog).under("/auto_install"),
 		only(f.Repo != nil, registry, "/repo"),
 		need(f.Repo == nil || validRepo(*f.Repo), "/repo", "want "+formRepo.String()),
 		checkGitHubID("/repo_id", f.RepoID, registry),
@@ -413,12 +417,17 @@ var (
 	autoFields  = []string{"pii", "credential"}
 )
 
-// check holds auto_install to its schema: a list of scopes, each a name or an object with it.
-func (a *autoInstallForm) check() *flaw {
-	if a == nil {
-		return nil
+// checkAutoInstall holds auto_install to its schema: a list of scopes, each a name or an object
+// with it.
+func checkAutoInstall(raw *json.RawMessage, allowed bool) *flaw {
+	if raw == nil || !allowed {
+		return only(raw != nil, allowed, "")
 	}
-	return firstFlaw(need(len(a.Scopes) >= 1, "/scopes", "want at least one scope"), checkEach("/scopes", a.Scopes, checkAutoScope))
+	var form autoInstallForm
+	if err := addontrust.DecodeStrict(*raw, len(*raw), &form); err != nil {
+		return &flaw{reason: err.Error()}
+	}
+	return firstFlaw(need(len(form.Scopes) >= 1, "/scopes", "want at least one scope"), checkEach("/scopes", form.Scopes, checkAutoScope))
 }
 
 func checkAutoScope(scope any) *flaw {
@@ -460,7 +469,6 @@ func (f publisherForm) check(doc *Document) *flaw {
 		need(f.NS == namespaceOf(doc.Entry.Ref), "/ns", "not the namespace of the addon"),
 		checkKey("/key", f.Key),
 		need(doc.Key.Equal(keyOf(f.Key)), "/key", "not the key of the addon's doc"),
-		need(f.Rotations != nil, "/rotations", "the field is required"),
 		need(len(f.Rotations) <= rotationsMax, "/rotations", "want at most 64 rotations"),
 		checkGitHubID("/owner_id", f.OwnerID, doc.Root.Origin.Kind == v3auth.SourceRegistry),
 	)

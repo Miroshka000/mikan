@@ -11,9 +11,9 @@
 //  2. they, and the secrets entered with them, hold no credential of the panel's, of the admin's or of
 //     anyone's shape (credscan, §10.5): an addon gets every value it is offered, so this comes before
 //     the addon does;
-//  3. the form takes them (manifest.Settings.ValidateValues), an object of the panel they name is
-//     there (x-mikan-ref), a host they open is a public name and, for egress, none of Telegram's,
-//     and a secret fits its use (v3secrets.Changes.Problems): a *ProblemsError with all that is wrong;
+//  3. the form takes them (manifest.Settings.Check), an object of the panel they name is there
+//     (x-mikan-ref), a host they open is a public name and, for egress, none of Telegram's, and a
+//     secret fits its use (v3secrets.Changes.Problems): a *ProblemsError with all that is wrong;
 //  4. a host they open that the installation had not is one the admin approved by its name, a
 //     *HostsError otherwise. Change.Danger is then the level of the whole grant the host is a way
 //     out for (K4, §4.8): the caller asks for the password of a critical one.
@@ -21,7 +21,8 @@
 // Save offers the values to the addon (configure) and keeps them by what it answers: ok, forced over
 // its problems when the admin said so, unchecked when it takes no work, is silent or fails the item.
 // The addon may take 30 seconds, so it is asked before the transaction, never in it: the save is of
-// the revs and of the build the values were checked by, and refused when either changed meanwhile.
+// the revs, of the build and of the approved update the values were checked by, and refused when any
+// of them changed meanwhile.
 // One transaction then raises the grant for a new host (v3store.Grants.Raise), writes the values and
 // the secrets (v3secrets.Service.Save) with their lines of the journal, and leaves the addon the word of it (settings.changed).
 //

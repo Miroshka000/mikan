@@ -208,7 +208,8 @@ func objectMatches(granted, matched []Selector) bool {
 
 // decideBudget wants a positive limit on at least one windowed budget of the scope that
 // binds the tier: a zero default (users_per_day, changes_per_day) closes the operation
-// until the admin raises it. Which budget a call spends is known from its body only.
+// until the admin raises it. That is 403 and not the 429 of a spent window: no window reopens
+// what the admin did not give. Which budget a call spends is known from its body only.
 func decideBudget(r Request, scope string) Decision {
 	perm := r.Grant[scope]
 	first := ""
@@ -227,7 +228,7 @@ func decideBudget(r Request, scope string) Decision {
 	if first == "" {
 		return allowed
 	}
-	return refuse(CodeBudgetExhausted, first)
+	return Decision{Code: CodeBudgetExhausted, Status: http.StatusForbidden, Value: first}
 }
 
 func refuse(code Code, value string) Decision {

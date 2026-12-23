@@ -91,8 +91,8 @@ const (
 // Edit decides e. That something is no more than the grant holds, or than the manifest asks, is
 // spec.Narrow's to say, which has the order of selectors, segments and budgets for the window of
 // consent as well. tariffs are those the panel has: he may add any of them to a list. What he may not
-// choose is an *EditError; ErrExclusive, ErrDevModeOff and an *spec.InstallError are what no choice
-// changes.
+// choose is an *EditError; ErrExclusive, ErrNeedsScope, ErrDevModeOff and an *spec.InstallError are
+// what no choice changes.
 func (t *GrantTerms) Edit(e GrantEdit, tariffs []int64) (EditedGrant, error) {
 	after, err := t.lay(e)
 	if err != nil {
@@ -196,6 +196,9 @@ func (t *GrantTerms) given(after spec.Grant, tariffs []int64) ([]string, error) 
 		}
 		if err := t.mayGive(p, held, tariffs); err != nil {
 			return nil, err
+		}
+		if spec.MissingScope(p.Scope, func(scope string) bool { return permissionOf(after, scope) != nil }) != "" {
+			return nil, ErrNeedsScope
 		}
 		given = append(given, p.Scope)
 	}

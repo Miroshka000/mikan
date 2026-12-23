@@ -16,7 +16,7 @@ import { same } from "../../lib/draft";
 import { ago } from "../../lib/format";
 import { NO_REAUTH, ReauthFields, type Reauth } from "../reauth-fields";
 import { SecretsFields } from "./addon-secrets-v3";
-import { declaredSecrets, secretsToSend, withSecret, type EnteredSecrets } from "./addon-secrets-v3-model";
+import { withSecret, type EnteredSecrets } from "./addon-secrets-v3-model";
 import { SettingsFields } from "./addon-settings-v3-fields";
 import {
   draftOfSettings,
@@ -28,7 +28,6 @@ import {
   looseOf,
   pathOf,
   problemText,
-  readForm,
   refusalOf,
   secretPath,
   titleOf,
@@ -42,6 +41,7 @@ import {
   type WaitingHost,
   type Way,
 } from "./addon-settings-v3-model";
+import { isOtherForm, saveOf, type Attempt, type Reauth } from "./addon-settings-v3-save";
 
 const NO_FIELDS: SettingFields = {};
 
@@ -120,6 +120,7 @@ function useFocusOnWrong(refusedTimes: number) {
 
 /** What a save goes with besides the values: the hosts the admin approves and his word over the addon's problems. */
 type Attempt = { hosts: WaitingHost[]; force: boolean };
+const NO_REAUTH: Reauth = { password: "", totp: "" };
 
 type SettingsFormState = ReturnType<typeof useSettingsForm>;
 
@@ -173,18 +174,18 @@ function useSettingsForm(iid: string, view: AddonSettings) {
   const refusal = useRefusal(iid, filled.setErrors);
   const { refused } = refusal;
 
-  const send = ({ hosts, force }: Attempt, reauth?: Reauth) => {
-    const { values, errors } = readForm(filled.of, filled.draft);
-    if (Object.keys(errors).length > 0) return refusal.wrong(errors);
+  const send = (attempt: Attempt, reauth?: Reauth) => {
+    const next = saveOf(view, filled, attempt, reauth);
+    if (!next) return; // the form says that it is out of date
+    if ("errors" in next) return refusal.wrong(next.errors);
     filled.setErrors({});
-    const body = { values, rev: filled.base.rev, secrets: secretsToSend(filled.entered), approve_hosts: [...new Set(hosts.map((h) => h.host))], force, password: reauth?.password || undefined, totp: reauth?.totp || undefined };
-    save.mutate(body, {
+    save.mutate(next.body, {
       onSuccess: (saved) => {
         refusal.clear();
-        filled.load({ ...view, ...saved, values });
+        filled.load({ ...view, ...saved, values: next.body.values });
         toast.ok(t(`addonSettings.saved.${saved.verified}`));
       },
-      onError: (e) => refusal.note(e, { hosts, force }),
+      onError: (e) => refusal.note(e, attempt),
       onSettled: save.reset, // forgets the body it sent, the secrets and the password in it
     });
   };
@@ -199,6 +200,9 @@ function useSettingsForm(iid: string, view: AddonSettings) {
   return {
     ...filled,
     ...refusal,
+    // What was refused is of the form as it was: no way past the refusal is offered over another.
+    asked: filled.changed ? null : refusal.asked,
+    refused: filled.changed ? null : refused,
     saving: save.isPending,
     force,
     approve: send,
@@ -239,7 +243,7 @@ function useFilledForm(view: AddonSettings) {
     setErrors({});
   };
   const dirty = !same(draft, draftOfSettings(base)) || Object.keys(entered).length > 0;
-  const isOther = view.rev !== base.rev || !same(view.form, base.form) || !same(declaredSecrets(view), declaredSecrets(base));
+  const isOther = isOtherForm(view, base);
   if (isOther && !dirty) load(view); // while rendering, as useDraft does
   return {
     base,

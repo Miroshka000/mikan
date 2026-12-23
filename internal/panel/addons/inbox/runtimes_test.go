@@ -146,7 +146,7 @@ func TestControlLaneOverTheDatabase(t *testing.T) {
 		}
 	}
 	session := v3auth.RuntimeSession{At: time.Now(), Epoch: 1, SDK: "go/1.0.0", Lanes: poller.Lanes, GrantRev: 7}
-	if err := p.runtimes.SaveSession(context.Background(), p.st.Q, iid, session); err != nil {
+	if _, err := p.runtimes.SaveSession(context.Background(), p.st.Q, iid, session); err != nil {
 		t.Fatal(err)
 	}
 	kind, body := p.told(func() { p.exec(`UPDATE addon_grants_v3 SET rev = 8`) })

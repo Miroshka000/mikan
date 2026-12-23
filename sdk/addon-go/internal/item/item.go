@@ -49,6 +49,13 @@ func Update(id int64, interaction string) *Call {
 // Outside is a call no item asked for; run is its own id, as nothing brings it again.
 func Outside(run string) *Call { return &Call{family: familyRun, id: run} }
 
+// NamedOutside is the key of a call no item asked for, under a name the author chose: the same
+// name is the same key, so he may repeat the call himself.
+func NamedOutside(name string) string { return familyRun + ":" + name }
+
+// IsEvent tells an item of the events lane.
+func (c *Call) IsEvent() bool { return c.family == familyEvent }
+
 // ID is the item's id for the header Mikan-Item.
 func (c *Call) ID() string { return c.header }
 

@@ -144,6 +144,21 @@ func TestAdminReadsTheAddonsPages(t *testing.T) {
 	fallback("at the address of the panel", w.pages("203.0.113.7:2053"))
 }
 
+// The manifest of the pages is parsed once for a build, as a page may call without end: what is in the
+// database under the same sha256 is not looked at again, and another build's is.
+func TestManifestOfThePagesIsParsedOnce(t *testing.T) {
+	w := newPagesWorld(t)
+	const host = "panel.example.com"
+	w.pages(host)
+	w.exec(`ALTER TABLE addon_manifests DROP CONSTRAINT addon_manifests_sha256`)
+	w.exec(`UPDATE addon_manifests SET body = '{}'`)
+	w.pages(host)
+	w.localManifest(pagesManifest(map[string]any{"bot": map[string]any{"links": []string{"shop.dev"}}}))
+	if got := w.pages(host).Links; !slices.Equal(got, []string{"shop.dev"}) {
+		t.Errorf("another build links to %q", got)
+	}
+}
+
 // A build that does not act by its grant has pages nobody can open: the frame would meet an unknown
 // path (uiserve), so the answer says so and gives no address.
 func TestPagesOfAnAddonThatDoesNotRun(t *testing.T) {
@@ -352,6 +367,42 @@ func TestOperatorOnThePagesOfAnAddon(t *testing.T) {
 	check("change, people", w.operator(support.CreateInput{Level: support.LevelChange, ShowPeople: true}), false)
 	check("change, people, not shown to him", w.operator(support.CreateInput{Level: support.LevelChange, Extended: true}), false)
 	check("change, people, extended and shown", w.operator(support.CreateInput{Level: support.LevelChange, Extended: true, ShowPeople: true}), true)
+}
+
+// A page of an addon that goes to a service with a secret of the admin's does there what he can,
+// whatever the grant says: an operator opens it at the level of changes in the extended mode alone.
+func TestOperatorOnAnAddonWithTheAdminsSecret(t *testing.T) {
+	title := map[string]string{"en": "Key"}
+	view, change := support.CreateInput{Level: support.LevelView}, support.CreateInput{Level: support.LevelChange}
+	extended := support.CreateInput{Level: support.LevelChange, Extended: true}
+	for name, c := range map[string]struct {
+		secret map[string]any
+		closed bool
+	}{
+		"sent to a host":     {map[string]any{"title": title, "hosts": []string{"api.hoster.dev"}, "inject": map[string]string{"header": "Authorization"}}, true},
+		"given to the addon": {map[string]any{"title": title, "delivery": "value"}, true},
+		"kept by the panel":  {map[string]any{"title": title}, false},
+	} {
+		w := newPagesWorld(t)
+		m := pagesManifest(nil)
+		m["version"] = "1.4.1"
+		m["egress"] = []map[string]string{{"host": "api.hoster.dev"}}
+		m["secrets"] = map[string]any{"key": c.secret}
+		w.localManifest(m)
+		w.grant(map[string]v3store.StoredPermission{}, nil)
+		for _, in := range []support.CreateInput{view, change} {
+			if got := w.operator(in)(http.MethodGet, v3PagesPath, ""); (got.status == http.StatusForbidden) != c.closed || !c.closed && got.status != http.StatusOK {
+				t.Errorf("%s, level %s: %d %s", name, in.Level, got.status, got.body)
+			}
+			if menu := w.menu(w.operator(in)); (len(menu) == 0) != c.closed {
+				t.Errorf("%s, level %s: %+v in the menu", name, in.Level, menu)
+			}
+		}
+		if menu := w.menu(w.operator(extended)); len(menu) != 1 {
+			t.Errorf("%s, extended: %+v in the menu", name, menu)
+		}
+		expect(t, name+", extended", w.operator(extended)(http.MethodGet, v3PagesPath, ""), http.StatusOK, "")
+	}
 }
 
 // The id of a page in a path is the manifest's slug.

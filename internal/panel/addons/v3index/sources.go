@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -191,6 +192,9 @@ func (p *place) isPinned() bool {
 // ErrPinnedSince: the source is gone, or has another key than the one the caller saw.
 var ErrPinnedSince = errors.New("v3index: the source has another key by now, or is gone")
 
+// ErrKeyNotTaken: the admin takes a key by an index that could not be read. SourceCode of the error is why.
+var ErrKeyNotTaken = errors.New("v3index: the new key is not taken, the index was not read")
+
 func (x *Index) pin(ctx context.Context, id int64, key, was string) error {
 	n, err := x.rows.PinAddonSourceV3(ctx, db.PinAddonSourceV3Params{ID: id, KeyV3: key, Was: was})
 	if err == nil && n == 0 {
@@ -203,7 +207,8 @@ func (x *Index) pin(ctx context.Context, id int64, key, was string) error {
 type SourceState struct {
 	PlaceFreshness
 	// NewKey is the key the source signs with now when it is not the pinned one, as the documents
-	// write a key: nothing of the source is offered until the admin takes it (RefreshSource).
+	// write a key: nothing of the source is offered until the admin takes it (RefreshSource). Err is
+	// still how the last read went, which may have failed for another reason.
 	NewKey string
 	// Entries are what it offers, Skipped what is left out and why.
 	Entries []Entry
@@ -243,10 +248,8 @@ func (x *Index) SourceStates(ctx context.Context, rows []db.AddonSource) map[int
 // sourceState is the state of p by what is at hand. ctx bounds the look at the entries whose
 // namespace the registry has.
 func (x *Index) sourceState(ctx context.Context, p *place) SourceState {
-	s := SourceState{PlaceFreshness: x.freshness(p, x.now())}
-	var changed *addons.KeyChangedError
-	if errors.As(s.Err, &changed) {
-		s.NewKey = changed.Key
+	s := SourceState{PlaceFreshness: x.freshness(p, x.now()), NewKey: p.recorded().NewKey}
+	if s.NewKey != "" {
 		return s
 	}
 	if c := p.atHand(); c != nil {
@@ -258,7 +261,8 @@ func (x *Index) sourceState(ctx context.Context, p *place) SourceState {
 // RefreshSource reads the index of the source s again now and gives its state: a read that fails is
 // what the state tells, and no error. accept is the fingerprint of the key the source signs with
 // now, which the admin has compared with its owner, "" for none: that very key takes the place
-// of the pinned one, and the count of seq starts anew.
+// of the pinned one, and the count of seq starts anew. With accept a read that fails is ErrKeyNotTaken:
+// the admin is not left to think that the key was taken.
 func (x *Index) RefreshSource(ctx context.Context, s db.AddonSource, accept string) (SourceState, error) {
 	p, err := x.sourcePlace(s)
 	if err != nil {
@@ -280,6 +284,9 @@ func (x *Index) RefreshSource(ctx context.Context, s db.AddonSource, accept stri
 		return SourceState{}, ctx.Err()
 	}
 	x.tell(p)
+	if accept != "" && err != nil && changed == nil && !errors.Is(err, ErrAbsent) {
+		return SourceState{}, fmt.Errorf("%w: %w", ErrKeyNotTaken, err)
+	}
 	wait, cancel := context.WithTimeout(ctx, x.pageWait)
 	defer cancel()
 	return x.sourceState(wait, p), nil

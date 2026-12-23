@@ -347,6 +347,23 @@ func TestDeniedHolderIsNoContribution(t *testing.T) {
 	}
 }
 
+// What only the holder of the bot can use goes with that scope, and a window that offers one without the
+// other would be refused at the approval.
+func TestScopeThatNeedsADeniedOneGoesWithIt(t *testing.T) {
+	in := lookAt(t, v3auth.SourceRegistry, asking(t, `"scope": "bot:holder", "optional": true`, `"scope": "bot:notices", "optional": true`).
+		with(t, `"contributes": {"bot": {"holder": true}}`))
+	if s := scopeOf(t, build(t, in), "bot:notices"); !s.Given || len(s.Needs) != 0 {
+		t.Errorf("beside the holder: %+v", s)
+	}
+	in = choosing(t, in, `{"denied": ["bot:holder"]}`)
+	if s := scopeOf(t, build(t, in), "bot:notices"); s.Given || !slices.Equal(s.Needs, []string{"bot:holder"}) || s.Note == "" {
+		t.Errorf("without the holder: %+v", s)
+	}
+	if g, _ := approve(t, in); len(g.Permissions) != 0 || !slices.Equal(g.DeniedOptional, []string{"bot:holder", "bot:notices"}) {
+		t.Errorf("approved %+v, denied %q", g.Permissions, g.DeniedOptional)
+	}
+}
+
 // A part of a point may have scopes of its own, and then those of the point say nothing of it: the
 // one such contribution, transform.servers, waits for its phase.
 func TestAContributionGoesByTheScopesOfItsPart(t *testing.T) {

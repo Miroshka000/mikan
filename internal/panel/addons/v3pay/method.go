@@ -109,10 +109,10 @@ func (s *Service) adapters(ctx context.Context, iid string) ([]*adapter, error) 
 		return nil, err
 	}
 	builds := s.learn(known, read.Manifests, iid == "")
-	declared := map[string][]string{}
+	declared := map[string]map[string]manifest.Secret{}
 	for _, row := range read.Adapters {
 		if b := builds[row.Grant.ManifestSHA256]; b != nil && len(b.secrets) > 0 {
-			declared[row.IID] = b.secrets
+			declared[row.IID] = b.declared
 		}
 	}
 	missing, err := s.d.Secrets.Missing(ctx, declared)
@@ -173,7 +173,8 @@ type build struct {
 	name, help                      map[string]string
 	currencies, capabilities, hosts []string
 	settings                        *manifest.Settings
-	required, secrets               []string // the names, in order
+	required, secrets               []string                   // the names, in order
+	declared                        map[string]manifest.Secret // what each of secrets is for
 }
 
 // helpMax bounds the help on a method's card, in characters: the schema lets it be as long.
@@ -190,7 +191,8 @@ func buildOf(body []byte) (*build, error) {
 		return nil, nil
 	}
 	b := &build{version: m.Version, name: spec.TextsOf(m).Name, help: spec.CleanText(pay.Help, helpMax),
-		currencies: pay.Currencies, capabilities: pay.Capabilities, settings: m.Settings, secrets: slices.Sorted(maps.Keys(m.Secrets))}
+		currencies: pay.Currencies, capabilities: pay.Capabilities, settings: m.Settings, declared: spec.UsableSecrets(m)}
+	b.secrets = slices.Sorted(maps.Keys(b.declared))
 	if m.Settings != nil {
 		b.required = slices.Sorted(slices.Values(m.Settings.Required))
 	}

@@ -197,8 +197,11 @@ func TestOpenInTheSegmentOfTheConnect(t *testing.T) {
 	if _, err := http.ReadRequest(r); err != nil {
 		t.Fatal(err)
 	}
-	up, _, err := Open(source{r}, silent{t}, host)
+	up, down, err := Open(source{r}, bytes.NewReader(answerOf(otherRandom, contentMax)), host)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, down); err != nil {
 		t.Fatal(err)
 	}
 	if sent, err := io.ReadAll(up); err != nil || !bytes.Equal(sent, append(hello, early...)) {
@@ -350,8 +353,11 @@ func TestOpenLeavesNoDeadline(t *testing.T) {
 			_, _ = far.Write(record(applicationData, []byte("late")))
 			far.Close()
 		}()
-		up, _, err := Open(client, silent{t}, host)
+		up, down, err := Open(client, bytes.NewReader(answerOf(otherRandom, contentMax)), host)
 		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(io.Discard, down); err != nil {
 			t.Fatal(err)
 		}
 		if sent, err := io.ReadAll(up); err != nil || !strings.HasSuffix(string(sent), "late") {

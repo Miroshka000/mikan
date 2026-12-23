@@ -163,7 +163,7 @@ const updateUserTemplate = `-- name: UpdateUserTemplate :one
 UPDATE user_templates SET name = $1, tariff_id = $2, traffic_limit = $3,
   device_limit = $4, ip_limit = $5, speed_limit = $6, term_days = $7,
   starts_on_connect = $8, folder_id = $9, group_id = $10,
-  tags = $11, note = $12, name_pattern = $13, updated_at = $14
+  tags = $11, note = COALESCE($12, note), name_pattern = $13, updated_at = $14
 WHERE id = $15
 RETURNING id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect, folder_id, group_id, tags, note, name_pattern, created_at, updated_at, ip_limit
 `
@@ -180,12 +180,13 @@ type UpdateUserTemplateParams struct {
 	FolderID        sql.NullInt64
 	GroupID         sql.NullInt64
 	Tags            string
-	Note            string
+	Note            sql.NullString
 	NamePattern     string
 	At              int64
 	ID              int64
 }
 
+// No note (null) keeps the one the template has.
 func (q *Queries) UpdateUserTemplate(ctx context.Context, arg UpdateUserTemplateParams) (UserTemplate, error) {
 	row := q.db.QueryRowContext(ctx, updateUserTemplate,
 		arg.Name,

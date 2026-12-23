@@ -37,8 +37,8 @@ type AddonPages interface {
 	// address and says so; whatever it does not answer it leaves untouched, the headers
 	// included, and that is served like any unknown path.
 	ServeFallback(w http.ResponseWriter, r *http.Request) bool
-	// FrameSources are the origins besides the panel's own the admin panel may frame. They are
-	// asked for every answer, so a change of them holds from the next one.
+	// FrameSources is what the admin panel may frame besides the panel's own origin. It is asked
+	// for every answer, so a change holds from the next one.
 	FrameSources() []string
 }
 
@@ -164,7 +164,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, h http.Handler,
 const HSTSValue = "max-age=31536000"
 
 // contentPolicy is the Content-Security-Policy of the panel's own pages, which may frame its
-// origin and the origins of frames.
+// origin and the sources of frames.
 func contentPolicy(frames []string) string {
 	return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src " +
 		strings.Join(append([]string{"'self'"}, frames...), " ") + "; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"

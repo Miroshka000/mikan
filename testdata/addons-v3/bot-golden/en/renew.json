@@ -153,7 +153,7 @@
             [
               {
                 "text": "Pay ⭐ 400",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:stars}}"
               }
             ],
             [
@@ -329,7 +329,7 @@
             [
               {
                 "text": "Pay 399.50 ₽",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:yookassa}}"
               }
             ],
             [
@@ -383,7 +383,7 @@
             [
               {
                 "text": "Pay 399.50 ₽",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:cryptobot}}"
               }
             ],
             [
@@ -437,7 +437,7 @@
             [
               {
                 "text": "Pay 399.50 ₽",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:platega}}"
               }
             ],
             [
@@ -629,7 +629,7 @@
             [
               {
                 "text": "Pay 9900 ₽",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:yookassa}}"
               }
             ],
             [
@@ -700,7 +700,7 @@
             [
               {
                 "text": "Pay ⭐ 150",
-                "url": "{{pay_url}}"
+                "url": "{{pay_url:stars}}"
               }
             ],
             [

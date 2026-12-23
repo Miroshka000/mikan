@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -134,6 +135,80 @@ func TestSourceChangesItsKey(t *testing.T) {
 	w.publish(sourceAt, third)
 	if _, err := x.RefreshSource(t.Context(), row, v3trusttest.Fingerprint(third.Key)); !errors.Is(err, ErrPinnedSince) {
 		t.Errorf("by a page of before: %v", err)
+	}
+}
+
+// A source that has changed its key stays closed, with the new fingerprint on its page, whatever becomes of
+// the reads after and across a restart: why the last one failed is told beside it, and to the admin who
+// takes the key by it. An index by the pinned key opens it again.
+func TestChangedKeyIsNotForgotten(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publishAll()
+	x := w.open()
+	x.round(t.Context())
+	next := v3trusttest.Source(w.now)
+	next.Key, next.Seq = v3trusttest.Key("source 2"), 1
+	w.publish(sourceAt, next)
+	x.round(t.Context())
+
+	closed := func(when string, x *Index, code string) {
+		t.Helper()
+		if s := w.state(x); s.Code() != code || s.NewKey != v3trusttest.KeyText(next.Key) || len(s.Entries) > 0 {
+			t.Errorf("%s: %+v", when, s)
+		}
+		if _, err := x.Lookup(t.Context(), v3trusttest.Tools, ""); !errors.Is(err, addons.ErrSourceKeyChanged) {
+			t.Errorf("%s: installed by what it published before: %v", when, err)
+		}
+		if list, _, err := x.List(t.Context()); err != nil || strings.Contains(refsOf(list), "source:") {
+			t.Errorf("%s: listed: %s, %v", when, refsOf(list), err)
+		}
+		if row := w.rows.get(v3trusttest.SourceID); row.Error != code {
+			t.Errorf("%s: the row: %+v", when, row)
+		}
+	}
+	closed("the change", x, "source_key_changed")
+	row, was := w.rows.get(v3trusttest.SourceID), v3trusttest.Source(w.now)
+	overlong, older := next, was
+	overlong.Expires = w.now.AddDate(1, 0, 0)
+	older.Seq--
+	for code, fail := range map[string]func(){
+		"source_unreachable":  func() { w.unreachable(sourceAt) },
+		"source_term_invalid": func() { w.publish(sourceAt, overlong) },
+		"source_rolled_back":  func() { w.publish(sourceAt, older) },
+	} {
+		w.back()
+		fail()
+		x.round(t.Context())
+		closed("a read that failed", x, code)
+		x = w.open()
+		closed("a restart", x, code)
+		_, err := x.RefreshSource(t.Context(), row, v3trusttest.Fingerprint(next.Key))
+		if !errors.Is(err, ErrKeyNotTaken) || SourceCode(err) != code || w.rows.get(v3trusttest.SourceID).KeyV3 != row.KeyV3 {
+			t.Errorf("a key is taken by an index that was not read, %s: %v", code, err)
+		}
+		if _, err := x.RefreshSource(t.Context(), row, ""); err != nil {
+			t.Errorf("a read alone that failed is an error, %s: %v", code, err)
+		}
+	}
+
+	w.back()
+	was.Seq++
+	w.publish(sourceAt, was)
+	x.round(t.Context())
+	for when, x := range map[string]*Index{"now": x, "after a restart": w.open()} {
+		if s := w.state(x); s.Code() != "" || s.NewKey != "" || len(s.Entries) != 2 {
+			t.Errorf("signed by the pinned key again, %s: %+v", when, s)
+		}
+	}
+	// One the admin has taken is not new after a restart either.
+	next.Seq = 2
+	w.publish(sourceAt, next)
+	if s, err := x.RefreshSource(t.Context(), row, v3trusttest.Fingerprint(next.Key)); err != nil || s.Code() != "" {
+		t.Errorf("taken: %+v, %v", s, err)
+	}
+	if s := w.state(w.open()); s.Code() != "" || s.NewKey != "" {
+		t.Errorf("taken, after a restart: %+v", s)
 	}
 }
 
@@ -400,33 +475,70 @@ func TestForgetSource(t *testing.T) {
 	}
 }
 
-// Whoever judges what is installed is told once a round has brought another chain, at the first one
+// Whoever judges what is installed is told of each place that brought another chain, at the first round
 // too, and is not told for the same one.
 func TestOnChange(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	x := w.open()
-	told := 0
-	x.OnChange(func() { told++ })
-	step := func(what string, want int) {
+	var told atomic.Int32
+	x.OnChange(func() { told.Add(1) })
+	step := func(what string, want int32) {
 		t.Helper()
 		x.round(t.Context())
-		if told != want {
-			t.Errorf("%s: told %d times, want %d", what, told, want)
+		if got := told.Load(); got != want {
+			t.Errorf("%s: told %d times, want %d", what, got, want)
 		}
 	}
-	step("the first round", 1)
-	step("the same documents", 1)
+	step("the first round", 3)
+	step("the same documents", 3)
 	r := v3trusttest.Registry(w.now)
 	r.Seq++
 	w.publish(registryAt, r)
-	step("a new root of the registry", 2)
+	step("a new root of the registry", 4)
 	c := v3trusttest.Catalog(w.now)
 	c.Timestamp.Seq++
 	c.Timestamp.Expires = c.Timestamp.Expires.Add(time.Hour)
 	w.publish(catalogAt, c)
-	step("a new freshness of the catalog", 3)
+	step("a new freshness of the catalog", 5)
 	w.unreachable("https://")
-	step("the network down", 3)
+	step("the network down", 5)
+}
+
+// What a place brings is told of as it comes: a source that does not answer holds up no word of the
+// registry's, and what is at hand is given without waiting for any place.
+func TestOnChangeDoesNotWaitForASlowPlace(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publishAll()
+	x, release := w.open(), make(chan struct{})
+	x.net = slowNet{w, sourceAt, release}
+	told, over := make(chan struct{}, 3), make(chan struct{})
+	x.OnChange(func() { told <- struct{}{} })
+	go func() { defer close(over); x.round(t.Context()) }()
+	for range 2 {
+		select {
+		case <-told:
+		case <-time.After(20 * time.Second):
+			t.Fatal("a change waits for the source")
+		}
+	}
+	came := make(chan struct{}, 3)
+	go func() {
+		_ = x.Read(t.Context(), func() { came <- struct{}{} }, v3trusttest.Telegram, v3trusttest.Notes)
+	}()
+	for range 2 {
+		select {
+		case <-came:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the docs wait for the source")
+		}
+	}
+	indexes, err := x.AtHand(t.Context())
+	if err != nil || len(indexes) != 2 || indexes[0].Docs[v3trusttest.Telegram] == nil || indexes[1].Docs[v3trusttest.Notes] == nil {
+		t.Errorf("at hand are %+v, %v", indexes, err)
+	}
+	close(release)
+	<-over
 }

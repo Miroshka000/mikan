@@ -59,7 +59,7 @@ func TestPolicyEndsTunnels(t *testing.T) {
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			doc := testDoc()
-			doc.Installs[1].Rules = slices.Clone(doc.Installs[0].Rules)
+			doc.Installs[1].Rules, doc.Installs[1].Budget = slices.Clone(doc.Installs[0].Rules), budget(1<<30)
 			doc.Installs = append(doc.Installs, egress.Installation{IID: "shop", Addr: "172.30.0.9", Budget: budget(1 << 30), Rules: []egress.Rule{{Host: "a.example.com"}}})
 			w := startWorld(t, doc)
 			w.know("a.example.com", "198.41.0.5")

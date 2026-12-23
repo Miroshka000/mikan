@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"compress/zlib"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -38,45 +39,54 @@ const packedSlack = 64 << 10
 const encodingIdentity = "identity"
 
 // acceptEncoding is what the panel asks the host for. A part of a packed body does not unpack, so
-// a request for a range takes it as it is.
-func acceptEncoding(request http.Header) string {
-	if request.Get("Range") != "" {
+// a request for a range takes it as it is. So does one with a text to hide: how well a page packs
+// tells what the addon's words on it have in common with the secret (trip.hideLength).
+func acceptEncoding(request http.Header, hides bool) string {
+	if hides || request.Get("Range") != "" {
 		return encodingIdentity
 	}
 	return strings.Join(egress.FetchUnpacks, ", ")
 }
 
-// read reads the host's answer and cuts out of it what hidden looks for, nil for nothing.
-func read(resp *http.Response, hidden *redactor) (*Answer, error) {
+// read reads the host's answer to the installation iid and cuts the texts of hidden out of it. ctx
+// ends the wait for a place among searches. length is of the body once unpacked, for an answer alone.
+func read(ctx context.Context, iid string, resp *http.Response, hidden []string) (a *Answer, length int, err error) {
 	if resp.StatusCode == http.StatusSwitchingProtocols {
-		return nil, errNoAnswer // nothing asked for it, and what follows has no end
+		return nil, 0, errNoAnswer // nothing asked for it, and what follows has no end
 	}
-	body, unpacked, err := readBody(resp, hidden != nil)
+	body, unpacked, err := readBody(resp, len(hidden) > 0)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	length = len(body)
 	headers := resp.Header
-	if unpacked {
+	// Without a body these two are of the one a GET would have. The length of a packed page with a
+	// secret and a text of the addon's on it tells how much the two have in common.
+	if unpacked || len(hidden) > 0 && len(body) == 0 {
 		headers.Del("Content-Encoding")
 		headers.Del("Content-Length")
 	}
-	if hidden != nil {
-		whole := len(body)
-		if headers, body, err = hidden.clean(headers, body); err != nil {
-			return nil, err
+	if len(hidden) > 0 {
+		leave, err := searches.enter(ctx, iid)
+		if err != nil {
+			return nil, 0, err
 		}
-		if len(body) != whole {
+		defer leave()
+		if headers, body, err = newRedactor(hidden).clean(headers, body); err != nil {
+			return nil, 0, err
+		}
+		if len(body) != length {
 			headers.Del("Content-Length")
 		}
 	}
-	a := &Answer{Status: resp.StatusCode, Headers: headers}
+	a = &Answer{Status: resp.StatusCode, Headers: headers}
 	if utf8.Valid(body) {
 		text := string(body)
 		a.Body = &text
 	} else {
 		a.BodyBase64 = body
 	}
-	return a, nil
+	return a, length, nil
 }
 
 // readBody reads the body, unpacked when it is packed in a way the panel knows. One in another way

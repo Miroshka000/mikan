@@ -222,6 +222,19 @@ func TestGrantRequestRaisesTheGrant(t *testing.T) {
 	}
 }
 
+// An update approved since the admin read the request takes over with permissions of its own, so a
+// yes to the build in force is refused under the lock and the request waits on (§11.5).
+func TestGrantRequestBesideAnUpdate(t *testing.T) {
+	w := newAskWorld(t)
+	if _, err := w.ask(askedScope, nil); err != nil {
+		t.Fatal(err)
+	}
+	w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll())
+	if _, err := w.give(1); !errors.Is(err, v3auth.ErrUpdateWaits) || w.request().State != v3auth.RequestPending {
+		t.Fatalf("given beside an update: %v, %+v", err, w.request())
+	}
+}
+
 // A scope given and taken away again by a narrowing is one the admin does not give now: the
 // request does not say granted of it, and the addon may ask again in its time.
 func TestRequestOfAScopeTakenAway(t *testing.T) {

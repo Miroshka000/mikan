@@ -384,6 +384,51 @@ func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]AuditLo
 	return items, nil
 }
 
+const listAuditWithoutAddons = `-- name: ListAuditWithoutAddons :many
+SELECT id, ts, admin_id, action, target_type, target_id, ip, details, addon_iid FROM audit_log
+WHERE id < $1 AND COALESCE(strpos(details, '"actor":"addon:'), 0) = 0
+ORDER BY id DESC LIMIT CAST($2 AS BIGINT)
+`
+
+type ListAuditWithoutAddonsParams struct {
+	BeforeID int64
+	Lim      int64
+}
+
+// ListAudit but the lines written for an addon (audit.AddonActor), by the index audit_log_not_addons.
+func (q *Queries) ListAuditWithoutAddons(ctx context.Context, arg ListAuditWithoutAddonsParams) ([]AuditLog, error) {
+	rows, err := q.db.QueryContext(ctx, listAuditWithoutAddons, arg.BeforeID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditLog{}
+	for rows.Next() {
+		var i AuditLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ts,
+			&i.AdminID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Ip,
+			&i.Details,
+			&i.AddonIid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSetting = `-- name: LockSetting :one
 SELECT value FROM settings WHERE key = $1 FOR UPDATE
 `

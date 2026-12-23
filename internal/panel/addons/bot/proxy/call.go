@@ -192,6 +192,7 @@ func (c *Call) named(params map[string]any) error {
 // Policy tells which addresses a message may have: *links.Policy.
 type Policy interface {
 	Check(ctx context.Context, raw string, use links.Use) (string, error)
+	CheckLink(ctx context.Context, l tgtext.Link) (string, error)
 }
 
 // Checks is what Check asks. Both are required.
@@ -327,13 +328,24 @@ func (k *checker) addresses(ctx context.Context, texts []tgtext.Text) error {
 	return nil
 }
 
+// link checks the address of a field, textLink one in a text.
 func (k *checker) link(ctx context.Context, raw string, use links.Use) (string, error) {
-	if k.policy == nil {
-		policy, err := k.deps.Links(ctx, links.Chat{Kind: k.call.Kind, ID: k.call.Chat})
-		if err != nil {
-			return "", err
-		}
-		k.policy = policy
+	if err := k.askPolicy(ctx); err != nil {
+		return "", err
 	}
 	return k.policy.Check(ctx, raw, use)
+}
+
+func (k *checker) textLink(ctx context.Context, l tgtext.Link) (string, error) {
+	if err := k.askPolicy(ctx); err != nil {
+		return "", err
+	}
+	return k.policy.CheckLink(ctx, l)
+}
+
+func (k *checker) askPolicy(ctx context.Context) (err error) {
+	if k.policy == nil {
+		k.policy, err = k.deps.Links(ctx, links.Chat{Kind: k.call.Kind, ID: k.call.Chat})
+	}
+	return err
 }

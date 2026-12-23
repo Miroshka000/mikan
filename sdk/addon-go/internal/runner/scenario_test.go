@@ -240,6 +240,7 @@ func (a *author) call(ctx context.Context, c sdktest.APICall) error {
 	case c.Error == "":
 		return err
 	case c.Error == "scope" && errors.Is(err, api.ErrScope), c.Error == "unsupported" && errors.Is(err, api.ErrUnsupported),
+		c.Error == "key" && errors.Is(err, api.ErrKey),
 		c.Error == "broken" && err != nil && !errors.As(err, &refused):
 	case !errors.As(err, &refused) || refused.Code != c.Error:
 		a.t.Errorf("%s: %v, want %s", c.Op.ID, err, c.Error)

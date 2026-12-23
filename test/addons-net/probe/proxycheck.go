@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/textproto"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,6 +50,8 @@ type plan struct {
 	hello                 string
 	records, segments     int
 	early                 bool
+	stall                 int64
+	abandon               bool
 	op                    operation
 }
 
@@ -86,9 +89,12 @@ func parsePlan(args []string) (p plan, conns int, hold time.Duration, err error)
 	fs.IntVar(&p.segments, "segments", 0, "send the first bytes in TCP segments of so many")
 	fs.BoolVar(&p.early, "early", false, "send the first bytes along with the CONNECT, before its answer")
 	op := fs.String("op", "", "what to ask of test/e2e/target then: N (its name), W (who it sees), D:BYTES (down), U:BYTES (up), S:RATE (down until -for is over)")
+	fs.Int64Var(&p.stall, "stall", 0, "read so many bytes of what the operation D or S sends and then nothing: with -conns and -hold too")
+	fs.BoolVar(&p.abandon, "abandon", false, "after -stall send until nobody takes more, and reset the connection")
 	fs.DurationVar(&p.timeout, "timeout", 15*time.Second, "how long to wait for the opening of the tunnel, and then for every byte")
 	fs.DurationVar(&p.lasting, "for", 0, "how long the operation S goes on (until the tunnel ends)")
 	fs.DurationVar(&p.every, "every", 60*time.Millisecond, "the pause between two connections")
+	p.device.flag(fs)
 	fs.IntVar(&conns, "conns", 1, "how many tunnels to open, one after another, every one kept open until the last")
 	fs.DurationVar(&hold, "hold", 0, "how long to keep the tunnels open after the report")
 	targets, err := parseFlags(fs, args, 1, 1)
@@ -137,7 +143,15 @@ func (p *plan) check(conns int, hold time.Duration) error {
 		return errors.New("-hello clear sends an -op and has no ClientHello")
 	case p.early && p.segments > 0:
 		return errors.New("-early sends everything in one segment")
-	case asks && (conns > 1 || hold > 0):
+	case p.stall < 0:
+		return errors.New("-stall is a number of bytes")
+	case p.stall > 0 && p.op.kind != 'D' && p.op.kind != 'S':
+		return errors.New("-stall is for -op D and -op S")
+	case p.stall > 0 && p.lasting > 0:
+		return errors.New("-stall goes on for as long as -hold")
+	case p.abandon && (p.stall == 0 || hold > 0):
+		return errors.New("-abandon goes with -stall, and leaves nothing to -hold")
+	case asks && p.stall == 0 && (conns > 1 || hold > 0):
 		return errors.New("the target ends a connection after its operation: no -op with -conns or -hold")
 	case p.lasting > 0 && p.op.kind != 'S':
 		return errors.New("-for is for -op S")
@@ -155,6 +169,9 @@ func (p *plan) nameFor(host string) string {
 	if name == "-" || p.hello == helloClear || p.hello == helloNone || p.method != http.MethodConnect {
 		return ""
 	}
+	if _, err := netip.ParseAddr(name); err == nil {
+		return "" // crypto/tls names no address in a hello
+	}
 	return strings.TrimSuffix(name, ".")
 }
 
@@ -164,7 +181,7 @@ func (p *plan) run(ctx context.Context) (report.Tunnel, net.Conn) {
 	tunnel := report.Tunnel{Target: p.target, SNI: p.sni}
 	dialCtx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
-	conn, err := new(net.Dialer).DialContext(dialCtx, "tcp", cmp.Or(p.proxy, p.target))
+	conn, err := p.device.dialer().DialContext(dialCtx, "tcp", cmp.Or(p.proxy, p.target))
 	if err != nil {
 		tunnel.Result = judge(err, start)
 		return tunnel, nil
@@ -176,7 +193,22 @@ func (p *plan) run(ctx context.Context) (report.Tunnel, net.Conn) {
 		conn.Close()
 		return tunnel, nil
 	}
+	if p.abandon {
+		abandon(conn.(*net.TCPConn), far)
+		return tunnel, nil
+	}
 	return tunnel, far
+}
+
+// abandonPause is how long nobody takes a byte when the whole way to the far end is full.
+const abandonPause = 500 * time.Millisecond
+
+// abandon leaves all that the way to the far end holds on it: it sends until nothing more is taken,
+// and resets conn, over which far goes.
+func abandon(conn *net.TCPConn, far net.Conn) {
+	_, _ = pour(far, math.MaxInt64, abandonPause) // it ends when the way is full
+	_ = conn.SetLinger(0)
+	conn.Close()
 }
 
 // refusal is a proxy's answer other than 200.
@@ -392,6 +424,10 @@ func (o operation) run(conn net.Conn, p *plan, tunnel *report.Tunnel) error {
 		return err
 	}
 	var err error
+	if p.stall > 0 {
+		tunnel.Down, err = drain(conn, p.stall, p.timeout, time.Time{})
+		return err
+	}
 	switch o.kind {
 	case 'D':
 		tunnel.Down, err = drain(conn, o.n, p.timeout, time.Time{})
@@ -427,12 +463,20 @@ func hear(conn net.Conn, timeout time.Duration) (string, error) {
 func drain(conn net.Conn, want int64, idle time.Duration, end time.Time) (int64, error) {
 	buf := make([]byte, 32<<10)
 	var got int64
-	for got < want && (end.IsZero() || time.Now().Before(end)) {
-		if err := conn.SetDeadline(time.Now().Add(idle)); err != nil {
+	over := func() bool { return !end.IsZero() && !time.Now().Before(end) }
+	for got < want && !over() {
+		until := time.Now().Add(idle)
+		if !end.IsZero() && end.Before(until) {
+			until = end
+		}
+		if err := conn.SetDeadline(until); err != nil {
 			return got, err
 		}
 		n, err := conn.Read(buf[:min(want-got, int64(len(buf)))])
 		got += int64(n)
+		if over() && errors.Is(err, os.ErrDeadlineExceeded) {
+			return got, nil // the time that was asked for, and not a way that says nothing
+		}
 		if err != nil && got < want {
 			return got, err
 		}

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -58,7 +59,7 @@ func TestAddonListenerServesTheBot(t *testing.T) {
 		}
 	}
 
-	listener := addonListener([]netip.AddrPort{netip.MustParseAddrPort(addonHostAddr)}, a.p.addonRoutes())
+	listener := addonListener([]netip.AddrPort{netip.MustParseAddrPort(addonHostAddr)}, a.p.addonRoutes(), slog.New(slog.DiscardHandler))
 	call := func(h http.Handler, method, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "http://"+addonHostAddr+method, strings.NewReader(body))
 		r.RemoteAddr = "127.0.0.1:40000"

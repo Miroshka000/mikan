@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -42,10 +43,14 @@ type fakeTokens struct {
 	peers []netip.Addr
 	// grant, if set, is the installation's in place of testPrincipal's.
 	grant addonauth.Grant
+	err   error // what every check of a token fails with, if set
 }
 
 func (f *fakeTokens) Authenticate(_ context.Context, token string, peer netip.Addr) (v3auth.Principal, error) {
 	f.peers = append(f.peers, peer)
+	if f.err != nil {
+		return v3auth.Principal{}, f.err
+	}
 	if token != testAccess {
 		return v3auth.Principal{}, v3auth.NewProblem(addonauth.CodeUnauthorized, spec.LangEn)
 	}
@@ -189,7 +194,8 @@ type addonWorld struct {
 	limits      *fakeLimits
 	objects     *fakeObjects
 	budgets     *fakeBudgets
-	runs        int // actions the handlers ran
+	logs        bytes.Buffer // what the panel logs, down to the debug lines
+	runs        int          // actions the handlers ran
 	// updateUser, if set, is what update-user does before it answers: a refusal it returns
 	// is the handler's.
 	updateUser func(ctx context.Context) error
@@ -227,7 +233,8 @@ func newAddonWorld(t *testing.T) *addonWorld {
 		Budgets: w.budgets, Journal: &fakeJournal{}, Tx: func(_ context.Context, fn func(q *db.Queries) error) error { return fn(nil) }}
 	mux := http.NewServeMux()
 	api := newMarkedAPI(mux, Config("test"))
-	h := &handlers{d: Deps{AddonGate: w.gate, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return time.Unix(1_800_000_000, 0) }}, api: api}
+	log := slog.New(slog.NewTextHandler(&w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	h := &handlers{d: Deps{AddonGate: w.gate, Log: log, Now: func() time.Time { return time.Unix(1_800_000_000, 0) }}, api: api}
 	api.UseMiddleware(h.middleware)
 	ok := func() *okOutput {
 		w.runs++
@@ -343,6 +350,22 @@ func TestAddonListenerCredentials(t *testing.T) {
 	expect(t, "rate", got, http.StatusTooManyRequests, "rate_limited")
 	if got.retryAfter != "2" {
 		t.Errorf("Retry-After %q, want 2", got.retryAfter)
+	}
+}
+
+// A request its client hung up on while the token was read is no fault of the panel's: whoever
+// reaches the listener could fill the log with errors otherwise, without a token at all.
+func TestAddonThatHangsUpIsNoErrorOfThePanel(t *testing.T) {
+	for level, err := range map[string]error{
+		"DEBUG": fmt.Errorf("read the token: %w", context.Canceled),
+		"ERROR": errors.New("connection refused"),
+	} {
+		w := newAddonWorld(t)
+		w.tokens.err = err
+		got := call(w.addon, http.MethodGet, "/api/v1/users/7", "", "Authorization", bearerAccess+testAccess)
+		if logs := w.logs.String(); got.status != http.StatusInternalServerError || strings.Count(logs, "level=") != 1 || !strings.Contains(logs, "level="+level) {
+			t.Errorf("%v: %d, logged %q, want one line of %s", err, got.status, logs, level)
+		}
 	}
 }
 

@@ -124,6 +124,11 @@ func TestHostsOfAnApprovedUpdate(t *testing.T) {
 	if saved := w.mustSave(`{"site": "https://crm.dev"}`, "crm.dev"); saved.GrantRev != 9 {
 		t.Errorf("saved %+v, want the rev past both slots'", saved)
 	}
+	// One that is revoked takes over no more, so nothing goes by its form.
+	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'revoked', suspended_at = 1 WHERE slot = 'next'`)
+	if saved := w.mustSave(`{"site": "https://other.dev"}`); saved.GrantRev != 9 {
+		t.Errorf("beside a revoked update: %+v", saved)
+	}
 }
 
 // Of a grant approved in the owner's developer mode the mode is the approval's as well (§2.8): once it

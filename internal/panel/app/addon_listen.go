@@ -54,7 +54,7 @@ func listenTCP(ctx context.Context, addr netip.AddrPort) (net.Listener, error) {
 
 // run serves until ctx ends, and then waits for the requests in flight.
 func (s *addonServer) run(ctx context.Context) error {
-	srv := httpServer(addonListener(s.addrs, s.api))
+	srv := httpServer(addonListener(s.addrs, s.api, s.log))
 	conns := &addonConns{externals: s.externals, open: map[netip.Addr]int{}}
 	var serving sync.WaitGroup
 	for _, addr := range s.addrs {
@@ -99,8 +99,10 @@ func (s *addonServer) serveAt(ctx context.Context, srv *http.Server, conns *addo
 // addonListener serves the handler of addonRoutes to addons at addrs: the very handlers of /api/v1,
 // with the request marked so that the API's middleware takes the addon's branch, and the Bot API. A browser's
 // request (Origin) is refused, and a Host other than the listener's own answers 421, so a page
-// that rebinds a name to the bridge reaches nothing (as the listener of Panel API v2 does).
-func addonListener(addrs []netip.AddrPort, api http.Handler) http.Handler {
+// that rebinds a name to the bridge reaches nothing (as the listener of Panel API v2 does). A panic of
+// the API is answered 500 (answerPanics).
+func addonListener(addrs []netip.AddrPort, api http.Handler, log *slog.Logger) http.Handler {
+	api = answerPanics(api, log)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != "" {
 			http.Error(w, "browser requests are refused", http.StatusForbidden)

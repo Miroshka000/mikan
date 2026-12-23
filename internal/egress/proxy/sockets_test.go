@@ -29,6 +29,12 @@ var loopback = netip.MustParsePrefix("127.0.0.0/8")
 // from there, and may go to the rules' hosts. It gives the proxy's address and its spool.
 func startOnSockets(t *testing.T, rules ...egress.Rule) (address, spool string, stop func()) {
 	t.Helper()
+	s, address, stop := serverOnSockets(t, rules...)
+	return address, s.o.SpoolDir, stop
+}
+
+func serverOnSockets(t *testing.T, rules ...egress.Rule) (s *Server, address string, stop func()) {
+	t.Helper()
 	policyDir, spoolDir := t.TempDir(), t.TempDir()
 	s, err := New(Options{Listen: netip.MustParseAddrPort("127.0.0.1:0"), Subnet: loopback, PolicyDir: policyDir, SpoolDir: spoolDir,
 		Log: slog.New(slog.DiscardHandler)})
@@ -45,6 +51,7 @@ func startOnSockets(t *testing.T, rules ...egress.Rule) (address, spool string, 
 	}
 	s.local = egress.NewLocal(egress.Options{Subnet: loopback, Names: s.panelNames,
 		Allowed: func(a netip.Addr) bool { return a == netip.MustParseAddr("127.0.0.1") }})
+	s.sendOffTime = 2 * time.Second
 	bind, bound := s.bind, make(chan string, 1)
 	s.bind = func(ctx context.Context) (net.Listener, error) {
 		ln, err := bind(ctx)
@@ -58,7 +65,7 @@ func startOnSockets(t *testing.T, rules ...egress.Rule) (address, spool string, 
 	go func() { defer close(ended); s.Run(ctx) }()
 	stop = func() { cancel(); <-ended }
 	t.Cleanup(stop)
-	return <-bound, spoolDir, stop
+	return s, <-bound, stop
 }
 
 // through is a client as an addon's HTTPS_PROXY makes it. It keeps the last answer to a CONNECT.
@@ -123,7 +130,7 @@ func TestOverSockets(t *testing.T) {
 		{"a.example.com", closed, egress.CodePort, false},
 		{"b.example.com", port, egress.CodeAddress, true},
 		{"nowhere.example.com", port, egress.CodeDNS, true},
-		{"api.acme.dev", closed, egress.CodeConnect, true},
+		{"api.acme.dev", closed, egress.CodeConnect, false}, // the answer of before stands
 	} {
 		target := net.JoinHostPort(c.host, strconv.Itoa(c.port))
 		before := queries.Load()
@@ -215,6 +222,55 @@ func TestHalfClosedTunnel(t *testing.T) {
 	}
 	if got, err := io.ReadAll(near); err != nil || string(got) != "got 100" {
 		t.Errorf("%q %v", got, err)
+	}
+}
+
+// A client that stops reading costs the proxy its buffers and no more: the kernel does not let them
+// grow, however much the host has to send. Of its memory the kernel tells Go nothing.
+func TestStalledTunnelHoldsLittle(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	cert, sent := identity(t), make(chan int64, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		boundBuffers(conn, clientBuffer, clientBuffer)
+		counted := &tapped{Conn: conn}
+		far := tls.Server(counted, &tls.Config{Certificates: []tls.Certificate{cert}})
+		if err := far.Handshake(); err != nil {
+			t.Error(err)
+		}
+		piece := make([]byte, chunk)
+		for err == nil {
+			_ = conn.SetWriteDeadline(time.Now().Add(time.Second)) // the way is full by then
+			_, err = far.Write(piece)
+		}
+		sent <- counted.sent.Load()
+	}()
+	port := portOf(t, ln.Addr().String())
+	dnstest.Resolve(t, map[string]string{"api.acme.dev": "127.0.0.1"})
+	proxy, _, _ := startOnSockets(t, egress.Rule{Host: "api.acme.dev", Ports: []int{port}})
+
+	conn := dialProxy(t, proxy)
+	boundBuffers(conn, clientBuffer, clientBuffer)
+	if _, err := io.WriteString(conn, "CONNECT api.acme.dev:"+strconv.Itoa(port)+" HTTP/1.1\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(conn, make([]byte, len(established))); err != nil {
+		t.Fatal(err)
+	}
+	if err := tls.Client(conn, &tls.Config{ServerName: "api.acme.dev", InsecureSkipVerify: true}).Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	// The buffers of both ends are the test's own, and no larger than the proxy's.
+	if n := <-sent; n > 2*tunnelMemory {
+		t.Errorf("the host got rid of %d bytes nobody reads", n)
 	}
 }
 

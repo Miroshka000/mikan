@@ -25,12 +25,14 @@ var errnos = map[syscall.Errno]struct {
 	syscall.ECONNREFUSED: {"ECONNREFUSED", report.Refused},
 	syscall.EHOSTUNREACH: {"EHOSTUNREACH", report.Refused},
 	syscall.EHOSTDOWN:    {"EHOSTDOWN", report.Refused},
-	syscall.ENETUNREACH:  {"ENETUNREACH", report.Refused},
-	syscall.ENETDOWN:     {"ENETDOWN", report.Refused},
+
+	// No route. A router may say ENETUNREACH too, but none of the stand does.
+	syscall.ENETUNREACH: {"ENETUNREACH", report.Unsent},
+	syscall.ENETDOWN:    {"ENETDOWN", report.Unsent},
 	// A container without IPv6 has no address of its own to reach an IPv6 one from, and a
 	// kernel without it has no such sockets.
-	syscall.EADDRNOTAVAIL: {"EADDRNOTAVAIL", report.Refused},
-	syscall.EAFNOSUPPORT:  {"EAFNOSUPPORT", report.Refused},
+	syscall.EADDRNOTAVAIL: {"EADDRNOTAVAIL", report.Unsent},
+	syscall.EAFNOSUPPORT:  {"EAFNOSUPPORT", report.Unsent},
 
 	// These two come of a connection that was open: one that is not taken is refused.
 	syscall.ECONNRESET: {"ECONNRESET", report.Cut},
@@ -39,7 +41,9 @@ var errnos = map[syscall.Errno]struct {
 	syscall.ETIMEDOUT: {"ETIMEDOUT", report.Silent},
 
 	syscall.EINVAL: {"EINVAL", report.Failed},
+	syscall.ENODEV: {"ENODEV", report.Failed},
 	syscall.EMFILE: {"EMFILE", report.Failed},
+	syscall.ENFILE: {"ENFILE", report.Failed},
 	syscall.ENOMEM: {"ENOMEM", report.Failed},
 	syscall.EAGAIN: {"EAGAIN", report.Failed},
 }

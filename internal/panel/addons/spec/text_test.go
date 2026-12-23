@@ -51,11 +51,11 @@ func TestCleanLineCuts(t *testing.T) {
 
 // A text that shows nothing in a language is not in it, and the manifest's own stays.
 func TestCleanText(t *testing.T) {
-	text := manifest.Text{"ru": "Имя\u202e", "en": "\u200b", "de": "Name"}
+	text := manifest.Text{"ru": "Имя\u202e", "en": "\u200b", "de": "Name", "fr": "\u2800"}
 	if got, want := CleanText(text, 80), (manifest.Text{"ru": "Имя", "de": "Name"}); !maps.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
-	if text["ru"] != "Имя\u202e" || len(text) != 3 {
+	if text["ru"] != "Имя\u202e" || len(text) != 4 {
 		t.Errorf("the text changed to %v", text)
 	}
 }

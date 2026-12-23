@@ -82,6 +82,9 @@ type EventLook struct {
 	// Digest.
 	Notices bool
 	Digest  string
+	// Earlier is the filter of events that earlier bounds beside the grant (Principal.BoundBy): those
+	// the installation had not read when its grant came to give more.
+	Earlier func(earlier []EventRights) (EventFilter, error)
 	// Room is how many items the batch may hold, its gap included. An event that is a notice too
 	// is two, which go together: with room for one alone they go all the same.
 	Room int
@@ -101,6 +104,9 @@ type EventBatch struct {
 	// Gap comes before Events: the installation fell behind the feed. nil: it did not.
 	Gap    *EventGap
 	Events []FeedEvent
+	// Earlier are the rights that bound Events beside the grant, nil for none: what the addon sees of
+	// them goes by these as well.
+	Earlier []EventRights
 	// Until is when the lease ends; zero with nothing given.
 	Until time.Time
 	// More: the look gave nothing but did not get to the end of the feed.
@@ -154,8 +160,10 @@ type EventAck struct {
 // once, a batch at a time.
 type EventCursors interface {
 	// Take leases the next batch of the installation: its events after the last it acked, by
-	// look.Filter, with those of a batch whose lease ran out again. One look goes through a
-	// part of the feed at most and passes over what is not the installation's for good.
+	// look.Filter, with those of a batch whose lease ran out again. What it had not read when its
+	// grant came to give more it gets by the rights of before as well (look.Earlier), in batches of
+	// their own. One look goes through a part of the feed at most and passes over what is not the
+	// installation's for good.
 	Take(ctx context.Context, look EventLook) (EventBatch, error)
 	// Extend gives the end of the lease now; ErrNotFound: the installation holds no such lease.
 	Extend(ctx context.Context, x EventExtension) (time.Time, error)

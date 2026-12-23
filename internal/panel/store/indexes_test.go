@@ -37,7 +37,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		eventSubjects   = "SELECT u.id FROM users u WHERE u.id = ANY(ARRAY(SELECT unnest(ARRAY[1]::BIGINT[]) UNION SELECT a.user_id FROM tg_links a WHERE a.tg_id = ANY(ARRAY[1]::BIGINT[]))) ORDER BY u.id"
 		prunedEvents    = "WITH pruned AS (DELETE FROM addon_events WHERE created_at < 1 RETURNING id), marked AS (UPDATE addon_feed_state SET pruned_upto = GREATEST(pruned_upto, (SELECT max(id) FROM pruned)) WHERE EXISTS (SELECT 1 FROM pruned)) SELECT count(*) FROM pruned"
 		emptyUIBundles  = "DELETE FROM addon_ui_bundles WHERE (iid, bundle) IN (SELECT b.iid, b.bundle FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) AND NOT EXISTS (SELECT 1 FROM addon_ui_files f WHERE f.iid = b.iid AND f.bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
-		secretManifests = "SELECT s.iid, s.names, m.sha256, m.body FROM (SELECT iid, array_agg(name) AS names FROM addon_secrets WHERE iid > '' AND set_at <= 1 GROUP BY iid ORDER BY iid LIMIT 50) AS s LEFT JOIN LATERAL (SELECT i.manifest_sha256 AS sha256 FROM addon_installs i WHERE i.iid = s.iid AND i.state <> 'removed' UNION SELECT g.manifest_sha256 FROM addon_grants_v3 g WHERE g.iid = s.iid) AS d ON TRUE LEFT JOIN addon_manifests m ON m.sha256 = d.sha256 ORDER BY s.iid"
+		secretManifests = "SELECT s.iid, s.names, m.sha256, m.body FROM (SELECT x.iid, array_agg(x.name) AS names FROM addon_secrets x JOIN addon_installs c ON c.iid = x.iid AND (c.state = 'removed' OR c.updated_at <= 1) WHERE x.iid > '' AND x.set_at <= 1 GROUP BY x.iid ORDER BY x.iid LIMIT 50) AS s LEFT JOIN LATERAL (SELECT i.manifest_sha256 AS sha256 FROM addon_installs i WHERE i.iid = s.iid AND i.state <> 'removed' UNION SELECT g.manifest_sha256 FROM addon_grants_v3 g WHERE g.iid = s.iid) AS d ON TRUE LEFT JOIN addon_manifests m ON m.sha256 = d.sha256 ORDER BY s.iid"
 		controlDue      = "SELECT i.iid FROM addon_runtime r JOIN addon_installs i ON i.iid = r.iid JOIN addon_grants_v3 g ON g.iid = i.iid AND g.slot = 'current' WHERE r.iid = ANY(ARRAY['subs']) AND i.protocol = 3 AND (g.rev > r.grant_rev_seen OR r.settings_rev_due > 0 OR r.migrate_from <> i.version AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = i.iid AND n.slot = 'next' AND n.state = 'active'))"
 		addonsWanted    = "SELECT i.iid, i.ref, i.tier, i.source_kind, i.state, COALESCE(r.host_stop_seen, '')::TEXT, g.slot, g.rev, g.state, g.digest, g.manifest_sha256, m.version, (g.permissions -> 'bot:holder' IS NOT NULL)::BOOLEAN FROM addon_installs i LEFT JOIN addon_runtime r ON r.iid = i.iid LEFT JOIN addon_grants_v3 g ON g.iid = i.iid LEFT JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 WHERE i.protocol = 3 ORDER BY i.iid, g.slot"
 		egressGrants    = "SELECT i.iid, i.tier, g.slot, g.state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until, COALESCE(s.values::TEXT, '{}')::TEXT, (CASE WHEN m.sha256 = ANY(ARRAY['a']) THEN ''::BYTEA ELSE m.body END)::BYTEA FROM addon_installs i JOIN addon_grants_v3 g ON g.iid = i.iid JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 LEFT JOIN addon_settings_v3 s ON s.iid = i.iid WHERE i.iid = ANY(ARRAY['a']) AND i.protocol = 3 AND i.state IN ('installing', 'running', 'pending_consent') ORDER BY i.iid, g.slot"
@@ -95,6 +95,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// ones the table keeps for good: each anti-join goes by the index of its foreign key.
 		{removedKV, "addon_installs", "addon_installs_removed"},
 		{removedKV, "addon_kv", "addon_kv_pkey"},
+		{"DELETE FROM addon_kv WHERE expires_at <= 1 AND (addon_id, key) IN (SELECT k.addon_id, k.key FROM addon_kv k WHERE k.expires_at IS NOT NULL AND k.expires_at <= 1 LIMIT 1000 FOR UPDATE SKIP LOCKED)", "addon_kv", "addon_kv_expires"},
 		{"DELETE FROM addon_installs WHERE removed_at <= 1 AND iid IN (SELECT i.iid FROM addon_installs i WHERE i.removed_at <= 1 AND NOT EXISTS (SELECT 1 FROM addon_kv k WHERE k.addon_id = i.iid) LIMIT 1000 FOR UPDATE SKIP LOCKED)", "addon_installs", "addon_installs_removed"},
 		{unusedManifests, "addon_manifests", "addon_manifests_unsigned"},
 		{unusedManifests, "addon_installs", "addon_installs_manifest"},
@@ -129,6 +130,8 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL", "addon_updates", "addon_updates_holder"},
 		{"DELETE FROM addon_bot_messages WHERE kind = 'incoming' AND at <= 1", "addon_bot_messages", "addon_bot_messages_at"},
 		{"DELETE FROM tg_link_uses WHERE until < 1", "tg_link_uses", "tg_link_uses_until"},
+		{"SELECT 1 FROM addon_panel_media_sent WHERE chat_id = 1", "addon_panel_media_sent", "addon_panel_media_sent_chat"},
+		{"DELETE FROM addon_panel_media_sent WHERE user_id = 1", "addon_panel_media_sent", "addon_panel_media_sent_user"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
 		// The alerts of addons: those that wait for the admin's channels, the count of the unread, and an
 		// installation's own, which each new one trims.
@@ -155,6 +158,10 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// which few grants have (v3store.Grants.ExpireDevModes).
 		{"SELECT i.iid FROM addon_installs i WHERE i.iid IN (SELECT g.iid FROM addon_grants_v3 g WHERE g.dev_until IS NOT NULL AND (g.approved_by = NULL OR g.dev_until <= 1)) ORDER BY i.iid FOR UPDATE", "addon_grants_v3", "addon_grants_v3_dev_until"},
 		{"UPDATE addon_grants_v3 g SET state = 'suspended', suspend_reason = 'dev_mode', suspended_at = 1 WHERE g.dev_until IS NOT NULL AND (g.approved_by = NULL OR g.dev_until <= 1) AND g.state = 'active'", "addon_grants_v3", "addon_grants_v3_dev_until"},
+		// A page of the addons' store reads the keys of its prefix alone: the range is the index's.
+		{"SELECT key FROM addon_kv WHERE addon_id = 'a' AND key >= 'zzz' AND key < 'zzz' || '{' AND key > '' ORDER BY key LIMIT 1", "addon_kv", "addon_kv_pkey"},
+		// The journal without the lines of addons, however many of those lie between.
+		{"SELECT * FROM audit_log WHERE id < 9 AND COALESCE(strpos(details, '\"actor\":\"addon:'), 0) = 0 ORDER BY id DESC LIMIT 5", "audit_log", "audit_log_not_addons"},
 		// What the addons that poll the control lane are to be told, looked for every 5 seconds.
 		{controlDue, "addon_runtime", "addon_runtime_pkey"},
 		{controlDue, "addon_grants_v3", "addon_grants_v3_pkey"},

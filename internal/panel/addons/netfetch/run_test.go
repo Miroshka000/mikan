@@ -62,7 +62,7 @@ func newRunner(t *testing.T, h *host, l *ledger) *Runner {
 		t.Fatal(err)
 	}
 	local := egress.NewLocal(egress.Options{Allowed: func(a netip.Addr) bool { return a.IsLoopback() }})
-	return NewRunner(Options{Policy: func() *egress.Policy { return policy }, Local: local, Journal: l, Client: Client{Roots: h.roots},
+	return NewRunner(Options{Policy: func() *egress.Policy { return policy }, Local: local, Names: egress.NewNames(egress.NamesOptions{}), Journal: l, Client: Client{Roots: h.roots},
 		Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC) }})
 }
 

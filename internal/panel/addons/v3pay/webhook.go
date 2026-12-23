@@ -65,7 +65,7 @@ func (s *Service) Webhook(ctx context.Context, iid string, n Notification) (stri
 	if err != nil {
 		return "", err
 	}
-	values, err := s.d.Secrets.Values(ctx, iid, a.build.secrets)
+	values, err := s.d.Secrets.Values(ctx, iid, a.build.secrets, a.build.declared)
 	var unset *v3secrets.UnsetError
 	if errors.As(err, &unset) {
 		failed := &Error{Code: CodeUnavailable, Retry: true, cause: err}

@@ -12,7 +12,7 @@ import (
 // manifest and the installation's grant alone: a request names a version and what the admin chose.
 type WindowInput struct {
 	// Version is the version the admin looks at: its chain of trust holds (v3trust.Link,
-	// v3trust.LinkLocal) and no document speaks against it (v3trust.Verdict).
+	// v3trust.LinkLocal) and no document speaks against it (v3trust.InstallVerdict).
 	Version v3trust.Verified
 	// DevUntil is the end of the developer mode of the admin who looks, zero while it is off (§2.8).
 	DevUntil time.Time
@@ -36,6 +36,8 @@ type WindowInput struct {
 type Installed struct {
 	Version string
 	Grant   v3auth.GrantRecord
+	// Next is the slot of an update approved before, nil without one.
+	Next *v3auth.GrantRecord
 	// Manifest are the bytes of the manifest Grant was approved with (addon_manifests).
 	Manifest []byte
 	// Settings are the values of its form, nil while nobody has filled it in.
@@ -48,10 +50,12 @@ type ConsentWindow struct {
 	Ref              string `json:"ref"`
 	Version          string `json:"version"`
 	InstalledVersion string `json:"installed_version,omitempty" doc:"Версия, которая работает сейчас; нет — новая установка"`
-	Name             string `json:"name" doc:"Название из манифеста, слова автора"`
-	Description      string `json:"description,omitempty" doc:"Описание из манифеста, слова автора"`
-	Homepage         string `json:"homepage,omitempty"`
-	Tier             string `json:"tier" enum:"official,verified,community,local"`
+	// Suspended is nil unless the build in force is suspended.
+	Suspended   *ConsentSuspension `json:"suspended,omitempty" doc:"Установка приостановлена: одобрение снимет приостановку, и аддон снова заработает, если его не остановили"`
+	Name        string             `json:"name" doc:"Название из манифеста, слова автора"`
+	Description string             `json:"description,omitempty" doc:"Описание из манифеста, слова автора"`
+	Homepage    string             `json:"homepage,omitempty"`
+	Tier        string             `json:"tier" enum:"official,verified,community,local"`
 	// Publisher is nil for the admin's own unsigned addon.
 	Publisher *ConsentPublisher `json:"publisher,omitempty" doc:"Нет — свой аддон без подписи"`
 	Source    *ConsentSource    `json:"source,omitempty" doc:"Репозиторий и коммит, из которых собрана версия, по слову автора"`
@@ -81,6 +85,12 @@ type ConsentWindow struct {
 
 	// decision is what the window approves, of a window Build made alone.
 	decision *decision
+}
+
+// ConsentSuspension is what keeps an installation from running.
+type ConsentSuspension struct {
+	Reason string    `json:"reason" enum:"admin,emergency_stop,revoked,key_revoked,outdated,dev_mode"`
+	At     time.Time `json:"at"`
 }
 
 // ConsentPublisher is the publisher of a version.
@@ -134,7 +144,7 @@ type ConsentScope struct {
 	Lists     []ConsentList     `json:"lists,omitempty"`
 	Ranges    []ConsentRange    `json:"ranges,omitempty"`
 
-	Needs []string `json:"needs,omitempty" doc:"Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает"`
+	Needs []string `json:"needs,omitempty" doc:"Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает; область — без неё право не выдаётся"`
 	Note  string   `json:"note,omitempty" doc:"То же словами"`
 }
 

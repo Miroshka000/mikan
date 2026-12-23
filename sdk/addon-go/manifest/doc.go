@@ -15,8 +15,8 @@
 // testdata/addons-v3/manifests break each constraint once, for this package and for the
 // validators of the marketplace alike.
 //
-// Settings is the form an addon asks the admin to fill in. The panel checks what the admin
-// enters with ValidateValues, and reads the hosts and the objects of the panel the values name
-// with OpenedHosts and ObjectRefs, which read them the same way. Fitting is what is left of them
-// under the form of another version. NormalizeHost gives the one form in which mikan compares hosts.
+// Settings is the form an addon asks the admin to fill in. Check goes over what the admin enters
+// and gives what is wrong with it, the hosts the values open and the objects of the panel they name;
+// ValidateValues, OpenedHosts and ObjectRefs give one of the three. Fitting is what is left of the
+// values under the form of another version. NormalizeHost gives the one form in which mikan compares hosts.
 package manifest

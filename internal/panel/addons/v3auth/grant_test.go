@@ -34,11 +34,17 @@ func TestSuspendReasonRules(t *testing.T) {
 			t.Errorf("%s: known %t, resumable %t, of builds %t, state %s", c.reason, c.reason.Known(), c.reason.Resumable(),
 				c.reason.OfBuilds(), c.reason.InstallState())
 		}
+		if next := (&v3auth.GrantRecord{State: v3auth.GrantSuspended, Reason: c.reason}); next.Waits() != c.resumable {
+			t.Errorf("an update suspended for %s: waits %t", c.reason, next.Waits())
+		}
 	}
 	for _, r := range []v3auth.SuspendReason{"", "bored", "ADMIN"} {
 		if r.Known() || r.OfBuilds() {
 			t.Errorf("%q is known", r)
 		}
+	}
+	if none := (*v3auth.GrantRecord)(nil); none.Waits() || !(&v3auth.GrantRecord{State: v3auth.GrantActive}).Waits() {
+		t.Error("no update waits, or an active one does not")
 	}
 }
 
@@ -87,6 +93,39 @@ func TestApprovalLifts(t *testing.T) {
 	} {
 		if c.reason.ApprovalLifts(v3auth.SlotCurrent) != c.current || c.reason.ApprovalLifts(v3auth.SlotNext) != c.next {
 			t.Errorf("%s: current %t, next %t", c.reason, c.reason.ApprovalLifts(v3auth.SlotCurrent), c.reason.ApprovalLifts(v3auth.SlotNext))
+		}
+	}
+}
+
+// An official addon is getmikan's whatever the key (§2.4), so an update lifts a revoked key of its
+// own, as removal does of any other. Its build in force stays revoked, approved again or not, and
+// what lifts the other reasons is the same for all.
+func TestApprovalLiftsARevokedKeyOfAnOfficialAddon(t *testing.T) {
+	official := v3auth.Install{Ref: "getmikan/telegram", SourceKind: v3auth.SourceCatalog}
+	if !official.ApprovalLifts(v3auth.SuspendKeyRevoked, v3auth.SlotNext) || official.ApprovalLifts(v3auth.SuspendKeyRevoked, v3auth.SlotCurrent) {
+		t.Error("of an official addon a revoked key is lifted by an update, and by an update alone")
+	}
+	others := map[string]v3auth.Install{
+		"of the registry":                {Ref: "acme/telegram", SourceKind: v3auth.SourceRegistry},
+		"of a source":                    {Ref: "acme/telegram", SourceKind: v3auth.SourceThirdParty},
+		"the admin's own":                {Ref: "acme/telegram", SourceKind: v3auth.SourceLocal},
+		"getmikan's by its name alone":   {Ref: "getmikan/telegram", SourceKind: v3auth.SourceThirdParty},
+		"of the catalog and no getmikan": {Ref: "acme/telegram", SourceKind: v3auth.SourceCatalog},
+	}
+	for name, inst := range others {
+		if inst.ApprovalLifts(v3auth.SuspendKeyRevoked, v3auth.SlotNext) {
+			t.Errorf("%s: an update lifts a revoked key", name)
+		}
+	}
+	others["official"] = official
+	for name, inst := range others {
+		for _, reason := range []v3auth.SuspendReason{v3auth.SuspendAdmin, v3auth.SuspendEmergencyStop, v3auth.SuspendDevMode, v3auth.SuspendRevoked,
+			v3auth.SuspendOutdated} {
+			for _, slot := range []v3auth.GrantSlot{v3auth.SlotCurrent, v3auth.SlotNext} {
+				if got, want := inst.ApprovalLifts(reason, slot), reason.ApprovalLifts(slot); got != want {
+					t.Errorf("%s, %s in %s: %t, want %t", name, reason, slot, got, want)
+				}
+			}
 		}
 	}
 }
@@ -164,6 +203,11 @@ func TestApprovalCheck(t *testing.T) {
 		"a segment of annotations alone": {func(a *v3auth.Approval) {
 			a.Grant.Segments["users:grant"] = v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}
 		}, nil},
+		"notices of no holder": {func(a *v3auth.Approval) { a.Grant.Permissions = addonauth.Grant{"bot:notices": {}} }, v3auth.ErrNeedsScope},
+		"chats of no holder":   {func(a *v3auth.Approval) { a.Grant.Permissions = addonauth.Grant{"bot:chats": {}} }, v3auth.ErrNeedsScope},
+		"the holder's notices and chats": {func(a *v3auth.Approval) {
+			a.Grant.Permissions = addonauth.Grant{"bot:holder": {}, "bot:notices": {}, "bot:chats": {}}
+		}, nil},
 	} {
 		a := good
 		a.Grant.Segments = map[string]v3auth.Segment{"users:read": {Tariffs: []int64{3}}}
@@ -230,6 +274,42 @@ func TestNarrowedTakesAScopeAwayFromBothSlots(t *testing.T) {
 	}
 	if cur.Permissions["users:read"].Objects == nil || len(next.Segments) != 1 {
 		t.Error("Narrowed changed the grants it was given")
+	}
+}
+
+// §4.3, §7.5: what the holder of the bot alone may do goes with bot:holder, out of both slots, and
+// out of the update's when it alone asks it.
+func TestNarrowedTakesAwayWhatNeedsTheScope(t *testing.T) {
+	cur, next := grantOf(), grantOf()
+	next.Slot = v3auth.SlotNext
+	for _, g := range []v3auth.GrantRecord{cur, next} {
+		g.Permissions["bot:holder"] = addonauth.Permission{Limits: map[string]int64{"messages_per_day": 100}}
+	}
+	cur.Permissions["bot:chats"] = addonauth.Permission{}
+	next.Permissions["bot:notices"] = addonauth.Permission{}
+	c := changeOf(cur)
+	kept, keptNext, err := v3auth.Narrowed(cur, &next, c)
+	if err != nil || len(kept.Permissions) != len(cur.Permissions) || len(keptNext.Permissions) != len(next.Permissions) {
+		t.Fatalf("with the holder kept: %v, %v, %v", kept.Permissions, keptNext.Permissions, err)
+	}
+	delete(c.Permissions, "bot:holder")
+	got, gotNext, err := v3auth.Narrowed(cur, &next, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		got    v3auth.GrantRecord
+		denied []string
+	}{
+		{got, []string{"billing.payments:read", "bot:chats", "bot:holder"}},
+		{*gotNext, []string{"billing.payments:read", "bot:holder", "bot:notices"}},
+	} {
+		if len(tc.got.Permissions) != len(grantOf().Permissions) || !slices.Equal(tc.got.DeniedOptional, tc.denied) {
+			t.Errorf("%s holds %v, denied %q, want %q denied", tc.got.Slot, tc.got.Permissions, tc.got.DeniedOptional, tc.denied)
+		}
+	}
+	if len(c.Permissions) != len(cur.Permissions)-1 || len(next.Permissions) != len(grantOf().Permissions)+2 || len(next.DeniedOptional) != 1 {
+		t.Error("Narrowed changed what it was given")
 	}
 }
 
@@ -356,6 +436,11 @@ func TestRaised(t *testing.T) {
 	c.Segments = map[string]v3auth.Segment{"users:read": {}}
 	if _, err := v3auth.Raised(cur, c); !errors.Is(err, v3auth.ErrEmptySegment) {
 		t.Fatalf("an empty segment: %v", err)
+	}
+	c = changeOf(cur)
+	c.Permissions["bot:notices"] = addonauth.Permission{}
+	if _, err := v3auth.Raised(cur, c); !errors.Is(err, v3auth.ErrNeedsScope) {
+		t.Fatalf("the notices of a bot it does not hold: %v", err)
 	}
 }
 

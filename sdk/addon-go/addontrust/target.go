@@ -22,10 +22,17 @@ var (
 var targetPlans sync.Map // reflect.Type -> *targetPlan
 
 // targetPlan is what DecodeStrict learns of a Go type before it reads a document into it: the
-// JSON names of the fields of each struct type the type holds, or why it cannot fill the type.
+// fields of each struct type the type holds, or why it cannot fill the type.
 type targetPlan struct {
-	fields map[reflect.Type]map[string]int
-	err    error
+	structs map[reflect.Type]structPlan
+	err     error
+}
+
+// structPlan is the fields of a struct type that take part, by their JSON names.
+type structPlan struct {
+	index map[string]int
+	// required are the names an object must have, in the order of the fields.
+	required []string
 }
 
 // planFor checks t once, before any document is read into it: a type DecodeStrict cannot fill
@@ -35,8 +42,8 @@ func planFor(t reflect.Type) *targetPlan {
 	if cached, ok := targetPlans.Load(t); ok {
 		return cached.(*targetPlan)
 	}
-	p := planner{fields: map[reflect.Type]map[string]int{}, seen: map[reflect.Type]bool{}}
-	plan := &targetPlan{fields: p.fields}
+	p := planner{structs: map[reflect.Type]structPlan{}, seen: map[reflect.Type]bool{}}
+	plan := &targetPlan{structs: p.structs}
 	if err := p.walk(t); err != nil {
 		plan = &targetPlan{err: fmt.Errorf("addontrust: DecodeStrict cannot fill %s: %w", t, err)}
 	}
@@ -47,8 +54,8 @@ func planFor(t reflect.Type) *targetPlan {
 // planner walks a type and every type its values hold. seen ends the walk of a type that holds
 // itself.
 type planner struct {
-	fields map[reflect.Type]map[string]int
-	seen   map[reflect.Type]bool
+	structs map[reflect.Type]structPlan
+	seen    map[reflect.Type]bool
 }
 
 func (p *planner) walk(t reflect.Type) error {
@@ -130,7 +137,7 @@ func (p *planner) walkMap(t reflect.Type) error {
 // walkStruct maps the JSON names of t's fields to their indexes and walks their types. Only
 // the fields encoding/json fills take part.
 func (p *planner) walkStruct(t reflect.Type) error {
-	index := map[string]int{}
+	plan := structPlan{index: map[string]int{}}
 	for i := range t.NumField() {
 		f := t.Field(i)
 		name, err := fieldName(f)
@@ -140,15 +147,21 @@ func (p *planner) walkStruct(t reflect.Type) error {
 		if name == "" {
 			continue
 		}
-		if _, twice := index[name]; twice {
+		if _, twice := plan.index[name]; twice {
 			return fmt.Errorf("%s has two fields named %q", t, name)
 		}
 		if err := p.walk(f.Type); err != nil {
 			return fmt.Errorf("%s.%s: %w", t, f.Name, err)
 		}
-		index[name] = i
+		plan.index[name] = i
+		switch option, set := f.Tag.Lookup("strict"); {
+		case option == "required":
+			plan.required = append(plan.required, name)
+		case set:
+			return fmt.Errorf("%s.%s: unknown strict tag %q", t, f.Name, option)
+		}
 	}
-	p.fields[t] = index
+	p.structs[t] = plan
 	return nil
 }
 

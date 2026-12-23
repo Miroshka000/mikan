@@ -159,7 +159,7 @@ type APICall struct {
 	Body  any    `json:"body"`
 	Key   string `json:"key"`   // the name of the key, WithKey
 	Times int    `json:"times"` // 1 when absent
-	// Error is the code of the refusal expected, or scope and unsupported for a call that is
+	// Error is the code of the refusal expected, or scope, unsupported and key for a call that is
 	// not sent.
 	Error string `json:"error"`
 }
@@ -180,6 +180,9 @@ type Step struct {
 	Times int `json:"times"`
 	// Rotate writes the next bootstrap into the file before the answer.
 	Rotate bool `json:"rotate"`
+	// Revokes: with this answer the installation loses its tokens, as when the addon has agreed to
+	// stop. Every request after it gets 401 and serves no step.
+	Revokes bool `json:"revokes"`
 }
 
 // Expect is a request. The body and the headers may have more than is said here; a header of

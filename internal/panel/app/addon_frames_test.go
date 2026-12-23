@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -15,11 +16,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"mikan/internal/acmechallenge"
+	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/secure"
+	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/tlscert"
 )
 
@@ -87,7 +93,7 @@ func (h *harness) addon(method, path, body, authorization string) *httptest.Resp
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", authorization)
 	w := httptest.NewRecorder()
-	addonListener([]netip.AddrPort{netip.MustParseAddrPort(addr)}, h.p.addonsAPI).ServeHTTP(w, r)
+	addonListener([]netip.AddrPort{netip.MustParseAddrPort(addr)}, h.p.addonsAPI, slog.New(slog.DiscardHandler)).ServeHTTP(w, r)
 	return w
 }
 
@@ -118,7 +124,8 @@ func nothingAt(t *testing.T, what string, got *httptest.ResponseRecorder) {
 // away from the next request.
 func TestAddonPageReachesTheAdminsFrame(t *testing.T) {
 	dir := t.TempDir()
-	h := newHarness(t, func(o *Options) { o.AddonsV3, o.DataDir = true, dir })
+	names := &tlscert.BySNI{Panel: &tlscert.Holder{}, Sub: &tlscert.Holder{}}
+	h := newHarness(t, func(o *Options) { o.AddonsV3, o.DataDir, o.Names = true, dir, names })
 	ctx := context.Background()
 	archive, bundle := frameBundle(t)
 	token := h.runFrameAddon("refs", bundle)
@@ -149,13 +156,11 @@ func TestAddonPageReachesTheAdminsFrame(t *testing.T) {
 		!strings.HasPrefix(hd.Get("Content-Security-Policy"), "sandbox allow-scripts; default-src 'none';") || hd.Get("Set-Cookie") != "" {
 		t.Errorf("the page: %d %q %v", got.Code, got.Body, hd)
 	}
-	names := &tlscert.BySNI{Panel: &tlscert.Holder{}, Sub: &tlscert.Holder{}}
 	names.SetName("sub.example.com")
-	router := h.p.byDomain(names, h.p.Handler)
-	missing("on the subscriptions' port", frame(h.p.SubOnly(), host, address))
-	missing("at the subscriptions' domain", frame(router, "sub.example.com:2053", address))
-	if got := frame(router, host, address); got.Code != http.StatusOK {
-		t.Errorf("at the panel's address behind the router: %d", got.Code)
+	missing("on the subscriptions' port", frame(h.p.SubHandler, host, address))
+	missing("at the subscriptions' domain", frame(h.p.Handler, "sub.example.com:2053", address))
+	if got := frame(h.p.Handler, host, address); got.Code != http.StatusOK {
+		t.Errorf("at the panel's address beside a subscriptions' domain: %d", got.Code)
 	}
 
 	if err := os.RemoveAll(filepath.Join(dir, addonUIDir)); err != nil {
@@ -179,6 +184,7 @@ func TestAddonPageReachesTheAdminsFrame(t *testing.T) {
 // domain frames their pages there, and nothing of the panel's answers at it, whichever of the
 // panel's ports a request comes to: neither the admin panel with its API and the way in, nor the
 // subscriptions, nor the fallback path, nor the admin's own site. The pages are at no other name.
+// The ports serve what NewPanel made for them, of the names and the certificates Serve gives it.
 func TestTheAddonsDomainHasThePagesAlone(t *testing.T) {
 	const panelHost, addonsHost = "panel.example.com:2053", "addons.example.com:2053"
 	dir := t.TempDir()
@@ -188,8 +194,29 @@ func TestTheAddonsDomainHasThePagesAlone(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "www", "index.html"), []byte("the admin's own site"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("MIKAN_ACME_DIRECTORY", "http://127.0.0.1:1/directory") // the CA is unreachable here
+	pairFor(t, filepath.Join(dir, "tls", "addons", "acme"), "addons.example.com", time.Now().Add(60*24*time.Hour))
+	st, err := storetest.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	set := settings.New(st.Q)
+	for key, value := range map[string]string{settings.KeyDomain: "panel.example.com", settings.KeyAddonsDomain: "addons.example.com"} {
+		if err := settings.Set(t.Context(), set, key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := &tlscert.BySNI{Panel: &tlscert.Holder{}, Sub: &tlscert.Holder{}, Addons: &tlscert.Holder{}}
+	names.SetPanelName("panel.example.com")
+	names.SetAddonsName("addons.example.com")
+	names.SetName("sub.example.com")
+	log := slog.New(slog.DiscardHandler)
+	own := acme.NewExtra(dir, acme.AddonsDomain, names.Addons, set, acmechallenge.New("127.0.0.1:0"), log, time.Now)
+	own.Load(t.Context())
 	h := newHarness(t, func(o *Options) {
-		o.AddonsV3, o.DataDir, o.AddonsOrigins = true, dir, &addonsNames{addons: "addons.example.com", panel: "panel.example.com"}
+		o.AddonsV3, o.DataDir, o.Names = true, dir, names
+		o.Certs, o.AddonsCerts = acme.New(dir, names.Panel, nil, set, log, time.Now), own
 	})
 	archive, bundle := frameBundle(t)
 	token := h.runFrameAddon("refs", bundle)
@@ -208,11 +235,7 @@ func TestTheAddonsDomainHasThePagesAlone(t *testing.T) {
 	if !ok {
 		t.Fatalf("the frame's address: %s", address(panelHost))
 	}
-	names := &tlscert.BySNI{Panel: &tlscert.Holder{}, Sub: &tlscert.Holder{}}
-	names.SetPanelName("panel.example.com")
-	names.SetAddonsName("addons.example.com")
-	names.SetName("sub.example.com")
-	panel, subs := h.p.byDomain(names, h.p.Handler), h.p.byDomain(names, h.p.SubOnly())
+	panel, subs := h.p.Handler, h.p.SubHandler
 
 	got := frame(panel, addonsHost, page)
 	csp := got.Header().Get("Content-Security-Policy")
@@ -243,17 +266,18 @@ func TestAddonPagesWaitForAddonsV3(t *testing.T) {
 		"v3 is off":         func(o *Options) { o.DataDir = t.TempDir() },
 		"no data directory": func(o *Options) { o.AddonsV3 = true },
 	} {
-		h := newHarness(t, with)
+		names := &tlscert.BySNI{Panel: &tlscert.Holder{}, Sub: &tlscert.Holder{}}
+		names.SetAddonsName("addons.example.com")
+		h := newHarness(t, with, func(o *Options) { o.Names = names })
 		if h.p.frames != nil {
 			t.Errorf("%s: the pages are served", name)
 		}
 		if csp := frame(h.p.Handler, "", "/"+adminPath+"/").Header().Get("Content-Security-Policy"); !strings.Contains(csp, "; frame-src 'self';") {
 			t.Errorf("%s: the admin panel's policy: %s", name, csp)
 		}
-		names := &tlscert.BySNI{Panel: &tlscert.Holder{}, Sub: &tlscert.Holder{}}
-		names.SetAddonsName("addons.example.com")
 		for _, path := range []string{"/", "/" + adminPath + "/", "/" + subPath + "/token", "/ui/refs/" + strings.Repeat("0", 64) + "/index.html"} {
-			nothingAt(t, name+": "+path, frame(h.p.byDomain(names, h.p.Handler), "addons.example.com", path))
+			nothingAt(t, name+": "+path, frame(h.p.Handler, "addons.example.com", path))
+			nothingAt(t, name+", the subscriptions' port: "+path, frame(h.p.SubHandler, "addons.example.com", path))
 		}
 	}
 }
@@ -278,7 +302,7 @@ func TestAdminPanelFramesTheAddonsDomain(t *testing.T) {
 		t.Errorf("without the domain: %s", csp)
 	}
 	names.addons = "addons.example.com"
-	if csp := policy(admin); !strings.Contains(csp, "; frame-src 'self' https://addons.example.com:*;") {
+	if csp := policy(admin); !strings.Contains(csp, "; frame-src 'self' https://addons.example.com:*/ui/;") {
 		t.Errorf("with the domain: %s", csp)
 	}
 	for _, path := range []string{"/", "/" + subPath + "/tg"} {

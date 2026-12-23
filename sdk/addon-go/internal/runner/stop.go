@@ -38,6 +38,13 @@ func (r *Runner) drain(grace time.Duration) {
 	r.log.Warn("some handlers did not end in time")
 }
 
+// agreeToStop answers the item stop once the handlers are done, or as late as its deadline lets:
+// with the answer the panel ends the tokens, and no ack or answer of theirs would get through.
+func (r *Runner) agreeToStop(it *Item) {
+	r.drain(min(stopGrace, time.Until(it.Deadline)-stopRest-answerTime))
+	r.answer(it, nil, nil)
+}
+
 // awaitKill keeps the process of a container up until ctx ends.
 func (r *Runner) awaitKill(ctx context.Context) {
 	if r.options.Contained {

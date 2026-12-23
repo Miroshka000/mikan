@@ -38,7 +38,7 @@ pub struct Build<'b> {
 }
 
 impl Index {
-    /// Refuses an index that is out of date: nothing is installed by it, and it revokes nothing.
+    /// Refuses an index that is out of date: nothing is installed by it, and what runs it does not stop.
     pub fn check_fresh(&self, now: i64) -> Result<()> {
         let kind = root_kind(self.root.origin).map_or("", |kind| kind.name);
         fresh(kind, self.root.expires, now)?;
@@ -102,13 +102,27 @@ struct Against {
     refused: Refused,
 }
 
-/// Refuses a build that a document in force speaks against. An index out of date says nothing. One in
-/// force whose doc of the addon is not at hand is an error of its own, unless what is known already
-/// speaks against the build.
+/// Refuses a build that runs already and that a document in force speaks against. An index out of date
+/// says nothing.
 pub fn verdict(build: &Build, now: i64, indexes: &[Index]) -> Result<()> {
+    weigh(build, indexes.iter().filter(|index| index.check_fresh(now).is_ok()))
+}
+
+/// Refuses a build that is about to be installed and that a document speaks against, one out of date as
+/// well: what it revoked stays revoked until a newer one takes it back. While an index that has a say on
+/// the build is out of date nothing is installed; the build's own is the first of indexes and is named
+/// before another.
+pub fn install_verdict(build: &Build, now: i64, indexes: &[Index]) -> Result<()> {
+    weigh(build, indexes.iter())?;
+    indexes.iter().filter(|index| index.rules(build.kind)).try_for_each(|index| index.check_fresh(now))
+}
+
+/// Refuses a build for the weightiest that one of indexes says against it. One whose doc of the addon is
+/// not at hand is an error of its own, unless what is known already speaks against the build.
+fn weigh<'a>(build: &Build, indexes: impl Iterator<Item = &'a Index>) -> Result<()> {
     let mut worst: Option<Against> = None;
     let mut unknown = Ok(());
-    for index in indexes.iter().filter(|index| index.rules(build.kind) && index.check_fresh(now).is_ok()) {
+    for index in indexes.filter(|index| index.rules(build.kind)) {
         match index.judge(build) {
             Ok(Some(against)) if worst.as_ref().is_none_or(|worst| worst.weight < against.weight) => worst = Some(against),
             Ok(_) => {}
@@ -119,8 +133,10 @@ pub fn verdict(build: &Build, now: i64, indexes: &[Index]) -> Result<()> {
 }
 
 /// Refuses a version of a source in a namespace the registry has given to another key (§2.1). signer has
-/// signed it and doc is the source's doc of it. A registry out of date holds its namespaces as well.
-pub fn check_pin(registry: &Index, signer: &Key, doc: &Document) -> Result<()> {
+/// signed it and doc is the source's doc of it. A key on the way from the registry's to signer that the
+/// registry or one of others, the source's own index and the catalog's, revokes hands its place to
+/// nobody. An index out of date holds its namespaces and revokes as well.
+pub fn check_pin(registry: &Index, others: &[Index], signer: &Key, doc: &Document) -> Result<()> {
     let ns = namespace_of(&doc.r#ref);
     let mut listed = registry.root.entries.iter().filter(|entry| namespace_of(&entry.r#ref) == ns).peekable();
     if listed.peek().is_none() {
@@ -128,12 +144,17 @@ pub fn check_pin(registry: &Index, signer: &Key, doc: &Document) -> Result<()> {
     }
     let pinned = listed.find_map(|entry| registry.docs.get(&entry.r#ref)).ok_or_else(|| missing(&TRUST_ADDON_DOC, ns))?;
     let fp = signer.fingerprint();
-    if pinned.key == *signer || pinned.rotation_of(signer).is_ok() {
+    if pinned.key == *signer {
         return Ok(());
     }
+    let Err(former) = pinned.rotation_of(signer) else { return Ok(()) };
     // The source may know of a change the registry has not taken yet.
-    if doc.successors(&pinned.key, |_| false).is_ok_and(|later| later.contains(&fp)) {
-        return Ok(());
+    let revoked = |fp: &str| others.iter().chain([registry]).any(|index| index.root.revoked_keys.contains_key(fp));
+    match doc.successors(&pinned.key, revoked) {
+        Ok(later) if later.contains(&fp) => return Ok(()),
+        Err(ahead) if ahead.is_missing() || ahead.is_code(PUBLISHER_REVOKED) => return Err(ahead),
+        _ if former.is_missing() => return Err(former),
+        _ => {}
     }
     let reason = format_args!("the registry gives {ns} to {}, and {fp} signed this version", pinned.key.fingerprint());
     Err(Refused::build(PUBLISHER_MISMATCH, "", reason))

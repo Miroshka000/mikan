@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -44,8 +43,9 @@ func (h *handlers) registerAddonGrantEdit() {
 	op := sessionOps(tagAddonsV3)("update-addon-grant", http.MethodPatch, addonInstallPath+"/grant", "Изменить права аддона", 0)
 	op.Description = "Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: " +
 		"это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. " +
-		"Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`. " +
-		"Держателя бота так не сменить: 409 `scope_exclusive`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. " +
+		"Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`; обновление, которое отозвали, не мешает. " +
+		"Аддон, у которого забрали `bot:holder`, сервер перезапускает без токена бота. " +
+		"Держателя бота так не сменить: 409 `scope_exclusive`; право, которое без него ничего не даёт, как `bot:notices`, — 409 `scope_needs_another`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. " +
 		"Отвечает карточкой установки."
 	huma.Register(h.api, op, h.updateAddonGrant)
 }
@@ -91,8 +91,15 @@ func (h *handlers) editGrant(ctx context.Context, card v3store.InstallCard, in *
 	if err := h.writeEdit(ctx, inst.IID, edited); err != nil {
 		return err
 	}
-	h.tellAddons()
+	h.grantChanged()
 	return nil
+}
+
+// grantChanged tells of a committed change of a grant outside the database: the host, which has the
+// rev and the holder of the bot by it, and the addon.
+func (h *handlers) grantChanged() {
+	h.d.AddonGrants.AfterChange()
+	h.tellAddons()
 }
 
 // decideEdit is the edit of the request by the rules of the grant.
@@ -147,26 +154,28 @@ func (h *handlers) tariffsToGive(ctx context.Context) ([]int64, error) {
 	return ids, nil
 }
 
-// errUpdateWaits: an approved update is to take over with the permissions it was approved with, so
-// what is given to the build in force would be gone within the minute.
-var errUpdateWaits = errors.New("api: an approved update waits to take over")
-
 // mayRaise refuses to give anything to an installation that cannot keep it.
 func (h *handlers) mayRaise(inst v3auth.Install) error {
 	if err := h.addonsV3Here(); err != nil {
 		return err
 	}
-	if inst.Grant.DevEnded(h.d.Now()) {
+	return h.raisable(inst)
+}
+
+// raisable refuses for a grant that keeps nothing it is given: one whose developer mode ended, and one
+// an approved update is about to replace (v3auth.GrantRecord.Waits).
+func (h *handlers) raisable(inst v3auth.Install) error {
+	switch {
+	case inst.Grant.DevEnded(h.d.Now()):
 		return &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
-	}
-	if inst.Next != nil {
-		return errUpdateWaits
+	case inst.Next.Waits():
+		return v3auth.ErrUpdateWaits
 	}
 	return nil
 }
 
 // writeEdit writes the edit in one transaction. An update approved since the admin's look changes
-// nothing of the grant in force, so whether there is one is looked at anew.
+// nothing of the grant in force, so whether one waits is looked at anew.
 func (h *handlers) writeEdit(ctx context.Context, iid string, edited v3auth.EditedGrant) error {
 	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		if !edited.Widens {
@@ -174,8 +183,8 @@ func (h *handlers) writeEdit(ctx context.Context, iid string, edited v3auth.Edit
 			return err
 		}
 		now, err := h.d.AddonGrants.Card(ctx, q, iid)
-		if err == nil && now.Install.Next != nil {
-			err = errUpdateWaits
+		if err == nil && now.Install.Next.Waits() {
+			err = v3auth.ErrUpdateWaits
 		}
 		if err != nil {
 			return err

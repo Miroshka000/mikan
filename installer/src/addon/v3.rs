@@ -26,6 +26,7 @@
 //!   failure         why a build does not run, as the panel is told it
 //!   apply           want.json made true: starts and their handshakes, the way back, stops, removals
 //!   resume          every container taken down, and brought up again as it was
+//!   before          the builds others took the place of and that may still be gone back to
 //!   rotate, list    mikan addon rotate, and what mikan addon list shows
 //!   nft             the nftables tables that isolate the bridge
 //!   stops           the installations held stopped: their marks, and the drops of the marks
@@ -50,6 +51,7 @@ use crate::config::{ADDONS_V3, Config, Kind};
 mod addresses;
 pub mod alloc;
 pub mod apply;
+mod before;
 pub mod boot;
 pub mod bridge;
 mod build;

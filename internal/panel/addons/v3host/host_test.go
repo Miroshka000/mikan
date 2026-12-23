@@ -528,6 +528,26 @@ func TestApplyTellsTheHost(t *testing.T) {
 	})
 }
 
+// A change of a grant under the build that runs reaches want.json without the caller's wait, and well
+// before the panel's own look: the host gives the bot token by it.
+func TestGrantsChangedTellsTheHost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newAsking(t)
+		holder := running("subs", "1.4.0", 1)
+		holder.Build.Holder = true
+		a.says(holder)
+		a.run()
+		synctest.Wait()
+		woken := a.wake.times()
+		a.says(running("subs", "1.4.0", 2))
+		a.host.GrantsChanged()
+		synctest.Wait()
+		if in := a.want().Installs["subs"]; in.Rev != 2 || in.Holder || a.wake.times() != woken+1 {
+			t.Errorf("want.json is %+v, woken %d times", in, a.wake.times()-woken)
+		}
+	})
+}
+
 // A host that runs no addons v3, by the names of host_features.yaml it finds to hold, is not asked to:
 // Apply says so, and the caller takes the approval back (Р19 of the step). A retraction is told
 // whatever the host can do.

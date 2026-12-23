@@ -50,7 +50,9 @@ func giveRefusal(err error) (status int, code string) {
 		return http.StatusConflict, "segment_required"
 	case errors.Is(err, v3auth.ErrExclusive):
 		return http.StatusConflict, "scope_exclusive"
-	case errors.Is(err, v3auth.ErrSlotsDiffer), errors.Is(err, errUpdateWaits):
+	case errors.Is(err, v3auth.ErrNeedsScope):
+		return http.StatusConflict, "scope_needs_another"
+	case errors.Is(err, v3auth.ErrSlotsDiffer), errors.Is(err, v3auth.ErrUpdateWaits):
 		return http.StatusConflict, "update_waiting"
 	case errors.Is(err, v3auth.ErrHostUnknown):
 		return http.StatusConflict, string(addonauth.CodeHostUnknown)

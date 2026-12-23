@@ -1,6 +1,7 @@
 package v3trust
 
 import (
+	"slices"
 	"time"
 
 	"mikan/internal/panel/addons/v3auth"
@@ -33,47 +34,104 @@ type Decision struct {
 	MinSafeVersion string
 }
 
-// Verdict says what indexes speak against b at now (§2.7, В5, В6): the scanner suspends the
-// builds of an installation by it, and an install, an update or a rollback to b is refused by it
-// (Decision.Refusal). An index has a say by its origin: the catalog's on every build, the
-// registry's on those from the registry and from sources, a source's on its own alone. It speaks
-// by revoked_keys, revoked_refs and the doc of the addon it has at hand (revoked,
-// min_safe_version); that an addon is gone from a root counts against the builds that came from
-// that root alone. Of several reasons the one hardest to lift counts: a revoked key, then a
-// revocation, then a version below min_safe_version.
+// Verdict says what indexes speak against b, a build of an installation, at now (§2.7, В5, В6): the
+// scanner suspends by it what runs. What is about to be installed goes by InstallVerdict. An index
+// has a say by its origin: the catalog's on every build, the registry's on those from the registry
+// and from sources, a source's on its own alone. It speaks by revoked_keys, revoked_refs and the
+// doc of the addon it has at hand (revoked, min_safe_version); that an addon is gone from a root
+// counts against the builds that came from that root alone. Of several reasons the one hardest to
+// lift counts: a revoked key, then a revocation, then a version below min_safe_version.
 //
-// Only an index in force speaks (Index.CheckFresh). One out of date, a nil one, or a document
-// that was not verified says nothing: it neither revokes nor clears. So an install wants the
-// index of its own origin in force besides.
+// Only an index in force speaks (Index.CheckFresh). One out of date, one Unread, a nil one, or a
+// document that was not verified says nothing: it neither revokes nor clears.
 //
 // The error is ErrIncomplete: an index in force lists the addon, and its doc is not at hand
 // (Index.Docs), so what it may say of the version is not known. The Decision beside it is what is
-// known: the scanner goes by it, and an install does not go on.
+// known, and the scanner goes by it.
 func Verdict(b Build, now time.Time, indexes ...*Index) (Decision, error) {
+	inForce := slices.DeleteFunc(ruling(b, indexes), func(x *Index) bool { return x.CheckFresh(now) != nil })
+	return weigh(b, inForce)
+}
+
+// InstallVerdict says what indexes speak against an install of b, an update or a rollback to it, at
+// now (§2.7, Р34): Decision.Refusal is the answer to it. It goes by the rules of Verdict but one: an
+// index out of date speaks as well. What it revoked stays revoked until a newer one takes it back,
+// or a week without a new freshness would open again whatever the catalog has closed.
+//
+// The error says that more may speak against b than the Decision has. With no refusal in the
+// Decision it is the answer itself, as new installs and updates are closed then (§2.4):
+// ErrIncomplete when the index b came from has not been given or a doc of its addon is not at hand,
+// otherwise catalog_stale when an index that has a say is out of date or Unread, b's own named before
+// another's. The admin's own addon has no index of its own, so there it can be the catalog's alone.
+// The catalog or the registry that is not among indexes has published nothing yet: whoever could not
+// read it gives it as Unread.
+func InstallVerdict(b Build, now time.Time, indexes ...*Index) (Decision, error) {
+	speak := ruling(b, indexes)
+	d, err := weigh(b, speak)
+	switch {
+	case err != nil:
+		return d, err
+	case b.Kind != v3auth.SourceLocal && !slices.ContainsFunc(speak, func(x *Index) bool { return x.origin().owns(b) }):
+		return d, rootKinds[b.Kind].fault(ErrIncomplete, "the index %s comes from has not been given", b.Ref)
+	}
+	return d, checkInForce(b, speak, now)
+}
+
+// ruling are those of indexes that have a say on b (В6), in force, out of date or Unread.
+func ruling(b Build, indexes []*Index) []*Index {
+	var speak []*Index
+	for _, x := range indexes {
+		if o := x.origin(); o != nil && o.rules(b) {
+			speak = append(speak, x)
+		}
+	}
+	return speak
+}
+
+// weigh is the reason hardest to lift of those speak give against b, with ErrIncomplete beside it
+// when one of them cannot tell.
+func weigh(b Build, speak []*Index) (Decision, error) {
 	var worst Decision
 	var incomplete error
-	for _, x := range inForce(b, now, indexes) {
+	for _, x := range speak {
 		d, err := x.judge(b)
 		if err != nil {
 			incomplete = err
 		}
 		if weight(d.Reason) > weight(worst.Reason) {
-			d.By = x.Root.Origin.Kind
+			d.By = x.origin().Kind
 			worst = d
 		}
 	}
 	return worst, incomplete
 }
 
-// inForce are the indexes that have a say on b and are not out of date at now.
-func inForce(b Build, now time.Time, indexes []*Index) []*Index {
-	var speak []*Index
-	for _, x := range indexes {
-		if x != nil && x.Root != nil && x.Root.Origin.rules(b) && x.CheckFresh(now) == nil {
-			speak = append(speak, x)
+// checkInForce refuses with catalog_stale while one of speak, the indexes that have a say on b, is
+// out of date at now or Unread. It names the one b came from before another: whoever may do without
+// another's never does without b's own.
+func checkInForce(b Build, speak []*Index, now time.Time) error {
+	var stale error
+	for _, x := range speak {
+		if err := x.CheckFresh(now); err != nil && (stale == nil || x.origin().owns(b)) {
+			stale = err
 		}
 	}
-	return speak
+	return stale
+}
+
+// revokedBy says of the fingerprint of a key whether one of speak revokes it, in force or out of
+// date: a key that is revoked hands its place to no other (§2.6), and what one takes by it is not
+// given back once the index is in force again.
+func revokedBy(speak []*Index) func(fp string) bool {
+	return func(fp string) bool {
+		return slices.ContainsFunc(speak, func(x *Index) bool {
+			if x.Root == nil {
+				return false
+			}
+			_, revoked := x.Root.RevokedKeys[fp]
+			return revoked
+		})
+	}
 }
 
 // rules says whether the documents of o have a say on b (В6).
@@ -94,6 +152,9 @@ func (o Origin) owns(b Build) bool { return o.Kind == b.Kind && o.SourceID == b.
 
 // judge is what the documents of one index say against b, the weightiest first.
 func (x *Index) judge(b Build) (Decision, error) {
+	if x.Root == nil {
+		return Decision{}, nil
+	}
 	if r, revoked := x.Root.RevokedKeys[b.SignerFP]; revoked {
 		return Decision{Reason: v3auth.SuspendKeyRevoked, Note: r.Reason, At: r.At}, nil
 	}

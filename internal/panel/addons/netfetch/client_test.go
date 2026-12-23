@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"compress/zlib"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"net/netip"
 	"net/url"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -27,7 +29,6 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/egress"
-	"mikan/internal/panel/safefetch"
 )
 
 var bearer = manifest.Inject{Header: "Authorization", Format: "Bearer {}"}
@@ -97,6 +98,8 @@ func TestEchoIsCut(t *testing.T) {
 		"deflate":                {ref(token, bearer), "Content-Encoding: Deflate", packed(t, "zlib", []byte("<"+token+">")), "<***>"},
 		"deflate without zlib":   {ref(token, bearer), "Content-Encoding: deflate", packed(t, "", []byte("<"+token+">")), "<***>"},
 		"a token of a url":       {ref(hook, manifest.Inject{URL: true}), "Content-Type: application/json", `{"id":1234567890,"token":"s3cr3t-hook_T0ken","url":"` + strings.ReplaceAll(hook, "/", `\/`) + `"}`, `{"id":"***","token":"***","url":"***"}`},
+		"a blank before it":      {ref(" "+token, bearer), "", `{"key":"` + token + `"}`, `{"key":"***"}`},
+		"a tab behind it":        {ref(token+"\t", manifest.Inject{Header: "X-Key"}), "", `{"key":"` + token + `"}`, `{"key":"***"}`},
 		"PHP":                    {ref(token, manifest.Inject{Query: "k"}), "", `{"k":"` + strings.ReplaceAll(token, "/", `\/`) + `"}`, `{"k":"***"}`},
 		"the parameter as it is": {ref(token, manifest.Inject{Query: "k"}), "", "GET /?k=" + percent(token), "GET /?k=***"},
 	} {
@@ -148,6 +151,43 @@ func TestPackedOtherwise(t *testing.T) {
 	h := newHost(t, answering(200, "Content-Encoding: br", ""))
 	if got, _, err := h.fetch(t, &Request{Method: "GET", URL: h.at(apiHost, "/"), Secrets: []string{"s"}}, vault{"s": ref(token, bearer)}); err != nil || *got.Body != "" {
 		t.Errorf("an empty body: %+v, %v", got, err)
+	}
+}
+
+// The addon learns to a byte what a request took of its budget. A host that packs its page though the
+// panel asked it not to costs what the page is unpacked, and one that does not unpack the most there is:
+// the length on the wire would tell what the secret on the page has in common with the addon's text.
+func TestPackedLengthStaysHidden(t *testing.T) {
+	page := strings.Repeat("k="+token+" ", 200)
+	stored := "\x00" + "\x00\x00\xff\xff" // an empty block of deflate, which unpacks to nothing
+	sized := func(length string) func(string) string {
+		return func(string) string {
+			return "HTTP/1.1 200 x\r\nContent-Encoding: gzip\r\nContent-Length: " + length + "\r\n\r\n"
+		}
+	}
+	for name, tt := range map[string]struct {
+		method        string
+		short, longer func(string) string
+		code          egress.Code
+		answer        int
+	}{
+		"unpacked": {"GET", answering(200, "Content-Encoding: deflate", packed(t, "", []byte(page))),
+			answering(200, "Content-Encoding: deflate", strings.Repeat(stored, 500)+packed(t, "", []byte(page))), "", len(page)},
+		"packed otherwise": {"GET", answering(200, "Content-Encoding: br", "x"), answering(200, "Content-Encoding: br", page), egress.CodeEncoding, egress.FetchResponseMaxBytes},
+		"broken":           {"GET", answering(200, "Content-Encoding: gzip", "x"), answering(200, "Content-Encoding: gzip", page), egress.CodeEncoding, egress.FetchResponseMaxBytes},
+		"HEAD":             {"HEAD", sized("999"), sized("1000"), "", 0},
+	} {
+		down := func(answer func(string) string) int64 {
+			h := newHost(t, answer)
+			_, traffic, err := h.fetch(t, &Request{Method: tt.method, URL: h.at(apiHost, "/"), Secrets: []string{"s"}}, vault{"s": ref(token, bearer)})
+			if resultOf(err) != tt.code || tt.code == "" && err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			return traffic.Down
+		}
+		if short, longer := down(tt.short), down(tt.longer); short != longer || short <= int64(tt.answer) || short > int64(tt.answer)+8<<10 {
+			t.Errorf("%s: %d and %d bytes for an answer of %d", name, short, longer, tt.answer)
+		}
 	}
 }
 
@@ -207,6 +247,9 @@ func TestFailuresAreCodes(t *testing.T) {
 	switches := newHost(t, func(string) string {
 		return "HTTP/1.1 101 x\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n" + token
 	})
+	if _, err := x509.SystemCertPool(); err != nil { // read once in a process, for longer than a request here may take
+		t.Fatal(err)
+	}
 	for name, tt := range map[string]struct {
 		host  string
 		port  uint16
@@ -239,7 +282,7 @@ func TestFailuresAreCodes(t *testing.T) {
 		if tt.roots != nil {
 			c.Roots = tt.roots.roots
 		}
-		_, _, err = c.Do(t.Context(), call)
+		_, _, err = c.Do(t.Context(), testIID, call)
 		value := string(tt.want)
 		if tt.want == egress.CodeTimeout {
 			value = ""
@@ -258,11 +301,11 @@ func TestFailuresAreCodes(t *testing.T) {
 func TestAddressIsJudgedAtTheDial(t *testing.T) {
 	h := newHost(t, answering(200, "", ""))
 	asked := resolve(t, apiHost)
-	call, err := Prepare(t.Context(), &Request{Method: "GET", URL: h.at(apiHost, "/")}, public{way{hosts: map[string]uint16{apiHost: h.port}}}, nil, signedAt)
+	call, err := Prepare(t.Context(), &Request{Method: "GET", URL: h.at(apiHost, "/")}, way{hosts: map[string]uint16{apiHost: h.port}}, nil, signedAt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := (&Client{Roots: h.roots}).Do(t.Context(), call); refusal(t, err).Value != "address" || asked.Load() == 0 {
+	if _, _, err := (&Client{Roots: h.roots}).Do(t.Context(), testIID, call); refusal(t, err).Value != "address" || asked.Load() == 0 {
 		t.Errorf("%v after %d queries", err, asked.Load())
 	}
 	h.gotNothing(t)
@@ -271,33 +314,6 @@ func TestAddressIsJudgedAtTheDial(t *testing.T) {
 		t.Errorf("%v after %d queries", err, asked.Load())
 	}
 }
-
-// A name with a closed address and an open one: what goes wrong on the open one is told as it is.
-func TestOneAddressOfTwo(t *testing.T) {
-	var way trip
-	judged := way.judge(func(a netip.Addr) error {
-		if a.IsPrivate() {
-			return errPrivate
-		}
-		return nil
-	})
-	call := &Call{Host: apiHost, Port: 443}
-	if judged(netip.MustParseAddr("10.0.0.1")) == nil || refusal(t, way.failure(t.Context(), t.Context(), call, io.EOF)).Value != "address" {
-		t.Error("a closed address alone")
-	}
-	if judged(netip.MustParseAddr("192.0.2.1")) != nil {
-		t.Error("the open one is refused")
-	}
-	way.connected.Store(true)
-	if e := refusal(t, way.failure(t.Context(), t.Context(), call, io.EOF)); e.Value != "connect" {
-		t.Errorf("after the open one: %+v", e)
-	}
-}
-
-// public judges addresses as the panel does.
-type public struct{ way }
-
-func (public) AllowAddr(a netip.Addr) error { return safefetch.PublicOnly(a) }
 
 // An installation suspended while its request is on the way: the call ends at once with the
 // caller's word for it.
@@ -312,8 +328,132 @@ func TestCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	go func() { <-h.seen; cancel(suspended) }()
 	start := time.Now()
-	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, call); !errors.Is(err, suspended) || time.Since(start) > time.Second {
+	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, testIID, call); !errors.Is(err, suspended) || time.Since(start) > time.Second {
 		t.Errorf("%v after %s", err, time.Since(start))
+	}
+}
+
+// Nothing of a call outlives it: a host that takes the connection and says no word of TLS holds
+// neither one whose time is up nor one of an installation suspended meanwhile.
+func TestNothingOutlivesTheCall(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	came, gone := make(chan struct{}, 1), make(chan struct{}, 1)
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			came <- struct{}{}
+			_, _ = io.Copy(io.Discard, conn) // until the panel hangs up
+			conn.Close()
+			gone <- struct{}{}
+		}
+	}()
+	resolve(t, apiHost)
+	port := netip.MustParseAddrPort(l.Addr().String()).Port()
+	suspended := errors.New("suspended")
+	for name, tt := range map[string]struct {
+		timeoutMS int64
+		suspend   bool
+	}{"its time is up": {300, false}, "suspended": {0, true}} {
+		r := &Request{Method: "GET", URL: "https://" + apiHost + ":" + strconv.Itoa(int(port)) + "/", TimeoutMS: tt.timeoutMS}
+		call, err := Prepare(t.Context(), r, way{map[string]uint16{apiHost: port}, true}, nil, signedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancelCause(t.Context())
+		if tt.suspend {
+			go func() { <-came; cancel(suspended) }()
+		}
+		_, _, err = new(Client).Do(ctx, testIID, call)
+		cancel(nil)
+		if tt.suspend != errors.Is(err, suspended) || err == nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		select {
+		case <-gone:
+		case <-time.After(time.Second):
+			t.Fatalf("%s: the connection is still open", name)
+		}
+		if !tt.suspend {
+			<-came
+		}
+	}
+}
+
+// An installation has one search at a time, and its others wait without a place that somebody else
+// could have; what ends leaves nothing behind.
+func TestSearchesOfOneInstallation(t *testing.T) {
+	q := newQueue(2)
+	short := func() context.Context {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	leave, err := q.enter(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.enter(short(), "a"); err == nil {
+		t.Error("two searches of one installation")
+	}
+	other, err := q.enter(short(), "b")
+	if err != nil {
+		t.Fatalf("another one waits for it: %v", err)
+	}
+	if _, err := q.enter(short(), "c"); err == nil {
+		t.Error("three searches on two places")
+	}
+	leave()
+	if leave, err = q.enter(short(), "a"); err != nil {
+		t.Fatalf("its next search: %v", err)
+	}
+	leave()
+	other()
+	if len(q.installs) != 0 || len(q.places) != 0 {
+		t.Errorf("%d installations and %d places are kept", len(q.installs), len(q.places))
+	}
+}
+
+// The searches of the whole panel are few at once: an answer waits for its turn as long as its
+// request may take, and an installation suspended meanwhile gets none.
+func TestSearchesTakeTurns(t *testing.T) {
+	places := cap(searches.places)
+	for range places {
+		searches.places <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for range places {
+			<-searches.places
+		}
+	})
+	if most := max(1, runtime.GOMAXPROCS(0)/2); places > most || places > searchesMax {
+		t.Errorf("%d searches at once", places)
+	}
+	h := newHost(t, answering(200, "", token))
+	r := &Request{Method: "GET", URL: h.at(apiHost, "/"), Secrets: []string{"s"}, TimeoutMS: 300}
+	if _, _, err := h.fetch(t, r, vault{"s": ref(token, bearer)}); refusal(t, err).Code != addonauth.CodeFetchTimeout {
+		t.Errorf("no turn in time: %v", err)
+	}
+	call, err := Prepare(t.Context(), r, way{map[string]uint16{apiHost: h.port}, true}, vault{"s": ref(token, bearer)}, signedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	suspended := errors.New("suspended")
+	ctx, cancel := context.WithCancelCause(t.Context())
+	h.request(t) // the one above
+	go func() { <-h.seen; cancel(suspended) }()
+	if _, _, err := (&Client{Roots: h.roots}).Do(ctx, testIID, call); !errors.Is(err, suspended) {
+		t.Errorf("suspended while it waited: %v", err)
+	}
+	r.Secrets = nil
+	if _, _, err := h.fetch(t, r, nil); err != nil {
+		t.Errorf("nothing to search for: %v", err)
 	}
 }
 
@@ -350,8 +490,14 @@ func TestAnswer(t *testing.T) {
 		if got.Status != tt.status || !reflect.DeepEqual(got.Body, tt.text) || !bytes.Equal(got.BodyBase64, tt.bytes) {
 			t.Errorf("%s: %+v", name, got)
 		}
-		if tt.method == "HEAD" && got.Headers["Content-Length"][0] != strconv.Itoa(len(long)) {
-			t.Errorf("%s: %v", name, got.Headers)
+		if tt.method == "HEAD" {
+			if got.Headers["Content-Length"] != nil || got.Headers["Content-Encoding"] != nil {
+				t.Errorf("%s: the length of a packed page with a secret on it: %v", name, got.Headers)
+			}
+			r.Secrets = nil
+			if got, _, err := h.fetch(t, r, nil); err != nil || got.Headers["Content-Length"][0] != strconv.Itoa(len(long)) {
+				t.Errorf("%s without a secret: %+v, %v", name, got, err)
+			}
 		}
 		if traffic.Up < int64(len(r.Body)) || traffic.Up > int64(len(r.Body))+4096 || traffic.Down < int64(len("HTTP/1.1 200 x")) {
 			t.Errorf("%s: %+v", name, traffic)

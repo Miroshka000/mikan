@@ -3,7 +3,6 @@ package manifest
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"iter"
 	"maps"
 	"slices"
@@ -81,12 +80,13 @@ func eachField(at string, fields map[string]*Field, yield func(string, *Field) b
 }
 
 // ValidateSchema checks what the manifest's schema cannot say of a form:
-//   - each pattern compiles as RE2, and all of them together stay under a size, or a small
+//   - each pattern compiles as RE2, and all of them together stay within a budget, or a small
 //     manifest could make the panel compile gigabytes;
 //   - an array names its items, and the lower of two bounds is not above the upper;
 //   - required names fields there are, and enum and default fit their field;
 //   - x-mikan-egress and x-mikan-links stand only on a string of format url or host and on an
-//     array of such strings.
+//     array of such strings;
+//   - matching the defaults with the patterns stays within a budget too.
 //
 // The error is an *Error with a pointer into the manifest. Parse has checked the form of a
 // manifest it gave.
@@ -104,21 +104,24 @@ func (s *Settings) checkForm() *Error {
 	if e := checkRequired(pointerSettings, s.Properties, s.Required); e != nil {
 		return e
 	}
-	patterns := patternBudget
-	defaults := formCheck{defaults: true}
+	patterns := newPatternBudget()
 	for at, f := range s.All() {
-		cost, e := f.checkPattern(at, patterns)
-		if e != nil {
+		if e := f.checkPattern(at, &patterns); e != nil {
 			return e
 		}
-		patterns -= cost
 		if e := f.checkShape(at); e != nil {
 			return e
 		}
 		if e := f.checkMarks(at); e != nil {
 			return e
 		}
-		if e := f.checkValues(at, &defaults); e != nil {
+	}
+	// Only now: the default of an object is checked by the fields in it, which must have been
+	// found sound and within the budget before.
+	defaults := newFormCheck(defaultsMatchBudget)
+	defaults.defaults = true
+	for at, f := range s.All() {
+		if e := f.checkValues(at, defaults); e != nil {
 			return e
 		}
 	}
@@ -134,19 +137,15 @@ func checkRequired(at string, fields map[string]*Field, required []string) *Erro
 	return nil
 }
 
-// checkPattern wants the field's pattern to compile within the budget and returns its cost.
-func (f *Field) checkPattern(at string, budget int) (int, *Error) {
+// checkPattern wants the field's pattern to compile within what the form has left.
+func (f *Field) checkPattern(at string, budget *patternBudget) *Error {
 	if f.Pattern == "" {
-		return 0, nil
+		return nil
 	}
-	cost, err := patternCost(f.Pattern)
-	if err != nil {
-		return 0, invalid(at+"/pattern", "not a pattern of RE2: "+err.Error())
+	if _, err := budget.take(f.Pattern); err != nil {
+		return invalid(at+"/pattern", err.Error())
 	}
-	if cost > budget {
-		return 0, invalid(at+"/pattern", fmt.Sprintf("the patterns of the form are too large: together they may compile to %d instructions", patternBudget))
-	}
-	return cost, nil
+	return nil
 }
 
 func (f *Field) checkShape(at string) *Error {
@@ -205,6 +204,9 @@ func (f *Field) checkValues(at string, defaults *formCheck) *Error {
 	defaults.value("", f, f.Default, marks{})
 	if len(defaults.problems) > 0 {
 		p := defaults.problems[0]
+		if p.Code == ProblemTooMuch {
+			return invalid(at+"/default", "the defaults of the form are too long for the patterns they are matched with")
+		}
 		return invalid(at+"/default"+p.Pointer, "the default does not fit the field: "+p.Code)
 	}
 	return nil

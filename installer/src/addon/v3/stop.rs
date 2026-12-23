@@ -620,7 +620,10 @@ mod tests {
             server.ask("crm", "r1", 1000);
             let (root, lock, kernel) = (server.root.clone(), server.lock.clone(), server.kernel.clone());
             let mut engine = FakeEngine::default().during(move |_| {
-                assert!(Marks::of(&root, &lock, &mut kernel.clone()).lift("crm", "r1", 5000).unwrap());
+                let mut kernel = kernel.clone();
+                let mut marks = Marks::of(&root, &lock, &mut kernel);
+                let seen = marks.mark("crm");
+                assert!(marks.lift("crm", "r1", 5000, seen.as_ref()).unwrap());
             });
             if let Some(error) = failing {
                 engine = engine.failing("stop", error);

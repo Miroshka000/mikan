@@ -18,20 +18,22 @@
 // The data directory has the documents by the sha256 of their bytes and for each place a record
 // of the chain it goes by: which root, which freshness, signed by which key (disk.go). The
 // record is also what the panel has seen: a document older than it is refused after a restart
-// too. A new key counts anew (v3trust.Seen). Of a source the database has the pinned key and
+// too. A new key counts anew (v3trust.Seen). That a source signs with a key the admin has not taken is
+// in the record as well: it stays closed whatever becomes of the reads after. Of a source the database has the pinned key and
 // the seq besides (addon_sources).
 //
 // # What it gives
 //
 //	Lookup       a version of an addon with its chain verified down to the manifest, and the
-//	             indexes v3trust.Verdict and ChainFPs judge it by; catalog_stale when its index
-//	             is out of date
+//	             indexes v3trust.InstallVerdict and ChainFPs judge it by; catalog_stale when its
+//	             index is out of date
 //	List         what can be installed and how fresh each index is
 //	Snapshot     the indexes with the docs of the addons named, for the scanner of what is
 //	             installed
 //	Documents    the documents of a chain byte for byte, for the host to check them itself
 //	Probe        the index at an address the admin wants to add as a source
 //
-// Which revocation holds for what, and whether a version may be installed, say v3trust.Verdict and
-// the check of the manifest: Lookup only finds the version.
+// Which revocation holds for what, and whether a version may be installed, say v3trust.InstallVerdict
+// and the check of the manifest: Lookup only finds the version. What the indexes say of the versions
+// that run says v3trust.Verdict.
 package v3index

@@ -158,6 +158,9 @@ func TestKeys(t *testing.T) {
 	if a, b := key(nil, op, ""), key(nil, op, ""); a == b || !strings.HasPrefix(a, "run:") || !strings.HasSuffix(a, ":0") {
 		t.Errorf("outside of an item: %s %s", a, b)
 	}
+	if a, b := key(nil, op, "daily_2026_12_23"), key(nil, op, "daily_2026_12_23"); a != "run:daily_2026_12_23" || b != a {
+		t.Errorf("one name outside of an item: %s %s", a, b)
+	}
 }
 
 // A conditional write is not repeated: it would refuse what it wrote itself.

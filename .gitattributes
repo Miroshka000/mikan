@@ -11,7 +11,7 @@ internal/sub/*/testdata/golden/* text eol=lf
 sdk/addon-go/uibundle/testdata/** binary
 # Documents of trust v3 signed with test keys: their hashes and signatures are over the bytes.
 testdata/addons-v3/chains/** -text
-# Snapshots of the bot's screens (botpanel, TestScreens): -update writes them with LF.
-testdata/addons-v3/bot-golden/** text eol=lf
 # The verdicts on their chains, compared with what the test writes.
 testdata/addons-v3/chains.json text eol=lf
+# Snapshots of the bot's screens (botpanel, TestScreens): -update writes them with LF.
+testdata/addons-v3/bot-golden/** text eol=lf

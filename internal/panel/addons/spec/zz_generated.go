@@ -47,8 +47,11 @@ type Scope struct {
 	Danger         ScopeDanger
 	Limits         []ScopeLimit
 	// TierLimits narrow the scope for a tier: the anti-fraud hooks of community (§7.6).
-	TierLimits     map[Tier]TierLimit
-	Title, Consent Text
+	TierLimits map[Tier]TierLimit
+	// Requires are the scopes this one does nothing without (§4.3): the notices of the bot are its
+	// holder's alone. RequiresInPhase1 are those until phase 2 opens another way to use the scope.
+	Requires, RequiresInPhase1 []string
+	Title, Consent             Text
 }
 
 // TierLimit narrows a scope for one tier. Decisions are the only answers the host takes from
@@ -425,8 +428,9 @@ var Scopes = map[string]Scope{
 		Limits: []ScopeLimit{
 			{Name: "messages_per_day", Default: Amount{N: 1000, Set: true}, Max: Amount{N: 100000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
-		Title:      Text{Ru: "Публикация в выданные чаты", En: "Posting to granted chats"},
-		Consent:    Text{Ru: "Публиковать в чаты и каналы, которые вы выдадите аддону на его странице: до {messages_per_day} сообщений в сутки", En: "Post to chats and channels you grant to the add-on on its page: up to {messages_per_day} messages a day"}},
+		Requires:   nil, RequiresInPhase1: []string{"bot:holder"},
+		Title:   Text{Ru: "Публикация в выданные чаты", En: "Posting to granted chats"},
+		Consent: Text{Ru: "Публиковать в чаты и каналы, которые вы выдадите аддону на его странице: до {messages_per_day} сообщений в сутки", En: "Post to chats and channels you grant to the add-on on its page: up to {messages_per_day} messages a day"}},
 	"bot:holder": {Name: "bot:holder", Phase: "1", Resource: "account", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: true,
 		Objects: []Selector{SelectorBotContacts}, DefaultObjects: SelectorBotContacts, BaseFields: FieldPii, OptionalFields: nil,
 		Danger: ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: []string{"K5"}},
@@ -440,8 +444,9 @@ var Scopes = map[string]Scope{
 		Danger:     ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
 		Limits:     nil,
 		TierLimits: nil,
-		Title:      Text{Ru: "Уведомления бота", En: "Bot notices"},
-		Consent:    Text{Ru: "Видеть оплаты и сроки подписчиков, которые писали боту: сумма, тариф, Telegram ID", En: "See payments and expiry of subscribers who wrote to the bot: amount, tariff, Telegram ID"}},
+		Requires:   []string{"bot:holder"}, RequiresInPhase1: nil,
+		Title:   Text{Ru: "Уведомления бота", En: "Bot notices"},
+		Consent: Text{Ru: "Видеть оплаты и сроки подписчиков, которые писали боту: сумма, тариф, Telegram ID", En: "See payments and expiry of subscribers who wrote to the bot: amount, tariff, Telegram ID"}},
 	"bot:send": {Name: "bot:send", Phase: "2", Resource: "account", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorSubject, SelectorContacts}, DefaultObjects: SelectorSubject, BaseFields: FieldPublic, OptionalFields: nil,
 		Danger: ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
@@ -515,7 +520,7 @@ var Scopes = map[string]Scope{
 		Limits:     nil,
 		TierLimits: nil,
 		Title:      Text{Ru: "События промокодов", En: "Promo code events"},
-		Consent:    Text{Ru: "Получать погашения промокодов {objects}: код, скидка, подписка", En: "Receive promo code redemptions of {objects}: code, discount, subscription"}},
+		Consent:    Text{Ru: "Получать погашения промокодов {objects}: код (кто его видит, может применить), скидка, подписка", En: "Receive promo code redemptions of {objects}: code (whoever sees it can use it), discount, subscription"}},
 	"events.users:read": {Name: "events.users:read", Phase: "1", Resource: "user", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorContacts, SelectorOwn, SelectorSegment, SelectorAll}, DefaultObjects: SelectorOwn, BaseFields: FieldPublic, OptionalFields: []FieldClass{FieldPii},
 		Danger:     ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: []string{"K1"}},
@@ -674,7 +679,7 @@ var Scopes = map[string]Scope{
 		Limits:     nil,
 		TierLimits: nil,
 		Title:      Text{Ru: "Промокоды: чтение", En: "Promo codes: read"},
-		Consent:    Text{Ru: "Видеть промокоды ({objects}) и их погашения{pii:, с Telegram ID}", En: "See promo codes ({objects}) and their redemptions{pii:, with Telegram ID}"}},
+		Consent:    Text{Ru: "Видеть промокоды ({objects}) без самих кодов и их погашения{pii:, с Telegram ID}", En: "See promo codes ({objects}) without the codes themselves, and their redemptions{pii:, with Telegram ID}"}},
 	"promo:write": {Name: "promo:write", Phase: "1", Resource: "promocode", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorOwn, SelectorAll}, DefaultObjects: SelectorOwn, BaseFields: FieldPublic, OptionalFields: nil,
 		Danger: ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
@@ -945,7 +950,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Нет общей версии addon_api: обновите панель или укажите в SDK диапазон ниже", En: "No common addon_api version: update the panel or lower the range in the SDK"}},
 	"body_too_large": {Code: "body_too_large", Status: 413, Value: "", Values: nil,
 		Text: Text{Ru: "Тело запроса больше предела", En: "Request body over the limit"},
-		Hint: Text{Ru: "Тело запроса — до 1 МиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл", En: "A request body is at most 1 MiB, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"}},
+		Hint: Text{Ru: "Тело запроса — до 1 МиБ, у коротких вызовов протокола — до 16 КиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл", En: "A request body is at most 1 MiB, 16 KiB for the short calls of the protocol, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"}},
 	"bootstrap_invalid": {Code: "bootstrap_invalid", Status: 401, Value: "", Values: nil,
 		Text: Text{Ru: "Bootstrap-токен не подходит", En: "Bootstrap token is not valid"},
 		Hint: Text{Ru: "Аддон запущен не той установкой или с чужим mab_: переустановите аддон из панели", En: "The addon runs with another installation's mab_ or a wrong one: reinstall it from the panel"}},
@@ -960,7 +965,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Архив — tar в формате ustar или PAX, можно в gzip; только обычные файлы и каталоги с именами [A-Za-z0-9._-] без «..», каждый путь один раз, не больше 1000 файлов и 32 МиБ; sha256 должен совпасть с манифестом", En: "The archive is a tar of the ustar or PAX format, in gzip or not; regular files and directories only, names of [A-Za-z0-9._-] without “..”, each path once, at most 1000 files and 32 MiB; the sha256 must match the manifest"}},
 	"catalog_stale": {Code: "catalog_stale", Status: 503, Value: "document", Values: nil,
 		Text: Text{Ru: "Каталог устарел", En: "Catalog is stale"},
-		Hint: Text{Ru: "Срок свежести каталога или корня реестра либо источника истёк: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера", En: "The freshness of the catalog or the root of the registry or source has expired: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock"}},
+		Hint: Text{Ru: "Срок свежести каталога или корня реестра либо источника истёк, или документ не удалось прочитать: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера и его доступ к сети", En: "The freshness of the catalog or the root of the registry or source has expired, or the document could not be read: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock and its network access"}},
 	"chat_denied": {Code: "chat_denied", Status: 403, Value: "chat_id", Values: nil,
 		Text: Text{Ru: "Чат не разрешён", En: "Chat not allowed"},
 		Hint: Text{Ru: "Пишите только числовым chat_id: в личный чат подписчика, который писал боту, или в чат, выданный этой установке (bot:chats). @username не принимается; в выданном чате разрешены только отправка, правка и удаление своих сообщений", En: "Use a numeric chat_id only: a private chat of a subscriber who wrote to the bot, or a chat granted to this installation (bot:chats). @username is not accepted; in a granted chat only sending, editing and deleting your own messages is allowed"}},
@@ -1006,7 +1011,7 @@ var Errors = map[string]ErrorCode{
 		{Name: "admin", Text: Text{Ru: "Приостановил админ. Вернуть может только он", En: "The admin suspended it. Only the admin can resume it"}},
 		{Name: "emergency_stop", Text: Text{Ru: "Аварийный стоп: админ остановил аддон кнопкой или командой mikan addon stop. Вернуть может только он", En: "Emergency stop: the admin stopped the addon with the button or mikan addon stop. Only the admin can resume it"}},
 		{Name: "revoked", Text: Text{Ru: "Каталог или реестр отозвал эту версию или весь аддон. Поможет обновление на неотозванную версию не ниже min_safe_version", En: "The catalog or the registry revoked this version or the whole addon. An update to a version that is not revoked and not below min_safe_version helps"}},
-		{Name: "key_revoked", Text: Text{Ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием", En: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent"}},
+		{Name: "key_revoked", Text: Text{Ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием. Официальный аддон возвращает обновление, подписанное новым ключом getmikan", En: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent. An official addon comes back with an update signed by the new key of getmikan"}},
 		{Name: "outdated", Text: Text{Ru: "Версия ниже min_safe_version каталога или реестра. Поможет обновление на версию не ниже неё", En: "The version is below min_safe_version of the catalog or the registry. An update to a version not below it helps"}},
 		{Name: "dev_mode", Text: Text{Ru: "Грант с правами режима разработчика, а режим выключен или истёк. Нужно новое одобрение при включённом режиме", En: "The grant holds developer-mode scopes and the mode is off or expired. It takes a new approval while the mode is on"}}},
 		Text: Text{Ru: "Грант приостановлен", En: "Grant suspended"},
@@ -1034,7 +1039,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, itx:, job:)", En: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, itx:, job:)"}},
 	"inject_invalid": {Code: "inject_invalid", Status: 422, Value: "pointer", Values: nil,
 		Text: Text{Ru: "Запрос не подходит под inject", En: "The request does not fit inject"},
-		Hint: Text{Ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель", En: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself"}},
+		Hint: Text{Ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель, а рядом с секретом по ссылке — и Range", En: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself, nor Range next to a secret by reference"}},
 	"interaction_expired": {Code: "interaction_expired", Status: 403, Value: "", Values: nil,
 		Text: Text{Ru: "Взаимодействие истекло", En: "Interaction expired"},
 		Hint: Text{Ru: "Взаимодействие живёт 30 минут после последнего апдейта (у уведомления — 10 минут). Дождитесь нового действия подписчика", En: "An interaction lives 30 minutes after the last update (10 minutes for a notice). Wait for the subscriber's next action"}},
@@ -2065,7 +2070,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"amount":      FieldPublic,
 		"created_at":  FieldPublic,
 		"currency":    FieldPublic,
-		"description": FieldPublic,
+		"description": FieldAdmin,
 		"kind":        FieldPublic,
 		"method":      FieldPublic,
 		"source":      FieldPublic,
@@ -2094,51 +2099,52 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"sub_name": FieldPublic,
 	},
 	"openapi.InboundView": {
-		"apps":            FieldPublic,
-		"auto":            FieldAdmin,
-		"auto_port":       FieldPublic,
-		"auto_sni":        FieldPublic,
-		"cdn_possible":    FieldPublic,
-		"cert_pem":        FieldAdmin,
-		"client":          FieldAdmin,
-		"client_formats":  FieldAdmin,
-		"client_host":     FieldPublic,
-		"client_sni":      FieldPublic,
-		"config":          FieldSecret,
-		"dest":            FieldPublic,
-		"display_name":    FieldPublic,
-		"enabled":         FieldPublic,
-		"error":           FieldAdmin,
-		"exit_node_id":    FieldPublic,
-		"fields":          FieldSecret,
-		"fingerprint":     FieldPublic,
-		"has_custom_cert": FieldPublic,
-		"host_alpn":       FieldPublic,
-		"host_fragment":   FieldPublic,
-		"id":              FieldPublic,
-		"in_auto":         FieldPublic,
-		"listen":          FieldAdmin,
-		"name":            FieldPublic,
-		"network":         FieldPublic,
-		"node_cert":       FieldPublic,
-		"node_id":         FieldPublic,
-		"obfs":            FieldPublic,
-		"outbound":        FieldPublic,
-		"pool_id":         FieldPublic,
-		"port":            FieldPublic,
-		"preset":          FieldPublic,
-		"server_names":    FieldPublic,
-		"shared":          FieldPublic,
-		"sni443":          FieldPublic,
-		"sni443_possible": FieldPublic,
-		"sni_clash":       FieldAdmin,
-		"status":          FieldPublic,
-		"sub_name":        FieldPublic,
-		"tags":            FieldPublic,
-		"title":           FieldPublic,
-		"type":            FieldPublic,
-		"updated_at":      FieldPublic,
-		"xhttp":           FieldAdmin,
+		"apps":              FieldPublic,
+		"auto":              FieldAdmin,
+		"auto_port":         FieldPublic,
+		"auto_sni":          FieldPublic,
+		"cdn_possible":      FieldPublic,
+		"cert_pem":          FieldAdmin,
+		"client":            FieldAdmin,
+		"client_formats":    FieldAdmin,
+		"client_host":       FieldPublic,
+		"client_sni":        FieldPublic,
+		"config":            FieldSecret,
+		"dest":              FieldPublic,
+		"display_name":      FieldPublic,
+		"enabled":           FieldPublic,
+		"error":             FieldAdmin,
+		"exit_node_id":      FieldPublic,
+		"fields":            FieldSecret,
+		"fingerprint":       FieldPublic,
+		"fingerprint_mlkem": FieldPublic,
+		"has_custom_cert":   FieldPublic,
+		"host_alpn":         FieldPublic,
+		"host_fragment":     FieldPublic,
+		"id":                FieldPublic,
+		"in_auto":           FieldPublic,
+		"listen":            FieldAdmin,
+		"name":              FieldPublic,
+		"network":           FieldPublic,
+		"node_cert":         FieldPublic,
+		"node_id":           FieldPublic,
+		"obfs":              FieldPublic,
+		"outbound":          FieldPublic,
+		"pool_id":           FieldPublic,
+		"port":              FieldPublic,
+		"preset":            FieldPublic,
+		"server_names":      FieldPublic,
+		"shared":            FieldPublic,
+		"sni443":            FieldPublic,
+		"sni443_possible":   FieldPublic,
+		"sni_clash":         FieldAdmin,
+		"status":            FieldPublic,
+		"sub_name":          FieldPublic,
+		"tags":              FieldPublic,
+		"title":             FieldPublic,
+		"type":              FieldPublic,
+		"updated_at":        FieldPublic,
+		"xhttp":             FieldAdmin,
 	},
 	"openapi.Info": {
 		"apps":            FieldPublic,
@@ -2612,7 +2618,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"node_id": FieldPublic,
 	},
 	"openapi.PromoCodeView": {
-		"code":                FieldPublic,
+		"code":                FieldAdmin,
 		"created_at":          FieldPublic,
 		"created_by":          FieldAdmin,
 		"currency":            FieldPublic,
@@ -2642,7 +2648,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 	},
 	"openapi.PromoRedemptionView": {
 		"bytes":           FieldPublic,
-		"code":            FieldPublic,
+		"code":            FieldAdmin,
 		"currency":        FieldPublic,
 		"days":            FieldPublic,
 		"discount_amount": FieldPublic,
@@ -3779,15 +3785,19 @@ var EgressHostsMax = map[Tier]int{
 	TierLocal:     16,
 }
 
+// EgressClosedPorts are the ports no manifest opens a host on: services that read lines of text
+// listen there (§10.4).
+var EgressClosedPorts = []int{21, 23, 25, 110, 119, 143, 514, 587, 2003, 2525, 6379, 6667, 9100, 11211}
+
 // TelegramSuffixes are closed as names of Telegram, each one and all below it, in egress and in the
 // hosts of secrets (§10.4).
 var TelegramSuffixes = []string{"telegram.org", "telegram.me", "t.me", "telegra.ph", "telesco.pe"}
 
 // DeniedInjectHeaders are the headers inject.header of a secret may not name, in lower case, those
-// net/fetch refuses and those it drops, and DeniedInjectHeaderPrefixes what such a header starts
+// net/fetch refuses, those it drops and those that ask for a part of an answer, and DeniedInjectHeaderPrefixes what such a header starts
 // with (§9.3).
 var (
-	DeniedInjectHeaders        = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive", "accept-encoding"}
+	DeniedInjectHeaders        = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive", "accept-encoding", "accept-charset", "range", "request-range"}
 	DeniedInjectHeaderPrefixes = []string{"proxy-"}
 )
 

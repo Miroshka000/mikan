@@ -55,7 +55,7 @@ type Runner struct {
 	handling    context.Context
 	endHandling context.CancelFunc
 	working     sync.WaitGroup // the polls and the handlers
-	asked       chan struct{}  // closed when the panel asks to stop
+	asked       chan *Item     // the item stop, for serve to answer
 }
 
 // New is a run of the addon of s with a handler for each kind it takes. A kind the contract does
@@ -67,7 +67,7 @@ func New(s *session.Session, t *transport.Transport, handlers map[string]Handler
 		}
 	}
 	status := &Status{transport: t, session: s, log: o.Log, news: make(chan struct{}, 1)}
-	return &Runner{session: s, transport: t, handlers: handlers, options: o, log: o.Log, status: status, asked: make(chan struct{})}, nil
+	return &Runner{session: s, transport: t, handlers: handlers, options: o, log: o.Log, status: status, asked: make(chan *Item)}, nil
 }
 
 // Status is where the addon tells of its troubles.
@@ -122,9 +122,9 @@ func (r *Runner) serve(ctx context.Context) error {
 			r.endHandling()
 			r.drain(0)
 			return r.session.Err()
-		case <-r.asked:
+		case it := <-r.asked:
 			stopIntake()
-			r.drain(stopGrace)
+			r.agreeToStop(it)
 			r.awaitKill(ctx)
 			return nil
 		case err := <-failed:

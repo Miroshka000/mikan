@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"encoding/binary"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -292,6 +293,14 @@ func TestConnectCountsWhatItCarries(t *testing.T) {
 	if got.Outcome != report.Passed || got.Down < 1000 || got.TookMS < 100 || got.Error != "" {
 		t.Errorf("a stream: %+v", got)
 	}
+	for _, got := range one(t, "connect", "-proxy", proxy, "-op", "D:"+bytes, "-stall", "1000", "-conns", "2", "-every", "1ms", "-hold", "20ms", "allowed.test:443").Tunnels {
+		if got.Outcome != report.Passed || got.Down != 1000 || got.Error != "" {
+			t.Errorf("nobody reads on: %+v", got)
+		}
+	}
+	if got := tunnel(t, "-proxy", proxy, "-op", "D:"+bytes, "-stall", "1000", "-abandon", "allowed.test:443"); got.Outcome != report.Passed || got.Down != 1000 || got.Error != "" {
+		t.Errorf("broken off: %+v", got)
+	}
 
 	// A budget that is spent: the way ends in the middle, and the tunnel had passed.
 	short := serve(t, func(c net.Conn) {
@@ -360,5 +369,17 @@ func TestAStoppedRunEndsAHold(t *testing.T) {
 	}
 	if took := time.Since(start); took > patience {
 		t.Errorf("it held for %v", took)
+	}
+}
+
+// A stream that stands still ends at its time, not when the wait for its next byte is over.
+func TestAStreamEndsAtItsTime(t *testing.T) {
+	near, far := net.Pipe()
+	defer near.Close()
+	defer far.Close()
+	start := time.Now()
+	got, err := drain(near, math.MaxInt64, time.Minute, start.Add(50*time.Millisecond))
+	if took := time.Since(start); got != 0 || err != nil || took > 10*time.Second {
+		t.Errorf("%d bytes after %s: %v", got, took, err)
 	}
 }

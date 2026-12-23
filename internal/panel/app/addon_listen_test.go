@@ -27,7 +27,7 @@ func TestAddonListenerGuards(t *testing.T) {
 	var marked, reached bool
 	h := addonListener(gatewayAndLocal, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		reached, marked = true, v3auth.OnAddonListener(r.Context())
-	}))
+	}), slog.New(slog.DiscardHandler))
 	const path = "/api/v1/users"
 	for _, tc := range []struct {
 		host, path, origin string
@@ -126,6 +126,54 @@ func TestAddonServerWaitsForItsAddress(t *testing.T) {
 	}
 	if got := log.String(); strings.Count(got, "cannot assign") != 1 || strings.Count(got, "is taken now") != 1 {
 		t.Errorf("the log:\n%s", got)
+	}
+}
+
+// The server itself holds an address to its share of connections: with all of them open and nothing
+// asked at them, the next is closed as it comes, and one that ends lets another in.
+func TestAddonServerLimitsConnections(t *testing.T) {
+	local := anyPort(t)
+	s, _ := testServer(func(ctx context.Context, addr netip.AddrPort) (net.Listener, error) {
+		if addr == gatewayAndLocal[1] {
+			return local, nil
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- s.run(ctx) }()
+	open := func() net.Conn {
+		conn, err := net.Dial("tcp", local.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
+	}
+	// The connections are accepted in the order they were made, so the request below comes after them.
+	held := make([]net.Conn, egress.GatewayConnsPerAddress)
+	for i := range held {
+		held[i] = open()
+	}
+	if code, err := ask(local.Addr(), "127.0.0.1:9311"); err == nil {
+		t.Errorf("a connection past the %d open ones is served: %d", len(held), code)
+	}
+	_ = held[0].Close()
+	again := false
+	for deadline := time.Now().Add(10 * time.Second); !again && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		code, err := ask(local.Addr(), "127.0.0.1:9311") // the server sees the end of the other a moment later
+		again = err == nil && code == http.StatusOK
+	}
+	if !again {
+		t.Error("no connection is let in after one ended")
+	}
+	for _, conn := range held {
+		_ = conn.Close()
+	}
+	cancel()
+	if err := <-served; err != nil {
+		t.Error(err)
 	}
 }
 

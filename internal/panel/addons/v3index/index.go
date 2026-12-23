@@ -112,8 +112,8 @@ func New(o Options) *Index {
 	return x
 }
 
-// OnChange sets what is told, once Run has read the indexes or an admin a source, that one of
-// them is another than before: the scanner of what is installed. It must not block.
+// OnChange sets what is told, once Run has read an index or an admin a source, that it is another
+// than before: the scanner of what is installed. It must not block.
 func (x *Index) OnChange(f func()) {
 	x.mu.Lock()
 	x.changed = f
@@ -135,7 +135,8 @@ func (x *Index) Run(ctx context.Context) {
 	})
 }
 
-// round reads every place anew, all at once: one that is slow or down holds up no other.
+// round reads every place anew, all at once, and tells of each as it comes: one that is slow or down
+// holds up no other.
 func (x *Index) round(ctx context.Context) {
 	places, err := x.places(ctx)
 	if err != nil {
@@ -147,19 +148,17 @@ func (x *Index) round(ctx context.Context) {
 	}
 	var wg sync.WaitGroup
 	for _, p := range places {
-		wg.Go(func() { _ = x.refresh(ctx, p) }) // how it went the place keeps, and its log line is written
+		wg.Go(func() {
+			_ = x.refresh(ctx, p) // how it went the place keeps, and its log line is written
+			x.tell(p)
+		})
 	}
 	wg.Wait()
-	x.tell(places...)
 }
 
-// tell calls OnChange's function when a chain at hand is another than when it was told last.
-func (x *Index) tell(places ...*place) {
-	news := false
-	for _, p := range places {
-		news = p.isNews() || news
-	}
-	if !news {
+// tell calls OnChange's function when the chain of p at hand is another than when it was told last.
+func (x *Index) tell(p *place) {
+	if !p.isNews() {
 		return
 	}
 	x.mu.Lock()

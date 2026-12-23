@@ -16,6 +16,10 @@ A file is `{"cases": [...]}`. The fields of a case are documented in `sdktest/sc
 - A poll waits for a step with `after` or `at_ms` ahead. Any other request that comes too early fails.
 - Tokens are `mat_test_<n>` by the number of the handshake, bootstraps `mab_test_<n>`; `rotate` puts the
   next one into the file.
+- `revokes` on a step ends the tokens with its answer, as the panel does once an addon has agreed to
+  stop: every request after it gets a 401 and serves no step.
+- `error` of a call is the code the panel refuses it with, or why it is not sent: `scope`,
+  `unsupported`, or `key` for a name on the key of a call the selector `event` opens.
 - Once every step is served, the process gets SIGTERM a second later (or at `stop_at_ms`) and must exit
   by itself, unless `want.exit` names the refusal it gives up with.
 - Times are of a clock the test drives: `at_ms`, `end_ms` and `stop_at_ms` count from the start.

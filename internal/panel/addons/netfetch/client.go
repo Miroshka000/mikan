@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
-	"net/netip"
 	"sync/atomic"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -28,45 +27,60 @@ type Client struct {
 	Agent string
 }
 
-// Traffic is what a connection carried, TLS included.
+// Traffic is what a connection carried, TLS included. Down of a packed answer to a request with a text
+// to hide is what it would be of the answer unpacked, and the most there may be of one that failed.
 type Traffic struct{ Up, Down int64 }
 
-// Do sends a call, once, and gives the host's answer, whatever its status, with the traffic it
+// Do sends a call of the installation iid, once, and gives the host's answer, whatever its status, with the traffic it
 // took, which a call that failed has as well. A call that does not come to an answer gives an
 // *Error, or the cause of ctx when it is ctx that ended it. The host may have got the request even
-// so.
+// so. No connection of the call outlives Do.
 //
 // Do holds nothing of the panel's: a transaction or a lock of its caller's must not be open.
-func (c *Client) Do(ctx context.Context, call *Call) (*Answer, Traffic, error) {
+func (c *Client) Do(ctx context.Context, iid string, call *Call) (*Answer, Traffic, error) {
 	var t trip
 	limited, cancel := context.WithTimeout(ctx, call.timeout)
 	defer cancel()
-	resp, err := c.transport(call, &t).RoundTrip(c.request(httptrace.WithClientTrace(limited, t.trace()), call))
+	out := c.transport(call, &t)
+	defer out.CloseIdleConnections() // ends the dial and the handshake too, which do not go by limited
+	resp, err := out.RoundTrip(c.request(httptrace.WithClientTrace(limited, t.trace()), call))
 	if err != nil {
 		return nil, t.traffic(), t.failure(ctx, limited, call, err)
 	}
 	defer resp.Body.Close()
-	answer, err := read(resp, call.hidden)
+	hide := len(call.hidden) > 0 && len(encodings(resp.Header)) > 0
+	head := headSize(resp) // before read cuts the texts out of the headers
+	if hide {
+		t.hideLength(head + egress.FetchResponseMaxBytes)
+	}
+	answer, length, err := read(limited, iid, resp, call.hidden)
+	if err == nil && hide {
+		t.hideLength(head + int64(length))
+	}
 	if err != nil {
+		return nil, t.traffic(), t.failure(ctx, limited, call, err)
+	}
+	if ctx.Err() != nil { // while the answer was searched, which nothing breaks off
+		return nil, t.traffic(), context.Cause(ctx)
+	}
+	if err := limited.Err(); err != nil { // nor does the end of the call's own time
 		return nil, t.traffic(), t.failure(ctx, limited, call, err)
 	}
 	return answer, t.traffic(), nil
 }
 
-// transport is the way out of one call: safefetch's, which takes no proxy, keeps no connection
-// and judges each address as it is dialled. It is used without an http.Client, so no redirect is
+// transport is the way out of one call: safefetch's, which takes no proxy and keeps no connection,
+// over the connection the call's Way makes. It is used without an http.Client, so no redirect is
 // followed, no cookie kept and no address put into an error.
 func (c *Client) transport(call *Call, t *trip) *http.Transport {
-	out := safefetch.Transport(t.judge(call.reach), egress.DialTimeout)
+	out := safefetch.Transport(safefetch.PublicOnly, egress.DialTimeout)
 	out.TLSClientConfig = &tls.Config{RootCAs: c.Roots, MinVersion: tls.VersionTLS12}
 	out.DisableCompression = true // read unpacks, so that it knows what it could not
-	dial := out.DialContext
-	out.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		conn, err := dial(ctx, network, addr)
+	out.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		conn, err := call.dial(ctx, call.Host, call.Port) // what the address of the request says
 		if err != nil {
 			return nil, err
 		}
-		t.connected.Store(true)
 		return &counted{Conn: conn, trip: t}, nil
 	}
 	return out
@@ -83,41 +97,53 @@ func (c *Client) request(ctx context.Context, call *Call) *http.Request {
 	if c.Agent != "" && r.Header.Get("User-Agent") == "" {
 		r.Header.Set("User-Agent", c.Agent)
 	}
-	r.Header.Set("Accept-Encoding", acceptEncoding(r.Header))
+	r.Header.Set("Accept-Encoding", acceptEncoding(r.Header, len(call.hidden) > 0))
 	return r.WithContext(ctx)
 }
 
 // trip is what became of one call on its way.
 type trip struct {
 	up, down  atomic.Int64
-	closed    atomic.Bool // an address was refused
-	connected atomic.Bool // another one of the name's was not
-	noTLS     atomic.Bool // the handshake failed
-}
-
-var errClosedAddress = errors.New("netfetch: a closed address")
-
-// judge is the policy of the call's addresses, which remembers a refusal: of several addresses
-// net gives the first error, and an address that is closed is told from one that is down.
-func (t *trip) judge(policy func(netip.Addr) error) safefetch.Policy {
-	return func(a netip.Addr) error {
-		if policy(a) != nil {
-			t.closed.Store(true)
-			return errClosedAddress
-		}
-		return nil
-	}
+	handshake atomic.Int64 // what of down came before the request went out
+	noTLS     atomic.Bool  // the handshake failed
+	// answer stands for all that came after the handshake; 0: that is counted as it came.
+	answer int64
 }
 
 func (t *trip) trace() *httptrace.ClientTrace {
 	return &httptrace.ClientTrace{TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+		t.handshake.Store(t.down.Load())
 		if err != nil {
 			t.noTLS.Store(true)
 		}
 	}}
 }
 
-func (t *trip) traffic() Traffic { return Traffic{Up: t.up.Load(), Down: t.down.Load()} }
+func (t *trip) traffic() Traffic {
+	if t.answer > 0 {
+		return Traffic{Up: t.up.Load(), Down: t.handshake.Load() + t.answer}
+	}
+	return Traffic{Up: t.up.Load(), Down: t.down.Load()}
+}
+
+// hideLength counts the answer as size bytes, whatever came. The addon finds out to a byte what is left
+// of its budget, so the length of a packed page would give away the secret on it a character at a time.
+func (t *trip) hideLength(size int64) { t.answer = size }
+
+// headSize is the head of an answer as HTTP/1.1 writes it, less Content-Length, whose digits are of a
+// length too.
+func headSize(resp *http.Response) int64 {
+	size := len(resp.Proto + " " + resp.Status + "\r\n\r\n")
+	for name, values := range resp.Header {
+		if name == "Content-Length" {
+			continue
+		}
+		for _, v := range values {
+			size += len(name + ": " + v + "\r\n")
+		}
+	}
+	return int64(size)
+}
 
 // failure is the code of what went wrong. err itself goes no further: it may quote the address, a
 // header or the host's words.
@@ -128,7 +154,7 @@ func (t *trip) failure(ctx, limited context.Context, call *Call, err error) erro
 	var dns *net.DNSError
 	code := egress.CodeConnect
 	switch {
-	case t.closed.Load() && !t.connected.Load():
+	case errors.Is(err, egress.ErrAddress):
 		return denied(egress.CodeAddress, call.Host, call.Port)
 	case errors.Is(err, errTooLarge):
 		code = egress.CodeTooLarge

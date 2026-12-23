@@ -38,7 +38,7 @@ func TestManifestCodesAreTheContracts(t *testing.T) {
 	for _, p := range []string{manifest.ProblemRequired, manifest.ProblemUnknown, manifest.ProblemType, manifest.ProblemEnum,
 		manifest.ProblemTooSmall, manifest.ProblemTooBig, manifest.ProblemTooShort, manifest.ProblemTooLong, manifest.ProblemTooFew,
 		manifest.ProblemTooMany, manifest.ProblemPattern, manifest.ProblemEmail, manifest.ProblemURL, manifest.ProblemHost,
-		manifest.ProblemHTTPS, manifest.ProblemPort, manifest.ProblemUnavailable} {
+		manifest.ProblemHTTPS, manifest.ProblemPort, manifest.ProblemTooMuch, manifest.ProblemUnavailable} {
 		if !code.MatchString(p) {
 			t.Errorf("%q is no code of a problem by inbox.yaml", p)
 		}

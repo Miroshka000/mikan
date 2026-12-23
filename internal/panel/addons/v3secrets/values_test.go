@@ -21,7 +21,7 @@ import (
 var form = &manifest.Manifest{
 	Settings: &manifest.Settings{Properties: map[string]*manifest.Field{"crm": {Type: "string", Format: "host", Egress: true}}},
 	Secrets: map[string]manifest.Secret{
-		"header": used(manifest.Inject{Header: "X-Key"}), "query": used(manifest.Inject{Query: "key"}), "path": used(manifest.Inject{Path: "/bot{}/"}),
+		"header": used(manifest.Inject{Header: "X-Key"}), "bearer": used(manifest.Inject{Header: "Authorization", Format: "Bearer {}"}), "query": used(manifest.Inject{Query: "key"}), "path": used(manifest.Inject{Path: "/bot{}/"}),
 		"form": used(manifest.Inject{Form: "key"}), "basic": used(manifest.Inject{Basic: &manifest.Basic{User: manifest.Value{Const: "u"}}}),
 		"body": used(manifest.Inject{Body: "/key"}), "sigv4": used(manifest.Inject{SigV4: &manifest.SigV4{Service: "s3"}}),
 		"hook":    used(manifest.Inject{URL: true}),
@@ -37,6 +37,24 @@ func used(in manifest.Inject) manifest.Secret {
 // entered are changes that set name to value.
 func entered(name, value string) Changes { return ChangesOf(map[string]*string{name: &value}) }
 
+// longKey is a value of n characters that does not repeat itself.
+func longKey(n int) string {
+	var b strings.Builder
+	for i := 0; b.Len() < n; i++ {
+		fmt.Fprintf(&b, "%d.", i)
+	}
+	return b.String()[:n]
+}
+
+// manyCookies is a header of n cookies, each a key of its own.
+func manyCookies(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "c%d=a-long-key-%d; ", i, i)
+	}
+	return b.String()
+}
+
 // A value fits the place its secret goes to, or is refused by a code before anything is saved: its
 // length, the characters of one line, and an address the secret may go to (§9.3).
 func TestValuesFitTheirUse(t *testing.T) {
@@ -48,7 +66,9 @@ func TestValuesFitTheirUse(t *testing.T) {
 		{"header", "1234567", manifest.ProblemTooShort},
 		{"header", "ключключ", ""},
 		{"header", "ключклю", manifest.ProblemTooShort},
-		{"header", strings.Repeat("a", egress.SecretValueMaxBytes), ""},
+		{"header", longKey(egress.SecretValueMaxBytes), ""},
+		{"header", strings.Repeat("a", egress.SecretValueMaxBytes), ProblemGuessable},
+		{"socket", strings.Repeat("ab", 40), ProblemGuessable},
 		{"header", strings.Repeat("a", egress.SecretValueMaxBytes+1), manifest.ProblemTooLong},
 		{"header", "a-long\nkey", ProblemControlCharacters},
 		{"query", "a-long\x00key", ProblemControlCharacters},
@@ -61,7 +81,7 @@ func TestValuesFitTheirUse(t *testing.T) {
 		{"socket", "a", ""},
 		{"socket", "a\nb", ProblemControlCharacters},
 		{"hook", "https://api.acme.dev/hooks/1", ""},
-		{"hook", "HTTPS://crm.ACME.dev:8443/hooks/1?a=b", ""},
+		{"hook", "HTTPS://crm.ACME.dev:8443/hooks/1?a=z", ""},
 		{"hook", "http://api.acme.dev/hooks/1", manifest.ProblemHTTPS},
 		{"hook", "api.acme.dev/hooks/1", manifest.ProblemHTTPS},
 		{"hook", "https://other.acme.dev/hooks/1", ProblemHostDenied},
@@ -70,6 +90,15 @@ func TestValuesFitTheirUse(t *testing.T) {
 		{"hook", "https://192.0.2.1/hooks/1", manifest.ProblemURL},
 		{"hook", "https://api.acme.dev" + strings.Repeat("/long-part", 33), manifest.ProblemURL},
 		{"none", "a-long-key", manifest.ProblemUnknown},
+		{"query", "40719385", ProblemGuessable},
+		{"sigv4", "40719385", ProblemGuessable},
+		{"header", "Bearer 40719385", ProblemGuessable},
+		{"bearer", "40719385", ProblemGuessable},
+		{"header", manyCookies(33), manifest.ProblemTooMany},
+		{"hook", "https://api.acme.dev/send?pin=4071", ProblemGuessable},
+		{"hook", "https://api.acme.dev/send?key=a-long-key-of-1&pin=4071", ""},
+		{"socket", "40719385", ""},
+		{"webhook", "4071", ""},
 	} {
 		got := entered(c.name, c.value).Problems([]*manifest.Manifest{form}, values)
 		if c.want == "" && len(got) != 0 || c.want != "" && !slices.Equal(got, []Problem{{Name: c.name, Code: c.want}}) {
@@ -119,14 +148,14 @@ func TestSaveOfChanges(t *testing.T) {
 	w.mustPut(w.service("0b"), "subs", map[string]string{"foreign": "4"})
 	value := "new"
 	c := ChangesOf(map[string]*string{"changed": &value, "fresh": &value, "cleared": nil})
-	names := []string{"changed", "cleared", "foreign", "fresh", "kept", "unset"}
-	if set, err := s.SetWith(t.Context(), "subs", names, c); err != nil || !slices.Equal(set, []string{"changed", "fresh", "kept"}) {
+	declared := map[string]manifest.Secret{"changed": {}, "cleared": {}, "foreign": {}, "fresh": {}, "kept": {}, "unset": {}}
+	if set, err := s.SetWith(t.Context(), "subs", declared, c); err != nil || !slices.Equal(set, []string{"changed", "fresh", "kept"}) {
 		t.Errorf("set once saved: %q, %v", set, err)
 	}
-	if err := w.st.Tx(t.Context(), func(q *db.Queries) error { return s.Save(t.Context(), q, "subs", c, 1) }); err != nil {
+	if err := w.st.Tx(t.Context(), func(q *db.Queries) error { return s.Save(t.Context(), q, "subs", c, nil, 1) }); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Values(t.Context(), "subs", []string{"changed", "fresh", "kept"})
+	got, err := s.Values(t.Context(), "subs", []string{"changed", "fresh", "kept"}, nil)
 	if err != nil || !slices.Equal(got, []string{"new", "new", "1"}) {
 		t.Errorf("saved %q, %v", got, err)
 	}
@@ -150,11 +179,11 @@ func TestDraftIsForItsItemAlone(t *testing.T) {
 	w.mustPut(s, "shop", map[string]string{"api_key": "the shop's"})
 	value := "entered"
 	settings := map[string]any{"user": "u"}
-	withdraw := s.Offer("subs", "item_1", settings, ChangesOf(map[string]*string{"api_key": &value, "cleared": nil}))
+	withdraw := s.Offer("subs", "item_1", settings, nil, ChangesOf(map[string]*string{"api_key": &value, "cleared": nil}))
 
 	reads := func(what, iid, item string, want []string, draft bool) {
 		t.Helper()
-		got, err := s.ByReference(t.Context(), iid, item, []string{"other", "api_key"}[2-len(want):])
+		got, err := s.ByReference(t.Context(), iid, item, []string{"other", "api_key"}[2-len(want):], nil)
 		if err != nil || !slices.Equal(got.Values, want) || (got.Settings != nil) != draft || draft && !maps.Equal(got.Settings, settings) {
 			t.Errorf("%s: %q, %v, %v", what, got.Values, got.Settings, err)
 		}
@@ -164,10 +193,10 @@ func TestDraftIsForItsItemAlone(t *testing.T) {
 	reads("no item", "subs", "", []string{"saved other", "saved"}, false)
 	reads("another installation", "shop", "item_1", []string{"the shop's"}, false)
 	var unset *UnsetError
-	if _, err := s.ByReference(t.Context(), "subs", "item_1", []string{"cleared"}); !errors.As(err, &unset) || unset.State != StateUnset {
+	if _, err := s.ByReference(t.Context(), "subs", "item_1", []string{"cleared"}, nil); !errors.As(err, &unset) || unset.State != StateUnset {
 		t.Errorf("one cleared in the draft: %v", err)
 	}
-	if got, err := s.Values(t.Context(), "subs", []string{"api_key", "cleared"}); err != nil || !slices.Equal(got, []string{"saved", "x"}) {
+	if got, err := s.Values(t.Context(), "subs", []string{"api_key", "cleared"}, nil); err != nil || !slices.Equal(got, []string{"saved", "x"}) {
 		t.Errorf("the value itself: %q, %v", got, err)
 	}
 	withdraw()

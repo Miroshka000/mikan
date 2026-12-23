@@ -51,6 +51,8 @@ func (r *recorder) Retract(_ context.Context, iid string) error {
 	return r.hostErr
 }
 
+func (r *recorder) GrantsChanged() { r.record("host.GrantsChanged") }
+
 func (r *recorder) Stop(ctx context.Context, iid string) error {
 	r.record("host.Stop " + iid)
 	_, r.deadline = ctx.Deadline()
@@ -101,6 +103,16 @@ func TestHooksRevokedReturnWhatFailed(t *testing.T) {
 	err := r.hooks().Revoked(context.Background(), "subs")
 	if !errors.Is(err, noRoom) || !errors.Is(err, refused) || !slices.Equal(r.calls, revokedCalls) {
 		t.Fatalf("err %v, calls %q", err, r.calls)
+	}
+}
+
+// A change of what the build in force holds ends nothing of it: the host alone is told.
+func TestHooksChangedTellTheHostAlone(t *testing.T) {
+	r := &recorder{}
+	r.hooks().Changed()
+	v3auth.Hooks{}.Changed() // no host to tell
+	if !slices.Equal(r.calls, []string{"host.GrantsChanged"}) {
+		t.Fatalf("calls %q", r.calls)
 	}
 }
 

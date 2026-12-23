@@ -103,13 +103,10 @@ func (p *Panel) tellNotices(ctx context.Context) {
 	}
 }
 
-// pruneAddonData forgets what addons of every protocol leave: the values of their store past
-// their term, which reads skip already, the bot's updates no addon took, who came with a link code
-// past its term and the events of the feed older than a week.
+// pruneAddonData forgets what addons of every protocol leave: the bot's updates no addon took, who came
+// with a link code past its term and the events of the feed older than a week. The values of their store
+// past their term go with v3store.Sweep.
 func (p *Panel) pruneAddonData(ctx context.Context, now time.Time) {
-	if _, err := p.addonKV.Prune(ctx); err != nil {
-		p.log.Error("prune the addons' values", "err", err)
-	}
 	if _, err := p.st.Q.PruneAddonUpdates(ctx, now.Add(-addonUpdatesKeep).Unix()); err != nil {
 		p.log.Error("prune the bot's updates no addon took", "err", err)
 	}
