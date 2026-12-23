@@ -56,7 +56,7 @@ func locksOf(t *testing.T, c *pgx.Conn, sql string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, sql); err != nil {
 		t.Fatal(err)
 	}

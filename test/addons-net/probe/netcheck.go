@@ -182,7 +182,8 @@ func (p *pace) watch(ctx context.Context, name string, targets []string, try att
 			cancel()
 			// The end cuts an attempt short, which says nothing of the target. It is told by the clock as
 			// well: the attempt's socket is out of time a moment before ctx is done.
-			if ctx.Err() != nil || !time.Now().Before(end) {
+			over := ctx.Err() != nil || !time.Now().Before(end)
+			if over {
 				return nil
 			}
 			if reach.Outcome != last {
