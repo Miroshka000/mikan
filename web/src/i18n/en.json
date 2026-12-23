@@ -8430,6 +8430,7 @@
       },
       "addon": {
         "call": "An addon made a change",
+        "call_refused": "An addon was refused a change",
         "emergency_stop": "Addon stopped by a command on the server",
         "crashloop": "An addon kept crashing and was stopped by the server",
         "update_failed": "An addon's update did not start and is given up",

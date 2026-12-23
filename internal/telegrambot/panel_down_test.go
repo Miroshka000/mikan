@@ -3,6 +3,7 @@ package telegrambot
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/api"
@@ -57,5 +58,37 @@ func TestMessageWhileThePanelIsAway(t *testing.T) {
 				t.Errorf("%s is not asked: %v", c.asked, p.made()[asked:])
 			}
 		})
+	}
+}
+
+// panickingPanel panics where it is asked about the service, down times.
+type panickingPanel struct {
+	*panel
+	down atomic.Int32
+}
+
+func (p *panickingPanel) Service(ctx context.Context) (Service, error) {
+	if p.down.Add(-1) >= 0 {
+		panic("a field that is nil")
+	}
+	return p.panel.Service(ctx)
+}
+
+// A screen that panics is one that failed: the bot goes on, and the next one is drawn.
+func TestScreenThatPanics(t *testing.T) {
+	s := newStage(t)
+	menu, from := s.menu(), s.tg.Count()
+	p := &panickingPanel{panel: s.panel}
+	p.down.Store(1)
+	s.bot.d.API = p
+	s.press(menu, "m")
+	if got := s.done(from, "editMessageText", 1)[0].Str("text"); got != bottext.Words("ru").TryAgain {
+		t.Errorf("the screen is %q", got)
+	}
+	s.settle()
+	from = s.tg.Count()
+	s.press(menu, "m")
+	if got := s.done(from, "editMessageText", 1)[0].Str("text"); !strings.HasPrefix(got, "Mikan VPN") {
+		t.Errorf("the next screen is %q", got)
 	}
 }

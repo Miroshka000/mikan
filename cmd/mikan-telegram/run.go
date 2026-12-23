@@ -98,7 +98,7 @@ func (h *holder) updates(c *addon.Ctx) error {
 	defer end()
 	h.api = telegrambot.NewAPI(c.API)
 	limits := tgapi.DefaultLimits
-	limits.Workers = screensAtOnce
+	limits.Workers, limits.Apart = screensAtOnce, true
 	h.out = tgapi.NewOutbox(h.client, limits, time.Now, nil, func(err error) { c.Log.Warn("a message is not sent", "err", err) })
 	h.bot = telegrambot.New(telegrambot.Deps{API: h.api, Client: h.client, Outbox: h.out, Status: c, Go: h.work.run, Log: c.Log, Now: time.Now})
 	close(h.ready)

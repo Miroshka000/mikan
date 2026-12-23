@@ -3,6 +3,8 @@ package telegrambot
 import (
 	"context"
 	"errors"
+	"fmt"
+	"runtime/debug"
 	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -31,7 +33,7 @@ type parcel struct {
 // again once without those of the admin's.
 func (p *parcel) deliver(ctx context.Context, c *tgapi.Client) error {
 	if p.screen == nil {
-		t, err := p.open(ctx)
+		t, err := safely(p.b, func() (*Turn, error) { return p.open(ctx) })
 		if err := p.redraw(ctx, t, err); err != nil {
 			return err
 		}
@@ -62,7 +64,7 @@ func (p *parcel) redraw(ctx context.Context, t *Turn, err error) error {
 	p.turn = t
 	if err == nil {
 		var s Screen
-		if s, err = p.draw(ctx, t); err == nil {
+		if s, err = safely(p.b, func() (Screen, error) { return p.draw(ctx, t) }); err == nil {
 			p.screen = &s
 			return nil
 		}
@@ -96,4 +98,19 @@ func refusedWords(err error) (hint string, refused bool) {
 		return hint, true
 	}
 	return "", false
+}
+
+// errPanic is a screen whose drawing panicked.
+var errPanic = errors.New("the drawing of a screen panicked")
+
+// safely is do with a panic for an error. The outbox draws the screens, and a panic there would end the bot
+// with all it has yet to send; the notice at fault would come again after each start.
+func safely[T any](b *Bot, do func() (T, error)) (out T, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			b.d.Log.Error("a screen panicked", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			err = errPanic
+		}
+	}()
+	return do()
 }

@@ -219,6 +219,39 @@ func (q *Queries) PruneTgLinkUses(ctx context.Context, now int64) error {
 	return err
 }
 
+const setAccountCurrent = `-- name: SetAccountCurrent :exec
+INSERT INTO tg_chats (tg_id, current, created_at, updated_at) VALUES ($1, $2, $3, $3)
+ON CONFLICT (tg_id) DO UPDATE SET current = excluded.current
+`
+
+type SetAccountCurrentParams struct {
+	TgID    int64
+	Current int64
+	Now     int64
+}
+
+func (q *Queries) SetAccountCurrent(ctx context.Context, arg SetAccountCurrentParams) error {
+	_, err := q.db.ExecContext(ctx, setAccountCurrent, arg.TgID, arg.Current, arg.Now)
+	return err
+}
+
+const setAccountMenu = `-- name: SetAccountMenu :exec
+INSERT INTO tg_chats (tg_id, menu_msg_id, created_at, updated_at) VALUES ($1, $2, $3, $3)
+ON CONFLICT (tg_id) DO UPDATE SET menu_msg_id = excluded.menu_msg_id
+`
+
+type SetAccountMenuParams struct {
+	TgID      int64
+	MenuMsgID int64
+	Now       int64
+}
+
+// SetTgMenu and SetTgCurrent for an account in an interaction: a press alone brings no chat of its own.
+func (q *Queries) SetAccountMenu(ctx context.Context, arg SetAccountMenuParams) error {
+	_, err := q.db.ExecContext(ctx, setAccountMenu, arg.TgID, arg.MenuMsgID, arg.Now)
+	return err
+}
+
 const setTgBlocked = `-- name: SetTgBlocked :exec
 UPDATE tg_chats SET blocked = $1 WHERE tg_id = $2
 `

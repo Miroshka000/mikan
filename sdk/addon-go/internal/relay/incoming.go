@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -39,6 +41,9 @@ const (
 type incoming struct {
 	app   *application
 	items *items
+	log   *slog.Logger
+	// untaken are the kinds the application had nothing for, each told of once.
+	untaken sync.Map
 }
 
 // handlers take every kind but stop: which of them the application takes, its 404 tells.
@@ -71,10 +76,22 @@ func (in *incoming) take(ctx context.Context, it *runner.Item) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if answer.Status == http.StatusNotFound && it.Kind != kindPageCall {
+	if answer.Status == http.StatusNotFound && it.Kind != kindPageCall && !hasCode(answer.Body) {
+		if _, told := in.untaken.LoadOrStore(it.Kind, true); !told {
+			in.log.Warn("the application has nothing at the path of the kind: its items are passed over", "kind", it.Kind, "path", itemPath+it.Kind)
+		}
 		return nil, runner.ErrUnhandled
 	}
 	return resultOf(it, answer)
+}
+
+// hasCode: a 404 the application itself gave, for something it did not find, has a code in its body; one
+// of its router, for a path nobody serves, has none.
+func hasCode(body []byte) bool {
+	var refusal struct {
+		Code string `json:"code"`
+	}
+	return json.Unmarshal(body, &refusal) == nil && refusal.Code != ""
 }
 
 // envelope is an item as the application gets it: as a poll gives it, less the lease.

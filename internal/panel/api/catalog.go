@@ -175,7 +175,7 @@ type tariffBody struct {
 	ExtraDevices  *ExtraDevices             `json:"extra_devices,omitempty" doc:"Докупка устройств; не передана — без изменений (у нового тарифа — нет). Нужен лимит устройств"`
 	// Sort left out keeps the order PUT /api/v1/tariffs/order set: a client that does not
 	// know the field does not move the tariff.
-	Sort *int64 `json:"sort,omitempty" doc:"Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order"`
+	Sort *int64 `json:"sort,omitempty" minimum:"-1000000000" maximum:"1000000000" doc:"Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order"`
 	// CarryOver and StartsOnConnect: the tariff's own part of the lifecycle; left out, as it was.
 	CarryOver       string `json:"carry_over,omitempty" enum:"inherit,on,off" doc:"Перенос остатка трафика: inherit — как в правилах подписок, on, off. Не передан — без изменений (у нового тарифа — inherit)"`
 	StartsOnConnect *bool  `json:"starts_on_connect,omitempty" doc:"Срок новой подписки начинается с первого подключения. Не передан — без изменений (у нового тарифа — нет)"`

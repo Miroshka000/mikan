@@ -336,6 +336,26 @@ func TestOutboxFloodOfAGroup(t *testing.T) {
 	}
 }
 
+// To a bot behind a proxy that keeps the pace of all the flood of a chat is that chat's, of a notice too.
+func TestOutboxFloodApart(t *testing.T) {
+	s, c := newSink(t)
+	s.reply = func(_ int, chat int64) (int, int) {
+		if chat == 1 {
+			return 429, 40
+		}
+		return 200, 0
+	}
+	apart := fast
+	apart.Apart = true
+	o := NewOutbox(c, apart, time.Now, nil, nil)
+	run(t, o)
+	o.Notice(1, say(1, "expiring"), nil)
+	s.wait(t, 1)
+	o.Reply(2, "", 1, say(2, "menu"))
+	o.Notice(3, say(3, "expiring"), nil)
+	s.wait(t, 3)
+}
+
 // A group has a pace of its own, and an album is as many messages as it has, more than the burst too.
 func TestOutboxPaceOfAGroupAndAnAlbum(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)

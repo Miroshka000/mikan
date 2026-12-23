@@ -11,6 +11,15 @@ UPDATE tg_chats SET menu_msg_id = $1 WHERE tg_id = $2;
 -- name: SetTgCurrent :exec
 UPDATE tg_chats SET current = $1 WHERE tg_id = $2;
 
+-- name: SetAccountMenu :exec
+-- SetTgMenu and SetTgCurrent for an account in an interaction: a press alone brings no chat of its own.
+INSERT INTO tg_chats (tg_id, menu_msg_id, created_at, updated_at) VALUES (sqlc.arg(tg_id), sqlc.arg(menu_msg_id), sqlc.arg(now), sqlc.arg(now))
+ON CONFLICT (tg_id) DO UPDATE SET menu_msg_id = excluded.menu_msg_id;
+
+-- name: SetAccountCurrent :exec
+INSERT INTO tg_chats (tg_id, current, created_at, updated_at) VALUES (sqlc.arg(tg_id), sqlc.arg(current), sqlc.arg(now), sqlc.arg(now))
+ON CONFLICT (tg_id) DO UPDATE SET current = excluded.current;
+
 -- name: SetTgBlocked :exec
 UPDATE tg_chats SET blocked = $1 WHERE tg_id = $2;
 

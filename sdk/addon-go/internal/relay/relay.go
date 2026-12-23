@@ -186,7 +186,7 @@ func (o *Options) assemble(network http.RoundTripper) (*relay, error) {
 	r := &relay{app: newApplication(base)}
 	known := newItems()
 	r.out = &outgoing{panel: t, session: s, items: known, called: r.app.sign, log: o.Log}
-	r.runner, err = runner.New(s, t, (&incoming{app: r.app, items: known}).handlers(), runner.Options{Log: o.Log, Bundle: pages, Contained: true})
+	r.runner, err = runner.New(s, t, (&incoming{app: r.app, items: known, log: o.Log}).handlers(), runner.Options{Log: o.Log, Bundle: pages, Contained: true})
 	return r, err
 }
 

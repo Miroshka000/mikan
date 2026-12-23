@@ -352,7 +352,7 @@ func TestAddonActionByAnEvent(t *testing.T) {
 				t.Errorf("%v is told from another refusal: %s%s", refusal, got.body, got.retryAfter)
 			}
 		}
-		if n := w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.call' AND addon_iid = 'inst1' AND details::JSONB->>'refused' = $1`, refusal.Error()); n != 1 {
+		if n := w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.call_refused' AND addon_iid = 'inst1' AND details::JSONB->>'refused' = $1`, refusal.Error()); n != 1 {
 			t.Errorf("%v: %d lines of the journal, want 1", refusal, n)
 		}
 	}

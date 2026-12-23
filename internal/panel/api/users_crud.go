@@ -182,7 +182,7 @@ func (h *handlers) updateUser(ctx context.Context, in *patchUserInput) (*userOut
 		u, err = h.d.Users.Update(ctx, in.ID, p)
 	}
 	if err == nil {
-		h.audit(ctx, sessionOf(ctx).AdminID, "user.update", "user", strconv.FormatInt(in.ID, 10), userUpdateAudit(in, u, before))
+		h.audit(ctx, sessionOf(ctx).AdminID, "user.update", "user", strconv.FormatInt(in.ID, 10), addonUserAudit(ctx, in, userUpdateAudit(in, u, before)))
 	}
 	return h.userResult(ctx, u, err)
 }
@@ -243,6 +243,35 @@ func userUpdateAudit(in *patchUserInput, u db.User, before string) any {
 		return nil
 	}
 	return details
+}
+
+// addonUserAudit adds to details what an addon has set by the change in: the fields, and what decides the
+// access of the subscription as it is now.
+func addonUserAudit(ctx context.Context, in *patchUserInput, details any) any {
+	if _, ok := v3auth.PrincipalOf(ctx); !ok {
+		return details
+	}
+	told, _ := details.(map[string]any)
+	if told == nil {
+		told = map[string]any{}
+	}
+	b, fields := in.Body, []string{}
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{{"disabled", b.Disabled != nil}, {"folder_id", b.FolderID != nil}, {"group_id", b.GroupID != nil}, {"name", b.Name != nil}, {"tags", b.Tags != nil}} {
+		if f.set {
+			fields = append(fields, f.name)
+		}
+	}
+	told["fields"] = fields
+	if b.Disabled != nil {
+		told["disabled"] = *b.Disabled
+	}
+	if b.GroupID != nil {
+		told["group_id"] = *b.GroupID
+	}
+	return told
 }
 
 func (h *handlers) deleteUser(ctx context.Context, in *userIDInput) (*struct{}, error) {

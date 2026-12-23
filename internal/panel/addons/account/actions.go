@@ -15,7 +15,7 @@ const viaAddon = "addon"
 // SetMenu keeps msgID, a message of the bot in the chat of tgID, as its menu. Whose message it is the
 // caller has checked.
 func (s *Service) SetMenu(ctx context.Context, tgID, msgID int64) error {
-	return s.d.Store.Q.SetTgMenu(ctx, db.SetTgMenuParams{MenuMsgID: msgID, TgID: tgID})
+	return s.d.Store.Q.SetAccountMenu(ctx, db.SetAccountMenuParams{MenuMsgID: msgID, TgID: tgID, Now: s.d.Now().Unix()})
 }
 
 // SetCurrent makes subscription userID of the account tgID the one its bot shows.
@@ -23,7 +23,7 @@ func (s *Service) SetCurrent(ctx context.Context, tgID, userID int64) error {
 	if _, err := s.Owned(ctx, tgID, userID); err != nil {
 		return err
 	}
-	return s.d.Store.Q.SetTgCurrent(ctx, db.SetTgCurrentParams{Current: userID, TgID: tgID})
+	return s.d.Store.Q.SetAccountCurrent(ctx, db.SetAccountCurrentParams{Current: userID, TgID: tgID, Now: s.d.Now().Unix()})
 }
 
 // TagCampaign makes the account tgID that of the campaign of start, the parameter of its /start link

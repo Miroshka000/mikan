@@ -48,7 +48,7 @@ type PackageBody struct {
 	PriceStars *int64 `json:"price_stars,omitempty" minimum:"1" maximum:"10000"`
 	PriceRub   *int64 `json:"price_rub,omitempty" minimum:"100" maximum:"100000000" doc:"Цена в копейках: 7900 — 79 ₽"`
 	OnSale     bool   `json:"on_sale,omitempty" doc:"Продавать в боте и Mini App; нужна хотя бы одна цена"`
-	Sort       int64  `json:"sort,omitempty"`
+	Sort       int64  `json:"sort,omitempty" minimum:"-1000000000" maximum:"1000000000"`
 	// Tariffs: the tariffs the package is sold to.
 	Tariffs []int64 `json:"tariffs,omitempty" maxItems:"100" doc:"Тарифы, которым продаётся пакет; не переданы или пусто — всем, к квоте которых он подходит"`
 }

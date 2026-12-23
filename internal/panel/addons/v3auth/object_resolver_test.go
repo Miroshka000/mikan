@@ -547,6 +547,15 @@ func TestListFilter(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a selector the scope allows no longer", func(t *testing.T) {
+		const scope = "traffic.detail:read"
+		p := Principal{IID: objIID, ContactsWindow: objWindow, Segments: map[string]Segment{scope: objSegment},
+			Grant: addonauth.Grant{scope: {Objects: []addonauth.Selector{addonauth.SelectorContacts, addonauth.SelectorSegment}}}}
+		got, err := r.ListFilter(context.Background(), p, scope)
+		if err != nil || got.ContactsIID != "" || got.Segment == nil {
+			t.Fatalf("got %+v, %v; want the segment alone", got, err)
+		}
+	})
 	t.Run("no objWindow, annotations alone", func(t *testing.T) {
 		p := grant(addonauth.SelectorContacts, addonauth.SelectorSegment)
 		p.ContactsWindow = 0

@@ -25,6 +25,9 @@ import (
 // did, and for good when it says nothing.
 const addonCallLine = "addon.call"
 
+// addonRefusedLine is the line of a change by an event that was refused (auditEventRefusal).
+const addonRefusedLine = "addon.call_refused"
+
 // errKeyTaken is a key another process of the panel took while the action ran.
 var errKeyTaken = errors.New("the key was taken meanwhile")
 
@@ -318,7 +321,7 @@ func (h *handlers) auditEventRefusal(ctx context.Context, a *addonAction, answer
 	e := a.line
 	details := callDetails(a.line)
 	details["refused"] = code
-	e.Details = details
+	e.Action, e.Details = addonRefusedLine, details
 	h.auditLine(ctx, e)
 }
 

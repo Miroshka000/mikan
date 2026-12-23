@@ -103,7 +103,7 @@ func (h *Handler) send(ctx context.Context, p v3auth.Principal, pass Pass, way r
 	if notDone(got, err) {
 		h.notSent(noting, pictures)
 	}
-	if giveBack != nil && (err != nil && !errors.Is(err, errNoAnswer) || got.status >= http.StatusBadRequest) {
+	if giveBack != nil && (err != nil && !errors.Is(err, errNoAnswer) || isRefusal(got.status)) {
 		if err := giveBack(noting); err != nil {
 			h.d.Log.Warn("addons v3: what a call to the bot did not send is not given back", "addon", p.IID, "err", err)
 		}

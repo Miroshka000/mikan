@@ -122,8 +122,10 @@ func TestAccountMoneyRefusals(t *testing.T) {
 // Invoices that wait for a payment adapter that hangs leave the rest of the addon its calls.
 func TestHungInvoicesHoldNoOtherCall(t *testing.T) {
 	w := newPayWorld(t)
-	for range addonCallsAtOnce {
-		defer w.gate.invoices.take(t.Context(), v3IID)()
+	for range addonCallsAtOnce { // the gate goes with the test
+		if w.gate.invoices.take(t.Context(), v3IID) == nil {
+			t.Fatal("an invoice has no place")
+		}
 	}
 	expect(t, "another call", w.addon(http.MethodGet, "/api/v1/addon/kv", ""), http.StatusOK, "")
 	got := w.invoice("renew", w.offer, w.mine, "stars")

@@ -41,3 +41,18 @@ func TestReissueIsTheSubscribers(t *testing.T) {
 		t.Errorf("the event: %s %v", data, err)
 	}
 }
+
+// An account the admin linked, which has pressed a button and written nothing, has its menu and its choice.
+func TestScreenOfAnAccountThatWroteNothing(t *testing.T) {
+	const tgID = 9001
+	w := newWorld(t)
+	w.subscription(tgID, w.plan)
+	second := w.subscription(tgID, w.plan)
+	must(t, w.s.SetMenu(w.ctx, tgID, 40))
+	must(t, w.s.SetCurrent(w.ctx, tgID, second.ID))
+	chat, err := w.st.Q.GetTgChat(w.ctx, tgID)
+	must(t, err)
+	if chat.MenuMsgID != 40 || chat.Current != second.ID {
+		t.Errorf("the chat has %+v", chat)
+	}
+}

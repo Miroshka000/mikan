@@ -110,7 +110,11 @@ func TestMessagesOfADay(t *testing.T) {
 	if own, chats := w.used("bot:holder"), w.used("bot:chats"); own != 1 || chats != 1 {
 		t.Errorf("spent %d of bot:holder and %d of bot:chats, want 1 and 1", own, chats)
 	}
-	w.done("sendMessage", sendText, account)
+	// After an error of Telegram's own nobody knows whether the message has gone: it stays spent.
+	w.tg.Refuse("sendMessage", telegram.Refusal{Code: 500, Description: "Internal Server Error"}, 1)
+	if g := w.calls("sendMessage", sendText, account); g.status != 500 || w.used("bot:holder") != 2 {
+		t.Fatalf("Telegram fails: %+v, spent %d", g, w.used("bot:holder"))
+	}
 	w.done("sendMessage", sendText, account)
 	w.refusedBy("past the budget", 429, addonauth.CodeBudgetExhausted, true, "sendMessage", sendText, account)
 	if !slices.Equal(*told, []string{"bot:holder messages_per_day"}) {

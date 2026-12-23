@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/addons/spec"
 )
 
 // eventKeyAction is the n of evt:<event id>:<n> under which an event opens its object. One
@@ -125,18 +127,22 @@ func (r *StoreObjectResolver) ListFilter(_ context.Context, p Principal, scope s
 	if !ok {
 		return ListFilter{}, nil
 	}
-	if slices.Contains(perm.Objects, addonauth.SelectorAll) {
+	// As Decide does: a grant given by a contract before may have a selector the scope allows no longer.
+	opens := func(s addonauth.Selector) bool {
+		return slices.Contains(perm.Objects, s) && slices.Contains(spec.Scopes[scope].Objects, spec.Selector(s))
+	}
+	if opens(addonauth.SelectorAll) {
 		return ListFilter{All: true}, nil
 	}
 	var f ListFilter
-	if slices.Contains(perm.Objects, addonauth.SelectorOwn) {
+	if opens(addonauth.SelectorOwn) {
 		f.OwnIID = p.IID
 	}
-	if slices.Contains(perm.Objects, addonauth.SelectorContacts) && p.ContactsWindow > 0 {
+	if opens(addonauth.SelectorContacts) && p.ContactsWindow > 0 {
 		f.ContactsIID = p.IID
 		f.ContactsSince = r.now().Add(-p.ContactsWindow)
 	}
-	if seg, ok := p.Segments[scope]; ok && slices.Contains(perm.Objects, addonauth.SelectorSegment) && !seg.Empty() {
+	if seg, ok := p.Segments[scope]; ok && opens(addonauth.SelectorSegment) && !seg.Empty() {
 		f.Segment, f.SegmentIID = &seg, p.IID
 	}
 	return f, nil

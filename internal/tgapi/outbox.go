@@ -38,6 +38,7 @@ type Limits struct {
 	Workers  int     // requests in flight
 	Addon    int     // of them, the calls of a bot addon (Do); 0: all of them
 	MaxTries int     // a message that keeps failing is given up after this many sends
+	Apart    bool    // a 429 is of its chat alone, whatever it was for: the bot is behind a proxy that keeps the pace of all
 }
 
 // DefaultLimits keep under Telegram's: 28 of ~30 a second, broadcasts at 20 so replies
@@ -354,7 +355,7 @@ func (o *Outbox) finish(j *job, err error) {
 	case errors.As(err, &ae) && ae.Code == 429:
 		// Telegram says how long; the flood of a reply and of a group is the chat's, the rest the bot's.
 		after := max(ae.RetryAfter, time.Second)
-		if j.prio == prioReply || j.chat < 0 {
+		if o.lim.Apart || j.prio == prioReply || j.chat < 0 {
 			o.chatOff[j.chat] = now.Add(after)
 		} else if now.Add(after).After(o.paused) {
 			o.paused = now.Add(after)
