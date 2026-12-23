@@ -35,8 +35,6 @@ const (
 // pauses are between calls that fail in a row.
 var pauses = pace.Backoff{Base: time.Second, Max: time.Minute}
 
-var errNoBot = errors.New("the addon is not given the bot")
-
 // holder is the bot's screens on the SDK: it takes the updates and the notices and lets a stop wait for
 // what they began.
 type holder struct {
@@ -45,7 +43,7 @@ type holder struct {
 	out    *tgapi.Outbox
 	api    telegrambot.API
 	bot    *telegrambot.Bot
-	ready  chan struct{} // closed once the three above are there
+	ready  chan struct{} // closed once the three above are there, never without the bot
 
 	work   work
 	grants bell // rings at a change of the grant
@@ -53,14 +51,16 @@ type holder struct {
 	rest func(ctx context.Context, d time.Duration, wake <-chan struct{})
 }
 
-func newHolder(app *addon.App) (*holder, error) {
-	base, token := app.BotAPI()
-	if token == "" {
-		return nil, errNoBot // BotAPI has written what is missing
+// newHolder sets app up. Without the bot, which the admin gave to another addon or to none yet, the addon
+// works on with nothing to do: one that exits would be stopped by the host as a build that does not start,
+// and the panel gives the bot back to an addon that runs. The host starts it anew with the token then.
+func newHolder(app *addon.App) *holder {
+	h := &holder{app: app, ready: make(chan struct{}), rest: rest}
+	if base, token := app.BotAPI(); token != "" { // BotAPI has written what is missing
+		h.client = tgapi.NewClient(base, token, toPanel())
+		app.Go("updates", h.updates)
+		app.Go("chats", h.chats)
 	}
-	h := &holder{app: app, client: tgapi.NewClient(base, token, toPanel()), ready: make(chan struct{}), rest: rest}
-	app.Go("updates", h.updates)
-	app.Go("chats", h.chats)
 	app.Handle(kindNotice, h.notice)
 	app.GrantChanged(func(*addon.Ctx) error {
 		h.grants.ring()
@@ -68,7 +68,7 @@ func newHolder(app *addon.App) (*holder, error) {
 	})
 	// The bot keeps nothing in the KV: there is nothing to bring to a new version.
 	app.OnMigrate(func(*addon.Ctx, string) error { return nil })
-	return h, nil
+	return h
 }
 
 // toPanel is the way to the proxy of the Bot API. It goes past HTTPS_PROXY of the container, which is

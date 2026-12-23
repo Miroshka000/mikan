@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,8 +8,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	addon "github.com/Miroshka000/mikan/sdk/addon-go"
 
 	"mikan/internal/bottext"
 	"mikan/test/fakes/addonpanel"
@@ -154,12 +151,24 @@ func TestNotices(t *testing.T) {
 	}
 }
 
+// Without the bot the addon has its session and works on till it is stopped: the host takes one that exits
+// for a build that does not start, and the bot could not come back to it.
 func TestNoBot(t *testing.T) {
-	bootstrap := addonpanel.Credentials(t)
-	if err := os.Remove(filepath.Join(filepath.Dir(bootstrap), "bot_token")); err != nil {
+	w := newWorld(t)
+	if err := os.Remove(filepath.Join(filepath.Dir(w.bootstrap), "bot_token")); err != nil {
 		t.Fatal(err)
 	}
-	if err := serve(t.Context(), addon.WithBootstrapFile(bootstrap), addon.WithPanel("127.0.0.1:1")); !errors.Is(err, errNoBot) {
-		t.Errorf("an addon without the bot ends with %v", err)
+	p := w.start(nil)
+	if !w.panel.Polled(patience) {
+		t.Fatal("the addon does not ask for its queue")
+	}
+	select {
+	case err := <-p.done:
+		t.Fatalf("the addon ended with %v", err)
+	default:
+	}
+	p.end()
+	if calls := w.tg.Calls(0); len(calls) != 0 {
+		t.Errorf("Telegram was asked %d times", len(calls))
 	}
 }
