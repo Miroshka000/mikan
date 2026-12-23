@@ -938,6 +938,7 @@
       "setting_characters": "The text has a character that cannot be saved",
       "setting_control_characters": "The value has a line break or another invisible character. Copy it again, in one line",
       "setting_host_denied": "This address leads to a server the addon cannot send this secret to",
+      "setting_guessable": "This value is easy to guess, and the addon could find it out by trying. Use a longer key that is not digits alone",
       "secrets_unavailable": "The panel cannot keep secrets: the server has no key secrets/addon_master_key. Settings without secrets are saved. Update mikan on the server or restore the secrets directory from a backup",
       "totp_required": "Turn on two-factor sign-in first: there is no developer mode without it",
       "dev_mode_off": "This permission is given in developer mode only: turn the mode on",
@@ -6305,7 +6306,6 @@
     "removeItem": "Remove: {name}, no. {n}",
     "emptyValue": "(empty)",
     "gone": "#{id}, not in the panel",
-    "pattern": "Pattern: {pattern}",
     "integer": "A whole number",
     "range": {
       "both": "From {min} to {max}",

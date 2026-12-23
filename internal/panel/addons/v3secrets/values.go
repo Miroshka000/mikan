@@ -21,6 +21,7 @@ import (
 const (
 	ProblemControlCharacters = "control_characters" // a line break, say, in what goes into one line of a request
 	ProblemHostDenied        = "host_denied"        // an address of a host the secret may not go to
+	ProblemGuessable         = "guessable"          // a value the addon would find out by trying (netfetch.Secret.Weak)
 )
 
 // Changes are the secrets an admin entered or cleared in the form of an installation and has not
@@ -59,7 +60,7 @@ type Problem struct {
 // Problems are what is wrong with the changes, in the order of the names. manifests are the one of
 // the build in force and, behind it, an approved update's: a secret is of the first that declares
 // it, as the addon that runs uses it now. values are the form's, saved with the secrets: a secret
-// may take its hosts from them.
+// may take its hosts from them, and what it does not take then no request does.
 func (c Changes) Problems(manifests []*manifest.Manifest, values map[string]any) []Problem {
 	var problems []Problem
 	for _, name := range slices.Sorted(maps.Keys(c.set)) {
@@ -90,10 +91,15 @@ func problemOf(manifests []*manifest.Manifest, values map[string]any, name, valu
 	if m == nil {
 		return manifest.ProblemUnknown
 	}
-	secret, err := netfetch.SecretOf(m, values, name)
+	var opened []manifest.OpenedHost
+	if slices.ContainsFunc(m.Secrets[name].Hosts, func(h manifest.Value) bool { return h.Setting != "" }) {
+		opened = m.Settings.OpenedHosts(values)
+	}
+	secret, err := netfetch.SecretOf(m, values, opened, name)
 	if err != nil {
 		return manifest.ProblemUnknown
 	}
+	secret.Value = value
 	byReferenceToHosts := !secret.Delivered && len(m.Secrets[name].Hosts) > 0
 	switch {
 	case value == "":
@@ -104,8 +110,19 @@ func problemOf(manifests []*manifest.Manifest, values map[string]any, name, valu
 		return manifest.ProblemTooShort
 	case inOneLine(secret.Inject) && strings.ContainsFunc(value, unicode.IsControl):
 		return ProblemControlCharacters
-	case secret.Inject != nil && secret.Inject.URL:
-		return addressProblem(secret.Hosts, value)
+	case secret.Inject == nil:
+		return ""
+	}
+	if secret.Inject.URL {
+		if code := addressProblem(secret.Hosts, value); code != "" {
+			return code
+		}
+	}
+	switch {
+	case byReferenceToHosts && secret.Weak():
+		return ProblemGuessable
+	case secret.Inject.Header != "" && !netfetch.HeaderFits(secret.Inject.Format, value):
+		return manifest.ProblemTooMany
 	}
 	return ""
 }

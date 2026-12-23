@@ -34,15 +34,15 @@ type Secret struct {
 }
 
 // SecretOf is the secret of m under name, without its value: what its hosts and its inject take
-// from the settings of the installation is filled in from values, the saved ones of the form. A
-// field without a value leaves its host out and its place empty, which Prepare refuses.
-func SecretOf(m *manifest.Manifest, values map[string]any, name string) (Secret, error) {
+// from the settings of the installation is filled in from values, the saved ones of the form, and
+// opened, the hosts these open by it (manifest.Settings.Check): the caller works them out once, as it
+// may take long. A field without a value leaves its host out and its place empty, which Prepare refuses.
+func SecretOf(m *manifest.Manifest, values map[string]any, opened []manifest.OpenedHost, name string) (Secret, error) {
 	declared, ok := m.Secrets[name]
 	if !ok {
 		return Secret{}, UnknownSecret(name)
 	}
 	s := Secret{Delivered: declared.Delivery == manifest.DeliveryValue}
-	opened := m.Settings.OpenedHosts(values)
 	for _, h := range declared.Hosts {
 		if h.Setting == "" {
 			if host, err := manifest.NormalizeHost(h.Const); err == nil {
@@ -109,9 +109,10 @@ func wholeText(x float64) string {
 	return strconv.FormatFloat(x, 'f', -1, 64)
 }
 
-// weak: the value does not go out unseen. Cut out of an answer that lists all there are of its
-// kind, it would show itself by the gap. One the addon may read itself has nothing to hide.
-func (s *Secret) weak() bool {
+// Weak: the value does not go out unseen, and Prepare refuses it. Cut out of an answer that lists all
+// there are of its kind, it would show itself by the gap. One the addon may read itself has nothing to
+// hide. s has an Inject.
+func (s *Secret) Weak() bool {
 	if s.Delivered {
 		return false
 	}

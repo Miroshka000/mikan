@@ -27,7 +27,8 @@ func useWorld(t *testing.T) (w *world, uses *Uses, blocked *[]string) {
 	w, blocked = newWorld(t), new([]string)
 	s := w.service("0a")
 	w.mustPut(s, "subs", map[string]string{"header": "headerheader", "webhook": "Jefe", "socket": "socketsocket"})
-	return w, NewUses(s, oneBuild{Manifest: form, Values: map[string]any{"crm": "crm.acme.dev"}}, func() time.Time { return w.now },
+	values := map[string]any{"crm": "crm.acme.dev"}
+	return w, NewUses(s, oneBuild{Manifest: form, Values: values, Opened: form.Settings.OpenedHosts(values)}, func() time.Time { return w.now },
 		func(_ context.Context, iid, name string) { *blocked = append(*blocked, iid+"/"+name) }), blocked
 }
 
@@ -175,7 +176,7 @@ func TestDraftIsForAReferenceAlone(t *testing.T) {
 	_, uses, _ := useWorld(t)
 	ctx := t.Context()
 	value, typed := "typed-and-not-saved", map[string]any{"crm": "new.acme.dev"}
-	defer uses.secrets.Offer("subs", "cfg1", typed, ChangesOf(map[string]*string{"header": &value, "socket": &value}))()
+	defer uses.secrets.Offer("subs", "cfg1", typed, form.Settings.OpenedHosts(typed), ChangesOf(map[string]*string{"header": &value, "socket": &value}))()
 	draft := User{IID: "subs", Item: "cfg1"}
 	for _, c := range []struct {
 		user        User

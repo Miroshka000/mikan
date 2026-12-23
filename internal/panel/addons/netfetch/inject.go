@@ -70,7 +70,7 @@ func signedLast(named []Secret) []int {
 }
 
 func (d *draft) placeOne(s *Secret, now time.Time) ([]string, error) {
-	if s.Inject == nil || s.Value == "" || len(s.Value) > egress.SecretValueMaxBytes || s.weak() {
+	if s.Inject == nil || s.Value == "" || len(s.Value) > egress.SecretValueMaxBytes || s.Weak() {
 		return nil, errUnfit
 	}
 	if err := d.inOnePiece(s); err != nil {
@@ -145,6 +145,13 @@ func (d *draft) setFormatted(name, format, value string) ([]string, error) {
 		return nil, errUnfit
 	}
 	return parts, d.setHeader(name, header)
+}
+
+// HeaderFits says whether a value inside of format has no more parts than setFormatted takes, so that the
+// form tells it as the admin enters one.
+func HeaderFits(format, value string) bool {
+	header, ok := formatted(format, value)
+	return ok && len(egress.HeaderParts(header)) <= partsMax
 }
 
 // formatted is the value inside of format, "" for the value alone; not ok without a place for it.

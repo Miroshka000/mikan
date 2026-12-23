@@ -69,6 +69,6 @@ func (s *Service) offer(ctx context.Context, c *Change) (inbox.Verdict, error) {
 		return inbox.Verdict{}, err
 	}
 	item := inbox.NewItemID()
-	defer s.secrets.Offer(iid, item, c.values, c.secrets)()
+	defer s.secrets.Offer(iid, item, c.values, c.opened, c.secrets)()
 	return s.addon.Configure(ctx, iid, inbox.Proposal{ItemID: item, Values: c.values, SecretsSet: set})
 }

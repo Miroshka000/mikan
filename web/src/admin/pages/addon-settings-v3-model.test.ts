@@ -188,5 +188,5 @@ it("the author's values are shown as one short plain line", () => {
   expect(shownValue("a\u202Eb\nc")).toBe("ab c");
   expect(shownValue("")).toBe(t("addonSettings.emptyValue"));
   expect([...shownValue("я".repeat(5000))]).toHaveLength(121);
-  expect(hintsOf({ type: "string", pattern: "^(a+)+$", default: "\u202Ea" })).toEqual([t("addonSettings.pattern", { pattern: "^(a+)+$" }), t("addons.form.byDefault", { value: "a" })]);
+  expect(hintsOf({ type: "string", default: "\u202Ea" })).toEqual([t("addons.form.byDefault", { value: "a" })]);
 });

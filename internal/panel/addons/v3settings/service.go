@@ -186,13 +186,14 @@ func (s *Service) Build(ctx context.Context, iid, manifestSHA256 string) (v3secr
 	}
 	saved.ManifestSHA256 = manifestSHA256
 	fits, err := s.fit(ctx, iid, saved)
-	return v3secrets.Build{Manifest: fits.read, Values: fits.values}, err
+	return v3secrets.Build{Manifest: fits.read, Values: fits.values, Opened: fits.opened}, err
 }
 
 // fitted is what an addon reads of values under the form of a manifest. Many answers hold it at once,
 // so it is read alone.
 type fitted struct {
 	values  map[string]any // those the form takes
+	opened  []manifest.OpenedHost
 	secrets []string       // the names of the manifest's, in order
 	read    *manifest.Manifest
 }
@@ -220,6 +221,7 @@ func (s *Service) fitAnew(ctx context.Context, iid string, running v3store.Runni
 	// took it, has no say in the values: the addon runs on with them as they were saved.
 	if m, err := manifest.Parse(body); err == nil {
 		now.values, now.secrets, now.read = m.Settings.Fitting(values), slices.Sorted(maps.Keys(m.Secrets)), m
+		now.opened = m.Settings.OpenedHosts(now.values)
 	}
 	return now, nil
 }
@@ -243,6 +245,7 @@ type Change struct {
 	state  v3store.FormState
 	form   *manifest.Settings
 	values map[string]any
+	opened []manifest.OpenedHost // all the values open by form
 	// secrets are what he entered of the secrets, and declared the names of those the build in force has.
 	secrets  v3secrets.Changes
 	declared []string
@@ -288,7 +291,7 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 	if waiting := unapproved(opened, p.ApprovedHosts); len(waiting) > 0 {
 		return nil, &HostsError{Hosts: waiting}
 	}
-	c := &Change{state: state, form: builds[0].manifest.Settings, values: values, opens: hostNames(opened),
+	c := &Change{state: state, form: builds[0].manifest.Settings, values: values, opened: checked.Hosts, opens: hostNames(opened),
 		secrets: p.Secrets, declared: slices.Sorted(maps.Keys(builds[0].manifest.Secrets))}
 	c.Danger, err = hostDanger(opening)
 	return c, err
