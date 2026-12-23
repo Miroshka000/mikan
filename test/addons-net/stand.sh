@@ -221,7 +221,7 @@ stand_panel() {
   fi
   # Compose reads this file with compose.yaml, which the installer writes anew.
   printf 'services:\n  postgres:\n    image: %s\n' "$STAND_POSTGRES" >"$STAND_ROOT/compose.override.yaml"
-  stand_compose up -d --wait --wait-timeout 180 postgres
+  stand_compose up -d --wait --wait-timeout $((180 * ${STAND_SLACK:-1})) postgres
   (umask 077 && head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$STAND_RUN/admin-password")
   stand_compose run --rm -T --no-deps panel admin bootstrap --username "$STAND_ADMIN" --password-stdin \
     --public-host "$STAND_PANEL_NAME" --port "$STAND_PANEL_PORT" <"$STAND_RUN/admin-password" >/dev/null
