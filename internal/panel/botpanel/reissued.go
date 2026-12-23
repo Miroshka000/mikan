@@ -104,6 +104,9 @@ func (p *Panel) sendLink(ctx context.Context, userID int64, to func(ctx context.
 	if err != nil {
 		return fmt.Errorf("%w: the subscription: %w", ErrNotSent, err)
 	}
+	if p.d.Backend.SubURL(ctx, u) == "" {
+		return fmt.Errorf("%w: the panel has no public address", ErrNotSent)
+	}
 	text, kb, silent := words(ctx, p.d.Backend, p.d.Log, p.Config(ctx), u, p.d.Now())
 	// The outbox calls done once, also after the wait is over: the channel keeps that answer.
 	done := make(chan error, 1)
