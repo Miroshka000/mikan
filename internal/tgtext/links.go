@@ -22,14 +22,21 @@ const (
 	LinkURL     LinkKind = "url"
 	LinkEmail   LinkKind = "email"
 	LinkMention LinkKind = "mention"
+	// LinkInside is one of these three in an address with a scheme: an @name or an e-mail in the
+	// path, or what stands behind a character Telegram may end the address at. It is a link where
+	// Telegram makes none of the address, or a shorter one, and what takes the link off would
+	// spoil the address. So Defuse leaves it, and a message with one that is not allowed is to be
+	// refused.
+	LinkInside LinkKind = "inside"
 )
 
 // Link is one link of a message. URL is the address of a text_link, tg://user?id=… of a
 // text_mention, and of the rest the very piece of the text: with no scheme added, and with the
 // invisible characters somebody hid in it, so that such an address is like no other. The piece
-// is wide where it is not clear which host Telegram takes: "ours.example,evil.example" and
-// "ours.example@evil.example" are one link each. So a link is allowed by reading the whole of
-// URL strictly, and never by what it begins with. Start and End are bytes of Plain.
+// is wide where it is not clear which host Telegram takes, or where it ends the address:
+// "ours.example,evil.example", "ours.example@evil.example" and "ours.example/#a\u200d&b" are one
+// link each. So a link is allowed by reading the whole of URL strictly, and never by what it
+// begins with. Start and End are bytes of Plain.
 type Link struct {
 	Kind       LinkKind
 	URL        string
@@ -44,7 +51,11 @@ func (l Link) automatic() bool {
 // Links are the links a person can follow or copy from the text, in order. It finds more than
 // Telegram does: where the two are not known to agree a text counts as a link, for one found in
 // vain costs a mark nobody sees (Defuse) and one passed over is a link nobody checked. A link
-// of the author's and an address in the text under it are two links.
+// of the author's and an address in the text under it are two links, and so are an address and an
+// @name in its path.
+//
+// In code an address with a scheme goes on up to a space or a line break. A text that is only
+// copied (copy_text of a button) is to be given as one Code from its start to its end.
 func Links(t Text) []Link {
 	out := append(authored(t), addresses(t)...)
 	slices.SortStableFunc(out, func(a, b Link) int { return cmp.Compare(a.Start, b.Start) })

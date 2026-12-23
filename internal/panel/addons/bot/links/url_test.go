@@ -212,6 +212,43 @@ func TestRules(t *testing.T) {
 	}
 }
 
+// What an addon hides behind an address the policy allows is seen: Links and Check together, as a
+// message goes through them. A bot reads the text of its message, and code is what a tap copies.
+func TestLinksOfText(t *testing.T) {
+	const (
+		panel, app, pay, shop = "panel.acme.dev/tg#promocodes", "https://sub.acme.dev:8443/tg#promocodes", "https://pay.dev/i/7?k=V", "https://shop.acme.dev"
+		data                  = "&tgWebAppData=x"
+	)
+	refused := func(text tgtext.Text) bool {
+		for _, l := range tgtext.Links(text) {
+			if check(t, fixed(), l.URL, UseLink) == "" {
+				return true
+			}
+		}
+		return false
+	}
+	for _, plain := range []string{panel, app, pay, shop, "(" + pay + "), " + app + ".", shop + "/x—y", shop + "/@acme_chat", "tg://resolve?domain=acme_news"} {
+		if refused(tgtext.Text{Plain: plain}) {
+			t.Errorf("%q is refused", plain)
+		}
+	}
+	var hidden []string
+	for _, mark := range []string{"\u200d", "\u200c", "\u2014", "\u00ad", "\ufe0f", "\u007f", "\u0085"} {
+		hidden = append(hidden, panel+mark+data, app+mark+data, pay+mark+"&k=HERS", "tg://resolve?domain=acme_news"+mark+"&domain=evil", shop+"/x"+mark+"@evil_bot", shop+"/x"+mark+"evil.dev")
+	}
+	hidden = append(hidden, "/panel.acme.dev/@evil_bot", "1."+shop+"/@evil_bot", "1."+shop+"/x#sale@evil_bot", "1."+shop+"/x?ivan@evil.dev", panel+"_"+shop+"/"+data)
+	for _, plain := range hidden {
+		if !refused(tgtext.Text{Plain: plain}) {
+			t.Errorf("%q passes", plain)
+		}
+	}
+	for _, plain := range []string{shop + "\u007f@evil.dev/x", shop + "\u0085@evil.dev/x", shop + "\u00a0@evil.dev/x", app + ")" + data, pay + ")&k=HERS", pay + "\"&k=HERS", pay + "\u200b&k=HERS"} {
+		if !refused(tgtext.Text{Plain: plain, Entities: []tgtext.Entity{{Type: tgtext.Code, Length: tgtext.Len(plain)}}}) {
+			t.Errorf("%q passes in code", plain)
+		}
+	}
+}
+
 // A refusal names the host or the scheme, never the rest: an address may have a token in it.
 func TestDeniedHost(t *testing.T) {
 	for raw, want := range map[string]string{
