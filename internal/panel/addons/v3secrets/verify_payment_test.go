@@ -127,11 +127,12 @@ func TestPaymentAlgorithmsAreForANotification(t *testing.T) {
 // failures of the hour, as any addon's.
 func TestForgedNotificationsDoNotLockVerify(t *testing.T) {
 	const forged = 50
-	items := make([]string, forged)
-	for i := range items {
-		items[i] = "pay_" + strconv.Itoa(i)
+	items := make([]string, 0, forged+2)
+	for i := range forged {
+		items = append(items, "pay_"+strconv.Itoa(i))
 	}
-	_, uses, blocked := paymentWorld(t, append(items, "pay_real", "pay_used")...)
+	items = append(items, "pay_real", "pay_used")
+	_, uses, blocked := paymentWorld(t, items...)
 	signed := Signature{Alg: "hmac-sha256", Data: []byte("what do ya want for nothing?"), MAC: jefe["hmac-sha256"]}
 	wrong := Signature{Alg: "hmac-sha256", MAC: "00"}
 	verify := func(item string, s Signature) (bool, error) {

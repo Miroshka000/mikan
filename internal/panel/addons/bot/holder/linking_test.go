@@ -1,6 +1,7 @@
 package holder
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -149,7 +150,7 @@ func TestLinkCodeIsOneAccounts(t *testing.T) {
 	// The same bytes in another form: the spare bits of the last letter are set.
 	last := strings.IndexByte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", code[37])
 	twin := code[:37] + string("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[last|1])
-	if b, err := base64.RawURLEncoding.DecodeString(twin); err != nil || twin == code || string(b) != string(raw) {
+	if b, err := base64.RawURLEncoding.DecodeString(twin); err != nil || twin == code || !bytes.Equal(b, raw) {
 		t.Fatalf("%q is no other form of the code: %v", twin, err)
 	}
 	for i, c := range []struct {

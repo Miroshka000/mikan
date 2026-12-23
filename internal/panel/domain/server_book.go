@@ -38,45 +38,55 @@ func LoadServerBookOf(ctx context.Context, q *db.Queries, ids []int64) (ServerBo
 
 // loadServerBook reads the book from q with the groups members gives of the clients.
 func loadServerBook(ctx context.Context, q *db.Queries, members func() (map[int64]int64, error)) (ServerBook, error) {
-	b := ServerBook{groups: map[int64]Servers{}}
+	var b ServerBook
 	var err error
 	if b.tariffs, err = AllTariffServers(ctx, q); err != nil {
 		return b, err
 	}
-	groups, err := q.ListGroups(ctx)
-	if err != nil {
+	if b.groups, err = groupChoices(ctx, q); err != nil {
 		return b, err
-	}
-	for _, g := range groups {
-		if g.ChosenServers != 0 {
-			b.groups[g.ID] = Servers{Nodes: map[int64]bool{}, Inbounds: map[int64]bool{}}
-		}
-	}
-	if len(b.groups) > 0 {
-		nodes, err := q.ListAllGroupNodes(ctx)
-		if err != nil {
-			return b, err
-		}
-		for _, n := range nodes {
-			if s, ok := b.groups[n.GroupID]; ok {
-				s.Nodes[n.NodeID] = true
-			}
-		}
-		ins, err := q.ListAllGroupInbounds(ctx)
-		if err != nil {
-			return b, err
-		}
-		for _, in := range ins {
-			if s, ok := b.groups[in.GroupID]; ok {
-				s.Inbounds[in.InboundID] = true
-			}
-		}
 	}
 	if b.members, err = members(); err != nil {
 		return b, err
 	}
 	b.tariffGroup, err = TariffGroupIDs(ctx, q)
 	return b, err
+}
+
+// groupChoices are the servers of the groups that have a choice of their own, by the group.
+func groupChoices(ctx context.Context, q *db.Queries) (map[int64]Servers, error) {
+	groups, err := q.ListGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	chosen := map[int64]Servers{}
+	for _, g := range groups {
+		if g.ChosenServers != 0 {
+			chosen[g.ID] = Servers{Nodes: map[int64]bool{}, Inbounds: map[int64]bool{}}
+		}
+	}
+	if len(chosen) == 0 {
+		return chosen, nil
+	}
+	nodes, err := q.ListAllGroupNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range nodes {
+		if s, ok := chosen[n.GroupID]; ok {
+			s.Nodes[n.NodeID] = true
+		}
+	}
+	inbounds, err := q.ListAllGroupInbounds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, in := range inbounds {
+		if s, ok := chosen[in.GroupID]; ok {
+			s.Inbounds[in.InboundID] = true
+		}
+	}
+	return chosen, nil
 }
 
 // UserGroupIDs is the group of every client that has one of its own, by the client's id.

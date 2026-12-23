@@ -27,14 +27,14 @@ func reservedModel(t *testing.T) *sdkModel {
 		case "update-part":
 			m.Operations[i].PathParams[1].Name = "body"
 		case "list-things":
-			m.Operations[i].Query = append(op.Query, sdkField{Name: "from", Value: text}, sdkField{Name: "default", Value: text}, sdkField{Name: "key", Value: text})
+			m.Operations[i].Query = append(m.Operations[i].Query, sdkField{Name: "from", Value: text}, sdkField{Name: "default", Value: text}, sdkField{Name: "key", Value: text})
 		case "delete-thing":
 			m.Operations[i].Op = "delete"
 		}
 	}
 	for i, typ := range m.Types {
 		if typ.Name == "Part" {
-			m.Types[i].Fields = append(typ.Fields, sdkField{Name: "from", Value: text, Required: true}, sdkField{Name: "class", Value: text}, sdkField{Name: "default", Value: text})
+			m.Types[i].Fields = append(m.Types[i].Fields, sdkField{Name: "from", Value: text, Required: true}, sdkField{Name: "class", Value: text}, sdkField{Name: "default", Value: text})
 		}
 	}
 	return m

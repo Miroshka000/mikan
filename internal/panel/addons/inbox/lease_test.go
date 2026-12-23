@@ -236,8 +236,14 @@ func TestAnItemIsUsedWhileItIsInHand(t *testing.T) {
 		if use(otherIID, "pay_1", kind) || use(testIID, "pay_2", kind) || use(testIID, "pay_1", "payment.status") {
 			t.Error("another installation, id or kind uses the item")
 		}
-		if !use(testIID, "pay_1", kind) || !use(testIID, "pay_1", kind) || use(testIID, "pay_1", kind) {
-			t.Error("the item is not used twice and no more")
+		used := 0
+		for range 3 {
+			if use(testIID, "pay_1", kind) {
+				used++
+			}
+		}
+		if used != 2 {
+			t.Errorf("the item is used %d times, want twice and no more", used)
 		}
 		h.answer(t, lease, `{}`)
 

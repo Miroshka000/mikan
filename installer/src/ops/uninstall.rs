@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 use super::{Install, warn};
 use crate::addon::r#gen::CREDENTIALS_HOST_DIR;
 use crate::addon::v3::{enable, local_build, stops};
-use crate::config::{Config, Kind};
+use crate::config::Config;
 use crate::terminal::permit;
 use crate::{DIR, addon, docker, host, lock, system};
 

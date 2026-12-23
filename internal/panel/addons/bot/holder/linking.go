@@ -103,24 +103,11 @@ func (l *Linking) byAddress(ctx context.Context, tgID int64, found []string) (*L
 		if u == nil {
 			continue
 		}
-		if slices.Contains(telegramHosts, strings.ToLower(u.Hostname())) {
-			code, err := l.codeIn(ctx, u)
-			if err != nil {
-				return nil, err
-			}
-			if code != "" {
-				return l.byCode(ctx, tgID, code)
-			}
-			continue
+		link, err := l.byOne(ctx, tgID, u)
+		if err != nil || link != nil {
+			return link, err
 		}
-		user, ok, err := l.d.Links.UserOfAddress(ctx, u.Path)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			return l.link(ctx, tgID, user, events.LinkedByLink)
-		}
-		if !dead {
+		if !dead && !ofTelegram(u) {
 			if dead, err = l.ours(ctx, u); err != nil {
 				return nil, err
 			}
@@ -130,6 +117,26 @@ func (l *Linking) byAddress(ctx context.Context, tgID int64, found []string) (*L
 		return &Link{Result: Invalid}, nil
 	}
 	return nil, nil
+}
+
+// byOne acts on one address: the bot's with a code, or one that leads to a subscription. nil: neither.
+func (l *Linking) byOne(ctx context.Context, tgID int64, u *url.URL) (*Link, error) {
+	if ofTelegram(u) {
+		code, err := l.codeIn(ctx, u)
+		if err != nil || code == "" {
+			return nil, err
+		}
+		return l.byCode(ctx, tgID, code)
+	}
+	user, ok, err := l.d.Links.UserOfAddress(ctx, u.Path)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return l.link(ctx, tgID, user, events.LinkedByLink)
+}
+
+func ofTelegram(u *url.URL) bool {
+	return slices.Contains(telegramHosts, strings.ToLower(u.Hostname()))
 }
 
 // addressOf reads an address of a text; nil: it is none.
@@ -197,7 +204,7 @@ func (l *Linking) byCode(ctx context.Context, tgID int64, code string) (*Link, e
 	// By its bytes: the last letter of a code has bits to spare, so one code is written in many ways.
 	raw, err := base64.RawURLEncoding.DecodeString(code)
 	if err != nil {
-		return &Link{Result: Invalid}, nil
+		return &Link{Result: Invalid}, nil //nolint:nilerr // what does not decode is no code, and no failure
 	}
 	sum := sha256.Sum256(raw)
 	first, err := l.d.Q.UseTgLinkCode(ctx, db.UseTgLinkCodeParams{CodeSha256: hex.EncodeToString(sum[:]), TgID: tgID, Until: l.d.Now().Add(tgate.LinkTTL).Unix()})

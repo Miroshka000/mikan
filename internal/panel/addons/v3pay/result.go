@@ -34,7 +34,7 @@ const (
 var statuses = []string{StatusPending, StatusPaid, StatusCanceled, StatusRefunded}
 
 // externalID is what an invoice is called at its provider.
-var externalID = regexp.MustCompile(`^[!-~]{1,256}$`)
+var externalID = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`)
 
 // money is an amount as the items and their answers have it.
 type money struct {

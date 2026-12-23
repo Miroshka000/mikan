@@ -98,7 +98,7 @@ func (s *spool) close() error {
 	}
 	file := s.file
 	s.file = nil
-	return errors.Join(file.Close(), os.Remove(file.Name()))
+	return errors.Join(file.Close(), os.Remove(file.Name())) //nolint:gosec // G703: the name is os.CreateTemp's
 }
 
 // slots lets in so many calls with files at once.

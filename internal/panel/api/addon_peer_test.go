@@ -283,9 +283,9 @@ func TestBotCallerIsCountedBeforeTheDatabase(t *testing.T) {
 		}
 		return p
 	}
-	w.unread(t, "an address of nobody's", func() { refused("an address of nobody's", peerNobody, "runs", "unauthorized") })
-	refused("another installation's token", peerRuns, "local", "unauthorized")
-	refused("stopped by the host, the grant in force", peerStopped, "stopped", "unauthorized")
+	w.unread(t, "an address of nobody's", func() { _ = refused("an address of nobody's", peerNobody, "runs", "unauthorized") })
+	_ = refused("another installation's token", peerRuns, "local", "unauthorized")
+	_ = refused("stopped by the host, the grant in force", peerStopped, "stopped", "unauthorized")
 	w.stores.Update("stopped", func(inst *v3auth.Install) {
 		inst.Grant.State, inst.Grant.Reason = v3auth.GrantSuspended, v3auth.SuspendEmergencyStop
 	})

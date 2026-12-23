@@ -31,6 +31,7 @@ const SETTINGS: AddonSettings = {
   values: {},
   secrets: { secret_key: { title: words("Secret key"), description: {}, hosts: [], host_fields: [], addon_reads: false, for_update: false, state: "set" } },
   rev: 4,
+  builds: "current",
   verified: "ok",
   problems: [],
 };

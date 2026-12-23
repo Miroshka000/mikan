@@ -1,12 +1,12 @@
 // What a save of the settings form of an addon sends, and that it is of the form the admin filled in.
 import type { Schemas } from "../../api/client";
 import { same } from "../../lib/draft";
+import type { Reauth } from "../reauth-fields";
 import { declaredSecrets, secretsToSend, type EnteredSecrets } from "./addon-secrets-v3-model";
 import { formOf, readForm, type AddonSettings, type DraftFields, type FormErrors, type WaitingHost } from "./addon-settings-v3-model";
 
 /** What a save goes with besides the values: the hosts the admin approves and his word over the addon's problems. */
 export type Attempt = { hosts: WaitingHost[]; force: boolean };
-export type Reauth = { password: string; totp: string };
 
 /** The form as the admin filled it in, over the settings it was opened with. */
 export type FilledForm = { base: AddonSettings; draft: DraftFields; entered: EnteredSecrets };

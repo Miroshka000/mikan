@@ -48,7 +48,8 @@ func readRequest(r *http.Request, disk *spool) (*request, error) {
 	}
 	contentType, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if contentType == contentMultipart {
-		return q, q.multipart(r.Body, params["boundary"], disk)
+		err := q.multipart(r.Body, params["boundary"], disk)
+		return q, err
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxFields))
 	if err != nil {
@@ -59,11 +60,13 @@ func readRequest(r *http.Request, disk *spool) (*request, error) {
 	}
 	switch contentType {
 	case contentJSON:
-		return q, q.json(body)
+		err = q.json(body)
 	case contentForm:
-		return q, q.form(string(body))
+		err = q.form(string(body))
+	default:
+		return nil, badRequest("unsupported content type")
 	}
-	return nil, badRequest("unsupported content type")
+	return q, err
 }
 
 // unreadable is what to answer when a body could not be read to its end.

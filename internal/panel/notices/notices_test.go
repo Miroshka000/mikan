@@ -201,7 +201,7 @@ func TestHeldSubscriptionWaitsForTheNextRound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(e.ctx, "UPDATE users SET note = 'x' WHERE id = 1"); err != nil {
 		t.Fatal(err)
 	}

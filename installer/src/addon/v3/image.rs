@@ -340,11 +340,11 @@ mod tests {
         assert_eq!(image.to_string(), id);
         assert!(image.sibling(&id).is_err());
         let engine = FakeEngine::with_registry(&image, MIB, &["/data"]);
-        let fault = ready(&engine, &image, &mut quiet).unwrap_err();
-        assert_eq!(fault.code(), "image_unavailable");
+        let fault = ready(&engine, &image, &mut || None, &mut quiet).unwrap_err();
+        assert_eq!(fault.code(), Some("image_unavailable"));
         assert!(fault.to_string().contains("is not on this server"), "{fault}");
         assert_eq!(engine.calls(), [format!("image_present {id}")]);
-        assert_eq!(ready(&engine.pulled(), &image, &mut quiet).unwrap(), [VolumePath("/data".into())]);
+        assert_eq!(ready(&engine.pulled(), &image, &mut || None, &mut quiet).unwrap(), [VolumePath("/data".into())]);
     }
 
     // Everything is known before the first byte comes, and what the image declares before a container.

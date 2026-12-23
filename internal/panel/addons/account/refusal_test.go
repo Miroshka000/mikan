@@ -47,7 +47,7 @@ func TestRefused(t *testing.T) {
 			t.Errorf("%v: %d %s %q", c.err, p.Status, p.Detail, reason)
 		}
 	}
-	if broken := errors.New("the database is gone"); account.Refused(broken) != broken || account.Refused(nil) != nil {
+	if broken := errors.New("the database is gone"); !errors.Is(account.Refused(broken), broken) || account.Refused(nil) != nil {
 		t.Error("the panel's own failure is told as a refusal")
 	}
 }
