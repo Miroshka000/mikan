@@ -237,11 +237,11 @@ func (a *addonAction) allSpent() []v3auth.BudgetSpend {
 func (a *addonAction) takeLine(e audit.Entry) (id int64, waits bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.committed {
+	if !a.committed && !a.over {
 		a.told = append(a.told, e)
 		return 0, true
 	}
-	if a.filled {
+	if !a.committed || a.filled {
 		return 0, false
 	}
 	a.filled = true
@@ -283,17 +283,16 @@ func callDetails(line audit.Entry) map[string]any {
 
 // auditTold writes the lines the handler had before the action committed, or though it did not.
 func (h *handlers) auditTold(ctx context.Context, a *addonAction) {
-	happened := a.outcome().happened
 	ctx = context.WithValue(ctx, keyAddonAction, a)
 	for _, e := range a.takeTold() {
-		if !happened || !h.auditAction(ctx, e) {
+		if !h.auditAction(ctx, e) {
 			h.auditLine(ctx, e)
 		}
 	}
 }
 
 // auditEventRefusal tells the admin's journal why a change by an event was refused: the addon is
-// told nothing of it (writeByEvent). A refusal repeated is one line a day.
+// told nothing of it (writeUndone). A refusal repeated is one line a day.
 func (h *handlers) auditEventRefusal(ctx context.Context, a *addonAction, answer []byte) {
 	var refused struct {
 		Detail string `json:"detail"`
