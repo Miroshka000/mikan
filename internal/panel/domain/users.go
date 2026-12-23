@@ -395,18 +395,28 @@ func (s *Users) ResetTraffic(ctx context.Context, id int64) (db.User, error) {
 	if err != nil {
 		return db.User{}, err
 	}
-	s.changes.PoliciesChanged()
+	s.Changed()
 	return s.Get(ctx, id)
 }
 
 func (s *Users) resetOn(ctx context.Context, q *db.Queries, id int64) error {
-	if _, err := q.GetUser(ctx, id); errors.Is(err, sql.ErrNoRows) {
+	u, err := q.GetUser(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
 	}
+	var given events.Granted
+	if byAddon(ctx) {
+		if given.Bytes, err = resetGranted(ctx, q, u); err != nil {
+			return err
+		}
+	}
 	now := s.now()
-	return StartPeriod(ctx, q, id, now.Unix(), now)
+	if err := StartPeriod(ctx, q, id, now.Unix(), now); err != nil {
+		return err
+	}
+	return toldGranted(ctx, q, now, id, given)
 }
 
 // Reissue gives the user a new slot and subscription token. The old credentials stop

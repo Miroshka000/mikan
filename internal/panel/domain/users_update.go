@@ -353,9 +353,10 @@ func LockFolder(ctx context.Context, q *db.Queries, id int64) error {
 }
 
 // Extend adds days to the current expiry, or to now if the term already ended.
-// The three extensions read the user and write the new expiry in one transaction (Update).
+// The three extensions read the user and write the new expiry in one transaction (Update); of an
+// addon that acts in ctx they spend the budget (extendGranted).
 func (s *Users) Extend(ctx context.Context, id int64, days int64) (db.User, error) {
-	return s.Update(ctx, id, Patch{Extend: &Extension{Days: days}})
+	return s.extend(ctx, id, Extension{Days: days})
 }
 
 // MaxExtendDays bounds one extension by days: ten years. Every way to extend (Update's
@@ -374,5 +375,5 @@ func (s *Users) ExtendOn(ctx context.Context, q *db.Queries, id, days int64) (db
 // ExtendMonths adds n months: to the n-th billing day, or without one to the same day of
 // the month (see AddMonths). A term that already ended restarts from now.
 func (s *Users) ExtendMonths(ctx context.Context, id int64, n int) (db.User, error) {
-	return s.Update(ctx, id, Patch{Extend: &Extension{Months: n}})
+	return s.extend(ctx, id, Extension{Months: n})
 }

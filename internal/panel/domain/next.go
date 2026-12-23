@@ -64,46 +64,60 @@ func (s *Users) SetNextTariff(ctx context.Context, userID int64, n NextTariff) (
 	if n.TermDays.Valid && (n.TermDays.Int64 < 0 || n.TermDays.Int64 > MaxExtendDays) {
 		return db.User{}, false, fieldErr("term_days", "bad_days")
 	}
-	err = s.st.Tx(ctx, func(q *db.Queries) error {
-		switched = false
-		if _, err := q.LockUser(ctx, userID); errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		if u, err = q.GetUser(ctx, userID); err != nil {
-			return err
-		}
-		if !u.ExpiresAt.Valid {
-			return fieldErr("tariff_id", "no_term_end")
-		}
-		t, err := q.GetTariff(ctx, n.TariffID)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && t.Archived != 0 {
-			return fieldErr("tariff_id", "tariff_not_found")
-		}
-		if err != nil {
-			return err
-		}
-		now := s.now()
-		if err := q.SetNextTariff(ctx, db.SetNextTariffParams{UserID: userID, TariffID: t.ID, TermDays: n.TermDays, CreatedAt: now.Unix()}); err != nil {
-			return err
-		}
-		waiting, err := Waiting(ctx, q, userID)
-		if err != nil || waiting || store.Time(u.ExpiresAt.Int64).After(now.Add(SwitchAhead)) {
-			return err
-		}
-		u, err = s.switchNext(ctx, q, u, now)
-		switched = err == nil
+	err = s.st.Tx(ctx, func(q *db.Queries) (err error) {
+		u, switched, err = s.setNextOn(ctx, q, userID, n)
 		return err
 	})
 	if err != nil {
 		return db.User{}, false, err
 	}
+	s.Told()
 	if switched {
-		s.hub.Kick()
 		s.changes.PoliciesChanged()
 	}
 	return u, switched, nil
+}
+
+// setNextOn is SetNextTariff on q's transaction; the caller tells the nodes and the addons.
+func (s *Users) setNextOn(ctx context.Context, q *db.Queries, userID int64, n NextTariff) (u db.User, switched bool, err error) {
+	if _, err := q.LockUser(ctx, userID); errors.Is(err, sql.ErrNoRows) {
+		return u, false, ErrNotFound
+	} else if err != nil {
+		return u, false, err
+	}
+	if u, err = q.GetUser(ctx, userID); err != nil {
+		return u, false, err
+	}
+	if !u.ExpiresAt.Valid {
+		return u, false, fieldErr("tariff_id", "no_term_end")
+	}
+	t, err := q.GetTariff(ctx, n.TariffID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && t.Archived != 0 {
+		return u, false, fieldErr("tariff_id", "tariff_not_found")
+	}
+	if err != nil {
+		return u, false, err
+	}
+	now := s.now()
+	var given events.Granted
+	if byAddon(ctx) {
+		if n.TermDays, given.Days, err = nextTermGranted(ctx, u, t, n.TermDays, now); err != nil {
+			return u, false, err
+		}
+	}
+	if err := q.SetNextTariff(ctx, db.SetNextTariffParams{UserID: userID, TariffID: t.ID, TermDays: n.TermDays, CreatedAt: now.Unix()}); err != nil {
+		return u, false, err
+	}
+	waiting, err := Waiting(ctx, q, userID)
+	if err != nil {
+		return u, false, err
+	}
+	if switched = !waiting && !store.Time(u.ExpiresAt.Int64).After(now.Add(SwitchAhead)); switched {
+		if u, err = s.switchNext(ctx, q, u, now); err != nil {
+			return u, false, err
+		}
+	}
+	return u, switched, toldGranted(ctx, q, now, userID, given)
 }
 
 // ClearNextTariff takes userID's next tariff away; the term ends as it would.

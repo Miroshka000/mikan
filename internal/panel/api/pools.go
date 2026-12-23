@@ -365,17 +365,16 @@ func (h *handlers) setUserPools(ctx context.Context, in *userPoolsInput) (*userP
 		if err := checkPoolSettings(ctx, q, in.Body.Pools); err != nil {
 			return err
 		}
-		for _, p := range in.Body.Pools {
-			if err := q.SetUserPool(ctx, db.SetUserPoolParams{UserID: in.ID, PoolID: p.PoolID, Mode: p.Mode, TrafficLimit: settingLimit(p)}); err != nil {
-				return err
-			}
+		sets := make([]db.SetUserPoolParams, len(in.Body.Pools))
+		for i, p := range in.Body.Pools {
+			sets[i] = db.SetUserPoolParams{PoolID: p.PoolID, Mode: p.Mode, TrafficLimit: settingLimit(p)}
 		}
-		return domain.GroupGrantsToMain(ctx, q, in.ID)
+		return h.d.Users.SetPoolsOn(ctx, q, in.ID, sets)
 	})
 	if err != nil {
-		return nil, err
+		return nil, mapDomainErr(err)
 	}
-	h.d.Changes.PoliciesChanged()
+	h.d.Users.Changed()
 	h.audit(ctx, sessionOf(ctx).AdminID, "user.pools", "user", strconv.FormatInt(in.ID, 10), nil)
 	return h.userPools(ctx, &userIDInput{ID: in.ID})
 }
