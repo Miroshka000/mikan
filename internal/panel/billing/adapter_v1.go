@@ -313,12 +313,12 @@ func (a adapterV1) webhook(ctx context.Context, n adapterNotice) (string, error)
 	return ext, failureV1(err)
 }
 
-func (a adapterV1) refund(ctx context.Context, externalID string, amount int64, key string) error {
+func (a adapterV1) refund(ctx context.Context, r adapterRefund) error {
 	cl, values, err := a.client(ctx)
 	if err != nil {
 		return err
 	}
-	return failureV1(cl.Refund(ctx, values, externalID, amount, key))
+	return failureV1(cl.Refund(ctx, values, r.ExternalID, r.Amount, r.Key))
 }
 
 // client is the running adapter and its settings as they are saved now, which go with every call.

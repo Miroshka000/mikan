@@ -58,11 +58,11 @@ func (m adapterMethod) open(ctx context.Context, p db.Payment, title, desc strin
 }
 
 func (m adapterMethod) refund(ctx context.Context, p db.Payment, externalID, key string) error {
-	a, err := m.s.adapter(m.id)
+	a, err := m.s.adapter(ctx, m.id)
 	if err != nil {
 		return err
 	}
-	return a.refund(ctx, externalID, p.Amount, key)
+	return a.refund(ctx, adapterRefund{PaymentID: p.ID, ExternalID: externalID, Amount: p.Amount, Currency: p.Currency, Key: key})
 }
 
 // noMethod is a name that stands for no way to pay: a provider the panel had built in before

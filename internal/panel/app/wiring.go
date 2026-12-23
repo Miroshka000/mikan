@@ -274,9 +274,13 @@ func (w *wiring) billing() {
 	o, p, deps := w.o, w.p, &w.deps
 	w.promos = promo.New(w.st, o.Now)
 	w.promos.Changed, w.promos.Events = deps.Users.Changed, w.hub
+	var methods billing.Methods
+	if o.AddonsV3 {
+		methods = p.AddonPayments
+	}
 	p.Billing = billing.New(billing.Deps{Store: w.st, Settings: w.set, Users: deps.Users, Log: o.Log, Now: o.Now, TrustProxy: o.TrustProxy,
 		MaxLinks: model.MaxLinks,
-		Addons:   deps.Addons, SubBase: w.panelSubBase, CheckoutBase: w.subBase, Promo: w.promos, Events: w.hub,
+		Addons:   deps.Addons, Methods: methods, Known: p.AddonPayments.Known, SubBase: w.panelSubBase, CheckoutBase: w.subBase, Promo: w.promos, Events: w.hub,
 		TopupWaiting: func(ctx context.Context, t db.Topup) { p.tellAdminOfTopup(ctx, t) }})
 	deps.Billing, deps.SubBase = p.Billing, w.subBase
 }

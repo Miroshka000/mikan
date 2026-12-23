@@ -26,6 +26,11 @@ SELECT (EXISTS (SELECT 1 FROM addon_installs i WHERE i.iid = sqlc.arg(iid)::TEXT
   OR EXISTS (SELECT 1 FROM settings s WHERE s.key = 'addon.' || sqlc.arg(iid)::TEXT)
     AND NOT EXISTS (SELECT 1 FROM addon_migrations m WHERE m.iid = sqlc.arg(iid)::TEXT AND m.outcome = 'leftover'))::BOOLEAN AS known;
 
+-- name: ListAddonsOnV3 :many
+-- Which of iids are installed by protocol 3, in any state but removed: a payment method of one of
+-- them never goes to the adapter of v1 that may still run under the name.
+SELECT iid FROM addon_installs WHERE iid = ANY(sqlc.arg(iids)::TEXT[]) AND protocol = 3 AND state <> 'removed';
+
 -- name: SetAddonPaymentEnabled :execrows
 -- The switch of a payment method. It is no save of the form: its rev stays, and so does what the
 -- addon knows of its settings.
