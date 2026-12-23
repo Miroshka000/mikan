@@ -22,7 +22,7 @@ func TestObjectSources(t *testing.T) {
 		now.Unix()+60, now.Unix())
 	// Recorded twice, as a retried transaction would: one row, no error.
 	for range 2 {
-		if err := st.Tx(ctx, func(q *db.Queries) error { return access.RecordOwn(ctx, q, "subs", "user", "10") }); err != nil {
+		if err := st.Tx(ctx, func(q *db.Queries) error { return access.RecordOwn(ctx, q, "subs", []v3auth.ObjectKey{{Kind: "user", ID: "10"}}) }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,7 +56,7 @@ func TestRecordOwnRollsBackWithTheAction(t *testing.T) {
 	access := NewObjectAccess(st.Q)
 	ctx := context.Background()
 	err := st.Tx(ctx, func(q *db.Queries) error {
-		if err := access.RecordOwn(ctx, q, "subs", "user", "12"); err != nil {
+		if err := access.RecordOwn(ctx, q, "subs", []v3auth.ObjectKey{{Kind: "user", ID: "12"}}); err != nil {
 			return err
 		}
 		return context.Canceled // the action failed after the record

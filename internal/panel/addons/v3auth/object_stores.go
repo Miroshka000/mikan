@@ -6,7 +6,8 @@ import (
 )
 
 // Resources an operation's object can be of: the resource values of spec/addons. A user is a
-// subscription, an account is a Telegram account by its tg_id, a chat is a chat id of Telegram.
+// subscription, an account is a Telegram account by its tg_id, a chat is a chat id of Telegram, a
+// top-up is a payment to the balance.
 const (
 	ResourceUser      = "user"
 	ResourceAccount   = "account"
@@ -17,6 +18,8 @@ const (
 	ResourcePromocode = "promocode"
 	ResourceCampaign  = "campaign"
 	ResourceAppReport = "app_report"
+	ResourcePayment   = "payment"
+	ResourceTopup     = "topup"
 )
 
 // SubscriptionStore answers what the panel's own tables say of a subscription or an account.

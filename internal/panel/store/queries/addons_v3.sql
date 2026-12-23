@@ -46,11 +46,6 @@ WHERE iid = $1 AND kind = $2 AND object_id = $3
   AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT)
 ORDER BY source;
 
--- name: AddAddonOwnObject :exec
-INSERT INTO addon_object_access (iid, kind, object_id, source, expires_at)
-VALUES ($1, $2, $3, 'own', NULL)
-ON CONFLICT DO NOTHING;
-
 -- name: IsAddonContact :one
 SELECT EXISTS (
   SELECT 1 FROM addon_contacts WHERE iid = $1 AND tg_id = $2 AND last_at >= sqlc.arg(since)::BIGINT
@@ -59,20 +54,10 @@ SELECT EXISTS (
 -- name: GetAddonIdempotency :one
 SELECT * FROM addon_idempotency WHERE iid = $1 AND key = $2 AND expires_at > sqlc.arg(now)::BIGINT;
 
--- name: SaveAddonIdempotency :execrows
--- Takes the place of an expired answer only: a live one is never overwritten, so a repeat of
--- the key with another request cannot change what the first one got.
-INSERT INTO addon_idempotency (iid, key, request_sha256, status, body, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (iid, key) DO UPDATE SET request_sha256 = EXCLUDED.request_sha256,
-  status = EXCLUDED.status, body = EXCLUDED.body, created_at = EXCLUDED.created_at,
-  expires_at = EXCLUDED.expires_at
-WHERE addon_idempotency.expires_at <= EXCLUDED.created_at;
-
 -- name: PruneAddonIdempotency :execrows
 -- One batch of the sweep (v3store.Sweep) by the table's index on the time, as the four after
 -- it. The outer condition repeats the inner one: the outer scan goes by the index too, and a
--- row renewed meanwhile (a Save over an expired answer, a new end of an interaction or of
+-- row renewed meanwhile (a key taken again past its term, a new end of an interaction or of
 -- what it opened) is not deleted.
 DELETE FROM addon_idempotency
 WHERE expires_at <= sqlc.arg(now)::BIGINT AND (iid, key) IN (

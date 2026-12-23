@@ -268,12 +268,14 @@ CREATE TABLE addon_event_deliveries (
 CREATE INDEX addon_event_deliveries_event ON addon_event_deliveries (event_id);
 
 -- The answer of an action that happened under its Idempotency-Key (§6.7): a 2xx only, as a
--- refusal changed nothing and leaves its key free. The sweep goes by expires_at alone.
+-- refusal changed nothing and leaves its key free. The row is written in the action's own
+-- transaction with status 0, the action happened and its answer is not kept (yet): a retry then
+-- learns that rather than runs the action again. The sweep goes by expires_at alone.
 CREATE TABLE addon_idempotency (
   iid            TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   key            TEXT    NOT NULL CHECK (key ~ '^[!-~]{1,255}$'),
   request_sha256 TEXT    NOT NULL CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
-  status         INTEGER NOT NULL CHECK (status BETWEEN 200 AND 299),
+  status         INTEGER NOT NULL CHECK (status = 0 OR status BETWEEN 200 AND 299),
   body           BYTEA   NOT NULL,
   created_at     BIGINT  NOT NULL,
   expires_at     BIGINT  NOT NULL CHECK (expires_at > created_at),
@@ -508,7 +510,14 @@ ALTER TABLE addon_sources
   ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
   ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
 
+-- The installation in whose call a line of the journal was written (§6.9), for what an addon
+-- did. No foreign key: the journal outlives the installation.
+ALTER TABLE audit_log ADD COLUMN addon_iid TEXT;
+CREATE INDEX audit_log_addon ON audit_log (addon_iid, id DESC) WHERE addon_iid IS NOT NULL;
+
 -- +goose Down
+DROP INDEX IF EXISTS audit_log_addon;
+ALTER TABLE audit_log DROP COLUMN IF EXISTS addon_iid;
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
 DROP TABLE IF EXISTS addon_panel_media;

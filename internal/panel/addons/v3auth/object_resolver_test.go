@@ -55,7 +55,7 @@ func (w *objWorld) Sources(_ context.Context, iid, kind, objectID string, _ time
 	return w.access[iid][ObjectKey{Kind: kind, ID: objectID}], nil
 }
 
-func (w *objWorld) RecordOwn(context.Context, *db.Queries, string, string, string) error {
+func (w *objWorld) RecordOwn(context.Context, *db.Queries, string, []ObjectKey) error {
 	return errors.New("not used")
 }
 
