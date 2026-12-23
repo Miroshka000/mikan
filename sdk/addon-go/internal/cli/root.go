@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/internal/keystore"
+	"github.com/Miroshka000/mikan/sdk/addon-go/internal/relay"
 )
 
 // The exit codes of mikan-addon.
@@ -49,13 +50,14 @@ type command struct {
 	run     func(ctx context.Context, a *App, args []string) error
 }
 
-// commands are in the order of an addon's way: its key, its version, its release, a new key.
+// commands are in the order of an addon's way: its key, its version, its release, a new key; then its work.
 var commands = []command{
 	{"key", "new|import|show|export", "the publisher's key in the key store of this computer", runKey},
 	{"pack", "[--dir DIR] [--ui DIR] [--platform LIST]", "build the pages and the image, push it and write its digest into mikan.addon.json", runPack},
 	{"sign", "[--dir DIR] [--key-file FILE] [--check]", "sign mikan.addon.json, or check its signature", runSign},
 	{"publish", "[--dir DIR]", "make the release of the signed version on GitHub and list what the registry reviews by hand", runPublish},
 	{"rotate", "[--dir DIR] [--key-file FILE --new-key-file FILE] [--again]", "change the publisher's key: the old one signs the new one", runRotate},
+	{"relay", relay.Args, "put an application with an HTTP server behind the SDK, in the container of the addon", runRelay},
 }
 
 // usageError is a command line the command does not take.
@@ -68,6 +70,10 @@ func Main(ctx context.Context, args []string, a *App) int {
 	err := dispatch(ctx, a, "mikan-addon", commands, args)
 	if err == nil || errors.Is(err, flag.ErrHelp) {
 		return exitOK
+	}
+	var told *exitError
+	if errors.As(err, &told) {
+		return told.code
 	}
 	_, _ = fmt.Fprintf(a.Stderr, "mikan-addon: %v\n", err)
 	var usage *usageError

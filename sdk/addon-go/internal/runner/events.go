@@ -99,12 +99,6 @@ func (r *Runner) takeBatch(intake context.Context, f *feed, items []*Item) time.
 }
 
 func (r *Runner) takeEvent(ctx context.Context, f *feed, it *Item) verdict {
-	if r.handlers[it.Kind] == nil {
-		if it.Kind == kindGap {
-			r.log.Warn("events are gone before the addon took them, and it does not handle the gap", "item", it.ID)
-		}
-		return verdict{done: true}
-	}
 	_, err := r.handle(ctx, it)
 	if err == nil {
 		r.status.Clear(statusBudget)
