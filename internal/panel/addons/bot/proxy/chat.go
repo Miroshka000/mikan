@@ -59,8 +59,8 @@ func (h *Handler) allowed(ctx context.Context, p v3auth.Principal, call *Call) e
 }
 
 // chat refuses a call to a chat that is not open to p. There is one word for all of them: which chat is
-// the admin's is not told. topics are those of a granted chat that are open to p (ChatGrants.Topics).
-func (h *Handler) chat(ctx context.Context, p v3auth.Principal, call *Call) (topics []int64, err error) {
+// the admin's is not told. What it gives are the topics of a granted chat that are open to p (ChatGrants.Topics).
+func (h *Handler) chat(ctx context.Context, p v3auth.Principal, call *Call) ([]int64, error) {
 	switch call.Kind {
 	case rules.Contacts:
 		open, err := h.contact(ctx, call.Chat)
