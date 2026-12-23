@@ -63,8 +63,9 @@ func (h *Holder) leaveGone(ctx context.Context) error {
 	return h.NoteFace(ctx, (*Face).leave)
 }
 
-// leaveFace has the face of the former holder come off. An addon of protocol 2 left none in Face, so the
-// commands of every language and the menu button do whatever is noted.
+// leaveFace has the face of the former holder come off, and leaves what the holder of now has put there
+// already: it may hear of the bot before Moved is called. An addon of protocol 2 left none in Face, so the
+// commands of every language and the menu button come off whatever is noted, unless they are its successor's.
 func (h *Holder) leaveFace(ctx context.Context) error {
 	if h.d.Client == nil {
 		return nil
@@ -74,9 +75,18 @@ func (h *Holder) leaveFace(ctx context.Context) error {
 		return err
 	}
 	defer done()
+	slot, err := Slot(ctx, h.d.Settings)
+	if err != nil {
+		return err
+	}
 	return h.NoteFace(ctx, func(f *Face) {
-		f.leave()
-		f.Left, f.LeftButton = noted(f.Left, "", true), true
+		if f.Of != slot {
+			f.leave()
+		}
+		if !slices.Contains(f.Languages, "") {
+			f.Left = noted(f.Left, "", true)
+		}
+		f.LeftButton = f.LeftButton || f.MenuButton == ""
 	})
 }
 
