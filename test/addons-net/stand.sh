@@ -4,14 +4,22 @@
 #   stand_up        an internet behind this server, with a DNS of its own, and a look at what this
 #                   server can show at all
 #   stand_install   a mikan in /opt/mikan with addons v3 on, by the commands of the installer
-#   stand_remove    takes the mikan off again
+#   stand_panel     PostgreSQL and the panel of that mikan, with an admin, and the units by which the
+#                   panel wakes its host
+#   stand_local MANIFEST [SIG]
+#                   an addon of the admin's own, approved in that panel; prints its id. The host starts
+#                   it by itself: mikan addon apply waits for that
+#   stand_remove    takes the mikan off again, and its database
 #   stand_down      takes the internet away
 #
-# No panel runs: the driver plays it (test/addons-net/driver). What it has to know it gets by
-# stand_env, so the same checks run on a server these functions have not made.
+# Without stand_panel no panel runs, and the driver plays it (test/addons-net/driver). What it has to
+# know it gets by stand_env, so the same checks run on a server these functions have not made.
 #
-# STAND_PROGRAMS   the directory of mikan, mikan-egress, probe, dnsauth and target
-# STAND_IMAGE      the image of mikan, which Docker has here; without it one is made of mikan-egress
+# STAND_PROGRAMS   the directory of mikan, mikan-egress, probe, dnsauth and target; of admin for
+#                  stand_local
+# STAND_IMAGE      the image of mikan, which Docker has here; without it one is made of mikan-egress,
+#                  and of mikan-panel where that is
+# STAND_POSTGRES   the image of PostgreSQL; without it the one of compose.yaml, from a mirror
 # STAND_UFW=1      ufw is on and lets nothing in
 # STAND_SLACK      by how much the limits of time are longer than on a server with nothing else to do
 #
@@ -33,6 +41,12 @@ STAND_CLOSED='10.77.0.10 172.20.77.10 192.168.77.10 100.64.77.10 169.254.169.254
 STAND_SUBNET=172.30.0.0/24
 STAND_GATEWAY=172.30.0.1
 STAND_PANEL_PORT=2054
+STAND_PANEL_NAME=panel.$STAND_ZONE
+STAND_ADMIN='admin'
+# Whom the image of mikan runs as (installer/src/docker.rs).
+STAND_APP=65532
+# What the installer watches a panel with, without the terminal of support (installer/src/host.rs).
+STAND_UNITS='mikan-update.timer mikan-update-request.path mikan-doctor-request.path mikan-restart-request.path'
 STAND_LACKS=''
 
 stand_say() { echo "stand: $*" >&2; }
@@ -163,14 +177,19 @@ stand_resolver() {
 stand_install() {
   [ ! -e "$STAND_ROOT" ] || stand_fail "$STAND_ROOT is there already: this is no server to try things on"
   if [ -z "${STAND_IMAGE:-}" ]; then
-    # The proxy alone: nothing else of the image runs here.
+    # The proxy, and the panel for whoever starts it: nothing else of the image runs here.
     install -D -m 755 "$STAND_PROGRAMS/mikan-egress" "$STAND_RUN/image/usr/local/bin/mikan-egress"
+    if [ -e "$STAND_PROGRAMS/mikan-panel" ]; then
+      install -m 755 "$STAND_PROGRAMS/mikan-panel" "$STAND_RUN/image/usr/local/bin/mikan"
+    fi
     STAND_IMAGE=mikan-netstand:egress
-    tar -C "$STAND_RUN/image" -c usr | docker import - "$STAND_IMAGE" >/dev/null
+    tar -C "$STAND_RUN/image" -c usr |
+      docker import --change 'ENV PATH=/usr/local/bin' --change 'ENTRYPOINT ["/usr/local/bin/mikan"]' - "$STAND_IMAGE" >/dev/null
   fi
   install -m 755 "$STAND_PROGRAMS/mikan" /usr/local/bin/mikan
   touch "$STAND_RUN/installed"
   mkdir -p "$STAND_ROOT/data/panel" "$STAND_ROOT/secrets"
+  chown "$STAND_APP:$STAND_APP" "$STAND_ROOT/data/panel"
   chmod 700 "$STAND_ROOT/secrets"
   cat >"$STAND_ROOT/config.json" <<EOF
 {
@@ -182,7 +201,7 @@ stand_install() {
   "MIKAN_ADDONS_SUBNET": "$STAND_SUBNET"
 }
 EOF
-  # Nobody starts the database these are of.
+  # Of a database that only stand_panel starts, and nobody reaches but by its socket.
   printf 'netstand' >"$STAND_ROOT/secrets/postgres_password"
   printf 'postgresql://mikan:netstand@localhost/mikan?host=/run/postgresql' >"$STAND_ROOT/secrets/database_url"
   chmod 600 "$STAND_ROOT/secrets/postgres_password" "$STAND_ROOT/secrets/database_url"
@@ -194,8 +213,32 @@ EOF
     stand_fail "the host does not say that it runs addons v3: $(cat "$STAND_ROOT/data/panel/addons/state.json")"
 }
 
+stand_compose() { docker compose --project-directory "$STAND_ROOT" "$@"; }
+
+stand_panel() {
+  if [ -z "${STAND_POSTGRES:-}" ]; then
+    STAND_POSTGRES=mirror.gcr.io/library/$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' "$STAND_ROOT/compose.yaml")
+  fi
+  # Compose reads this file with compose.yaml, which the installer writes anew.
+  printf 'services:\n  postgres:\n    image: %s\n' "$STAND_POSTGRES" >"$STAND_ROOT/compose.override.yaml"
+  stand_compose up -d --wait --wait-timeout 180 postgres
+  (umask 077 && head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$STAND_RUN/admin-password")
+  stand_compose run --rm -T --no-deps panel admin bootstrap --username "$STAND_ADMIN" --password-stdin \
+    --public-host "$STAND_PANEL_NAME" --port "$STAND_PANEL_PORT" <"$STAND_RUN/admin-password" >/dev/null
+  # The installer's way to put its units there and to bring up the panel by them, short of an update.
+  mikan support-access off
+  touch "$STAND_RUN/panel"
+}
+
+stand_local() { stand_env "$STAND_PROGRAMS/admin" install "$@"; }
+
 # stand_env runs a command with all the driver has to know of this server.
 stand_env() {
+  if [ -e "$STAND_RUN/panel" ]; then
+    set -- NETSTAND_PANEL="https://127.0.0.1:$STAND_PANEL_PORT" NETSTAND_PANEL_NAME="$STAND_PANEL_NAME" \
+      NETSTAND_PANEL_CERT="$STAND_ROOT/data/panel/tls/self.crt" NETSTAND_ADMIN="$STAND_ADMIN" \
+      NETSTAND_ADMIN_PASSWORD_FILE="$STAND_RUN/admin-password" "$@"
+  fi
   env NETSTAND_ROOT="$STAND_ROOT" NETSTAND_PROGRAMS="$STAND_PROGRAMS" NETSTAND_JOURNALS="$STAND_RUN" NETSTAND_ZONE="$STAND_ZONE" \
     NETSTAND_INTERNET="$STAND_INTERNET" NETSTAND_OTHER="$STAND_OTHER" NETSTAND_DNS="$STAND_DNS" NETSTAND_SERVER="$STAND_SERVER" \
     NETSTAND_NETNS="$(cat "$STAND_RUN/internet.pid")" NETSTAND_CLOSED="$STAND_CLOSED" NETSTAND_UFW="${STAND_UFW:-0}" \
@@ -206,6 +249,13 @@ stand_env() {
 stand_remove() {
   if [ ! -e "$STAND_RUN/installed" ]; then return 0; fi
   if [ -e "$STAND_ROOT/config.json" ]; then mikan addon v3 off; fi
+  if [ -e "$STAND_ROOT/compose.override.yaml" ]; then
+    stand_compose down -v
+    # shellcheck disable=SC2086 # a list
+    systemctl disable --now $STAND_UNITS
+    rm -f /etc/systemd/system/mikan-update* /etc/systemd/system/mikan-doctor* /etc/systemd/system/mikan-restart*
+    systemctl daemon-reload
+  fi
   rm -rf /opt/mikan
 }
 

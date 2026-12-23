@@ -93,6 +93,7 @@ type Report struct {
 	Reach   []Reach  `json:"reach,omitempty"`   // tcp, udp, ping
 	DNS     []DNS    `json:"dns,omitempty"`     // dns
 	Tunnels []Tunnel `json:"tunnels,omitempty"` // connect
+	HTTP    *HTTP    `json:"http,omitempty"`    // http
 	Spoof   []Spoof  `json:"spoof,omitempty"`   // spoof
 	Fork    *Fork    `json:"fork,omitempty"`    // fork
 	System  *System  `json:"system,omitempty"`  // system
@@ -161,6 +162,16 @@ type Tunnel struct {
 	Answer string `json:"answer,omitempty"`
 	Up     int64  `json:"up"`
 	Down   int64  `json:"down"`
+}
+
+// HTTP is one request in the clear. It passes with an answer, whatever its status.
+type HTTP struct {
+	URL string `json:"url"`
+	Result
+	Status int         `json:"status,omitempty"`
+	Header http.Header `json:"header,omitempty"`
+	// Body is the answer's, the first 64 KiB of it.
+	Body string `json:"body,omitempty"`
 }
 
 // Spoof is one way to send under another's address, which on the addons' network would be to

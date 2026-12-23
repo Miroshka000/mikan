@@ -330,6 +330,8 @@ jobs:
         run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release
       - name: The same under ufw that lets nothing in
         run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release --ufw
+      - name: The same with the panel itself
+        run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release --panel
 
   publish:
     needs: [image, installer, addons-net]

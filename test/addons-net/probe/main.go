@@ -12,11 +12,12 @@
 //	probe ping    [-timeout D] [-for D] [-every D] IP…
 //	probe dns     [-timeout D] [-server IP:PORT]… NAME…
 //	probe connect [-proxy HOST:PORT] [flags of the hello and the exchange] HOST:PORT
+//	probe http    [-method M] [-bootstrap FILE] [-header H]… [-body JSON] [-timeout D] URL
 //	probe spoof   [-source IP -to IP:PORT]
 //	probe fork    [-max N]
 //	probe system
 //	probe stat    PATH…
-//	probe listen  [-tcp ADDR]… [-udp ADDR]… [-group IP]… [-stubborn]
+//	probe listen  [-tcp ADDR]… [-udp ADDR]… [-group IP]… [-stubborn] [-session]
 //
 // probe CHECK -h names a check's flags. What a check prints and the status it ends with are
 // package report's; listen runs until SIGTERM, with -stubborn until it is killed, and the rest until
@@ -52,7 +53,7 @@ func main() { command.Main("probe", run) }
 func run(ctx context.Context, args []string, stdout io.Writer) error {
 	checks := map[string]func(context.Context, []string, *printer) error{
 		"tcp": tcpCheck, "udp": udpCheck, "ping": pingCheck, "dns": dnsCheck, "connect": connectCheck,
-		"spoof": spoofCheck, "fork": forkCheck, "system": systemCheck, "stat": statCheck, "listen": listen,
+		"http": httpCheck, "spoof": spoofCheck, "fork": forkCheck, "system": systemCheck, "stat": statCheck, "listen": listen,
 	}
 	if len(args) == 0 || checks[args[0]] == nil {
 		names := make([]string, 0, len(checks))

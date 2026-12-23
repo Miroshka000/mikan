@@ -5,6 +5,7 @@ package driver
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -46,11 +48,36 @@ type images struct {
 
 func (i *images) name(image string) string { return i.host + "/" + image }
 
+// manifest is that of an addon of the admin's own (§2.5) in its container, and the digest of its image.
+func (i *images) manifest(a addon) (text []byte, digest string) {
+	image := cmp.Or(a.image, probeImage)
+	hosts := make([]map[string]any, len(openNames))
+	for n, name := range openNames {
+		hosts[n] = map[string]any{"host": inZone(name)}
+	}
+	return localManifest(a.iid, hosts, map[string]any{
+		"type": "container", "image": i.name(image), "digest": i.digests[image], "mem_mb": 64, "cpus": 0.5,
+	}), i.digests[image]
+}
+
+func localManifest(iid string, egress []map[string]any, runtime map[string]any) []byte {
+	text, err := json.Marshal(map[string]any{
+		"manifest": 3, "ref": "local/" + iid, "version": "1.0.0", "name": map[string]string{"en": iid},
+		"description": map[string]string{"en": "The probe of the network stand"}, "engines": map[string]string{"addon-api": ">=3.0 <4"},
+		"egress": egress, "runtime": runtime,
+	})
+	if err != nil {
+		panic(err) // strings and numbers
+	}
+	return text
+}
+
 // ref is the image by its digest, as docker run takes it.
 func (i *images) ref(image string) string { return i.name(image) + "@" + i.digests[image] }
 
 // serveImages builds the images of the probe's binary and serves them for as long as the driver runs.
-func serveImages() (*images, error) {
+// withSession has the addons shake hands with the panel that runs here: the driver's own does that for them.
+func serveImages(withSession bool) (*images, error) {
 	probe, err := os.ReadFile(filepath.Join(here.programs, "probe"))
 	if err != nil {
 		return nil, err
@@ -59,11 +86,15 @@ func serveImages() (*images, error) {
 	if err != nil {
 		return nil, err
 	}
+	arguments := []string{"listen"}
+	if withSession {
+		arguments = append(arguments, "-session")
+	}
 	blobs := map[string][]byte{digestOf(layer): layer}
 	found := &images{digests: map[string]string{}}
 	for image, settings := range map[string]map[string]any{
-		probeImage:  {"Entrypoint": []string{"/probe"}, "Cmd": []string{"listen"}},
-		volumeImage: {"Entrypoint": []string{"/probe"}, "Cmd": []string{"listen", "-stubborn"}, "Volumes": map[string]any{volumePath: struct{}{}}},
+		probeImage:  {"Entrypoint": []string{"/probe"}, "Cmd": arguments},
+		volumeImage: {"Entrypoint": []string{"/probe"}, "Cmd": append(slices.Clone(arguments), "-stubborn"), "Volumes": map[string]any{volumePath: struct{}{}}},
 	} {
 		config, err := json.Marshal(map[string]any{
 			"architecture": runtime.GOARCH, "os": "linux", "config": settings,

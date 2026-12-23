@@ -39,6 +39,7 @@ func listen(ctx context.Context, args []string, out *printer) error {
 	fs.Var(&udp, "udp", "an address to take datagrams on, IPv4 and IPv6 both when it is a port alone; may be given again")
 	fs.Var(&groups, "group", "a multicast group to join on every -udp; may be given again")
 	stubborn := fs.Bool("stubborn", false, "go on when it is asked to end (SIGTERM), as a program that hangs does")
+	session := fs.Bool("session", false, "ask the panel for a session first, as an addon does")
 	if _, err := parseFlags(fs, args, 0, 0); err != nil {
 		return err
 	}
@@ -81,6 +82,13 @@ func listen(ctx context.Context, args []string, out *printer) error {
 		if err := l.takeDatagrams(ctx, addr, joined); err != nil {
 			return err
 		}
+	}
+	if *session {
+		go func() {
+			if err := shakeHands(ctx); err != nil {
+				fmt.Fprintln(os.Stderr, "probe: listen: -session:", err)
+			}
+		}()
 	}
 	<-ctx.Done()
 	return nil

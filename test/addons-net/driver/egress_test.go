@@ -39,6 +39,10 @@ func TestProxyLetsOutToTheListAlone(t *testing.T) {
 	if passed.Outcome != report.Passed || !passed.TLS || !slices.Contains(passed.Names, inZone("allowed")) {
 		t.Fatalf("%s is %s (%d): %s", allowed, passed.Outcome, passed.Status, passed.Error)
 	}
+	telegram := egress.CodeTelegram
+	if here.panel != nil {
+		telegram = egress.CodeHost // a panel takes no manifest that names it
+	}
 	connections := targetCount(t)
 	for _, c := range []struct {
 		target string
@@ -50,7 +54,7 @@ func TestProxyLetsOutToTheListAlone(t *testing.T) {
 		{inZone("allowed") + ":9000", egress.CodePort},
 		// These are on the list: the manifest named them, and the admin did not look.
 		{inZone("panel") + ":443", egress.CodePanel},
-		{"t.me:443", egress.CodeTelegram},
+		{"t.me:443", telegram},
 		{inZone("private") + ":443", egress.CodeAddress},
 		{inZone("metadata") + ":443", egress.CodeAddress},
 		{inZone("server") + ":443", egress.CodeAddress},
