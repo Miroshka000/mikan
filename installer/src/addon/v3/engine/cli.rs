@@ -87,10 +87,15 @@ impl Docker {
         Ok(docker::check(out).with_context(|| format!("docker {}", args.join(" ")))?.stdout)
     }
 
+    /// How long docker may take to do what takes no time, unless it hangs.
+    fn brief(&self) -> Duration {
+        self.limit.min(docker::ASK_LIMIT)
+    }
+
     /// Runs docker args, which are to leave a container in some state. idle is what docker says when the
     /// container is in it already: that is no error.
-    fn settle(&self, args: &[&str], idle: &[&str]) -> Result<()> {
-        match self.ask(args) {
+    fn settle(&self, limit: Duration, args: &[&str], idle: &[&str]) -> Result<()> {
+        match self.ask_within(args, limit) {
             Err(e) if !says(&e, idle) => Err(e),
             _ => Ok(()),
         }
@@ -142,19 +147,19 @@ impl Engine for Docker {
     }
 
     fn stop(&self, iid: &str, grace: Duration) -> Result<()> {
-        self.settle(&["stop", "-t", &grace.as_secs().to_string(), &container_name(iid)], &[GONE])
+        self.settle(self.limit, &["stop", "-t", &grace.as_secs().to_string(), &container_name(iid)], &[GONE])
     }
 
     fn kill(&self, iid: &str) -> Result<()> {
-        self.settle(&["kill", &container_name(iid)], &[GONE, ENDED])
+        self.settle(self.brief(), &["kill", &container_name(iid)], &[GONE, ENDED])
     }
 
     fn rm(&self, iid: &str) -> Result<()> {
-        self.settle(&["rm", "-f", "-v", &container_name(iid)], &[GONE])
+        self.settle(self.limit, &["rm", "-f", "-v", &container_name(iid)], &[GONE])
     }
 
     fn update_restart_no(&self, iid: &str) -> Result<()> {
-        self.settle(&["update", "--restart=no", &container_name(iid)], &[GONE])
+        self.settle(self.brief(), &["update", "--restart=no", &container_name(iid)], &[GONE])
     }
 
     fn inspect(&self) -> Result<Vec<Container>> {
@@ -174,9 +179,11 @@ impl Engine for Docker {
         }
     }
 
-    fn image_present(&self, image: &RunRef) -> bool {
-        let cmd = self.command(&["image", "inspect", &image.to_string()]);
-        docker::output_within(cmd, self.limit.min(docker::ASK_LIMIT)).is_ok_and(|out| out.status.success())
+    fn image_present(&self, image: &RunRef) -> Result<bool> {
+        match self.ask_within(&["image", "inspect", &image.to_string()], self.brief()) {
+            Err(e) if says(&e, &[NO_IMAGE]) => Ok(false),
+            asked => asked.map(|_| true),
+        }
     }
 
     fn image_volumes(&self, image: &RunRef) -> Result<Vec<String>> {
@@ -246,6 +253,9 @@ fn image_dirs(info: &str) -> Vec<PathBuf> {
 /// What docker says of a container that is not there, and a kill of one that has no process.
 const GONE: &str = "No such container";
 const ENDED: &str = "is not running";
+
+/// What it says of an image that is not there.
+const NO_IMAGE: &str = "No such image";
 
 fn says(error: &anyhow::Error, words: &[&str]) -> bool {
     let error = format!("{error:#}");
@@ -395,7 +405,7 @@ mod tests {
         let (dir, docker) = engine("down", &format!("echo '{down}' >&2; exit 1"));
         assert_eq!(format!("{:#}", docker.kill("crm").unwrap_err()), format!("docker kill mikan-addon-crm: {down}"));
         assert!(docker.stop("crm", SECOND).is_err() && docker.rm("crm").is_err() && docker.update_restart_no("crm").is_err());
-        assert!(docker.inspect().is_err() && !docker.image_present(&bot()) && docker.image_volumes(&bot()).is_err());
+        assert!(docker.inspect().is_err() && docker.image_present(&bot()).is_err() && docker.image_volumes(&bot()).is_err());
         assert!(docker.disk_free().is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -407,7 +417,7 @@ mod tests {
         let started = Instant::now();
         let e = format!("{:#}", docker.stop("crm", 10 * SECOND).unwrap_err());
         assert!(e.contains("stop -t 10 mikan-addon-crm did not finish in 0 s and was stopped"), "{e}");
-        assert!(docker.up("crm").is_err() && docker.manifest_size(&bot()).is_err() && !docker.image_present(&bot()));
+        assert!(docker.up("crm").is_err() && docker.manifest_size(&bot()).is_err() && docker.image_present(&bot()).is_err());
         let e = format!("{:#}", docker.pull(&bot(), &mut || true).unwrap_err());
         assert!(
             e.starts_with("docker pull: it did not finish in 0 s and was stopped, and what it wrote may still be on the disk: "),
@@ -451,17 +461,17 @@ esac"#;
     fn an_image_is_asked_about_pulled_and_asked_what_it_has() {
         let answers = r#"case "$*" in
   'image inspect --format '*) echo '{"Volumes":{"/data":{}}}' ;;
-  'image inspect '*) [ -e "$dir/pulled" ] ;;
+  'image inspect '*) if [ ! -e "$dir/pulled" ]; then echo "Error response from daemon: No such image: $3" >&2; exit 1; fi ;;
   'info '*) echo "$dir"; echo '[["driver-type","io.containerd.snapshotter.v1"]]' ;;
   'pull '*) echo "$3"; touch "$dir/pulled" ;;
 esac"#;
         let (dir, docker) = engine("image", answers);
         let image = bot();
-        assert!(!docker.image_present(&image));
+        assert!(!docker.image_present(&image).unwrap());
         assert!(docker.disk_free().unwrap() > 0);
         docker.pull(&image, &mut || true).unwrap();
         docker.disk_free().unwrap();
-        assert!(docker.image_present(&image));
+        assert!(docker.image_present(&image).unwrap());
         assert_eq!(docker.image_volumes(&image).unwrap(), ["/data"]);
         assert_eq!(
             trace(&dir),

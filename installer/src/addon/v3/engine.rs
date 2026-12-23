@@ -50,8 +50,9 @@ pub struct Container {
 }
 
 /// Docker, as far as the containers of addons v3 need it. Every call has a time limit, so a Docker
-/// that hangs holds nobody up for good. stop, kill, rm and update_restart_no leave a container as
-/// they say, and one that is not there is so already: that is no error.
+/// that hangs holds nobody up for good: kill, update_restart_no and image_present take no longer than
+/// docker::ASK_LIMIT, the others have that of the engine. stop, kill, rm and update_restart_no leave
+/// a container as they say, and one that is not there is so already: that is no error.
 ///
 /// The calls may be made from several threads at once.
 pub trait Engine: Sync {
@@ -74,7 +75,8 @@ pub trait Engine: Sync {
     /// Every container of addons v3 there is, running or not.
     fn inspect(&self) -> Result<Vec<Container>>;
 
-    fn image_present(&self, image: &RunRef) -> bool;
+    /// Whether the image is here. A Docker that does not say is an error, and no word of the image.
+    fn image_present(&self, image: &RunRef) -> Result<bool>;
 
     /// The VOLUMEs of an image that is here, as its config has them.
     fn image_volumes(&self, image: &RunRef) -> Result<Vec<String>>;

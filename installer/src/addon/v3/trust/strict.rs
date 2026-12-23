@@ -66,6 +66,13 @@ pub struct DecodeError {
     reason: String,
 }
 
+impl DecodeError {
+    /// The JSON pointer of the value or member at fault, "" for the document as a whole.
+    pub fn pointer(&self) -> &str {
+        self.pointer.as_deref().unwrap_or_default()
+    }
+}
+
 impl fmt::Display for DecodeError {
     /// The pointer is quoted: its keys come from the document and may hold line breaks or bidi
     /// controls, which must not reach a terminal or a log as they are.
@@ -99,6 +106,16 @@ const RAW: &str = "mikan::strict::Raw";
 pub struct Raw(String);
 
 impl Raw {
+    /// The value as the document writes it.
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+
+    #[cfg(test)]
+    pub fn of(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+
     /// Reads the value into its type by the same rules; the pointer of a refusal starts at it.
     pub fn decode<T: DeserializeOwned>(&self) -> Result<T> {
         decode(self.0.as_bytes(), self.0.len())

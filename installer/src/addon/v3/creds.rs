@@ -39,10 +39,23 @@ pub use token::Tokens;
 /// mikan addon credentials: gives owner, a UID or a user's name, the credentials of the external
 /// installation iid, and says where they are.
 pub fn credentials(iid: &str, owner: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
+    hand_out(iid, owner, false, say)
+}
+
+/// mikan addon rotate for an external installation: owner, who has its credentials, gets others in a
+/// new epoch.
+pub fn renew(iid: &str, owner: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
+    if owner.is_empty() {
+        bail!("{iid} has no credentials yet: mikan addon credentials {iid} --owner <user>");
+    }
+    hand_out(iid, owner, true, say)
+}
+
+fn hand_out(iid: &str, owner: &str, anew: bool, say: &mut dyn FnMut(&str)) -> Result<()> {
     // Before the lock: a directory service may take its time to answer.
     let reader = user::uid(owner)?;
     let _lock = lock::acquire(Wait::Block, &mut crate::warn)?;
-    let given = give(Path::new(DIR), &Files::here(), iid, owner, reader)?;
+    let given = give(Path::new(DIR), &Files::here(), iid, owner, reader, anew)?;
     given.lines.iter().for_each(|line| say(line));
     if given.replaced {
         crate::warn(&format!("mikan: the tokens are new and the ones before are void: restart {iid}"));
@@ -60,9 +73,9 @@ struct Given {
 
 /// Gives the external installation iid of the server at root its credentials, for the user reader,
 /// whom the state remembers as owner. The tokens of this epoch stay as long as their files are
-/// there and are what the grant asks for: then only the reader changes. Otherwise a new epoch
-/// begins.
-fn give(root: &Path, files: &Files, iid: &str, owner: &str, reader: u32) -> Result<Given> {
+/// there and are what the grant asks for: then only the reader changes. Otherwise, and when they are
+/// asked for anew, an epoch begins.
+fn give(root: &Path, files: &Files, iid: &str, owner: &str, reader: u32, anew: bool) -> Result<Given> {
     let config = Config::load(root)?;
     if !enabled(&config) {
         bail!("addons v3 are off on this server ({ADDONS_V3} is not \"on\")");
@@ -70,9 +83,12 @@ fn give(root: &Path, files: &Files, iid: &str, owner: &str, reader: u32) -> Resu
     let net = Net::from_config(&config)?;
     let mut host = state::load(root, &net)?;
     let mut entry = external(&host, iid)?.clone();
+    if anew && entry.owner != owner {
+        bail!("the credentials of {iid} have been given to another user in the meantime: run this once more");
+    }
     let holder = holds_bot(root, iid)?;
     let had_tokens = !entry.bootstrap_sha256.is_empty();
-    let kept = files.current(iid, &entry)?.filter(|tokens| tokens.of_holder() == holder);
+    let kept = files.current(iid, &entry)?.filter(|tokens| !anew && tokens.of_holder() == holder);
     let replaced = had_tokens && kept.is_none();
     let tokens = match kept {
         Some(tokens) => tokens,
@@ -188,12 +204,16 @@ mod tests {
         }
 
         fn give(&self, iid: &str, owner: &str, reader: u32) -> Result<Given> {
+            self.hand_out(iid, owner, reader, false)
+        }
+
+        fn hand_out(&self, iid: &str, owner: &str, reader: u32, anew: bool) -> Result<Given> {
             fs::create_dir_all(self.root.join("run")).unwrap();
             let take_note = |_: &fs::File, reader: u32| -> io::Result<()> {
                 self.reader.set(reader);
                 Ok(())
             };
-            give(&self.root, &Files::of(&self.files(), &take_note), iid, owner, reader)
+            give(&self.root, &Files::of(&self.files(), &take_note), iid, owner, reader, anew)
         }
 
         fn state(&self) -> Value {
@@ -334,6 +354,23 @@ mod tests {
             assert!(before.0 != after.0 && before.1 != after.1, "{what}");
             assert_eq!(server.epoch(), json!(4 + n), "{what}");
         }
+    }
+
+    // What the admin asks for when somebody else may have the tokens: they go, though their files are
+    // there and in order.
+    #[test]
+    fn asked_for_anew_the_tokens_are_others() {
+        let server = Server::new("anew");
+        server.give(IID, "bot", 1001).unwrap();
+        let before = server.tokens();
+        let given = server.hand_out(IID, "bot", 1001, true).unwrap();
+        let after = server.tokens();
+        assert!(given.replaced && before.0 != after.0 && before.1 != after.1);
+        assert_eq!((server.epoch(), server.reader.get(), given.lines.len()), (json!(4), 1001, 5));
+        let e = server.hand_out(IID, "another", 1002, true).err().unwrap().to_string();
+        assert!(e.contains("have been given to another user in the meantime") && server.tokens() == after, "{e}");
+        let e = renew(IID, "", &mut |_| {}).unwrap_err().to_string();
+        assert_eq!(e, "own-bot has no credentials yet: mikan addon credentials own-bot --owner <user>");
     }
 
     #[test]

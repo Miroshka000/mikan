@@ -11,7 +11,8 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use crate::DIR;
-use crate::config::{Config, Kind, write_private};
+use crate::addon::v3::{self, Net};
+use crate::config::{ADDON_MASTER_KEY, APP_UID, Config, Kind, write_private};
 use crate::dockerrepo::Repo;
 use crate::system::output;
 
@@ -143,8 +144,17 @@ secrets:
 "#
 );
 
+/// The name of the compose project, the first line of every compose.yaml.
+const PROJECT: &str = "mikan";
+
+/// The egress proxy of a panel that runs addons v3: its service in compose.yaml, and its program.
+pub const EGRESS_SERVICE: &str = "egress";
+pub const EGRESS_PROGRAM: &str = "mikan-egress";
+
 /// The compose project's volume that holds the database (compose prefixes the project).
 pub const PG_VOLUME: &str = "mikan_pg-data";
+/// The volumes the panel and the egress proxy share, both in memory.
+pub const EGRESS_VOLUMES: [&str; 2] = ["mikan_egress-policy", "mikan_egress-spool"];
 
 /// A node of another panel, which drives it over its API port.
 pub const NODE_COMPOSE: &str = r#"name: mikan
@@ -184,11 +194,96 @@ secrets:
 /// with the server's settings in it: ${KEY} and ${KEY:-default} take config's values (never
 /// a secret's).
 pub fn compose_text(config: &Config) -> Result<String> {
-    match config.kind() {
-        Kind::Panel => fill(PANEL_COMPOSE, config),
-        Kind::PanelAlone => fill(&panel_alone_compose()?, config),
-        Kind::Node => fill(NODE_COMPOSE, config),
+    let template = match config.kind() {
+        Kind::Panel => PANEL_COMPOSE.to_owned(),
+        Kind::PanelAlone => panel_alone_compose()?,
+        Kind::Node => NODE_COMPOSE.to_owned(),
+    };
+    if v3::enabled(config) {
+        return fill(&addons_compose(&template, config).context("addons v3 are on (mikan addon v3 on puts their settings right)")?, config);
     }
+    fill(&template, config)
+}
+
+/// The compose file of a panel that runs addons v3: template with the egress proxy beside the
+/// panel, and with what the panel serves addons by: its listener on their bridge, the key of their
+/// secrets, and the two directories it shares with the proxy.
+///
+/// The proxy is a door to the internet for programs nobody here wrote, so it has nothing of the
+/// server but these: no secret, no socket, no data, no capability, and a user of its own, by which
+/// the kernel's rules hold it (addon/v3/nft). The panel does not wait for it: the policy without
+/// which the proxy is not healthy comes from the panel. Its memory limit holds two things, and
+/// GOMEMLIMIT is of the first alone: Go's memory, which Go frees before it gets there, and the
+/// buffers of the sockets, which the proxy bounds itself, 160 MiB for all the tunnels it takes
+/// (internal/egress/proxy/buffers.go). Change one of the three with the others.
+///
+/// The directories are on tmpfs, never on the disk or in a backup: after a boot nothing goes out
+/// until the panel has written its policy. Each lets in its writer, and the other by the group. What
+/// is in them lasts for as long as one of the two containers runs, so they are never made anew at
+/// once (up).
+fn addons_compose(template: &str, config: &Config) -> Result<String> {
+    let net = Net::from_config(config)?;
+    // Compose mounts the key's file, which no save makes without a key (config.rs).
+    if config.get(ADDON_MASTER_KEY).is_none() {
+        bail!("{ADDON_MASTER_KEY} is not set in {}", crate::config::SECRETS);
+    }
+    let Net { subnet, gateway, listen_port, egress_port, egress_uid, .. } = net;
+    let panel = format!(
+        r#"      MIKAN_DATABASE_URL_FILE: /run/secrets/database_url
+      MIKAN_ADDONS_LISTEN: "{gateway}:{listen_port}"
+      MIKAN_ADDONS_SUBNET: "{subnet}"
+      MIKAN_ADDON_MASTER_KEY_FILE: /run/secrets/addon_master_key
+    secrets: [database_url, addon_master_key]
+"#
+    );
+    let egress = format!(
+        r#"
+  egress:
+    image: ${{MIKAN_IMAGE}}
+    entrypoint: ["/usr/local/bin/mikan-egress"]
+    network_mode: host
+    restart: unless-stopped
+    user: "{egress_uid}:{egress_uid}"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    environment:
+      MIKAN_EGRESS_LISTEN: "{gateway}:{egress_port}"
+      MIKAN_ADDONS_SUBNET: "{subnet}"
+      GOMEMLIMIT: 80MiB
+    volumes: ["egress-policy:/run/mikan-egress/policy:ro", "egress-spool:/run/mikan-egress/spool"]
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/mikan-egress", "health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {{max-size: "10m", max-file: "3"}}
+
+volumes:
+  egress-policy:
+    driver_opts: {{type: tmpfs, device: tmpfs, o: "size=4m,uid={APP_UID},gid={egress_uid},mode=0750"}}
+  egress-spool:
+    driver_opts: {{type: tmpfs, device: tmpfs, o: "size=64m,uid={egress_uid},gid={APP_UID},mode=0770"}}
+"#
+    );
+    replace_once(
+        template,
+        &[
+            ("      MIKAN_DATABASE_URL_FILE: /run/secrets/database_url\n    secrets: [database_url]\n", panel.as_str()),
+            (
+                "\"pg-run:/run/postgresql:ro\"]\n",
+                "\"pg-run:/run/postgresql:ro\", \"egress-policy:/run/mikan-egress/policy\", \"egress-spool:/run/mikan-egress/spool\"]\n",
+            ),
+            ("\nvolumes:\n", egress.as_str()),
+            ("\nsecrets:\n", "\nsecrets:\n  addon_master_key: {file: ./secrets/addon_master_key}\n"),
+        ],
+    )
 }
 
 /// The panel alone (MIKAN_LOCAL_NODE=off): PANEL_COMPOSE without the node's service, the
@@ -197,20 +292,26 @@ pub fn compose_text(config: &Config) -> Result<String> {
 fn panel_alone_compose() -> Result<String> {
     let start = PANEL_COMPOSE.find(NODE_SERVICE).context("compose.yaml: no node service to leave out")?;
     let end = PANEL_COMPOSE.find(PANEL_SERVICE).filter(|e| *e > start).context("compose.yaml: no panel service after the node's")?;
-    let mut text = [&PANEL_COMPOSE[..start], &PANEL_COMPOSE[end..]].concat();
-    for (from, to) in [
-        ("      node: {condition: service_started}\n", ""),
-        ("      MIKAN_NODE_SOCKET: /run/mikan/node.sock\n", "      MIKAN_LOCAL_NODE: \"off\"\n"),
-        ("\"run:/run/mikan\", ", ""),
-        ("  run: {}\n", ""),
-    ] {
-        // Each is in the rest once: one that is gone would leave a half-cut file.
+    replace_once(
+        &[&PANEL_COMPOSE[..start], &PANEL_COMPOSE[end..]].concat(),
+        &[
+            ("      node: {condition: service_started}\n", ""),
+            ("      MIKAN_NODE_SOCKET: /run/mikan/node.sock\n", "      MIKAN_LOCAL_NODE: \"off\"\n"),
+            ("\"run:/run/mikan\", ", ""),
+            ("  run: {}\n", ""),
+        ],
+    )
+}
+
+/// A compose file with parts of it replaced. Each is in it once: one that is gone would leave a
+/// half-cut file.
+fn replace_once(template: &str, parts: &[(&str, &str)]) -> Result<String> {
+    parts.iter().try_fold(template.to_owned(), |text, (from, to)| {
         if text.matches(from).count() != 1 {
-            bail!("compose.yaml: {from:?} is not in the panel's service once");
+            bail!("compose.yaml: {from:?} is not in it once");
         }
-        text = text.replacen(from, to, 1);
-    }
-    Ok(text)
+        Ok(text.replacen(from, to, 1))
+    })
 }
 
 /// Where the node's service and the panel's begin in PANEL_COMPOSE.
@@ -449,8 +550,55 @@ pub fn compose_run(args: &[&str]) -> Result<Output> {
 /// again. Compose keeps a container whose service the file no longer has: on a panel alone
 /// that is a node a compose file of before ran (a restore of a panel-only archive), and it
 /// goes.
+///
+/// The panel goes before the egress proxy, which holds their volumes meanwhile: Docker empties one
+/// on tmpfs once no container has it, and in it is what went out while the panel was stopped, the
+/// time of an update.
 pub fn up(kind: Kind) -> Result<Output> {
+    if service_names(&compose_file()?).contains(&EGRESS_SERVICE) {
+        compose_run(&["up", "-d", "panel"])?;
+    }
     if kind.runs_node() { compose_run(&["up", "-d"]) } else { compose_run(&["up", "-d", "--remove-orphans"]) }
+}
+
+/// `compose restart`, with the egress proxy after the others for the same reason as in up.
+pub fn restart() -> Result<()> {
+    for services in restart_order(&compose_file()?) {
+        compose_run(&[&["restart"][..], &services].concat())?;
+    }
+    Ok(())
+}
+
+/// The services of a compose file to restart together, one group after another; none named is all.
+fn restart_order(compose: &str) -> Vec<Vec<&str>> {
+    let (proxy, others): (Vec<&str>, Vec<&str>) = service_names(compose).into_iter().partition(|name| *name == EGRESS_SERVICE);
+    if proxy.is_empty() { vec![Vec::new()] } else { vec![others, proxy] }
+}
+
+fn compose_file() -> Result<String> {
+    fs::read_to_string(Path::new(DIR).join("compose.yaml")).context("read compose.yaml")
+}
+
+/// The services of a compose file this installer wrote.
+fn service_names(compose: &str) -> Vec<&str> {
+    let services =
+        compose.lines().skip_while(|line| *line != "services:").skip(1).take_while(|line| line.is_empty() || line.starts_with(' '));
+    services.filter_map(|line| line.strip_prefix("  ")?.strip_suffix(':')).filter(|name| !name.starts_with([' ', '#'])).collect()
+}
+
+/// Takes the containers of a service of mikan's project away, whether compose.yaml still has it or
+/// not. Each has its own grace period to end by itself; limit is for all of it.
+pub fn remove_service(name: &str, limit: Duration) -> Result<()> {
+    let label = |key: &str, value: &str| format!("label=com.docker.compose.{key}={value}");
+    let filters = [label("project", PROJECT), label("service", name)];
+    let out = run(&["ps", "--all", "--quiet", "--filter", &filters[0], "--filter", &filters[1]], ASK_LIMIT)?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let ids: Vec<&str> = text.split_whitespace().collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    run(&[&["stop"][..], &ids].concat(), limit)?;
+    run(&[&["rm", "--force"][..], &ids].concat(), limit).map(drop)
 }
 
 /// The longest `mikan admin …`: most answer at once; the longest are a scan of the REALITY
@@ -727,6 +875,118 @@ services:
             let images: Vec<&str> =
                 text.lines().map(str::trim).filter(|l| l.starts_with("image: mirror.gcr.io/library/postgres")).collect();
             assert_eq!(images, [want.as_str()], "{name}");
+        }
+    }
+
+    fn with_addons(config: &mut Config) {
+        for (key, value) in [
+            (crate::config::ADDONS_V3, "on"),
+            (crate::config::ADDONS_SUBNET, "10.9.8.0/24"),
+            (crate::config::ADDONS_PORT, "41990"),
+            (crate::config::EGRESS_PORT, "41991"),
+            (ADDON_MASTER_KEY, "5ec2e7".repeat(11)[..64].as_ref()),
+        ] {
+            config.set(key, value).unwrap();
+        }
+    }
+
+    // Without the switch compose.yaml is to the byte what it was, whatever else the settings say of
+    // addons v3: the containers of a server that has none are not made anew.
+    #[test]
+    fn without_the_switch_of_addons_v3_the_compose_file_is_as_before() {
+        let mut config = panel_config(Path::new("unused"));
+        let before = fill(PANEL_COMPOSE, &config).unwrap();
+        for value in ["", "off"] {
+            with_addons(&mut config);
+            config.set(crate::config::ADDONS_V3, value).unwrap();
+            assert_eq!(compose_text(&config).unwrap(), before, "{value:?}");
+        }
+        assert!(!before.contains("egress") && !before.contains("ADDON"), "{before}");
+        assert!(before.starts_with(&format!("name: {PROJECT}\n")) && NODE_COMPOSE.starts_with(&format!("name: {PROJECT}\n")));
+    }
+
+    // The volumes the proxy shares with the panel are emptied once neither runs.
+    #[test]
+    fn the_proxy_restarts_after_the_panel() {
+        let mut config = panel_config(Path::new("unused"));
+        assert_eq!(restart_order(&compose_text(&config).unwrap()), [Vec::<&str>::new()], "all at once without the proxy");
+        with_addons(&mut config);
+        assert_eq!(restart_order(&compose_text(&config).unwrap()), [vec!["node", "panel", "postgres"], vec!["egress"]]);
+    }
+
+    // The proxy has nothing of the server but its two directories, and the panel's key goes to the
+    // panel alone. All else is the file of a panel without addons v3, with its node and without.
+    #[test]
+    fn the_egress_proxy_comes_with_addons_v3_and_has_nothing_of_the_panels() {
+        for kind in ["on", "off"] {
+            let mut config = panel_config(Path::new("unused"));
+            config.set(crate::config::LOCAL_NODE, kind).unwrap();
+            let before = compose_text(&config).unwrap();
+            with_addons(&mut config);
+            let text = compose_text(&config).unwrap();
+            assert!(!text.contains("${") && !text.contains("5ec2e7"), "the key is in compose.yaml: {text}");
+
+            let egress = text.split("\n  egress:\n").nth(1).unwrap().split("\nvolumes:").next().unwrap();
+            for has in [
+                "image: ghcr.io/x@sha256:ab\n",
+                "entrypoint: [\"/usr/local/bin/mikan-egress\"]\n",
+                "network_mode: host\n",
+                "user: \"65533:65533\"\n",
+                "cap_drop: [ALL]\n",
+                "no-new-privileges:true",
+                "read_only: true\n",
+                "MIKAN_EGRESS_LISTEN: \"10.9.8.1:41991\"\n",
+                "MIKAN_ADDONS_SUBNET: \"10.9.8.0/24\"\n",
+                "volumes: [\"egress-policy:/run/mikan-egress/policy:ro\", \"egress-spool:/run/mikan-egress/spool\"]\n",
+                "cpus: 0.5\n",
+                "GOMEMLIMIT: 80MiB\n",
+                "mem_limit: 256m\n",
+                "pids_limit: 128\n",
+                "test: [\"CMD\", \"/usr/local/bin/mikan-egress\", \"health\"]\n",
+                "options: {max-size: \"10m\", max-file: \"3\"}\n",
+            ] {
+                assert!(egress.contains(has), "{has:?} is not in {egress}");
+            }
+            for not in ["secret", "cap_add", "/run/mikan\"", "pg-run", "./data", "docker.sock", "MIKAN_DEV", "<<:", "privileged:"] {
+                assert!(!egress.contains(not), "{not:?} is in {egress}");
+            }
+            assert_eq!(text.matches("egress: ").count() + text.matches("egress, ").count(), 0, "nobody waits for the proxy");
+
+            let panel = text.split("\n  panel:\n").nth(1).unwrap().split("\n  postgres:").next().unwrap();
+            for has in [
+                "MIKAN_ADDONS_LISTEN: \"10.9.8.1:41990\"\n",
+                "MIKAN_ADDONS_SUBNET: \"10.9.8.0/24\"\n",
+                "MIKAN_ADDON_MASTER_KEY_FILE: /run/secrets/addon_master_key\n",
+                "secrets: [database_url, addon_master_key]\n",
+                "\"egress-policy:/run/mikan-egress/policy\", \"egress-spool:/run/mikan-egress/spool\"]\n",
+            ] {
+                assert!(panel.contains(has), "{has:?} is not in {panel}");
+            }
+            assert_eq!(text.matches("addon_master_key").count(), 4, "the panel's path and grant, and the file it is of");
+            assert!(text.contains("\n  addon_master_key: {file: ./secrets/addon_master_key}\n"));
+            assert!(
+                text.contains("o: \"size=4m,uid=65532,gid=65533,mode=0750\"")
+                    && text.contains("o: \"size=64m,uid=65533,gid=65532,mode=0770\"")
+            );
+
+            // What was there is there still, but for the two lines of the panel that say more.
+            let gone: Vec<&str> = before.lines().filter(|line| !text.lines().any(|other| other == *line)).collect();
+            assert!(
+                gone.len() == 2 && gone[0].contains("secrets: [database_url]") && gone[1].contains("pg-run:/run/postgresql:ro"),
+                "{gone:?}"
+            );
+        }
+    }
+
+    // A file with half of it would leave the panel or compose without what they are told of.
+    #[test]
+    fn addons_v3_without_their_settings_make_no_compose_file() {
+        for key in [ADDON_MASTER_KEY, crate::config::ADDONS_PORT, crate::config::EGRESS_PORT] {
+            let mut config = panel_config(Path::new("unused"));
+            with_addons(&mut config);
+            config.remove(key);
+            let e = format!("{:#}", compose_text(&config).unwrap_err());
+            assert!(e.contains(key) && e.contains("mikan addon v3 on"), "{e}");
         }
     }
 
