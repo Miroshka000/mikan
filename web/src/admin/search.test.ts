@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addonInstallSearch, addonsSearch, diagSearch, loginSearch, nodesSearch, noneOrId, paymentsSearch, positiveId, settingsSearch, supportSearch, tariffsSearch, telegramSearch, usersSearch } from "./search";
+import { addonInstallSearch, addonsSearch, diagSearch, loginSearch, nodesSearch, noneOrId, ownBotSearch, paymentsSearch, positiveId, settingsSearch, supportSearch, tariffsSearch, telegramSearch, usersSearch } from "./search";
 
 describe("an id in the address", () => {
   it("is a whole number from 1, as a number or as text", () => {
@@ -206,5 +206,9 @@ describe("the card of an installed addon", () => {
   it("opens on its state, or on the tab in the address", () => {
     expect(addonInstallSearch({ tab: "rights" })).toEqual({ tab: "rights" });
     for (const tab of ["overview", "of_tomorrow", 1, undefined]) expect(addonInstallSearch({ tab }).tab).toBeUndefined();
+  });
+  it("takes no other id into the command of an own bot's credentials", () => {
+    expect(ownBotSearch({ iid: "own-bot" })).toEqual({ iid: "own-bot" });
+    for (const iid of ["x; reboot", "-x", "Bot", "", 1, undefined]) expect(ownBotSearch({ iid }).iid).toBeUndefined();
   });
 });

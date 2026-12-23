@@ -5,6 +5,7 @@ import { ArrowUpCircle, Bot, Info, ListFilter, PackagePlus, RefreshCw, Send, Shi
 import { useState, type ReactNode } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { qk, useAddonInstalls, useAddons, useAddonsV3, useBotSlot, useFilters, usePaymentSettings, useTelegram, useTorrent } from "../../api/hooks";
+import { useSupportMode } from "../../api/support";
 import { Confirm } from "../../components/overlay";
 import { StaleNotice } from "../../components/query";
 import { useToast } from "../../components/toast";
@@ -60,6 +61,7 @@ export function InstalledTab({ market, pay, act }: { market: UseQueryResult<Mark
       {botOrphaned(tg, slotView) ? <NoBotBanner m={m} ready={ready} queued={queued} act={act} /> : null}
       {loading ? <GroupSkeleton /> : null}
       <InstalledV3 installs={v3} />
+      <OwnBotHint />
       {empty && !v3.isLoading && !v3.data?.length ? <NothingInstalled onCatalog={() => act.catalog()} /> : null}
       {m && bots.length ? (
         <Group title={t("addons.groupBot")} i={1}>
@@ -84,6 +86,21 @@ export function InstalledTab({ market, pay, act }: { market: UseQueryResult<Mark
       ) : null}
       <BuiltinGroup />
     </>
+  );
+}
+
+/** The way to the form of a bot of the admin's own code, on a panel with the addons v3: it is not for a support operator. */
+function OwnBotHint() {
+  const isHere = useAddonsV3();
+  const isOperator = useSupportMode() !== undefined;
+  if (!isHere || isOperator) return null;
+  return (
+    <p className="muted text-[13px]">
+      {t("ownBot.hint")}{" "}
+      <Link to="/addons/own-bot" className="link-btn">
+        {t("ownBot.open")}
+      </Link>
+    </p>
   );
 }
 
