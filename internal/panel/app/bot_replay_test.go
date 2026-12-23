@@ -1,0 +1,567 @@
+package app
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"mikan/internal/panel/settings"
+	"mikan/internal/tgtext"
+	"mikan/test/fakes/telegram"
+)
+
+// The scenarios of testdata/addons-v3/bot-golden, recorded of the bot of protocol 2, played again: what a
+// person does reaches the bot of 3.x through the panel, and what the subscriber then has must be as it was
+// but for what a test names. botpanel/screens_golden_test.go records them and tells of their fields.
+
+type (
+	goldenScenario struct {
+		About string       `json:"about"`
+		Steps []goldenStep `json:"steps"`
+	}
+	goldenStep struct {
+		Name  string       `json:"name"`
+		Given goldenGiven  `json:"given"`
+		In    goldenInput  `json:"in"`
+		Calls []goldenCall `json:"calls"`
+	}
+	goldenGiven struct {
+		Clock    string                      `json:"clock"`
+		Bot      json.RawMessage             `json:"bot"`
+		Billing  json.RawMessage             `json:"billing"`
+		Settings map[string]json.RawMessage  `json:"settings"`
+		State    map[int64]subscriptionState `json:"state"`
+		Link     map[string][]int64          `json:"link"`
+		Channel  map[string]string           `json:"channel"`
+		Blocked  map[string]bool             `json:"blocked"`
+		Refuse   map[string]string           `json:"refuse"`
+	}
+	goldenInput struct {
+		From     string `json:"from"`
+		Text     string `json:"text"`
+		Press    string `json:"press"`
+		Started  bool   `json:"started"`
+		Reissued int64  `json:"reissued"`
+	}
+	// goldenCall is a call of the Bot API as the subscriber sees it.
+	goldenCall struct {
+		Method   string             `json:"method"`
+		Chat     string             `json:"chat,omitempty"`
+		Message  string             `json:"message,omitempty"` // pressed, incoming, menu
+		Text     string             `json:"text,omitempty"`
+		Keyboard [][]map[string]any `json:"keyboard,omitempty"`
+		Silent   bool               `json:"silent,omitempty"`
+		Other    map[string]any     `json:"other,omitempty"`
+		Refused  string             `json:"refused,omitempty"`
+	}
+)
+
+// The words of a refusal in a scenario, by the method of protocol 2 the bot of 3.x has an operation for.
+var refusedOperations = map[string]string{"Unbind": "unbind", "Reissue": "reissue"}
+
+const (
+	// callsAtMost is how many calls of the API and the Bot API an update may cost.
+	callsAtMost = 10
+	// floodInputs in floodWindow are what the panel takes from a chat before it is deaf to it (tgate).
+	floodInputs = 20
+	floodWindow = 10 * time.Second
+	// freshMember is how soon the panel asks Telegram anew who is in the channel.
+	freshMember = 3 * time.Second
+)
+
+// lateReissue are the taps for a new link the panel refuses at the last moment for its limit. They cost a
+// call more: the rules are read again, to tell when the next one is.
+var lateReissue = []string{"the panel says only that the limit is reached", "a tap that is late"}
+
+// play is a scenario being played.
+type play struct {
+	*botWorld
+	bot     *runningBot
+	front   *front
+	members map[int64]string      // who is in the channel; written between the steps
+	links   map[string]int64      // every address a subscription has had, by its token
+	inputs  map[int64][]time.Time // when an account wrote or pressed, by the real clock
+}
+
+func readScenario(t *testing.T, lang, name string) goldenScenario {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(screensDir, lang, name+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s goldenScenario
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	for _, st := range s.Steps {
+		for i := range st.Calls {
+			st.Calls[i].Text = sameHTML(t, st.Calls[i].Text)
+		}
+	}
+	return s
+}
+
+// newPlay is the world with the bot of 3.x running in it.
+func newPlay(t *testing.T, lang string) *play {
+	t.Helper()
+	p := &play{botWorld: newBotWorld(t, lang, officialBot), links: map[string]int64{}, inputs: map[int64][]time.Time{}}
+	p.join(nil)
+	p.front = newFront(t, p.addons[officialBot].url)
+	p.bot = p.startBot(p.front)
+	t.Cleanup(p.keepsToItself)
+	return p
+}
+
+// join sets who is in the channel by the names of the accounts; the bot is an admin of it.
+func (p *play) join(status map[string]string) {
+	members := maps.Clone(p.members)
+	if members == nil {
+		members = map[int64]string{}
+	}
+	for name, s := range status {
+		members[p.account(name).ID] = s
+	}
+	p.members = members
+	p.tg.Answer("getChatMember", func(c telegram.Call) (any, *telegram.Refusal) {
+		if c.Int("user_id") == telegram.DefaultBot.ID {
+			return map[string]any{"status": "administrator"}, nil
+		}
+		return map[string]any{"status": cmp.Or(members[c.Int("user_id")], "left")}, nil
+	})
+}
+
+func (p *play) given(g *goldenGiven) {
+	p.t.Helper()
+	if g.Clock != "" {
+		d, err := time.ParseDuration(g.Clock)
+		p.must(err)
+		// The session ends with its time, and the SDK takes a new one no sooner than ten seconds after
+		// the last, real ones: a new process does not wait.
+		p.bot.end()
+		p.advance(d)
+		p.bot = p.startBot(p.front)
+	}
+	if g.Bot != nil {
+		p.setBot(g.Bot)
+	}
+	if g.Billing != nil {
+		p.setBilling(g.Billing)
+	}
+	for k, v := range g.Settings {
+		p.must(settings.Set(p.ctx, p.p.Settings, k, v))
+	}
+	for id, state := range g.State {
+		p.state(id, state)
+	}
+	for account, ids := range g.Link {
+		for _, id := range ids {
+			p.link(account, id)
+		}
+	}
+	for account, blocked := range g.Blocked {
+		id := p.account(account).ID
+		p.exec("UPDATE tg_chats SET blocked = $1 WHERE tg_id = $2", map[bool]int64{true: 1}[blocked], id)
+		if blocked {
+			p.tg.Block(id)
+		} else {
+			p.tg.Unblock(id)
+		}
+	}
+	if g.Channel != nil {
+		p.join(g.Channel)
+	}
+	for method, code := range g.Refuse {
+		what, known := refusedOperations[method]
+		if !known {
+			p.t.Fatalf("no operation is known for %s", method)
+		}
+		p.front.refuse(what, code)
+	}
+}
+
+// step does what st says and gives what the subscribers saw of it, once there are as many calls as st has
+// and the bot is done. An answer to a question of the panel's own is none of the bot's.
+func (p *play) step(st *goldenStep) []goldenCall {
+	p.t.Helper()
+	p.advance(time.Second) // the calls of a second are counted by the panel's clock
+	if st.In.Press == "gc" {
+		p.advance(freshMember)
+	}
+	p.given(&st.Given)
+	p.remember()
+	from, asked, taken := p.tg.Count(), p.front.count(), p.bot.taken.Load()
+	labels := p.menus()
+	ofBot := p.do(&st.In, labels)
+	p.await(st.Name+": the bot does not get the update", func() bool { return p.tg.Idle(botPatience) && (!ofBot || p.bot.taken.Load() > taken) })
+	visible := func(calls []telegram.Call) []telegram.Call {
+		return slices.DeleteFunc(slices.Clone(calls), func(c telegram.Call) bool { return c.Method == "getChatMember" })
+	}
+	if calls, all := p.tg.Until(from, botPatience, func(calls []telegram.Call) bool { return len(visible(calls)) >= len(st.Calls) }); !all {
+		p.t.Errorf("%s: %d calls of the Bot API, want %d", st.Name, len(visible(calls)), len(st.Calls))
+	}
+	p.await(st.Name+": the bot is not done", p.bot.idle)
+	p.remember()
+	p.cheap(st.Name, asked)
+
+	var seen []goldenCall
+	for _, c := range visible(p.tg.Calls(from)) {
+		seen = append(seen, p.see(c, labels))
+	}
+	sortCalls(seen)
+	return seen
+}
+
+func (p *play) await(what string, ok func() bool) {
+	p.t.Helper()
+	for deadline := time.Now().Add(botPatience); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			p.t.Fatal(what)
+		}
+	}
+}
+
+// cheap: an update costs the bot no more calls than it may.
+func (p *play) cheap(step string, asked int) {
+	p.t.Helper()
+	var made []string
+	for _, e := range p.front.since(asked) {
+		if e.ofScreens() {
+			made = append(made, e.Method+" "+e.Path[strings.LastIndex(e.Path, "/")+1:])
+		}
+	}
+	most := callsAtMost
+	if slices.Contains(lateReissue, step) {
+		most++
+	}
+	if len(made) > most {
+		p.t.Errorf("%s: %d calls, at most %d: %q", step, len(made), most, made)
+	}
+}
+
+// unhurried waits until the panel takes an input of chat for no flood.
+func (p *play) unhurried(chat int64) {
+	recent := p.inputs[chat]
+	if n := len(recent) - floodInputs; n >= 0 {
+		time.Sleep(time.Until(recent[n].Add(floodWindow)))
+	}
+	p.inputs[chat] = append(recent, time.Now())
+}
+
+// do has the bot start anew or a person write or press, and tells whether an update is for the bot.
+func (p *play) do(in *goldenInput, labels map[int64]string) (ofBot bool) {
+	p.t.Helper()
+	if in.Started {
+		p.bot.end()
+		p.bot = p.startBot(p.front)
+		return false
+	}
+	who := p.person(in.From)
+	p.unhurried(who.ID)
+	if in.Text != "" {
+		labels[p.tg.Say(who, p.expand(in.Text)).Message] = "incoming"
+		return true
+	}
+	data := in.Press
+	message, found := p.withButton(who.ID, data)
+	if !found {
+		message = p.menuOf(who.ID)
+	} else if panelAnswer(data) != "" {
+		data = p.panelPress(who.ID, message, data)
+	}
+	_, err := p.tg.Press(who, message, data)
+	p.must(err)
+	labels[message] = "pressed"
+	return !strings.HasPrefix(data, "~")
+}
+
+// withButton is the newest message of a chat with a button of data.
+func (p *play) withButton(chat int64, data string) (message int64, found bool) {
+	for _, m := range slices.Backward(p.tg.Messages(chat)) {
+		for _, row := range keyboardOf(m) {
+			for _, b := range row {
+				has, _ := b["callback_data"].(string)
+				if has == data || panelAnswer(data) != "" && panelAnswer(has) == panelAnswer(data) {
+					return m["message_id"].(int64), true
+				}
+			}
+		}
+	}
+	return 0, false
+}
+
+// panelPress is the data of the button of the panel's question under message that answers as data did.
+func (p *play) panelPress(chat, message int64, data string) string {
+	for _, m := range p.tg.Messages(chat) {
+		if m["message_id"] != message {
+			continue
+		}
+		for _, row := range keyboardOf(m) {
+			for _, b := range row {
+				if has, _ := b["callback_data"].(string); panelAnswer(has) == panelAnswer(data) {
+					return has
+				}
+			}
+		}
+	}
+	return data
+}
+
+// panelAnswer is the answer a button gives to a question about a subscription that the bot of protocol 2
+// asked by itself (ta, tx) and the panel asks now (~0:y, ~0:n), "" for any other button.
+func panelAnswer(data string) string {
+	switch {
+	case strings.HasPrefix(data, "ta:"), strings.HasPrefix(data, "~0:y:"), data == panelYes:
+		return panelYes
+	case strings.HasPrefix(data, "tx:"), strings.HasPrefix(data, "~0:n:"), data == panelNo:
+		return panelNo
+	}
+	return ""
+}
+
+// What a button of a question of the panel's reads as here: its nonce is another every time.
+const panelYes, panelNo = "~yes", "~no"
+
+var goldenPlaceholder = regexp.MustCompile(`\{\{(link_code|mikan:sub_link):(\d+)\}\}`)
+
+// expand puts the values of its placeholders into a person's message.
+func (p *play) expand(text string) string {
+	return goldenPlaceholder.ReplaceAllStringFunc(text, func(found string) string {
+		m := goldenPlaceholder.FindStringSubmatch(found)
+		id, err := strconv.ParseInt(m[2], 10, 64)
+		p.must(err)
+		if m[1] == "link_code" {
+			_, code, _ := strings.Cut(p.p.Gateway.LinkURL(p.ctx, id), "?start=")
+			return code
+		}
+		return p.address(id)
+	})
+}
+
+// address is the subscription's own.
+func (p *play) address(id int64) string {
+	u, err := p.st.Q.GetUser(p.ctx, id)
+	p.must(err)
+	return p.world.SubBase + "/" + u.SubToken
+}
+
+func (p *play) menuOf(account int64) int64 {
+	p.t.Helper()
+	c, err := p.st.Q.GetTgChat(p.ctx, account)
+	p.must(err)
+	return c.MenuMsgID
+}
+
+// menus are the menu messages of all the chats as the panel remembers them.
+func (p *play) menus() map[int64]string {
+	out := map[int64]string{}
+	for _, a := range p.world.Accounts {
+		if menu := p.menuOf(a.ID); menu != 0 {
+			out[menu] = "menu"
+		}
+	}
+	return out
+}
+
+// remember notes the addresses the subscriptions have now.
+func (p *play) remember() {
+	p.t.Helper()
+	rows, err := p.st.DB.QueryContext(p.ctx, "SELECT id, sub_token FROM users")
+	p.must(err)
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var token string
+		p.must(rows.Scan(&id, &token))
+		p.links[token] = id
+	}
+	p.must(rows.Err())
+}
+
+func keyboardOf(m map[string]any) [][]map[string]any {
+	markup, _ := m["reply_markup"].(map[string]any)
+	rows, _ := markup["inline_keyboard"].([]any)
+	var out [][]map[string]any
+	for _, row := range rows {
+		list, _ := row.([]any)
+		var buttons []map[string]any
+		for _, b := range list {
+			buttons = append(buttons, b.(map[string]any))
+		}
+		out = append(out, buttons)
+	}
+	return out
+}
+
+// see is a call as the snapshots keep it.
+func (p *play) see(c telegram.Call, labels map[int64]string) goldenCall {
+	p.t.Helper()
+	seen := goldenCall{Method: c.Method, Text: p.hide(p.htmlOf(c)), Other: map[string]any{}}
+	if c.Refused != nil {
+		seen.Refused = c.Refused.Description
+	}
+	for _, row := range keyboardOf(c.Body) {
+		var buttons []map[string]any
+		for _, b := range row {
+			buttons = append(buttons, p.hidden(b).(map[string]any))
+		}
+		seen.Keyboard = append(seen.Keyboard, buttons)
+	}
+	for k, v := range c.Body {
+		switch k {
+		case "text", "entities", "parse_mode", "callback_query_id", "reply_markup":
+		case "chat_id":
+			seen.Chat = p.nameOf(c.Int(k))
+		case "message_id":
+			seen.Message = cmp.Or(labels[c.Int(k)], fmt.Sprint("unknown message ", v))
+		case "disable_notification":
+			seen.Silent = v == true
+		case "link_preview_options":
+			if o, _ := v.(map[string]any); len(o) != 1 || o["is_disabled"] != true {
+				seen.Other[k] = v
+			}
+		default:
+			seen.Other[k] = v
+		}
+	}
+	return seen
+}
+
+// htmlOf is the text of a call as HTML: the panel sends a text apart from its entities.
+func (p *play) htmlOf(c telegram.Call) string {
+	p.t.Helper()
+	if c.Body["parse_mode"] != nil {
+		return sameHTML(p.t, c.Str("text"))
+	}
+	raw, err := json.Marshal(c.Body["entities"])
+	p.must(err)
+	var entities []tgtext.Entity
+	p.must(json.Unmarshal(raw, &entities))
+	text, err := tgtext.FromEntities(c.Str("text"), entities)
+	p.must(err)
+	return text.HTML()
+}
+
+// sameHTML writes HTML the one way tgtext does.
+func sameHTML(t *testing.T, html string) string {
+	t.Helper()
+	text, err := tgtext.Parse(tgtext.HTML, html)
+	if err != nil {
+		t.Fatalf("%v: %s", err, html)
+	}
+	return text.HTML()
+}
+
+// hidden is a value of a call without what is another in every run.
+func (p *play) hidden(v any) any {
+	switch v := v.(type) {
+	case string:
+		return cmp.Or(panelAnswer(v), p.hide(v))
+	case map[string]any:
+		out := map[string]any{}
+		for k, inner := range v {
+			out[k] = p.hidden(inner)
+		}
+		return out
+	}
+	return v
+}
+
+func (p *play) hide(text string) string {
+	for token, id := range p.links {
+		text = strings.ReplaceAll(text, p.world.SubBase+"/"+token, "{{mikan:sub_link:"+strconv.FormatInt(id, 10)+"}}")
+	}
+	return text
+}
+
+func (p *play) nameOf(id int64) string {
+	for name, a := range p.world.Accounts {
+		if a.ID == id {
+			return name
+		}
+	}
+	return fmt.Sprint("unknown chat ", id)
+}
+
+// skip leaves the panel as after a step without what the bot has to say of it.
+func (p *play) skip(st *goldenStep) {
+	p.t.Helper()
+	p.given(&st.Given)
+	if st.In.Reissued != 0 {
+		p.remember()
+		_, err := p.users.Reissue(p.ctx, st.In.Reissued)
+		p.must(err)
+	}
+}
+
+func sortCalls(calls []goldenCall) {
+	slices.SortStableFunc(calls, func(a, b goldenCall) int {
+		return cmp.Or(cmp.Compare(a.Chat, b.Chat), cmp.Compare(a.Method, b.Method), cmp.Compare(a.Message, b.Message), cmp.Compare(a.Text, b.Text))
+	})
+}
+
+// sameCalls fails the test when got is not want.
+func sameCalls(t *testing.T, step string, got, want []goldenCall) {
+	t.Helper()
+	line := func(c goldenCall) string {
+		var b strings.Builder
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(false)
+		if err := e.Encode(c); err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(b.String())
+	}
+	for i := range max(len(got), len(want)) {
+		g, w := "nothing", "nothing"
+		if i < len(got) {
+			g = line(got[i])
+		}
+		if i < len(want) {
+			w = line(want[i])
+		}
+		if g != w {
+			t.Errorf("%s: call %d\n got %s\nwant %s", step, i+1, g, w)
+		}
+	}
+}
+
+// keepsToItself: in all it was given and all it asked the bot has seen no address of a subscription, and no
+// path of its calls names an account of Telegram.
+func (p *play) keepsToItself() {
+	accounts := map[string]bool{}
+	for _, a := range p.world.Accounts {
+		accounts[strconv.FormatInt(a.ID, 10)] = true
+	}
+	calls := p.front.since(0)
+	named := func(e *exchange) bool {
+		_, out := e.bodies()
+		return strings.Contains(out, `"account":"acc_`)
+	}
+	if !slices.ContainsFunc(calls, named) {
+		p.t.Error("the calls of the bot are not kept: nothing to look through")
+	}
+	for _, e := range calls {
+		in, out := e.bodies()
+		for token, id := range p.links {
+			for where, text := range map[string]string{"path": e.Path, "body": in, "answer": out} {
+				if strings.Contains(text, token) {
+					p.t.Errorf("%s %s: the address of subscription %d is in the %s", e.Method, e.Path, id, where)
+				}
+			}
+		}
+		for part := range strings.FieldsFuncSeq(e.Path, func(r rune) bool { return strings.ContainsRune("/?&=", r) }) {
+			if accounts[part] {
+				p.t.Errorf("%s %s names an account of Telegram", e.Method, e.Path)
+			}
+		}
+	}
+}
