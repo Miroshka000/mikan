@@ -27,6 +27,12 @@ type FetchCanceler interface {
 	Cancel(iid string)
 }
 
+// BotRevoker is the bot's holder as a change of a grant needs it (§8.2): Revoke ends the
+// installation's getUpdates that waits and its calls that wait for their turn to go to Telegram.
+type BotRevoker interface {
+	Revoke(iid string)
+}
+
 // hostStopTimeout bounds how long a stop waits for the host to take it.
 const hostStopTimeout = 10 * time.Second
 
@@ -39,13 +45,15 @@ type Hooks struct {
 	Inbox InboxRevoker
 	// Fetches makes the requests of net/fetch; nil where nothing does.
 	Fetches FetchCanceler
+	// Bot is nil where addons v3 are off.
+	Bot BotRevoker
 	// Host is nil where addons v3 are off.
 	Host Host
 }
 
 // Revoked follows a transaction that ended what the build in force of an installation may do (a
 // suspension, a stop, a removal). What the installation still has under way ends first, its tunnels,
-// its polls and its requests, and then the host stops the container, which may take seconds. What
+// its polls, its requests and its calls as the bot, and then the host stops the container, which may take seconds. What
 // the panel holds of the host's state (v3store.HostTable) is the host's to change: by the mark of
 // the stop it reports no credential opens anything. The grant changed and the session tokens
 // of the build it ended are gone whatever the host answers: a container it did not stop has no
@@ -81,8 +89,8 @@ func (h Hooks) Halted(ctx context.Context, iid string) error {
 	return err
 }
 
-// endUnderWay ends what the installation has under way in the panel, its tunnels, its polls and its
-// requests, each whatever became of the others.
+// endUnderWay ends what the installation has under way in the panel, its tunnels, its polls, its requests
+// and its calls as the bot, each whatever became of the others.
 func (h Hooks) endUnderWay(iid string) error {
 	var err error
 	if h.Egress != nil {
@@ -95,6 +103,9 @@ func (h Hooks) endUnderWay(iid string) error {
 	}
 	if h.Fetches != nil {
 		h.Fetches.Cancel(iid)
+	}
+	if h.Bot != nil {
+		h.Bot.Revoke(iid)
 	}
 	return err
 }

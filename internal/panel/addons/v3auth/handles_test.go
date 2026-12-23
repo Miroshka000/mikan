@@ -76,3 +76,24 @@ func TestNewHandleKey(t *testing.T) {
 		t.Errorf("keys %x and %x", a, b)
 	}
 }
+
+// An interaction is a credential of its prefix and length, the same whenever it is made of the same,
+// and another one for whatever differs.
+func TestInteractionToken(t *testing.T) {
+	key, other := bytes.Repeat([]byte{1}, HandleKeyBytes), bytes.Repeat([]byte{2}, HandleKeyBytes)
+	of := InteractionToken(key, InteractionBot, "7", 555)
+	if len(of) != len(InteractionPrefix)+TokenChars || !strings.HasPrefix(of, InteractionPrefix) {
+		t.Fatalf("%q is no interaction", of)
+	}
+	if again := InteractionToken(key, InteractionBot, "7", 555); again != of {
+		t.Error("made again it is another one")
+	}
+	for name, another := range map[string]string{
+		"key": InteractionToken(other, InteractionBot, "7", 555), "source": InteractionToken(key, InteractionNotice, "7", 555),
+		"id": InteractionToken(key, InteractionBot, "8", 555), "account": InteractionToken(key, InteractionBot, "7", 556),
+	} {
+		if another == of {
+			t.Errorf("another %s makes the same interaction", name)
+		}
+	}
+}

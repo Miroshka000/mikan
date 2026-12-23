@@ -570,6 +570,8 @@ func TestRemove(t *testing.T) {
 		`INSERT INTO addon_grant_requests (iid, scope, requested_at) VALUES ($1, 'users:write', 1)`,
 		`INSERT INTO addon_settings_v3 (iid, rev, values, grant_rev, verified, updated_at) VALUES ($1, 1, '{}', 1, 'ok', 1)`,
 		`INSERT INTO addon_account_refs (iid, ref, tg_id) VALUES ($1, 'acc_x', 42)`,
+		`INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind) VALUES (1, '{}', 1, $1, 42, 'message')`,
+		`INSERT INTO addon_bot_messages (iid, chat_id, message_id, kind, at) VALUES ($1, 42, 1, 'own', 1)`,
 		`INSERT INTO addon_kv (addon_id, key, value, version, updated_at) VALUES ($1, 'k', 'v', 1, 1)`,
 		`UPDATE addon_installs SET handle_key = decode(repeat('ab', 32), 'hex') WHERE iid = $1`,
 	} {
@@ -585,13 +587,16 @@ func TestRemove(t *testing.T) {
 	}
 	for table, want := range map[string]int{"addon_grants_v3": 0, "addon_tokens": 0, "addon_interactions": 0, "addon_idempotency": 0,
 		"addon_budget_use": 0, "addon_contacts": 0, "addon_object_access": 0, "addon_runtime": 0, "addon_secrets": 0,
-		"addon_event_cursors": 0, "addon_event_deliveries": 0, "addon_grant_requests": 0, "addon_settings_v3": 0, "addon_account_refs": 1} {
+		"addon_event_cursors": 0, "addon_event_deliveries": 0, "addon_grant_requests": 0, "addon_settings_v3": 0, "addon_bot_messages": 0, "addon_account_refs": 1} {
 		if n := countRows(t, w.st, `SELECT count(*) FROM `+table+` WHERE iid = $1`, worldIID); n != want {
 			t.Errorf("%s: %d rows, want %d", table, n, want)
 		}
 	}
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_kv WHERE addon_id = $1`, worldIID); n != 1 {
 		t.Errorf("KV: %d rows", n)
+	}
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_updates`); n != 0 {
+		t.Errorf("%d updates of the bot it held", n)
 	}
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_installs WHERE iid = $1 AND state = 'removed' AND removed_at = $2
 		AND handle_key IS NOT NULL`, worldIID, worldStart.Unix()); n != 1 {
