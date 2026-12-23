@@ -445,6 +445,16 @@ func TestRefusedDescription(t *testing.T) {
 		if got := s.card.is(); got != c.want+", recovered bot_text.description.3" {
 			t.Errorf("without the description the card has %s", got)
 		}
+		describe(3, c.words)
+		turn, _ = tap(t, s.bot, "b")
+		if err := s.bot.withoutWords(turn, c.hint, errors.New("refused")); err != nil {
+			t.Fatal(err)
+		}
+		s.panel.account.Offers = slices.DeleteFunc(s.panel.account.Offers, func(o api.Offer) bool { return *o.TariffID == 3 })
+		tap(t, s.bot, "b")
+		if once := c.want + ", recovered bot_text.description.3"; s.card.is() != once+", "+once {
+			t.Errorf("with the tariff off sale the card has %s", s.card.is())
+		}
 	}
 }
 
