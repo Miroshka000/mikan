@@ -38,6 +38,8 @@ const (
 	placeholderHapp = "{{mikan:happ_link}}"
 	placeholderApp  = "{{mikan:mini_app}}"
 	startCommand    = "/start"
+	// maskedSecret stands for what no placeholder gives.
+	maskedSecret = "***"
 )
 
 const (
