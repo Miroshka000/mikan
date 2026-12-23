@@ -62,7 +62,9 @@ func (w *wiring) addonChats() {
 			}
 			return client, bot, nil
 		}})
-	p.addonV3Workers = append(p.addonV3Workers, p.AddonChats.Run)
+	if p.BotHolder != nil { // addons v3 are on
+		p.addonV3Workers = append(p.addonV3Workers, p.AddonChats.Run)
+	}
 	w.deps.AddonChats, w.deps.BotHolder = p.AddonChats, p.BotHolder
 }
 
