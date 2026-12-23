@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
@@ -166,7 +165,7 @@ func placeView(p v3index.PlaceFreshness, title string) AddonPlaceView {
 
 func catalogItem(e v3index.Entry, own []AddonOwnBrief) AddonCatalogItem {
 	item := AddonCatalogItem{Kind: string(e.Kind), SourceID: e.SourceID, Ref: e.Ref, Tier: string(e.Tier), Name: addonWords(e.Name),
-		Description: addonWords(e.Description), Version: e.Version, Against: against(e.Decision), Installed: slices.Concat([]AddonOwnBrief{}, own)}
+		Description: addonWords(e.Description), Version: e.Version, Against: against(e.Decision), Installed: append([]AddonOwnBrief{}, own...)}
 	if e.Doc == nil {
 		return item
 	}

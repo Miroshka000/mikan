@@ -16,8 +16,9 @@ WITH kv AS (DELETE FROM addon_kv k WHERE k.addon_id = $1),
 UPDATE addon_installs i SET handle_key = NULL WHERE i.iid = $1
 `
 
-// Deletes what a removed installation left behind for its 30 days: the KV, its annotations of subscriptions, the refs of the account
-// handles and their key, so that the handles given out before open nothing. The row stays, with the
+// Deletes what a removed installation left behind for its 30 days: the KV, its annotations of
+// subscriptions, the refs of the account handles and their key, so that the handles given out before
+// open nothing. The row stays, with the
 // journal of what the addon sent out.
 func (q *Queries) DiscardAddonKept(ctx context.Context, iid string) error {
 	_, err := q.db.ExecContext(ctx, discardAddonKept, iid)

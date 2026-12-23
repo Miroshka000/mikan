@@ -1349,6 +1349,18 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"shared":       FieldPublic,
 		"traffic":      FieldPublic,
 	},
+	"openapi.AccountGiven": {
+		"summary": FieldPublic,
+		"user":    FieldPublic,
+	},
+	"openapi.AccountInvoice": {
+		"amount":     FieldPublic,
+		"expires_at": FieldPublic,
+		"pay_url":    FieldPublic,
+		"payment":    FieldPublic,
+		"status":     FieldPublic,
+		"title":      FieldPublic,
+	},
 	"openapi.AccountPool": {
 		"exhausted": FieldPublic,
 		"limit":     FieldPublic,

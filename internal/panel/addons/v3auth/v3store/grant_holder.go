@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
@@ -58,19 +59,10 @@ func (s *Grants) DropHolder(ctx context.Context, q *db.Queries, iid string, by i
 	now := s.now()
 	lost := &LostHolder{IID: prev, Tier: inst.Tier, state: inst.State, reason: inst.StateReason, rev: slots.nextRev()}
 	for _, g := range slots.held() {
-		if !g.HoldsBot() {
-			continue
-		}
-		if lost.Rights == nil {
-			lost.Rights = g.BotRights()
-		}
-		lost.before = append(lost.before, *g)
-		without := g.WithoutBot()
-		if err := leaveDevMode(ctx, q, inst, &without, now); err != nil {
-			return nil, err
-		}
-		if err := setScopes(ctx, q, prev, without, lost.rev, sql.NullInt64{}, sql.NullInt64{}); err != nil {
-			return nil, err
+		if g.HoldsBot() {
+			if err := lost.take(ctx, q, inst, g, now); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if lost.chats, err = q.TakeAddonChats(ctx, prev); err != nil {
@@ -81,19 +73,35 @@ func (s *Grants) DropHolder(ctx context.Context, q *db.Queries, iid string, by i
 	}
 	state := inst.State
 	if worksWith(state) && slots.current != nil {
-		waits, err := lacksBot(ctx, q, prev, slots.current.WithoutBot())
-		if err != nil {
+		if state, err = stateWithoutBot(ctx, q, prev, state, slots.current.WithoutBot(), now); err != nil {
 			return nil, err
-		}
-		if waits {
-			state = v3auth.InstallPendingConsent
-			if err := setState(ctx, q, prev, state, "", now); err != nil {
-				return nil, err
-			}
 		}
 	}
 	return lost, writeAudit(ctx, q, now, by, "addon.holder_lost", prev,
 		map[string]any{"to": iid, "rev": lost.rev, "chats": len(lost.chats), "state": state})
+}
+
+// take takes the scopes of the bot out of the slot g of inst, which held them.
+func (l *LostHolder) take(ctx context.Context, q *db.Queries, inst v3auth.Install, g *v3auth.GrantRecord, now time.Time) error {
+	if l.Rights == nil {
+		l.Rights = g.BotRights()
+	}
+	l.before = append(l.before, *g)
+	without := g.WithoutBot()
+	if err := leaveDevMode(ctx, q, inst, &without, now); err != nil {
+		return err
+	}
+	return setScopes(ctx, q, l.IID, without, l.rev, sql.NullInt64{}, sql.NullInt64{})
+}
+
+// stateWithoutBot is the state iid goes on in with the grant g: it waits for the admin when it does not
+// work without the bot.
+func stateWithoutBot(ctx context.Context, q *db.Queries, iid string, state v3auth.InstallState, g v3auth.GrantRecord, now time.Time) (v3auth.InstallState, error) {
+	waits, err := lacksBot(ctx, q, iid, g)
+	if err != nil || !waits {
+		return state, err
+	}
+	return v3auth.InstallPendingConsent, setState(ctx, q, iid, v3auth.InstallPendingConsent, "", now)
 }
 
 // worksWith: an installation in state is to run, so it can come to wait for the admin's consent.
@@ -165,36 +173,48 @@ func (s *Grants) ReturnHolder(ctx context.Context, q *db.Queries, lost *LostHold
 	if err != nil {
 		return false, err
 	}
-	now, rev, returned := s.now(), slots.nextRev(), false
-	for _, before := range lost.before {
-		held := slots.current
-		if before.Slot == v3auth.SlotNext {
-			held = slots.next
-		}
-		if held == nil || held.Rev != lost.rev || held.ManifestSHA256 != before.ManifestSHA256 {
-			continue
-		}
-		if err := setScopes(ctx, q, lost.IID, before, rev, sql.NullInt64{}, sql.NullInt64{}); err != nil {
-			return false, err
-		}
-		returned = true
-	}
-	if !returned {
-		return false, nil
+	now, rev := s.now(), slots.nextRev()
+	if returned, err := lost.giveBack(ctx, q, slots, rev); err != nil || !returned {
+		return false, err
 	}
 	if inst.State == v3auth.InstallPendingConsent && lost.state != inst.State {
 		if err := setState(ctx, q, lost.IID, lost.state, lost.reason, now); err != nil {
 			return false, err
 		}
 	}
-	for _, c := range lost.chats {
+	if err := lost.giveBackChats(ctx, q); err != nil {
+		return false, err
+	}
+	return true, writeAudit(ctx, q, now, by, "addon.holder_returned", lost.IID, map[string]any{"rev": rev})
+}
+
+// giveBack gives the scopes back to each of slots that is as take left it, under rev. false: none is.
+func (l *LostHolder) giveBack(ctx context.Context, q *db.Queries, slots grantSlots, rev int64) (returned bool, err error) {
+	for _, before := range l.before {
+		held := slots.current
+		if before.Slot == v3auth.SlotNext {
+			held = slots.next
+		}
+		if held == nil || held.Rev != l.rev || held.ManifestSHA256 != before.ManifestSHA256 {
+			continue
+		}
+		if err := setScopes(ctx, q, l.IID, before, rev, sql.NullInt64{}, sql.NullInt64{}); err != nil {
+			return false, err
+		}
+		returned = true
+	}
+	return returned, nil
+}
+
+func (l *LostHolder) giveBackChats(ctx context.Context, q *db.Queries) error {
+	for _, c := range l.chats {
 		if c.RevokedAt.Valid { // the panel had closed it: the list alone showed it
 			continue
 		}
 		if err := q.PutAddonChatGrant(ctx, db.PutAddonChatGrantParams{Iid: c.Iid, ChatID: c.ChatID, ThreadID: c.ThreadID, Type: c.Type, Title: c.Title,
 			Username: c.Username, Members: c.Members, GrantedBy: c.GrantedBy, GrantedAt: c.GrantedAt}); err != nil {
-			return false, fmt.Errorf("v3store: give a chat back to %q: %w", lost.IID, err)
+			return fmt.Errorf("v3store: give a chat back to %q: %w", l.IID, err)
 		}
 	}
-	return true, writeAudit(ctx, q, now, by, "addon.holder_returned", lost.IID, map[string]any{"rev": rev})
+	return nil
 }

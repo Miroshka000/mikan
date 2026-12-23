@@ -223,29 +223,6 @@ func TestOffersForAnothersSubscription(t *testing.T) {
 	}
 }
 
-// Without the balance nothing is offered that it alone pays for: an offer without prices is free.
-func TestWithoutBalance(t *testing.T) {
-	w := newWorld(t)
-	s := w.s.WithoutBalance()
-	offers, err := s.Offers(w.ctx, buyer, 0, nil)
-	must(t, err)
-	for _, o := range offers {
-		for _, p := range o.Prices {
-			if p.Method == billing.Balance {
-				t.Errorf("%s from the balance", o.ID)
-			}
-		}
-	}
-	_, err = w.billing.SetAddonConfig(w.ctx, kassa, false, nil)
-	must(t, err)
-	w.configure(func(c *billing.Config) { c.Stars, c.TrialRub = false, 100 })
-	offers, err = s.Offers(w.ctx, buyer, 0, []string{billing.KindNew, billing.KindPackage, model.KindTrial})
-	must(t, err)
-	if shop := s.Shop(w.ctx); len(offers) != 0 || shop.Selling || len(shop.Methods) != 0 || shop.Trial != nil {
-		t.Errorf("only the balance pays: %+v, the shop %+v", offers, shop)
-	}
-}
-
 func TestShop(t *testing.T) {
 	w := newWorld(t)
 	got, err := json.Marshal(w.s.Shop(w.ctx))

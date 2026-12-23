@@ -11,6 +11,7 @@ import (
 	"mikan/internal/bottext"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/billing"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/store"
@@ -46,7 +47,9 @@ type Bot interface {
 type Deps struct {
 	Store *store.Store
 	Links *tglink.Service
-	Bot   Bot
+	// Billing is the shop whose balance the subscribers are asked about.
+	Billing *billing.Service
+	Bot     Bot
 	// Told wakes the addons that read the feed of events (domain.Users.Told).
 	Told func()
 	Log  *slog.Logger
@@ -84,11 +87,12 @@ type Questions struct {
 	sending map[string]bool
 }
 
-// New makes the Questions, with the handlers of the transfers and the unlinks.
+// New makes the Questions, with the handlers of the transfers, the unlinks and the balance.
 func New(d Deps) *Questions {
 	s := &Questions{d: d, handlers: map[v3store.QuestionKind]Handler{}, sending: map[string]bool{}}
 	s.Handle(v3store.QuestionTransfer, transfer{s})
 	s.Handle(v3store.QuestionUnlink, unlink{s})
+	s.Handle(v3store.QuestionBalance, balance{s})
 	return s
 }
 
@@ -138,7 +142,7 @@ func (s *Questions) Ask(ctx context.Context, asked v3store.Question) (v3store.Qu
 		}
 		return open, nil
 	}
-	s.send(out, open, words, nonce)
+	s.send(ctx, out, open, words, nonce)
 	return open, nil
 }
 
@@ -168,7 +172,7 @@ func mayAsk(ctx context.Context, q *db.Queries, asked v3store.Question, scope st
 // open is asked once it is kept, or the question about the same that waits for its answer.
 func (s *Questions) open(ctx context.Context, q *db.Queries, asked v3store.Question) (v3store.Question, error) {
 	for {
-		found, err := v3store.OpenQuestion(ctx, q, asked.User, asked.Kind)
+		found, err := v3store.OpenQuestion(ctx, q, asked)
 		switch {
 		case errors.Is(err, v3auth.ErrNotFound):
 			refused, err := q.IsAddonRefused(ctx, db.IsAddonRefusedParams{UserID: asked.User, TgID: asked.To, Now: asked.CreatedAt.Unix()})
@@ -202,29 +206,32 @@ func (s *Questions) open(ctx context.Context, q *db.Queries, asked v3store.Quest
 }
 
 // over: found waits for no answer any more, so asked takes its place: its time is up, the subscription
-// has another owner since, or the panel stopped before Telegram took it.
+// has another owner since, the panel stopped before Telegram took it, or the subscriber has chosen
+// another purchase.
 func (s *Questions) over(found, asked v3store.Question) bool {
-	return !asked.CreatedAt.Before(found.ExpiresAt) || found.Chat != asked.Chat || found.Message == 0 && !s.isSending(found.NonceSHA256)
+	return !asked.CreatedAt.Before(found.ExpiresAt) || found.Chat != asked.Chat || found.Message == 0 && !s.isSending(found.NonceSHA256) ||
+		asked.Kind == v3store.QuestionBalance && !samePurchase(found, asked)
 }
 
 // send has Telegram take a question.
-func (s *Questions) send(out *tgapi.Outbox, asked v3store.Question, words Words, nonce string) {
+func (s *Questions) send(ctx context.Context, out *tgapi.Outbox, asked v3store.Question, words Words, nonce string) {
 	kb := &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{
 		{Text: words.Yes, CallbackData: pressOf(true, nonce)}, {Text: words.No, CallbackData: pressOf(false, nonce)},
 	}}}
 	var message int64
-	out.Notice(asked.Chat, func(ctx context.Context, c *tgapi.Client) error {
-		sent, err := c.Send(ctx, asked.Chat, words.Text, kb, false)
+	out.Notice(asked.Chat, func(run context.Context, c *tgapi.Client) error {
+		sent, err := c.Send(run, asked.Chat, words.Text, kb, false)
 		message = sent.MessageID
 		return err
-	}, func(err error) { s.sent(asked, message, err) })
+	}, func(err error) { s.sent(ctx, asked, message, err) })
 }
 
 // sent notes the message Telegram took a question as. A question it refused, or that the bot stopped
-// before, is over: the outbox marks the chat of a subscriber who blocked the bot itself.
-func (s *Questions) sent(asked v3store.Question, message int64, refused error) {
+// before, is over: the outbox marks the chat of a subscriber who blocked the bot itself. Whoever asked
+// may be gone by then, and ctx with him.
+func (s *Questions) sent(ctx context.Context, asked v3store.Question, message int64, refused error) {
 	defer s.setSending(asked.NonceSHA256, false)
-	ctx, cancel := context.WithTimeout(context.Background(), noteTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTimeout)
 	defer cancel()
 	var err error
 	if refused != nil {

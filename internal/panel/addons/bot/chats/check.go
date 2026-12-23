@@ -98,18 +98,7 @@ func (s *Service) Check(ctx context.Context, ref string, thread, by int64) (v3st
 	if err := look.check(ctx, taken, thread, bot, accounts); err != nil {
 		return v3store.ChatGrant{}, err
 	}
-	chat := v3store.ChatGrant{ID: info.ID, Thread: thread, Type: info.Type, Title: info.Title, Username: info.Username}
-	members, err := tg.ChatMembers(ctx, look.id)
-	switch {
-	case err == nil:
-		chat.Members = &members
-	case !refused(err): // what Telegram does not tell is shown as unknown
-		return v3store.ChatGrant{}, fmt.Errorf("chats: the members of the chat: %w", err)
-	}
-	if chat.Username == "" && len(info.ActiveUsernames) > 0 {
-		chat.Username = info.ActiveUsernames[0]
-	}
-	return chat, nil
+	return look.grant(ctx, thread)
 }
 
 // look is a check of a chat under way.
@@ -117,6 +106,22 @@ type look struct {
 	tg   *tgapi.Client
 	info tgapi.ChatInfo
 	id   string
+}
+
+// grant is the chat, or its topic thread, as it is granted.
+func (l look) grant(ctx context.Context, thread int64) (v3store.ChatGrant, error) {
+	chat := v3store.ChatGrant{ID: l.info.ID, Thread: thread, Type: l.info.Type, Title: l.info.Title, Username: l.info.Username}
+	if chat.Username == "" && len(l.info.ActiveUsernames) > 0 {
+		chat.Username = l.info.ActiveUsernames[0]
+	}
+	members, err := l.tg.ChatMembers(ctx, l.id)
+	switch {
+	case err == nil:
+		chat.Members = &members
+	case !refused(err): // what Telegram does not tell is shown as unknown
+		return v3store.ChatGrant{}, fmt.Errorf("chats: the members of the chat: %w", err)
+	}
+	return chat, nil
 }
 
 // check refuses the chat unless the panel does not use it, the bot may post there and one of the

@@ -128,6 +128,12 @@ describe("the approval", () => {
     expect(approvalOf(REFERRALS, {}, { ...said, left: "acme", kept: "transfer" })).toMatchObject({ discard_data: undefined, transfer_data: "acme" });
   });
 
+  it("takes the bot from its holder only by the admin's word, once the panel has asked", () => {
+    expect(approvalOf(REFERRALS, {}, { ...said, takeHolder: true }).take_holder).toBeUndefined();
+    expect(approvalOf(REFERRALS, {}, { ...said, holder: "helper" }).take_holder).toBeUndefined();
+    expect(approvalOf(REFERRALS, {}, { ...said, holder: "helper", takeHolder: true }).take_holder).toBe(true);
+  });
+
   it.each<[string, Partial<ConsentWindow>, Partial<Answers>, boolean, boolean]>([
     ["all is said", {}, {}, true, true],
     ["a segment waits for conditions", { ready: false }, {}, true, false],
@@ -136,6 +142,7 @@ describe("the approval", () => {
     ["the password is asked for", {}, { password: "" }, true, false],
     ["no password is asked for", {}, { password: "" }, false, true],
     ["the data left wait for a decision", {}, { left: "acme" }, true, false],
+    ["the bot waits to be taken", {}, { holder: "helper", takeHolder: false }, true, false],
   ])("where %s", (_, w, a, withPassword, want) => {
     expect(isAnswered({ ...REFERRALS, ...w }, { ...NO_ANSWERS, ...said, ...a }, withPassword)).toBe(want);
   });
@@ -155,6 +162,11 @@ describe("a refusal", () => {
   it("asks about the data of a removed addon by its id", () => {
     expect(refused(422, "validation", [{ location: "body.transfer_data", message: "addon_not_confirmed", value: "acme-1" }])).toMatchObject({ left: "acme-1" });
     expect(refused(422, "validation", [{ location: "body.transfer_data", message: "choice_invalid" }])).toMatchObject({ text: t("errors.api.choice_invalid") });
+  });
+
+  it("asks about the bot another addon holds", () => {
+    const { holder, text } = refused(409, "holder_taken", [{ location: "iid", message: "holder_taken", value: "helper" }]);
+    expect({ holder, text }).toEqual({ holder: "helper", text: undefined });
   });
 
   it("tells a window that is no longer the one shown", () => {

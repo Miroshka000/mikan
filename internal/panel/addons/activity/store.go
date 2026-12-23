@@ -21,13 +21,16 @@ const (
 // Run writes the counts every minute until ctx ends, and what is left then.
 func (r *Recorder) Run(ctx context.Context) {
 	pace.Tick(ctx, writeEvery, r.write)
-	r.Flush()
+	r.writeLast(ctx)
 }
 
 // Flush writes what is counted so far: the listener of the addons calls it once its last request is
 // over, which may be after Run has ended.
-func (r *Recorder) Flush() {
-	ctx, cancel := context.WithTimeout(context.Background(), lastWriteTime)
+func (r *Recorder) Flush() { r.writeLast(context.Background()) }
+
+// writeLast writes them though ctx is over.
+func (r *Recorder) writeLast(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lastWriteTime)
 	defer cancel()
 	r.write(ctx)
 }

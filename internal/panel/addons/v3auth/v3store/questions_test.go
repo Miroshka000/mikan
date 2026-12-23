@@ -54,7 +54,7 @@ func TestQuestions(t *testing.T) {
 	if _, err := st.Q.DeleteAddonInteractions(ctx, "subs"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := OpenQuestion(ctx, st.Q, 1, QuestionTransfer); !errors.Is(err, v3auth.ErrNotFound) {
+	if _, err := OpenQuestion(ctx, st.Q, Question{User: 1, Kind: QuestionTransfer}); !errors.Is(err, v3auth.ErrNotFound) {
 		t.Errorf("the question of an installation outlives its interactions: %v", err)
 	}
 	left := func() int64 { return int64(countRows(t, st, `SELECT count(*) FROM addon_questions`)) }

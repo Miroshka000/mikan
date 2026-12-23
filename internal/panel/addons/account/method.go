@@ -51,7 +51,7 @@ func (s *Service) tills(ctx context.Context, av billing.Available, lang string) 
 	for _, id := range av.Addons {
 		out = append(out, till{PayMethod{id, s.d.Billing.AddonName(ctx, id, lang)}, currencyRub, inRub})
 	}
-	if av.Balance.On() && !s.noBalance {
+	if av.Balance.On() {
 		out = append(out, till{PayMethod{billing.Balance, textutil.Lang(lang).Pick("С баланса", "From the balance")}, av.Balance.Currency,
 			func(_, rub int64) int64 { return av.Balance.FromRub(rub) }})
 	}

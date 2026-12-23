@@ -74,7 +74,7 @@ function SettingsForm({ iid, view, strict }: { iid: string; view: AddonSettings;
     e.preventDefault();
     form.submit();
   };
-  const part = { id, errors, disabled: readOnly || saving };
+  const part = { id, iid, errors, disabled: readOnly || saving };
   return (
     <>
       <SavedState iid={iid} view={view} dirty={form.dirty} readOnly={readOnly} />

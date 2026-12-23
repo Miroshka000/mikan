@@ -49,6 +49,8 @@ STAND_PANEL_NAME=panel.$STAND_ZONE
 STAND_ADMIN='admin'
 # The secret path of the panel, which it would choose by itself otherwise.
 STAND_ADMIN_PATH=netstand-admin-path-0000
+# What tells systemd-resolved of the zone.
+STAND_RESOLVED=/etc/systemd/resolved.conf.d/netstand.conf
 # Whom the image of mikan runs as (installer/src/docker.rs).
 STAND_APP=65532
 # What the installer watches a panel with, without the terminal of support (installer/src/host.rs).
@@ -170,16 +172,21 @@ stand_answers() {
     [ "$(echo "$report" | grep -o '"outcome":"passed"' | wc -l)" = 2 ]
 }
 
-# The proxy asks this server's own resolver: systemd-resolved, which hears where the zone is, or
-# whatever resolv.conf names.
+# The proxy asks this server's own name servers. A container gets those systemd-resolved has, all in one
+# list, and the proxy believes the first that answers: that is the one of the server's own setting,
+# as those of its links come after it and in any order.
 stand_resolver() {
   if [ -e /run/systemd/resolve/resolv.conf ]; then
-    resolvectl dns "$STAND_WIRE" "$STAND_DNS"
-    resolvectl domain "$STAND_WIRE" "~$STAND_ZONE"
+    mkdir -p "$(dirname "$STAND_RESOLVED")"
+    printf '[Resolve]\nDNS=%s\nDomains=~%s\n' "$STAND_DNS" "$STAND_ZONE" >"$STAND_RESOLVED"
+    systemctl restart systemd-resolved
+    stand_wait "the zone's name server, before the others," stand_dns_first
   else
     echo "nameserver $STAND_DNS" >/etc/resolv.conf
   fi
 }
+
+stand_dns_first() { [ "$(sed -n 's/^nameserver //p' /run/systemd/resolve/resolv.conf | head -n 1)" = "$STAND_DNS" ]; }
 
 stand_install() {
   [ ! -e "$STAND_ROOT" ] || stand_fail "$STAND_ROOT is there already: this is no server to try things on"
@@ -300,6 +307,10 @@ stand_down() {
   # The wire with its routes. The kernel would take it with the namespace, but in its own time, and
   # the next run may be here before.
   ip link del "$STAND_WIRE" 2>/dev/null || true
+  if [ -e "$STAND_RESOLVED" ]; then
+    rm -f "$STAND_RESOLVED"
+    systemctl restart systemd-resolved
+  fi
   # Whatever still runs on the internet, a probe a check has left there too.
   if [ -s "$STAND_RUN/internet.pid" ] && stand_is_apart; then
     internet=$(readlink "/proc/$(cat "$STAND_RUN/internet.pid")/ns/net")

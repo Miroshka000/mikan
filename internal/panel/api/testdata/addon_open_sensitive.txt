@@ -57,6 +57,7 @@ InboundView.dest: the site REALITY borrows, or the server's own one on its loopb
 InboundView.port: inbounds:write changes the port
 InboundView.server_names: inbounds:write changes the SNI; with the server's own site it is the server's domain, which the subscribers' apps send in the clear
 Membership.url: the public link by which subscribers join the channel
+AccountInvoice.pay_url: where the subscriber pays the invoice this very installation has just opened for him
 Offer.description: the text of the tariff or the package its buyers read
 PaymentView.error: a code of the panel or up to 120 letters of the provider's refusal, without secrets (billing.errCode)
 PromoCodeView.description: what the code is for, which promo:write writes

@@ -480,7 +480,7 @@ WITH open_users AS (
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
-SELECT t.id, t.tg_id, t.amount, t.currency, t.photo, t.status, t.created_at, t.decided_at, t.admin_id, t.reason, CAST(COALESCE(ch.username, '') AS TEXT) AS tg_username, CAST(COALESCE(b.amount, 0) AS BIGINT) AS balance
+SELECT t.id, t.tg_id, t.amount, t.currency, t.photo, t.status, t.created_at, t.decided_at, t.admin_id, t.reason, t.photo_unique_id, CAST(COALESCE(ch.username, '') AS TEXT) AS tg_username, CAST(COALESCE(b.amount, 0) AS BIGINT) AS balance
 FROM topups t
 LEFT JOIN tg_chats ch ON ch.tg_id = t.tg_id
 LEFT JOIN balances b ON b.tg_id = t.tg_id
@@ -563,6 +563,7 @@ func (q *Queries) ListOpenTopups(ctx context.Context, arg ListOpenTopupsParams) 
 			&i.Topup.DecidedAt,
 			&i.Topup.AdminID,
 			&i.Topup.Reason,
+			&i.Topup.PhotoUniqueID,
 			&i.TgUsername,
 			&i.Balance,
 		); err != nil {

@@ -185,6 +185,66 @@ class AccountDevice:
 
 
 @dataclass(slots=True, kw_only=True)
+class AccountGiven:
+    summary: str
+    user: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AccountGiven:
+        found = codec.members("AccountGiven", value)
+        return cls(
+            summary=found.get("summary"),
+            user=found.get("user"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "summary": self.summary,
+                "user": self.user,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AccountInvoice:
+    amount: Money
+    expires_at: datetime | None = None
+    pay_url: str | None = None
+    payment: int | None = None
+    # Known values: pending, paid, confirmation_pending.
+    status: str
+    title: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> AccountInvoice:
+        found = codec.members("AccountInvoice", value)
+        return cls(
+            amount=codec.optional(Money.from_json, found.get("amount")),
+            expires_at=codec.optional(codec.time, found.get("expires_at")),
+            pay_url=found.get("pay_url"),
+            payment=found.get("payment"),
+            status=found.get("status"),
+            title=found.get("title"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "amount": self.amount,
+                "status": self.status,
+                "title": self.title,
+            },
+            {
+                "expires_at": self.expires_at,
+                "pay_url": self.pay_url,
+                "payment": self.payment,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class AccountPool:
     exhausted: bool
     limit: int
@@ -574,6 +634,37 @@ class AddonCurrentInputBody:
 
 
 @dataclass(slots=True, kw_only=True)
+class AddonInvoiceInputBody:
+    # Known values: new, renew, package, device, trial.
+    kind: str
+    method: str
+    offer: str
+    user: int | None = None
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonInvoiceInputBody:
+        found = codec.members("AddonInvoiceInputBody", value)
+        return cls(
+            kind=found.get("kind"),
+            method=found.get("method"),
+            offer=found.get("offer"),
+            user=found.get("user"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "kind": self.kind,
+                "method": self.method,
+                "offer": self.offer,
+            },
+            {
+                "user": self.user,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class AddonMenuInputBody:
     message_id: int
 
@@ -634,6 +725,26 @@ class AddonPromocodesOutputBody:
 
 
 @dataclass(slots=True, kw_only=True)
+class AddonTopupAmountInputBody:
+    amount: BalanceAmount
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonTopupAmountInputBody:
+        found = codec.members("AddonTopupAmountInputBody", value)
+        return cls(
+            amount=codec.optional(BalanceAmount.from_json, found.get("amount")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "amount": self.amount,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class AddonTopupDraftOutputBody:
     draft: AccountTopup | None = None
 
@@ -650,6 +761,46 @@ class AddonTopupDraftOutputBody:
             {
                 "draft": self.draft,
             },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonTopupInputBody:
+    amount: BalanceAmount | None = None
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonTopupInputBody:
+        found = codec.members("AddonTopupInputBody", value)
+        return cls(
+            amount=codec.optional(BalanceAmount.from_json, found.get("amount")),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {},
+            {
+                "amount": self.amount,
+            },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonTopupPictureInputBody:
+    message_id: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonTopupPictureInputBody:
+        found = codec.members("AddonTopupPictureInputBody", value)
+        return cls(
+            message_id=found.get("message_id"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "message_id": self.message_id,
+            },
+            {},
         )
 
 
@@ -1048,6 +1199,32 @@ class AutoWhyReports:
             {
                 "top": self.top,
             },
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class BalanceAmount:
+    currency: str
+    exp: int
+    minor: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> BalanceAmount:
+        found = codec.members("BalanceAmount", value)
+        return cls(
+            currency=found.get("currency"),
+            exp=found.get("exp"),
+            minor=found.get("minor"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "currency": self.currency,
+                "exp": self.exp,
+                "minor": self.minor,
+            },
+            {},
         )
 
 
@@ -2179,41 +2356,15 @@ class CreateUsersBatchOutputBody:
 
 
 @dataclass(slots=True, kw_only=True)
-class CreditAmount:
-    currency: str
-    exp: int
-    minor: int
-
-    @classmethod
-    def from_json(cls, value: Any) -> CreditAmount:
-        found = codec.members("CreditAmount", value)
-        return cls(
-            currency=found.get("currency"),
-            exp=found.get("exp"),
-            minor=found.get("minor"),
-        )
-
-    def to_json(self) -> dict[str, Any]:
-        return codec.fields(
-            {
-                "currency": self.currency,
-                "exp": self.exp,
-                "minor": self.minor,
-            },
-            {},
-        )
-
-
-@dataclass(slots=True, kw_only=True)
 class CreditBalanceInputBody:
-    amount: CreditAmount
+    amount: BalanceAmount
     reason: str
 
     @classmethod
     def from_json(cls, value: Any) -> CreditBalanceInputBody:
         found = codec.members("CreditBalanceInputBody", value)
         return cls(
-            amount=codec.optional(CreditAmount.from_json, found.get("amount")),
+            amount=codec.optional(BalanceAmount.from_json, found.get("amount")),
             reason=found.get("reason"),
         )
 
@@ -11615,6 +11766,15 @@ OPERATIONS: Mapping[str, Operation] = {
         since="3.0",
         rate="read",
     ),
+    "cancel-account-topup": Operation(
+        id="cancel-account-topup",
+        method="DELETE",
+        path="/api/v1/accounts/{account}/topups/{id}",
+        scope="billing:invoice",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
     "check-node": Operation(
         id="check-node",
         method="POST",
@@ -11663,6 +11823,24 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="traffic-control:write",
         since="3.0",
         idempotency=True,
+    ),
+    "create-account-invoice": Operation(
+        id="create-account-invoice",
+        method="POST",
+        path="/api/v1/accounts/{account}/invoices",
+        scope="billing:invoice",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
+    "create-account-topup": Operation(
+        id="create-account-topup",
+        method="POST",
+        path="/api/v1/accounts/{account}/topups",
+        scope="billing:invoice",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
     ),
     "create-addon-session": Operation(
         id="create-addon-session",
@@ -12988,6 +13166,15 @@ OPERATIONS: Mapping[str, Operation] = {
         idempotency=True,
         event=True,
     ),
+    "start-account-trial": Operation(
+        id="start-account-trial",
+        method="POST",
+        path="/api/v1/accounts/{account}/trial",
+        scope="billing:invoice",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
     "stats-nodes": Operation(
         id="stats-nodes",
         method="GET",
@@ -13009,11 +13196,29 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="stats:read",
         since="3.0",
     ),
+    "submit-account-topup": Operation(
+        id="submit-account-topup",
+        method="POST",
+        path="/api/v1/accounts/{account}/topups/{id}/submit",
+        scope="billing:invoice",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
     "tag-account-campaign": Operation(
         id="tag-account-campaign",
         method="POST",
         path="/api/v1/accounts/{account}/campaign",
         scope="accounts:act",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
+    "take-account-free-plan": Operation(
+        id="take-account-free-plan",
+        method="POST",
+        path="/api/v1/accounts/{account}/free-plan",
+        scope="billing:invoice",
         since="3.0",
         idempotency=True,
         interaction=True,
@@ -13071,6 +13276,15 @@ OPERATIONS: Mapping[str, Operation] = {
         method="POST",
         path="/api/v1/users/{id}/unlink",
         scope="accounts:link",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
+    "update-account-topup": Operation(
+        id="update-account-topup",
+        method="PATCH",
+        path="/api/v1/accounts/{account}/topups/{id}",
+        scope="billing:invoice",
         since="3.0",
         idempotency=True,
         interaction=True,
@@ -13360,6 +13574,21 @@ class AccountsArea:
     def __init__(self, caller: Caller) -> None:
         self._caller = caller
 
+    async def cancel_account_topup(self, account: str, id: int, *, key: str | None = None) -> None:
+        """cancel_account_topup is cancel-account-topup, DELETE /api/v1/accounts/{account}/topups/{id}.
+        Scope billing:invoice. Only in an interaction of the subscriber."""
+        await self._caller.send(Call(op=OPERATIONS["cancel-account-topup"], path=(codec.text(account), codec.text(id),), key=key))
+
+    async def create_account_invoice(self, account: str, body: AddonInvoiceInputBody, *, key: str | None = None) -> AccountInvoice:
+        """create_account_invoice is create-account-invoice, POST /api/v1/accounts/{account}/invoices.
+        Scope billing:invoice. Only in an interaction of the subscriber."""
+        return AccountInvoice.from_json(await self._caller.json(Call(op=OPERATIONS["create-account-invoice"], path=(codec.text(account),), body=codec.dump(body), key=key)))
+
+    async def create_account_topup(self, account: str, body: AddonTopupInputBody, *, key: str | None = None) -> AccountTopup:
+        """create_account_topup is create-account-topup, POST /api/v1/accounts/{account}/topups. Scope
+        billing:invoice. Only in an interaction of the subscriber."""
+        return AccountTopup.from_json(await self._caller.json(Call(op=OPERATIONS["create-account-topup"], path=(codec.text(account),), body=codec.dump(body), key=key)))
+
     async def credit_account_balance(self, account: str, body: CreditBalanceInputBody, *, key: str | None = None) -> None:
         """credit_account_balance is credit-account-balance, POST /api/v1/balances/{account}/credits.
         Scope balance:credit."""
@@ -13448,16 +13677,37 @@ class AccountsArea:
         accounts:act. Only in an interaction of the subscriber."""
         await self._caller.send(Call(op=OPERATIONS["set-account-menu"], path=(codec.text(account),), body=codec.dump(body)))
 
+    async def start_account_trial(self, account: str, *, key: str | None = None) -> AccountGiven:
+        """start_account_trial is start-account-trial, POST /api/v1/accounts/{account}/trial. Scope
+        billing:invoice. Only in an interaction of the subscriber."""
+        return AccountGiven.from_json(await self._caller.json(Call(op=OPERATIONS["start-account-trial"], path=(codec.text(account),), key=key)))
+
+    async def submit_account_topup(self, account: str, id: int, body: AddonTopupPictureInputBody, *, key: str | None = None) -> AccountTopup:
+        """submit_account_topup is submit-account-topup, POST
+        /api/v1/accounts/{account}/topups/{id}/submit. Scope billing:invoice. Only in an interaction
+        of the subscriber."""
+        return AccountTopup.from_json(await self._caller.json(Call(op=OPERATIONS["submit-account-topup"], path=(codec.text(account), codec.text(id),), body=codec.dump(body), key=key)))
+
     async def tag_account_campaign(self, account: str, body: AddonCampaignInputBody, *, key: str | None = None) -> AddonCampaignOutputBody:
         """tag_account_campaign is tag-account-campaign, POST /api/v1/accounts/{account}/campaign.
         Scope accounts:act. Only in an interaction of the subscriber."""
         return AddonCampaignOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["tag-account-campaign"], path=(codec.text(account),), body=codec.dump(body), key=key)))
+
+    async def take_account_free_plan(self, account: str, *, key: str | None = None) -> AccountGiven:
+        """take_account_free_plan is take-account-free-plan, POST /api/v1/accounts/{account}/free-plan.
+        Scope billing:invoice. Only in an interaction of the subscriber."""
+        return AccountGiven.from_json(await self._caller.json(Call(op=OPERATIONS["take-account-free-plan"], path=(codec.text(account),), key=key)))
 
     async def unbind_account_device(self, account: str, id: int, device: int, *, key: str | None = None) -> AddonAccountUnbindOutputBody:
         """unbind_account_device is unbind-account-device, POST
         /api/v1/accounts/{account}/users/{id}/devices/{device}/unbind. Scope accounts:act. Only in
         an interaction of the subscriber."""
         return AddonAccountUnbindOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["unbind-account-device"], path=(codec.text(account), codec.text(id), codec.text(device),), key=key)))
+
+    async def update_account_topup(self, account: str, id: int, body: AddonTopupAmountInputBody, *, key: str | None = None) -> AccountTopup:
+        """update_account_topup is update-account-topup, PATCH /api/v1/accounts/{account}/topups/{id}.
+        Scope billing:invoice. Only in an interaction of the subscriber."""
+        return AccountTopup.from_json(await self._caller.json(Call(op=OPERATIONS["update-account-topup"], path=(codec.text(account), codec.text(id),), body=codec.dump(body), key=key)))
 
 
 class CampaignsArea:

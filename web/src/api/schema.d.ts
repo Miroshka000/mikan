@@ -104,6 +104,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{account}/free-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Выдать бесплатный тариф
+         * @description Новая подписка на бесплатный тариф, если он аккаунту сейчас доступен. Отказ — 409 `account_refused`.
+         */
+        post: operations["take-account-free-plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Выставить счёт аккаунту
+         * @description Счёт по офферу аккаунта. Открытый счёт за ту же покупку возвращается ещё раз. С баланса списывает сразу только официальный аддон; у остальных подписчика спрашивает панель, ответ — 202 `confirmation_pending`, вопрос ждёт час, итог — уведомление `payment.paid`. Оффера нет или подписка чужая — 404 `object_denied`, отказ подписчику — 409 `account_refused`, касса не ответила — 503 `payment_unavailable`.
+         */
+        post: operations["create-account-invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{account}/membership": {
         parameters: {
             query?: never;
@@ -184,6 +224,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{account}/topups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Начать пополнение баланса
+         * @description Черновик пополнения переводом: у аккаунта он один, новый заменяет прежний. Баланс выключен, сумма вне границ или заявок на проверке уже слишком много — 409 `account_refused`.
+         */
+        post: operations["create-account-topup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{account}/topups/draft": {
         parameters: {
             query?: never;
@@ -198,6 +258,70 @@ export interface paths {
         get: operations["get-account-topup-draft"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/topups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Отменить пополнение
+         * @description Только черновик. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.
+         */
+        delete: operations["cancel-account-topup"];
+        options?: never;
+        head?: never;
+        /**
+         * Сменить сумму пополнения
+         * @description Только у черновика. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.
+         */
+        patch: operations["update-account-topup"];
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/topups/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отправить пополнение на проверку
+         * @description Картинку перевода панель берёт из сообщения подписчика сама, `file_id` операция не принимает. Сообщения нет, оно старше 48 часов, не от подписчика или без картинки — 404 `object_denied`. Картинка уже подана с другой заявкой — 409 `account_refused` с причиной `photo_used`; отклонённую может подать снова тот же аккаунт. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.
+         */
+        post: operations["submit-account-topup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Выдать пробный период
+         * @description Новая подписка на пробный период, если он бесплатный и аккаунту ещё доступен. Отказ — 409 `account_refused`; `trial_paid` — пробный период платный, его покупают счётом.
+         */
+        post: operations["start-account-trial"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6294,6 +6418,37 @@ export interface components {
              */
             traffic: number;
         };
+        AccountGiven: {
+            /** @description Срок и пределы одной строкой на языке бота */
+            summary: string;
+            /**
+             * Format: int64
+             * @description id новой подписки
+             */
+            user: number;
+        };
+        AccountInvoice: {
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: date-time
+             * @description До какого времени ждёт оплаты или ответа
+             */
+            expires_at?: string;
+            /** @description Адрес оплаты, только у pending */
+            pay_url?: string;
+            /**
+             * Format: int64
+             * @description id платежа; у confirmation_pending его ещё нет
+             */
+            payment?: number;
+            /**
+             * @description pending — ждёт оплаты по pay_url, paid — баланс списан, confirmation_pending — панель спросила подписчика
+             * @enum {string}
+             */
+            status: "pending" | "paid" | "confirmation_pending";
+            /** @description Что куплено */
+            title: string;
+        };
         AccountPool: {
             /** @description Трафик группы кончился */
             exhausted: boolean;
@@ -7477,6 +7632,24 @@ export interface components {
             /** @description Установки по их id. Удалённых нет: их данные хранятся 30 дней для повторной установки */
             installs: components["schemas"]["AddonInstallBrief"][];
         };
+        AddonInvoiceInputBody: {
+            /**
+             * @description kind оффера
+             * @enum {string}
+             */
+            kind: "new" | "renew" | "package" | "device" | "trial";
+            /** @description Способ из prices оффера */
+            method: string;
+            /** @description id оффера */
+            offer: string;
+            /**
+             * Format: int64
+             * @description user оффера: у renew, package и device
+             */
+            user?: number;
+        } & {
+            [key: string]: unknown;
+        };
         AddonKVBatchInputBody: {
             ops: components["schemas"]["AddonKVOp"][];
         } & {
@@ -8373,9 +8546,29 @@ export interface components {
              */
             reason: "admin" | "emergency_stop";
         };
+        AddonTopupAmountInputBody: {
+            amount: components["schemas"]["BalanceAmount"];
+        } & {
+            [key: string]: unknown;
+        };
         AddonTopupDraftOutputBody: {
             /** @description Незаконченное пополнение переводом; null — его нет */
             draft?: components["schemas"]["AccountTopup"];
+        };
+        AddonTopupInputBody: {
+            /** @description Сумма в валюте баланса; без неё черновик ждёт сумму */
+            amount?: components["schemas"]["BalanceAmount"];
+        } & {
+            [key: string]: unknown;
+        };
+        AddonTopupPictureInputBody: {
+            /**
+             * Format: int64
+             * @description Входящее сообщение подписчика с картинкой перевода, не старше 48 часов
+             */
+            message_id: number;
+        } & {
+            [key: string]: unknown;
         };
         AddonTransferInputBody: {
             /** @description Ручка аккаунта из взаимодействия: другому аккаунту подписку не передать */
@@ -8856,6 +9049,22 @@ export interface components {
             password_set: boolean;
             /** @description Бэкап делается прямо сейчас */
             sending: boolean;
+        };
+        BalanceAmount: {
+            /** @description Валюта баланса */
+            currency: string;
+            /**
+             * Format: int64
+             * @description Сколько знаков после запятой у валюты: у валют баланса 2
+             */
+            exp: number;
+            /**
+             * Format: int64
+             * @description В наименьших единицах валюты
+             */
+            minor: number;
+        } & {
+            [key: string]: unknown;
         };
         BalanceEntry: {
             /** @description У списания меньше нуля */
@@ -10273,24 +10482,8 @@ export interface components {
             /** @description http:// или https:// и адрес получателя. Адреса этого сервера, его сети и облачных метаданных панель не принимает; для адресов сети нужен allow_local */
             url: string;
         };
-        CreditAmount: {
-            /** @description Валюта баланса */
-            currency: string;
-            /**
-             * Format: int64
-             * @description Сколько знаков после запятой у валюты: у валют баланса 2
-             */
-            exp: number;
-            /**
-             * Format: int64
-             * @description В наименьших единицах валюты
-             */
-            minor: number;
-        } & {
-            [key: string]: unknown;
-        };
         CreditBalanceInputBody: {
-            amount: components["schemas"]["CreditAmount"];
+            amount: components["schemas"]["BalanceAmount"];
             /** @description За что: видит только админ в журнале */
             reason: string;
         } & {
@@ -17184,6 +17377,74 @@ export interface operations {
             };
         };
     };
+    "take-account-free-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountGiven"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-account-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonInvoiceInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountInvoice"];
+                };
+            };
+            /** @description Панель спросила подписчика, счёта ещё нет */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountInvoice"];
+                };
+            };
+        };
+    };
     "get-account-membership": {
         parameters: {
             query?: {
@@ -17322,6 +17583,42 @@ export interface operations {
             };
         };
     };
+    "create-account-topup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonTopupInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountTopup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-account-topup-draft": {
         parameters: {
             query?: never;
@@ -17341,6 +17638,146 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonTopupDraftOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cancel-account-topup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+                /** @description id пополнения этого аккаунта */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-account-topup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+                /** @description id пополнения этого аккаунта */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonTopupAmountInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountTopup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "submit-account-topup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+                /** @description id пополнения этого аккаунта */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonTopupPictureInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountTopup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "start-account-trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountGiven"];
                 };
             };
             /** @description Error */

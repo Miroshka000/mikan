@@ -294,7 +294,7 @@ func (w *wiring) telegram() {
 	if p.Nodes != nil {
 		tunnel = p.Nodes.Tunnel
 	}
-	p.Gateway = tgate.New(tgate.Deps{Store: st, Settings: w.set, API: o.TelegramAPI, Log: o.Log, Now: o.Now, Billing: p.Billing, Tunnel: tunnel})
+	p.Gateway = tgate.New(tgate.Deps{Store: st, Settings: w.set, API: o.TelegramAPI, Limits: o.TelegramLimits, Log: o.Log, Now: o.Now, Billing: p.Billing, Tunnel: tunnel})
 	// The bot's screens, which run as an addon, see the panel through the Panel API: Local
 	// answers their calls (botpanel.RPCHandler).
 	backend := &botpanel.Local{Store: st, Settings: w.set, Binder: deps.Devices, Users: deps.Users, Billing: p.Billing, Gateway: p.Gateway, SubBase: w.subBase, Now: o.Now,
@@ -311,7 +311,7 @@ func (w *wiring) telegram() {
 	p.Telegram = botpanel.New(botpanel.Deps{Backend: backend, Outbox: p.Gateway.Outbox, Log: o.Log, Now: o.Now})
 	p.notices = notices.New(st, hub, o.Now)
 	links := tglink.New(tglink.Deps{Store: st, Settings: w.set, Users: deps.Users, Now: o.Now})
-	deps.AddonQuestions = botask.New(botask.Deps{Store: st, Links: links, Bot: p.Gateway, Told: deps.Users.Told, Log: o.Log, Now: o.Now})
+	deps.AddonQuestions = botask.New(botask.Deps{Store: st, Links: links, Billing: p.Billing, Bot: p.Gateway, Told: deps.Users.Told, Log: o.Log, Now: o.Now})
 	// The updates wait in the buffer for the addon that holds the bot.
 	var buffer tgate.Handler = p.AddonsAPI.BotSlot()
 	if p.BotHolder != nil {

@@ -99,7 +99,7 @@ func (h *handlers) getAddonAccount(ctx context.Context, in *addonAccountInput) (
 	if err != nil {
 		return nil, err
 	}
-	a, err := h.accountsFor(p).Account(ctx, tgID, sections)
+	a, err := h.accounts().Account(ctx, tgID, sections)
 	if err != nil {
 		return nil, err
 	}

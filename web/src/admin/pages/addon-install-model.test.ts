@@ -4,7 +4,7 @@ import type { AddonInstall } from "../../api/hooks/addons-v3";
 import { ADDON_SCOPES, ADDON_SELECTORS, ADDON_SUSPEND_REASONS } from "../../gen/addons";
 import { t } from "../../i18n";
 import { NO_CHOICES, objectsChoice, withGiven, withScope } from "./addon-consent-model";
-import { actionsOf, asksPassword, budgetTitle, changeText, editRefusalOf, narrowOnly, objectsTitle, offeredFor, offerOf, readEdit, reasonsOf, type GrantScope, type GrantView } from "./addon-install-model";
+import { actionsOf, asksPassword, budgetTitle, changeText, editRefusalOf, narrowOnly, objectsTitle, offeredFor, offerOf, readEdit, reasonsOf, tabsOf, type GrantScope, type GrantView } from "./addon-install-model";
 import type { CatalogV3 } from "./addons-catalog-v3-model";
 
 const scope = (s: Partial<GrantScope> & { scope: string }): GrantScope => ({ title: { ru: s.scope, en: s.scope }, text: {}, why: {}, given: true, optional: true, danger: "sens", ...s });
@@ -52,6 +52,21 @@ describe("the actions", () => {
     expect(asksPassword({ state: "suspended", grant: suspended("admin"), next_grant: suspended("admin", crit) })).toBe(true);
     expect(asksPassword({ state: "suspended", grant: suspended("admin"), next_grant: suspended("revoked", crit) })).toBe(false);
     expect(asksPassword({ state: "running", grant: grantOf(crit) })).toBe(false);
+  });
+});
+
+describe("the sections of the card", () => {
+  const asks = (...scopes: string[]) => ({ grant: grantOf({ scopes: scopes.map((s) => scope({ scope: s, given: false })) }) });
+  const ALWAYS = ["overview", "rights", "activity", "settings"];
+
+  it("have the chats and the alerts for an addon that asks for them, in its approved update too", () => {
+    expect(tabsOf(asks("users:read"), false)).toEqual(ALWAYS);
+    expect(tabsOf(asks("bot:chats"), false)).toEqual(["overview", "rights", "activity", "chats", "settings"]);
+    expect(tabsOf({ next_grant: asks("alerts:send").grant }, false)).toContain("alerts");
+  });
+
+  it("keep the alerts there are to read once the addon no longer asks", () => {
+    expect(tabsOf(asks(), true)).toEqual(["overview", "rights", "activity", "alerts", "settings"]);
   });
 });
 

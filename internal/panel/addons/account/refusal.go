@@ -19,7 +19,7 @@ const reasonLinkLimit = "link_limit"
 // ownReasons are the refusals of the subscriber that are no refusals of a purchase
 // (model.Refusal).
 var ownReasons = []error{model.ErrUnbindOff, model.ErrUnbindCooldown, model.ErrReissueOff, model.ErrReissueCooldown,
-	model.ErrOwnerBusy, model.ErrOwnerDeclined}
+	model.ErrOwnerBusy, model.ErrOwnerDeclined, model.ErrPhotoUsed}
 
 // Refused is err as an operation of the account answers it: 404 object_denied for ErrNotFound, 409
 // account_refused with the reason in errors[0].value for a refusal of the subscriber, 503

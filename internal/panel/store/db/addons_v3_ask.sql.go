@@ -15,7 +15,7 @@ const addAddonQuestion = `-- name: AddAddonQuestion :one
 INSERT INTO addon_questions (nonce_sha256, kind, iid, user_id, chat_id, to_tg_id, request, created_at, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6,
   $7, $8, $9)
-ON CONFLICT (user_id, kind) WHERE user_id IS NOT NULL DO NOTHING
+ON CONFLICT DO NOTHING
 RETURNING id
 `
 
@@ -31,7 +31,7 @@ type AddAddonQuestionParams struct {
 	ExpiresAt   int64
 }
 
-// No row when another question of the kind about the subscription is there.
+// No row when there is one GetOpenAddonQuestion gives.
 func (q *Queries) AddAddonQuestion(ctx context.Context, arg AddAddonQuestionParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, addAddonQuestion,
 		arg.NonceSha256,
@@ -117,17 +117,21 @@ func (q *Queries) GetAddonQuestionByNonce(ctx context.Context, nonceSha256 strin
 }
 
 const getOpenAddonQuestion = `-- name: GetOpenAddonQuestion :one
-SELECT id, nonce_sha256, kind, iid, user_id, chat_id, to_tg_id, message_id, request, created_at, expires_at FROM addon_questions WHERE user_id = $1::BIGINT AND kind = $2
+SELECT id, nonce_sha256, kind, iid, user_id, chat_id, to_tg_id, message_id, request, created_at, expires_at FROM addon_questions
+WHERE kind = $1 AND (user_id = $2::BIGINT OR kind = 'balance_invoice' AND chat_id = $3::BIGINT)
+ORDER BY id LIMIT 1
 `
 
 type GetOpenAddonQuestionParams struct {
-	UserID int64
 	Kind   string
+	UserID int64
+	ChatID int64
 }
 
-// The question of the kind about the subscription: there is one at a time.
+// The question of the kind about the subscription, or to the account about its balance: there is one
+// at a time of either.
 func (q *Queries) GetOpenAddonQuestion(ctx context.Context, arg GetOpenAddonQuestionParams) (AddonQuestion, error) {
-	row := q.db.QueryRowContext(ctx, getOpenAddonQuestion, arg.UserID, arg.Kind)
+	row := q.db.QueryRowContext(ctx, getOpenAddonQuestion, arg.Kind, arg.UserID, arg.ChatID)
 	var i AddonQuestion
 	err := row.Scan(
 		&i.ID,

@@ -143,7 +143,10 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// installation asked.
 		{"DELETE FROM addon_questions WHERE expires_at <= 1", "addon_questions", "addon_questions_expires"},
 		{"DELETE FROM addon_questions WHERE iid = 'a'", "addon_questions", "addon_questions_iid"},
+		{"SELECT 1 FROM addon_questions WHERE kind = 'balance_invoice' AND chat_id = 1", "addon_questions", "addon_questions_balance"},
 		{"DELETE FROM addon_refusals WHERE until <= 1", "addon_refusals", "addon_refusals_until"},
+		// Whether a picture of a transfer is of another top-up, a rejected one among them.
+		{"SELECT 1 FROM topups WHERE photo_unique_id <> '' AND photo_unique_id = 'a' AND (tg_id <> 1 OR status IN ('pending', 'approved'))", "topups", "topups_photo"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
 		// The alerts of addons: those that wait for the admin's channels, the count of the unread, and an
 		// installation's own, which each new one trims.

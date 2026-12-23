@@ -16,6 +16,7 @@ import { BackToAddons } from "./addon-row";
 import { botStatus, type BotPhase } from "./market-common";
 import { BroadcastCard } from "./telegram/broadcast";
 import { ConnectCard, RouteCard } from "./telegram/connect";
+import { AnswersCard } from "./telegram/answers";
 import { BackupCard, InfrastructureCard } from "./telegram/infra";
 import { ChannelCard, channelErrorText, MenuCard, OptionsCard, TextsCard } from "./telegram/menu";
 import { Preview } from "./telegram/preview";
@@ -106,6 +107,7 @@ function TelegramBody({ v }: { v: View }) {
         {tab === "connect" ? (
           <WithPreview title={t("telegram.preview")} preview={preview}>
             <ConnectCard v={v} />
+            <AnswersCard />
             <RouteCard v={v} />
           </WithPreview>
         ) : tab === "menu" ? (

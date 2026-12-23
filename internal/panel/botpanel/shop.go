@@ -17,7 +17,12 @@ var _ tgbot.Shop = shop{}
 
 func user(u db.User) model.User          { return model.User(u) }
 func payment(p db.Payment) model.Payment { return model.Payment(p) }
-func topup(t db.Topup) model.Topup       { return model.Topup(t) }
+
+// topup is t without the unique id of its picture, which the bot does not know.
+func topup(t db.Topup) model.Topup {
+	return model.Topup{ID: t.ID, TgID: t.TgID, Amount: t.Amount, Currency: t.Currency, Photo: t.Photo, Status: t.Status,
+		CreatedAt: t.CreatedAt, DecidedAt: t.DecidedAt, AdminID: t.AdminID, Reason: t.Reason}
+}
 
 func (s shop) Config(ctx context.Context) model.Config { return s.b.Config(ctx).Model() }
 
@@ -104,7 +109,7 @@ func (s shop) StartTopup(ctx context.Context, tgID, amount int64) (model.Topup, 
 }
 
 func (s shop) SetTopupAmount(ctx context.Context, tgID, amount int64) (model.Topup, error) {
-	t, err := s.b.SetTopupAmount(ctx, tgID, amount)
+	t, err := s.b.SetTopupAmount(ctx, tgID, billing.AnyDraft, amount)
 	return topup(t), err
 }
 
@@ -113,9 +118,11 @@ func (s shop) TopupDraft(ctx context.Context, tgID int64) (model.Topup, bool) {
 	return topup(t), ok
 }
 
-func (s shop) CancelTopup(ctx context.Context, tgID int64) error { return s.b.CancelTopup(ctx, tgID) }
+func (s shop) CancelTopup(ctx context.Context, tgID int64) error {
+	return s.b.CancelTopup(ctx, tgID, billing.AnyDraft)
+}
 
 func (s shop) SubmitTopup(ctx context.Context, tgID int64, photo string) (model.Topup, error) {
-	t, err := s.b.SubmitTopup(ctx, tgID, photo)
+	t, err := s.b.SubmitTopup(ctx, tgID, billing.AnyDraft, billing.Picture{FileID: photo})
 	return topup(t), err
 }

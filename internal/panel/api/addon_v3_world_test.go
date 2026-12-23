@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/addons/bot/ask"
 	"mikan/internal/panel/addons/bot/chats"
@@ -38,6 +40,7 @@ import (
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
@@ -69,10 +72,12 @@ type v3World struct {
 	t        *testing.T
 	st       *store.Store
 	handler  http.Handler
+	panel    huma.API
 	host     *v3store.HostTable
 	tokens   *v3auth.Tokens
 	grants   *v3store.Grants
 	users    *domain.Users
+	billing  *billing.Service
 	clock    atomic.Int64 // unix seconds: every request moves it on by one, past the rate's window
 	cookie   string       // the admin's session
 	csrf     string       // its CSRF token, for the admin's changes
@@ -181,14 +186,15 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.settings = v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now)
 	w.payInbox = v3paytest.NewInbox()
 	w.methods = v3pay.New(v3pay.Deps{Store: v3store.NewPayments(st.Q, w.host), Tx: st.Tx, Secrets: w.secrets, Inbox: w.payInbox, Log: log, Now: w.now})
-	handler, _, err := New(Deps{
+	w.billing = billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now, MaxLinks: model.MaxLinks})
+	handler, panel, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return !w.noPage.Load() }, Now: w.now},
 			Outbox: w.outbox.Load, Log: log, Now: w.now}),
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
 		Users: w.users, Devices: domain.NewDevices(st, pool, noChanges{}, w.now), Pool: pool, Changes: noChanges{}, Packages: domain.NewPackages(st, w.now),
 		Campaigns:  domain.NewCampaigns(st, w.now),
-		Billing:    billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now}),
+		Billing:    w.billing,
 		SubBase:    subBase,
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
@@ -196,7 +202,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
 		AddonAlerts:   w.alerts,
-		AddonQuestions: ask.New(ask.Deps{Store: st, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
+		AddonQuestions: ask.New(ask.Deps{Store: st, Billing: w.billing, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
 			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: w.users, Now: w.now})}),
 		BotHolder:  w.holder,
 		AddonChats: w.chatsOf(chats.Deps{Store: st, Settings: set, Grants: w.grants}),
@@ -205,6 +211,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.panel = panel
 	return handler
 }
 
@@ -353,13 +360,17 @@ func (w *v3World) addon(method, path, body string, headers ...string) addonAnswe
 	if mutates(method) && !hasHeader(headers, idempotencyHeader) {
 		headers = append(headers, idempotencyHeader, "k-"+strconv.FormatInt(w.keyCount.Add(1), 10))
 	}
-	return call(w.via(v3Peer, true), method, path, body, headers...)
+	got := call(w.via(v3Peer, true), method, path, body, headers...)
+	wantLists(w.t, w.panel, method, path, got)
+	return got
 }
 
 // admin calls the API as the admin's session on the main listener.
 func (w *v3World) admin(method, path, body string, headers ...string) addonAnswer {
 	headers = append([]string{"Cookie", auth.CookieName + "=" + w.cookie, "X-CSRF-Token", w.csrf}, headers...)
-	return call(w.via(v3Peer, false), method, path, body, headers...)
+	got := call(w.via(v3Peer, false), method, path, body, headers...)
+	wantLists(w.t, w.panel, method, path, got)
+	return got
 }
 
 func hasHeader(headers []string, name string) bool {

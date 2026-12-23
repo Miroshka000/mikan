@@ -34,7 +34,8 @@ func newLinksWorld(t *testing.T, perDay int64) (w *v3World, tg *newLinkBot, mine
 		secure.SHA256Hex(shopItx), v3IID, shopAccount, shopTgID, w.now().Add(time.Hour).Unix())
 	tg = &newLinkBot{}
 	w.outbox.Store(tg.outbox(t))
-	return w, tg, w.linkSubscription("anna", shopTgID, 0), w.linkSubscription("boris", shopOther, 0)
+	mine, theirs = w.linkSubscription("anna", shopTgID, 0), w.linkSubscription("boris", shopOther, 0)
+	return w, tg, mine, theirs
 }
 
 func (w *v3World) asksFor(user int64, op, body string, headers ...string) addonAnswer {

@@ -177,3 +177,13 @@ func TestActorsAreThoseOfTheEvents(t *testing.T) {
 		t.Errorf("user.updated is by %v, the actors are %v", got, want)
 	}
 }
+
+// What a subscriber does through an addon is his own action, reckoned to the addon's call.
+func TestAsKeepsTheCall(t *testing.T) {
+	ledger := new(Ledger)
+	ctx := As(With(context.Background(), Call{Actor: Addon, AddonIID: "subs", AddonRef: "acme/subs", Ledger: ledger}), Subscriber)
+	Created(ctx, "payment", 7)
+	if By(ctx) != Subscriber || AddonIID(ctx) != "subs" || AddonRef(ctx) != "" || len(ledger.Created()) != 1 {
+		t.Errorf("by %s through %q of %q, the ledger has %v", By(ctx), AddonIID(ctx), AddonRef(ctx), ledger.Created())
+	}
+}
