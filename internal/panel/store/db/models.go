@@ -15,6 +15,16 @@ type AddonAccountRef struct {
 	TgID int64
 }
 
+type AddonBotMessage struct {
+	Iid          string
+	ChatID       int64
+	MessageID    int64
+	Kind         string
+	FileID       sql.NullString
+	FileUniqueID sql.NullString
+	At           int64
+}
+
 type AddonBudgetUse struct {
 	Iid         string
 	Scope       string
@@ -301,9 +311,14 @@ type AddonUiFile struct {
 }
 
 type AddonUpdate struct {
-	UpdateID  int64
-	Body      string
-	CreatedAt int64
+	UpdateID    int64
+	Body        string
+	CreatedAt   int64
+	HolderIid   sql.NullString
+	TgID        sql.NullInt64
+	Kind        string
+	Link        sql.NullString
+	DeliveredAt sql.NullInt64
 }
 
 type Admin struct {

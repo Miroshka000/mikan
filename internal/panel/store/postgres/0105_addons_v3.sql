@@ -447,9 +447,45 @@ CREATE TABLE addon_panel_media (
 CREATE INDEX addon_panel_media_file ON addon_panel_media (file_sha256);
 CREATE INDEX addon_panel_media_user ON addon_panel_media (user_id);
 
+-- The buffer of the bot's updates (migration 0028) by the installation that holds the bot (§8.2).
+-- A row without holder_iid came while no addon of protocol 3 held it: its body is as Telegram sent
+-- it and kind is empty. The body of a held one is as the addon may see it. link is what came of
+-- the subscriber's code or address of a subscription ({result, user}), tg_id his account;
+-- delivered_at is when the holder first got the update: its interaction lives by it.
+ALTER TABLE addon_updates
+  ADD COLUMN holder_iid   TEXT REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  ADD COLUMN tg_id        BIGINT,
+  ADD COLUMN kind         TEXT NOT NULL DEFAULT '',
+  ADD COLUMN link         JSONB,
+  ADD COLUMN delivered_at BIGINT,
+  ADD CONSTRAINT addon_updates_kind CHECK (kind IN ('', 'message', 'callback_query')),
+  ADD CONSTRAINT addon_updates_held CHECK (
+    (holder_iid IS NULL AND kind = '' AND tg_id IS NULL) OR (holder_iid IS NOT NULL AND kind <> '' AND tg_id IS NOT NULL));
+CREATE INDEX addon_updates_holder ON addon_updates (holder_iid, update_id);
+
+-- The bot's messages an installation may name in its calls (§8.2): its own and those the panel
+-- gave it in updates. The ids of the picture are an incoming one's alone: the screenshot of a
+-- transfer is taken by them, not by what the addon says.
+CREATE TABLE addon_bot_messages (
+  iid            TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  chat_id        BIGINT NOT NULL,
+  message_id     BIGINT NOT NULL,
+  kind           TEXT   NOT NULL CHECK (kind IN ('own', 'incoming')),
+  file_id        TEXT,
+  file_unique_id TEXT,
+  at             BIGINT NOT NULL,
+  PRIMARY KEY (iid, chat_id, message_id),
+  CHECK ((file_id IS NULL) = (file_unique_id IS NULL)),
+  CHECK (file_id IS NULL OR kind = 'incoming')
+);
+CREATE INDEX addon_bot_messages_at ON addon_bot_messages (kind, at);
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_bot_messages;
+ALTER TABLE addon_updates DROP COLUMN IF EXISTS holder_iid, DROP COLUMN IF EXISTS tg_id, DROP COLUMN IF EXISTS kind,
+  DROP COLUMN IF EXISTS link, DROP COLUMN IF EXISTS delivered_at;
 DROP TABLE IF EXISTS addon_panel_media;
 DROP TABLE IF EXISTS addon_settings_v3;
 DROP TABLE IF EXISTS addon_grant_requests;
