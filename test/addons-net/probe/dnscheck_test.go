@@ -10,6 +10,7 @@ import (
 	"net"
 	"regexp"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
 
@@ -183,6 +184,11 @@ func TestWhatALookupsErrorSays(t *testing.T) {
 		{"no such name", &net.DNSError{Err: "no such host", IsNotFound: true}, report.Refused},
 		{"a failure of the server", &net.DNSError{Err: "server misbehaving", IsTemporary: true}, report.Refused},
 		{"no answer", &net.DNSError{Err: "i/o timeout", IsTimeout: true, IsTemporary: true}, report.Silent},
+		{"a closed port", &net.DNSError{Err: "read udp 10.0.0.2:4000->10.0.0.1:53: read: connection refused", IsTemporary: true}, report.Refused},
+		{"a rule of the firewall", &net.DNSError{Err: "write udp 10.0.0.2:4000->10.0.0.1:53: write: operation not permitted", IsTemporary: true}, report.Denied},
+		{"no socket", &net.DNSError{Err: "dial udp 10.0.0.1:53: socket: too many open files", IsTemporary: true}, report.Failed},
+		{"no socket for libc", &net.DNSError{Err: syscall.EMFILE.Error()}, report.Failed},
+		{"another trouble of the socket", &net.DNSError{Err: "dial udp 10.0.0.1:53: socket: protocol not supported", IsTemporary: true}, report.Failed},
 		{"no libc", errors.New("built without cgo"), report.Failed},
 	} {
 		if got := judgeLookup(tc.err, time.Now()); got.Outcome != tc.want {

@@ -6,6 +6,8 @@
 //! a set, whose elements the ruleset is printed without) may fit the call or not: a refusal by such
 //! a rule is not told, and one after a rule that may have let the call in is told as unsure.
 
+use std::collections::BTreeMap;
+
 use super::{Chain, Ruleset};
 use crate::addon::v3::nft::TABLES;
 use crate::addon::v3::{Addresses, Net};
@@ -35,11 +37,12 @@ pub struct Refusal {
     pub ports: Vec<u16>,
     /// Whether no rule before it may have let the call in.
     pub sure: bool,
-    /// Whether the table is the one ufw keeps its rules in.
+    /// Whether the call came by the rules the admin gives ufw: one more of them lets it in.
     pub by_ufw: bool,
 }
 
 /// Where a call goes from a chain.
+#[derive(Clone)]
 enum End {
     Accepted,
     Refused(String),
@@ -68,25 +71,25 @@ impl Ruleset<'_> {
     /// out.
     pub fn refusals(&self, net: &Net) -> Vec<Refusal> {
         let hooked = self.chains.iter().filter(|chain| chain.takes_calls() && !TABLES.contains(&chain.table));
-        hooked.filter_map(|chain| self.refusal(chain, net)).collect()
+        hooked.flat_map(|chain| self.refusals_of(chain, net)).collect()
     }
 
-    fn refusal(&self, chain: &Chain, net: &Net) -> Option<Refusal> {
-        let mut found: Option<Refusal> = None;
+    /// Those of one chain: one for both ports when the same rule refuses them, and as surely.
+    fn refusals_of(&self, chain: &Chain, net: &Net) -> Vec<Refusal> {
+        let mut found: Vec<Refusal> = Vec::new();
         for port in [net.listen_port, net.egress_port] {
-            let mut walk = Walk { ruleset: self, call: Call { net, port }, unsure: false };
+            let mut walk = Walk { ruleset: self, call: Call { net, port }, unsure: false, known: BTreeMap::new() };
             let by = match walk.through(chain, 0) {
                 End::Refused(by) => by,
                 End::Passed if chain.drops_the_rest => format!("{}: policy drop", chain.full_name()),
                 End::Passed | End::Accepted => continue,
             };
-            let sure = !walk.unsure;
-            match &mut found {
-                Some(refusal) => refusal.ports.push(port),
+            let (sure, by_ufw) = (!walk.unsure, walk.known.contains_key(UFW_CHAIN));
+            match found.iter_mut().find(|there| (&there.by, there.sure, there.by_ufw) == (&by, sure, by_ufw)) {
+                Some(there) => there.ports.push(port),
                 None => {
-                    let by_ufw = self.chains.iter().any(|other| other.table == chain.table && other.name == UFW_CHAIN);
                     let (table, chain) = (chain.table.to_owned(), chain.name.to_owned());
-                    found = Some(Refusal { table, chain, by, ports: vec![port], sure, by_ufw });
+                    found.push(Refusal { table, chain, by, ports: vec![port], sure, by_ufw });
                 }
             }
         }
@@ -107,9 +110,11 @@ struct Walk<'r, 'n> {
     call: Call<'n>,
     /// Whether a rule it was taken to pass by may have let it in.
     unsure: bool,
+    /// Where it goes from each chain it was sent to, and whether that is unsure.
+    known: BTreeMap<&'r str, (End, bool)>,
 }
 
-impl Walk<'_, '_> {
+impl<'r> Walk<'r, '_> {
     fn through(&mut self, chain: &Chain, depth: usize) -> End {
         for rule in &chain.rules {
             for (fits, verdict) in self.call.steps(rule) {
@@ -129,14 +134,9 @@ impl Walk<'_, '_> {
             Verdict::Refuse => End::Refused(chain.told(rule)),
             Verdict::Return => End::Passed,
             Verdict::Jump(name) | Verdict::Goto(name) => {
-                let next = self.ruleset.chains.iter().find(|next| next.table == chain.table && next.name == name)?;
-                if depth == JUMPS_MAX {
-                    return None;
-                }
-                let mut walk = Walk { ruleset: self.ruleset, call: self.call, unsure: false };
-                let end = walk.through(next, depth + 1);
-                self.unsure |= walk.unsure;
-                match end {
+                let ruleset = self.ruleset;
+                let next = ruleset.chains.iter().find(|next| next.table == chain.table && next.name == name)?;
+                match self.end_of(next, depth + 1)? {
                     End::Passed if matches!(verdict, Verdict::Jump(_)) => return None,
                     end => end,
                 }
@@ -147,6 +147,26 @@ impl Walk<'_, '_> {
         }
         self.unsure |= !matches!(end, End::Refused(_));
         None
+    }
+
+    /// Where the call goes from a chain a rule sends it to; None: deeper than the kernel lets it go. A
+    /// chain is read once: any number of rules may send a call there, and that chain on to the next.
+    fn end_of(&mut self, chain: &'r Chain<'r>, depth: usize) -> Option<End> {
+        if depth > JUMPS_MAX {
+            return None;
+        }
+        let (end, unsure) = match self.known.get(chain.name) {
+            Some(known) => known.clone(),
+            None => {
+                let before = std::mem::take(&mut self.unsure);
+                let end = self.through(chain, depth);
+                let unsure = std::mem::replace(&mut self.unsure, before);
+                self.known.insert(chain.name, (end.clone(), unsure));
+                (end, unsure)
+            }
+        };
+        self.unsure |= unsure;
+        Some(end)
     }
 }
 
@@ -219,6 +239,8 @@ impl Call<'_> {
                     words.pass_log();
                     continue;
                 }
+                // A program decides, and it may let the call in.
+                "queue" => return vec![(fits.and(Fits::Unknown), Verdict::Accept)],
                 // Of another protocol than a call.
                 "ip6" | "udp" | "udplite" | "icmp" | "icmpv6" | "sctp" | "dccp" => return Vec::new(),
                 _ => {}
@@ -475,9 +497,12 @@ mod tests {
         for rule in ["ip saddr @crowdsec-blacklists drop", "limit rate over 10/second drop", "meta mark 0x1 drop"] {
             assert_eq!(refused(&input("accept", &[rule])), None, "{rule}");
         }
-        for rule in
-            ["ip saddr @friends accept", "ip saddr 172.30.0.7 accept", r#"iifname . tcp dport { "mikan-addons-v3" . 41990 } accept"#]
-        {
+        for rule in [
+            "ip saddr @friends accept",
+            "ip saddr 172.30.0.7 accept",
+            "queue num 1",
+            r#"iifname . tcp dport { "mikan-addons-v3" . 41990 } accept"#,
+        ] {
             assert_eq!(refused(&input("drop", &[rule])), Some(("ip filter INPUT: policy drop".into(), false)), "{rule}");
         }
         for rule in [
@@ -489,6 +514,35 @@ mod tests {
         ] {
             assert_eq!(refused(&input("drop", &[rule])), Some(("ip filter INPUT: policy drop".into(), true)), "{rule}");
         }
+    }
+
+    // What is sure of one port is not told with what is not of the other.
+    #[test]
+    fn each_port_has_its_own_fate() {
+        let found = refusals(&input("drop", &["ip saddr @friends tcp dport 41991 accept"]));
+        let fates: Vec<_> = found.iter().map(|one| (&one.ports[..], one.sure)).collect();
+        assert_eq!(fates, [(&[41990][..], true), (&[41991][..], false)]);
+    }
+
+    // The commands of ufw change nothing of a chain that stands beside its own.
+    #[test]
+    fn a_refusal_is_ufws_when_the_call_comes_by_its_rules() {
+        let deny = RULESET.replace("\tchain ufw-user-input {\n", "\tchain ufw-user-input {\n\t\tcounter drop\n");
+        let guard = "table ip filter {\n\tchain guard {\n\t\ttype filter hook input priority 10; policy drop;\n\t}\n";
+        for (ruleset, by_ufw) in [(deny, true), (RULESET.replacen("table ip filter {\n", guard, 1), false)] {
+            let found = refusals(&ruleset);
+            assert_eq!(found.iter().map(|one| one.by_ufw).collect::<Vec<_>>(), [by_ufw], "{found:?}");
+        }
+    }
+
+    // Four rules of each chain that may fit send the call to the next one: a billion ways.
+    #[test]
+    fn a_chain_is_read_once_however_many_rules_send_a_call_there() {
+        let jumps = |next: usize| format!("\t\tip saddr @friends jump c{next}\n").repeat(4);
+        let chains: String = (1..JUMPS_MAX).map(|n| format!("\tchain c{n} {{\n{}\t}}\n", jumps(n + 1))).collect();
+        let last = format!("\tchain c{JUMPS_MAX} {{\n\t\ttcp dport 22 accept\n\t}}\n");
+        let ruleset = input("drop", &["ip saddr @friends jump c1"]).replacen('{', &format!("{{\n{chains}{last}"), 1);
+        assert_eq!(refused(&ruleset), Some(("ip filter INPUT: policy drop".into(), true)));
     }
 
     #[test]
