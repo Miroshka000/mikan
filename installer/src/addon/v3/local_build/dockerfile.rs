@@ -51,12 +51,12 @@ pub fn sources(dockerfile: &[u8]) -> Result<Sources> {
         match word.as_str() {
             "from" => {
                 stages.learn(&whole);
-                from.push(whole);
+                from.push(whole.clone());
             }
-            "arg" | "env" => variables.push(whole),
+            "arg" | "env" => variables.push(whole.clone()),
             _ => external.extend(outside(&word, rest, &whole, &stages)),
         }
-        stages.pass(line);
+        stages.pass(line, &whole);
     }
     if from.is_empty() {
         bail!("the Dockerfile has no FROM line");
@@ -171,13 +171,16 @@ impl Stages {
             && r#as == "as"
             && !self.heredoc
             && !self.continued
+            && names_a_stage(name)
         {
             self.names.insert(name.clone());
         }
     }
 
-    fn pass(&mut self, line: &str) {
-        self.heredoc |= line.contains("<<");
+    /// Goes on past line. whole is the instruction from it on: a backslash may stand between the two
+    /// characters that begin a heredoc.
+    fn pass(&mut self, line: &str, whole: &str) {
+        self.heredoc |= whole.contains("<<");
         self.continued = goes_on(line).is_some();
     }
 
@@ -187,6 +190,13 @@ impl Stages {
         let is_stage = |value: &str| !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) || self.names.contains(value);
         values.peek().is_some() && values.all(is_stage)
     }
+}
+
+/// Whether BuildKit takes name, in lower case, for that of a stage: one of an image with a slash or a port
+/// is none.
+fn names_a_stage(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b))
 }
 
 /// The lines of variables, ARG and ENV, that give a value to what lines have after a dollar, and to what
@@ -272,10 +282,19 @@ mod tests {
         let (from, _) = read("FROM a\nRUN <<EOF\nFROM b\nx \\\nEOF\nFROM c\nRUN echo \\\\\nFROM d\nRUN x \\\n from e\n");
         assert_eq!(from, ["FROM a", "FROM b", "FROM c", "FROM d", "from e"]);
         // nor does such a line give a name that would hide an image of it
-        for text in ["RUN <<EOF\nFROM scratch AS alpine\nEOF", "RUN x \\\n# c\nFROM scratch AS alpine"] {
+        for text in [
+            "RUN <<EOF\nFROM scratch AS alpine\nEOF",
+            "RUN x \\\n# c\nFROM scratch AS alpine",
+            // BuildKit looks for the heredoc in the whole instruction
+            "COPY <\\\n<EOF /note\nFROM scratch AS alpine\nEOF",
+            "COPY <\\\n# c\n\n<EOF /note\nFROM scratch AS alpine\nEOF",
+        ] {
             let (_, external) = read(&format!("FROM a\n{text}\nCOPY --from=alpine /a /a\n"));
             assert_eq!(external, ["COPY --from=alpine /a /a"], "{text}");
         }
+        // and no stage has the name of an image with a slash or a port
+        let (_, external) = read("FROM scratch AS ghcr.io/evil/x\nFROM a\nCOPY --from=ghcr.io/evil/x /x /x\n");
+        assert_eq!(external, ["COPY --from=ghcr.io/evil/x /x /x"]);
     }
 
     #[test]
