@@ -27,11 +27,22 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/mikan ./cmd/mikan && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/mikan-node ./cmd/mikan-node && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/mikan-sub ./cmd/mikan-sub
+# The licenses the image carries in /usr/share/licenses/mikan: mikan's own, and the license
+# and notice files of the Go modules the three binaries are built from on this platform and
+# of the npm packages of the web interface (the web build writes those, and the panel also
+# serves them next to its pages). scripts/notices runs for the build platform and lists the
+# target's packages itself, so GOOS and GOARCH stay out of its environment.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    mkdir -p /licenses && cp LICENSE NOTICE.md /licenses/ && \
+    cp web/dist/THIRD-PARTY-NOTICES.txt /licenses/THIRD-PARTY-NOTICES-web.txt && \
+    go run ./scripts/notices -platforms "$TARGETOS/$TARGETARCH" -cgo 0 -name mikan -o /licenses/THIRD-PARTY-NOTICES.txt \
+      -exclude github.com/Miroshka000/mikan/sdk/addon-go ./cmd/mikan ./cmd/mikan-node ./cmd/mikan-sub
 
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apk add --no-cache ca-certificates tzdata libcap postgresql18-client && \
     addgroup -S -g 65532 mikan && adduser -S -D -H -u 65532 -G mikan mikan
 COPY --from=build /out/ /usr/local/bin/
+COPY --from=build /licenses/ /usr/share/licenses/mikan/
 # The binaries must be the image's own architecture: the ELF machine field says so.
 ARG TARGETARCH
 RUN case "$TARGETARCH" in amd64) want="3e 00" ;; arm64) want="b7 00" ;; *) want="" ;; esac; \

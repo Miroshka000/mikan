@@ -2,7 +2,8 @@ name: release
 
 # A tag vX.Y.Z.R on main publishes a release (legacy vX.Y.Z is accepted):
 #   - the image to GitHub Packages (ghcr.io/<owner>/mikan), amd64 and arm64;
-#   - the installer for x86_64 and aarch64;
+#   - the installer for x86_64 and aarch64, and the licenses of what it is built from
+#     (THIRD-PARTY-NOTICES-installer.txt; the image carries its own in /usr/share/licenses);
 #   - manifest.json signed with the release key (RELEASE_SIGNING_KEY), which the panel's
 #     update check and the installer trust, and install.sh for the one-line install;
 #   - the release's entry in the signed release index (index.json on the "updates"
@@ -287,8 +288,39 @@ jobs:
           name: mikan-${{ matrix.arch }}
           path: dist/mikan-${{ matrix.arch }}
 
+  # The licenses of what the installer is built from (installer/notices.py), one file for both
+  # targets, published next to the installers. A job of its own, so that cargo-about never
+  # runs beside the build of what the release signs; the Rust and the Zig of the build, whose
+  # standard library, musl and runtime go into the installer.
+  installer-notices:
+    needs: [test, installer-test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: installer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner's rustup installs the Rust named here: dtolnay/rust-toolchain rebuilds
+      # its branches, so a pinned commit leaves the repository's history (zizmor
+      # impostor-commit).
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          use-cache: false
+      - run: cargo install --locked --version 0.9.3 --features cli cargo-about
+      - run: python3 notices.py "$GITHUB_WORKSPACE/THIRD-PARTY-NOTICES-installer.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mikan-notices
+          path: THIRD-PARTY-NOTICES-installer.txt
+          if-no-files-found: error
+
   publish:
-    needs: [image, installer]
+    needs: [image, installer, installer-notices]
     runs-on: ubuntu-24.04
     # The job that signs: the release key is the environment's secret (see the top).
     environment: release
@@ -364,7 +396,8 @@ jobs:
           pre=""
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" $pre --verify-tag --title "mikan ${GITHUB_REF_NAME#v}" --notes-file dist/notes.md \
-            dist/install.sh dist/mikan-x86_64 dist/mikan-aarch64 dist/manifest.json dist/manifest.json.sig
+            dist/install.sh dist/mikan-x86_64 dist/mikan-aarch64 dist/manifest.json dist/manifest.json.sig \
+            dist/THIRD-PARTY-NOTICES-installer.txt
       - name: index upload
         env:
           GH_TOKEN: ${{ github.token }}
