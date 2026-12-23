@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/Miroshka000/mikan/sdk/addon-go v0.0.0
+	github.com/boombuler/barcode v1.0.1
 	github.com/coder/websocket v1.8.16
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/descope/virtualwebauthn v1.0.5
@@ -34,7 +35,6 @@ require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/bodgit/plumbing v1.3.0 // indirect
 	github.com/bodgit/windows v1.0.1 // indirect
-	github.com/boombuler/barcode v1.0.1 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/dlclark/regexp2 v1.12.0 // indirect
 	github.com/dunglas/httpsfv v1.0.2 // indirect

@@ -13,6 +13,7 @@ import { Avatar, Bar, Pill } from "../components/ui";
 import { t, useLocale } from "../i18n";
 import { num, uptime } from "../lib/format";
 import { nodesHealth } from "../lib/local-node";
+import { DevModeBar } from "./dev-mode-bar";
 import { useAddonLinks, useNav } from "./use-nav";
 import { CommandPalette, paletteKeyLabel, usePaletteKey } from "./palette";
 import { SupportBar } from "./support-bar";
@@ -50,6 +51,7 @@ export function Shell() {
   return (
     <>
       <SupportBar />
+      <DevModeBar />
       <div className="app" data-folded={folded || undefined}>
         <aside className="sidebar glass" aria-label={t("shell.sidebar")}>
           <div className="brand">

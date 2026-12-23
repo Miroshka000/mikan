@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -118,6 +119,34 @@ func TestAddonV3ObjectMatrix(t *testing.T) {
 			checkMatrixCall(t, name+"/in reach", w, m, objects.in, usable, m.ok, refusal)
 			checkMatrixCall(t, name+"/out of reach", w, m, objects.out, all, m.ok, refusal)
 			checkMatrixCall(t, name+"/missing", w, m, objects.missing, all, m.missingUnderAll, refusal)
+		}
+	}
+}
+
+// A call that names no object is open to all alone until the handlers filter their lists by the
+// grant (addonListUnfiltered): the lists of the contract close nothing less than that, and a total
+// (lists: all) stays so for good. A create names no object that exists, so any selector opens it.
+func TestAddonListsAreOpenToAllAlone(t *testing.T) {
+	ops := registeredOps(t)
+	kinds := map[addonauth.ListKind]int{}
+	for _, id := range slices.Sorted(maps.Keys(ops)) {
+		mark, _ := addonauth.MarkOf(id)
+		if mark.Lists == "" {
+			continue
+		}
+		kinds[mark.Lists]++
+		for _, sel := range spec.Scopes[mark.Scope].Objects {
+			stored := matrixGrant(mark.Scope, addonauth.Selector(sel), nil)[mark.Scope]
+			p := v3auth.Principal{Tier: addonauth.TierOfficial, Grant: addonauth.Grant{mark.Scope: {Objects: stored.Objects, Limits: stored.Limits}}}
+			want := addonauth.Selector(sel) == addonauth.SelectorAll || ops[id].Method == http.MethodPost
+			if got := addonMayCall(ops[id], p); got != want {
+				t.Errorf("%s (lists: %s) under %s{%s}: open %t, want %t", id, mark.Lists, mark.Scope, sel, got, want)
+			}
+		}
+	}
+	for _, kind := range []addonauth.ListKind{addonauth.ListsUsers, addonauth.ListsAll, addonauth.ListsNone} {
+		if kinds[kind] == 0 {
+			t.Errorf("no registered operation has lists: %s", kind)
 		}
 	}
 }

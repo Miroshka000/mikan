@@ -393,7 +393,7 @@ func (s BudgetSpend) WindowEnd() time.Time {
 // <= $limit.
 type BudgetStore interface {
 	// Spend is false when the limit would be passed: the caller rolls the action back and
-	// answers 429 budget_exhausted with Retry-After to the window's end.
+	// answers 429 budget_exhausted with Retry-After to the window's end, 403 for a Limit of 0.
 	Spend(ctx context.Context, q *db.Queries, s BudgetSpend) (bool, error)
 	// Refund gives back a spending of a call the handler refused (4xx): nothing happened, so
 	// it costs the addon nothing of what the admin allowed for actions.

@@ -133,6 +133,12 @@ func addonOnlyExtensions(op addonspec.AddonAPIOperation) map[string]any {
 	if op.Object != nil {
 		ext["x-mikan-object"] = map[string]string{"from": op.Object.From, "name": op.Object.Name, "resource": op.Object.Resource}
 	}
+	if op.Lists != "" {
+		ext["x-mikan-lists"] = op.Lists
+	}
+	if len(op.Budget) > 0 {
+		ext["x-mikan-budget"] = op.Budget
+	}
 	if op.Idempotency != "" {
 		ext["x-mikan-idempotency"] = op.Idempotency
 	}
@@ -202,6 +208,12 @@ func contractExtensions(op addonspec.Operation) map[string]any {
 	ext := map[string]any{"x-mikan-scope": op.Scope}
 	if op.Object != nil {
 		ext["x-mikan-object"] = map[string]string{"from": op.Object.From, "name": op.Object.Name, "resource": op.Object.Resource}
+	}
+	if op.Lists != "" {
+		ext["x-mikan-lists"] = op.Lists
+	}
+	if len(op.BodyScopes) > 0 {
+		ext["x-mikan-body-scopes"] = op.BodyScopes
 	}
 	if op.Idempotency != "" {
 		ext["x-mikan-idempotency"] = op.Idempotency

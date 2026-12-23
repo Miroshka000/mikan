@@ -53,6 +53,7 @@ var budgetTitles = map[string]spec.Text{
 	"codes_per_day":                {Ru: "Промокодов в сутки", En: "Promo codes a day"},
 	"uses_per_code_max":            {Ru: "Активаций на код не больше", En: "Uses of a code at most"},
 	"messages_per_day":             {Ru: "Сообщений в сутки", En: "Messages a day"},
+	"alerts_per_day":               {Ru: "Уведомлений в сутки", En: "Notifications a day"},
 	"recipients_per_day":           {Ru: "Получателей в сутки", En: "Recipients a day"},
 }
 

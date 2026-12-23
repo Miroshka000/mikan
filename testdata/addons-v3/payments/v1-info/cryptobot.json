@@ -1,0 +1,45 @@
+{
+  "id": "cryptobot",
+  "protocol": 1,
+  "version": "1.0.7",
+  "name": {
+    "en": "CryptoBot",
+    "ru": "CryptoBot"
+  },
+  "currencies": [
+    "RUB",
+    "USD",
+    "EUR"
+  ],
+  "capabilities": [
+    "webhook",
+    "browser_checkout"
+  ],
+  "settings": [
+    {
+      "key": "token",
+      "label": {
+        "en": "API token",
+        "ru": "Токен API"
+      },
+      "type": "string",
+      "secret": true,
+      "required": true,
+      "pattern": "^[!-~]{1,200}$"
+    },
+    {
+      "key": "testnet",
+      "label": {
+        "en": "Testnet",
+        "ru": "Тестовая сеть"
+      },
+      "type": "bool",
+      "secret": false,
+      "required": false
+    }
+  ],
+  "help": {
+    "en": "The token is in @CryptoBot → Crypto Pay → My Apps → the app → API Token. Under Webhooks there, turn them on and enter the panel's notification URL. To try it out, create an app in @CryptoTestnetBot and turn on Testnet.",
+    "ru": "Токен — в @CryptoBot → Crypto Pay → Мои приложения → приложение → Токен API. Там же в «Вебхуках» включите их и укажите адрес для уведомлений из панели. Для проверки создайте приложение в @CryptoTestnetBot и включите «Тестовая сеть»."
+  }
+}

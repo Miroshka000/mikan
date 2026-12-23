@@ -18,6 +18,7 @@ import (
 	"mikan/internal/nodeapi"
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/once"
 	"mikan/internal/panel/addons/pages"
@@ -460,7 +461,13 @@ func logFailure(ctx context.Context, log *slog.Logger, what string, err error, a
 	log.Log(ctx, level, what, append(args, "err", err)...)
 }
 
-func New(d Deps) (http.Handler, huma.API, error) {
+func New(d Deps) (http.Handler, huma.API, error) { return newAPI(d, (*handlers).middleware) }
+
+// newAPI is New with the gate every request passes before its handler; a test lets one in past
+// the credentials.
+//
+//nolint:funlen // a call for each part of the API, one after another
+func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Context))) (http.Handler, huma.API, error) {
 	hideInternal(d.Log)
 	mux := http.NewServeMux()
 	api := newMarkedAPI(mux, Config(d.Version))
@@ -472,7 +479,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 		pageCalls: v3auth.NewLimiter(), pageScans: make(chan struct{}, pageCallScans),
 		passkeyAdd: map[int64]passkeyCeremony{}, passkeyLogins: map[string]passkeyCeremony{},
 		githubStates: map[string]githubState{}, identityTickets: map[string]identityTicket{}, telegramLinks: map[int64]time.Time{}, telegramUsed: map[string]time.Time{}}
-	api.UseMiddleware(h.middleware)
+	api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) { gate(h, ctx, next) })
 	h.registerAuth()
 	h.registerPasskeys()
 	h.registerIdentities()
@@ -541,6 +548,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonInbox()
 	h.registerAddonStatus()
 	h.registerAddonNetFetch()
+	h.registerAddonOpenAPI()
 	h.registerAddonKV()
 	h.registerAddonUIBundle()
 	h.registerAddonDevMode()
@@ -593,6 +601,8 @@ func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
 		next(ctx)
 		return
 	}
+	// Whoever gets in below, with a session, an API key or a support grant, acts for the admin.
+	ctx = huma.WithContext(ctx, action.With(ctx.Context(), action.Call{Actor: action.Admin}))
 	if ctx.Header("Authorization") != "" {
 		h.bearer(ctx, next, mutating)
 		return

@@ -50,6 +50,8 @@ type AddonGate struct {
 	// uploads are the bundles read now (put-addon-ui-bundle).
 	uploads uploadSlots
 
+	// docs are the descriptions of the API made for the installations' grants (get-addon-openapi).
+	docs addonDocs
 	// calls are the requests at work now (addonCallsAtOnce).
 	calls callSlots
 

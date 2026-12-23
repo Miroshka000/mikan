@@ -35,7 +35,8 @@ const (
 // runs the action again.
 const keptAnswerMax = 1 << 20
 
-// budgetExhausted aborts the transaction of the spending: what did not fit.
+// budgetExhausted aborts the transaction of the spending: what did not fit. A Limit of 0 is a budget
+// the admin gave none of, which no window opens.
 type budgetExhausted struct{ spend v3auth.BudgetSpend }
 
 func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.spend.Budget }
@@ -141,6 +142,9 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope
 	})
 	var exhausted *budgetExhausted
 	switch {
+	case errors.As(err, &exhausted) && exhausted.spend.Limit <= 0:
+		d := addonauth.Decision{Code: addonauth.CodeBudgetExhausted, Status: http.StatusForbidden, Value: exhausted.spend.Budget}
+		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
 	case errors.As(err, &exhausted):
 		d := addonauth.Decision{Code: addonauth.CodeBudgetExhausted, Status: http.StatusTooManyRequests, Value: exhausted.spend.Budget}
 		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), exhausted.spend.WindowEnd().Sub(now))
@@ -161,6 +165,9 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope
 
 func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries, spends []v3auth.BudgetSpend) error {
 	for _, s := range spends {
+		if s.Limit <= 0 { // no window opens it, so there is nothing to wait for (addonauth.Decide)
+			return &budgetExhausted{spend: s}
+		}
 		ok, err := budgets.Spend(ctx, q, s)
 		if err != nil {
 			return fmt.Errorf("spend %s of %s: %w", s.Budget, s.Scope, err)
@@ -178,7 +185,7 @@ func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries
 // closes until their handlers reckon them: one unit a call would let a call give a month
 // or a whole volume for one day or one byte.
 var callUnits = []string{"actions", "changes", "subscriptions", "node_checks", "promocodes",
-	"transfer_requests", "identity_links", "messages", "events", "intents", "job_runs"}
+	"transfer_requests", "identity_links", "messages", "alerts", "events", "intents", "job_runs"}
 
 // addonSpends are the windowed counters of scope that bind p's tier, one unit a call. The
 // limit is the grant's for scope, and so is the counter: a budget it leaves at zero is

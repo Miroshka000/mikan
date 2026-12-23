@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/tgate"
-	"mikan/internal/panel/tgbot"
 )
 
 // panelEmitting is the panel's side of the bot with its feed replaced.
@@ -88,7 +88,7 @@ func TestNoticesFollowTheAdminsSwitches(t *testing.T) {
 	e := setup(t)
 	e.link(555)
 	e.expireIn(2 * 24 * time.Hour)
-	cfg := tgbot.Default("ru")
+	cfg := bottext.Default("ru")
 	cfg.Notify.Expire3d = false
 	if err := settings.Set(e.ctx, e.set, tgate.KeyConfig, cfg); err != nil {
 		t.Fatal(err)

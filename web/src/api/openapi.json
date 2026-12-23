@@ -27405,6 +27405,60 @@
         "x-mikan-addon-only": true
       }
     },
+    "/api/v1/addon/openapi.json": {
+      "get": {
+        "description": "Только на слушателе аддонов. OpenAPI 3.1 с операциями, которые открывает грант установки, и с теми полями ответов, которые она получит. Изменился грант — следующий ответ уже по новому. Документ большой: с `If-None-Match` неизменный не передаётся.",
+        "operationId": "get-addon-openapi",
+        "parameters": [
+          {
+            "description": "ETag прошлого ответа: описание не изменилось — 304 без тела",
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "description": "ETag прошлого ответа: описание не изменилось — 304 без тела",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Документ OpenAPI",
+            "headers": {
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "description": "Меняется вместе с грантом и версией панели",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Не изменился"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Описание API по гранту аддона",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true
+      }
+    },
     "/api/v1/addon/secrets/{name}": {
       "get": {
         "description": "Только на слушателе аддонов. Только у секрета с `delivery: value`, у остальных — 403 `secret_ref_only`.",
@@ -29645,6 +29699,7 @@
         "tags": [
           "campaigns"
         ],
+        "x-mikan-lists": "campaigns",
         "x-mikan-scope": "campaigns:read"
       },
       "post": {
@@ -29686,6 +29741,7 @@
           "campaigns"
         ],
         "x-mikan-idempotency": "required",
+        "x-mikan-lists": "none",
         "x-mikan-scope": "campaigns:write"
       }
     },
@@ -29822,6 +29878,7 @@
         "tags": [
           "users"
         ],
+        "x-mikan-lists": "none",
         "x-mikan-scope": "users.fields:read"
       },
       "post": {
@@ -30423,6 +30480,7 @@
         "tags": [
           "users"
         ],
+        "x-mikan-lists": "users",
         "x-mikan-scope": "users:read"
       },
       "post": {
@@ -30626,6 +30684,7 @@
         "tags": [
           "users"
         ],
+        "x-mikan-lists": "users",
         "x-mikan-scope": "users:read"
       },
       "post": {
@@ -33846,11 +33905,7 @@
         "tags": [
           "node"
         ],
-        "x-mikan-object": {
-          "from": "path",
-          "name": "id",
-          "resource": "node"
-        },
+        "x-mikan-lists": "users",
         "x-mikan-scope": "traffic.detail:read"
       }
     },
@@ -33957,11 +34012,7 @@
         "tags": [
           "node"
         ],
-        "x-mikan-object": {
-          "from": "path",
-          "name": "id",
-          "resource": "node"
-        },
+        "x-mikan-lists": "all",
         "x-mikan-scope": "traffic.detail:read"
       }
     },
@@ -34590,11 +34641,7 @@
         "tags": [
           "node"
         ],
-        "x-mikan-object": {
-          "from": "path",
-          "name": "id",
-          "resource": "node"
-        },
+        "x-mikan-lists": "all",
         "x-mikan-scope": "traffic:read"
       }
     },
@@ -34971,6 +35018,7 @@
           "price_stars"
         ],
         "x-mikan-idempotency": "required",
+        "x-mikan-lists": "none",
         "x-mikan-scope": "catalog:write"
       }
     },
@@ -35170,6 +35218,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-lists": "payments",
         "x-mikan-scope": "billing.payments:read"
       }
     },
@@ -35704,6 +35753,7 @@
         "tags": [
           "promocodes"
         ],
+        "x-mikan-lists": "promocodes",
         "x-mikan-scope": "promo:read"
       },
       "post": {
@@ -35749,6 +35799,7 @@
           "max_uses"
         ],
         "x-mikan-idempotency": "required",
+        "x-mikan-lists": "none",
         "x-mikan-scope": "promo:write"
       }
     },
@@ -35817,6 +35868,7 @@
         "tags": [
           "promocodes"
         ],
+        "x-mikan-lists": "promocodes",
         "x-mikan-scope": "promo:read"
       }
     },
@@ -35849,6 +35901,7 @@
         "tags": [
           "promocodes"
         ],
+        "x-mikan-lists": "promocodes",
         "x-mikan-scope": "promo:read"
       }
     },
@@ -40036,6 +40089,7 @@
           "extra_devices"
         ],
         "x-mikan-idempotency": "required",
+        "x-mikan-lists": "none",
         "x-mikan-scope": "catalog:write"
       }
     },
@@ -40072,6 +40126,7 @@
           "tariffs"
         ],
         "x-mikan-idempotency": "required",
+        "x-mikan-lists": "all",
         "x-mikan-scope": "catalog:write"
       }
     },
@@ -40702,6 +40757,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-lists": "topups",
         "x-mikan-scope": "billing.topups:read"
       }
     },
@@ -40959,6 +41015,7 @@
         "tags": [
           "torrent"
         ],
+        "x-mikan-lists": "users",
         "x-mikan-scope": "traffic.detail:read"
       }
     },
@@ -40991,6 +41048,7 @@
         "tags": [
           "filters"
         ],
+        "x-mikan-lists": "none",
         "x-mikan-scope": "traffic.detail:read"
       },
       "put": {
@@ -41523,6 +41581,7 @@
         "tags": [
           "users"
         ],
+        "x-mikan-lists": "users",
         "x-mikan-scope": "users:read"
       },
       "post": {
@@ -41563,6 +41622,9 @@
         "tags": [
           "users"
         ],
+        "x-mikan-body-scopes": {
+          "custom_fields": "users.fields:write"
+        },
         "x-mikan-idempotency": "required",
         "x-mikan-scope": "users:create"
       }
@@ -41837,6 +41899,11 @@
         "tags": [
           "users"
         ],
+        "x-mikan-body-scopes": {
+          "custom_fields": "users.fields:write",
+          "disabled": "users:moderate",
+          "group_id": "org:write"
+        },
         "x-mikan-idempotency": "required",
         "x-mikan-object": {
           "from": "path",

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/store/db"
 )
@@ -108,7 +109,7 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 		return db.Payment{}, ErrProviderOff
 	}
 	q := s.d.Store.Q
-	kind := "new"
+	kind := KindNew
 	var userID sql.NullInt64
 	if order.SubToken != "" {
 		u, err := q.GetUserBySubToken(ctx, order.SubToken)
@@ -118,19 +119,19 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 			}
 			return db.Payment{}, err
 		}
-		kind, userID = "renew", sql.NullInt64{Int64: u.ID, Valid: true}
+		kind, userID = KindRenew, sql.NullInt64{Int64: u.ID, Valid: true}
 	}
 	var p db.Payment
 	cfg := s.Config(ctx)
 	t, term, amount, currency, orderErr := s.tariffOrder(ctx, userID.Int64, order.TariffID, order.TermDays, order.Provider, s.webAvailable(ctx, cfg))
-	if kind == "new" && !cfg.AllowNew {
+	if kind == KindNew && !cfg.AllowNew {
 		orderErr = ErrNewOff
 	}
 	var leaseUntil int64
 	var receiptEmail string
-	claimed := false
+	claimed, told := false, false
 	err = s.d.Store.TxRC(ctx, func(q *db.Queries) error {
-		claimed = false
+		claimed, told = false, false
 		if err := q.LockWebCheckout(ctx, payload); err != nil {
 			return err
 		}
@@ -139,7 +140,7 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 		switch {
 		case err == nil:
 			if prev.Kind != kind || prev.Provider != order.Provider || prev.TariffID.Int64 != order.TariffID ||
-				kind == "renew" && prev.UserID != userID || order.TermDays != nil && prev.TermDays.Int64 != *order.TermDays {
+				kind == KindRenew && prev.UserID != userID || order.TermDays != nil && prev.TermDays.Int64 != *order.TermDays {
 				return ErrCheckoutConflict
 			}
 			p = prev
@@ -163,7 +164,7 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 				return nil
 			}
 			if p.CreatedAt <= now.Add(-pendingTTL).Unix() {
-				if err := q.ExpireIncompleteWebInvoice(ctx, db.ExpireIncompleteWebInvoiceParams{PaymentID: p.ID, Now: now.Unix()}); err != nil {
+				if told, err = expireWebInvoice(ctx, q, p.ID, now); err != nil {
 					return err
 				}
 				p, err = q.GetPayment(ctx, p.ID)
@@ -177,7 +178,7 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 			}
 			receiptEmail = checkout.ReceiptEmail
 		case errors.Is(err, sql.ErrNoRows):
-			if kind == "new" && email == "" {
+			if kind == KindNew && email == "" {
 				return ErrCheckoutEmail
 			}
 			receiptEmail = email
@@ -193,6 +194,10 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 			if err := q.CreateWebCheckout(ctx, db.CreateWebCheckoutParams{PaymentID: p.ID, ReceiptEmail: email}); err != nil {
 				return err
 			}
+			if err := emitCreated(ctx, q, now, p); err != nil {
+				return err
+			}
+			told = true
 		default:
 			return err
 		}
@@ -206,6 +211,9 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 		claimed = err == nil
 		return err
 	})
+	if err == nil && told {
+		s.d.Events.Kick()
+	}
 	if err != nil || !claimed {
 		return p, err
 	}
@@ -233,7 +241,7 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 		finish.Status, finish.Error = PaymentFailed, errCode(invoiceErr)
 		s.d.Log.Warn("billing: invoice", "provider", p.Provider, "payment", p.ID, "err", invoiceErr)
 	}
-	saved, err := q.FinishWebInvoice(ctx, finish)
+	saved, err := s.finishWebInvoice(ctx, p, finish, invoiceErr)
 	if errors.Is(err, sql.ErrNoRows) {
 		return db.Payment{}, ErrCheckoutBusy
 	}
@@ -244,6 +252,42 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 		return db.Payment{}, fmt.Errorf("%w: %s", ErrProviderOff, finish.Error)
 	}
 	return saved, nil
+}
+
+// finishWebInvoice records what came of asking the provider for the invoice of order p, which
+// this request holds the lease of; invoiceErr is why there is none. An order that had failed
+// before and fails again is not told again.
+func (s *Service) finishWebInvoice(ctx context.Context, p db.Payment, finish db.FinishWebInvoiceParams, invoiceErr error) (saved db.Payment, err error) {
+	told := invoiceErr != nil && p.Status == PaymentPending
+	err = s.d.Store.TxRC(ctx, func(q *db.Queries) error {
+		var err error
+		if saved, err = q.FinishWebInvoice(ctx, finish); err != nil || !told {
+			return err
+		}
+		return emitFailed(ctx, q, s.d.Now(), saved, failReason(invoiceErr))
+	})
+	if err == nil && told {
+		s.d.Events.Kick()
+	}
+	return saved, err
+}
+
+// expireWebInvoice closes an order whose invoice was never opened, on q's transaction, which
+// holds the lock of its checkout; told: it was open until now, and the events tell so. One that
+// had failed was told of then.
+func expireWebInvoice(ctx context.Context, q *db.Queries, id int64, now time.Time) (told bool, err error) {
+	was, err := q.ExpireIncompleteWebInvoice(ctx, db.ExpireIncompleteWebInvoiceParams{PaymentID: id, Now: now.Unix()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil || was != PaymentPending {
+		return false, err
+	}
+	p, err := q.GetPayment(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return true, feed.EmitBatch(ctx, q, now, []feed.Item{expiredItem(p)})
 }
 
 // WebReturnExists identifies a checkout return without releasing its status or link.
@@ -272,14 +316,19 @@ func (s *Service) expireWebInvoices(ctx context.Context, now time.Time) {
 		return
 	}
 	for _, row := range rows {
+		told := false
 		err := s.d.Store.TxRC(ctx, func(q *db.Queries) error {
 			if err := q.LockWebCheckout(ctx, row.Payload); err != nil {
 				return err
 			}
-			return q.ExpireIncompleteWebInvoice(ctx, db.ExpireIncompleteWebInvoiceParams{PaymentID: row.ID, Now: s.d.Now().Unix()})
+			var err error
+			told, err = expireWebInvoice(ctx, q, row.ID, s.d.Now())
+			return err
 		})
 		if err != nil {
 			s.d.Log.Error("billing: expire web invoice", "payment", row.ID, "err", err)
+		} else if told {
+			s.d.Events.Kick()
 		}
 	}
 }

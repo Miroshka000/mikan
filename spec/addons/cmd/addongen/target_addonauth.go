@@ -80,6 +80,7 @@ func writeVocabulary(b *bytes.Buffer, c *addonspec.Contract) {
 	writeConsts(b, "Tier", "Tier", slices.Sorted(slices.Values(c.Points.Tiers)))
 	writeConsts(b, "Selector", "Selector", slices.Sorted(maps.Keys(selectors)))
 	writeConsts(b, "FieldClass", "Class", slices.Sorted(maps.Keys(classes)))
+	writeConsts(b, "ListKind", "Lists", slices.Sorted(slices.Values(addonspec.ListKinds)))
 	writeConsts(b, "Code", "Code", slices.Sorted(slices.Values(c.Errors.Errors.Keys)))
 }
 
@@ -141,6 +142,7 @@ type addonAuthOperation struct {
 	addonspec.Operation
 	interaction bool
 	addonOnly   bool
+	rate        string // of addon_api.yaml; the panel does not decide by it
 }
 
 // addonAuthOperations joins operations/*.yaml and addon_api.yaml by operationId.
@@ -157,10 +159,11 @@ func addonAuthOperations(c *addonspec.Contract) (map[string]addonAuthOperation, 
 			out[op.Op] = addonAuthOperation{
 				Operation: addonspec.Operation{
 					Op: op.Op, Method: op.Method, Path: op.Path, Scope: op.Scope, Object: op.Object,
-					Idempotency: op.Idempotency,
+					Lists: op.Lists, Budget: op.Budget, Idempotency: op.Idempotency,
 				},
 				interaction: op.Interaction == "required",
 				addonOnly:   true,
+				rate:        op.Rate,
 			}
 		}
 	}
@@ -172,19 +175,26 @@ func addonAuthOperations(c *addonspec.Contract) (map[string]addonAuthOperation, 
 	return out, nil
 }
 
-// checkOperationObjects refuses an operation the decision would take for a list: one that
-// names an object by its path under a scope with selectors, without object: and outside an
-// interaction, would open any object to a narrow selector such as own (§4.7, §6.2).
+// checkOperationObjects refuses an operation whose objects the contract leaves unsaid: by its
+// lists, and by the classes, selectors and scopes of fields that are not the ones scopes.yaml has.
 func checkOperationObjects(c *addonspec.Contract, op addonAuthOperation) error {
 	if op.Scope == "" {
+		if op.Lists != "" || len(op.BodyScopes) > 0 {
+			return errors.New("lists and body_scopes need a scope")
+		}
 		return nil
 	}
 	scope, ok := c.Scopes.Scopes.Get(op.Scope)
 	if !ok {
 		return fmt.Errorf("unknown scope %s", op.Scope)
 	}
-	if op.Object == nil && !op.interaction && len(scope.Objects.Allowed) > 0 && strings.Contains(op.Path, "{") {
-		return fmt.Errorf("%s names an object by its path but has no object", op.Path)
+	if err := checkOperationLists(op, scope); err != nil {
+		return err
+	}
+	for _, field := range slices.Sorted(maps.Keys(op.BodyScopes)) {
+		if _, ok := c.Scopes.Scopes.Get(op.BodyScopes[field]); !ok || op.BodyScopes[field] == op.Scope {
+			return fmt.Errorf("body_scopes: %s: %q is not another scope of scopes.yaml", field, op.BodyScopes[field])
+		}
 	}
 	for _, class := range op.RequiresFields {
 		if !slices.Contains(scope.Fields.Optional, class) {
@@ -195,6 +205,29 @@ func checkOperationObjects(c *addonspec.Contract, op addonAuthOperation) error {
 		if !slices.Contains(scope.Objects.Allowed, sel) {
 			return fmt.Errorf("excluded_objects: %s is not a selector of %s", sel, op.Scope)
 		}
+	}
+	return nil
+}
+
+// checkOperationLists wants lists of an operation that names no object while its scope has
+// selectors, and of no other: without it a narrow selector such as own would open whatever the
+// handler answers (§4.7, §6.2). A kind of objects is the scope's own, or the panel would filter the
+// answer by the ids of something else. A path parameter with none is an object nobody checks.
+func checkOperationLists(op addonAuthOperation, scope addonspec.Scope) error {
+	atLarge := op.Object == nil && !op.interaction && len(scope.Objects.Allowed) > 0
+	switch {
+	case !atLarge && op.Lists != "":
+		return fmt.Errorf("lists: %s on an operation with an object, an interaction or a scope without selectors", op.Lists)
+	case !atLarge:
+		return nil
+	case op.Lists == "":
+		return fmt.Errorf("%s names no object and %s has selectors: it needs object or lists, one of %v", op.Path, op.Scope, addonspec.ListKinds)
+	case !slices.Contains(addonspec.ListKinds, op.Lists):
+		return fmt.Errorf("lists: %q is not one of %v", op.Lists, addonspec.ListKinds)
+	case op.Lists == addonspec.ListsNone && strings.Contains(op.Path, "{"):
+		return fmt.Errorf("%s names an object by its path but has no object", op.Path)
+	case op.Lists != addonspec.ListsNone && op.Lists != addonspec.ListsAll && op.Lists != scope.Resource+"s":
+		return fmt.Errorf("lists: %s under %s, a scope of %s", op.Lists, op.Scope, scope.Resource)
 	}
 	return nil
 }
@@ -214,6 +247,8 @@ func writeOperations(b *bytes.Buffer, ops map[string]addonAuthOperation) {
 		l.list("fields", "FieldClass", op.Fields)
 		l.list("requiredFields", "FieldClass", op.RequiresFields)
 		l.list("excludedObjects", "Selector", op.ExcludedObjects)
+		l.str("lists", op.Lists)
+		l.dict("bodyScopes", op.BodyScopes)
 		l.flag("idempotency", op.Idempotency == "required")
 		l.flag("interaction", op.interaction)
 		l.list("bodyBudgets", "string", op.Budget)
@@ -368,6 +403,17 @@ func (l *literal) list(name, elem string, values []string) {
 		quoted[i] = strconv.Quote(v)
 	}
 	l.raw(name, "[]"+elem+"{"+strings.Join(quoted, ", ")+"}")
+}
+
+func (l *literal) dict(name string, values map[string]string) {
+	if len(values) == 0 {
+		return
+	}
+	pairs := make([]string, 0, len(values))
+	for _, k := range slices.Sorted(maps.Keys(values)) {
+		pairs = append(pairs, strconv.Quote(k)+": "+strconv.Quote(values[k]))
+	}
+	l.raw(name, "map[string]string{"+strings.Join(pairs, ", ")+"}")
 }
 
 func (l *literal) String() string {

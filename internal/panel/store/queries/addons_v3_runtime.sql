@@ -36,7 +36,7 @@ FROM (
 WHERE d.grant_rev > 0 OR d.settings_rev > 0 OR d.migrate_from <> '';
 
 -- name: SetAddonGrantSeen :exec
--- The addon knows its grant of rev. A later one it saw at a handshake meanwhile stays.
+-- The addon has taken in grant.changed of rev. A later one another process began with meanwhile stays.
 UPDATE addon_runtime SET grant_rev_seen = sqlc.arg(rev) WHERE iid = sqlc.arg(iid) AND grant_rev_seen < sqlc.arg(rev);
 
 -- name: SetAddonSettingsDue :exec
@@ -76,7 +76,10 @@ RETURNING r.migrate_failures;
 
 -- name: SaveAddonSession :one
 -- A handshake of iid (§12.2) and the rev of the grant its answer told. One of another epoch is
--- another process: what the one before reported of itself goes. The last check and the last
+-- another process: it begins with that grant, and what the one before reported of itself goes. The
+-- same process makes one on grant.changed itself and whenever its token runs out: the rev is seen
+-- once it has taken that item in (SetAddonGrantSeen), or a failure of it would never come again,
+-- and a renewal in between would take it away. The last check and the last
 -- refusal stay for the admin's card. An installation removed since the handshake keeps none of
 -- it (§9.4): installed anew, it counts the revs of its grant from the start. The lock of its row
 -- waits for a removal under way. news: the handshake is the first of its epoch, or tells a grant
@@ -86,7 +89,9 @@ SELECT i.iid, sqlc.arg(grant_rev), sqlc.arg(at), sqlc.arg(epoch), sqlc.arg(sdk),
 FROM addon_installs i
 WHERE i.iid = sqlc.arg(iid) AND i.state <> 'removed'
 FOR SHARE OF i
-ON CONFLICT (iid) DO UPDATE SET grant_rev_seen = GREATEST(addon_runtime.grant_rev_seen, EXCLUDED.grant_rev_seen),
+ON CONFLICT (iid) DO UPDATE SET
+  grant_rev_seen = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.grant_rev_seen
+    ELSE GREATEST(addon_runtime.grant_rev_seen, EXCLUDED.grant_rev_seen) END,
   last_session_at = EXCLUDED.last_session_at, session_epoch = EXCLUDED.session_epoch, sdk = EXCLUDED.sdk,
   features = EXCLUDED.features, lanes = EXCLUDED.lanes,
   reported_status = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_status ELSE '' END,

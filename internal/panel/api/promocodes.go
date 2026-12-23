@@ -414,12 +414,8 @@ func (h *handlers) enablePromocode(ctx context.Context, in *struct {
 func (h *handlers) deletePromocode(ctx context.Context, in *struct {
 	ID int64 `path:"id"`
 }) (*struct{}, error) {
-	n, e := h.d.Store.Q.DeletePromoCode(ctx, in.ID)
-	if e != nil {
-		return nil, e
-	}
-	if n != 1 {
-		return nil, huma.Error404NotFound("not_found")
+	if err := h.changeRow(ctx, func(q *db.Queries) (int64, error) { return q.DeletePromoCode(ctx, in.ID) }); err != nil {
+		return nil, err
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "promocode.delete", "promocode", strconv64(in.ID), nil)
 	return &struct{}{}, nil

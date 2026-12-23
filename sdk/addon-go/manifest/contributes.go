@@ -252,4 +252,6 @@ type Payment struct {
 	Capabilities  []string `json:"capabilities,omitempty"`
 	APIHosts      []string `json:"api_hosts"`
 	CheckoutHosts []string `json:"checkout_hosts"`
+	// Help says where the admin finds the keys and enters the address of notifications.
+	Help Text `json:"help,omitempty"`
 }

@@ -1,0 +1,432 @@
+{
+  "about": "The channel a subscriber must join, and the free plan that may ask for it",
+  "steps": [
+    {
+      "name": "a stranger is not in the channel",
+      "given": {
+        "bot": {
+          "channel": {"required": true, "chat": "@mikan_news"}
+        }
+      },
+      "in": {"from": "guest", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "To use the Mikan VPN bot, join our channel, then tap “Check”.",
+          "keyboard": [
+            [
+              {"text": "📢 Join the channel", "url": "https://t.me/mikan_news"}
+            ],
+            [
+              {"callback_data": "gc", "text": "✅ Check"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "not seen in it yet",
+      "in": {"from": "guest", "press": "gc"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "We do not see you in the channel yet. Join it and tap “Check” again.\n\nTo use the Mikan VPN bot, join our channel, then tap “Check”.",
+          "keyboard": [
+            [
+              {"text": "📢 Join the channel", "url": "https://t.me/mikan_news"}
+            ],
+            [
+              {"callback_data": "gc", "text": "✅ Check"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a link is taken all the same",
+      "in": {
+        "from": "guest",
+        "text": "/start {{link_code:9}}"
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "✅ Subscription “Kira” is connected.\n\nTo use the Mikan VPN bot, join our channel, then tap “Check”.",
+          "keyboard": [
+            [
+              {"text": "📢 Join the channel", "url": "https://t.me/mikan_news"}
+            ],
+            [
+              {"callback_data": "gc", "text": "✅ Check"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "in it",
+      "given": {
+        "channel": {"guest": "member"}
+      },
+      "in": {"from": "guest", "press": "gc"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Mikan VPN · Kira\n\n✅ Working\n📅 until January 25, 2027 — 10 days left\n📦 0 B of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a subscriber is not in the channel",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "To use the Mikan VPN bot, join our channel, then tap “Check”.",
+          "keyboard": [
+            [
+              {"text": "📢 Join the channel", "url": "https://t.me/mikan_news"}
+            ],
+            [
+              {"callback_data": "gc", "text": "✅ Check"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paying is not stood in front of",
+      "in": {"from": "anna", "press": "r", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Renew subscription “Anna”: pick a plan</b>\n\n• <b>Standard</b> — 30 days – 365 days · 150 GB · devices: 3\n   Premium &amp; fast: not included\n   WL: 50 GB of its own\n   Gift: 20 GB · WL · until the period ends\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n• <b>Unlimited &lt;online&gt;</b> — 30 days · unlimited traffic · devices at once: 5 · up to 100 Mbit/s\n   Premium &amp; fast: unlimited\n   WL: included\n• <b>By the calendar</b> — 1 month – no end date · 1.5 GB · devices: 1\n   Premium &amp; fast: included\n   WL: included",
+          "keyboard": [
+            [
+              {"callback_data": "t:2", "text": "Standard · from 199 ₽"}
+            ],
+            [
+              {"callback_data": "t:3", "text": "Unlimited <online> · 399.50 ₽"}
+            ],
+            [
+              {"callback_data": "t:4", "text": "By the calendar · from 99 ₽"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a private channel",
+      "given": {
+        "bot": {
+          "channel": {"required": true, "chat": "-1001234567890", "url": "https://t.me/+invite"}
+        }
+      },
+      "in": {"from": "boris", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "boris", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "boris",
+          "text": "To use the Mikan VPN bot, join our channel, then tap “Check”.",
+          "keyboard": [
+            [
+              {"text": "📢 Join the channel", "url": "https://t.me/+invite"}
+            ],
+            [
+              {"callback_data": "gc", "text": "✅ Check"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the free plan is offered",
+      "given": {
+        "bot": {
+          "channel": {"chat": "@mikan_news"}
+        },
+        "billing": {"free_tariff_id": 5, "free_condition": "channel"}
+      },
+      "in": {"from": "nameless", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "nameless", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "This is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "fp", "text": "🎁 Free plan"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the free plan asks for the channel",
+      "in": {"from": "nameless", "press": "fp"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "The free plan is for our channel&#39;s subscribers. Join it and tap “Check”.",
+          "keyboard": [
+            [
+              {"text": "📢 Join the channel", "url": "https://t.me/mikan_news"}
+            ],
+            [
+              {"callback_data": "fp", "text": "✅ Check"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the free plan is given",
+      "given": {
+        "channel": {"nameless": "member"}
+      },
+      "in": {"from": "nameless", "press": "fp"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "🎁 Your free subscription is ready: 30 days · 10 GB · devices: 1.\n\nThe link and instructions are in the menu.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "📱 Open the subscription"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "one at a time",
+      "in": {"from": "nameless", "press": "fp", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "You already have a free subscription. You can take a new one when it ends.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "offered again once it ended",
+      "given": {
+        "state": {
+          "14": {"expires": "-1h"}
+        }
+      },
+      "in": {"from": "nameless", "text": "menu"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "nameless", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "nameless", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "Mikan VPN · No &lt;name&gt;\n\n⛔️ The subscription has ended\n📅 until January 15, 2027 — 0 days left\n📦 0 B of 10 GB\n📱 Devices: 0 of 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {"callback_data": "fp", "text": "🎁 Free plan"}
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "without the channel",
+      "given": {
+        "billing": {"free_tariff_id": 5}
+      },
+      "in": {"from": "quiet", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "quiet", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "This is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "fp", "text": "🎁 Free plan"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the panel fails",
+      "given": {
+        "refuse": {"Shop.FreePlan": "error"}
+      },
+      "in": {"from": "quiet", "press": "fp"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "Could not give the free plan. Try later or message support.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an account that is full",
+      "given": {
+        "link": {
+          "quiet": [
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        }
+      },
+      "in": {"from": "quiet", "press": "fp", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "One account can hold at most 5 subscriptions.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "off",
+      "given": {
+        "billing": {}
+      },
+      "in": {"from": "quiet", "press": "fp", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "The free plan is not available now.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -317,7 +317,7 @@ func TestBudgets(t *testing.T) {
 }
 
 // The limit is the tier's, in bytes, for an installation with a host to go to by any of the ways a
-// manifest opens one; without one it has none.
+// manifest opens one; without one it has none. A payment adapter has the most there is.
 func TestLimit(t *testing.T) {
 	host := []spec.EgressRule{{Host: "api.acme.dev", Ports: []int{443}}}
 	for _, c := range []struct {
@@ -330,7 +330,7 @@ func TestLimit(t *testing.T) {
 		{"local", spec.Grant{Egress: host}, spec.TierLocal, 256 * mib},
 		{"official", spec.Grant{Egress: host}, spec.TierOfficial, 1024 * mib},
 		{"verified", spec.Grant{SettingsExtensions: []string{spec.ExtensionEgress}}, spec.TierVerified, 1024 * mib},
-		{"a payment adapter", spec.Grant{Payment: spec.PaymentAdapter{API: []string{"api.acme.dev"}}}, spec.TierCommunity, 256 * mib},
+		{"a payment adapter", spec.Grant{Payment: spec.PaymentAdapter{API: []string{"api.acme.dev"}}}, spec.TierCommunity, 10240 * mib},
 		{"no host", spec.Grant{}, spec.TierOfficial, 0},
 	} {
 		if got := Limit(c.grant, c.tier); got != c.want {

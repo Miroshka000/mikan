@@ -187,6 +187,14 @@ budgets:
       ru: "у каждой области свой счётчик: посты в выданные чаты тратят бюджет bot:chats, сообщения в личные чаты по инициативе держателя — бюджет bot:holder"
       en: "each scope counts on its own: posts to granted chats spend the bot:chats budget, the holder's own-initiative private messages spend the bot:holder budget"
 
+  alerts_per_day:
+    unit: alerts
+    window: 1d
+    counter: tx
+    default: 100
+    max: 10000
+    applies: [alerts:send]
+
   recipients_per_day:
     unit: recipients
     window: 1d

@@ -34,7 +34,9 @@ dns:
 
 # Telegram is closed to every addon (§10.4): with the bot's own token and a way out an addon would
 # pass by the panel's proxy of the Bot API and its rules. By name wherever a host is named, and by
-# address when a connection is made, as a name of one's own may lead to Telegram's address. The
+# address when a connection is made, as a name of one's own may lead to Telegram's address. The one
+# exception is contributes.payment.checkout_hosts: a buyer's browser goes there, never the addon,
+# and the page of a provider may be a bot. The
 # networks are the list Telegram publishes; a release brings a new one, which is no break of 3.x.
 telegram:
   # A name is closed when it is one of these or ends in a dot and one of these.

@@ -162,12 +162,10 @@ func (s *Service) WebhookToken(ctx context.Context) (string, error) {
 
 // errCode keeps provider errors short and free of secrets for the payments list.
 func errCode(err error) string {
-	var ae *addons.Error
+	var ae *adapterError
 	switch {
 	case errors.As(err, &ae):
 		return ae.Code
-	case errors.Is(err, addons.ErrUnreachable), errors.Is(err, addons.ErrNotInstalled):
-		return "addon_unreachable"
 	case errors.Is(err, domain.ErrNoSlots):
 		return "no_slots"
 	case errors.Is(err, context.DeadlineExceeded):

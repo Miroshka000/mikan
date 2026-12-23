@@ -117,6 +117,11 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// counts the secrets of other master keys without reading its own.
 		{secretManifests, "addon_secrets", "addon_secrets_pkey"},
 		{secretManifests, "addon_grants_v3", "addon_grants_v3_pkey"},
+		// The pictures the panel sent: by the id a call names, and as their subscription goes.
+		{"SELECT 1 FROM addon_panel_media WHERE file_sha256 = 'a'", "addon_panel_media", "addon_panel_media_file"},
+		{"DELETE FROM addon_panel_media WHERE user_id = 1", "addon_panel_media", "addon_panel_media_user"},
+		{"SELECT 1 FROM addon_panel_media_sent WHERE chat_id = 1", "addon_panel_media_sent", "addon_panel_media_sent_chat"},
+		{"DELETE FROM addon_panel_media_sent WHERE user_id = 1", "addon_panel_media_sent", "addon_panel_media_sent_user"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
 		{"SELECT iid, count(*) FROM addon_secrets WHERE key_id < 'a' OR key_id > 'a' GROUP BY iid ORDER BY iid", "addon_secrets", "addon_secrets_key_id"},
 		// The feed of events: the round that prunes it (feed.Prune), the deliveries each event takes

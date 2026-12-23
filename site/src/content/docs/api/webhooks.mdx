@@ -191,8 +191,11 @@ printf '%s.%s' "$TIMESTAMP" "$BODY" | openssl dgst -sha256 -hmac "$SECRET"
 
 | Событие | Когда | Поля `data` |
 |---|---|---|
-| `payment.paid` | платёж применён: подписка создана или продлена, пакет зачислен | `payment_id`, `kind` (`new`, `renew`, `package`, `trial`, `device`), `provider`, `amount` в минимальных единицах валюты, `currency`, `tariff_id`, `tariff_name`, `package_id`, `term_days`, `created` |
-| `payment.refunded` | платёж возвращён и выданное им забрано; `user_id` равен 0, если подписки уже нет или возврат сделан вручную | те же, вместо `created` есть `disabled` (подписка выключена) |
+| `payment.created` | создан счёт или пополнение баланса отправлено админу на проверку; открытый счёт, показанный покупателю ещё раз, второго события не даёт | `payment_id` (у `topup` это номер пополнения, у них своя нумерация), `kind` (`new`, `renew`, `package`, `trial`, `device`, `topup`), `provider`, `amount`, `currency`, `tariff_id`, `tariff_name`, `package_id`, `term_days`, `offer` (что покупают: `t_<тариф>_<дни>`, `p_<пакет>`, `d` для устройства, `trial`), `expires_at` (когда панель закроет неоплаченный счёт) |
+| `payment.paid` | платёж применён: подписка создана или продлена, пакет зачислен | `payment_id`, `kind` (`new`, `renew`, `package`, `trial`, `device`), `provider`, `amount` в минимальных единицах валюты, `currency`, `tariff_id`, `tariff_name`, `package_id`, `term_days`, `offer`, `created` |
+| `payment.failed` | счёт не открылся, провайдер отказал или отменил его; заказ с сайта покупатель может повторить, и тогда придёт `payment.paid` | как у `payment.paid`, вместо `created` есть `reason` (`declined`: отказ провайдера или не хватило баланса; `canceled`: отменён у провайдера; `error`: сбой) |
+| `payment.expired` | счёт не оплатили за сутки; если деньги всё же придут позже, следом будет `payment.paid`, а если к оплате истёк срок скидки по промокоду, деньги вернутся и придёт `payment.refunded` | как у `payment.paid`, без `created` |
+| `payment.refunded` | платёж возвращён и выданное им забрано; `user_id` равен 0, если подписки уже нет или платёж ничего не дал | как у `payment.paid`, вместо `created` есть `disabled` (подписка выключена) и `by_hand` (деньги вернул сам админ, мимо панели) |
 | `user.created` | подписку создал админ, купили, взяли как пробную или бесплатную; импорт не считается | `source` (`admin`, `bot`, `trial`, `free`), `tariff_id` |
 | `user.granted` | аддон с правом `users:grant` добавил дни или трафик | `days`, `bytes`, `pool_id`, `addon` |
 | `user.expiring` | подписка кончится через 3 или 1 день, какие дни, решают переключатели админа | `days`, `expires_at` |
@@ -200,14 +203,19 @@ printf '%s.%s' "$TIMESTAMP" "$BODY" | openssl dgst -sha256 -hmac "$SECRET"
 | `user.started` | подписка, срок которой ждал первого подключения, пошла: от этого подключения или по решению админа | `expires_at`, `by` (`connection`, `admin`) |
 | `user.switched` | следующий тариф, назначенный подписке, включился, когда кончился срок: срок от этого конца и новый период трафика | `tariff_id`, `from_tariff_id`, `expires_at`, `carried` |
 | `user.removed` | панель удалила подписку по правилам админа: срок кончился столько дней назад, а подключений с тех пор не было; такого `user_id` в API уже нет | `by` (`inactive`), `expired_at`, `online_at`, `days` |
+| `user.updated` | подписка изменилась так, что своего события у изменения нет | `changed` (имена изменённых полей без значений), `by` (`admin`, `addon`, `subscriber`, `panel`) |
+| `user.reissued` | ссылка подписки перевыпущена; самой ссылки в событии нет | `by` (`subscriber`, `admin`, `addon`) |
 | `traffic.90` | израсходовано 90% трафика | `period_from` |
 | `traffic.100` | трафик израсходован полностью | `period_from` |
 | `trial.started` | аккаунт взял пробный период | `tariff_id`, `paid`, `payment_id` |
 | `trial.not_given` | аккаунт заплатил за пробный период, который ему уже нельзя дать, подписка не создана | `payment_id`, `provider`, `amount`, `currency`, `tariff_id`, `term_days`, `reason`, `refund` (`auto`: деньги вернулись, следом придёт `payment.refunded`; `manual`: вернуть вручную должен админ) |
+| `account.linked` | подписку привязали к аккаунту Telegram, покупка не считается | `via` (`code`, `link`, `transfer`, `admin`), `from_tg_id` (прежний аккаунт при переносе) |
 | `device.bound` | устройство заняло место в подписке | `device_id`, `label`, `shared` |
 | `device.unbound` | устройство потеряло место | те же и `by` (`subscriber`, `admin`, `ban`, `idle`, `reissue`, `limit`) |
 | `node.down` | нода не ответила на три проверки подряд, это около 15 секунд | `node_id`, `name`, `code`, `since` |
 | `node.up` | нода, которая была недоступна, снова отвечает | `node_id`, `name`, `down_since` |
+| `inbound.changed` | инбаунд изменён | `inbound_id`, `node_id`, `changed` (имена изменённых полей без значений), `by` (`admin`, `addon`, `panel`) |
 | `balance.topup` | админ одобрил или отклонил пополнение баланса | `topup_id`, `status` (`approved`, `rejected`), `amount`, `currency`, `balance`, `reason` |
+| `promo.redeemed` | промокод применён: бонус сразу, скидка вместе с оплатой | `promo_id`, `code`, `discount_pct`, `discount` в минимальных единицах валюты, `currency`, `payment_id` |
 
 Время в полях `data` (`expires_at`, `since`, `down_since`, `period_from`) это секунды Unix. Событие `webhook.test` с кнопки проверки в этот список не входит, его нельзя выбрать: оно уходит только на тот адрес, у которого нажата кнопка.

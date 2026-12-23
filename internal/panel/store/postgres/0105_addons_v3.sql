@@ -507,6 +507,31 @@ ALTER TABLE addon_sources
   ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
   ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
 
+-- The pictures with a subscription's QR code the panel sent for the bot's holder (§8.3): the addon
+-- gets one without its file_id and file_unique_id, and may not send or fetch it. A row a size of
+-- the picture: Telegram gives a file many ids and one unique_id, the same in a forward. file_sha256
+-- is the hex sha256 of the id the panel got: what a call names is looked up by it.
+CREATE TABLE addon_panel_media (
+  unique_id   TEXT   PRIMARY KEY,
+  file_sha256 TEXT   NOT NULL,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  BIGINT NOT NULL
+);
+CREATE INDEX addon_panel_media_file ON addon_panel_media (file_sha256);
+CREATE INDEX addon_panel_media_user ON addon_panel_media (user_id);
+
+-- The same pictures on their way: a row is written before Telegram is asked and goes once the answer
+-- told the ids. One whose answer was lost stays: the picture may be in the chat, and nothing knows
+-- it by its ids.
+CREATE TABLE addon_panel_media_sent (
+  id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  chat_id    BIGINT NOT NULL,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX addon_panel_media_sent_chat ON addon_panel_media_sent (chat_id);
+CREATE INDEX addon_panel_media_sent_user ON addon_panel_media_sent (user_id);
+
 -- A list of the addons' store takes the keys under a prefix as a range of the primary key
 -- (ListAddonValues), which only the order of bytes makes one: by the rules of a language a list
 -- would read the whole namespace, however few keys the prefix has. The type stays the same, so
@@ -521,6 +546,8 @@ CREATE INDEX audit_log_not_addons ON audit_log (id) WHERE COALESCE(strpos(detail
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_panel_media_sent;
+DROP TABLE IF EXISTS addon_panel_media;
 DROP INDEX IF EXISTS audit_log_not_addons;
 -- squawk-ignore changing-column-type
 ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "default";

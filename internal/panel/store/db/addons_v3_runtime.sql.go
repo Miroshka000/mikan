@@ -335,7 +335,9 @@ SELECT i.iid, $1, $2, $3, $4, $5::TEXT[], $6::TEXT[]
 FROM addon_installs i
 WHERE i.iid = $7 AND i.state <> 'removed'
 FOR SHARE OF i
-ON CONFLICT (iid) DO UPDATE SET grant_rev_seen = GREATEST(addon_runtime.grant_rev_seen, EXCLUDED.grant_rev_seen),
+ON CONFLICT (iid) DO UPDATE SET
+  grant_rev_seen = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.grant_rev_seen
+    ELSE GREATEST(addon_runtime.grant_rev_seen, EXCLUDED.grant_rev_seen) END,
   last_session_at = EXCLUDED.last_session_at, session_epoch = EXCLUDED.session_epoch, sdk = EXCLUDED.sdk,
   features = EXCLUDED.features, lanes = EXCLUDED.lanes,
   reported_status = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_status ELSE '' END,
@@ -357,7 +359,10 @@ type SaveAddonSessionParams struct {
 }
 
 // A handshake of iid (§12.2) and the rev of the grant its answer told. One of another epoch is
-// another process: what the one before reported of itself goes. The last check and the last
+// another process: it begins with that grant, and what the one before reported of itself goes. The
+// same process makes one on grant.changed itself and whenever its token runs out: the rev is seen
+// once it has taken that item in (SetAddonGrantSeen), or a failure of it would never come again,
+// and a renewal in between would take it away. The last check and the last
 // refusal stay for the admin's card. An installation removed since the handshake keeps none of
 // it (§9.4): installed anew, it counts the revs of its grant from the start. The lock of its row
 // waits for a removal under way. news: the handshake is the first of its epoch, or tells a grant
@@ -386,7 +391,7 @@ type SetAddonGrantSeenParams struct {
 	Iid string
 }
 
-// The addon knows its grant of rev. A later one it saw at a handshake meanwhile stays.
+// The addon has taken in grant.changed of rev. A later one another process began with meanwhile stays.
 func (q *Queries) SetAddonGrantSeen(ctx context.Context, arg SetAddonGrantSeenParams) error {
 	_, err := q.db.ExecContext(ctx, setAddonGrantSeen, arg.Rev, arg.Iid)
 	return err

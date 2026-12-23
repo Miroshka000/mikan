@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
@@ -17,9 +18,9 @@ import (
 )
 
 // withChannel saves the default bot with ch as its channel.
-func (e *env) withChannel(ch tgapi.Channel, texts ...func(*tgbot.Texts)) {
+func (e *env) withChannel(ch tgapi.Channel, texts ...func(*bottext.Texts)) {
 	e.t.Helper()
-	cfg := tgbot.Default("ru")
+	cfg := bottext.Default("ru")
 	cfg.Channel = ch
 	for _, f := range texts {
 		f(&cfg.Texts)
@@ -142,7 +143,7 @@ func TestBotFreePlan(t *testing.T) {
 	if _, ok := buttons(e.start(visitor))["🎁 Бесплатный тариф"]; ok {
 		t.Fatal("a free plan for a channel nobody set up")
 	}
-	e.withChannel(tgapi.Channel{Chat: "@mikan_news"}, func(t *tgbot.Texts) { t.FreeButton = "🎁 Даром" })
+	e.withChannel(tgapi.Channel{Chat: "@mikan_news"}, func(t *bottext.Texts) { t.FreeButton = "🎁 Даром" })
 	if buttons(e.start(visitor))["🎁 Даром"] != "fp" {
 		t.Fatal("the welcome does not offer the free plan")
 	}

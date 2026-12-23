@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/events"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
@@ -437,6 +438,50 @@ func TestRedeemTrafficAndDays(t *testing.T) {
 	}
 	if u.ExpiresAt.Int64 != now.Add(31*24*time.Hour).Unix() {
 		t.Fatalf("expiry %d", u.ExpiresAt.Int64)
+	}
+	// Each bonus is told as it is applied, and a refused one is not.
+	if _, err := s.RedeemBonus(ctx, 77, 1, p2.Code); !errors.Is(err, ErrUserLimit) {
+		t.Fatalf("a second time: %v", err)
+	}
+	evs, err := st.Q.ListAddonEvents(ctx, db.ListAddonEventsParams{Types: []string{events.PromoRedeemed}, Lim: 10})
+	if err != nil || len(evs) != 3 {
+		t.Fatalf("told %d times: %v", len(evs), err)
+	}
+	if want := fmt.Sprintf(`{"promo_id":%d,"code":%q}`, p2.ID, p2.Code); evs[2].Data != want || evs[2].UserID.Int64 != 1 || evs[2].TgID.Int64 != 77 {
+		t.Fatalf("told %+v, want %s", evs[2], want)
+	}
+}
+
+// A bonus the feed does not take is not given: the event is of the transaction that gives it.
+func TestBonusIsNotGivenUntold(t *testing.T) {
+	st := newTestStore(t)
+	defer st.Close()
+	ctx := context.Background()
+	now := time.Unix(2000, 0)
+	expires := now.Add(24 * time.Hour).Unix()
+	addUser(t, st, 1, 77, expires)
+	p := addPromo(t, st, "days", 5, nil)
+	down := errors.New("the feed is full")
+	faulty, err := storetest.WithFault(ctx, st, func(query string) error {
+		if strings.HasPrefix(query, "-- name: AddAddonEvent ") {
+			return down
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer faulty.Close()
+	if _, err := New(faulty, func() time.Time { return now }).RedeemBonus(ctx, 77, 1, p.Code); !errors.Is(err, down) {
+		t.Fatalf("the event was not written, and the code answers %v", err)
+	}
+	u, err := st.Q.GetUser(ctx, 1)
+	if err != nil || u.ExpiresAt.Int64 != expires {
+		t.Fatalf("the term moved from %d to %d (%v)", expires, u.ExpiresAt.Int64, err)
+	}
+	code, err := st.Q.GetPromoCode(ctx, p.ID)
+	if err != nil || code.UsedCount != 0 {
+		t.Fatalf("the code is used %d times (%v)", code.UsedCount, err)
 	}
 }
 

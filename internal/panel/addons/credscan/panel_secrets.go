@@ -41,9 +41,9 @@ const (
 	// minSecret is the shortest secret of the settings looked for: a shorter one would be found
 	// inside ordinary words. The backups' password is at least 20 (tgbackup.MinPassword).
 	minSecret = 16
-	// minSubPath is the shortest subscriptions' path taken for one, the installer's shortest
+	// MinSubPath is the shortest subscriptions' path taken for one, the installer's shortest
 	// (cli.validPathSegment): any site's address could begin with a shorter one.
-	minSubPath = 8
+	MinSubPath = 8
 )
 
 // PanelSecrets are the panel's live secrets a scan compares strings with. Those of the settings
@@ -214,7 +214,7 @@ func (s *PanelSecrets) setting(key, raw string) error {
 	case keyBackupPassword:
 		s.backupPassword = atLeast(strings.TrimSpace(v), minSecret)
 	case settings.KeySubPath:
-		s.subPath = atLeast(strings.TrimSpace(v), minSubPath)
+		s.subPath = atLeast(strings.TrimSpace(v), MinSubPath)
 	case settings.KeyLegacySubKind:
 		s.legacy.Kind = panelimport.Kind(v)
 	case settings.KeyLegacySubSecret:

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/promo"
@@ -87,15 +88,15 @@ func (s *Service) Invoice(ctx context.Context, req InvoiceRequest) (db.Payment, 
 
 // checkBuyer refuses a new subscription while new buyers are not let in (ErrNewOff) or the
 // account holds MaxLinks of them already (ErrTooManySubs), and a renewal of a subscription
-// that is not the account's own (ErrNotYours). Otherwise it says what req buys: "new" or
-// "renew".
+// that is not the account's own (ErrNotYours). Otherwise it says what req buys: KindNew or
+// KindRenew.
 func (s *Service) checkBuyer(ctx context.Context, req InvoiceRequest) (string, error) {
 	q := s.d.Store.Q
 	if req.UserID != 0 {
 		if link, err := q.GetTgLink(ctx, req.UserID); err != nil || link.TgID != req.TgID {
 			return "", ErrNotYours
 		}
-		return "renew", nil
+		return KindRenew, nil
 	}
 	if !s.Config(ctx).AllowNew {
 		return "", ErrNewOff
@@ -107,7 +108,7 @@ func (s *Service) checkBuyer(ctx context.Context, req InvoiceRequest) (string, e
 	if n >= s.d.MaxLinks {
 		return "", ErrTooManySubs
 	}
-	return "new", nil
+	return KindNew, nil
 }
 
 func (s *Service) tariffOrder(ctx context.Context, userID, tariffID int64, days *int64, provider string, av Available) (db.Tariff, domain.Term, int64, string, error) {
@@ -151,7 +152,10 @@ func (s *Service) tariffOrder(ctx context.Context, userID, tariffID int64, days 
 }
 
 // promoGuard refuses a promo code before anything is opened: codes are off, or the
-// provider takes none. Invoice and PackageInvoice both ask it.
+// provider takes none. A discounted payment can arrive after its promo reservation expired:
+// only a method that gives money back takes a code, so the panel can return the money without
+// issuing service for a discount that is no longer reserved. Invoice and PackageInvoice both
+// ask it.
 func (s *Service) promoGuard(ctx context.Context, provider, code string) error {
 	if strings.TrimSpace(code) == "" {
 		return nil
@@ -159,7 +163,11 @@ func (s *Service) promoGuard(ctx context.Context, provider, code string) error {
 	if s.d.Promo == nil {
 		return promo.ErrUnavailable
 	}
-	return s.validatePromoProvider(ctx, provider)
+	can, err := s.method(provider).refunds(ctx)
+	if err == nil && !can {
+		err = promo.ErrRefundUnsupported
+	}
+	return err
 }
 
 // discount reserves a promo code's discount for the payment p just created, in the same
@@ -253,6 +261,7 @@ func (s *Service) newPayment(ctx context.Context, tgID int64, now time.Time,
 				return err
 			}
 			if matched {
+				action.Created(ctx, objectPayment, candidate.ID) // the buyer's order, given again
 				p, open = candidate, true
 				return nil
 			}
@@ -264,9 +273,14 @@ func (s *Service) newPayment(ctx context.Context, tgID int64, now time.Time,
 		if n >= maxPerHour {
 			return ErrTooMany
 		}
-		p, err = create(q)
-		return err
+		if p, err = create(q); err != nil {
+			return err
+		}
+		return emitCreated(ctx, q, now, p)
 	})
+	if err == nil && !open {
+		s.d.Events.Kick()
+	}
 	return p, open, err
 }
 
@@ -331,7 +345,7 @@ func (s *Service) openPayment(ctx context.Context, p db.Payment, title, desc str
 		}
 		return q.GetPayment(ctx, p.ID)
 	}
-	ext, url, err := s.openInvoice(ctx, p, title, desc)
+	ext, url, err := s.method(p.Provider).open(ctx, p, title, desc)
 	return s.recordInvoice(ctx, p, ext, url, err)
 }
 
@@ -340,8 +354,12 @@ func (s *Service) openPayment(ctx context.Context, p db.Payment, title, desc str
 // step that fails is logged, and the payment's own error stands.
 func (s *Service) failPayment(ctx context.Context, id int64, cause error) {
 	ctx = context.WithoutCancel(ctx)
-	if _, err := s.d.Store.Q.SetPaymentStatus(ctx, db.SetPaymentStatusParams{NewStatus: PaymentFailed, ID: id, OldStatus: PaymentPending}); err != nil {
+	failed, err := s.markFailed(ctx, id, failReason(cause))
+	if err != nil {
 		s.d.Log.Warn("billing: payment not marked failed", "payment", id, "err", err)
+	}
+	if failed {
+		action.Undone(ctx)
 	}
 	if s.d.Promo != nil {
 		if err := s.d.Promo.ReleasePayment(ctx, id); err != nil {
@@ -349,6 +367,29 @@ func (s *Service) failPayment(ctx context.Context, id int64, cause error) {
 		}
 	}
 	s.keepPaymentError(ctx, id, cause)
+}
+
+// markFailed moves a pending payment to failed and tells of it with reason, on one transaction;
+// failed is false when it was not pending any more.
+func (s *Service) markFailed(ctx context.Context, id int64, reason string) (failed bool, err error) {
+	err = s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		n, err := q.SetPaymentStatus(ctx, db.SetPaymentStatusParams{NewStatus: PaymentFailed, ID: id, OldStatus: PaymentPending})
+		if failed = n == 1; err != nil || !failed {
+			return err
+		}
+		p, err := q.GetPayment(ctx, id)
+		if err != nil {
+			return err
+		}
+		return emitFailed(ctx, q, s.d.Now(), p, reason)
+	})
+	if err != nil {
+		return false, err
+	}
+	if failed {
+		s.d.Events.Kick()
+	}
+	return failed, nil
 }
 
 // keepPaymentError keeps why a payment failed for the admin's Payments page; one that is not
@@ -371,22 +412,4 @@ func (s *Service) recordInvoice(ctx context.Context, p db.Payment, ext sql.NullS
 	}
 	p.ExternalID, p.PayUrl = ext, url
 	return p, nil
-}
-
-// openInvoice asks the provider for the invoice: its id (none for Stars until paid) and
-// the URL the buyer pays at.
-func (s *Service) openInvoice(ctx context.Context, p db.Payment, title, desc string) (sql.NullString, string, error) {
-	switch p.Provider {
-	case Stars:
-		tg := s.telegram()
-		if tg == nil {
-			return sql.NullString{}, "", ErrProviderOff
-		}
-		url, err := tg.InvoiceLink(ctx, title, desc, p.Payload, p.Amount)
-		return sql.NullString{}, url, err
-	}
-	if model.AddonID(p.Provider) != "" {
-		return s.openAddonInvoice(ctx, p, title+" — "+desc, "", "")
-	}
-	return sql.NullString{}, "", ErrProviderOff
 }

@@ -166,3 +166,36 @@ func TestOfflineRefusesExplicitAuthorizationErrors(t *testing.T) {
 		})
 	}
 }
+
+// The page that opens an app (?import=<app>, the panel's subsrc/import.go) passes the edge with
+// its query and is never kept: a panel that is down gives an error in its place.
+func TestImportPagePassesAndIsNotKept(t *testing.T) {
+	p, _ := New("https://panel.example/sub/relay", "key", "sub")
+	p.SetCircuitBreaker(0, 0)
+	asked, fail := "", false
+	p.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if fail {
+			return nil, errors.New("panel unreachable")
+		}
+		asked = r.URL.String()
+		h := http.Header{"Content-Type": []string{"text/html; charset=utf-8"}, "Content-Security-Policy": []string{"default-src 'none'"}, "Cache-Control": []string{"no-store"},
+			RelayAuthHeader: []string{"1"}, RelayProofHeader: []string{"test-issued-proof"}}
+		return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader("happ://add/"))}, nil
+	})}
+	get := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, httptest.NewRequest("GET", "https://sub.example/sub"+tokenPath+"?import=happ", nil))
+		return w
+	}
+	w := get()
+	if w.Code != 200 || asked != "https://panel.example/sub/relay"+tokenPath+"?import=happ" || w.Body.String() != "happ://add/" {
+		t.Fatalf("%d %q asked at %s", w.Code, w.Body, asked)
+	}
+	if w.Header().Get("Content-Security-Policy") != "default-src 'none'" || w.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatalf("%v", w.Header())
+	}
+	fail = true
+	if w := get(); w.Code != http.StatusBadGateway || len(p.profiles) != 0 {
+		t.Fatalf("kept: %d %d", w.Code, len(p.profiles))
+	}
+}

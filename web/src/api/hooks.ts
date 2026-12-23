@@ -14,5 +14,6 @@ export * from "./hooks/billing";
 export * from "./hooks/addons";
 export * from "./hooks/addon-settings";
 export * from "./hooks/addon-pages";
+export * from "./hooks/addon-dev-mode";
 export * from "./hooks/settings";
 export * from "./hooks/sub-page";

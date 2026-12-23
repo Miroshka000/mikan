@@ -13,7 +13,7 @@ const maxLayers = 3
 
 // shortest is the length no credential is under: "a://b/" and the shortest path of the
 // subscriptions. The words of the tables and the secrets of the settings are longer.
-const shortest = len("a://b/") + minSubPath
+const shortest = len("a://b/") + MinSubPath
 
 // The runs of base64 and hex worth decoding hold the shortest secret, minSecret bytes.
 const (
@@ -148,6 +148,16 @@ func (r *reading) undone(by escape) *reading {
 	u := read(b.String())
 	u.in, u.undo, u.percent, u.joined, u.code = r, by, percent, r.joined, r.code
 	return u
+}
+
+// PercentDecoded is text with each %XX of it decoded, once; what is no %XX, a lone "%" say, stays
+// as it is. ok is false when text holds none.
+func PercentDecoded(text string) (decoded string, ok bool) {
+	u := read(text).undone(percentEscape)
+	if u == nil {
+		return "", false
+	}
+	return u.text, true
 }
 
 // runs yields what the runs of base64, in either alphabet, and of hex in r encode. A run may

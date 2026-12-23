@@ -3979,6 +3979,26 @@
       "certPanels": "The domain has no certificate of its own yet, but the panel's covers it: addon pages open from the domain.",
       "certPending": "No certificate"
     },
+    "devMode": {
+      "title": "Addon developer mode",
+      "sub": "For 7 days lets your own addon hold permissions that otherwise only official and verified addons have",
+      "until": "Until {until}",
+      "offInfo": "The mode works for your account only and turns off by itself in 7 days. The permissions approved in it are suspended then. Turn it on only if you write the addon yourself: nobody has checked the code of such an addon.",
+      "onText": "The mode is on, {left} left. Extending it gives 7 days from that moment again and keeps the permissions approved in the mode.",
+      "needsTotp": "Two-factor protection is required: turn it on in the card above.",
+      "turnOn": "Turn on for 7 days",
+      "extend": "Extend for 7 days",
+      "onDone": "Developer mode is on until {until}",
+      "barLabel": "Addon developer mode",
+      "barTitle": "Developer mode is on until {until}",
+      "left": "{left} left",
+      "details": "Details",
+      "offTitle": "Turn off developer mode?",
+      "offText": "Permissions of addons approved in this mode are suspended at once. Only a new approval in developer mode gives them back.",
+      "offDone": "Developer mode is off",
+      "offSuspended": "Developer mode is off. {n, plural, one {Permissions of # addon are suspended} other {Permissions of # addons are suspended}}",
+      "notStopped": "The server did not confirm that these addons stopped: {addons}. Their permissions are already taken away, but the process may still be running."
+    },
     "paymentAccess": {
       "title": "Payment access after expiry",
       "sub": "Let expired subscribers reach Telegram, payment sites and the subscription page for a limited time.",
@@ -4580,6 +4600,7 @@
     "tgNoSubTitle": "No subscription connected",
     "tgNoSubText": "Open your subscription link in a browser and tap “Open in Telegram”, or send the link to the bot.",
     "tgFailed": "Could not sign in with Telegram. Close the page and open it again.",
+    "tgOpenFromBot": "Could not sign in with Telegram. Close the page and open the app from the bot.",
     "tgBrowser": "A browser opens, then the app",
     "shop": "Renew",
     "shopNew": "Buy a subscription",
@@ -5473,7 +5494,10 @@
     },
     "events": {
       "payment": {
+        "created": "Invoice created",
         "paid": "Payment received",
+        "failed": "Payment failed",
+        "expired": "Invoice expired unpaid",
         "refunded": "Payment refunded"
       },
       "user": {
@@ -5483,7 +5507,12 @@
         "expired": "Subscription ended",
         "started": "Term that waited for a connection started",
         "switched": "Next plan took over",
-        "removed": "Inactive subscription deleted"
+        "removed": "Inactive subscription deleted",
+        "updated": "Subscription changed",
+        "reissued": "Subscription link reissued"
+      },
+      "account": {
+        "linked": "Subscription linked to a Telegram account"
       },
       "traffic": {
         "90": "90% of traffic used",
@@ -5501,8 +5530,14 @@
         "down": "Node is down",
         "up": "Node is back"
       },
+      "inbound": {
+        "changed": "Inbound changed"
+      },
       "balance": {
         "topup": "Balance top-up decided"
+      },
+      "promo": {
+        "redeemed": "Promo code redeemed"
       }
     }
   },
