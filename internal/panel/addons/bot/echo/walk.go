@@ -28,6 +28,7 @@ func (w *walk) ask(n *node, c *candidates) {
 	case object:
 		if p, ok := pictureOf(n); ok {
 			c.chats[p.chat] = struct{}{}
+			c.forwarded = c.forwarded || p.forwarded
 		}
 		for i, name := range n.names {
 			f.spans(name.str)
@@ -69,10 +70,24 @@ func (w *walk) value(n *node) {
 	}
 }
 
+// isLost: p may be a picture of the panel's whose ids no answer has told. One that was forwarded says
+// nothing of the chat it went to first.
+func (w *walk) isLost(p picture) bool {
+	if !p.forwarded {
+		return slices.ContainsFunc(w.lost[p.chat], p.couldBe)
+	}
+	for _, sent := range w.lost {
+		if slices.ContainsFunc(sent, p.couldBe) {
+			return true
+		}
+	}
+	return false
+}
+
 // object cleans an object, a message or any other.
 func (w *walk) object(n *node) {
 	own := w.own[n] || sentByBot(n)
-	if p, ok := pictureOf(n); ok && slices.ContainsFunc(w.lost[p.chat], p.couldBe) {
+	if p, ok := pictureOf(n); ok && w.isLost(p) {
 		for _, field := range pictureFields {
 			withoutIDs(n.get(field))
 		}
