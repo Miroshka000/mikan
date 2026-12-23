@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
+	"encoding/base64"
 	"strconv"
 	"strings"
 )
@@ -62,6 +63,19 @@ func handle(key []byte, prefix, domain string, id int64) string {
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(domain + strconv.FormatInt(id, 10)))
 	return prefix + handleBase32.EncodeToString(mac.Sum(nil))[:handleChars]
+}
+
+// interactionDomain keeps the HMAC of an interaction apart from those of the handles.
+const interactionDomain = "interaction:"
+
+// InteractionToken is the itx_ an installation of key gets with what came from source under id, an
+// update or an event, of the account tgID (§4.7). What is given again carries the same one, so an
+// idempotency key made of it stays the same too. Bots number their updates apart: with the account
+// in it, an update of another bot of the same number is another interaction.
+func InteractionToken(key []byte, source InteractionSource, id string, tgID int64) string {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(interactionDomain + string(source) + ":" + strconv.FormatInt(tgID, 10) + ":" + id))
+	return InteractionPrefix + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 // IsAccountHandle: s has the form of an account's handle, so nothing else is looked up.

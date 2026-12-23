@@ -4,8 +4,8 @@
 // the rules of a page bundle of sdk/addon-go/uibundle, the panel's internal/panel/addons/spec
 // and internal/panel/addons/v3host, internal/egress of the panel and the egress proxy, the
 // admin's web/src/gen/addons.ts, the clients of the addon SDKs (sdk/addon-go/api, events and
-// bot), the host's installer/src/addon/gen.rs and the sha256 of the
-// spec asset in spec/addons/asset.sha256.
+// bot, sdk/addon-typescript/src/gen and sdk/addon-python/mikan_addon/gen), the host's
+// installer/src/addon/gen.rs and the sha256 of the spec asset in spec/addons/asset.sha256.
 //
 //	go run ./spec/addons/cmd/addongen
 //

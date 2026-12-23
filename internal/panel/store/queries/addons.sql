@@ -66,16 +66,19 @@ INSERT INTO addon_updates (update_id, body, created_at) VALUES ($1, $2, $3)
 ON CONFLICT (update_id) DO NOTHING;
 
 -- name: CountAddonUpdates :one
-SELECT count(*) FROM addon_updates;
+-- The updates kept for an addon of protocol 2, as the three after it: those an installation of
+-- protocol 3 holds are its own (addons_v3_holder.sql).
+SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL;
 
 -- name: ListAddonUpdates :many
-SELECT update_id, body FROM addon_updates WHERE update_id >= sqlc.arg(from_id)::BIGINT
+SELECT update_id, body FROM addon_updates WHERE holder_iid IS NULL AND update_id >= sqlc.arg(from_id)::BIGINT
 ORDER BY update_id LIMIT sqlc.arg(lim)::INT;
 
 -- name: AckAddonUpdates :exec
-DELETE FROM addon_updates WHERE update_id < sqlc.arg(below)::BIGINT;
+DELETE FROM addon_updates WHERE holder_iid IS NULL AND update_id < sqlc.arg(below)::BIGINT;
 
 -- name: PruneAddonUpdates :execrows
+-- Whoever holds them.
 DELETE FROM addon_updates WHERE created_at < sqlc.arg(before)::BIGINT;
 
 -- name: DeleteAddonData :exec

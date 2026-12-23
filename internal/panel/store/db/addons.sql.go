@@ -30,7 +30,7 @@ func (q *Queries) AckAddonEvents(ctx context.Context, arg AckAddonEventsParams) 
 }
 
 const ackAddonUpdates = `-- name: AckAddonUpdates :exec
-DELETE FROM addon_updates WHERE update_id < $1::BIGINT
+DELETE FROM addon_updates WHERE holder_iid IS NULL AND update_id < $1::BIGINT
 `
 
 func (q *Queries) AckAddonUpdates(ctx context.Context, below int64) error {
@@ -213,9 +213,11 @@ func (q *Queries) CountAddonSources(ctx context.Context) (int64, error) {
 }
 
 const countAddonUpdates = `-- name: CountAddonUpdates :one
-SELECT count(*) FROM addon_updates
+SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL
 `
 
+// The updates kept for an addon of protocol 2, as the three after it: those an installation of
+// protocol 3 holds are its own (addons_v3_holder.sql).
 func (q *Queries) CountAddonUpdates(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countAddonUpdates)
 	var count int64
@@ -584,7 +586,7 @@ func (q *Queries) ListAddonSources(ctx context.Context) ([]AddonSource, error) {
 }
 
 const listAddonUpdates = `-- name: ListAddonUpdates :many
-SELECT update_id, body FROM addon_updates WHERE update_id >= $1::BIGINT
+SELECT update_id, body FROM addon_updates WHERE holder_iid IS NULL AND update_id >= $1::BIGINT
 ORDER BY update_id LIMIT $2::INT
 `
 
@@ -672,6 +674,7 @@ const pruneAddonUpdates = `-- name: PruneAddonUpdates :execrows
 DELETE FROM addon_updates WHERE created_at < $1::BIGINT
 `
 
+// Whoever holds them.
 func (q *Queries) PruneAddonUpdates(ctx context.Context, before int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneAddonUpdates, before)
 	if err != nil {

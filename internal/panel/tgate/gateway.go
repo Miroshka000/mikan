@@ -56,6 +56,9 @@ var Enabled = settings.Switch{Key: KeyEnabled}
 // ErrOff: the bot is off, or not running yet.
 var ErrOff = errors.New("bot_off")
 
+// ErrClosedChat: the handler does not take updates of this chat, the infrastructure admin's.
+var ErrClosedChat = errors.New("closed_chat")
+
 // Deps is what the gateway needs from the panel.
 type Deps struct {
 	Store    *store.Store
@@ -74,11 +77,12 @@ type Deps struct {
 }
 
 // Handler is the bot's side of the gateway: the buffer the bot addon reads through the Bot
-// API proxy (panelapi.BotSlot).
+// API proxy (bot/holder.Router).
 type Handler interface {
 	// Update is a message or a button press in a private chat, past the flood guard, that
 	// the gateway does not handle itself. It is acknowledged to Telegram after the call; an
-	// error offers the update again (the buffer could not take it).
+	// error offers the update again (the buffer could not take it), but for ErrClosedChat: the
+	// gateway tells the admin why the bot is silent.
 	Update(ctx context.Context, up tgapi.Update) error
 }
 
@@ -100,6 +104,8 @@ type Gateway struct {
 	mu     sync.Mutex
 	status Status
 	input  map[int64][]time.Time // chat → its recent messages and presses, for the flood guard
+	// closedTold is when the admin was last told that the bot does not get his chat.
+	closedTold time.Time
 
 	// What the gateway started and has not ended: the poll loop and its outbox, and the
 	// calls that must not hold the loop up. Run returns when they have all returned, so that
@@ -371,6 +377,23 @@ func (g *Gateway) secret(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	return raw, settings.Set(ctx, g.d.Settings, KeySecret, base64.StdEncoding.EncodeToString(raw))
+}
+
+// SignedLinkCode: word is a code of LinkCode's, expired or not. While the key cannot be read any
+// word is: who asks keeps codes from others.
+func (g *Gateway) SignedLinkCode(word string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	saved, err := g.polled.String(ctx, KeySecret)
+	if err != nil {
+		return true
+	}
+	secret, err := base64.StdEncoding.DecodeString(saved)
+	if err != nil || len(secret) == 0 {
+		return false // no code was made yet
+	}
+	_, err = ParseLinkCode(secret, word, g.d.Now())
+	return err == nil || errors.Is(err, ErrLinkExpired)
 }
 
 // LinkURL is the t.me link that opens the bot with a code for the user's subscription;
@@ -815,9 +838,7 @@ func (g *Gateway) handle(ctx context.Context, c *tgapi.Client, up tgapi.Update) 
 		if g.flooding(up.CallbackQuery.Message.Chat.ID) {
 			return nil
 		}
-		if h := g.handlerOf(); h != nil {
-			return h.Update(ctx, up)
-		}
+		return g.handOver(ctx, out, up, up.CallbackQuery.Message.Chat.ID)
 	case up.Message != nil && up.Message.From != nil && up.Message.Chat.Type == "private":
 		m := up.Message
 		chat, now := m.Chat.ID, g.d.Now().Unix()
@@ -825,9 +846,37 @@ func (g *Gateway) handle(ctx context.Context, c *tgapi.Client, up tgapi.Update) 
 			return nil
 		}
 		_ = g.d.Store.Q.UpsertTgChat(ctx, db.UpsertTgChatParams{TgID: chat, Username: m.From.Username, FirstName: m.From.FirstName, CreatedAt: now, UpdatedAt: now})
-		if h := g.handlerOf(); h != nil {
-			return h.Update(ctx, up)
-		}
+		return g.handOver(ctx, out, up, chat)
+	}
+	return nil
+}
+
+// closedTellEvery is how often the admin is told that the bot does not get his chat.
+const closedTellEvery = time.Hour
+
+// handOver gives the handler an update of chat.
+func (g *Gateway) handOver(ctx context.Context, out *tgapi.Outbox, up tgapi.Update, chat int64) error {
+	h := g.handlerOf()
+	if h == nil {
+		return nil
+	}
+	err := h.Update(ctx, up)
+	if !errors.Is(err, ErrClosedChat) {
+		return err
+	}
+	now := g.d.Now()
+	g.mu.Lock()
+	tell := now.Sub(g.closedTold) >= closedTellEvery
+	if tell {
+		g.closedTold = now
+	}
+	g.mu.Unlock()
+	if tell {
+		text := wordsFor(g.Lang(ctx)).adminClosed
+		out.Reply(chat, "closed", 1, func(ctx context.Context, c *tgapi.Client) error {
+			_, err := c.Send(ctx, chat, text, nil, false)
+			return err
+		})
 	}
 	return nil
 }

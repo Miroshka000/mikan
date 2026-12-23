@@ -13,7 +13,7 @@ const (
 	BootstrapPrefix   = "mab_"
 	AccessPrefix      = "mat_"
 	BotTokenMarker    = ":mbt_" // the bot token is <n>:mbt_…, in the form Bot API clients expect
-	InteractionPrefix = "itx_"
+	InteractionPrefix = "itx_"  // made by InteractionToken
 	TokenChars        = 43
 
 	// BootstrapScheme and AccessScheme are the Authorization schemes of mab_ and mat_.

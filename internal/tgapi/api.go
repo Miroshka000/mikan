@@ -251,29 +251,39 @@ func customEmojiID(id string) bool {
 	return true
 }
 
+// FileUniqueID, of a photo and of a document, stays the same in a forward and for other bots, while
+// a file has many ids.
 type PhotoSize struct {
-	FileID   string `json:"file_id"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
-	FileSize int64  `json:"file_size,omitempty"`
+	FileID       string `json:"file_id"`
+	FileUniqueID string `json:"file_unique_id,omitempty"`
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
+	FileSize     int64  `json:"file_size,omitempty"`
 }
 
 type Document struct {
-	FileID   string `json:"file_id"`
-	MimeType string `json:"mime_type,omitempty"`
-	FileSize int64  `json:"file_size,omitempty"`
+	FileID       string `json:"file_id"`
+	FileUniqueID string `json:"file_unique_id,omitempty"`
+	MimeType     string `json:"mime_type,omitempty"`
+	FileSize     int64  `json:"file_size,omitempty"`
 }
 
 // Picture is the file id of the picture a message carries: its largest photo, or a document
 // that is an image; "" for none.
 func (m *Message) Picture() string {
+	id, _ := m.PictureFile()
+	return id
+}
+
+// PictureFile is Picture with the id the file keeps when it is forwarded or sent again.
+func (m *Message) PictureFile() (id, unique string) {
 	if n := len(m.Photo); n > 0 {
-		return m.Photo[n-1].FileID
+		return m.Photo[n-1].FileID, m.Photo[n-1].FileUniqueID
 	}
 	if d := m.Document; d != nil && strings.HasPrefix(d.MimeType, "image/") {
-		return d.FileID
+		return d.FileID, d.FileUniqueID
 	}
-	return ""
+	return "", ""
 }
 
 type CallbackQuery struct {
