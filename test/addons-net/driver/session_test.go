@@ -11,10 +11,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
-	"syscall"
 	"testing"
 	"time"
 
@@ -40,6 +38,8 @@ const (
 	// gatewayMax is how long the panel may take to serve a gateway that was not there: it tries every
 	// five seconds.
 	gatewayMax = 7 * time.Second
+	// hostWait is how long the panel may take to go to a host it is asked for.
+	hostWait = 10 * time.Second
 )
 
 // realPanel passes over a check where the driver plays the panel.
@@ -351,17 +351,12 @@ func TestPanelHearsOfAStopOnTheConsole(t *testing.T) {
 	ready(t)
 	process := withProcess(t, p)
 	token := process.token(t, omega)
-	silent := listenOnInternet(t, netip.AddrPortFrom(here.other, hangPort))
+	taken := silentHost(t, netip.AddrPortFrom(here.other, hangPort).String())
 	fetch := begin(t, process.from, "http", "-timeout", "60s", "-method", http.MethodPost, "-header", "Authorization: "+v3auth.AccessScheme+token,
 		"-body", `{"method":"GET","url":"https://`+inZone("other")+":"+strconv.Itoa(hangPort)+`/","timeout_ms":30000}`,
 		"http://"+process.listener+"/api/v1/addon/net/fetch")
 	defer fetch.stop()
-	_ = silent.SetDeadline(time.Now().Add(10 * time.Second))
-	conn, err := silent.Accept()
-	if err != nil {
-		t.Fatalf("the panel does not go to the host: %v", err)
-	}
-	defer conn.Close()
+	taken()
 
 	for _, iid := range []string{omega, gamma} {
 		run(t, "mikan", "addon", "stop", iid)
@@ -384,34 +379,28 @@ func TestPanelHearsOfAStopOnTheConsole(t *testing.T) {
 	}
 }
 
-// listenOnInternet listens on an address of the internet: a socket stays in the network namespace of
-// the thread that made it.
-func listenOnInternet(t *testing.T, addr netip.AddrPort) *net.TCPListener {
+// silentHost is a host of the internet that takes connections at addr and says nothing on them. taken
+// waits for the first.
+func silentHost(t *testing.T, addr string) (taken func()) {
 	t.Helper()
-	type listening struct {
-		on  *net.TCPListener
-		err error
+	host := begin(t, onInternet(), "listen", "-silent", "-tcp", addr)
+	t.Cleanup(host.stop)
+	next := func(event string) {
+		t.Helper()
+		line, err := host.out.ReadBytes('\n')
+		var a report.Arrival
+		if err == nil {
+			err = json.Unmarshal(line, &a)
+		}
+		if err != nil || a.Event != event {
+			t.Fatalf("the silent host says %q, want %s: %v", line, event, err)
+		}
 	}
-	made := make(chan listening)
-	go func() {
-		runtime.LockOSThread() // and never unlocked: the thread ends with the goroutine
-		on, err := func() (*net.TCPListener, error) {
-			internet, err := os.Open("/proc/" + here.netns + "/ns/net")
-			if err != nil {
-				return nil, err
-			}
-			defer internet.Close()
-			if _, _, errno := syscall.RawSyscall(syscall.SYS_SETNS, internet.Fd(), syscall.CLONE_NEWNET, 0); errno != 0 {
-				return nil, errno
-			}
-			return net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(addr))
-		}()
-		made <- listening{on, err}
-	}()
-	l := <-made
-	if l.err != nil {
-		t.Fatal(l.err)
+	next(report.EventListen)
+	return func() {
+		t.Helper()
+		// Nobody comes: the end of the host is the end of its lines.
+		defer time.AfterFunc(here.slack*hostWait, func() { _ = host.cmd.Process.Kill() }).Stop()
+		next(report.EventOpen)
 	}
-	t.Cleanup(func() { l.on.Close() })
-	return l.on
 }

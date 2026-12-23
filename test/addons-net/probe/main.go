@@ -17,7 +17,7 @@
 //	probe fork    [-max N]
 //	probe system
 //	probe stat    PATH…
-//	probe listen  [-tcp ADDR]… [-udp ADDR]… [-group IP]… [-stubborn] [-session]
+//	probe listen  [-tcp ADDR]… [-udp ADDR]… [-group IP]… [-stubborn] [-silent] [-session]
 //
 // probe CHECK -h names a check's flags. What a check prints and the status it ends with are
 // package report's; listen runs until SIGTERM, with -stubborn until it is killed, and the rest until
