@@ -19,6 +19,18 @@ type addonsOrigins struct {
 	own, panel *acme.Manager
 }
 
+// addonsOrigins are the domains the addons' pages go by; nil where the panel runs no server, and in
+// development: the pages are then on the panel's own address alone.
+func (o Options) addonsOrigins() uiserve.Origins {
+	switch {
+	case o.AddonsOrigins != nil:
+		return o.AddonsOrigins
+	case o.Names == nil || o.Certs == nil || o.AddonsCerts == nil:
+		return nil
+	}
+	return addonsOrigins{names: o.Names, own: o.AddonsCerts, panel: o.Certs}
+}
+
 // AddonsDomain is the addons' domain while browsers trust the certificate they are shown there:
 // the first of its own and the panel's that covers the name, as tlscert.BySNI picks it (a wildcard
 // of the panel's covers it until it has its own).

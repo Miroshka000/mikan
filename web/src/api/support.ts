@@ -7,6 +7,7 @@ import { api, setCsrf, unwrap, type Schemas } from "./client";
 export type SupportGrant = Schemas["SupportGrantView"];
 export type SupportWhoami = Schemas["SupportWhoami"];
 export type SupportAction = Schemas["AuditEntry"];
+export type AddonPageCalls = Schemas["AddonPageCalls"];
 
 export const supportKey = {
   whoami: ["support", "whoami"] as const,

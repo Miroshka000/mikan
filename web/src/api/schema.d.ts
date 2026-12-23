@@ -180,7 +180,7 @@ export interface paths {
         put?: never;
         /**
          * Вызов аддона его страницей
-         * @description Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Вызов оператора поддержки пишется в журнал.
+         * @description Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Больше 20 вызовов в секунду у одной установки — 429 `rate_limited` с `Retry-After`, тело больше 256 КиБ — 413. Вызовы оператора поддержки пишутся в журнал: повторы одного метода за минуту — одной записью с их числом.
          */
         post: operations["call-addon-page-rpc"];
         delete?: never;
@@ -5948,6 +5948,23 @@ export interface components {
             method: string;
             /** @description Любой JSON кадра; без поля аддон получает {} */
             params?: unknown;
+        };
+        AddonPageCalls: {
+            /**
+             * Format: int64
+             * @description Сколько было вызовов
+             */
+            calls: number;
+            /** @description Установка аддона */
+            iid: string;
+            /**
+             * Format: date-time
+             * @description Когда был последний
+             */
+            last_at: string;
+            /** @description Метод, как его назвала страница; * — остальные: страница вызвала больше 20 разных за минуту */
+            method: string;
+            page: string;
         };
         AddonPageEntry: {
             id: string;
@@ -13029,7 +13046,7 @@ export interface components {
             terminal_targets: string[];
         };
         SupportGrantsOutputBody: {
-            /** @description Что делал оператор и что было с доступом, от новых к старым */
+            /** @description Что делал оператор и что было с доступом, от новых к старым; вызовы со страниц аддонов — в page_calls */
             actions: components["schemas"]["AuditEntry"][];
             /** @description Последний выданный доступ, активный или нет; null: ещё не выдавался */
             grant: components["schemas"]["SupportGrantView"];
@@ -13038,6 +13055,8 @@ export interface components {
              * @enum {string}
              */
             off: "" | "env" | "setting";
+            /** @description Что вызывали страницы аддонов, открытые оператором, от последних вызовов к давним */
+            page_calls: components["schemas"]["AddonPageCalls"][];
         };
         SupportNode: {
             /** Format: int64 */

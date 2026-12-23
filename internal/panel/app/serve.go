@@ -152,7 +152,6 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		// drop the pin once it is public, so the local node must start with it too.
 		certs.Load(ctx)
 		opts.Certs = certs
-		opts.AddonsOrigins = addonsOrigins{names: names, own: addonsCerts, panel: certs}
 		opts.HSTS = certs.Trusted
 		// The names the panel answered at before keep their certificates from the start.
 		formers = certs.Formers(names)
@@ -262,7 +261,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	if paths.Admin == "" {
 		logger.Warn("panel is not initialized yet: run `mikan admin bootstrap`")
 	}
-	subPort.SetHandler(p.byDomain(names, p.SubOnly()))
+	subPort.SetHandler(p.SubHandler)
 	if port, _, err := settings.Get[int](ctx, settings.New(st.Q), settings.KeySubPort); err == nil {
 		subPort.Start(port)
 	}
@@ -311,7 +310,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		})
 	}
 
-	httpSrv := httpServer(p.byDomain(names, p.Handler))
+	httpSrv := httpServer(p.Handler)
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err

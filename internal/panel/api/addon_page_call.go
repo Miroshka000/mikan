@@ -13,14 +13,16 @@ import (
 	"mikan/internal/panel/addons/credscan"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
-	"mikan/internal/panel/audit"
 )
 
 // A call of an addon's page (spec §8.6): the frame's {method, params} reach the addon as an item
 // ui.rpc of its interactive lane, and the caller waits for the answer. Which page calls and who
 // opened it the panel says, never the frame, and a body with a credential of the panel's in it goes
-// no further (§10.5). The addon carries the call out by its own grant; a support operator who may
-// call it at all (supportOpensPages) leaves a line in the journal for each call.
+// no further (§10.5). The addon carries the call out by its own grant; the calls of a support operator
+// who may call it at all (supportOpensPages) are in the journal (addon_page_journal.go).
+//
+// The page calls as often as its author likes, and the panel is one process with everything else it
+// does: what a call may cost it is bounded here, not by the page's bridge in the admin's browser.
 
 const (
 	addonPageCallPath = addonPagesPath + "/{page}/rpc"
@@ -29,6 +31,10 @@ const (
 	// pageCallAgain is the Retry-After of a call whose addon takes no work: an addon that restarts,
 	// or whose connection broke, polls again within seconds.
 	pageCallAgain = 5 * time.Second
+	// pageCallBodyMax bounds a call, which the panel looks through for credentials.
+	pageCallBodyMax = 256 << 10
+	// pageCallScans is how many calls of all the pages are looked through at once: the next wait.
+	pageCallScans = 2
 )
 
 type addonPageCallInput struct {
@@ -62,7 +68,9 @@ func (h *handlers) registerAddonPageCall() {
 	call.Description = "Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. " +
 		"Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, " +
 		"взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. " +
-		"Вызов оператора поддержки пишется в журнал."
+		"Больше 20 вызовов в секунду у одной установки — 429 `rate_limited` с `Retry-After`, тело больше 256 КиБ — 413. " +
+		"Вызовы оператора поддержки пишутся в журнал: повторы одного метода за минуту — одной записью с их числом."
+	call.MaxBodyBytes = pageCallBodyMax
 	huma.Register(h.api, call, h.callAddonPageRPC)
 }
 
@@ -71,8 +79,12 @@ func (h *handlers) callAddonPageRPC(ctx context.Context, in *addonPageCallInput)
 	if err != nil {
 		return nil, err
 	}
+	// The pages of an installation have one allowance, whichever of its builds serves them.
+	if limit, wait := h.pageCalls.Allow(inst.IID, 0, false, h.d.Now()); limit != "" {
+		return nil, tooManyAttempts(wait)
+	}
 	addons := h.d.AddonGate.Inbox
-	if addons == nil || !inst.Live(h.d.Now()) {
+	if addons == nil || !inst.Live(h.d.Now()) || !addons.Live(inst.IID, pageCallLane) {
 		return nil, errAddonUnavailable()
 	}
 	item := inbox.Request{ID: inbox.NewItemID(), Lane: pageCallLane, Kind: pageCallKind, Deadline: time.Duration(in.Body.DeadlineMS) * time.Millisecond}
@@ -82,7 +94,7 @@ func (h *handlers) callAddonPageRPC(ctx context.Context, in *addonPageCallInput)
 	if item.Ctx, err = h.pageCallContext(ctx, in); err != nil {
 		return nil, err
 	}
-	if err := h.auditOperatorCall(ctx, in); err != nil {
+	if err := h.journalOperatorCall(ctx, in); err != nil {
 		return nil, err
 	}
 	answer, err := addons.Call(ctx, inst.IID, item)
@@ -109,6 +121,11 @@ func (h *handlers) pageCallBody(ctx context.Context, method string, params json.
 		params = json.RawMessage("{}")
 	}
 	call := map[string]any{"method": method, "params": params}
+	release, err := takeSlot(ctx, h.pageScans)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	secrets, err := credscan.LoadSecrets(ctx, h.d.Store.Q, call)
 	if err != nil {
 		return nil, err
@@ -160,18 +177,6 @@ func (h *handlers) pageCallerRef(ctx context.Context, iid string) (string, error
 		return handles.Operator(ctx, iid, g.ID)
 	}
 	return handles.Admin(ctx, iid, sessionOf(ctx).AdminID)
-}
-
-// auditOperatorCall writes an operator's call into the journal before the addon gets it: who called
-// which method of which page, never the params. A call the journal does not take is not made, as an
-// operator acts through the addon where no other line would name him.
-func (h *handlers) auditOperatorCall(ctx context.Context, in *addonPageCallInput) error {
-	actor, operator := supportActor(ctx)
-	if !operator {
-		return nil
-	}
-	return audit.Write(ctx, h.d.Store.Q, h.d.Now(), audit.Entry{Action: "addon.page_call", TargetType: "addon", TargetID: in.IID, IP: clientOf(ctx).IP,
-		Details: map[string]any{"actor": actor, "page": in.Page, "method": in.Body.Method}})
 }
 
 func errAddonUnavailable() error {

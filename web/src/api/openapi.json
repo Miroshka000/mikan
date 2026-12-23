@@ -1851,6 +1851,40 @@
         ],
         "type": "object"
       },
+      "AddonPageCalls": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "Сколько было вызовов",
+            "format": "int64",
+            "type": "integer"
+          },
+          "iid": {
+            "description": "Установка аддона",
+            "type": "string"
+          },
+          "last_at": {
+            "description": "Когда был последний",
+            "format": "date-time",
+            "type": "string"
+          },
+          "method": {
+            "description": "Метод, как его назвала страница; * — остальные: страница вызвала больше 20 разных за минуту",
+            "type": "string"
+          },
+          "page": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "iid",
+          "page",
+          "method",
+          "calls",
+          "last_at"
+        ],
+        "type": "object"
+      },
       "AddonPageEntry": {
         "additionalProperties": false,
         "properties": {
@@ -20687,7 +20721,7 @@
         "additionalProperties": false,
         "properties": {
           "actions": {
-            "description": "Что делал оператор и что было с доступом, от новых к старым",
+            "description": "Что делал оператор и что было с доступом, от новых к старым; вызовы со страниц аддонов — в page_calls",
             "items": {
               "$ref": "#/components/schemas/AuditEntry"
             },
@@ -20705,12 +20739,20 @@
               "setting"
             ],
             "type": "string"
+          },
+          "page_calls": {
+            "description": "Что вызывали страницы аддонов, открытые оператором, от последних вызовов к давним",
+            "items": {
+              "$ref": "#/components/schemas/AddonPageCalls"
+            },
+            "type": "array"
           }
         },
         "required": [
           "off",
           "grant",
-          "actions"
+          "actions",
+          "page_calls"
         ],
         "type": "object"
       },
@@ -24290,7 +24332,7 @@
     },
     "/api/v1/addon-installs/{iid}/pages/{page}/rpc": {
       "post": {
-        "description": "Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Вызов оператора поддержки пишется в журнал.",
+        "description": "Аддон получает элемент `ui.rpc` полосы `interactive`: страницу и открывшего её называет панель, а не кадр. Ошибка, о которой сообщил сам аддон, — ответ 200 с `ok: false`. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил в срок — 504 `addon_timeout`. Значение, похожее на учётные данные панели, — 403 `admin_credential_refused`. Больше 20 вызовов в секунду у одной установки — 429 `rate_limited` с `Retry-After`, тело больше 256 КиБ — 413. Вызовы оператора поддержки пишутся в журнал: повторы одного метода за минуту — одной записью с их числом.",
         "operationId": "call-addon-page-rpc",
         "parameters": [
           {

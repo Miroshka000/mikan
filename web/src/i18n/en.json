@@ -6929,7 +6929,11 @@
       "expire": "The access ran out",
       "termStart": "Terminal opened: {server}",
       "termEnd": "Terminal closed: {server}, {sec} s",
-      "undelivered": "The support bot did not take the access, it was closed at once"
+      "undelivered": "The support bot did not take the access, it was closed at once",
+      "pagesTitle": "Calls from addon pages ({n})",
+      "pagesLead": "What the pages of addons called while the operator had them open. A page may call its addon by itself too.",
+      "pagesOther": "other methods",
+      "pagesCount": "{n, plural, one {# call} other {# calls}}"
     },
     "form": {
       "title": "Open access",
