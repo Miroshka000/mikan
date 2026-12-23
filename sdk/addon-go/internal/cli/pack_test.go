@@ -107,6 +107,7 @@ func TestPack(t *testing.T) {
 // the author has saved in the meantime.
 func TestPackLeavesTheProject(t *testing.T) {
 	good := `{"containerimage.digest": "` + builtDigest + `"}`
+	unbuilt := ""
 	for name, c := range map[string]struct {
 		metadata, want string
 		edit           bool
@@ -121,6 +122,7 @@ func TestPackLeavesTheProject(t *testing.T) {
 			a.write(bundleFile, "the former bundle")
 			want := a.read(manifestFile)
 			a.tool = buildTools(new([]string), c.metadata, func() error {
+				unbuilt = a.read(manifestFile)
 				if c.edit {
 					want = strings.Replace(a.read(manifestFile), "1.0.0", "1.0.1", 1)
 					a.write(manifestFile, want)
@@ -134,6 +136,11 @@ func TestPackLeavesTheProject(t *testing.T) {
 			if !c.edit && a.read(bundleFile) != "the former bundle" {
 				t.Error("the bundle has not come back")
 			}
+			// A run that was killed, or whose end met an edit, leaves no digest of the build before.
+			a.tool = nil
+			a.write(manifestFile, unbuilt)
+			_ = os.Remove(filepath.Join(a.dir, bundleFile))
+			a.refused("runtime.digest of "+manifestFile+" is all zeros", "sign", "--dir", a.dir)
 		})
 	}
 }
@@ -142,9 +149,20 @@ func TestPackLeavesTheProject(t *testing.T) {
 func TestPackRefusesBeforeTheBuild(t *testing.T) {
 	for want, spoil := range map[string]func(a *author){
 		"publisher.PEM is a private key": func(a *author) { a.writeKey("ui/publisher.PEM", rfcKey(t)) },
-		"app.tsx":                        func(a *author) { a.write("ui/dist/app.tsx", "") },
-		"CRLF":                           func(a *author) { a.write(manifestFile, strings.ReplaceAll(a.read(manifestFile), "\n", "\r\n")) },
-		"neither ui/dist nor ui":         func(a *author) { _ = os.RemoveAll(filepath.Join(a.dir, "ui")) },
+		"key.pem is a private key": func(a *author) {
+			text, err := keystore.MarshalPEM(rfcKey(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := []byte{0xFF, 0xFE} // as > of Windows PowerShell 5.1 writes it
+			for _, c := range text {
+				b = append(b, c, 0)
+			}
+			a.write("key.pem", string(b))
+		},
+		"app.tsx":                func(a *author) { a.write("ui/dist/app.tsx", "") },
+		"CRLF":                   func(a *author) { a.write(manifestFile, strings.ReplaceAll(a.read(manifestFile), "\n", "\r\n")) },
+		"neither ui/dist nor ui": func(a *author) { _ = os.RemoveAll(filepath.Join(a.dir, "ui")) },
 	} {
 		a := newPacker(t)
 		spoil(a)
@@ -158,6 +176,21 @@ func TestPackRefusesBeforeTheBuild(t *testing.T) {
 			t.Errorf("%s: the manifest has changed", want)
 		}
 	}
+}
+
+// docker builds a project named by a link whole, so the look for a key goes through the link too.
+func TestPackRefusesAKeyBehindALink(t *testing.T) {
+	a := newPacker(t)
+	a.writeKey("publisher.pem", rfcKey(t))
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(a.dir, link); err != nil {
+		t.Skip(err) // Windows without the right to make links
+	}
+	a.tool = buildTools(new([]string), "", func() error {
+		t.Error("the build has started")
+		return nil
+	})
+	a.refused("publisher.pem is a private key", "pack", "--dir", link)
 }
 
 // An addon of one's own server gets its bundle alone: its image is built there.

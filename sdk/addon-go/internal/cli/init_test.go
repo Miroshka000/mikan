@@ -115,6 +115,9 @@ func checkFiles(t *testing.T, dir string) {
 	if !strings.Contains(readText(t, filepath.Join(dir, ".gitignore")), "*.pem\n") {
 		t.Error(".gitignore lets a private key into the repository")
 	}
+	if !strings.Contains(readText(t, filepath.Join(dir, ".dockerignore")), "**/*.pem\n") {
+		t.Error(".dockerignore lets a private key of a folder into the build")
+	}
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
