@@ -23,11 +23,11 @@ func (w *wiring) addonNetFetch() {
 		}
 		return p.addonEgress.Policy()
 	}
-	local := egress.NewLocal(egress.Options{Subnet: w.o.AddonsSubnet, Names: func() []string { return policy().PanelNames() }, Log: w.o.Log})
+	local := egress.NewLocal(egress.Options{Subnet: w.o.AddonsSubnet, Names: func() []string { return policy().PanelNames() }, Log: w.o.Log, Allowed: w.o.fetchAllowed})
 	journal := egresslog.NewStore(w.st, w.o.Now)
 	journal.OnExhausted(p.addonEgressExhausted)
 	p.addonFetches = netfetch.NewRunner(netfetch.Options{Policy: policy, Local: local, Journal: journal,
-		Client: netfetch.Client{Agent: "mikan-addons/" + w.o.Version}, Log: w.o.Log, Now: w.o.Now})
+		Client: netfetch.Client{Roots: w.o.fetchRoots, Agent: "mikan-addons/" + w.o.Version}, Log: w.o.Log, Now: w.o.Now})
 	if w.o.AddonsV3 {
 		p.addonV3Workers = append(p.addonV3Workers, local.Run)
 	}
