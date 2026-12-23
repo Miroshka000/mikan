@@ -151,6 +151,21 @@ func TestReduceToAGrant(t *testing.T) {
 	}
 }
 
+// A part another scope opens has its fields in every answer it stands in, and opens nothing under it.
+func TestReduceWithParts(t *testing.T) {
+	_, schemas := reduced(t, Filter{Scopes: map[string][]string{"cards:read": nil}, Parts: map[string][]string{"Card": {"pii", "admin"}}})
+	if got := fieldsOf(schemas["Card"]); !slices.Contains(got, "name") || slices.Contains(got, "note") || slices.Contains(got, "link") {
+		t.Errorf("the part has %v", got)
+	}
+	if got := at(schemas["Card"], "required"); !reflect.DeepEqual(got, []any{"id", "owner", "state", "tag"}) {
+		t.Errorf("the part requires %v", got)
+	}
+	_, schemas = reduced(t, Filter{Scopes: map[string][]string{"cards:read": nil}, Parts: map[string][]string{"Tag": {"pii"}}})
+	if got := fieldsOf(schemas["Card"]); slices.Contains(got, "name") {
+		t.Errorf("another's part opens %v", got)
+	}
+}
+
 // What the projection would not cut, or has no classes to cut by, is a mistake in the panel's
 // document rather than something to show an addon.
 func TestReduceRefusesWhatItCannotFollow(t *testing.T) {

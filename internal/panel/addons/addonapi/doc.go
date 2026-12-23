@@ -59,6 +59,9 @@ type Filter struct {
 	// Scopes are the field classes open under each granted scope; public is, named or not. An
 	// operation of a scope not listed is left out. nil: every scope with every class.
 	Scopes map[string][]string
+	// Parts are the classes open besides in the schemas another scope opens, by the schema's name;
+	// they do not reach the schemas under it. With Scopes nil every class is open there too.
+	Parts map[string][]string
 	// Allows tells whether the grant lets the operation, by its operationId, be called at all;
 	// nil: every operation of Scopes.
 	Allows func(operationID string) bool

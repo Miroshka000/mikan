@@ -526,6 +526,13 @@ func TestVocabularies(t *testing.T) {
 			in("fields.yaml "+model+"."+f, "field class", cl, fieldClasses)
 		}
 	}
+	if len(c.FieldParts) == 0 {
+		t.Error("fields.yaml has no parts")
+	}
+	for schema, scope := range c.FieldParts {
+		in("fields.yaml parts "+schema, "schema", schema, slices.Collect(maps.Keys(c.Fields)))
+		in("fields.yaml parts "+schema, "scope", scope, c.Scopes.Scopes.Keys)
+	}
 	for _, name := range c.HostFeatures.Features.Keys {
 		phase("host_features.yaml "+name, c.HostFeatures.Features.Items[name].Phase)
 	}

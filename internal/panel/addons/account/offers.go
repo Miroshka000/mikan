@@ -43,7 +43,8 @@ type sale struct {
 	s    *Service
 	tgID int64
 	lang string
-	// links is how many subscriptions the account has, users those the offers are for.
+	// links is how many subscriptions the account has, users those the offers are for. Of a narrowed
+	// sale links is not counted: it sells nothing new.
 	links int
 	users []db.User
 	// narrowed: the offers are for one subscription, and what is for none is left out.
@@ -55,18 +56,28 @@ type sale struct {
 // ErrNotFound when it is not the account's. The number of queries goes by the subscriptions, of which
 // an account has up to model.MaxLinks, and never by the tariffs.
 func (s *Service) Offers(ctx context.Context, tgID, userID int64, kinds []string) ([]Offer, error) {
-	links, err := s.d.Store.Q.ListTgLinksOf(ctx, tgID)
-	if err != nil {
-		return nil, err
+	c := sale{s: s, tgID: tgID, lang: s.d.Lang(ctx), narrowed: userID != 0}
+	if c.narrowed {
+		u, err := s.Owned(ctx, tgID, userID)
+		if err != nil {
+			return nil, err
+		}
+		c.users = []db.User{u}
+	} else {
+		var err error
+		if c.users, err = s.d.Store.Q.ListTgLinksOf(ctx, tgID); err != nil {
+			return nil, err
+		}
+		c.links = len(c.users)
 	}
-	users, err := narrowed(links, userID)
-	if err != nil {
-		return nil, err
-	}
+	return c.offers(ctx, kinds)
+}
+
+// offers are the offers of kinds, the renewals and the new subscriptions without any.
+func (c sale) offers(ctx context.Context, kinds []string) ([]Offer, error) {
 	if len(kinds) == 0 {
 		kinds = []string{billing.KindRenew, billing.KindNew}
 	}
-	c := sale{s: s, tgID: tgID, lang: s.d.Lang(ctx), links: len(links), users: users, narrowed: userID != 0}
 	out := []Offer{}
 	if renew, fresh := slices.Contains(kinds, billing.KindRenew), slices.Contains(kinds, billing.KindNew); renew || fresh {
 		tariffs, err := c.tariffs(ctx, renew, fresh)

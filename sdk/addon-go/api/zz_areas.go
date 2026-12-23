@@ -10,6 +10,7 @@ import (
 
 // Areas are the operations by their tag in the reference.
 type Areas struct {
+	Accounts     AccountsArea
 	Campaigns    CampaignsArea
 	Filters      FiltersArea
 	Inbounds     InboundsArea
@@ -31,6 +32,7 @@ type Areas struct {
 
 func areasOf(c *Client) Areas {
 	return Areas{
+		Accounts:     AccountsArea{c: c},
 		Campaigns:    CampaignsArea{c: c},
 		Filters:      FiltersArea{c: c},
 		Inbounds:     InboundsArea{c: c},
@@ -49,6 +51,135 @@ func areasOf(c *Client) Areas {
 		Torrent:      TorrentArea{c: c},
 		Users:        UsersArea{c: c},
 	}
+}
+
+// AccountsArea calls the operations of the tag accounts.
+type AccountsArea struct{ c *Client }
+
+// GetAccountQuery is the query of get-account; what is empty or nil is left to the panel.
+type GetAccountQuery struct {
+	Expand string
+}
+
+func (q GetAccountQuery) values() url.Values {
+	v := url.Values{}
+	if q.Expand != "" {
+		v.Set("expand", q.Expand)
+	}
+	return v
+}
+
+// GetAccount is get-account, GET /api/v1/accounts/{account}. Scope accounts:read. Only in an
+// interaction of the subscriber.
+func (a AccountsArea) GetAccount(ctx context.Context, account string, query GetAccountQuery) (*Account, error) {
+	return pointerTo[Account](ctx, a.c, "get-account", Request{Path: []string{account}, Query: query.values()})
+}
+
+// GetAccountBalance is get-account-balance, GET /api/v1/accounts/{account}/balance. Scope
+// accounts:read. Only in an interaction of the subscriber.
+func (a AccountsArea) GetAccountBalance(ctx context.Context, account string) (*AccountBalance, error) {
+	return pointerTo[AccountBalance](ctx, a.c, "get-account-balance", Request{Path: []string{account}})
+}
+
+// GetAccountMembershipQuery is the query of get-account-membership; what is empty or nil is left to the panel.
+type GetAccountMembershipQuery struct {
+	Fresh *bool
+}
+
+func (q GetAccountMembershipQuery) values() url.Values {
+	v := url.Values{}
+	if q.Fresh != nil {
+		v.Set("fresh", strconv.FormatBool(*q.Fresh))
+	}
+	return v
+}
+
+// GetAccountMembership is get-account-membership, GET /api/v1/accounts/{account}/membership. Scope
+// accounts:read. Only in an interaction of the subscriber.
+func (a AccountsArea) GetAccountMembership(ctx context.Context, account string, query GetAccountMembershipQuery) (*Membership, error) {
+	return pointerTo[Membership](ctx, a.c, "get-account-membership", Request{Path: []string{account}, Query: query.values()})
+}
+
+// GetAccountTopupDraft is get-account-topup-draft, GET /api/v1/accounts/{account}/topups/draft.
+// Scope accounts:read. Only in an interaction of the subscriber.
+func (a AccountsArea) GetAccountTopupDraft(ctx context.Context, account string) (*AddonTopupDraftOutputBody, error) {
+	return pointerTo[AddonTopupDraftOutputBody](ctx, a.c, "get-account-topup-draft", Request{Path: []string{account}})
+}
+
+// GetShop is get-shop, GET /api/v1/shop. Scope catalog:read.
+func (a AccountsArea) GetShop(ctx context.Context) (*Shop, error) {
+	return pointerTo[Shop](ctx, a.c, "get-shop", Request{})
+}
+
+// GetUserGrantsLeft is get-user-grants-left, GET /api/v1/users/{id}/grants-left. Scope users:read.
+func (a AccountsArea) GetUserGrantsLeft(ctx context.Context, id int64) (*GrantsLeft, error) {
+	return pointerTo[GrantsLeft](ctx, a.c, "get-user-grants-left", Request{Path: []string{strconv.FormatInt(id, 10)}})
+}
+
+// GetUserReissueState is get-user-reissue-state, GET /api/v1/users/{id}/reissue-state. Scope
+// users:read.
+func (a AccountsArea) GetUserReissueState(ctx context.Context, id int64) (*ReissueState, error) {
+	return pointerTo[ReissueState](ctx, a.c, "get-user-reissue-state", Request{Path: []string{strconv.FormatInt(id, 10)}})
+}
+
+// GetUserUnbindState is get-user-unbind-state, GET /api/v1/users/{id}/unbind-state. Scope
+// users:read.
+func (a AccountsArea) GetUserUnbindState(ctx context.Context, id int64) (*UnbindState, error) {
+	return pointerTo[UnbindState](ctx, a.c, "get-user-unbind-state", Request{Path: []string{strconv.FormatInt(id, 10)}})
+}
+
+// ListAccountBalanceHistoryQuery is the query of list-account-balance-history; what is empty or nil is left to the panel.
+type ListAccountBalanceHistoryQuery struct {
+	Cursor string
+	Limit  *int64
+}
+
+func (q ListAccountBalanceHistoryQuery) values() url.Values {
+	v := url.Values{}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
+	}
+	if q.Limit != nil {
+		v.Set("limit", strconv.FormatInt(*q.Limit, 10))
+	}
+	return v
+}
+
+// ListAccountBalanceHistory is list-account-balance-history, GET
+// /api/v1/accounts/{account}/balance/history. Scope accounts:read. Only in an interaction of the
+// subscriber.
+func (a AccountsArea) ListAccountBalanceHistory(ctx context.Context, account string, query ListAccountBalanceHistoryQuery) (*AddonBalanceHistoryOutputBody, error) {
+	return pointerTo[AddonBalanceHistoryOutputBody](ctx, a.c, "list-account-balance-history", Request{Path: []string{account}, Query: query.values()})
+}
+
+// ListAccountOffersQuery is the query of list-account-offers; what is empty or nil is left to the panel.
+type ListAccountOffersQuery struct {
+	User *int64
+	// Known values: package, device, trial, free.
+	Kind string
+}
+
+func (q ListAccountOffersQuery) values() url.Values {
+	v := url.Values{}
+	if q.User != nil {
+		v.Set("user", strconv.FormatInt(*q.User, 10))
+	}
+	if q.Kind != "" {
+		v.Set("kind", q.Kind)
+	}
+	return v
+}
+
+// ListAccountOffers is list-account-offers, GET /api/v1/accounts/{account}/offers. Scope
+// accounts:read. Only in an interaction of the subscriber.
+func (a AccountsArea) ListAccountOffers(ctx context.Context, account string, query ListAccountOffersQuery) (*AddonOffersOutputBody, error) {
+	return pointerTo[AddonOffersOutputBody](ctx, a.c, "list-account-offers", Request{Path: []string{account}, Query: query.values()})
+}
+
+// ListAccountPromocodes is list-account-promocodes, GET /api/v1/accounts/{account}/promocodes.
+// Scope accounts:read. Only in an interaction of the subscriber.
+func (a AccountsArea) ListAccountPromocodes(ctx context.Context, account string) (*AddonPromocodesOutputBody, error) {
+	return pointerTo[AddonPromocodesOutputBody](ctx, a.c, "list-account-promocodes", Request{Path: []string{account}})
 }
 
 // CampaignsArea calls the operations of the tag campaigns.

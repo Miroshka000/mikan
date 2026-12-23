@@ -1309,6 +1309,68 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"UsedDown":          FieldPublic,
 		"UsedUp":            FieldPublic,
 	},
+	"openapi.Account": {
+		"account":         FieldPublic,
+		"balance":         FieldPublic,
+		"current":         FieldPublic,
+		"lang":            FieldPublic,
+		"membership":      FieldPublic,
+		"menu_message_id": FieldPublic,
+		"offers":          FieldPublic,
+		"subscriptions":   FieldPublic,
+	},
+	"openapi.AccountBalance": {
+		"amount":    FieldPublic,
+		"enabled":   FieldPublic,
+		"topup_max": FieldPublic,
+		"topup_min": FieldPublic,
+	},
+	"openapi.AccountDevice": {
+		"app":          FieldPii,
+		"id":           FieldPublic,
+		"last_seen_at": FieldPublic,
+		"model":        FieldPii,
+		"name":         FieldPii,
+		"os":           FieldPii,
+		"os_version":   FieldPii,
+		"shared":       FieldPublic,
+		"traffic":      FieldPublic,
+	},
+	"openapi.AccountPool": {
+		"exhausted": FieldPublic,
+		"limit":     FieldPublic,
+		"name":      FieldPublic,
+		"packages":  FieldPublic,
+		"used":      FieldPublic,
+	},
+	"openapi.AccountSubscription": {
+		"device_count": FieldPublic,
+		"device_limit": FieldPublic,
+		"device_mode":  FieldPublic,
+		"devices":      FieldPublic,
+		"expires_at":   FieldPublic,
+		"name":         FieldPii,
+		"pools":        FieldPublic,
+		"state":        FieldPublic,
+		"tariff":       FieldPublic,
+		"tariff_id":    FieldPublic,
+		"traffic":      FieldPublic,
+		"user":         FieldPublic,
+		"vars":         FieldPublic,
+	},
+	"openapi.AccountTopup": {
+		"amount":  FieldPublic,
+		"details": FieldPublic,
+		"status":  FieldPublic,
+		"topup":   FieldPublic,
+	},
+	"openapi.AccountTraffic": {
+		"left":      FieldPublic,
+		"limit":     FieldPublic,
+		"packages":  FieldPublic,
+		"resets_at": FieldPublic,
+		"used":      FieldPublic,
+	},
 	"openapi.Action": {
 		"format":    FieldPublic,
 		"headers":   FieldPublic,
@@ -1330,6 +1392,10 @@ var FieldClasses = map[string]map[string]FieldClass{
 	},
 	"openapi.AddonAckOutputBody": {
 		"upto": FieldPublic,
+	},
+	"openapi.AddonBalanceHistoryOutputBody": {
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
 	},
 	"openapi.AddonBotButton": {
 		"action": FieldPublic,
@@ -1523,6 +1589,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"values":   FieldPublic,
 		"verified": FieldPublic,
 	},
+	"openapi.AddonTopupDraftOutputBody": {
+		"draft": FieldPublic,
+	},
 	"openapi.AppCatalog": {
 		"android": FieldPublic,
 		"ios":     FieldPublic,
@@ -1608,6 +1677,13 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"networks":  FieldPublic,
 		"ok":        FieldPublic,
 		"top":       FieldPii,
+	},
+	"openapi.BalanceEntry": {
+		"amount": FieldPublic,
+		"at":     FieldPublic,
+		"id":     FieldPublic,
+		"kind":   FieldPublic,
+		"note":   FieldPublic,
 	},
 	"openapi.BalanceGroupView": {
 		"group": FieldPublic,
@@ -1912,6 +1988,10 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"remaining":    FieldPublic,
 		"source":       FieldPublic,
 	},
+	"openapi.GrantsLeft": {
+		"main":  FieldPublic,
+		"pools": FieldPublic,
+	},
 	"openapi.Group": {
 		"conds":  FieldPublic,
 		"groups": FieldPublic,
@@ -2117,6 +2197,11 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"error": FieldAdmin,
 		"name":  FieldPublic,
 		"ok":    FieldPublic,
+	},
+	"openapi.Membership": {
+		"member":   FieldPublic,
+		"required": FieldPublic,
+		"url":      FieldPublic,
 	},
 	"openapi.Money": {
 		"currency": FieldPublic,
@@ -2477,6 +2562,10 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"doc":       FieldPublic,
 		"downloads": FieldPublic,
 	},
+	"openapi.PoolLeft": {
+		"left": FieldPublic,
+		"name": FieldPublic,
+	},
 	"openapi.PoolSetting": {
 		"mode":          FieldPublic,
 		"pool_id":       FieldPublic,
@@ -2685,6 +2774,13 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"traffic_limit":      FieldPublic,
 		"used_down":          FieldPublic,
 		"used_up":            FieldPublic,
+	},
+	"openapi.ReissueState": {
+		"days":    FieldPublic,
+		"enabled": FieldPublic,
+		"left":    FieldPublic,
+		"limit":   FieldPublic,
+		"next_at": FieldPublic,
 	},
 	"openapi.RemovalRules": {
 		"days": FieldPublic,
@@ -3187,6 +3283,15 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"t":    FieldPublic,
 		"up":   FieldPublic,
 	},
+	"openapi.UnbindState": {
+		"days":         FieldPublic,
+		"enabled":      FieldPublic,
+		"left":         FieldPublic,
+		"limit":        FieldPublic,
+		"next_at":      FieldPublic,
+		"return_hours": FieldPublic,
+		"returns":      FieldPublic,
+	},
 	"openapi.UpdateStatus": {
 		"at":      FieldPublic,
 		"error":   FieldAdmin,
@@ -3310,6 +3415,13 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"used_down":          FieldPublic,
 		"used_up":            FieldPublic,
 	},
+}
+
+// FieldParts name the scope whose classes open a schema besides those of the scope of the answer it
+// is in (§16.3): an account under accounts:read has the names of the subscriptions users:read opens.
+var FieldParts = map[string]string{
+	"openapi.AccountDevice":       "devices:read",
+	"openapi.AccountSubscription": "users:read",
 }
 
 // Points are the extension points of §8 by name (points.yaml).

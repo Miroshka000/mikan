@@ -4,6 +4,86 @@
  */
 
 export interface paths {
+    "/api/v1/accounts/{account}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Аккаунт собеседника
+         * @description Экран бота одним запросом: `expand` называет разделы. Имя подписки приходит с правом `users:read` и полями `pii`, метки устройств — с правом `devices:read` и полями `pii`; ссылок, HWID и адресов в ответе нет.
+         */
+        get: operations["get-account"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Баланс аккаунта
+         * @description Баланс и границы одного пополнения. Админ не включил баланс — `{"enabled": false}` без других полей.
+         */
+        get: operations["get-account-balance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/balance/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * История баланса аккаунта
+         * @description Новое сверху. Следующую страницу даёт `cursor` из `next_cursor`. Баланс выключен — список пуст.
+         */
+        get: operations["list-account-balance-history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/membership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Подписка аккаунта на канал
+         * @description Состоит ли аккаунт в канале сервиса. Telegram отвечает не дольше 3 секунд, иначе `member` — `null`.
+         */
+        get: operations["get-account-membership"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{account}/offers": {
         parameters: {
             query?: never;
@@ -36,6 +116,26 @@ export interface paths {
          * @description Принимает ли Mini App промокоды у этого подписчика. Самих кодов в ответе нет.
          */
         get: operations["list-account-promocodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account}/topups/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Незаконченное пополнение аккаунта
+         * @description Пополнение, которое ждёт суммы или снимка перевода, с реквизитами админа.
+         */
+        get: operations["get-account-topup-draft"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5277,6 +5377,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/grants-left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Остаток пакетов трафика подписки
+         * @description Байты: основной трафик и группы серверов со своим лимитом.
+         */
+        get: operations["get-user-grants-left"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/happ-link": {
         parameters: {
             query?: never;
@@ -5378,6 +5498,26 @@ export interface paths {
         put?: never;
         /** Перевыпустить ссылку */
         post: operations["reissue-user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/reissue-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Может ли подписчик перевыпустить ссылку
+         * @description Правила админа и сколько от них осталось.
+         */
+        get: operations["get-user-reissue-state"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5523,6 +5663,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/unbind-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Может ли подписчик отвязать устройство
+         * @description Правила админа и сколько от них осталось.
+         */
+        get: operations["get-user-unbind-state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks": {
         parameters: {
             query?: never;
@@ -5646,6 +5806,147 @@ export interface components {
             prefix: string;
             /** @enum {string} */
             scope: "read" | "full" | "subscription";
+        };
+        Account: {
+            /** @description Ручка аккаунта acc_… этой установки */
+            account: string;
+            balance?: components["schemas"]["AccountBalance"];
+            /**
+             * Format: int64
+             * @description Подписка, которую показывает меню; null — подписок нет
+             */
+            current: number | null;
+            /** @description Язык бота: ru или en */
+            lang: string;
+            membership?: components["schemas"]["Membership"];
+            /**
+             * Format: int64
+             * @description Сообщение меню; null — его нет
+             */
+            menu_message_id: number | null;
+            /** @description Продление и новые подписки, как в list-account-offers без kind */
+            offers?: components["schemas"]["Offer"][];
+            subscriptions?: components["schemas"]["AccountSubscription"][];
+        };
+        AccountBalance: {
+            amount?: components["schemas"]["Money"];
+            enabled: boolean;
+            /** @description Не больше этого за одно пополнение; null — границы нет */
+            topup_max?: components["schemas"]["Money"];
+            /** @description Не меньше этого за одно пополнение; null — границы нет */
+            topup_min?: components["schemas"]["Money"];
+        };
+        AccountDevice: {
+            app: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            last_seen_at: string;
+            model: string;
+            /** @description Своё имя устройства; пусто — есть только имя от приложения: модель, система */
+            name: string;
+            os: string;
+            os_version: string;
+            /** @description Общее место приложений, которые не сообщают своего id */
+            shared: boolean;
+            /**
+             * Format: int64
+             * @description Байты в обе стороны с тех пор, как устройство привязано
+             */
+            traffic: number;
+        };
+        AccountPool: {
+            /** @description Трафик группы кончился */
+            exhausted: boolean;
+            /** Format: int64 */
+            limit: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Остаток пакетов этой группы
+             */
+            packages: number;
+            /** Format: int64 */
+            used: number;
+        };
+        AccountSubscription: {
+            /**
+             * Format: int64
+             * @description Сколько устройств привязано
+             */
+            device_count: number;
+            /**
+             * Format: int64
+             * @description null — без предела
+             */
+            device_limit: number | null;
+            /**
+             * @description bound — места занимают привязанные устройства, online — предел на подключённые разом
+             * @enum {string}
+             */
+            device_mode: "bound" | "online";
+            devices?: components["schemas"]["AccountDevice"][];
+            /**
+             * Format: date-time
+             * @description null — без срока
+             */
+            expires_at: string | null;
+            name: string;
+            /** @description Группы серверов со своим лимитом */
+            pools?: components["schemas"]["AccountPool"][];
+            /** @enum {string} */
+            state: "active" | "expiring" | "limited" | "expired" | "off";
+            /** @description Название тарифа; пусто — без тарифа */
+            tariff: string;
+            /**
+             * Format: int64
+             * @description null — без тарифа
+             */
+            tariff_id: number | null;
+            traffic: components["schemas"]["AccountTraffic"];
+            /** Format: int64 */
+            user: number;
+            /** @description Переменные текстов на языке бота, кроме name */
+            vars: {
+                [key: string]: string;
+            };
+        };
+        AccountTopup: {
+            /** @description null — сумму ещё не назвали */
+            amount?: components["schemas"]["Money"];
+            /** @description Реквизиты словами админа */
+            details: string;
+            /** @enum {string} */
+            status: "draft" | "pending" | "approved" | "rejected";
+            /**
+             * Format: int64
+             * @description id пополнения
+             */
+            topup: number;
+        };
+        AccountTraffic: {
+            /**
+             * Format: int64
+             * @description Сколько осталось вместе с пакетами; null — без лимита
+             */
+            left: number | null;
+            /**
+             * Format: int64
+             * @description null — без лимита
+             */
+            limit: number | null;
+            /**
+             * Format: int64
+             * @description Остаток пакетов
+             */
+            packages: number;
+            /**
+             * Format: date-time
+             * @description null — трафик не сбрасывается
+             */
+            resets_at: string | null;
+            /** Format: int64 */
+            used: number;
         };
         Action: {
             format?: string;
@@ -5810,6 +6111,11 @@ export interface components {
             ru?: string;
         } & {
             [key: string]: unknown;
+        };
+        AddonBalanceHistoryOutputBody: {
+            items: components["schemas"]["BalanceEntry"][];
+            /** @description cursor следующей страницы; null — эта последняя */
+            next_cursor: string | null;
         };
         AddonBotButton: {
             /** @description sub, devices, connect, renew, support, app, url или page */
@@ -7218,6 +7524,10 @@ export interface components {
              */
             reason: "admin" | "emergency_stop";
         };
+        AddonTopupDraftOutputBody: {
+            /** @description Незаконченное пополнение переводом; null — его нет */
+            draft?: components["schemas"]["AccountTopup"];
+        };
         AddonUnreadAlerts: {
             iid: string;
             /** Format: int64 */
@@ -7681,6 +7991,21 @@ export interface components {
             password_set: boolean;
             /** @description Бэкап делается прямо сейчас */
             sending: boolean;
+        };
+        BalanceEntry: {
+            /** @description У списания меньше нуля */
+            amount: components["schemas"]["Money"];
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description adjust — правка админа
+             * @enum {string}
+             */
+            kind: "topup" | "spend" | "refund" | "adjust";
+            /** @description Пометка для подписчика; пусто — её нет */
+            note: string;
         };
         BalanceGroupView: {
             group: string;
@@ -9591,6 +9916,15 @@ export interface components {
              */
             source: "purchase" | "admin" | "gift" | "carry";
         };
+        GrantsLeft: {
+            /**
+             * Format: int64
+             * @description Байты пакетов основного трафика
+             */
+            main: number;
+            /** @description По группе серверов со своим лимитом */
+            pools: components["schemas"]["PoolLeft"][];
+        };
         Group: {
             conds: components["schemas"]["Cond"][];
             groups: components["schemas"]["Inner"][];
@@ -10594,6 +10928,14 @@ export interface components {
             csrf_token: string;
             /** @description На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node */
             local_node: boolean;
+        };
+        Membership: {
+            /** @description null — Telegram не ответил или канал не задан */
+            member: boolean | null;
+            /** @description Без подписки на канал бот не показывает меню */
+            required: boolean;
+            /** @description Ссылка, по которой вступают; null — канал не задан */
+            url: string | null;
         };
         MenuButton: {
             /** @enum {string} */
@@ -12166,6 +12508,11 @@ export interface components {
         PoolInputBody: {
             name: string;
         };
+        PoolLeft: {
+            /** Format: int64 */
+            left: number;
+            name: string;
+        };
         PoolPatchInputBody: {
             name: string;
         };
@@ -12804,6 +13151,27 @@ export interface components {
             limit: number;
             /** @description Подписчик не меняет ссылку сам, только админ */
             off?: boolean;
+        };
+        ReissueState: {
+            /** Format: int64 */
+            days: number;
+            /** @description false — перевыпускает только админ */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Сколько перевыпусков осталось; null — без предела
+             */
+            left: number | null;
+            /**
+             * Format: int64
+             * @description Сколько перевыпусков за days суток; null — без предела
+             */
+            limit: number | null;
+            /**
+             * Format: date-time
+             * @description Когда откроется следующий; null — можно сейчас
+             */
+            next_at: string | null;
         };
         ReissueUserInputBody: {
             /** @description Прислать клиенту новую ссылку в Telegram, если к подписке привязан аккаунт; что вышло, скажут telegram_notified и telegram_error. Оператору поддержки, которому не открыты подписчики, недоступно (403 support_denied) */
@@ -13508,7 +13876,7 @@ export interface components {
         };
         Shop: {
             /** @description Бесплатный тариф; null — его нет */
-            free_plan: components["schemas"]["ShopFreePlan"];
+            free_plan?: components["schemas"]["ShopFreePlan"];
             /** @description Способы оплаты, которые сейчас работают */
             methods: components["schemas"]["PayMethod"][];
             /** @description Продаются ли новые подписки или только продление */
@@ -13516,7 +13884,7 @@ export interface components {
             /** @description Продаёт ли панель сейчас: продажи включены и работает хотя бы один способ оплаты */
             selling: boolean;
             /** @description Пробный период; null — его нет */
-            trial: components["schemas"]["ShopTrial"];
+            trial?: components["schemas"]["ShopTrial"];
         };
         ShopFreePlan: {
             /** @description Нужна подписка на канал */
@@ -14767,6 +15135,37 @@ export interface components {
              */
             return_hours: number;
         };
+        UnbindState: {
+            /** Format: int64 */
+            days: number;
+            /** @description false — отвязывает только админ */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Сколько отвязок осталось; null — без предела
+             */
+            left: number | null;
+            /**
+             * Format: int64
+             * @description Сколько отвязок за days суток; null — без предела
+             */
+            limit: number | null;
+            /**
+             * Format: date-time
+             * @description Когда откроется следующая; null — можно сейчас
+             */
+            next_at: string | null;
+            /**
+             * Format: int64
+             * @description Есть у returns=later
+             */
+            return_hours: number | null;
+            /**
+             * @description Вернётся ли отвязанное устройство само: at_once — сразу, later — через return_hours часов, by_admin — когда разрешит админ
+             * @enum {string}
+             */
+            returns: "at_once" | "later" | "by_admin";
+        };
         UpdateStatus: {
             /** @description RFC 3339 */
             at: string;
@@ -15496,6 +15895,144 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "get-account": {
+        parameters: {
+            query?: {
+                /** @description Разделы через запятую: subscriptions, offers, balance, membership, devices, pools; devices и pools лежат внутри подписок и приносят их с собой */
+                expand?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-account-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountBalance"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-account-balance-history": {
+        parameters: {
+            query?: {
+                /** @description next_cursor прошлой страницы */
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonBalanceHistoryOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-account-membership": {
+        parameters: {
+            query?: {
+                /** @description Спросить Telegram мимо кэша, для кнопки «Я подписался»; не чаще раза в 3 секунды на аккаунт, чаще — ответ прошлой проверки */
+                fresh?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-account-offers": {
         parameters: {
             query?: {
@@ -15552,6 +16089,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonPromocodesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-account-topup-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ручка аккаунта acc_… этой установки */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonTopupDraftOutputBody"];
                 };
             };
             /** @description Error */
@@ -27878,6 +28447,38 @@ export interface operations {
             };
         };
     };
+    "get-user-grants-left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantsLeft"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "user-happ-link": {
         parameters: {
             query?: never;
@@ -28123,6 +28724,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReissueResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-user-reissue-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReissueState"];
                 };
             };
             /** @description Error */
@@ -28383,6 +29016,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrafficOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-user-unbind-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id подписки */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnbindState"];
                 };
             };
             /** @description Error */

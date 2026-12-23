@@ -47,10 +47,12 @@ AddonFetchAnswer.body: the answer of the host the addon asked for, with its secr
 AddonFetchAnswer.body_base64: the same answer when it is no text
 AddonServiceView.support_url: the public address of the support, on the subscription page and in the bot
 AddonSessionOutputBody.token: the installation's own session token, which the handshake is asked for
+BalanceEntry.note: what the subscriber reads in the history of his own balance
 CampaignView.link: the link of the bot with the campaign's mark, which the admin publishes
 InboundView.dest: the site REALITY borrows, or the server's own one on its loopback; inbounds:write moves it with the SNI
 InboundView.port: inbounds:write changes the port
 InboundView.server_names: inbounds:write changes the SNI; with the server's own site it is the server's domain, which the subscribers' apps send in the clear
+Membership.url: the public link by which subscribers join the channel
 PaymentView.error: a code of the panel or up to 120 letters of the provider's refusal, without secrets (billing.errCode)
 
 # traffic-control:write (ov): the scope replaces the object whole, so what it could not read it

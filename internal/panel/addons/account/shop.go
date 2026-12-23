@@ -9,8 +9,8 @@ type Shop struct {
 	Selling          bool          `json:"selling" doc:"Продаёт ли панель сейчас: продажи включены и работает хотя бы один способ оплаты"`
 	NewSubscriptions bool          `json:"new_subscriptions" doc:"Продаются ли новые подписки или только продление"`
 	Methods          []PayMethod   `json:"methods" doc:"Способы оплаты, которые сейчас работают"`
-	Trial            *ShopTrial    `json:"trial" doc:"Пробный период; null — его нет"`
-	FreePlan         *ShopFreePlan `json:"free_plan" doc:"Бесплатный тариф; null — его нет"`
+	Trial            *ShopTrial    `json:"trial" required:"false" doc:"Пробный период; null — его нет"`
+	FreePlan         *ShopFreePlan `json:"free_plan" required:"false" doc:"Бесплатный тариф; null — его нет"`
 }
 
 // ShopTrial is the trial.

@@ -171,7 +171,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return !w.noPage.Load() }, Now: w.now},
 			Outbox: w.outbox.Load, Log: log, Now: w.now}),
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
-		Users: w.users, Pool: pool, Changes: noChanges{}, Packages: domain.NewPackages(st, w.now),
+		Users: w.users, Devices: domain.NewDevices(st, pool, noChanges{}, w.now), Pool: pool, Changes: noChanges{}, Packages: domain.NewPackages(st, w.now),
 		Campaigns:  domain.NewCampaigns(st, w.now),
 		Billing:    billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now}),
 		SubBase:    subBase,

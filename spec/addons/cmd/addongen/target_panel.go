@@ -45,6 +45,7 @@ func renderPanel(c *addonspec.Contract) (map[string][]byte, error) {
 		{"budgets.yaml", func() error { return w.writeBudgets(c.Budgets) }},
 		{"errors.yaml", func() error { return w.writeErrors(c.Errors) }},
 		{"fields.yaml", func() error { return w.writeFieldClasses(c.Fields) }},
+		{"fields.yaml parts", func() error { return w.writeFieldParts(c) }},
 		{"points.yaml", func() error { return w.writePoints(c.Points) }},
 		{"features.yaml", func() error { return w.writeFeatures(c.Features) }},
 		{"host_features.yaml", func() error { return w.writeHostFeatures(c.HostFeatures) }},
@@ -617,6 +618,23 @@ func (w *panelWriter) writeFieldClasses(fields map[string]map[string]string) err
 			fmt.Fprintf(&w.b, "\t\t%q: %s,\n", field, ref)
 		}
 		w.b.WriteString("\t},\n")
+	}
+	w.b.WriteString("}\n")
+	return nil
+}
+
+// writeFieldParts writes the schemas another scope opens besides the answer's.
+func (w *panelWriter) writeFieldParts(c *addonspec.Contract) error {
+	w.b.WriteString("\n// FieldParts name the scope whose classes open a schema besides those of the scope of the answer it\n// is in (§16.3): an account under accounts:read has the names of the subscriptions users:read opens.\nvar FieldParts = map[string]string{\n")
+	for _, schema := range slices.Sorted(maps.Keys(c.FieldParts)) {
+		scope := c.FieldParts[schema]
+		if _, ok := c.Fields[schema]; !ok {
+			return fmt.Errorf("%s has no classes", schema)
+		}
+		if _, ok := c.Scopes.Scopes.Get(scope); !ok {
+			return fmt.Errorf("%s: no scope %q", schema, scope)
+		}
+		fmt.Fprintf(&w.b, "\t%q: %q,\n", schema, scope)
 	}
 	w.b.WriteString("}\n")
 	return nil

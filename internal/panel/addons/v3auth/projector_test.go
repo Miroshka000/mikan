@@ -54,6 +54,9 @@ func testRegistry() huma.Registry {
 	})
 	schemas["BoundDeviceView"] = objectSchema(map[string]*huma.Schema{"id": numSchema, "hwid": strSchema, "name": strSchema, "last_ip": strSchema})
 	schemas["UserOnlineView"] = objectSchema(map[string]*huma.Schema{"node_id": numSchema, "online_ips": {Type: huma.TypeArray, Items: strSchema}})
+	schemas["Account"] = objectSchema(map[string]*huma.Schema{"lang": strSchema, "subscriptions": {Type: huma.TypeArray, Items: schemaRef("AccountSubscription")}})
+	schemas["AccountSubscription"] = objectSchema(map[string]*huma.Schema{"user": numSchema, "name": strSchema, "devices": {Type: huma.TypeArray, Items: schemaRef("AccountDevice")}})
+	schemas["AccountDevice"] = objectSchema(map[string]*huma.Schema{"id": numSchema, "name": strSchema})
 	schemas["NotInFieldsYAML"] = objectSchema(map[string]*huma.Schema{"id": numSchema})
 	return reg
 }
@@ -203,6 +206,35 @@ func TestProjectKeepsIPsUnderTrafficDetail(t *testing.T) {
 	want := decodeJSON(t, `{"id":7,"online_ips":["198.51.100.0/24","2001:db8:1234::/48"]}`)
 	if got := projectJSON(t, projPrincipal(grant), "users:read", schemaRef("UserView"), `{"id":7,"online_ips":`+ips+`}`); !reflect.DeepEqual(got, want) {
 		t.Errorf("users:read beside traffic.detail:read: got %v, want %v", got, want)
+	}
+}
+
+// A schema of the parts opens by its own scope's classes besides the answer's, when the grant has that
+// scope for the interlocutor; one part opens nothing of another under it, nor of the rest.
+func TestProjectParts(t *testing.T) {
+	perm := func(object addonauth.Selector, fields ...addonauth.FieldClass) addonauth.Permission {
+		return addonauth.Permission{Objects: []addonauth.Selector{object}, Fields: fields}
+	}
+	account := perm(addonauth.SelectorSubject)
+	closed := `{"lang":"ru","subscriptions":[{"user":1,"devices":[{"id":7}]}]}`
+	for name, c := range map[string]struct {
+		grant addonauth.Grant
+		want  string
+	}{
+		"the answer's scope alone":     {addonauth.Grant{"accounts:read": account}, closed},
+		"the part's scope without pii": {addonauth.Grant{"accounts:read": account, "users:read": perm(addonauth.SelectorSubject)}, closed},
+		"of other objects": {addonauth.Grant{"accounts:read": account, "users:read": perm(addonauth.SelectorOwn, addonauth.ClassPII),
+			"devices:read": perm(addonauth.SelectorContacts, addonauth.ClassPII)}, closed},
+		"the subscription": {addonauth.Grant{"accounts:read": account, "users:read": perm(addonauth.SelectorSubject, addonauth.ClassPII)},
+			`{"lang":"ru","subscriptions":[{"user":1,"name":"Ann","devices":[{"id":7}]}]}`},
+		"the device": {addonauth.Grant{"accounts:read": account, "devices:read": perm(addonauth.SelectorAll, addonauth.ClassPII)},
+			`{"lang":"ru","subscriptions":[{"user":1,"devices":[{"id":7,"name":"Ann's phone"}]}]}`},
+	} {
+		got := projectJSON(t, projPrincipal(c.grant), "accounts:read", schemaRef("Account"),
+			`{"lang":"ru","subscriptions":[{"user":1,"name":"Ann","devices":[{"id":7,"name":"Ann's phone"}]}]}`)
+		if want := decodeJSON(t, c.want); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
 	}
 }
 

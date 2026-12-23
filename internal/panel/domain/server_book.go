@@ -20,6 +20,24 @@ type ServerBook struct {
 
 // LoadServerBook reads the book from q.
 func LoadServerBook(ctx context.Context, q *db.Queries) (ServerBook, error) {
+	return loadServerBook(ctx, q, func() (map[int64]int64, error) { return UserGroupIDs(ctx, q) })
+}
+
+// LoadServerBookOf is the book for the clients ids alone: it tells of no other client, and does not
+// read the groups of all of them for a few.
+func LoadServerBookOf(ctx context.Context, q *db.Queries, ids []int64) (ServerBook, error) {
+	return loadServerBook(ctx, q, func() (map[int64]int64, error) {
+		rows, err := q.ListUserGroupIDsOf(ctx, ids)
+		out := make(map[int64]int64, len(rows))
+		for _, r := range rows {
+			out[r.UserID] = r.GroupID
+		}
+		return out, err
+	})
+}
+
+// loadServerBook reads the book from q with the groups members gives of the clients.
+func loadServerBook(ctx context.Context, q *db.Queries, members func() (map[int64]int64, error)) (ServerBook, error) {
 	b := ServerBook{groups: map[int64]Servers{}}
 	var err error
 	if b.tariffs, err = AllTariffServers(ctx, q); err != nil {
@@ -54,7 +72,7 @@ func LoadServerBook(ctx context.Context, q *db.Queries) (ServerBook, error) {
 			}
 		}
 	}
-	if b.members, err = UserGroupIDs(ctx, q); err != nil {
+	if b.members, err = members(); err != nil {
 		return b, err
 	}
 	b.tariffGroup, err = TariffGroupIDs(ctx, q)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"mikan/internal/bottext"
+	"mikan/internal/panel/addons/account"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
@@ -274,41 +275,16 @@ func (l *Local) GrantsLeft(ctx context.Context, userID int64, now time.Time) (mo
 	return out, nil
 }
 
-// Pools are the user's groups of their own limit, among the groups the user reaches, as the
-// subscription's page shows them (domain.UserGroups: a group none of whose servers the user
-// may use says nothing).
+// Pools are the user's groups of their own limit (account.Pools).
 func (l *Local) Pools(ctx context.Context, userID int64, now time.Time) ([]tgbot.Pool, error) {
-	q := l.Store.Q
-	rows, err := q.ListUserPools(ctx, userID)
-	if err != nil || len(rows) == 0 {
-		return nil, err
-	}
-	u, err := q.GetUser(ctx, userID)
+	u, err := l.Store.Q.GetUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	reach, err := domain.UserGroups(ctx, q, u)
-	if err != nil {
-		return nil, err
-	}
-	names, err := domain.PoolNames(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	grants, err := domain.UserGrantsLeft(ctx, q, userID, now)
-	if err != nil {
-		return nil, err
-	}
-	var out []tgbot.Pool
-	for _, r := range rows {
-		if r.Mode != domain.PoolOwn || !reach[r.PoolID] {
-			continue // in the main traffic, without a limit, closed or out of reach: nothing to count down
-		}
-		extra := grants.Pool(userID, r.PoolID)
-		out = append(out, tgbot.Pool{Name: names[r.PoolID], Used: r.UsedUp + r.UsedDown, Limit: r.TrafficLimit.Int64, Extra: extra,
-			Exhausted: domain.PoolExhausted(r, extra)})
-	}
-	return out, nil
+	pools, err := account.Pools(ctx, l.Store.Q, []db.User{u}, now)
+	return model.Each(pools[userID], func(p account.AccountPool) tgbot.Pool {
+		return tgbot.Pool{Name: p.Name, Used: p.Used, Limit: p.Limit, Extra: p.Packages, Exhausted: p.Exhausted}
+	}), err
 }
 
 func (l *Local) DeviceBinding(ctx context.Context) bool {

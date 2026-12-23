@@ -54,23 +54,36 @@ func (h *handlers) registerAddonShop() {
 		"Принимает ли Mini App промокоды у этого подписчика. Самих кодов в ответе нет."), h.listAccountPromocodes)
 }
 
+// accountsTag groups the operations of the accounts: a client of the SDKs has them under it, while
+// those tagged addon are the runtime's own.
+const accountsTag = "accounts"
+
 // accountOperation is a read of the addon listener alone, with the installation's token mat_, which
 // no scheme of the admin's API describes.
 func accountOperation(id, path, summary, description string) huma.Operation {
-	return kvOperation(id, http.MethodGet, path, summary, description)
+	op := kvOperation(id, http.MethodGet, path, summary, description)
+	op.Tags = []string{accountsTag}
+	return op
 }
 
 // accounts is the service of the accounts over the panel's stores.
 func (h *handlers) accounts() *account.Service {
 	d := h.d
-	return account.New(account.Deps{Store: d.Store, Billing: d.Billing, Pages: subpage.NewService(d.Store.Q), Log: d.Log,
+	deps := account.Deps{Store: d.Store, Billing: d.Billing, Users: d.Users, Devices: d.Devices, Pages: subpage.NewService(d.Store.Q), Log: d.Log, Now: d.Now,
 		Lang: func(ctx context.Context) string {
 			if d.Gateway != nil {
 				return d.Gateway.Lang(ctx)
 			}
 			lang, _ := d.Settings.Lang(ctx)
 			return lang
-		}})
+		}}
+	if d.Gateway != nil {
+		deps.Channel = d.Gateway
+	}
+	if d.AddonGate != nil {
+		deps.Rechecks = &d.AddonGate.rechecks
+	}
+	return account.New(deps)
 }
 
 // accountsFor are the accounts as p is answered: to an addon that is not mikan's own a payment from
