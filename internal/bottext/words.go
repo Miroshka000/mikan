@@ -34,13 +34,15 @@ type WordTable struct {
 
 	// The shop.
 	BalanceButton, BalanceTitle, BalanceHint, BalanceOff, BalanceLow, BalancePaid, PayBalance, TopupButton, TopupTitle, TopupAmountAsk, TopupFrom, TopupTo, TopupFromTo, TopupPay, TopupShot, TopupFirst, TopupSent, TopupBad, TopupMany, TopupNone, TopupCancelled, TopupApproved, TopupRejected, OpTopup, OpSpend, OpRefund, OpAdjust string
-	Buy, BuyAnother, BuyTitle, RenewTitle, PayHow, CarryOver, PayStars, PayCard, PayCrypto, PayAddon, PayButton, Invoice, PayNew, PayRenew                                                                                                                                                                                              string
-	NotForSale, PayUnavailable, TooManyInvoices, PaidNew, PaidRenew                                                                                                                                                                                                                                                                     string
-	Trial, TrialDone, TrialUsed, TrialOff, TrialOpen, TrialFail                                                                                                                                                                                                                                                                         string
-	TrialPaid, TrialTitle                                                                                                                                                                                                                                                                                                               string // the priced trial: its button with the price, its title over the ways to pay
-	TrialNotGiven                                                                                                                                                                                                                                                                                                                       string // a paid trial not given, its money back by hand
-	PickTerm, PriceFrom                                                                                                                                                                                                                                                                                                                 string
-	PoolOut                                                                                                                                                                                                                                                                                                                             string // a traffic pool used up
+	// The panel's own question whether the balance may pay for what an addon offered, and its answers.
+	BalanceAsk, BalanceAskFor, BalanceYes, BalanceKept, BalancePriceChanged, BalanceShort, BalanceRefused                                  string
+	Buy, BuyAnother, BuyTitle, RenewTitle, PayHow, CarryOver, PayStars, PayCard, PayCrypto, PayAddon, PayButton, Invoice, PayNew, PayRenew string
+	NotForSale, PayUnavailable, TooManyInvoices, PaidNew, PaidRenew                                                                        string
+	Trial, TrialDone, TrialUsed, TrialOff, TrialOpen, TrialFail                                                                            string
+	TrialPaid, TrialTitle                                                                                                                  string // the priced trial: its button with the price, its title over the ways to pay
+	TrialNotGiven                                                                                                                          string // a paid trial not given, its money back by hand
+	PickTerm, PriceFrom                                                                                                                    string
+	PoolOut                                                                                                                                string // a traffic pool used up
 
 	// The channel a subscriber must join, and the free plan.
 	ChannelJoin, ChannelCheck, ChannelNotYet             string

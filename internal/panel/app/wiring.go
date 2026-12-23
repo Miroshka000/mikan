@@ -311,7 +311,7 @@ func (w *wiring) telegram() {
 	p.Telegram = botpanel.New(botpanel.Deps{Backend: backend, Outbox: p.Gateway.Outbox, Log: o.Log, Now: o.Now})
 	p.notices = notices.New(st, hub, o.Now)
 	links := tglink.New(tglink.Deps{Store: st, Settings: w.set, Users: deps.Users, Now: o.Now})
-	deps.AddonQuestions = botask.New(botask.Deps{Store: st, Links: links, Bot: p.Gateway, Told: deps.Users.Told, Log: o.Log, Now: o.Now})
+	deps.AddonQuestions = botask.New(botask.Deps{Store: st, Links: links, Billing: p.Billing, Bot: p.Gateway, Told: deps.Users.Told, Log: o.Log, Now: o.Now})
 	// The updates wait in the buffer for the addon that holds the bot.
 	var buffer tgate.Handler = p.AddonsAPI.BotSlot()
 	if p.BotHolder != nil {

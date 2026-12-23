@@ -70,7 +70,9 @@ func TestNothingChangesUntold(t *testing.T) {
 		}},
 		{"a top-up is sent", func(e *env, _ *stubAdapter) func() error {
 			must(e.t, firstErr(e.s.StartTopup(e.t.Context(), 555, 2500)))
-			return func() error { return firstErr(e.s.SubmitTopup(e.t.Context(), 555, "photo-1")) }
+			return func() error {
+				return firstErr(e.s.SubmitTopup(e.t.Context(), 555, AnyDraft, Picture{FileID: "photo-1"}))
+			}
 		}},
 		{"a payment is applied", func(e *env, _ *stubAdapter) func() error {
 			p := e.row(Stars, PaymentPaid, "ch-paid")
@@ -406,7 +408,7 @@ func TestTopupIsToldWhenSent(t *testing.T) {
 		t.Fatalf("a draft is told: %d events", n)
 	}
 	ctx, ledger := reckoned()
-	sent, err := e.s.SubmitTopup(ctx, 555, "photo-1")
+	sent, err := e.s.SubmitTopup(ctx, 555, AnyDraft, Picture{FileID: "photo-1"})
 	must(t, err)
 	told := e.told(events.PaymentCreated)
 	if len(told) != 2 || told[1].Payment != (events.Payment{PaymentID: sent.ID, Kind: KindTopup, Provider: Balance, Amount: 2500, Currency: "USD"}) || told[1].TgID != 555 {

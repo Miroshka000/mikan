@@ -577,6 +577,8 @@ CREATE TABLE addon_questions (
   CONSTRAINT addon_questions_user CHECK (user_id IS NOT NULL OR kind = 'balance_invoice')
 );
 CREATE UNIQUE INDEX addon_questions_open ON addon_questions (user_id, kind) WHERE user_id IS NOT NULL;
+-- An account is asked of its balance about one purchase at a time, a new subscription among them.
+CREATE UNIQUE INDEX addon_questions_balance ON addon_questions (chat_id) WHERE kind = 'balance_invoice';
 CREATE INDEX addon_questions_iid ON addon_questions (iid) WHERE iid IS NOT NULL;
 CREATE INDEX addon_questions_expires ON addon_questions (expires_at);
 
@@ -589,6 +591,13 @@ CREATE TABLE addon_refusals (
   PRIMARY KEY (user_id, tg_id)
 );
 CREATE INDEX addon_refusals_until ON addon_refusals (until);
+
+-- The picture of the transfer a top-up was submitted with, by the id Telegram gives the file and that
+-- a forwarded copy keeps; '' for one the bot of protocol 2 submitted, which does not tell it. A picture
+-- is good for one top-up of the whole panel, and after a refusal for another of the same account.
+ALTER TABLE topups ADD COLUMN photo_unique_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX topups_photo_once ON topups (photo_unique_id) WHERE photo_unique_id <> '' AND status IN ('pending', 'approved');
+CREATE INDEX topups_photo ON topups (photo_unique_id) WHERE photo_unique_id <> '';
 
 -- The groups and channels the admin granted to installations for bot:chats (§8.9), where the bot's
 -- holder may post. thread_id is the topic of a forum, 0 for the whole chat. type, title, username
@@ -824,6 +833,8 @@ DROP TABLE IF EXISTS addon_alerts;
 DROP INDEX IF EXISTS audit_log_addon;
 ALTER TABLE audit_log DROP COLUMN IF EXISTS addon_iid;
 DROP TABLE IF EXISTS addon_chat_grants;
+DROP INDEX IF EXISTS topups_photo, topups_photo_once;
+ALTER TABLE topups DROP COLUMN IF EXISTS photo_unique_id;
 DROP TABLE IF EXISTS addon_refusals;
 DROP TABLE IF EXISTS addon_questions;
 DROP TABLE IF EXISTS tg_link_uses;

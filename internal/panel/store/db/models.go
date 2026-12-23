@@ -1308,16 +1308,17 @@ type TgNotice struct {
 }
 
 type Topup struct {
-	ID        int64
-	TgID      int64
-	Amount    int64
-	Currency  string
-	Photo     string
-	Status    string
-	CreatedAt int64
-	DecidedAt sql.NullInt64
-	AdminID   sql.NullInt64
-	Reason    string
+	ID            int64
+	TgID          int64
+	Amount        int64
+	Currency      string
+	Photo         string
+	Status        string
+	CreatedAt     int64
+	DecidedAt     sql.NullInt64
+	AdminID       sql.NullInt64
+	Reason        string
+	PhotoUniqueID string
 }
 
 type TorrentHit struct {

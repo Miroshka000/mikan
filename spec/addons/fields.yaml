@@ -755,6 +755,19 @@ openapi.AddonAccountUnbindOutputBody:
   device: public
   unbound: public
 
+# Деньги аккаунта (billing:invoice): счёт, вопрос об оплате с баланса, подписка даром.
+openapi.AccountInvoice:
+  payment: public
+  status: public
+  title: public
+  amount: public
+  pay_url: public           # адрес оплаты счёта, который начала эта же установка: он и нужен для кнопки
+  expires_at: public
+
+openapi.AccountGiven:
+  user: public
+  summary: public
+
 # Состояния подписки для бота (users:read).
 openapi.GrantsLeft:
   main: public

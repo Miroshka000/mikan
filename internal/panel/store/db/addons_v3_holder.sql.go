@@ -191,6 +191,37 @@ func (q *Queries) GetAddonBotHolder(ctx context.Context, arg GetAddonBotHolderPa
 	return i, err
 }
 
+const getAddonIncomingPicture = `-- name: GetAddonIncomingPicture :one
+SELECT CAST(file_id AS TEXT) AS file_id, CAST(file_unique_id AS TEXT) AS file_unique_id FROM addon_bot_messages
+WHERE iid = $1 AND chat_id = $2 AND message_id = $3
+  AND kind = 'incoming' AND file_id IS NOT NULL AND at > $4::BIGINT
+`
+
+type GetAddonIncomingPictureParams struct {
+	Iid       string
+	ChatID    int64
+	MessageID int64
+	Since     int64
+}
+
+type GetAddonIncomingPictureRow struct {
+	FileID       string
+	FileUniqueID string
+}
+
+// The picture of a message that came to iid after since.
+func (q *Queries) GetAddonIncomingPicture(ctx context.Context, arg GetAddonIncomingPictureParams) (GetAddonIncomingPictureRow, error) {
+	row := q.db.QueryRowContext(ctx, getAddonIncomingPicture,
+		arg.Iid,
+		arg.ChatID,
+		arg.MessageID,
+		arg.Since,
+	)
+	var i GetAddonIncomingPictureRow
+	err := row.Scan(&i.FileID, &i.FileUniqueID)
+	return i, err
+}
+
 const handOutUpdates = `-- name: HandOutUpdates :exec
 WITH handed AS (
   UPDATE addon_updates SET delivered_at = $2::BIGINT

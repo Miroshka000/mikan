@@ -50,10 +50,11 @@ ORDER BY id DESC LIMIT 1;
 
 -- name: FindOpenPayments :many
 -- The open invoices of the purchase, and its balance payments of just now: a second tap or
--- a retry of the screen gets the payment made, not a second charge.
+-- a retry of the screen gets the payment made, not a second charge. The payment for a new
+-- subscription has the one it made once it is applied.
 SELECT * FROM payments
 WHERE tg_id = sqlc.arg(tg_id) AND tariff_id = sqlc.arg(tariff_id) AND provider = sqlc.arg(provider) AND kind = sqlc.arg(kind)
-  AND user_id IS NOT DISTINCT FROM NULLIF(CAST(sqlc.arg(user_id) AS BIGINT), 0)
+  AND (user_id IS NOT DISTINCT FROM NULLIF(CAST(sqlc.arg(user_id) AS BIGINT), 0) OR kind = 'new' AND status = 'applied')
   AND (status = 'pending' AND pay_url <> '' AND created_at > sqlc.arg(since)
     OR provider = 'balance' AND status IN ('paid', 'applied') AND created_at > sqlc.arg(repeat_since))
 ORDER BY id DESC;

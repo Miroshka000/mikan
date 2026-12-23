@@ -1,9 +1,7 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -72,48 +70,14 @@ func TestAccountShopRefusals(t *testing.T) {
 	expect(t, "no accounts:read", w.addon(http.MethodGet, base+"/offers", "", itx...), http.StatusForbidden, "scope_denied")
 }
 
-// A payment from the balance is offered by mikan's own addon alone.
-func TestShopOffersTheBalanceToOfficialAlone(t *testing.T) {
-	w, mine := newShopWorld(t)
-	methods := func(path string) []string {
-		t.Helper()
-		got := w.addon(http.MethodGet, path, "", v3auth.InteractionHeader, shopItx)
-		if got.status != http.StatusOK {
-			t.Fatalf("%s: %d %s", path, got.status, got.body)
-		}
-		var out struct {
-			Methods []struct{ Method string }
-			Items   []struct {
-				User   int64
-				Prices []struct{ Method string }
-			}
-		}
-		if err := json.Unmarshal([]byte(got.body), &out); err != nil {
-			t.Fatal(err)
-		}
-		found := []string{}
-		for _, m := range out.Methods {
-			found = append(found, m.Method)
-		}
-		for _, o := range out.Items {
-			if o.User != mine && o.User != 0 {
-				t.Errorf("an offer for subscription %d", o.User)
-			}
-			for _, p := range o.Prices {
-				found = append(found, p.Method)
-			}
-		}
-		slices.Sort(found)
-		return slices.Compact(found)
-	}
-	offers := "/api/v1/accounts/" + shopAccount + "/offers"
-	if shop, of := methods("/api/v1/shop"), methods(offers); len(shop) != 0 || len(of) != 0 {
-		t.Errorf("a community addon is offered %v and %v", shop, of)
-	}
-	w.exec(`UPDATE addon_installs SET ref = 'getmikan/subs', tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
-	for _, path := range []string{"/api/v1/shop", offers} {
-		if got := strings.Join(methods(path), ","); got != billing.Balance {
-			t.Errorf("%s offers mikan's addon %q", path, got)
+// A payment from the balance is offered by every addon: one that is not mikan's own has the panel ask
+// the subscriber first (create-account-invoice).
+func TestShopOffersTheBalance(t *testing.T) {
+	w, _ := newShopWorld(t)
+	itx := []string{v3auth.InteractionHeader, shopItx}
+	for _, path := range []string{"/api/v1/shop", "/api/v1/accounts/" + shopAccount + "/offers"} {
+		if got := w.addon(http.MethodGet, path, "", itx...); got.status != http.StatusOK || !strings.Contains(got.body, `"method":"balance"`) {
+			t.Errorf("%s: %d %s", path, got.status, got.body)
 		}
 	}
 }

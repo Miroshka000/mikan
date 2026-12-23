@@ -58,6 +58,4 @@ func (s *Service) Unbind(ctx context.Context, tgID, userID, deviceID int64) erro
 
 // asSubscriber is ctx of an action the subscriber asked an addon for: the events tell it as the
 // subscriber's own, and the journal keeps the installation it came through.
-func asSubscriber(ctx context.Context) context.Context {
-	return action.With(ctx, action.Call{Actor: action.Subscriber, AddonIID: action.AddonIID(ctx)})
-}
+func asSubscriber(ctx context.Context) context.Context { return action.As(ctx, action.Subscriber) }

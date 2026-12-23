@@ -2,11 +2,13 @@ package v3store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
 	"mikan/internal/panel/addons/bot/rules"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store/db"
 )
 
@@ -46,6 +48,20 @@ func (b *BotMessages) AddPicture(ctx context.Context, iid string, m BotMessage, 
 		return fmt.Errorf("v3store: note a picture that came to %q: %w", iid, err)
 	}
 	return nil
+}
+
+// Picture is the picture of m, a message that came to iid and that it may still name at now, by the ids
+// Telegram gave its file; v3auth.ErrNotFound: m is none, or has no picture.
+func (b *BotMessages) Picture(ctx context.Context, iid string, m BotMessage, now time.Time) (fileID, uniqueID string, err error) {
+	row, err := b.q.GetAddonIncomingPicture(ctx, db.GetAddonIncomingPictureParams{Iid: iid, ChatID: m.Chat, MessageID: m.ID,
+		Since: now.Add(-rules.Limits.IncomingKeep).Unix()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", v3auth.ErrNotFound
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("v3store: a picture that came to %q: %w", iid, err)
+	}
+	return row.FileID, row.FileUniqueID, nil
 }
 
 // Sources tells whose the messages are that iid may name at now; the others are not in the answer.

@@ -8050,7 +8050,9 @@
         "next_tariff": "Next plan set",
         "next_tariff_clear": "Next plan removed",
         "remove_inactive": "Inactive subscription deleted",
-        "delete_app_report": "Problem report deleted"
+        "delete_app_report": "Problem report deleted",
+        "trial": "Trial given through an addon",
+        "free_plan": "Free plan given through an addon"
       },
       "lifecycle": {
         "update": "Subscription rules changed"
@@ -8094,12 +8096,15 @@
         "archive": "Plan archived"
       },
       "payment": {
-        "refund": "Payment refunded"
+        "refund": "Payment refunded",
+        "invoice": "Invoice opened by an addon",
+        "asked": "Balance payment requested by an addon"
       },
       "balance": {
         "topup": "Top-up decided",
         "adjust": "Balance changed by hand",
-        "credit": "Balance credited by an addon"
+        "credit": "Balance credited by an addon",
+        "topup_sent": "Top-up sent for review by an addon"
       },
       "webhook": {
         "create": "Webhook address added",

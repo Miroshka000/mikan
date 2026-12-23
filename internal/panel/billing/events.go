@@ -54,7 +54,7 @@ func emitCreated(ctx context.Context, q *db.Queries, now time.Time, p db.Payment
 	action.Created(ctx, objectPayment, p.ID)
 	data := paymentOf(p)
 	if p.Provider != Balance { // the balance pays at once: there is no invoice to run out
-		data.ExpiresAt = p.CreatedAt + int64(pendingTTL/time.Second)
+		data.ExpiresAt = InvoiceEnds(p).Unix()
 	}
 	return emitPayment(ctx, q, now, events.PaymentCreated, p, p.UserID.Int64, data)
 }

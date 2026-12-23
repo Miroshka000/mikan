@@ -176,6 +176,66 @@
         ],
         "type": "object"
       },
+      "AccountGiven": {
+        "additionalProperties": false,
+        "properties": {
+          "summary": {
+            "description": "Срок и пределы одной строкой на языке бота",
+            "type": "string"
+          },
+          "user": {
+            "description": "id новой подписки",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "AccountInvoice": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "expires_at": {
+            "description": "До какого времени ждёт оплаты или ответа",
+            "format": "date-time",
+            "type": "string"
+          },
+          "pay_url": {
+            "description": "Адрес оплаты, только у pending",
+            "type": "string"
+          },
+          "payment": {
+            "description": "id платежа; у confirmation_pending его ещё нет",
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "pending — ждёт оплаты по pay_url, paid — баланс списан, confirmation_pending — панель спросила подписчика",
+            "enum": [
+              "pending",
+              "paid",
+              "confirmation_pending"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "Что куплено",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "title",
+          "amount"
+        ],
+        "type": "object"
+      },
       "AccountPool": {
         "additionalProperties": false,
         "properties": {
@@ -2815,6 +2875,46 @@
         ],
         "type": "object"
       },
+      "AddonInvoiceInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "description": "kind оффера",
+            "enum": [
+              "new",
+              "renew",
+              "package",
+              "device",
+              "trial"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "description": "Способ из prices оффера",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "offer": {
+            "description": "id оффера",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "user": {
+            "description": "user оффера: у renew, package и device",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "offer",
+          "method"
+        ],
+        "type": "object"
+      },
       "AddonKVBatchInputBody": {
         "additionalProperties": true,
         "properties": {
@@ -5009,6 +5109,18 @@
         },
         "type": "object"
       },
+      "AddonTopupAmountInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/BalanceAmount"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "type": "object"
+      },
       "AddonTopupDraftOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5017,6 +5129,31 @@
             "description": "Незаконченное пополнение переводом; null — его нет"
           }
         },
+        "type": "object"
+      },
+      "AddonTopupInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/BalanceAmount",
+            "description": "Сумма в валюте баланса; без неё черновик ждёт сумму"
+          }
+        },
+        "type": "object"
+      },
+      "AddonTopupPictureInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "message_id": {
+            "description": "Входящее сообщение подписчика с картинкой перевода, не старше 48 часов",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
         "type": "object"
       },
       "AddonTransferInputBody": {
@@ -6292,6 +6429,35 @@
           "password_set",
           "admin_chat_set",
           "sending"
+        ],
+        "type": "object"
+      },
+      "BalanceAmount": {
+        "additionalProperties": true,
+        "properties": {
+          "currency": {
+            "description": "Валюта баланса",
+            "maxLength": 8,
+            "minLength": 1,
+            "type": "string"
+          },
+          "exp": {
+            "description": "Сколько знаков после запятой у валюты: у валют баланса 2",
+            "format": "int64",
+            "type": "integer"
+          },
+          "minor": {
+            "description": "В наименьших единицах валюты",
+            "format": "int64",
+            "maximum": 1000000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minor",
+          "currency",
+          "exp"
         ],
         "type": "object"
       },
@@ -9884,40 +10050,11 @@
         ],
         "type": "object"
       },
-      "CreditAmount": {
-        "additionalProperties": true,
-        "properties": {
-          "currency": {
-            "description": "Валюта баланса",
-            "maxLength": 8,
-            "minLength": 1,
-            "type": "string"
-          },
-          "exp": {
-            "description": "Сколько знаков после запятой у валюты: у валют баланса 2",
-            "format": "int64",
-            "type": "integer"
-          },
-          "minor": {
-            "description": "В наименьших единицах валюты",
-            "format": "int64",
-            "maximum": 1000000000,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "minor",
-          "currency",
-          "exp"
-        ],
-        "type": "object"
-      },
       "CreditBalanceInputBody": {
         "additionalProperties": true,
         "properties": {
           "amount": {
-            "$ref": "#/components/schemas/CreditAmount"
+            "$ref": "#/components/schemas/BalanceAmount"
           },
           "reason": {
             "description": "За что: видит только админ в журнале",
@@ -27853,6 +27990,111 @@
         "x-mikan-scope": "accounts:act"
       }
     },
+    "/api/v1/accounts/{account}/free-plan": {
+      "post": {
+        "description": "Новая подписка на бесплатный тариф, если он аккаунту сейчас доступен. Отказ — 409 `account_refused`.",
+        "operationId": "take-account-free-plan",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountGiven"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Выдать бесплатный тариф",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
+    "/api/v1/accounts/{account}/invoices": {
+      "post": {
+        "description": "Счёт по офферу аккаунта. Открытый счёт за ту же покупку возвращается ещё раз. С баланса списывает сразу только официальный аддон; у остальных подписчика спрашивает панель, ответ — 202 `confirmation_pending`, вопрос ждёт час, итог — уведомление `payment.paid`. Оффера нет или подписка чужая — 404 `object_denied`, отказ подписчику — 409 `account_refused`, касса не ответила — 503 `payment_unavailable`.",
+        "operationId": "create-account-invoice",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonInvoiceInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountInvoice"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "202": {
+            "description": "Панель спросила подписчика, счёта ещё нет"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Выставить счёт аккаунту",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
     "/api/v1/accounts/{account}/membership": {
       "get": {
         "description": "Состоит ли аккаунт в канале сервиса. Telegram отвечает не дольше 3 секунд, иначе `member` — `null`.",
@@ -28094,6 +28336,67 @@
         "x-mikan-scope": "accounts:read"
       }
     },
+    "/api/v1/accounts/{account}/topups": {
+      "post": {
+        "description": "Черновик пополнения переводом: у аккаунта он один, новый заменяет прежний. Баланс выключен, сумма вне границ или заявок на проверке уже слишком много — 409 `account_refused`.",
+        "operationId": "create-account-topup",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonTopupInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountTopup"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Начать пополнение баланса",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
     "/api/v1/accounts/{account}/topups/draft": {
       "get": {
         "description": "Пополнение, которое ждёт суммы или снимка перевода, с реквизитами админа.",
@@ -28142,6 +28445,257 @@
         "x-mikan-addon-only": true,
         "x-mikan-interaction": "required",
         "x-mikan-scope": "accounts:read"
+      }
+    },
+    "/api/v1/accounts/{account}/topups/{id}": {
+      "delete": {
+        "description": "Только черновик. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.",
+        "operationId": "cancel-account-topup",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id пополнения этого аккаунта",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id пополнения этого аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Отменить пополнение",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      },
+      "patch": {
+        "description": "Только у черновика. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.",
+        "operationId": "update-account-topup",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id пополнения этого аккаунта",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id пополнения этого аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonTopupAmountInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountTopup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Сменить сумму пополнения",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
+    "/api/v1/accounts/{account}/topups/{id}/submit": {
+      "post": {
+        "description": "Картинку перевода панель берёт из сообщения подписчика сама, `file_id` операция не принимает. Сообщения нет, оно старше 48 часов, не от подписчика или без картинки — 404 `object_denied`. Картинка уже подана с другой заявкой — 409 `account_refused` с причиной `photo_used`; отклонённую может подать снова тот же аккаунт. Чужое или удалённое пополнение — 404 `object_denied`, уже отправленное — 409 `account_refused` с причиной `topup_gone`.",
+        "operationId": "submit-account-topup",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id пополнения этого аккаунта",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id пополнения этого аккаунта",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonTopupPictureInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountTopup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Отправить пополнение на проверку",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
+      }
+    },
+    "/api/v1/accounts/{account}/trial": {
+      "post": {
+        "description": "Новая подписка на пробный период, если он бесплатный и аккаунту ещё доступен. Отказ — 409 `account_refused`; `trial_paid` — пробный период платный, его покупают счётом.",
+        "operationId": "start-account-trial",
+        "parameters": [
+          {
+            "description": "Ручка аккаунта acc_… этой установки",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "Ручка аккаунта acc_… этой установки",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountGiven"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Выдать пробный период",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-interaction": "required",
+        "x-mikan-scope": "billing:invoice"
       }
     },
     "/api/v1/accounts/{account}/users/{id}/devices/{device}/unbind": {

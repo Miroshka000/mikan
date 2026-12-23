@@ -140,9 +140,6 @@ func (c sale) terms(o billing.Offer, tills []till, moreStars, moreRub int64) []O
 	out := make([]Offer, 0, len(o.Terms))
 	for _, t := range o.Terms {
 		prices := pricesOf(tills, plus(t.Stars, moreStars), plus(t.Rub, moreRub))
-		if len(prices) == 0 {
-			continue // only the balance takes it, and this service offers none
-		}
 		v := offerOf(TariffText(o.Tariff, t.Days, c.lang))
 		v.ID, v.Kind = billing.OfferID(billing.KindNew, o.Tariff.ID, t.Days, 0), billing.KindNew
 		v.TariffID, v.TermDays = o.Tariff.ID, &t.Days
@@ -173,13 +170,9 @@ func (c sale) packages(ctx context.Context) ([]Offer, error) {
 		}
 		tills := c.s.tills(ctx, av, c.lang)
 		for _, p := range packages {
-			prices := pricesOf(tills, p.Stars, p.Rub)
-			if len(prices) == 0 {
-				continue
-			}
 			v := offerOf(PackageText(p, c.lang))
 			v.ID, v.Kind = billing.OfferID(billing.KindPackage, 0, 0, p.Package.ID), billing.KindPackage
-			v.User, v.Prices = u.ID, prices
+			v.User, v.Prices = u.ID, pricesOf(tills, p.Stars, p.Rub)
 			out = append(out, v)
 		}
 	}
@@ -197,13 +190,9 @@ func (c sale) devices(ctx context.Context) ([]Offer, error) {
 		if !ok {
 			continue
 		}
-		prices := pricesOf(c.s.tills(ctx, av, c.lang), o.Stars, o.Rub)
-		if len(prices) == 0 {
-			continue
-		}
 		v := offerOf(DeviceText(o, c.lang))
 		v.ID, v.Kind = billing.OfferID(billing.KindDevice, 0, 0, 0), billing.KindDevice
-		v.User, v.Prices = u.ID, prices
+		v.User, v.Prices = u.ID, pricesOf(c.s.tills(ctx, av, c.lang), o.Stars, o.Rub)
 		v.Device = &OfferDevice{Limit: o.Limit, Bought: o.Extra, Max: o.Max, Kept: o.Keep}
 		if !o.Keep && o.Expiry.Valid {
 			until := model.Time(o.Expiry.Int64)
@@ -230,9 +219,7 @@ func (c sale) trial(ctx context.Context) ([]Offer, error) {
 		return nil, nil
 	}
 	v := c.given(model.KindTrial, o.Tariff)
-	if v.Prices = pricesOf(c.s.tills(ctx, av, c.lang), o.Stars, o.Rub); len(v.Prices) == 0 {
-		return nil, nil
-	}
+	v.Prices = pricesOf(c.s.tills(ctx, av, c.lang), o.Stars, o.Rub)
 	return []Offer{v}, nil
 }
 
