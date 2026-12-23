@@ -202,6 +202,12 @@ export type Answers = { ack: boolean; password: string; totp: string; left?: str
 
 export const NO_ANSWERS: Answers = { ack: false, password: "", totp: "" };
 
+const HOLDER = "bot:holder";
+
+/** What of the answers counts by the draft: whose bot it is matters only while the admin gives this addon the bot. */
+export const answersFor = (w: ScopeOffer, draft: ConsentDraft, a: Answers): Answers =>
+  w.scopes.some((s) => s.scope === HOLDER && isGiven(s, draft)) ? a : { ...a, holder: undefined, takeHolder: undefined };
+
 /** The body that approves the window as it was shown, with the choices it was shown for. */
 export function approvalOf(w: ConsentWindow, choices: ConsentChoices, a: Answers): Approval {
   return {
@@ -242,6 +248,8 @@ export type ConsentRefusal = {
 };
 
 const CHOICES = "choices.";
+/** The refusal of an approval of an addon that is stopped. */
+export const STOPPED = "addon_state";
 /** The refusals that name in their value what they are about (errors.yaml). */
 const ABOUT = ["pointer", "scope", "feature"];
 
@@ -257,7 +265,8 @@ export function consentRefusalOf(e: unknown): ConsentRefusal {
     else if (field === "ack") out.ack = text;
     else if (field === "transfer_data" && code === "addon_not_confirmed" && typeof value === "string") out.left = value;
     else if (code === "holder_taken" && typeof value === "string") out.holder = value;
-    else loose.push(text);
+    // The panel refuses this where another addon has the bot, and a stopped one cannot take it.
+    else loose.push(code === STOPPED ? t("addonConsent.stopped") : text);
     if (ABOUT.includes(field) && typeof value === "string") out.about = value;
   }
   const isPlaced = e.refusals.length > loose.length;
