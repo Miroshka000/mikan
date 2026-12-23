@@ -117,8 +117,9 @@ func (b balance) Yes(ctx context.Context, q *db.Queries, asked v3store.Question,
 	}
 	return Outcome{Text: fmt.Sprintf(w.BalancePaid, html.EscapeString(w.Price(r.Amount, r.Currency))), After: func() {
 		b.s.d.Log.Info("telegram: a subscriber let the balance pay for an addon's order", "payment", p.ID, "addon", asked.IID)
-		// One that fails is told in the log by billing itself, and its reconcile pass tries again.
-		_ = b.s.d.Billing.Apply(context.WithoutCancel(ctx), p.ID)
+		if err := b.s.d.Billing.Apply(context.WithoutCancel(ctx), p.ID); err != nil {
+			b.s.d.Log.Warn("telegram: what the balance paid for waits for the reconcile pass", "payment", p.ID, "err", err)
+		}
 	}}, nil
 }
 
