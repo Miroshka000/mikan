@@ -6,11 +6,14 @@ import (
 	"sync"
 	"time"
 
+	"mikan/internal/panel/addons/account"
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/netfetch"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3secrets"
+	"mikan/internal/panel/audit"
 	"mikan/internal/panel/store/db"
 )
 
@@ -20,17 +23,28 @@ import (
 type AddonGate struct {
 	// Peers says who calls from an address before anything reads the database (§10.1); without it
 	// nobody is known, and no addon gets in.
-	Peers       AddonPeers
-	Tokens      v3auth.TokenService
-	Limits      v3auth.RateLimiter
+	Peers  AddonPeers
+	Tokens v3auth.TokenService
+	Limits v3auth.RateLimiter
+	// Given are the calls the updates and the notices give the bot's holder; nil: none do.
+	Given       GivenCalls
 	Objects     v3auth.ObjectResolver
 	Idempotency v3auth.IdempotencyStore
 	Budgets     v3auth.BudgetStore
+	// Access keeps the objects the addons' actions made (own, §4.7), Journal the lines of those
+	// actions (§6.9): both in the action's own transaction (addonAction).
+	Access  v3auth.ObjectAccessStore
+	Journal ActionJournal
+	// Handles make what stands for an account and a device in the answers (§4.7, §9.4).
+	Handles *v3store.Handles
+	// Activity counts what the addons read of personal data and what is refused to them (§6.9); nil:
+	// nobody counts.
+	Activity *activity.Recorder
 	// Exhausted is told of a call answered 429 budget_exhausted, of each one: it tells the admin once
 	// a window (§4.6). nil: nobody is told.
 	Exhausted func(ctx context.Context, s v3auth.BudgetSpend)
-	// Tx is the panel's store.Tx: the short transactions of the idempotency key and the
-	// budget before the action and of the kept answer after it.
+	// Tx is the panel's store.Tx: the short transactions of the budget before the action and of
+	// the kept answer after it.
 	Tx func(ctx context.Context, fn func(q *db.Queries) error) error
 	// UIBundles keeps the bundles of the addons' pages (§8.6); nil: the panel runs without a
 	// data directory and takes none.
@@ -47,6 +61,12 @@ type AddonGate struct {
 	// reads are the secrets the addons have read, for the journal (get-addon-secret).
 	reads secretReads
 
+	// links are the subscriptions whose link the panel sent last (send-subscription-link).
+	links linkSends
+
+	// rechecks are the accounts Telegram was asked about anew last (get-account-membership).
+	rechecks account.Rechecks
+
 	// uploads are the bundles read now (put-addon-ui-bundle).
 	uploads uploadSlots
 
@@ -62,6 +82,25 @@ type AddonGate struct {
 	// panel is one process, as the rate counters of §4.6 are.
 	inFlightMu sync.Mutex
 	inFlight   map[string]bool
+
+	// kept is how much the answers kept for the keys take.
+	kept keptAnswers
+	// eventRefusals are the refusals of the actions by events the journal was told of.
+	eventRefusals toldRefusals
+}
+
+// GivenCalls are the calls an update or a notice gives the bot's holder (§8.2): holder.Credits.
+type GivenCalls interface {
+	// TakeByInteraction takes one of those of the interaction itx, which iid was given; "" for iid: it is
+	// not known yet who calls. to is whose interaction it is, "" when there is no call left.
+	TakeByInteraction(iid, itx string) (to string)
+}
+
+// ActionJournal writes the line of an addon's action (audit.Journal): Open in its transaction, Fill
+// with what the handler says of it after.
+type ActionJournal interface {
+	Open(ctx context.Context, q *db.Queries, now time.Time, e audit.Entry) (int64, error)
+	Fill(ctx context.Context, q *db.Queries, id int64, e audit.Entry) error
 }
 
 // AddonPeers is the addresses of the addons as the host told them, in the panel's memory
@@ -89,12 +128,25 @@ func (g *AddonGate) peer(addr netip.Addr) (v3store.HostPeer, bool) {
 }
 
 // count counts a call of from before anything reads the database (§4.6): among the installation's own,
-// or among all from 127.0.0.1, whose own count follows once the token has told whose it is.
-func (g *AddonGate) count(from v3store.HostPeer, mutating bool, now time.Time) (string, time.Duration) {
-	if from.IID == "" {
-		return g.Limits.AllowLocal(g.Peers.Externals(), now)
+// or among all from 127.0.0.1, whose own count follows once the token has told whose it is. holder: it
+// is one of the bot's holder that counts in no rate of its own (v3auth.RateLimiter.AllowHolder).
+func (g *AddonGate) count(from v3store.HostPeer, mutating, holder bool, now time.Time) (string, time.Duration) {
+	switch {
+	case from.IID == "":
+		return g.Limits.AllowLocal(g.Peers.Externals(), holder, now)
+	case holder:
+		return g.Limits.AllowHolder(from.IID, from.Epoch, now)
 	}
 	return g.Limits.Allow(from.IID, from.Epoch, mutating, now)
+}
+
+// given takes the call of from that came with the interaction itx from those an update or a notice gave,
+// and tells whose they are; "": it is counted as any other.
+func (g *AddonGate) given(from v3store.HostPeer, itx string) string {
+	if itx == "" || g.Given == nil {
+		return ""
+	}
+	return g.Given.TakeByInteraction(from.IID, itx)
 }
 
 // readTime is when the credential of a request is read, by the clock of the inbox, which tells by it

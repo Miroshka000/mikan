@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -18,6 +19,10 @@ import (
 	"mikan/internal/pace"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/activity"
+	"mikan/internal/panel/addons/bot/chats"
+	"mikan/internal/panel/addons/bot/holder"
+	"mikan/internal/panel/addons/bot/proxy"
 	"mikan/internal/panel/addons/egresspolicy"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/netfetch"
@@ -27,6 +32,7 @@ import (
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/addons/v3index"
+	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/auth"
@@ -41,6 +47,7 @@ import (
 	"mikan/internal/panel/ipgeo"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/nodeupdate"
+	"mikan/internal/panel/notices"
 	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/reach"
 	"mikan/internal/panel/selfaddr"
@@ -55,6 +62,7 @@ import (
 	"mikan/internal/panel/tlscert"
 	"mikan/internal/panel/updates"
 	"mikan/internal/panel/webhooks"
+	"mikan/internal/tgapi"
 )
 
 // Panel is the fully wired HTTP side of the panel, without the listener.
@@ -71,9 +79,12 @@ type Panel struct {
 	// NodeUpdates updates the remote nodes to the panel's version; nil without nodes.
 	NodeUpdates *nodeupdate.Service
 	// Gateway is the panel's side of Telegram: the token, polling, Stars, the alerts' way
-	// out; Telegram is the admin's setup of the bot, its notices and broadcasts on top of it.
+	// out; Telegram is the admin's setup of the bot and its broadcasts on top of it.
 	Gateway  *tgate.Gateway
 	Telegram *botpanel.Panel
+	// notices tells the feed of events of the terms and the traffic that run out: the
+	// housekeeping runs its rounds.
+	notices  *notices.Service
 	Billing  *billing.Service
 	Updates  *updates.Checker
 	Alerts   *infraalerts.Monitor
@@ -91,6 +102,11 @@ type Panel struct {
 	AddonHost   *v3store.HostTable
 	AddonTokens *v3auth.Tokens
 	AddonGrants *v3store.Grants
+	// BotHolder keeps the bot's updates for the installation that holds the bot (§8.2); nil when
+	// addons v3 are off.
+	BotHolder *holder.Holder
+	// AddonChats are the chats the admin granted the bot's holder to post to (§8.9).
+	AddonChats *chats.Service
 	// AddonInbox is where the addons take their work and where what asks one of them waits for it
 	// (spec §12.3), AddonControl its control lane: the settings offered, a stop asked for, and what
 	// the panel tells an addon by itself. AddonHealths tells how the installations do (§12.4).
@@ -110,13 +126,19 @@ type Panel struct {
 	addonFetches *netfetch.Runner
 	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
 	AddonSecrets *v3secrets.Service
+	// AddonPayments are the payment adapters of protocol v3 as payment methods (spec §8.14).
+	AddonPayments *v3pay.Service
+	// addonActivity counts what the addons read of personal data and are refused (§6.9).
+	addonActivity *activity.Recorder
 	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
 	addonV3Workers []func(context.Context)
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
 	// without a data directory.
 	addonUI *v3store.UIBundles
-	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
+	// addonsAPI is the API's handler the addon listener of protocol v3 serves, addonBot the Bot API of the
+	// installation that holds the bot; nil where addons v3 are off, or without a data directory.
 	addonsAPI http.Handler
+	addonBot  *proxy.Handler
 	// addonIndex reads the catalog, the registry and the sources of addons v3, and one of
 	// addonV3Workers keeps them fresh; nil where addons v3 are off.
 	addonIndex *v3index.Index
@@ -178,6 +200,8 @@ type Options struct {
 	Autotune autotune.Options
 	// TelegramAPI is the Bot API; "" is Telegram's.
 	TelegramAPI string
+	// TelegramLimits pace what goes to it; zero means tgapi.DefaultLimits.
+	TelegramLimits tgapi.Limits
 	// SubPort moves the subscription port (0: none) and SubPortError says why the saved
 	// one is not served; nil where the panel runs no server (tests, the CLI).
 	SubPort      func(port int) error
@@ -209,6 +233,10 @@ type Options struct {
 	// AddonsSubnet the subnet of the addons' bridge; "": the panel makes none (tests).
 	EgressPolicy string
 	AddonsSubnet netip.Prefix
+	// fetchAllowed and fetchRoots let net/fetch reach the servers of a test on 127.0.0.1
+	// (egress.Options.Allowed, netfetch.Client.Roots): only a test of this package can set them.
+	fetchAllowed func(netip.Addr) bool
+	fetchRoots   *x509.CertPool
 	// Releases finds the release to update to; nil never checks.
 	Releases updates.Source
 	// WarpAPI is Cloudflare's WARP client API; "" is the real one.
@@ -273,6 +301,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		return nil, err
 	}
 	w.p.addonsAPI = apiHandler
+	w.botProxy()
 	w.server(apiHandler)
 	return w.p, nil
 }
@@ -335,7 +364,7 @@ func (p *Panel) Run(ctx context.Context) {
 		workers = append(workers, p.selfAddr.Run)
 	}
 	workers = append(workers, p.addonV3Workers...)
-	workers = append(workers, p.address.Run, p.Gateway.Run, p.Telegram.Run, p.Billing.Run, p.AddonsAPI.Run, p.AddonsAPI.RunPush, p.Webhooks.Run, (&botAddon{p: p}).Run, p.Updates.Run, p.Alerts.Run, p.Backups.Run, p.Importer.Run,
+	workers = append(workers, p.address.Run, p.Gateway.Run, p.Billing.Run, p.AddonsAPI.Run, p.AddonsAPI.RunPush, p.Webhooks.Run, (&botAddon{p: p}).Run, p.Updates.Run, p.Alerts.Run, p.Backups.Run, p.Importer.Run,
 		p.subs.RunAppWatch,
 		func(ctx context.Context) {
 			pace.Tick(ctx, 5*time.Second, func(ctx context.Context) {

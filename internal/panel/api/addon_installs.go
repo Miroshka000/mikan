@@ -31,10 +31,20 @@ type AddonInstalls struct {
 	Host v3auth.Host
 	// Last tells how the last build the host was asked to run of an installation went.
 	Last func(iid string) (v3host.Last, bool)
+	// Builds are the images mikan addon build made on this server.
+	Builds AddonBuilds
 	// Health tells how the installations do.
 	Health AddonHealths
 	// Control is the panel's word to an addon itself.
 	Control AddonControl
+}
+
+// AddonBuilds are the images the host has built of the admin's directories (v3host.Reader).
+type AddonBuilds interface {
+	// Builds are the records of the host, the newest first.
+	Builds() []v3host.Build
+	// BuiltManifest is the manifest the image of a build is installed by.
+	BuiltManifest(imageID string) (string, error)
 }
 
 // AddonHealths tells how installations do (inbox.Healths).

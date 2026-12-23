@@ -30,6 +30,7 @@ type UserView struct {
 	Legacy        *LegacyLinks           `json:"legacy,omitempty" doc:"Старые ссылки подписки из панели, откуда импортирован пользователь. Только в карточке и не для ключа только на чтение: это тоже ссылка"`
 	ID            int64                  `json:"id"`
 	Name          string                 `json:"name"`
+	Account       string                 `json:"account,omitempty" doc:"Только аддонам: ручка acc_… Telegram-аккаунта, к которому привязана подписка, своя у каждой установки; нет поля — подписка не привязана"`
 	Contact       string                 `json:"contact"`
 	Note          string                 `json:"note"`
 	Tags          []string               `json:"tags"`
@@ -59,7 +60,7 @@ type UserView struct {
 	BoundDevices  int64                  `json:"bound_devices" doc:"Привязанные устройства: с привязкой это занятые места"`
 	OnlineAt      *time.Time             `json:"online_at"`
 	TorrentBan    *time.Time             `json:"torrent_ban" doc:"До какого времени действует бан блокировщика торрентов; null — бана нет"`
-	Source        string                 `json:"source" enum:"admin,bot,web,trial,free,import" doc:"Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется"`
+	Source        string                 `json:"source" enum:"admin,bot,web,trial,free,addon,import" doc:"Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, addon — создан аддоном, import — перенесён из другой панели. Заполняется при создании, не меняется"`
 	FolderID      *int64                 `json:"folder_id" doc:"Папка пользователя; null — вне папок"`
 	GroupID       *int64                 `json:"group_id" doc:"Своя группа клиента, заданная в карточке; null — группа его тарифа"`
 	// EffectiveGroupID is the group the user is in: its own, or its tariff's.
@@ -85,7 +86,7 @@ type userEnv struct {
 	// connection, and who has a next tariff.
 	waiting map[int64]bool
 	next    map[int64]domain.NextTariff
-	fields  map[int64]map[string]string // the admin's own fields, by user
+	fields  map[int64]map[string]string // the admin's own fields the caller sees, by user (fieldsOf)
 	boosts  map[int64]db.UserBoost
 	// members is the group of its own of each of the answer's users that has one (groupsOf),
 	// tariffGroups the group of every tariff that has one: a user without a group of its own
@@ -93,6 +94,7 @@ type userEnv struct {
 	members      map[int64]int64
 	tariffGroups map[int64]int64
 	tariffFUP    map[int64]*domain.FUPConfig
+	accounts     map[int64]string // the handle of each user's account for an addon (accountsOfUsers)
 }
 
 // groupsOf reads the groups of their own of the users of ids into e: one read for the whole
@@ -126,10 +128,6 @@ func (h *handlers) lifecycleOf(ctx context.Context, e *userEnv, ids []int64) err
 		return err
 	}
 	if e.next, err = domain.NextTariffsOf(ctx, h.d.Store.Q, ids); err != nil {
-		return err
-	}
-	e.fields, err = userFields(ctx, h.d.Store.Q, ids)
-	if err != nil {
 		return err
 	}
 	boostRows, err := h.d.Store.Q.ListUserBoostsOf(ctx, ids)
@@ -205,7 +203,7 @@ func (h *handlers) online() map[string]nodeapi.Online {
 func (h *handlers) viewUser(u db.User, slots []string, bound int64, grants domain.GrantsLeft, env userEnv) UserView {
 	now := h.d.Now()
 	v := UserView{
-		ID: u.ID, Name: u.Name, Contact: u.Contact, Note: u.Note, Tags: model.DecodeTags(u.Tags),
+		ID: u.ID, Name: u.Name, Account: env.accounts[u.ID], Contact: u.Contact, Note: u.Note, Tags: model.DecodeTags(u.Tags),
 		State: domain.State(u, grants.Main(u.ID), now), TariffID: store.Int64Ptr(u.TariffID),
 		TrafficLimit: store.Int64Ptr(u.TrafficLimit), TrafficExtra: grants.Main(u.ID), UsedUp: u.UsedUp, UsedDown: u.UsedDown,
 		TotalUp: u.TotalUp, TotalDown: u.TotalDown, DeviceLimit: store.Int64Ptr(u.DeviceLimit), DeviceMode: u.DeviceMode,
@@ -319,7 +317,7 @@ func mapDomainErr(err error) error {
 	if fe, ok := fieldFromDomain(err); ok {
 		return fe
 	}
-	return err
+	return addonGrantRefusal(err)
 }
 
 // fieldFromDomain is the API's 422 of a field the domain refused (domain.FieldError), at
@@ -356,6 +354,12 @@ func (h *handlers) userResult(ctx context.Context, u db.User, err error) (*userO
 		return nil, err
 	}
 	if err := h.groupsOf(ctx, &env, []int64{u.ID}); err != nil {
+		return nil, err
+	}
+	if env.fields, err = h.fieldsOf(ctx, u.ID); err != nil {
+		return nil, err
+	}
+	if env.accounts, err = h.accountsOfUsers(ctx, []int64{u.ID}); err != nil {
 		return nil, err
 	}
 	return &userOutput{Body: h.viewUser(u, slots, bound, grants, env)}, nil

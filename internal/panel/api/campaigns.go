@@ -88,15 +88,11 @@ func (h *handlers) viewCampaign(ctx context.Context, c db.Campaign, st *domain.C
 }
 
 func (h *handlers) listCampaigns(ctx context.Context, in *campaignsInput) (*campaignsOutput, error) {
-	rows, err := h.d.Store.Q.ListCampaigns(ctx)
-	if err != nil {
-		return nil, err
-	}
 	var since time.Time
 	if in.Days > 0 {
 		since = h.d.Now().AddDate(0, 0, -in.Days)
 	}
-	stats, err := h.d.Campaigns.Stats(ctx, since)
+	rows, stats, err := h.campaignsShown(ctx, since)
 	if err != nil {
 		return nil, err
 	}

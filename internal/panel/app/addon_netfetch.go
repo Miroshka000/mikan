@@ -17,20 +17,20 @@ import (
 // of the hosts are resolved here a second time, as the proxy is another process.
 func (w *wiring) addonNetFetch() {
 	p := w.p
-	policy := func() *egress.Policy {
-		if p.addonEgress == nil {
-			return nil
-		}
-		return p.addonEgress.Policy()
+	policy := func(context.Context, string) *egress.Policy { return nil }
+	panelNames := func() []string { return nil }
+	if p.addonEgress != nil {
+		policy = p.addonEgress.For
+		panelNames = func() []string { return p.addonEgress.Policy().PanelNames() }
 	}
-	local := egress.NewLocal(egress.Options{Subnet: w.o.AddonsSubnet, Names: func() []string { return policy().PanelNames() }, Log: w.o.Log})
+	local := egress.NewLocal(egress.Options{Subnet: w.o.AddonsSubnet, Names: panelNames, Log: w.o.Log, Allowed: w.o.fetchAllowed})
 	journal := egresslog.NewStore(w.st, w.o.Now)
 	journal.OnExhausted(p.addonEgressExhausted)
 	names := egress.NewNames(egress.NamesOptions{Closed: func(c egress.ClosedName) {
 		p.tellAdminOfClosedNames(context.Background(), []egress.ClosedName{c}) // the request may end before the notice is out
 	}})
 	p.addonFetches = netfetch.NewRunner(netfetch.Options{Policy: policy, Local: local, Names: names, Journal: journal,
-		Client: netfetch.Client{Agent: "mikan-addons/" + w.o.Version}, Log: w.o.Log, Now: w.o.Now})
+		Client: netfetch.Client{Roots: w.o.fetchRoots, Agent: "mikan-addons/" + w.o.Version}, Log: w.o.Log, Now: w.o.Now})
 	if w.o.AddonsV3 {
 		p.addonV3Workers = append(p.addonV3Workers, local.Run)
 	}

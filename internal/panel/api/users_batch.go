@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/domain"
 )
 
@@ -47,8 +48,9 @@ func (h *handlers) registerUsersBatch() {
 
 func (h *handlers) createUsersBatch(ctx context.Context, in *createUsersBatchInput) (*createUsersBatchOutput, error) {
 	// A batch refuses names other clients have, and so tells whether a name is a subscriber's:
-	// an operator who may not see the subscribers makes none, as it searches none.
-	if hidesPeople(ctx) {
+	// an operator who may not see the subscribers makes none, as it searches none. An addon is told
+	// of no name (Users.CreateMany).
+	if _, addon := v3auth.PrincipalOf(ctx); !addon && hidesPeople(ctx) {
 		return nil, peopleDenied(ctx)
 	}
 	if err := addonFieldsOnly(ctx, in.Body, addonUserCreateFields); err != nil {

@@ -34,8 +34,9 @@ const (
 // events with the addons' expired values and the bot's updates no addon took, what the
 // tables of addons v3 keep past its term and the files of page bundles nothing refers to,
 // devices nobody has used for 90 days: their keys burn), folds each client's rows of
-// connection changes into one (sub_conn_users), moves the subscriptions' lifecycle on and ends
-// the developer modes of addons past their term.
+// connection changes into one (sub_conn_users), moves the subscriptions' lifecycle on,
+// tells of the terms and the traffic that run out, and ends the developer modes of addons past
+// their term.
 func (p *Panel) maintain(ctx context.Context) {
 	now := p.now()
 	if err := p.st.Q.PrunePaymentAccessTraffic(ctx, now.Add(-paymentTrafficKeep).Unix()); err != nil {
@@ -76,6 +77,8 @@ func (p *Panel) maintain(ctx context.Context) {
 		p.log.Error("compact the clients' counts of connection changes", "err", err)
 	}
 	p.lifecycle(ctx)
+	// After the lifecycle: a term the next tariff took over from is not over.
+	p.tellNotices(ctx)
 	p.expireDevModes(ctx)
 	// Last, as a backlog after a long stop must not hold the lifecycle back.
 	p.pruneAddonData(ctx, now)
@@ -89,12 +92,26 @@ func (p *Panel) maintain(ctx context.Context) {
 	}
 }
 
-// pruneAddonData forgets what addons of every protocol leave: the bot's updates no addon took and
-// the events of the feed older than a week. The values of their store past their term go with
-// v3store.Sweep.
+// tellNotices tells the feed of events of the terms and the traffic that run out and forgets
+// what it told long ago.
+func (p *Panel) tellNotices(ctx context.Context) {
+	if n, err := p.notices.Round(ctx); err != nil {
+		p.log.Error("tell of the terms and the traffic that run out", "told", n, "err", err)
+	}
+	if err := p.notices.Prune(ctx); err != nil {
+		p.log.Error("prune the notices told", "err", err)
+	}
+}
+
+// pruneAddonData forgets what addons of every protocol leave: the bot's updates no addon took, who came
+// with a link code past its term and the events of the feed older than a week. The values of their store
+// past their term go with v3store.Sweep.
 func (p *Panel) pruneAddonData(ctx context.Context, now time.Time) {
 	if _, err := p.st.Q.PruneAddonUpdates(ctx, now.Add(-addonUpdatesKeep).Unix()); err != nil {
 		p.log.Error("prune the bot's updates no addon took", "err", err)
+	}
+	if err := p.st.Q.PruneTgLinkUses(ctx, now.Unix()); err != nil {
+		p.log.Error("prune the used link codes", "err", err)
 	}
 	if _, err := feed.Prune(ctx, p.st.Q, now); err != nil {
 		p.log.Error("prune the feed of events", "err", err)

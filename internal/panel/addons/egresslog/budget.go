@@ -2,6 +2,7 @@ package egresslog
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"maps"
 	"slices"
@@ -18,9 +19,14 @@ const (
 )
 
 // Limit is egress_mib_per_day of an installation with the grant g, in the bytes of a day: that of its
-// tier, 0 for one that has no host to go to.
-func Limit(g spec.Grant, tier spec.Tier) int64 {
-	return spec.InstallBudgets(g, tier)[spec.BudgetEgress] << 20
+// tier or the MiB the admin left it (addon_installs.egress_mib_per_day) when they are fewer, 0 for one
+// that has no host to go to.
+func Limit(g spec.Grant, tier spec.Tier, left sql.NullInt32) int64 {
+	mib := spec.InstallBudgets(g, tier)[spec.BudgetEgress]
+	if left.Valid {
+		mib = min(mib, int64(left.Int32))
+	}
+	return mib << 20
 }
 
 // Budgets are today's budgets of some installations with what each has spent, as the policy of the

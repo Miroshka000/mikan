@@ -50,6 +50,11 @@ func (b *botAddon) check(ctx context.Context) {
 	if err != nil || !on || p.AddonsAPI.Slot(ctx) != "" {
 		return
 	}
+	if p.BotHolder != nil {
+		if _, held := p.BotHolder.Current(ctx); held { // by an installation of protocol 3
+			return
+		}
+	}
 	if auto, ok, err := settings.Get[bool](ctx, p.Settings, panelapi.AutoBotKey); err != nil || ok && !auto {
 		return // the admin removed the bot addon: theirs to bring back
 	}
