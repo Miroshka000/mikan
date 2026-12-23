@@ -106,18 +106,19 @@ func setContext(h http.Header, raw json.RawMessage) error {
 }
 
 // safePath tells a path every router reads the same: visible ASCII from one slash, with no dot
-// segments, no escaped slash, backslash, dot or percent, which one router decodes before it
-// routes and another does not, and not the relay's own. A query may follow it.
+// segments, no parameters of a segment (;x=1), which Java's servers cut off before they route, no
+// escaped slash, backslash, dot, semicolon or percent, which one router decodes before it routes
+// and another does not, and not the relay's own. A query may follow it.
 func safePath(target string) bool {
 	if len(target) > pathMax || strings.ContainsFunc(target, func(r rune) bool { return r < '!' || r > '~' }) {
 		return false
 	}
 	path, _, _ := strings.Cut(target, "?")
-	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(target, `\#`) {
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(target, `\#`) || strings.Contains(path, ";") {
 		return false
 	}
 	escaped := strings.ToLower(path)
-	for _, denied := range []string{"%2f", "%5c", "%2e", "%25"} {
+	for _, denied := range []string{"%2f", "%5c", "%2e", "%3b", "%25"} {
 		if strings.Contains(escaped, denied) {
 			return false
 		}
