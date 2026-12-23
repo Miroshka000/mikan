@@ -11,7 +11,8 @@ import (
 	"testing"
 )
 
-// The admin approves what the window has shown him, in his session, and hears why he may not.
+// The admin approves what the window has shown him, in his session, lets go of what an addon of that
+// name has left, and hears why he may not.
 func TestInstallLocal(t *testing.T) {
 	const manifest = `{"ref": "local/probe"}`
 	mux := http.NewServeMux()
@@ -42,6 +43,10 @@ func TestInstallLocal(t *testing.T) {
 	mux.HandleFunc("POST /api/v1/addon-installs", func(w http.ResponseWriter, r *http.Request) {
 		if body := asked(w, r); body["consent_sha256"] != "seen" || body["ack"] != true || body["password"] != "secret" {
 			t.Errorf("the approval is %v", body)
+		} else if body["discard_data"] != true {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"detail": "validation", "errors": [{"message": "addon_not_confirmed", "location": "body.transfer_data", "value": "probe"}]}`)
+			return
 		}
 		_, _ = io.WriteString(w, `{"iid": "probe", "state": "installing"}`)
 	})
@@ -63,7 +68,7 @@ func TestInstallLocal(t *testing.T) {
 	if card, err := client.InstallLocal(t.Context(), manifest, ""); err != nil || card.IID != "probe" {
 		t.Errorf("the card is %+v, %v", card, err)
 	}
-	if _, err := client.InstallLocal(t.Context(), "{}", ""); !IsStatus(err, http.StatusUnprocessableEntity) {
+	if _, err := client.InstallLocal(t.Context(), "{}", ""); !IsRefusal(err, "manifest_invalid") {
 		t.Errorf("a refused manifest gives %v", err)
 	}
 }

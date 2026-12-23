@@ -191,8 +191,7 @@ func TestPanelRefusesTheAdminsKey(t *testing.T) {
 	}
 }
 
-// New tokens void those before: the session is of an epoch that is over, and the bootstrap is
-// nobody's.
+// New tokens void those before: the session and the bootstrap are of an epoch that is over (§12.2).
 func TestPanelAfterARotation(t *testing.T) {
 	p := realPanel(t)
 	ready(t)
@@ -215,7 +214,7 @@ func TestPanelAfterARotation(t *testing.T) {
 			}
 			wantRefusal(t, "the token of the epoch before", answer, http.StatusConflict, "epoch_stale", "")
 			wantRefusal(t, "the bootstrap of the epoch before", c.handshake(t, "-header", "Authorization: "+v3auth.BootstrapScheme+string(before)),
-				http.StatusUnauthorized, "bootstrap_invalid", "")
+				http.StatusConflict, "epoch_stale", "")
 			wantServed(t, "the new session", c.bearing(t, c.token(t, iid)))
 		})
 	}

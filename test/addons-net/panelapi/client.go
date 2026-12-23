@@ -90,16 +90,35 @@ type StatusError struct {
 	Status       int
 	Method, Path string
 	Body         string
+	// Code is why, a word of the panel's.
+	Code string
 }
 
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s %s: %d %s", e.Method, e.Path, e.Status, strings.TrimSpace(e.Body))
 }
 
-// IsStatus says whether err is an answer with the status.
-func IsStatus(err error, status int) bool {
+// IsRefusal says whether err is an answer of the panel's with the code.
+func IsRefusal(err error, code string) bool {
 	answer, ok := errors.AsType[*StatusError](err)
-	return ok && answer.Status == status
+	return ok && answer.Code == code
+}
+
+// codeOf reads the code of a refusal: that of its first field, or of the whole.
+func codeOf(problem []byte) string {
+	var p struct {
+		Detail string `json:"detail"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal(problem, &p) != nil {
+		return "" // no problem of the panel's: the body says what it is
+	}
+	if p.Detail == "validation" && len(p.Errors) > 0 {
+		return p.Errors[0].Message
+	}
+	return p.Detail
 }
 
 // Call makes one request with in as its body, and reads the answer into out; either may be nil.
@@ -132,7 +151,7 @@ func (c *Client) Call(ctx context.Context, method, path string, in, out any) err
 		return err
 	}
 	if response.StatusCode/100 != 2 {
-		return &StatusError{Status: response.StatusCode, Method: method, Path: path, Body: string(raw)}
+		return &StatusError{Status: response.StatusCode, Method: method, Path: path, Body: string(raw), Code: codeOf(raw)}
 	}
 	if out == nil {
 		return nil
@@ -178,8 +197,8 @@ func (c *Client) Act(ctx context.Context, iid, action string, in any) error {
 }
 
 // InstallLocal approves an addon of the admin's own by its manifest, with all it asks for: the window
-// of consent first, then what it has shown. sig is the manifest's signature, "" for one of local/. It
-// does not wait for the host to start it.
+// of consent first, then what it has shown. sig is the manifest's signature, "" for one of local/. What
+// an addon of that name has left behind goes: it begins anew. It does not wait for the host to start it.
 func (c *Client) InstallLocal(ctx context.Context, manifest, sig string) (Card, error) {
 	body := map[string]any{"manifest": manifest, "sig": sig}
 	var window struct {
@@ -191,6 +210,10 @@ func (c *Client) InstallLocal(ctx context.Context, manifest, sig string) (Card, 
 	body["consent_sha256"], body["ack"], body["password"] = window.ConsentSHA256, true, c.Password
 	var card Card
 	err := c.Call(ctx, http.MethodPost, InstallsPath, body, &card)
+	if IsRefusal(err, "addon_not_confirmed") {
+		body["discard_data"] = true
+		err = c.Call(ctx, http.MethodPost, InstallsPath, body, &card)
+	}
 	return card, err
 }
 
