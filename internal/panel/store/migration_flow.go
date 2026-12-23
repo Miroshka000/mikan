@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
+
+	"github.com/pressly/goose/v3"
 )
 
 // MigrateResult is what Migrate did: the schema versions before and after it.
@@ -40,11 +43,17 @@ func Migrate(ctx context.Context, dsn, dataDir string) (MigrateResult, error) {
 	if res.Before, err = schemaVersion(ctx, conn); err != nil {
 		return res, err
 	}
+	// Asked for before the update: an error once the new schema is in would send the installer
+	// back to the release before, which does not start on it.
+	latest, err := LatestMigration(ctx, conn)
+	if err != nil {
+		return res, err
+	}
 	if err := migrateUp(ctx, conn, postgresFS); err != nil {
 		return res, err
 	}
-	res.After, err = schemaVersion(ctx, conn)
-	return res, err
+	res.After = latest
+	return res, nil
 }
 
 // openMaintenance opens maintenance connections, after bringing back what an interrupted
@@ -61,17 +70,26 @@ func openMaintenance(ctx context.Context, dsn string) (*sql.DB, error) {
 	return conn, nil
 }
 
-// migrateUp applies every pending PostgreSQL migration, then makes the schema's functions and
-// triggers (installRoutines).
+// migrateUp applies every pending PostgreSQL migration and makes the schema's functions and
+// triggers after them (installRoutines), all in one transaction (inMigrationTx): an update that
+// fails leaves the schema and the data of the release before.
 func migrateUp(ctx context.Context, conn *sql.DB, fsys fs.FS) error {
-	p, err := postgresProvider(ctx, conn, fsys)
-	if err != nil {
-		return err
-	}
-	if _, err := p.Up(ctx); err != nil {
-		return fmt.Errorf("PostgreSQL migrations: %w", err)
-	}
-	return installRoutines(ctx, conn)
+	return inMigrationTx(ctx, conn, func(db *sql.DB) error {
+		p, err := newProvider(ctx, db, fsys)
+		if err != nil {
+			return err
+		}
+		_, err = p.Up(ctx)
+		// Goose calls it a partial migration, which it is not here.
+		var failed *goose.PartialError
+		if errors.As(err, &failed) {
+			return fmt.Errorf("PostgreSQL migration %d failed, the schema stays as it was: %w", failed.Failed.Source.Version, failed.Err)
+		}
+		if err != nil {
+			return fmt.Errorf("PostgreSQL migrations: %w", err)
+		}
+		return installRoutines(ctx, db)
+	})
 }
 
 // schemaVersion is the applied PostgreSQL migration version.

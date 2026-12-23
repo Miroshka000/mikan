@@ -104,25 +104,6 @@ func OpenPostgres(ctx context.Context, dataDir, dsn string, o Options) (*Store, 
 	return openRuntime(ctx, dsn, nil)
 }
 
-// OpenMigrated brings dsn's schema to this binary's version and opens it, without the
-// SQLite check of OpenPostgres: for test fixtures (storetest), each in a schema
-// of its own. cleanup runs after the store closes.
-func OpenMigrated(ctx context.Context, dsn string, cleanup func() error) (*Store, error) {
-	conn, err := connectPostgres(ctx, dsn, maintenanceSession)
-	if err != nil {
-		return nil, err
-	}
-	err = migrateUp(ctx, conn, postgresFS)
-	if err == nil {
-		err = ensureLocalNode(ctx, conn)
-	}
-	conn.Close()
-	if err != nil {
-		return nil, err
-	}
-	return openRuntime(ctx, dsn, cleanup)
-}
-
 // prepareSchema checks and migrates on maintenance connections: a migration may run
 // longer than a runtime statement may.
 func prepareSchema(ctx context.Context, dataDir, dsn string, o Options) error {
@@ -323,16 +304,30 @@ func schemaLock(ctx context.Context, q queryRower, purpose string) (schema strin
 	return schema, int64(h.Sum64()), nil
 }
 
+// migrationLock is the lock the migrations of the current schema run under: one process
+// migrates it at a time, the others wait.
+func migrationLock(ctx context.Context, q queryRower) (lock.SessionLocker, error) {
+	_, id, err := schemaLock(ctx, q, "goose")
+	if err != nil {
+		return nil, err
+	}
+	return lock.NewPostgresSessionLocker(lock.WithLockID(id))
+}
+
+// postgresProvider is goose over conn's schema and fsys's migrations; it takes the migrations'
+// lock for each thing it does.
 func postgresProvider(ctx context.Context, conn *sql.DB, fsys fs.FS) (*goose.Provider, error) {
-	_, lockID, err := schemaLock(ctx, conn, "goose")
+	locker, err := migrationLock(ctx, conn)
 	if err != nil {
 		return nil, err
 	}
-	locker, err := lock.NewPostgresSessionLocker(lock.WithLockID(lockID))
-	if err != nil {
-		return nil, err
-	}
-	p, err := goose.NewProvider(goose.DialectPostgres, conn, fsys, goose.WithSessionLocker(locker), goose.WithGoMigrations(goMigrations()...))
+	return newProvider(ctx, conn, fsys, goose.WithSessionLocker(locker))
+}
+
+// newProvider is postgresProvider with the lock left to the caller: in opts, or held already
+// (migrateUp). It refuses a schema newer than fsys's migrations.
+func newProvider(ctx context.Context, conn *sql.DB, fsys fs.FS, opts ...goose.ProviderOption) (*goose.Provider, error) {
+	p, err := goose.NewProvider(goose.DialectPostgres, conn, fsys, append(opts, goose.WithGoMigrations(goMigrations()...))...)
 	if err != nil {
 		return nil, fmt.Errorf("PostgreSQL migrations: %w", err)
 	}
@@ -392,7 +387,8 @@ var conflictWindow = pace.Backoff{Base: 5 * time.Millisecond, Max: 250 * time.Mi
 
 // Tx preserves read/check/write invariants (quotas, payments, ports, slot numbers) with
 // serializable transactions. Callbacks only change database state: a serialization
-// conflict retries the whole callback, never just its final statement.
+// conflict retries the whole callback, never just its final statement. The companion of ctx
+// goes with the transaction (Companion), as with TxRC's.
 func (s *Store) Tx(ctx context.Context, fn func(q *db.Queries) error) error {
 	return s.retry(ctx, sql.LevelSerializable, fn)
 }
@@ -427,15 +423,18 @@ func (s *Store) txOnce(ctx context.Context, level sql.IsolationLevel, fn func(q 
 		return err
 	}
 	defer tx.Rollback()
-	if err := fn(s.Q.WithTx(tx)); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return commitAction(ctx, s.Q.WithTx(tx), fn, tx.Commit)
 }
 
 func IsUnique(err error) bool {
 	var pe *pgconn.PgError
 	return errors.As(err, &pe) && pe.Code == "23505"
+}
+
+// IsCheck: the change breaks a CHECK of its table, or of one it reaches through a foreign key.
+func IsCheck(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "23514"
 }
 
 // IsForeignKey: the row points at one that is not there (any more).

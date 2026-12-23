@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"net/netip"
 	"sync"
 	"time"
 
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/netfetch"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/store/db"
 )
 
@@ -15,11 +18,17 @@ import (
 // installation's rate, the objects, idempotency keys and budgets. nil in Deps: no addon gets
 // in, every request on that listener answers 401 unauthorized.
 type AddonGate struct {
+	// Peers says who calls from an address before anything reads the database (§10.1); without it
+	// nobody is known, and no addon gets in.
+	Peers       AddonPeers
 	Tokens      v3auth.TokenService
 	Limits      v3auth.RateLimiter
 	Objects     v3auth.ObjectResolver
 	Idempotency v3auth.IdempotencyStore
 	Budgets     v3auth.BudgetStore
+	// Exhausted is told of a call answered 429 budget_exhausted, of each one: it tells the admin once
+	// a window (§4.6). nil: nobody is told.
+	Exhausted func(ctx context.Context, s v3auth.BudgetSpend)
 	// Tx is the panel's store.Tx: the short transactions of the idempotency key and the
 	// budget before the action and of the kept answer after it.
 	Tx func(ctx context.Context, fn func(q *db.Queries) error) error
@@ -32,18 +41,60 @@ type AddonGate struct {
 	// Runtimes keeps what the panel knows of the addons' processes (§12.2, §12.4): their last
 	// handshake, the code of the last one refused and what they report of themselves.
 	Runtimes *v3store.Runtimes
+	// NetFetch makes the requests of the addons (§9.3), Secrets are the secrets they use.
+	NetFetch *netfetch.Runner
+	Secrets  *v3secrets.Uses
+	// reads are the secrets the addons have read, for the journal (get-addon-secret).
+	reads secretReads
 
 	// uploads are the bundles read now (put-addon-ui-bundle).
 	uploads uploadSlots
 
+	// docs are the descriptions of the API made for the installations' grants (get-addon-openapi).
+	docs addonDocs
 	// calls are the requests at work now (addonCallsAtOnce).
 	calls callSlots
+	// bodies are the turns of the large bodies huma decodes (addonBody).
+	bodies bodySlots
 
 	// inFlight are the (installation, key) pairs whose action runs now: a second request with
 	// the same key answers idempotency_in_progress rather than running the action twice. The
 	// panel is one process, as the rate counters of §4.6 are.
 	inFlightMu sync.Mutex
 	inFlight   map[string]bool
+}
+
+// AddonPeers is the addresses of the addons as the host told them, in the panel's memory
+// (v3store.HostTable).
+type AddonPeers interface {
+	// ByAddr is the installation at an address of the addons' bridge.
+	ByAddr(addr netip.Addr) (v3store.HostPeer, bool)
+	// Externals is how many installations share 127.0.0.1, the admin's own processes (§11.3).
+	Externals() int
+}
+
+// localAddons is the one address off the bridge an addon calls from.
+var localAddons = netip.AddrFrom4([4]byte{127, 0, 0, 1})
+
+// peer is who calls from addr: the installation of an address of the bridge, or, with no IID, one of
+// the admin's own processes, whose credential alone tells which. false: nobody the host knows.
+func (g *AddonGate) peer(addr netip.Addr) (v3store.HostPeer, bool) {
+	switch {
+	case g == nil || g.Peers == nil:
+		return v3store.HostPeer{}, false
+	case addr == localAddons:
+		return v3store.HostPeer{}, true
+	}
+	return g.Peers.ByAddr(addr)
+}
+
+// count counts a call of from before anything reads the database (§4.6): among the installation's own,
+// or among all from 127.0.0.1, whose own count follows once the token has told whose it is.
+func (g *AddonGate) count(from v3store.HostPeer, mutating bool, now time.Time) (string, time.Duration) {
+	if from.IID == "" {
+		return g.Limits.AllowLocal(g.Peers.Externals(), now)
+	}
+	return g.Limits.Allow(from.IID, from.Epoch, mutating, now)
 }
 
 // readTime is when the credential of a request is read, by the clock of the inbox, which tells by it

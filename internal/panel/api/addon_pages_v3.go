@@ -86,6 +86,7 @@ type AddonPageInput struct {
 }
 
 func (h *handlers) registerAddonPagesV3() {
+	h.registerAddonMenu()
 	pages := sessionOps(tagAddonsV3)("get-addon-pages", http.MethodGet, addonPagesPath, "Страницы аддона в админке и адрес их кадра", 0)
 	pages.Description = "Нет такой установки, у неё нет страниц или она на протоколе v1 или v2 — 404 `addon_no_pages`. " +
 		"Оператор поддержки видит страницы, только если права аддона не шире его уровня: на уровне view — без областей, которые что-то меняют; " +
@@ -182,7 +183,7 @@ func (h *handlers) openAddonPages(ctx context.Context, iid string) (v3auth.Insta
 	if m.Contributes.UI == nil || len(m.Contributes.UI.Pages) == 0 {
 		return v3auth.Install{}, nil, errNoAddonPages()
 	}
-	if g, operator := supportGrantOf(ctx); operator && actsByAdminsSecret(m) && !(support.Writes(g.Level) && g.Extended) {
+	if g, operator := supportGrantOf(ctx); operator && !supportOpensSecrets(g, m) {
 		return v3auth.Install{}, nil, huma.Error403Forbidden(string(addonauth.CodeSupportDenied))
 	}
 	return inst, m, nil
@@ -259,6 +260,12 @@ func (h *handlers) supportOpensPages(g db.SupportGrant, grant addonauth.Grant) b
 		}
 	}
 	return true
+}
+
+// supportOpensSecrets: a support operator with the access g may open the pages of an addon that has the
+// secrets of m (actsByAdminsSecret).
+func supportOpensSecrets(g db.SupportGrant, m *manifest.Manifest) bool {
+	return !actsByAdminsSecret(m) || support.Writes(g.Level) && g.Extended
 }
 
 // actsByAdminsSecret: the addon reaches a service of the admin's with a secret of his, which the panel

@@ -67,10 +67,18 @@ SELECT * FROM payments WHERE status = 'paid' ORDER BY id;
 -- name: CountRecentInvoices :one
 SELECT count(*) FROM payments WHERE tg_id = $1 AND status IN ('pending', 'paid') AND created_at > $2;
 
--- name: ExpirePayments :execrows
--- Incomplete web invoices are expired under their checkout lock (web_checkout.sql).
-UPDATE payments SET status = 'expired' WHERE status = 'pending' AND created_at < $1
-AND (external_id IS NOT NULL OR pay_url <> '' OR NOT starts_with(payload, 'web_'));
+-- name: ExpirePayments :many
+-- The next lim invoices nobody paid, expired, each given once: the one that expires it. A row
+-- being changed now (paid at this very moment) is left to the next pass. Incomplete web
+-- invoices are expired under their checkout lock (web_checkout.sql).
+WITH due AS MATERIALIZED (
+  SELECT p.id FROM payments p
+  WHERE p.status = 'pending' AND p.created_at < sqlc.arg(before)
+    AND (p.external_id IS NOT NULL OR p.pay_url <> '' OR NOT starts_with(p.payload, 'web_'))
+  ORDER BY p.created_at LIMIT sqlc.arg(lim)::INT
+  FOR UPDATE SKIP LOCKED)
+UPDATE payments SET status = 'expired' FROM due WHERE payments.id = due.id
+RETURNING payments.*;
 
 -- name: ListPayments :many
 SELECT sqlc.embed(payments), CAST(COALESCE(users.name, '') AS TEXT) AS user_name, CAST(COALESCE(tg_chats.username, '') AS TEXT) AS tg_username

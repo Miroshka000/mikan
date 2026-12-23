@@ -47,7 +47,9 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- the first handle. A removed installation keeps its row, the key and its KV 30 days (§9.4), for
 -- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. publisher_fp has
 -- the manifests' one form of a fingerprint, of protocol 1 and 2 as well: step 10 writes a key of
--- v2 in it, never its hex.
+-- v2 in it, never its hex. former_fps are the keys this very installation belonged to before, each
+-- added as a rotation moved it along (§2.6): it goes back to a version one of them signed, and to
+-- none of another publisher's with the same ref.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -63,6 +65,7 @@ CREATE TABLE addon_installs (
                              'crashloop', 'revoked', 'outdated', 'removed')),
   state_reason    TEXT     NOT NULL DEFAULT '',
   handle_key      BYTEA    CHECK (octet_length(handle_key) = 32),
+  former_fps      TEXT[]   NOT NULL DEFAULT '{}',
   created_at      BIGINT   NOT NULL,
   updated_at      BIGINT   NOT NULL,
   removed_at      BIGINT,
@@ -103,10 +106,13 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- over at a handshake of a later epoch alone, never at the token's renewal of the process before
 -- it, so it is approved only while the panel knows the epoch, never in the gap from a restart of
 -- the panel to the host's report (§11.5). A host that numbers the epochs anew lowers it.
+-- asked_rev is the rev the host is asked to run the build under, NULL for rev itself: an edit of the
+-- scopes takes a new rev, and asks nothing new of the host, which tries a build once a rev.
 CREATE TABLE addon_grants_v3 (
   iid                  TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   slot                 TEXT    NOT NULL CHECK (slot IN ('current', 'next')),
   rev                  BIGINT  NOT NULL CHECK (rev > 0),
+  asked_rev            BIGINT  CHECK (asked_rev BETWEEN 1 AND rev),
   state                TEXT    NOT NULL CHECK (state IN ('active', 'suspended')),
   suspend_reason       TEXT    NOT NULL DEFAULT '' CHECK (suspend_reason IN ('', 'admin', 'emergency_stop', 'revoked',
                                  'key_revoked', 'outdated', 'dev_mode')),
@@ -289,12 +295,14 @@ CREATE INDEX addon_idempotency_expires ON addon_idempotency (expires_at);
 -- Windowed budgets (§4.6), spent by a conditional write in the action's transaction. A
 -- counter is its scope's: the limit is the grant's for that scope, so users:write spending its
 -- changes_per_day leaves org:write's whole (budgets.yaml: each scope counts on its own).
+-- notified_at is when the admin was told that the window is used up, once a window.
 CREATE TABLE addon_budget_use (
   iid          TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   scope        TEXT   NOT NULL,
   budget       TEXT   NOT NULL,
   window_start BIGINT NOT NULL,
   used         BIGINT NOT NULL CHECK (used >= 0),
+  notified_at  BIGINT,
   PRIMARY KEY (iid, scope, budget, window_start)
 );
 CREATE INDEX addon_budget_use_window ON addon_budget_use (window_start);
@@ -311,6 +319,8 @@ CREATE INDEX addon_budget_use_window ON addon_budget_use (window_start);
 CREATE TABLE addon_runtime (
   iid              TEXT    PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   grant_rev_seen   BIGINT  NOT NULL DEFAULT 0 CHECK (grant_rev_seen >= 0),
+  -- The newest rev a handshake has told, taken in by the addon or not: the journal has a line of each.
+  grant_rev_told   BIGINT  NOT NULL DEFAULT 0 CHECK (grant_rev_told >= 0),
   settings_rev_due BIGINT  NOT NULL DEFAULT 0 CHECK (settings_rev_due >= 0),
   migrate_from     TEXT    NOT NULL DEFAULT '',
   migrate_failures INTEGER NOT NULL DEFAULT 0 CHECK (migrate_failures >= 0),
@@ -334,9 +344,17 @@ CREATE TABLE addon_runtime (
   refused_code     TEXT    NOT NULL DEFAULT '',
   refused_at       BIGINT  NOT NULL DEFAULT 0,
   -- The id of the host's mark of a stop (§4.9) that the state and the grant already tell of. The
-  -- host makes marks by itself too, as mikan addon stop on the server does: a start takes such a
-  -- mark off only once the panel has taken it in, never one the admin was not told of.
-  host_stop_seen   TEXT    NOT NULL DEFAULT ''
+  -- host makes marks by itself too, as mikan addon stop on the server does, and keeps those of
+  -- before a restore: a start takes a mark off only once the panel has taken it in, never one the
+  -- state knows nothing of.
+  host_stop_seen   TEXT    NOT NULL DEFAULT '',
+  -- The last build the host did not bring up (§11.5): its version, why, by the host's own code or
+  -- one of errors.yaml and its line beside it, and when the panel took that in. The host forgets
+  -- it once it is asked not to run the build, which comes right after, so the admin reads it here.
+  failed_version   TEXT    NOT NULL DEFAULT '',
+  failed_code      TEXT    NOT NULL DEFAULT '',
+  failed_error     TEXT    NOT NULL DEFAULT '',
+  failed_at        BIGINT  NOT NULL DEFAULT 0
 );
 
 -- The bundles of the addons' pages (§8.6): what an installation uploaded, by the sha256 of
@@ -377,14 +395,17 @@ CREATE INDEX addon_ui_files_blob ON addon_ui_files (blob);
 -- from a damaged one, and asks for it again. Each value has a nonce of its own, and the
 -- installation and the name are bound to it as additional data: a row moved to another of
 -- either does not decrypt. A ciphertext is the value, 1 to 8192 bytes, and its tag of 16 bytes.
--- Where a value goes, how, and whether the addon sees it are not here: the manifest of the build
--- that runs says so. The sweep drops a secret no manifest of its installation declares.
+-- Where a value goes, how, and whether the addon sees it the manifest of the build that runs says.
+-- terms are those the admin entered the value for or agreed to since (spec.SecretTerms): a build that
+-- does more with it has none. By default a secret goes nowhere. The sweep drops a secret no manifest
+-- of its installation declares.
 CREATE TABLE addon_secrets (
   iid        TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   name       TEXT   NOT NULL CHECK (name ~ '^[a-z][a-z0-9_]{0,63}$'),
   key_id     TEXT   NOT NULL CHECK (key_id ~ '^[0-9a-f]{16}$'),
   nonce      BYTEA  NOT NULL CHECK (octet_length(nonce) = 12),
   ciphertext BYTEA  NOT NULL CHECK (octet_length(ciphertext) BETWEEN 17 AND 8208),
+  terms      TEXT   NOT NULL DEFAULT '{}',
   set_at     BIGINT NOT NULL,
   set_by     BIGINT REFERENCES admins(id) ON DELETE SET NULL,
   PRIMARY KEY (iid, name)
@@ -443,6 +464,82 @@ CREATE TABLE addon_settings_v3 (
   CONSTRAINT addon_settings_v3_forced CHECK (verified = 'forced' OR problems = '[]')
 );
 
+-- What addons sent out, and what of it was refused (§6.9, §10.4): a row an hour for each host,
+-- port and result (ok, or why it did not go through) of an installation, by its way out: the
+-- egress proxy or net/fetch (kind). conns counts the connections, up and down their bytes from
+-- the addon and to it, with_secret the requests of net/fetch that carried a secret. The path and
+-- the parameters of a request are in no column. An addon names what it likes, so an hour of an
+-- installation has a bounded number of rows (egresslog.Store): what comes past them is summed up
+-- under the mask that let the host through, or under other, which has no port (0). The bytes of
+-- a day count against egress_mib_per_day in addon_budget_use, in two rows with one limit: the
+-- odometer of the proxy (scope egress) and what net/fetch spent (scope net/fetch). A row lives 30
+-- days, one of an installation removed since too: what an addon did is asked after it is gone.
+CREATE TABLE addon_egress_log (
+  iid         TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  hour        BIGINT  NOT NULL CHECK (hour % 3600 = 0),
+  host        TEXT    NOT NULL CHECK (host <> ''),
+  port        INTEGER NOT NULL CHECK (port BETWEEN 0 AND 65535),
+  kind        TEXT    NOT NULL CHECK (kind IN ('proxy', 'fetch')),
+  result      TEXT    NOT NULL CHECK (result <> ''),
+  conns       BIGINT  NOT NULL CHECK (conns >= 0),
+  up          BIGINT  NOT NULL CHECK (up >= 0),
+  down        BIGINT  NOT NULL CHECK (down >= 0),
+  with_secret BIGINT  NOT NULL CHECK (with_secret >= 0),
+  PRIMARY KEY (iid, hour, host, port, kind, result)
+);
+CREATE INDEX addon_egress_log_hour ON addon_egress_log (hour);
+
+-- The files of the egress proxy's spool the panel has taken in, by name: no two files ever have
+-- the same. A name is written in the transaction that writes what the file holds, so a file the
+-- panel meets again, as it stopped before it removed it, counts nothing twice. A name goes a
+-- day after its file was last seen.
+CREATE TABLE addon_egress_files (
+  name TEXT   PRIMARY KEY,
+  at   BIGINT NOT NULL
+);
+CREATE INDEX addon_egress_files_at ON addon_egress_files (at);
+
+-- What a source of addons (migration 0029) is to protocol 3 (§2.4). format is 3 once the panel
+-- has verified its index of protocol 3 and pinned key_v3, the key that signs it, in the form of
+-- the documents (§2.3), which want.json hands to the host as it is; 2 until then. seq is that
+-- of the newest index of key_v3 the panel has taken: none below it is, also after the files of
+-- the data directory are lost, and another key counts anew. key stays the key of the source's
+-- file of protocol 2, '' of an unsigned one and of a source that was added by its index of
+-- protocol 3 and has no such file.
+ALTER TABLE addon_sources
+  ADD COLUMN format SMALLINT NOT NULL DEFAULT 2,
+  ADD COLUMN key_v3 TEXT     NOT NULL DEFAULT '',
+  ADD COLUMN seq    BIGINT   NOT NULL DEFAULT 0,
+  ADD CONSTRAINT addon_sources_format CHECK (format IN (2, 3)),
+  ADD CONSTRAINT addon_sources_key_v3 CHECK (key_v3 = '' OR key_v3 ~ '^ed25519:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'),
+  ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
+  ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
+
+-- The pictures with a subscription's QR code the panel sent for the bot's holder (§8.3): the addon
+-- gets one without its file_id and file_unique_id, and may not send or fetch it. A row a size of
+-- the picture: Telegram gives a file many ids and one unique_id, the same in a forward. file_sha256
+-- is the hex sha256 of the id the panel got: what a call names is looked up by it.
+CREATE TABLE addon_panel_media (
+  unique_id   TEXT   PRIMARY KEY,
+  file_sha256 TEXT   NOT NULL,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  BIGINT NOT NULL
+);
+CREATE INDEX addon_panel_media_file ON addon_panel_media (file_sha256);
+CREATE INDEX addon_panel_media_user ON addon_panel_media (user_id);
+
+-- The same pictures on their way: a row is written before Telegram is asked and goes once the answer
+-- told the ids. One whose answer was lost stays: the picture may be in the chat, and nothing knows
+-- it by its ids.
+CREATE TABLE addon_panel_media_sent (
+  id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  chat_id    BIGINT NOT NULL,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX addon_panel_media_sent_chat ON addon_panel_media_sent (chat_id);
+CREATE INDEX addon_panel_media_sent_user ON addon_panel_media_sent (user_id);
+
 -- A list of the addons' store takes the keys under a prefix as a range of the primary key
 -- (ListAddonValues), which only the order of bytes makes one: by the rules of a language a list
 -- would read the whole namespace, however few keys the prefix has. The type stays the same, so
@@ -457,9 +554,14 @@ CREATE INDEX audit_log_not_addons ON audit_log (id) WHERE COALESCE(strpos(detail
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_panel_media_sent;
+DROP TABLE IF EXISTS addon_panel_media;
 DROP INDEX IF EXISTS audit_log_not_addons;
 -- squawk-ignore changing-column-type
 ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "default";
+ALTER TABLE addon_sources DROP COLUMN IF EXISTS seq, DROP COLUMN IF EXISTS key_v3, DROP COLUMN IF EXISTS format;
+DROP TABLE IF EXISTS addon_egress_files;
+DROP TABLE IF EXISTS addon_egress_log;
 DROP TABLE IF EXISTS addon_settings_v3;
 DROP TABLE IF EXISTS addon_grant_requests;
 DROP TABLE IF EXISTS addon_dev_mode;
