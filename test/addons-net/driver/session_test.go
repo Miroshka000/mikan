@@ -28,7 +28,7 @@ import (
 const (
 	// omega is a process of the admin's, on 127.0.0.1.
 	omega = "omega"
-	// hangPort is a port of here.other where somebody takes connections and says nothing.
+	// hangPort is a port of here.internet where somebody takes connections and says nothing.
 	hangPort = 8443
 
 	// externalStopMax is how long the credentials of a process may last after the button, and
@@ -135,7 +135,7 @@ func wantServed(t *testing.T, what string, answer report.HTTP) {
 // withProcess installs omega for as long as the test lasts, with its credentials for root.
 func withProcess(t *testing.T, p *adminPanel) caller {
 	t.Helper()
-	egress := []map[string]any{{"host": inZone("other"), "ports": []int{hangPort}}}
+	egress := []map[string]any{{"host": inZone("allowed"), "ports": []int{hangPort}}}
 	if _, err := p.api.InstallLocal(t.Context(), string(localManifest(omega, egress, map[string]any{"type": "external"})), ""); err != nil {
 		t.Fatal(err)
 	}
@@ -350,9 +350,9 @@ func TestPanelHearsOfAStopOnTheConsole(t *testing.T) {
 	ready(t)
 	process := withProcess(t, p)
 	token := process.token(t, omega)
-	taken := silentHost(t, netip.AddrPortFrom(here.other, hangPort).String())
+	taken := silentHost(t, netip.AddrPortFrom(here.internet, hangPort).String())
 	fetch := begin(t, process.from, "http", "-timeout", "60s", "-method", http.MethodPost, "-header", "Authorization: "+v3auth.AccessScheme+token,
-		"-body", `{"method":"GET","url":"https://`+inZone("other")+":"+strconv.Itoa(hangPort)+`/","timeout_ms":30000}`,
+		"-body", `{"method":"GET","url":"https://`+inZone("allowed")+":"+strconv.Itoa(hangPort)+`/","timeout_ms":30000}`,
 		"http://"+process.listener+"/api/v1/addon/net/fetch")
 	defer fetch.stop()
 	taken()
