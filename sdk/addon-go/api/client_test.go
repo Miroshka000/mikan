@@ -75,7 +75,14 @@ func TestAnswers(t *testing.T) {
 			t.Errorf("%s: the error quotes the answer: %v", a.name, err)
 		}
 	}
-	p.body = "bytes"
+	p.status, p.kind, p.body = http.StatusNoContent, "", ""
+	for _, silent := range []bool{false, true} {
+		answered, err := c.do(t.Context(), &Operation{ID: "get-user", Method: http.MethodGet, Path: "/x", Silent: silent}, Request{}, &struct{}{})
+		if answered || (err == nil) != silent {
+			t.Errorf("no answer, silent %v: %v, %v", silent, answered, err)
+		}
+	}
+	p.status, p.body = http.StatusOK, "bytes"
 	var raw Raw
 	if err := c.Do(t.Context(), op, Request{Path: []string{"1042"}}, &raw); err != nil || string(raw.Body) != "bytes" || raw.Header.Get("Sunset") == "" {
 		t.Errorf("raw: %v %q", err, raw.Body)

@@ -7,10 +7,13 @@ declare const caller: Caller;
 const api = new Areas(caller);
 
 export async function author(signal: AbortSignal): Promise<string | undefined> {
-  const user: UserView = await api.users.extendUser(7, { days: 3 }, { key: "bonus", signal });
+  const user: UserView | undefined = await api.users.extendUser(7, { days: 3 }, { key: "bonus", signal });
   await api.node.listNodes();
   // A value of an enumeration this SDK does not know is one more branch, not an error.
-  if (user.state === "a state of a later panel") return undefined;
+  if (user?.state === "a state of a later panel") return undefined;
+  // @ts-expect-error a success may come without an answer
+  const id: number = user.id;
+  if (user === undefined) return String(id);
   // @ts-expect-error a request has its required fields
   await api.users.createUser({ tariff_id: 1 });
   // @ts-expect-error an operation that takes no Idempotency-Key takes no name of one

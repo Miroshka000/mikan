@@ -43,6 +43,8 @@ export interface Operation {
   readonly interaction?: true;
   /** Its scope takes the selector event. */
   readonly event?: true;
+  /** A success may come without an answer: the grant opens the change and not the object. */
+  readonly silent?: true;
 }
 
 export interface CallOptions {
@@ -73,7 +75,7 @@ export interface Raw {
 
 /** What makes the calls: the runtime of the SDK. */
 export interface Caller {
-  /** The JSON of the answer. */
+  /** The JSON of the answer; undefined for a success of a silent operation that has none. */
   json<T>(call: Call): Promise<T>;
   raw(call: Call): Promise<Raw>;
   /** For an operation that answers nothing. */
@@ -297,6 +299,9 @@ func writeTSMethod(w *tsWriter, op sdkOperation) error {
 		answer, send = "void", "send"
 	case sdkRaw:
 		answer, send = "Raw", "raw"
+	}
+	if op.silent() {
+		answer += " | undefined"
 	}
 	name := sdkCamel(op.Op)
 	w.line("")

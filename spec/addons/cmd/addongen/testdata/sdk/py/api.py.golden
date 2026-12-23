@@ -27,6 +27,8 @@ class Operation:
     idempotency: bool = False  # it takes an Idempotency-Key
     interaction: bool = False  # it takes the interaction of a subscriber
     event: bool = False  # its scope takes the selector event
+    # A success may come without an answer: the grant opens the change and not the object.
+    silent: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -54,7 +56,7 @@ class Caller(Protocol):
     """What makes the calls: the runtime of the SDK."""
 
     async def json(self, call: Call) -> Any:
-        """The JSON of the answer."""
+        """The JSON of the answer; None for a success of a silent operation that has none."""
 
     async def raw(self, call: Call) -> Raw: ...
 
@@ -229,6 +231,7 @@ OPERATIONS: Mapping[str, Operation] = {
         since="3.0",
         idempotency=True,
         event=True,
+        silent=True,
     ),
     "list-things": Operation(
         id="list-things",
@@ -302,8 +305,9 @@ class ThingsArea:
         """get_thing_image is get-thing-image, GET /things/{id}/image. Scope users:read."""
         return await self._caller.raw(Call(op=OPERATIONS["get-thing-image"], path=(codec.text(id),)))
 
-    async def grant_thing(self, id: int, body: Part | None = None, *, key: str | None = None) -> dict[str, Part]:
-        """grant_thing is grant-thing, POST /things/{id}/grant. Scope users:grant."""
+    async def grant_thing(self, id: int, body: Part | None = None, *, key: str | None = None) -> dict[str, Part] | None:
+        """grant_thing is grant-thing, POST /things/{id}/grant. Scope users:grant. A success has no
+        answer when the grant opens the object by the event alone."""
         return codec.optional(codec.map_of(Part.from_json), await self._caller.json(Call(op=OPERATIONS["grant-thing"], path=(codec.text(id),), body=codec.dump(body), key=key)))
 
     async def list_things(self, *, state: str | None = None, limit: int | None = None, hidden: bool | None = None) -> list[Thing]:

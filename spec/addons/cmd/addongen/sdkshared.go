@@ -155,7 +155,15 @@ func (op sdkOperation) flags() []string {
 	if op.Event {
 		out = append(out, "event")
 	}
+	if op.silent() {
+		out = append(out, "silent")
+	}
 	return out
+}
+
+// silent tells an operation whose success may come without the answer it gives otherwise.
+func (op sdkOperation) silent() bool {
+	return op.Answer.Kind != sdkNone && (op.Event || len(op.Quiet) > 0)
 }
 
 // sdkGroups are the operations that have a method, by their tag.

@@ -21,6 +21,8 @@ export interface Operation {
   readonly interaction?: true;
   /** Its scope takes the selector event. */
   readonly event?: true;
+  /** A success may come without an answer: the grant opens the change and not the object. */
+  readonly silent?: true;
 }
 
 export interface CallOptions {
@@ -51,7 +53,7 @@ export interface Raw {
 
 /** What makes the calls: the runtime of the SDK. */
 export interface Caller {
-  /** The JSON of the answer. */
+  /** The JSON of the answer; undefined for a success of a silent operation that has none. */
   json<T>(call: Call): Promise<T>;
   raw(call: Call): Promise<Raw>;
   /** For an operation that answers nothing. */
@@ -95,7 +97,7 @@ export const OPERATIONS = {
   "get-addon-state": { id: "get-addon-state", method: "GET", path: "/addon/state", since: "3.0" },
   "get-thing": { id: "get-thing", method: "GET", path: "/things/{id}", scope: "users:read", since: "3.0" },
   "get-thing-image": { id: "get-thing-image", method: "GET", path: "/things/{id}/image", scope: "users:read", since: "3.0" },
-  "grant-thing": { id: "grant-thing", method: "POST", path: "/things/{id}/grant", scope: "users:grant", since: "3.0", idempotency: true, event: true },
+  "grant-thing": { id: "grant-thing", method: "POST", path: "/things/{id}/grant", scope: "users:grant", since: "3.0", idempotency: true, event: true, silent: true },
   "list-things": { id: "list-things", method: "GET", path: "/things", scope: "users:read", since: "3.0" },
   "put-thing-image": { id: "put-thing-image", method: "PUT", path: "/things/{id}/image", scope: "users:write", since: "3.0", idempotency: true },
   "update-part": { id: "update-part", method: "PATCH", path: "/things/{thing_id}/parts/{type}", scope: "users:write", since: "3.0", idempotency: true },
@@ -171,8 +173,11 @@ export class ThingsArea {
     return this.#caller.raw({ ...options, op: OPERATIONS["get-thing-image"], path: [String(id)] });
   }
 
-  /** grantThing is grant-thing, POST /things/{id}/grant. Scope users:grant. */
-  grantThing(id: number, body?: Part, options?: WriteOptions): Promise<Record<string, Part>> {
+  /**
+   * grantThing is grant-thing, POST /things/{id}/grant. Scope users:grant. A success has no answer
+   * when the grant opens the object by the event alone.
+   */
+  grantThing(id: number, body?: Part, options?: WriteOptions): Promise<Record<string, Part> | undefined> {
     return this.#caller.json({ ...options, op: OPERATIONS["grant-thing"], path: [String(id)], body });
   }
 

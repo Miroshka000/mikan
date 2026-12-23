@@ -1,6 +1,8 @@
 """Run by TestSDKPyRuns next to the files addongen writes from the contract."""
 
-from .api import OPERATIONS
+import asyncio
+
+from .api import OPERATIONS, Areas, Call, ExtendInputBody
 from .contract import CODES, KINDS, LANES
 from .events import EVENTS, Money, Notice
 
@@ -13,4 +15,15 @@ assert notice.vars == {"a": "x", "b": Money(minor=1, currency="USD", exp=2), "c"
 
 assert all(lane in LANES for lane in KINDS.values())
 assert CODES["rate_limited"] and not CODES["scope_denied"]
+
+
+class Silent:
+    """A panel that makes the change and tells nothing of the object."""
+
+    async def json(self, call: Call) -> None:
+        assert call.op.silent
+
+
+assert asyncio.run(Areas(Silent()).users.extend_user(7, ExtendInputBody(days=3))) is None
+assert OPERATIONS["update-user"].silent and not OPERATIONS["create-user"].silent and not OPERATIONS["get-user"].silent
 assert OPERATIONS["extend-user"].event and OPERATIONS["get-addon-kv"].id == "get-addon-kv"

@@ -52,7 +52,7 @@ An event may come more than once. The changes made through `ctx.api` carry a key
 
 ## The context
 
-- `ctx.api`: the operations of the panel by their section, `ctx.api.users.extendUser`. One outside the grant rejects with a `ScopeError` and is not sent; a refusal of the panel is an `ApiError` with its `code`. A field the grant does not open is `undefined`, and a value of an enumeration may be one of a later panel.
+- `ctx.api`: the operations of the panel by their section, `ctx.api.users.extendUser`. One outside the grant rejects with a `ScopeError` and is not sent; a refusal of the panel is an `ApiError` with its `code`. A field the grant does not open is `undefined`, and so is the answer of a change the grant opens by the event alone. A value of an enumeration may be one of a later panel.
 - `ctx.kv`: `get`, `put`, `delete`, `incr`, `all`, `batch`. A write with `ifAbsent` or `ifVersion` that finds another value rejects with a `ConflictError`.
 - `ctx.secrets`: `fetch` sends a request with the secrets put in by the panel, `verify` checks a partner's signature, `sign` makes one, `value` reads a secret. A secret that is printed is `***`.
 - `ctx.settings`: the values the admin saved.
