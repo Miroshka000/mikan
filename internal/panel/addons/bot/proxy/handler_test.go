@@ -224,6 +224,10 @@ func TestTelegramRefuses(t *testing.T) {
 		"Forbidden: bot is not a member of the channel chat":                  LossNotMember,
 		"Bad Request: not enough rights to send text messages to the chat":    LossCannotPost,
 		"Bad Request: need administrator rights in the channel chat":          LossCannotPost,
+		"Bad Request: have no rights to send a message":                       LossCannotPost,
+		"Bad Request: CHAT_WRITE_FORBIDDEN":                                   LossCannotPost,
+		"Bad Request: not enough rights to send stickers to the chat":         "",
+		"Bad Request: not enough rights to send photos to the chat":           "",
 		"Bad Request: message text is empty":                                  "",
 		"Bad Request: message is not modified: specified new message content": "",
 	} {

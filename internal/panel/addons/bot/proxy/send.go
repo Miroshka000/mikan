@@ -19,6 +19,10 @@ import (
 // Past it the addon gets a 429, as from Telegram itself.
 const maxTurn = 30 * time.Second
 
+// maxQueued are the calls of a level that may be in the outbox at once, each with its body: the ideas of
+// the addon's own take no place from the answers.
+const maxQueued = 64
+
 // Level is where a call stands among all the bot sends (tgapi.Outbox.Do).
 type Level string
 
@@ -60,21 +64,33 @@ type reply struct {
 
 // send gives a call that passed every check to Telegram, and its answer to the addon. A call goes once:
 // one without an answer may have been done, and the addon is told so rather than have it done twice.
-func (h *Handler) send(ctx context.Context, p v3auth.Principal, pass Pass, way rules.Call, out *Outgoing) (answer, error) {
+// face is what the call changes of the bot's face, nil for nothing.
+func (h *Handler) send(ctx context.Context, p v3auth.Principal, pass Pass, way rules.Call, face *faceChange, out *Outgoing) (answer, error) {
 	client, outbox := h.d.Telegram.Client(), h.d.Telegram.Outbox()
 	if client == nil || outbox == nil {
 		return answer{}, botOff()
 	}
-	giveBack, err := h.d.Usage.Spend(ctx, p, out.Target, pass)
-	if err != nil {
-		return answer{}, err
+	var (
+		giveBack func(context.Context) error
+		pictures []int64
+		got      reply
+	)
+	err := h.working(ctx, p.IID, func() (err error) {
+		if giveBack, err = h.d.Usage.Spend(ctx, p, out.Target, pass); err != nil {
+			return err
+		}
+		pictures, err = h.sending(ctx, out)
+		return err
+	})
+	if err != nil && giveBack == nil && len(pictures) == 0 {
+		return answer{}, err // there is nothing to take back
 	}
-	pictures, err := h.sending(ctx, out)
-	var got reply
 	switch {
 	case err != nil:
 	case way == rules.CallQueued:
 		got, err = h.queued(ctx, outbox, pass.Level, out)
+	case face != nil:
+		got, err = h.refaced(ctx, client, p.IID, face, out)
 	default:
 		got, err = forward(ctx, client, out)
 	}
@@ -82,10 +98,9 @@ func (h *Handler) send(ctx context.Context, p v3auth.Principal, pass Pass, way r
 	if errors.As(err, &limited) {
 		err = tooMany(limited.RetryAfter)
 	}
-	// What came of the call is noted whether or not the addon is still there.
-	noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTime)
-	defer cancel()
-	if err != nil && !errors.Is(err, errNoAnswer) || isRefusal(got.status) {
+	noting, noted := h.noting(ctx, p.IID)
+	defer noted()
+	if notDone(got, err) {
 		h.notSent(noting, pictures)
 	}
 	if giveBack != nil && (err != nil && !errors.Is(err, errNoAnswer) || got.status >= http.StatusBadRequest) {
@@ -128,6 +143,11 @@ func (h *Handler) notSent(ctx context.Context, notes []int64) {
 	}
 }
 
+// notDone: the call did not go, or Telegram refused it.
+func notDone(got reply, err error) bool {
+	return err != nil && !errors.Is(err, errNoAnswer) || isRefusal(got.status)
+}
+
 // isRefusal: Telegram did not do the call. After an error of its own, a 5xx, that is not known.
 func isRefusal(status int) bool {
 	return status >= http.StatusBadRequest && status < http.StatusInternalServerError
@@ -146,9 +166,14 @@ func forward(ctx context.Context, client *tgapi.Client, out *Outgoing) (reply, e
 // queued makes the call in the turn of its chat. Until it begins, the end of ctx and a wait past h.turn
 // take it out of the queue; from then on what comes of it is waited for.
 func (h *Handler) queued(ctx context.Context, outbox *tgapi.Outbox, level Level, out *Outgoing) (reply, error) {
-	if off := outbox.Off(out.Chat); off > h.turn {
-		return reply{}, tooMany(off)
+	cost := float64(max(1, out.Makes))
+	if wait := outbox.Turn(out.Chat, string(level), cost); wait > h.turn {
+		return reply{}, tooMany(wait) // its turn would not come in time
 	}
+	if !h.queue.enter(level) {
+		return reply{}, tooMany(time.Second)
+	}
+	defer h.queue.leave(level)
 	type outcome struct {
 		reply reply
 		err   error
@@ -158,7 +183,7 @@ func (h *Handler) queued(ctx context.Context, outbox *tgapi.Outbox, level Level,
 		over     = make(chan outcome, 1)
 		deadline = time.Now().Add(h.turn)
 	)
-	outbox.Do(out.Chat, string(level), func(run context.Context, client *tgapi.Client) error {
+	drop := outbox.Do(out.Chat, string(level), cost, func(run context.Context, client *tgapi.Client) error {
 		if ctx.Err() != nil || !t.begin() {
 			return context.Canceled // the outbox drops it without a word
 		}
@@ -175,6 +200,7 @@ func (h *Handler) queued(ctx context.Context, outbox *tgapi.Outbox, level Level,
 		}
 		return err
 	}, func(error) {})
+	defer drop() // nobody waits for it past here
 	wait := time.NewTimer(h.turn)
 	defer wait.Stop()
 	var gone error
@@ -184,7 +210,7 @@ func (h *Handler) queued(ctx context.Context, outbox *tgapi.Outbox, level Level,
 	case <-ctx.Done():
 		gone = context.Cause(ctx)
 	case <-wait.C:
-		gone = tooMany(outbox.Off(out.Chat))
+		gone = tooMany(outbox.Turn(out.Chat, string(level), cost))
 	case <-outbox.Stopped():
 		gone = botOff()
 	}
@@ -193,6 +219,31 @@ func (h *Handler) queued(ctx context.Context, outbox *tgapi.Outbox, level Level,
 	}
 	o := <-over
 	return o.reply, o.err
+}
+
+// queue counts the calls in the outbox, by their level.
+type queue struct {
+	mu sync.Mutex
+	of map[Level]int
+}
+
+func newQueue() *queue { return &queue{of: map[Level]int{}} }
+
+// enter: there is a place for one more.
+func (q *queue) enter(level Level) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.of[level] >= maxQueued {
+		return false
+	}
+	q.of[level]++
+	return true
+}
+
+func (q *queue) leave(level Level) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.of[level]--
 }
 
 // turn is a call in the outbox, which the one who waits for it may leave until it begins.

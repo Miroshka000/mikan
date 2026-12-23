@@ -3,6 +3,7 @@ package tgapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -248,5 +249,102 @@ func TestBucket(t *testing.T) {
 	}
 	if b.wait(now.Add(10*time.Second), 3) != 0 || b.tokens != 3 {
 		t.Fatalf("refills up to the burst: %v", b.tokens)
+	}
+}
+
+// A call nobody waits for is out of the queue at once: the next one of the chat goes in its place and
+// pays for itself alone.
+func TestOutboxCallsLeft(t *testing.T) {
+	s, c := newSink(t)
+	lim := fast
+	lim.PerChat, lim.Burst = 1, 1
+	o := NewOutbox(c, lim, time.Now, nil, nil)
+	for range 30 {
+		o.Do(7, "bulk", 1, say(7, "left"), func(error) { t.Error("a call that was left is told of") })()
+	}
+	if !o.Idle() || o.Turn(7, "bulk", 1) != 0 {
+		t.Fatalf("the calls that were left wait still: %s", o.Turn(7, "bulk", 1))
+	}
+	o.Do(7, "bulk", 1, say(7, "one"), nil)
+	o.Do(7, "bulk", 1, say(7, "two"), nil)
+	if wait := o.Turn(7, "bulk", 1); wait < 1500*time.Millisecond || wait > 2*time.Second {
+		t.Errorf("a third one would wait %s, want two seconds", wait)
+	}
+	if wait := o.Turn(7, "", 1); wait != 0 {
+		t.Errorf("a reply goes before them, not in %s", wait)
+	}
+	run(t, o)
+	if got := s.wait(t, 1); got[0].text != "one" {
+		t.Errorf("sent %+v", got)
+	}
+}
+
+// A call that was left while Telegram had it does not go again after a 429.
+func TestOutboxLeftOnItsWay(t *testing.T) {
+	_, c := newSink(t)
+	o := NewOutbox(c, fast, time.Now, nil, nil)
+	begun, left, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	leave := o.Do(7, "", 1, func(context.Context, *Client) error {
+		close(begun)
+		<-left
+		return &APIError{Code: 429, RetryAfter: time.Millisecond}
+	}, func(err error) { done <- err })
+	run(t, o)
+	<-begun
+	leave()
+	close(left)
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("it ended with %v", err)
+	}
+	if !o.Idle() {
+		t.Error("it waits to go again")
+	}
+}
+
+// The flood of a group is its own: it stops neither the replies nor the notices to the others.
+func TestOutboxFloodOfAGroup(t *testing.T) {
+	s, c := newSink(t)
+	s.reply = func(_ int, chat int64) (int, int) {
+		if chat < 0 {
+			return 429, 40
+		}
+		return 200, 0
+	}
+	o := NewOutbox(c, fast, time.Now, nil, nil)
+	run(t, o)
+	o.Do(-100, "bulk", 1, say(-100, "post"), nil)
+	s.wait(t, 1)
+	o.Reply(1, "", 1, say(1, "menu"))
+	o.Notice(2, say(2, "expiring"), nil)
+	s.wait(t, 3)
+	if wait := o.Turn(-100, "bulk", 1); wait < 38*time.Second {
+		t.Errorf("the group is left alone for %s, want 40 seconds", wait)
+	}
+}
+
+// A group has a pace of its own, and an album is as many messages as it has, more than the burst too.
+func TestOutboxPaceOfAGroupAndAnAlbum(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	_, c := newSink(t)
+	for _, tt := range []struct {
+		name string
+		chat int64
+		cost float64
+		want time.Duration
+	}{
+		{"a message to a chat", 1, 1, 0},
+		{"a post to a group", -1, 1, 0},
+		{"an album to a chat", 1, 10, 8 * time.Second},
+		{"an album to a group", -1, 10, 24 * time.Second},
+	} {
+		o := NewOutbox(c, DefaultLimits, func() time.Time { return now }, nil, nil)
+		o.Do(tt.chat, "bulk", tt.cost, say(tt.chat, "x"), nil)
+		if j, _ := o.next(); j == nil {
+			t.Errorf("%s: it does not go", tt.name)
+			continue
+		}
+		if wait := o.Turn(tt.chat, "bulk", 1).Round(time.Millisecond); wait != tt.want {
+			t.Errorf("%s: the next one waits %s, want %s", tt.name, wait, tt.want)
+		}
 	}
 }

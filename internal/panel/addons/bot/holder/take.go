@@ -390,6 +390,11 @@ func (h *Holder) takeOff(ctx context.Context) error {
 	if h.d.Client == nil {
 		return nil
 	}
+	done, err := h.ChangeFace(ctx) // the last call of the former holder may be on its way
+	if err != nil {
+		return err
+	}
+	defer done()
 	face, err := h.Face(ctx)
 	if err != nil {
 		return err

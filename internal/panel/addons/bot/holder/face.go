@@ -44,7 +44,23 @@ func (h *Holder) Face(ctx context.Context) (Face, error) {
 	return f, err
 }
 
-// NoteFace keeps a change of the face that Telegram has taken.
+// ChangeFace waits until no other call changes the face of the bot at Telegram, and has the others wait
+// until done. The error is the cause ctx ended with: a holder whose calls ended (Moved) changes nothing
+// after what is taken off.
+func (h *Holder) ChangeFace(ctx context.Context) (done func(), err error) {
+	select {
+	case h.changing <- struct{}{}:
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
+	if ctx.Err() != nil {
+		<-h.changing
+		return nil, context.Cause(ctx)
+	}
+	return func() { <-h.changing }, nil
+}
+
+// NoteFace keeps a change of the face.
 func (h *Holder) NoteFace(ctx context.Context, change func(*Face)) error {
 	h.facing.Lock()
 	defer h.facing.Unlock()

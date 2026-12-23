@@ -40,7 +40,8 @@ func (b Blocks) Refused(ctx context.Context, chat int64, status int, description
 	return nil
 }
 
-// lossOf is what the words of a refusal mean for a group or a channel, "" for nothing that lasts.
+// lossOf is what the words of a refusal mean for a group or a channel, "" for nothing that lasts. A chat
+// that takes no photos or stickers is not lost: only a refusal of texts says that the bot cannot write.
 func lossOf(description string, migrateTo int64) Loss {
 	words := strings.ToLower(description)
 	has := func(parts ...string) bool {
@@ -56,7 +57,7 @@ func lossOf(description string, migrateTo int64) Loss {
 		return LossMigrated
 	case has("kicked", "not a member"):
 		return LossNotMember
-	case has("not enough rights", "need administrator rights", "have no rights", "chat_write_forbidden"):
+	case has("not enough rights to send text messages", "have no rights to send a message", "need administrator rights", "chat_write_forbidden"):
 		return LossCannotPost
 	}
 	return ""

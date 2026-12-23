@@ -10,9 +10,12 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/tgtext"
 )
 
@@ -23,6 +26,18 @@ const contentBinary = "application/octet-stream"
 const (
 	maxUploads     = 4
 	maxUploadsEach = 2
+)
+
+const (
+	// maxWorks are the calls of an installation that work with the database at once, as many as the API
+	// takes (api.addonCallsAtOnce): with those it leaves the other addons connections of their pool
+	// (store.ForAddon). A wait for an update, for the turn of a chat or for Telegram is no such work.
+	maxWorks = 3
+	// slotWait is how long a call waits to be one of maxWorks, and a large body to be decoded
+	// (Parser.large). worksLimit and largeLimit name them in a refusal, as the API does.
+	slotWait   = 5 * time.Second
+	worksLimit = "calls_at_once"
+	largeLimit = "large_bodies"
 )
 
 // upload is a file of a call.
@@ -101,11 +116,12 @@ func (s *spool) close() error {
 	return errors.Join(file.Close(), os.Remove(file.Name())) //nolint:gosec // G703: the name is os.CreateTemp's
 }
 
-// slots lets in so many calls with files at once.
+// slots lets in so many calls at once: of one installation and of them all.
 type slots struct {
-	all chan struct{}
-	mu  sync.Mutex
-	of  map[string]*lane // by installation, while it has a call here
+	all  chan struct{}
+	each int
+	mu   sync.Mutex
+	of   map[string]*lane // by installation, while it has a call here
 }
 
 // lane are the slots of one installation; calls are those that have one or wait for it.
@@ -114,7 +130,16 @@ type lane struct {
 	calls int
 }
 
-func newSlots() *slots { return &slots{all: make(chan struct{}, maxUploads), of: map[string]*lane{}} }
+func newSlots(all, each int) *slots {
+	return &slots{all: make(chan struct{}, all), each: each, of: map[string]*lane{}}
+}
+
+// within is take for no longer than slotWait: then the refusal is 429 with the name of the limit.
+func (s *slots) within(ctx context.Context, iid, limit string) (release func(), err error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, slotWait, refusalOf(v3auth.RateLimitedProblem(limit, spec.LangEn), time.Second))
+	defer cancel()
+	return s.take(ctx, iid)
+}
 
 // take waits for a slot of the installation iid. The error is the cause ctx ended with.
 func (s *slots) take(ctx context.Context, iid string) (release func(), err error) {
@@ -145,7 +170,7 @@ func (s *slots) enter(iid string) *lane {
 	defer s.mu.Unlock()
 	l := s.of[iid]
 	if l == nil {
-		l = &lane{free: make(chan struct{}, maxUploadsEach)}
+		l = &lane{free: make(chan struct{}, s.each)}
 		s.of[iid] = l
 	}
 	l.calls++

@@ -63,7 +63,7 @@ func (h *Handler) serveFile(conn *http.ResponseController, w http.ResponseWriter
 
 // download gives p the file at path. The error is errCut once anything of the answer is written.
 func (h *Handler) download(ctx context.Context, conn *http.ResponseController, w http.ResponseWriter, r *http.Request, p v3auth.Principal, path string) error {
-	if err := h.d.Holder.Admit(ctx, p); err != nil {
+	if err := h.admit(ctx, p); err != nil {
 		return err
 	}
 	if _, err := h.d.Usage.Count(p, Target{Method: methodFile}); err != nil {

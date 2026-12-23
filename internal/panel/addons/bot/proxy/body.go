@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,9 @@ const (
 const (
 	// maxFields bounds a call without its files, in bytes.
 	maxFields = 1 << 20
+	// maxShort is how much of it is decoded at once, as the API has it (api.addonShortBodyMax): a MiB of
+	// small objects takes some 50 MiB, so a longer one waits for its turn.
+	maxShort = 16 << 10
 	// maxDepth is how deep the JSON of a call may be nested.
 	maxDepth = 32
 	// maxParts bounds the parts of a multipart body: an album of ten has up to three files each, and
@@ -40,20 +44,29 @@ type request struct {
 
 // readRequest reads the parameters as the Bot API takes them: in the address, as JSON, as a form or as
 // multipart. One given twice is refused, wherever it is: the checks would see one, Telegram might
-// take the other. The files go to disk.
-func readRequest(r *http.Request, disk *spool) (*request, error) {
+// take the other. The files go to disk. large waits for the turn of a call over maxShort; it is asked
+// before such a one is decoded, and may be asked again.
+func readRequest(r *http.Request, disk *spool, large func() error) (*request, error) {
 	q := &request{params: map[string]any{}, files: map[string]*upload{}}
+	if len(r.URL.RawQuery) > maxShort {
+		if err := large(); err != nil {
+			return nil, err
+		}
+	}
 	if err := q.form(r.URL.RawQuery); err != nil {
 		return nil, err
 	}
 	contentType, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if contentType == contentMultipart {
-		err := q.multipart(r.Body, params["boundary"], disk)
+		size, err := q.multipart(r.Body, params["boundary"], disk)
+		if err == nil && size > maxShort {
+			err = large()
+		}
 		return q, err
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxFields))
+	body, err := readBody(http.MaxBytesReader(nil, r.Body, maxFields), large)
 	if err != nil {
-		return nil, unreadable(err)
+		return nil, err
 	}
 	if len(body) == 0 {
 		return q, nil
@@ -67,6 +80,27 @@ func readRequest(r *http.Request, disk *spool) (*request, error) {
 		return nil, badRequest("unsupported content type")
 	}
 	return q, err
+}
+
+// readBody reads a body that is not multipart. More than maxShort of it is read in its turn alone, so
+// those that wait take no memory; one whose turn has not come is read to its end for nothing, or the
+// addon would find the connection closed in the place of the answer.
+func readBody(from io.Reader, large func() error) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(from, maxShort+1))
+	if err != nil {
+		return nil, unreadable(err)
+	}
+	if len(body) <= maxShort {
+		return body, nil
+	}
+	if err := large(); err != nil {
+		_, _ = io.Copy(io.Discard, from)
+		return nil, err
+	}
+	if body, err = io.ReadAll(io.MultiReader(bytes.NewReader(body), from)); err != nil {
+		return nil, unreadable(err)
+	}
+	return body, nil
 }
 
 // unreadable is what to answer when a body could not be read to its end.
@@ -135,26 +169,27 @@ func (q *request) json(body []byte) error {
 	return nil
 }
 
-func (q *request) multipart(body io.ReadCloser, boundary string, disk *spool) error {
+// multipart reads the parts, and tells how many bytes the parameters among them took.
+func (q *request) multipart(body io.ReadCloser, boundary string, disk *spool) (int64, error) {
 	if boundary == "" {
-		return badRequest("the multipart body has no boundary")
+		return 0, badRequest("the multipart body has no boundary")
 	}
 	parts := multipart.NewReader(http.MaxBytesReader(nil, body, rules.Limits.UploadBytes+maxFields), boundary)
 	left := int64(maxFields)
 	for n := 0; ; n++ {
 		part, err := parts.NextPart()
 		if err == io.EOF { //nolint:errorlint // the end alone is the bare one, a body cut short wraps it
-			return nil
+			return maxFields - left, nil
 		}
 		if err != nil {
-			return unreadable(err)
+			return 0, unreadable(err)
 		}
 		if n == maxParts {
-			return badRequest("the body has more than %d parts", maxParts)
+			return 0, badRequest("the body has more than %d parts", maxParts)
 		}
 		size, err := q.part(part, left, disk)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		left -= size
 	}
