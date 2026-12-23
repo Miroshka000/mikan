@@ -64,7 +64,8 @@ const (
 // dropped, so a field added later stays closed until someone classes it. A field's class
 // bounds the whole value: an object or a list under it is projected again by its own schema.
 // An IP address (ipFields) goes as its network, /24 or /48, under every scope but
-// traffic.detail:read. It runs on the JSON the operation wrote, by the OpenAPI schema of that
+// traffic.detail:read. What is cut already stays as it is when it is projected again (a kept
+// answer, §6.7), so a class or a form added later must hold to that. It runs on the JSON the operation wrote, by the OpenAPI schema of that
 // answer, for an addon's request only: the admin's session, mk_ keys and support get the
 // answer as it is.
 type Projector struct {
@@ -260,22 +261,30 @@ func networksOf(list []json.RawMessage) []string {
 
 // networkOf is the network of the address a JSON string holds, in the form 198.51.100.0/24 or
 // 2001:db8:1234::/48: the leading ipv4NetworkBits of IPv4 (an IPv4 address mapped into IPv6
-// counts as IPv4), ipv6NetworkBits of IPv6, without a zone. ok is false for anything else.
+// counts as IPv4), ipv6NetworkBits of IPv6, without a zone. A network in that very form stays: an
+// answer kept for an Idempotency-Key is projected again as it is given again. ok is false for
+// anything else.
 func networkOf(raw json.RawMessage) (string, bool) {
 	var s string
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return "", false
 	}
+	if cut, err := netip.ParsePrefix(s); err == nil {
+		return s, networkOfAddr(cut.Addr()) == cut
+	}
 	addr, err := netip.ParseAddr(s)
 	if err != nil {
 		return "", false
 	}
-	addr = addr.Unmap()
+	return networkOfAddr(addr.Unmap()).String(), true
+}
+
+func networkOfAddr(addr netip.Addr) netip.Prefix {
 	bits := ipv6NetworkBits
 	if addr.Is4() {
 		bits = ipv4NetworkBits
 	}
-	return netip.PrefixFrom(addr, bits).Masked().String(), true
+	return netip.PrefixFrom(addr, bits).Masked()
 }
 
 // list projects every element by the items' schema.

@@ -47,7 +47,7 @@ const (
 )
 
 // Sweep deletes what the tables of addons v3 keep past its term, with the rest of the panel's
-// housekeeping (app.maintain): the answers of idempotency keys (§6.7), the windows of
+// housekeeping (app.maintain): the idempotency keys with their answers (§6.7), the windows of
 // budgets long ended (§4.6), what addons sent out egressLogKeep ago with the names of the files
 // it came in (§6.9), the tokens and interactions an hour after their end (§5.1,
 // §4.7: those of a past epoch nothing else pushes out), what an interaction or a slot

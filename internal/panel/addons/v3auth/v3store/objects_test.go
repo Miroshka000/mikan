@@ -22,7 +22,9 @@ func TestObjectSources(t *testing.T) {
 		now.Unix()+60, now.Unix())
 	// Recorded twice, as a retried transaction would: one row, no error.
 	for range 2 {
-		if err := st.Tx(ctx, func(q *db.Queries) error { return access.RecordOwn(ctx, q, "subs", []v3auth.ObjectKey{{Kind: "user", ID: "10"}}) }); err != nil {
+		if err := st.Tx(ctx, func(q *db.Queries) error {
+			return access.RecordOwn(ctx, q, "subs", []v3auth.ObjectKey{{Kind: "user", ID: "10"}})
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}

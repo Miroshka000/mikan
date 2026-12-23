@@ -21,6 +21,7 @@ import (
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/devreport"
@@ -129,8 +130,9 @@ func (w *answersWorld) wholePanel() {
 			return []nodesync.ConnReset{{Node: w.far, Closed: 2}}
 		},
 		HappLink: subs.HappLink, RoutesPreview: subs.Preview, CheckTemplate: subs.CheckTemplate, TemplatePreview: subs.PreviewTemplate, ServerNames: subs.ServerNames, SubPreview: subs.PreviewUser,
-		AddonGate: &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx},
-		AddonsV3:  true,
+		AddonGate: &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Tx: st.Tx,
+			Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{}},
+		AddonsV3: true,
 	})
 	if err != nil {
 		w.t.Fatal(err)

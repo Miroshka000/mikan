@@ -9,6 +9,7 @@ import (
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/api"
+	"mikan/internal/panel/audit"
 )
 
 // addonUIDir is the folder of the files of the addons' page bundles in the data directory
@@ -28,9 +29,9 @@ func (w *wiring) addonsV3() {
 	w.p.AddonHost = v3store.NewHostTable()
 	installs := v3store.NewInstalls(st.Q, w.p.AddonHost)
 	w.addonHost(installs)
-	feed, runtimes := v3store.NewFeed(st), v3store.NewRuntimes(st.Q)
+	feed, runtimes, access := v3store.NewFeed(st), v3store.NewRuntimes(st.Q), v3store.NewObjectAccess(st.Q)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{
-		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now),
+		Access: access, Subscriptions: v3store.NewSubscriptions(st.Q, now),
 		Events: feed, Chats: v3store.ClosedChats{},
 	}, now)
 	grantees := w.addonInbox(feed, objects, runtimes)
@@ -49,7 +50,8 @@ func (w *wiring) addonsV3() {
 	}
 	w.deps.AddonGate = &api.AddonGate{
 		Peers: w.p.AddonHost, Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
-		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Exhausted: w.p.addonCallExhausted, Tx: st.Tx,
+		Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Exhausted: w.p.addonCallExhausted, Tx: st.Tx,
+		Access: access, Journal: audit.Journal{},
 		Inbox: w.p.AddonInbox, Runtimes: runtimes, NetFetch: w.p.addonFetches,
 		Secrets: v3secrets.NewUses(w.p.AddonSecrets, w.deps.AddonSettings, now, w.p.tellAdminOfFailedChecks),
 	}

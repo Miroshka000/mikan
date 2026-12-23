@@ -74,6 +74,8 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// Migration 0105: the sweep of addons v3 (v3store.Sweep), a batch at a time. The
 		// interactions' index leads with iid: PostgreSQL 18 skips over the few installations.
 		{"DELETE FROM addon_idempotency WHERE expires_at <= 1 AND (iid, key) IN (SELECT d.iid, d.key FROM addon_idempotency d WHERE d.expires_at <= 1 LIMIT 1000)", "addon_idempotency", "addon_idempotency_expires"},
+		{"SELECT COALESCE(sum(octet_length(body)), 0) FROM addon_idempotency WHERE iid = 'a'", "addon_idempotency", "addon_idempotency_pkey"},
+		{"SELECT * FROM audit_log WHERE addon_iid = 'a' AND id < 100 ORDER BY id DESC LIMIT 50", "audit_log", "audit_log_addon"},
 		{"DELETE FROM addon_budget_use WHERE window_start <= 1 AND (iid, scope, budget, window_start) IN (SELECT u.iid, u.scope, u.budget, u.window_start FROM addon_budget_use u WHERE u.window_start <= 1 LIMIT 1000)", "addon_budget_use", "addon_budget_use_window"},
 		{"DELETE FROM addon_tokens WHERE expires_at <= 1 AND hash IN (SELECT t.hash FROM addon_tokens t WHERE t.expires_at <= 1 LIMIT 1000)", "addon_tokens", "addon_tokens_expires"},
 		{"DELETE FROM addon_interactions WHERE expires_at <= 1 AND hash IN (SELECT i.hash FROM addon_interactions i WHERE i.expires_at <= 1 LIMIT 1000)", "addon_interactions", "addon_interactions_iid"},
