@@ -142,6 +142,14 @@ func TestAddonV3Budget(t *testing.T) {
 		t.Errorf("exhausted: value %q, Retry-After %q", got.value, got.retryAfter)
 	}
 
+	// No window opens a budget the admin gave none of: 403, and nothing to wait for.
+	w.grant(writeUsers(0), nil)
+	got = w.addon(http.MethodPatch, path, `{"name":"d"}`)
+	expect(t, "none given", got, http.StatusForbidden, "budget_exhausted")
+	if got.value != "changes_per_day" || got.retryAfter != "" {
+		t.Errorf("none given: value %q, Retry-After %q", got.value, got.retryAfter)
+	}
+
 	w.grant(writeUsers(3), nil) // one unit left, two calls race for it
 	var wg sync.WaitGroup
 	answers := make([]addonAnswer, 2)

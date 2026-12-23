@@ -63,7 +63,7 @@ func TestDecideRefuses(t *testing.T) {
 		{"a body field's scope has its own selector", Request{Operation: "update-user", Scope: "users.fields:write", Tier: TierCommunity, Grant: Grant{"users:write": perm(SelectorAll), "users.fields:write": perm(SelectorOwn)}, Object: object(SelectorSegment), HasIdempotencyKey: true},
 			CodeObjectDenied, http.StatusNotFound, ""},
 		{"a body field's scope has its own budget", Request{Operation: "update-user", Scope: "org:write", Tier: TierCommunity, Grant: Grant{"org:write": {}}, Object: object(), HasIdempotencyKey: true},
-			CodeBudgetExhausted, http.StatusTooManyRequests, "changes_per_day"},
+			CodeBudgetExhausted, http.StatusForbidden, "changes_per_day"},
 		{"a body field of a create without what it makes", Request{Operation: "create-user", Scope: "users.fields:write", Tier: TierCommunity, Grant: Grant{"users.fields:write": perm(SelectorAll)}, HasIdempotencyKey: true},
 			CodeObjectDenied, http.StatusForbidden, ""},
 		{"pii without the field in the grant", Request{Operation: "get-user", Tier: TierCommunity, Grant: Grant{"users:read": perm(SelectorAll)}, Object: object(), Fields: []FieldClass{ClassPII}},
@@ -89,15 +89,15 @@ func TestDecideRefuses(t *testing.T) {
 		{"a global scope still wants the idempotency key", Request{Operation: "run-node-speedtest", Tier: TierCommunity, Grant: Grant{"nodes.check:run": {Limits: map[string]int64{"checks_per_day": 5}}}, Object: object()},
 			CodeIdempotencyRequired, http.StatusPreconditionRequired, ""},
 		{"a global scope still wants the budget", Request{Operation: "run-node-speedtest", Tier: TierCommunity, Grant: Grant{"nodes.check:run": {}}, Object: object(), HasIdempotencyKey: true},
-			CodeBudgetExhausted, http.StatusTooManyRequests, "checks_per_day"},
+			CodeBudgetExhausted, http.StatusForbidden, "checks_per_day"},
 		{"account operation without an interaction", Request{Operation: "get-account", Tier: TierCommunity, Grant: everything},
 			CodeInteractionRequired, http.StatusForbidden, ""},
 		{"mutation without an idempotency key", Request{Operation: "update-user", Tier: TierCommunity, Grant: everything, Object: object(SelectorOwn)},
 			CodeIdempotencyRequired, http.StatusPreconditionRequired, ""},
 		{"a zero budget closes the operation", Request{Operation: "update-user", Tier: TierCommunity, Grant: everything, Object: object(SelectorOwn), HasIdempotencyKey: true},
-			CodeBudgetExhausted, http.StatusTooManyRequests, "changes_per_day"},
+			CodeBudgetExhausted, http.StatusForbidden, "changes_per_day"},
 		{"a tier-bound budget binds that tier", Request{Operation: "transfer-user", Tier: TierCommunity, Grant: Grant{"accounts:link": perm(SelectorSubject)}, HasInteraction: true, HasIdempotencyKey: true},
-			CodeBudgetExhausted, http.StatusTooManyRequests, "transfers_per_day"},
+			CodeBudgetExhausted, http.StatusForbidden, "transfers_per_day"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
