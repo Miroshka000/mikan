@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/settings"
 	"mikan/internal/tgtext"
@@ -254,6 +255,7 @@ func TestLinksOfText(t *testing.T) {
 		hidden = append(hidden, panel+mark+data, app+mark+data, pay+mark+"&k=HERS", "tg://resolve?domain=acme_news"+mark+"&domain=evil", shop+"/x"+mark+"@evil_bot", shop+"/x"+mark+"evil.dev")
 	}
 	hidden = append(hidden, "/panel.acme.dev/@evil_bot", "1."+shop+"/@evil_bot", "1."+shop+"/x#sale@evil_bot", "1."+shop+"/x?ivan@evil.dev", panel+"_"+shop+"/"+data)
+	hidden = append(hidden, "panel.acme.dev?@,evil.dev/login", "panel.acme.dev?@&evil.dev", "panel.acme.dev?x@1,1.2.3.4", "panel.acme.dev:443#@1.2.3.4/x", "panel.acme.dev?@,t.me/evil_bot?start=x")
 	hidden = append(hidden, "1."+shop+"/x?tg://resolve?domain=evil_bot&start=x", "1."+shop+"/xTG://join?invite=x", "tg://resolve?domain=acme_news)&domain=evil_bot", "tg://resolve?domain=acme_news]&domain=evil_bot",
 		"1."+shop+"/x?tg://user?id=42)&id=43", shop+"\u007f@1.0x020304/x", shop+"\u0085@1.0x020304/x", "100\u200b1.2.3.4/x", "100\u00ad1.2.3.4/x")
 	for _, plain := range hidden {
@@ -284,6 +286,28 @@ func TestLinksOfText(t *testing.T) {
 		}
 		if !slices.ContainsFunc(tgtext.CopiedLinks(plain), func(l tgtext.Link) bool { return check(t, fixed(), l.URL, UseLink) == "" }) {
 			t.Errorf("%q passes in copy_text", plain)
+		}
+	}
+}
+
+// Many links in one address take no time to speak of: a few milliseconds, and ten times that with -race
+// on. When each of them had the whole address read again it was seconds.
+func TestTimeOfLinks(t *testing.T) {
+	const size, limit, rounds = tgtext.MaxSource, 500 * time.Millisecond, 5
+	for _, c := range []struct{ start, piece string }{
+		{"a.example/", "@ab"}, {"a.example/", "@ab,"}, {"a.example/", "a@b.cc,"}, {"https://a.example/", "@ab"}, {"", "a.bc?@"}, {"", "a.bc/\u200b,"}, {"", "a.bc/@ab "},
+	} {
+		text, best := tgtext.Text{Plain: c.start + strings.Repeat(c.piece, (size-len(c.start))/len(c.piece))}, time.Hour
+		for round := 0; round < rounds && best > limit; round++ {
+			policy, begun := fixed(), time.Now()
+			tgtext.Defuse(text, func(l tgtext.Link) bool {
+				_, err := policy.CheckLink(context.Background(), l)
+				return err == nil
+			})
+			best = min(best, time.Since(begun))
+		}
+		if best > limit {
+			t.Errorf("%q and many %q take %v", c.start, c.piece, best)
 		}
 	}
 }

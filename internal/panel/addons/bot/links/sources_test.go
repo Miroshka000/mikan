@@ -175,13 +175,15 @@ func TestSources(t *testing.T) {
 		w.want(holder, mine, UseLink, true, "tg://resolve?domain=acme_news", "@acme_page", "https://docs.dev/start", "https://docs.dev/faq", "https://terms.dev/pro",
 			"pro.dev", "https://why.dev/1", "brand.dev", "https://card.dev/7")
 		w.want(holder, mine, UseLink, false, "tg://resolve?domain=acme_new", "https://docs.dev/", "https://off.dev/", "https://terms.dev/other", "https://terms.dev/pro/x",
-			"https://why.dev/2", "https://old.acme.dev/x", "@acme_tube", "@acme_clips")
+			"https://why.dev/2", "https://old.acme.dev/x", "@acme_tube", "@acme_clips", "@pro.dev", "@brand.dev/", "http://@pro.dev")
 		policy, err := w.policies.For(context.Background(), holder, mine)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for plain, passes := range map[string]bool{"See https://video.dev/@acme_tube": true, "video.dev/@acme_clips": true, "@acme_tube": false,
-			"1.https://video.dev/@acme_tube": false, "https://shop.acme.dev/@acme_tube": false, "https://video.dev/@acme_tube @acme_clips": false} {
+			"1.https://video.dev/@acme_tube": false, "https://shop.acme.dev/@acme_tube": false, "https://video.dev/@acme_tube @acme_clips": false,
+			"см. (https://video.dev/@acme_tube)": true, "Канал:https://video.dev/@acme_tube": true, "@video.dev/@acme_clips": false, "Поддержка: @pro.dev": false,
+			"a.b/(https://video.dev/@acme_tube": false, "v1.2/(https://video.dev/@acme_tube": false, "/a.b/,https://video.dev/@acme_tube": false} {
 			if _, ok := sent(t, policy, tgtext.Text{Plain: plain}); ok != passes {
 				t.Errorf("%q: passes %v, want %v", plain, ok, passes)
 			}
