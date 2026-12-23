@@ -41,6 +41,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		controlDue      = "SELECT i.iid FROM addon_runtime r JOIN addon_installs i ON i.iid = r.iid JOIN addon_grants_v3 g ON g.iid = i.iid AND g.slot = 'current' WHERE r.iid = ANY(ARRAY['subs']) AND i.protocol = 3 AND (g.rev > r.grant_rev_seen OR r.settings_rev_due > 0 OR r.migrate_from <> i.version AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = i.iid AND n.slot = 'next' AND n.state = 'active'))"
 		addonsWanted    = "SELECT i.iid, i.ref, i.tier, i.source_kind, i.state, COALESCE(r.host_stop_seen, '')::TEXT, g.slot, g.rev, g.state, g.digest, g.manifest_sha256, m.version, (g.permissions -> 'bot:holder' IS NOT NULL)::BOOLEAN FROM addon_installs i LEFT JOIN addon_runtime r ON r.iid = i.iid LEFT JOIN addon_grants_v3 g ON g.iid = i.iid LEFT JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 WHERE i.protocol = 3 ORDER BY i.iid, g.slot"
 		egressGrants    = "SELECT i.iid, i.tier, g.slot, g.state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until, COALESCE(s.values::TEXT, '{}')::TEXT, (CASE WHEN m.sha256 = ANY(ARRAY['a']) THEN ''::BYTEA ELSE m.body END)::BYTEA FROM addon_installs i JOIN addon_grants_v3 g ON g.iid = i.iid JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 LEFT JOIN addon_settings_v3 s ON s.iid = i.iid WHERE i.iid = ANY(ARRAY['a']) AND i.protocol = 3 AND i.state IN ('installing', 'running', 'pending_consent') ORDER BY i.iid, g.slot"
+		paymentAdapters = "SELECT i.iid, i.state, g.slot, g.state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until, g.payment_provider, COALESCE(s.enabled, false), COALESCE(s.values::TEXT, '{}')::TEXT, (CASE WHEN m.sha256 = ANY(ARRAY['a']) THEN ''::BYTEA ELSE m.body END)::BYTEA FROM addon_installs i JOIN addon_grants_v3 g ON g.iid = i.iid JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 LEFT JOIN addon_settings_v3 s ON s.iid = i.iid WHERE i.protocol = 3 AND i.source_kind = 'catalog' AND i.state <> 'removed' AND EXISTS (SELECT 1 FROM addon_grants_v3 p WHERE p.iid = i.iid AND p.payment_provider) ORDER BY i.iid, g.slot"
 	)
 	for _, c := range []struct{ sql, table, index string }{
 		{"DELETE FROM traffic_hourly WHERE hour < 1", "traffic_hourly", "traffic_hourly_hour"},
@@ -127,6 +128,12 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM addon_bot_messages WHERE kind = 'incoming' AND at <= 1", "addon_bot_messages", "addon_bot_messages_at"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
 		{"SELECT iid, count(*) FROM addon_secrets WHERE key_id < 'a' OR key_id > 'a' GROUP BY iid ORDER BY iid", "addon_secrets", "addon_secrets_key_id"},
+		// The payment methods, read for every buyer who is shown them (v3pay): the installations are
+		// few, and what each has goes by keys. So do its secrets.
+		{paymentAdapters, "addon_grants_v3", "addon_grants_v3_pkey"},
+		{paymentAdapters, "addon_manifests", "addon_manifests_pkey"},
+		{paymentAdapters, "addon_settings_v3", "addon_settings_v3_pkey"},
+		{"SELECT iid, name, key_id, nonce, ciphertext, set_at FROM addon_secrets WHERE iid = ANY(ARRAY['a', 'b'])", "addon_secrets", "addon_secrets_pkey"},
 		// The feed of events: the round that prunes it (feed.Prune), the deliveries each event takes
 		// along by its foreign key, and where the looks of the events lane find its end.
 		{prunedEvents, "addon_events", "addon_events_created"},

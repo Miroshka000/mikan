@@ -29,6 +29,7 @@ import (
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/addons/v3index"
+	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/auth"
@@ -116,6 +117,8 @@ type Panel struct {
 	addonFetches *netfetch.Runner
 	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
 	AddonSecrets *v3secrets.Service
+	// AddonPayments are the payment adapters of protocol v3 as payment methods (spec §8.14).
+	AddonPayments *v3pay.Service
 	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
 	addonV3Workers []func(context.Context)
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
