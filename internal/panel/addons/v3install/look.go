@@ -198,7 +198,7 @@ func panelHosts(ctx context.Context, set *settings.Settings) ([]string, error) {
 }
 
 func (s *Service) installed(ctx context.Context, q *db.Queries, card v3store.InstallCard) (*v3consent.Installed, error) {
-	in := &v3consent.Installed{Version: card.Install.Version, Grant: *card.Install.Grant, Manifest: card.Current.Manifest}
+	in := &v3consent.Installed{Version: card.Install.Version, Grant: *card.Install.Grant, Next: card.Install.Next, Manifest: card.Current.Manifest}
 	if s.d.Settings == nil {
 		return in, nil
 	}

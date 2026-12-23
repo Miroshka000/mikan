@@ -7183,6 +7183,31 @@
         ],
         "type": "object"
       },
+      "ConsentSuspension": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "admin",
+              "emergency_stop",
+              "revoked",
+              "key_revoked",
+              "outdated",
+              "dev_mode"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "at"
+        ],
+        "type": "object"
+      },
       "ConsentUnfilled": {
         "additionalProperties": false,
         "properties": {
@@ -7349,6 +7374,10 @@
           "source": {
             "$ref": "#/components/schemas/ConsentSource",
             "description": "Репозиторий и коммит, из которых собрана версия, по слову автора"
+          },
+          "suspended": {
+            "$ref": "#/components/schemas/ConsentSuspension",
+            "description": "Установка приостановлена: одобрение снимет приостановку, и аддон снова заработает, если его не остановили"
           },
           "tier": {
             "enum": [

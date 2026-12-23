@@ -1,13 +1,16 @@
 package v3consent
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/addons/v3auth"
 )
 
 // Build is the window of consent of a version in the language lang (§4.8): what the addon asks,
@@ -42,7 +45,7 @@ func (o *offer) window(d *decision, lang spec.Lang) (ConsentWindow, error) {
 		Secrets: secrets(g, texts, lang), KVLimitMiB: o.in.KVLimitMiB, Unfilled: o.unfilled(lang), ConsentSHA256: d.record.ConsentSHA256, decision: d,
 	}
 	if o.in.Installed != nil {
-		w.InstalledVersion = o.in.Installed.Version
+		w.InstalledVersion, w.Suspended = o.in.Installed.Version, o.in.Installed.suspended()
 	}
 	if doc := v.Doc; doc != nil && w.Publisher != nil {
 		w.Publisher.FormerKey = addontrust.Fingerprint(doc.Key) != v.PublisherFP
@@ -65,6 +68,16 @@ func (o *offer) window(d *decision, lang spec.Lang) (ConsentWindow, error) {
 		return ConsentWindow{}, err
 	}
 	return w, nil
+}
+
+// suspended is the latest suspension of the installation, nil while its build in force runs: a stop by
+// the admin may be of an update alone, when the build in force was suspended for something harder to lift.
+func (in *Installed) suspended() *ConsentSuspension {
+	if in.Grant.State != v3auth.GrantSuspended {
+		return nil
+	}
+	latest := slices.MaxFunc(in.suspensions(), func(a, b suspension) int { return cmp.Compare(a.At, b.At) })
+	return &ConsentSuspension{Reason: string(latest.Reason), At: time.Unix(latest.At, 0).UTC()}
 }
 
 func publisherOf(m *manifest.Manifest, fp string) *ConsentPublisher {
