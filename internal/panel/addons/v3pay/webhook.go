@@ -27,6 +27,14 @@ const (
 	// of hand at once, yet its poll and its answer, and a check of its signature, are requests of the 20 a
 	// second the adapter has for everything: more would leave it none to open an invoice with.
 	WebhooksPerSecond = 5
+	// WebhooksMaxOfAddress and WebhooksPerSecondOfAddress are the part of those one address takes, an IPv6
+	// one with its /64: a stranger's flood from one leaves the rest to the provider.
+	WebhooksMaxOfAddress       = 4
+	WebhooksPerSecondOfAddress = 2
+	// WebhooksPerSecondOfRefused is that part for WebhookRefusedFor after the adapter refused a notification
+	// from the address. It is not none: a buyer may pay in the minute after the admin has put a wrong key right.
+	WebhooksPerSecondOfRefused = 1
+	WebhookRefusedFor          = time.Minute
 
 	webhookNamesMax  = 64
 	webhookHeaderMax = 16 << 10

@@ -178,8 +178,9 @@ func TestWebhookWithTooManyHeaders(t *testing.T) {
 }
 
 // An adapter is given so many notifications a second, each let go at once or not; another has a count of
-// its own.
+// its own. An address of the server's own network is a proxy's: it has no smaller part.
 func TestNotificationsOfASecond(t *testing.T) {
+	const proxy = "172.17.0.1"
 	var n notices
 	began := time.Unix(1_800_000_000, 0)
 	for _, c := range []struct {
@@ -196,14 +197,64 @@ func TestNotificationsOfASecond(t *testing.T) {
 	} {
 		taken := 0
 		for range c.sent {
-			if done, ok := n.take(c.id, began.Add(c.after)); ok {
+			if done, ok := n.take(c.id, proxy, began.Add(c.after)); ok {
 				taken++
-				done()
+				done(true)
 			}
 		}
 		if taken != c.taken {
 			t.Errorf("%s after %v: %d of %d taken, want %d", c.id, c.after, taken, c.sent, c.taken)
 		}
+	}
+}
+
+// One address takes a part of an adapter's places, a smaller one for a minute after a refused
+// notification, and leaves the rest to the others.
+func TestNotificationsOfOneAddress(t *testing.T) {
+	var n notices
+	began := time.Unix(1_800_000_000, 0)
+	const stranger, provider = "198.51.100.7", "185.71.76.9"
+	for _, c := range []struct {
+		ip      string
+		after   time.Duration
+		refused bool
+		taken   int
+	}{
+		{stranger, 0, true, v3pay.WebhooksPerSecondOfAddress},
+		{provider, 0, false, v3pay.WebhooksPerSecondOfAddress},
+		{stranger, time.Second, false, v3pay.WebhooksPerSecondOfRefused},
+		{provider, time.Second, false, v3pay.WebhooksPerSecondOfAddress},
+		{stranger, v3pay.WebhookRefusedFor, false, v3pay.WebhooksPerSecondOfAddress},
+		{"2001:db8:1:2::1", 2 * v3pay.WebhookRefusedFor, false, v3pay.WebhooksPerSecondOfAddress},
+		{"2001:db8:1:2:3::4", 2 * v3pay.WebhookRefusedFor, false, 0},
+		{"2001:db8:1:3::1", 2 * v3pay.WebhookRefusedFor, false, v3pay.WebhooksPerSecondOfAddress},
+	} {
+		var held []func(bool)
+		for range v3pay.WebhooksPerSecond {
+			if done, ok := n.take("yookassa", c.ip, began.Add(c.after)); ok {
+				held = append(held, done)
+			}
+		}
+		for _, done := range held {
+			done(c.refused)
+		}
+		if len(held) != c.taken {
+			t.Errorf("%s after %v: %d taken, want %d", c.ip, c.after, len(held), c.taken)
+		}
+	}
+
+	// A slow adapter holds them: seconds go by, and the address has no more than its part in hand.
+	n = notices{}
+	inHand := map[string]int{}
+	for i := range 2 * v3pay.WebhooksMax {
+		for _, ip := range []string{stranger, provider} {
+			if _, ok := n.take("yookassa", ip, began.Add(time.Duration(i)*time.Second)); ok {
+				inHand[ip]++
+			}
+		}
+	}
+	if inHand[stranger] != v3pay.WebhooksMaxOfAddress || inHand[provider] != v3pay.WebhooksMax-v3pay.WebhooksMaxOfAddress {
+		t.Errorf("in hand: %v", inHand)
 	}
 }
 
@@ -219,8 +270,8 @@ func TestNotificationsLeaveRoomForBuyers(t *testing.T) {
 			p := e.invoice(555, 0, "addon:yookassa")
 			a.silence(slow, true)
 			answers := make(chan *httptest.ResponseRecorder, sent)
-			for range sent {
-				go func() { answers <- e.notify("yookassa", e.token, "203.0.113.9", notice(p), signed) }()
+			for i := range sent {
+				go func() { answers <- e.notify("yookassa", e.token, fmt.Sprintf("203.0.113.%d", i), notice(p), signed) }()
 			}
 			late := time.After(soon)
 			for i := range sent - v3pay.WebhooksMax {

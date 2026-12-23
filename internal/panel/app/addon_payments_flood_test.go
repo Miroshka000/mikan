@@ -21,8 +21,9 @@ import (
 )
 
 // startSDK runs an adapter made with the SDK, which keeps to the rate of an installation, until the test
-// ends. It opens invoices as payAdapter does and refuses every notification by itself, as the official
-// adapters do with one from an address that is not their provider's.
+// ends. It opens invoices as payAdapter does and refuses by itself a notification from an address that is
+// not its provider's. One from there is all it ever learns of a payment, as with Tribute, which has no
+// request that reads a purchase.
 func (w *payWorld) startSDK() {
 	w.t.Helper()
 	var manifest []byte
@@ -43,10 +44,30 @@ func (w *payWorld) startSDK() {
 	app := addon.New(addon.WithManifest(manifest), addon.WithPanel(panel.URL), addon.WithBootstrapFile(bootstrap),
 		addon.WithLogger(slog.New(slog.NewTextHandler(w.t.Output(), &slog.HandlerOptions{Level: slog.LevelError}))))
 	app.Handle("payment.check", func(*addon.Ctx, *addon.Item) (any, error) { return map[string]any{"ok": true}, nil })
-	app.Handle("payment.webhook", func(*addon.Ctx, *addon.Item) (any, error) {
-		return nil, addon.Fail("bad_request", false, errors.New("not the provider's address"))
+	app.Handle("payment.webhook", func(_ *addon.Ctx, it *addon.Item) (any, error) {
+		var told payItem
+		if err := json.Unmarshal(it.Body, &told.Body); err != nil {
+			return nil, err
+		}
+		if told.Body.RemoteIP != providerIP {
+			return nil, addon.Fail("bad_request", false, errors.New("not the provider's address"))
+		}
+		var notice struct{ ID string }
+		if err := json.Unmarshal(told.Body.Body, &notice); err != nil {
+			return nil, err
+		}
+		w.provider.paid(notice.ID)
+		return map[string]any{"external_id": notice.ID}, nil
 	})
 	app.Handle("payment.invoice", w.openInvoice)
+	app.Handle("payment.status", func(_ *addon.Ctx, it *addon.Item) (any, error) {
+		var asked payItem
+		if err := json.Unmarshal(it.Body, &asked.Body); err != nil {
+			return nil, err
+		}
+		in := w.provider.invoice(asked.Body.ExternalID)
+		return map[string]any{"status": in.Status, "amount": map[string]any{"minor": in.Amount, "currency": in.Currency, "exp": 2}}, nil
+	})
 	ctx, stop := context.WithCancel(context.Background())
 	ended := make(chan error, 1)
 	go func() { ended <- app.Run(ctx) }()
@@ -85,8 +106,9 @@ func (w *payWorld) openInvoice(c *addon.Ctx, it *addon.Item) (any, error) {
 }
 
 // Somebody who knows the address of the notifications sends forged ones without end, each refused at
-// once: the adapter still has requests left to open a buyer's invoice.
-func TestForgedNotificationsLeaveTheAdapterRequestsForBuyers(t *testing.T) {
+// once: the adapter still has requests left to open a buyer's invoice, and the provider's own
+// notification of its payment is taken the first time it comes.
+func TestForgedNotificationsLeaveTheAdapterToBuyers(t *testing.T) {
 	const every, soon = time.Second / 30, 10 * time.Second
 	w := newPayWorld(t)
 	w.startSDK()
@@ -106,8 +128,12 @@ func TestForgedNotificationsLeaveTheAdapterRequestsForBuyers(t *testing.T) {
 	})
 	time.Sleep(3 * time.Second) // the flood takes what it can
 	began := time.Now()
-	w.buy(555)
+	p := w.buy(555)
 	if waited := time.Since(began); waited > soon {
 		t.Errorf("the invoice opened in %v", waited)
 	}
+	if got := w.notify(p.ExternalID.String, providerIP, nil); got.Code != http.StatusOK {
+		t.Fatalf("the provider's notification: %d %s", got.Code, got.Body)
+	}
+	w.sold(p)
 }

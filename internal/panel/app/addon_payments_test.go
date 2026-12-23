@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -57,9 +58,9 @@ func TestPaymentOfV3EndToEnd(t *testing.T) {
 	}
 	w.provider.paid(p.ExternalID.String)
 	var sent sync.WaitGroup
-	for range 3 {
+	for i := range 3 { // from addresses of the provider's own: one has two places a second
 		sent.Go(func() {
-			if got := w.notify(p.ExternalID.String, providerIP, nil); got.Code != http.StatusOK {
+			if got := w.notify(p.ExternalID.String, fmt.Sprintf("185.71.76.%d", 10+i), nil); got.Code != http.StatusOK {
 				t.Errorf("a notification: %d %s", got.Code, got.Body)
 			}
 		})
