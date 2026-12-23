@@ -570,15 +570,15 @@ func TestDeliveredEvent(t *testing.T) {
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_event_deliveries`); n != 0 {
 		t.Fatalf("%d deliveries kept with no permission that acts by them", n)
 	}
-	id, account := w.emit(created, 11, 101), w.emit(topup, 0, 102)
-	look := w.look(everything(created, topup))
+	id, account, granted := w.emit(created, 11, 101), w.emit(topup, 0, 102), w.emit(events.UserGranted, 11, 101)
+	look := w.look(everything(created, topup, events.UserGranted))
 	look.Deliveries = true
 	w.take(look)
 	w.now = w.now.Add(time.Minute)
 	look.LeaseSHA256, look.Now = leaseNo(99), w.now
 	w.take(look) // the batch comes again: its rows stay
-	if n := countRows(t, w.st, `SELECT count(*) FROM addon_event_deliveries`); n != 2 {
-		t.Fatalf("%d deliveries kept of two events given twice", n)
+	if n := countRows(t, w.st, `SELECT count(*) FROM addon_event_deliveries`); n != 3 {
+		t.Fatalf("%d deliveries kept of three events given twice", n)
 	}
 
 	user, tg := v3auth.ObjectKey{Kind: "user", ID: "11"}, v3auth.ObjectKey{Kind: "account", ID: "101"}
@@ -589,6 +589,9 @@ func TestDeliveredEvent(t *testing.T) {
 	if got, err := w.feed.DeliveredEvent(ctx, feedIID, itoa(account), w.now); err != nil || got.Scope != "events.payments:read" ||
 		!slices.Equal(got.Objects, []v3auth.ObjectKey{{Kind: "account", ID: "102"}}) {
 		t.Fatalf("the event of an account: %+v, %v", got, err)
+	}
+	if got, err := w.feed.DeliveredEvent(ctx, feedIID, itoa(granted), w.now); err != nil || len(got.Objects) != 0 {
+		t.Fatalf("what an addon gave opens %+v, %v", got, err)
 	}
 	late := w.now.Add(events.Retention)
 	for _, c := range []struct {

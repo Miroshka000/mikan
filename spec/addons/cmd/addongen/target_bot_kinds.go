@@ -51,6 +51,7 @@ type botKind struct {
 var botKinds = map[string]botKind{
 	addonspec.BotKindFlag:          {types: []string{"boolean"}},
 	addonspec.BotKindPlain:         {must: []botAttr{botMaxBytes}, types: []string{"scalar", "string"}},
+	addonspec.BotKindSaid:          {must: []botAttr{botMaxBytes}, types: []string{"string"}},
 	addonspec.BotKindInteger:       {may: []botAttr{botMin, botMax}, types: []string{"integer"}},
 	addonspec.BotKindString:        {may: []botAttr{botMax, botMaxBytes, botEnum, botPattern, botDenyPrefix}, types: []string{"string"}},
 	addonspec.BotKindText:          {must: []botAttr{botMax, botLinks, botPlaceholders}, types: []string{"string"}},

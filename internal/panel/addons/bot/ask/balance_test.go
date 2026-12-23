@@ -92,6 +92,7 @@ func TestBalanceKeptWithoutAYesToThatPrice(t *testing.T) {
 	}{
 		"a no":                       {no: true, says: words.BalanceKept},
 		"another price since":        {before: func(w *world, _ int64) { w.exec(`UPDATE tariffs SET price_rub = 19800`) }, says: words.BalancePriceChanged},
+		"less for the same price":    {before: func(w *world, _ int64) { w.exec(`UPDATE tariffs SET traffic_limit = 1 << 30`) }, says: words.BalancePriceChanged},
 		"spent since":                {before: func(w *world, _ int64) { w.exec(`UPDATE balances SET amount = 19899`) }, says: words.BalanceShort},
 		"off sale since":             {before: func(w *world, _ int64) { w.exec(`UPDATE tariffs SET on_sale = 0`) }, says: words.BalanceRefused},
 		"an answer after its hour":   {before: func(w *world, _ int64) { w.pass(answerTTL) }, says: words.TransferStale},

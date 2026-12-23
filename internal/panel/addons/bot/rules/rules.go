@@ -45,6 +45,7 @@ type Kind string
 
 const (
 	KindFlag          Kind = "flag"           // a boolean, passed as it is
+	KindSaid          Kind = "said"           // a text the subscriber sends as his own by a press, without a link the policy does not let in
 	KindPlain         Kind = "plain"          // a number or a string without links, within MaxBytes, passed as it is
 	KindInteger       Kind = "integer"        // within Min and Max
 	KindString        Kind = "string"         // within Max, MaxBytes, Enum, Pattern and DenyPrefix

@@ -146,6 +146,7 @@ type BotDownload struct {
 const (
 	BotKindFlag          = "flag"           // a boolean, passed as it is
 	BotKindPlain         = "plain"          // a number or a string without links, within max_bytes, passed as it is
+	BotKindSaid          = "said"           // a text the subscriber sends as his own, without a link the policy does not let in
 	BotKindInteger       = "integer"        // within min and max
 	BotKindString        = "string"         // within max, max_bytes, enum, pattern and deny_prefix
 	BotKindText          = "text"           // a text with links and placeholders

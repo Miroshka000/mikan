@@ -71,6 +71,7 @@ type Call struct {
 
 	method rules.Method
 	texts  []text
+	said   []said
 	fields []field
 	// misplaced is the first fault of a placeholder. It is told by Check: a chat that is closed or a
 	// message of somebody else's is told of before (bot_methods.yaml, checks).
@@ -94,6 +95,9 @@ type field struct {
 	set     func(string)
 }
 
+// said is the text of a button that sends it as the subscriber's own message.
+type said struct{ path, text string }
+
 // Parse reads a call of method, which the installation iid made by r. A call with files waits for its
 // turn first, and ends with the cause of r's context when that ends. So does a large one, which holds
 // its turn until Forget. Close is to be called when the call is over, sent or not.
@@ -102,10 +106,11 @@ func (p *Parser) Parse(iid, method string, r *http.Request) (*Call, error) {
 	if !ok {
 		return nil, Refuse(addonauth.CodeBotMethodDenied, shown(method)+" is not a method an add-on may call")
 	}
+	ctx := r.Context()
 	c := &Call{Target: Target{Method: method}, method: rule, disk: &spool{dir: p.dir}}
 	if contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); contentType == contentMultipart {
 		var err error
-		if c.release, err = p.slots.take(r.Context(), iid); err != nil {
+		if c.release, err = p.slots.take(ctx, iid); err != nil {
 			return nil, err
 		}
 	}
@@ -116,7 +121,7 @@ func (p *Parser) Parse(iid, method string, r *http.Request) (*Call, error) {
 			return tooLarge()
 		}
 		if c.turn == nil {
-			c.turn, err = p.large.within(r.Context(), iid, largeLimit)
+			c.turn, err = p.large.within(ctx, iid, largeLimit)
 		}
 		return err
 	}); err != nil {
@@ -355,6 +360,14 @@ func (k *checker) addresses(ctx context.Context, texts []tgtext.Text) error {
 			return refusal(f.path, err)
 		}
 		f.set(clean)
+	}
+	for _, s := range k.call.said {
+		for _, l := range tgtext.Links(tgtext.Text{Plain: s.text}) {
+			// Nothing is changed in it: the holder knows the button by its text.
+			if _, err := k.textLink(ctx, l); err != nil {
+				return refusal(s.path, err)
+			}
+		}
 	}
 	for i, t := range k.call.texts {
 		var err error

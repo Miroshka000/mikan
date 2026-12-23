@@ -185,6 +185,11 @@ rules:
     type: scalar
     max_bytes: 4096
     ru: "число или строка без ссылок, передаётся как есть"
+  said:
+    kind: said
+    type: string
+    max_bytes: 4096
+    ru: "текст, который подписчик отправит от своего имени нажатием: любой адрес и имя в нём, даже без схемы, проверяются по §8.3, и чужие — отказ, а не снятие ссылки"
   integer:
     kind: integer
     type: integer
@@ -297,7 +302,7 @@ rules:
     kind: object
     type: object
     fields:
-      text: plain
+      text: said
       icon_custom_emoji_id: custom_emoji
       web_app: web_app
     denied:

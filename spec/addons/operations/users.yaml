@@ -460,12 +460,14 @@ operations:
     object: {from: path, name: id, resource: user}
     budget: [reset_bytes]
     idempotency: required
+    excluded_objects: [event]
     fields: [pii, credential]
     note: >-
       сброс возвращает израсходованный трафик; полей тела нет, панель списывает bytes_per_day
       на сброшенный объём основного трафика и групп сама: reset_bytes в budget — этот объём, а не поле тела.
       Возвращать нечего — ничего не меняется. Есть трафик до конца периода — 409 period_traffic: сброс закончил
-      бы и его. Буст тарифа за сброс не выдаётся
+      бы и его. Буст тарифа за сброс не выдаётся.
+      По событию закрыто: отказ бюджета сказал бы, сколько израсходовала подписка, которую грант не открывает
   - op: user-sites
     method: GET
     path: "/api/v1/users/{id}/sites"

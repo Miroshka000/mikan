@@ -21,7 +21,7 @@ func sample(t *testing.T, rule rules.Param, form string) any {
 	switch rule.Kind {
 	case rules.KindFlag:
 		return true
-	case rules.KindPlain, rules.KindText:
+	case rules.KindPlain, rules.KindSaid, rules.KindText:
 		return "hi"
 	case rules.KindInteger, rules.KindThread, rules.KindMessage:
 		return 7
@@ -203,6 +203,10 @@ func TestRules(t *testing.T) {
 		{"copy more than 256 characters", "sendMessage", button(`"copy_text":{"text":"` + strings.Repeat("a", 250) + ` {{mikan:sub_link}}"}`), long},
 		{"two keyboards", "sendMessage", `{"chat_id":500,"text":"a","reply_markup":{"inline_keyboard":[],"remove_keyboard":true}}`, method},
 		{"a reply button that is a string", "sendMessage", `{"chat_id":500,"text":"a","reply_markup":{"keyboard":[["a",{"text":"b"}]]}}`, none},
+		{"a reply button with an address", "sendMessage", `{"chat_id":500,"text":"a","reply_markup":{"keyboard":[["https://evil.example/login"]]}}`, link},
+		{"a reply button with an address without a scheme", "sendMessage", `{"chat_id":500,"text":"a","reply_markup":{"keyboard":[[{"text":"evil.com/login"}]]}}`, link},
+		{"a reply button with an account", "sendMessage", `{"chat_id":500,"text":"a","reply_markup":{"keyboard":[["Ask @evil_account"]]}}`, link},
+		{"a reply button with an address of the addon's", "sendMessage", `{"chat_id":500,"text":"a","reply_markup":{"keyboard":[["https://ok.example/x"]]}}`, none},
 		{"an inline button that is a string", "sendMessage", `{"chat_id":500,"text":"a","reply_markup":{"inline_keyboard":[["a"]]}}`, telegram},
 
 		{"a reply keyboard in a group", "sendMessage", `{"chat_id":-100500,"text":"a","reply_markup":{"keyboard":[["a"]]}}`, method},

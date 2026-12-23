@@ -103,6 +103,7 @@ description: "Методы и параметры Bot API, которые дер�
 | `link_preview` | `object` | url проверяется; в сообщении с подстановкой панель сама ставит is_disabled = true; поля `is_disabled`, `url` (`link`), `prefer_small_media`, `prefer_large_media`, `show_above_text` |
 | `flag` | `boolean` | true или false, передаётся как есть |
 | `plain` | `scalar` | число или строка без ссылок, передаётся как есть; до 4096 байт |
+| `said` | `string` | текст, который подписчик отправит от своего имени нажатием: любой адрес и имя в нём, даже без схемы, проверяются, и чужие — отказ, а не снятие ссылки; до 4096 байт |
 | `integer` | `integer` | целое число, передаётся как есть |
 | `effect` | `string` | message_effect_id; Telegram принимает его только в личных чатах; до 4096 байт |
 | `custom_emoji` | `string` | id премиум-эмодзи: до 19 цифр; шаблон `^[0-9]{1,19}$` |
@@ -116,7 +117,7 @@ description: "Методы и параметры Bot API, которые дер�
 | `inline_rows` | `array` | ряды кнопок inline_keyboard; до 300 кнопок во всех рядах; элементы — по правилу `inline_button` |
 | `inline_button` | `object` | кнопка inline_keyboard; web_app в выданном чате закрыт; поля `text`, `icon_custom_emoji_id` (`custom_emoji`), `url` (`button_url`), `callback_data`, `web_app`, `copy_text`; в выданном чате остаётся `text`, `icon_custom_emoji_id`, `url`, `callback_data`, `copy_text`; 403 `bot_method_denied`: `login_url` — Telegram дописывает к адресу подписанный вход аккаунта, той же подписью админ входит в панель, `style` — вне закрытого списка полей кнопки 3.0, `pay` — оплату ведёт панель; sendInvoice в never, `callback_game` — игры не поддерживаются, `switch_inline_query` — inline-режим закрыт, `switch_inline_query_current_chat` — inline-режим закрыт, `switch_inline_query_chosen_chat` — inline-режим закрыт |
 | `reply_rows` | `array` | ряды кнопок keyboard; строка вместо кнопки — это её text; до 300 кнопок во всех рядах; элементы — по правилу `reply_button` |
-| `reply_button` | `object` | кнопка keyboard; поля `text`, `icon_custom_emoji_id` (`custom_emoji`), `web_app`; 403 `bot_method_denied`: `style` — вне закрытого списка полей кнопки 3.0, `request_contact` — телефон подписчика мимо областей и согласия, `request_location` — геопозиция подписчика мимо областей и согласия, `request_users` — id других аккаунтов мимо областей, `request_chat` — id чатов мимо bot:chats, `request_poll` — опросы не в списке методов |
+| `reply_button` | `object` | кнопка keyboard; поля `text` (`said`), `icon_custom_emoji_id` (`custom_emoji`), `web_app`; 403 `bot_method_denied`: `style` — вне закрытого списка полей кнопки 3.0, `request_contact` — телефон подписчика мимо областей и согласия, `request_location` — геопозиция подписчика мимо областей и согласия, `request_users` — id других аккаунтов мимо областей, `request_chat` — id чатов мимо bot:chats, `request_poll` — опросы не в списке методов |
 | `button_url` | `string` | адрес по правилу link или плейсхолдер целиком; плейсхолдер целиком: `{{mikan:sub_link[:<user>]}}`, `{{mikan:import:<app>[:<user>]}}` |
 | `callback_data` | `string` | префикс «~» ставит только панель; до 64 байт |
 | `web_app` | `object` | поля `url` (`mini_app_url`) |

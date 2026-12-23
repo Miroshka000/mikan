@@ -258,6 +258,7 @@ Idempotency-Key: itx:itx_7Qm…:0
 - `callback_data`, который начинается с `~`, даёт 403 `bot_method_denied`. Этот префикс ставит только панель;
 - в inline-клавиатуре запрещены `pay`, `callback_game` и `switch_inline_query*`;
 - в обычной клавиатуре запрещены `request_contact`, `request_location`, `request_users`, `request_chat` и `request_poll`: телефон, геопозиция и id других аккаунтов пришли бы мимо прав и согласия;
+- текст кнопки обычной клавиатуры подписчик отправляет от своего имени, поэтому любой адрес или `@имя` в нём проверяются [как ссылка](#ссылки-в-сообщениях), и чужие дают 403 `link_host_denied`, даже без схемы;
 - в inline-кнопке разрешены поля `text`, `icon_custom_emoji_id` (id премиум-эмодзи, до 19 цифр), `url`, `callback_data`, `web_app` и `copy_text`. Другие поля кнопки, например `style`, дают 403 `bot_method_denied`;
 - `login_url` закрыт: Telegram дописывает к его адресу подписанный вход аккаунта, той же подписью админ входит в панель;
 - `web_app.url` — только плейсхолдер Mini App целиком;

@@ -432,8 +432,12 @@ func (f *Feed) DeliveredEvent(ctx context.Context, iid, eventID string, now time
 	return v3auth.DeliveredEvent{Scope: row.Scope, Objects: eventObjects(row)}, nil
 }
 
-// eventObjects are the subscribers the envelope of the event names by its type (§7.2).
+// eventObjects are the subscribers the envelope of the event names by its type (§7.2). What an addon gave
+// opens nobody: each grant would open the next one, by the event of itself.
 func eventObjects(row db.GetDeliveredAddonEventRow) []v3auth.ObjectKey {
+	if row.Type == events.UserGranted {
+		return nil
+	}
 	ids := map[string]sql.NullInt64{v3auth.ResourceUser: row.UserID, v3auth.ResourceAccount: row.TgID}
 	var objects []v3auth.ObjectKey
 	for _, kind := range spec.EventTypes[row.Type].Subject {

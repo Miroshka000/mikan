@@ -52,7 +52,8 @@ func (s *Service) OrderInvoice(ctx context.Context, tgID int64, o Order, provide
 // Quoted is what an order costs from the balance.
 type Quoted struct {
 	Title    string // as the payment has it
-	Summary  string // the term and the limits in a line, in the bot's language
+	Summary  string // the term and the limits in a line, in Lang
+	Lang     string // the bot's language
 	Amount   int64
 	Currency string
 	// After is the newest payment of the account when it was told the price: the yes to it is to a
@@ -79,7 +80,7 @@ func (s *Service) Quote(ctx context.Context, q *db.Queries, tgID int64, o Order)
 		return Quoted{}, err
 	}
 	cost, err := alone.quoteOrder(ctx, tgID, o, lang)
-	cost.After = after
+	cost.After, cost.Lang = after, lang
 	return cost, err
 }
 
@@ -202,7 +203,7 @@ func (s *Service) PayFromBalance(ctx context.Context, q *db.Queries, tgID int64,
 	if err != nil {
 		return db.Payment{}, err
 	}
-	if cost.Amount != agreed.Amount || cost.Currency != agreed.Currency {
+	if cost.differs(agreed) {
 		return db.Payment{}, ErrPriceChanged
 	}
 	now := s.d.Now()
@@ -235,6 +236,15 @@ func (s *Service) PayFromBalance(ctx context.Context, q *db.Queries, tgID int64,
 		return db.Payment{}, err
 	}
 	return q.GetPayment(ctx, p.ID)
+}
+
+// differs: the price, or what is bought for it, is not what the buyer agreed to. What he read in another
+// language, which the admin has changed since, is not compared.
+func (q Quoted) differs(agreed Quoted) bool {
+	if q.Amount != agreed.Amount || q.Currency != agreed.Currency {
+		return true
+	}
+	return q.Lang == agreed.Lang && (q.Title != agreed.Title || q.Summary != agreed.Summary)
 }
 
 func createBalancePayment(ctx context.Context, q *db.Queries, tgID int64, o Order, cost Quoted, now int64) (db.Payment, error) {

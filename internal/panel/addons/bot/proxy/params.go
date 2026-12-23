@@ -109,6 +109,8 @@ func (r *reader) read(path string, rule rules.Param, v any, set func(any)) (any,
 		return integer(path, rule, v)
 	case rules.KindPlain, rules.KindString, rules.KindCallbackQuery:
 		return r.word(path, rule, v)
+	case rules.KindSaid:
+		return r.said(path, rule, v)
 	case rules.KindChat:
 		return r.call.Chat, nil // read before the others
 	case rules.KindThread:
@@ -199,6 +201,15 @@ func (r *reader) word(path string, rule rules.Param, v any) (any, error) {
 		r.call.CallbackQuery = s
 	}
 	return s, nil
+}
+
+// said reads a text the subscriber sends as his own, and leaves its addresses to Check.
+func (r *reader) said(path string, rule rules.Param, v any) (any, error) {
+	word, err := r.word(path, rule, v)
+	if s, ok := word.(string); ok {
+		r.call.said = append(r.call.said, said{path: path, text: s})
+	}
+	return word, err
 }
 
 func (r *reader) thread(path string, rule rules.Param, v any) (any, error) {

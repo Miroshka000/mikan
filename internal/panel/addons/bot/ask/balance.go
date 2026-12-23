@@ -31,6 +31,7 @@ type balanceRequest struct {
 	Order    billing.Order `json:"order"`
 	Title    string        `json:"title"`
 	Summary  string        `json:"summary"`
+	Lang     string        `json:"lang"`
 	Amount   int64         `json:"amount"`
 	Currency string        `json:"currency"`
 	// After is billing.Quoted's.
@@ -76,7 +77,7 @@ func (s *Questions) Balance(ctx context.Context, iid string, tgID int64, o billi
 	if has < cost.Amount {
 		return v3store.Question{}, billing.Quoted{}, billing.ErrBalanceLow
 	}
-	request, err := json.Marshal(balanceRequest{Order: o, Title: cost.Title, Summary: cost.Summary, Amount: cost.Amount, Currency: cost.Currency, After: cost.After})
+	request, err := json.Marshal(balanceRequest{Order: o, Title: cost.Title, Summary: cost.Summary, Lang: cost.Lang, Amount: cost.Amount, Currency: cost.Currency, After: cost.After})
 	if err != nil {
 		return v3store.Question{}, billing.Quoted{}, fmt.Errorf("ask: the order of a question: %w", err)
 	}
@@ -84,8 +85,8 @@ func (s *Questions) Balance(ctx context.Context, iid string, tgID int64, o billi
 	return asked, cost, err
 }
 
-// balance is the Handler of QuestionBalance: the yes takes the money, at the price the question named
-// and no other, and what it paid for comes after. The holder of the bot hears of it as of any payment
+// balance is the Handler of QuestionBalance: the yes takes the money, for what the question named at
+// its price and for no other, and what it paid for comes after. The holder of the bot hears of it as of any payment
 // (events.PaymentPaid); the rest is told in the question's place alone.
 type balance struct{ s *Questions }
 
@@ -113,7 +114,7 @@ func (b balance) Yes(ctx context.Context, q *db.Queries, asked v3store.Question,
 		return Outcome{}, err
 	}
 	ctx = action.With(ctx, action.Call{Actor: action.Subscriber, AddonIID: asked.IID})
-	p, err := b.s.d.Billing.PayFromBalance(ctx, q, asked.Chat, r.Order, billing.Quoted{Amount: r.Amount, Currency: r.Currency, After: r.After})
+	p, err := b.s.d.Billing.PayFromBalance(ctx, q, asked.Chat, r.Order, billing.Quoted{Title: r.Title, Summary: r.Summary, Lang: r.Lang, Amount: r.Amount, Currency: r.Currency, After: r.After})
 	if text := unpaid(err, w); text != "" {
 		return Outcome{Text: text}, nil
 	}

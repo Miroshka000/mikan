@@ -736,7 +736,7 @@ var (
 		Kind: KindObject,
 		Fields: map[string]Param{
 			"icon_custom_emoji_id": ruleCustomEmoji,
-			"text":                 rulePlain,
+			"text":                 ruleSaid,
 			"web_app":              ruleWebApp,
 		},
 		Denied: map[string]string{
@@ -756,6 +756,10 @@ var (
 		Kind:  KindRows,
 		Max:   300,
 		Items: &ruleReplyButton,
+	}
+	ruleSaid = Param{
+		Kind:     KindSaid,
+		MaxBytes: 4096,
 	}
 	ruleText = Param{
 		Kind:         KindText,
