@@ -1,0 +1,21 @@
+# The licenses cargo about takes for the crates the installer is built from (notices.sh); a
+# crate under another one fails the release until it is read and added here. Where a crate
+# offers a choice, the first one of this list is taken.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CDLA-Permissive-2.0",
+    "OpenSSL",
+]
+# The installer is released for these two; crates of other platforms are left out.
+targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
+ignore-build-dependencies = true
+# The installer itself (publish = false) is mikan's own code, under mikan's license.
+private = { ignore = true }
+ignore-dev-dependencies = true

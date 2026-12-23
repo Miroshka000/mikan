@@ -1,0 +1,23 @@
+Third-party notices: the mikan installer
+================================================================================
+
+The mikan installer is built with the Rust crates listed below and the Rust
+standard library, and is linked statically with musl libc and the runtime of
+Zig. The license of each crate follows the list; crates with the same license
+text share one copy of it. The notices of the standard library, musl and Zig
+come after the crates'. The source of each crate is on crates.io.
+
+{{#each crates}}
+{{package.name}} {{package.version}}
+{{/each}}
+{{#each licenses}}
+
+
+================================================================================
+{{#each used_by}}
+{{crate.name}} {{crate.version}}
+{{/each}}
+================================================================================
+
+{{{text}}}
+{{/each}}

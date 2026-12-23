@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
@@ -48,10 +48,96 @@ function preloadFonts(files: string[]): Plugin {
   };
 }
 
+/** The names of license and notice files: LICENSE, LICENSE.md, LICENCE-MIT, COPYING, NOTICE,
+ *  ThirdPartyNotices.txt and the like, not license.js or licenses.json. */
+const NOTICE_FILE = /^(?:(?:un)?licen[cs]e|copying|copyright|notice|third[-_]?party[-_]?notices)(?:[-_. ].*)?$/i;
+const NOT_NOTICE = /\.(?:[cm]?[jt]sx?|json|map|css|html?|d\.ts)$/i;
+
+/** The directory of the npm package a module or asset came from, or undefined for our own. */
+function packageDir(id: string): string | undefined {
+  const file = id.split("?")[0].replaceAll("\\", "/");
+  const at = file.lastIndexOf("/node_modules/");
+  if (file.startsWith("\0") || at < 0) return undefined;
+  const root = file.slice(0, at + "/node_modules/".length);
+  const parts = file.slice(root.length).split("/");
+  return root + parts.slice(0, parts[0].startsWith("@") ? 2 : 1).join("/");
+}
+
+/** Line ends LF, no blank space at the ends of lines or blank lines at the ends of the text. */
+function normalize(text: string): string {
+  return text.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trimEnd()).join("\n").replace(/^\n+|\n+$/g, "");
+}
+
+/**
+ * dist/THIRD-PARTY-NOTICES.txt: the license and notice files of every npm package the bundle
+ * takes code, styles or fonts from. Their licenses (MIT, ISC, BSD, Apache-2.0, OFL for the
+ * fonts) want them to go with every copy: this one goes into the panel with the bundle, the
+ * panel serves it next to the pages, and the image carries it in /usr/share/licenses/mikan/.
+ * Packages that come with the same files share one copy. A package without any fails the
+ * build: put the LICENSE of its repository in licenses/<name>.txt. Vite's build.license leaves NOTICE files
+ * out (Apache-2.0 asks for them) and misses styles and fonts a stylesheet pulls in.
+ */
+function thirdPartyNotices(): Plugin {
+  return {
+    name: "mikan-third-party-notices",
+    apply: "build",
+    generateBundle(_, bundle) {
+      const dirs = new Set<string>();
+      for (const out of Object.values(bundle)) {
+        for (const id of out.type === "chunk" ? out.moduleIds : out.originalFileNames) {
+          const dir = packageDir(id);
+          if (dir) dirs.add(realpathSync(dir));
+        }
+      }
+      // @tailwindcss/vite compiles Tailwind's preflight and utilities into the stylesheet
+      // itself, so no module or asset names the package.
+      const tailwind = Object.values(bundle).some((o) => o.type === "asset" && o.fileName.endsWith(".css") && String(o.source).includes("tailwindcss v4"));
+      if (tailwind) dirs.add(realpathSync(fileURLToPath(new URL("./node_modules/tailwindcss", import.meta.url))));
+      const groups = new Map<string, { names: string[]; files: { name: string; text: string }[] }>();
+      const missing: string[] = [];
+      for (const dir of [...dirs].sort()) {
+        const pkg = JSON.parse(readFileSync(`${dir}/package.json`, "utf8")) as { name: string; version: string };
+        let files = readdirSync(dir)
+          .filter((f) => NOTICE_FILE.test(f) && !NOT_NOTICE.test(f) && statSync(`${dir}/${f}`).isFile())
+          .sort()
+          .map((f) => ({ name: f, text: normalize(readFileSync(`${dir}/${f}`, "utf8")) }));
+        // A package published without its license file: licenses/<name>.txt is the LICENSE of
+        // the repository it comes from.
+        const own = fileURLToPath(new URL(`./licenses/${pkg.name.replace("/", "+")}.txt`, import.meta.url));
+        if (files.length === 0 && existsSync(own)) files = [{ name: "LICENSE", text: normalize(readFileSync(own, "utf8")) }];
+        const name = `${pkg.name} ${pkg.version}`;
+        if (files.length === 0) {
+          missing.push(name);
+          continue;
+        }
+        const key = JSON.stringify(files);
+        const group = groups.get(key) ?? { names: [], files };
+        group.names.push(name);
+        groups.set(key, group);
+      }
+      if (missing.length > 0) this.error(`no license file in the npm packages ${missing.join(", ")}`);
+      const rule = "=".repeat(80);
+      const names = [...groups.values()].flatMap((g) => g.names).sort();
+      let text = `Third-party notices: mikan, web interface\n${rule}\n\nThe web interface of mikan is built with the npm packages listed below. The\nlicense and notice files that come with each package follow the list;\npackages that come with the same files share one copy of them.\n\n${names.join("\n")}\n`;
+      for (const g of groups.values()) {
+        text += `\n\n${rule}\n${g.names.join("\n")}\n${rule}\n`;
+        for (const f of g.files) text += `${g.files.length > 1 || f.name !== "LICENSE" ? `\n--- ${f.name} ---\n` : ""}\n${f.text}\n`;
+      }
+      this.emitFile({ type: "asset", fileName: "THIRD-PARTY-NOTICES.txt", source: text });
+    },
+  };
+}
+
 export default defineConfig({
   // Relative asset URLs: the Go server injects <base href="/<secret>/"> at runtime.
   base: "./",
-  plugins: [react(), tailwindcss(), subDictionaries(), preloadFonts(["onest-latin-wght", "onest-cyrillic-wght"])],
+  plugins: [
+    react(),
+    tailwindcss(),
+    subDictionaries(),
+    preloadFonts(["onest-latin-wght", "onest-cyrillic-wght"]),
+    thirdPartyNotices(),
+  ],
   build: {
     outDir: "dist",
     emptyOutDir: true,
