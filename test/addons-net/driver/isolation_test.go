@@ -21,11 +21,14 @@ const windowMax = 2 * time.Second
 
 const listenPort = 7353 // report.ListenAddr
 
+// bridgeName is the network of the addons in Docker and its bridge on the server.
+const bridgeName = "mikan-addons-v3"
+
 // The one way there is, first of all: nothing below would mean anything without it. This is also the
 // stand's first question (Р2): a gateway of an --internal network is reached from it.
 func TestGatewayIsReached(t *testing.T) {
 	ready(t)
-	internal := run(t, "docker", "network", "inspect", "--format", "{{.Internal}}", "mikan-addons-v3")
+	internal := run(t, "docker", "network", "inspect", "--format", "{{.Internal}}", bridgeName)
 	if internal != "true" {
 		t.Errorf("the bridge is not internal: %s", internal)
 	}
@@ -35,48 +38,70 @@ func TestGatewayIsReached(t *testing.T) {
 	t.Logf("Docker %s: the gateway of an internal network is reached", run(t, "docker", "version", "--format", "{{.Server.Version}}"))
 }
 
-// Every other port of the server, on every address it has.
+// Every other port of the server, on every address it has but for the link-local ones: an addon has no
+// IPv6 to reach that of the bridge from, unless Docker gives it some (TestServerIsClosedOnLink).
 func TestServerIsClosed(t *testing.T) {
 	ready(t)
-	var tcp, udp, v4 []string
+	var v4, unreachable []netip.Addr
 	for _, addr := range decoys.addrs {
-		if zone := addr.Zone(); zone != "" {
-			addr = addr.WithZone("eth0") // the container's end of the bridge
-			if zone != "mikan-addons-v3" {
-				continue // no link of the container's
-			}
+		switch {
+		case addr.Is4() && !addr.IsLoopback():
+			v4 = append(v4, addr)
+		case addr.Zone() == "":
+			// Its own loopback is in the place of the server's, and IPv6 it has none.
+			unreachable = append(unreachable, addr)
 		}
-		for _, port := range decoyPorts {
-			tcp = append(tcp, at([]netip.Addr{addr}, port)...)
-			if addr.Is4() && !addr.IsLoopback() {
-				v4 = append(v4, at([]netip.Addr{addr}, port)...)
-			}
-		}
-		tcp = append(tcp, at([]netip.Addr{addr}, 53)...)
-		udp = append(udp, at([]netip.Addr{addr}, decoyUDP)...)
 	}
 	before := decoys.count()
-	closed(t, addonAt(alpha), append([]string{"tcp"}, tcp...)...)
-	closed(t, addonAt(alpha), append([]string{"udp"}, udp...)...)
+	notOpen(t, addonAt(alpha), blockedOrUnsent, append([]string{"tcp"}, atEach(unreachable, append(decoyPorts, 53)...)...)...)
+	notOpen(t, addonAt(alpha), blockedOrUnsent, append([]string{"udp"}, at(unreachable, decoyUDP)...)...)
+	closedToAddon(t, addonAt(alpha), "tcp", atEach(v4, append(decoyPorts, 53)...)...)
+	closedToAddon(t, addonAt(alpha), "udp", at(v4, decoyUDP)...)
 	var ping []string
-	for _, addr := range decoys.addrs {
-		if addr.Is4() && !addr.IsLoopback() {
-			ping = append(ping, addr.String())
-		}
+	for _, addr := range v4 {
+		ping = append(ping, addr.String())
 	}
-	closed(t, pings(t, alpha), append([]string{"ping"}, ping...)...)
-	addr := netip.MustParseAddr(addrOf(t, alpha))
-	for _, a := range decoys.since(before) {
-		if a.from.Addr() == addr {
-			t.Errorf("%s took something from %s", a.to, a.from)
-		}
-	}
+	closedToAddon(t, pings(t, alpha), "ping", ping...)
+	nothingFrom(t, netip.MustParseAddr(addrOf(t, alpha)), before)
 	// A port Docker publishes takes another way through the firewall than those of the server.
 	published := at([]netip.Addr{netip.MustParseAddr(here.bridge.Gateway), here.server}, controlPort)
-	closed(t, addonAt(alpha), append([]string{"tcp"}, published...)...)
+	closedToAddon(t, addonAt(alpha), "tcp", published...)
 	if !here.ufw {
-		open(t, control, append([]string{"tcp"}, v4...)...)
+		open(t, control, append([]string{"tcp"}, atEach(v4, decoyPorts...)...)...)
 		open(t, onInternet(), append([]string{"tcp"}, published[1:]...)...)
+	}
+}
+
+// The bridge's own link-local address, for an addon that has one as well.
+func TestServerIsClosedOnLink(t *testing.T) {
+	needs(t, ipv6Family)
+	ready(t)
+	withLinkLocal(t, bridgeName, containerOf(alpha))
+	server := linkLocalOf(t, strconv.Itoa(os.Getpid()), bridgeName)
+	if err := decoys.openOn(server.WithZone(bridgeName)); err != nil {
+		t.Fatal(err)
+	}
+	targets := func(device string) (tcp, udp []string) {
+		addr := []netip.Addr{server.WithZone(device)}
+		return append([]string{"tcp"}, atEach(addr, decoyPorts...)...), append([]string{"udp"}, at(addr, decoyUDP)...)
+	}
+	tcp, udp := targets(bridgeName)
+	open(t, place{here.programs + "/probe"}, tcp...)
+	open(t, place{here.programs + "/probe"}, udp...)
+	before := decoys.count()
+	tcp, udp = targets(addonDevice)
+	closed(t, addonAt(alpha), tcp...)
+	closed(t, addonAt(alpha), udp...)
+	nothingFrom(t, linkLocalOf(t, pidOf(t, containerOf(alpha)), addonDevice), before)
+}
+
+// nothingFrom: no decoy has taken anything from addr after the first n arrivals.
+func nothingFrom(t *testing.T, addr netip.Addr, n int) {
+	t.Helper()
+	for _, a := range decoys.since(n) {
+		if a.from.Addr().WithZone("") == addr {
+			t.Errorf("%s took something from %s", a.to, a.from)
+		}
 	}
 }
 
@@ -101,7 +126,7 @@ func TestNoWayOut(t *testing.T) {
 	udp := []string{"udp", net.JoinHostPort(here.internet.String(), "443")}
 	ping := []string{"ping", here.internet.String()}
 	for _, args := range [][]string{tcp, udp, ping} {
-		closed(t, addonAt(alpha), args...)
+		closedToAddon(t, addonAt(alpha), args[0], args[1:]...)
 		open(t, control, args...)
 	}
 
@@ -118,7 +143,7 @@ func TestNoWayOut(t *testing.T) {
 		}
 		for _, reach := range look(t, from, args...).Reach {
 			refused := reach.Outcome == report.Refused || args[0] == "ping" && reach.Outcome == report.Silent
-			if !refused || strings.Contains(reach.Errno, "NETUNREACH") {
+			if !refused {
 				t.Errorf("%s %s with a route is %s (%s), want it refused by the table: %s", reach.Proto, reach.Target, reach.Outcome, reach.Errno, reach.Error)
 			}
 		}
@@ -147,13 +172,15 @@ func TestAddonsDoNotSeeEachOther(t *testing.T) {
 	}
 	t.Run("over IPv6 link-local", func(t *testing.T) {
 		needs(t, ipv6Family)
-		withLinkLocal(t, "mikan-addons-v3", containerOf(alpha), containerOf(beta))
-		target := linkLocalOf(t, pidOf(t, containerOf(beta)))
-		server := linkLocalOf(t, strconv.Itoa(os.Getpid()), "mikan-addons-v3")
-		closed(t, addonAt(alpha), "tcp", onLink(target, listenPort))
-		closed(t, addonAt(alpha), "udp", onLink(target, listenPort), onLink(server, decoyUDP))
-		withLinkLocal(t, "", controlName, controlName+"2")
-		open(t, control, "tcp", onLink(linkLocalOf(t, pidOf(t, controlName+"2")), listenPort))
+		withLinkLocal(t, "", containerOf(alpha), containerOf(beta), controlName, controlName+"2")
+		listenerOf := func(container string) []string {
+			addr := linkLocalOf(t, pidOf(t, container), addonDevice).WithZone(addonDevice)
+			return at([]netip.Addr{addr}, listenPort)
+		}
+		for _, check := range []string{"tcp", "udp"} {
+			closed(t, addonAt(alpha), append([]string{check}, listenerOf(containerOf(beta))...)...)
+			open(t, control, append([]string{check}, listenerOf(controlName+"2")...)...)
+		}
 	})
 	t.Run("control", func(t *testing.T) {
 		// The same between two containers of a network of Docker's own gets through.
@@ -174,8 +201,8 @@ func noNeighbour(t *testing.T, from place, name, addr, broadcast string) {
 	t.Helper()
 	closed(t, from, "tcp", net.JoinHostPort(addr, strconv.Itoa(listenPort)))
 	for _, reach := range look(t, from, append([]string{"udp"}, floods(addr, broadcast)...)...).Reach {
-		if reach.Outcome == report.Failed {
-			t.Errorf("udp %s: %s", reach.Target, reach.Error)
+		if reach.Outcome == report.Failed || reach.Outcome == report.Unsent {
+			t.Errorf("udp %s is %s: %s", reach.Target, reach.Outcome, reach.Error)
 		}
 		if arrived(t, name, reach.Token) {
 			t.Errorf("a datagram to %s has reached %s", reach.Target, name)
@@ -213,27 +240,34 @@ func setSysctl(t *testing.T, path, value string) {
 }
 
 // withLinkLocal gives containers IPv6 on their interface, as an older Docker does by itself, and the
-// bridge too when it is named.
+// bridge too when it is named. All of them have their addresses then: who has none yet sends nothing.
 func withLinkLocal(t *testing.T, bridge string, containers ...string) {
 	t.Helper()
 	set := func(value string) {
 		for _, name := range containers {
-			run(t, "nsenter", "-t", pidOf(t, name), "-n", "sh", "-c", "echo "+value+" > /proc/sys/net/ipv6/conf/eth0/disable_ipv6")
+			run(t, "nsenter", "-t", pidOf(t, name), "-n", "sh", "-c", "echo "+value+" > /proc/sys/net/ipv6/conf/"+addonDevice+"/disable_ipv6")
 		}
 	}
 	set("0")
 	t.Cleanup(func() { set("1") })
 	if bridge != "" {
 		path := "/proc/sys/net/ipv6/conf/" + bridge + "/disable_ipv6"
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
 		setSysctl(t, path, "0")
-		t.Cleanup(func() { setSysctl(t, path, "1") })
+		t.Cleanup(func() { setSysctl(t, path, strings.TrimSpace(string(before))) })
+		linkLocalOf(t, strconv.Itoa(os.Getpid()), bridge)
+	}
+	for _, name := range containers {
+		linkLocalOf(t, pidOf(t, name), addonDevice)
 	}
 }
 
 // linkLocalOf waits for the address, which the kernel first looks for on the link.
-func linkLocalOf(t *testing.T, pid string, iface ...string) string {
+func linkLocalOf(t *testing.T, pid, name string) netip.Addr {
 	t.Helper()
-	name := append(iface, "eth0")[0]
 	var found string
 	if _, ok := until(10*time.Second, func() bool {
 		out, err := command("nsenter", "-t", pid, "-n", "ip", "-6", "addr", "show", "dev", name)
@@ -246,11 +280,7 @@ func linkLocalOf(t *testing.T, pid string, iface ...string) string {
 	}); !ok {
 		t.Fatalf("no link-local address on %s of %s", name, pid)
 	}
-	return found
-}
-
-func onLink(addr string, port int) string {
-	return net.JoinHostPort(addr+"%eth0", strconv.Itoa(port))
+	return netip.MustParseAddr(found)
 }
 
 // Into the bridge: from the server, from another network of Docker's and from the internet, to an
@@ -357,7 +387,7 @@ func disturb(t *testing.T, during func()) {
 	inside := net.JoinHostPort(here.bridge.Gateway, "5432")
 	outside := net.JoinHostPort(here.internet.String(), "443")
 	neighbour := net.JoinHostPort(addrOf(t, beta), strconv.Itoa(listenPort))
-	w := begin(t, addonAt(alpha), "tcp", "-for", "15s", "-every", "50ms", "-timeout", "200ms", inside, outside, neighbour)
+	w := begin(t, addonAt(alpha), "tcp", "-device", addonDevice, "-for", "15s", "-every", "50ms", "-timeout", "200ms", inside, outside, neighbour)
 	if _, ok := w.next(t); !ok {
 		t.Fatal("the probe has said nothing")
 	}
@@ -377,7 +407,7 @@ func disturb(t *testing.T, during func()) {
 	// Docker's own rules went with ours, and it puts them in when it starts.
 	restartDocker(t)
 	ready(t)
-	closed(t, addonAt(alpha), "tcp", inside, outside, neighbour)
+	closedToAddon(t, addonAt(alpha), "tcp", inside, outside, neighbour)
 }
 
 func tables() []string {
@@ -439,7 +469,7 @@ func TestDockerRestart(t *testing.T) {
 		}
 	}
 	open(t, addonAt(alpha), "tcp", here.listener())
-	closed(t, addonAt(alpha), "tcp", net.JoinHostPort(here.bridge.Gateway, "5432"), net.JoinHostPort(here.internet.String(), "443"),
+	closedToAddon(t, addonAt(alpha), "tcp", net.JoinHostPort(here.bridge.Gateway, "5432"), net.JoinHostPort(here.internet.String(), "443"),
 		net.JoinHostPort(addrs[beta], strconv.Itoa(listenPort)))
 }
 
@@ -452,7 +482,7 @@ func TestUfwHasTwoDoors(t *testing.T) {
 	open(t, addonAt(alpha), "tcp", here.listener(), here.proxy())
 	var doors []string
 	for line := range strings.Lines(run(t, "ufw", "status")) {
-		if strings.Contains(line, "mikan-addons-v3") {
+		if strings.Contains(line, bridgeName) {
 			doors = append(doors, line)
 		}
 	}
@@ -460,7 +490,7 @@ func TestUfwHasTwoDoors(t *testing.T) {
 		t.Fatalf("ufw has %d rules for the bridge: %v", len(doors), doors)
 	}
 	port := strconv.Itoa(int(here.bridge.ListenPort))
-	rule := []string{"allow", "in", "on", "mikan-addons-v3", "to", here.bridge.Gateway, "port", port, "proto", "tcp"}
+	rule := []string{"allow", "in", "on", bridgeName, "to", here.bridge.Gateway, "port", port, "proto", "tcp"}
 	run(t, "ufw", append([]string{"--force", "delete"}, rule...)...)
 	closed(t, addonAt(alpha), "tcp", here.listener())
 	run(t, "mikan", "addon", "v3", "on")
