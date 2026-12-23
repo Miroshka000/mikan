@@ -11,6 +11,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/domain"
@@ -98,7 +99,7 @@ func (h *handlers) addonByBody(ctx huma.Context, in admission, mark addonauth.Ma
 	}
 	in.scopes, in.p.BodyFields = calledScopes(mark, bodyFields(raw, mark))
 	in.silent = mark.Object != nil
-	for _, scope := range in.scopes {
+	for i, scope := range in.scopes {
 		req := addonRequest(ctx, in.p, scope)
 		if mark.Object == nil && scope != mark.Scope {
 			req.Object = &addonauth.ObjectMatch{Selectors: []addonauth.Selector{addonauth.SelectorOwn}} // what it is about to make
@@ -110,9 +111,11 @@ func (h *handlers) addonByBody(ctx huma.Context, in admission, mark addonauth.Ma
 			h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
 			return in, false
 		}
+		if i == 0 {
+			in.p.Scope, in.p.Selector = scope, activity.SelectorOf(in.p.Grant[scope].Objects, req.Object)
+		}
 		in.silent = in.silent && len(spec.Scopes[scope].Objects) == 0
 	}
-	in.p.Scope = in.scopes[0]
 	return in, true
 }
 
@@ -147,7 +150,25 @@ func (h *handlers) fieldsOf(ctx context.Context, id int64) (map[int64]map[string
 	if !addonauth.Decide(addonauth.Request{Operation: fieldsOperation, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant, Object: &match}).Allowed {
 		return nil, nil
 	}
-	return userFields(ctx, h.d.Store.Q, ids, addonFieldClasses(p, scopeFieldsRead))
+	return h.addonFieldValues(ctx, p, ids, &match)
+}
+
+// addonFieldValues are the values p sees of the subscriptions ids, which its users.fields:read opens:
+// match says by what for a single one, nil for a page. Those with personal data are counted as read
+// under that scope: the projection counts what the scope of the call opens.
+func (h *handlers) addonFieldValues(ctx context.Context, p v3auth.Principal, ids []int64, match *addonauth.ObjectMatch) (map[int64]map[string]string, error) {
+	rows, err := h.d.Store.Q.UserFieldValues(ctx, db.UserFieldValuesParams{Ids: ids, Classes: addonFieldClasses(p, scopeFieldsRead)})
+	if err != nil {
+		return nil, err
+	}
+	personal := map[int64]bool{}
+	for _, r := range rows {
+		if r.Class == fieldPII {
+			personal[r.UserID] = true
+		}
+	}
+	h.d.AddonGate.Activity.Read(p.IID, scopeFieldsRead, activity.SelectorOf(p.Grant[scopeFieldsRead].Objects, match), len(personal))
+	return fieldsByUser(rows), nil
 }
 
 // fieldsOfPage is fieldsOf for the subscriptions of a list. subject opens single objects only (§4.1),
@@ -170,7 +191,7 @@ func (h *handlers) fieldsOfPage(ctx context.Context, ids []int64) (map[int64]map
 			return nil, err
 		}
 	}
-	return userFields(ctx, h.d.Store.Q, ids, addonFieldClasses(p, scopeFieldsRead))
+	return h.addonFieldValues(ctx, p, ids, nil)
 }
 
 // checkUserFields is checkFieldValues for a subscription. To an addon a field of class admin is none

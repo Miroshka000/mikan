@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	"mikan/internal/pace"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/bot/chats"
 	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/bot/proxy"
@@ -125,6 +127,8 @@ type Panel struct {
 	AddonSecrets *v3secrets.Service
 	// AddonPayments are the payment adapters of protocol v3 as payment methods (spec §8.14).
 	AddonPayments *v3pay.Service
+	// addonActivity counts what the addons read of personal data and are refused (§6.9).
+	addonActivity *activity.Recorder
 	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
 	addonV3Workers []func(context.Context)
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil
@@ -226,6 +230,10 @@ type Options struct {
 	// AddonsSubnet the subnet of the addons' bridge; "": the panel makes none (tests).
 	EgressPolicy string
 	AddonsSubnet netip.Prefix
+	// fetchAllowed and fetchRoots let net/fetch reach the servers of a test on 127.0.0.1
+	// (egress.Options.Allowed, netfetch.Client.Roots): only a test of this package can set them.
+	fetchAllowed func(netip.Addr) bool
+	fetchRoots   *x509.CertPool
 	// Releases finds the release to update to; nil never checks.
 	Releases updates.Source
 	// WarpAPI is Cloudflare's WARP client API; "" is the real one.

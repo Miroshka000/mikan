@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -37,15 +38,29 @@ func (h *handlers) addonProjected(next func(huma.Context), p v3auth.Principal) f
 func (h *handlers) projected(ctx huma.Context, p v3auth.Principal, status int, body []byte) ([]byte, bool) {
 	op := ctx.Operation()
 	if p.Scope == "" || !projectable(op, status, body) {
+		h.countWholeRead(op, p, status, body)
 		return body, true
 	}
-	out, err := v3auth.NewProjector(h.api.OpenAPI().Components.Schemas).Project(p, p.Scope, v3auth.ResponseSchema(op, status), body)
+	out, personal, err := v3auth.NewProjector(h.api.OpenAPI().Components.Schemas).Project(p, p.Scope, v3auth.ResponseSchema(op, status), body)
 	if err != nil {
 		h.d.Log.Error("addon answer not projected", "op", op.OperationID, "err", err)
 		_ = huma.WriteErr(h.api, ctx, http.StatusInternalServerError, "internal error")
 		return nil, false
 	}
+	h.d.AddonGate.Activity.Read(p.IID, p.Scope, p.Selector, personal)
 	return out, true
+}
+
+// countWholeRead counts an answer that goes as it is, an image or a text: one object, when the scope of
+// the call opens personal data.
+func (h *handlers) countWholeRead(op *huma.Operation, p v3auth.Principal, status int, body []byte) {
+	if p.Scope == "" || status < http.StatusOK || status >= http.StatusMultipleChoices || len(body) == 0 || !answersAsIs(op, status) {
+		return
+	}
+	open, err := v3auth.OpenClasses(p, p.Scope)
+	if err == nil && slices.ContainsFunc(open, v3auth.IsPersonal) {
+		h.d.AddonGate.Activity.Read(p.IID, p.Scope, p.Selector, 1)
+	}
 }
 
 // projectable: the answer is a success with a body the operation does not document as an

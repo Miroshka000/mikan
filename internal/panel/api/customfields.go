@@ -113,8 +113,8 @@ func (h *handlers) listCustomFields(ctx context.Context, _ *struct{}) (*customFi
 	if err != nil {
 		return nil, err
 	}
-	// An addon gets the users' fields its class opens to addons alone, without how many users have a value: that counts the
-	// subscriptions its grant may not open (operations/users.yaml).
+	// An addon gets the users' fields alone, none of class admin, without how many users have a value:
+	// that counts the subscriptions its grant may not open (operations/users.yaml).
 	if _, addon := v3auth.PrincipalOf(ctx); addon {
 		out := &customFieldsOutput{Body: []CustomFieldView{}}
 		for _, f := range fs {
@@ -391,6 +391,10 @@ func userFields(ctx context.Context, q *db.Queries, ids []int64, classes []strin
 	if err != nil {
 		return nil, err
 	}
+	return fieldsByUser(rows), nil
+}
+
+func fieldsByUser(rows []db.UserFieldValuesRow) map[int64]map[string]string {
 	m := map[int64]map[string]string{}
 	for _, r := range rows {
 		if m[r.UserID] == nil {
@@ -398,7 +402,7 @@ func userFields(ctx context.Context, q *db.Queries, ids []int64, classes []strin
 		}
 		m[r.UserID][r.Key] = r.Value
 	}
-	return m, nil
+	return m
 }
 
 func nodeFields(ctx context.Context, q *db.Queries) (map[int64]map[string]string, error) {

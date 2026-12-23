@@ -114,6 +114,9 @@ func (s *Service) Missing(ctx context.Context, declared map[string]map[string]ma
 			return nil, err
 		}
 		for _, x := range usable {
+			if _, asked := secrets[x.Name]; !asked {
+				continue // left of a version before
+			}
 			if _, err := s.keys.Open(iid, x); err != nil {
 				lacks[x.Name] = StateReenter
 			} else {
@@ -140,11 +143,7 @@ func (s *Service) sealed(ctx context.Context, iid string, names []string, declar
 func usableOf(iid string, all []v3store.SealedSecret, declared map[string]manifest.Secret) ([]v3store.SealedSecret, error) {
 	var usable []v3store.SealedSecret
 	for _, x := range all {
-		secret, asked := declared[x.Name]
-		if !asked {
-			continue
-		}
-		keeps, err := spec.SecretKeeps(x.Terms, secret)
+		keeps, err := spec.SecretKeeps(x.Terms, declared[x.Name])
 		if err != nil {
 			return nil, fmt.Errorf("v3secrets: the terms of %q of %q: %w", x.Name, iid, err)
 		}

@@ -12,6 +12,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 )
@@ -29,9 +30,9 @@ const idempotencyKeyMax = 255
 // addonCall decides an authenticated installation's call by the operation's mark: never
 // and an unmarked route answer scope_never, a key the panel cannot keep idempotency_required;
 // then the interaction, the object and addonauth.Decide, before the body and again after one that
-// came late, and under the scopes of the fields the body sets (addonByBody); a list gets what the grant opens of it for its handler (withListFilter); a mutation goes on
-// through its idempotency key and budget (addonIdempotent), and the answer goes out cut down to the
-// grant's field classes.
+// came late, and under the scopes of the fields the body sets (addonByBody); a list gets what the
+// grant opens of it for its handler (withListFilter); a mutation goes on through its idempotency key
+// and budget (addonIdempotent), and the answer goes out cut down to the grant's field classes.
 func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth.Principal) {
 	mark, marked := ctx.Operation().Metadata[addonMarkKey].(addonauth.Mark)
 	if refusal := upfrontRefusal(ctx, mark, marked); refusal != nil {
@@ -106,7 +107,7 @@ func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addo
 		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: mark.Scope}, addonLang(ctx)), 0)
 		return none, false
 	}
-	p.Scope = mark.Scope
+	p.Scope, p.Selector = mark.Scope, readSelector(p, mark, req.Object)
 	return admission{p: p, scopes: []string{mark.Scope}, byEvent: decidedByEvent(req.Object)}, true
 }
 
@@ -114,6 +115,16 @@ func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addo
 func addonRequest(ctx huma.Context, p v3auth.Principal, scope string) addonauth.Request {
 	return addonauth.Request{Operation: ctx.Operation().OperationID, Scope: scope, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant,
 		HasInteraction: p.Interaction != nil, HasIdempotencyKey: ctx.Header(idempotencyHeader) != ""}
+}
+
+// readSelector is the selector the reads of a call let through are counted under: a call within an
+// interaction names no object and reads its account.
+func readSelector(p v3auth.Principal, mark addonauth.Mark, object *addonauth.ObjectMatch) addonauth.Selector {
+	granted := p.Grant[mark.Scope].Objects
+	if mark.Interaction && object == nil && len(granted) > 0 {
+		return addonauth.SelectorSubject
+	}
+	return activity.SelectorOf(granted, object)
 }
 
 // addonAsOfNow is the call in admitted anew, with ctx to go on with, as its credential reads now, when the

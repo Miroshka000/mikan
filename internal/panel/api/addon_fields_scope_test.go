@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -191,6 +193,13 @@ func TestAddonReadsOwnFieldsByTheirScope(t *testing.T) {
 		for _, v := range list.Items {
 			check("the list", v)
 		}
+	}
+	// The personal ones are counted as read under the scope that opened them (§6.9).
+	w.gate.Activity = activity.NewRecorder(w.st.Q, slog.New(slog.DiscardHandler), w.now)
+	w.grant(storedGrant{scopeUsersRead: reads, scopeFieldsRead: over(addonauth.SelectorOwn, nil, addonauth.ClassPII)}, nil)
+	expect(t, "the list", w.addon(http.MethodGet, "/api/v1/users?limit=100", ""), http.StatusOK, "")
+	if got := w.counted(); got != "read users.fields:read own 1 1" {
+		t.Errorf("counted: %q", got)
 	}
 	list := w.addon(http.MethodGet, "/api/v1/custom-fields", "")
 	if !strings.Contains(list.body, `"class":"pii"`) || !strings.Contains(list.body, `"city"`) || strings.Contains(list.body, "debt") || strings.Contains(list.body, "hoster") {

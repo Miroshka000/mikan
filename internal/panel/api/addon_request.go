@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,10 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 	addr := socketAddr(ctx.RemoteAddr())
 	ctx = huma.WithContext(ctx, store.ForAddon(ctx.Context()))
 	ctx = huma.WithValue(ctx, keyClient, client{IP: addr.String(), UserAgent: ctx.Header("User-Agent")})
+	from, known := h.d.AddonGate.peer(addr)
+	answer := &watchedAnswer{humaContext: ctx, iid: from.IID}
+	defer h.countRefusal(answer)
+	ctx = answer
 	if takesBootstrap(ctx) {
 		h.addonHandshake(ctx, next, addr)
 		return
@@ -40,13 +45,13 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 		h.addonRefuse(ctx, v3auth.NewProblem(refused, addonLang(ctx)), 0)
 		return
 	}
-	from, known := h.d.AddonGate.peer(addr)
 	if !known || from.Stopped {
 		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeUnauthorized, addonLang(ctx)), 0)
 		return
 	}
 	caller := addonCaller{credential: inbox.Credential{Token: token, Peer: addr}, readAt: h.d.AddonGate.readTime()}
 	p, ok := h.addonPrincipal(ctx, caller.credential, from)
+	answer.iid = cmp.Or(p.IID, from.IID)
 	if !ok {
 		return
 	}
@@ -86,7 +91,8 @@ func (h *handlers) addonHandshake(ctx huma.Context, next func(huma.Context), add
 	next(body.to(ctx))
 }
 
-// addonPrincipal is the installation cred is of, which came from from; false: the request is answered.
+// addonPrincipal is the installation cred is of, which came from from; false: the request is answered,
+// and the installation is told once its token has named it.
 // The call is counted before its token is looked up, so a token made up costs its sender a call and
 // the panel no read past the rate. One of the calls an update or a notice gave the bot's holder, which
 // the interaction it comes with tells, counts in no rate but the holder's (§8.2).
@@ -107,7 +113,7 @@ func (h *handlers) addonPrincipal(ctx huma.Context, cred inbox.Credential, from 
 	}
 	if limit, wait := gate.count(v3store.HostPeer{IID: p.IID, Epoch: p.Epoch}, mutating, given == p.IID, now); limit != "" {
 		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
-		return v3auth.Principal{}, false
+		return p, false
 	}
 	return p, true
 }

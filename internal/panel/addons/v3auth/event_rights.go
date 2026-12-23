@@ -45,14 +45,14 @@ func eventRights(subscribed []string, grant addonauth.Grant, segments map[string
 		rights[scope] = right
 	}
 	if GivesNotices(grant) {
-		rights[scopeBotNotices] = EventRight{}
+		rights[ScopeBotNotices] = EventRight{}
 	}
 	return rights
 }
 
 // GiveNotices: r gives the notices of the bot's holder beside its events.
 func (r EventRights) GiveNotices() bool {
-	_, given := r[scopeBotNotices]
+	_, given := r[ScopeBotNotices]
 	return given
 }
 

@@ -68,6 +68,8 @@ type Principal struct {
 	// BodyFields are the fields of the body that scopes besides the operation's have opened to the
 	// call (Mark.BodyScopes).
 	BodyFields []string
+	// Selector is the one of that permission that opened what the call reads (activity.SelectorOf).
+	Selector addonauth.Selector
 	// Interaction is the live Mikan-Interaction of the request; nil without one. The
 	// subscriber of an account operation is its, never the body's (§4.7).
 	Interaction *Interaction

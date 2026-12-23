@@ -355,7 +355,7 @@ func (q *Queries) UpdateCustomField(ctx context.Context, arg UpdateCustomFieldPa
 }
 
 const userFieldValues = `-- name: UserFieldValues :many
-SELECT v.user_id, f.key, v.value FROM user_field_values v JOIN custom_fields f ON f.id = v.field_id
+SELECT v.user_id, f.key, f.class, v.value FROM user_field_values v JOIN custom_fields f ON f.id = v.field_id
 WHERE v.user_id = ANY($1::bigint[]) AND f.class = ANY($2::text[])
 `
 
@@ -367,6 +367,7 @@ type UserFieldValuesParams struct {
 type UserFieldValuesRow struct {
 	UserID int64
 	Key    string
+	Class  string
 	Value  string
 }
 
@@ -380,7 +381,12 @@ func (q *Queries) UserFieldValues(ctx context.Context, arg UserFieldValuesParams
 	items := []UserFieldValuesRow{}
 	for rows.Next() {
 		var i UserFieldValuesRow
-		if err := rows.Scan(&i.UserID, &i.Key, &i.Value); err != nil {
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Key,
+			&i.Class,
+			&i.Value,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

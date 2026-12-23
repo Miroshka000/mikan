@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,7 +86,7 @@ type botAddonProcess struct {
 
 // newBotWorld starts the world in lang, "ru" or "en", with the bot held by holderIID, officialBot or
 // communityBot. Both installations have the rights of the official bot (spec.OfficialBotCeiling) with the
-// budgets of their tiers, but bot:holder is the holder's alone.
+// budgets of their tiers, but bot:holder and what goes with it is the holder's alone.
 func newBotWorld(t *testing.T, lang, holderIID string) *botWorld {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -188,7 +189,7 @@ func (w *botWorld) install(iid, ref string, tier spec.Tier, source, holderIID st
 	permissions := addonauth.Grant{}
 	settled, _ := spec.Cap(spec.OfficialBotCeiling, spec.OfficialBotCeiling, tier)
 	for _, p := range settled {
-		if p.Scope == "bot:holder" && iid != holderIID {
+		if iid != holderIID && (p.Scope == "bot:holder" || slices.Contains(spec.Scopes[p.Scope].Requires, "bot:holder")) {
 			continue
 		}
 		given := addonauth.Permission{Limits: p.Limits}

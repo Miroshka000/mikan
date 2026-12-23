@@ -33,7 +33,7 @@ SELECT field_id, count(*) AS n FROM (
 
 -- name: UserFieldValues :many
 -- The values the users of ids have in the fields of classes.
-SELECT v.user_id, f.key, v.value FROM user_field_values v JOIN custom_fields f ON f.id = v.field_id
+SELECT v.user_id, f.key, f.class, v.value FROM user_field_values v JOIN custom_fields f ON f.id = v.field_id
 WHERE v.user_id = ANY(sqlc.arg(ids)::bigint[]) AND f.class = ANY(sqlc.arg(classes)::text[]);
 
 -- name: NodeFieldValues :many

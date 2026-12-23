@@ -31,13 +31,13 @@ func SubscribedEvents(subscribed []string, grant addonauth.Grant) map[string][]s
 // out (§7.5), which are nobody else's.
 const (
 	scopeBotHolder  = "bot:holder"
-	scopeBotNotices = "bot:notices"
+	ScopeBotNotices = "bot:notices"
 )
 
 // GivesNotices: grant gives the notices of the bot's holder, which come from the feed as well.
 func GivesNotices(grant addonauth.Grant) bool {
 	_, holds := grant[scopeBotHolder]
-	_, noticed := grant[scopeBotNotices]
+	_, noticed := grant[ScopeBotNotices]
 	return holds && noticed
 }
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/addons/account"
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/netfetch"
 	"mikan/internal/panel/addons/v3auth"
@@ -36,6 +37,9 @@ type AddonGate struct {
 	Journal ActionJournal
 	// Handles make what stands for an account and a device in the answers (§4.7, §9.4).
 	Handles *v3store.Handles
+	// Activity counts what the addons read of personal data and what is refused to them (§6.9); nil:
+	// nobody counts.
+	Activity *activity.Recorder
 	// Exhausted is told of a call answered 429 budget_exhausted, of each one: it tells the admin once
 	// a window (§4.6). nil: nobody is told.
 	Exhausted func(ctx context.Context, s v3auth.BudgetSpend)
