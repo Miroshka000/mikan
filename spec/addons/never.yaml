@@ -227,6 +227,13 @@
       - set-addon-install-alerts-out
   reason: platform
 
+# Аддоны v3: что делал аддон и предел его трафика наружу (§4.6, §6.9). Их видит и меняет только админ
+- match:
+    ops:
+      - get-addon-activity
+      - set-addon-egress-limit
+  reason: platform
+
 # Аддоны v3: чаты для bot:chats (§8.9). Их выдаёт админ, аддон читает свои через GET /api/v1/bot/chats
 - match:
     ops:

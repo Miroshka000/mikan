@@ -232,6 +232,27 @@ func TestBudgetsInThePolicy(t *testing.T) {
 	}
 }
 
+// The limit the admin lowers is in the next policy, for the proxy and for net/fetch alike, and at 0
+// nothing is left of the day; without his word it is the tier's again.
+func TestLoweredBudgetInThePolicy(t *testing.T) {
+	w := newWorld(t)
+	w.install("subs", "running", bridgeAddr)
+	w.round()
+	tier := w.file().Installs()[0].Budget.Limit
+	for _, c := range []struct {
+		left any
+		want int64
+	}{{10, 10 << 20}, {0, 0}, {nil, tier}} {
+		w.exec(`UPDATE addon_installs SET egress_mib_per_day = $1`, c.left)
+		w.round()
+		for way, policy := range map[string]*egress.Policy{"the proxy": w.file(), "net/fetch": w.keep.Policy()} {
+			if got := policy.Installs()[0].Budget; got.Limit != c.want || got.Left(0, noon) != c.want {
+				t.Errorf("left %v: %s has %+v, want %d", c.left, way, got, c.want)
+			}
+		}
+	}
+}
+
 // counted counts the queries.
 type counted struct {
 	db.DBTX

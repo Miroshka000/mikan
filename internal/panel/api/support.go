@@ -68,6 +68,7 @@ var (
 		"preview-addon-consent", "install-addon-version",
 		"preview-local-addon", "install-local-addon", "list-addon-builds",
 		"mark-addon-install-alerts-seen", "set-addon-install-alerts-out",
+		"get-addon-activity", "set-addon-egress-limit",
 		"check-addon-install-chat", "grant-addon-install-chat", "revoke-addon-install-chat"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",

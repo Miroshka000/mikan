@@ -207,7 +207,7 @@ function arrow(what: string, { old, new: now }: Pick<GrantChange, "old" | "new">
 }
 
 /** A number of a budget in its unit, as the scopes of either grant give it. */
-function amountText(text: string | undefined, unit: string | undefined): string | undefined {
+export function amountText(text: string | undefined, unit: string | undefined): string | undefined {
   const n = Number(text);
   if (!text || !unit || !Number.isSafeInteger(n)) return text;
   if (unit === "bytes") return bytes(n);

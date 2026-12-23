@@ -76,6 +76,12 @@ func (t *GrantTerms) Reads() ([]manifest.Text, error) {
 	return out, nil
 }
 
+// EgressMiB is the budget egress_mib_per_day the tier gives the build, 0 for one that has no host to go
+// to and when that is not known.
+func (t *GrantTerms) EgressMiB() int64 {
+	return spec.InstallBudgets(t.held, t.offers.tier)[spec.BudgetEgress]
+}
+
 // Contributes says whether the build makes the contribution at path under the grant.
 func (t *GrantTerms) Contributes(path string) bool { return slices.Contains(t.held.Contributes, path) }
 

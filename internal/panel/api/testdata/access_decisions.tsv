@@ -101,6 +101,7 @@ doctor-server	read_only_key	ok	ok	ok	ok	ok	ok	ok
 enable-addon-dev-mode	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 enable-promocode	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 extend-user	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+get-addon-activity	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 get-addon-consent	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-install	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-install-settings	session_only	session_only	ok	ok	ok	ok	ok	ok
@@ -296,6 +297,7 @@ run-node-speedtest	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok
 scan-targets	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 seed-node-defaults	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 send-telegram-backup	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+set-addon-egress-limit	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 set-addon-install-alerts-out	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 set-addon-storage	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 set-bot-addon	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok

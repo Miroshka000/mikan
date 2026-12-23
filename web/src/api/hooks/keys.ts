@@ -57,6 +57,8 @@ export const qk = {
   addonBuilds: ["addon-builds"] as const,
   // An installation of protocol v3; what is read of it lies under it.
   addonInstall: (iid: string) => ["addon-installs", iid] as const,
+  addonActivity: (iid: string, days: number) => ["addon-installs", iid, "activity", days] as const,
+  addonChanges: (iid: string, days: number, from: number) => ["addon-installs", iid, "activity", days, "changes", from] as const,
   addonSettings: (iid: string) => ["addon-installs", iid, "settings"] as const,
   addonPages: (iid: string) => ["addon-pages", iid] as const,
   addonMenu: ["addon-menu"] as const,

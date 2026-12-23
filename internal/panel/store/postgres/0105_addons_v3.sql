@@ -73,6 +73,8 @@ CREATE TABLE addon_installs (
   state_reason    TEXT     NOT NULL DEFAULT '',
   handle_key      BYTEA    CHECK (octet_length(handle_key) = 32),
   alerts_out      BOOLEAN  NOT NULL DEFAULT TRUE,
+  -- What the admin left the addon of the budget of the same name (§4.6); NULL: all its tier gives.
+  egress_mib_per_day INTEGER CHECK (egress_mib_per_day >= 0),
   former_fps      TEXT[]   NOT NULL DEFAULT '{}',
   created_at      BIGINT   NOT NULL,
   updated_at      BIGINT   NOT NULL,
