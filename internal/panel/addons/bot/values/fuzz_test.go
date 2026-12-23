@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"mikan/internal/panel/addons/bot/echo"
 	"mikan/internal/panel/addons/bot/values"
 	"mikan/internal/tgtext"
 )
@@ -13,7 +14,7 @@ import (
 // is ever there; and the links of the text are those it had and the values.
 func FuzzExpand(f *testing.F) {
 	for _, s := range []string{
-		"Ссылка: {{mikan:sub_link}}\n", "<code>{{mikan:sub_link:8}}</code>.", "vpn<code>{{mikan:sub_link}}</code>", "`{{mikan:happ_link}}` _x_",
+		"Ссылка: {{mikan:sub_link}}\n", "<code>{{mikan:sub_link:8}}</code>.", "vpn<code>{{mikan:sub_link}}</code>", "<code>{{mikan:sub_link}}</code>x", "<pre>{{mikan:happ_link}}</pre>.<code>{{mikan:sub_link:8}}</code>", "`{{mikan:happ_link}}` _x_",
 		`\{\{mikan:sub\_link\}\}`, "[x](https://acme.dev/?{{mikan:sub_link}})", "https://acme.dev {{mikan:import:happ:7}} a.dev", "{{mikan:sub_link:1042}}",
 		"<pre><code class=\"language-sh\">{{mikan:sub_link}}</code></pre>", "**>{{mikan:sub_link}}||", "&#123;{mikan:sub_link}}", "{{mikan:{{mikan:sub_link}}}}",
 	} {
@@ -51,6 +52,16 @@ func FuzzExpand(f *testing.F) {
 			links[l.URL]--
 		}
 		for _, k := range v.Known() {
+			for rest := got.Plain; ; {
+				_, behind, ok := strings.Cut(rest, k.Value)
+				if !ok {
+					break
+				}
+				if !echo.EndsValue(behind) && !strings.HasPrefix(behind, "?import=") { // the value of import begins with that of sub_link
+					t.Fatalf("%q: glued to a value in %q", src, got.Plain)
+				}
+				rest = behind
+			}
 			restored = strings.ReplaceAll(restored, k.Value, "\x00")
 		}
 		if n := strings.Count(before.Plain, "{{mikan:"); strings.Count(restored, "\x00") != n || strings.Contains(restored, "ttt") {
