@@ -69,21 +69,25 @@ func (h *Handler) send(ctx context.Context, p v3auth.Principal, pass Pass, way r
 	if err != nil {
 		return answer{}, err
 	}
-	var (
-		got     reply
-		limited *tgapi.APIError
-	)
-	if way == rules.CallQueued {
+	pictures, err := h.sending(ctx, out)
+	var got reply
+	switch {
+	case err != nil:
+	case way == rules.CallQueued:
 		got, err = h.queued(ctx, outbox, pass.Level, out)
-	} else {
+	default:
 		got, err = forward(ctx, client, out)
 	}
+	var limited *tgapi.APIError
 	if errors.As(err, &limited) {
 		err = tooMany(limited.RetryAfter)
 	}
 	// What came of the call is noted whether or not the addon is still there.
 	noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTime)
 	defer cancel()
+	if err != nil && !errors.Is(err, errNoAnswer) || isRefusal(got.status) {
+		h.notSent(noting, pictures)
+	}
 	if giveBack != nil && (err != nil && !errors.Is(err, errNoAnswer) || got.status >= http.StatusBadRequest) {
 		if err := giveBack(noting); err != nil {
 			h.d.Log.Warn("addons v3: what a call to the bot did not send is not given back", "addon", p.IID, "err", err)
@@ -98,7 +102,35 @@ func (h *Handler) send(ctx context.Context, p v3auth.Principal, pass Pass, way r
 	if err != nil {
 		return answer{}, err
 	}
-	return h.answered(noting, p.IID, out, got)
+	return h.answered(noting, p.IID, out, pictures, got)
+}
+
+// sending notes the pictures the panel drew for a call that is about to go (echo.Media.Sending): a note
+// for each of out.QR. Without them the call does not go, as its answer may be lost with them sent.
+func (h *Handler) sending(ctx context.Context, out *Outgoing) ([]int64, error) {
+	notes := make([]int64, 0, len(out.QR))
+	for _, picture := range out.QR {
+		note, err := h.d.Media.Sending(ctx, out.Chat, picture.User)
+		if err != nil {
+			return notes, err
+		}
+		notes = append(notes, note)
+	}
+	return notes, nil
+}
+
+// notSent takes the notes of the pictures back: Telegram refused their call, or it never began.
+func (h *Handler) notSent(ctx context.Context, notes []int64) {
+	for _, note := range notes {
+		if err := h.d.Media.NotSent(ctx, note); err != nil {
+			h.d.Log.Warn("addons v3: a picture that did not go is still noted as sent", "err", err)
+		}
+	}
+}
+
+// isRefusal: Telegram did not do the call. After an error of its own, a 5xx, that is not known.
+func isRefusal(status int) bool {
+	return status >= http.StatusBadRequest && status < http.StatusInternalServerError
 }
 
 // forward makes the call. The error is a *tgapi.APIError for a 429, and errNoAnswer for no answer.

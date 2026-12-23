@@ -144,6 +144,24 @@ func TestWhatThePanelPutInIsNotTold(t *testing.T) {
 	if len(photo) == 0 {
 		t.Error("Telegram got no picture")
 	}
+	// A picture that may be with the subscriber though its answer is not known stays noted, and until it
+	// is told apart no picture of that chat keeps its ids (echo.Media).
+	for _, c := range []struct {
+		name    string
+		refusal telegram.Refusal
+		noted   int
+	}{
+		{"refused", telegram.Refusal{Code: http.StatusBadRequest, Description: "Bad Request: x"}, 0},
+		{"a failure of Telegram's own", telegram.Refusal{Code: http.StatusInternalServerError, Description: "Internal Server Error"}, 1},
+	} {
+		w.tg.Refuse("sendPhoto", c.refusal, 1)
+		w.calls("sendPhoto", `{"chat_id":%d,"photo":"{{mikan:sub_qr}}"}`, account)
+		var noted int
+		w.must(w.st.DB.QueryRowContext(w.ctx, `SELECT count(*) FROM addon_panel_media_sent WHERE chat_id = $1`, account).Scan(&noted))
+		if noted != c.noted {
+			t.Errorf("%s: %d pictures are noted as sent, want %d", c.name, noted, c.noted)
+		}
+	}
 }
 
 // Files go through the disk, all the messages of an album become the holder's own, and nothing of them

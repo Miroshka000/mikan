@@ -25,8 +25,9 @@ type telegramAnswer struct {
 	} `json:"parameters"`
 }
 
-// answered notes what came of a call and gives Telegram's answer as the addon may see it.
-func (h *Handler) answered(ctx context.Context, iid string, out *Outgoing, got reply) (answer, error) {
+// answered notes what came of a call and gives Telegram's answer as the addon may see it. pictures are
+// the notes of sending.
+func (h *Handler) answered(ctx context.Context, iid string, out *Outgoing, pictures []int64, got reply) (answer, error) {
 	var a telegramAnswer
 	if err := json.Unmarshal(got.body, &a); err != nil {
 		h.d.Log.Warn("telegram: the answer to a call of the bot's holder cannot be read", "method", out.Method, "status", got.status)
@@ -40,7 +41,7 @@ func (h *Handler) answered(ctx context.Context, iid string, out *Outgoing, got r
 		if err := h.blocks.Refused(ctx, out.Chat, got.status, a.Description, a.Parameters.MigrateTo); err != nil {
 			h.d.Log.Warn("addons v3: a chat the bot cannot write to is not marked", "err", err)
 		}
-	} else if err := h.sent(ctx, iid, out, a.Result); err != nil {
+	} else if err := h.sent(ctx, iid, out, pictures, a.Result); err != nil {
 		return answer{}, err
 	}
 	body, err := h.d.Redactor.Answer(ctx, iid, out.Known, got.body)
@@ -53,7 +54,7 @@ func (h *Handler) answered(ctx context.Context, iid string, out *Outgoing, got r
 // sent notes the messages of result, Telegram's answer to a call that did what it asked: those the
 // installation made become its own, and the pictures the panel drew are known from then on. Without the
 // latter the answer is not to be given.
-func (h *Handler) sent(ctx context.Context, iid string, out *Outgoing, result []byte) error {
+func (h *Handler) sent(ctx context.Context, iid string, out *Outgoing, pictures []int64, result []byte) error {
 	if out.Makes == 0 && len(out.QR) == 0 {
 		return nil
 	}
@@ -64,11 +65,11 @@ func (h *Handler) sent(ctx context.Context, iid string, out *Outgoing, result []
 			h.d.Log.Error("addons v3: the messages the bot's holder sent are not noted, it cannot edit them", "addon", iid, "err", err)
 		}
 	}
-	for _, picture := range out.QR {
-		if picture.Message >= len(messages) {
+	for i, picture := range out.QR {
+		if i >= len(pictures) || picture.Message >= len(messages) {
 			return echo.ErrNoPicture
 		}
-		if err := h.d.Media.Remember(ctx, picture.User, messages[picture.Message]); err != nil {
+		if err := h.d.Media.Remember(ctx, pictures[i], messages[picture.Message]); err != nil {
 			return err
 		}
 	}
