@@ -33,10 +33,13 @@ func TestSwitchOn(t *testing.T) {
 		{"the provider is away", v3paytest.Fail("provider_unavailable", true), "", is(v3settings.ErrUnverified)},
 		{"an answer of no form", v3paytest.OK(json.RawMessage(`{}`)), "", is(v3settings.ErrUnverified)},
 		{"saved meanwhile", taken, `UPDATE addon_settings_v3 SET rev = rev + 1`, is(v3auth.ErrSettingsChanged)},
+		{"another build meanwhile", taken, `UPDATE addon_grants_v3 SET manifest_sha256 = (SELECT sha256 FROM addon_manifests WHERE ref = 'getmikan/platega')`,
+			is(v3auth.ErrSettingsChanged)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.yookassa()
+			v3paytest.Store(t, w.st, v3paytest.Manifest(t, "platega"))
 			w.exec(`UPDATE addon_settings_v3 SET enabled = false`)
 			v3paytest.Run(t, w.inbox, "yookassa", func(string, json.RawMessage) (inbox.Answer, bool) {
 				if tt.during != "" {

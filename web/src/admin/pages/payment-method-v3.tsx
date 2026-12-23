@@ -17,7 +17,7 @@ import { AddonSettingsCard } from "./addon-settings-v3";
 import { canSwitch, failureText, missingOf, standingOf, switchRefusalOf } from "./payment-method-v3-model";
 import { PaymentWebhook } from "./payment-webhook";
 
-/** The settings of a payment adapter: its method, then its form, which an enabled method saves only as the provider takes it. */
+/** The settings of a payment adapter: its method, then its form, which an enabled method saves only as the provider takes it, and one that is off half filled in too. */
 export function PaymentMethodSettings({ iid }: { iid: string }) {
   const methods = usePaymentMethods();
   const method = methods.data?.find((m) => m.iid === iid);
@@ -26,7 +26,7 @@ export function PaymentMethodSettings({ iid }: { iid: string }) {
       <QueryBoundary query={methods} pending={<Skeleton style={{ height: 160, borderRadius: 16 }} />} wrap={(state) => <section className="card glass">{state}</section>}>
         {() => (method ? <MethodCard key={iid} m={method} /> : null)}
       </QueryBoundary>
-      <AddonSettingsCard iid={iid} strict={method?.enabled} />
+      <AddonSettingsCard iid={iid} strict={method?.enabled} partial={method?.enabled === false} />
     </>
   );
 }

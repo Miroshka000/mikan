@@ -1,6 +1,7 @@
 package billing
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,6 +47,12 @@ func TestInstalledAdapterNeverGoesToV1(t *testing.T) {
 	if err := e.s.refundCharge(ctx, p, p.ExternalID.String, "key"); err == nil {
 		t.Fatal("refunded by nobody")
 	}
+	// Nor while the panel cannot read whose it is.
+	undo := e.failing("ListAddonsOnV3", errors.New("the database is down"))
+	defer undo()
+	if code := e.hook("yookassa", e.token, "203.0.113.9", notice(p), signed); code != http.StatusServiceUnavailable {
+		t.Fatalf("the webhook of an unknown protocol: %d", code)
+	}
 	old.turn.Lock()
 	defer old.turn.Unlock()
 	if len(old.calls) != 0 {
@@ -54,8 +61,10 @@ func TestInstalledAdapterNeverGoesToV1(t *testing.T) {
 }
 
 // A provider sends its notification again while the adapter is moving to v3, waits for the consent
-// or is suspended: the payment is not lost.
+// or is suspended, and while the database does not say what the panel needs of it: the payment is not
+// lost.
 func TestWebhookOfAMethodNotInForce(t *testing.T) {
+	down := errors.New("the database is down")
 	for _, c := range []struct {
 		name string
 		make func(e *env)
@@ -82,12 +91,20 @@ func TestWebhookOfAMethodNotInForce(t *testing.T) {
 			e.exec(`UPDATE addon_installs SET state = 'removed', removed_at = 1`)
 			e.exec(`DELETE FROM addon_grants_v3`)
 		}, http.StatusNotFound},
+		{"the token is not read", func(e *env) {
+			e.t.Cleanup(e.failing("GetSetting", down))
+			e.s.d.Settings = settings.New(e.s.d.Store.Q)
+		}, http.StatusServiceUnavailable},
+		{"nobody tells whose it is", func(e *env) {
+			e.s.d.Known = func(context.Context, string) (bool, error) { return false, down }
+		}, http.StatusServiceUnavailable},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, _, _ := protocolsEnv(t)
 			c.make(e)
-			if code := e.hook("yookassa", e.token, "203.0.113.9", []byte(`{}`), signed); code != c.code {
-				t.Fatalf("%d, want %d", code, c.code)
+			got := e.notify("yookassa", e.token, "203.0.113.9", []byte(`{}`), signed)
+			if again := got.Header().Get("Retry-After") == "30"; got.Code != c.code || again != (c.code == http.StatusServiceUnavailable) {
+				t.Fatalf("%d with Retry-After %q, want %d", got.Code, got.Header().Get("Retry-After"), c.code)
 			}
 		})
 	}

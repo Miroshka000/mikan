@@ -45,8 +45,11 @@ import { isOtherForm, saveOf, type Attempt } from "./addon-settings-v3-save";
 
 const NO_FIELDS: SettingFields = {};
 
-/** `strict`: the panel saves only what the addon takes, as with the keys of a payment method the buyers are offered. */
-export function AddonSettingsCard({ iid, strict = false }: { iid: string; strict?: boolean }) {
+/**
+ * `strict`: the panel saves only what the addon takes, as with the keys of a payment method the buyers are
+ * offered. `partial`: it saves the form half filled in, as that of a method that is off.
+ */
+export function AddonSettingsCard({ iid, strict = false, partial = false }: { iid: string; strict?: boolean; partial?: boolean }) {
   const settings = useAddonSettings(iid);
   const nothing = settings.error instanceof ApiError && settings.error.detail === "addon_no_settings";
   return (
@@ -55,17 +58,17 @@ export function AddonSettingsCard({ iid, strict = false }: { iid: string; strict
         <p className="muted">{t("errors.api.addon_no_settings")}</p>
       ) : (
         <QueryBoundary query={settings} pending={<Skeleton style={{ height: 160 }} />}>
-          {(view) => <SettingsForm key={iid} iid={iid} view={view} strict={strict} />}
+          {(view) => <SettingsForm key={iid} iid={iid} view={view} strict={strict} partial={partial} />}
         </QueryBoundary>
       )}
     </Card>
   );
 }
 
-function SettingsForm({ iid, view, strict }: { iid: string; view: AddonSettings; strict: boolean }) {
+function SettingsForm({ iid, view, strict, partial }: { iid: string; view: AddonSettings; strict: boolean; partial: boolean }) {
   const id = useId();
   const readOnly = useSupportMode() !== undefined;
-  const form = useSettingsForm(iid, view);
+  const form = useSettingsForm(iid, view, partial);
   const { of, draft, errors, saving } = form;
   const secrets = Object.keys(view.secrets);
   const hasFields = fieldsOf(of).length > 0 || secrets.length > 0;
@@ -163,7 +166,7 @@ function useRefusal(iid: string, setErrors: (errors: FormErrors) => void) {
 }
 
 /** The form with its save. */
-function useSettingsForm(iid: string, view: AddonSettings) {
+function useSettingsForm(iid: string, view: AddonSettings, partial: boolean) {
   const toast = useToast();
   const save = useSaveAddonSettings(iid);
   const filled = useFilledForm(view);
@@ -171,7 +174,7 @@ function useSettingsForm(iid: string, view: AddonSettings) {
   const { refused } = refusal;
 
   const send = (attempt: Attempt, reauth?: Reauth) => {
-    const next = saveOf(view, filled, attempt, reauth);
+    const next = saveOf(view, { ...filled, partial }, attempt, reauth);
     if (!next) return; // the form says that it is out of date
     if ("errors" in next) return refusal.wrong(next.errors);
     filled.setErrors({});

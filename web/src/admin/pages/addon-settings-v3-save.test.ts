@@ -29,4 +29,17 @@ describe("a save of the settings", () => {
   it("is none of wrong values", () => {
     expect(saveOf(opened, { ...filled, draft: { days: "x" } }, attempt)).toEqual({ errors: { days: t("errors.api.setting_type") } });
   });
+
+  it("leaves out a required field of a partial form alone, not one of an object in it", () => {
+    const shop: AddonSettings["form"] = {
+      properties: { shop_id: { type: "string" }, receipt: { type: "object", properties: { vat: { type: "string" }, inn: { type: "string" } }, required: ["inn"] } },
+      required: ["shop_id"],
+    };
+    const base = { ...opened, form: shop };
+    const keyAlone = { base, draft: { shop_id: "", receipt: { vat: "", inn: "" } }, entered: { token: "sk-1" } };
+    const required = t("errors.api.setting_required");
+    expect(saveOf(base, { ...keyAlone, partial: true }, attempt)).toMatchObject({ body: { values: {}, secrets: { token: "sk-1" } } });
+    expect(saveOf(base, keyAlone, attempt)).toEqual({ errors: { shop_id: required } });
+    expect(saveOf(base, { ...keyAlone, draft: { shop_id: "", receipt: { vat: "1", inn: "" } }, partial: true }, attempt)).toEqual({ errors: { "receipt.inn": required } });
+  });
 });
