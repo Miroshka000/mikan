@@ -108,6 +108,10 @@ func TestWatchPrintsWhatChanges(t *testing.T) {
 	wait := func(want report.Outcome) time.Time {
 		t.Helper()
 		rep := next()
+		// The listener takes the connection it has not accepted along: that one is reset, the next refused.
+		if want == report.Refused && len(rep.Reach) == 1 && rep.Reach[0].Errno == "ECONNRESET" {
+			rep = next()
+		}
 		if len(rep.Reach) != 1 || rep.Reach[0].Target != addr || rep.Reach[0].Outcome != want {
 			t.Fatalf("%+v, want %s", rep, want)
 		}
