@@ -180,7 +180,7 @@ impl Engine for Docker {
     }
 
     fn image_present(&self, image: &RunRef) -> Result<bool> {
-        match self.ask_within(self.brief(), &["image", "inspect", &image.to_string()]) {
+        match self.ask_within(&["image", "inspect", &image.to_string()], self.brief()) {
             Err(e) if says(&e, &[NO_IMAGE]) => Ok(false),
             asked => asked.map(|_| true),
         }

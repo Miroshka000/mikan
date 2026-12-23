@@ -193,7 +193,9 @@ func companionIsNotToldOfAFailedCommit(t *testing.T, st *store.Store) {
 		return put(ctx, q, "companion", "v")
 	}}
 	ctx := store.WithCompanion(call, c)
-	if err := st.Tx(ctx, func(q *db.Queries) error { return put(ctx, q, "action", "v") }); !errors.Is(err, context.Canceled) {
+	// database/sql may have rolled back by itself before COMMIT finds ctx over.
+	err := st.Tx(ctx, func(q *db.Queries) error { return put(ctx, q, "action", "v") })
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, sql.ErrTxDone) {
 		t.Fatalf("got %v", err)
 	}
 	told(t, c, 1, 0)

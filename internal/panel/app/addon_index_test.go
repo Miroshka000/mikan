@@ -144,7 +144,12 @@ func TestAddonIndex(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		places = len(indexes)
+		places = 0
+		for _, x := range indexes {
+			if x.Root != nil { // read, and no stand-in for one that was not (v3trust.Unread)
+				places++
+			}
+		}
 	}
 	stop()
 	workers.Wait()

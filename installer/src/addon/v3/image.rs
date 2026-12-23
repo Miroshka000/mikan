@@ -401,9 +401,13 @@ mod tests {
     #[test]
     fn a_pull_is_counted_on_the_disk_it_fills() {
         let budget = Budget { free: vec![10 * GIB, 100 * GIB], most: 5 * GIB };
-        assert_eq!(budget.overrun(&[10 * GIB, 95 * GIB]), None);
-        assert_eq!(budget.overrun(&[10 * GIB, 80 * GIB]).unwrap(), "after 20480 MiB of disk, with 5120 counted for it");
-        assert_eq!(budget.overrun(&[10 * GIB, 100 * MIB]).unwrap(), "at 100 MiB of free disk");
+        let overrun = |free: &[u64]| budget.overrun(free).map(|fault| fault.to_string());
+        let stopped = |when: &str| {
+            Some(format!("the pull was stopped {when}: the image is larger than its registry says, or something else fills the disk"))
+        };
+        assert_eq!(overrun(&[10 * GIB, 95 * GIB]), None);
+        assert_eq!(overrun(&[10 * GIB, 80 * GIB]), stopped("after 20480 MiB of disk, with 5120 counted for it"));
+        assert_eq!(overrun(&[10 * GIB, 100 * MIB]), stopped("at 100 MiB of free disk"));
     }
 
     #[test]
