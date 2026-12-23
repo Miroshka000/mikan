@@ -93,7 +93,7 @@ func TestMovedEndsTheCallsOfTheHolderBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	var refused *v3auth.Problem
-	if !errors.As(context.Cause(ctx), &refused) || refused.Code != "scope_denied" {
+	if !errors.As(context.Cause(ctx), &refused) || refused.Detail != "scope_denied" {
 		t.Errorf("the call ended with %v", context.Cause(ctx))
 	}
 	if n := w.count(`SELECT count(*) FROM addon_updates`); n != 0 {

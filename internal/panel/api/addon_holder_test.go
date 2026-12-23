@@ -34,9 +34,9 @@ func asksBot(scope string) v3trusttest.Doc {
 	return v3trusttest.Doc{"scope": scope, "why": v3trusttest.Doc{"en": "For the bot"}, "optional": true}
 }
 
-// newHolderWorld is newMarketWorld where notes, which does not work without the bot, holds it, and tools,
+// newHandoverWorld is newMarketWorld where notes, which does not work without the bot, holds it, and tools,
 // which does, was installed without it. The bot is on and talks to the Telegram given.
-func newHolderWorld(t *testing.T) (*v3World, *telegram.Server) {
+func newHandoverWorld(t *testing.T) (*v3World, *telegram.Server) {
 	t.Helper()
 	w := newMarketWorld(t)
 	w.shelf.put(shelfRegistry, asks(v3trusttest.Registry(w.now()), notes, asksUsers, asksHolder, asksBot("bot:notices"), asksBot("bot:chats")))
@@ -130,7 +130,7 @@ func (w *v3World) used() int64 {
 // and its chats, and its commands leave Telegram. All else the one before holds stays, and as it does not
 // work without the bot it waits for the admin.
 func TestBotChangesHolder(t *testing.T) {
-	w, tg := newHolderWorld(t)
+	w, tg := newHandoverWorld(t)
 	w.wantHolder("installed", "notes")
 	w.useBot("notes")
 	if err := w.holder.NoteFace(context.Background(), func(f *holder.Face) { f.SetCommands("ru", true); f.SetMenuButton("web_app") }); err != nil {
@@ -174,7 +174,7 @@ func TestBotChangesHolder(t *testing.T) {
 	}
 	var methods []string
 	for _, call := range tg.Calls(from) {
-		methods = append(methods, call.Method+" "+fmt.Sprint(call.Params["language_code"]))
+		methods = append(methods, call.Method+" "+fmt.Sprint(call.Str("language_code")))
 	}
 	if len(methods) != 3 || !strings.HasPrefix(methods[1], "deleteMyCommands ru") || !strings.HasPrefix(methods[2], "setChatMenuButton") {
 		t.Errorf("Telegram was asked %q", methods)
@@ -206,7 +206,7 @@ func TestBotChangesHolder(t *testing.T) {
 
 // Two admins give the bot to two addons at once: one gets it, and the other admin looks again.
 func TestTwoHoldersTakenAtOnce(t *testing.T) {
-	w, _ := newHolderWorld(t)
+	w, _ := newHandoverWorld(t)
 	expect(t, "the stop", w.admin(http.MethodPost, addonInstallsPath+"/notes/stop", ""), http.StatusOK, "")
 	w.exec(`UPDATE addon_installs SET state = 'running' WHERE iid = 'notes'`)
 	if slot := w.slot(); slot != "" {
@@ -234,7 +234,7 @@ func TestTwoHoldersTakenAtOnce(t *testing.T) {
 // An installation with take_holder takes the bot in its own transaction, and what the host does not take
 // gives it back with the scopes, the state and the chats of the one before.
 func TestInstallTakesTheBot(t *testing.T) {
-	w, _ := newHolderWorld(t)
+	w, _ := newHandoverWorld(t)
 	w.exec(`DELETE FROM addon_installs WHERE iid = 'tools'`)
 	w.useBot("notes")
 	before, _ := w.grantSlot("notes", "current")
@@ -316,7 +316,7 @@ func TestOfficialBotReturns(t *testing.T) {
 
 // A holder the admin stopped has the bot again by its next start when nobody else took it.
 func TestStoppedHolderStartsWithTheBot(t *testing.T) {
-	w, _ := newHolderWorld(t)
+	w, _ := newHandoverWorld(t)
 	expect(t, "the stop", w.admin(http.MethodPost, addonInstallsPath+"/notes/stop", ""), http.StatusOK, "")
 	if slot := w.slot(); slot != "" {
 		t.Fatalf("the updates go to %q", slot)

@@ -62,7 +62,7 @@ type Deps struct {
 	// panel without one: what a holder put on the bot stays there.
 	Client func() *tgapi.Client
 	Log    *slog.Logger
-	Now      func() time.Time
+	Now    func() time.Time
 }
 
 // Holder keeps the bot's updates for the installation that holds it, and what that installation may

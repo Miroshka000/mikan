@@ -47,7 +47,7 @@ func TestDropAndReturnHolder(t *testing.T) {
 			manifest := addManifest(t, w.st, worldRef, "1.4.0")
 			w.approve(v3auth.SlotCurrent, worldBuild, manifest, holderGrant())
 			w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), holderGrant())
-			holding := func() int64 {
+			holding := func() int {
 				return countRows(t, w.st, `SELECT count(*) FROM addon_grants_v3 WHERE permissions ? 'bot:holder'`)
 			}
 			var lost *LostHolder

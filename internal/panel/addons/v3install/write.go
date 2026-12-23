@@ -69,7 +69,7 @@ func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed s
 	if err != nil {
 		return err
 	}
-	if w.bot, err = s.makeWay(ctx, q, o, w.iid, a.record); err != nil {
+	if w.bot, err = s.makeWay(ctx, q, o, w, a.record); err != nil {
 		return err
 	}
 	approved, err := s.d.Grants.Approve(ctx, q, v3auth.Approval{IID: w.iid, Slot: w.slot, Grant: a.record, ChainFPs: a.chain, By: o.By})
@@ -174,23 +174,27 @@ func (s *Service) writeUpdate(ctx context.Context, q *db.Queries, target v3store
 	return v3store.NewRuntimes(q).PlanMigration(ctx, q, w.iid)
 }
 
-// makeWay readies the bot for the grant g of iid: it is taken from the addon that holds it by the admin's
-// word, and without his word another holder refuses the approval (Р37). nil: g does not hold the bot, the one
-// scope one installation alone holds.
-func (s *Service) makeWay(ctx context.Context, q *db.Queries, o Order, iid string, g v3auth.GrantRecord) (*holder.Eviction, error) {
+// makeWay readies the bot for the grant g of the installation of w: it is taken from the addon that holds it
+// by the admin's word, and without his word another holder refuses the approval (Р37). nil: the bot stays
+// where it is, as g does not hold it, the one scope one installation alone holds, or the installation stays
+// stopped, which gets the bot by its start (holder.Reclaim) and takes it from nobody.
+func (s *Service) makeWay(ctx context.Context, q *db.Queries, o Order, w *written, g v3auth.GrantRecord) (*holder.Eviction, error) {
 	if !g.HoldsBot() {
 		return nil, nil
 	}
-	if !o.TakeHolder {
-		held, err := s.d.Bot.HeldBesides(ctx, q, iid)
-		if err != nil {
-			return nil, err
-		}
-		if held != "" {
-			return nil, v3store.HolderTaken(held)
-		}
+	held, err := s.d.Bot.HeldBesides(ctx, q, w.iid)
+	halted := !w.isNew() && w.was.State.Halted()
+	switch {
+	case err != nil:
+		return nil, err
+	case held != "" && !o.TakeHolder:
+		return nil, v3store.HolderTaken(held)
+	case held != "" && halted:
+		return nil, &v3auth.StateError{State: w.was.State}
+	case halted:
+		return nil, nil
 	}
-	return s.d.Bot.Evict(ctx, q, s.d.Grants, iid, o.By)
+	return s.d.Bot.Evict(ctx, q, s.d.Grants, w.iid, o.By)
 }
 
 // auditTarget is the target_type of the lines of an installation, as v3store writes them.
