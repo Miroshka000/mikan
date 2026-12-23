@@ -24,7 +24,7 @@ export const ADDON_DANGER_LEVELS = ["low", "sens", "crit"] as const;
 export type AddonDangerLevel = (typeof ADDON_DANGER_LEVELS)[number];
 
 /** Danger rules over a combination of permissions (§4.2). */
-export const ADDON_DANGER_COMBOS = ["K1", "K2", "K3", "K4", "K5", "K6"] as const;
+export const ADDON_DANGER_COMBOS = ["K1", "K2", "K3", "K4", "K5", "K6", "K7"] as const;
 export type AddonDangerCombo = (typeof ADDON_DANGER_COMBOS)[number];
 
 /** Object selectors of the scopes, from the narrowest (§4.1). */
@@ -499,7 +499,7 @@ export const ADDON_SCOPES = {
     phase: "1",
     objects: { allowed: ["granted"], default: "granted" },
     fields: { base: "public", optional: [] },
-    danger: { base: "sens", objects: {}, fields: {}, tiers: {}, combos: [] },
+    danger: { base: "sens", objects: {}, fields: {}, tiers: {}, combos: ["K7"] },
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,

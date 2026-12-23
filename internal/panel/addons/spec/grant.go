@@ -53,6 +53,9 @@ type Grant struct {
 	Runtime   Runtime
 	// PublisherFP is the fingerprint of the publisher's key, "" for an unsigned local (§3.2).
 	PublisherFP string
+	// PublicChats: among the chats the admin granted for bot:chats is one with a public name, which
+	// anybody reads (§8.9). No manifest asks it. The hash of a window leaves out a false one.
+	PublicChats bool `json:",omitempty"`
 	// Inactive are the contributions and scopes of the manifest the installation holds
 	// without them working (§3.4): they count in no level until a consent opens them.
 	Inactive []Inactive

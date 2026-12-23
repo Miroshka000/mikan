@@ -34,8 +34,8 @@ const (
 )
 
 // unavailableRefs are the kinds of x-mikan-ref without a picker yet: the panel has no segments
-// as objects before phase 2, and the chats the admin grants come with step 7 of the plan (§3.3).
-var unavailableRefs = []string{"segment", "chat"}
+// as objects before phase 2 (§3.3).
+var unavailableRefs = []string{"segment"}
 
 // Problem is a value the form does not take.
 type Problem struct {

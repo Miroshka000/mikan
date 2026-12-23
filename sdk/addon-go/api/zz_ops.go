@@ -108,6 +108,7 @@ var operations = map[string]*Operation{
 	"list-account-promocodes":      {ID: "list-account-promocodes", Method: "GET", Path: "/api/v1/accounts/{account}/promocodes", Scope: "accounts:read", Since: "3.0", Interaction: true},
 	"list-addon-kv":                {ID: "list-addon-kv", Method: "GET", Path: "/api/v1/addon/kv", Since: "3.0"},
 	"list-balance":                 {ID: "list-balance", Method: "GET", Path: "/api/v1/balance", Scope: "nodes:read", Since: "3.0"},
+	"list-bot-chats":               {ID: "list-bot-chats", Method: "GET", Path: "/api/v1/bot/chats", Scope: "bot:chats", Since: "3.0"},
 	"list-campaigns":               {ID: "list-campaigns", Method: "GET", Path: "/api/v1/campaigns", Scope: "campaigns:read", Since: "3.0"},
 	"list-custom-fields":           {ID: "list-custom-fields", Method: "GET", Path: "/api/v1/custom-fields", Scope: "users.fields:read", Since: "3.0"},
 	"list-folders":                 {ID: "list-folders", Method: "GET", Path: "/api/v1/folders", Scope: "users:read", Since: "3.0"},

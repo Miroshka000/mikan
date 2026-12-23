@@ -40,6 +40,8 @@ type Installed struct {
 	Manifest []byte
 	// Settings are the values of its form, nil while nobody has filled it in.
 	Settings map[string]any
+	// PublicChats is v3auth.Install.PublicChats: the chats stay granted under the version.
+	PublicChats bool
 }
 
 // ConsentWindow is the window of consent of a version (§4.8) in one language. Everything in it is

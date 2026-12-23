@@ -163,6 +163,7 @@ func installOf(rows []db.GetAddonInstallV3Row) (v3auth.Install, grantSlots, erro
 		IID: first.Iid, Ref: first.Ref, Version: first.Version, Tier: addonauth.Tier(first.Tier),
 		State: v3auth.InstallState(first.State), StateReason: first.StateReason,
 		SourceKind: v3auth.SourceKind(first.SourceKind), SourceID: first.SourceID.Int64, ManifestSHA256: first.ManifestSha256.String,
+		PublicChats: first.PublicChats,
 	}
 	var slots grantSlots
 	for _, row := range rows {

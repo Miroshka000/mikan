@@ -47,7 +47,7 @@ func newLaneWorld(t *testing.T) *laneWorld {
 
 	store := NewFeed(w.st)
 	w.objects = v3auth.NewObjectResolver(v3auth.ObjectStores{Access: NewObjectAccess(w.st.Q), Subscriptions: NewSubscriptions(w.st.Q, w.clock),
-		Events: store, Chats: ClosedChats{}}, w.clock)
+		Events: store, Chats: NewChats(w.st.Q)}, w.clock)
 	w.inbox = inbox.New(inbox.SystemClock{}, w, map[string]inbox.LaneSource{
 		"events": inbox.NewEventLane(store, w.objects, inbox.SystemClock{}, slog.New(slog.DiscardHandler))})
 	ctx, cancel := context.WithCancel(t.Context())

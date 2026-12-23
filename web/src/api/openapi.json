@@ -926,6 +926,59 @@
         ],
         "type": "object"
       },
+      "AddonBotChat": {
+        "additionalProperties": false,
+        "properties": {
+          "granted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "chat_id для методов отправки",
+            "format": "int64",
+            "type": "integer"
+          },
+          "thread_id": {
+            "description": "Выданная тема форума: message_thread_id обязателен и равен ей. Нет — выдан весь чат",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "group",
+              "supergroup",
+              "channel"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "title",
+          "granted_at"
+        ],
+        "type": "object"
+      },
+      "AddonBotChatsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Чаты, в которые аддон может писать сейчас, новые сверху",
+            "items": {
+              "$ref": "#/components/schemas/AddonBotChat"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "AddonBotConfig": {
         "additionalProperties": false,
         "properties": {
@@ -1230,6 +1283,209 @@
           "now",
           "places",
           "addons"
+        ],
+        "type": "object"
+      },
+      "AddonChatCard": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "members": {
+            "description": "Сколько в нём участников; нет — Telegram не сказал",
+            "format": "int64",
+            "type": "integer"
+          },
+          "thread_id": {
+            "description": "Тема форума; нет — весь чат",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Название из Telegram, простой текст",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "group",
+              "supergroup",
+              "channel"
+            ],
+            "type": "string"
+          },
+          "username": {
+            "description": "Публичное имя без @; нет — чат закрытый. Публичный чат может читать любой",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
+      "AddonChatCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "$ref": "#/components/schemas/AddonChatCard"
+          },
+          "chat_sha256": {
+            "description": "Хэш показанного: с ним идёт выдача, другой — 409 permissions_changed",
+            "type": "string"
+          },
+          "danger": {
+            "description": "Уровень прав аддона вместе с этим чатом",
+            "enum": [
+              "low",
+              "sens",
+              "crit"
+            ],
+            "type": "string"
+          },
+          "reads": {
+            "description": "Что аддон читает и сможет отправить в этот чат, строка на право, как в парах окна согласия. Пусто — он не читает ничего, или панель не принимает его манифест и не знает этого: тогда danger — crit",
+            "items": {
+              "$ref": "#/components/schemas/AddonWords"
+            },
+            "type": "array"
+          },
+          "requires_reauth": {
+            "description": "Выдать — с паролем и кодом 2FA, если она включена",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat",
+          "reads",
+          "danger",
+          "requires_reauth",
+          "chat_sha256"
+        ],
+        "type": "object"
+      },
+      "AddonChatGrantInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "chat_sha256": {
+            "description": "Из ответа проверки",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "password": {
+            "description": "Пароль админа, если requires_reauth",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat_sha256"
+        ],
+        "type": "object"
+      },
+      "AddonChatRef": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "description": "Числовой id, @имя или ссылка t.me на чат или на сообщение в нём; ссылка-приглашение не подходит",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "thread_id": {
+            "description": "Тема форума (message_thread_id): аддон сможет писать только в неё. 0 — весь чат",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "type": "object"
+      },
+      "AddonChatView": {
+        "additionalProperties": false,
+        "properties": {
+          "granted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "members": {
+            "description": "Сколько в нём участников; нет — Telegram не сказал",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Почему аддон сюда не пишет: migrated — группа стала супергруппой с другим id, bot_not_member — бота убрали, bot_cannot_post — боту запретили писать, closed_chat — чат занят самой панелью. Нет — выдача действует",
+            "enum": [
+              "migrated",
+              "bot_not_member",
+              "bot_cannot_post",
+              "closed_chat"
+            ],
+            "type": "string"
+          },
+          "revoked_at": {
+            "description": "Когда панель сама сняла выдачу",
+            "format": "date-time",
+            "type": "string"
+          },
+          "thread_id": {
+            "description": "Тема форума; нет — весь чат",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Название из Telegram, простой текст",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "group",
+              "supergroup",
+              "channel"
+            ],
+            "type": "string"
+          },
+          "username": {
+            "description": "Публичное имя без @; нет — чат закрытый. Публичный чат может читать любой",
+            "type": "string"
+          }
+        },
+        "required": [
+          "granted_at",
+          "id",
+          "type",
+          "title"
+        ],
+        "type": "object"
+      },
+      "AddonChatsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "chats": {
+            "description": "Новые сверху, вместе с теми, где выдачу сняла панель",
+            "items": {
+              "$ref": "#/components/schemas/AddonChatView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "chats"
         ],
         "type": "object"
       },
@@ -27678,6 +27934,212 @@
         "x-session-only": true
       }
     },
+    "/api/v1/addon-installs/{iid}/chats": {
+      "get": {
+        "operationId": "list-addon-install-chats",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonChatsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Чаты, выданные аддону",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      },
+      "post": {
+        "description": "Панель проверяет чат заново. Чат, права аддона или их уровень уже не те, что показала проверка, — 409 `permissions_changed`. Уровень `crit` — с паролем и кодом 2FA. Пока одобренное обновление не заработало, чаты не выдаются: 409 `update_waiting`.",
+        "operationId": "grant-addon-install-chat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonChatGrantInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Выдать аддону чат",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/chats/check": {
+      "post": {
+        "description": "Панель спрашивает Telegram от имени бота сервиса и ничего не меняет. Бот должен состоять в чате с правом писать, а Telegram-аккаунт админа — чат его уведомлений или личность, привязанная для входа, — быть создателем или администратором. Иначе 400 `chat_not_owned` с причиной. Чаты, которыми пользуется сама панель, не выдаются. Без права `bot:chats` у аддона — 409 `chats_not_given`, бот выключен — 409 `bot_off`, Telegram не ответил — 502 `tg_unreachable`.",
+        "operationId": "check-addon-install-chat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonChatRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonChatCheck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Проверить чат перед выдачей",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/chats/{chat}": {
+      "delete": {
+        "description": "Действует со следующего запроса аддона. Чат, выдачу которого сняла сама панель, просто уходит из списка.",
+        "operationId": "revoke-addon-install-chat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "id чата",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "id чата",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Выданная тема; 0 — выдан весь чат",
+            "explode": false,
+            "in": "query",
+            "name": "thread",
+            "schema": {
+              "description": "Выданная тема; 0 — выдан весь чат",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Отозвать чат у аддона",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/addon-installs/{iid}/check": {
       "post": {
         "description": "Аддон сам проверяет, работает ли он с сохранёнными настройками, до 30 секунд. Аддон не забирает работу — 503 `addon_unavailable` с `Retry-After`, взял и не ответил — 504 `addon_timeout`. Последний итог виден на карточке аддона.",
@@ -31618,6 +32080,44 @@
         ],
         "x-mikan-never": "money",
         "x-session-only": true
+      }
+    },
+    "/api/v1/bot/chats": {
+      "get": {
+        "description": "Только на слушателе аддонов. Группы и каналы, которые админ выдал этой установке; о выдаче и отзыве говорит элемент `grant.changed`.",
+        "operationId": "list-bot-chats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonBotChatsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Чаты, выданные аддону",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-lists": "none",
+        "x-mikan-scope": "bot:chats"
       }
     },
     "/api/v1/bot/config": {

@@ -133,7 +133,8 @@ var (
 	// of contacts.
 	ErrWidens = errors.New("v3auth: the change widens the grant")
 	// ErrSlotsDiffer: a narrowing of a scope the approved update holds otherwise than the build
-	// that runs. The update takes over with its own form, so the admin narrows it once it runs.
+	// that runs. The update takes over with its own form, so the admin narrows it once it runs. A chat
+	// is not granted meanwhile either: he has not confirmed it beside what the update reads.
 	ErrSlotsDiffer = errors.New("v3auth: the approved update holds the scope otherwise")
 	// ErrStale: the grant in force is no longer the one of Change.BaseRev, so the change was
 	// decided for another grant; the admin looks at the grant anew.

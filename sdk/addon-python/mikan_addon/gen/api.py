@@ -12087,6 +12087,13 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="nodes:read",
         since="3.0",
     ),
+    "list-bot-chats": Operation(
+        id="list-bot-chats",
+        method="GET",
+        path="/api/v1/bot/chats",
+        scope="bot:chats",
+        since="3.0",
+    ),
     "list-campaigns": Operation(
         id="list-campaigns",
         method="GET",

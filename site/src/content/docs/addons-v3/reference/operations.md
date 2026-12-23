@@ -636,7 +636,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 386. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 196. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 390. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 200. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
@@ -654,6 +654,15 @@ description: "Каждая операция /api/v1 панели для аддо
 | `list-addon-install-alerts` | `GET /api/v1/addon-installs/{iid}/alerts` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `mark-addon-install-alerts-seen` | `POST /api/v1/addon-installs/{iid}/alerts/seen` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `set-addon-install-alerts-out` | `PUT /api/v1/addon-installs/{iid}/alerts/out` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
+## Аддоны v3: чаты держателя бота
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `list-addon-install-chats` | `GET /api/v1/addon-installs/{iid}/chats` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `check-addon-install-chat` | `POST /api/v1/addon-installs/{iid}/chats/check` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `grant-addon-install-chat` | `POST /api/v1/addon-installs/{iid}/chats` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `revoke-addon-install-chat` | `DELETE /api/v1/addon-installs/{iid}/chats/{chat}` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 
 ## Аддоны v3: режим разработчика и просьбы прав
 

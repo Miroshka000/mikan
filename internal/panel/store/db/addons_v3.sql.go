@@ -120,6 +120,7 @@ func (q *Queries) GetAddonIdempotency(ctx context.Context, arg GetAddonIdempoten
 
 const getAddonInstallV3 = `-- name: GetAddonInstallV3 :many
 SELECT i.iid, i.ref, i.version, i.tier, i.state, i.state_reason, i.source_kind, i.source_id, i.manifest_sha256,
+  EXISTS (SELECT 1 FROM addon_chat_grants h WHERE h.iid = i.iid AND h.revoked_at IS NULL AND h.username <> '') AS public_chats,
   g.slot, g.rev AS grant_rev, g.state AS grant_state, g.suspend_reason, g.suspended_at, g.digest AS grant_digest,
   g.manifest_sha256 AS grant_manifest_sha256, g.consent_sha256,
   COALESCE(g.permissions::TEXT, '{}')::TEXT AS permissions,
@@ -140,6 +141,7 @@ type GetAddonInstallV3Row struct {
 	SourceKind          string
 	SourceID            sql.NullInt64
 	ManifestSha256      sql.NullString
+	PublicChats         bool
 	Slot                sql.NullString
 	GrantRev            sql.NullInt64
 	GrantState          sql.NullString
@@ -183,6 +185,7 @@ func (q *Queries) GetAddonInstallV3(ctx context.Context, iid string) ([]GetAddon
 			&i.SourceKind,
 			&i.SourceID,
 			&i.ManifestSha256,
+			&i.PublicChats,
 			&i.Slot,
 			&i.GrantRev,
 			&i.GrantState,

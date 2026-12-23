@@ -15,6 +15,7 @@ import (
 const listAddonInstallCards = `-- name: ListAddonInstallCards :many
 SELECT i.iid, i.ref, i.version, i.tier, i.state, i.state_reason, i.source_kind, i.source_id, i.manifest_sha256,
   i.publisher_fp, i.created_at, i.updated_at, COALESCE(s.title, '')::TEXT AS source_title,
+  EXISTS (SELECT 1 FROM addon_chat_grants h WHERE h.iid = i.iid AND h.revoked_at IS NULL AND h.username <> '') AS public_chats,
   g.slot, g.rev AS grant_rev, g.state AS grant_state, g.suspend_reason, g.suspended_at, g.digest AS grant_digest,
   g.manifest_sha256 AS grant_manifest_sha256, g.consent_sha256,
   COALESCE(g.permissions::TEXT, '{}')::TEXT AS permissions,
@@ -43,6 +44,7 @@ type ListAddonInstallCardsRow struct {
 	CreatedAt           int64
 	UpdatedAt           int64
 	SourceTitle         string
+	PublicChats         bool
 	Slot                sql.NullString
 	GrantRev            sql.NullInt64
 	GrantState          sql.NullString
@@ -94,6 +96,7 @@ func (q *Queries) ListAddonInstallCards(ctx context.Context, iid sql.NullString)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.SourceTitle,
+			&i.PublicChats,
 			&i.Slot,
 			&i.GrantRev,
 			&i.GrantState,

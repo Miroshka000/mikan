@@ -767,6 +767,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addon-installs/{iid}/check",
 		never:  "platform",
 	},
+	"check-addon-install-chat": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/chats/check",
+		never:  "platform",
+	},
 	"check-certificate": {
 		method: "POST",
 		path:   "/api/v1/settings/certificate/check",
@@ -1632,6 +1637,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/auth/login/github/begin",
 		never:  "admin_credentials",
 	},
+	"grant-addon-install-chat": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/chats",
+		never:  "platform",
+	},
 	"grant-traffic": {
 		method:      "POST",
 		path:        "/api/v1/users/{id}/grants",
@@ -1770,6 +1780,11 @@ var operations = map[string]operationRule{
 	"list-addon-install-alerts": {
 		method: "GET",
 		path:   "/api/v1/addon-installs/{iid}/alerts",
+		never:  "platform",
+	},
+	"list-addon-install-chats": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/chats",
 		never:  "platform",
 	},
 	"list-addon-installs": {
@@ -2455,6 +2470,11 @@ var operations = map[string]operationRule{
 	"resume-addon-install": {
 		method: "POST",
 		path:   "/api/v1/addon-installs/{iid}/resume",
+		never:  "platform",
+	},
+	"revoke-addon-install-chat": {
+		method: "DELETE",
+		path:   "/api/v1/addon-installs/{iid}/chats/{chat}",
 		never:  "platform",
 	},
 	"revoke-session": {
@@ -3175,6 +3195,7 @@ var neverOperations = map[string]string{
 	"call-addon-page-rpc":                "platform",
 	"change-password":                    "admin_credentials",
 	"check-addon-install":                "platform",
+	"check-addon-install-chat":           "platform",
 	"check-certificate":                  "node_keys",
 	"check-geo":                          "egress_bypass",
 	"check-reach":                        "egress_bypass",
@@ -3235,6 +3256,7 @@ var neverOperations = map[string]string{
 	"github-link-begin":                  "admin_credentials",
 	"github-login":                       "admin_credentials",
 	"github-login-begin":                 "admin_credentials",
+	"grant-addon-install-chat":           "platform",
 	"identity-providers":                 "admin_credentials",
 	"import-bot":                         "data_dump",
 	"import-cancel":                      "data_dump",
@@ -3252,6 +3274,7 @@ var neverOperations = map[string]string{
 	"list-addon-catalog":                 "platform",
 	"list-addon-grant-requests":          "platform",
 	"list-addon-install-alerts":          "platform",
+	"list-addon-install-chats":           "platform",
 	"list-addon-installs":                "platform",
 	"list-addon-menu":                    "platform",
 	"list-addon-sources":                 "platform",
@@ -3305,6 +3328,7 @@ var neverOperations = map[string]string{
 	"restart-node":                       "server",
 	"restart-server":                     "server",
 	"resume-addon-install":               "platform",
+	"revoke-addon-install-chat":          "platform",
 	"revoke-session":                     "admin_credentials",
 	"revoke-support-grant":               "support",
 	"rotate-webhook-secret":              "platform",

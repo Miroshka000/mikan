@@ -115,7 +115,7 @@
 // and running digest (§5.1), which InstallStore reads; the panel's tables have neither.
 // v3store.HostTable holds that state in the panel's memory (app.Panel.AddonHost); v3host.Reader
 // fills it from the host's files. The chats of bot:chats come with the bot's step: until then
-// v3store.ClosedChats opens no object by granted.
+// the chats of granted are those the admin gave the installation (v3store.Chats).
 //
 // # Events
 //

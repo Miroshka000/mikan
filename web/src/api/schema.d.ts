@@ -340,6 +340,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon-installs/{iid}/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Чаты, выданные аддону */
+        get: operations["list-addon-install-chats"];
+        put?: never;
+        /**
+         * Выдать аддону чат
+         * @description Панель проверяет чат заново. Чат, права аддона или их уровень уже не те, что показала проверка, — 409 `permissions_changed`. Уровень `crit` — с паролем и кодом 2FA. Пока одобренное обновление не заработало, чаты не выдаются: 409 `update_waiting`.
+         */
+        post: operations["grant-addon-install-chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/chats/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Проверить чат перед выдачей
+         * @description Панель спрашивает Telegram от имени бота сервиса и ничего не меняет. Бот должен состоять в чате с правом писать, а Telegram-аккаунт админа — чат его уведомлений или личность, привязанная для входа, — быть создателем или администратором. Иначе 400 `chat_not_owned` с причиной. Чаты, которыми пользуется сама панель, не выдаются. Без права `bot:chats` у аддона — 409 `chats_not_given`, бот выключен — 409 `bot_off`, Telegram не ответил — 502 `tg_unreachable`.
+         */
+        post: operations["check-addon-install-chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/chats/{chat}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Отозвать чат у аддона
+         * @description Действует со следующего запроса аддона. Чат, выдачу которого сняла сама панель, просто уходит из списка.
+         */
+        delete: operations["revoke-addon-install-chat"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-installs/{iid}/check": {
         parameters: {
             query?: never;
@@ -1760,6 +1821,26 @@ export interface paths {
         put?: never;
         /** Изменить баланс вручную */
         post: operations["adjust-balance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bot/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Чаты, выданные аддону
+         * @description Только на слушателе аддонов. Группы и каналы, которые админ выдал этой установке; о выдаче и отзыве говорит элемент `grant.changed`.
+         */
+        get: operations["list-bot-chats"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6205,6 +6286,27 @@ export interface components {
             /** @description Ссылка, по которой вступают */
             url: string;
         };
+        AddonBotChat: {
+            /** Format: date-time */
+            granted_at: string;
+            /**
+             * Format: int64
+             * @description chat_id для методов отправки
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @description Выданная тема форума: message_thread_id обязателен и равен ей. Нет — выдан весь чат
+             */
+            thread_id?: number;
+            title: string;
+            /** @enum {string} */
+            type: "group" | "supergroup" | "channel";
+        };
+        AddonBotChatsOutputBody: {
+            /** @description Чаты, в которые аддон может писать сейчас, новые сверху */
+            items: components["schemas"]["AddonBotChat"][];
+        };
         AddonBotConfig: {
             /** @description Канал сервиса; null — не задан */
             channel: components["schemas"]["AddonBotChannel"];
@@ -6306,6 +6408,93 @@ export interface components {
             now: string;
             /** @description Каталог, реестр, затем источники */
             places: components["schemas"]["AddonPlaceView"][];
+        };
+        AddonChatCard: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Сколько в нём участников; нет — Telegram не сказал
+             */
+            members?: number;
+            /**
+             * Format: int64
+             * @description Тема форума; нет — весь чат
+             */
+            thread_id?: number;
+            /** @description Название из Telegram, простой текст */
+            title: string;
+            /** @enum {string} */
+            type: "group" | "supergroup" | "channel";
+            /** @description Публичное имя без @; нет — чат закрытый. Публичный чат может читать любой */
+            username?: string;
+        };
+        AddonChatCheck: {
+            chat: components["schemas"]["AddonChatCard"];
+            /** @description Хэш показанного: с ним идёт выдача, другой — 409 permissions_changed */
+            chat_sha256: string;
+            /**
+             * @description Уровень прав аддона вместе с этим чатом
+             * @enum {string}
+             */
+            danger: "low" | "sens" | "crit";
+            /** @description Что аддон читает и сможет отправить в этот чат, строка на право, как в парах окна согласия. Пусто — он не читает ничего, или панель не принимает его манифест и не знает этого: тогда danger — crit */
+            reads: components["schemas"]["AddonWords"][];
+            /** @description Выдать — с паролем и кодом 2FA, если она включена */
+            requires_reauth: boolean;
+        };
+        AddonChatGrantInputBody: {
+            /** @description Из ответа проверки */
+            chat_sha256: string;
+            /** @description Пароль админа, если requires_reauth */
+            password?: string;
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+        };
+        AddonChatRef: {
+            /** @description Числовой id, @имя или ссылка t.me на чат или на сообщение в нём; ссылка-приглашение не подходит */
+            chat: string;
+            /**
+             * Format: int64
+             * @description Тема форума (message_thread_id): аддон сможет писать только в неё. 0 — весь чат
+             */
+            thread_id?: number;
+        };
+        AddonChatView: {
+            /** Format: date-time */
+            granted_at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Сколько в нём участников; нет — Telegram не сказал
+             */
+            members?: number;
+            /**
+             * @description Почему аддон сюда не пишет: migrated — группа стала супергруппой с другим id, bot_not_member — бота убрали, bot_cannot_post — боту запретили писать, closed_chat — чат занят самой панелью. Нет — выдача действует
+             * @enum {string}
+             */
+            reason?: "migrated" | "bot_not_member" | "bot_cannot_post" | "closed_chat";
+            /**
+             * Format: date-time
+             * @description Когда панель сама сняла выдачу
+             */
+            revoked_at?: string;
+            /**
+             * Format: int64
+             * @description Тема форума; нет — весь чат
+             */
+            thread_id?: number;
+            /** @description Название из Telegram, простой текст */
+            title: string;
+            /** @enum {string} */
+            type: "group" | "supergroup" | "channel";
+            /** @description Публичное имя без @; нет — чат закрытый. Публичный чат может читать любой */
+            username?: string;
+        };
+        AddonChatsOutputBody: {
+            /** @description Новые сверху, вместе с теми, где выдачу сняла панель */
+            chats: components["schemas"]["AddonChatView"][];
         };
         AddonCheckOutputBody: {
             /**
@@ -16647,6 +16836,139 @@ export interface operations {
             };
         };
     };
+    "list-addon-install-chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonChatsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "grant-addon-install-chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonChatGrantInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "check-addon-install-chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonChatRef"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonChatCheck"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "revoke-addon-install-chat": {
+        parameters: {
+            query?: {
+                /** @description Выданная тема; 0 — выдан весь чат */
+                thread?: number;
+            };
+            header?: never;
+            path: {
+                iid: string;
+                /** @description id чата */
+                chat: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "check-addon-install": {
         parameters: {
             query?: never;
@@ -19402,6 +19724,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BalanceView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-bot-chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonBotChatsOutputBody"];
                 };
             };
             /** @description Error */

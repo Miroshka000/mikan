@@ -310,7 +310,7 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 			return nil, err
 		}
 	}
-	if err := s.checkValues(ctx, form, values, ofSecrets); err != nil {
+	if err := s.checkValues(ctx, p.IID, form, values, ofSecrets); err != nil {
 		return nil, err
 	}
 	opened := newHosts(builds, state.Saved.Values, values)

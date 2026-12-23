@@ -164,6 +164,7 @@ func put[V any](m map[string]V, key string, v V) map[string]V {
 func (o *offer) given() spec.Grant {
 	g := o.checked.Grant
 	g.ContactsWindowDays, g.Permissions = o.contacts, nil
+	g.PublicChats = o.in.Installed != nil && o.in.Installed.PublicChats
 	for _, s := range o.scopes {
 		if !s.denied {
 			g.Permissions = append(g.Permissions, s.given)

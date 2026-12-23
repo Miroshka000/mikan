@@ -29,6 +29,7 @@ var goesWithRemoval = map[string]string{
 		VALUES ($1, 1, '{}', 1, 'ok', true, 1)`,
 	"addon_updates":      `INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind) VALUES (1, '{}', 1, $1, 42, 'message')`,
 	"addon_bot_messages": `INSERT INTO addon_bot_messages (iid, chat_id, message_id, kind, at) VALUES ($1, 42, 1, 'own', 1)`,
+	"addon_chat_grants":  `INSERT INTO addon_chat_grants (iid, chat_id, type, title, granted_at) VALUES ($1, -100, 'group', 'g', 1)`,
 	"addon_alerts":       `INSERT INTO addon_alerts (iid, level, text, at, waiting) VALUES ($1, 'info', 'x', 1, TRUE)`,
 }
 

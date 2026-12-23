@@ -225,6 +225,15 @@
       - set-addon-install-alerts-out
   reason: platform
 
+# Аддоны v3: чаты для bot:chats (§8.9). Их выдаёт админ, аддон читает свои через GET /api/v1/bot/chats
+- match:
+    ops:
+      - list-addon-install-chats
+      - check-addon-install-chat
+      - grant-addon-install-chat
+      - revoke-addon-install-chat
+  reason: platform
+
 # Запросы панели по адресу из ввода
 - match:
     ops:

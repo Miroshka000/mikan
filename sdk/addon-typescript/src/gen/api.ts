@@ -2996,6 +2996,7 @@ export const OPERATIONS = {
   "list-account-promocodes": { id: "list-account-promocodes", method: "GET", path: "/api/v1/accounts/{account}/promocodes", scope: "accounts:read", since: "3.0", interaction: true },
   "list-addon-kv": { id: "list-addon-kv", method: "GET", path: "/api/v1/addon/kv", since: "3.0" },
   "list-balance": { id: "list-balance", method: "GET", path: "/api/v1/balance", scope: "nodes:read", since: "3.0" },
+  "list-bot-chats": { id: "list-bot-chats", method: "GET", path: "/api/v1/bot/chats", scope: "bot:chats", since: "3.0" },
   "list-campaigns": { id: "list-campaigns", method: "GET", path: "/api/v1/campaigns", scope: "campaigns:read", since: "3.0" },
   "list-custom-fields": { id: "list-custom-fields", method: "GET", path: "/api/v1/custom-fields", scope: "users.fields:read", since: "3.0" },
   "list-folders": { id: "list-folders", method: "GET", path: "/api/v1/folders", scope: "users:read", since: "3.0" },

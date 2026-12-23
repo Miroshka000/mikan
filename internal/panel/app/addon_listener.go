@@ -33,7 +33,7 @@ func (w *wiring) addonsV3() {
 	feed, runtimes, access := v3store.NewFeed(st), v3store.NewRuntimes(st.Q), v3store.NewObjectAccess(st.Q)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{
 		Access: access, Subscriptions: v3store.NewSubscriptions(st.Q, now),
-		Events: feed, Chats: v3store.ClosedChats{},
+		Events: feed, Chats: v3store.NewChats(st.Q),
 	}, now)
 	grantees := w.addonInbox(feed, objects, runtimes)
 	w.botHolder()
@@ -50,6 +50,7 @@ func (w *wiring) addonsV3() {
 		Inbox: w.p.AddonInbox, Log: w.o.Log, Now: now})
 	w.deps.AddonPayments, w.deps.AddonSettings.Verifier = w.p.AddonPayments, w.p.AddonPayments
 	w.addonAlerts()
+	w.addonChats()
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
 	grantees.Tokens = w.p.AddonTokens
 	if w.p.addonV3Host != nil {

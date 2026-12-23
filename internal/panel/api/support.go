@@ -67,7 +67,8 @@ var (
 		"update-addon-grant", "suspend-addon-install", "resume-addon-install", "stop-addon-install", "start-addon-install", "remove-addon-install",
 		"preview-addon-consent", "install-addon-version",
 		"preview-local-addon", "install-local-addon", "list-addon-builds",
-		"mark-addon-install-alerts-seen", "set-addon-install-alerts-out"}
+		"mark-addon-install-alerts-seen", "set-addon-install-alerts-out",
+		"check-addon-install-chat", "grant-addon-install-chat", "revoke-addon-install-chat"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",
 		"update-node", "update-node-cascade", "register-node-warp", "order-nodes", "delete-node",
@@ -84,6 +85,7 @@ var (
 		"list-addon-installs", "get-addon-install",
 		"list-addon-catalog", "get-addon-consent",
 		"count-addon-alerts", "list-addon-install-alerts",
+		"list-addon-install-chats",
 		"list-addon-menu", "get-addon-pages", "call-addon-page-rpc", "report-addon-page-left",
 	}
 )

@@ -6,11 +6,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"mikan/internal/panel/addons/bot/chats"
 	"mikan/internal/panel/addons/bot/echo"
 	"mikan/internal/panel/addons/bot/links"
 	"mikan/internal/panel/addons/bot/proxy"
 	"mikan/internal/panel/addons/bot/values"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/tgate"
+	"mikan/internal/tgapi"
 )
 
 // addonUploadsDir is where the files an addon sends as the bot lie on their way to Telegram, in the data
@@ -34,9 +37,9 @@ func (w *wiring) botProxy() {
 		w.o.Log.Error("addons v3: the bot's holder cannot call the Bot API", "err", err)
 		return
 	}
-	policies := links.New(links.Deps{Q: st.Q, Settings: set, Bot: p.Telegram.Config, Now: w.o.Now})
+	policies := links.New(links.Deps{Q: st.Q, Settings: set, Bot: p.Telegram.Config, Chats: p.AddonChats, Now: w.o.Now})
 	p.addonBot = proxy.New(proxy.Deps{
-		Callers: gate, Holder: p.BotHolder, Telegram: p.Gateway, Contacts: st.Q, Parser: uploads, Log: w.o.Log, Now: w.o.Now,
+		Callers: gate, Holder: p.BotHolder, Telegram: p.Gateway, Contacts: st.Q, Grants: p.AddonChats, Parser: uploads, Log: w.o.Log, Now: w.o.Now,
 		Links: func(ctx context.Context, who v3auth.Principal, chat links.Chat) (proxy.Policy, error) {
 			return policies.For(ctx, who, chat)
 		},
@@ -44,6 +47,28 @@ func (w *wiring) botProxy() {
 		Media:    echo.NewMedia(st.Q, w.o.Now),
 		Redactor: echo.New(echo.Deps{Secrets: st.Q, Ledger: p.BotHolder.Ledger(), LinkCode: p.Gateway.SignedLinkCode}),
 	})
+}
+
+// addonChats wires the chats the admin grants to the bot's holder (§8.9). The gateway, whose bot asks
+// Telegram of them, is wired later and before any request comes.
+func (w *wiring) addonChats() {
+	p := w.p
+	p.AddonChats = chats.New(chats.Deps{Store: w.st, Grants: p.AddonGrants, Settings: p.reload, Changed: w.p.wakeAddons,
+		Telegram: func() (*tgapi.Client, int64, error) {
+			client, bot := p.Gateway.Client(), p.Gateway.Status().Bot.ID
+			if client == nil || bot == 0 {
+				return nil, 0, tgate.ErrOff
+			}
+			return client, bot, nil
+		}})
+	w.deps.AddonChats = p.AddonChats
+}
+
+// wakeAddons has the addons told at once of what changed for them.
+func (p *Panel) wakeAddons() {
+	if p.AddonControl != nil {
+		p.AddonControl.Wake()
+	}
 }
 
 // botPath: the path is of the Bot API of the bot's holder, a method or a file.
