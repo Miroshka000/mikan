@@ -342,10 +342,13 @@ type handlers struct {
 	terms terminalHub
 }
 
+var plainArraysOnce sync.Once
+
 // Config builds the huma config shared by the server and the `mikan openapi` command.
 func Config(version string) huma.Config {
-	// Handlers always return non-nil slices; nullable arrays would force null checks in the UI.
-	huma.DefaultArrayNullable = false
+	// Handlers always return non-nil slices; nullable arrays would force null checks in the UI. Set
+	// once: an API being built at the same time reads it for each of its schemas.
+	plainArraysOnce.Do(func() { huma.DefaultArrayNullable = false })
 	cfg := huma.DefaultConfig("mikan", version)
 	// No docs UI, no spec endpoint and no $schema links at runtime: the spec is
 	// exported by the CLI at build time for the TypeScript client.
