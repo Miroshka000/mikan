@@ -108,7 +108,7 @@ type (
 		// (the person's own) or "menu" (the menu there was before the step).
 		Message string `json:"message,omitempty"`
 		// Text is HTML. A subscription's link in it is {{mikan:sub_link:<id>}}, an invoice's
-		// {{pay_url}}.
+		// {{pay_url:<adapter>}}, or {{pay_url:stars}}.
 		Text     string           `json:"text,omitempty"`
 		Keyboard [][]screenButton `json:"keyboard,omitempty"`
 		Silent   bool             `json:"silent,omitempty"`
@@ -440,6 +440,25 @@ func rowsOf(m map[string]any) [][]screenButton {
 	return out
 }
 
+// markupRest is what a call's reply_markup has besides the rows of rowsOf: another keyboard, a
+// field Telegram would take, or a markup of another shape.
+func markupRest(markup any) any {
+	fields, ok := markup.(map[string]any)
+	if !ok {
+		return markup
+	}
+	rest := map[string]any{}
+	for k, v := range fields {
+		if _, rows := v.([]any); k != "inline_keyboard" || !rows {
+			rest[k] = v
+		}
+	}
+	if len(rest) == 0 {
+		return nil
+	}
+	return rest
+}
+
 const starsLink = "https://t.me/$invoice"
 
 // pay pays the newest invoice in Stars of the chat: the panel answers Telegram's question and
@@ -539,7 +558,8 @@ func (s *stage) links() map[string]int64 {
 }
 
 var (
-	payLink = regexp.MustCompile(`https://(?:t\.me/\$invoice\d+|pay\.example\.com/[a-z]+-\d+)`)
+	starsInvoice   = regexp.MustCompile(regexp.QuoteMeta(starsLink) + `\d+`)
+	adapterInvoice = regexp.MustCompile(regexp.QuoteMeta(payHost) + `([a-z]+)-\d+`)
 	// nativeSecret is what no snapshot may have: a subscription's token or an invoice's payload.
 	nativeSecret = regexp.MustCompile(`\b[A-Za-z0-9_-]{24,}\b`)
 )
@@ -552,7 +572,8 @@ func (s *stage) see(c telegram.Call, labels map[int64]string, links map[string]i
 		for token, id := range links {
 			text = strings.ReplaceAll(text, s.world.SubBase+"/"+token, "{{mikan:sub_link:"+strconv.FormatInt(id, 10)+"}}")
 		}
-		return payLink.ReplaceAllString(text, "{{pay_url}}")
+		text = starsInvoice.ReplaceAllString(text, "{{pay_url:stars}}")
+		return adapterInvoice.ReplaceAllString(text, "{{pay_url:$1}}")
 	}
 	seen := seenCall{Method: c.Method, Text: hide(c.Str("text")), Other: map[string]any{}}
 	if c.Refused != nil {
@@ -574,7 +595,7 @@ func (s *stage) see(c telegram.Call, labels map[int64]string, links map[string]i
 	}
 	for k, v := range c.Body {
 		switch k {
-		case "text", "reply_markup", "callback_query_id", "pre_checkout_query_id", "payload", "telegram_payment_charge_id":
+		case "text", "callback_query_id", "pre_checkout_query_id", "payload", "telegram_payment_charge_id":
 		case "chat_id", "user_id":
 			if seen.Chat = s.accountOf(c.Int(k)); seen.Chat == "" {
 				return seen, fmt.Errorf("a chat that is not in world.json: %v", v)
@@ -584,7 +605,13 @@ func (s *stage) see(c telegram.Call, labels map[int64]string, links map[string]i
 				return seen, fmt.Errorf("message %v is neither the menu nor of this step", v)
 			}
 		case "disable_notification":
-			seen.Silent = true
+			if seen.Silent = v == true; !seen.Silent {
+				seen.Other[k] = v
+			}
+		case "reply_markup":
+			if rest := markupRest(v); rest != nil {
+				seen.Other[k] = rest
+			}
 		case "parse_mode":
 			if v != "HTML" {
 				seen.Other[k] = v
@@ -599,6 +626,9 @@ func (s *stage) see(c telegram.Call, labels map[int64]string, links map[string]i
 	}
 	if _, html := c.Body["parse_mode"]; !html && seen.Text != "" {
 		seen.Other["parse_mode"] = nil
+	}
+	if _, told := c.Body["link_preview_options"]; !told && seen.Text != "" && (c.Method == "sendMessage" || c.Method == "editMessageText") {
+		seen.Other["link_preview_options"] = nil // Telegram shows a preview unless told not to
 	}
 	raw, err := json.Marshal(seen)
 	if err != nil {
