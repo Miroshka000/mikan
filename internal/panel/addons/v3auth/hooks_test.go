@@ -127,12 +127,12 @@ func TestHooksHaltedAskForNoStop(t *testing.T) {
 	if err := r.hooks().Halted(context.Background(), "subs"); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"egress.Drop subs", "inbox.Revoke subs", "fetches.Cancel subs", "host.Retract subs"}; !slices.Equal(r.calls, want) {
+	if want := []string{"egress.Drop subs", "inbox.Revoke subs", "fetches.Cancel subs", "bot.Revoke subs", "host.Retract subs"}; !slices.Equal(r.calls, want) {
 		t.Fatalf("calls %q, want %q", r.calls, want)
 	}
 	r = &recorder{dropErr: errors.New("no room for the policy"), hostErr: errors.New("the disk is full")}
 	err := r.hooks().Halted(context.Background(), "subs")
-	if !errors.Is(err, r.dropErr) || !errors.Is(err, r.hostErr) || len(r.calls) != 4 {
+	if !errors.Is(err, r.dropErr) || !errors.Is(err, r.hostErr) || len(r.calls) != 5 {
 		t.Fatalf("err %v, calls %q", err, r.calls)
 	}
 }

@@ -150,8 +150,14 @@ func TestEachHolderGetsItsOwn(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM addon_updates WHERE holder_iid <> 'telegram'`); n != 2 || w.count(`SELECT count(*) FROM addon_updates`) != 2 {
 		t.Fatalf("a drop of its own: %d of the others left", n)
 	}
+	if iid, ok := w.h.Current(w.ctx); !ok || iid != "telegram" {
+		t.Fatalf("the holder is %q, %t", iid, ok)
+	}
 	// The bot is an addon's of protocol 2 or nobody's: the updates go where they went.
 	w.holds("v2")
+	if iid, ok := w.h.Current(w.ctx); ok {
+		t.Fatalf("%q holds the bot of protocol 2", iid)
+	}
 	w.comes(said(5, "to v2"))
 	if !slices.Equal(w.before.got, []int64{5}) {
 		t.Fatalf("protocol 2 got %v", w.before.got)

@@ -89,8 +89,8 @@ func (h Hooks) Halted(ctx context.Context, iid string) error {
 	return err
 }
 
-// endUnderWay ends what the installation has under way in the panel, its tunnels, its polls and its
-// requests, each whatever became of the others.
+// endUnderWay ends what the installation has under way in the panel, its tunnels, its polls, its requests
+// and its calls as the bot, each whatever became of the others.
 func (h Hooks) endUnderWay(iid string) error {
 	var err error
 	if h.Egress != nil {
