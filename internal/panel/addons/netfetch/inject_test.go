@@ -205,7 +205,11 @@ func TestInjectOnTheWire(t *testing.T) {
 			head, body, _ := strings.Cut(h.request(t), "\r\n\r\n")
 			lines := strings.Split(head, "\r\n")
 			want := append([]string{"Host: " + apiHost + ":" + strconv.Itoa(int(h.port)), "Connection: close"}, tt.headers...)
-			for _, line := range []string{"User-Agent: mikan-test", "Accept-Encoding: gzip, deflate"} {
+			encodings := "Accept-Encoding: gzip, deflate"
+			if len(tt.secrets) > 0 {
+				encodings = "Accept-Encoding: identity"
+			}
+			for _, line := range []string{"User-Agent: mikan-test", encodings} {
 				name, _, _ := strings.Cut(line, ":")
 				if !slices.ContainsFunc(want, func(s string) bool { return strings.HasPrefix(s, name) }) {
 					want = append(want, line)

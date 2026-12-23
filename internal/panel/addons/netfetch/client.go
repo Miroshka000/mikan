@@ -27,7 +27,8 @@ type Client struct {
 	Agent string
 }
 
-// Traffic is what a connection carried, TLS included.
+// Traffic is what a connection carried, TLS included. Down of a packed answer to a request with a text
+// to hide is what it would be of the answer unpacked, and the most there may be of one that failed.
 type Traffic struct{ Up, Down int64 }
 
 // Do sends a call of the installation iid, once, and gives the host's answer, whatever its status, with the traffic it
@@ -47,7 +48,15 @@ func (c *Client) Do(ctx context.Context, iid string, call *Call) (*Answer, Traff
 		return nil, t.traffic(), t.failure(ctx, limited, call, err)
 	}
 	defer resp.Body.Close()
-	answer, err := read(limited, iid, resp, call.hidden)
+	hide := len(call.hidden) > 0 && len(encodings(resp.Header)) > 0
+	head := headSize(resp) // before read cuts the texts out of the headers
+	if hide {
+		t.hideLength(head + egress.FetchResponseMaxBytes)
+	}
+	answer, length, err := read(limited, iid, resp, call.hidden)
+	if err == nil && hide {
+		t.hideLength(head + int64(length))
+	}
 	if err != nil {
 		return nil, t.traffic(), t.failure(ctx, limited, call, err)
 	}
@@ -85,25 +94,53 @@ func (c *Client) request(ctx context.Context, call *Call) *http.Request {
 	if c.Agent != "" && r.Header.Get("User-Agent") == "" {
 		r.Header.Set("User-Agent", c.Agent)
 	}
-	r.Header.Set("Accept-Encoding", acceptEncoding(r.Header))
+	r.Header.Set("Accept-Encoding", acceptEncoding(r.Header, len(call.hidden) > 0))
 	return r.WithContext(ctx)
 }
 
 // trip is what became of one call on its way.
 type trip struct {
-	up, down atomic.Int64
-	noTLS    atomic.Bool // the handshake failed
+	up, down  atomic.Int64
+	handshake atomic.Int64 // what of down came before the request went out
+	noTLS     atomic.Bool  // the handshake failed
+	// answer stands for all that came after the handshake; 0: that is counted as it came.
+	answer int64
 }
 
 func (t *trip) trace() *httptrace.ClientTrace {
 	return &httptrace.ClientTrace{TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+		t.handshake.Store(t.down.Load())
 		if err != nil {
 			t.noTLS.Store(true)
 		}
 	}}
 }
 
-func (t *trip) traffic() Traffic { return Traffic{Up: t.up.Load(), Down: t.down.Load()} }
+func (t *trip) traffic() Traffic {
+	if t.answer > 0 {
+		return Traffic{Up: t.up.Load(), Down: t.handshake.Load() + t.answer}
+	}
+	return Traffic{Up: t.up.Load(), Down: t.down.Load()}
+}
+
+// hideLength counts the answer as size bytes, whatever came. The addon finds out to a byte what is left
+// of its budget, so the length of a packed page would give away the secret on it a character at a time.
+func (t *trip) hideLength(size int64) { t.answer = size }
+
+// headSize is the head of an answer as HTTP/1.1 writes it, less Content-Length, whose digits are of a
+// length too.
+func headSize(resp *http.Response) int64 {
+	size := len(resp.Proto + " " + resp.Status + "\r\n\r\n")
+	for name, values := range resp.Header {
+		if name == "Content-Length" {
+			continue
+		}
+		for _, v := range values {
+			size += len(name + ": " + v + "\r\n")
+		}
+	}
+	return int64(size)
+}
 
 // failure is the code of what went wrong. err itself goes no further: it may quote the address, a
 // header or the host's words.
