@@ -21,6 +21,7 @@ import (
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3consent"
@@ -79,6 +80,7 @@ type v3World struct {
 	reviewer *settingsReviewer // the addon as its settings ask it
 	outside  *addonOutside     // what follows the admin's changes outside the database
 	shelf    *addonShelf       // what the catalog, the registry and the sources publish
+	alerts   *v3alerts.Service
 }
 
 // newV3World is newBareV3World with the installation of install and its session.
@@ -154,6 +156,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
 	w.gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
 	w.support = support.New(st, w.now, log)
+	w.alerts = v3alerts.New(v3alerts.Options{Store: st, Tell: func(context.Context, v3alerts.Notice) {}, Log: log, Now: w.now})
 	handler, _, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
@@ -166,6 +169,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		AddonGate:  w.gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now),
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
+		AddonAlerts:   w.alerts,
 		AddonIndex:    w.shelf.index(st.Q), AddonInstaller: w.installer(),
 	})
 	if err != nil {

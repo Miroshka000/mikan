@@ -44,7 +44,8 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- go of: installing the pair again names its source anew. handle_key is the key of its handles,
 -- acc_… of accounts (§4.7) and adm_… of who opens its pages (§8.6), 32 random bytes made with
 -- the first handle. A removed installation keeps its row, the key and its KV 30 days (§9.4), for
--- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. publisher_fp has
+-- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. alerts_out: the admin
+-- lets its alerts (addon_alerts) into his alert channels too. publisher_fp has
 -- the manifests' one form of a fingerprint, of protocol 1 and 2 as well: step 10 writes a key of
 -- v2 in it, never its hex.
 CREATE TABLE addon_installs (
@@ -62,6 +63,7 @@ CREATE TABLE addon_installs (
                              'crashloop', 'revoked', 'outdated', 'removed')),
   state_reason    TEXT     NOT NULL DEFAULT '',
   handle_key      BYTEA    CHECK (octet_length(handle_key) = 32),
+  alerts_out      BOOLEAN  NOT NULL DEFAULT TRUE,
   created_at      BIGINT   NOT NULL,
   updated_at      BIGINT   NOT NULL,
   removed_at      BIGINT,
@@ -508,9 +510,27 @@ ALTER TABLE addon_sources
   ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
   ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
 
+-- What addons tell the admin (§8.8, alerts:send), the last 200 of each installation: plain text of
+-- the addon's, shown in the panel under the addon's name. waiting: it has yet to go to the admin's
+-- alert channels, which take one message a minute from an installation (v3alerts), so what a stop of
+-- the panel caught goes out after it. seen_at is when the admin saw it, NULL for unread.
+CREATE TABLE addon_alerts (
+  id      BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  iid     TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  level   TEXT    NOT NULL CHECK (level IN ('info', 'warn', 'error')),
+  text    TEXT    NOT NULL CHECK (text <> ''),
+  at      BIGINT  NOT NULL,
+  waiting BOOLEAN NOT NULL,
+  seen_at BIGINT
+);
+CREATE INDEX addon_alerts_iid ON addon_alerts (iid, id);
+CREATE INDEX addon_alerts_waiting ON addon_alerts (iid) WHERE waiting;
+CREATE INDEX addon_alerts_unread ON addon_alerts (iid) WHERE seen_at IS NULL;
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_alerts;
 DROP TABLE IF EXISTS addon_panel_media;
 ALTER TABLE addon_sources DROP COLUMN IF EXISTS seq, DROP COLUMN IF EXISTS key_v3, DROP COLUMN IF EXISTS format;
 DROP TABLE IF EXISTS addon_egress_files;

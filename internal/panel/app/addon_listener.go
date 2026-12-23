@@ -42,6 +42,7 @@ func (w *wiring) addonsV3() {
 	w.addonSecrets()
 	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, w.p.AddonSecrets, w.p.settledAddon(), now)
 	w.deps.AddonInstalls = w.addonInstalls()
+	w.addonAlerts()
 	w.p.AddonTokens = v3auth.NewTokens(installs, w.p.AddonGrants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
 	grantees.Tokens = w.p.AddonTokens
 	if w.p.addonV3Host != nil {

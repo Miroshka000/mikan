@@ -213,6 +213,15 @@
       - install-local-addon
   reason: platform
 
+# Аддоны v3: алерты аддонов для админа (§8.8). Аддон шлёт их через POST /api/v1/addon/alerts
+- match:
+    ops:
+      - count-addon-alerts
+      - list-addon-install-alerts
+      - mark-addon-install-alerts-seen
+      - set-addon-install-alerts-out
+  reason: platform
+
 # Запросы панели по адресу из ввода
 - match:
     ops:

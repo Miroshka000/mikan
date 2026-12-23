@@ -120,6 +120,11 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"SELECT 1 FROM addon_panel_media WHERE file_sha256 = 'a'", "addon_panel_media", "addon_panel_media_file"},
 		{"DELETE FROM addon_panel_media WHERE user_id = 1", "addon_panel_media", "addon_panel_media_user"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
+		// The alerts of addons: those that wait for the admin's channels, the count of the unread, and an
+		// installation's own, which each new one trims.
+		{"UPDATE addon_alerts SET waiting = FALSE WHERE waiting AND NOT iid = ANY(ARRAY['a'])", "addon_alerts", "addon_alerts_waiting"},
+		{"SELECT iid, count(*) FROM addon_alerts WHERE seen_at IS NULL GROUP BY iid ORDER BY iid", "addon_alerts", "addon_alerts_unread"},
+		{"SELECT id FROM addon_alerts WHERE iid = 'a' ORDER BY id DESC OFFSET 199 LIMIT 1", "addon_alerts", "addon_alerts_iid"},
 		{"SELECT iid, count(*) FROM addon_secrets WHERE key_id < 'a' OR key_id > 'a' GROUP BY iid ORDER BY iid", "addon_secrets", "addon_secrets_key_id"},
 		// The feed of events: the round that prunes it (feed.Prune), the deliveries each event takes
 		// along by its foreign key, and where the looks of the events lane find its end.

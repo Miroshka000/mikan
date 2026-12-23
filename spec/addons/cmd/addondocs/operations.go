@@ -16,6 +16,7 @@ var areaTitles = map[string]string{
 	"nodes":    "Ноды и инбаунды",
 	"settings": "Настройки и система",
 
+	"addon_alerts":   "Аддоны v3: алерты админу",
 	"addon_devmode":  "Аддоны v3: режим разработчика и просьбы прав",
 	"addon_pages":    "Аддоны v3: страницы в админке",
 	"addon_settings": "Аддоны v3: настройки",
