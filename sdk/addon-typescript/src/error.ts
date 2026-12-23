@@ -13,7 +13,7 @@ export interface ErrorDetail {
 }
 
 /** What a refusal has besides the status, a problem of RFC 9457. */
-export interface Problem {
+export interface RefusalDetails {
   readonly code?: string;
   readonly title?: string;
   readonly hint?: string;
@@ -37,8 +37,8 @@ export class ApiError extends Error {
   /** Which attempt of the call was refused, from 1. */
   readonly attempt: number;
 
-  constructor(op: string, status: number, problem: Problem = {}, attempt = 1) {
-    const { code = "", title = "", hint = "", errors = [], retryAfterMs = 0 } = problem;
+  constructor(op: string, status: number, details: RefusalDetails = {}, attempt = 1) {
+    const { code = "", title = "", hint = "", errors = [], retryAfterMs = 0 } = details;
     super(`${op}: ${status}${code && ` ${code}`}${hint && `: ${hint}`}`);
     this.op = op;
     this.status = status;

@@ -5,15 +5,11 @@ export interface Manifest {
   readonly version: string;
   readonly egress?: readonly object[];
   readonly secrets?: Readonly<Record<string, object>>;
-  readonly settings?: { readonly properties?: Readonly<Record<string, ManifestField>> };
+  readonly settings?: { readonly properties?: Readonly<Record<string, object>> };
   readonly contributes?: {
     readonly events?: { readonly subscribe?: readonly string[] };
     readonly ui?: { readonly bundle: string };
   };
-}
-
-interface ManifestField {
-  readonly "x-mikan-egress"?: boolean;
 }
 
 /** Tells whether the addon has something the admin fills in. */

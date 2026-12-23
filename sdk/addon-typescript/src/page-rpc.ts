@@ -73,7 +73,6 @@ export function isSafePath(target: string): boolean {
   } catch {
     return false;
   }
-  // eslint-disable-next-line no-control-regex -- the control characters are what it looks for
   if (/[\0-\x1f\x7f]/.test(decoded)) return false;
   const segments = decoded.slice(1).split("/");
   // Some routers fold the case of a path and merge its slashes.

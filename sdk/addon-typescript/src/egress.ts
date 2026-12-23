@@ -17,4 +17,4 @@ export function useProxy(manifest: Manifest, contained: boolean, log: Logger): v
 }
 
 const opensHosts = ({ egress = [], settings }: Manifest): boolean =>
-  egress.length > 0 || Object.values(settings?.properties ?? {}).some((field) => field["x-mikan-egress"] === true);
+  egress.length > 0 || Object.values(settings?.properties ?? {}).some((field) => "x-mikan-egress" in field && field["x-mikan-egress"] === true);
