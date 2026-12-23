@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store"
 )
@@ -18,28 +21,58 @@ import (
 // A CHECK of 0105 takes the values v3auth names, no more and no fewer: a constant the CHECK
 // lacks fails the write that stores it, and a value only the CHECK knows is one Go cannot
 // name. An active grant stores an empty reason, and degraded is the state the panel works out
-// from the health of an installation and never stores (§11.4). The reasons are the values of
-// grant_suspended in errors.yaml as well; the contract of step 5 brings them to the panel.
+// from the health of an installation and never stores (§11.4). An addon that has not reported of
+// itself, or answered no check yet, has an empty status. The reasons are the values of
+// grant_suspended in errors.yaml as well (TestSuspendReasonsAreTheContracts).
 func TestSchemaTakesTheValuesGoNames(t *testing.T) {
 	st := openStore(t)
 	for _, c := range []struct {
 		constraint string
-		first      string // a constant of the block in store.go that declares the values
+		file       string // of v3auth
+		first      string // a constant of the block in file that declares the values
 		schemaOnly []string
 		goOnly     []string
 	}{
-		{"addon_installs_state_check", "InstallRunning", nil, []string{string(v3auth.InstallDegraded)}},
-		{"addon_installs_source_kind_check", "SourceCatalog", nil, nil},
-		{"addon_grants_v3_slot_check", "SlotCurrent", nil, nil},
-		{"addon_grants_v3_state_check", "GrantActive", nil, nil},
-		{"addon_grants_v3_suspend_reason_check", "SuspendAdmin", []string{""}, nil},
+		{"addon_installs_state_check", "store.go", "InstallRunning", nil, []string{string(v3auth.InstallDegraded)}},
+		{"addon_installs_source_kind_check", "store.go", "SourceCatalog", nil, nil},
+		{"addon_grants_v3_slot_check", "store.go", "SlotCurrent", nil, nil},
+		{"addon_grants_v3_state_check", "store.go", "GrantActive", nil, nil},
+		{"addon_grants_v3_suspend_reason_check", "store.go", "SuspendAdmin", []string{""}, nil},
+		{"addon_grants_v3_approval_check", "grant.go", "ApprovedByAdmin", nil, nil},
+		{"addon_runtime_reported_status_check", "runtime.go", "ReportOK", []string{""}, nil},
+		{"addon_runtime_check_status_check", "runtime.go", "CheckOK", []string{""}, nil},
+		{"addon_settings_v3_verified_check", "settings.go", "VerifiedOK", nil, nil},
 	} {
 		taken := slices.DeleteFunc(checkValues(t, st, c.constraint), func(v string) bool { return slices.Contains(c.schemaOnly, v) })
-		named := slices.DeleteFunc(declaredValues(t, "../store.go", c.first), func(v string) bool { return slices.Contains(c.goOnly, v) })
+		named := slices.DeleteFunc(declaredValues(t, "../"+c.file, c.first), func(v string) bool { return slices.Contains(c.goOnly, v) })
 		slices.Sort(taken)
 		slices.Sort(named)
 		if !slices.Equal(taken, named) {
 			t.Errorf("%s takes %q; the constants of %s are %q", c.constraint, taken, c.first, named)
+		}
+	}
+}
+
+// The reasons v3auth names are the values of grant_suspended in errors.yaml, which the addon
+// reads in errors[0].value of a refusal (§6.6), no more and no fewer: a reason the contract
+// lacks is one no SDK knows, and a value Go cannot name is one no grant is ever suspended for.
+func TestSuspendReasonsAreTheContracts(t *testing.T) {
+	named := declaredValues(t, "../store.go", "SuspendAdmin")
+	var contract []string
+	for _, v := range spec.Errors[string(addonauth.CodeGrantSuspended)].Values {
+		contract = append(contract, v.Name)
+	}
+	if len(contract) == 0 {
+		t.Fatal("grant_suspended has no values in errors.yaml")
+	}
+	for _, r := range named {
+		if !slices.Contains(contract, r) {
+			t.Errorf("v3auth names the reason %q, errors.yaml has no such value of grant_suspended", r)
+		}
+	}
+	for _, r := range contract {
+		if !slices.Contains(named, r) {
+			t.Errorf("errors.yaml has the value %q of grant_suspended, v3auth names no such reason", r)
 		}
 	}
 }

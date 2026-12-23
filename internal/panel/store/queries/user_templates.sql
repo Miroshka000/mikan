@@ -13,11 +13,12 @@ VALUES (sqlc.arg(name), sqlc.narg(tariff_id), sqlc.narg(traffic_limit), sqlc.nar
 RETURNING *;
 
 -- name: UpdateUserTemplate :one
+-- No note (null) keeps the one the template has.
 UPDATE user_templates SET name = sqlc.arg(name), tariff_id = sqlc.narg(tariff_id), traffic_limit = sqlc.narg(traffic_limit),
   device_limit = sqlc.narg(device_limit), device_mode = sqlc.narg(device_mode), ip_limit = sqlc.narg(ip_limit), speed_limit = sqlc.narg(speed_limit),
   reset_strategy = sqlc.narg(reset_strategy), term_days = sqlc.narg(term_days),
   starts_on_connect = sqlc.narg(starts_on_connect), folder_id = sqlc.narg(folder_id), group_id = sqlc.narg(group_id),
-  tags = sqlc.arg(tags), note = sqlc.arg(note), name_pattern = sqlc.arg(name_pattern), updated_at = sqlc.arg(at)
+  tags = sqlc.arg(tags), note = COALESCE(sqlc.narg(note), note), name_pattern = sqlc.arg(name_pattern), updated_at = sqlc.arg(at)
 WHERE id = sqlc.arg(id)
 RETURNING *;
 

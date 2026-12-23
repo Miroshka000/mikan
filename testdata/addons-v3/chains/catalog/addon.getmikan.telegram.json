@@ -1,0 +1,53 @@
+{
+  "format": 3,
+  "min_safe_version": "3.0.1",
+  "publisher": {
+    "doc": "publisher.getmikan.json",
+    "doc_sha256": "542f98a73360ce243f865f0a824275460f2333ee939953df4cfbfa54627f3873",
+    "key": "ed25519:MCowBQYDK2VwAyEALNhcwdNaMRZTX2SNVJNQGInu4pjUT5YWme/5VZW1SsA=",
+    "ns": "getmikan"
+  },
+  "ref": "getmikan/telegram",
+  "revoked": [
+    {
+      "at": "2026-06-01T10:00:00Z",
+      "reason": "token leaked into the log",
+      "version": "3.0.0"
+    }
+  ],
+  "versions": [
+    {
+      "digest": "sha256:a3a7313397d47f6fffc1127a782e8de5bd35710cb7b6d5a2308d169f51a5b491",
+      "manifest_sha256": "0f6663faf90d0e1708f82ec746f47d400c194014983d293a8ff75f3807c17ea7",
+      "manifest_sig": "qZBIpAHN6HWwBIut0CXkf1L4uCL3qiR78Ql31gfN51O/tyYYdwNcsIJuKr4BhgeG2Pbcg7nf/+UObdU8s1khDQ==",
+      "published_at": "2026-06-01T10:00:00Z",
+      "source": {
+        "commit": "5a856f82b5e589ec54c432bfc04223e25d957359",
+        "repo": "github.com/getmikan/telegram"
+      },
+      "version": "3.0.0"
+    },
+    {
+      "digest": "sha256:fd87cb396cafcf481d1d7f11d9a0c68ad3d51fd6852cfa89ea26159490c090ea",
+      "manifest_sha256": "c65e7d8bf47a33316d4092fb22284367fc64b17173fd661da16cae8a2082be01",
+      "manifest_sig": "mQWsTp0cx0MAgcXIj2j71C+yS4tuvaf03ZknqvGfdd2cR/AG939/Nll9eSVpvqz/ODUH+LvZVwkAaC8Fu6eaBQ==",
+      "published_at": "2026-06-01T10:00:00Z",
+      "source": {
+        "commit": "96e104b45178459113d1c64304fe52f430e5233b",
+        "repo": "github.com/getmikan/telegram"
+      },
+      "version": "3.0.1"
+    },
+    {
+      "digest": "sha256:198736d54c679f701fbfc55825b92007e216d347ecb73d2f62bde02621174ea8",
+      "manifest_sha256": "0731791dcabb140d4832694c4f1663250bd8b7965bdbf5e6bc1bba5f39b9f9a3",
+      "manifest_sig": "FxasAzeK9T2zM/pgvn/oRwhBo9zAMZmlT6N+XtF+APKvJjBvHYCyVSzYOSJy/A1FDMJh9TXbxfXh6s8cSxhbAQ==",
+      "published_at": "2026-06-01T10:00:00Z",
+      "source": {
+        "commit": "5d8594c7179f5e4a80ee084c15ea2e57d50f4b46",
+        "repo": "github.com/getmikan/telegram"
+      },
+      "version": "3.0.2"
+    }
+  ]
+}

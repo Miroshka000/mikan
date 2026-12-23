@@ -93,10 +93,12 @@ func frozenClient(config string) (address string, port int64, sni, host, fingerp
 }
 
 // DefaultHost is the default host of inbound id with template config: what its
-// mikan.client sets of the five host fields, read the way subscriptions read it
+// mikan.client sets of the four host fields, read the way subscriptions read it
 // (proto.Template.Ext), so the row and the template say the same while both exist. A
 // template that does not parse, or sets none of them, gives an empty host. The panel keeps
-// the row with it (domain.syncDefaultHost); migration 64 has its own frozen copy.
+// the row with it (domain.syncDefaultHost); migration 64 has its own frozen copy. The
+// template's fingerprint is the protocol's own, of every host: no row holds it (migration
+// 106).
 func DefaultHost(id int64, config string) db.SetDefaultInboundHostParams {
 	h := db.SetDefaultInboundHostParams{InboundID: id}
 	t, err := proto.Parse(config)
@@ -104,7 +106,7 @@ func DefaultHost(id int64, config string) db.SetDefaultInboundHostParams {
 		return h
 	}
 	c := t.Ext().Client
-	h.Address, h.Sni, h.Host, h.Fingerprint = c.Server, c.SNI, c.Host, c.Fingerprint
+	h.Address, h.Sni, h.Host = c.Server, c.SNI, c.Host
 	if c.Port > 0 && c.Port <= 65535 {
 		h.Port = int64(c.Port)
 	}

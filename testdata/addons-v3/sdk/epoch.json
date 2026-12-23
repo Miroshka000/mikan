@@ -1,0 +1,15 @@
+{"cases": [
+  {"name": "a rotated bootstrap",
+   "session": {"inbox": {"lanes": ["events", "control"], "max_wait_ms": 25000}},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"status": 409, "body": {"title": "t", "status": 409, "detail": "epoch_stale", "hint": ""}}, "after_ms": 20000},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session", "headers": {"Authorization": "Bootstrap mab_test_1"}}, "reply": {"status": 409, "body": {"title": "t", "status": 409, "detail": "epoch_stale", "hint": ""}}, "rotate": true},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session", "headers": {"Authorization": "Bootstrap mab_test_2"}}, "reply": {"body": {"addon": {"iid": "referrals", "epoch": 8}}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": []}}, "after_ms": 25000}],
+   "want": {"sessions": 3}},
+  {"name": "the file stays the same",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 409, "body": {"title": "t", "status": 409, "detail": "epoch_stale", "hint": "started again elsewhere"}}, "times": 2}],
+   "want": {"exit": "epoch_stale", "sessions": 2}}
+]}

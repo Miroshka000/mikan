@@ -72,12 +72,19 @@ SELECT * FROM sessions WHERE admin_id = $1 AND support_grant_id IS NULL ORDER BY
 -- name: DeleteStaleSessions :exec
 DELETE FROM sessions WHERE expires_at < sqlc.arg(now) OR last_seen_at < sqlc.arg(idle_before);
 
--- name: InsertAudit :exec
-INSERT INTO audit_log (ts, admin_id, action, target_type, target_id, ip, details)
-VALUES ($1, $2, $3, $4, $5, $6, $7);
+-- name: InsertAudit :one
+INSERT INTO audit_log (ts, admin_id, action, target_type, target_id, ip, details, addon_iid)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id;
 
 -- name: ListAudit :many
 SELECT * FROM audit_log WHERE id < sqlc.arg(before_id) ORDER BY id DESC LIMIT CAST(sqlc.arg(lim) AS BIGINT);
+
+-- name: ListAuditWithoutAddons :many
+-- ListAudit but the lines written for an addon (audit.AddonActor), by the index audit_log_not_addons.
+SELECT * FROM audit_log
+WHERE id < sqlc.arg(before_id) AND COALESCE(strpos(details, '"actor":"addon:'), 0) = 0
+ORDER BY id DESC LIMIT CAST(sqlc.arg(lim) AS BIGINT);
 
 -- name: PruneAudit :execrows
 DELETE FROM audit_log WHERE ts < $1;

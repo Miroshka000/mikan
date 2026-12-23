@@ -1,0 +1,390 @@
+{
+  "about": "A subscription of another account: its owner is asked",
+  "steps": [
+    {
+      "name": "the owner's menu",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "somebody has the link: the owner is asked",
+      "in": {
+        "from": "guest",
+        "text": "{{mikan:sub_link:1}}"
+      },
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Someone wants to connect subscription “Anna” to another Telegram account (@guest). If that is you, allow it. If not, refuse: the subscription stays with you.",
+          "keyboard": [
+            [
+              {"callback_data": "ta:1:600", "text": "✅ Allow"},
+              {"callback_data": "tx:1:600", "text": "❌ Refuse"}
+            ]
+          ]
+        },
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "This subscription is already connected to another account. We asked its owner: once they allow it, the subscription appears here. The request is good for an hour.\n\nThis is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asked already",
+      "in": {
+        "from": "guest",
+        "text": "{{mikan:sub_link:1}}"
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "This subscription is already connected to another account. We asked its owner: once they allow it, the subscription appears here. The request is good for an hour.\n\nThis is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a third one waits",
+      "in": {
+        "from": "nameless",
+        "text": "{{mikan:sub_link:1}}"
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "nameless", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "There is already a request for this subscription from another account. Try again later.\n\nThis is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the owner refuses",
+      "in": {"from": "anna", "press": "tx:1:600"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {"method": "editMessageText", "chat": "anna", "message": "pressed", "text": "Refused: subscription “Anna” stays with you."},
+        {"method": "sendMessage", "chat": "guest", "text": "The owner of the subscription did not allow it."}
+      ]
+    },
+    {
+      "name": "refused: not asked again for a day",
+      "in": {
+        "from": "guest",
+        "text": "{{mikan:sub_link:1}}"
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "The owner of the subscription did not allow it.\n\nThis is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "one without a username asks",
+      "in": {
+        "from": "nameless",
+        "text": "{{mikan:sub_link:1}}"
+      },
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Someone wants to connect subscription “Anna” to another Telegram account (No &lt;name&gt;). If that is you, allow it. If not, refuse: the subscription stays with you.",
+          "keyboard": [
+            [
+              {"callback_data": "ta:1:601", "text": "✅ Allow"},
+              {"callback_data": "tx:1:601", "text": "❌ Refuse"}
+            ]
+          ]
+        },
+        {"method": "deleteMessage", "chat": "nameless", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "nameless", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "This subscription is already connected to another account. We asked its owner: once they allow it, the subscription appears here. The request is good for an hour.\n\nThis is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the owner is late",
+      "given": {"clock": "61m"},
+      "in": {"from": "anna", "press": "ta:1:601"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {"method": "editMessageText", "chat": "anna", "message": "pressed", "text": "This request is no longer valid."}
+      ]
+    },
+    {
+      "name": "one without any name asks",
+      "in": {
+        "from": "quiet",
+        "text": "{{mikan:sub_link:1}}"
+      },
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Someone wants to connect subscription “Anna” to another Telegram account (602). If that is you, allow it. If not, refuse: the subscription stays with you.",
+          "keyboard": [
+            [
+              {"callback_data": "ta:1:602", "text": "✅ Allow"},
+              {"callback_data": "tx:1:602", "text": "❌ Refuse"}
+            ]
+          ]
+        },
+        {"method": "deleteMessage", "chat": "quiet", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "This subscription is already connected to another account. We asked its owner: once they allow it, the subscription appears here. The request is good for an hour.\n\nThis is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the owner allows",
+      "in": {"from": "anna", "press": "ta:1:602"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {"method": "editMessageText", "chat": "anna", "message": "pressed", "text": "Done: subscription “Anna” is now connected to the other account."},
+        {"method": "deleteMessage", "chat": "quiet", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "Subscription “Anna” is now connected to this account.\n\nMikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the question is spent",
+      "in": {"from": "anna", "press": "ta:1:602", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {"method": "editMessageText", "chat": "anna", "message": "pressed", "text": "This request is no longer valid."}
+      ]
+    },
+    {
+      "name": "the new owner is asked",
+      "in": {
+        "from": "anna",
+        "text": "{{mikan:sub_link:1}}"
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "anna", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "This subscription is already connected to another account. We asked its owner: once they allow it, the subscription appears here. The request is good for an hour.\n\nThis is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "Someone wants to connect subscription “Anna” to another Telegram account (@anna). If that is you, allow it. If not, refuse: the subscription stays with you.",
+          "keyboard": [
+            [
+              {"callback_data": "ta:1:555", "text": "✅ Allow"},
+              {"callback_data": "tx:1:555", "text": "❌ Refuse"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "allowed, but the account is full",
+      "given": {
+        "link": {
+          "anna": [
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        }
+      },
+      "in": {"from": "quiet", "press": "ta:1:555"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {"method": "sendMessage", "chat": "anna", "text": "One account can hold at most 5 subscriptions."},
+        {"method": "editMessageText", "chat": "quiet", "message": "pressed", "text": "This request is no longer valid."}
+      ]
+    },
+    {
+      "name": "an owner who blocked the bot is not in the way",
+      "given": {
+        "clock": "24h",
+        "blocked": {"quiet": true}
+      },
+      "in": {
+        "from": "guest",
+        "text": "{{mikan:sub_link:1}}"
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "✅ Subscription “Anna” is connected.\n\nMikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 19 days left\n📦 32 GB of 150 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

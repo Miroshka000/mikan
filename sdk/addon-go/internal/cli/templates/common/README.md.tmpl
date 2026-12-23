@@ -1,0 +1,52 @@
+# [[.Name]]
+
+An addon of the [mikan](https://github.com/Miroshka000/mikan) panel, made by `mikan-addon init`. The documentation: <https://miroshka000.github.io/mikan/addons-v3/>.
+
+- `mikan.addon.json`: what the addon is and which permissions it asks for. Ask for no more than the code uses, and say in `why` what for: the admin reads it before he agrees.
+- `[[.Main]]`: the code.
+[[- if .Page]]
+- `ui/`: the page, as the browser gets it. `addon-ui.js` and `addon-ui.css` are of the package `@getmikan/addon-ui`.
+[[- end]]
+
+## Before the first build
+
+```sh
+[[.Lock]]
+```
+[[- if eq .Lang "go"]]
+
+It writes `go.sum`, which the Dockerfile needs: commit it.
+[[- else if eq .Lang "ts"]]
+
+It writes `package-lock.json`, which the Dockerfile needs: commit it. `npx tsc` checks the types.
+[[- end]]
+[[- if .Local]]
+
+## On your own server
+
+[[- if .Page]]
+
+`mikan-addon pack` puts the page into `ui.tar.gz`. Run it after each change of `ui/`.
+[[- end]]
+
+Copy the folder to the server of the panel and build the image there:
+
+```sh
+mikan addon build <folder>
+```
+
+To run the addon as a process of your own instead, write `"runtime": {"type": "external"}` into `mikan.addon.json`, install it and take its credentials with `mikan addon credentials`.
+[[- else]]
+
+## A release
+
+Once, in the settings of the repository on GitHub:
+
+1. Make the environment `publish` with yourself as a required reviewer: nothing is signed until you have agreed.
+2. Give that environment, not the repository, the secret `MIKAN_PUBLISHER_KEY`: what `mikan-addon key export [[.NS]]` prints. Keep a copy of the key outside of this computer.
+[[- if not .GHCR]]
+3. Give it `REGISTRY_USER` and `REGISTRY_TOKEN` as well, which may push to `[[.Image]]`.
+[[- end]]
+
+Then, for each version: raise `version` in `mikan.addon.json`, push, and run the workflow Release. It builds the image, writes its digest into the manifest, signs the manifest and makes the release `v<version>`, where the registry finds it. After the first one make the image public, and add the topic `mikan-addon` to the repository.
+[[- end]]

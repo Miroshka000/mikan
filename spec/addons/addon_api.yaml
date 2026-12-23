@@ -1,5 +1,6 @@
 # Операции /api/v1, которые появляются в v3 только для аддонов: аккаунт собеседника, держатель
-# бота, сессия, очередь, KV и алерты (§4.7, §5.2, §8.2, §8.3, §8.5, §8.8, §8.9, §9.2, §12.3, §16.9.3).
+# бота, чтение подписок пачкой, пометки и начисление на баланс, сессия, очередь, KV, алерты, запросы
+# наружу и секреты (§4.7, §5.2, §8.2, §8.3, §8.5, §8.8, §8.9, §9.2, §9.3, §12.3, §16.9.3).
 # reissue и unbind подписчика живут под /accounts/{account}/users/{id}: путь POST /users/{id}/reissue
 # занят админской операцией reissue-user (users:moderate), а у операции одна область (§6.2).
 # incr и пакет KV — на /kv-incr и /kv-batch: ключ может содержать «/», и /kv/{key}/incr был бы неоднозначен.
@@ -11,13 +12,24 @@ format: 1
 # Fields of an operation:
 #   op           unique id, never one of operations/*.yaml
 #   scope        the scope it needs; empty — any installation with a live token
+#   lists        what a call that names no object reaches, by the kinds of operations/*.yaml (contract.go,
+#                ListKinds): required under a scope with selectors, unless the interaction fixes the account
+#   budget       the body fields the panel spends budgets by, as in operations/*.yaml: such a call is
+#                closed until its handler reckons them
 #   interaction  required — Mikan-Interaction of the account in the path (§4.7)
 #   idempotency  required — Idempotency-Key (§6.7)
+#   item         optional — the call takes the header Mikan-Item, the id of the configure item it is
+#                made for: it then sees the secrets the admin has entered and not saved yet (§12.5)
 #   rate         protocol — a call of the protocol itself: it counts in rps, never in mutations,
-#                so polls and answers do not eat the budget of the addon's own changes (§6.5)
+#                so polls and answers do not eat the budget of the addon's own changes (§6.5);
+#                read — a call that is no change of the panel's though it is no GET: a request out,
+#                a check of a signature, a read by a list of ids, the state of the bot's own screen. It counts in rps alone
+#                too and takes no Idempotency-Key: a PUT of the same body is the same call
 #   ru           what it does, for the reference page
 #   request      example body
-#   response     example body of the success answer; status when not 200
+#   response     example body of the success answer; status when not 200. Every operation has one,
+#                but for 204 and an answer that is no JSON of this contract
+#   pending      example body of 202 confirmation_pending, when the call answers it besides
 areas:
   - name: accounts
     title: {ru: "Аккаунт собеседника", en: "The interlocutor's account"}
@@ -36,83 +48,143 @@ areas:
         interaction: required
         ru: >-
           экран бота одним запросом. expand — через запятую: subscriptions, offers, balance,
-          membership, devices, pools
-        query: "expand=subscriptions,offers,balance,membership"
+          membership, devices, pools; devices и pools лежат внутри своей подписки и приносят
+          подписки с собой. menu_message_id —
+          сообщение меню из PUT …/menu, null — его нет. vars — переменные текстов, тот же набор
+          «подписка», что в уведомлениях, без name. Срок и трафик машиной читайте из expires_at и
+          traffic (байты, limit null — без лимита, packages — остаток пакетов, он входит и в left).
+          device_mode — bound (места занимают привязанные устройства) или online (сколько подключено
+          разом), device_limit null — без предела. У устройства shared — общее место приложений без
+          своего id. name подписки приходит с правом users:read и полями pii, name, model, os,
+          os_version и app устройства — с правом devices:read и полями pii, оба — с охватом subject
+          или all. Незнакомое слово в expand — 422
+        query: "expand=subscriptions,offers,balance,membership,devices,pools"
         response:
           account: acc_Q5TZ2M4K7W3C9R1B6N0D
           lang: ru
           current: 1042
+          menu_message_id: 991
           subscriptions:
-            - {user: 1042, name: "Телефон", tariff_id: 3, tariff: "Месяц", state: active, expires_at: "2027-01-16T19:40:07Z", until: "16.01.2027"}
+            - user: 1042
+              name: "Телефон"
+              tariff_id: 3
+              tariff: "Месяц"
+              state: active
+              expires_at: "2027-01-16T19:40:07Z"
+              traffic: {used: 12884901888, limit: 107374182400, left: 99857989632, packages: 5368709120, resets_at: "2027-01-01T00:00:00Z"}
+              device_mode: bound
+              device_limit: 3
+              device_count: 2
+              vars: {tariff: "Месяц", until: "16 января 2027", days: "31 день", term: "до 16 января 2027 — осталось 31 день", state: "✅ Работает", used: "12 ГБ", limit: "100 ГБ", left: "93 ГБ", traffic: "12 ГБ из 100 ГБ + пакеты 5 ГБ", reset: "1 января", devices: "2 из 3"}
+              devices:
+                - {id: 7, name: "Мой телефон", model: "iPhone 15", os: iOS, os_version: "18.1", app: Happ, shared: false, traffic: 5368709120, last_seen_at: "2026-12-16T18:02:11Z"}
+              pools:
+                - {name: "Белые списки", used: 53687091200, limit: 53687091200, packages: 0, exhausted: true}
           offers:
-            - {id: t_month, kind: renew, user: 1042, title: "Месяц", price: {minor: 19900, currency: RUB, exp: 2}, methods: [yookassa, stars, balance]}
-          balance: {minor: 50000, currency: RUB, exp: 2}
-          membership: {required: true, member: true}
+            - {id: t_3_30, kind: renew, user: 1042, tariff_id: 3, term_days: 30, first_term: true, changes_tariff: false, title: "Месяц", description: "С белыми списками", summary: "30 дней · 100 ГБ · 3 устройства", contents: ["Белые списки: 50 ГБ отдельно"], prices: [{method: stars, title: "Telegram Stars", amount: {minor: 150, currency: XTR, exp: 0}}, {method: yookassa, title: "ЮKassa", amount: {minor: 19900, currency: RUB, exp: 2}}, {method: balance, title: "С баланса", amount: {minor: 19900, currency: RUB, exp: 2}}]}
+          balance: {enabled: true, amount: {minor: 50000, currency: RUB, exp: 2}, topup_min: {minor: 10000, currency: RUB, exp: 2}, topup_max: null}
+          membership: {required: true, member: true, url: "https://t.me/acme_news"}
       - op: get-account-membership
         method: GET
         path: "/api/v1/accounts/{account}/membership"
         scope: accounts:read
         interaction: required
-        ru: "членство в обязательном канале"
+        ru: >-
+          членство в канале сервиса: required — нужно ли оно, url — ссылка, по которой вступают, null —
+          канала нет. member null — Telegram не ответил за 3 секунды или канала нет. fresh=true спрашивает Telegram мимо кэша, для кнопки «Я
+          подписался», не чаще раза в 3 секунды на аккаунт: раньше придёт ответ прошлой проверки
+        query: "fresh=true"
+        response: {required: true, member: false, url: "https://t.me/acme_news"}
       - op: list-account-promocodes
         method: GET
         path: "/api/v1/accounts/{account}/promocodes"
         scope: accounts:read
         interaction: required
-        ru: "промокоды, которые подписчик может применить"
+        ru: >-
+          принимает ли Mini App промокоды у этого подписчика: показывать ли кнопку «Промокоды». Списка
+          кодов в ответе нет: он раскрыл бы закрытые акции
+        response: {accepts: true}
       - op: list-account-offers
         method: GET
         path: "/api/v1/accounts/{account}/offers"
         scope: accounts:read
         interaction: required
-        ru: "офферы по виду: kind=package, device, trial или free; без kind — продление и новые подписки"
-        query: "kind=package"
+        ru: >-
+          что аккаунт может купить сейчас: kind=package, device, trial или free; без kind — продление и
+          новые подписки. id оффера постоянный: t_<тариф>_<дней>, p_<пакет>, d, trial, free. У renew,
+          package и device есть user — чья подписка. prices — цена у каждого способа своя, в его валюте,
+          надбавка за докупленные устройства уже внутри; пусто — платить не нужно (пробник, бесплатный
+          тариф). description — текст админа, summary и contents — пределы и состав словами на языке
+          бота. first_term — первый срок тарифа, changes_tariff — покупка сменит тариф. У device поле
+          device: предел сейчас, сколько мест куплено и сколько можно купить; kept — место остаётся при
+          продлении, иначе до until
+        query: "user=1042&kind=device"
         response:
           items:
-            - {id: p_50g, kind: package, user: 1042, title: "50 ГБ", price: {minor: 15000, currency: RUB, exp: 2}, methods: [yookassa, balance]}
+            - {id: d, kind: device, user: 1042, title: "+1 устройство", summary: "Ещё одно устройство к подписке: всего 4, до конца срока.", device: {limit: 3, bought: 1, max: 5, kept: false, until: "2027-01-16T19:40:07Z"}, prices: [{method: stars, title: "Telegram Stars", amount: {minor: 40, currency: XTR, exp: 0}}, {method: yookassa, title: "ЮKassa", amount: {minor: 4900, currency: RUB, exp: 2}}]}
       - op: get-account-balance
         method: GET
         path: "/api/v1/accounts/{account}/balance"
         scope: accounts:read
         interaction: required
-        ru: "баланс подписчика"
-        response: {balance: {minor: 50000, currency: RUB, exp: 2}}
+        ru: >-
+          баланс подписчика и границы одного пополнения, null — границы нет. Админ не включил баланс —
+          {"enabled": false} без других полей
+        response: {enabled: true, amount: {minor: 50000, currency: RUB, exp: 2}, topup_min: {minor: 10000, currency: RUB, exp: 2}, topup_max: null}
       - op: list-account-balance-history
         method: GET
         path: "/api/v1/accounts/{account}/balance/history"
         scope: accounts:read
         interaction: required
-        ru: "история баланса, курсором"
+        ru: >-
+          история баланса, новое сверху, курсором: cursor, limit от 1 до 100. kind — topup, spend, refund
+          или adjust (правка админа); amount у списания меньше нуля; note — пометка для подписчика.
+          Баланс выключен — список пуст
+        query: "limit=20"
+        response:
+          items:
+            - {id: 312, kind: spend, amount: {minor: -19900, currency: RUB, exp: 2}, note: "Месяц", at: "2026-12-16T19:40:07Z"}
+          next_cursor: null
       - op: get-account-topup-draft
         method: GET
         path: "/api/v1/accounts/{account}/topups/draft"
         scope: accounts:read
         interaction: required
-        ru: "незаконченное пополнение переводом, если есть"
+        ru: >-
+          незаконченное пополнение переводом; нет его — draft null. amount null — сумму ещё не назвали.
+          details — реквизиты словами админа, они есть только у пополнения
+        response: {draft: {topup: 58, status: draft, amount: {minor: 50000, currency: RUB, exp: 2}, details: "Карта 2200 0000 0000 0000"}}
       - op: set-account-menu
         method: PUT
         path: "/api/v1/accounts/{account}/menu"
         scope: accounts:act
         interaction: required
-        idempotency: required
-        ru: "запомнить сообщение меню; состояние экрана, без строки аудита"
+        rate: read
+        ru: >-
+          запомнить сообщение меню; состояние экрана, без строки аудита и без Idempotency-Key. message_id —
+          своё сообщение этой установки, иначе 404
         request: {message_id: 991}
+        status: 204
       - op: set-account-current
         method: PUT
         path: "/api/v1/accounts/{account}/current"
         scope: accounts:act
         interaction: required
-        idempotency: required
-        ru: "сделать подписку текущей; состояние экрана, без строки аудита"
+        rate: read
+        ru: "сделать подписку текущей; состояние экрана, без строки аудита и без Idempotency-Key"
         request: {user: 1042}
+        status: 204
       - op: tag-account-campaign
         method: POST
         path: "/api/v1/accounts/{account}/campaign"
         scope: accounts:act
         interaction: required
         idempotency: required
-        ru: "метка кампании из /start c_…"
+        ru: >-
+          метка кампании из /start c_…. Остаётся первая метка и только у аккаунта без подписок: tagged
+          false — метка не записана
         request: {campaign: c_spring}
+        response: {tagged: true}
       - op: create-account-invoice
         method: POST
         path: "/api/v1/accounts/{account}/invoices"
@@ -120,56 +192,76 @@ areas:
         interaction: required
         idempotency: required
         ru: >-
-          счёт по офферу. Ответ содержит pay_url своего счёта, кнопка с ним проходит проверку ссылок.
-          Оплату с баланса, которую начал неофициальный аддон, подписчик подтверждает кнопкой панели:
-          тогда ответ — 202 confirmation_pending
-        request: {kind: renew, offer: t_month, user: 1042, method: yookassa}
+          счёт по офферу: kind, offer и user — из оффера, method — из его prices. status — pending (ждёт
+          оплаты) или paid: баланс списан сразу, pay_url нет. title — что куплено. Кнопка с pay_url
+          своего счёта проходит проверку ссылок. Открытый счёт за ту же покупку приходит ещё раз.
+          Оплату с баланса, которую начал неофициальный аддон,
+          подписчик подтверждает кнопкой панели: тогда ответ — 202 confirmation_pending без payment.
+          Вопрос ждёт час, у аккаунта он один: новая покупка заменяет прежнюю. Отказы: 409
+          account_refused с причиной, 503 payment_unavailable, если касса не ответила
+        request: {kind: renew, offer: t_3_30, user: 1042, method: yookassa}
         status: 201
-        response: {payment: 88123, pay_url: "https://yoomoney.ru/checkout/payments/v2/contract?orderId=2f1c", amount: {minor: 19900, currency: RUB, exp: 2}, expires_at: "2026-12-16T20:40:07Z"}
+        response: {payment: 88123, status: pending, title: "Месяц", amount: {minor: 19900, currency: RUB, exp: 2}, pay_url: "https://yoomoney.ru/checkout/payments/v2/contract?orderId=2f1c", expires_at: "2026-12-16T20:40:07Z"}
+        pending: {status: confirmation_pending, title: "Месяц", amount: {minor: 19900, currency: RUB, exp: 2}, expires_at: "2026-12-16T20:40:07Z"}
       - op: start-account-trial
         method: POST
         path: "/api/v1/accounts/{account}/trial"
         scope: billing:invoice
         interaction: required
         idempotency: required
-        ru: "выдать пробную подписку, если она доступна"
-        response: {user: 1043}
+        ru: "выдать пробную подписку, если она доступна и бесплатна; платный пробник покупают счётом с kind trial. summary — что выдано, одной строкой. Отказ — 409 account_refused с причиной"
+        response: {user: 1043, summary: "3 дня · 5 ГБ · 1 устройство"}
       - op: take-account-free-plan
         method: POST
         path: "/api/v1/accounts/{account}/free-plan"
         scope: billing:invoice
         interaction: required
         idempotency: required
-        ru: "выдать бесплатный тариф, если он доступен"
-        response: {user: 1044}
+        ru: "выдать бесплатный тариф, если он доступен. summary — что выдано, одной строкой. Отказ — 409 account_refused с причиной"
+        response: {user: 1044, summary: "30 дней · 10 ГБ · 1 устройство"}
       - op: create-account-topup
         method: POST
         path: "/api/v1/accounts/{account}/topups"
         scope: billing:invoice
         interaction: required
         idempotency: required
-        ru: "начать пополнение переводом"
+        ru: >-
+          начать пополнение переводом: сумма в валюте баланса, в границах из GET …/balance. Без amount
+          черновик ждёт сумму. Черновик у
+          аккаунта один, новый заменяет прежний. details — реквизиты словами админа
+        request: {amount: {minor: 50000, currency: RUB, exp: 2}}
+        status: 201
+        response: {topup: 58, status: draft, amount: {minor: 50000, currency: RUB, exp: 2}, details: "Карта 2200 0000 0000 0000"}
       - op: update-account-topup
         method: PATCH
         path: "/api/v1/accounts/{account}/topups/{id}"
         scope: billing:invoice
         interaction: required
         idempotency: required
-        ru: "задать сумму пополнения"
+        ru: "сменить сумму черновика"
+        request: {amount: {minor: 100000, currency: RUB, exp: 2}}
+        response: {topup: 58, status: draft, amount: {minor: 100000, currency: RUB, exp: 2}, details: "Карта 2200 0000 0000 0000"}
       - op: cancel-account-topup
         method: DELETE
         path: "/api/v1/accounts/{account}/topups/{id}"
         scope: billing:invoice
         interaction: required
         idempotency: required
-        ru: "отменить пополнение"
+        ru: "отменить черновик пополнения"
+        status: 204
       - op: submit-account-topup
         method: POST
         path: "/api/v1/accounts/{account}/topups/{id}/submit"
         scope: billing:invoice
         interaction: required
         idempotency: required
-        ru: "отправить пополнение админу на проверку"
+        ru: >-
+          отправить пополнение админу на проверку. message_id — входящее сообщение подписчика с картинкой
+          перевода не старше 48 часов: картинку панель находит сама, file_id операция не принимает.
+          Один снимок — одна заявка: уже поданный — 409 account_refused с причиной photo_used.
+          Отклонённый может подать снова только тот же аккаунт
+        request: {message_id: 1207}
+        response: {topup: 58, status: pending, amount: {minor: 100000, currency: RUB, exp: 2}, details: ""}
       - op: transfer-user
         method: POST
         path: "/api/v1/users/{id}/transfer"
@@ -177,18 +269,25 @@ areas:
         interaction: required
         idempotency: required
         ru: >-
-          перенос подписки на аккаунт собеседника. Панель спрашивает нынешнего владельца сама, итог
-          приходит уведомлением account.transfer.confirmed или declined
+          перенос подписки на аккаунт собеседника: to — только ручка аккаунта из взаимодействия. Панель
+          спрашивает нынешнего владельца сама, итог приходит уведомлением account.transfer.confirmed или
+          declined. Подписка, которой нет, без владельца или с владельцем, которому бот написать не может,
+          — один и тот же 404 с кодом object_denied, бюджет он тратит. Владельца уже спрашивают о другом или он
+          недавно отказал — 409 account_refused
         request: {to: acc_Q5TZ2M4K7W3C9R1B6N0D}
         status: 202
+        response: {status: confirmation_pending, user: 1042, expires_at: "2026-12-16T20:40:07Z"}
       - op: unlink-user
         method: POST
         path: "/api/v1/users/{id}/unlink"
         scope: accounts:link
         interaction: required
         idempotency: required
-        ru: "отвязка подписки от аккаунта, тоже с подтверждением владельца"
+        ru: >-
+          отвязка своей подписки от аккаунта собеседника, тоже с подтверждением владельца кнопкой панели.
+          Чужая подписка — 404 с кодом object_denied
         status: 202
+        response: {status: confirmation_pending, user: 1042, expires_at: "2026-12-16T20:40:07Z"}
       - op: reissue-account-user
         method: POST
         path: "/api/v1/accounts/{account}/users/{id}/reissue"
@@ -198,7 +297,8 @@ areas:
         ru: >-
           перевыпуск ссылки подписки по просьбе подписчика в его лимитах. Подписка должна принадлежать
           аккаунту из пути. Новую ссылку панель шлёт владельцу сама, аддон её не видит. Отдельно от
-          reissue-user админского API: у операции одна область
+          reissue-user админского API: у операции одна область. Предел исчерпан или перевыпуск выключен
+          — 409 account_refused
         response: {user: 1042, reissued: true}
       - op: unbind-account-device
         method: POST
@@ -208,28 +308,93 @@ areas:
         idempotency: required
         ru: >-
           отвязка устройства по просьбе подписчика в его лимитах. Подписка должна принадлежать
-          аккаунту из пути, устройство — подписке
+          аккаунту из пути, устройство — подписке. Предел исчерпан или отвязка выключена — 409
+          account_refused
         response: {user: 1042, device: 7, unbound: true}
       - op: get-user-grants-left
         method: GET
         path: "/api/v1/users/{id}/grants-left"
         object: {from: path, name: id, resource: user}
         scope: users:read
-        ru: "сколько пакетов и устройств подписка ещё может получить по тарифу"
+        ru: "остаток купленных пакетов трафика в байтах: main — основной трафик, pools — группы серверов со своим лимитом"
+        response: {main: 5368709120, pools: [{name: "Белые списки", left: 0}]}
       - op: get-user-unbind-state
         method: GET
         path: "/api/v1/users/{id}/unbind-state"
         object: {from: path, name: id, resource: user}
         scope: users:read
-        ru: "сколько отвязок устройств осталось подписчику и когда откроется следующая"
-        response: {left: 1, next_at: "2026-12-17T10:00:00Z"}
+        ru: >-
+          может ли подписчик сам отвязать устройство: enabled false — отвязывает только админ. limit —
+          сколько отвязок за days суток, left — сколько осталось, оба null — без предела. next_at — когда
+          откроется следующая, null — можно сейчас. returns — вернётся ли отвязанное устройство само:
+          at_once — сразу, later — через return_hours часов, by_admin — только когда разрешит админ
+        response: {enabled: true, limit: 3, days: 30, left: 1, next_at: null, returns: later, return_hours: 24}
       - op: get-user-reissue-state
         method: GET
         path: "/api/v1/users/{id}/reissue-state"
         object: {from: path, name: id, resource: user}
         scope: users:read
-        ru: "сколько перевыпусков ссылки осталось подписчику и когда откроется следующий"
-        response: {left: 0, next_at: "2026-12-20T10:00:00Z"}
+        ru: >-
+          может ли подписчик сам перевыпустить ссылку: enabled false — только админ. limit — сколько
+          перевыпусков за days суток, left — сколько осталось, оба null — без предела. next_at — когда
+          откроется следующий, null — можно сейчас
+        response: {enabled: true, limit: 1, days: 7, left: 0, next_at: "2026-12-20T10:00:00Z"}
+
+  - name: users
+    title: {ru: "Подписки, пометки и баланс", en: "Subscriptions, annotations and balance"}
+    intro:
+      ru: >-
+        Чтение подписок пачкой, свои пометки аддона на подписках и начисление на баланс. Взаимодействие
+        этим операциям не нужно: подписки и аккаунты открывает селектор права.
+    operations:
+      - op: batch-get-users
+        method: POST
+        path: /api/v1/users/batch-get
+        scope: users:read
+        lists: users
+        rate: read
+        ru: >-
+          подписки по id, до 100 за раз: items — те же карточки, что в GET /api/v1/users, по порядку id.
+          Подписки вне селектора права и те, которых нет, в ответ не попадают; кого из них нет, а кто
+          закрыт, ответ не говорит. Больше 100 id — 422
+        request: {ids: [1042, 1043]}
+        response:
+          items:
+            - {id: 1042, name: "Телефон", tags: [vip], state: active, tariff_id: 3, folder_id: null, expires_at: "2027-01-16T19:40:07Z", traffic_limit: 107374182400, used_down: 12079595520, used_up: 805306368}
+      - op: get-user-annotations
+        method: GET
+        path: "/api/v1/users/{id}/annotations"
+        scope: users:annotate
+        object: {from: path, name: id, resource: user}
+        ru: >-
+          свои пометки аддона на подписке. Пометок других аддонов в ответе нет; своих нет — пустой объект
+        response: {annotations: {tier: gold, ref_code: a7f3}}
+      - op: put-user-annotations
+        method: PUT
+        path: "/api/v1/users/{id}/annotations"
+        scope: users:annotate
+        object: {from: path, name: id, resource: user}
+        idempotency: required
+        ru: >-
+          заменить весь набор своих пометок: ключ, которого нет в теле, удаляется. До 20 ключей из
+          a-z, 0-9 и _ длиной до 32 знаков, значение — строка до 256 байт, иначе 422. В сегменте ключ
+          tier — это x.<ns>.tier
+        request: {annotations: {tier: gold, ref_code: a7f3}}
+        status: 204
+      - op: credit-account-balance
+        method: POST
+        path: "/api/v1/balances/{account}/credits"
+        scope: balance:credit
+        object: {from: path, name: account, resource: account}
+        budget: [amount]
+        idempotency: required
+        ru: >-
+          начислить деньги на баланс. account — ручка acc_ этой установки: чужая ручка, tg_id и число —
+          404 с кодом object_denied. Сумма больше нуля и в валюте баланса, иначе 422; она тратит бюджет
+          credit_minor_per_day. Баланс выключен — 409. Нового остатка в ответе нет: его чтение — отдельное
+          право. Подписчик видит в истории имя аддона, reason — только админ в журнале
+        request: {amount: {minor: 5000, currency: RUB, exp: 2}, reason: "Бонус за отзыв"}
+        status: 204
 
   - name: bot
     title: {ru: "Бот сервиса и держатель", en: "The service bot and its holder"}
@@ -242,16 +407,43 @@ areas:
         method: GET
         path: /api/v1/bot/config
         scope: bot:holder
-        ru: "настройки бота со страницы «Telegram»: меню, тексты, уведомления, обязательный канал, «чистый чат», тихая ночь; без токенов"
+        lists: none
+        ru: >-
+          настройки бота со страницы «Telegram», без токенов. menu — кнопки по порядку: action — sub,
+          devices, connect, renew, support, app, url (адрес в url) или page (текст в page), row — в одном
+          ряду с предыдущей, on — включена ли, icon — id премиум-эмодзи. texts и page — HTML Telegram с
+          {переменными}, вместо пустого текста админа стоит встроенный; надпись free_button — простой
+          текст. mini_app и promo_button — работают ли они сейчас, а не только включены. quiet_night —
+          часы без звука в поясе tz, null — выключена. channel — обязательный канал, null — канал не
+          задан; id null — канал задан именем, а не числом
         response:
-          menu: [{text: "Купить", action: shop}, {text: "Поддержка", url: "https://t.me/acme_support"}]
-          channel: {id: -1001234567890, url: "https://t.me/acme_news"}
+          lang: ru
+          menu:
+            - {id: sub, action: sub, text: "📊 Подписка", on: true, row: false}
+            - {id: renew, action: renew, text: "Продлить", on: true, row: true, icon: "5368324170671202286"}
+            - {id: c3, action: url, text: "Сайт", on: true, row: false, url: "https://acme.dev/"}
+            - {id: c4, action: page, text: "Правила", on: true, row: false, page: "<b>Правила</b>\nНе передавайте ссылку другим."}
+          texts:
+            welcome: "Здравствуйте! Это бот <b>{brand}</b>."
+            main: "<b>{name}</b>\n{state}\n{term}"
+            renew: "Выберите тариф"
+            expiring: "Подписка «{name}» закончится {until}."
+            expired: "Подписка «{name}» закончилась."
+            traffic_90: "Осталось {left} трафика."
+            traffic_end: "Трафик закончился. Обновится: {reset}"
+            channel: "Чтобы пользоваться ботом {brand}, подпишитесь на канал."
+            free_button: "Бесплатный тариф"
+          notify: {expire_3d: true, expire_1d: true, expired: true, traffic_90: true, traffic_100: true}
+          mini_app: true
+          promo_button: true
           clean_chat: true
-          quiet_night: {from: "23:00", to: "08:00"}
+          quiet_night: {from: 22, to: 9, tz: Europe/Moscow}
+          channel: {required: true, id: -1001234567890, url: "https://t.me/acme_news"}
       - op: list-bot-chats
         method: GET
         path: /api/v1/bot/chats
         scope: bot:chats
+        lists: none
         ru: "чаты и каналы, которые админ выдал установке"
         response:
           items:
@@ -260,20 +452,38 @@ areas:
         method: POST
         path: /api/v1/bot/subscription-link
         scope: bot:holder
+        lists: none
         idempotency: required
-        ru: "панель сама отправляет владельцу сообщение со ссылкой подписки; аддон ссылку не видит"
+        ru: >-
+          панель сама отправляет владельцу сообщение со ссылкой подписки; аддон ссылку не видит. Не чаще
+          раза в минуту на подписку. В рамках апдейта или уведомления, с Mikan-Interaction владельца подписки,
+          бюджет messages_per_day не тратит. Подписки нет, она без владельца или бот не может ему написать — один
+          и тот же 404 с кодом object_denied
         request: {user: 1042}
+        status: 204
       - op: get-service
         method: GET
         path: /api/v1/service
         scope: service:read
-        ru: "бренд, адрес поддержки, правило привязки устройств, языки"
-        response: {brand: "Acme VPN", support_url: "https://t.me/acme_support", device_binding: hwid, langs: [ru, en]}
+        ru: >-
+          бренд, адрес поддержки (null — не задан), device_binding — привязывает ли панель устройства,
+          языки, subscriptions_max — сколько подписок может быть у одного аккаунта
+        response: {brand: "Acme VPN", support_url: "https://t.me/acme_support", device_binding: true, langs: [ru, en], subscriptions_max: 5}
       - op: get-shop
         method: GET
         path: /api/v1/shop
         scope: catalog:read
-        ru: "настройки магазина: способы оплаты, пробник, бесплатный тариф"
+        ru: >-
+          настройки магазина. selling — продаёт ли панель сейчас, new_subscriptions — новые подписки или
+          только продление, methods — способы оплаты, которые сейчас работают. trial и free_plan — null,
+          если их нет; needs_channel — бесплатному тарифу нужна подписка на канал. Тарифы, сроки и цены —
+          в офферах аккаунта: цена продления зависит от подписки
+        response:
+          selling: true
+          new_subscriptions: true
+          methods: [{method: stars, title: "Telegram Stars"}, {method: yookassa, title: "ЮKassa"}, {method: balance, title: "С баланса"}]
+          trial: {tariff_id: 7, paid: false}
+          free_plan: {tariff_id: 8, needs_channel: true}
 
   - name: addon
     title: {ru: "Сессия, очередь, настройки, KV и алерты", en: "Session, inbox, settings, KV and alerts"}
@@ -282,7 +492,8 @@ areas:
         Сессия, очередь, настройки, отчёт о здоровье, бандл страниц и KV есть у каждой установки и
         области не требуют. Алерты требуют области alerts:send. Операции самого протокола (сессия,
         очередь, настройки, отчёт о здоровье) считаются в частоте запросов rps, но не в mutations:
-        опрос и ответ на элемент не тратят предел изменений аддона.
+        опрос и ответ на элемент не тратят предел изменений аддона. Тело рукопожатия, опроса, extend, ack
+        и отчёта о здоровье — до 16 КиБ, больше — 413 body_too_large.
     operations:
       - op: create-addon-session
         method: POST
@@ -290,13 +501,17 @@ areas:
         rate: protocol
         ru: >-
           рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут. addon_api — старшая
-          версия, которую знают обе стороны; features — пересечение возможностей панели и SDK. В grant —
-          одобренные права: scopes с выбором админа, denied_optional (необязательные права, которые админ
-          не дал) и inactive — вклады и области, которые не работают: {point или scope, reason}, где reason
-          phase (фаза ещё не открыта) или unsupported (панель не знает, в манифесте optional). inbox.lanes —
-          полосы этой установки. ui_bundle есть, только если в манифесте есть contributes.ui; have: false
-          просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403 not_approved, grant_suspended (причина
-          в errors[0].value), grant_digest; 409 epoch_stale; 426 api_unsupported; 429 rate_limited
+          версия, которую знают обе стороны; features — пересечение возможностей панели и SDK. ref, version и
+          ui_bundle аддон называет сам: права от них не зависят, расхождение с установкой панель пишет в
+          журнал. В grant — одобренные права: scopes с выбором админа (objects, fields, limits, у
+          бюджетов-списков — lists, у границ цен по валютам — ranges), denied_optional (необязательные права,
+          которые админ не дал, и любые, которые он забрал) и inactive — вклады и области, которые не работают: {point или scope,
+          reason}, где reason phase (фаза ещё не открыта) или unsupported (панель не знает, в манифесте
+          optional). inbox.lanes — полосы этой установки. ui_bundle есть, только если в манифесте есть
+          contributes.ui; have: false просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403
+          not_approved, grant_suspended (причина в errors[0].value), grant_digest; 409 epoch_stale; 426
+          api_unsupported; 429 rate_limited, если рукопожатий больше 6 в минуту. Код последнего отказа самой
+          установке админ видит на её карточке. Тело — до 16 КиБ
         request: {sdk: go/1.0.0, addon_api: ["3.0"], ref: acme/referrals, version: "1.4.0", ui_bundle: "sha256:9a0c…", features: [inbox.batch, ui.bundle, relay]}
         response:
           token: "mat_Qv8…"
@@ -308,9 +523,10 @@ areas:
             rev: 7
             state: active
             scopes:
-              - {scope: users:read, objects: subject}
-              - {scope: users:grant, objects: contacts, limits: {days_per_day: 60}}
               - {scope: events.payments:read, objects: contacts}
+              - {scope: users:create, limits: {users_per_day: 10}, lists: {tariffs: [3, 5]}}
+              - {scope: users:grant, objects: contacts, limits: {days_per_day: 60}}
+              - {scope: users:read, objects: subject, fields: [pii]}
             contacts: {window_days: 180}
             denied_optional: [billing.payments:read]
             inactive:
@@ -318,7 +534,7 @@ areas:
               - {point: ui.slots, reason: phase}
               - {scope: bot:send, reason: phase}
           limits: {rps: 20, mutations: 5}
-          inbox: {lanes: [interactive, events, control], max_wait_ms: 25000}
+          inbox: {lanes: [control, interactive, events], max_wait_ms: 25000}
           ui_bundle: {have: false}
           deprecations: []
       - op: get-addon-openapi
@@ -332,13 +548,14 @@ areas:
         ru: >-
           длинный опрос очереди по полосам: max — от 1 до 100 элементов, wait_ms — от 0 до 25000. Если за
           wait_ms элементов нет — 200 с {"items": []}. Неизвестные полосы и полосы вне гранта опрос пропускает.
-          Ожидающих опросов у установки не больше 8, девятый получает 429 rate_limited. id элемента в полосе
-          events — число, которое берёт ack, в остальных — строка
+          Ожидающих опросов у установки не больше 8, девятый получает 429 rate_limited со значением
+          pending_polls. id элемента в полосе events — число, которое берёт ack, в остальных — строка.
+          Тело — до 16 КиБ
         request: {lanes: [interactive, events, control], max: 8, wait_ms: 25000}
         response:
           items:
             - {id: upd_77812, lease: "l_9a3f…", lane: interactive, kind: ui.rpc, deadline_ms: 10000, ctx: {page: settings, caller: {admin_ref: "adm_…", role: owner, lang: ru}}, body: {method: summary, params: {}}}
-            - {id: 81234, lease: "l_c41e…", lane: events, kind: event, deadline_ms: 60000, body: {id: 81234, type: payment.paid, v: 1, at: "2026-12-13T19:40:07Z", subject: {user: 1042, account: acc_Q5TZ2M4K7W3C9R1B6N0D}, data: {amount: {minor: 19900, currency: RUB, exp: 2}, method: yookassa, offer: t_month}}}
+            - {id: 81234, lease: "l_c41e…", lane: events, kind: event, deadline_ms: 60000, body: {id: 81234, type: payment.paid, v: 1, at: "2026-12-13T19:40:07Z", subject: {user: 1042, account: acc_Q5TZ2M4K7W3C9R1B6N0D}, data: {amount: {minor: 19900, currency: RUB, exp: 2}, method: yookassa, offer: t_3_30}}}
       - op: answer-addon-inbox
         method: POST
         path: "/api/v1/addon/inbox/{lease}"
@@ -357,7 +574,8 @@ areas:
         ru: >-
           продлить аренду на ms от текущего момента, в пределах полосы: только events, control
           (lifecycle.migrate) и jobs. Ответ — сколько теперь осталось. Отказы: 404 lease_unknown; 409
-          lease_not_extendable на полосах interactive и payments и у элементов control, кроме lifecycle.migrate
+          lease_not_extendable на полосах interactive и payments и у элементов control, кроме lifecycle.migrate.
+          Тело — до 16 КиБ
         request: {ms: 30000}
         response: {deadline_ms: 30000}
       - op: ack-addon-inbox
@@ -366,7 +584,7 @@ areas:
         rate: protocol
         ru: >-
           подтвердить события пачкой: курсор полосы events двигается только вперёд и не дальше последнего
-          выданного id. Ответ — где курсор теперь
+          выданного id. Ответ — где курсор теперь. Тело — до 16 КиБ
         request: {lane: events, upto: 81240}
         response: {upto: 81240}
       - op: get-addon-settings
@@ -376,8 +594,9 @@ areas:
         ru: >-
           значения настроек с типами из манифеста. Секретов в ответе нет, только признак set и время.
           rev растёт с каждым сохранением; verified — итог проверки configure: ok, unchecked (аддон не
-          ответил) или forced (админ сохранил поверх проблем). После сохранения приходит элемент
-          settings.changed
+          ответил) или forced (админ сохранил поверх проблем). Пока админ ничего не сохранил, values
+          пуст, rev — 0, verified — unchecked. Значение, которое не подходит под форму работающей
+          версии, в ответ не входит. После сохранения приходит элемент settings.changed
         response: {values: {bonus_days: 7, gift_tariff: 3}, secrets: {partner_token: {set: true, set_at: "2026-12-14T08:00:00Z"}}, rev: 4, verified: ok}
       - op: report-addon-status
         method: POST
@@ -385,18 +604,22 @@ areas:
         rate: protocol
         ru: >-
           сообщить админу о своей проблеме или о том, что она прошла: status — ok или degraded, code и
-          message по правилам problems справочника очереди, сверх них — 422 problems_invalid. Админ видит
-          это на карточке аддона. Не чаще раза в 10 секунд, иначе 429 rate_limited
+          message по правилам problems справочника очереди, сверх них — 422 problems_invalid; у degraded
+          code обязателен. Админ видит это на карточке аддона до следующего отчёта или новой эпохи. Не чаще
+          раза в 10 секунд, иначе 429 rate_limited со значением status_reports. Тело — до 16 КиБ
         request: {status: degraded, code: partner_api_down, message: {ru: "Партнёрский API не отвечает", en: "The partner API does not answer"}}
         status: 204
       - op: put-addon-ui-bundle
         method: PUT
         path: /api/v1/addon/ui/bundle
         ru: >-
-          загрузить бандл страниц: тело — tar или tar в gzip до 16 МиБ, его sha256 равен contributes.ui.bundle
-          манифеста. Правила файла — в разделе «Бандл страниц» справочника очереди и на странице рантайма.
-          Повтор того же бандла — тоже 204; Idempotency-Key не нужен. Отказы: 413 body_too_large, 422
-          bundle_invalid, 429 rate_limited, пока идёт другая загрузка
+          загрузить бандл страниц: тело — tar (ustar или PAX) или tar в gzip до 16 МиБ, его sha256 равен
+          contributes.ui.bundle манифеста. Правила файла — в разделе «Бандл страниц» справочника очереди и на
+          странице рантайма. Повтор того же бандла — тоже 204; Idempotency-Key не нужен. Отказы: 413
+          body_too_large (с Content-Length больше 16 МиБ — сразу, тело не читается), 422 bundle_invalid, 429
+          rate_limited с Retry-After, пока идёт другая загрузка, и после отказа в этом бандле или сбоя панели
+          при его записи (500): 30 секунд, за каждый следующий отказ подряд вдвое дольше, до 10 минут. В паузе
+          429 получает любая загрузка этого бандла, с Content-Length больше 16 МиБ тоже
         status: 204
       - op: request-addon-grant
         method: POST
@@ -405,9 +628,13 @@ areas:
         ru: >-
           попросить у админа необязательное право манифеста, которое он не дал при согласии. Админ видит
           просьбу на карточке аддона и отвечает: дать, отказать или не спрашивать. Одна просьба на область
-          раз в 7 дней, иначе 429 rate_limited с Retry-After. Область вне необязательных прав манифеста —
-          403 scope_denied. Ответ — состояние просьбы: pending, granted, denied или never (админ попросил
-          не спрашивать). Выданное право приходит элементом grant.changed
+          раз в 7 дней, считая от просьбы, а не от ответа; иначе, и после отказа тоже, 429 rate_limited со
+          значением grant_requests и Retry-After. Область вне необязательных прав манифеста, как и та, что
+          ждёт открытия фазы (inactive), — 403 scope_denied. why — зачем право сейчас, его видит админ:
+          простой текст на ru или en, необязателен, длиннее 500 знаков панель обрезает. Ответ — состояние
+          просьбы: pending — записана и ждёт админа, granted — право уже есть, never — админ попросил не
+          спрашивать, и просьба не записана. Выданное право приходит элементом grant.changed.
+          Тело — до 16 КиБ
         request: {scope: billing.payments:read, why: {ru: "Показывать статистику оплат приглашённых", en: "Show the invitees' payment stats"}}
         status: 202
         response: {scope: billing.payments:read, state: pending}
@@ -417,9 +644,9 @@ areas:
         ru: >-
           ключи со значениями по префиксу, курсором: prefix, cursor, limit от 1 до 1000. Ключ — от 1 до 256
           знаков: латинские буквы, цифры и `._:/-`; ключей «.» и «..» нет, в пути запроса они означают
-          другой адрес. Значение, которое само является JSON в UTF-8, приходит в value как JSON без
-          незначащих пробелов, поэтому его байты могут отличаться от записанных; любое другое значение
-          приходит в value_base64. У элемента всегда одно из этих двух полей, байт в байт значение отдаёт
+          другой адрес. Значение, которое само является JSON в UTF-8 с вложенностью до 100 уровней, приходит
+          в value как JSON без незначащих пробелов, поэтому его байты могут отличаться от записанных; любое
+          другое значение приходит в value_base64. У элемента всегда одно из этих двух полей, байт в байт значение отдаёт
           GET. Страница — не больше limit ключей и около 1 МиБ значений, хотя бы одно значение; next_cursor
           — cursor следующей страницы, null — страница последняя
         query: "prefix=order:&limit=100"
@@ -458,7 +685,7 @@ areas:
           прибавить by к целому числу под ключом и вернуть итог; ключа нет — счёт с 0. by — целое, можно
           меньше нуля, без него 1. ttl — секунды до 366 суток, срок итога. Без ttl срок прежнего значения
           остаётся. Под ключом не целое число или итог не помещается в 64 бита — 422, квота занята — 507
-          kv_quota_exceeded
+          kv_quota_exceeded. Тело — до 16 КиБ
         request: {key: "invites:1042", by: 1}
         response: {key: "invites:1042", value: 3, version: 3}
       - op: batch-addon-kv
@@ -486,5 +713,71 @@ areas:
         path: /api/v1/addon/alerts
         scope: alerts:send
         idempotency: required
-        ru: "уведомление админу в панели и в его каналах алертов"
+        ru: >-
+          уведомление админу в панели и в его каналах алертов: level — info, warn или error, text —
+          простой текст до 1000 знаков, ссылок панель из него не делает. Тратит alerts_per_day; в каналы
+          уходит не чаще раза в минуту на установку, остальное склеивается
         request: {level: warn, text: "Касса не отвечает 5 минут"}
+        status: 204
+
+  - name: net
+    title: {ru: "Запросы наружу и секреты", en: "Requests out and secrets"}
+    intro:
+      ru: >-
+        Запросы к хостам из egress с секретами, которые ввёл админ, и проверка подписей. Области эти
+        операции не требуют: что можно, решают egress и secrets манифеста той версии, которая работает.
+        В панели они ничего не меняют, поэтому считаются только в rps, а Idempotency-Key им не нужен:
+        повтор net/fetch — новый запрос к хосту. Заголовок Mikan-Item с id элемента configure берут
+        net/fetch и verify: с ним они видят секреты, которые админ ввёл в форму и ещё не сохранил, пока
+        аддон этот элемент проверяет. Пределы, причины отказов и формы вымарывания — в справочнике
+        выхода в сеть.
+    operations:
+      - op: fetch-addon-net
+        method: POST
+        path: /api/v1/addon/net/fetch
+        rate: read
+        item: optional
+        ru: >-
+          запрос к хосту из egress, в который панель подставляет секреты по inject манифеста. Поля: method
+          (GET, HEAD, POST, PUT, PATCH или DELETE), url (только https), headers {имя: значение}, body
+          текстом или body_base64 байтами, secrets — имена секретов, до 4, timeout_ms — от 1 до 30000, без
+          него 10000. Любой ответ хоста, 4xx и 5xx тоже, — это 200 с его status, headers {имя: [значения]}
+          и телом: body, если оно в UTF-8, иначе body_base64. Тело ответа — до 1 МиБ после распаковки,
+          редиректы панель не исполняет, значения секретов в ответе вымараны. Отказы: 403 egress_denied, 403
+          secret_host_denied, 404 secret_unknown, 409 secret_unset, 422 inject_invalid, 429 budget_exhausted,
+          429 rate_limited, 502 fetch_failed, 504 fetch_timeout
+        request: {method: POST, url: "https://api.acme.dev/v1/report", headers: {Content-Type: application/json}, body: "{\"day\":\"2026-12-13\"}", secrets: [partner_token], timeout_ms: 10000}
+        response: {status: 200, headers: {Content-Type: [application/json]}, body: "{\"id\":\"r_1042\",\"accepted\":true}"}
+      - op: verify-addon-secret
+        method: POST
+        path: "/api/v1/addon/secrets/{name}/verify"
+        rate: read
+        item: optional
+        ru: >-
+          проверить подпись, например вебхука партнёра, не получая значения секрета. data — подписанный
+          текст, или data_base64 — байты; mac — подпись, mac_encoding — hex (по умолчанию) или base64; alg —
+          hmac-sha256, hmac-sha1, hmac-sha512 или equal. equal сравнивает с самим значением data, без mac, и
+          есть только у секрета без hosts. Подпись не сошлась — 200 с valid: false; после 10 таких ответов
+          за час по одному секрету — 429 rate_limited со значением verify_failures. Другие отказы: 404
+          secret_unknown, 409 secret_unset, 403 secret_ref_only (equal у секрета с hosts)
+        request: {data: "{\"id\":\"r_1042\"}", mac: "0f6a2c7d5b1e4839a0c4d2f7e8b96135c1a7e0d94b58f3266d9e2b7a405c18f3", alg: hmac-sha256}
+        response: {valid: true}
+      - op: hmac-addon-secret
+        method: POST
+        path: "/api/v1/addon/secrets/{name}/hmac"
+        rate: read
+        ru: >-
+          подписать секретом data или data_base64: alg — hmac-sha256, hmac-sha1 или hmac-sha512,
+          mac_encoding — hex (по умолчанию) или base64. Подпись чего угодно равна выдаче значения, поэтому
+          операция есть только у секрета с delivery: value, у остальных — 403 secret_ref_only. Другие отказы:
+          404 secret_unknown, 409 secret_unset
+        request: {data: "1798272000.report", alg: hmac-sha256}
+        response: {mac: "7c1e90d3a4b5f6e8291c0d3b4a5f6e7d8c9b0a1f2e3d4c5b6a798897a6b5c4d3"}
+      - op: get-addon-secret
+        method: GET
+        path: "/api/v1/addon/secrets/{name}"
+        rate: read
+        ru: >-
+          значение секрета с delivery: value, например для токена внутри WebSocket. У остальных секретов —
+          403 secret_ref_only. Другие отказы: 404 secret_unknown, 409 secret_unset
+        response: {value: "wss_4f1c…"}

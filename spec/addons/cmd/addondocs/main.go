@@ -1,6 +1,6 @@
 // Command addondocs writes the author reference of addon protocol v3 (scopes, operations,
-// events, errors, budgets, Bot API methods, the inbox, features and trust) from spec/addons
-// into the docs site.
+// events, errors, budgets, Bot API methods, the inbox, the bridge of pages, the way out, features
+// and trust) from spec/addons into the docs site.
 //
 //	go run ./spec/addons/cmd/addondocs
 //
@@ -62,6 +62,8 @@ func render(c *addonspec.Contract) map[string]string {
 		"budgets.md":     budgetsPage(c),
 		"bot-methods.md": botMethodsPage(c),
 		"inbox.md":       inboxPage(c),
+		"bridge.md":      bridgePage(c),
+		"egress.md":      egressPage(c),
 		"features.md":    featuresPage(c),
 		"trust.md":       trustPage(c),
 	}

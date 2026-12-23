@@ -22,6 +22,7 @@ export function TariffSection({ u }: { u: User }) {
   const toast = useToast();
   const update = useUserMutation(userActions.update);
   const [pick, setPick] = useState<number | null>(null);
+  const [detaching, setDetaching] = useState(false);
   const current = tariffs.data?.find((x) => x.id === u.tariff_id);
   const next = tariffs.data?.find((x) => x.id === pick);
   return (
@@ -46,15 +47,7 @@ export function TariffSection({ u }: { u: User }) {
             <Menu.Content className="menu glass-strong" align="end" sideOffset={6}>
               {u.tariff_id != null ? (
                 <>
-                  <Menu.Item
-                    className="menu-item"
-                    onSelect={() =>
-                      update.mutate(
-                        { id: u.id, body: { clear_tariff: true } },
-                        { onSuccess: () => toast.ok(t("userDrawer.tariffDetached")), onError: (e) => toast.error(errorText(e)) },
-                      )
-                    }
-                  >
+                  <Menu.Item className="menu-item" onSelect={() => setDetaching(true)}>
                     <span className="flex-1">{t("userDrawer.detachTariff")}</span>
                   </Menu.Item>
                   <Menu.Separator className="menu-sep" />
@@ -72,6 +65,26 @@ export function TariffSection({ u }: { u: User }) {
       </div>
       <NextTariffRow u={u} />
       <SpeedRow u={u} />
+      <Confirm
+        open={detaching}
+        onOpenChange={setDetaching}
+        title={t("userDrawer.detachTitle", { name: current?.name ?? "" })}
+        text={t("userDrawer.detachText")}
+        confirm={t("userDrawer.detachConfirm")}
+        loading={update.isPending}
+        onConfirm={() =>
+          update.mutate(
+            { id: u.id, body: { clear_tariff: true } },
+            {
+              onSuccess: () => {
+                setDetaching(false);
+                toast.ok(t("userDrawer.tariffDetached"));
+              },
+              onError: (e) => toast.error(errorText(e)),
+            },
+          )
+        }
+      />
       <Confirm
         open={pick !== null}
         onOpenChange={(v) => !v && setPick(null)}

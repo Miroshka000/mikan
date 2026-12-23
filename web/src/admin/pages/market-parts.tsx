@@ -34,6 +34,16 @@ export function ShieldBanner({ tone = "warn", role, className, children }: { ton
   );
 }
 
+/** A box the admin ticks before an unofficial addon goes in. */
+export function Tick({ checked, disabled, onChange, children }: { checked: boolean; disabled?: boolean; onChange: (v: boolean) => void; children: string }) {
+  return (
+    <label className="mt-4 flex items-start gap-2 text-[13px] font-medium">
+      <input type="checkbox" className="check mt-0.5 shrink-0" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span className="min-w-0 flex-1">{children}</span>
+    </label>
+  );
+}
+
 /** The badge of an addon from a source: whose it is, and what that does not vouch for in its hint. */
 export function OriginMark({ origin }: { origin: MarketOrigin }) {
   if (origin.revoked) {

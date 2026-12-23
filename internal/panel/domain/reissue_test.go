@@ -289,3 +289,37 @@ func TestUserTakesTheTariffsDeviceMode(t *testing.T) {
 		t.Fatalf("a new purchase: %q %v", got.DeviceMode, err)
 	}
 }
+
+// leaving is a caller that leaves once the nodes are told of a change.
+type leaving struct {
+	changes
+	leave context.CancelFunc
+}
+
+func (l *leaving) PoliciesChanged() { l.leave() }
+
+// A link that is new already is told as new though its caller has left: whoever sends it to the owner
+// goes by that.
+func TestReissueStandsThoughTheCallerLeft(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, users, _ := setup(t, &now)
+	tariffs, _ := st.Q.ListTariffs(t.Context())
+	for name, reissue := range map[string]func(*Users, context.Context, int64) (db.User, error){
+		"by the owner": func(s *Users, ctx context.Context, id int64) (db.User, error) {
+			return s.ReissueByOwner(ctx, id, "addon")
+		},
+		"by the admin": (*Users).Reissue,
+	} {
+		u, err := users.Create(t.Context(), CreateInput{Name: "a", TariffID: tariffs[1].ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		clock := func() time.Time { return now }
+		got, err := reissue(NewUsers(st, NewPool(st, clock), &leaving{leave: cancel}, clock), ctx, u.ID)
+		stored, readErr := users.Get(t.Context(), u.ID)
+		if err != nil || readErr != nil || got.SubToken == u.SubToken || got != stored {
+			t.Errorf("%s: token %q %v, stored %q %v", name, got.SubToken, err, stored.SubToken, readErr)
+		}
+	}
+}

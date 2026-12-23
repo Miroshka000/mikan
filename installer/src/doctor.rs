@@ -18,11 +18,17 @@ use crate::setup::mark;
 use crate::system::{self, Level, Proto};
 use crate::{DIR, clock, hostreq, net, redact};
 
+mod addons;
 mod firewall;
+#[cfg(test)]
+mod fixture;
 mod items;
+mod ruleset;
 
+pub use addons::shut_out;
 pub use firewall::moved_rules;
 
+use addons::addons;
 use firewall::firewall;
 use items::{clock_item, contact, containers, disk_item, dns_item, docker_item, memory_item, outbound_item, port80_item, ports, skew_secs};
 
@@ -225,12 +231,14 @@ fn gather(install: &Install, report: &mut Report) {
 
     let engine = docker::version();
     report.add([docker_item(engine.as_deref())]);
-    if engine.is_some() {
-        report.add(containers(docker::services().map_err(|e| format!("{e:#}"))));
+    let services = engine.is_some().then(|| docker::services().map_err(|e| format!("{e:#}")));
+    if let Some(services) = services.clone() {
+        report.add(containers(services));
     }
     report.add(ports(install, engine.is_some()));
     report.add([port80_item(system::port_owner(80, Proto::Tcp).as_deref(), install.config.get("MIKAN_ACME_LISTEN"))]);
     report.add(firewall(install));
+    report.add(addons(install, engine.is_some(), services.and_then(Result::ok).as_deref()));
 
     let github = answer(&github, deadline);
     let skew = github

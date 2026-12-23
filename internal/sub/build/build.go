@@ -156,7 +156,7 @@ func hosts(in model.Inbound, seed string, sniOK bool) []host {
 			continue
 		}
 		out = append(out, host{id: h.ID, order: h.Order, section: h.Section, own: true, options: o, name: h.Name, client: proto.ClientOverrides{Server: addr, Port: h.Port,
-			SNI: sni, Host: h.Host, Fingerprint: h.Fingerprint}})
+			SNI: sni, Host: h.Host}})
 	}
 	// The user's group reaches the default host elsewhere: what it sets goes over the rest,
 	// a choice of the more values too.

@@ -118,6 +118,9 @@ func (h *handlers) callAddonPage(ctx context.Context, in *addonRPCInput) (*addon
 		}
 		h.audit(ctx, sessionOf(ctx).AdminID, "addon.ui_call", "addon", in.ID, details)
 	}
+	if err == nil && nestedPast(body, bodyDepthMax) {
+		err = addons.ErrBadAnswer
+	}
 	if err != nil {
 		h.d.Log.Warn("addon pages: call", "addon", in.ID, "err", err)
 		return nil, pageErr(err)

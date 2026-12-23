@@ -1,0 +1,98 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+const (
+	// pollSeconds is how long getUpdates waits for an update; a call has more time than that.
+	pollSeconds = 25
+	callTimeout = 40 * time.Second
+	answerMax   = 16 << 20
+)
+
+// telegram is the Bot API as the panel passes it on.
+type telegram struct {
+	address string // has the token in it: never write it into the journal
+	http    *http.Client
+}
+
+type update struct {
+	raw json.RawMessage // whole, with what the panel adds for FromUpdate
+
+	ID      int64 `json:"update_id"`
+	Message *struct {
+		Chat struct {
+			ID int64 `json:"id"`
+		} `json:"chat"`
+	} `json:"message"`
+}
+
+func newTelegram(base, token string) *telegram {
+	return &telegram{address: base + "/bot" + token + "/", http: &http.Client{Timeout: callTimeout}}
+}
+
+func (t *telegram) updates(ctx context.Context, next int64) ([]update, error) {
+	var found []json.RawMessage
+	params := map[string]any{"offset": next, "timeout": pollSeconds, "allowed_updates": []string{"message"}}
+	if err := t.call(ctx, "getUpdates", params, &found); err != nil {
+		return nil, err
+	}
+	updates := make([]update, len(found))
+	for i, raw := range found {
+		if err := json.Unmarshal(raw, &updates[i]); err != nil {
+			return nil, err
+		}
+		updates[i].raw = raw
+	}
+	return updates, nil
+}
+
+func (t *telegram) send(ctx context.Context, chat int64, text string) error {
+	return t.call(ctx, "sendMessage", map[string]any{"chat_id": chat, "text": text}, nil)
+}
+
+func (t *telegram) call(ctx context.Context, method string, params, result any) error {
+	body, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.address+method, bytes.NewReader(body))
+	if err != nil {
+		return errors.New(method + ": the address of the Bot API is none")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := t.http.Do(req)
+	if err != nil {
+		// The error of the client quotes the address, and the token with it.
+		var quoting *url.Error
+		if errors.As(err, &quoting) {
+			err = quoting.Err
+		}
+		return fmt.Errorf("%s: %w", method, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var answer struct {
+		OK          bool            `json:"ok"`
+		Description string          `json:"description"`
+		Result      json.RawMessage `json:"result"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, answerMax)).Decode(&answer); err != nil {
+		return fmt.Errorf("%s: status %d: %w", method, resp.StatusCode, err)
+	}
+	if !answer.OK {
+		return fmt.Errorf("%s: status %d: %s", method, resp.StatusCode, answer.Description)
+	}
+	if result == nil {
+		return nil
+	}
+	return json.Unmarshal(answer.Result, result)
+}

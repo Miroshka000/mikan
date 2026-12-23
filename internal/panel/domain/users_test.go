@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
@@ -89,7 +90,7 @@ func TestCreateCopiesTariffAndTakesSlot(t *testing.T) {
 	if len(u.SubToken) != 24 || !u.SlotID.Valid {
 		t.Fatalf("credentials: token %q slot %v", u.SubToken, u.SlotID)
 	}
-	if got := DecodeTags(u.Tags); len(got) != 1 || got[0] != "tg" {
+	if got := model.DecodeTags(u.Tags); len(got) != 1 || got[0] != "tg" {
 		t.Fatalf("tags = %v", got)
 	}
 	slot, _ := st.Q.GetSlot(ctx, u.SlotID.Int64)

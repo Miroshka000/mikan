@@ -243,18 +243,6 @@ func unwrap(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-func mapKeys(n *yaml.Node) []string {
-	n = unwrap(n)
-	if n == nil || n.Kind != yaml.MappingNode {
-		return nil
-	}
-	out := make([]string, 0, len(n.Content)/2)
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		out = append(out, n.Content[i].Value)
-	}
-	return out
-}
-
 func seq(n *yaml.Node) []string {
 	n = unwrap(n)
 	if n == nil || n.Kind != yaml.SequenceNode {

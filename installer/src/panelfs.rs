@@ -5,10 +5,11 @@
 //! trusted root without following a single link, with every later step relative to that
 //! open directory, so a swap after the open changes nothing.
 
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, OsStr};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -32,6 +33,15 @@ const DIR_FLAGS: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::
 pub struct Dir {
     fd: OwnedFd,
     path: PathBuf,
+}
+
+/// Whose a directory is that Dir::make makes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    Root,
+    Panel,
+    /// Root's, the panel's group reads.
+    RootGroupPanel,
 }
 
 /// A bare file name: one component, no path.
@@ -99,6 +109,18 @@ impl Dir {
         &self.fd
     }
 
+    /// Where it was when it was opened, for a message.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// This very directory, opened once more, whatever is at its path by now.
+    pub fn again(&self) -> Result<Dir> {
+        let fd = rustix::fs::openat(&self.fd, ".", DIR_FLAGS, Mode::empty())
+            .map_err(|e| errno(e, || format!("open {} once more", self.path.display())))?;
+        Ok(Dir { fd, path: self.path.clone() })
+    }
+
     /// A directory below this one, opened without following a link; None when it is not
     /// there.
     pub fn sub(&self, name: &str) -> Result<Option<Dir>> {
@@ -110,6 +132,42 @@ impl Dir {
             Err(Errno::LOOP | Errno::NOTDIR) => bail!("{} is a link or not a directory", path.display()),
             Err(e) => Err(errno(e, || format!("open {}", path.display()))),
         }
+    }
+
+    /// A directory below this one as it must be, made when it is not there: owner's, with mode. A
+    /// link is refused, and so is a directory for root that is somebody else's: what is in it is
+    /// theirs to replace. Only root can give one away: anyone else (a test) keeps it.
+    pub fn make(&self, name: &str, mode: u32, owner: Owner) -> Result<Dir> {
+        let shown = || self.path.join(name).display().to_string();
+        let dir = match self.sub(name)? {
+            Some(dir) => dir,
+            None => {
+                match rustix::fs::mkdirat(&self.fd, name, Mode::from_raw_mode(mode)) {
+                    Ok(()) | Err(Errno::EXIST) => {}
+                    Err(e) => return Err(errno(e, || format!("create {}", shown()))),
+                }
+                self.sub(name)?.with_context(|| format!("{} is gone again", shown()))?
+            }
+        };
+        let me = rustix::process::geteuid();
+        if owner != Owner::Panel {
+            let st = rustix::fs::fstat(&dir.fd).map_err(|e| errno(e, || format!("stat {}", shown())))?;
+            if st.st_uid != me.as_raw() {
+                bail!("{} belongs to uid {}, not to root", shown(), st.st_uid);
+            }
+        }
+        if me.is_root() {
+            let (uid, gid) = match owner {
+                Owner::Root => (0, 0),
+                Owner::Panel => (PANEL_UID, PANEL_UID),
+                Owner::RootGroupPanel => (0, PANEL_UID),
+            };
+            rustix::fs::fchown(&dir.fd, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))
+                .map_err(|e| errno(e, || format!("chown {}", shown())))?;
+        }
+        // Set, not given at creation, where the umask would take bits off.
+        rustix::fs::fchmod(&dir.fd, Mode::from_raw_mode(mode)).map_err(|e| errno(e, || format!("chmod {}", shown())))?;
+        Ok(dir)
     }
 
     /// Reads a small regular file; None when it is not there. A link, a directory, a FIFO
@@ -166,6 +224,12 @@ impl Dir {
         Ok(children(&self.fd)?.into_iter().filter_map(|n| n.into_string().ok()).collect())
     }
 
+    /// The first names in this directory, up to most of them, each as it is: for a directory where
+    /// nothing may stay, whatever the panel has put there and however much of it.
+    pub fn raw_names(&self, most: usize) -> Result<Vec<CString>> {
+        children_up_to(&self.fd, most).with_context(|| format!("read {}", self.path.display()))
+    }
+
     /// Writes name for the panel to read: a fresh file (never an existing one, never
     /// through a link) owned by the panel, then renamed over name, which replaces a link
     /// at name instead of following it.
@@ -212,7 +276,13 @@ impl Dir {
     /// a directory planted in place of a file.
     pub fn discard(&self, name: &str) -> Result<()> {
         check_name(name)?;
-        remove(&self.fd, &CString::new(name)?, 0, &mut 0).with_context(|| format!("remove {}", self.path.join(name).display()))
+        self.discard_raw(&CString::new(name)?)
+    }
+
+    /// discard for a name of raw_names.
+    pub fn discard_raw(&self, name: &CStr) -> Result<()> {
+        remove(&self.fd, name, 0, &mut 0)
+            .with_context(|| format!("remove {}", self.path.join(OsStr::from_bytes(name.to_bytes())).display()))
     }
 
     /// Hands every file below this directory to the panel, links themselves not their
@@ -254,8 +324,16 @@ fn ignore_gone(e: Errno) -> std::result::Result<(), Errno> {
 
 /// The names in a directory, without "." and "..".
 fn children(dir: &OwnedFd) -> Result<Vec<CString>> {
+    children_up_to(dir, usize::MAX)
+}
+
+/// The first of them, up to most.
+fn children_up_to(dir: &OwnedFd, most: usize) -> Result<Vec<CString>> {
     let mut names = Vec::new();
     for entry in rustix::fs::Dir::read_from(dir).map_err(std::io::Error::from)? {
+        if names.len() == most {
+            break;
+        }
         let entry = entry.map_err(std::io::Error::from)?;
         let name = entry.file_name().to_owned();
         if name.as_bytes() != b"." && name.as_bytes() != b".." {
@@ -481,6 +559,46 @@ mod tests {
         fs::remove_dir_all(&d).unwrap();
     }
 
+    // A directory of root's is made once and put right at every use; one that somebody else has put
+    // there is refused, as is a link, and what the link leads to stays as it is.
+    #[test]
+    fn a_directory_is_made_as_it_must_be() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmpdir("make");
+        let dir = open(&d, ".");
+        let seen = |name: &str| {
+            let m = fs::symlink_metadata(d.join(name)).unwrap();
+            (m.uid(), m.gid(), m.permissions().mode() & 0o7777)
+        };
+        let (me, group) = (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw());
+        for _ in 0..2 {
+            let made = dir.make("own", 0o711, Owner::Root).unwrap();
+            assert_eq!(seen("own"), (me, group, 0o711));
+            made.write_own("f", b"x", 0o600).unwrap();
+            fs::set_permissions(d.join("own"), fs::Permissions::from_mode(0o777)).unwrap();
+        }
+        assert_eq!(fs::read(d.join("own/f")).unwrap(), b"x", "what is in it stays");
+        fs::create_dir(d.join("elsewhere")).unwrap();
+        fs::set_permissions(d.join("elsewhere"), fs::Permissions::from_mode(0o700)).unwrap();
+        symlink(d.join("elsewhere"), d.join("link")).unwrap();
+        fs::write(d.join("file"), "x").unwrap();
+        for name in ["link", "file", "a/b", "..", ""] {
+            assert!(dir.make(name, 0o711, Owner::Root).is_err(), "{name:?}");
+        }
+        assert_eq!(seen("elsewhere"), (me, group, 0o700), "the link leads nowhere");
+        if system_is_root() {
+            dir.make("panels", 0o755, Owner::Panel).unwrap();
+            for owner in [Owner::Root, Owner::RootGroupPanel] {
+                let e = dir.make("panels", 0o711, owner).err().unwrap().to_string();
+                assert!(e.ends_with("panels belongs to uid 65532, not to root"), "{e}");
+            }
+            assert_eq!(seen("panels"), (PANEL_UID, PANEL_UID, 0o755), "nor is it taken over");
+            dir.make("shared", 0o750, Owner::RootGroupPanel).unwrap();
+            assert_eq!(seen("shared"), (0, PANEL_UID, 0o750));
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn discards_whatever_the_panel_left() {
         let d = tmpdir("discard");
@@ -506,6 +624,34 @@ mod tests {
         let mut names = open(&d, ".").names().unwrap();
         names.sort();
         assert_eq!(names, ["a", "b", "c"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The panel may call a file anything but "/" and may put there as many as it likes: whoever has
+    // to leave the directory empty sees each of them, some at a time.
+    #[test]
+    fn raw_names_are_all_there_are() {
+        let d = tmpdir("raw-names");
+        let dir = open(&d, ".");
+        assert!(dir.raw_names(5).unwrap().is_empty());
+        let odd = OsStr::from_bytes(b"\xff\x1b[2J");
+        fs::write(d.join(odd), "").unwrap();
+        fs::create_dir(d.join("a")).unwrap();
+        fs::write(d.join("a/b"), "").unwrap();
+        symlink("/etc/passwd", d.join(".c")).unwrap();
+        let sorted = |most: usize| {
+            let mut names = dir.raw_names(most).unwrap();
+            names.sort();
+            names
+        };
+        assert_eq!(sorted(5), [c".c".to_owned(), c"a".to_owned(), CString::new(odd.as_bytes()).unwrap()]);
+        assert_eq!((sorted(2).len(), sorted(0).len(), dir.names().unwrap().len()), (2, 0, 2));
+        for name in sorted(5) {
+            dir.discard_raw(&name).unwrap();
+        }
+        assert!(dir.raw_names(5).unwrap().is_empty());
+        assert!(fs::metadata("/etc/passwd").is_ok(), "the link went, not what it leads to");
+        dir.discard_raw(c"never-there").unwrap();
         fs::remove_dir_all(&d).unwrap();
     }
 

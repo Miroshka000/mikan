@@ -13,7 +13,7 @@ func TestTrialTesterRepeatsFreeTrial(t *testing.T) {
 	ctx := context.Background()
 	trial := e.offerTrial()
 
-	const testerID = int64(1017218498)
+	const testerID = int64(777000111)
 	const normalID = int64(2000000002)
 	cfg := Config{Stars: true, AllowNew: true, TrialTariffID: trial.ID, TrialTestTGIDs: []int64{testerID}}
 	must(t, settings.Set(ctx, e.s.d.Settings, KeyConfig, cfg))

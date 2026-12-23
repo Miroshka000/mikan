@@ -61,6 +61,7 @@ func (d *schemaDiff) compare(at string, old, cur any) {
 	d.object(at, o, c)
 	d.arrays(at, o, c)
 	d.alternatives(at, o, c)
+	d.conditions(at, o, c)
 }
 
 // constrains reports a node with a keyword beyond annotations.
@@ -159,6 +160,26 @@ func (d *schemaDiff) values(at string, o, c map[string]any) {
 	}
 	if o["uniqueItems"] != true && c["uniqueItems"] == true {
 		d.addf(at, "uniqueItems became true")
+	}
+}
+
+// schemaConditions are the keywords of a condition, if with its branches.
+var schemaConditions = []string{"if", "then", "else"}
+
+// conditions reports a condition that appeared or changed. What its branches refuse of what the
+// released schema took is not worked out, so any change of one but its removal is a break.
+func (d *schemaDiff) conditions(at string, o, c map[string]any) {
+	for _, kw := range schemaConditions {
+		cv, cHas := c[kw]
+		ov, oHas := o[kw]
+		if !cHas || oHas && sameJSON(ov, cv) {
+			continue
+		}
+		was := "nothing"
+		if oHas {
+			was = jsonText(ov)
+		}
+		d.addf(at, "%s became %s (was %s)", kw, jsonText(cv), was)
 	}
 }
 
@@ -329,7 +350,7 @@ type frozenDiff struct {
 // names a field needs), one schema, or a list of schemas.
 var (
 	schemaNameMaps   = []string{"properties", "$defs", "dependentRequired"}
-	schemaChildren   = []string{"items", "additionalProperties", "propertyNames"}
+	schemaChildren   = append([]string{"items", "additionalProperties", "propertyNames"}, schemaConditions...)
 	schemaChildLists = []string{"allOf", "anyOf", "oneOf"}
 )
 

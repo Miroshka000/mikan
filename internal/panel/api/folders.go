@@ -11,8 +11,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/action"
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/filters"
-
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -92,17 +94,29 @@ func (h *handlers) folderUsers(ctx context.Context) (map[int64]int, error) {
 	return m, nil
 }
 
+// listFolders gives an addon the folders its grant opens a subscription of, with those alone counted:
+// the name of another would tell of subscriptions it may not see.
 func (h *handlers) listFolders(ctx context.Context, _ *struct{}) (*foldersOutput, error) {
 	fs, err := h.d.Store.Q.ListFolders(ctx)
 	if err != nil {
 		return nil, err
 	}
-	n, err := h.folderUsers(ctx)
+	opens, cut := v3auth.ListFilterOf(ctx)
+	cut = cut && !opens.All
+	var n map[int64]int
+	if cut {
+		n, _, err = h.openPlaces(ctx, opens)
+	} else {
+		n, err = h.folderUsers(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
 	out := &foldersOutput{Body: make([]FolderView, 0, len(fs))}
 	for _, f := range fs {
+		if cut && n[f.ID] == 0 {
+			continue
+		}
 		out.Body = append(out.Body, folderView(f, n[f.ID]))
 	}
 	return out, nil
@@ -260,7 +274,12 @@ func (h *handlers) deleteFolder(ctx context.Context, in *folderIDInput) (*struct
 				freed = int(r.N)
 			}
 		}
-		if _, err := q.LockFolderUsers(ctx, sql.NullInt64{Int64: in.ID, Valid: true}); err != nil {
+		ids, err := q.LockFolderUsers(ctx, sql.NullInt64{Int64: in.ID, Valid: true})
+		if err != nil {
+			return err
+		}
+		before, err := domain.LookAtUsers(ctx, q, h.d.Now(), ids)
+		if err != nil {
 			return err
 		}
 		n, err := q.DeleteFolder(ctx, in.ID)
@@ -270,12 +289,15 @@ func (h *handlers) deleteFolder(ctx context.Context, in *folderIDInput) (*struct
 		if n == 0 {
 			return huma.Error404NotFound("not_found")
 		}
-		return filters.DropAudience(ctx, q, filters.AudienceFolders, []int64{in.ID})
+		if err := filters.DropAudience(ctx, q, filters.AudienceFolders, []int64{in.ID}); err != nil {
+			return err
+		}
+		return before.Tell(ctx, q, action.By(ctx))
 	})
 	if err != nil {
 		return nil, err
 	}
-	h.d.Changes.PoliciesChanged()
+	h.d.Users.Changed()
 	h.audit(ctx, sessionOf(ctx).AdminID, "folder.delete", "folder", strconv.FormatInt(in.ID, 10), map[string]any{"users": freed})
 	return nil, nil
 }

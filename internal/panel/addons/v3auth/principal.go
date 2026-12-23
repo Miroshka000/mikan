@@ -32,20 +32,44 @@ type Principal struct {
 	// and the mode is not over (GrantRecord.DevUntil, §2.8).
 	DevMode bool
 	// Digest is the running build's; a token is bound to it and the grant must name it.
-	Digest   string
-	GrantRev int64
-	Grant    addonauth.Grant
+	Digest string
+	// ManifestSHA256 is the hex sha256 of the manifest that build was approved by: the secrets of its
+	// requests are the ones it declares (§9.3).
+	ManifestSHA256 string
+	GrantRev       int64
+	Grant          addonauth.Grant
 	// Allowlists are the ids an allowlist budget of a scope lets through, by scope and budget
 	// (users:create: tariffs). A list the admin left empty, or none, lets nothing through.
 	Allowlists map[string]map[string][]int64
+	// Ranges are the bounds of the range budgets by scope and budget (catalog:write:
+	// price_per_30d_bounds). A currency without bounds takes no price.
+	Ranges map[string]map[string]PriceRanges
 	// Segments are the predicates of the permissions with objects segment, by scope.
 	Segments map[string]Segment
 	// ContactsWindow is how far back a contact opens the account (§4.1, contacts.window_days).
 	ContactsWindow time.Duration
+	// Events are the types of the events the build subscribes to (GrantRecord.Events): it gets
+	// those whose group's scope Grant holds (SubscribedEvents).
+	Events []string
+	// UIBundle is the sha256:… of the bundle of pages the manifest approved for this build
+	// names, the one it uploads (§8.6); "" without pages.
+	UIBundle string
+	// PaymentProvider: the build that runs is a payment adapter (§8.14), so what the panel has for
+	// one is its installation's: the payments lane of the inbox.
+	PaymentProvider bool
 	// OwnerAdminID is the admin who approved the grant: the one told of exhausted budgets and
 	// whose developer mode DevMode is. It is never the request's session (sessionOf stays zero).
 	OwnerAdminID int64
 	Via          Credential
+	// Scope is the scope the call was decided under, its operation's, or the first of its body's when
+	// the body sets fields of other scopes alone: what the answer shows goes by the fields of that
+	// permission. "" for an operation of the addon's own (addon_api.yaml).
+	Scope string
+	// BodyFields are the fields of the body that scopes besides the operation's have opened to the
+	// call (Mark.BodyScopes).
+	BodyFields []string
+	// Selector is the one of that permission that opened what the call reads (activity.SelectorOf).
+	Selector addonauth.Selector
 	// Interaction is the live Mikan-Interaction of the request; nil without one. The
 	// subscriber of an account operation is its, never the body's (§4.7).
 	Interaction *Interaction
@@ -65,7 +89,8 @@ type Segment struct {
 
 // Empty: the predicate has no list with anything in it and no annotation, {} and
 // {"tariffs": []} alike. A list left empty does not narrow, so an empty predicate would open
-// every subscription: migration 0105 refuses to store one.
+// every subscription: a grant refuses one (Approval.Check, Narrowed), migration 0105 refuses
+// to store one, and the resolver opens nothing by one (§4.1).
 func (s Segment) Empty() bool {
 	return len(s.Tariffs) == 0 && len(s.Groups) == 0 && len(s.Folders) == 0 && len(s.Tags) == 0 &&
 		len(s.States) == 0 && len(s.Annotations) == 0
@@ -79,6 +104,7 @@ type ctxKey int
 const (
 	keyPrincipal ctxKey = iota
 	keyAddonListener
+	keyListFilter
 )
 
 // WithPrincipal is ctx of a request the addon middleware let in.

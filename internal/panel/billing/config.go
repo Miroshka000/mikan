@@ -11,7 +11,7 @@ import (
 
 // The sales' settings (Config) and what is on sale through which provider (Available).
 
-// Config is what the admin sets; the adapters' settings are their own (addon.go).
+// Config is what the admin sets; the adapters' settings are their own (AddonConfig).
 type Config struct {
 	// Enabled is the switch for selling at all: off, the bot and the Mini App offer
 	// nothing and take no new invoices, while invoices already opened are still applied.

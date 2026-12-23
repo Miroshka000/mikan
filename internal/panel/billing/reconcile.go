@@ -1,12 +1,14 @@
 package billing
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"mikan/internal/pace"
-	"mikan/internal/panel/addons"
+	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/promo"
 	"mikan/internal/panel/store/db"
@@ -27,7 +29,7 @@ func (s *Service) Reconcile(ctx context.Context) {
 	if !s.applyPaid(ctx) || !s.retryLatePromoRefunds(ctx) || !s.checkOpenInvoices(ctx, now) {
 		return
 	}
-	if _, err := s.d.Store.Q.ExpirePayments(ctx, now.Add(-pendingTTL).Unix()); err != nil {
+	if err := s.expireInvoices(ctx, now); err != nil {
 		s.d.Log.Error("billing: expire", "err", err)
 	}
 	s.expireWebInvoices(ctx, now)
@@ -35,6 +37,38 @@ func (s *Service) Reconcile(ctx context.Context) {
 		// Unreleased, the uses those invoices hold stay taken until a pass gets through.
 		if err := s.d.Promo.ReleaseExpired(ctx, now.Unix()); err != nil {
 			s.d.Log.Error("billing: release expired promo reservations", "err", err)
+		}
+	}
+}
+
+// expireBatch is how many invoices one transaction expires.
+const expireBatch = 100
+
+// expireInvoices closes the invoices nobody paid for pendingTTL and tells of each in the
+// transaction that closes it, a batch at a time.
+func (s *Service) expireInvoices(ctx context.Context, now time.Time) error {
+	for {
+		var expired []db.Payment
+		err := s.d.Store.TxRC(ctx, func(q *db.Queries) error {
+			var err error
+			if expired, err = q.ExpirePayments(ctx, db.ExpirePaymentsParams{Before: now.Add(-pendingTTL).Unix(), Lim: expireBatch}); err != nil {
+				return err
+			}
+			slices.SortFunc(expired, func(a, b db.Payment) int { return cmp.Compare(a.ID, b.ID) })
+			items := make([]feed.Item, len(expired))
+			for i, p := range expired {
+				items[i] = expiredItem(p)
+			}
+			return feed.EmitBatch(ctx, q, now, items)
+		})
+		if err != nil {
+			return err
+		}
+		if len(expired) > 0 {
+			s.d.Events.Kick()
+		}
+		if len(expired) < expireBatch {
+			return nil
 		}
 	}
 }
@@ -120,8 +154,7 @@ func (s *Service) checkOpenInvoices(ctx context.Context, now time.Time) bool {
 			continue
 		}
 		s.d.Log.Warn("billing: invoice check", "payment", p.ID, "provider", p.Provider, "err", err)
-		var ae *addons.Error
-		if !errors.As(err, &ae) || ae.Status >= 500 {
+		if _, refused := adapterRefusal(err); !refused {
 			down[p.Provider] = true
 		}
 	}

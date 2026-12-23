@@ -1,0 +1,51 @@
+{"cases": [
+  {"name": "SIGTERM lets an event end and acks it",
+   "session": {"inbox": {"lanes": ["events", "control"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{"sleep_ms": 5000}]},
+   "stop_at_ms": 2000,
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}, {"id": 6, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 6, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 5}}, "reply": {"body": {"upto": 5}}, "at_ms": [5000, 5000]}],
+   "want": {"handled": {"event": 1}, "end_ms": [5000, 5000]}},
+  {"name": "a handler past the grace is ended and its event kept",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{"sleep_ms": 55000}]},
+   "stop_at_ms": 2000,
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}}],
+   "want": {"handled": {"event": 1}, "end_ms": [10000, 10000]}},
+  {"name": "asked to stop in a container",
+   "session": {"inbox": {"lanes": ["events", "control"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{"sleep_ms": 3000}]},
+   "stop_at_ms": 12000,
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_s", "lease": "l_s", "lane": "control", "kind": "stop", "deadline_ms": 10000, "body": {"reason": "update"}}]}}, "at_ms": [1000, 1000]},
+     {"id": "acked", "expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 5}}, "reply": {"body": {"upto": 5}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_s", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}, "after": "acked", "at_ms": [3000, 3000], "revokes": true}],
+   "want": {"end_ms": [12000, 12000]}},
+  {"name": "asked to stop with a handler past the grace",
+   "session": {"inbox": {"lanes": ["events", "control"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{"sleep_ms": 55000}]},
+   "stop_at_ms": 12000,
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_s", "lease": "l_s", "lane": "control", "kind": "stop", "deadline_ms": 5000, "body": {"reason": "admin"}}]}}, "at_ms": [1000, 1000]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_s", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}, "at_ms": [4000, 5900], "revokes": true}],
+   "want": {"handled": {"event": 1}, "end_ms": [12000, 12000]}},
+  {"name": "asked to stop in a process of the admin's",
+   "external": true,
+   "session": {"inbox": {"lanes": ["control"], "max_wait_ms": 25000}},
+   "stop_at_ms": 20000,
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_s", "lease": "l_s", "lane": "control", "kind": "stop", "deadline_ms": 10000, "body": {"reason": "admin"}}]}}, "at_ms": [1000, 1000]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_s", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}, "revokes": true}],
+   "want": {"end_ms": [1000, 1000]}},
+  {"name": "nobody kills it",
+   "session": {"inbox": {"lanes": ["control"], "max_wait_ms": 25000}},
+   "stop_at_ms": 90000,
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_s", "lease": "l_s", "lane": "control", "kind": "stop", "deadline_ms": 10000, "body": {"reason": "admin"}}]}}, "at_ms": [1000, 1000]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_s", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}, "revokes": true}],
+   "want": {"end_ms": [31000, 31000]}}
+]}

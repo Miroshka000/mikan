@@ -27,7 +27,7 @@ func TestPaymentSettingsTrialTestTGIDs(t *testing.T) {
 	}
 
 	// Valid IDs are deduplicated and preserved even when trial_tariff_id is 0.
-	ids := []int64{1017218498, 42, 1017218498}
+	ids := []int64{777000111, 42, 777000111}
 	zero := int64(0)
 	in.Body.TrialTariffID = &zero
 	in.Body.TrialTestTGIDs = &ids
@@ -35,7 +35,7 @@ func TestPaymentSettingsTrialTestTGIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update payment settings: %v", err)
 	}
-	want := []int64{1017218498, 42}
+	want := []int64{777000111, 42}
 	if !slices.Equal(out.Body.TrialTestTGIDs, want) {
 		t.Fatalf("got %v, want %v", out.Body.TrialTestTGIDs, want)
 	}

@@ -12,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/support"
 )
 
 // listWorld is a panel with users of every kind the list tells apart, many of them on the
@@ -245,7 +247,17 @@ func TestUserListMatchesTheOracle(t *testing.T) {
 func TestUserListAddonSearchMatchesTheOracle(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	h, st, _ := lifecycleEnv(t, &now)
+	h.d.AddonGate = &AddonGate{Handles: v3store.NewHandles(st.Q)}
 	ctx := context.Background()
+	for _, query := range []string{ // the installation of addonCtx
+		`INSERT INTO addon_manifests (sha256, body, ref, version, created_at) VALUES (encode(sha256('{}'), 'hex'), '{}', 'local/shop', '1.2.0', 1)`,
+		`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+			SELECT 'i-1', ref, 'local', 3, version, 'sha256:build', sha256, 'local', 'running', 1, 1 FROM addon_manifests`,
+	} {
+		if _, err := st.DB.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
 	seedListWorld(t, ctx, st, now)
 	o := loadListOracle(t, ctx, st.Q, now)
 	for name, caller := range map[string]context.Context{"without pii": addonCtx(false, scopeUsersRead), "with pii": addonCtx(true)} {
@@ -318,9 +330,10 @@ func TestUserListSorting(t *testing.T) {
 			t.Errorf("sort=%s order=%s: got %v, want %v", tc.sort, tc.order, got, tc.want)
 		}
 	}
-	// An addon without pii falls back to created sort instead of revealing name order.
-	if got := listIDs(addonCtx(false, scopeUsersRead), "name", "asc"); !slices.Equal(got, []int64{t1, t2, t3, t4}) {
-		t.Errorf("addon without pii sort=name asc: got %v, want created asc [%d %d %d %d]", got, t1, t2, t3, t4)
+	// The order would tell an operator who may not see the subscribers their names.
+	blind := withSupportGrant(ctx, db.SupportGrant{Level: support.LevelChange})
+	if got := listIDs(blind, "name", "asc"); !slices.Equal(got, []int64{t1, t2, t3, t4}) {
+		t.Errorf("by the name for an operator without the subscribers: %v, want them as created", got)
 	}
 }
 

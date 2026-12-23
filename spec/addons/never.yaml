@@ -43,11 +43,13 @@
       - create-custom-field
       - delete-custom-field
       - get-app-report-settings
+      - get-outdated-fingerprints
       - get-security-preset
       - get-updates
       - order-custom-fields
       - plan-security-preset
       - put-app-report-settings
+      - replace-outdated-fingerprints
       - update-custom-field
       - update-lifecycle
   reason: server
@@ -69,7 +71,7 @@
       - update-legacy-links
   reason: data_dump
 
-# Деньги. /addons* — платёжные адаптеры v1 (тег payments); страницы аддонов /addons/{id}/ui* — ниже, в platform.
+# Деньги. /payment-methods — способы оплаты v3, /addons* — платёжные адаптеры v1 (тег payments); страницы аддонов /addons/{id}/ui* — ниже, в platform.
 - match:
     ops:
       - get-payment-settings
@@ -81,6 +83,8 @@
       - adjust-balance
       - list-addons
       - update-addon
+      - list-payment-methods
+      - update-payment-method
       - install-addon
       - remove-addon
   reason: money
@@ -155,6 +159,96 @@
       - rotate-webhook-secret
       - get-telegram
       - unlink-telegram
+  reason: platform
+
+# Аддоны v3: режим разработчика владельца и ответы на просьбы прав (§2.8, §4.8)
+- match:
+    ops:
+      - enable-addon-dev-mode
+      - disable-addon-dev-mode
+      - list-addon-grant-requests
+      - answer-addon-grant-request
+  reason: platform
+
+# Аддоны v3: страницы в админке (§8.6). Их открывает и вызывает сама админка, аддон получает вызов
+# элементом ui.rpc
+- match:
+    ops:
+      - list-addon-menu
+      - get-addon-pages
+      - call-addon-page-rpc
+      - report-addon-page-left
+  reason: platform
+
+# Аддоны v3: настройки (§3.3, §12.5). Их вводит и одобряет админ, аддон читает свои через
+# GET /api/v1/addon/settings
+- match:
+    ops:
+      - get-addon-install-settings
+      - update-addon-install-settings
+      - check-addon-install
+  reason: platform
+
+# Аддоны v3: установки, их права, остановка и удаление (§4.8, §4.9, §11.4)
+- match:
+    ops:
+      - list-addon-installs
+      - get-addon-install
+      - update-addon-grant
+      - suspend-addon-install
+      - resume-addon-install
+      - stop-addon-install
+      - start-addon-install
+      - remove-addon-install
+  reason: platform
+
+# Аддоны v3: каталог, окно согласия, установка, обновление и откат (§4.8, §11.5)
+- match:
+    ops:
+      - list-addon-catalog
+      - get-addon-consent
+      - preview-addon-consent
+      - install-addon-version
+  reason: platform
+
+# Аддоны v3: свой аддон админа по загруженному манифесту (§2.5, §4.8)
+- match:
+    ops:
+      - preview-local-addon
+      - install-local-addon
+      - list-addon-builds
+  reason: platform
+
+# Аддоны v3: алерты аддонов для админа (§8.8). Аддон шлёт их через POST /api/v1/addon/alerts
+- match:
+    ops:
+      - count-addon-alerts
+      - list-addon-install-alerts
+      - mark-addon-install-alerts-seen
+      - set-addon-install-alerts-out
+  reason: platform
+
+# Аддоны v3: что делал аддон и предел его трафика наружу (§4.6, §6.9). Их видит и меняет только админ
+- match:
+    ops:
+      - get-addon-activity
+      - set-addon-egress-limit
+  reason: platform
+
+# Аддоны v3: чаты для bot:chats (§8.9). Их выдаёт админ, аддон читает свои через GET /api/v1/bot/chats
+- match:
+    ops:
+      - list-addon-install-chats
+      - check-addon-install-chat
+      - grant-addon-install-chat
+      - revoke-addon-install-chat
+  reason: platform
+
+# Аддоны v3: кто держит бота (§8.2). Бот — это чаты всех подписчиков, отдаёт его только админ
+- match:
+    ops:
+      - get-bot-holder
+      - take-bot-holder
   reason: platform
 
 # Запросы панели по адресу из ввода

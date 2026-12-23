@@ -5,7 +5,7 @@ import { useLocale } from "../i18n";
 import { useDisplayPrefs } from "../lib/display-prefs";
 import { NotFoundPage, PageLoading, RouteError } from "./route-states";
 import { requireSession } from "./router-session";
-import { addonsSearch, diagSearch, loginSearch, nodesSearch, paymentsSearch, PROMO_TABS, settingsSearch, supportSearch, tariffsSearch, telegramSearch, usersSearch, type TelegramSearch } from "./search";
+import { addonAppSearch, addonInstallSearch, addonsSearch, diagSearch, loginSearch, nodesSearch, ownBotSearch, paymentsSearch, PROMO_TABS, settingsSearch, supportSearch, tariffsSearch, telegramSearch, usersSearch, type TelegramSearch } from "./search";
 import { Shell } from "./shell";
 
 /**
@@ -121,13 +121,26 @@ function addonRoutes(app: AppRoute) {
     path: "/addons/filters",
     component: page(() => import("./pages/filters"), "FiltersPage"),
   });
-  // An addon's own page (protocol 2, permission ui), framed in a sandbox.
+  const addonInstall = createRoute({
+    getParentRoute: () => app,
+    path: "/addons/installed/$iid",
+    component: page(() => import("./pages/addon-install"), "AddonInstallPage"),
+    validateSearch: addonInstallSearch,
+  });
+  const ownBot = createRoute({
+    getParentRoute: () => app,
+    path: "/addons/own-bot",
+    component: page(() => import("./pages/addon-own-bot"), "OwnBotPage"),
+    validateSearch: ownBotSearch,
+  });
+  // An addon's own pages (the permission ui of protocol 2, contributes.ui of v3), framed in a sandbox.
   const addonApp = createRoute({
     getParentRoute: () => app,
     path: "/addons/app/$id",
     component: page(() => import("./pages/addon-app"), "AddonAppPage"),
+    validateSearch: addonAppSearch,
   });
-  return { addons, telegram, torrent, filters, addonApp };
+  return { addons, telegram, torrent, filters, addonInstall, ownBot, addonApp };
 }
 
 /** The addresses of pages that moved: old bookmarks and links land on the new places. */
@@ -193,10 +206,10 @@ export function createAppRouter(queryClient: QueryClient) {
   const app = appRoute(root);
   const { dashboard, users, tariffs, nodes, diagnostics, payments } = sectionRoutes(app);
   const { settings, apiDocs, siteBuilder, webhooks } = settingsRoutes(app);
-  const { addons, telegram, torrent, filters, addonApp } = addonRoutes(app);
+  const { addons, telegram, torrent, filters, addonInstall, ownBot, addonApp } = addonRoutes(app);
   const { inbounds, market, telegramOld, promocodes, apiDocsOld } = oldLinkRoutes(app);
 
-  const routeTree = root.addChildren([login, supportEnter, app.addChildren([dashboard, users, tariffs, inbounds, nodes, diagnostics, promocodes, payments, addons, telegram, torrent, filters, market, addonApp, telegramOld, apiDocs, apiDocsOld, siteBuilder, webhooks, settings])]);
+  const routeTree = root.addChildren([login, supportEnter, app.addChildren([dashboard, users, tariffs, inbounds, nodes, diagnostics, promocodes, payments, addons, telegram, torrent, filters, market, addonInstall, ownBot, addonApp, telegramOld, apiDocs, apiDocsOld, siteBuilder, webhooks, settings])]);
   return createRouter({
     routeTree,
     basepath: basePath || "/",

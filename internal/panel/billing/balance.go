@@ -6,10 +6,13 @@ import (
 	"errors"
 	"strconv"
 
+	"mikan/internal/panel/action"
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
 
@@ -50,6 +53,8 @@ var (
 	ErrTopupGone   = model.ErrTopupGone   // decided already, or no such top-up
 	// ErrTopupCurrency: the top-up was asked in a currency the balances are no longer kept in.
 	ErrTopupCurrency = model.ErrTopupCurrency
+	// ErrPhotoUsed: the screenshot is of another top-up (Picture.UniqueID).
+	ErrPhotoUsed = model.ErrPhotoUsed
 )
 
 // BalanceConfig is the admin's setup of the balance (Config.Balance).
@@ -93,33 +98,39 @@ func (s *Service) BalanceHistory(ctx context.Context, tgID int64, n int32) ([]db
 // enough.
 func (s *Service) chargeBalance(ctx context.Context, p db.Payment) (charged bool, err error) {
 	now := s.d.Now().Unix()
-	err = s.d.Store.Tx(ctx, func(q *db.Queries) error {
-		n, err := q.DebitBalance(ctx, db.DebitBalanceParams{Amount: p.Amount, UpdatedAt: now, TgID: p.TgID})
-		if err != nil {
-			return err
+	if err := s.d.Store.Tx(ctx, func(q *db.Queries) error { return takeFromBalance(ctx, q, p, now) }); err != nil {
+		// The buyer's yes to the same purchase may have paid this very payment meanwhile (PayFromBalance).
+		if cur, e := s.d.Store.Q.GetPayment(ctx, p.ID); e != nil || cur.Status != PaymentPaid && cur.Status != PaymentApplied {
+			return false, err
 		}
-		if n == 0 {
-			return ErrBalanceLow
-		}
-		if err := q.AddBalanceOp(ctx, db.AddBalanceOpParams{TgID: p.TgID, Amount: -p.Amount, Kind: OpSpend, PaymentID: sql.NullInt64{Int64: p.ID, Valid: true},
-			Note: p.TariffName, CreatedAt: now}); err != nil {
-			return err
-		}
-		m, err := q.MarkPaymentPaid(ctx, db.MarkPaymentPaidParams{ExternalID: sql.NullString{String: "balance:" + strconv.FormatInt(p.ID, 10), Valid: true},
-			PaidAt: sql.NullInt64{Int64: now, Valid: true}, ID: p.ID})
-		if err != nil {
-			return err
-		}
-		if m != 1 {
-			return ErrBadPayment
-		}
-		return nil
-	})
-	if err != nil {
-		return false, err
 	}
 	s.d.Log.Info("billing: paid from the balance", "payment", p.ID, "amount", p.Amount, "currency", p.Currency)
 	return true, s.Apply(ctx, p.ID)
+}
+
+// takeFromBalance takes the money of p off its buyer's balance and marks p paid, on q's
+// transaction, which must not commit an error of it.
+func takeFromBalance(ctx context.Context, q *db.Queries, p db.Payment, now int64) error {
+	n, err := q.DebitBalance(ctx, db.DebitBalanceParams{Amount: p.Amount, UpdatedAt: now, TgID: p.TgID})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrBalanceLow
+	}
+	if err := q.AddBalanceOp(ctx, db.AddBalanceOpParams{TgID: p.TgID, Amount: -p.Amount, Kind: OpSpend, PaymentID: sql.NullInt64{Int64: p.ID, Valid: true},
+		Note: p.TariffName, CreatedAt: now}); err != nil {
+		return err
+	}
+	m, err := q.MarkPaymentPaid(ctx, db.MarkPaymentPaidParams{ExternalID: sql.NullString{String: "balance:" + strconv.FormatInt(p.ID, 10), Valid: true},
+		PaidAt: sql.NullInt64{Int64: now, Valid: true}, ID: p.ID})
+	if err != nil {
+		return err
+	}
+	if m != 1 {
+		return ErrBadPayment
+	}
+	return nil
 }
 
 // refundToBalance puts a refunded balance payment back on the balance, once, on the
@@ -166,18 +177,46 @@ func (s *Service) StartTopup(ctx context.Context, tgID, amount int64) (db.Topup,
 		} else if n >= maxPendingTopups {
 			return ErrTopupMany
 		}
-		if err := q.DropDraftTopups(ctx, tgID); err != nil {
+		if _, err := q.DropDraftTopups(ctx, db.DropDraftTopupsParams{TgID: tgID}); err != nil {
 			return err
 		}
 		var err error
 		t, err = q.CreateTopup(ctx, db.CreateTopupParams{TgID: tgID, Amount: amount, Currency: c.Currency, CreatedAt: s.d.Now().Unix()})
+		if err == nil {
+			action.Created(ctx, objectTopup, t.ID)
+		}
 		return err
 	})
 	return t, err
 }
 
-// SetTopupAmount gives the account's draft its amount.
-func (s *Service) SetTopupAmount(ctx context.Context, tgID, amount int64) (db.Topup, error) {
+// AnyDraft names the account's draft, whichever it is, to what changes one: an account has one at a
+// time.
+const AnyDraft = 0
+
+// draftOf is the draft id of the account tgID, AnyDraft for the one it has, ErrTopupNone without one.
+// By its id it is domain.ErrNotFound when the account has no such top-up, ErrTopupGone when that is no
+// draft any more.
+func draftOf(ctx context.Context, q *db.Queries, tgID, id int64) (db.Topup, error) {
+	if id == AnyDraft {
+		t, err := q.DraftTopupOf(ctx, tgID)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = ErrTopupNone
+		}
+		return t, err
+	}
+	t, err := q.GetAccountTopup(ctx, db.GetAccountTopupParams{ID: id, TgID: tgID})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return t, domain.ErrNotFound
+	case err == nil && t.Status != TopupDraft:
+		return t, ErrTopupGone
+	}
+	return t, err
+}
+
+// SetTopupAmount gives the account's draft id its amount (draftOf).
+func (s *Service) SetTopupAmount(ctx context.Context, tgID, id, amount int64) (db.Topup, error) {
 	c := s.Config(ctx).Balance
 	if !c.On() {
 		return db.Topup{}, ErrBalanceOff
@@ -185,21 +224,28 @@ func (s *Service) SetTopupAmount(ctx context.Context, tgID, amount int64) (db.To
 	if !c.topupAmountOK(amount) {
 		return db.Topup{}, ErrTopupAmount
 	}
-	q := s.d.Store.Q
-	t, err := q.DraftTopupOf(ctx, tgID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return db.Topup{}, ErrTopupNone
-	}
+	var t db.Topup
+	err := s.d.Store.TxRC(ctx, func(q *db.Queries) error {
+		var err error
+		if t, err = draftOf(ctx, q, tgID, id); err != nil {
+			return err
+		}
+		return topupFound(q.SetTopupAmount(ctx, db.SetTopupAmountParams{Amount: amount, ID: t.ID}))
+	})
 	if err != nil {
 		return db.Topup{}, err
 	}
-	if n, err := q.SetTopupAmount(ctx, db.SetTopupAmountParams{Amount: amount, ID: t.ID}); err != nil {
-		return db.Topup{}, err
-	} else if n == 0 {
-		return db.Topup{}, ErrTopupNone
-	}
 	t.Amount = amount
 	return t, nil
+}
+
+// topupFound is ErrTopupNone for a change of a draft that found none: its transaction rolls
+// back, so that the call is not taken for one that changed something (store.Companion).
+func topupFound(changed int64, err error) error {
+	if err == nil && changed == 0 {
+		return ErrTopupNone
+	}
+	return err
 }
 
 // TopupDraft is the account's top-up waiting for its amount or its screenshot, if any.
@@ -208,33 +254,69 @@ func (s *Service) TopupDraft(ctx context.Context, tgID int64) (db.Topup, bool) {
 	return t, err == nil
 }
 
-// CancelTopup drops the account's draft.
-func (s *Service) CancelTopup(ctx context.Context, tgID int64) error {
-	return s.d.Store.Q.DropDraftTopups(ctx, tgID)
+// CancelTopup drops the account's draft id (draftOf).
+func (s *Service) CancelTopup(ctx context.Context, tgID, id int64) error {
+	return s.d.Store.TxRC(ctx, func(q *db.Queries) error {
+		t, err := draftOf(ctx, q, tgID, id)
+		if err != nil {
+			return err
+		}
+		return topupFound(q.DropDraftTopups(ctx, db.DropDraftTopupsParams{TgID: tgID, ID: t.ID}))
+	})
 }
 
-// SubmitTopup gives the account's draft its screenshot (a Telegram file id): it waits for
-// the admin now.
-func (s *Service) SubmitTopup(ctx context.Context, tgID int64, photo string) (db.Topup, error) {
-	if photo == "" || len(photo) > 256 {
+// Picture is a picture a subscriber sent the bot, by the ids Telegram gives its file.
+type Picture struct {
+	// FileID is what the bot gets the file by.
+	FileID string
+	// UniqueID is the same for the same picture wherever it is sent or forwarded; "" from the bot of
+	// protocol 2, which does not tell it: such a picture is not looked for among the others.
+	UniqueID string
+}
+
+// maxPictureID bounds an id Telegram gives a file.
+const maxPictureID = 256
+
+// SubmitTopup gives the account's draft id (draftOf) its screenshot: it waits for the admin now,
+// which the events tell as a payment made (events.PaymentCreated, kind topup). A picture is good
+// for one top-up of the whole panel: ErrPhotoUsed for the second, unless the admin rejected the
+// first and it is this very account's.
+func (s *Service) SubmitTopup(ctx context.Context, tgID, id int64, photo Picture) (db.Topup, error) {
+	if photo.FileID == "" || len(photo.FileID) > maxPictureID || len(photo.UniqueID) > maxPictureID {
 		return db.Topup{}, ErrTopupNone
 	}
-	q := s.d.Store.Q
-	t, err := q.DraftTopupOf(ctx, tgID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return db.Topup{}, ErrTopupNone
-	}
+	var t db.Topup
+	err := s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		var err error
+		if t, err = draftOf(ctx, q, tgID, id); err != nil {
+			return err
+		}
+		used, err := q.IsTopupPhotoUsed(ctx, db.IsTopupPhotoUsedParams{PhotoUniqueID: photo.UniqueID, TgID: tgID})
+		if err != nil {
+			return err
+		}
+		if used {
+			return ErrPhotoUsed
+		}
+		now := s.d.Now()
+		n, err := q.SubmitTopup(ctx, db.SubmitTopupParams{Photo: photo.FileID, PhotoUniqueID: photo.UniqueID, CreatedAt: now.Unix(), ID: t.ID})
+		if store.IsUnique(err) {
+			return ErrPhotoUsed // submitted at this very moment
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrTopupNone
+		}
+		action.Created(ctx, objectTopup, t.ID)
+		return emitTopupSent(ctx, q, now, t)
+	})
 	if err != nil {
 		return db.Topup{}, err
 	}
-	n, err := q.SubmitTopup(ctx, db.SubmitTopupParams{Photo: photo, CreatedAt: s.d.Now().Unix(), ID: t.ID})
-	if err != nil {
-		return db.Topup{}, err
-	}
-	if n == 0 {
-		return db.Topup{}, ErrTopupNone
-	}
-	t.Photo, t.Status = photo, TopupPending
+	s.d.Events.Kick()
+	t.Photo, t.PhotoUniqueID, t.Status = photo.FileID, photo.UniqueID, TopupPending
 	if n := s.d.TopupWaiting; n != nil {
 		n(context.WithoutCancel(ctx), t)
 	}

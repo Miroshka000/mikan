@@ -12,6 +12,7 @@ import { Switch } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, Pill, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
+import { fingerprintLabel, isOutdatedFingerprint } from "../../../lib/fingerprints";
 import { maskedAs, num } from "../../../lib/format";
 import { idleOwn, runningNodes } from "../../../lib/local-node";
 import { nodeLabel } from "../../../lib/node-label";
@@ -245,6 +246,7 @@ function ProtocolRow({
             {i.sub_name}
           </button>
           <ListenerState i={i} />
+          <OutdatedFingerprintPill i={i} />
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 @xl:mt-0 @xl:flex-1">
           <ExitBadge i={i} nodes={nodes} problem={problem} onOpen={() => actions.exit(node, i)} />
@@ -278,6 +280,16 @@ function metaLine(i: Inbound, node: Node): string {
 function ListenerState({ i }: { i: Inbound }) {
   if (!i.enabled || i.status === "ok") return null;
   return i.status === "error" ? <Pill tone="bad">{t("inbounds.error")}</Pill> : <Pill tone="off">{t("inbounds.checking")}</Pill>;
+}
+
+/** A fingerprint of the protocol's own that no browser of today sends: Settings → Subscription lists it with the rest and replaces them. */
+function OutdatedFingerprintPill({ i }: { i: Inbound }) {
+  if (!i.fingerprint || !isOutdatedFingerprint(i.fingerprint)) return null;
+  return (
+    <Pill tone="warn" title={t("fingerprints.badgeTitle", { fp: fingerprintLabel(i.fingerprint) })}>
+      {t("fingerprints.badge")}
+    </Pill>
+  );
 }
 
 /**

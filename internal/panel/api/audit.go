@@ -27,6 +27,8 @@ type AuditEntry struct {
 type auditInput struct {
 	Before int64 `query:"before" minimum:"0" default:"0" doc:"Записи до этого номера; 0 — самые новые"`
 	Limit  int   `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	// WithoutAddons finds what people did however much the addons write.
+	WithoutAddons bool `query:"without_addons" default:"false" doc:"true — без записей о том, что сделали аддоны"`
 }
 
 type auditOutput struct {
@@ -48,7 +50,13 @@ func (h *handlers) listAudit(ctx context.Context, in *auditInput) (*auditOutput,
 	if before == 0 {
 		before = 1 << 62
 	}
-	rows, err := h.d.Store.Q.ListAudit(ctx, db.ListAuditParams{BeforeID: before, Lim: int64(in.Limit)})
+	var rows []db.AuditLog
+	var err error
+	if in.WithoutAddons {
+		rows, err = h.d.Store.Q.ListAuditWithoutAddons(ctx, db.ListAuditWithoutAddonsParams{BeforeID: before, Lim: int64(in.Limit)})
+	} else {
+		rows, err = h.d.Store.Q.ListAudit(ctx, db.ListAuditParams{BeforeID: before, Lim: int64(in.Limit)})
+	}
 	if err != nil {
 		return nil, err
 	}

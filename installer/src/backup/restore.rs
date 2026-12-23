@@ -11,7 +11,8 @@ use anyhow::{Context, Result, bail};
 use super::archive::archive_stopped;
 use super::check::{check_archive, drop_leftovers, extract, new_stage, verify_tree};
 use super::{DUMP, PRE_RESTORE, RESTORE_DUMP, SQLITE, SQLITE_COPY, SQLITE_SHM, SQLITE_WAL, panel_name};
-use crate::config::{self, Config, Kind};
+use crate::addon::v3::{self, enable};
+use crate::config::{self, ADDON_MASTER_KEY, ADDONS_PORT, ADDONS_SUBNET, ADDONS_V3, Config, EGRESS_PORT, Kind};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs::{self, Dir};
@@ -116,6 +117,40 @@ fn fit_to_panel(items: &mut Vec<(PathBuf, &'static str)>, archived: &mut Config,
         );
     }
     Ok(())
+}
+
+/// Addons v3 to be switched on with a restore, on a server that runs none.
+#[derive(Debug, PartialEq, Eq)]
+struct SwitchOn {
+    /// The port of the panel's listener where the archive is from: the admin's own processes know it.
+    port_hint: Option<u16>,
+}
+
+/// Fits the settings of addons v3 a panel's archive puts back to this server. The bridge, the tables
+/// and the units there are were made by this server's, so those stay: an archive of before addons v3
+/// does not switch them off. A server without them gets them with an archive that has them, by the
+/// steps of `mikan addon v3 on`; until then the switch is off. The key is of the database, so it is
+/// the archive's, and this server's only where the archive has none.
+fn fit_addons(archived: &mut Config, current: &Config) -> Result<Option<SwitchOn>> {
+    if archived.get(ADDON_MASTER_KEY).is_none()
+        && let Some(key) = current.get(ADDON_MASTER_KEY)
+    {
+        archived.set(ADDON_MASTER_KEY, key)?;
+    }
+    if v3::enabled(archived) && !v3::enabled(current) && current.get("MIKAN_DATABASE_URL").is_some() {
+        let port_hint = archived.get(ADDONS_PORT).and_then(|port| port.parse().ok());
+        for key in [ADDONS_V3, ADDONS_PORT, EGRESS_PORT] {
+            archived.remove(key);
+        }
+        return Ok(Some(SwitchOn { port_hint }));
+    }
+    for key in [ADDONS_V3, ADDONS_SUBNET, ADDONS_PORT, EGRESS_PORT] {
+        match current.get(key) {
+            Some(v) => archived.set(key, v)?,
+            None => archived.remove(key),
+        }
+    }
+    Ok(None)
 }
 
 /// Fits what a node's archive puts back to this server: the image stays the one this
@@ -251,6 +286,8 @@ fn changed_kind(before: Kind, restored: &Install, say: &mut dyn FnMut(&str)) {
 struct Stage {
     _dir: scratch::Scratch,
     items: Vec<(PathBuf, &'static str)>,
+    /// None where addons v3 stay as they are on this server.
+    addons: Option<SwitchOn>,
 }
 
 /// Checks, unpacks and fits a backup archive to this server, returning the staged items.
@@ -261,6 +298,7 @@ fn prepare_archive(root: &Path, file: &Path, install: &Install, postgres: bool, 
     extract(file, &dir.0)?;
     verify_tree(&dir.0, 0)?;
     drop_leftovers(&dir.0)?;
+    let mut addons = None;
     let items = if config::installed(&dir.0) {
         let mut items = plan(&dir.0)?;
         let mut archived = archived_settings(&dir.0)?;
@@ -275,6 +313,7 @@ fn prepare_archive(root: &Path, file: &Path, install: &Install, postgres: bool, 
             fit_to_node(&mut archived, &install.config)?;
         } else {
             fit_to_panel(&mut items, &mut archived, &install.config)?;
+            addons = fit_addons(&mut archived, &install.config)?;
         }
         // Whatever form the archive keeps them in, they go back in both: the secrets as files
         // for the current compose.yaml, and .env for the moment between the swap and the start
@@ -297,7 +336,7 @@ fn prepare_archive(root: &Path, file: &Path, install: &Install, postgres: bool, 
         say("The archive holds only the panel's database: the settings, certificates, adapters and node data stay as they are");
         items
     };
-    Ok(Stage { _dir: dir, items })
+    Ok(Stage { _dir: dir, items, addons })
 }
 
 /// Brings the previous mikan and payment adapters back up after an early restore failure.
@@ -313,19 +352,38 @@ fn again(install: &Install, say: &mut dyn FnMut(&str)) {
     }
 }
 
+/// Switches addons v3 on for a panel that ran them where its archive is from. The panel is stopped, and
+/// starts with them. A server that cannot run them is no reason to go without the panel: it is said,
+/// and they are off here.
+fn switch_addons_on(config: &mut Config, on: &SwitchOn, say: &mut dyn FnMut(&str)) {
+    let Err(e) = enable::enable(config, on.port_hint, say) else {
+        say("The backup is of a panel with addons of protocol 3: they are on here now.");
+        return;
+    };
+    say(&format!("The addons of protocol 3 the backup has do not run on this server: {e:#}. Once it can run them: mikan addon v3 on"));
+    if let Err(e) = enable::disable(config, say) {
+        say(&format!("Not all that was made for them is gone: {e:#}"));
+    }
+}
+
 /// Applies the swapped backup data, starts mikan and waits for it to become ready.
-fn start_restored(root: &Path, items: &[(PathBuf, &'static str)], postgres: bool, node: bool) -> Result<Install> {
+fn start_restored(root: &Path, stage: &Stage, postgres: bool, node: bool, say: &mut dyn FnMut(&str)) -> Result<Install> {
     // The server as the archive's settings make it: they may bring the panel's own node back,
     // or take it away (MIKAN_LOCAL_NODE).
-    let restored = Install::load()?;
+    let mut restored = Install::load()?;
     let kind = restored.kind();
     if postgres {
         // The backup may carry the compose file of an older mikan: it gets the current one.
         docker::ensure_compose(root, &restored.config)?;
         panelfs::layout(root, kind)?;
         docker::postgres_ready()?;
-        let source = if items.iter().any(|(_, r)| *r == RESTORE_DUMP) { RESTORE_DUMP } else { SQLITE };
+        let source = if stage.items.iter().any(|(_, r)| *r == RESTORE_DUMP) { RESTORE_DUMP } else { SQLITE };
         docker::database(&["restore", &format!("/{source}")])?;
+        if let Some(on) = &stage.addons {
+            // The switch goes into config.json, which counts only once .env is gone.
+            restored.config.retire_legacy()?;
+            switch_addons_on(&mut restored.config, on, say);
+        }
     } else if node {
         docker::ensure_compose(root, &restored.config)?;
         panelfs::layout(root, kind)?;
@@ -405,7 +463,7 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
             )));
         }
     }
-    let started = start_restored(root, &stage.items, postgres, install.node);
+    let started = start_restored(root, &stage, postgres, install.node, say);
     // A full copy of the database with its secrets: the archive keeps it, data/panel not.
     if stage.items.iter().any(|(_, r)| *r == RESTORE_DUMP)
         && let Some(panel) = Dir::open(root, "data/panel", false).ok().flatten()
@@ -434,6 +492,8 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
         say(&format!("Remove {} by hand: {e:#}", root.join(config::LEGACY).display()));
     }
     if !install.node {
+        // The archive's state tells what the server it is from can do.
+        crate::addon::touch(say);
         crate::addon::resume(say)?;
     }
     Ok(())
@@ -441,8 +501,11 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
 
 #[cfg(test)]
 mod tests {
+    use super::super::archive::{Squeeze, backups_dir, pack};
     use super::*;
+    use crate::addon::v3::{alloc, fixture, state};
     use crate::testdir::{file, tmpdir};
+    use std::collections::BTreeMap;
     use std::process::Command;
 
     // The secrets of the server are in the archive: nobody but root may see the file
@@ -525,6 +588,145 @@ mod tests {
         changed_kind(Kind::Panel, &with_node, &mut |l| said.push(l.to_owned()));
         assert!(said.is_empty(), "nothing changed, nothing said");
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The settings of addons v3 come back with an archive, and so does the master key: without it
+    // the addons' secrets in the restored database cannot be read. An archive of before them brings
+    // none and makes no file of an empty key.
+    #[test]
+    fn the_settings_and_the_master_key_of_addons_v3_come_back() {
+        let d = tmpdir("addons-v3");
+        let key = "5a".repeat(32);
+        let plain = [
+            (config::ADDONS_V3, "on"),
+            (config::ADDONS_SUBNET, "172.29.0.0/24"),
+            (config::ADDONS_PORT, "41990"),
+            (config::EGRESS_PORT, "41991"),
+        ];
+        file(&d, config::FILE, &serde_json::to_string(&BTreeMap::from(plain)).unwrap());
+        file(&d, "secrets/addon_master_key", &key);
+        let archived = archived_settings(&d).unwrap();
+        archived.save().unwrap();
+        let back = Config::load(&d).unwrap();
+        for (setting, value) in plain.into_iter().chain([(config::ADDON_MASTER_KEY, key.as_str())]) {
+            assert_eq!(back.get(setting), Some(value), "{setting}");
+        }
+        let before = tmpdir("before-addons-v3");
+        file(&before, config::FILE, r#"{"PANEL_PORT":"443"}"#);
+        archived_settings(&before).unwrap().save().unwrap();
+        assert!(!before.join("secrets/addon_master_key").exists());
+        for dir in [&d, &before] {
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    fn panel(more: &str) -> Config {
+        Config::from_env_text("x", &format!("MIKAN_DATABASE_URL=postgresql://x\n{more}")).unwrap()
+    }
+
+    fn addons_of(config: &Config) -> [Option<&str>; 4] {
+        [ADDONS_V3, ADDONS_SUBNET, ADDONS_PORT, EGRESS_PORT].map(|key| config.get(key))
+    }
+
+    // An archive of before addons v3 switches nothing off, and one with them puts no other bridge here;
+    // a server without them gets them by the steps of the switch, and not by a setting alone.
+    #[test]
+    fn the_addons_are_switched_as_this_server_has_them() {
+        const HERE: &str = "MIKAN_ADDONS_V3=on\nMIKAN_ADDONS_SUBNET=172.30.0.0/24\nMIKAN_ADDONS_PORT=41990\nMIKAN_EGRESS_PORT=41991\n";
+        const THERE: &str = "MIKAN_ADDONS_V3=on\nMIKAN_ADDONS_SUBNET=172.29.0.0/24\nMIKAN_ADDONS_PORT=45000\nMIKAN_EGRESS_PORT=45001\n";
+        for archive in ["", THERE, "MIKAN_ADDONS_V3=off\n"] {
+            let mut archived = panel(archive);
+            assert_eq!(fit_addons(&mut archived, &panel(HERE)).unwrap(), None);
+            assert_eq!(addons_of(&archived), addons_of(&panel(HERE)), "{archive}");
+        }
+        let mut archived = panel(THERE);
+        assert_eq!(fit_addons(&mut archived, &panel("")).unwrap(), Some(SwitchOn { port_hint: Some(45000) }));
+        assert_eq!(addons_of(&archived), [None, Some("172.29.0.0/24"), None, None], "the subnet it had, if it is free here");
+        // A panel back on SQLite cannot run them.
+        let mut archived = panel(THERE);
+        assert_eq!(fit_addons(&mut archived, &Config::new("x")).unwrap(), None);
+        assert_eq!(addons_of(&archived), [None; 4]);
+    }
+
+    #[test]
+    fn the_master_key_is_the_archives_or_else_this_servers() {
+        let (theirs, ours) = ("5a".repeat(32), "6b".repeat(32));
+        let with = |key: &str| panel(&format!("{ADDON_MASTER_KEY}={key}\n"));
+        for (archive, here, key) in
+            [(&*theirs, &*ours, Some(&*theirs)), ("", &ours, Some(&ours)), (&theirs, "", Some(&theirs)), ("", "", None)]
+        {
+            let mut archived = with(archive);
+            fit_addons(&mut archived, &with(here)).unwrap();
+            assert_eq!(archived.get(ADDON_MASTER_KEY), key, "{archive:?} over {here:?}");
+        }
+    }
+
+    // What is root's own of addons v3 is in no archive and stays through a restore, so an epoch after it is
+    // above all this server has given. What was of the moment is in none either, and one that has it all the
+    // same brings none back.
+    #[test]
+    fn a_restore_gives_no_epoch_twice_and_brings_no_moment_back() {
+        const HOSTS: [&str; 5] = [
+            "addons/v3/stops/crm.json",
+            "addons/v3/seen.json",
+            "addons/v3/sources.json",
+            "addons/v3/before.json",
+            "addons/v3/restarts.json",
+        ];
+        let (root, net) = fixture::server("restore-addons", "172.30.0.0/24");
+        let mut config = Config::load(&root).unwrap();
+        config.set("MIKAN_DATABASE_URL", "postgresql://x").unwrap();
+        config.save().unwrap();
+        let run_again = |iid: &str| {
+            let mut host = state::load(&root, &net).unwrap();
+            let place = alloc::assign(&mut host, iid).unwrap();
+            let epoch = alloc::next_epoch(&mut host, iid);
+            host.v3.installs.insert(iid.to_owned(), fixture::container(place, epoch));
+            state::save(&mut host).unwrap();
+            epoch
+        };
+        assert_eq!(run_again("crm"), 1);
+        file(&root, DUMP, "PGDMP");
+        file(&root, "data/panel/addons/v3/want.json", "{}");
+        let moment = [
+            "data/panel/addons/stop/crm.json",
+            "data/panel/addons/stop.tmp/crm.json",
+            "data/panel/addons/v3/stops.json",
+            "data/panel/addons/v3/health.json",
+            "data/panel/addons/v3/handshakes/crm.json",
+        ];
+        for path in HOSTS.iter().chain(&moment) {
+            file(&root, path, "{}");
+        }
+        let members = [config::FILE, config::SECRETS, "addons/state.json", "data/panel/addons", DUMP].map(str::to_owned);
+        let dir = backups_dir(&root).unwrap();
+        let archives = [Squeeze::Normal, Squeeze::Fast].map(|squeeze| pack(&root, &dir, "mikan", &members, squeeze).unwrap());
+        for archive in &archives {
+            let out = Command::new("tar").arg("-tzf").arg(archive).output().unwrap();
+            let names = String::from_utf8_lossy(&out.stdout);
+            assert!(names.lines().any(|name| name == "data/panel/addons/v3/want.json"), "{names}");
+            for left_out in
+                ["addons/v3/stops", "epochs", "seen", "sources", "v3/before", "restarts", "panel/addons/stop", "health", "handshakes"]
+            {
+                assert!(!names.contains(left_out), "{left_out}: {names}");
+            }
+        }
+        let whole = dir.join("whole.tar.gz");
+        assert!(Command::new("tar").arg("-czf").arg(&whole).arg("-C").arg(&root).args(&members).status().unwrap().success());
+
+        for (archive, given) in [(&archives[0], 2), (&whole, 4)] {
+            assert_eq!(run_again("crm"), given);
+            let install = Install { config: Config::load(&root).unwrap(), node: false };
+            let stage = prepare_archive(&root, archive, &install, true, &mut |_| {}).unwrap();
+            assert_eq!(stage.addons, None);
+            swap(&root, &stage.items).unwrap();
+            assert_eq!(state::load(&root, &net).unwrap().v3.installs["crm"].epoch, 1, "the state is the archive's");
+            assert_eq!(run_again("crm"), given + 1);
+            assert!(HOSTS.iter().all(|path| root.join(path).exists()));
+            assert!(!moment.iter().any(|path| root.join(path).exists()));
+            fs::remove_file(root.join(config::LEGACY)).unwrap();
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 
     // A node's archive keeps this server's image: one it names would run outside the

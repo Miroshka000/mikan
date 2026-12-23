@@ -3,8 +3,8 @@ import { useSellingSwitch } from "../../api/selling";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Coins, HandCoins, History as HistoryIcon, ListChecks, Megaphone, Ticket, TriangleAlert, Undo2, Wallet } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { api, apiCodeText, errorText, unwrap, type Schemas } from "../../api/client";
-import { qk, useAddons, usePaymentSettings, useTariffs, useTelegram } from "../../api/hooks";
+import { api, apiCodeText, codeText, errorText, unwrap, type Schemas } from "../../api/client";
+import { qk, useAddonCatalog, useAddons, useAddonsV3, usePaymentMethods, usePaymentSettings, useTariffs, useTelegram, type PaymentMethod } from "../../api/hooks";
 import { Confirm } from "../../components/overlay";
 import { useToast } from "../../components/toast";
 import { QueryBoundary } from "../../components/query";
@@ -17,7 +17,7 @@ import { commit, useDraft } from "../../lib/draft";
 import { dateShort, days, money, num, time } from "../../lib/format";
 import { isKopecks, isStars, parseHundredths } from "../../lib/validate";
 import { PAYMENT_TABS, type PaymentsSearch } from "../search";
-import { addonName } from "./payment-addons";
+import { adapterProviders, hasRemoved, providerName, standingOf } from "./payment-method-v3-model";
 import { PromoSection } from "./promocodes";
 import { CampaignsSection } from "./campaigns";
 import { TopupsSection } from "./topups";
@@ -28,7 +28,6 @@ type Settings = Schemas["PaymentSettingsView"];
 type Payment = Schemas["PaymentView"];
 type Status = Payment["status"];
 type Provider = Payment["provider"];
-type Addons = Schemas["AddonsView"];
 
 const STATUS_TONE: Record<Status, "ok" | "warn" | "bad" | "off"> = {
   applied: "ok",
@@ -42,11 +41,6 @@ const STATUSES: Status[] = ["applied", "paid", "pending", "failed", "expired", "
 const BUILT_IN: Provider[] = ["stars"];
 const TAB_ICONS = { history: HistoryIcon, topups: Coins, methods: Wallet, rules: ListChecks, promocodes: Ticket, campaigns: Megaphone } as const;
 type PaymentTab = NonNullable<PaymentsSearch["tab"]>;
-
-/** A payment's provider as the admin knows it; adapters by their own name. */
-function providerName(p: Provider, addons: Addons | undefined): string {
-  return p.startsWith("addon:") ? addonName(p.slice("addon:".length), addons) : t(`payments.providers.${p}` as "payments.providers.stars");
-}
 
 export function PaymentsPage() {
   const settings = usePaymentSettings();
@@ -130,8 +124,6 @@ function History() {
   const [provider, setProvider] = useState<Provider | "">("");
   const [refund, setRefund] = useState<Payment | null>(null);
   const [byHand, setByHand] = useState<Payment | null>(null);
-  const addons = useAddons().data;
-  const providers = [...BUILT_IN, ...(addons?.installed.map((a) => `addon:${a.id}`) ?? [])];
   const list = useInfiniteQuery({
     queryKey: [...qk.payments, status, provider],
     initialPageParam: 0,
@@ -161,6 +153,7 @@ function History() {
     onError: (e) => toast.error(errorText(e)),
   });
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const { providers, nameOf } = useProviders([...items.map((p) => p.provider), ...(provider ? [provider] : [])]);
   const totals = list.data?.pages[0]?.totals ?? [];
   return (
     <section className="card glass reveal min-w-0">
@@ -178,7 +171,7 @@ function History() {
           <option value="">{t("payments.allProviders")}</option>
           {providers.map((p) => (
             <option key={p} value={p}>
-              {providerName(p, addons)}
+              {nameOf(p)}
             </option>
           ))}
         </Select>
@@ -200,7 +193,7 @@ function History() {
             <>
               <ul className="row-list" aria-busy={list.isFetching}>
                 {items.map((p) => (
-                  <PaymentRow key={p.id} p={p} provider={providerName(p.provider, addons)} onRefund={() => setRefund(p)} onByHand={() => setByHand(p)} />
+                  <PaymentRow key={p.id} p={p} provider={nameOf(p.provider)} onRefund={() => setRefund(p)} onByHand={() => setByHand(p)} />
                 ))}
               </ul>
               {list.hasNextPage ? (
@@ -233,6 +226,19 @@ function History() {
       />
     </section>
   );
+}
+
+/** The ways to pay the history filters by and their names: those there are, and the removed ones among `used`. */
+function useProviders(used: readonly Provider[]) {
+  const methods = usePaymentMethods().data;
+  const v1 = useAddons().data;
+  const isRemoved = !!methods && !!v1 && hasRemoved(used, { methods, v1 });
+  const catalog = useAddonCatalog(undefined, useAddonsV3() && isRemoved).data;
+  const names = { methods, v1, catalog };
+  return {
+    providers: [...new Set([...BUILT_IN, ...adapterProviders(names), ...used.filter((p) => p.startsWith("addon:"))])],
+    nameOf: (p: Provider) => providerName(p, names),
+  };
 }
 
 function PaymentRow({ p, provider, onRefund, onByHand }: { p: Payment; provider: string; onRefund: () => void; onByHand: () => void }) {
@@ -310,10 +316,33 @@ function StarsCard({ s }: { s: Settings }) {
   );
 }
 
-/** The payment methods of the marketplace are addons: what is installed, and the way to them. */
+/** A payment method of protocol v3: whether the buyers see it and why not. It is set up on its addon's card. */
+function MethodRow({ m }: { m: PaymentMethod }) {
+  const { tone, text, why } = standingOf(m);
+  const name = providerName(`addon:${m.iid}`, { methods: [m] });
+  return (
+    <li className="flex flex-wrap items-center gap-3 py-2">
+      <div className="min-w-[min(100%,200px)] flex-1">
+        <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
+          <bdi>{name}</bdi>
+          <Pill tone={tone}>{text}</Pill>
+        </div>
+        <div className="text-xs text-[var(--ink-500)]">{why}</div>
+      </div>
+      <Link to="/addons/installed/$iid" params={{ iid: m.iid }} search={{ tab: "settings" }} className="btn btn-glass btn-sm" aria-label={t("paymentMethod.setUpLabel", { name })}>
+        {t("paymentMethod.setUp")}
+      </Link>
+    </li>
+  );
+}
+
+/** The other payment methods are addons: what is installed, whether the buyers see it, and the way to them. */
 function AddonMethodsCard() {
-  const addons = useAddons().data;
-  const installed = addons?.installed ?? [];
+  const v1 = useAddons();
+  const v3 = usePaymentMethods();
+  const methods = v3.data ?? [];
+  // An adapter moved to v3 is one of its methods alone.
+  const older = v1.data?.installed.filter((a) => !methods.some((m) => m.iid === a.id)) ?? [];
   return (
     <section className="card glass reveal">
       <div className="card-head">
@@ -322,19 +351,32 @@ function AddonMethodsCard() {
           <div className="card-sub">{t("payments.addonMethodsSub")}</div>
         </div>
       </div>
-      {!addons ? (
-        <Skeleton style={{ height: 20, width: "60%", borderRadius: 8 }} />
-      ) : installed.length ? (
+      {v3.error ? (
+        <div className="banner err mb-3" role="alert">
+          {codeText(v3.error)}
+        </div>
+      ) : null}
+      {methods.length > 0 ? (
+        <ul className="row-list" aria-label={t("payments.addonMethods")}>
+          {methods.map((m) => (
+            <MethodRow key={m.iid} m={m} />
+          ))}
+        </ul>
+      ) : null}
+      {older.length > 0 ? (
         <ul className="flex flex-wrap gap-2" aria-label={t("payments.addonMethods")}>
-          {installed.map((a) => (
+          {older.map((a) => (
             <li key={a.id}>
-              <span className="tag">{addonName(a.id, addons)}</span>
+              <span className="tag">{providerName(`addon:${a.id}`, { v1: v1.data })}</span>
             </li>
           ))}
         </ul>
-      ) : (
+      ) : null}
+      {v1.isPending || v3.isPending ? (
+        <Skeleton style={{ height: 20, width: "60%", borderRadius: 8 }} />
+      ) : v1.data && v3.data && methods.length + older.length === 0 ? (
         <p className="text-[13px] text-[var(--ink-500)]">{t("payments.addonMethodsNone")}</p>
-      )}
+      ) : null}
       <div className="mt-4 flex justify-end">
         <Link to="/addons" className="btn btn-glass btn-sm">
           {t("payments.openAddons")}

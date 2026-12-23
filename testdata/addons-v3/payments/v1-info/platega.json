@@ -1,0 +1,54 @@
+{
+  "id": "platega",
+  "protocol": 1,
+  "version": "1.0.8",
+  "name": {
+    "en": "Platega",
+    "ru": "Platega"
+  },
+  "currencies": [
+    "RUB"
+  ],
+  "capabilities": [
+    "webhook"
+  ],
+  "settings": [
+    {
+      "key": "merchant_id",
+      "label": {
+        "en": "Merchant ID",
+        "ru": "ID мерчанта"
+      },
+      "type": "string",
+      "secret": false,
+      "required": true,
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    {
+      "key": "secret",
+      "label": {
+        "en": "Secret key",
+        "ru": "Секретный ключ"
+      },
+      "type": "string",
+      "secret": true,
+      "required": true,
+      "pattern": "^[!-~]{1,200}$"
+    },
+    {
+      "key": "method",
+      "label": {
+        "en": "Payment method (empty: the payer picks)",
+        "ru": "Способ оплаты (пусто: выбирает плательщик)"
+      },
+      "type": "string",
+      "secret": false,
+      "required": false,
+      "pattern": "^(2|3|11|12|13|14)?$"
+    }
+  ],
+  "help": {
+    "en": "The merchant ID and the secret key are in the Platega dashboard → Settings. Enter the panel's notification URL under Callback URLs there. Payment method: 2 SBP, 3 ERIP, 11 cards, 12 international, 13 crypto, 14 Sberpay; empty lets the payer choose.",
+    "ru": "ID мерчанта и секретный ключ — в личном кабинете Platega → Настройки. Там же в «Callback URLs» укажите адрес уведомлений из панели. Способ оплаты: 2 СБП, 3 ЕРИП, 11 карты, 12 международная, 13 криптовалюта, 14 Sberpay; пусто — плательщик выберет сам."
+  }
+}

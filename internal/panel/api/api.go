@@ -11,15 +11,27 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"mikan/internal/hostchan"
 	"mikan/internal/logbuf"
 	"mikan/internal/nodeapi"
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/bot/ask"
+	"mikan/internal/panel/addons/bot/chats"
+	"mikan/internal/panel/addons/bot/holder"
+	"mikan/internal/panel/addons/once"
 	"mikan/internal/panel/addons/pages"
+	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3index"
+	"mikan/internal/panel/addons/v3install"
+	"mikan/internal/panel/addons/v3pay"
+	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -64,6 +76,25 @@ type Deps struct {
 	Log        *slog.Logger
 	// AddonGate serves the addon listener (spec §5, §6); nil: no addon gets in.
 	AddonGate *AddonGate
+	// AddonGrants changes the grants of addons v3 and keeps the admin's developer mode (spec §2.8,
+	// §4.8, §4.9); nil in tests that do not need it.
+	AddonGrants *v3store.Grants
+	// AddonSettings reads and saves the settings of addons v3 (spec §12.5); nil in tests that do not
+	// need them.
+	AddonSettings *v3settings.Service
+	// AddonPayments are the payment adapters of addons v3 as payment methods (spec §8.14); nil: there
+	// are none.
+	AddonPayments *v3pay.Service
+	// AddonInstalls runs the installations of addons v3 and tells how they do (spec §11.4, §12.4).
+	AddonInstalls AddonInstalls
+	// AddonAlerts keeps what addons v3 tell the admin and sends it to his alert channels (spec §8.8).
+	AddonAlerts *v3alerts.Service
+	// AddonQuestions asks the owner of a subscription what an addon v3 wants done with it (spec §8.5).
+	AddonQuestions *ask.Questions
+	// AddonChats grants addons v3 the chats they post to as the bot's holder (spec §8.9).
+	AddonChats *chats.Service
+	// BotHolder turns the bot from one addon of v3 to another (spec §8.2); nil where they are off (AddonsV3).
+	BotHolder *holder.Holder
 	Now       func() time.Time
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
@@ -159,6 +190,9 @@ type Deps struct {
 	// AddonsCert is the addons' domain's certificate (acme.Manager.Status); nil in development
 	// and tests.
 	AddonsCert func() acme.Status
+	// AddonsDomainReady says whether the addons' pages open on the addons' domain now
+	// (uiserve.Pages.OnDomain); nil in tests.
+	AddonsDomainReady func() bool
 	// StageCert gets the certificate for a new name of the panel ready before the name is
 	// saved (acme.Manager.Stage), StageSubCert the subscription domain's, StageAddonsCert the
 	// addons' domain's; nil in development.
@@ -192,8 +226,16 @@ type Deps struct {
 	NodeUpdates *nodeupdate.Service
 	// Addons are the marketplace's payment adapters; nil in tests.
 	Addons *addons.Manager
+	// AddonIndex is what the catalog, the registry and the sources publish for addons v3; nil where
+	// they are off (AddonsV3).
+	AddonIndex *v3index.Index
+	// AddonInstaller installs, updates and rolls back the addons of v3 (spec §4.8, §11.5); nil where
+	// they are off (AddonsV3).
+	AddonInstaller *v3install.Service
 	// Pages are the addons' own pages in the admin panel; nil: none.
 	Pages *pages.Pages
+	// AddonPages are the pages of the addons of protocol v3 (spec §8.6); nil: none.
+	AddonPages *AddonPages
 	// Webhooks sends the events to the addresses the admin names; nil in tests that do not
 	// need it.
 	Webhooks *webhooks.Service
@@ -280,6 +322,8 @@ const (
 	keyClient ctxKey = iota
 	keySession
 	keyOutsideWork // *atomic.Bool of an addon's call: see markOutsideWork
+	keyAddonAction // *addonAction of an addon's change: see h.audit
+	keyAddonCaller // addonCaller of an addon's call
 )
 
 type client struct{ IP, UserAgent string }
@@ -311,6 +355,14 @@ type handlers struct {
 
 	metricsCache metricsCache
 
+	// pageManifests are the manifests the pages of the addons are opened by, by iid
+	// (addonManifest).
+	pageManifests once.Latest[readManifest]
+	// pageCalls counts the calls of the addons' pages a second, by installation, and pageScans bounds
+	// how many of them are looked through at once (callAddonPageRPC).
+	pageCalls *v3auth.Limiter
+	pageScans chan struct{}
+
 	// speedCooldown spaces the speed tests of a node.
 	speedCooldown speedCooldown
 
@@ -318,10 +370,13 @@ type handlers struct {
 	terms terminalHub
 }
 
+var plainArraysOnce sync.Once
+
 // Config builds the huma config shared by the server and the `mikan openapi` command.
 func Config(version string) huma.Config {
-	// Handlers always return non-nil slices; nullable arrays would force null checks in the UI.
-	huma.DefaultArrayNullable = false
+	// Handlers always return non-nil slices; nullable arrays would force null checks in the UI. Set
+	// once: an API being built at the same time reads it for each of its schemas.
+	plainArraysOnce.Do(func() { huma.DefaultArrayNullable = false })
 	cfg := huma.DefaultConfig("mikan", version)
 	// No docs UI, no spec endpoint and no $schema links at runtime: the spec is
 	// exported by the CLI at build time for the TypeScript client.
@@ -356,10 +411,36 @@ func Config(version string) huma.Config {
 	return cfg
 }
 
+// secretBody is of an operation whose body has values that never come back: huma quotes a body it
+// refuses, or the part of it, in the details of the refusal.
+var secretBody = map[string]any{"secretBody": true}
+
+func hasSecretBody(ctx huma.Context) bool {
+	if ctx == nil || ctx.Operation() == nil {
+		return false
+	}
+	secret, _ := ctx.Operation().Metadata["secretBody"].(bool)
+	return secret
+}
+
+// withoutValues are errs of a refusal of huma's without what they quote of the request.
+func withoutValues(errs []error) []error {
+	out := make([]error, len(errs))
+	for i, err := range errs {
+		out[i] = err
+		var d *huma.ErrorDetail
+		if errors.As(err, &d) {
+			out[i] = &huma.ErrorDetail{Location: d.Location, Message: d.Message}
+		}
+	}
+	return out
+}
+
 var hideInternalOnce sync.Once
 
 // hideInternal keeps the text of unexpected errors (SQL constraints, file paths) out of
-// responses: huma would put it into the 500 body. It is logged instead.
+// responses: huma would put it into the 500 body. It is logged instead. What a refusal says of the
+// request is bounded (boundedDetails).
 func hideInternal(log *slog.Logger) {
 	hideInternalOnce.Do(func() {
 		base := huma.NewError
@@ -368,26 +449,42 @@ func hideInternal(log *slog.Logger) {
 				logInternal(log, status, errors.Join(errs...))
 				return base(status, msg)
 			}
-			return base(status, msg, errs...)
+			return base(status, msg, boundedDetails(errs)...)
+		}
+		huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
+			if hasSecretBody(ctx) {
+				errs = withoutValues(errs)
+			}
+			return huma.NewError(status, msg, errs...)
 		}
 	})
 }
 
-// logInternal logs what an answer of status 5xx carried. A request its client gave up on
-// (the page closed or went on, its context canceled) is no fault of the panel's: it is a
-// debug line, not an error an admin goes looking into.
+// logInternal logs what an answer of status 5xx carried.
 func logInternal(log *slog.Logger, status int, err error) {
-	if log == nil {
-		return
+	if log != nil {
+		logFailure(context.Background(), log, "api internal error", err, "status", status)
 	}
-	if errors.Is(err, context.Canceled) {
-		log.Debug("api request canceled by its client", "status", status, "err", err)
-		return
-	}
-	log.Error("api internal error", "status", status, "err", err)
 }
 
-func New(d Deps) (http.Handler, huma.API, error) {
+// logFailure logs the err a request came to, with what of it as the message. A request its client
+// gave up on (the page closed or went on, an addon hung up, its context canceled) is no fault of the
+// panel's: it is a debug line, not an error an admin goes looking into.
+func logFailure(ctx context.Context, log *slog.Logger, what string, err error, args ...any) {
+	level := slog.LevelError
+	if errors.Is(err, context.Canceled) {
+		level, args = slog.LevelDebug, append(args, "canceled_by_client", true)
+	}
+	log.Log(ctx, level, what, append(args, "err", err)...)
+}
+
+func New(d Deps) (http.Handler, huma.API, error) { return newAPI(d, (*handlers).middleware) }
+
+// newAPI is New with the gate every request passes before its handler; a test lets one in past
+// the credentials.
+//
+//nolint:funlen // a call for each part of the API, one after another
+func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Context))) (http.Handler, huma.API, error) {
 	hideInternal(d.Log)
 	mux := http.NewServeMux()
 	api := newMarkedAPI(mux, Config(d.Version))
@@ -396,14 +493,16 @@ func New(d Deps) (http.Handler, huma.API, error) {
 		return nil, nil, err
 	}
 	h := &handlers{d: d, api: api, dummyHash: dummy, hashSem: make(chan struct{}, 4), pending: map[int64]pendingTOTP{},
+		pageCalls: v3auth.NewLimiter(), pageScans: make(chan struct{}, pageCallScans),
 		passkeyAdd: map[int64]passkeyCeremony{}, passkeyLogins: map[string]passkeyCeremony{},
 		githubStates: map[string]githubState{}, identityTickets: map[string]identityTicket{}, telegramLinks: map[int64]time.Time{}, telegramUsed: map[string]time.Time{}}
-	api.UseMiddleware(h.middleware)
+	api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) { gate(h, ctx, next) })
 	h.registerAuth()
 	h.registerPasskeys()
 	h.registerIdentities()
 	h.registerUsers()
 	h.registerUsersBatch()
+	h.registerUsersBatchGet()
 	h.registerUserTemplates()
 	h.registerFolders()
 	h.registerCustomFields()
@@ -426,6 +525,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerBackups()
 	h.registerImport()
 	h.registerSettings()
+	h.registerFingerprints()
 	h.registerSubPage()
 	h.registerSubPageApps()
 	h.registerSubRules()
@@ -456,13 +556,40 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerPayments()
 	h.registerPromocodes()
 	h.registerAddons()
+	h.registerPaymentMethods()
 	h.registerAddonSources()
 	h.registerMarketplace()
 	h.registerBotSlot()
 	h.registerAddonStorage()
 	h.registerAddonPages()
+	h.registerAddonPagesV3()
 	h.registerAddonSession()
+	h.registerAddonInbox()
+	h.registerAddonStatus()
+	h.registerAddonBot()
+	h.registerAddonLinks()
+	h.registerAddonService()
+	h.registerAddonNetFetch()
+	h.registerAddonOpenAPI()
 	h.registerAddonKV()
+	h.registerAddonShop()
+	h.registerAddonAccount()
+	h.registerAddonBalance()
+	h.registerAddonAnnotations()
+	h.registerAddonAccountActs()
+	h.registerAddonInvoices()
+	h.registerAddonTopups()
+	h.registerAddonUIBundle()
+	h.registerAddonDevMode()
+	h.registerAddonGrantRequests()
+	h.registerAddonSettings()
+	h.registerAddonInstalls()
+	h.registerAddonMarketV3()
+	h.registerAddonLocal()
+	h.registerAddonAlerts()
+	h.registerAddonActivity()
+	h.registerAddonChats()
+	h.registerAddonHolder()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()
@@ -495,7 +622,8 @@ func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
 	if h.addonOnMainListener(ctx) {
 		return
 	}
-	ctx = huma.WithValue(ctx, keyClient, client{IP: server.ClientIP(http.Header{"X-Forwarded-For": {ctx.Header("X-Forwarded-For")}}, ctx.RemoteAddr(), h.d.TrustProxy), UserAgent: ctx.Header("User-Agent")})
+	r, _ := humago.Unwrap(ctx) // ctx.Header gives the first line of a header alone
+	ctx = huma.WithValue(ctx, keyClient, client{IP: server.ClientIP(r.Header, r.RemoteAddr, h.d.TrustProxy), UserAgent: r.UserAgent()})
 	op := ctx.Operation()
 	mutating := mutates(op.Method)
 	if mutating && !sameOrigin(ctx) {
@@ -506,6 +634,8 @@ func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
 		next(ctx)
 		return
 	}
+	// Whoever gets in below, with a session, an API key or a support grant, acts for the admin.
+	ctx = huma.WithContext(ctx, action.With(ctx.Context(), action.Call{Actor: action.Admin}))
 	if ctx.Header("Authorization") != "" {
 		h.bearer(ctx, next, mutating)
 		return
@@ -560,6 +690,8 @@ func sessionOf(ctx context.Context) db.Session {
 	return s
 }
 
+// audit writes a line of the journal of what a handler did. The first line of an addon's change
+// goes to the one written in the change's own transaction (addonAction).
 func (h *handlers) audit(ctx context.Context, adminID int64, action, targetType, targetID string, details any) {
 	if who, admins := auditActorOf(ctx); who != nil {
 		if !admins {
@@ -567,17 +699,20 @@ func (h *handlers) audit(ctx context.Context, adminID int64, action, targetType,
 		}
 		details = withAuditActor(details, who)
 	}
-	err := audit.Write(ctx, h.d.Store.Q, h.d.Now(), audit.Entry{
-		AdminID: adminID, Action: action, TargetType: targetType, TargetID: targetID,
-		IP: clientOf(ctx).IP, Details: details,
-	})
-	if err != nil {
-		h.d.Log.Warn("audit write failed", "action", action, "err", err)
+	e := audit.Entry{AdminID: adminID, Action: action, TargetType: targetType, TargetID: targetID, IP: clientOf(ctx).IP, Details: details}
+	if !h.auditAction(ctx, e) {
+		h.auditLine(ctx, e)
 	}
 	// A failed sign-in that used up an allowance locked the sign-in, whichever way it came
 	// (a password, a code, a passkey, GitHub, Telegram): the admin is told.
 	if d, ok := details.(map[string]any); ok && action == "auth.login_failed" && d["blocked"] == true {
 		reason, _ := d["reason"].(string)
 		h.lockedOut(ctx, targetID, reason)
+	}
+}
+
+func (h *handlers) auditLine(ctx context.Context, e audit.Entry) {
+	if err := audit.Write(ctx, h.d.Store.Q, h.d.Now(), e); err != nil {
+		h.d.Log.Warn("audit write failed", "action", e.Action, "err", err)
 	}
 }

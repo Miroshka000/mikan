@@ -1,16 +1,26 @@
 package addonauth
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // Mark is how the contract marks one operation of /api/v1 (§6.2). The panel writes it into
 // its OpenAPI document as x-mikan-* extensions and keeps it on the operation, so that the
 // addon middleware reads the same table Decide does.
 type Mark struct {
-	Method      string // the route the contract knows the operation by
-	Path        string
-	Scope       string // "" for a never operation and for an addon-only one any installation may call
-	Never       string // the reason of never.yaml; "" for an operation with a scope
-	Object      *ObjectRef
+	Method string // the route the contract knows the operation by
+	Path   string
+	Scope  string // "" for a never operation and for an addon-only one any installation may call
+	Never  string // the reason of never.yaml; "" for an operation with a scope
+	Object *ObjectRef
+	// Lists is what an operation without an object reaches; "" for one with an object, inside an
+	// interaction or of a scope without selectors. Under a kind of objects the caller filters the
+	// answer by the grant's selectors: Decide only says that some of them open lists.
+	Lists ListKind
+	// BodyScopes are the body fields another scope opens, by field: a call that sets one is decided
+	// under that scope too (Request.Scope), and under Scope only when it sets a field of its own.
+	BodyScopes  map[string]string
 	Idempotency bool // Idempotency-Key required (§6.7)
 	Interaction bool // Mikan-Interaction required (§4.7)
 	// Budget are the body fields the panel spends budgets by (§4.6), or what it reckons
@@ -37,7 +47,8 @@ func MarkOf(operationID string) (Mark, bool) {
 	if !ok {
 		return Mark{}, false
 	}
-	m := Mark{Method: op.method, Path: op.path, Scope: op.scope, Never: op.never, Idempotency: op.idempotency, Interaction: op.interaction, Budget: slices.Clone(op.bodyBudgets), AddonOnly: op.addonOnly}
+	m := Mark{Method: op.method, Path: op.path, Scope: op.scope, Never: op.never, Lists: op.lists, BodyScopes: maps.Clone(op.bodyScopes),
+		Idempotency: op.idempotency, Interaction: op.interaction, Budget: slices.Clone(op.bodyBudgets), AddonOnly: op.addonOnly}
 	if op.object != nil {
 		m.Object = &ObjectRef{From: op.object.from, Name: op.object.name, Resource: op.object.resource}
 	}

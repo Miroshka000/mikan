@@ -98,6 +98,13 @@ func TestCustomUserWithoutTariff(t *testing.T) {
 	var patch patchUserInput
 	patch.ID = u2.Body.ID
 	patch.Body.ClearTariff = true
+	both := patch
+	both.Body.TariffID = &tariffID
+	if _, err := h.updateUser(ctx, &both); err == nil {
+		t.Error("a tariff and none at once are taken")
+	} else if status, loc, code := refusalOf(err); status != http.StatusUnprocessableEntity || loc != "body.clear_tariff" || code != "tariff_conflict" {
+		t.Errorf("a tariff and none at once: (%d, %s, %s)", status, loc, code)
+	}
 	detached, err := h.updateUser(ctx, &patch)
 	if err != nil {
 		t.Fatalf("clear_tariff: %v", err)

@@ -174,7 +174,7 @@ UPDATE user_templates SET name = $1, tariff_id = $2, traffic_limit = $3,
   device_limit = $4, device_mode = $5, ip_limit = $6, speed_limit = $7,
   reset_strategy = $8, term_days = $9,
   starts_on_connect = $10, folder_id = $11, group_id = $12,
-  tags = $13, note = $14, name_pattern = $15, updated_at = $16
+  tags = $13, note = COALESCE($14, note), name_pattern = $15, updated_at = $16
 WHERE id = $17
 RETURNING id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect, folder_id, group_id, tags, note, name_pattern, created_at, updated_at, ip_limit, device_mode, reset_strategy
 `
@@ -193,12 +193,13 @@ type UpdateUserTemplateParams struct {
 	FolderID        sql.NullInt64
 	GroupID         sql.NullInt64
 	Tags            string
-	Note            string
+	Note            sql.NullString
 	NamePattern     string
 	At              int64
 	ID              int64
 }
 
+// No note (null) keeps the one the template has.
 func (q *Queries) UpdateUserTemplate(ctx context.Context, arg UpdateUserTemplateParams) (UserTemplate, error) {
 	row := q.db.QueryRowContext(ctx, updateUserTemplate,
 		arg.Name,

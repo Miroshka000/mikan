@@ -11,6 +11,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -61,7 +63,7 @@ type TorrentHitView struct {
 type torrentHitsInput struct {
 	UserID int64 `query:"user_id" doc:"Только этого пользователя"`
 	Before int64 `query:"before" doc:"Страница: записи с id меньше этого"`
-	Limit  int64 `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Limit  int64 `query:"limit" minimum:"1" maximum:"500" default:"50"`
 }
 
 type torrentHitsOutput struct{ Body []TorrentHitView }
@@ -157,6 +159,28 @@ func (h *handlers) updateTorrent(ctx context.Context, in *patchTorrentInput) (*t
 	return h.getTorrent(ctx, nil)
 }
 
+// torrentHits are the hits p asks for, of the users the grant opens alone when an addon asks.
+func (h *handlers) torrentHits(ctx context.Context, p db.ListTorrentHitsParams) ([]db.ListTorrentHitsRow, error) {
+	opens, cut := v3auth.ListFilterOf(ctx)
+	if !cut || opens.All {
+		return h.d.Store.Q.ListTorrentHits(ctx, p)
+	}
+	o := v3store.OpenUsersOf(opens, h.d.Now())
+	open, err := h.d.Store.Q.ListOpenTorrentHits(ctx, db.ListOpenTorrentHitsParams{
+		AllUsers: o.All, OwnIid: o.OwnIID, ContactsIid: o.ContactsIID, ContactsSince: o.ContactsSince, BySegment: o.BySegment,
+		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Annotations: o.Annotations, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
+		UserID: p.UserID, Before: p.Before, Lim: p.Limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]db.ListTorrentHitsRow, len(open))
+	for i, r := range open {
+		rows[i] = db.ListTorrentHitsRow(r)
+	}
+	return rows, nil
+}
+
 func (h *handlers) listTorrentHits(ctx context.Context, in *torrentHitsInput) (*torrentHitsOutput, error) {
 	p := db.ListTorrentHitsParams{Limit: int32(in.Limit)}
 	if in.UserID > 0 {
@@ -165,7 +189,7 @@ func (h *handlers) listTorrentHits(ctx context.Context, in *torrentHitsInput) (*
 	if in.Before > 0 {
 		p.Before = sql.NullInt64{Int64: in.Before, Valid: true}
 	}
-	rows, err := h.d.Store.Q.ListTorrentHits(ctx, p)
+	rows, err := h.torrentHits(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +209,11 @@ func (h *handlers) liftTorrentBan(ctx context.Context, in *userIDInput) (*liftTo
 	if err := requireUser(ctx, h.d.Store.Q, in.ID); err != nil {
 		return nil, err
 	}
-	n, err := h.d.Store.Q.LiftTorrentBans(ctx, db.LiftTorrentBansParams{UserID: in.ID, Now: h.d.Now().Unix()})
+	var n int64
+	err := h.d.Store.TxRC(ctx, func(q *db.Queries) (err error) {
+		n, err = q.LiftTorrentBans(ctx, db.LiftTorrentBansParams{UserID: in.ID, Now: h.d.Now().Unix()})
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

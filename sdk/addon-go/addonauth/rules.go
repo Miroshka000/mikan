@@ -16,6 +16,10 @@ type Selector string
 // FieldClass is the class of a field (§9.1): public, pii, credential, admin, secret.
 type FieldClass string
 
+// ListKind says what an operation that names no object reaches: the objects of one kind, which
+// the panel filters by the grant's selectors, all of them at once, or none.
+type ListKind string
+
 // Code is a machine error code of errors.yaml, the detail of an RFC 9457 answer.
 type Code string
 
@@ -50,17 +54,21 @@ type operationRule struct {
 	// itself is of that class, so 200 or 404 alone would disclose it.
 	requiredFields  []FieldClass
 	excludedObjects []Selector // selectors of the scope that do not open this operation
-	idempotency     bool       // Idempotency-Key required (§6.7)
-	interaction     bool       // Mikan-Interaction required (§4.7)
-	bodyBudgets     []string   // body fields the panel spends budgets by (§4.6)
-	addonOnly       bool       // from addon_api.yaml: not a route of the panel before v3
+	// lists is set on an operation of a scope with selectors that names no object outside an
+	// interaction, and only there: the generator holds it.
+	lists       ListKind
+	bodyScopes  map[string]string // body field -> the scope that opens it instead of scope
+	idempotency bool              // Idempotency-Key required (§6.7)
+	interaction bool              // Mikan-Interaction required (§4.7)
+	bodyBudgets []string          // body fields the panel spends budgets by (§4.6)
+	addonOnly   bool              // from addon_api.yaml: not a route of the panel before v3
 }
 
 // budgetRule is one budget of budgets.yaml.
 type budgetRule struct {
 	unit    string
 	window  string // 1s, 1m, 1h, 1d; "" for a quota, cap, range or list
-	counter string // memory, tx or size
+	counter string // memory, tx, size or meter
 	kind    string // "" for a counter; allowlist, range, cap or quota
 	applies []string
 	tiers   []Tier // tiers the budget binds; empty: every tier

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 )
 
@@ -11,10 +12,10 @@ import (
 // give (Config, Brand, ...) gives its zero value when the panel cannot be reached: the
 // screens show the defaults rather than nothing.
 
-func (r *Remote) Config(ctx context.Context) Config {
-	var c Config
+func (r *Remote) Config(ctx context.Context) bottext.Config {
+	var c bottext.Config
 	if err := r.call(ctx, "Config", nil, &c); err != nil {
-		return Default("")
+		return bottext.Default("")
 	}
 	return c
 }
@@ -359,8 +360,8 @@ func (s remoteShop) SubmitTopup(ctx context.Context, tgID int64, photo string) (
 }
 
 // ChatSetup reads both values without masking an unavailable panel as an empty menu.
-func (r *Remote) ChatSetup(ctx context.Context) (Config, string, error) {
-	var cfg Config
+func (r *Remote) ChatSetup(ctx context.Context) (bottext.Config, string, error) {
+	var cfg bottext.Config
 	if err := r.call(ctx, "Config", nil, &cfg); err != nil {
 		return cfg, "", err
 	}

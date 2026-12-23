@@ -7,7 +7,9 @@
 // conditioned on (If-Match) for a compare-and-set; if_absent makes a lock or a dedupe mark (an
 // event handled once); a value may expire. A version goes on while the key's row is there,
 // an expired value's too, but a key deleted, or pruned once expired, starts again at 1: an
-// ETag holds only while its key lives. A namespace holds at most addons.kv_limit_mib.
+// ETag holds only while its key lives. A namespace holds at most addons.kv_limit_mib, with what
+// has expired and is not deleted yet: the panel's housekeeping deletes it (v3store.Sweep), and a
+// write short of room its own namespace's before that.
 package addonkv
 
 import (
@@ -41,6 +43,12 @@ const (
 	// value (PostgreSQL 18). Uncounted, they would let a namespace of tiny values take many
 	// times the MiB of its quota, and a write that counts the quota scan as many more rows.
 	RowBytes = 80
+	// reclaimBatch is how many expired values one statement of a write short of room deletes.
+	reclaimBatch = 1000
+	// reclaimRounds bounds those statements: together they find room for MaxBatch values of
+	// MaxValue among expired values of a byte. More has expired only where the quota was lowered
+	// below what the namespace holds: the rest waits for the sweep, not for one long transaction.
+	reclaimRounds = 100
 )
 
 // keyChars: printable and path-like, so keys list and read well.
@@ -99,11 +107,6 @@ func (s *Store) Do(ctx context.Context, ns string, op Op) (Entry, error) {
 		return Entry{}, err
 	}
 	return results[0].Entry, results[0].Err
-}
-
-// Prune drops the values that have expired, which reads skip already.
-func (s *Store) Prune(ctx context.Context) (int64, error) {
-	return s.st.Q.PruneAddonKV(ctx, s.now().Unix())
 }
 
 // ETag is the entity tag of a version: the version in quotes.

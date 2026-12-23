@@ -56,30 +56,24 @@ func redemptionsTotal(t *testing.T, name string, got addonAnswer) int {
 
 // A search of the redemptions by a client's id or Telegram id tells whether that account is
 // a client, whatever the answer leaves out: an addon searches so only with pii in promo:read,
-// and is refused by the query's shape, a miss as a hit. By a part of the code it searches
-// always (operations/catalog.yaml, list-promocode-redemptions); the admin as before.
+// and is refused by the query's shape, a miss as a hit. By a part of the code it never does, or
+// it would find the code a letter at a time; the admin as before.
 func TestAddonV3RedemptionSearchByAccountNeedsPII(t *testing.T) {
 	w := newV3World(t)
 	user := w.addUser("ann")
-	code := w.insertID(`INSERT INTO promo_codes (code, type, value, created_at) VALUES ('SPRING', 'percent', 5, 1) RETURNING id`)
+	code := w.insertID(`INSERT INTO promo_codes (code, type, value, created_at) VALUES ('SPRING77', 'percent', 5, 1) RETURNING id`)
 	w.exec(`INSERT INTO promo_redemptions (promo_id, user_id, tg_id, status, redeemed_at) VALUES ($1, $2, 555000111, 'applied', 1)`, code, user)
 
 	w.grant(readPromo(), nil)
-	for _, q := range []string{"555000111", "555000112", strconv.FormatInt(user, 10), "-555000111", " 555000111 "} {
+	for _, q := range []string{"555000111", "555000112", strconv.FormatInt(user, 10), "-555000111", " 555000111 ", "spr", "SPRING77", "-"} {
 		got := w.addon(http.MethodGet, redemptionsPath(q), "")
 		expect(t, "without pii q="+q, got, http.StatusForbidden, "scope_denied")
 		if got.value != "promo:read" || strings.Contains(got.body, "SPRING") {
 			t.Errorf("without pii q=%q: value %q, body %s", q, got.value, got.body)
 		}
 	}
-	for _, q := range []string{"spr", "SPRING", "-", ""} {
-		want := 1
-		if q == "-" {
-			want = 0
-		}
-		if total := redemptionsTotal(t, "without pii q="+q, w.addon(http.MethodGet, redemptionsPath(q), "")); total != want {
-			t.Errorf("without pii q=%q: total %d, want %d", q, total, want)
-		}
+	if total := redemptionsTotal(t, "without pii, all", w.addon(http.MethodGet, redemptionsPath(""), "")); total != 1 {
+		t.Errorf("without pii, all: total %d, want 1", total)
 	}
 
 	w.grant(readPromo(addonauth.ClassPII), nil)
@@ -87,9 +81,33 @@ func TestAddonV3RedemptionSearchByAccountNeedsPII(t *testing.T) {
 	if total := redemptionsTotal(t, "with pii", got); total != 1 || !strings.Contains(got.body, `"tg_id":555000111`) {
 		t.Errorf("with pii: %s", got.body)
 	}
-	for _, q := range []string{"555000111", strconv.FormatInt(user, 10), "spr"} {
+	expect(t, "with pii, a part of the code", w.addon(http.MethodGet, redemptionsPath("spr"), ""), http.StatusForbidden, "scope_denied")
+	if total := redemptionsTotal(t, "digits of the code", w.addon(http.MethodGet, redemptionsPath("77"), "")); total != 0 {
+		t.Errorf("the digits of an id found %d redemptions by the code", total)
+	}
+	for _, q := range []string{"555000111", strconv.FormatInt(user, 10), "spr", "77"} {
 		if total := redemptionsTotal(t, "admin q="+q, w.adminGet(redemptionsPath(q))); total != 1 {
 			t.Errorf("admin q=%q: total %d, want 1", q, total)
+		}
+	}
+}
+
+// Whoever knows a promo code may use it, so promo:read tells an addon of the codes by id and name
+// and never the code itself, in the list or in the redemptions; the admin sees it.
+func TestAddonV3PromoCodeIsNotTold(t *testing.T) {
+	w := newV3World(t)
+	user := w.addUser("ann")
+	code := w.insertID(`INSERT INTO promo_codes (code, name, type, value, max_uses, created_at) VALUES ('GIFT-X7Q2', 'a year', 'days', 365, 100, 1) RETURNING id`)
+	w.exec(`INSERT INTO promo_redemptions (promo_id, user_id, tg_id, status, redeemed_at) VALUES ($1, $2, 5, 'applied', 1)`, code, user)
+	w.grant(readPromo(addonauth.ClassPII), nil)
+	for path, shown := range map[string]string{"/api/v1/promocodes": `"name":"a year"`, redemptionsPath(""): fmt.Sprintf(`"promo_id":%d`, code)} {
+		got := w.addon(http.MethodGet, path, "")
+		expect(t, path, got, http.StatusOK, "")
+		if strings.Contains(got.body, "GIFT-X7Q2") || !strings.Contains(got.body, shown) {
+			t.Errorf("%s: the addon reads %s", path, got.body)
+		}
+		if admin := w.adminGet(path); !strings.Contains(admin.body, "GIFT-X7Q2") {
+			t.Errorf("%s: the admin reads %s", path, admin.body)
 		}
 	}
 }

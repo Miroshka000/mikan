@@ -142,14 +142,6 @@ func TestIfAbsentAndTTL(t *testing.T) {
 	if e, err := w.do(t, "a", Op{Kind: OpPut, Key: "long", Value: []byte("v"), TTL: MaxTTL}); err != nil || e.ExpiresAt != w.clock.Unix()+MaxTTL {
 		t.Fatalf("366 days: %+v %v", e, err)
 	}
-	w.put(t, "a", "gone", "v")
-	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "gone", Value: []byte("v"), TTL: 1}); err != nil {
-		t.Fatal(err)
-	}
-	*w.clock = w.clock.Add(2 * time.Second)
-	if n, err := w.Prune(context.Background()); err != nil || n != 1 {
-		t.Fatalf("prune: %d %v", n, err)
-	}
 }
 
 // What no value could make right refuses the whole call; a value too large refuses its own
@@ -291,6 +283,89 @@ func TestQuotaCountsRows(t *testing.T) {
 	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "k00001", Value: []byte("w")}); err != nil {
 		t.Fatalf("a rewrite of the same size: %v", err)
 	}
+}
+
+// stored is what the rows of ns take of the quota, live and expired.
+func (w kvWorld) stored(t *testing.T, ns string) int64 {
+	t.Helper()
+	var size int64
+	if err := w.st.DB.QueryRowContext(context.Background(), `SELECT COALESCE(sum(octet_length(value) + octet_length(key) + $2::bigint), 0)
+		FROM addon_kv WHERE addon_id = $1`, ns, RowBytes).Scan(&size); err != nil {
+		t.Fatal(err)
+	}
+	return size
+}
+
+// Values that expired take the disk until they are deleted, so they count: writes of ever new
+// keys that live a second go on, over what the ones before left, and never past the quota.
+func TestExpiredValuesKeepToTheQuota(t *testing.T) {
+	w := newKV(t)
+	w.setLimit(t, 1)
+	value := bytes.Repeat([]byte("x"), MaxValue)
+	for batch := range 40 {
+		ops := make([]Op, 14)
+		for i := range ops {
+			ops[i] = Op{Kind: OpPut, Key: fmt.Sprintf("b%02d/%02d", batch, i), Value: value, TTL: 1}
+		}
+		results, err := w.Apply(context.Background(), "a", ops)
+		if err != nil || slices.ContainsFunc(results, func(r Result) bool { return r.Err != nil }) {
+			t.Fatalf("batch %d: %v %v", batch, results[0].Err, err)
+		}
+		if size := w.stored(t, "a"); size > 1<<20 {
+			t.Fatalf("after batch %d the namespace takes %d bytes of a quota of 1 MiB", batch, size)
+		}
+		*w.clock = w.clock.Add(time.Second)
+	}
+}
+
+// A write short of room takes it from the expired values of its own namespace, however small
+// they are and its own keys' too, and leaves the live ones and the other namespaces be.
+func TestAWriteReclaimsExpiredRoom(t *testing.T) {
+	const tiny = (1<<20)/(len("k00001")+len("v")+RowBytes) - 10
+	big := bytes.Repeat([]byte("x"), MaxValue)
+	putBig := Op{Kind: OpPut, Key: "new", Value: big}
+	for name, c := range map[string]struct {
+		expired string // which of the tiny values filling the namespace have expired
+		ops     []Op
+		want    error // of the last operation
+		left    int   // rows of the namespace after
+	}{
+		"many tiny values expired":     {"true", []Op{putBig}, nil, tiny - 1000 + 1},
+		"none expired":                 {"false", []Op{putBig}, ErrQuotaExceeded, tiny},
+		"too few expired":              {"key <= 'k00010'", []Op{putBig}, ErrQuotaExceeded, tiny - 10},
+		"the keys of the batch itself": {"key <= 'k00800'", append(getOps(1, 90), putBig), nil, tiny - 800 + 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newKV(t)
+			w.setLimit(t, 1)
+			for _, ns := range []string{"a", "b"} {
+				w.fill(t, ns, tiny, "v")
+				if _, err := w.st.DB.ExecContext(context.Background(), `UPDATE addon_kv SET expires_at = $2 WHERE addon_id = $1 AND `+c.expired,
+					ns, w.clock.Unix()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			results, err := w.Apply(context.Background(), "a", c.ops)
+			if err != nil || !errors.Is(results[len(results)-1].Err, c.want) {
+				t.Fatalf("the write: %v %v, want %v", results[len(results)-1].Err, err, c.want)
+			}
+			for ns, want := range map[string]int{"a": c.left, "b": tiny} {
+				var rows int
+				if err := w.st.DB.QueryRowContext(context.Background(), `SELECT count(*) FROM addon_kv WHERE addon_id = $1`, ns).Scan(&rows); err != nil || rows != want {
+					t.Errorf("%s keeps %d rows, want %d: %v", ns, rows, want, err)
+				}
+			}
+		})
+	}
+}
+
+// getOps reads the keys fill wrote, from the number from to the number to.
+func getOps(from, to int) []Op {
+	var ops []Op
+	for n := from; n <= to; n++ {
+		ops = append(ops, Op{Kind: OpGet, Key: fmt.Sprintf("k%05d", n)})
+	}
+	return ops
 }
 
 // A batch that only reads and deletes gives room back and reads no quota: a setting the

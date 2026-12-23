@@ -152,7 +152,7 @@ operations:
     method: GET
     path: /api/v1/nodes/{id}/clients
     scope: traffic.detail:read
-    object: {from: path, name: id, resource: node}
+    lists: users
     fields: [pii]
     note: user_name и online_ips; список подписчиков фильтруется селектором области в SQL (§4.7)
   - op: seed-node-defaults
@@ -164,7 +164,7 @@ operations:
     method: GET
     path: /api/v1/nodes/{id}/device-reports
     scope: traffic.detail:read
-    object: {from: path, name: id, resource: node}
+    lists: all
   - op: doctor-node
     method: POST
     path: /api/v1/nodes/{id}/doctor
@@ -208,7 +208,7 @@ operations:
     method: GET
     path: /api/v1/nodes/{id}/traffic
     scope: traffic:read
-    object: {from: path, name: id, resource: node}
+    lists: all
     note: сумма по всем подписчикам ноды, отфильтровать её селектором нельзя — отдаётся только при all
   - op: update-node-version
     method: POST
@@ -267,5 +267,6 @@ operations:
     method: GET
     path: /api/v1/torrent/hits
     scope: traffic.detail:read
+    lists: users
     fields: [pii]
     note: user_name и ip подключения

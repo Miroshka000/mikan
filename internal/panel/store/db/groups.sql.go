@@ -355,6 +355,38 @@ func (q *Queries) ListGroupNodes(ctx context.Context, groupID int64) ([]int64, e
 	return items, nil
 }
 
+const listGroupUserIDs = `-- name: ListGroupUserIDs :many
+SELECT u.id FROM users u
+LEFT JOIN user_group_members m ON m.user_id = u.id
+LEFT JOIN user_group_tariffs t ON t.tariff_id = u.tariff_id
+WHERE COALESCE(m.group_id, t.group_id) = $1::bigint
+ORDER BY u.id
+`
+
+// The clients of a group: with it as their own, or of a tariff of its when they have none.
+func (q *Queries) ListGroupUserIDs(ctx context.Context, groupID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listGroupUserIDs, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGroupedHosts = `-- name: ListGroupedHosts :many
 SELECT h.id, h.inbound_id, h.position, h.address, h.name, h.group_mode, h.groups, i.node_id, i.name AS inbound_name
 FROM inbound_hosts h JOIN inbounds i ON i.id = h.inbound_id

@@ -41,7 +41,8 @@ function TermFields({
   onPickTerm: (n: number | null, done: () => void) => void;
   error?: string;
 }) {
-  const hasTerm = !!draft.expiresAt || (draft.term !== null && (draft.term !== undefined || (tariff?.duration_days ?? 0) > 0));
+  // The wait means nothing to a term that never ends, nor to an end set by its date.
+  const hasTerm = !draft.expiresAt && draft.term !== null && (draft.term !== undefined || (tariff?.duration_days ?? 0) > 0);
   return (
     <>
       <LimitPicker

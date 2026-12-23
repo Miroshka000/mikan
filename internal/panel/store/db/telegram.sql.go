@@ -9,30 +9,6 @@ import (
 	"context"
 )
 
-const addTgNotice = `-- name: AddTgNotice :execrows
-INSERT INTO tg_notices (user_id, kind, period, sent_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING
-`
-
-type AddTgNoticeParams struct {
-	UserID int64
-	Kind   string
-	Period int64
-	SentAt int64
-}
-
-func (q *Queries) AddTgNotice(ctx context.Context, arg AddTgNoticeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, addTgNotice,
-		arg.UserID,
-		arg.Kind,
-		arg.Period,
-		arg.SentAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const broadcastTargets = `-- name: BroadcastTargets :many
 SELECT DISTINCT l.tg_id FROM tg_links l LEFT JOIN tg_chats c ON c.tg_id = l.tg_id WHERE COALESCE(c.blocked, 0) = 0
 `
@@ -92,6 +68,18 @@ func (q *Queries) CountTgLinksOf(ctx context.Context, tgID int64) (int64, error)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const forgetBotMessages = `-- name: ForgetBotMessages :exec
+WITH updates AS (DELETE FROM addon_updates), messages AS (DELETE FROM addon_bot_messages)
+UPDATE tg_chats SET menu_msg_id = 0 WHERE menu_msg_id <> 0
+`
+
+// What is kept by the numbers of one bot, as another takes its place: its updates nobody has taken, the
+// messages an installation may name and the menus.
+func (q *Queries) ForgetBotMessages(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, forgetBotMessages)
+	return err
 }
 
 const getTgChat = `-- name: GetTgChat :one
@@ -222,12 +210,45 @@ func (q *Queries) LockTgLinks(ctx context.Context, tgID int64) error {
 	return err
 }
 
-const pruneTgNotices = `-- name: PruneTgNotices :exec
-DELETE FROM tg_notices WHERE sent_at < $1
+const pruneTgLinkUses = `-- name: PruneTgLinkUses :exec
+DELETE FROM tg_link_uses WHERE until < $1::BIGINT
 `
 
-func (q *Queries) PruneTgNotices(ctx context.Context, sentAt int64) error {
-	_, err := q.db.ExecContext(ctx, pruneTgNotices, sentAt)
+func (q *Queries) PruneTgLinkUses(ctx context.Context, now int64) error {
+	_, err := q.db.ExecContext(ctx, pruneTgLinkUses, now)
+	return err
+}
+
+const setAccountCurrent = `-- name: SetAccountCurrent :exec
+INSERT INTO tg_chats (tg_id, current, created_at, updated_at) VALUES ($1, $2, $3, $3)
+ON CONFLICT (tg_id) DO UPDATE SET current = excluded.current
+`
+
+type SetAccountCurrentParams struct {
+	TgID    int64
+	Current int64
+	Now     int64
+}
+
+func (q *Queries) SetAccountCurrent(ctx context.Context, arg SetAccountCurrentParams) error {
+	_, err := q.db.ExecContext(ctx, setAccountCurrent, arg.TgID, arg.Current, arg.Now)
+	return err
+}
+
+const setAccountMenu = `-- name: SetAccountMenu :exec
+INSERT INTO tg_chats (tg_id, menu_msg_id, created_at, updated_at) VALUES ($1, $2, $3, $3)
+ON CONFLICT (tg_id) DO UPDATE SET menu_msg_id = excluded.menu_msg_id
+`
+
+type SetAccountMenuParams struct {
+	TgID      int64
+	MenuMsgID int64
+	Now       int64
+}
+
+// SetTgMenu and SetTgCurrent for an account in an interaction: a press alone brings no chat of its own.
+func (q *Queries) SetAccountMenu(ctx context.Context, arg SetAccountMenuParams) error {
+	_, err := q.db.ExecContext(ctx, setAccountMenu, arg.TgID, arg.MenuMsgID, arg.Now)
 	return err
 }
 
@@ -291,13 +312,33 @@ func (q *Queries) TgLinkOfUser(ctx context.Context, userID int64) (TgLinkOfUserR
 	return i, err
 }
 
-const unlinkTg = `-- name: UnlinkTg :exec
+const unlinkTg = `-- name: UnlinkTg :execrows
 DELETE FROM tg_links WHERE user_id = $1
 `
 
-func (q *Queries) UnlinkTg(ctx context.Context, userID int64) error {
-	_, err := q.db.ExecContext(ctx, unlinkTg, userID)
-	return err
+func (q *Queries) UnlinkTg(ctx context.Context, userID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unlinkTg, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const unlinkTgFrom = `-- name: UnlinkTgFrom :execrows
+DELETE FROM tg_links WHERE user_id = $1 AND tg_id = $2
+`
+
+type UnlinkTgFromParams struct {
+	UserID int64
+	TgID   int64
+}
+
+func (q *Queries) UnlinkTgFrom(ctx context.Context, arg UnlinkTgFromParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unlinkTgFrom, arg.UserID, arg.TgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertTgChat = `-- name: UpsertTgChat :exec
@@ -322,6 +363,26 @@ func (q *Queries) UpsertTgChat(ctx context.Context, arg UpsertTgChatParams) erro
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const useTgLinkCode = `-- name: UseTgLinkCode :one
+INSERT INTO tg_link_uses (code_sha256, tg_id, until) VALUES ($1, $2, $3)
+ON CONFLICT (code_sha256) DO UPDATE SET until = tg_link_uses.until
+RETURNING tg_id
+`
+
+type UseTgLinkCodeParams struct {
+	CodeSha256 string
+	TgID       int64
+	Until      int64
+}
+
+// The account that came with the code first: tg_id, unless another did.
+func (q *Queries) UseTgLinkCode(ctx context.Context, arg UseTgLinkCodeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, useTgLinkCode, arg.CodeSha256, arg.TgID, arg.Until)
+	var tg_id int64
+	err := row.Scan(&tg_id)
+	return tg_id, err
 }
 
 const wasClient = `-- name: WasClient :one

@@ -1,0 +1,881 @@
+{
+  "about": "Traffic packages: the list, the invoice, what is bought and given back",
+  "steps": [
+    {
+      "name": "the menu",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the subscription",
+      "in": {"from": "anna", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Subscription “Anna”</b>\n✅ Working\n\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB\n📦 WL: 12.5 GB of 50 GB\n🔄 Renews: Feb 14\n📱 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Buy more traffic"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Buy one more device"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the packages",
+      "in": {"from": "anna", "press": "x"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Traffic for subscription “Anna”: pick a package</b>\n\n• <b>+50 GB</b> — 50 GB · main traffic · until used up\n• <b>+20 GB WL &lt;period&gt;</b> — 20 GB · WL · until the period ends\n• <b>+1.5 GB</b> — 1.5 GB · main traffic · for 7 days",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "+50 GB · 99 ₽"}
+            ],
+            [
+              {"callback_data": "xk:2", "text": "+20 GB WL <period> · ⭐ 30"}
+            ],
+            [
+              {"callback_data": "xk:3", "text": "+1.5 GB · 19.50 ₽"}
+            ],
+            [
+              {"callback_data": "s", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a package of a group",
+      "in": {"from": "anna", "press": "xk:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>+20 GB WL &lt;period&gt;</b>\n20 GB · WL · until the period ends\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "xp:2:s", "text": "⭐ Telegram Stars — ⭐ 30"}
+            ],
+            [
+              {"callback_data": "x", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back",
+      "in": {"from": "anna", "press": "x"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Traffic for subscription “Anna”: pick a package</b>\n\n• <b>+50 GB</b> — 50 GB · main traffic · until used up\n• <b>+20 GB WL &lt;period&gt;</b> — 20 GB · WL · until the period ends\n• <b>+1.5 GB</b> — 1.5 GB · main traffic · for 7 days",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "+50 GB · 99 ₽"}
+            ],
+            [
+              {"callback_data": "xk:2", "text": "+20 GB WL <period> · ⭐ 30"}
+            ],
+            [
+              {"callback_data": "xk:3", "text": "+1.5 GB · 19.50 ₽"}
+            ],
+            [
+              {"callback_data": "s", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a package for days",
+      "in": {"from": "anna", "press": "xk:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>+1.5 GB</b>\n1.5 GB · main traffic · for 7 days\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "xp:3:y", "text": "💳 Card or SBP — 19.50 ₽"}
+            ],
+            [
+              {"callback_data": "xp:3:c", "text": "🪙 Crypto — 19.50 ₽"}
+            ],
+            [
+              {"callback_data": "xp:3:a-platega", "text": "💳 Platega — 19.50 ₽"}
+            ],
+            [
+              {"callback_data": "x", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back again",
+      "in": {"from": "anna", "press": "x"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Traffic for subscription “Anna”: pick a package</b>\n\n• <b>+50 GB</b> — 50 GB · main traffic · until used up\n• <b>+20 GB WL &lt;period&gt;</b> — 20 GB · WL · until the period ends\n• <b>+1.5 GB</b> — 1.5 GB · main traffic · for 7 days",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "+50 GB · 99 ₽"}
+            ],
+            [
+              {"callback_data": "xk:2", "text": "+20 GB WL <period> · ⭐ 30"}
+            ],
+            [
+              {"callback_data": "xk:3", "text": "+1.5 GB · 19.50 ₽"}
+            ],
+            [
+              {"callback_data": "s", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a package",
+      "in": {"from": "anna", "press": "xk:1"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>+50 GB</b>\n50 GB · main traffic · until used up\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "xp:1:s", "text": "⭐ Telegram Stars — ⭐ 75"}
+            ],
+            [
+              {"callback_data": "xp:1:y", "text": "💳 Card or SBP — 99 ₽"}
+            ],
+            [
+              {"callback_data": "xp:1:c", "text": "🪙 Crypto — 99 ₽"}
+            ],
+            [
+              {"callback_data": "xp:1:a-platega", "text": "💳 Platega — 99 ₽"}
+            ],
+            [
+              {"callback_data": "x", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice by card",
+      "in": {"from": "anna", "press": "xp:1:y"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Invoice: “+50 GB” — 99 ₽.\n\nPay with the button below: the traffic is added as soon as it is paid, and the bot will message you.",
+          "keyboard": [
+            [
+              {
+                "text": "Pay 99 ₽",
+                "url": "{{pay_url:yookassa}}"
+              }
+            ],
+            [
+              {"callback_data": "xk:1", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back to the ways to pay",
+      "in": {"from": "anna", "press": "xk:1"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>+50 GB</b>\n50 GB · main traffic · until used up\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "xp:1:s", "text": "⭐ Telegram Stars — ⭐ 75"}
+            ],
+            [
+              {"callback_data": "xp:1:y", "text": "💳 Card or SBP — 99 ₽"}
+            ],
+            [
+              {"callback_data": "xp:1:c", "text": "🪙 Crypto — 99 ₽"}
+            ],
+            [
+              {"callback_data": "xp:1:a-platega", "text": "💳 Platega — 99 ₽"}
+            ],
+            [
+              {"callback_data": "x", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice in Stars",
+      "in": {"from": "anna", "press": "xp:1:s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "createInvoiceLink",
+          "other": {
+            "currency": "XTR",
+            "description": "50 GB · main traffic · until used up",
+            "prices": [
+              {"amount": 75, "label": "+50 GB"}
+            ],
+            "title": "+50 GB"
+          }
+        },
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Invoice: “+50 GB” — ⭐ 75.\n\nPay with the button below: the traffic is added as soon as it is paid, and the bot will message you.",
+          "keyboard": [
+            [
+              {
+                "text": "Pay ⭐ 75",
+                "url": "{{pay_url:stars}}"
+              }
+            ],
+            [
+              {"callback_data": "xk:1", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid",
+      "in": {"from": "anna", "pay": true},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {
+          "method": "answerPreCheckoutQuery",
+          "other": {"ok": true}
+        },
+        {"method": "deleteMessage", "chat": "anna", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB + packages 50 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "anna", "text": "✅ Payment received — package “+50 GB” is added to subscription “Anna”."}
+      ]
+    },
+    {
+      "name": "the traffic with the package",
+      "in": {"from": "anna", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Subscription “Anna”</b>\n✅ Working\n\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB + packages 50 GB\n📦 WL: 12.5 GB of 50 GB\n🔄 Renews: Feb 14\n📱 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Buy more traffic"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Buy one more device"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the packages once more",
+      "in": {"from": "anna", "press": "x"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Traffic for subscription “Anna”: pick a package</b>\n\n• <b>+50 GB</b> — 50 GB · main traffic · until used up\n• <b>+20 GB WL &lt;period&gt;</b> — 20 GB · WL · until the period ends\n• <b>+1.5 GB</b> — 1.5 GB · main traffic · for 7 days",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "+50 GB · 99 ₽"}
+            ],
+            [
+              {"callback_data": "xk:2", "text": "+20 GB WL <period> · ⭐ 30"}
+            ],
+            [
+              {"callback_data": "xk:3", "text": "+1.5 GB · 19.50 ₽"}
+            ],
+            [
+              {"callback_data": "s", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the group's package",
+      "in": {"from": "anna", "press": "xk:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>+20 GB WL &lt;period&gt;</b>\n20 GB · WL · until the period ends\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "xp:2:s", "text": "⭐ Telegram Stars — ⭐ 30"}
+            ],
+            [
+              {"callback_data": "x", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its invoice",
+      "in": {"from": "anna", "press": "xp:2:s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "createInvoiceLink",
+          "other": {
+            "currency": "XTR",
+            "description": "20 GB · WL · until the period ends",
+            "prices": [
+              {"amount": 30, "label": "+20 GB WL <period>"}
+            ],
+            "title": "+20 GB WL <period>"
+          }
+        },
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Invoice: “+20 GB WL &lt;period&gt;” — ⭐ 30.\n\nPay with the button below: the traffic is added as soon as it is paid, and the bot will message you.",
+          "keyboard": [
+            [
+              {
+                "text": "Pay ⭐ 30",
+                "url": "{{pay_url:stars}}"
+              }
+            ],
+            [
+              {"callback_data": "xk:2", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid too",
+      "in": {"from": "anna", "pay": true},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {
+          "method": "answerPreCheckoutQuery",
+          "other": {"ok": true}
+        },
+        {"method": "deleteMessage", "chat": "anna", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB + packages 50 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "anna", "text": "✅ Payment received — package “+20 GB WL &lt;period&gt;” is added to subscription “Anna”."}
+      ]
+    },
+    {
+      "name": "the group's traffic with the package",
+      "in": {"from": "anna", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Subscription “Anna”</b>\n✅ Working\n\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB + packages 50 GB\n📦 WL: 12.5 GB of 50 GB + packages 20 GB\n🔄 Renews: Feb 14\n📱 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Buy more traffic"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Buy one more device"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Telegram gives the Stars back",
+      "in": {"from": "anna", "refund": "telegram"},
+      "events": [
+        "payment.refunded"
+      ],
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB + packages 50 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "anna", "text": "↩️ The payment for package “+20 GB WL &lt;period&gt;” is refunded. Its traffic is taken off subscription “Anna”."}
+      ]
+    },
+    {
+      "name": "a package there is not",
+      "in": {"from": "anna", "press": "xk:99", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "This package is no longer sold.",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice for a package there is not",
+      "in": {"from": "anna", "press": "xp:99:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "This package is no longer sold.",
+          "keyboard": [
+            [
+              {"callback_data": "xk:99", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a way to pay that never was",
+      "in": {"from": "anna", "press": "xp:1:zz", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Payment is not available right now. Try later or message support.",
+          "keyboard": [
+            [
+              {"callback_data": "xk:1", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "with the balance",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true}
+        },
+        "balance": {"anna": 9900}
+      },
+      "in": {"from": "anna", "press": "xk:1"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>+50 GB</b>\n50 GB · main traffic · until used up\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "xp:1:s", "text": "⭐ Telegram Stars — ⭐ 75"}
+            ],
+            [
+              {"callback_data": "xp:1:b", "text": "💰 From the balance · 99 ₽"}
+            ],
+            [
+              {"callback_data": "xp:1:y", "text": "💳 Card or SBP — 99 ₽"}
+            ],
+            [
+              {"callback_data": "xp:1:c", "text": "🪙 Crypto — 99 ₽"}
+            ],
+            [
+              {"callback_data": "xp:1:a-platega", "text": "💳 Platega — 99 ₽"}
+            ],
+            [
+              {"callback_data": "x", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid from the balance",
+      "in": {"from": "anna", "press": "xp:1:b"},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {"method": "deleteMessage", "chat": "anna", "message": "pressed"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "✅ Paid from the balance: 99 ₽. A message about the purchase comes next.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB + packages 100 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Balance: 0 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "anna", "text": "✅ Payment received — package “+50 GB” is added to subscription “Anna”."}
+      ]
+    },
+    {
+      "name": "no money for the next one",
+      "in": {"from": "anna", "press": "xp:3:b", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "The balance is not enough. Top it up in “💰 Balance”.",
+          "keyboard": [
+            [
+              {"callback_data": "xk:3", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no limit, no packages for it: the menu",
+      "in": {"from": "vera", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "vera", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "vera",
+          "text": "Mikan VPN · Vera\n\n⏳ Ends soon\n📅 until January 16, 2027 — 1 day left\n📦 700 GB, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Balance: 0 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no limit, no packages for it",
+      "in": {"from": "vera", "press": "x", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "vera",
+          "message": "pressed",
+          "text": "<b>Traffic for subscription “Vera”: pick a package</b>\n\nPayment is not available right now. Try later or message support.",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "somebody else's subscription by a notice's button",
+      "in": {"from": "vera", "press": "xu:1", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "vera",
+          "message": "pressed",
+          "text": "Mikan VPN · Vera\n\n⏳ Ends soon\n📅 until January 16, 2027 — 1 day left\n📦 700 GB, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Balance: 0 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

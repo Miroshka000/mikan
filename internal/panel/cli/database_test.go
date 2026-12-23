@@ -19,6 +19,7 @@ import (
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
+	"mikan/internal/panel/store/testdb"
 )
 
 func TestPostgresArchiveActuallyRestores(t *testing.T) {
@@ -167,16 +168,17 @@ func TestPublicSchemaBackupAndRestore(t *testing.T) {
 // own: pg_dump and pg_restore get the search path too.
 func schemaDSN(t *testing.T, st *store.Store) string {
 	t.Helper()
-	var schema string
-	if err := st.DB.QueryRowContext(context.Background(), "SELECT current_schema()").Scan(&schema); err != nil {
+	dsn, err := testdb.DSN(context.Background(), st.DB)
+	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := url.Parse(os.Getenv("MIKAN_TEST_DATABASE_URL"))
+	u, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	query := u.Query()
-	query.Set("options", "-csearch_path="+schema)
+	query.Set("options", "-csearch_path="+query.Get("search_path"))
+	query.Del("search_path")
 	u.RawQuery = query.Encode()
 	return u.String()
 }

@@ -305,12 +305,15 @@ func (d *Devices) Rename(ctx context.Context, userID, deviceID int64, name strin
 	if err != nil {
 		return "", err
 	}
-	n, err := d.st.Q.SetBoundDeviceName(ctx, db.SetBoundDeviceNameParams{Name: name, ID: deviceID, UserID: userID})
+	err = d.st.TxRC(ctx, func(q *db.Queries) error {
+		n, err := q.SetBoundDeviceName(ctx, db.SetBoundDeviceNameParams{Name: name, ID: deviceID, UserID: userID})
+		if err == nil && n == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
 	if err != nil {
 		return "", err
-	}
-	if n == 0 {
-		return "", ErrNotFound
 	}
 	return name, nil
 }
@@ -376,7 +379,11 @@ func (d *Devices) Ban(ctx context.Context, userID, deviceID, adminID int64) (db.
 // Unban lets a banned device of userID bind again: on its next fetch it takes a free
 // place like a new device. A ban of another user is ErrNotFound.
 func (d *Devices) Unban(ctx context.Context, userID, banID int64) (db.DeviceBan, error) {
-	ban, err := d.st.Q.DeleteDeviceBan(ctx, db.DeleteDeviceBanParams{ID: banID, UserID: userID})
+	var ban db.DeviceBan
+	err := d.st.TxRC(ctx, func(q *db.Queries) (err error) {
+		ban, err = q.DeleteDeviceBan(ctx, db.DeleteDeviceBanParams{ID: banID, UserID: userID})
+		return err
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return ban, ErrNotFound
 	}

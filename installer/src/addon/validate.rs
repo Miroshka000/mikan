@@ -68,7 +68,7 @@ pub(super) fn valid_image(i: &str) -> bool {
 /// An image the admin named: any registry, but docker's own grammar and nothing more,
 /// lowercase and without a tag (the digest goes apart): [host[:port]/]path/name, so no value
 /// can carry YAML. The panel checks the same (ValidImage in internal/panel/addons).
-fn valid_reference(r: &str) -> bool {
+pub(super) fn valid_reference(r: &str) -> bool {
     if r.is_empty() || r.len() > 255 {
         return false;
     }
@@ -125,7 +125,7 @@ fn valid_component(c: &str) -> bool {
 }
 
 /// An unprivileged port, written as a number is (no sign, no leading zero).
-fn port_ok(p: &str) -> bool {
+pub fn port_ok(p: &str) -> bool {
     p.parse::<u16>().is_ok_and(|n| n >= 1024 && n.to_string() == p)
 }
 

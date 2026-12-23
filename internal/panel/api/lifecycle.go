@@ -167,10 +167,16 @@ func (h *handlers) setNextTariff(ctx context.Context, in *nextTariffInput) (*nex
 }
 
 func (h *handlers) clearNextTariff(ctx context.Context, in *userIDInput) (*struct{}, error) {
-	if err := h.d.Users.ClearNextTariff(ctx, in.ID); err != nil {
+	was, ok, err := h.d.Users.ClearNextTariff(ctx, in.ID)
+	if err != nil {
 		return nil, mapDomainErr(err)
 	}
-	h.audit(ctx, sessionOf(ctx).AdminID, "user.next_tariff_clear", "user", strconv.FormatInt(in.ID, 10), nil)
+	// What was taken away stays in the journal, to be set again by hand.
+	var details any
+	if view := nextView(was, ok); view != nil {
+		details = map[string]any{"tariff_id": view.TariffID, "term_days": view.TermDays}
+	}
+	h.audit(ctx, sessionOf(ctx).AdminID, "user.next_tariff_clear", "user", strconv.FormatInt(in.ID, 10), details)
 	return nil, nil
 }
 

@@ -2,12 +2,10 @@ package tgate
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
-	"net/http"
 	"net/http/httptest"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,168 +15,56 @@ import (
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/tgapi"
+	"mikan/test/fakes/telegram"
 )
 
-// fakeTelegram is the Bot API for tests: it hands out queued updates and records calls.
-type fakeTelegram struct {
-	mu      sync.Mutex
-	updates []tgapi.Update // not yet confirmed by an offset past them, as at Telegram
-	seq     int64
-	offsets []int64 // the offset of each getUpdates
-	calls   []call
-	nextID  int64
-	blocked map[int64]bool // chats that blocked the bot
-	// conflict: another program polls the token, so getUpdates gets Telegram's 409
-	conflict bool
-	menu     any // the chats' menu button, as setChatMenuButton left it
-}
+// fakeTelegram is the fake Bot API with the waits of these tests.
+type fakeTelegram struct{ *telegram.Server }
 
-type call struct {
-	method string
-	body   map[string]any
-}
-
-func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-	var body map[string]any
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	ok := func(result any) { _ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result}) }
-	switch method {
-	case "getMe":
-		ok(tgapi.User{ID: 1, IsBot: true, FirstName: "Mikan", Username: "mikan_test_bot"})
-		return
-	case "getUpdates":
-		f.mu.Lock()
-		conflict := f.conflict
-		f.mu.Unlock()
-		if conflict {
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": 409,
-				"description": "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"})
-			return
-		}
-		off, _ := body["offset"].(float64)
-		f.mu.Lock()
-		f.offsets = append(f.offsets, int64(off))
-		f.mu.Unlock()
-		deadline := time.Now().Add(200 * time.Millisecond)
-		for time.Now().Before(deadline) {
-			f.mu.Lock()
-			keep := f.updates[:0]
-			for _, u := range f.updates {
-				if u.UpdateID >= int64(off) {
-					keep = append(keep, u)
-				}
-			}
-			f.updates = keep
-			ups := append([]tgapi.Update(nil), keep...)
-			f.mu.Unlock()
-			if len(ups) > 0 {
-				ok(ups)
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		ok([]tgapi.Update{})
-		return
-	}
-	f.mu.Lock()
-	f.calls = append(f.calls, call{method, body})
-	chat, _ := body["chat_id"].(float64)
-	blocked := f.blocked[int64(chat)]
-	f.nextID++
-	id := f.nextID
-	f.mu.Unlock()
-	if blocked {
-		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": 403, "description": "Forbidden: bot was blocked by the user"})
-		return
-	}
-	switch method {
-	case "getChatMenuButton":
-		f.mu.Lock()
-		menu := f.menu
-		f.mu.Unlock()
-		if menu == nil {
-			menu = map[string]any{"type": "commands"}
-		}
-		ok(menu)
-	case "setChatMenuButton":
-		f.mu.Lock()
-		f.menu = body["menu_button"]
-		f.mu.Unlock()
-		ok(true)
-	case "createInvoiceLink":
-		ok("https://t.me/$inv" + strconv.FormatInt(id, 10))
-	case "sendMessage":
-		ok(tgapi.Message{MessageID: 1000 + id, Chat: tgapi.Chat{ID: int64(chat), Type: "private"}})
-	default:
-		ok(true)
-	}
-}
-
-func (f *fakeTelegram) push(u tgapi.Update) {
-	f.mu.Lock()
-	f.seq++
-	u.UpdateID = 1000 + f.seq
-	f.updates = append(f.updates, u)
-	f.mu.Unlock()
-}
+// patience is how long a wait of these tests lasts.
+const patience = 3 * time.Second
 
 // wait returns the calls made after the n-th, once one of them is method.
-func (f *fakeTelegram) wait(t *testing.T, from int, method string) []call {
+func (f fakeTelegram) wait(t *testing.T, from int, method string) []telegram.Call {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		f.mu.Lock()
-		got := append([]call(nil), f.calls[min(from, len(f.calls)):]...)
-		f.mu.Unlock()
-		for _, c := range got {
-			if c.method == method {
-				time.Sleep(50 * time.Millisecond) // let the rest of the handler's calls land
-				f.mu.Lock()
-				got = append([]call(nil), f.calls[min(from, len(f.calls)):]...)
-				f.mu.Unlock()
-				return got
-			}
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("no %s after call %d: %+v", method, from, f.calls)
-	return nil
+	f.until(t, from, func(cs []telegram.Call) bool { _, ok := find(cs, method); return ok })
+	time.Sleep(50 * time.Millisecond) // let the rest of the handler's calls land
+	return f.Calls(from)
 }
 
 // until waits for the calls after the n-th to satisfy ok.
-func (f *fakeTelegram) until(t *testing.T, from int, ok func([]call) bool) []call {
+func (f fakeTelegram) until(t *testing.T, from int, ok func([]telegram.Call) bool) []telegram.Call {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		f.mu.Lock()
-		got := append([]call(nil), f.calls[min(from, len(f.calls)):]...)
-		f.mu.Unlock()
-		if ok(got) {
-			return got
-		}
-		time.Sleep(10 * time.Millisecond)
+	got, reached := f.Until(from, patience, ok)
+	if !reached {
+		t.Fatalf("not reached after call %d: %v", from, got)
 	}
-	t.Fatalf("not reached after call %d: %+v", from, f.calls[from:])
-	return nil
+	return got
 }
 
-func (f *fakeTelegram) count() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.calls)
+// push queues an update a test wrote itself.
+func (f fakeTelegram) push(t *testing.T, up tgapi.Update) {
+	t.Helper()
+	if _, err := f.Push(up); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func find(calls []call, method string) (call, bool) {
+func find(calls []telegram.Call, method string) (telegram.Call, bool) {
 	for _, c := range calls {
-		if c.method == method {
+		if c.Method == method {
 			return c, true
 		}
 	}
-	return call{}, false
+	return telegram.Call{}, false
 }
 
-func text(c call) string { s, _ := c.body["text"].(string); return s }
+// told: a message with want in it went to chat.
+func told(calls []telegram.Call, chat int64, want string) bool {
+	return slices.ContainsFunc(calls, func(c telegram.Call) bool {
+		return c.Method == "sendMessage" && c.Int("chat_id") == chat && strings.Contains(c.Str("text"), want)
+	})
+}
 
 // screens stands in for the bot addon's screens (tgbot): every message gets a menu back, as
 // it does in the bot, sent through the gateway's outbox.
@@ -197,15 +83,14 @@ func (s screens) Update(_ context.Context, up tgapi.Update) error {
 }
 
 type env struct {
-	t     *testing.T
-	ctx   context.Context
-	st    *store.Store
-	set   *settings.Settings
-	tg    *fakeTelegram
-	gate  *Gateway
-	now   time.Time
-	mu    sync.Mutex
-	msgID int64
+	t    *testing.T
+	ctx  context.Context
+	st   *store.Store
+	set  *settings.Settings
+	tg   fakeTelegram
+	gate *Gateway
+	now  time.Time
+	mu   sync.Mutex
 }
 
 func (e *env) clock() time.Time {
@@ -226,7 +111,7 @@ var fast = tgapi.Limits{Total: 1000, Bulk: 1000, PerChat: 1000, Burst: 1000, Wor
 
 func start(t *testing.T, withScreens bool, with ...func(e *env, d *Deps)) *env {
 	t.Helper()
-	e := &env{t: t, now: time.Unix(1_800_000_000, 0), tg: &fakeTelegram{blocked: map[int64]bool{}}}
+	e := &env{t: t, now: time.Unix(1_800_000_000, 0), tg: fakeTelegram{telegram.New(telegram.Config{})}}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	e.ctx = ctx
@@ -264,6 +149,5 @@ func start(t *testing.T, withScreens bool, with ...func(e *env, d *Deps)) *env {
 
 // say sends a message from a Telegram user.
 func (e *env) say(from int64, s string) {
-	e.msgID++
-	e.tg.push(tgapi.Update{Message: &tgapi.Message{MessageID: e.msgID, From: &tgapi.User{ID: from, FirstName: "Anna", Username: "anna"}, Chat: tgapi.Chat{ID: from, Type: "private"}, Text: s}})
+	e.tg.Say(telegram.Person{ID: from, FirstName: "Anna", Username: "anna"}, s)
 }

@@ -4,7 +4,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { EyeOff, Headset, KeyRound, LifeBuoy, LogOut, Pencil, TerminalSquare } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, errorText, unwrap } from "../api/client";
 import { isLive, supportKey, useSupportGrants, useSupportMode, type SupportGrant } from "../api/support";
 import { Confirm } from "../components/overlay";
@@ -13,18 +13,9 @@ import { Button } from "../components/ui";
 import { getLocale, t, useLocale } from "../i18n";
 import { ago, time, timeLeft } from "../lib/format";
 import { useNow } from "../lib/now";
+import { useBarHeight } from "./bar-height";
 
 const LEVEL_ICON = { view: Headset, change: Pencil, terminal: TerminalSquare } as const;
-
-/** The strip is this tall; the sidebar and the sticky bars below it make room (--bar-h in app.css). */
-function useBarHeight() {
-  useEffect(() => {
-    document.documentElement.style.setProperty("--bar-h", "44px");
-    return () => {
-      document.documentElement.style.removeProperty("--bar-h");
-    };
-  }, []);
-}
 
 export function SupportBar() {
   useLocale();
@@ -41,7 +32,7 @@ function AdminBanner() {
 }
 
 function LiveGrant({ g }: { g: SupportGrant }) {
-  useBarHeight();
+  useBarHeight("support");
   const now = useNow(15_000);
   const qc = useQueryClient();
   const toast = useToast();
@@ -75,7 +66,7 @@ function LiveGrant({ g }: { g: SupportGrant }) {
 
 /** The operator's side: what they may do here, until when, and the way out when the work is done. */
 function OperatorBar({ level, until, showPeople, extended }: { level: "view" | "change" | "terminal"; until: string; showPeople: boolean; extended: boolean }) {
-  useBarHeight();
+  useBarHeight("support");
   const now = useNow(15_000);
   const qc = useQueryClient();
   const toast = useToast();

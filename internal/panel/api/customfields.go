@@ -1,9 +1,11 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -16,6 +18,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -43,6 +47,7 @@ type CustomFieldView struct {
 	Key    string `json:"key" doc:"Имя поля в API: ключ в custom_fields пользователя или ноды"`
 	Label  string `json:"label" doc:"Название поля в панели"`
 	Kind   string `json:"kind" enum:"text,number,bool,date,url" doc:"text — строка, number — число, bool — да/нет (значение true), date — дата YYYY-MM-DD, url — ссылка http(s)"`
+	Class  string `json:"class" enum:"public,pii,admin" doc:"Что видят аддоны: public — значения открывает право на свои поля, pii — ещё и право на персональные данные, admin — поле закрыто для всех аддонов. Поля нод аддонам не видны при любом классе"`
 	Values int    `json:"values" doc:"У скольких пользователей или нод поле заполнено"`
 }
 
@@ -59,6 +64,7 @@ type createCustomFieldInput struct {
 		Key   string `json:"key" pattern:"^[a-z][a-z0-9_]{0,31}$" doc:"Латиница в нижнем регистре, цифры и _, с буквы; потом не меняется"`
 		Label string `json:"label" minLength:"1" maxLength:"64"`
 		Kind  string `json:"kind" enum:"text,number,bool,date,url" doc:"Потом не меняется"`
+		Class string `json:"class,omitempty" enum:"public,pii,admin" doc:"Что видят аддоны; без поля — admin. Открыть поле аддонам может только сессия админа"`
 	}
 }
 
@@ -66,6 +72,7 @@ type patchCustomFieldInput struct {
 	ID   int64 `path:"id" minimum:"1"`
 	Body struct {
 		Label string `json:"label" minLength:"1" maxLength:"64"`
+		Class string `json:"class,omitempty" enum:"public,pii,admin" doc:"Что видят аддоны; без поля остаётся прежним. Открыть поле аддонам может только сессия админа"`
 	}
 }
 
@@ -80,13 +87,13 @@ func (h *handlers) registerCustomFields() {
 	tags := []string{"users"}
 	huma.Register(h.api, huma.Operation{OperationID: "list-custom-fields", Method: http.MethodGet, Path: "/api/v1/custom-fields", Summary: "Свои поля пользователей и нод", Tags: tags}, h.listCustomFields)
 	huma.Register(h.api, huma.Operation{OperationID: "create-custom-field", Method: http.MethodPost, Path: "/api/v1/custom-fields", Summary: "Добавить своё поле", Tags: tags, DefaultStatus: http.StatusCreated}, h.createCustomField)
-	huma.Register(h.api, huma.Operation{OperationID: "update-custom-field", Method: http.MethodPatch, Path: "/api/v1/custom-fields/{id}", Summary: "Переименовать своё поле", Tags: tags}, h.updateCustomField)
+	huma.Register(h.api, huma.Operation{OperationID: "update-custom-field", Method: http.MethodPatch, Path: "/api/v1/custom-fields/{id}", Summary: "Переименовать своё поле или сменить его класс для аддонов", Tags: tags}, h.updateCustomField)
 	huma.Register(h.api, huma.Operation{OperationID: "order-custom-fields", Method: http.MethodPut, Path: "/api/v1/custom-fields/order", Summary: "Порядок своих полей", Tags: tags, DefaultStatus: http.StatusNoContent}, h.orderCustomFields)
 	huma.Register(h.api, huma.Operation{OperationID: "delete-custom-field", Method: http.MethodDelete, Path: "/api/v1/custom-fields/{id}", Summary: "Удалить своё поле вместе с его значениями", Tags: tags, DefaultStatus: http.StatusNoContent}, h.deleteCustomField)
 }
 
 func customFieldView(f db.CustomField, values int) CustomFieldView {
-	return CustomFieldView{ID: f.ID, Scope: f.Scope, Key: f.Key, Label: f.Label, Kind: f.Kind, Values: values}
+	return CustomFieldView{ID: f.ID, Scope: f.Scope, Key: f.Key, Label: f.Label, Kind: f.Kind, Class: f.Class, Values: values}
 }
 
 func (h *handlers) customFieldValues(ctx context.Context) (map[int64]int, error) {
@@ -105,6 +112,17 @@ func (h *handlers) listCustomFields(ctx context.Context, _ *struct{}) (*customFi
 	fs, err := h.d.Store.Q.ListCustomFields(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// An addon gets the users' fields alone, none of class admin, without how many users have a value:
+	// that counts the subscriptions its grant may not open (operations/users.yaml).
+	if _, addon := v3auth.PrincipalOf(ctx); addon {
+		out := &customFieldsOutput{Body: []CustomFieldView{}}
+		for _, f := range fs {
+			if f.Scope == "user" && f.Class != fieldAdmin {
+				out.Body = append(out.Body, customFieldView(f, 0))
+			}
+		}
+		return out, nil
 	}
 	n, err := h.customFieldValues(ctx)
 	if err != nil {
@@ -126,6 +144,15 @@ func fieldLabel(s string) (string, error) {
 	return label, nil
 }
 
+// mayOpenField refuses a class that opens a field to addons to a caller who does not decide what they
+// see: an API key and a support operator.
+func mayOpenField(ctx context.Context, class string) error {
+	if class == "" || class == fieldAdmin {
+		return nil
+	}
+	return requireSession(ctx, "class")
+}
+
 func fieldKeyTaken() error {
 	return huma.Error409Conflict("field_key_taken", &huma.ErrorDetail{Location: "body.key", Message: "field_key_taken"})
 }
@@ -138,6 +165,9 @@ func (h *handlers) createCustomField(ctx context.Context, in *createCustomFieldI
 	}
 	if !fieldKey.MatchString(b.Key) {
 		return nil, fieldErr("body.key", "bad_key")
+	}
+	if err := mayOpenField(ctx, b.Class); err != nil {
+		return nil, err
 	}
 	var f db.CustomField
 	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
@@ -157,7 +187,7 @@ func (h *handlers) createCustomField(ctx context.Context, in *createCustomFieldI
 		if n >= maxCustomFields {
 			return huma.Error409Conflict("field_limit")
 		}
-		f, err = q.CreateCustomField(ctx, db.CreateCustomFieldParams{Scope: b.Scope, Key: b.Key, Label: label, Kind: b.Kind, CreatedAt: h.d.Now().Unix()})
+		f, err = q.CreateCustomField(ctx, db.CreateCustomFieldParams{Scope: b.Scope, Key: b.Key, Label: label, Kind: b.Kind, Class: cmp.Or(b.Class, fieldAdmin), CreatedAt: h.d.Now().Unix()})
 		return err
 	})
 	if store.IsUnique(err) {
@@ -166,7 +196,7 @@ func (h *handlers) createCustomField(ctx context.Context, in *createCustomFieldI
 	if err != nil {
 		return nil, err
 	}
-	h.audit(ctx, sessionOf(ctx).AdminID, "field.create", "field", strconv.FormatInt(f.ID, 10), map[string]any{"scope": f.Scope, "key": f.Key, "label": f.Label, "kind": f.Kind})
+	h.audit(ctx, sessionOf(ctx).AdminID, "field.create", "field", strconv.FormatInt(f.ID, 10), map[string]any{"scope": f.Scope, "key": f.Key, "label": f.Label, "kind": f.Kind, "class": f.Class})
 	return &customFieldOutput{Body: customFieldView(f, 0)}, nil
 }
 
@@ -175,7 +205,10 @@ func (h *handlers) updateCustomField(ctx context.Context, in *patchCustomFieldIn
 	if err != nil {
 		return nil, err
 	}
-	f, err := h.d.Store.Q.RenameCustomField(ctx, db.RenameCustomFieldParams{Label: label, ID: in.ID})
+	if err := mayOpenField(ctx, in.Body.Class); err != nil {
+		return nil, err
+	}
+	f, err := h.d.Store.Q.UpdateCustomField(ctx, db.UpdateCustomFieldParams{Label: label, Class: sql.NullString{String: in.Body.Class, Valid: in.Body.Class != ""}, ID: in.ID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error404NotFound("not_found")
 	}
@@ -186,7 +219,7 @@ func (h *handlers) updateCustomField(ctx context.Context, in *patchCustomFieldIn
 	if err != nil {
 		return nil, err
 	}
-	h.audit(ctx, sessionOf(ctx).AdminID, "field.update", "field", strconv.FormatInt(f.ID, 10), map[string]any{"label": f.Label})
+	h.audit(ctx, sessionOf(ctx).AdminID, "field.update", "field", strconv.FormatInt(f.ID, 10), map[string]any{"label": f.Label, "class": f.Class})
 	return &customFieldOutput{Body: customFieldView(f, n[f.ID])}, nil
 }
 
@@ -284,16 +317,14 @@ func fieldValue(kind, raw string) (string, bool) {
 	return v, true
 }
 
-// fieldChange is one value of an owner to write: "" clears it.
-type fieldChange struct {
-	field int64
-	value string
-}
+// errNoSuchField has checkFieldValues answer for a field as for a key that names none.
+var errNoSuchField = errors.New("no such field")
 
 // checkFieldValues reads the values of a body's custom_fields against scope's fields: each
 // key must be a field, each value one of its kind. Everything wrong is refused together,
-// at body.custom_fields.<key>.
-func checkFieldValues(ctx context.Context, q *db.Queries, scope string, in map[string]string) ([]fieldChange, error) {
+// at body.custom_fields.<key>. may refuses a caller a field: errNoSuchField as a key that names
+// none, any other error the whole body; nil: every field is open.
+func checkFieldValues(ctx context.Context, q *db.Queries, scope string, in map[string]string, may func(db.CustomField) error) ([]domain.FieldChange, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
@@ -307,20 +338,27 @@ func checkFieldValues(ctx context.Context, q *db.Queries, scope string, in map[s
 			byKey[f.Key] = f
 		}
 	}
-	var out []fieldChange
+	var out []domain.FieldChange
 	var bad []error
-	for key, raw := range in {
+	for _, key := range slices.Sorted(maps.Keys(in)) {
 		f, ok := byKey[key]
+		if ok && may != nil {
+			if err := may(f); errors.Is(err, errNoSuchField) {
+				ok = false
+			} else if err != nil {
+				return nil, err
+			}
+		}
 		if !ok {
 			bad = append(bad, fieldDetail("body.custom_fields."+key, "unknown_field", key))
 			continue
 		}
-		v, ok := fieldValue(f.Kind, raw)
+		v, ok := fieldValue(f.Kind, in[key])
 		if !ok {
 			bad = append(bad, fieldDetail("body.custom_fields."+key, "bad_field_value", f.Kind))
 			continue
 		}
-		out = append(out, fieldChange{field: f.ID, value: v})
+		out = append(out, domain.FieldChange{Field: f.ID, Value: v})
 	}
 	if len(bad) > 0 {
 		return nil, fieldErrs(bad...)
@@ -328,38 +366,17 @@ func checkFieldValues(ctx context.Context, q *db.Queries, scope string, in map[s
 	return out, nil
 }
 
-// liveChanges keeps the changes whose field still exists and locks those fields until the
-// transaction ends: a field deleted since the values were checked takes its value along.
-func liveChanges(ctx context.Context, q *db.Queries, changes []fieldChange) ([]fieldChange, error) {
-	ids := make([]int64, len(changes))
-	for i, c := range changes {
-		ids[i] = c.field
-	}
-	live, err := q.LockCustomFields(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	var out []fieldChange
-	for _, c := range changes {
-		if slices.Contains(live, c.field) {
-			out = append(out, c)
-		}
-	}
-	return out, nil
-}
-
-// setUserFields writes a user's checked values.
-func setUserFields(ctx context.Context, q *db.Queries, userID int64, changes []fieldChange) error {
-	changes, err := liveChanges(ctx, q, changes)
+func setNodeFields(ctx context.Context, q *db.Queries, nodeID int64, changes []domain.FieldChange) error {
+	changes, err := domain.LiveFieldChanges(ctx, q, changes)
 	if err != nil {
 		return err
 	}
 	for _, c := range changes {
 		var err error
-		if c.value == "" {
-			err = q.ClearUserFieldValue(ctx, db.ClearUserFieldValueParams{UserID: userID, FieldID: c.field})
+		if c.Value == "" {
+			err = q.ClearNodeFieldValue(ctx, db.ClearNodeFieldValueParams{NodeID: nodeID, FieldID: c.Field})
 		} else {
-			err = q.SetUserFieldValue(ctx, db.SetUserFieldValueParams{UserID: userID, FieldID: c.field, Value: c.value})
+			err = q.SetNodeFieldValue(ctx, db.SetNodeFieldValueParams{NodeID: nodeID, FieldID: c.Field, Value: c.Value})
 		}
 		if err != nil {
 			return err
@@ -368,31 +385,16 @@ func setUserFields(ctx context.Context, q *db.Queries, userID int64, changes []f
 	return nil
 }
 
-func setNodeFields(ctx context.Context, q *db.Queries, nodeID int64, changes []fieldChange) error {
-	changes, err := liveChanges(ctx, q, changes)
-	if err != nil {
-		return err
-	}
-	for _, c := range changes {
-		var err error
-		if c.value == "" {
-			err = q.ClearNodeFieldValue(ctx, db.ClearNodeFieldValueParams{NodeID: nodeID, FieldID: c.field})
-		} else {
-			err = q.SetNodeFieldValue(ctx, db.SetNodeFieldValueParams{NodeID: nodeID, FieldID: c.field, Value: c.value})
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// userFields are the values of the users of ids by user and key.
-func userFields(ctx context.Context, q *db.Queries, ids []int64) (map[int64]map[string]string, error) {
-	rows, err := q.UserFieldValues(ctx, ids)
+// userFields are the values of the users of ids in the fields of classes, by user and key.
+func userFields(ctx context.Context, q *db.Queries, ids []int64, classes []string) (map[int64]map[string]string, error) {
+	rows, err := q.UserFieldValues(ctx, db.UserFieldValuesParams{Ids: ids, Classes: classes})
 	if err != nil {
 		return nil, err
 	}
+	return fieldsByUser(rows), nil
+}
+
+func fieldsByUser(rows []db.UserFieldValuesRow) map[int64]map[string]string {
 	m := map[int64]map[string]string{}
 	for _, r := range rows {
 		if m[r.UserID] == nil {
@@ -400,7 +402,7 @@ func userFields(ctx context.Context, q *db.Queries, ids []int64) (map[int64]map[
 		}
 		m[r.UserID][r.Key] = r.Value
 	}
-	return m, nil
+	return m
 }
 
 func nodeFields(ctx context.Context, q *db.Queries) (map[int64]map[string]string, error) {

@@ -25,6 +25,9 @@ type SettingsView struct {
 	Announce     string `json:"sub_announce" doc:"Объявление над профилем в приложениях (заголовок announce): Happ и v2RayTun показывают его под названием подписки; пусто — нет. Те же переменные, что в sub_title"`
 	AnnounceURL  string `json:"sub_announce_url" doc:"Куда ведёт нажатие на объявление"`
 	AppBranding  bool   `json:"app_branding" doc:"Брендинг в приложениях, читающих операторские заголовки (ClashFest, SlothClash): название, логотип, цвет, ссылки"`
+	// Where the subscriptions moved (settings.KeySubMoveHost, KeySubFallbackHost).
+	SubMoveHost     string `json:"sub_move_host" doc:"Новый адрес подписок: домен или публичный IP, через двоеточие порт, если не порт ссылок. Mikan, Kabosu и ClashFest получают ссылку пользователя на нём (заголовок X-Subscription-Url) и переходят на неё, когда она отдаёт подписку; пусто — нет"`
+	SubFallbackHost string `json:"sub_fallback_host" doc:"Запасной адрес подписок, в той же форме: эти приложения запоминают ссылку на нём (X-Subscription-Fallback-Url) и переходят на неё, когда их адрес перестал отвечать, например его заблокировали; пусто — нет"`
 
 	PaymentAccess domain.PaymentAccess `json:"sub_payment_access"`
 
@@ -45,8 +48,10 @@ type SettingsView struct {
 	FormerDomains []acme.FormerStatus `json:"former_domains" doc:"Прежние домены панели и подписок (и адрес панели, у которой не было домена): старые ссылки, вебхуки и ключи нод работают через них, пока имя ведёт на сервер"`
 	// AddonsDomain is the name the addons' pages are served from (settings.KeyAddonsDomain).
 	AddonsDomain string `json:"addons_domain" doc:"Домен страниц аддонов: отдельный от доменов панели и подписки, чтобы код аддона не работал на адресе админки; пусто — страницы открываются на адресе панели"`
+	// AddonsDomainReady: the addons' pages open on the addons' domain now (Deps.AddonsDomainReady).
+	AddonsDomainReady bool `json:"addons_domain_ready" doc:"Страницы аддонов открываются с домена аддонов: браузеры доверяют его сертификату (или сертификату панели, если тот подходит и этому домену), и у панели есть свой домен. false — страницы открываются на адресе панели"`
 	// AddonsCertificate is the addons' domain's own certificate; absent in development.
-	AddonsCertificate *acme.Status `json:"addons_certificate,omitempty" doc:"Сертификат домена аддонов: kind off — домен не задан. Пока сертификата нет, страницы аддонов открываются на адресе панели"`
+	AddonsCertificate *acme.Status `json:"addons_certificate,omitempty" doc:"Сертификат домена аддонов: kind off — домен не задан. Открываются ли страницы с домена — addons_domain_ready"`
 	// SubCertificate is the subscription domain's own certificate; absent in development.
 	SubCertificate  *acme.Status   `json:"sub_certificate,omitempty" doc:"Сертификат домена подписки: kind off — домен не задан"`
 	PanelPort       int            `json:"panel_port"`
@@ -117,6 +122,9 @@ type patchSettingsBody = struct {
 	Announce     *string `json:"sub_announce,omitempty" maxLength:"1000" doc:"До 10 строк: страница подписки и Mini App показывают их с переносами; INCY, Mikan, Kabosu и SMProxy получают до 5 строк, другие приложения одну строку; в приложения уходит до 200 символов"`
 	AnnounceURL  *string `json:"sub_announce_url,omitempty" maxLength:"200" doc:"https://… или tg://…"`
 	AppBranding  *bool   `json:"app_branding,omitempty"`
+
+	SubMoveHost     *string `json:"sub_move_host,omitempty" maxLength:"260" doc:"Домен или публичный IP, через двоеточие порт: sub.example.com, sub.example.com:8443; пусто — убрать"`
+	SubFallbackHost *string `json:"sub_fallback_host,omitempty" maxLength:"260" doc:"Как sub_move_host, другой адрес; пусто — убрать"`
 
 	PaymentAccess *domain.PaymentAccess `json:"sub_payment_access,omitempty"`
 

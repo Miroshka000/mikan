@@ -24,7 +24,7 @@ pub fn free_port() -> u16 {
 
 /// Random bytes from the kernel (getrandom(2)): no file to open, so no /dev/urandom missing
 /// in a chroot or a stripped container.
-fn urandom(buf: &mut [u8]) -> std::io::Result<()> {
+pub fn urandom(buf: &mut [u8]) -> std::io::Result<()> {
     let mut filled = 0;
     while filled < buf.len() {
         match rustix::rand::getrandom(&mut buf[filled..], rustix::rand::GetRandomFlags::empty()) {
@@ -55,6 +55,7 @@ pub fn token(n: usize, alphabet: &[u8]) -> Result<String> {
 pub(super) const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 pub(super) const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
 pub(super) const LOWER_DIGITS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+pub(super) const HEX: &[u8] = b"0123456789abcdef";
 
 #[cfg(test)]
 mod tests {
