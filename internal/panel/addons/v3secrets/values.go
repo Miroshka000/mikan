@@ -13,6 +13,7 @@ import (
 	"mikan/internal/egress"
 	"mikan/internal/panel/addons/credscan"
 	"mikan/internal/panel/addons/netfetch"
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/store/db"
 )
 
@@ -79,7 +80,7 @@ func (c Changes) Problems(manifests []*manifest.Manifest, values map[string]any)
 // Declaring is the first of manifests that declares the secret name, nil for none.
 func Declaring(manifests []*manifest.Manifest, name string) *manifest.Manifest {
 	for _, m := range manifests {
-		if _, ok := m.Secrets[name]; ok {
+		if _, ok := spec.UsableSecrets(m)[name]; ok {
 			return m
 		}
 	}

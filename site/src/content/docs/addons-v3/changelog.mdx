@@ -64,6 +64,7 @@ description: Что менялось в документации аддонов 
 
 **Секреты** ([манифест](/mikan/addons-v3/manifest/#секреты)):
 
+- Секрета с `oauth2` до фазы 2 нет: он в `inactive` с причиной `phase`, в форме его поля нет, а `net/fetch`, `/verify`, `/hmac` и `GET` значения отвечают 404 `secret_unknown`. Значение, которое админ ввёл под этим именем для прежней версии, через 7 дней удаляется.
 - Для каждой формы `inject` написано, что панель ставит и чего ждёт от запроса. Место секрета аддон не заполняет: 422 `inject_invalid`.
 - `inject.header` не может быть `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive`, `Accept-Encoding`, `Accept-Charset`, `Range`, `Request-Range` или `Proxy-*`, в `format` нет управляющих символов: 422 `manifest_invalid`.
 - `hosts` и `inject` у секрета по ссылке стоят вместе, один без другого — 422 `manifest_invalid`. Секрет без обоих нужен для `/verify`.

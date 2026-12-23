@@ -84,7 +84,7 @@ func buildsOf(state v3store.FormState) ([]build, error) {
 	if err != nil {
 		return nil, err
 	}
-	asks := inForce.Settings != nil || len(inForce.Secrets) > 0
+	asks := inForce.Settings != nil || len(spec.UsableSecrets(inForce)) > 0
 	builds := []build{{install: state.Install, manifest: inForce}}
 	if state.Install.Next == nil {
 		if !asks {
@@ -96,7 +96,7 @@ func buildsOf(state v3store.FormState) ([]build, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !asks && len(next.Secrets) == 0 {
+	if !asks && len(spec.UsableSecrets(next)) == 0 {
 		return nil, ErrNoSettings
 	}
 	update := state.Install
@@ -194,7 +194,7 @@ func (s *Service) Build(ctx context.Context, iid, manifestSHA256 string) (v3secr
 type fitted struct {
 	values  map[string]any // those the form takes
 	opened  []manifest.OpenedHost
-	secrets []string       // the names of the manifest's, in order
+	secrets []string // the names of the manifest's, in order
 	read    *manifest.Manifest
 }
 
@@ -220,7 +220,7 @@ func (s *Service) fitAnew(ctx context.Context, iid string, running v3store.Runni
 	// A manifest this panel no longer reads, as its rules are stricter than those of the panel that
 	// took it, has no say in the values: the addon runs on with them as they were saved.
 	if m, err := manifest.Parse(body); err == nil {
-		now.values, now.secrets, now.read = m.Settings.Fitting(values), slices.Sorted(maps.Keys(m.Secrets)), m
+		now.values, now.secrets, now.read = m.Settings.Fitting(values), slices.Sorted(maps.Keys(spec.UsableSecrets(m))), m
 		now.opened = m.Settings.OpenedHosts(now.values)
 	}
 	return now, nil
@@ -292,7 +292,7 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 		return nil, &HostsError{Hosts: waiting}
 	}
 	c := &Change{state: state, form: builds[0].manifest.Settings, values: values, opened: checked.Hosts, opens: hostNames(opened),
-		secrets: p.Secrets, declared: slices.Sorted(maps.Keys(builds[0].manifest.Secrets))}
+		secrets: p.Secrets, declared: slices.Sorted(maps.Keys(spec.UsableSecrets(builds[0].manifest)))}
 	c.Danger, err = hostDanger(opening)
 	return c, err
 }

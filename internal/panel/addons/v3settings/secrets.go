@@ -8,6 +8,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3secrets"
 )
 
@@ -26,7 +27,7 @@ type Secret struct {
 func (s *Service) secretsOf(ctx context.Context, iid string, builds []build) (map[string]Secret, error) {
 	secrets := map[string]Secret{}
 	for i, b := range builds {
-		for name, declared := range b.manifest.Secrets {
+		for name, declared := range spec.UsableSecrets(b.manifest) {
 			if _, ok := secrets[name]; !ok {
 				secrets[name] = Secret{Secret: declared, ForUpdate: i > 0}
 			}

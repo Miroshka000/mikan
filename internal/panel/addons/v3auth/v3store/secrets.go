@@ -8,6 +8,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
+
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store/db"
 )
@@ -162,18 +165,18 @@ func undeclaredSecrets(rows []db.ListAddonSecretManifestsRow) (gone db.DeleteUnd
 	return gone, installs, errors.Join(errs...)
 }
 
-// declaredSecrets are the secrets of a manifest by name, none for no manifest. The panel took the
+// declaredSecrets are the secrets of a manifest by name (spec.UsableSecrets), none for no manifest. The panel took the
 // body by manifest.Parse, so its keys are the contract's own, each once, and encoding/json reads
 // them as Parse did.
-func declaredSecrets(body []byte) (map[string]json.RawMessage, error) {
+func declaredSecrets(body []byte) (map[string]manifest.Secret, error) {
 	if body == nil {
 		return nil, nil
 	}
-	var m struct {
-		Secrets map[string]json.RawMessage `json:"secrets"`
+	var secrets struct {
+		Secrets map[string]manifest.Secret `json:"secrets"`
 	}
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := json.Unmarshal(body, &secrets); err != nil {
 		return nil, err
 	}
-	return m.Secrets, nil
+	return spec.UsableSecrets(&manifest.Manifest{Secrets: secrets.Secrets}), nil
 }

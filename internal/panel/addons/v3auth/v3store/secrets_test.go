@@ -274,11 +274,17 @@ func TestSweepSecretsNoManifestDeclares(t *testing.T) {
 		addSecretsManifest(t, st, "gone", "2.0.0", "api_key"))
 	addSecretRow(t, st, "gone", "api_key", "0123456789abcdef", old)
 
+	addInstall(t, st, "later", 3) // of OAuth 2, which waits for its phase: the admin was not asked about it
+	addSlot(t, st, "later", v3auth.SlotCurrent, storeManifest(t, st, []byte(`{"secrets": {"usable": {"title": {"en": "a"}},
+		"api_key": {"title": {"en": "a"}, "oauth2": {"authorize_url": "https://acme.dev/a", "token_url": "https://acme.dev/t"}}}}`), "acme/later", "1.1.0", publisherFP))
+	addSecretRow(t, st, "later", "api_key", "0123456789abcdef", old)
+	addSecretRow(t, st, "later", "usable", "0123456789abcdef", old)
+
 	err := Sweep(context.Background(), st.Q, now)
 	if err == nil || !strings.Contains(err.Error(), `"broken"`) || strings.Contains(err.Error(), `"subs"`) {
 		t.Errorf("the sweep over a manifest that does not read: %v", err)
 	}
-	want := []string{"broken/api_key", "subs/both", "subs/current", "subs/just_entered", "subs/next", "waits/asked"}
+	want := []string{"broken/api_key", "later/usable", "subs/both", "subs/current", "subs/just_entered", "subs/next", "waits/asked"}
 	if got := secretNames(t, st); !slices.Equal(got, want) {
 		t.Errorf("after the sweep %q, want %q", got, want)
 	}

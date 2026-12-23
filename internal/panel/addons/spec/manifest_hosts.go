@@ -134,8 +134,7 @@ func (c *manifestCheck) secrets() *InstallError {
 		if e != nil {
 			return e
 		}
-		if s.OAuth2 != nil {
-			// The panel logs in and keeps the tokens from phase 2 on: until then nobody can enter it.
+		if secretWaits(s) {
 			c.closed = append(c.closed, Inactive{Point: "secrets." + name, Reason: InactivePhase})
 			continue
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/egress"
+	"mikan/internal/panel/addons/spec"
 )
 
 // Secrets are the secrets of one installation, by the manifest of the build that runs now.
@@ -38,7 +39,7 @@ type Secret struct {
 // opened, the hosts these open by it (manifest.Settings.Check): the caller works them out once, as it
 // may take long. A field without a value leaves its host out and its place empty, which Prepare refuses.
 func SecretOf(m *manifest.Manifest, values map[string]any, opened []manifest.OpenedHost, name string) (Secret, error) {
-	declared, ok := m.Secrets[name]
+	declared, ok := spec.UsableSecrets(m)[name]
 	if !ok {
 		return Secret{}, UnknownSecret(name)
 	}
