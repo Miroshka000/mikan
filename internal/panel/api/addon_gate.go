@@ -54,6 +54,8 @@ type AddonGate struct {
 	docs addonDocs
 	// calls are the requests at work now (addonCallsAtOnce).
 	calls callSlots
+	// bodies are the turns of the large bodies huma decodes (addonBody).
+	bodies bodySlots
 
 	// inFlight are the (installation, key) pairs whose action runs now: a second request with
 	// the same key answers idempotency_in_progress rather than running the action twice. The

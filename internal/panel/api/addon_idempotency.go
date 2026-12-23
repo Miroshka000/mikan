@@ -49,7 +49,7 @@ func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.spend
 // may have acted. Only a 2xx is kept, so the retry of a refusal or a 5xx runs and spends again. A budget is never
 // passed: the spending is the conditional UPDATE of BudgetStore. The key is one addonCall
 // let through (keepableKey).
-func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p v3auth.Principal, mark addonauth.Mark, body []byte) {
+func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p v3auth.Principal, mark addonauth.Mark, body readBody) {
 	key := ctx.Header(idempotencyHeader)
 	gate := h.d.AddonGate
 	if !gate.claim(p.IID, key) {
@@ -57,15 +57,15 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 		return
 	}
 	defer gate.release(p.IID, key)
-	sum := sha256.Sum256(body)
+	sum := sha256.Sum256(body.raw)
 	call := keyedCall{iid: p.IID, key: key, sha: hex.EncodeToString(sum[:])}
 	spent, done := h.addonBeforeAction(ctx, p, mark.Scope, call)
 	if done {
 		return
 	}
 	outside := new(atomic.Bool)
-	rec := &answerRecorder{humaContext: huma.WithValue(ctx, keyOutsideWork, outside), body: bytes.NewReader(body)}
-	next(rec)
+	rec := &answerRecorder{humaContext: huma.WithValue(ctx, keyOutsideWork, outside)}
+	next(body.to(rec))
 	h.addonKeep(ctx, call, rec)
 	if !outside.Load() {
 		h.addonRefundRefusal(ctx, rec.Status(), spent)
@@ -239,17 +239,13 @@ func (h *handlers) addonKeep(ctx huma.Context, call keyedCall, rec *answerRecord
 	}
 }
 
-// answerRecorder gives the handler the body read for the key's hash and copies what it
-// answers, for the key.
+// answerRecorder copies what the handler answers, for the key.
 type answerRecorder struct {
 	humaContext
-	body     io.Reader
 	status   int
 	answer   bytes.Buffer
 	overflow bool
 }
-
-func (r *answerRecorder) BodyReader() io.Reader { return r.body }
 
 func (r *answerRecorder) SetStatus(code int) {
 	r.status = code

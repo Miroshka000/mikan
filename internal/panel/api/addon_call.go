@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
@@ -40,10 +41,11 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 	if !ok {
 		return
 	}
-	body, ok := h.addonBody(ctx, mark)
+	body, ok := h.addonBody(ctx, p.IID, mark)
 	if !ok {
 		return
 	}
+	defer body.done()
 	if ctx, p, ok = h.addonAsOfNow(ctx, p, mark); !ok {
 		return
 	}
@@ -53,7 +55,7 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 		h.addonIdempotent(ctx, next, p, mark, body)
 		return
 	}
-	next(withBody(ctx, body))
+	next(body.to(ctx))
 }
 
 // addonAdmitted is p with the interaction the call stands for, once its grant lets the call through;
@@ -121,27 +123,36 @@ func (h *handlers) addonStillIn(ctx context.Context, lang spec.Lang) error {
 	return localized(err, lang)
 }
 
-// addonBody is the body of the call, nil for an operation that reads its own, to a limit and a
-// refusal of its own (put-addon-kv). One byte past the limit is 413 body_too_large rather than
+// addonBody is the body of the call of iid. One byte past the limit is 413 body_too_large rather than
 // huma's refusal, which carries no code of errors.yaml. A body whose shape alone would cost the panel
-// hundreds of MiB to refuse (bodyShapeFault) never gets to huma. false: the request is answered.
-func (h *handlers) addonBody(ctx huma.Context, mark addonauth.Mark) ([]byte, bool) {
+// hundreds of MiB to refuse (bodyShapeFault) never gets to huma, and a large one waits for its turn: 429
+// rate_limited when that has not come. false: the request is answered; otherwise the caller calls done.
+func (h *handlers) addonBody(ctx huma.Context, iid string, mark addonauth.Mark) (readBody, bool) {
+	atOnce := func(raw []byte) (readBody, bool) { return readBody{raw: raw, done: func() {}}, true }
 	limit := ctx.Operation().MaxBodyBytes // huma sets it where it decodes the body
 	if mark.Idempotency && (limit <= 0 || limit > addonBodyMax) {
 		limit = addonBodyMax
 	}
 	if limit <= 0 {
-		return nil, true
+		return atOnce(nil)
 	}
-	body, ok := h.readAddonBody(ctx, limit)
+	raw, ok := h.readAddonBody(ctx, limit)
 	if !ok {
-		return nil, false
+		return readBody{}, false
 	}
-	if fault := bodyShapeFault(h.api.OpenAPI().Components.Schemas, jsonBodySchema(ctx.Operation()), body); fault != nil {
+	if fault := bodyShapeFault(h.api.OpenAPI().Components.Schemas, jsonBodySchema(ctx.Operation()), raw); fault != nil {
 		_ = huma.WriteErr(h.api, ctx, http.StatusUnprocessableEntity, "validation failed", fault)
-		return nil, false
+		return readBody{}, false
 	}
-	return body, true
+	if len(raw) <= addonShortBodyMax {
+		return atOnce(raw)
+	}
+	done, ok := h.d.AddonGate.bodies.take(ctx.Context(), iid)
+	if !ok {
+		h.addonRefuse(ctx, v3auth.RateLimitedProblem(largeBodiesLimit, addonLang(ctx)), time.Second)
+		return readBody{}, false
+	}
+	return readBody{raw: raw, done: done}, true
 }
 
 // jsonBodySchema is the schema of the JSON body op takes, nil when it documents none.
@@ -152,21 +163,42 @@ func jsonBodySchema(op *huma.Operation) *huma.Schema {
 	return op.RequestBody.Content["application/json"].Schema
 }
 
-// withBody is ctx with the body read before, ctx itself when body is nil.
-func withBody(ctx huma.Context, body []byte) huma.Context {
-	if body == nil {
-		return ctx
-	}
-	return &bufferedBody{humaContext: ctx, body: bytes.NewReader(body)}
+// readBody is the body of a call as the middleware has read it, raw nil for an operation that reads its
+// own, to a limit and a refusal of its own (put-addon-kv). A large one holds its turn (bodySlots) until
+// done.
+type readBody struct {
+	raw  []byte
+	done func()
 }
 
-// bufferedBody is a request whose body the middleware has read already.
+// to is ctx with the body for huma to decode, ctx itself when raw is nil. huma asks for the request's
+// context once it has the input decoded, to call the handler, and sets the status of a refusal once it
+// is made: the turn of a large body ends there, so neither a slow handler nor a slow reader of the
+// answer holds it.
+func (b readBody) to(ctx huma.Context) huma.Context {
+	if b.raw == nil {
+		return ctx
+	}
+	return &bufferedBody{humaContext: ctx, body: bytes.NewReader(b.raw), decoded: b.done}
+}
+
 type bufferedBody struct {
 	humaContext
-	body io.Reader
+	body    io.Reader
+	decoded func()
 }
 
 func (r *bufferedBody) BodyReader() io.Reader { return r.body }
+
+func (r *bufferedBody) Context() context.Context {
+	r.decoded()
+	return r.humaContext.Context()
+}
+
+func (r *bufferedBody) SetStatus(code int) {
+	r.decoded()
+	r.humaContext.SetStatus(code)
+}
 
 // upfrontRefusal is the refusal no lookup can change, nil when there is none: an operation
 // never open to an addon or not marked at all, or an Idempotency-Key the panel cannot keep.

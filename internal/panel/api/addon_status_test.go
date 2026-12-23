@@ -79,7 +79,7 @@ func TestAddonStatusIsBounded(t *testing.T) {
 			t.Errorf("%s: %d %s, want it refused", name, got.status, got.body)
 		}
 	}
-	expect(t, "a body past a MiB", w.addon(http.MethodPost, addonStatusPath, `{"status": "ok", "pad": "`+strings.Repeat("x", addonBodyMax)+`"}`),
+	expect(t, "a body past 16 KiB", w.addon(http.MethodPost, addonStatusPath, `{"status": "ok", "pad": "`+strings.Repeat("x", addonShortBodyMax)+`"}`),
 		http.StatusRequestEntityTooLarge, "body_too_large")
 	if got := w.runtime().Report; got.Status != "" {
 		t.Errorf("a refused report is kept: %+v", got)

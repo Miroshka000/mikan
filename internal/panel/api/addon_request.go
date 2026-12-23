@@ -62,17 +62,28 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 }
 
 // addonHandshake lets a handshake through to its handler, which checks the bootstrap and counts the
-// session; from an address the host knows nobody at the bootstrap is none. That, and what is no
-// bootstrap at all, is refused before anything of the body is read. A stopped installation goes on: the
-// handshake is what tells it why (§15).
+// session; from an address the host knows nobody at the bootstrap is none. It is counted among the
+// calls (rate: protocol), and what is no bootstrap at all is refused, before anything of the body is
+// read. A stopped installation goes on: the handshake is what tells it why (§15).
 func (h *handlers) addonHandshake(ctx huma.Context, next func(huma.Context), addr netip.Addr) {
-	if _, known := h.d.AddonGate.peer(addr); !known || !v3auth.IsBootstrap(strings.TrimPrefix(ctx.Header("Authorization"), v3auth.BootstrapScheme)) {
+	gate := h.d.AddonGate
+	from, known := gate.peer(addr)
+	if known {
+		if limit, wait := gate.count(from, false, h.d.Now()); limit != "" {
+			h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
+			return
+		}
+	}
+	if !known || !v3auth.IsBootstrap(strings.TrimPrefix(ctx.Header("Authorization"), v3auth.BootstrapScheme)) {
 		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeBootstrapInvalid, addonLang(ctx)), 0)
 		return
 	}
-	if body, ok := h.addonBody(ctx, addonauth.Mark{}); ok {
-		next(withBody(ctx, body))
+	body, ok := h.addonBody(ctx, from.IID, addonauth.Mark{})
+	if !ok {
+		return
 	}
+	defer body.done()
+	next(body.to(ctx))
 }
 
 // addonPrincipal is the installation cred is of, which came from from; false: the request is answered.
