@@ -6382,6 +6382,11 @@
     "install": "Approve and install",
     "approve": "Approve",
     "approved": "{name} {version}: approved, the server is starting the addon",
+    "approvedStands": "{name} {version}: approved, but the addon is stopped. It will run once you press “Start” on its card",
+    "suspended": {
+      "since": "The addon is suspended now, since {at}.",
+      "lifts": "The approval lifts the suspension, and the addon runs again unless it is stopped."
+    },
     "danger": {
       "low": "ordinary",
       "sens": "sensitive",
@@ -6519,6 +6524,7 @@
       "installing": "starting",
       "running": "running",
       "degraded": "running with errors",
+      "not_isolated": "stopped by the server",
       "suspended": "suspended",
       "stopped": "stopped",
       "crashloop": "crashing",
@@ -6544,7 +6550,8 @@
       "reported": "The addon itself reported a problem.",
       "check_failed": "The last check of the settings failed.",
       "restarts": "The container restarted several times within 10 minutes.",
-      "out_of_memory": "The container ran out of memory."
+      "out_of_memory": "The container ran out of memory.",
+      "not_isolated": "The server stopped the container: the firewall rules that keep addons apart are gone and did not come back. The addon starts by itself once they do."
     },
     "from": {
       "catalog": "mikan catalog",
@@ -6626,6 +6633,12 @@
       "save": "Save permissions",
       "saved": "{name}: permissions changed",
       "required": "The author calls this permission required: without it the addon may not work.",
+      "textOf": {
+        "given": "Now: {text}",
+        "asked": "As the addon asks: {text}"
+      },
+      "chosen": "New choice: {what}",
+      "unassessed": "The description and the level of the new choice appear once you save.",
       "narrowOnly": {
         "update": "The approved update has not taken over yet: until then the permissions can only be narrowed.",
         "refused": "The panel does not accept the addon's manifest: the permissions can only be narrowed.",

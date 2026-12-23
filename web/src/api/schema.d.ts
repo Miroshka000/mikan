@@ -7543,8 +7543,8 @@ export interface components {
              * @enum {string}
              */
             danger?: "low" | "sens" | "crit";
-            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер */
-            degraded: string[];
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны */
+            degraded: ("session_stale" | "lane_silent" | "migrate_failed" | "reported" | "check_failed" | "restarts" | "out_of_memory" | "not_isolated")[];
             /** @description Аддон — держатель бота: пока он не работает, бот молчит */
             holder: boolean;
             iid: string;
@@ -7587,8 +7587,8 @@ export interface components {
              * @enum {string}
              */
             danger?: "low" | "sens" | "crit";
-            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер */
-            degraded: string[];
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны */
+            degraded: ("session_stale" | "lane_silent" | "migrate_failed" | "reported" | "check_failed" | "restarts" | "out_of_memory" | "not_isolated")[];
             /** @description Описание из манифеста, слова автора */
             description: components["schemas"]["AddonWords"];
             /** @description Чем права обновления отличаются от нынешних */

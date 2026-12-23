@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -335,5 +339,31 @@ func TestMaskLeavesInstallsWhole(t *testing.T) {
 		if !reflect.DeepEqual(whole, masked) {
 			t.Errorf("%s: masked %v", path, masked)
 		}
+	}
+}
+
+// What makes an installation degraded is told by inbox's codes: huma reads them from the tag, which
+// takes no constant, and the admin has words for those of the tag.
+func TestDegradedReasonsAreToldToTheAdmin(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "../addons/inbox/health.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []string
+	ast.Inspect(file, func(n ast.Node) bool {
+		if v, ok := n.(*ast.ValueSpec); ok {
+			if typ, ok := v.Type.(*ast.Ident); ok && typ.Name == "DegradedReason" {
+				code, err := strconv.Unquote(v.Values[0].(*ast.BasicLit).Value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				codes = append(codes, code)
+			}
+		}
+		return true
+	})
+	told, _ := reflect.TypeFor[AddonInstallBrief]().FieldByName("Degraded")
+	if len(codes) == 0 || !slices.Equal(strings.Split(told.Tag.Get("enum"), ","), codes) {
+		t.Errorf("degraded is %s, inbox has %v", told.Tag.Get("enum"), codes)
 	}
 }
