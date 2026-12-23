@@ -364,8 +364,8 @@ errors:
       en: "The installation hit the limit {limit}. Retry after Retry-After"
     value: limit
     note:
-      ru: "Значение — предел: например, rps и mutations — частота запросов (budgets.yaml), ui_bundle_uploads — загрузки бандла UI: у панели не больше двух разом, у установки одна, а после отказа в бандле (413, 422, оборванное тело) или сбоя панели при его записи (500) — пауза; grant_requests — просьбы о правах: одна на область раз в 7 дней; net_fetch — запросы net/fetch в пути: у установки не больше 8, у панели 64; verify_failures — неудачные проверки /verify: 10 в час на один секрет установки; sessions_per_minute — рукопожатия: 6 в минуту; pending_polls — ожидающие опросы очереди: 8 на установку; status_reports — отчёты о здоровье: один в 10 секунд"
-      en: "The value is the limit: rps and mutations, for one, are the request rate (budgets.yaml), ui_bundle_uploads the uploads of UI bundles: at most two at a time for the panel and one for an installation, and a pause after a bundle is refused (413, 422, a body broken off) or the panel fails to save it (500); grant_requests the requests for scopes: one for a scope in 7 days; net_fetch is the requests of net/fetch on their way: at most 8 for an installation and 64 for the panel; verify_failures the failed checks of /verify: 10 an hour for one secret of an installation; sessions_per_minute the handshakes: 6 a minute; pending_polls the waiting polls of the inbox: 8 for an installation; status_reports the reports of its status: one in 10 seconds"
+      ru: "Значение — предел: например, rps и mutations — частота запросов (budgets.yaml), ui_bundle_uploads — загрузки бандла UI: у панели не больше двух разом, у установки одна, а после отказа в бандле (413, 422, оборванное тело) или сбоя панели при его записи (500) — пауза; grant_requests — просьбы о правах: одна на область раз в 7 дней; net_fetch — запросы net/fetch в пути: у установки не больше 8, у панели 64; verify_failures — неудачные проверки /verify: 10 в час на один секрет установки; sessions_per_minute — рукопожатия: 6 в минуту; pending_polls — ожидающие опросы очереди: 8 на установку; status_reports — отчёты о здоровье: один в 10 секунд; calls_at_once — запросы в работе: 3 у установки, четвёртый ждёт до 2 секунд. Опрос очереди, net/fetch и загрузка бандла в них не входят"
+      en: "The value is the limit: rps and mutations, for one, are the request rate (budgets.yaml), ui_bundle_uploads the uploads of UI bundles: at most two at a time for the panel and one for an installation, and a pause after a bundle is refused (413, 422, a body broken off) or the panel fails to save it (500); grant_requests the requests for scopes: one for a scope in 7 days; net_fetch is the requests of net/fetch on their way: at most 8 for an installation and 64 for the panel; verify_failures the failed checks of /verify: 10 an hour for one secret of an installation; sessions_per_minute the handshakes: 6 a minute; pending_polls the waiting polls of the inbox: 8 for an installation; status_reports the reports of its status: one in 10 seconds; calls_at_once the requests at work: 3 for an installation, a fourth waits up to 2 seconds. A poll of the inbox, net/fetch and the upload of a bundle are not among them"
     refs: ["§4.6", "§4.8", "§6.5", "§8.6", "§9.3"]
   budget_exhausted:
     status: 429
@@ -708,8 +708,8 @@ errors:
     retry: false
     text: {ru: "Тело запроса больше предела", en: "Request body over the limit"}
     hint:
-      ru: "Тело запроса — до 1 МиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл"
-      en: "A request body is at most 1 MiB, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"
+      ru: "Тело запроса — до 1 МиБ, у коротких вызовов протокола — до 16 КиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл"
+      en: "A request body is at most 1 MiB, 16 KiB for the short calls of the protocol, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"
     refs: ["§6.5", "§8.6"]
 
   # --- manifest, trust chain and install ---

@@ -38,6 +38,7 @@ var postgresFS = func() fs.FS {
 type Store struct {
 	DB      *sql.DB
 	Q       *db.Queries
+	addons  *sql.DB // the connections of the addons' requests (ForAddon); nil: they share DB
 	cleanup func() error
 
 	conflicts atomic.Uint64
@@ -128,7 +129,13 @@ func openRuntime(ctx context.Context, dsn string, cleanup func() error) (*Store,
 	if err != nil {
 		return nil, err
 	}
-	return &Store{DB: conn, Q: db.New(conn), cleanup: cleanup}, nil
+	// The database answers already, and the first request of an addon opens its connection.
+	addons, err := openPool(dsn, addonSession)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return &Store{DB: conn, Q: db.New(pools{panel: conn, addons: addons}), addons: addons, cleanup: cleanup}, nil
 }
 
 func ensureLocalNode(ctx context.Context, conn *sql.DB) error {
@@ -146,13 +153,52 @@ const (
 	// maintenanceSession runs import, restore and migrations, whose statements may
 	// legitimately run long; waiting on a lock and idling in a transaction stay bounded.
 	maintenanceSession
+	// addonSession serves the requests of addons (ForAddon): their statements are for one page
+	// or one change, and a slow one ends soon, as other addons wait for its connection.
+	addonSession
 )
 
 // poolSize bounds the connections of one pool; all of them may idle, so a burst after a
 // quiet minute does not pay for new connections.
 const poolSize = 16
 
+// addonPoolSize bounds the connections the addons' requests share, beside the panel's poolSize:
+// more than one installation may hold at once (api, addonCallsAtOnce).
+const addonPoolSize = 8
+
+// size is how many connections a pool of the session holds.
+func (kind session) size() int {
+	if kind == addonSession {
+		return addonPoolSize
+	}
+	return poolSize
+}
+
+// statementTimeout bounds a statement of the session, as PostgreSQL reads it; 0: no bound.
+func (kind session) statementTimeout() string {
+	switch kind {
+	case addonSession:
+		return "5s"
+	case maintenanceSession:
+		return "0"
+	}
+	return "30s"
+}
+
 func connectPostgres(ctx context.Context, dsn string, kind session) (*sql.DB, error) {
+	conn, err := openPool(dsn, kind)
+	if err != nil {
+		return nil, err
+	}
+	if err := waitReady(ctx, conn); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("open PostgreSQL: %w", err)
+	}
+	return conn, nil
+}
+
+// openPool is a pool of dsn's connections for the session; it connects with its first statement.
+func openPool(dsn string, kind session) (*sql.DB, error) {
 	cfg, err := ParseDatabaseURL(dsn)
 	if err != nil {
 		return nil, err
@@ -161,7 +207,7 @@ func connectPostgres(ctx context.Context, dsn string, kind session) (*sql.DB, er
 	// What the URL sets wins: an operator may tune these for a big installation.
 	for name, value := range map[string]string{
 		"application_name":                    "mikan",
-		"statement_timeout":                   "30s",
+		"statement_timeout":                   kind.statementTimeout(),
 		"lock_timeout":                        "10s",
 		"idle_in_transaction_session_timeout": "60s",
 	} {
@@ -170,17 +216,13 @@ func connectPostgres(ctx context.Context, dsn string, kind session) (*sql.DB, er
 		}
 	}
 	if kind == maintenanceSession {
-		cfg.RuntimeParams["statement_timeout"] = "0"
+		cfg.RuntimeParams["statement_timeout"] = kind.statementTimeout()
 	}
 	conn := stdlib.OpenDB(*cfg)
-	conn.SetMaxOpenConns(poolSize)
-	conn.SetMaxIdleConns(poolSize)
+	conn.SetMaxOpenConns(kind.size())
+	conn.SetMaxIdleConns(kind.size())
 	conn.SetConnMaxIdleTime(5 * time.Minute)
 	conn.SetConnMaxLifetime(30 * time.Minute)
-	if err := waitReady(ctx, conn); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("open PostgreSQL: %w", err)
-	}
 	return conn, nil
 }
 
@@ -326,6 +368,9 @@ func LatestMigration(ctx context.Context, conn *sql.DB) (int64, error) {
 
 func (s *Store) Close() error {
 	err := s.DB.Close()
+	if s.addons != nil {
+		err = errors.Join(err, s.addons.Close())
+	}
 	if s.cleanup != nil {
 		err = errors.Join(err, s.cleanup())
 	}
@@ -373,7 +418,7 @@ func (s *Store) retry(ctx context.Context, level sql.IsolationLevel, fn func(q *
 }
 
 func (s *Store) txOnce(ctx context.Context, level sql.IsolationLevel, fn func(q *db.Queries) error) error {
-	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: level})
+	tx, err := pools{panel: s.DB, addons: s.addons}.of(ctx).BeginTx(ctx, &sql.TxOptions{Isolation: level})
 	if err != nil {
 		return err
 	}

@@ -77,6 +77,14 @@ func (h Hooks) Revoked(ctx context.Context, iid string) error {
 	return errors.Join(errs...)
 }
 
+// Changed follows a transaction that gave the build in force more or less than it held: it runs on,
+// and the host is told of its grant without a wait (Host.GrantsChanged).
+func (h Hooks) Changed() {
+	if h.Host != nil {
+		h.Host.GrantsChanged()
+	}
+}
+
 // Retracted follows a transaction that took back the approval of an update the host was asked for (a
 // verdict of the trust scanner on that build alone): the host gives the update up and goes on with
 // the build in force, or back to it. Nothing of the build in force ends, so nobody else is told.

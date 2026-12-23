@@ -356,7 +356,9 @@ type supportGrantsOutput struct {
 	Body struct {
 		Off     string            `json:"off" enum:",env,setting" doc:"Выключен ли доступ для поддержки: пусто — включён, env — MIKAN_SUPPORT_ACCESS=off в .env сервера, setting — настройкой support_access"`
 		Grant   *SupportGrantView `json:"grant" doc:"Последний выданный доступ, активный или нет; null: ещё не выдавался"`
-		Actions []AuditEntry      `json:"actions" doc:"Что делал оператор и что было с доступом, от новых к старым"`
+		Actions []AuditEntry      `json:"actions" doc:"Что делал оператор и что было с доступом, от новых к старым; вызовы со страниц аддонов — в page_calls"`
+		// PageCalls are apart from Actions: a page calls by itself, as often as its author likes.
+		PageCalls []AddonPageCalls `json:"page_calls" doc:"Что вызывали страницы аддонов, открытые оператором, от последних вызовов к давним"`
 	}
 }
 
@@ -528,7 +530,7 @@ func (h *handlers) listSupportGrants(ctx context.Context, _ *struct{}) (*support
 		return nil, err
 	}
 	out := &supportGrantsOutput{}
-	out.Body.Actions = []AuditEntry{}
+	out.Body.Actions, out.Body.PageCalls = []AuditEntry{}, []AddonPageCalls{}
 	off, err := h.d.Support.Off(ctx)
 	if err != nil {
 		return nil, err
@@ -549,6 +551,9 @@ func (h *handlers) listSupportGrants(ctx context.Context, _ *struct{}) (*support
 	}
 	for _, r := range rows {
 		out.Body.Actions = append(out.Body.Actions, auditEntry(r))
+	}
+	if out.Body.PageCalls, err = h.supportPageCalls(ctx, g.ID); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

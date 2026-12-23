@@ -133,7 +133,7 @@
 // transaction with its line of the journal (audit.Write) and the drop of the tokens it ends,
 // after the lock of the installation's row; what is outside the database, the policy of egress,
 // the inbox, the requests in flight and the host, is told after the commit (Hooks, through
-// Grants.AfterSuspend, AfterDevModeEnd and AfterStop), never inside it, and HostTable stays the
+// Grants.AfterChange, AfterSuspend, AfterDevModeEnd and AfterStop), never inside it, and HostTable stays the
 // host's to change. A suspension of the build in force stops the installation, and one of the
 // approved update alone only has the host give the update up.
 //

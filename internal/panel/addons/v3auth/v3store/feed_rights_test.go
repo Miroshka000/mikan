@@ -57,7 +57,8 @@ func (w *grantWorld) changeIn(q *db.Queries, raise bool, g v3auth.GrantRecord) e
 func (w *laneWorld) emit(typ string, userID, tgID int64) int64 {
 	w.t.Helper()
 	if err := w.tx(func(q *db.Queries) error {
-		return feed.Emit(w.ctx, q, w.clock(), typ, userID, tgID, map[string]int64{"n": 1}, "")
+		// Payments have the number of their subscription: the selector own goes by the payment.
+		return feed.Emit(w.ctx, q, w.clock(), typ, userID, tgID, map[string]int64{"n": 1, "payment_id": userID}, "")
 	}); err != nil {
 		w.t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestAWiderRightOpensNothingOfBefore(t *testing.T) {
 	exec(t, w.st, `INSERT INTO tariffs (id, name, duration_days, created_at) VALUES (3, 'Month', 30, 1), (4, 'Year', 365, 1)`)
 	exec(t, w.st, `UPDATE users SET tariff_id = id - 4 WHERE id IN (7, 8)`)
 	exec(t, w.st, `INSERT INTO addon_contacts (iid, tg_id, first_at, last_at) VALUES ($1, 999, 1, $2)`, worldIID, worldStart.Add(-20*24*time.Hour).Unix())
-	exec(t, w.st, `INSERT INTO addon_object_access (iid, kind, object_id, source) VALUES ($1, 'user', '7', 'own'), ($1, 'user', '8', 'own')`, worldIID)
+	exec(t, w.st, `INSERT INTO addon_object_access (iid, kind, object_id, source) VALUES ($1, 'payment', '7', 'own'), ($1, 'payment', '8', 'own')`, worldIID)
 	contacts, all := readsPayments(opens(addonauth.SelectorContacts)), readsPayments(opens(addonauth.SelectorAll))
 	withPii := func(s addonauth.Selector) v3auth.GrantRecord { return readsPayments(opens(s, addonauth.ClassPII)) }
 	segment := func(tariffs ...int64) v3auth.GrantRecord {
@@ -246,7 +247,7 @@ func TestAWiderRightOpensNothingOfBefore(t *testing.T) {
 // build before had not read comes to it by the grant of that build.
 func TestAnUpdateReadsMoreFromItsHandshakeOn(t *testing.T) {
 	w := newLaneWorld(t)
-	exec(t, w.st, `INSERT INTO addon_object_access (iid, kind, object_id, source) VALUES ($1, 'user', '7', 'own')`, worldIID)
+	exec(t, w.st, `INSERT INTO addon_object_access (iid, kind, object_id, source) VALUES ($1, 'payment', '7', 'own')`, worldIID)
 	w.regrant(true, readsPayments(opens(addonauth.SelectorOwn)))
 	w.emit(events.PaymentPaid, 8, 777)
 	next := readsPayments(opens(addonauth.SelectorAll))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -32,8 +33,10 @@ const addonUIDir = "addons/v3/ui"
 // addonListener serves the API's handler to addons on addr: the very handlers of /api/v1,
 // with the request marked so that the API's middleware takes the addon's branch. A browser's
 // request (Origin) is refused, and a Host other than the listener's answers 421, so a page
-// that rebinds a name to the bridge reaches nothing (as the listener of Panel API v2 does).
-func addonListener(addr netip.AddrPort, api http.Handler) http.Handler {
+// that rebinds a name to the bridge reaches nothing (as the listener of Panel API v2 does). A panic of
+// the API is answered 500 (answerPanics).
+func addonListener(addr netip.AddrPort, api http.Handler, log *slog.Logger) http.Handler {
+	api = answerPanics(api, log)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != "" {
 			http.Error(w, "browser requests are refused", http.StatusForbidden)
@@ -62,7 +65,7 @@ func sameEndpoint(host string, addr netip.AddrPort) bool {
 // serveAddonListener runs the addon listener on addr until ctx ends; addr "" is off. Then it has
 // closePolls end the polls of the addons' inbox before it waits for the requests in flight: a
 // poll waits up to 25 seconds for an item, longer than a stop gives.
-func serveAddonListener(ctx context.Context, addr string, api http.Handler, closePolls func()) error {
+func serveAddonListener(ctx context.Context, addr string, api http.Handler, log *slog.Logger, closePolls func()) error {
 	if addr == "" {
 		return nil
 	}
@@ -74,7 +77,7 @@ func serveAddonListener(ctx context.Context, addr string, api http.Handler, clos
 	if err != nil {
 		return fmt.Errorf("addon listener %s: %w", addr, err)
 	}
-	srv := httpServer(addonListener(endpoint, api))
+	srv := httpServer(addonListener(endpoint, api, log))
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {
@@ -129,7 +132,7 @@ func (w *wiring) addonsV3() {
 		w.p.addonUI = v3store.NewUIBundles(st, filepath.Join(w.o.DataDir, addonUIDir), now)
 		w.deps.AddonGate.UIBundles = w.p.addonUI
 		if w.o.AddonsV3 {
-			w.p.frames = uiserve.New(uiserve.Deps{Installs: installs, Bundles: w.p.addonUI, Secrets: w.set, Origins: w.o.AddonsOrigins, Log: w.o.Log, Now: now})
+			w.p.frames = uiserve.New(uiserve.Deps{Installs: installs, Bundles: w.p.addonUI, Secrets: w.set, Origins: w.o.addonsOrigins(), Log: w.o.Log, Now: now})
 			w.deps.AddonPages = &api.AddonPages{Installs: installs, Frames: w.p.frames, Handles: v3store.NewHandles(st.Q)}
 		}
 	}

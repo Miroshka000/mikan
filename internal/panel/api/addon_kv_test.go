@@ -531,3 +531,30 @@ func TestAddonKVOnTheMainListener(t *testing.T) {
 	expect(t, "the admin", call(main, http.MethodGet, kvPath, "", "Cookie", auth.CookieName+"="+w.cookie), http.StatusUnauthorized, "wrong_listener")
 	expect(t, "the addon's token", call(main, http.MethodPut, kvPath+"/k", "v", "Authorization", bearerAccess+w.token), http.StatusUnauthorized, "wrong_listener")
 }
+
+// JSON nested deeper than an answer can hold around it comes in base64: the list and the batch answer
+// with it all the same, and one within the bound comes as JSON.
+func TestKVDeepValue(t *testing.T) {
+	w := newV3World(t)
+	nested := func(n int) []byte { return []byte(strings.Repeat("[", n) + strings.Repeat("]", n)) }
+	deep, plain := nested(10_000), nested(bodyDepthMax)
+	for key, value := range map[string][]byte{"deep": deep, "plain": plain, "past": nested(bodyDepthMax + 1)} {
+		expectKV(t, key, w.kv(http.MethodPut, kvPath+"/"+key, value), http.StatusOK, "")
+	}
+	list := w.kvList("")
+	if len(list.Items) != 3 {
+		t.Fatalf("%d keys", len(list.Items))
+	}
+	for i, inBase64 := range []bool{true, true, false} { // deep, past, plain
+		if it := list.Items[i]; (it.ValueBase64 != nil) != inBase64 || (it.Value == nil) != inBase64 {
+			t.Errorf("the list, %s: value %.20s, base64 %v", it.Key, it.Value, it.ValueBase64 != nil)
+		}
+	}
+	var got addonKVBatchOutput
+	expectKV(t, "the batch", w.kvJSON(http.MethodPost, kvPath+"-batch", map[string]any{"ops": []any{
+		map[string]any{"op": "get", "key": "deep"}, map[string]any{"op": "get", "key": "plain"},
+	}}, &got.Body), http.StatusOK, "")
+	if r := got.Body.Results; len(r) != 2 || r[0].ValueBase64 == nil || *r[0].ValueBase64 != base64.StdEncoding.EncodeToString(deep) || string(r[1].Value) != string(plain) {
+		t.Errorf("the batch: %+v", r)
+	}
+}

@@ -6964,7 +6964,11 @@
       "expire": "The access ran out",
       "termStart": "Terminal opened: {server}",
       "termEnd": "Terminal closed: {server}, {sec} s",
-      "undelivered": "The support bot did not take the access, it was closed at once"
+      "undelivered": "The support bot did not take the access, it was closed at once",
+      "pagesTitle": "Calls from addon pages ({n})",
+      "pagesLead": "What the pages of addons called while the operator had them open. A page may call its addon by itself too.",
+      "pagesOther": "other methods",
+      "pagesCount": "{n, plural, one {# call} other {# calls}}"
     },
     "form": {
       "title": "Open access",
@@ -7355,6 +7359,7 @@
     "title": "Activity log",
     "sub": "What was done in the panel over the last 180 days: sign-ins, support access, changes of clients, servers and settings. Newest first.",
     "all": "Whole log",
+    "withoutAddons": "Hide what addons wrote",
     "meta": "The last 180 days, newest first",
     "empty": "No entries yet",
     "emptyText": "Sign-ins to the panel and everything changed in it will show up here.",

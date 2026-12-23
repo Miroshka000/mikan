@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/auth"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/support"
 )
 
@@ -25,11 +27,10 @@ import (
 // X-Forwarded-For from the bridge is whatever the addon wrote in it.
 func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 	peer := socketAddr(ctx.RemoteAddr())
+	ctx = huma.WithContext(ctx, store.ForAddon(ctx.Context()))
 	ctx = huma.WithValue(ctx, keyClient, client{IP: peer.String(), UserAgent: ctx.Header("User-Agent")})
 	if takesBootstrap(ctx) {
-		if read, ok := h.addonBodyRead(ctx); ok {
-			next(read)
-		}
+		h.addonHandshake(ctx, next)
 		return
 	}
 	token, refused := addonCredential(ctx)
@@ -51,14 +52,40 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
 		return
 	}
+	if !addonWaitingOps[ctx.Operation().OperationID] {
+		release := h.d.AddonGate.calls.take(ctx.Context(), p.IID)
+		if release == nil {
+			h.addonRefuse(ctx, v3auth.RateLimitedProblem(addonCallsLimit, addonLang(ctx)), addonCallRetry)
+			return
+		}
+		defer release()
+	}
 	h.addonCall(huma.WithValue(ctx, keyAddonCaller, caller), next, p)
 }
 
-// addonCaller is the credential of an addon's request and when the middleware began to read it: a
-// poll of the inbox reads it again after a wait, and at once when the read is old by then.
+// addonHandshake lets a handshake through to its handler, which looks its bootstrap up. What is no
+// bootstrap at all is refused before anything of the body is read.
+func (h *handlers) addonHandshake(ctx huma.Context, next func(huma.Context)) {
+	if !v3auth.IsBootstrap(strings.TrimPrefix(ctx.Header("Authorization"), v3auth.BootstrapScheme)) {
+		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeBootstrapInvalid, addonLang(ctx)), 0)
+		return
+	}
+	if body, ok := h.addonBody(ctx, addonauth.Mark{}); ok {
+		next(withBody(ctx, body))
+	}
+}
+
+// addonCaller is the credential of an addon's request and when the panel last began to read it: a
+// call goes by it for inbox.FreshFor, then it is read again (addonAsOfNow), and a poll of the inbox
+// reads it again after a wait too.
 type addonCaller struct {
 	credential inbox.Credential
 	readAt     time.Time
+}
+
+func addonCallerOf(ctx context.Context) addonCaller {
+	caller, _ := ctx.Value(keyAddonCaller).(addonCaller)
+	return caller
 }
 
 // addonMutates: the call counts among those that change something (mutations, §6.5). A call of the
@@ -135,14 +162,15 @@ func addonLang(ctx huma.Context) spec.Lang {
 }
 
 // addonFail answers an error of the addon services: a *Problem as it is, anything else is
-// the panel's own failure.
+// the panel's own failure, unless the addon hung up (logFailure): the token is read before its rate
+// is counted, so whoever reaches the listener could fill the log with errors otherwise.
 func (h *handlers) addonFail(ctx huma.Context, what string, err error) {
 	var p *v3auth.Problem
 	if errors.As(err, &p) {
 		h.addonRefuse(ctx, p, 0)
 		return
 	}
-	h.d.Log.Error(what, "op", ctx.Operation().OperationID, "err", err)
+	logFailure(ctx.Context(), h.d.Log, what, err, "op", ctx.Operation().OperationID)
 	_ = huma.WriteErr(h.api, ctx, http.StatusInternalServerError, "internal error")
 }
 

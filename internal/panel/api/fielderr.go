@@ -1,6 +1,11 @@
 package api
 
-import "github.com/danielgtaylor/huma/v2"
+import (
+	"slices"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/validation"
+)
 
 // A refused input is a 422 "validation" whose details name each refused field (location,
 // such as "body.name") and the code the UI turns into words (errors.api.<code> in
@@ -22,6 +27,15 @@ func fieldErrValue(location, code string, value any) error {
 // fieldErrs refuses several fields at once; the details are *huma.ErrorDetail each.
 func fieldErrs(details ...error) error {
 	return huma.Error422UnprocessableEntity("validation", details...)
+}
+
+// eachOnce refuses ids that name one twice, at location. The schema does not (uniqueItems): huma
+// compares the objects of a malformed list each with each, past its maxItems too.
+func eachOnce(location string, ids []int64) error {
+	if len(slices.Compact(slices.Sorted(slices.Values(ids)))) == len(ids) {
+		return nil
+	}
+	return fieldErr(location, validation.MsgExpectedArrayItemsUnique)
 }
 
 // refusal is a 422 with no field to name, because what is refused is the state or the whole

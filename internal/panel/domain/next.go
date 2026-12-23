@@ -106,15 +106,25 @@ func (s *Users) SetNextTariff(ctx context.Context, userID int64, n NextTariff) (
 	return u, switched, nil
 }
 
-// ClearNextTariff takes userID's next tariff away; the term ends as it would.
-func (s *Users) ClearNextTariff(ctx context.Context, userID int64) error {
+// ClearNextTariff takes userID's next tariff away, and gives what it was; ok false: there was
+// none. The term ends as it would.
+func (s *Users) ClearNextTariff(ctx context.Context, userID int64) (was NextTariff, ok bool, err error) {
 	if _, err := s.Get(ctx, userID); err != nil {
-		return err
+		return NextTariff{}, false, err
 	}
-	return s.st.TxRC(ctx, func(q *db.Queries) error {
-		_, err := q.DeleteNextTariff(ctx, userID)
+	err = s.st.TxRC(ctx, func(q *db.Queries) error {
+		n, err := q.TakeNextTariff(ctx, userID)
+		if errors.Is(err, sql.ErrNoRows) {
+			was, ok = NextTariff{}, false
+			return nil
+		}
+		was, ok = NextTariff{TariffID: n.TariffID, TermDays: n.TermDays}, err == nil
 		return err
 	})
+	if err != nil {
+		return NextTariff{}, false, err
+	}
+	return was, ok, nil
 }
 
 // SwitchDue switches every subscription whose term ends within SwitchAhead to its next

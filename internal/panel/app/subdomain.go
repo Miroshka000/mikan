@@ -32,9 +32,13 @@ func (h subDomainRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // byDomain answers the requests to the panel's domains besides its own with what is theirs
-// (subDomainRouter), on whichever port they come, and the rest with all.
+// (subDomainRouter), on whichever port they come, and the rest with all. names are nil where the panel
+// runs no server: it tells no name from another.
 func (p *Panel) byDomain(names *tlscert.BySNI, all http.Handler) http.Handler {
-	return subDomainRouter{names: names, sub: p.SubOnly(), addons: p.addonsOnly(), all: all}
+	if names == nil {
+		return all
+	}
+	return subDomainRouter{names: names, sub: p.server.SubOnly(), addons: p.addonsOnly(), all: all}
 }
 
 // requestHost is the name of a Host header, without its port and final dot.

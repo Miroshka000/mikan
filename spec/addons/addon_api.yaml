@@ -502,7 +502,7 @@ areas:
           contributes.ui; have: false просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403
           not_approved, grant_suspended (причина в errors[0].value), grant_digest; 409 epoch_stale; 426
           api_unsupported; 429 rate_limited, если рукопожатий больше 6 в минуту. Код последнего отказа самой
-          установке админ видит на её карточке
+          установке админ видит на её карточке. Тело — до 16 КиБ
         request: {sdk: go/1.0.0, addon_api: ["3.0"], ref: acme/referrals, version: "1.4.0", ui_bundle: "sha256:9a0c…", features: [inbox.batch, ui.bundle, relay]}
         response:
           token: "mat_Qv8…"
@@ -540,7 +540,8 @@ areas:
           длинный опрос очереди по полосам: max — от 1 до 100 элементов, wait_ms — от 0 до 25000. Если за
           wait_ms элементов нет — 200 с {"items": []}. Неизвестные полосы и полосы вне гранта опрос пропускает.
           Ожидающих опросов у установки не больше 8, девятый получает 429 rate_limited со значением
-          pending_polls. id элемента в полосе events — число, которое берёт ack, в остальных — строка
+          pending_polls. id элемента в полосе events — число, которое берёт ack, в остальных — строка.
+          Тело — до 16 КиБ
         request: {lanes: [interactive, events, control], max: 8, wait_ms: 25000}
         response:
           items:
@@ -564,7 +565,8 @@ areas:
         ru: >-
           продлить аренду на ms от текущего момента, в пределах полосы: только events, control
           (lifecycle.migrate) и jobs. Ответ — сколько теперь осталось. Отказы: 404 lease_unknown; 409
-          lease_not_extendable на полосах interactive и payments и у элементов control, кроме lifecycle.migrate
+          lease_not_extendable на полосах interactive и payments и у элементов control, кроме lifecycle.migrate.
+          Тело — до 16 КиБ
         request: {ms: 30000}
         response: {deadline_ms: 30000}
       - op: ack-addon-inbox
@@ -573,7 +575,7 @@ areas:
         rate: protocol
         ru: >-
           подтвердить события пачкой: курсор полосы events двигается только вперёд и не дальше последнего
-          выданного id. Ответ — где курсор теперь
+          выданного id. Ответ — где курсор теперь. Тело — до 16 КиБ
         request: {lane: events, upto: 81240}
         response: {upto: 81240}
       - op: get-addon-settings
@@ -595,7 +597,7 @@ areas:
           сообщить админу о своей проблеме или о том, что она прошла: status — ok или degraded, code и
           message по правилам problems справочника очереди, сверх них — 422 problems_invalid; у degraded
           code обязателен. Админ видит это на карточке аддона до следующего отчёта или новой эпохи. Не чаще
-          раза в 10 секунд, иначе 429 rate_limited со значением status_reports
+          раза в 10 секунд, иначе 429 rate_limited со значением status_reports. Тело — до 16 КиБ
         request: {status: degraded, code: partner_api_down, message: {ru: "Партнёрский API не отвечает", en: "The partner API does not answer"}}
         status: 204
       - op: put-addon-ui-bundle
@@ -622,7 +624,8 @@ areas:
           ждёт открытия фазы (inactive), — 403 scope_denied. why — зачем право сейчас, его видит админ:
           простой текст на ru или en, необязателен, длиннее 500 знаков панель обрезает. Ответ — состояние
           просьбы: pending — записана и ждёт админа, granted — право уже есть, never — админ попросил не
-          спрашивать, и просьба не записана. Выданное право приходит элементом grant.changed
+          спрашивать, и просьба не записана. Выданное право приходит элементом grant.changed.
+          Тело — до 16 КиБ
         request: {scope: billing.payments:read, why: {ru: "Показывать статистику оплат приглашённых", en: "Show the invitees' payment stats"}}
         status: 202
         response: {scope: billing.payments:read, state: pending}
@@ -632,9 +635,9 @@ areas:
         ru: >-
           ключи со значениями по префиксу, курсором: prefix, cursor, limit от 1 до 1000. Ключ — от 1 до 256
           знаков: латинские буквы, цифры и `._:/-`; ключей «.» и «..» нет, в пути запроса они означают
-          другой адрес. Значение, которое само является JSON в UTF-8, приходит в value как JSON без
-          незначащих пробелов, поэтому его байты могут отличаться от записанных; любое другое значение
-          приходит в value_base64. У элемента всегда одно из этих двух полей, байт в байт значение отдаёт
+          другой адрес. Значение, которое само является JSON в UTF-8 с вложенностью до 100 уровней, приходит
+          в value как JSON без незначащих пробелов, поэтому его байты могут отличаться от записанных; любое
+          другое значение приходит в value_base64. У элемента всегда одно из этих двух полей, байт в байт значение отдаёт
           GET. Страница — не больше limit ключей и около 1 МиБ значений, хотя бы одно значение; next_cursor
           — cursor следующей страницы, null — страница последняя
         query: "prefix=order:&limit=100"
@@ -673,7 +676,7 @@ areas:
           прибавить by к целому числу под ключом и вернуть итог; ключа нет — счёт с 0. by — целое, можно
           меньше нуля, без него 1. ttl — секунды до 366 суток, срок итога. Без ttl срок прежнего значения
           остаётся. Под ключом не целое число или итог не помещается в 64 бита — 422, квота занята — 507
-          kv_quota_exceeded
+          kv_quota_exceeded. Тело — до 16 КиБ
         request: {key: "invites:1042", by: 1}
         response: {key: "invites:1042", value: 3, version: 3}
       - op: batch-addon-kv
