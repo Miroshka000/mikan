@@ -102,6 +102,22 @@ func (d *Dispatcher) leased(iid, lease string) (*call, error) {
 	return c, nil
 }
 
+// UseItem says whether the installation iid may do something once more on the strength of the item
+// itemID of a lane in memory, at most limit times an item: it is of kind, a poll has handed it out,
+// and it is neither answered nor past its deadline. An item of another installation is none.
+func (d *Dispatcher) UseItem(iid, itemID, kind string, limit int) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.clock.Now()
+	for _, c := range d.leases { // few: the items in flight
+		if c.iid == iid && c.req.ID == itemID && c.req.Kind == kind && now.Before(c.deadline) && c.uses < limit {
+			c.uses++
+			return true
+		}
+	}
+	return false
+}
+
 // Extend moves the end of the lease g holds to by from now, within its lane's bounds, and
 // returns what is left of it. An item in memory extends in the control lane alone, and there
 // only lifecycle.migrate: the others answer 409 lease_not_extendable. Any other lease goes to

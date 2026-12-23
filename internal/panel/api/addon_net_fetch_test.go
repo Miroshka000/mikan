@@ -81,7 +81,7 @@ func newFetchWorld(t *testing.T, host http.HandlerFunc) *fetchWorld {
 	w.gate.NetFetch = netfetch.NewRunner(netfetch.Options{Policy: policy, Journal: egresslog.NewStore(w.st, w.now), Log: log, Now: w.now,
 		Local:  egress.NewLocal(egress.Options{Allowed: func(a netip.Addr) bool { return a.IsLoopback() }}),
 		Client: netfetch.Client{Roots: roots}})
-	w.gate.Secrets = v3secrets.NewUses(w.secrets, v3settings.New(w.st, w.grants, w.secrets, w.reviewer, w.now), w.now, nil)
+	w.gate.Secrets = v3secrets.NewUses(w.secrets, v3settings.New(w.st, w.grants, w.secrets, w.reviewer, w.now), w.inbox, w.now, nil)
 	w.outside.fetches = w.gate.NetFetch
 	expect(t, "the secrets", w.save(0, `{}`, `, "secrets": {"token": "`+secretValue+`", "socket": "`+socketValue+`"}`), http.StatusOK, "")
 	return w

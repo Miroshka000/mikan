@@ -11,6 +11,7 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3secrets"
+	"mikan/internal/panel/secure"
 )
 
 const (
@@ -172,5 +173,37 @@ func TestSecretOfAnUpdate(t *testing.T) {
 	w.takeOver()
 	if got, err := w.settings.Running(t.Context(), iid); err != nil || got.Secrets["token"].State != v3secrets.StateSet {
 		t.Errorf("the update reads %+v, %v", got.Secrets, err)
+	}
+}
+
+// The keys of a payment provider may have the shape of a bot's token or a webhook's secret: an adapter by
+// its grant takes them, and refuses the panel's own by their values. A manifest that says so of itself
+// takes none (§10.5).
+func TestKeysOfAPaymentProvider(t *testing.T) {
+	const (
+		botToken  = "7123456789:AAHlive-token-of-this-panel-0123456789"
+		webhook   = "whsec_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCd"
+		apiKey    = "mk_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCd"
+		cryptoPay = "123456789:AAabcdefghijklmnopqrstuvwxyz0123456"
+		foreign   = "whsec_ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210ZyXw"
+	)
+	w := newWorld(t, daysField)
+	w.exec(`UPDATE addon_grants_v3 SET manifest_sha256 = $1`, w.manifest("1.4.1", formOf(daysField)+tokenSecret+
+		`, "contributes": {"payment": {"currencies": ["RUB"], "capabilities": ["webhook"], "api_hosts": ["api.acme.dev"], "checkout_hosts": ["pay.acme.dev"]}}`))
+	w.exec(`INSERT INTO settings (key, value) VALUES ('tg_token', to_json($1::TEXT)::TEXT)`, botToken)
+	w.exec(`INSERT INTO webhook_endpoints (name, url, secret, created_at, secret_at) VALUES ('crm', 'https://crm.example.com/hook', $1, 1, 1)`, webhook)
+	w.exec(`INSERT INTO api_keys (admin_id, name, prefix, hash, scope, created_at) VALUES ($1, 'crm', $2, $3, 'full', 1)`, owner, apiKey[:10], secure.SHA256Hex(apiKey))
+	for _, adapter := range []bool{false, true} {
+		w.exec(`UPDATE addon_grants_v3 SET payment_provider = $1`, adapter)
+		for value, live := range map[string]bool{botToken: true, webhook: true, apiKey: true, cryptoPay: false, foreign: false} {
+			_, err := w.saveSecrets(`{"days": 9}`, map[string]*string{"token": &value}, false)
+			var credential *CredentialError
+			switch refused := errors.As(err, &credential); {
+			case refused != (live || !adapter), !refused && err != nil:
+				t.Errorf("%.12s…, an adapter %t: %v", value, adapter, err)
+			case refused && (!credential.InSecrets || credential.Found.Path != "token"):
+				t.Errorf("%.12s…: refused at %+v", value, credential)
+			}
+		}
 	}
 }

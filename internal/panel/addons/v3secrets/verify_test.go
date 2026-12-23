@@ -27,7 +27,7 @@ func useWorld(t *testing.T) (w *world, uses *Uses, blocked *[]string) {
 	w, blocked = newWorld(t), new([]string)
 	s := w.service("0a")
 	w.mustPut(s, "subs", map[string]string{"header": "headerheader", "webhook": "Jefe", "socket": "socketsocket"})
-	return w, NewUses(s, oneBuild{Manifest: form, Values: map[string]any{"crm": "crm.acme.dev"}}, func() time.Time { return w.now },
+	return w, NewUses(s, oneBuild{Manifest: form, Values: map[string]any{"crm": "crm.acme.dev"}}, inHand{}, func() time.Time { return w.now },
 		func(_ context.Context, iid, name string) { *blocked = append(*blocked, iid+"/"+name) }), blocked
 }
 
