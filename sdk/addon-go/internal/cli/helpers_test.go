@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -177,6 +178,16 @@ func (a *author) key(account string) ed25519.PrivateKey {
 	return key
 }
 
+// pkcs8Body is the line of base64 in the PEM of key.
+func pkcs8Body(t *testing.T, key ed25519.PrivateKey) string {
+	t.Helper()
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(der)
+}
+
 // keptSecret wants none of the private keys the author has had in anything printed.
 func (a *author) keptSecret(keys ...ed25519.PrivateKey) {
 	a.t.Helper()
@@ -186,7 +197,7 @@ func (a *author) keptSecret(keys ...ed25519.PrivateKey) {
 		}
 	}
 	for _, key := range keys {
-		for _, form := range []string{hex.EncodeToString(key.Seed()), base64.StdEncoding.EncodeToString(key.Seed()), base64.StdEncoding.EncodeToString(key)} {
+		for _, form := range []string{hex.EncodeToString(key.Seed()), base64.StdEncoding.EncodeToString(key.Seed()), base64.StdEncoding.EncodeToString(key), pkcs8Body(a.t, key)} {
 			if strings.Contains(a.printed.String(), form) {
 				a.t.Error("a command has printed a private key")
 			}

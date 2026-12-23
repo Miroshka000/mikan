@@ -6,11 +6,13 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/pem"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 )
@@ -155,5 +157,46 @@ func TestParsePEM(t *testing.T) {
 		} else if strings.Contains(err.Error(), base64.StdEncoding.EncodeToString(body)) {
 			t.Errorf("%s: the error has the PEM", name)
 		}
+	}
+}
+
+// powerShell is text as > of Windows PowerShell 5.1 writes it into a file, or in the other order.
+func powerShell(text string, order binary.AppendByteOrder) []byte {
+	b := order.AppendUint16(nil, 0xFEFF)
+	for _, unit := range utf16.Encode([]rune(text)) {
+		b = order.AppendUint16(b, unit)
+	}
+	return b
+}
+
+func TestPEMInOtherEncodings(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := MarshalPEM(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crlf := strings.ReplaceAll(string(text), "\n", "\r\n")
+	for name, b := range map[string][]byte{
+		"UTF-16 LE":     powerShell(crlf, binary.LittleEndian),
+		"UTF-16 BE":     powerShell(crlf, binary.BigEndian),
+		"UTF-8 and BOM": append([]byte{0xEF, 0xBB, 0xBF}, text...),
+	} {
+		if got, err := ParsePEM(b); err != nil || !got.Equal(key) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !HasPrivateKey(b) {
+			t.Errorf("%s: not seen as a private key", name)
+		}
+	}
+	for _, b := range [][]byte{{0xFF, 0xFE}, {0xFE, 0xFF, 0}, nil} {
+		if _, err := ParsePEM(b); err == nil || HasPrivateKey(b) {
+			t.Errorf("%x is taken for a key", b)
+		}
+	}
+	if _, err := ReadFile("a\nb"); !errors.Is(err, ErrKeyInPlace) {
+		t.Errorf("a path of two lines: %v", err)
 	}
 }

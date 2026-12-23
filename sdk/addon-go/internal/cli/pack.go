@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/internal/jsonedit"
+	"github.com/Miroshka000/mikan/sdk/addon-go/internal/keystore"
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 	"github.com/Miroshka000/mikan/sdk/addon-go/uibundle"
 )
@@ -97,6 +99,11 @@ func (k *packing) prepare(ctx context.Context, ui string) ([]byte, error) {
 		if raw, err = k.withSource(ctx, raw); err != nil {
 			return nil, err
 		}
+		// Until the build is over the manifest names no image, so that sign refuses it: the digest
+		// it has is of the build before.
+		if raw, err = replaceText(raw, "/runtime/digest", noDigest); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := manifest.Parse(raw); err != nil {
 		return nil, fmt.Errorf("%s as pack would write it: %w", manifestFile, err)
@@ -111,9 +118,10 @@ func (a *App) warn(format string, args ...any) {
 
 // refuseKeys refuses a project with a private key in it: the build would send it to the builder,
 // and COPY put it into the image. The packages of node_modules carry keys of their tests, which
-// are no secret.
+// are no secret. It walks by os.DirFS, which goes into a dir that is a link, as docker does:
+// filepath.WalkDir would see the link alone.
 func refuseKeys(dir string) error {
-	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	return fs.WalkDir(os.DirFS(dir), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -123,15 +131,16 @@ func refuseKeys(dir string) error {
 			}
 			return nil
 		}
-		if !entry.Type().IsRegular() || !strings.EqualFold(filepath.Ext(path), ".pem") {
+		if !entry.Type().IsRegular() || !strings.EqualFold(path.Ext(name), ".pem") {
 			return nil
 		}
-		text, err := readFile(path, keyScanMax)
+		file := filepath.Join(dir, filepath.FromSlash(name))
+		text, err := readFile(file, keyScanMax)
 		if err != nil {
 			return err
 		}
-		if bytes.Contains(text, []byte("PRIVATE KEY")) {
-			return fmt.Errorf("%s is a private key inside of the build's context, from which it may get into the image: keep it outside of the project", path)
+		if keystore.HasPrivateKey(text) {
+			return fmt.Errorf("%s is a private key inside of the build's context, from which it may get into the image: keep it outside of the project", file)
 		}
 		return nil
 	})
