@@ -418,7 +418,8 @@ func TestStopOnTheServerSuspends(t *testing.T) {
 	w := newGrantWorld(t)
 	w.session(1)
 	w.update("1.5.0")
-	if done := w.hostStopped("m1"); done != (v3auth.Suspension{Changed: true, InForce: true, Tokens: 1}) {
+	if done := w.hostStopped("m1"); done != (v3auth.Suspension{Changed: true, InForce: true, Tokens: 1, Slot: v3auth.SlotCurrent,
+		ManifestSHA256: sha256Hex(manifestBody(worldRef, "1.4.0"))}) {
 		t.Fatalf("it did %+v", done)
 	}
 	w.wantLine("addon.emergency_stop", map[string]any{"by": "cli", "mark": "m1"})

@@ -190,6 +190,41 @@ func (x *Index) Snapshot(ctx context.Context, refs ...string) ([]*v3trust.Index,
 	return slices.DeleteFunc(indexes, func(index *v3trust.Index) bool { return index == nil }), nil
 }
 
+// AtHand are the indexes of all places as the panel has them, each with the docs that have been read: a
+// Snapshot that waits for no network. A place nothing is known of yet is Unread, as one that could not be
+// read. The error is of the database.
+func (x *Index) AtHand(ctx context.Context) ([]*v3trust.Index, error) {
+	places, err := x.places(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var indexes []*v3trust.Index
+	for _, p := range places {
+		x.recall(p)
+		if c := p.atHand(); c != nil {
+			indexes = append(indexes, c.index())
+		} else if _, err := p.cache.Last(); !errors.Is(err, ErrAbsent) {
+			indexes = append(indexes, v3trust.Unread(p.origin))
+		}
+	}
+	return indexes, nil
+}
+
+// Read reads the docs of those of refs each place lists, and its index too when that is out of date, for
+// AtHand to give. It calls came as each place is done, so a slow one holds up no other, and returns after
+// the last. The error is of the database.
+func (x *Index) Read(ctx context.Context, came func(), refs ...string) error {
+	places, err := x.places(ctx)
+	if err != nil {
+		return err
+	}
+	each(len(places), func(i int) {
+		x.look(ctx, places[i], refs)
+		came()
+	})
+	return nil
+}
+
 // look is the index of p with the docs of those of refs it lists: Unread when it could not be read, nil
 // when p has published none. Whoever asks looks at ctx himself.
 func (x *Index) look(ctx context.Context, p *place, refs []string) *v3trust.Index {

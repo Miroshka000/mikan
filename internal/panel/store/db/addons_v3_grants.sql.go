@@ -203,7 +203,7 @@ func (q *Queries) LockAddonInstallV3(ctx context.Context, iid string) (string, e
 }
 
 const makeAddonGrantNextCurrent = `-- name: MakeAddonGrantNextCurrent :exec
-UPDATE addon_grants_v3 SET slot = 'current', rev = $1 WHERE iid = $2 AND slot = 'next'
+UPDATE addon_grants_v3 SET slot = 'current', rev = $1, asked_rev = NULL WHERE iid = $2 AND slot = 'next'
 `
 
 type MakeAddonGrantNextCurrentParams struct {
@@ -248,7 +248,7 @@ FROM addon_installs i
 JOIN addon_manifests m ON m.sha256 = $17 AND m.ref = i.ref
   AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY($18::TEXT[]))
 WHERE i.iid = $19
-ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, state = 'active', suspend_reason = '', suspended_at = NULL,
+ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, asked_rev = NULL, state = 'active', suspend_reason = '', suspended_at = NULL,
   suspended_by = NULL, digest = EXCLUDED.digest, manifest_sha256 = EXCLUDED.manifest_sha256,
   consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions, segments = EXCLUDED.segments,
   contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
@@ -349,8 +349,11 @@ func (q *Queries) ResumeAddonGrant(ctx context.Context, arg ResumeAddonGrantPara
 }
 
 const setAddonGrantScopes = `-- name: SetAddonGrantScopes :execrows
-UPDATE addon_grants_v3 SET rev = $1, consent_sha256 = $2,
-  permissions = $3::TEXT::JSONB, segments = $4::TEXT::JSONB,
+UPDATE addon_grants_v3 SET rev = $1,
+  asked_rev = CASE WHEN (permissions -> 'bot:holder' IS NULL) = ($2::TEXT::JSONB -> 'bot:holder' IS NULL)
+    THEN COALESCE(asked_rev, rev) END,
+  consent_sha256 = $3,
+  permissions = $2::TEXT::JSONB, segments = $4::TEXT::JSONB,
   contacts_window_days = $5, denied_optional = $6::TEXT[],
   events = $7::TEXT[], dev_until = $8,
   approved_by = COALESCE($9, approved_by), approved_at = COALESCE($10, approved_at)
@@ -359,8 +362,8 @@ WHERE iid = $11 AND slot = $12
 
 type SetAddonGrantScopesParams struct {
 	Rev                int64
-	ConsentSha256      string
 	Permissions        string
+	ConsentSha256      string
 	Segments           string
 	ContactsWindowDays int32
 	DeniedOptional     []string
@@ -374,12 +377,13 @@ type SetAddonGrantScopesParams struct {
 
 // A new form of a slot's scopes the admin approved (narrowed or raised): its state, build and
 // what the handshake tells of the manifest stay. A raise is an approval, so it names who and
-// when; a narrowing keeps them (NULL).
+// when; a narrowing keeps them (NULL). The host is asked for the build under the rev it was before,
+// unless the build is to get the bot token now, or to lose it.
 func (q *Queries) SetAddonGrantScopes(ctx context.Context, arg SetAddonGrantScopesParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setAddonGrantScopes,
 		arg.Rev,
-		arg.ConsentSha256,
 		arg.Permissions,
+		arg.ConsentSha256,
 		arg.Segments,
 		arg.ContactsWindowDays,
 		pq.Array(arg.DeniedOptional),
@@ -441,11 +445,12 @@ func (q *Queries) SetAddonInstallState(ctx context.Context, arg SetAddonInstallS
 	return err
 }
 
-const suspendAddonGrant = `-- name: SuspendAddonGrant :execrows
+const suspendAddonGrant = `-- name: SuspendAddonGrant :many
 UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = $1::TEXT, suspended_at = $2::BIGINT,
   suspended_by = $3
 WHERE iid = $4 AND slot = ANY($5::TEXT[])
   AND (state = 'active' OR (suspend_reason = ANY($6::TEXT[]) AND suspend_reason <> $1::TEXT))
+RETURNING slot, manifest_sha256
 `
 
 type SuspendAddonGrantParams struct {
@@ -457,13 +462,19 @@ type SuspendAddonGrantParams struct {
 	Replaces    []string
 }
 
+type SuspendAddonGrantRow struct {
+	Slot           string
+	ManifestSha256 string
+}
+
 // The slots of iid's grant suspended for reason (§4.9, §11.5): both for a reason of the
 // installation, those of the builds a verdict of the trust scanner holds for otherwise. A slot
 // suspended already keeps a reason harder to lift: replaces are the reasons this one takes the
 // place of. One suspended for reason itself stays as it is, its time and who suspended it
-// included: a repeat, as the trust scanner's next pass, changes no row.
-func (q *Queries) SuspendAddonGrant(ctx context.Context, arg SuspendAddonGrantParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, suspendAddonGrant,
+// included: a repeat, as the trust scanner's next pass, changes no row. It gives the slots it
+// changed.
+func (q *Queries) SuspendAddonGrant(ctx context.Context, arg SuspendAddonGrantParams) ([]SuspendAddonGrantRow, error) {
+	rows, err := q.db.QueryContext(ctx, suspendAddonGrant,
 		arg.Reason,
 		arg.At,
 		arg.SuspendedBy,
@@ -472,9 +483,24 @@ func (q *Queries) SuspendAddonGrant(ctx context.Context, arg SuspendAddonGrantPa
 		pq.Array(arg.Replaces),
 	)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []SuspendAddonGrantRow{}
+	for rows.Next() {
+		var i SuspendAddonGrantRow
+		if err := rows.Scan(&i.Slot, &i.ManifestSha256); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const takenAddonIIDs = `-- name: TakenAddonIIDs :many

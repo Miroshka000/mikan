@@ -106,10 +106,13 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- over at a handshake of a later epoch alone, never at the token's renewal of the process before
 -- it, so it is approved only while the panel knows the epoch, never in the gap from a restart of
 -- the panel to the host's report (§11.5). A host that numbers the epochs anew lowers it.
+-- asked_rev is the rev the host is asked to run the build under, NULL for rev itself: an edit of the
+-- scopes takes a new rev, and asks nothing new of the host, which tries a build once a rev.
 CREATE TABLE addon_grants_v3 (
   iid                  TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   slot                 TEXT    NOT NULL CHECK (slot IN ('current', 'next')),
   rev                  BIGINT  NOT NULL CHECK (rev > 0),
+  asked_rev            BIGINT  CHECK (asked_rev BETWEEN 1 AND rev),
   state                TEXT    NOT NULL CHECK (state IN ('active', 'suspended')),
   suspend_reason       TEXT    NOT NULL DEFAULT '' CHECK (suspend_reason IN ('', 'admin', 'emergency_stop', 'revoked',
                                  'key_revoked', 'outdated', 'dev_mode')),

@@ -31,7 +31,7 @@ func (s *Grants) StartFailed(ctx context.Context, q *db.Queries, iid string, f v
 		return v3auth.Suspension{}, err
 	}
 	names := func(g *v3auth.GrantRecord) bool {
-		return g != nil && g.Rev == f.Rev && g.ManifestSHA256 == f.ManifestSHA256
+		return g != nil && g.AskedRev == f.Rev && g.ManifestSHA256 == f.ManifestSHA256
 	}
 	update, inForce := names(slots.next), names(slots.current)
 	if !update && !inForce {
@@ -111,7 +111,7 @@ func (s *Grants) HostStopped(ctx context.Context, q *db.Queries, iid, mark strin
 	if err != nil || !news || !slots.approved() {
 		return v3auth.Suspension{}, err
 	}
-	done, err := s.suspend(ctx, q, inst, slots.held(), v3auth.SuspendEmergencyStop, 0)
+	done, err := s.suspend(ctx, q, inst, slots, slots.held(), v3auth.SuspendEmergencyStop, 0)
 	if err != nil {
 		return v3auth.Suspension{}, err
 	}

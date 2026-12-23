@@ -47,7 +47,7 @@ func (q *Queries) GetAddonManifestBodies(ctx context.Context, manifests []string
 
 const listAddonsWanted = `-- name: ListAddonsWanted :many
 SELECT i.iid, i.ref, i.tier, i.source_kind, COALESCE(i.source_id, 0)::BIGINT AS source_id, i.state, COALESCE(r.host_stop_seen, '')::TEXT AS host_stop_seen,
-  g.slot, g.rev, g.state AS grant_state, g.digest, g.manifest_sha256, m.version,
+  g.slot, COALESCE(g.asked_rev, g.rev, 0)::BIGINT AS asked_rev, g.state AS grant_state, g.digest, g.manifest_sha256, m.version,
   (g.permissions -> 'bot:holder' IS NOT NULL)::BOOLEAN AS holder
 FROM addon_installs i
 LEFT JOIN addon_runtime r ON r.iid = i.iid
@@ -66,7 +66,7 @@ type ListAddonsWantedRow struct {
 	State          string
 	HostStopSeen   string
 	Slot           sql.NullString
-	Rev            sql.NullInt64
+	AskedRev       int64
 	GrantState     sql.NullString
 	Digest         sql.NullString
 	ManifestSha256 sql.NullString
@@ -98,7 +98,7 @@ func (q *Queries) ListAddonsWanted(ctx context.Context) ([]ListAddonsWantedRow, 
 			&i.State,
 			&i.HostStopSeen,
 			&i.Slot,
-			&i.Rev,
+			&i.AskedRev,
 			&i.GrantState,
 			&i.Digest,
 			&i.ManifestSha256,

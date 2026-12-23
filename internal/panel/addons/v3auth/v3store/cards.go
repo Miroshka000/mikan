@@ -101,7 +101,7 @@ func slotRow(row db.ListAddonInstallCardsRow) db.GetAddonInstallV3Row {
 	return db.GetAddonInstallV3Row{
 		Iid: row.Iid, Ref: row.Ref, Version: row.Version, Tier: row.Tier, State: row.State, StateReason: row.StateReason,
 		SourceKind: row.SourceKind, SourceID: row.SourceID, ManifestSha256: row.ManifestSha256,
-		Slot: row.Slot, GrantRev: row.GrantRev, GrantState: row.GrantState, SuspendReason: row.SuspendReason, SuspendedAt: row.SuspendedAt,
+		Slot: row.Slot, GrantRev: row.GrantRev, AskedRev: row.AskedRev, GrantState: row.GrantState, SuspendReason: row.SuspendReason, SuspendedAt: row.SuspendedAt,
 		GrantDigest: row.GrantDigest, GrantManifestSha256: row.GrantManifestSha256, ConsentSha256: row.ConsentSha256,
 		Permissions: row.Permissions, Segments: row.Segments, ContactsWindowDays: row.ContactsWindowDays,
 		DeniedOptional: row.DeniedOptional, Inactive: row.Inactive, Events: row.Events, UiBundle: row.UiBundle,

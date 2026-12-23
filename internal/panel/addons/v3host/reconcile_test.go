@@ -332,6 +332,56 @@ func TestUpdateThatDidNotComeUp(t *testing.T) {
 	}
 }
 
+// An edit of the grant while the host starts a build is no new approval of it (§11.5): the start that
+// failed is taken in at once, by the rev it was asked under, and the host does not try the build again,
+// whether it reads a want.json of after the edit or not.
+func TestStartThatFailsAfterAnEditOfTheGrant(t *testing.T) {
+	for name, edit := range map[string]func(*v3store.Grants, context.Context, *db.Queries, string, v3auth.Change) (int64, error){
+		"narrowed": (*v3store.Grants).Narrow,
+		"raised":   (*v3store.Grants).Raise,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newServer(t)
+			editGrant := func() {
+				s.change(func(q *db.Queries) error {
+					inst, err := v3store.NewInstalls(q, s.table).InstallByIID(s.ctx, "subs")
+					if err == nil {
+						_, err = edit(s.grants, s.ctx, q, "subs", v3auth.Change{BaseRev: inst.Grant.Rev, Permissions: inst.Grant.Permissions, ConsentSHA256: strings.Repeat("d", 64)})
+					}
+					return err
+				})
+				if _, err := s.host.WriteWant(s.ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.refuses["1.5.0"] = noHandshake
+			s.approve(v3auth.SlotNext, "1.5.0")
+			s.apply()
+			editGrant()
+			s.apply()
+			s.settle()
+			if heard := s.heard(); len(heard) != 1 || heard[0].Kind != v3host.NoticeUpdateFailed {
+				t.Errorf("the admin hears of %+v", heard)
+			}
+			s.apply()
+			s.wantRuns("after the update", "1.4.0")
+			s.wantRepeat()
+
+			s.stopNow()
+			s.startAgain()
+			s.runs, s.refuses["1.4.0"] = nil, noHandshake
+			s.apply()
+			editGrant()
+			s.apply()
+			s.settle()
+			s.wantState("with the build in force failed", v3auth.InstallStopped, "start_failed")
+			if want := []string{"1.4.0", "1.5.0", "1.4.0"}; !slices.Equal(s.tried, want) {
+				t.Errorf("the host has tried %q, want %q", s.tried, want)
+			}
+		})
+	}
+}
+
 // An installation whose only build did not come up is stopped, with the reason (§11.4, В30): the admin
 // is at it, so no notice goes. The host is told by want.json. Started again at once, the build is tried
 // again, though the host has not read that it was to stop.

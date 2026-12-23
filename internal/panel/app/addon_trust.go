@@ -30,16 +30,20 @@ const addonTrustEvery = 10 * time.Minute
 // its publisher to a new key (§2.6). One worker of the panel runs it.
 type addonTrust struct {
 	st *store.Store
-	// snapshot is the indexes as they stand, with the docs of refs (v3index.Index.Snapshot).
-	snapshot func(ctx context.Context, refs ...string) ([]*v3trust.Index, error)
-	grants   *v3store.Grants
-	log      *slog.Logger
-	now      func() time.Time
+	// atHand is the indexes the panel has, with no wait for the network (v3index.Index.AtHand), and read
+	// brings the docs of refs into them, each place's with a call of came (v3index.Index.Read).
+	atHand func(ctx context.Context) ([]*v3trust.Index, error)
+	read   func(ctx context.Context, came func(), refs ...string) error
+	grants *v3store.Grants
+	log    *slog.Logger
+	now    func() time.Time
 	// What the admin is told of.
 	tellSuspended func(ctx context.Context, n addonSuspension)
 	tellRotated   func(ctx context.Context, n addonRotation)
 
-	wake chan struct{}
+	// wake asks for a scan and for what the indexes lack to be read, and came for a scan of what a read
+	// has brought.
+	wake, came chan struct{}
 	// refused is why an installation did not follow its publisher, by iid: said once, not at every scan.
 	refused map[string]string
 }
@@ -50,34 +54,52 @@ func (w *wiring) addonTrust() {
 	if p.addonIndex == nil {
 		return
 	}
-	scanner := &addonTrust{st: w.st, snapshot: p.addonIndex.Snapshot, grants: p.AddonGrants, log: w.o.Log, now: w.o.Now,
-		tellSuspended: p.tellAdminOfAddonSuspension, tellRotated: p.tellAdminOfAddonRotation, wake: make(chan struct{}, 1)}
+	scanner := &addonTrust{st: w.st, atHand: p.addonIndex.AtHand, read: p.addonIndex.Read, grants: p.AddonGrants, log: w.o.Log, now: w.o.Now,
+		tellSuspended: p.tellAdminOfAddonSuspension, tellRotated: p.tellAdminOfAddonRotation, wake: make(chan struct{}, 1), came: make(chan struct{}, 1)}
 	p.addonIndex.OnChange(scanner.Wake)
 	p.addonV3Workers = append(p.addonV3Workers, scanner.Run)
 }
 
 // Wake asks for a scan and does not wait for it. One asked for during another follows it.
-func (s *addonTrust) Wake() {
+func (s *addonTrust) Wake() { leaveWord(s.wake) }
+
+// leaveWord leaves a word in c, unless there is one.
+func leaveWord(c chan struct{}) {
 	select {
-	case s.wake <- struct{}{}:
+	case c <- struct{}{}:
 	default:
 	}
 }
 
 // Run scans when it is woken, which the index does once it has read what there is at the start of the
-// panel, and every addonTrustEvery until ctx ends.
+// panel, and every addonTrustEvery until ctx ends. It goes by the indexes at hand at once, and again as
+// the docs they lack come from each place: a source is a stranger's, and one that is slow to answer
+// holds up no revocation the panel knows of.
 func (s *addonTrust) Run(ctx context.Context) {
 	tick := time.NewTicker(addonTrustEvery)
 	defer tick.Stop()
+	var reads sync.WaitGroup
+	defer reads.Wait()
 	for {
+		lacking := true
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
 		case <-tick.C:
+		case <-s.came:
+			lacking = false
 		}
-		if err := s.scan(ctx); err != nil && ctx.Err() == nil {
+		refs, err := s.scan(ctx)
+		if err != nil && ctx.Err() == nil {
 			s.log.Error("addons v3: what is installed is not judged by the indexes in full", "err", err)
+		}
+		if lacking && len(refs) > 0 {
+			reads.Go(func() {
+				if err := s.read(ctx, func() { leaveWord(s.came) }, refs...); err != nil && ctx.Err() == nil {
+					s.log.Error("addons v3: the docs of what is installed are not read", "err", err)
+				}
+			})
 		}
 	}
 }
@@ -96,23 +118,24 @@ type judgedBuild struct {
 	decision                  v3trust.Decision
 }
 
-// scan judges everything installed once. A repeat over the same indexes changes nothing. The error is
-// of the database; one installation it is about holds up no other.
-func (s *addonTrust) scan(ctx context.Context) error {
+// scan judges everything installed once by the indexes at hand, and gives the refs it is of. A repeat
+// over the same indexes changes nothing. The error is of the database; one installation it is about
+// holds up no other.
+func (s *addonTrust) scan(ctx context.Context) ([]string, error) {
 	installs, err := s.installs(ctx)
 	if err != nil || len(installs) == 0 {
-		return err
+		return nil, err
 	}
 	refs := make([]string, len(installs))
 	for i, inst := range installs {
 		refs[i] = inst.ref
 	}
 	slices.Sort(refs)
-	indexes, err := s.snapshot(ctx, slices.Compact(refs)...)
+	refs = slices.Compact(refs)
+	indexes, err := s.atHand(ctx)
 	if err != nil {
-		return err
+		return refs, err
 	}
-	// The network is behind: what follows goes by the indexes at hand.
 	now := s.now()
 	var follow sync.WaitGroup
 	defer follow.Wait()
@@ -123,7 +146,7 @@ func (s *addonTrust) scan(ctx context.Context) error {
 		}
 	}
 	errs = append(errs, s.followPublishers(ctx, installs, now, indexes))
-	return errors.Join(errs...)
+	return refs, errors.Join(errs...)
 }
 
 // installs are the installations with a grant, by one query.
@@ -145,29 +168,27 @@ func (s *addonTrust) installs(ctx context.Context) ([]judgedInstall, error) {
 }
 
 // suspend suspends the builds of inst that indexes speak against, in one transaction of its own. Once
-// it commits no request of theirs gets in; the admin hears of it, and what is outside the database (the
-// host, which may take seconds to stop an addon) follows in follow.
+// it commits no request of theirs gets in; the admin hears of the build that lost its approval by it, not
+// of one he has heard of before, and what is outside the database (the host, which may take seconds to
+// stop an addon) follows in follow.
 func (s *addonTrust) suspend(ctx context.Context, inst judgedInstall, now time.Time, indexes []*v3trust.Index, follow *sync.WaitGroup) error {
-	verdicts, lead := s.verdicts(inst, now, indexes)
+	verdicts := s.verdicts(inst, now, indexes)
 	if len(verdicts) == 0 {
 		return nil
 	}
 	var done v3auth.Suspension
 	var told judgedBuild
 	err := s.st.Tx(ctx, func(q *db.Queries) error {
-		done = v3auth.Suspension{} // the transaction may run again
-		for i, v := range verdicts {
-			one, err := s.grants.SuspendBuilds(ctx, q, inst.iid, v)
+		done, told = v3auth.Suspension{}, judgedBuild{} // the transaction may run again
+		for _, v := range verdicts {
+			one, err := s.grants.SuspendBuilds(ctx, q, inst.iid, v.Verdict)
 			if err != nil {
 				return err
 			}
-			if !one.Changed {
-				continue
+			if one.Changed && done.Slot == "" {
+				told = v.build(one.ManifestSHA256)
 			}
-			if !done.Changed {
-				told = lead[i]
-			}
-			done = v3auth.Suspension{Changed: true, InForce: done.InForce || one.InForce, Tokens: done.Tokens + one.Tokens}
+			done = done.And(one)
 		}
 		return nil
 	})
@@ -180,9 +201,11 @@ func (s *addonTrust) suspend(ctx context.Context, inst judgedInstall, now time.T
 		return nil
 	}
 	s.log.Warn("addons v3: an addon is suspended by an index", "addon", inst.iid, "version", told.version, "reason", told.decision.Reason, "by", told.decision.By)
-	follow.Go(func() {
-		s.tellSuspended(ctx, addonSuspension{iid: inst.iid, ref: inst.ref, build: told, inForce: done.InForce, at: now})
-	})
+	if done.Slot != "" {
+		follow.Go(func() {
+			s.tellSuspended(ctx, addonSuspension{iid: inst.iid, ref: inst.ref, build: told, inForce: done.Slot == v3auth.SlotCurrent, at: now})
+		})
+	}
 	follow.Go(func() {
 		if err := s.grants.AfterSuspend(ctx, inst.iid, done); err != nil {
 			s.log.Warn("addons v3: a suspended addon is not stopped yet", "addon", inst.iid, "err", err)
@@ -191,9 +214,22 @@ func (s *addonTrust) suspend(ctx context.Context, inst judgedInstall, now time.T
 	return nil
 }
 
-// verdicts are what indexes say against the builds of inst, one a reason, and for each the first build
-// it holds for. By a revoked key the verdict names the key, which holds for whatever it signed.
-func (s *addonTrust) verdicts(inst judgedInstall, now time.Time, indexes []*v3trust.Index) (verdicts []v3auth.Verdict, lead []judgedBuild) {
+// buildVerdict is a verdict with the builds the scan found it holds for, that in force first.
+type buildVerdict struct {
+	v3auth.Verdict
+	builds []judgedBuild
+}
+
+// build is the one of manifest. Another build took its slot since the scan looked when there is none, and
+// the first stands for it.
+func (v buildVerdict) build(manifest string) judgedBuild {
+	return v.builds[max(0, slices.IndexFunc(v.builds, func(b judgedBuild) bool { return b.manifest == manifest }))]
+}
+
+// verdicts are what indexes say against the builds of inst, one a reason. By a revoked key the verdict
+// names the key, which holds for whatever it signed.
+func (s *addonTrust) verdicts(inst judgedInstall, now time.Time, indexes []*v3trust.Index) []buildVerdict {
+	var verdicts []buildVerdict
 	for _, b := range inst.builds {
 		var err error
 		b.decision, err = v3trust.Verdict(v3trust.Build{Kind: inst.place.Kind, SourceID: inst.place.SourceID, Ref: inst.ref,
@@ -205,18 +241,20 @@ func (s *addonTrust) verdicts(inst judgedInstall, now time.Time, indexes []*v3tr
 		if b.decision.Reason == "" {
 			continue
 		}
-		i := slices.IndexFunc(verdicts, func(v v3auth.Verdict) bool { return v.Reason == b.decision.Reason })
+		i := slices.IndexFunc(verdicts, func(v buildVerdict) bool { return v.Reason == b.decision.Reason })
 		if i < 0 {
 			i = len(verdicts)
-			verdicts, lead = append(verdicts, v3auth.Verdict{Reason: b.decision.Reason}), append(lead, b)
+			verdicts = append(verdicts, buildVerdict{Verdict: v3auth.Verdict{Reason: b.decision.Reason}})
 		}
-		if v := &verdicts[i]; v.Reason == v3auth.SuspendKeyRevoked {
+		v := &verdicts[i]
+		v.builds = append(v.builds, b)
+		if v.Reason == v3auth.SuspendKeyRevoked {
 			v.Keys = append(v.Keys, b.signer)
 		} else {
 			v.Manifests = append(v.Manifests, b.manifest)
 		}
 	}
-	return verdicts, lead
+	return verdicts
 }
 
 // followPublishers has every installation whose publisher changed the key follow it.
@@ -226,7 +264,10 @@ func (s *addonTrust) followPublishers(ctx context.Context, installs []judgedInst
 	var first []string // those of a key the chain has by its fingerprint alone
 	for _, inst := range installs {
 		doc := ownDoc(inst, now, indexes)
-		if doc == nil || inst.publisherFP == "" || addontrust.Fingerprint(doc.Key) == inst.publisherFP {
+		if doc == nil {
+			continue // it may be on its way, and what was refused by it stands
+		}
+		if inst.publisherFP == "" || addontrust.Fingerprint(doc.Key) == inst.publisherFP {
 			delete(s.refused, inst.iid)
 			continue
 		}
@@ -240,7 +281,7 @@ func (s *addonTrust) followPublishers(ctx context.Context, installs []judgedInst
 	}
 	errs := []error{s.manifestKeys(ctx, first, keys)}
 	for _, inst := range moving {
-		chain, err := v3trust.VerifyRotation(docs[inst.iid], v3trust.Installed{FP: inst.publisherFP, Key: keys[inst.iid]}, now, indexes...)
+		chain, err := rotation(inst, docs[inst.iid], keys[inst.iid], now, indexes)
 		if err != nil {
 			s.refuse(inst, err)
 			continue
@@ -248,6 +289,25 @@ func (s *addonTrust) followPublishers(ctx context.Context, installs []judgedInst
 		errs = append(errs, s.move(ctx, inst, chain))
 	}
 	return errors.Join(errs...)
+}
+
+// rotation are the fingerprints of the chain from the key inst has, whose bytes are key when a manifest
+// has them, to that of doc's publisher now. A chain to a revoked key is refused, as whoever stole it may
+// hold it: no chain leads on from a revoked key, so the installation would never follow its publisher to
+// the next.
+func rotation(inst judgedInstall, doc *v3trust.Document, key ed25519.PublicKey, now time.Time, indexes []*v3trust.Index) ([]string, error) {
+	chain, err := v3trust.VerifyRotation(doc, v3trust.Installed{FP: inst.publisherFP, Key: key}, now, indexes...)
+	if err != nil {
+		return nil, err
+	}
+	to := chain[len(chain)-1]
+	// What the doc of another index says of versions is no matter here: a key is revoked by a root.
+	d, _ := v3trust.Verdict(v3trust.Build{Kind: inst.place.Kind, SourceID: inst.place.SourceID, Ref: inst.ref,
+		Version: inst.builds[0].version, SignerFP: to}, now, indexes...)
+	if d.Reason == v3auth.SuspendKeyRevoked {
+		return nil, d.Refusal()
+	}
+	return chain, nil
 }
 
 // ownDoc is the doc of inst's addon in the index it was installed from, nil when that is out of date or

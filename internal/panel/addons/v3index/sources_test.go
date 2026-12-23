@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -474,33 +475,70 @@ func TestForgetSource(t *testing.T) {
 	}
 }
 
-// Whoever judges what is installed is told once a round has brought another chain, at the first one
+// Whoever judges what is installed is told of each place that brought another chain, at the first round
 // too, and is not told for the same one.
 func TestOnChange(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.publishAll()
 	x := w.open()
-	told := 0
-	x.OnChange(func() { told++ })
-	step := func(what string, want int) {
+	var told atomic.Int32
+	x.OnChange(func() { told.Add(1) })
+	step := func(what string, want int32) {
 		t.Helper()
 		x.round(t.Context())
-		if told != want {
-			t.Errorf("%s: told %d times, want %d", what, told, want)
+		if got := told.Load(); got != want {
+			t.Errorf("%s: told %d times, want %d", what, got, want)
 		}
 	}
-	step("the first round", 1)
-	step("the same documents", 1)
+	step("the first round", 3)
+	step("the same documents", 3)
 	r := v3trusttest.Registry(w.now)
 	r.Seq++
 	w.publish(registryAt, r)
-	step("a new root of the registry", 2)
+	step("a new root of the registry", 4)
 	c := v3trusttest.Catalog(w.now)
 	c.Timestamp.Seq++
 	c.Timestamp.Expires = c.Timestamp.Expires.Add(time.Hour)
 	w.publish(catalogAt, c)
-	step("a new freshness of the catalog", 3)
+	step("a new freshness of the catalog", 5)
 	w.unreachable("https://")
-	step("the network down", 3)
+	step("the network down", 5)
+}
+
+// What a place brings is told of as it comes: a source that does not answer holds up no word of the
+// registry's, and what is at hand is given without waiting for any place.
+func TestOnChangeDoesNotWaitForASlowPlace(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publishAll()
+	x, release := w.open(), make(chan struct{})
+	x.net = slowNet{w, sourceAt, release}
+	told, over := make(chan struct{}, 3), make(chan struct{})
+	x.OnChange(func() { told <- struct{}{} })
+	go func() { defer close(over); x.round(t.Context()) }()
+	for range 2 {
+		select {
+		case <-told:
+		case <-time.After(20 * time.Second):
+			t.Fatal("a change waits for the source")
+		}
+	}
+	came := make(chan struct{}, 3)
+	go func() {
+		_ = x.Read(t.Context(), func() { came <- struct{}{} }, v3trusttest.Telegram, v3trusttest.Notes)
+	}()
+	for range 2 {
+		select {
+		case <-came:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the docs wait for the source")
+		}
+	}
+	indexes, err := x.AtHand(t.Context())
+	if err != nil || len(indexes) != 2 || indexes[0].Docs[v3trusttest.Telegram] == nil || indexes[1].Docs[v3trusttest.Notes] == nil {
+		t.Errorf("at hand are %+v, %v", indexes, err)
+	}
+	close(release)
+	<-over
 }
