@@ -82,23 +82,24 @@ RETURNING r.migrate_failures;
 -- and a renewal in between would take it away. The last check and the last
 -- refusal stay for the admin's card. An installation removed since the handshake keeps none of
 -- it (§9.4): installed anew, it counts the revs of its grant from the start. The lock of its row
--- waits for a removal under way. news: the handshake is the first of its epoch, or tells a grant
--- the addon has not seen; the row read there is the one before this statement.
-INSERT INTO addon_runtime (iid, grant_rev_seen, last_session_at, session_epoch, sdk, features, lanes)
-SELECT i.iid, sqlc.arg(grant_rev), sqlc.arg(at), sqlc.arg(epoch), sqlc.arg(sdk), sqlc.arg(features)::TEXT[], sqlc.arg(lanes)::TEXT[]
+-- waits for a removal under way. news: the handshake is the first of its epoch, or the first that
+-- tells this grant; the row read there is the one before this statement.
+INSERT INTO addon_runtime (iid, grant_rev_seen, grant_rev_told, last_session_at, session_epoch, sdk, features, lanes)
+SELECT i.iid, sqlc.arg(grant_rev), sqlc.arg(grant_rev), sqlc.arg(at), sqlc.arg(epoch), sqlc.arg(sdk), sqlc.arg(features)::TEXT[], sqlc.arg(lanes)::TEXT[]
 FROM addon_installs i
 WHERE i.iid = sqlc.arg(iid) AND i.state <> 'removed'
 FOR SHARE OF i
 ON CONFLICT (iid) DO UPDATE SET
   grant_rev_seen = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.grant_rev_seen
     ELSE GREATEST(addon_runtime.grant_rev_seen, EXCLUDED.grant_rev_seen) END,
+  grant_rev_told = GREATEST(addon_runtime.grant_rev_told, EXCLUDED.grant_rev_told),
   last_session_at = EXCLUDED.last_session_at, session_epoch = EXCLUDED.session_epoch, sdk = EXCLUDED.sdk,
   features = EXCLUDED.features, lanes = EXCLUDED.lanes,
   reported_status = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_status ELSE '' END,
   reported_code = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_code ELSE '' END,
   reported_message = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_message ELSE '{}' END,
   reported_at = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_at ELSE 0 END
-RETURNING COALESCE((SELECT was.session_epoch <> addon_runtime.session_epoch OR was.grant_rev_seen < addon_runtime.grant_rev_seen
+RETURNING COALESCE((SELECT was.session_epoch <> addon_runtime.session_epoch OR was.grant_rev_told < addon_runtime.grant_rev_told
   FROM addon_runtime was WHERE was.iid = addon_runtime.iid), true)::BOOL AS news;
 
 -- name: SaveAddonRefusal :exec

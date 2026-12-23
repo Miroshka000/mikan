@@ -58,7 +58,7 @@
 //	    INDEX (expires_at) for the sweep                                                 §6.7
 //	addon_budget_use(iid, scope text, budget text, window_start bigint, used bigint,
 //	    PK (iid, scope, budget, window_start)), INDEX (window_start) for the sweep       §4.6
-//	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, settings_rev_due,
+//	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, grant_rev_told, settings_rev_due,
 //	    migrate_from, migrate_failures, migrate_code, last_session_at, session_epoch, sdk,
 //	    features text[], lanes text[], reported_status ('' | 'ok' | 'degraded'),
 //	    reported_code, reported_message jsonb, reported_at, check_status, check_problems

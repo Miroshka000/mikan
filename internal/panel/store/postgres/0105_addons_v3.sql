@@ -311,6 +311,8 @@ CREATE INDEX addon_budget_use_window ON addon_budget_use (window_start);
 CREATE TABLE addon_runtime (
   iid              TEXT    PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   grant_rev_seen   BIGINT  NOT NULL DEFAULT 0 CHECK (grant_rev_seen >= 0),
+  -- The newest rev a handshake has told, taken in by the addon or not: the journal has a line of each.
+  grant_rev_told   BIGINT  NOT NULL DEFAULT 0 CHECK (grant_rev_told >= 0),
   settings_rev_due BIGINT  NOT NULL DEFAULT 0 CHECK (settings_rev_due >= 0),
   migrate_from     TEXT    NOT NULL DEFAULT '',
   migrate_failures INTEGER NOT NULL DEFAULT 0 CHECK (migrate_failures >= 0),
