@@ -34,6 +34,7 @@ from mikan_addon.gen.api import Operation
 from mikan_addon.gen.events import PaymentPaidData
 from mikan_addon.holder import Link, Subject, read_update
 from mikan_addon.keys import ItemCall
+from mikan_addon.limiter import Limiter, Limits
 from mikan_addon.log import journal
 from mikan_addon.scope import Scope
 from mikan_addon.settings import Saved, Settings
@@ -279,6 +280,18 @@ class AddonTest(unittest.TestCase):
 
 
 class Parts(unittest.TestCase):
+    def test_a_flood_of_the_protocol_stops_no_call(self) -> None:
+        async def flooded() -> float:
+            limiter, limits = Limiter(), Limits(rps=10)
+            async with asyncio.TaskGroup() as flood:
+                for _ in range(60):
+                    flood.create_task(limiter.wait(limits, protocol=True, mutates=False))
+                await asyncio.sleep(0)
+                await limiter.wait(limits, protocol=False, mutates=False)
+                return asyncio.get_running_loop().time()
+
+        self.assertLessEqual(play(flooded()), 1)
+
     def test_a_secret_is_not_printed(self) -> None:
         secret = Secret("sekret")
         try:
