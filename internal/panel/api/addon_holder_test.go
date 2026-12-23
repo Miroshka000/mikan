@@ -181,7 +181,7 @@ func TestBotChangesHolder(t *testing.T) {
 	for _, call := range tg.Calls(from) {
 		methods = append(methods, call.Method+" "+fmt.Sprint(call.Str("language_code")))
 	}
-	if len(methods) != 3 || !strings.HasPrefix(methods[1], "deleteMyCommands ru") || !strings.HasPrefix(methods[2], "setChatMenuButton") {
+	if len(methods) != 3 || !strings.HasPrefix(methods[0], "setChatMenuButton") || !strings.HasPrefix(methods[2], "deleteMyCommands ru") {
 		t.Errorf("Telegram was asked %q", methods)
 	}
 	if calls := w.outside.asked(); !slices.Contains(calls, "host.GrantsChanged") {

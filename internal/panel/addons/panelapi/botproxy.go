@@ -240,7 +240,7 @@ func (s *Server) botAPI(w http.ResponseWriter, r *http.Request) {
 		answer []byte
 	)
 	done := make(chan error, 1)
-	out.Do(chat, r.Header.Get("X-Mikan-Priority"), func(ctx context.Context, c *tgapi.Client) error {
+	leave := out.Do(chat, r.Header.Get("X-Mikan-Priority"), 1, func(ctx context.Context, c *tgapi.Client) error {
 		var err error
 		code, answer, err = c.Forward(ctx, method, ct, body)
 		return err
@@ -249,6 +249,7 @@ func (s *Server) botAPI(w http.ResponseWriter, r *http.Request) {
 	case err := <-done:
 		s.answer(w, code, answer, err)
 	case <-r.Context().Done():
+		leave()
 	}
 }
 

@@ -62,7 +62,7 @@ type botHolderTakeInput struct {
 // BotHolderTaken is the bot after a change of its holder.
 type BotHolderTaken struct {
 	BotHolderView
-	Warnings []string `json:"warnings" enum:"bot_face_kept" doc:"bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: они останутся, пока новый не поставит свои"`
+	Warnings []string `json:"warnings" enum:"bot_face_kept" doc:"bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: панель снимет их, когда Telegram ответит"`
 }
 
 type botHolderTakenOutput struct{ Body BotHolderTaken }

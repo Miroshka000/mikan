@@ -15,6 +15,13 @@ import (
 // BotMessage is a message of the bot by its chat and number.
 type BotMessage struct{ Chat, ID int64 }
 
+// KeptMessage is what is known of a message an installation may name: whose it is, and the topic of a forum
+// the installation sent it to, 0 for none.
+type KeptMessage struct {
+	Source rules.Source
+	Thread int64
+}
+
 // BotMessages is addon_bot_messages: whose messages an installation may name in its calls (§8.2).
 type BotMessages struct {
 	q *db.Queries
@@ -24,15 +31,15 @@ type BotMessages struct {
 func NewBotMessages(q *db.Queries) *BotMessages { return &BotMessages{q: q} }
 
 // Add notes the messages ids of chat as iid's, sent by it or come to it at at.
-func (b *BotMessages) Add(ctx context.Context, iid string, chat int64, ids []int64, source rules.Source, at time.Time) error {
+func (b *BotMessages) Add(ctx context.Context, iid string, chat int64, ids []int64, as KeptMessage, at time.Time) error {
 	var err error
-	switch source {
+	switch as.Source {
 	case rules.Own:
-		err = b.q.AddAddonOwnMessages(ctx, db.AddAddonOwnMessagesParams{Iid: iid, ChatID: chat, MessageIds: ids, At: at.Unix()})
+		err = b.q.AddAddonOwnMessages(ctx, db.AddAddonOwnMessagesParams{Iid: iid, ChatID: chat, ThreadID: as.Thread, MessageIds: ids, At: at.Unix()})
 	case rules.Incoming:
 		err = b.q.AddAddonIncomingMessages(ctx, db.AddAddonIncomingMessagesParams{Iid: iid, ChatID: chat, MessageIds: ids, At: at.Unix()})
 	default:
-		return fmt.Errorf("v3store: messages of source %q are not kept", source)
+		return fmt.Errorf("v3store: messages of source %q are not kept", as.Source)
 	}
 	if err != nil {
 		return fmt.Errorf("v3store: note the messages of %q: %w", iid, err)
@@ -64,8 +71,8 @@ func (b *BotMessages) Picture(ctx context.Context, iid string, m BotMessage, now
 	return row.FileID, row.FileUniqueID, nil
 }
 
-// Sources tells whose the messages are that iid may name at now; the others are not in the answer.
-func (b *BotMessages) Sources(ctx context.Context, iid string, messages []BotMessage, now time.Time) (map[BotMessage]rules.Source, error) {
+// Known are those of the messages that iid may name at now.
+func (b *BotMessages) Known(ctx context.Context, iid string, messages []BotMessage, now time.Time) (map[BotMessage]KeptMessage, error) {
 	p := db.ListAddonBotMessagesParams{Iid: iid, Since: now.Add(-rules.Limits.IncomingKeep).Unix()}
 	for _, m := range messages {
 		p.ChatIds, p.MessageIds = append(p.ChatIds, m.Chat), append(p.MessageIds, m.ID)
@@ -74,12 +81,12 @@ func (b *BotMessages) Sources(ctx context.Context, iid string, messages []BotMes
 	if err != nil {
 		return nil, fmt.Errorf("v3store: the messages of %q: %w", iid, err)
 	}
-	out := make(map[BotMessage]rules.Source, len(rows))
+	out := make(map[BotMessage]KeptMessage, len(rows))
 	for _, row := range rows {
-		m, source := BotMessage{Chat: row.ChatID, ID: row.MessageID}, rules.Source(row.Kind)
+		m := BotMessage{Chat: row.ChatID, ID: row.MessageID}
 		// The menu of a chat that is an incoming message as well is the holder's own.
-		if out[m] != rules.Own {
-			out[m] = source
+		if out[m].Source != rules.Own {
+			out[m] = KeptMessage{Source: rules.Source(row.Kind), Thread: row.ThreadID}
 		}
 	}
 	return out, nil

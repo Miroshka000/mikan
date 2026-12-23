@@ -54,6 +54,10 @@ func (w *botWorld) asksOf(raw []byte) []spec.Permission {
 	return checked.Grant.Permissions
 }
 
+// botConns are the connections of the bot to the panel, as the official one has them (connsToPanel in
+// cmd/mikan-telegram): past its limit for an address the panel closes them.
+const botConns = 49
+
 // runningBot is the official bot of 3.x in the container of its installation: the screens of
 // internal/telegrambot on the SDK, wired as cmd/mikan-telegram/run.go does, which no test can import. Its
 // clock is the panel's, and its outbox waits for nothing.
@@ -76,7 +80,7 @@ func (w *botWorld) startBot(f *front) *runningBot {
 	h.app = addon.New(addon.WithManifest(botManifest(w.t)), addon.WithPanel(f.url), addon.WithBootstrapFile(w.addons[officialBot].bootstrapFile),
 		addon.WithLogger(slog.New(slog.NewTextHandler(w.t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn}))))
 	base, token := h.app.BotAPI()
-	client := tgapi.NewClient(base, token, &http.Transport{})
+	client := tgapi.NewClient(base, token, &http.Transport{MaxConnsPerHost: botConns, MaxIdleConnsPerHost: botConns})
 	setUp := make(chan error, 1)
 	h.app.Go("updates", func(c *addon.Ctx) error { return h.updates(c, client, setUp) })
 	h.app.Handle("bot.notice", h.notice)

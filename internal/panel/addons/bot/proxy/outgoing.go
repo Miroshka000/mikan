@@ -8,10 +8,17 @@ import (
 	"mime/multipart"
 	"net/textproto"
 	"slices"
+	"unicode/utf8"
 
 	"mikan/internal/panel/addons/bot/echo"
 	"mikan/internal/panel/addons/bot/values"
+	"mikan/internal/tgtext"
 )
+
+// maxOutgoing bounds the parameters of a call as they go to Telegram, in bytes: a message is a tenth of it,
+// and each call that waits for its chat or for Telegram holds as much. What an addon sent may grow six
+// times in JSON.
+const maxOutgoing = 256 << 10
 
 // Outgoing is a call as it goes to Telegram.
 type Outgoing struct {
@@ -57,6 +64,9 @@ func (b *Body) add(piece *io.SectionReader) {
 
 // outgoing makes the call for Telegram of its parameters: JSON, or multipart when files go along.
 func (c *Call) outgoing(filled values.Values, pictures []Picture) (*Outgoing, error) {
+	if written := weight(c.Params); written > maxOutgoing {
+		return nil, tooLarge()
+	}
 	out := &Outgoing{Target: c.Target, Body: &Body{}, QR: pictures}
 	for _, k := range filled.Known() {
 		out.Known = append(out.Known, echo.Known(k))
@@ -112,6 +122,55 @@ func (b *Body) multipart(params map[string]any, files []*upload) (contentType st
 	}
 	flush()
 	return parts.FormDataContentType(), nil
+}
+
+// The parts of weight: a value without quotes, as long as an int64 may be, and an entity without its
+// strings.
+const (
+	weightBare   = 20
+	weightEntity = 200
+)
+
+// weight is how long v, of the parameters of a call, is in JSON at most. It is asked before that is written.
+func weight(v any) int {
+	n := len("[]")
+	switch v := v.(type) {
+	case string:
+		return weightOf(v)
+	case json.Number:
+		return len(v)
+	case map[string]any:
+		for name, item := range v {
+			n += weightOf(name) + len(":,") + weight(item)
+		}
+	case []any:
+		for _, item := range v {
+			n += len(",") + weight(item)
+		}
+	case []tgtext.Entity:
+		for _, e := range v {
+			n += weightEntity + weightOf(e.URL) + weightOf(e.Language) + weightOf(e.CustomEmojiID) + weightOf(e.DateTimeFormat)
+		}
+	default:
+		return weightBare
+	}
+	return n
+}
+
+// weightOf is how long s is as a string of JSON at most: a character it escapes takes up to six bytes.
+func weightOf(s string) int {
+	n := len(`""`)
+	for _, r := range s {
+		switch {
+		case r == '\n' || r == '\t' || r == '\r' || r == '"' || r == '\\':
+			n += len(`\n`)
+		case r < ' ' || r == utf8.RuneError || r == '\u2028' || r == '\u2029':
+			n += len(`\u0001`)
+		default:
+			n += utf8.RuneLen(r)
+		}
+	}
+	return n
 }
 
 // written is v in JSON, with the characters of an address as they are.

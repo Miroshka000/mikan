@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
@@ -473,6 +474,61 @@ func TestCallsWithFilesWaitTheirTurn(t *testing.T) {
 	if err := errors.Join(calls[0].Close(), <-got, calls[1].Close(), other.Close()); err != nil {
 		t.Error(err)
 	}
+}
+
+// Large calls are decoded one at a time, whatever form they come in: a MiB of JSON takes some fifty of
+// memory. The turn is over once the call is made for Telegram, before it waits for its chat.
+func TestLargeCallsWaitTheirTurn(t *testing.T) {
+	p := parser(t)
+	long := `{"inline_keyboard":[[{"text":"a","callback_data":"b"}]]` + strings.Repeat(" ", 17<<10) + "}"
+	large := map[string]func() *http.Request{
+		"JSON": func() *http.Request { return post(jsonBody, `{"chat_id":500,"text":"a","reply_markup":`+long+`}`) },
+		"a form": func() *http.Request {
+			return post("application/x-www-form-urlencoded", "chat_id=500&text=a&reply_markup="+url.QueryEscape(long))
+		},
+		"multipart": func() *http.Request {
+			return upload(t, map[string]string{"chat_id": "500", "text": "a", "reply_markup": long}, nil)
+		},
+		"the address": func() *http.Request {
+			r := post(jsonBody, "")
+			r.URL.RawQuery = "chat_id=500&text=a&reply_markup=" + url.QueryEscape(long)
+			return r
+		},
+	}
+	for name, request := range large {
+		first, err := p.Parse(iid, "sendMessage", request())
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		suspended := errors.New("suspended")
+		ctx, stop := context.WithTimeoutCause(context.Background(), 50*time.Millisecond, suspended)
+		if beside, err := p.Parse(iid, "sendMessage", request().WithContext(ctx)); !errors.Is(err, suspended) {
+			t.Errorf("%s: a second one beside it: %v", name, err)
+			if beside != nil {
+				_ = beside.Close()
+			}
+		}
+		stop()
+		short, err := p.Parse(iid, "sendMessage", post(jsonBody, `{"chat_id":500,"text":"hi"}`))
+		if err != nil {
+			t.Fatalf("%s: a short one beside it: %v", name, err)
+		}
+		if _, err := short.Check(context.Background(), checks()); err != nil {
+			t.Errorf("%s: a short one beside it: %v", name, err)
+		}
+		if _, err := first.Check(context.Background(), checks()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		second, err := p.Parse(iid, "sendMessage", request())
+		if err != nil {
+			t.Fatalf("%s: after the first: %v", name, err)
+		}
+		if err := errors.Join(first.Close(), second.Close(), short.Close()); err != nil {
+			t.Error(err)
+		}
+	}
+	_, err := p.Parse(iid, "getUpdates", post(jsonBody, `{"timeout":1`+strings.Repeat(" ", 17<<10)+"}"))
+	refused(t, "a large getUpdates", err, http.StatusRequestEntityTooLarge, "", "Request Entity Too Large")
 }
 
 func TestQRCode(t *testing.T) {

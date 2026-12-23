@@ -412,6 +412,9 @@ func runAll(ctx context.Context, workers ...func(context.Context)) {
 // another process (the server CLI); this process's own changes drop the cache at once.
 const configCacheTTL = 10 * time.Second
 
+// configBuildTime bounds the building of a config, which every other request for a subscription waits for.
+const configBuildTime = 30 * time.Second
+
 // configCache keeps the subscription's config between requests. Errors are not kept.
 type configCache struct {
 	now func() time.Time
@@ -446,7 +449,11 @@ func (c *configCache) get(ctx context.Context, build func(context.Context) (subs
 	if c.ok && g == c.g && (c.version == nil || version <= c.cfg.ConnVersion) && now.Sub(c.at) < configCacheTTL && !now.Before(c.at) {
 		return c.cfg, nil
 	}
-	cfg, err := build(ctx)
+	// The config is everybody's: whoever asks first, an addon too, it is built by the panel's connections
+	// and to the end.
+	building, cancel := context.WithTimeout(store.ForPanel(context.WithoutCancel(ctx)), configBuildTime)
+	defer cancel()
+	cfg, err := build(building)
 	if err != nil {
 		return subsrc.Config{}, err
 	}

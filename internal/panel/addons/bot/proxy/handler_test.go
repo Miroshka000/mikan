@@ -71,6 +71,15 @@ func TestChats(t *testing.T) {
 	w.done("editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, id)
 	w.denied("the chat itself", addonauth.CodeChatDenied, "getChat", `{"chat_id":%d}`, whole)
 	w.denied("a pin", addonauth.CodeChatDenied, "pinChatMessage", `{"chat_id":%d,"message_id":%d}`, topic, id)
+	w.grants.topics[topic] = []int64{4}
+	const text4 = `{"chat_id":%d,"text":"hi","message_thread_id":4%s}`
+	kept := w.done("sendMessage", text4, topic, "").message(t)
+	w.denied("an edit in a topic taken back", addonauth.CodeChatDenied, "editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, id)
+	w.denied("a deletion there", addonauth.CodeChatDenied, "deleteMessages", `{"chat_id":%d,"message_ids":[%d,%d]}`, topic, kept, id)
+	w.denied("a reply to one there", addonauth.CodeChatDenied, "sendMessage", text4, topic, fmt.Sprintf(`,"reply_parameters":{"message_id":%d}`, id))
+	w.done("editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, kept)
+	w.grants.topics[topic] = []int64{0}
+	w.done("editMessageText", `{"chat_id":%d,"message_id":%d,"text":"the whole chat"}`, topic, id)
 	delete(w.grants.topics, topic)
 	w.denied("its own message in a chat taken back", addonauth.CodeChatDenied, "editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, id)
 	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"bot:holder": {}}' WHERE iid = 'subs'`)

@@ -33,6 +33,12 @@ const (
 
 	// screensAtOnce is how many chats have a screen drawn at once: some of them wait for a payment addon.
 	screensAtOnce = 16
+	// answersAtOnce is how many presses are answered at once beside the screens, as many as the panel has
+	// under way for an addon.
+	answersAtOnce = 32
+	// connsToPanel are the connections for them and getUpdates. A burst of presses waits for one of these:
+	// the panel closes a connection past its limit for an address, and the answer would be lost with it.
+	connsToPanel = screensAtOnce + answersAtOnce + 1
 )
 
 // pauses are between calls that fail in a row.
@@ -79,7 +85,8 @@ func newHolder(app *addon.App) *holder {
 func toPanel() http.RoundTripper {
 	return &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: dialTimeout}).DialContext,
-		MaxIdleConnsPerHost: screensAtOnce + 1, // and getUpdates
+		MaxConnsPerHost:     connsToPanel,
+		MaxIdleConnsPerHost: connsToPanel,
 		IdleConnTimeout:     time.Minute,
 	}
 }

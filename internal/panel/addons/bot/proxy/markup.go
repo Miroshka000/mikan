@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -34,10 +35,25 @@ func (r *reader) markup(path string, rule rules.Param, v any) (any, error) {
 	if form != "" && r.closed(rule, form) {
 		return nil, r.deny(join(path, form), whyGranted)
 	}
+	if rows := rule.Types[form].Fields[form]; rows.Kind == rules.KindRows && buttons(in[form]) > rows.Max {
+		// Before each is read, which takes many times the room of its text.
+		return nil, r.deny(join(path, form), fmt.Sprintf("it takes up to %d buttons", rows.Max))
+	}
 	if form == replyKeyboard {
 		spellButtons(in)
 	}
 	return r.object(path, rule.Types[form], in)
+}
+
+// buttons is how many buttons the rows of a keyboard have; a row counts for one at least.
+func buttons(keyboard any) int {
+	rows, _ := keyboard.([]any)
+	n := 0
+	for _, row := range rows {
+		buttons, _ := row.([]any)
+		n += max(1, len(buttons))
+	}
+	return n
 }
 
 // spellButtons writes the buttons of a keyboard that are strings as objects.
