@@ -85,12 +85,17 @@ func (b *Bot) onMessage(ctx context.Context, acc string, m *tgapi.Message, link 
 		b.d.Outbox.Reply(o.chat, "", 1, func(ctx context.Context, c *tgapi.Client) error { return c.Delete(ctx, m.Chat.ID, m.MessageID) })
 	}
 	if link == nil {
-		if code, ok := campaignOf(m.Text); ok {
+		code, started := startCode(m.Text)
+		switch {
+		case started && strings.HasPrefix(code, campaignPrefix):
 			// An ad's link: the account counts to the campaign, the menu greets it as usual.
 			if err := b.d.API.TagCampaign(ctx, acc, code); err != nil {
 				b.d.Log.Warn("campaign", "err", err)
 			}
-		} else if topupWants(m) {
+		case started:
+			// The panel takes the codes of its own out of the message: this one is nobody's.
+			o.notice = t.W.LinkInvalid
+		case topupWants(m):
 			next, notice, err := topupMessage(ctx, b, t, m)
 			o.data, o.notice = b.outcome(next, notice, err)
 		}
@@ -98,9 +103,8 @@ func (b *Bot) onMessage(ctx context.Context, acc string, m *tgapi.Message, link 
 	b.show(ctx, o)
 }
 
-// campaignOf is the code of the campaign whose link brought the message.
-func campaignOf(text string) (string, bool) {
+// startCode is what the link that brought the message has after start=, false for any other message.
+func startCode(text string) (string, bool) {
 	code, ok := strings.CutPrefix(strings.TrimSpace(text), startCommand)
-	code = strings.TrimSpace(code)
-	return code, ok && strings.HasPrefix(code, campaignPrefix)
+	return strings.TrimSpace(code), ok
 }

@@ -294,7 +294,7 @@ func (w *wiring) telegram() {
 	if p.Nodes != nil {
 		tunnel = p.Nodes.Tunnel
 	}
-	p.Gateway = tgate.New(tgate.Deps{Store: st, Settings: w.set, API: o.TelegramAPI, Log: o.Log, Now: o.Now, Billing: p.Billing, Tunnel: tunnel})
+	p.Gateway = tgate.New(tgate.Deps{Store: st, Settings: w.set, API: o.TelegramAPI, Limits: o.TelegramLimits, Log: o.Log, Now: o.Now, Billing: p.Billing, Tunnel: tunnel})
 	// The bot's screens, which run as an addon, see the panel through the Panel API: Local
 	// answers their calls (botpanel.RPCHandler).
 	backend := &botpanel.Local{Store: st, Settings: w.set, Binder: deps.Devices, Users: deps.Users, Billing: p.Billing, Gateway: p.Gateway, SubBase: w.subBase, Now: o.Now,
