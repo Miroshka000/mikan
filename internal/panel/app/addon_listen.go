@@ -38,10 +38,10 @@ type addonServer struct {
 	// closePolls ends the polls of the addons (Panel.closeAddonPolls).
 	closePolls func()
 	// over is called once the last request is over.
-	over       func()
-	log        *slog.Logger
-	listen     func(ctx context.Context, addr netip.AddrPort) (net.Listener, error)
-	again      time.Duration
+	over   func()
+	log    *slog.Logger
+	listen func(ctx context.Context, addr netip.AddrPort) (net.Listener, error)
+	again  time.Duration
 }
 
 // addonServer is the panel's addon listener at addrs (config.Config.AddonListeners).

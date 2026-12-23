@@ -33,7 +33,7 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(func() { st.Close() })
 	w := &world{t: t, st: st, now: time.Unix(hour+59, 0)}
 	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
-		VALUES ('subs', 'acme/subs', '', 'local', 2, '1.0.0', '', NULL, 'file', 'running', 1, 1)`)
+		VALUES ('subs', 'local/subs', '', 'local', 2, '1.0.0', '', NULL, 'local', 'running', 1, 1)`)
 	w.rec = NewRecorder(st.Q, slog.New(slog.DiscardHandler), func() time.Time { return w.now })
 	return w
 }

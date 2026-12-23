@@ -168,7 +168,7 @@ func TestEventLaneCountsReads(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	if _, err := st.DB.ExecContext(t.Context(), `INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
-		VALUES ($1, 'acme/subs', '', 'local', 2, '1.0.0', '', NULL, 'file', 'running', 1, 1)`, testIID); err != nil {
+		VALUES ($1, 'local/subs', '', 'local', 2, '1.0.0', '', NULL, 'local', 'running', 1, 1)`, testIID); err != nil {
 		t.Fatal(err)
 	}
 	reads := activity.NewRecorder(st.Q, slog.New(slog.DiscardHandler), time.Now)
