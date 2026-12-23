@@ -456,7 +456,7 @@ rules:
   updates_offset:
     kind: integer
     type: integer
-    ru: "подтверждает все апдейты с меньшим update_id; отрицательный оставляет в буфере столько последних"
+    ru: "подтверждает все уже выданные апдейты с меньшим update_id: ещё не выданный приходит и ниже offset; отрицательный оставляет в буфере столько последних"
   updates_limit:
     kind: integer
     type: integer

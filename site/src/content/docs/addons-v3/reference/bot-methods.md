@@ -135,7 +135,7 @@ description: "Методы и параметры Bot API, которые дер�
 | `command_scope` | `object` | только область по умолчанию или без scope; поля `type` (значения: `default`) |
 | `menu_button` | `object` | кнопка Mini App — только плейсхолдером; commands и default ссылок не несут; `web_app`: поля `text`, `web_app`; `commands`: без других полей; `default`: без других полей |
 | `file_id` | `string` | file_id файла этого бота: бот один, поэтому file_id из любого ответа годится для любого чата. Медиа панели (QR) приходят без file_id, а их file_id дают 403 bot_method_denied |
-| `updates_offset` | `integer` | подтверждает все апдейты с меньшим update_id; отрицательный оставляет в буфере столько последних |
+| `updates_offset` | `integer` | подтверждает все уже выданные апдейты с меньшим update_id: ещё не выданный приходит и ниже offset; отрицательный оставляет в буфере столько последних |
 | `updates_limit` | `integer` | от 1 до 100 |
 | `updates_timeout` | `integer` | секунды, панель урезает до своего предела long poll |
 | `allowed_updates` | `array` | типы апдейтов; панель всё равно отдаёт только личные апдейты держателя; элементы — по правилу `plain` |
