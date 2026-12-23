@@ -27,7 +27,7 @@ const addonCallLine = "addon.call"
 // errKeyTaken is a key another process of the panel took while the action ran.
 var errKeyTaken = errors.New("the key was taken meanwhile")
 
-// keyedCall is one mutation by its key and the sha256 of its body.
+// keyedCall is one mutation by its key and the sha256 of its request (requestSHA256).
 type keyedCall struct{ iid, key, sha string }
 
 // addonAction is one change an addon makes under its Idempotency-Key, the companion

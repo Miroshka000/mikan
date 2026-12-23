@@ -133,7 +133,10 @@ func TestIdempotencyTermOfAnEventsKey(t *testing.T) {
 		{"subs", "evt:abc:0", v3auth.IdempotencyTTL},
 		{"subs", "evt:020:0", v3auth.IdempotencyTTL}, // no id as the panel gives it
 		{"subs", "evt:20", v3auth.IdempotencyTTL},
-		{"subs", "evt:20:x", v3auth.IdempotencyTTL},
+		{"subs", "evt:20:", v3auth.IdempotencyTTL},
+		{"subs", "evt:20:bonus", v3auth.EventIdempotencyTTL}, // api.WithKey
+		{"subs", "evt:20:bonus:2", v3auth.EventIdempotencyTTL},
+		{"subs", "evt:21:bonus", v3auth.IdempotencyTTL},
 		{"subs", "job:20:0", v3auth.IdempotencyTTL},
 		{"other", "evt:20:0", v3auth.IdempotencyTTL}, // another's event
 	} {

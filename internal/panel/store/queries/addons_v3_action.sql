@@ -4,7 +4,7 @@
 -- name: ReserveAddonIdempotency :execrows
 -- The key of an action that happens in this transaction, without its answer yet (status 0). It
 -- takes the place of an expired row only: a live one is never overwritten, so a repeat of the key
--- cannot change what the first one got. event_id is the event a key evt:<event id>:<n> names, if
+-- cannot change what the first one got. event_id is the event a key evt:<event id>:<action> names, if
 -- it does: the key lives until event_expires_at when the installation got that event, and no
 -- longer than any other when it did not.
 INSERT INTO addon_idempotency (iid, key, request_sha256, status, body, created_at, expires_at)

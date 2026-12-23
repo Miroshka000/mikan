@@ -313,7 +313,7 @@ func TestAddonOwnPromocodesAlone(t *testing.T) {
 func TestAddonOwnCampaigns(t *testing.T) {
 	w := newV3World(t)
 	admins := w.insertID(`INSERT INTO campaigns (code, name, created_at) VALUES ('admins', 'Admins', 1) RETURNING id`)
-	w.grant(map[string]v3store.StoredPermission{"campaigns:read": opened(addonauth.SelectorOwn), "campaigns:write": opened(addonauth.SelectorOwn)}, nil)
+	w.grant(map[string]v3store.StoredPermission{"campaigns:read": opened(addonauth.SelectorOwn), "campaigns:write": over(addonauth.SelectorOwn, fiveChanges)}, nil)
 	created := w.addon(http.MethodPost, "/api/v1/campaigns", `{"name":"Mine","code":"mine"}`)
 	expect(t, "create", created, http.StatusCreated, "")
 	mine := madeID(t, created)

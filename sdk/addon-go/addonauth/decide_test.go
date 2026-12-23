@@ -7,6 +7,11 @@ import (
 
 func perm(objects ...Selector) Permission { return Permission{Objects: objects} }
 
+// changes is perm with a budget of changes.
+func changes(objects ...Selector) Permission {
+	return Permission{Objects: objects, Limits: map[string]int64{"changes_per_day": 1}}
+}
+
 func object(selectors ...Selector) *ObjectMatch { return &ObjectMatch{Selectors: selectors} }
 
 // everything is a grant an official addon could hold at most for the operations below.
@@ -60,11 +65,11 @@ func TestDecideRefuses(t *testing.T) {
 			CodeScopeDenied, http.StatusForbidden, "users:grant"},
 		{"a body field's scope out of the grant", Request{Operation: "update-user", Scope: "users:moderate", Tier: TierCommunity, Grant: everything, Object: object(), HasIdempotencyKey: true},
 			CodeScopeDenied, http.StatusForbidden, "users:moderate"},
-		{"a body field's scope has its own selector", Request{Operation: "update-user", Scope: "users.fields:write", Tier: TierCommunity, Grant: Grant{"users:write": perm(SelectorAll), "users.fields:write": perm(SelectorOwn)}, Object: object(SelectorSegment), HasIdempotencyKey: true},
+		{"a body field's scope has its own selector", Request{Operation: "update-user", Scope: "users.fields:write", Tier: TierCommunity, Grant: Grant{"users:write": perm(SelectorAll), "users.fields:write": changes(SelectorOwn)}, Object: object(SelectorSegment), HasIdempotencyKey: true},
 			CodeObjectDenied, http.StatusNotFound, ""},
 		{"a body field's scope has its own budget", Request{Operation: "update-user", Scope: "org:write", Tier: TierCommunity, Grant: Grant{"org:write": {}}, Object: object(), HasIdempotencyKey: true},
 			CodeBudgetExhausted, http.StatusForbidden, "changes_per_day"},
-		{"a body field of a create without what it makes", Request{Operation: "create-user", Scope: "users.fields:write", Tier: TierCommunity, Grant: Grant{"users.fields:write": perm(SelectorAll)}, HasIdempotencyKey: true},
+		{"a body field of a create without what it makes", Request{Operation: "create-user", Scope: "users.fields:write", Tier: TierCommunity, Grant: Grant{"users.fields:write": changes(SelectorAll)}, HasIdempotencyKey: true},
 			CodeObjectDenied, http.StatusForbidden, ""},
 		{"pii without the field in the grant", Request{Operation: "get-user", Tier: TierCommunity, Grant: Grant{"users:read": perm(SelectorAll)}, Object: object(), Fields: []FieldClass{ClassPII}},
 			CodeScopeDenied, http.StatusForbidden, "users:read"},
@@ -80,7 +85,7 @@ func TestDecideRefuses(t *testing.T) {
 			CodeObjectDenied, http.StatusForbidden, ""},
 		{"a balance out of the rest of the selectors answers 404", Request{Operation: "get-balance", Tier: TierCommunity, Grant: Grant{"balance:read": {Objects: []Selector{SelectorOwn, SelectorSegment}, Fields: []FieldClass{ClassPII}}}, Object: object(SelectorOwn)},
 			CodeObjectDenied, http.StatusNotFound, ""},
-		{"a restricted scope still checks the object", Request{Operation: "delete-campaign", Tier: TierCommunity, Grant: Grant{"campaigns:write": perm(SelectorOwn)}, Object: object(), HasIdempotencyKey: true},
+		{"a restricted scope still checks the object", Request{Operation: "delete-campaign", Tier: TierCommunity, Grant: Grant{"campaigns:write": changes(SelectorOwn)}, Object: object(), HasIdempotencyKey: true},
 			CodeObjectDenied, http.StatusNotFound, ""},
 		{"a global scope still wants the grant", Request{Operation: "node-health", Tier: TierCommunity, Grant: everything, Object: object()},
 			CodeScopeDenied, http.StatusForbidden, "nodes:read"},
@@ -124,8 +129,8 @@ func TestDecideAllows(t *testing.T) {
 		{"no objects in the answer: any selector", Request{Operation: "get-traffic-detail", Tier: TierOfficial, Grant: Grant{"traffic.detail:read": perm(SelectorSubject)}}},
 		{"a setting of the bot under the holder's only selector", Request{Operation: "get-bot-config", Tier: TierCommunity, Grant: Grant{"bot:holder": perm(SelectorBotContacts)}}},
 		{"the operation's own scope by its name", Request{Operation: "get-user", Scope: "users:read", Tier: TierCommunity, Grant: Grant{"users:read": perm(SelectorAll)}, Object: object()}},
-		{"a body field under its scope alone", Request{Operation: "update-user", Scope: "users.fields:write", Tier: TierCommunity, Grant: Grant{"users.fields:write": perm(SelectorOwn)}, Object: object(SelectorOwn), HasIdempotencyKey: true}},
-		{"a body field of a create, whose object is own", Request{Operation: "create-user", Scope: "users.fields:write", Tier: TierCommunity, Grant: Grant{"users.fields:write": perm(SelectorOwn)}, Object: object(SelectorOwn), HasIdempotencyKey: true}},
+		{"a body field under its scope alone", Request{Operation: "update-user", Scope: "users.fields:write", Tier: TierCommunity, Grant: Grant{"users.fields:write": changes(SelectorOwn)}, Object: object(SelectorOwn), HasIdempotencyKey: true}},
+		{"a body field of a create, whose object is own", Request{Operation: "create-user", Scope: "users.fields:write", Tier: TierCommunity, Grant: Grant{"users.fields:write": changes(SelectorOwn)}, Object: object(SelectorOwn), HasIdempotencyKey: true}},
 		{"ov scope at local in developer mode", Request{Operation: "user-happ-link", Tier: TierLocal, DevMode: true, Grant: everything, Object: object()}},
 		{"ov scope for official", Request{Operation: "user-happ-link", Tier: TierOfficial, Grant: everything, Object: object()}},
 		{"a subscription's state under own", Request{Operation: "get-user-reissue-state", Tier: TierCommunity, Grant: Grant{"users:read": perm(SelectorOwn)}, Object: object(SelectorOwn)}},

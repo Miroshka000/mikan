@@ -317,6 +317,7 @@ var scopes = map[string]scopeRule{
 		baseField:     "public",
 		tiers:         []Tier{"core", "official", "verified", "community", "local"},
 		phase:         "1",
+		budgets:       []string{"changes_per_day"},
 	},
 	"catalog:read": {
 		baseField: "public",
@@ -493,6 +494,7 @@ var scopes = map[string]scopeRule{
 		tiers:     []Tier{"core", "official", "verified"},
 		devMode:   true,
 		phase:     "1",
+		budgets:   []string{"changes_per_day"},
 	},
 	"promo:read": {
 		objects:       []Selector{"own", "all"},
@@ -579,6 +581,7 @@ var scopes = map[string]scopeRule{
 		optional:      []FieldClass{"pii"},
 		tiers:         []Tier{"core", "official", "verified", "community", "local"},
 		phase:         "1",
+		budgets:       []string{"changes_per_day"},
 	},
 	"users.link:read": {
 		objects:       []Selector{"subject", "own", "segment", "all"},
@@ -594,6 +597,7 @@ var scopes = map[string]scopeRule{
 		baseField:     "public",
 		tiers:         []Tier{"core", "official", "verified", "community", "local"},
 		phase:         "1",
+		budgets:       []string{"changes_per_day"},
 	},
 	"users:create": {
 		baseField: "public",
@@ -3445,7 +3449,7 @@ var budgets = map[string]budgetRule{
 		unit:    "changes",
 		window:  "1d",
 		counter: "tx",
-		applies: []string{"catalog:write", "inbounds:write", "traffic-control:write", "users:write", "org:write"},
+		applies: []string{"catalog:write", "inbounds:write", "traffic-control:write", "users:write", "org:write", "users:annotate", "users.fields:write", "campaigns:write", "pages:write"},
 	},
 	"checks_per_day": {
 		unit:    "node_checks",
