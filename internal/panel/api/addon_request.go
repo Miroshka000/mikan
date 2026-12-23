@@ -64,10 +64,12 @@ func (h *handlers) addonHandshake(ctx huma.Context, next func(huma.Context), add
 
 // addonPrincipal is the installation cred is of, which came from from; false: the request is answered.
 // The call is counted before its token is looked up, so a token made up costs its sender a call and
-// the panel no read past the rate.
+// the panel no read past the rate. One of the calls an update or a notice gave the bot's holder, which
+// the interaction it comes with tells, counts in no rate but the holder's (§8.2).
 func (h *handlers) addonPrincipal(ctx huma.Context, cred inbox.Credential, from v3store.HostPeer) (v3auth.Principal, bool) {
 	gate, mutating, now := h.d.AddonGate, addonMutates(ctx.Operation()), h.d.Now()
-	if limit, wait := gate.count(from, mutating, now); limit != "" {
+	given := gate.given(from, addonInteractionToken(ctx))
+	if limit, wait := gate.count(from, mutating, given != "", now); limit != "" {
 		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
 		return v3auth.Principal{}, false
 	}
@@ -79,7 +81,7 @@ func (h *handlers) addonPrincipal(ctx huma.Context, cred inbox.Credential, from 
 	if from.IID != "" {
 		return p, true
 	}
-	if limit, wait := gate.Limits.Allow(p.IID, p.Epoch, mutating, now); limit != "" {
+	if limit, wait := gate.count(v3store.HostPeer{IID: p.IID, Epoch: p.Epoch}, mutating, given == p.IID, now); limit != "" {
 		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
 		return v3auth.Principal{}, false
 	}
@@ -88,8 +90,8 @@ func (h *handlers) addonPrincipal(ctx huma.Context, cred inbox.Credential, from 
 
 // BotCaller is the installation whose bot token came from remote, the address of the socket, on the Bot
 // API of the bot's holder (§8.2). The refusal is a *v3auth.Problem; with rate_limited, wait is how long
-// it holds. The call is counted before its token is looked up, as addonPrincipal does, and in rps
-// alone. An installation the host holds stopped goes on, as a handshake does: a suspension is
+// it holds. The call is counted before its token is looked up, as addonPrincipal does, and against the
+// holder's rate alone: whether an update gave it, the proxy finds as it reads it (proxy.Usage). An installation the host holds stopped goes on, as a handshake does: a suspension is
 // answered with its reason (§15).
 func (g *AddonGate) BotCaller(ctx context.Context, remote, token string, now time.Time) (p v3auth.Principal, wait time.Duration, err error) {
 	addr := socketAddr(remote)
@@ -97,13 +99,13 @@ func (g *AddonGate) BotCaller(ctx context.Context, remote, token string, now tim
 	if !known {
 		return p, 0, v3auth.NewProblem(addonauth.CodeUnauthorized, spec.LangEn)
 	}
-	if limit, wait := g.count(from, false, now); limit != "" {
+	if limit, wait := g.count(from, false, true, now); limit != "" {
 		return p, wait, v3auth.RateLimitedProblem(limit, spec.LangEn)
 	}
 	if p, err = g.Tokens.AuthenticateBot(ctx, token, addr); err != nil || from.IID != "" {
 		return p, 0, err
 	}
-	if limit, wait := g.Limits.Allow(p.IID, p.Epoch, false, now); limit != "" {
+	if limit, wait := g.Limits.AllowHolder(p.IID, p.Epoch, now); limit != "" {
 		return p, wait, v3auth.RateLimitedProblem(limit, spec.LangEn)
 	}
 	return p, 0, nil

@@ -25,6 +25,8 @@ type Seed struct {
 	ID    string
 	TgID  int64
 	First time.Time
+	// Press is the id of the press an update is, "" of any other.
+	Press string
 }
 
 // Issued is an interaction given: the account's handle acc_… and the itx_.
@@ -33,7 +35,8 @@ type Issued = v3store.Opened
 // Issue gives iid the interactions of seeds, in their order, for ttl in the transaction q, which
 // holds the installation's row (v3store.BotUpdates.HandOut): then a suspension takes them back. What
 // is given again gets the same interaction. A new update prolongs the account's other live ones, as
-// the subscriber has just acted; a notice does not.
+// the subscriber has just acted; a notice does not. Each gives its calls too (Credits), whatever
+// becomes of q: what is rolled back is given again as the same.
 func (h *Holder) Issue(ctx context.Context, q *db.Queries, iid string, src v3auth.InteractionSource, seeds []Seed, ttl time.Duration) ([]Issued, error) {
 	now := h.d.Now()
 	until := now.Add(ttl)
@@ -54,5 +57,23 @@ func (h *Holder) Issue(ctx context.Context, q *db.Queries, iid string, src v3aut
 		}
 		openings[i] = v3store.Opening{ID: s.ID, TgID: s.TgID, ExpiresAt: end}
 	}
-	return v3store.OpenInteractions(ctx, q, iid, src, openings, slices.Collect(maps.Keys(writing)), until, now)
+	issued, err := v3store.OpenInteractions(ctx, q, iid, src, openings, slices.Collect(maps.Keys(writing)), until, now)
+	if err != nil {
+		return nil, err
+	}
+	for i, s := range seeds {
+		h.credits.give(iid, issued[i].Interaction, src, s, openings[i].ExpiresAt)
+	}
+	return issued, nil
+}
+
+// Notify gives iid the calls of the notices seeds that open no account, for ttl.
+func (h *Holder) Notify(iid string, seeds []Seed, ttl time.Duration) {
+	for _, s := range seeds {
+		ends := h.d.Now().Add(ttl)
+		if last := s.First.Add(repeatFor); !s.First.IsZero() && last.Before(ends) {
+			ends = last
+		}
+		h.credits.give(iid, iid+"/notice/"+s.ID, v3auth.InteractionNotice, s, ends)
+	}
 }

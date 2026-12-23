@@ -95,13 +95,13 @@ func messagesOf(result []byte) (messages []json.RawMessage, ids []int64) {
 	return messages, ids
 }
 
-// count tells Usage what came of a call.
-func (h *Handler) count(iid string, t Target, a answer, r *Refusal) {
+// count tells Usage what came of a call, but for one the addon left before it came to anything.
+func (h *Handler) count(iid string, t Target, status int, r *Refusal, err error) {
 	switch {
-	case h.d.Usage == nil:
+	case errors.Is(err, context.Canceled):
 	case r != nil:
 		h.d.Usage.Done(iid, t, r.Status, r.Code)
 	default:
-		h.d.Usage.Done(iid, t, a.status, "")
+		h.d.Usage.Done(iid, t, status, "")
 	}
 }

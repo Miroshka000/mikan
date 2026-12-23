@@ -117,6 +117,20 @@ func TestAddonSessionIssuesAToken(t *testing.T) {
 	}
 }
 
+// The SDK of an installation that may hold the bot paces itself by the holder's rate (§8.2).
+func TestAddonSessionTellsTheHoldersRate(t *testing.T) {
+	for want, grant := range map[string]addonauth.Grant{
+		`"limits":{"rps":20,"mutations":5}`:                       {"users:read": {}},
+		`"limits":{"rps":200,"mutations":5,"per_interaction":30}`: {"bot:holder": {}},
+	} {
+		p := newSessionPanel(t)
+		p.installs.Update(sessionIID, func(i *v3auth.Install) { i.Grant.Permissions = grant })
+		if w := p.handshake(true, sessionPeer, v3auth.BootstrapScheme+sessionBootstrap, sessionBody); !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%v: %s, want %s", grant, w.Body, want)
+		}
+	}
+}
+
 // What the SDK claims of itself does not decide anything, but the journal keeps it.
 func TestAddonSessionJournalsAClaimOfAnotherAddon(t *testing.T) {
 	p := newSessionPanel(t)

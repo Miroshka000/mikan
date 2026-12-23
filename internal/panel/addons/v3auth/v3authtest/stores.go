@@ -256,7 +256,15 @@ func (l *Limiter) Allow(string, int64, bool, time.Time) (string, time.Duration) 
 	return l.answer("rps")
 }
 
-func (l *Limiter) AllowLocal(int, time.Time) (string, time.Duration) {
+func (l *Limiter) AllowHolder(string, int64, time.Time) (string, time.Duration) {
+	return l.answer("rps")
+}
+
+func (l *Limiter) AllowUngiven(string, int64, time.Time) (string, time.Duration) {
+	return l.answer("rps")
+}
+
+func (l *Limiter) AllowLocal(int, bool, time.Time) (string, time.Duration) {
 	return l.answer("rps")
 }
 

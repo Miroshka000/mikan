@@ -729,19 +729,31 @@ func (c *Client) File(parent context.Context, fileID string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(parent, documentTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/file/bot"+c.token+"/"+f.FilePath, nil)
+	body, _, err := c.Download(ctx, f.FilePath)
 	if err != nil {
 		return nil, err
 	}
+	defer body.Close()
+	return io.ReadAll(io.LimitReader(body, MaxPhoto+1))
+}
+
+// Download opens the file at path, which getFile gave; the caller closes it, and ctx bounds the reading
+// too. size is -1 when Telegram does not tell it. An *APIError is Telegram's refusal.
+func (c *Client) Download(ctx context.Context, path string) (body io.ReadCloser, size int64, err error) {
+	escaped := (&url.URL{Path: "/" + path}).EscapedPath()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/file/bot"+c.token+escaped, nil)
+	if err != nil {
+		return nil, 0, unreachable(ctx, err)
+	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return nil, unreachable(parent, err)
+		return nil, 0, unreachable(ctx, err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, &APIError{Code: resp.StatusCode, Description: "the file is not served"}
+		_ = resp.Body.Close()
+		return nil, 0, &APIError{Code: resp.StatusCode, Description: "the file is not served"}
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, MaxPhoto+1))
+	return resp.Body, resp.ContentLength, nil
 }
 
 // SendPhoto sends a picture the bot already has (its file_id) with an HTML caption.

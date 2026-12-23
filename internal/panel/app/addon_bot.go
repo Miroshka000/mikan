@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"mikan/internal/panel/addons/bot/echo"
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/bot/links"
 	"mikan/internal/panel/addons/bot/proxy"
 	"mikan/internal/panel/addons/bot/values"
@@ -16,9 +17,6 @@ import (
 // addonUploadsDir is where the files an addon sends as the bot lie on their way to Telegram, in the data
 // directory: /tmp of the container is small and in memory.
 const addonUploadsDir = "addons/v3/uploads"
-
-// botFilePrefix begins the paths of the files subscribers sent the bot (bot_methods.yaml, download).
-const botFilePrefix = "/file/bot"
 
 // botProxy wires the Bot API of the installation that holds the bot (§8.2), when addons v3 are on and
 // there is a data directory. It is the last of them: it asks the gateway, the setup of the bot and the
@@ -34,12 +32,15 @@ func (w *wiring) botProxy() {
 		w.o.Log.Error("addons v3: the bot's holder cannot call the Bot API", "err", err)
 		return
 	}
+	uses := holder.NewUses(st.Q, w.o.Log, w.o.Now)
+	p.addonV3Workers = append(p.addonV3Workers, uses.Run)
 	policies := links.New(links.Deps{Q: st.Q, Settings: set, Bot: p.Telegram.Config, Now: w.o.Now})
 	p.addonBot = proxy.New(proxy.Deps{
 		Callers: gate, Holder: p.BotHolder, Telegram: p.Gateway, Contacts: st.Q, Parser: uploads, Log: w.o.Log, Now: w.o.Now,
 		Links: func(ctx context.Context, who v3auth.Principal, chat links.Chat) (proxy.Policy, error) {
 			return policies.For(ctx, who, chat)
 		},
+		Usage:    &proxy.Meter{Credits: p.BotHolder.Credits(), Limits: gate.Limits, Budgets: gate.Budgets, Q: st.Q, Exhausted: p.addonCallExhausted, Uses: uses, Now: w.o.Now},
 		Values:   &values.Resolver{Subscriptions: st.Q, Links: w.subHandler, SubBase: subBaseOf(set, set.SubEndpoint), MiniApp: p.Telegram.MiniAppURL},
 		Media:    echo.NewMedia(st.Q, w.o.Now),
 		Redactor: echo.New(echo.Deps{Secrets: st.Q, Ledger: p.BotHolder.Ledger(), LinkCode: p.Gateway.SignedLinkCode}),
@@ -48,7 +49,7 @@ func (w *wiring) botProxy() {
 
 // botPath: the path is of the Bot API of the bot's holder, a method or a file.
 func botPath(path string) bool {
-	return strings.HasPrefix(path, proxy.Prefix) || strings.HasPrefix(path, botFilePrefix)
+	return strings.HasPrefix(path, proxy.Prefix) || strings.HasPrefix(path, proxy.FilePrefix)
 }
 
 // addonRoutes is what the addon listener serves: the panel's API and, by its paths, the Bot API.

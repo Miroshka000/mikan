@@ -19,7 +19,8 @@ import (
 )
 
 const (
-	// interactionTTL is how long the interaction of a notice opens the account (§7.5).
+	// interactionTTL is how long the interaction of a notice opens the account (§7.5), and how long any
+	// notice gives its calls.
 	interactionTTL = 10 * time.Minute
 	// reminderFor is how long a reminder is news; what the subscriber did is always told.
 	reminderFor = 24 * time.Hour
@@ -98,7 +99,7 @@ func (r *round) Bodies(ctx context.Context, q *db.Queries, feed []v3auth.FeedEve
 	}
 	bodies := map[int64]*Body{}
 	var acted []int64
-	var seeds []holder.Seed
+	var seeds, silent []holder.Seed
 	for _, c := range candidates {
 		b, ok := c.form.body(r, c)
 		if !ok {
@@ -106,13 +107,14 @@ func (r *round) Bodies(ctx context.Context, q *db.Queries, feed []v3auth.FeedEve
 		}
 		b.Type, b.TgID = c.Type, c.TgID
 		bodies[c.ID] = &b
-		if !c.form.acted {
-			continue
-		}
 		seed := holder.Seed{ID: strconv.FormatInt(c.ID, 10), TgID: c.TgID}
 		if c.ID <= delivered {
 			// It comes again: a holder that never acks it does not keep the account open.
 			seed.First = c.At
+		}
+		if !c.form.acted {
+			silent = append(silent, seed)
+			continue
 		}
 		acted, seeds = append(acted, c.ID), append(seeds, seed)
 	}
@@ -120,6 +122,7 @@ func (r *round) Bodies(ctx context.Context, q *db.Queries, feed []v3auth.FeedEve
 	if err != nil {
 		return nil, err
 	}
+	r.d.Interactions.Notify(r.iid, silent, interactionTTL)
 	for i, id := range acted {
 		bodies[id].Interaction, bodies[id].Account = issued[i].Interaction, issued[i].Account
 	}

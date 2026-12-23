@@ -214,7 +214,8 @@
 // share, count together, and each by its installation once the token has told it. A handshake counts
 // by the installation of its bootstrap (InstallStore.BootstrapOwner). A call of the protocol itself,
 // such as a poll of the inbox, and one the contract has for a read count in rps alone (rate of
-// addon_api.yaml).
+// addon_api.yaml). The calls an update or a notice gives the bot's holder count in neither, and all its
+// calls keep to HolderRPS (holder.Credits).
 //
 // After TokenService.Authenticate: Mikan-Interaction through TokenService.Interaction when the
 // mark wants it, then ObjectResolver.Match for the mark's object, then addonauth.Decide. A call

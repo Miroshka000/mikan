@@ -64,3 +64,19 @@ func TestRemovedInstallationKeepsItsEgressLog(t *testing.T) {
 		}
 	}
 }
+
+// A count of what an installation did as the bot lives 180 days from its hour.
+func TestSweepTakesOldCountsOfTheBot(t *testing.T) {
+	st := openStore(t)
+	addInstall(t, st, "subs", 3)
+	now := time.Unix(1_800_000_000, 0)
+	for _, hour := range []int64{now.Add(-botUseKeep).Unix() - 3600, now.Add(-botUseKeep).Unix(), now.Unix()} {
+		exec(t, st, `INSERT INTO addon_bot_use (iid, hour, kind, n) VALUES ('subs', $1, 'sent', 1)`, hour)
+	}
+	if err := Sweep(context.Background(), st.Q, now); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, st, `SELECT count(*) FROM addon_bot_use`); n != 2 {
+		t.Errorf("%d rows are left, want 2", n)
+	}
+}

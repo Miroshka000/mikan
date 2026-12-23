@@ -2208,6 +2208,7 @@ openapi.AddonSessionContacts:
 openapi.AddonSessionLimits:
   rps: public
   mutations: public
+  per_interaction: public
 
 openapi.AddonSessionDeprecation:
   what: public

@@ -1560,8 +1560,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"max_wait_ms": FieldPublic,
 	},
 	"openapi.AddonSessionLimits": {
-		"mutations": FieldPublic,
-		"rps":       FieldPublic,
+		"mutations":       FieldPublic,
+		"per_interaction": FieldPublic,
+		"rps":             FieldPublic,
 	},
 	"openapi.AddonSessionOutputBody": {
 		"addon":        FieldPublic,

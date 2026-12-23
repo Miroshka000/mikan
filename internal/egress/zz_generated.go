@@ -64,7 +64,7 @@ const (
 const (
 	// GatewayConnsPerAddress bounds the connections at once to the panel's listener, and as many to the
 	// proxy.
-	GatewayConnsPerAddress = 64
+	GatewayConnsPerAddress = 128
 	// ListenerNewPerSecond and ListenerNewBurst bound the new connections to the panel's listener.
 	ListenerNewPerSecond = 50
 	ListenerNewBurst     = 100

@@ -22,9 +22,11 @@ import (
 type AddonGate struct {
 	// Peers says who calls from an address before anything reads the database (§10.1); without it
 	// nobody is known, and no addon gets in.
-	Peers       AddonPeers
-	Tokens      v3auth.TokenService
-	Limits      v3auth.RateLimiter
+	Peers  AddonPeers
+	Tokens v3auth.TokenService
+	Limits v3auth.RateLimiter
+	// Given are the calls the updates and the notices give the bot's holder; nil: none do.
+	Given       GivenCalls
 	Objects     v3auth.ObjectResolver
 	Idempotency v3auth.IdempotencyStore
 	Budgets     v3auth.BudgetStore
@@ -79,6 +81,13 @@ type AddonGate struct {
 	eventRefusals toldRefusals
 }
 
+// GivenCalls are the calls an update or a notice gives the bot's holder (§8.2): holder.Credits.
+type GivenCalls interface {
+	// TakeByInteraction takes one of those of the interaction itx, which iid was given; "" for iid: it is
+	// not known yet who calls. to is whose interaction it is, "" when there is no call left.
+	TakeByInteraction(iid, itx string) (to string)
+}
+
 // ActionJournal writes the line of an addon's action (audit.Journal): Open in its transaction, Fill
 // with what the handler says of it after.
 type ActionJournal interface {
@@ -111,12 +120,25 @@ func (g *AddonGate) peer(addr netip.Addr) (v3store.HostPeer, bool) {
 }
 
 // count counts a call of from before anything reads the database (§4.6): among the installation's own,
-// or among all from 127.0.0.1, whose own count follows once the token has told whose it is.
-func (g *AddonGate) count(from v3store.HostPeer, mutating bool, now time.Time) (string, time.Duration) {
-	if from.IID == "" {
-		return g.Limits.AllowLocal(g.Peers.Externals(), now)
+// or among all from 127.0.0.1, whose own count follows once the token has told whose it is. holder: it
+// is one of the bot's holder that counts in no rate of its own (v3auth.RateLimiter.AllowHolder).
+func (g *AddonGate) count(from v3store.HostPeer, mutating, holder bool, now time.Time) (string, time.Duration) {
+	switch {
+	case from.IID == "":
+		return g.Limits.AllowLocal(g.Peers.Externals(), holder, now)
+	case holder:
+		return g.Limits.AllowHolder(from.IID, from.Epoch, now)
 	}
 	return g.Limits.Allow(from.IID, from.Epoch, mutating, now)
+}
+
+// given takes the call of from that came with the interaction itx from those an update or a notice gave,
+// and tells whose they are; "": it is counted as any other.
+func (g *AddonGate) given(from v3store.HostPeer, itx string) string {
+	if itx == "" || g.Given == nil {
+		return ""
+	}
+	return g.Given.TakeByInteraction(from.IID, itx)
 }
 
 // readTime is when the credential of a request is read, by the clock of the inbox, which tells by it

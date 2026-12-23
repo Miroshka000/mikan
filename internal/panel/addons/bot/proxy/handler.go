@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
-
 	"mikan/internal/panel/addons/bot/echo"
 	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/bot/links"
@@ -46,7 +44,7 @@ type Telegram interface {
 	Outbox() *tgapi.Outbox
 }
 
-// Deps are what a Handler asks. All are required but Grants and Usage.
+// Deps are what a Handler asks. All are required but Grants.
 type Deps struct {
 	Callers  Callers
 	Holder   *holder.Holder
@@ -61,10 +59,9 @@ type Deps struct {
 	Redactor *echo.Redactor
 	// Grants is nil while the panel grants no chats: every group and channel is closed then.
 	Grants ChatGrants
-	// Usage is nil while nothing is counted: every call goes as a reply then.
-	Usage Usage
-	Log   *slog.Logger
-	Now   func() time.Time
+	Usage  Usage
+	Log    *slog.Logger
+	Now    func() time.Time
 }
 
 // Handler is the Bot API of the installation that holds the bot (§8.2). It is the one place a call
@@ -74,11 +71,15 @@ type Handler struct {
 	blocks Blocks
 	// turn is how long a call waits for its turn in the outbox (maxTurn; a test has less).
 	turn time.Duration
+	// core are the commands of the panel's own (merged).
+	core      []any
+	files     *paths
+	downloads *slots
 }
 
 // New makes a Handler.
 func New(d Deps) *Handler {
-	return &Handler{d: d, blocks: Blocks{Contacts: d.Contacts, Grants: d.Grants}, turn: maxTurn}
+	return &Handler{d: d, blocks: Blocks{Contacts: d.Contacts, Grants: d.Grants}, turn: maxTurn, core: coreCommands, files: newPaths(), downloads: newSlots()}
 }
 
 // answer is Telegram's answer, or the panel's own to a call it answers itself, as the addon gets it.
@@ -91,6 +92,10 @@ type answer struct {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	conn := http.NewResponseController(w)
 	_ = conn.SetWriteDeadline(time.Time{}) // a recorder of a test has no deadlines
+	if rest, ok := strings.CutPrefix(r.URL.Path, FilePrefix); ok {
+		h.serveFile(conn, w, r, rest)
+		return
+	}
 	token, method, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, Prefix), "/")
 	if !ok || !strings.HasPrefix(r.URL.Path, Prefix) || method == "" || strings.Contains(method, "/") {
 		notFound().Write(w)
@@ -106,7 +111,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	target := Target{Method: method}
 	a, err := h.serve(ctx, conn, r, p, &target)
 	refused := h.refusal(ctx, method, 0, err)
-	h.count(p.IID, target, a, refused)
+	h.count(p.IID, target, a.status, refused, err)
 	if ctx.Err() != nil {
 		// The addon left, or its grant ended while the call was under way: whatever the call came to is
 		// not told.
@@ -149,19 +154,45 @@ func (h *Handler) serve(ctx context.Context, conn *http.ResponseController, r *h
 		}
 	}()
 	*target = call.Target
+	pass, err := h.d.Usage.Count(p, call.Target)
+	if err != nil {
+		return answer{}, err
+	}
 	if call.method.Call == rules.CallLocal {
 		return h.local(ctx, p, call)
 	}
 	if err := h.allowed(ctx, p, call); err != nil {
 		return answer{}, err
 	}
+	face := faceOf(call)
+	h.withCore(call)
 	out, err := call.Check(ctx, Checks{Values: h.d.Values, Links: func(ctx context.Context, chat links.Chat) (Policy, error) {
 		return h.d.Links(ctx, p, chat)
 	}})
 	if err != nil {
 		return answer{}, err
 	}
-	return h.send(ctx, p, call.method.Call, out)
+	a, err := h.send(ctx, p, pass, call.method.Call, out)
+	if err == nil && a.status == http.StatusOK {
+		h.remember(ctx, p.IID, call.Method, face, a)
+	}
+	return a, err
+}
+
+// remember keeps of a call that did what it asked what the panel needs later: the path of a file, and what
+// the holder changed of the bot's face.
+func (h *Handler) remember(ctx context.Context, iid string, method string, face func(*holder.Face), a answer) {
+	if method == methodGetFile {
+		h.files.keep(iid, pathOf(a.body), h.d.Now())
+	}
+	if face == nil {
+		return
+	}
+	noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTime)
+	defer cancel()
+	if err := h.d.Holder.NoteFace(noting, face); err != nil {
+		h.d.Log.Warn("addons v3: what the bot's holder changed of the bot's face is not noted", "method", method, "err", err)
+	}
 }
 
 // read parses the call. The body is read for as long as its kind takes, and no longer than ctx lasts.
@@ -234,7 +265,7 @@ func (h *Handler) refusal(ctx context.Context, method string, wait time.Duration
 	case errors.As(err, &refused):
 		return refused
 	case errors.As(err, &problem):
-		return &Refusal{Status: problem.Status, Code: addonauth.Code(problem.Detail), Hint: problem.FilledHint(), RetryAfter: seconds(wait)}
+		return refusalOf(problem, wait)
 	case errors.Is(err, holder.ErrConflict):
 		return conflict()
 	case errors.Is(err, holder.ErrStopping):
