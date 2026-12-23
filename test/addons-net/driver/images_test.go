@@ -160,7 +160,8 @@ const (
 	controlPort = 18081
 )
 
-// startControls starts two containers as Docker makes them, on a network of their own.
+// startControls starts two containers as Docker makes them, on a network of their own. Their questions
+// go to the zone's server alone: of those a server has for itself, Docker asks whichever comes first.
 func startControls(from *images) error {
 	stopControls()
 	if _, err := command("docker", "network", "create", controlNetwork); err != nil {
@@ -168,7 +169,7 @@ func startControls(from *images) error {
 	}
 	for name, publish := range map[string]string{controlName: strconv.Itoa(controlPort) + ":7353", controlName + "2": "127.0.0.1::7353"} {
 		if _, err := command("docker", "run", "-d", "--name", name, "--restart", "unless-stopped", "--network", controlNetwork,
-			"-p", publish, from.ref(probeImage)); err != nil {
+			"--dns", here.dns.String(), "-p", publish, from.ref(probeImage)); err != nil {
 			return err
 		}
 	}
