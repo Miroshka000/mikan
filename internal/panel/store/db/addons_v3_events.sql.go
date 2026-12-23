@@ -361,7 +361,7 @@ type MakeAddonHandleKeyParams struct {
 	Iid       string
 }
 
-// The key of the installation's account handles, made once: no row when it has one already.
+// The key of the installation's handles, made once: no row when it has one already.
 func (q *Queries) MakeAddonHandleKey(ctx context.Context, arg MakeAddonHandleKeyParams) ([]byte, error) {
 	row := q.db.QueryRowContext(ctx, makeAddonHandleKey, arg.HandleKey, arg.Iid)
 	var handle_key []byte
@@ -423,7 +423,16 @@ WHERE e.id > $1::BIGINT AND e.id <= $2::BIGINT
     OR (e.type = ANY($7::TEXT[]) AND EXISTS (
       SELECT 1 FROM addon_object_access o
       WHERE o.iid = $5::TEXT AND o.source = 'own'
-        AND ((o.kind = 'user' AND o.object_id = e.user_id::TEXT) OR (o.kind = 'account' AND o.object_id = e.tg_id::TEXT))))
+        AND o.kind = CASE
+          WHEN e.type = 'balance.topup' OR (starts_with(e.type, 'payment.') AND e.data::JSONB->>'kind' = 'topup') THEN 'topup'
+          WHEN starts_with(e.type, 'payment.') THEN 'payment'
+          WHEN starts_with(e.type, 'promo.') THEN 'promocode'
+          ELSE 'user' END
+        AND o.object_id = CASE
+          WHEN e.type = 'balance.topup' THEN e.data::JSONB->>'topup_id'
+          WHEN starts_with(e.type, 'payment.') THEN e.data::JSONB->>'payment_id'
+          WHEN starts_with(e.type, 'promo.') THEN e.data::JSONB->>'promo_id'
+          ELSE e.user_id::TEXT END))
     OR EXISTS (
       SELECT 1 FROM jsonb_array_elements($8::TEXT::JSONB) g
       CROSS JOIN jsonb_array_elements(e.subject_state->'subscriptions') s
@@ -462,8 +471,9 @@ type ScanAddonEventsRow struct {
 // One look of an installation at the feed (§7.3): the events of (after, upto], a part of the
 // feed by its primary key, that its grant gives, oldest first. An event passes by the way its
 // type's permission opens subjects: all_types whatever the subject; contact_types when its
-// account wrote to the addon since contacts_since; own_types when the installation made its
-// subject; and segments, [{types, tariffs, groups, folders, tags, states}], when a
+// account wrote to the addon since contacts_since; own_types when the installation made what it
+// is about, a payment or a top-up of payment.* and balance.topup, a code of promo.*, the
+// subscription of the rest; and segments, [{types, tariffs, groups, folders, tags, states}], when a
 // subscription of its subject was in the predicate as it was written: every list that is not
 // empty must hold, as in AddonObjectInSegment (keep the two alike), and an event that kept no
 // state of its subject is in none. The account of an event of a subscription alone (device.*)

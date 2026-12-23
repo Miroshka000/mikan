@@ -19,6 +19,7 @@ import (
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/addonkv"
+	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
@@ -85,9 +86,18 @@ type Panel struct {
 	AddonHost   *v3store.HostTable
 	AddonTokens *v3auth.Tokens
 	AddonGrants *v3store.Grants
+	// AddonInbox is where the addons take their work and where what asks one of them waits for it
+	// (spec §12.3), AddonControl its control lane: the settings offered, a stop asked for, and what
+	// the panel tells an addon by itself. AddonHealths tells how the installations do (§12.4).
+	AddonInbox   *inbox.Dispatcher
+	AddonControl *inbox.Control
+	AddonHealths *inbox.Healths
 	// addonReader reads what the host of addons v3 says through its files and fills AddonHost; it has
 	// read nothing where addons v3 are off, so it tells of no feature of the host.
 	addonReader *v3host.Reader
+	// addonV3Host asks that host to act: to run what the grants approve and to stop an installation at
+	// once; nil where addons v3 are off, or without a data directory.
+	addonV3Host *v3host.Host
 	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
 	AddonSecrets *v3secrets.Service
 	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.

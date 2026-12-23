@@ -86,6 +86,28 @@ func (s *Settings) ObjectRefs(values map[string]any) []ObjectRef {
 	return s.checkForValues(values).refs
 }
 
+// Fitting are the values the form takes, field by field: of values saved under the form of another
+// version, those of a field that is gone, of another type or out of its new bounds are left out, and
+// what is wrong with one leaves no other out. A field without a value is none's problem here.
+func (s *Settings) Fitting(values map[string]any) map[string]any {
+	kept := map[string]any{}
+	if s == nil {
+		return kept
+	}
+	c := new(formCheck) // one for all: matchBudget bounds the patterns of the form together
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		field := s.Properties[name]
+		if field == nil {
+			continue
+		}
+		c.problems = nil
+		if c.value("", field, values[name], marks{}); len(c.problems) == 0 {
+			kept[name] = values[name]
+		}
+	}
+	return kept
+}
+
 // checkForValues takes a nil s for an addon without a form, which has no field for any value.
 func (s *Settings) checkForValues(values map[string]any) *formCheck {
 	c := new(formCheck)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -278,58 +277,20 @@ func (h *handlers) giveRequestedScope(ctx context.Context, in *addonGrantAnswerI
 	if err != nil {
 		return 0, err
 	}
-	admin, err := h.d.Store.Q.GetAdmin(ctx, sessionOf(ctx).AdminID)
-	if err != nil {
+	if err := h.confirmDanger(ctx, offer.Danger, in.Body.Password, in.Body.TOTP); err != nil {
 		return 0, err
 	}
-	if offer.Danger >= spec.DangerCrit {
-		if err := h.reauth(ctx, admin, in.Body.Password, strings.TrimSpace(in.Body.TOTP)); err != nil {
-			return 0, err
-		}
-	}
 	change := offer.Change
-	change.By = admin.ID
+	change.By = sessionOf(ctx).AdminID
 	var rev int64
 	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		var err error
 		rev, err = h.d.AddonGrants.GrantRequest(ctx, q, in.IID, in.Body.Scope, change)
 		return err
 	})
-	return rev, err
-}
-
-// giveRefusal is the status and the code the admin's answer is refused with for err, 0 and "" for
-// an error that is no refusal.
-func giveRefusal(err error) (status int, code string) {
-	var refused *spec.InstallError
-	var suspended *v3auth.SuspendedError
-	switch {
-	case errors.Is(err, v3auth.ErrNotFound):
-		return http.StatusNotFound, "not_found"
-	case errors.Is(err, v3auth.ErrStale):
-		return http.StatusConflict, "permissions_changed"
-	case errors.Is(err, v3auth.ErrNotOffered):
-		return http.StatusConflict, "scope_not_offered"
-	case errors.Is(err, v3auth.ErrDevModeOff):
-		return http.StatusConflict, "dev_mode_off"
-	case errors.Is(err, v3auth.ErrSegmentWanted):
-		return http.StatusConflict, "segment_required"
-	case errors.Is(err, v3auth.ErrExclusive):
-		return http.StatusConflict, "scope_exclusive"
-	case errors.As(err, &suspended):
-		return http.StatusConflict, string(addonauth.CodeGrantSuspended)
-	case errors.As(err, &refused):
-		return spec.Errors[refused.Code].Status, refused.Code
+	if err != nil {
+		return 0, err
 	}
-	return 0, ""
-}
-
-// answerRefusal is err as the admin's API answers it: a refusal of giveRefusal with its status, any
-// other error as it is.
-func answerRefusal(err error) error {
-	status, code := giveRefusal(err)
-	if status == 0 {
-		return err
-	}
-	return huma.NewError(status, code)
+	h.tellAddons()
+	return rev, nil
 }

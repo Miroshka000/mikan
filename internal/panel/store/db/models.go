@@ -127,6 +127,7 @@ type AddonGrantsV3 struct {
 	Inactive           json.RawMessage
 	Events             []string
 	UiBundle           string
+	PaymentProvider    bool
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
 	ApprovedEpoch      int64
@@ -209,6 +210,13 @@ type AddonOrigin struct {
 	SourceID int64
 }
 
+type AddonPanelMedium struct {
+	UniqueID   string
+	FileSha256 string
+	UserID     int64
+	CreatedAt  int64
+}
+
 type AddonRuntime struct {
 	Iid             string
 	GrantRevSeen    int64
@@ -230,6 +238,7 @@ type AddonRuntime struct {
 	CheckAt         int64
 	RefusedCode     string
 	RefusedAt       int64
+	HostStopSeen    string
 }
 
 type AddonSecret struct {
@@ -240,6 +249,17 @@ type AddonSecret struct {
 	Ciphertext []byte
 	SetAt      int64
 	SetBy      sql.NullInt64
+}
+
+type AddonSettingsV3 struct {
+	Iid       string
+	Rev       int64
+	Values    json.RawMessage
+	GrantRev  int64
+	Verified  string
+	Problems  json.RawMessage
+	UpdatedBy sql.NullInt64
+	UpdatedAt int64
 }
 
 type AddonSource struct {

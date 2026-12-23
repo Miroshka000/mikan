@@ -182,7 +182,7 @@ func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries
 // closes until their handlers reckon them: one unit a call would let a call give a month
 // or a whole volume for one day or one byte.
 var callUnits = []string{"actions", "changes", "subscriptions", "node_checks", "promocodes",
-	"transfer_requests", "identity_links", "messages", "events", "intents", "job_runs"}
+	"transfer_requests", "identity_links", "messages", "alerts", "events", "intents", "job_runs"}
 
 // addonSpends are the windowed counters of scope that bind p's tier, one unit a call. The
 // limit is the grant's for scope, and so is the counter: a budget it leaves at zero is

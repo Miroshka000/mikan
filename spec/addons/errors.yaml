@@ -143,8 +143,8 @@ errors:
     retry: false
     text: {ru: "Объект или список вне доступа гранта", en: "Object or list out of the grant's reach"}
     hint:
-      ru: "404: объекта нет или он вне селекторов гранта. 403: списку нужен селектор all, или операция не принимает селектор гранта (own у get-balance)"
-      en: "404: no such object, or it is outside the grant's selectors. 403: a list needs the all selector, or the operation does not take the grant's selector (own for get-balance)"
+      ru: "404: объекта нет или он вне селекторов гранта. 403: списки не открываются по subject и event, общим счётчикам и порядку каталога нужен all, или операция не принимает селектор гранта (own у get-balance)"
+      en: "404: no such object, or it is outside the grant's selectors. 403: subject and event open no lists, totals and the catalog order need all, or the operation does not take the grant's selector (own for get-balance)"
     refs: ["§4.7"]
   interaction_required:
     status: 403
@@ -253,9 +253,63 @@ errors:
     retry: false
     text: {ru: "Ждёт подтверждения подписчика", en: "Waiting for the subscriber's confirmation"}
     hint:
-      ru: "Панель спросила владельца подписки. Итог придёт уведомлением account.transfer.confirmed или declined; без ответа за 1 час запрос гаснет"
-      en: "The panel asked the subscription's owner. The result comes as account.transfer.confirmed or declined; with no answer in 1 hour the request lapses"
+      ru: "Панель спросила подписчика кнопками. Итог переноса и отвязки придёт уведомлением account.transfer.confirmed или declined, оплаты с баланса — payment.paid; без ответа за 1 час запрос гаснет"
+      en: "The panel asked the subscriber with buttons. The result of a transfer or an unlink comes as account.transfer.confirmed or declined, that of a payment from the balance as payment.paid; with no answer in 1 hour the request lapses"
     refs: ["§8.5"]
+
+  # --- the subscriber's account and purchases ---
+  account_refused:
+    status: 409
+    since: "3.0"
+    where: [addon_api]
+    value: reason
+    values:
+      not_for_sale: {ru: "Это сейчас не продаётся", en: "This is not for sale now"}
+      new_off: {ru: "Новые подписки не продаются, можно только продлить", en: "New subscriptions are not sold, only renewals"}
+      too_many_subs: {ru: "У аккаунта уже предел подписок", en: "The account holds as many subscriptions as it may"}
+      too_many_invoices: {ru: "Слишком много счетов за последнее время", en: "Too many invoices lately"}
+      not_yours: {ru: "Подписка не этого аккаунта", en: "The subscription is not this account's"}
+      provider_off: {ru: "Ни один способ оплаты сейчас это не принимает", en: "No payment method takes this purchase now"}
+      promo_unavailable: {ru: "Промокод не действует", en: "The promo code does not work"}
+      trial_off: {ru: "Пробного периода нет", en: "There is no trial"}
+      trial_used: {ru: "Пробный период уже был", en: "The trial was taken already"}
+      trial_paid: {ru: "Пробный период платный: создайте счёт", en: "The trial has a price: create an invoice"}
+      free_off: {ru: "Бесплатного тарифа нет", en: "There is no free plan"}
+      free_active: {ru: "Бесплатный тариф ещё действует", en: "The free plan is still on"}
+      free_channel: {ru: "Бесплатному тарифу нужна подписка на канал", en: "The free plan asks to join the channel"}
+      devices_unlimited: {ru: "У подписки нет предела устройств", en: "The subscription has no device limit"}
+      devices_max: {ru: "Куплено столько мест, сколько разрешает тариф", en: "As many places are bought as the tariff allows"}
+      balance_off: {ru: "Баланс выключен", en: "The balance is off"}
+      balance_low: {ru: "На балансе не хватает денег", en: "Not enough on the balance"}
+      topup_amount: {ru: "Сумма пополнения вне границ", en: "The top-up amount is out of its bounds"}
+      topup_many: {ru: "Слишком много пополнений ждут проверки", en: "Too many top-ups are waiting for review"}
+      topup_none: {ru: "Нет пополнения, к которому приложить снимок", en: "There is no top-up to attach the screenshot to"}
+      topup_gone: {ru: "Пополнение уже решено или отменено", en: "The top-up is decided or cancelled already"}
+      topup_currency: {ru: "Валюта баланса с тех пор сменилась", en: "The currency of the balance has changed since"}
+      photo_used: {ru: "Этот снимок уже подан с другой заявкой", en: "This screenshot was submitted with another top-up"}
+      unbind_off: {ru: "Устройства отвязывает только админ", en: "Only the admin unbinds devices"}
+      unbind_cooldown: {ru: "Отвязки на этот срок исчерпаны", en: "The unbinds of this period are used up"}
+      reissue_off: {ru: "Ссылку перевыпускает только админ", en: "Only the admin reissues the link"}
+      reissue_cooldown: {ru: "Перевыпуски на этот срок исчерпаны", en: "The reissues of this period are used up"}
+      link_limit: {ru: "У аккаунта уже предел привязанных подписок", en: "The account has as many linked subscriptions as it may"}
+      busy: {ru: "Владельца уже спрашивают о другом аккаунте", en: "The owner is being asked about another account"}
+      declined: {ru: "Владелец отказал этому аккаунту меньше суток назад", en: "The owner refused this account less than a day ago"}
+    retry: false
+    text: {ru: "Подписчику это сейчас недоступно", en: "Not available to the subscriber now"}
+    hint:
+      ru: "Причина в errors[0].value: {reason}. Скажите её подписчику своими словами; незнакомую причину показывайте как «сейчас недоступно»"
+      en: "The reason is in errors[0].value: {reason}. Tell it to the subscriber in your own words; show a reason you do not know as “not available now”"
+    refs: ["§8.5", "§16.9.3"]
+  payment_unavailable:
+    status: 503
+    since: "3.0"
+    where: [addon_api]
+    retry: true
+    text: {ru: "Касса не ответила", en: "The payment provider did not answer"}
+    hint:
+      ru: "Счёт не создан, ничего не списано. Повторите позже с тем же Idempotency-Key или предложите другой способ оплаты"
+      en: "No invoice was made and nothing was charged. Try later with the same Idempotency-Key or offer another payment method"
+    refs: ["§16.9.3"]
 
   # --- idempotency, limits, budgets ---
   idempotency_required:
@@ -288,10 +342,20 @@ errors:
       ru: "Повторите позже с тем же ключом: получите сохранённый ответ"
       en: "Retry later with the same key to get the stored answer"
     refs: ["§6.7"]
+  idempotency_answer_lost:
+    status: 409
+    since: "3.0"
+    where: [addon_api]
+    retry: false
+    text: {ru: "Действие выполнено, ответ не сохранён", en: "The action is done, its answer is not kept"}
+    hint:
+      ru: "Запрос с этим ключом уже выполнен, второй раз панель его не выполнит. Ответ был слишком большим или потерялся при сбое: прочитайте итог обычным запросом. Новый ключ повторит действие"
+      en: "The request with this key is done, and the panel will not run it again. Its answer was too large or was lost in a failure: read the outcome with a usual request. A new key would repeat the action"
+    refs: ["§6.7"]
   rate_limited:
     status: 429
     since: "3.0"
-    where: [addon_api, bot_proxy, ui_bundle]
+    where: [handshake, addon_api, bot_proxy, ui_bundle]
     headers: [Retry-After]
     retry: true
     text: {ru: "Слишком часто", en: "Too many requests"}
@@ -300,8 +364,8 @@ errors:
       en: "The installation hit the limit {limit}. Retry after Retry-After"
     value: limit
     note:
-      ru: "Значение — предел: например, rps и mutations — частота запросов (budgets.yaml), ui_bundle_uploads — загрузки бандла UI: у панели не больше двух разом, у установки одна, а после отказа в бандле (413, 422, оборванное тело) или сбоя панели при его записи (500) — пауза; grant_requests — просьбы о правах: одна на область раз в 7 дней; net_fetch — запросы net/fetch в пути: у установки не больше 8, у панели 64; verify_failures — неудачные проверки /verify: 10 в час на один секрет установки"
-      en: "The value is the limit: rps and mutations, for one, are the request rate (budgets.yaml), ui_bundle_uploads the uploads of UI bundles: at most two at a time for the panel and one for an installation, and a pause after a bundle is refused (413, 422, a body broken off) or the panel fails to save it (500); grant_requests the requests for scopes: one for a scope in 7 days; net_fetch is the requests of net/fetch on their way: at most 8 for an installation and 64 for the panel; verify_failures the failed checks of /verify: 10 an hour for one secret of an installation"
+      ru: "Значение — предел: например, rps и mutations — частота запросов (budgets.yaml), ui_bundle_uploads — загрузки бандла UI: у панели не больше двух разом, у установки одна, а после отказа в бандле (413, 422, оборванное тело) или сбоя панели при его записи (500) — пауза; grant_requests — просьбы о правах: одна на область раз в 7 дней; net_fetch — запросы net/fetch в пути: у установки не больше 8, у панели 64; verify_failures — неудачные проверки /verify: 10 в час на один секрет установки; sessions_per_minute — рукопожатия: 6 в минуту; pending_polls — ожидающие опросы очереди: 8 на установку; status_reports — отчёты о здоровье: один в 10 секунд"
+      en: "The value is the limit: rps and mutations, for one, are the request rate (budgets.yaml), ui_bundle_uploads the uploads of UI bundles: at most two at a time for the panel and one for an installation, and a pause after a bundle is refused (413, 422, a body broken off) or the panel fails to save it (500); grant_requests the requests for scopes: one for a scope in 7 days; net_fetch is the requests of net/fetch on their way: at most 8 for an installation and 64 for the panel; verify_failures the failed checks of /verify: 10 an hour for one secret of an installation; sessions_per_minute the handshakes: 6 a minute; pending_polls the waiting polls of the inbox: 8 for an installation; status_reports the reports of its status: one in 10 seconds"
     refs: ["§4.6", "§4.8", "§6.5", "§8.6", "§9.3"]
   budget_exhausted:
     status: 429
@@ -336,13 +400,21 @@ errors:
     retry: false
     text: {ru: "Чат не разрешён", en: "Chat not allowed"}
     hint:
-      ru: "Пишите только числовым chat_id: в личный чат подписчика, который писал боту, или в чат, выданный этой установке (bot:chats). @username не принимается; в выданном чате разрешены только send* и sendMediaGroup"
-      en: "Use a numeric chat_id only: a private chat of a subscriber who wrote to the bot, or a chat granted to this installation (bot:chats). @username is not accepted; in a granted chat only send* and sendMediaGroup are allowed"
+      ru: "Пишите только числовым chat_id: в личный чат подписчика, который писал боту, или в чат, выданный этой установке (bot:chats). @username не принимается; в выданном чате разрешены только отправка, правка и удаление своих сообщений"
+      en: "Use a numeric chat_id only: a private chat of a subscriber who wrote to the bot, or a chat granted to this installation (bot:chats). @username is not accepted; in a granted chat only sending, editing and deleting your own messages is allowed"
     refs: ["§8.2"]
   chat_not_owned:
     status: 400
     since: "3.0"
     where: [admin]
+    value: reason
+    values:
+      no_admin_account: {ru: "У админа не привязан Telegram: панель не может проверить, что чат его", en: "The admin has no Telegram account linked: the panel cannot check that the chat is theirs"}
+      bot_not_member: {ru: "Бота сервиса нет в этом чате", en: "The service bot is not in the chat"}
+      bot_cannot_post: {ru: "Боту нельзя писать в этот чат", en: "The bot may not post to the chat"}
+      not_admin: {ru: "Telegram-аккаунт админа — не создатель и не администратор чата", en: "The admin's Telegram account is neither the creator nor an administrator of the chat"}
+      closed_chat: {ru: "Чат занят панелью: уведомления админа, алерты, статус или обязательный канал", en: "The panel uses the chat itself: the admin's notifications, alerts, the status or the required channel"}
+      private_chat: {ru: "Это личный чат: выдать можно группу, супергруппу или канал", en: "It is a private chat: only a group, a supergroup or a channel can be granted"}
     retry: false
     text: {ru: "Чат нельзя выдать", en: "Chat cannot be granted"}
     hint:
@@ -363,13 +435,13 @@ errors:
   link_host_denied:
     status: 403
     since: "3.0"
-    where: [bot_proxy, messages]
+    where: [addon_api, bot_proxy, messages]
     value: host
     retry: false
     text: {ru: "Ссылка на неразрешённый хост", en: "Link to a host not allowed"}
     hint:
-      ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}"
-      en: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder"
+      ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога от аддона ссылок не бывает: поле — в errors[0].location"
+      en: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog written by an add-on carry no links: the field is in errors[0].location"
     refs: ["§8.3"]
   message_too_long:
     status: 400
@@ -593,7 +665,7 @@ errors:
   host_outdated:
     status: 409
     since: "3.0"
-    where: [install]
+    where: [install, admin]
     value: feature
     retry: false
     text: {ru: "Хост не умеет нужного", en: "The host lacks a required feature"}
@@ -601,6 +673,20 @@ errors:
       ru: "Хосту нужна возможность {feature}: обновите mikan командой mikan update"
       en: "The host needs the {feature} feature: update mikan with mikan update"
     refs: ["§14.2", "§14.4"]
+  host_unknown:
+    status: 409
+    since: "3.0"
+    where: [admin]
+    headers: [Retry-After]
+    retry: true
+    text: {ru: "Хост ещё не доложил, что запустил", en: "The host has not reported what it runs"}
+    hint:
+      ru: "Панель ещё не знает, какую сборку аддона запустил хост: так бывает первые секунды после её перезапуска. Повторите после Retry-After; если не помогает, проверьте сервер командой mikan doctor"
+      en: "The panel does not know yet which build of the addon the host runs, as in the first seconds after its restart. Retry after Retry-After; if that does not help, check the server with mikan doctor"
+    note:
+      ru: "Так отвечает только одобрение обновления, у которого тот же образ, что у работающей версии: в прежней эпохе его права достались бы процессу, который хост запустил до одобрения"
+      en: "Only the approval of an update with the very image of the running version answers so: in the epoch before, its permissions would go to a process the host started before the approval"
+    refs: ["§11.5"]
   bundle_invalid:
     status: 422
     since: "3.0"

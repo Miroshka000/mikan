@@ -1,0 +1,92 @@
+# Public fields of the answers to addons (spec/addons/fields.yaml) whose names say an address,
+# a port, a credential or a text that may hold one: "Schema.field: why any addon of the answer's
+# scope may see it". "Schema.field @scope: why" is an exception of that scope alone, one of the
+# official and verified addons: no answer under another scope may reach the schema.
+# TestAddonOpenSensitiveFieldsHaveReasons holds the list to the classes. A review reads it line by
+# line: the other tests catch a field public by mistake only by the values their worlds have.
+
+# Not what the name says: a number, a flag, an id, a name of the contract.
+AddonInboxItem.body: the work itself, which only its installation takes; an event in it is cut to the grant as the item is made (inbox/eventproject.go)
+AddonKVIncrOutputBody.key: a key of the addon's own store
+AddonKVItem.key: a key of the addon's own store
+AddonSettingsOutputBody.secrets: whether each of the addon's own secrets is set and since when, no value
+AutoWhyActivity.networks: how many networks, not which
+AutoWhyReports.networks: how many networks, not which
+CascadeExit.auto_ipv6: a flag, which family is tried first
+CascadeExit.ipv6_ready: a flag, both nodes have IPv6
+CascadeExit.transport_ip_version: the family of the link, not an address
+CustomFieldView.key: the name of the admin's own field in custom_fields
+EgressOutbound.has_secret: a flag, the secret itself is in no answer
+EgressOutbound.ip_version: the family the node reaches the proxy by
+GeoAnswer.error: one of timeout, limited, failed
+GroupView.servers: ids of nodes and inbounds
+HostView.ip_version: the family clients reach the address by
+InboundReports.networks: the operators under it are of class pii
+InboundView.client_host: a flag, may clients be given a Host of their own
+InboundView.host_alpn: the ALPNs a host may have
+InboundView.host_fragment: a flag, may a host's clients split their hello
+NodeInfo.egress_ip_version: the family the node leaves by
+NodeInfo.ipv6_ok: a flag, the node has IPv6
+ReachProbe.ports: how each port answered, the numbers under it are of class admin
+RegionAnswer.error: one of unreachable, unknown, no_ip
+ReissueResult.ip_limit: how many addresses at once
+SchemaField.key: the name of a protocol's field in the form, not its value
+SubOrderItem.host_id: the id of an inbound's host
+SubPreview.body_cut: a flag, the body itself is of class admin
+SubPreviewLeft.host_id: the id of an inbound's host
+SubPreviewLeft.host_name: the server's name in the apps, not where it is
+TariffView.ip_limit: how many addresses at once
+TariffView.servers: ids of nodes and inbounds
+UserTemplateView.ip_limit: how many addresses at once
+UserView.ip_limit: how many addresses at once
+
+# What the scope is for (§4.3).
+AddonSessionOutputBody.token: the installation's own session token, which the handshake is asked for
+CampaignView.link: the link of the bot with the campaign's mark, which the admin publishes
+InboundView.dest: the site REALITY borrows, or the server's own one on its loopback; inbounds:write moves it with the SNI
+InboundView.port: inbounds:write changes the port
+InboundView.server_names: inbounds:write changes the SNI; with the server's own site it is the server's domain, which the subscribers' apps send in the clear
+PaymentView.error: a code of the panel or up to 120 letters of the provider's refusal, without secrets (billing.errCode)
+
+# traffic-control:write (ov): the scope replaces the object whole, so what it could not read it
+# would erase on writing back what it read.
+EgressFilter.domains @traffic-control:write: update-filters replaces the filter whole
+EgressFilter.networks @traffic-control:write: update-filters replaces the filter whole; where clients may not go, not where the panel's servers are
+EgressFilter.ports @traffic-control:write: update-filters replaces the filter whole
+EgressGroup.test_url @traffic-control:write: update-routing-group replaces the group whole; where the ways out are tried
+EgressOutbound.config @traffic-control:write: update-routing-outbound replaces the proxy whole; its password is not in it
+EgressOutbound.note @traffic-control:write: update-routing-outbound replaces the proxy whole
+EgressOutbound.port @traffic-control:write: update-routing-outbound replaces the proxy whole
+EgressOutbound.server @traffic-control:write: update-routing-outbound replaces the proxy whole; a proxy outside, not a node
+ExitDNSInfo.servers @traffic-control:write: update-exit-dns replaces the setting whole; an admin's DoH may hold his id, hence the scope and not nodes:read
+ExtSettings.host @traffic-control:write: the Host header the proxy asks for, a part of EgressOutbound.config
+ExtSettings.reality_public_key @traffic-control:write: the public half of the proxy's key, a part of EgressOutbound.config
+ExtSettings.sni @traffic-control:write: the name the proxy's TLS asks for, a part of EgressOutbound.config
+ExtSettings.username @traffic-control:write: the name without the password, a part of EgressOutbound.config
+HostView.address @traffic-control:write: update-inbound-host replaces the host whole; empty for the node's own address, which it does not tell
+HostView.addresses @traffic-control:write: update-inbound-host replaces the host whole
+HostView.host @traffic-control:write: update-inbound-host replaces the host whole; the HTTP Host of the clients
+HostView.port @traffic-control:write: update-inbound-host replaces the host whole
+HostView.sni @traffic-control:write: update-inbound-host replaces the host whole
+HostView.snis @traffic-control:write: update-inbound-host replaces the host whole
+IngressFilter.networks @traffic-control:write: update-filters replaces the filter whole; whom the nodes let in or keep out
+RoutingRule.note @traffic-control:write: update-routing-rule replaces the rule whole
+RuleMatch.domain_keywords @traffic-control:write: update-routing-rule replaces the rule whole
+RuleMatch.domains @traffic-control:write: update-routing-rule replaces the rule whole
+RuleMatch.ip_cidrs @traffic-control:write: update-routing-rule replaces the rule whole; where the traffic goes, not where a server is
+SiteFilterOverride.domain @traffic-control:write: the admin's rule for a subscription, which set-site-filter sets; not a site it went to
+SubOrderItem.address @traffic-control:write: the address the same scope reads and writes as HostView.address
+SubOrderItem.port @traffic-control:write: the port the same scope reads and writes as HostView.port
+
+# pages:write (ov): the page anyone sees at the panel's address, replaced whole.
+AppDownload.url @pages:write: a download button of the subscription page
+CatalogApp.link @pages:write: the pattern of an app's link with {url} in it, no subscriber's link
+CatalogApp.note @pages:write: the caption under an app of the page
+DocText.body @pages:write: the text of an instruction of the subscription page
+GroupPageView.config @pages:write: the document of a group's page
+NoteText.note @pages:write: the caption under an app of the page
+OwnApp.link @pages:write: the pattern of an app's link with {url} in it, no subscriber's link
+OwnPlatform.note @pages:write: the caption under an app of the page
+PageLink.url @pages:write: a button of the subscription page
+SubDocView.body @pages:write: the text of an instruction of the subscription page
+SubPageView.config @pages:write: the document of the subscription page

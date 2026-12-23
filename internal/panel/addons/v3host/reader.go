@@ -155,6 +155,9 @@ func (r *Reader) Last(iid string) (Last, bool) {
 	return last, ok
 }
 
+// WantGen is the gen of the last want.json the host has applied, 0 while it has told of none.
+func (r *Reader) WantGen() int64 { return r.said.Load().state.wantGen }
+
 // Changed is closed once a look finds that one of the files says something new, after the table has
 // it. Who follows the host takes Changed first and what it says after.
 func (r *Reader) Changed() <-chan struct{} { return r.changes.Wait() }

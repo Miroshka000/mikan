@@ -41,7 +41,7 @@ const (
 	KeyEnabled = "tg_enabled"
 	KeyToken   = "tg_token" // never leaves the panel's API
 	KeyBot     = "tg_bot"   // the token's bot, from getMe
-	// KeyConfig is the bot's setup (tgbot.Config); the gateway reads its language and its
+	// KeyConfig is the bot's setup (bottext.Config); the gateway reads its language and its
 	// channel from it (ReadSetup).
 	KeyConfig         = "tg_config"
 	KeySecret         = "tg_secret" // signs the link codes
@@ -326,7 +326,7 @@ type view struct {
 // ReadSetup reads the bot's setup into T: what was saved over fresh(lang), the defaults in
 // the panel's language ("ru" or "en"), which are what it gives when nothing was saved or
 // what was cannot be read. It also gives that language and whether a setup was saved. The
-// gateway's view and tgbot.Config both read the setup here.
+// gateway's view and bottext.Config both read the setup here.
 func ReadSetup[T any](ctx context.Context, set *settings.Settings, fresh func(lang string) T) (v T, lang string, saved bool) {
 	lang, _ = set.Lang(ctx)
 	lang = textutil.ByLang(lang, "ru", "en")

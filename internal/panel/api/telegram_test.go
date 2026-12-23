@@ -12,13 +12,13 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/infraalerts"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/tgate"
-	"mikan/internal/panel/tgbot"
 )
 
 // fakeDiscordCheck answers a webhook check with name or err.
@@ -44,7 +44,7 @@ func TestDiscordWebhookIsCheckedAndNotShown(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	set := settings.New(st.Q)
-	if err := settings.Set(ctx, set, tgate.KeyConfig, tgbot.Default("en")); err != nil {
+	if err := settings.Set(ctx, set, tgate.KeyConfig, bottext.Default("en")); err != nil {
 		t.Fatal(err)
 	}
 	now := func() time.Time { return time.Unix(1_800_000_000, 0) }
@@ -128,7 +128,7 @@ func TestReadKeyDoesNotGetTheSubPath(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	set := settings.New(st.Q)
-	if err := settings.Set(ctx, set, tgate.KeyConfig, tgbot.Default("en")); err != nil {
+	if err := settings.Set(ctx, set, tgate.KeyConfig, bottext.Default("en")); err != nil {
 		t.Fatal(err)
 	}
 	const sub = "s3cr3t-sub-path"

@@ -112,6 +112,8 @@ func TestInstallBudgets(t *testing.T) {
 		{"egress of community", Grant{Egress: []EgressRule{{Host: "api.acme.dev", Ports: []int{443}}}}, TierCommunity,
 			map[string]int64{"rps": 20, "mutations": 5, "egress_mib_per_day": 256}},
 		{"a payment adapter's hosts", Grant{Payment: PaymentAdapter{API: []string{"api.yookassa.ru"}}}, TierOfficial,
+			map[string]int64{"rps": 20, "mutations": 5, "egress_mib_per_day": 10240}},
+		{"egress of official", Grant{Egress: []EgressRule{{Host: "api.telegram.example", Ports: []int{443}}}}, TierOfficial,
 			map[string]int64{"rps": 20, "mutations": 5, "egress_mib_per_day": 1024}},
 		{"a settings host", Grant{SettingsExtensions: []string{ExtensionEgress}}, TierLocal,
 			map[string]int64{"rps": 20, "mutations": 5, "egress_mib_per_day": 256}},

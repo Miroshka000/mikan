@@ -41,11 +41,12 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- has no publisher's key (publisher_fp ''). state is §11.4's, for the admin and the host: what
 -- an installation may do is its grant's alone; degraded the panel works out from the health
 -- and never stores. source_id is the source an admin added, which a removed installation lets
--- go of: installing the pair again names its source anew. handle_key is the key of its account
--- handles acc_… (§4.7), 32 random bytes made with the first handle. A removed installation
--- keeps its row, the key and its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to
--- take back; then the sweep deletes them. publisher_fp has the manifests' one form of a
--- fingerprint, of protocol 1 and 2 as well: step 10 writes a key of v2 in it, never its hex.
+-- go of: installing the pair again names its source anew. handle_key is the key of its handles,
+-- acc_… of accounts (§4.7) and adm_… of who opens its pages (§8.6), 32 random bytes made with
+-- the first handle. A removed installation keeps its row, the key and its KV 30 days (§9.4), for
+-- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. publisher_fp has
+-- the manifests' one form of a fingerprint, of protocol 1 and 2 as well: step 10 writes a key of
+-- v2 in it, never its hex.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -92,7 +93,9 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- currency). segments is {scope: predicate}, and no predicate is empty: a list left empty
 -- narrows nothing (§4.1), so an empty predicate would open every subscription.
 -- denied_optional, inactive and events are what the handshake tells of the grant (§12.2);
--- ui_bundle is the sha256 the manifest names for the bundle of its pages. dev_until ends a
+-- ui_bundle is the sha256 the manifest names for the bundle of its pages. payment_provider says
+-- that the manifest makes the build a payment adapter (§8.14), read from it at the approval: the
+-- installation has the payments lane by it. dev_until ends a
 -- grant approved in the owner's developer mode (§2.8). approved_epoch is the epoch the host ran
 -- the installation in at the approval, by the panel's memory of the host, 0 when it held none:
 -- where the host does not say which manifest it runs, an update of the very image that runs takes
@@ -118,6 +121,7 @@ CREATE TABLE addon_grants_v3 (
   inactive             JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(inactive) = 'array'),
   events               TEXT[]  NOT NULL DEFAULT '{}',
   ui_bundle            TEXT    NOT NULL DEFAULT '' CHECK (ui_bundle = '' OR ui_bundle ~ '^sha256:[0-9a-f]{64}$'),
+  payment_provider     BOOLEAN NOT NULL DEFAULT FALSE,
   approved_by          BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
   approved_at          BIGINT  NOT NULL,
   approved_epoch       BIGINT  NOT NULL DEFAULT 0 CHECK (approved_epoch >= 0),
@@ -319,7 +323,11 @@ CREATE TABLE addon_runtime (
   check_problems   JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(check_problems) = 'array'),
   check_at         BIGINT  NOT NULL DEFAULT 0,
   refused_code     TEXT    NOT NULL DEFAULT '',
-  refused_at       BIGINT  NOT NULL DEFAULT 0
+  refused_at       BIGINT  NOT NULL DEFAULT 0,
+  -- The id of the host's mark of a stop (§4.9) that the state and the grant already tell of. The
+  -- host makes marks by itself too, as mikan addon stop on the server does: a start takes such a
+  -- mark off only once the panel has taken it in, never one the admin was not told of.
+  host_stop_seen   TEXT    NOT NULL DEFAULT ''
 );
 
 -- The bundles of the addons' pages (§8.6): what an installation uploaded, by the sha256 of
@@ -405,9 +413,45 @@ CREATE TABLE addon_grant_requests (
   CONSTRAINT addon_grant_requests_answered_by CHECK (answer <> 'pending' OR answered_by IS NULL)
 );
 
+-- What the admin saved in the form of an installation (§3.3, §12.5), a row an installation: values
+-- are by the field of the form and never hold a secret (§9.3), and rev counts the saves, which
+-- settings.changed tells the addon by. The hosts the values open (x-mikan-egress, x-mikan-links) the
+-- admin approved with them: a save that opens one the installation did not have raises the grant in
+-- the same transaction, and grant_rev is the rev of the grant in force once the save was done.
+-- verified is what came of configure before the save: the addon took the values (ok), said nothing
+-- of them (unchecked), or had problems with them, which the admin saved them over (forced) and
+-- which are kept. A form changes with the version: the values one no longer takes stay here, and
+-- neither the addon nor the admin reads them.
+CREATE TABLE addon_settings_v3 (
+  iid        TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  rev        BIGINT NOT NULL CHECK (rev > 0),
+  values     JSONB  NOT NULL CHECK (jsonb_typeof(values) = 'object'),
+  grant_rev  BIGINT NOT NULL CHECK (grant_rev > 0),
+  verified   TEXT   NOT NULL CHECK (verified IN ('ok', 'unchecked', 'forced')),
+  problems   JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(problems) = 'array'),
+  updated_by BIGINT REFERENCES admins(id) ON DELETE SET NULL,
+  updated_at BIGINT NOT NULL,
+  CONSTRAINT addon_settings_v3_forced CHECK (verified = 'forced' OR problems = '[]')
+);
+
+-- The pictures with a subscription's QR code the panel sent for the bot's holder (§8.3): the addon
+-- gets one without its file_id and file_unique_id, and may not send or fetch it. A row a size of
+-- the picture: Telegram gives a file many ids and one unique_id, the same in a forward. file_sha256
+-- is the hex sha256 of the id the panel got: what a call names is looked up by it.
+CREATE TABLE addon_panel_media (
+  unique_id   TEXT   PRIMARY KEY,
+  file_sha256 TEXT   NOT NULL,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  BIGINT NOT NULL
+);
+CREATE INDEX addon_panel_media_file ON addon_panel_media (file_sha256);
+CREATE INDEX addon_panel_media_user ON addon_panel_media (user_id);
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_panel_media;
+DROP TABLE IF EXISTS addon_settings_v3;
 DROP TABLE IF EXISTS addon_grant_requests;
 DROP TABLE IF EXISTS addon_dev_mode;
 DROP TABLE IF EXISTS addon_secrets;

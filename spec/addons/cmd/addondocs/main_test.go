@@ -76,6 +76,37 @@ func TestPagesStayAuthorFacing(t *testing.T) {
 	}
 }
 
+// The reference is for authors: it has neither the lane, the kinds, the algorithms and the codes of
+// the payment adapters nor their point (§8.14).
+func TestPagesLeaveOutInternalPoints(t *testing.T) {
+	c, err := addonspec.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var internal []string
+	for _, name := range c.Points.Points.Keys {
+		p := c.Points.Points.Items[name]
+		if !p.Internal {
+			continue
+		}
+		internal = append(internal, name, "contributes."+p.Lane)
+		internal = append(internal, p.Items...)
+		if p.Verify != nil {
+			internal = append(internal, p.Verify.Algs.Keys...)
+		}
+	}
+	if len(internal) == 0 {
+		t.Fatal("points.yaml has no internal point")
+	}
+	for name, body := range generated(t) {
+		for _, word := range internal {
+			if strings.Contains(body, "`"+word+"`") {
+				t.Errorf("%s names %s", name, word)
+			}
+		}
+	}
+}
+
 // A call counts in mutations only when it changes something in the panel: an author plans the pace
 // of an addon by this column.
 func TestCounted(t *testing.T) {

@@ -31,6 +31,17 @@ const (
 )
 
 const (
+	ListsAll        ListKind = "all"
+	ListsCampaigns  ListKind = "campaigns"
+	ListsNone       ListKind = "none"
+	ListsPayments   ListKind = "payments"
+	ListsPromocodes ListKind = "promocodes"
+	ListsTopups     ListKind = "topups"
+	ListsUsers      ListKind = "users"
+)
+
+const (
+	CodeAccountRefused         Code = "account_refused"
 	CodeAddonRevoked           Code = "addon_revoked"
 	CodeAddonTimeout           Code = "addon_timeout"
 	CodeAddonUnavailable       Code = "addon_unavailable"
@@ -53,6 +64,8 @@ const (
 	CodeGrantSuspended         Code = "grant_suspended"
 	CodeHolderTaken            Code = "holder_taken"
 	CodeHostOutdated           Code = "host_outdated"
+	CodeHostUnknown            Code = "host_unknown"
+	CodeIdempotencyAnswerLost  Code = "idempotency_answer_lost"
 	CodeIdempotencyInProgress  Code = "idempotency_in_progress"
 	CodeIdempotencyMismatch    Code = "idempotency_mismatch"
 	CodeIdempotencyRequired    Code = "idempotency_required"
@@ -73,6 +86,7 @@ const (
 	CodeNsReserved             Code = "ns_reserved"
 	CodeObjectDenied           Code = "object_denied"
 	CodePanelOutdated          Code = "panel_outdated"
+	CodePaymentUnavailable     Code = "payment_unavailable"
 	CodePermissionsChanged     Code = "permissions_changed"
 	CodePlaceholderDenied      Code = "placeholder_denied"
 	CodeProblemsInvalid        Code = "problems_invalid"
@@ -98,6 +112,7 @@ const (
 
 // errorStatus is the HTTP status of each code of errors.yaml.
 var errorStatus = map[Code]int{
+	CodeAccountRefused:         409,
 	CodeAddonRevoked:           409,
 	CodeAddonTimeout:           504,
 	CodeAddonUnavailable:       503,
@@ -120,6 +135,8 @@ var errorStatus = map[Code]int{
 	CodeGrantSuspended:         403,
 	CodeHolderTaken:            409,
 	CodeHostOutdated:           409,
+	CodeHostUnknown:            409,
+	CodeIdempotencyAnswerLost:  409,
 	CodeIdempotencyInProgress:  409,
 	CodeIdempotencyMismatch:    422,
 	CodeIdempotencyRequired:    428,
@@ -140,6 +157,7 @@ var errorStatus = map[Code]int{
 	CodeNsReserved:             403,
 	CodeObjectDenied:           403,
 	CodePanelOutdated:          409,
+	CodePaymentUnavailable:     503,
 	CodePermissionsChanged:     409,
 	CodePlaceholderDenied:      403,
 	CodeProblemsInvalid:        422,
@@ -199,6 +217,7 @@ var scopes = map[string]scopeRule{
 		baseField: "public",
 		tiers:     []Tier{"core", "official", "verified", "community", "local"},
 		phase:     "1",
+		budgets:   []string{"alerts_per_day"},
 	},
 	"balance:credit": {
 		objects:       []Selector{"subject", "contacts", "segment", "event"},
@@ -703,6 +722,13 @@ var operations = map[string]operationRule{
 		path:      "/api/v1/addon/kv-batch",
 		addonOnly: true,
 	},
+	"batch-get-users": {
+		method:    "POST",
+		path:      "/api/v1/users/batch-get",
+		scope:     "users:read",
+		lists:     "users",
+		addonOnly: true,
+	},
 	"bulk-users": {
 		method: "POST",
 		path:   "/api/v1/users/bulk",
@@ -718,6 +744,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addons/{id}/ui/rpc",
 		never:  "platform",
 	},
+	"call-addon-page-rpc": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/pages/{page}/rpc",
+		never:  "platform",
+	},
 	"cancel-account-topup": {
 		method:      "DELETE",
 		path:        "/api/v1/accounts/{account}/topups/{id}",
@@ -730,6 +761,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/auth/password",
 		never:  "admin_credentials",
+	},
+	"check-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/check",
+		never:  "platform",
 	},
 	"check-certificate": {
 		method: "POST",
@@ -852,6 +888,7 @@ var operations = map[string]operationRule{
 		method:      "POST",
 		path:        "/api/v1/campaigns",
 		scope:       "campaigns:write",
+		lists:       "none",
 		idempotency: true,
 	},
 	"create-custom-field": {
@@ -895,6 +932,7 @@ var operations = map[string]operationRule{
 		method:      "POST",
 		path:        "/api/v1/packages",
 		scope:       "catalog:write",
+		lists:       "none",
 		idempotency: true,
 		bodyBudgets: []string{"price_rub", "price_stars"},
 	},
@@ -908,6 +946,7 @@ var operations = map[string]operationRule{
 		method:      "POST",
 		path:        "/api/v1/promocodes",
 		scope:       "promo:write",
+		lists:       "none",
 		idempotency: true,
 		bodyBudgets: []string{"value", "max_uses"},
 	},
@@ -968,6 +1007,7 @@ var operations = map[string]operationRule{
 		method:      "POST",
 		path:        "/api/v1/tariffs",
 		scope:       "catalog:write",
+		lists:       "none",
 		idempotency: true,
 		bodyBudgets: []string{"price_rub", "price_stars", "terms", "extra_devices"},
 	},
@@ -976,6 +1016,7 @@ var operations = map[string]operationRule{
 		path:        "/api/v1/users",
 		scope:       "users:create",
 		fields:      []FieldClass{"pii", "credential"},
+		bodyScopes:  map[string]string{"custom_fields": "users.fields:write"},
 		idempotency: true,
 	},
 	"create-user-template": {
@@ -996,6 +1037,15 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/webhooks",
 		never:  "egress_bypass",
+	},
+	"credit-account-balance": {
+		method:      "POST",
+		path:        "/api/v1/balances/{account}/credits",
+		scope:       "balance:credit",
+		object:      &objectRef{from: "path", name: "account", resource: "account"},
+		idempotency: true,
+		bodyBudgets: []string{"amount"},
+		addonOnly:   true,
 	},
 	"decide-topup": {
 		method: "POST",
@@ -1271,6 +1321,16 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"get-addon-install": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}",
+		never:  "platform",
+	},
+	"get-addon-install-settings": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/settings",
+		never:  "platform",
+	},
 	"get-addon-kv": {
 		method:    "GET",
 		path:      "/api/v1/addon/kv/{key}",
@@ -1284,6 +1344,11 @@ var operations = map[string]operationRule{
 	"get-addon-page": {
 		method: "GET",
 		path:   "/api/v1/addons/{id}/ui",
+		never:  "platform",
+	},
+	"get-addon-pages": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/pages",
 		never:  "platform",
 	},
 	"get-addon-secret": {
@@ -1331,6 +1396,7 @@ var operations = map[string]operationRule{
 		method:    "GET",
 		path:      "/api/v1/bot/config",
 		scope:     "bot:holder",
+		lists:     "none",
 		addonOnly: true,
 	},
 	"get-exit-dns": {
@@ -1493,6 +1559,7 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/traffic-detail",
 		scope:  "traffic.detail:read",
+		lists:  "none",
 	},
 	"get-updates": {
 		method: "GET",
@@ -1505,6 +1572,13 @@ var operations = map[string]operationRule{
 		scope:  "users:read",
 		object: &objectRef{from: "path", name: "id", resource: "user"},
 		fields: []FieldClass{"pii", "credential"},
+	},
+	"get-user-annotations": {
+		method:    "GET",
+		path:      "/api/v1/users/{id}/annotations",
+		scope:     "users:annotate",
+		object:    &objectRef{from: "path", name: "id", resource: "user"},
+		addonOnly: true,
 	},
 	"get-user-grants-left": {
 		method:    "GET",
@@ -1662,6 +1736,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addon-installs/{iid}/grant-requests",
 		never:  "platform",
 	},
+	"list-addon-installs": {
+		method: "GET",
+		path:   "/api/v1/addon-installs",
+		never:  "platform",
+	},
 	"list-addon-kv": {
 		method:    "GET",
 		path:      "/api/v1/addon/kv",
@@ -1696,27 +1775,32 @@ var operations = map[string]operationRule{
 		method:    "GET",
 		path:      "/api/v1/bot/chats",
 		scope:     "bot:chats",
+		lists:     "none",
 		addonOnly: true,
 	},
 	"list-campaigns": {
 		method: "GET",
 		path:   "/api/v1/campaigns",
 		scope:  "campaigns:read",
+		lists:  "campaigns",
 	},
 	"list-custom-fields": {
 		method: "GET",
 		path:   "/api/v1/custom-fields",
 		scope:  "users.fields:read",
+		lists:  "none",
 	},
 	"list-folders": {
 		method: "GET",
 		path:   "/api/v1/folders",
 		scope:  "users:read",
+		lists:  "users",
 	},
 	"list-groups": {
 		method: "GET",
 		path:   "/api/v1/groups",
 		scope:  "users:read",
+		lists:  "users",
 	},
 	"list-identities": {
 		method: "GET",
@@ -1785,6 +1869,7 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/payments",
 		scope:  "billing.payments:read",
 		fields: []FieldClass{"pii"},
+		lists:  "payments",
 	},
 	"list-pools": {
 		method: "GET",
@@ -1801,11 +1886,13 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/promocodes/redemptions",
 		scope:  "promo:read",
 		fields: []FieldClass{"pii"},
+		lists:  "promocodes",
 	},
 	"list-promocodes": {
 		method: "GET",
 		path:   "/api/v1/promocodes",
 		scope:  "promo:read",
+		lists:  "promocodes",
 	},
 	"list-ready-sub-templates": {
 		method: "GET",
@@ -1882,12 +1969,14 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/topups",
 		scope:  "billing.topups:read",
 		fields: []FieldClass{"pii"},
+		lists:  "topups",
 	},
 	"list-torrent-hits": {
 		method: "GET",
 		path:   "/api/v1/torrent/hits",
 		scope:  "traffic.detail:read",
 		fields: []FieldClass{"pii"},
+		lists:  "users",
 	},
 	"list-user-templates": {
 		method: "GET",
@@ -1899,6 +1988,7 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/users",
 		scope:  "users:read",
 		fields: []FieldClass{"pii", "credential"},
+		lists:  "users",
 	},
 	"list-webhook-deliveries": {
 		method: "GET",
@@ -1955,14 +2045,14 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/nodes/{id}/clients",
 		scope:  "traffic.detail:read",
-		object: &objectRef{from: "path", name: "id", resource: "node"},
 		fields: []FieldClass{"pii"},
+		lists:  "users",
 	},
 	"node-device-reports": {
 		method: "GET",
 		path:   "/api/v1/nodes/{id}/device-reports",
 		scope:  "traffic.detail:read",
-		object: &objectRef{from: "path", name: "id", resource: "node"},
+		lists:  "all",
 	},
 	"node-health": {
 		method: "GET",
@@ -1974,7 +2064,7 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/nodes/{id}/traffic",
 		scope:  "traffic:read",
-		object: &objectRef{from: "path", name: "id", resource: "node"},
+		lists:  "all",
 	},
 	"order-custom-fields": {
 		method: "PUT",
@@ -2026,6 +2116,7 @@ var operations = map[string]operationRule{
 		method:      "PUT",
 		path:        "/api/v1/tariffs/order",
 		scope:       "catalog:write",
+		lists:       "all",
 		idempotency: true,
 	},
 	"passkey-begin": {
@@ -2067,6 +2158,7 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/promocodes/stats",
 		scope:  "promo:read",
+		lists:  "promocodes",
 	},
 	"put-addon-kv": {
 		method:    "PUT",
@@ -2138,6 +2230,14 @@ var operations = map[string]operationRule{
 		scope:       "traffic-control:write",
 		idempotency: true,
 	},
+	"put-user-annotations": {
+		method:      "PUT",
+		path:        "/api/v1/users/{id}/annotations",
+		scope:       "users:annotate",
+		object:      &objectRef{from: "path", name: "id", resource: "user"},
+		idempotency: true,
+		addonOnly:   true,
+	},
 	"redistribute-balance": {
 		method:      "POST",
 		path:        "/api/v1/balance/{group}/redistribute",
@@ -2195,6 +2295,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addons/{id}/remove",
 		never:  "money",
 	},
+	"remove-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/remove",
+		never:  "platform",
+	},
 	"remove-former-domain": {
 		method: "DELETE",
 		path:   "/api/v1/settings/former-domains/{name}",
@@ -2233,6 +2338,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/settings/sub-certificate/renew",
 		never:  "node_keys",
+	},
+	"report-addon-page-left": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/pages/{page}/left",
+		never:  "platform",
 	},
 	"report-addon-status": {
 		method:    "POST",
@@ -2280,6 +2390,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/system/restart",
 		never:  "server",
+	},
+	"resume-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/resume",
+		never:  "platform",
 	},
 	"revoke-session": {
 		method: "DELETE",
@@ -2342,6 +2457,7 @@ var operations = map[string]operationRule{
 		method:      "POST",
 		path:        "/api/v1/bot/subscription-link",
 		scope:       "bot:holder",
+		lists:       "none",
 		idempotency: true,
 		addonOnly:   true,
 	},
@@ -2354,7 +2470,6 @@ var operations = map[string]operationRule{
 		method:      "PUT",
 		path:        "/api/v1/accounts/{account}/current",
 		scope:       "accounts:act",
-		idempotency: true,
 		interaction: true,
 		addonOnly:   true,
 	},
@@ -2362,7 +2477,6 @@ var operations = map[string]operationRule{
 		method:      "PUT",
 		path:        "/api/v1/accounts/{account}/menu",
 		scope:       "accounts:act",
-		idempotency: true,
 		interaction: true,
 		addonOnly:   true,
 	},
@@ -2452,6 +2566,11 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"start-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/start",
+		never:  "platform",
+	},
 	"stats-nodes": {
 		method: "GET",
 		path:   "/api/v1/stats/nodes",
@@ -2467,6 +2586,11 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/stats/traffic",
 		scope:  "stats:read",
+	},
+	"stop-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/stop",
+		never:  "platform",
 	},
 	"submit-account-topup": {
 		method:      "POST",
@@ -2490,6 +2614,11 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/support/whoami",
 		never:  "support",
+	},
+	"suspend-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/suspend",
+		never:  "platform",
 	},
 	"tag-account-campaign": {
 		method:      "POST",
@@ -2627,6 +2756,16 @@ var operations = map[string]operationRule{
 		method: "PATCH",
 		path:   "/api/v1/addons/{id}",
 		never:  "money",
+	},
+	"update-addon-grant": {
+		method: "PATCH",
+		path:   "/api/v1/addon-installs/{iid}/grant",
+		never:  "platform",
+	},
+	"update-addon-install-settings": {
+		method: "PUT",
+		path:   "/api/v1/addon-installs/{iid}/settings",
+		never:  "platform",
 	},
 	"update-campaign": {
 		method:      "PATCH",
@@ -2847,6 +2986,7 @@ var operations = map[string]operationRule{
 		scope:       "users:write",
 		object:      &objectRef{from: "path", name: "id", resource: "user"},
 		fields:      []FieldClass{"pii", "credential"},
+		bodyScopes:  map[string]string{"custom_fields": "users.fields:write", "disabled": "users:moderate", "group_id": "org:write"},
 		idempotency: true,
 	},
 	"update-user-template": {
@@ -2961,7 +3101,9 @@ var neverOperations = map[string]string{
 	"bulk-users":                         "server",
 	"bulk-users-preview":                 "server",
 	"call-addon-page":                    "platform",
+	"call-addon-page-rpc":                "platform",
 	"change-password":                    "admin_credentials",
+	"check-addon-install":                "platform",
 	"check-certificate":                  "node_keys",
 	"check-geo":                          "egress_bypass",
 	"check-reach":                        "egress_bypass",
@@ -2997,7 +3139,10 @@ var neverOperations = map[string]string{
 	"doctor-node":                        "server",
 	"doctor-server":                      "server",
 	"enable-addon-dev-mode":              "platform",
+	"get-addon-install":                  "platform",
+	"get-addon-install-settings":         "platform",
 	"get-addon-page":                     "platform",
+	"get-addon-pages":                    "platform",
 	"get-addon-storage":                  "platform",
 	"get-app-report-settings":            "server",
 	"get-bot-addon":                      "platform",
@@ -3029,6 +3174,7 @@ var neverOperations = map[string]string{
 	"install-marketplace":                "platform",
 	"link-telegram":                      "admin_credentials",
 	"list-addon-grant-requests":          "platform",
+	"list-addon-installs":                "platform",
 	"list-addon-sources":                 "platform",
 	"list-addons":                        "money",
 	"list-api-keys":                      "admin_credentials",
@@ -3064,15 +3210,18 @@ var neverOperations = map[string]string{
 	"register-node-warp":                 "node_keys",
 	"rekey-node":                         "node_keys",
 	"remove-addon":                       "money",
+	"remove-addon-install":               "platform",
 	"remove-former-domain":               "admin_paths",
 	"remove-marketplace":                 "platform",
 	"renew-certificate":                  "node_keys",
 	"renew-node-certificate":             "node_keys",
 	"renew-sub-certificate":              "node_keys",
+	"report-addon-page-left":             "platform",
 	"request-update":                     "server",
 	"reset-admin-path":                   "admin_paths",
 	"restart-node":                       "server",
 	"restart-server":                     "server",
+	"resume-addon-install":               "platform",
 	"revoke-session":                     "admin_credentials",
 	"revoke-support-grant":               "support",
 	"rotate-webhook-secret":              "platform",
@@ -3085,9 +3234,12 @@ var neverOperations = map[string]string{
 	"set-github-app":                     "admin_credentials",
 	"set-node-certificate":               "node_keys",
 	"set-sub-certificate":                "node_keys",
+	"start-addon-install":                "platform",
+	"stop-addon-install":                 "platform",
 	"support-enter":                      "support",
 	"support-leave":                      "support",
 	"support-whoami":                     "support",
+	"suspend-addon-install":              "platform",
 	"telegram-broadcast":                 "platform",
 	"telegram-infrastructure-connect":    "platform",
 	"telegram-infrastructure-disconnect": "platform",
@@ -3101,6 +3253,8 @@ var neverOperations = map[string]string{
 	"totp-setup":                         "admin_credentials",
 	"unlink-telegram":                    "platform",
 	"update-addon":                       "money",
+	"update-addon-grant":                 "platform",
+	"update-addon-install-settings":      "platform",
 	"update-custom-field":                "server",
 	"update-ingress-list":                "egress_bypass",
 	"update-legacy-links":                "data_dump",
@@ -3128,6 +3282,12 @@ var budgets = map[string]budgetRule{
 		window:  "1d",
 		counter: "tx",
 		applies: []string{"users:moderate"},
+	},
+	"alerts_per_day": {
+		unit:    "alerts",
+		window:  "1d",
+		counter: "tx",
+		applies: []string{"alerts:send"},
 	},
 	"bytes_per_day": {
 		unit:    "bytes",

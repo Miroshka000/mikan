@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/store/db"
@@ -25,7 +27,8 @@ const auditTarget = "addon"
 // change, what it drops and the line commit together or not at all. Each takes the lock of the
 // installation's row first and then reads both slots, the handshake too (Exchange), so the
 // changes of one installation follow one another in one order. What follows a change outside
-// the database, the inbox and the host, the caller runs once q commits (AfterCommit).
+// the database, the policy of egress, the inbox and the host, the caller runs once q commits
+// (AfterSuspend, AfterStop).
 type Grants struct {
 	hooks v3auth.Hooks
 	host  HostState
@@ -77,6 +80,9 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 			return v3auth.Approved{}, err
 		}
 	}
+	if a.Grant.PaymentProvider, err = takesPayments(ctx, q, inst.Tier, a.Grant.ManifestSHA256); err != nil {
+		return v3auth.Approved{}, err
+	}
 	now, rev := s.now(), slots.nextRev()
 	if err := s.putSlot(ctx, q, a, slots.current, rev, now); err != nil {
 		return v3auth.Approved{}, err
@@ -95,6 +101,19 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 		return v3auth.Approved{}, err
 	}
 	return v3auth.Approved{Rev: rev, Apply: apply}, nil
+}
+
+// takesPayments: the build of manifest is a payment adapter for an installation of tier. One the
+// panel does not hold is none: its approval writes nothing (putSlot).
+func takesPayments(ctx context.Context, q *db.Queries, tier addonauth.Tier, manifest string) (bool, error) {
+	body, err := q.GetAddonGrantManifest(ctx, manifest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("v3store: manifest %s: %w", manifest, err)
+	}
+	return v3auth.ProvidesPayments(body, tier)
 }
 
 // approvedRun is what the host is to run once the approval a commits: its build, nil while the
@@ -173,7 +192,7 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 		}
 	}
 	details := map[string]any{"rev": rev, "denied_optional": current.DeniedOptional, "next": next != nil}
-	return rev, writeAudit(ctx, q, now, c.By, "addon.grant_narrowed", iid, details)
+	return rev, writeAudit(ctx, q, now, c.By, "addon.grant_narrowed", iid, withTold(details, c.Told))
 }
 
 // Raise makes the grant of the build that runs c, a wider one the admin approved within what
@@ -210,7 +229,22 @@ func (s *Grants) Raise(ctx context.Context, q *db.Queries, iid string, c v3auth.
 		return 0, err
 	}
 	details := map[string]any{"rev": rev, "consent_sha256": current.ConsentSHA256, "denied_optional": current.DeniedOptional}
-	return rev, writeAudit(ctx, q, now, c.By, approvalAction("addon.grant_raised", c.DevUntil, details), iid, details)
+	return rev, writeAudit(ctx, q, now, c.By, approvalAction("addon.grant_raised", c.DevUntil, details), iid, withTold(details, c.Told))
+}
+
+// toldMax bounds what a line of the journal tells of a change: a list of a budget may be long.
+const toldMax = 50
+
+// withTold adds what a change does (v3auth.Change.Told) to the details of its line.
+func withTold(details map[string]any, told []string) map[string]any {
+	if len(told) == 0 {
+		return details
+	}
+	details["changes"] = told[:min(len(told), toldMax)]
+	if len(told) > toldMax {
+		details["more_changes"] = len(told) - toldMax
+	}
+	return details
 }
 
 // approvalAction is the action of the line of an approval: one in the owner's developer mode,
@@ -223,11 +257,24 @@ func approvalAction(action string, devUntil time.Time, details map[string]any) s
 	return action + "_in_dev_mode"
 }
 
-// AfterCommit runs what follows a suspension that changed something, a stop or a removal of iid
-// once the caller's transaction committed (v3auth.Hooks.Revoked): the inbox lets go of what
-// waits and the host stops the container. An error is the host's: the change stands, and the
-// caller tells the admin.
-func (s *Grants) AfterCommit(ctx context.Context, iid string) error {
+// AfterSuspend runs what follows the suspension done of iid once the caller's transaction committed.
+// The build in force among those it suspended ends the installation's ways out and stops it
+// (v3auth.Hooks.Revoked); an update suspended alone the host gives up, while the build in force runs
+// on (v3auth.Hooks.Retracted). One that changed nothing was told of before. An error is of what is
+// outside the database: the suspension stands, and the caller tells the admin.
+func (s *Grants) AfterSuspend(ctx context.Context, iid string, done v3auth.Suspension) error {
+	switch {
+	case !done.Changed:
+		return nil
+	case done.InForce:
+		return s.hooks.Revoked(ctx, iid)
+	}
+	return s.hooks.Retracted(ctx, iid)
+}
+
+// AfterStop runs what follows a stop or a removal of iid once the caller's transaction committed: as
+// after a suspension of the build in force (AfterSuspend).
+func (s *Grants) AfterStop(ctx context.Context, iid string) error {
 	return s.hooks.Revoked(ctx, iid)
 }
 
@@ -376,7 +423,7 @@ func slotParams(a v3auth.Approval, rev int64, now time.Time) (db.PutAddonGrantSl
 		Iid: a.IID, Slot: string(a.Slot), Rev: rev, Digest: g.Digest, ManifestSha256: g.ManifestSHA256, ChainFps: orEmpty(a.ChainFPs),
 		ConsentSha256: g.ConsentSHA256, Permissions: perms, Segments: segments, ContactsWindowDays: int32(contactsWindow(g.ContactsWindowDays)),
 		DeniedOptional: orEmpty(g.DeniedOptional), Inactive: string(inactive), Events: orEmpty(g.Events), UiBundle: g.UIBundle,
-		ApprovedBy: nullID(a.By), ApprovedAt: now.Unix(), DevUntil: nullTime(g.DevUntil),
+		PaymentProvider: g.PaymentProvider, ApprovedBy: nullID(a.By), ApprovedAt: now.Unix(), DevUntil: nullTime(g.DevUntil),
 	}, nil
 }
 

@@ -12,8 +12,8 @@ poll:
   # batch of events, then the synchronous lanes, then the queued ones.
   order: [control, interactive, payments, events, jobs]
   note:
-    ru: "Полосу, которой панель не знает, и полосу, которой нет в гранте, опрос пропускает: суженный грант и новый SDK опрос не ломают. Если не осталось ни одной полосы, опрос ждёт wait_ms и отвечает {\"items\": []}. Полосы установки приходят в рукопожатии (inbox.lanes) и меняются вместе с grant.changed. После ожидания панель заново проверяет токен и грант: приостановленная установка элементов не получает"
-    en: "A lane the panel does not know and a lane the grant does not give are skipped: a narrowed grant or a newer SDK breaks no poll. With no lane left the poll waits wait_ms and answers {\"items\": []}. The installation's lanes come in the handshake (inbox.lanes) and change with grant.changed. After the wait the panel checks the token and the grant again: a suspended installation gets no items"
+    ru: "Полосу, которой панель не знает, и полосу, которой нет в гранте, опрос пропускает: суженный грант и новый SDK опрос не ломают. Если не осталось ни одной полосы, опрос ждёт wait_ms и отвечает {\"items\": []}. Полосы установки приходят в рукопожатии (inbox.lanes) и меняются вместе с grant.changed: control есть у каждой, interactive — у установки со страницами админки (contributes.ui), events — у той, чья подписка вместе с областями групп даёт хоть один тип событий. После ожидания панель заново проверяет токен и грант: приостановленная установка элементов не получает"
+    en: "A lane the panel does not know and a lane the grant does not give are skipped: a narrowed grant or a newer SDK breaks no poll. With no lane left the poll waits wait_ms and answers {\"items\": []}. The installation's lanes come in the handshake (inbox.lanes) and change with grant.changed: control is every installation's, interactive comes with pages in the admin panel (contributes.ui), events with a subscription that has the group scope of at least one of its types. After the wait the panel checks the token and the grant again: a suspended installation gets no items"
 
 # The fields of an item of a poll's answer.
 item:
@@ -138,7 +138,8 @@ lanes:
 #   event         the events.yaml entry the body carries: an event type, or notices
 #   deadline_ms   the kind's own default deadline within the lane's bounds
 #   ctx           fields of ctx the panel sets
-#   body, result  example of the body and of the answer's result
+#   body, result  example of the body and of the answer's result; the fields of the payments
+#                 lane, with their classes, are in points.yaml, payment.provider
 # A kind with neither point nor event is the protocol's own: every installation gets it.
 kinds:
   bot.command:
@@ -182,8 +183,8 @@ kinds:
     body: {method: summary, params: {}}
     result: {total: 12}
     note:
-      ru: "Вызов кадра страницы мостом. Контекст кладёт панель: страница или слот, объект карточки, вызывающий админ (непрозрачная ручка admin_ref, роль owner или support, язык). Дедлайн по умолчанию 10 секунд, кадр может попросить до 15. Тело вызова проходит проверку на учётные данные панели"
-      en: "A call of the page's frame through the bridge. The panel sets the context: the page or slot, the card's object, the calling admin (an opaque admin_ref handle, role owner or support, language). The deadline is 10 seconds by default, the frame may ask for up to 15. The call's body is checked for panel credentials"
+      ru: "Вызов кадра страницы мостом. method — до 64 знаков [A-Za-z0-9_.-], params — любой JSON, без него {}. Контекст кладёт панель: страница или слот, объект карточки, вызывающий админ (непрозрачная ручка admin_ref, роль owner или support, язык). У оператора поддержки роль support и своя admin_ref на каждый выданный ему доступ. Дедлайн по умолчанию 10 секунд, кадр может попросить до 15. Тело вызова проходит проверку на учётные данные панели"
+      en: "A call of the page's frame through the bridge. method is up to 64 characters of [A-Za-z0-9_.-], params any JSON, {} without it. The panel sets the context: the page or slot, the card's object, the calling admin (an opaque admin_ref handle, role owner or support, language). A support operator has the role support and an admin_ref of its own for each access it was given. The deadline is 10 seconds by default, the frame may ask for up to 15. The call's body is checked for panel credentials"
   route.request:
     lane: interactive
     since: "3.0"
@@ -204,7 +205,7 @@ kinds:
     point: events
     part: groups
     title: {ru: "Событие", en: "Event"}
-    body: {id: 81234, type: payment.paid, v: 1, at: "2026-12-13T19:40:07Z", subject: {user: 1042, account: acc_Q5TZ2M4K7W3C9R1B6N0D}, data: {amount: {minor: 19900, currency: RUB, exp: 2}, method: yookassa, offer: t_month}}
+    body: {id: 81234, type: payment.paid, v: 1, at: "2026-12-13T19:40:07Z", subject: {user: 1042, account: acc_Q5TZ2M4K7W3C9R1B6N0D}, data: {amount: {minor: 19900, currency: RUB, exp: 2}, method: yookassa, offer: t_3_30}}
     note:
       ru: "Тело — конверт события (справочник событий). Приходят только типы из contributes.events.subscribe, на которые у гранта есть область группы, и только по объектам гранта; доставка не делает подписчика контактом"
       en: "The body is the event's envelope (the events reference). Only types of contributes.events.subscribe whose group scope the grant holds arrive, and only for the grant's objects; a delivery does not make the subscriber a contact"
@@ -313,32 +314,79 @@ kinds:
     phase: 1
     point: payment.provider
     part: lane
+    deadline_ms: {min: 1000, max: 40000, default: 40000}
     title: {ru: "Проверка ключей способа оплаты", en: "Payment method key check"}
+    body: {settings: {shop_id: "500100"}, secrets: [secret_key]}
+    result: {ok: false, problems: [{field: secret_key, code: bad_credentials, message: {ru: "ЮKassa не приняла ключ", en: "YooKassa did not take the key"}}]}
+    note:
+      ru: "Вместо configure и check: у установки со способом оплаты форму и кнопку «Проверить» обслуживает этот вид. Панель зовёт его, когда админ сохраняет форму, включает способ или нажимает «Проверить». {ok: true} — провайдер принял ключи; {ok: false, problems} — проблемы у полей, правила те же, что у configure, field — имя поля формы или секрета. Новые значения настроек стоят в settings, новые значения секретов net/fetch подставляет по Mikan-Item этого элемента"
+      en: "In place of configure and check: this kind serves the form and the Check button of an installation with a payment method. The panel calls it when the admin saves the form, enables the method or presses Check. {ok: true} means the provider took the keys; {ok: false, problems} lists problems by field under the rules of configure, field being a field of the form or a secret. The new values of the settings are in settings, the new values of the secrets net/fetch puts in by the Mikan-Item of this item"
   payment.invoice:
     lane: payments
     since: "3.0"
     phase: 1
     point: payment.provider
     part: lane
+    deadline_ms: {min: 1000, max: 40000, default: 40000}
     title: {ru: "Счёт", en: "Invoice"}
+    body:
+      settings: {shop_id: "500100", receipt_vat_code: "1"}
+      secrets: [secret_key]
+      payment_id: 88123
+      idempotency_key: mikan-88123
+      amount: {minor: 19900, currency: RUB, exp: 2}
+      description: "Подписка, 30 дней"
+      return_url: "https://t.me/mikan_bot"
+      webhook_url: "https://panel.example.com/s9Hj/pay/addon/yookassa/tok"
+      receipt_email: buyer@example.com
+      browser_checkout: true
+      tg_id: 100200300
+    result: {external_id: "2f1a7c3e-000f-5000-8000-1d5b3c9e7a42", pay_url: "https://yoomoney.ru/checkout/payments/v2/contract?orderId=2f1a7c3e-000f-5000-8000-1d5b3c9e7a42"}
+    note:
+      ru: "В примере все поля сразу; receipt_email, browser_checkout и tg_id приходят только адаптеру с такой возможностью. Повтор с тем же idempotency_key возвращает тот же счёт. pay_url — https на хосте из checkout_hosts, без имени пользователя и порта, кроме 443, до 2048 знаков, иначе checkout_host_denied и счёта нет"
+      en: "The example has all the fields at once; receipt_email, browser_checkout and tg_id come only to an adapter with that capability. A repeat with the same idempotency_key returns the same invoice. pay_url is https on a host of checkout_hosts, with no user name and no port but 443, up to 2048 characters; otherwise checkout_host_denied and no invoice"
   payment.status:
     lane: payments
     since: "3.0"
     phase: 1
     point: payment.provider
     part: lane
+    deadline_ms: {min: 1000, max: 40000, default: 40000}
     title: {ru: "Статус платежа", en: "Payment status"}
+    body: {settings: {shop_id: "500100"}, secrets: [secret_key], external_id: "2f1a7c3e-000f-5000-8000-1d5b3c9e7a42"}
+    result: {status: paid, amount: {minor: 19900, currency: RUB, exp: 2}}
+    note:
+      ru: "Единственное, чему панель верит об оплате: сумму и валюту она сверяет со своим счётом. Статус и сумму адаптер спрашивает у провайдера; только Tribute, который сообщает о покупке одним вебхуком, берёт их из своей книги в KV. Неизвестный провайдеру счёт — ошибка not_found"
+      en: "The only word on a payment the panel believes: it checks the amount and the currency against its own invoice. The adapter asks the provider for the status and the amount; Tribute alone, which tells of a purchase by a webhook only, takes them from its book in KV. An invoice the provider does not know is the error not_found"
   payment.webhook:
     lane: payments
     since: "3.0"
     phase: 1
     point: payment.provider
     part: lane
+    deadline_ms: {min: 1000, max: 40000, default: 40000}
     title: {ru: "Вебхук провайдера", en: "Provider webhook"}
+    body:
+      settings: {merchant_id: "5b0c6f0e-2d4a-4f7e-9c3b-8a1d2e3f4a5b"}
+      secrets: [secret]
+      remote_ip: "203.0.113.7"
+      headers: {Content-Type: [application/json], X-Merchantid: ["5b0c6f0e-2d4a-4f7e-9c3b-8a1d2e3f4a5b"]}
+      secret_headers: {X-Secret: secret}
+      body_base64: "eyJpZCI6IjNmOGMxYTUyLTZkMGUtNGI3Zi05YTIxLTVjNGU4ZDdiNmYxMCIsInN0YXR1cyI6IkNPTkZJUk1FRCJ9"
+    result: {external_id: "3f8c1a52-6d0e-4b7f-9a21-5c4e8d7b6f10"}
+    note:
+      ru: "Адаптер проверяет, что уведомление от провайдера, и называет счёт; оплату панель узнаёт сама элементом payment.status. Результат {} — уведомление настоящее, но не о счёте. Поддельное — ошибка bad_request с retry: false: провайдер получает 403. Не удалось проверить — retry: true: провайдер получает 503 и повторит. Имена в headers и secret_headers — как их пишет net/http: X-MerchantId приходит как X-Merchantid"
+      en: "The adapter checks that the notification is the provider's and names the invoice; the panel learns of the payment itself with payment.status. The result {} means a genuine notification that is not about an invoice. A forged one is the error bad_request with retry: false: the provider gets 403. One that could not be checked is retry: true: the provider gets 503 and tries again. The names in headers and secret_headers are as net/http writes them: X-MerchantId comes as X-Merchantid"
   payment.refund:
     lane: payments
     since: "3.0"
     phase: 1
     point: payment.provider
     part: lane
+    deadline_ms: {min: 1000, max: 40000, default: 40000}
     title: {ru: "Возврат", en: "Refund"}
+    body: {settings: {shop_id: "500100"}, secrets: [secret_key], external_id: "2f1a7c3e-000f-5000-8000-1d5b3c9e7a42", amount: {minor: 19900, currency: RUB, exp: 2}, idempotency_key: mikan-refund-88123}
+    result: {}
+    note:
+      ru: "Только у адаптера с возможностью refund. Повтор возврата того же счёта на ту же сумму денег второй раз не возвращает. Ответ без ошибки — провайдер принял возврат"
+      en: "Only for an adapter with the capability refund. A repeat of a refund of the same invoice and amount returns no money twice. An answer without an error means the provider took the refund"

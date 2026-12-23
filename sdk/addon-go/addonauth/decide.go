@@ -1,6 +1,7 @@
 package addonauth
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 )
@@ -26,9 +27,12 @@ type ObjectMatch struct {
 // Request is one call of an installation.
 type Request struct {
 	Operation string // operationId
-	Tier      Tier
-	DevMode   bool // the owner's developer mode is on for this local installation (§2.8)
-	Grant     Grant
+	// Scope is the scope to decide under: "" for the operation's own, or one of its BodyScopes.
+	// On a create Object is then the object it makes, which is SelectorOwn.
+	Scope   string
+	Tier    Tier
+	DevMode bool // the owner's developer mode is on for this local installation (§2.8)
+	Grant   Grant
 	// Object is nil when the call names no object: a list, a create or an account
 	// operation, whose account the interaction fixes.
 	Object            *ObjectMatch
@@ -63,8 +67,15 @@ func Decide(r Request) Decision {
 	if !ok {
 		return refuse(CodeScopeDenied, "")
 	}
-	if op.scope != "" {
-		if d := decideScope(r, op); !d.Allowed {
+	scope := op.scope
+	if r.Scope != "" && r.Scope != scope {
+		if !slices.Contains(slices.Collect(maps.Values(op.bodyScopes)), r.Scope) {
+			return refuse(CodeScopeDenied, r.Scope)
+		}
+		scope = r.Scope
+	}
+	if scope != "" {
+		if d := decideScope(r, op, scope); !d.Allowed {
 			return d
 		}
 	}
@@ -74,27 +85,27 @@ func Decide(r Request) Decision {
 	if op.idempotency && !r.HasIdempotencyKey {
 		return refuse(CodeIdempotencyRequired, "")
 	}
-	if op.idempotency && op.scope != "" {
-		return decideBudget(r, op.scope)
+	if op.idempotency && scope != "" {
+		return decideBudget(r, scope)
 	}
 	return allowed
 }
 
-// decideScope checks the parts that hang on the operation's scope.
-func decideScope(r Request, op operationRule) Decision {
-	rule, ok := scopes[op.scope]
+// decideScope checks the parts that hang on scope, the operation's or one of its body fields'.
+func decideScope(r Request, op operationRule, scope string) Decision {
+	rule, ok := scopes[scope]
 	if !ok {
-		return refuse(CodeScopeDenied, op.scope)
+		return refuse(CodeScopeDenied, scope)
 	}
 	if !tierAllowed(rule, r.Tier, r.DevMode) {
-		return refuse(CodeTierDenied, op.scope)
+		return refuse(CodeTierDenied, scope)
 	}
-	perm, ok := r.Grant[op.scope]
+	perm, ok := r.Grant[scope]
 	if !ok {
-		return refuse(CodeScopeDenied, op.scope)
+		return refuse(CodeScopeDenied, scope)
 	}
 	if !fieldsAllowed(rule, perm, r.Fields) || !fieldsHeld(perm, op.requiredFields) {
-		return refuse(CodeScopeDenied, op.scope)
+		return refuse(CodeScopeDenied, scope)
 	}
 	return decideObject(r, op, rule, perm)
 }
@@ -153,12 +164,25 @@ func decideObject(r Request, op operationRule, rule scopeRule, perm Permission) 
 	if op.interaction {
 		return allowed
 	}
-	for _, s := range selectors {
-		if !slices.Contains(listClosed, s) {
-			return allowed
-		}
+	if listOpens(op.lists, selectors) {
+		return allowed
 	}
 	return refuse(CodeObjectDenied, "")
+}
+
+// listOpens: some selector opens a call that names no object. What the contract does not say lists
+// of stays closed, the scope of a create's body field without its Object among it.
+func listOpens(lists ListKind, selectors []Selector) bool {
+	switch lists {
+	case "":
+		return false
+	case ListsNone:
+		return len(selectors) > 0
+	case ListsAll:
+		return slices.Contains(selectors, SelectorAll)
+	default:
+		return slices.ContainsFunc(selectors, func(s Selector) bool { return !slices.Contains(listClosed, s) })
+	}
 }
 
 // usableSelectors drops a selector the scope does not allow, as a grant row the panel did

@@ -3,6 +3,7 @@ package tgbot
 import (
 	"testing"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 )
 
@@ -12,7 +13,7 @@ func TestAddonButtons(t *testing.T) {
 	// YooKassa and CryptoBot keep the words and short codes of the built-in providers they
 	// replaced, and come first; the others go by their own names.
 	av := model.Available{Stars: true, Addons: []string{"cryptobot", "pay-2", "yookassa"}}
-	rows := ru.payButtons("py:7:", 150, 19900, av, func(id string) string { return "Name of " + id })
+	rows := payButtons(bottext.Words("ru"), "py:7:", 150, 19900, av, func(id string) string { return "Name of " + id })
 	want := [][2]string{{"⭐ Telegram Stars — ⭐ 150", "py:7:s"}, {"💳 Картой или СБП — 199 ₽", "py:7:y"}, {"🪙 Криптовалютой — 199 ₽", "py:7:c"},
 		{"💳 Name of pay-2 — 199 ₽", "py:7:a-pay-2"}}
 	if len(rows) != len(want) {
@@ -23,7 +24,7 @@ func TestAddonButtons(t *testing.T) {
 			t.Errorf("row %d: %q %q, want %q %q", i, b.Text, b.CallbackData, w[0], w[1])
 		}
 	}
-	if rows := ru.payButtons("py:7:", 150, 0, av, func(string) string { return "" }); len(rows) != 1 {
+	if rows := payButtons(bottext.Words("ru"), "py:7:", 150, 0, av, func(string) string { return "" }); len(rows) != 1 {
 		t.Fatalf("an adapter offered without a ruble price: %+v", rows)
 	}
 	for code, want := range map[string]string{"s": model.Stars, "y": "addon:yookassa", "c": "addon:cryptobot", "a-yookassa": "addon:yookassa", "a-pay-2": "addon:pay-2", "a-": "", "a-../x": "", "a-Big": "", "x": ""} {

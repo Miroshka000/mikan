@@ -424,3 +424,25 @@ func TestRunsNext(t *testing.T) {
 		t.Error("an installation without next runs it")
 	}
 }
+
+// The admin lifts his own suspensions alone (§4.9): of any other the refusal says what holds the grant,
+// and of one whose developer mode is over that, whatever it was suspended for.
+func TestCheckResume(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	for _, reason := range []v3auth.SuspendReason{v3auth.SuspendAdmin, v3auth.SuspendEmergencyStop, v3auth.SuspendRevoked, v3auth.SuspendOutdated, v3auth.SuspendKeyRevoked, v3auth.SuspendDevMode} {
+		err := v3auth.GrantRecord{State: v3auth.GrantSuspended, Reason: reason}.CheckResume(v3auth.InstallSuspended, now)
+		var refused *v3auth.SuspendedError
+		if own := reason == v3auth.SuspendAdmin || reason == v3auth.SuspendEmergencyStop; own != (err == nil) || !own && (!errors.As(err, &refused) || refused.Reason != reason) {
+			t.Errorf("%s: %v", reason, err)
+		}
+	}
+	var refused *v3auth.SuspendedError
+	over := v3auth.GrantRecord{State: v3auth.GrantSuspended, Reason: v3auth.SuspendAdmin, DevUntil: now}
+	if err := over.CheckResume(v3auth.InstallSuspended, now); !errors.As(err, &refused) || refused.Reason != v3auth.SuspendDevMode {
+		t.Errorf("a developer mode that is over: %v", err)
+	}
+	var state *v3auth.StateError
+	if err := (v3auth.GrantRecord{State: v3auth.GrantActive}).CheckResume(v3auth.InstallRunning, now); !errors.As(err, &state) || state.State != v3auth.InstallRunning {
+		t.Errorf("a grant that is not suspended: %v", err)
+	}
+}

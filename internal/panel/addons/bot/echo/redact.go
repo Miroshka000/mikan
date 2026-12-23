@@ -1,0 +1,151 @@
+package echo
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+
+	"mikan/internal/panel/panelimport"
+	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/db"
+)
+
+// Known is a value the panel put into a call in the place of a placeholder.
+type Known struct{ Value, Placeholder string }
+
+// Secrets reads what of the words and files of a batch is the panel's secret: *db.Queries.
+type Secrets interface {
+	EchoSecrets(ctx context.Context, arg db.EchoSecretsParams) ([]db.EchoSecretsRow, error)
+}
+
+// Deps are what a Redactor asks. All are required.
+type Deps struct {
+	Secrets Secrets
+	Ledger  Ledger
+	// LinkCode: the panel signed word as a code that links a subscription, expired or not. A
+	// word given to it is as long as a code is (linkCodeLen).
+	LinkCode func(word string) bool
+}
+
+// Redactor cleans what goes to the holder of the bot. It is safe for concurrent use.
+type Redactor struct{ d Deps }
+
+// New makes a Redactor.
+func New(d Deps) *Redactor { return &Redactor{d: d} }
+
+// Answer is Telegram's answer to a call of the installation iid, as its addon may see it: known
+// are the values the call carried. An answer with a picture the panel drew goes through
+// Media.Remember first.
+func (r *Redactor) Answer(ctx context.Context, iid string, known []Known, body []byte) ([]byte, error) {
+	out, err := r.clean(ctx, iid, known, [][]byte{body}, true)
+	if err != nil {
+		return nil, err
+	}
+	return out[0], nil
+}
+
+// Updates are updates of the bot as the addon of the installation iid may see them, in the same
+// order. A message of the batch that another of it quotes has to be in the ledger already. One
+// update that cannot be read is an error of the whole batch: the caller reads each before.
+func (r *Redactor) Updates(ctx context.Context, iid string, raw [][]byte) ([][]byte, error) {
+	return r.clean(ctx, iid, nil, raw, false)
+}
+
+// Description is a text about a call that did not come from Telegram as JSON, of a failed
+// connection say. The database is not asked: whatever looks like a token is taken for one.
+func (r *Redactor) Description(s string) string {
+	f := finder{judge: shapes{code: r.d.LinkCode}}
+	return newEdit(s, f.spans(s), false).Text()
+}
+
+// clean does the work in three goes: what goes whole, what to ask the database about, and what
+// it says is cut out. The ledger and the database are asked once each, however long the batch.
+func (r *Redactor) clean(ctx context.Context, iid string, known []Known, raw [][]byte, answer bool) ([][]byte, error) {
+	docs := make([]*node, len(raw))
+	for i, b := range raw {
+		doc, err := parse(b)
+		if err != nil {
+			return nil, err
+		}
+		docs[i] = doc
+	}
+	if err := r.dropForeign(ctx, iid, docs); err != nil {
+		return nil, err
+	}
+	w := &walk{find: finder{known: byLength(known)}}
+	asked := &candidates{words: map[string]struct{}{}, files: map[string]struct{}{}}
+	for _, doc := range docs {
+		asked.taken = 0
+		w.ask(doc, asked)
+	}
+	secrets, err := r.secrets(ctx, asked)
+	if err != nil {
+		return nil, err
+	}
+	w.find.judge, w.media = secrets, secrets.media
+	out := make([][]byte, len(raw))
+	for i, doc := range docs {
+		w.document(doc, answer)
+		if out[i] = raw[i]; doc.dirty() {
+			out[i] = doc.append(nil)
+		}
+	}
+	return out, nil
+}
+
+// settingKeys are the settings the links of an old panel are known by (panelimport.LoadLegacy).
+var settingKeys = []string{settings.KeyLegacySubPath, settings.KeyLegacySubKind, settings.KeyLegacySubSecret}
+
+// Where a row of EchoSecrets comes from, its source.
+const (
+	fromSettings = "settings"
+	fromUsers    = "users"
+	fromLegacy   = "legacy_sub_tokens"
+	fromMedia    = "addon_panel_media"
+)
+
+// secrets asks the database which of the candidates are secrets.
+func (r *Redactor) secrets(ctx context.Context, asked *candidates) (*confirmed, error) {
+	rows, err := r.d.Secrets.EchoSecrets(ctx, db.EchoSecretsParams{
+		SettingKeys: settingKeys, Words: slices.Collect(maps.Keys(asked.words)), Files: slices.Collect(maps.Keys(asked.files)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("echo: read the panel's secrets: %w", err)
+	}
+	c := &confirmed{code: r.d.LinkCode, asked: asked.words, tokens: map[string]bool{}, media: map[string]bool{}}
+	for _, row := range rows {
+		switch row.Source {
+		case fromUsers, fromLegacy:
+			c.tokens[row.Value] = true
+		case fromMedia:
+			c.media[row.Value] = true
+		case fromSettings:
+			if err := c.setting(row.Name, row.Value); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, fmt.Errorf("echo: rows of %q are not known", row.Source)
+		}
+	}
+	return c, nil
+}
+
+// setting keeps a setting, stored as settings.Set writes it: a JSON string.
+func (c *confirmed) setting(key, raw string) error {
+	var v string
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		// Not wrapped: a syntax error of encoding/json quotes the character it stopped at.
+		return fmt.Errorf("echo: setting %s holds no string", key)
+	}
+	switch key {
+	case settings.KeyLegacySubPath:
+		c.oldPath = v
+	case settings.KeyLegacySubKind:
+		c.old.Kind = panelimport.Kind(v)
+	case settings.KeyLegacySubSecret:
+		c.old.Secret = v
+	}
+	return nil
+}

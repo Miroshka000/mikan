@@ -24,6 +24,7 @@ var unitNames = map[string]string{
 	"percent":           "проценты",
 	"promocodes":        "коды",
 	"messages":          "сообщения",
+	"alerts":            "уведомления админу",
 	"recipients":        "получатели",
 	"events":            "события",
 	"intents":           "запросы к админу",

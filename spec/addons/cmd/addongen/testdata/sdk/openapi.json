@@ -1,0 +1,64 @@
+{
+ "openapi": "3.1.0", "info": {"title": "synthetic", "version": "1"},
+ "paths": {
+  "/things": {
+   "get": {"operationId": "list-things", "tags": ["things"], "x-mikan-scope": "users:read",
+    "parameters": [
+     {"name": "state", "in": "query", "schema": {"type": "string", "enum": ["on", "off"]}},
+     {"name": "limit", "in": "query", "schema": {"type": "integer", "format": "int64"}},
+     {"name": "hidden", "in": "query", "schema": {"type": "boolean"}}],
+    "responses": {"200": {"content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Thing"}}}}},
+     "default": {"content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Refusal"}}}}}},
+   "post": {"operationId": "create-thing", "tags": ["things"], "x-mikan-scope": "users:write",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Create-thingRequest"}}}},
+    "responses": {"201": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Thing"}}}}}}},
+  "/things/{id}": {
+   "get": {"operationId": "get-thing", "tags": ["things"], "x-mikan-scope": "users:read",
+    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64"}}],
+    "responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Thing"}}}}}},
+   "delete": {"operationId": "delete-thing", "tags": ["things"], "x-mikan-scope": "users:write",
+    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64"}}],
+    "responses": {"204": {"description": "No Content"}}}},
+  "/things/{thing_id}/parts/{type}": {
+   "patch": {"operationId": "update-part", "tags": ["thing-parts"], "x-mikan-scope": "users:write",
+    "parameters": [{"name": "type", "in": "path", "required": true, "schema": {"type": "string"}},
+     {"name": "thing_id", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64"}}],
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Part"}}}},
+    "responses": {"202": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Part"}}}}}}},
+  "/things/{id}/image": {
+   "get": {"operationId": "get-thing-image", "tags": ["things"], "x-mikan-scope": "users:read",
+    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64"}}],
+    "responses": {"200": {"content": {"image/png": {}, "image/webp": {}}}}},
+   "put": {"operationId": "put-thing-image", "tags": ["things"], "x-mikan-scope": "users:write",
+    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64"}}],
+    "requestBody": {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}},
+    "responses": {"204": {"description": "No Content"}}}},
+  "/things/{id}/grant": {
+   "post": {"operationId": "grant-thing", "tags": ["things"], "x-mikan-scope": "users:grant",
+    "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64"}}],
+    "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Part"}}}},
+    "responses": {"200": {"content": {"application/json": {"schema": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/Part"}}}}}}}},
+  "/accounts/{account}/act": {
+   "post": {"operationId": "act-account", "tags": ["accounts"], "x-mikan-scope": "accounts:act", "x-mikan-addon-only": true,
+    "parameters": [{"name": "account", "in": "path", "required": true, "schema": {"type": "string"}}],
+    "responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Part"}}}}}}},
+  "/addon/state": {
+   "get": {"operationId": "get-addon-state", "tags": ["addon"], "x-mikan-addon-only": true,
+    "parameters": [{"name": "If-None-Match", "in": "header", "schema": {"type": "string"}}],
+    "responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Refusal"}}}}}}}
+ },
+ "components": {"schemas": {
+  "Thing": {"type": "object", "additionalProperties": false, "required": ["id", "name", "note", "till", "state", "tags", "part"], "properties": {
+   "id": {"type": "integer", "format": "int64"}, "name": {"type": "string"}, "note": {"type": "string"},
+   "till": {"type": ["string", "null"], "format": "date-time"}, "state": {"type": "string", "enum": ["on", "off"]},
+   "tags": {"type": "array", "items": {"type": "string"}}, "part": {"$ref": "#/components/schemas/Part"},
+   "owner_ip": {"type": "string"}, "parent": {"$ref": "#/components/schemas/Thing"}}},
+  "Part": {"type": "object", "required": ["weight"], "properties": {
+   "weight": {"type": "number", "format": "double"}, "limits": {"type": "object", "additionalProperties": {"type": "integer"}},
+   "icon": {"type": "string", "contentEncoding": "base64"}, "extra": {}, "on": {"type": "boolean"}}},
+  "Create-thingRequest": {"type": "object", "required": ["name", "tags"], "properties": {
+   "name": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "till": {"type": ["string", "null"], "format": "date-time"},
+   "fields": {"type": "object", "additionalProperties": {"type": "string"}}, "part": {"$ref": "#/components/schemas/Part"}}},
+  "Refusal": {"type": "object", "properties": {"detail": {"type": "string"}}}
+ }}
+}

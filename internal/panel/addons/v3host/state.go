@@ -21,6 +21,7 @@ type hostState struct {
 	bridge   *Bridge // nil without a sound one
 	installs map[string]v3store.HostEntry
 	last     map[string]Last
+	wantGen  int64
 }
 
 // parseState reads the keys of v3 in state.json and passes over the entries that are not sound.
@@ -30,7 +31,7 @@ func parseState(data []byte) (hostState, []fault, error) {
 		return hostState{}, nil, err
 	}
 	s := hostState{reported: file.Installs != nil || file.HostFeatures != nil || file.Bridge != nil || file.WantGen != 0,
-		features: file.HostFeatures, installs: map[string]v3store.HostEntry{}, last: map[string]Last{}}
+		features: file.HostFeatures, installs: map[string]v3store.HostEntry{}, last: map[string]Last{}, wantGen: file.WantGen}
 	var faults []fault
 	var gateway netip.Addr
 	if file.Bridge != nil {

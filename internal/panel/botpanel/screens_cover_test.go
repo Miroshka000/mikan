@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/tgbot"
 	"mikan/internal/tgapi"
@@ -28,14 +29,12 @@ import (
 // messages the bot has sent already keep them.
 const grammar = "m s d dc du c r p w u xu rm rd rl rn gc fp b tn pn t py tr tp x xk xp e ep bl bt ba bx ta tx"
 
-// wordTables are the tables of the bot's words: the variable of each language in the file.
-var wordTables = []struct {
-	file string
-	vars map[string]string
-}{
-	{"../tgbot/texts.go", map[string]string{"ru": "ru", "en": "en"}},
-	{"../tgbot/reissue.go", map[string]string{"ru": "linkRu", "en": "linkEn"}},
-	{"../model/texts.go", map[string]string{"ru": "ruTexts", "en": "enTexts"}},
+// wordTable is a table of the bot's words in one language: a variable in a file.
+type wordTable struct{ file, name string }
+
+var wordTables = map[string][]wordTable{
+	"ru": {{"../../bottext/words_ru.go", "ru"}, {"../model/texts.go", "ruTexts"}},
+	"en": {{"../../bottext/words_en.go", "en"}, {"../model/texts.go", "enTexts"}},
 }
 
 func TestScreensCover(t *testing.T) {
@@ -267,8 +266,8 @@ func coverWords(t *testing.T, lang string, steps []screenStep) {
 			}
 		}
 	}
-	for _, table := range wordTables {
-		for field, text := range wordsOf(t, table.file, table.vars[lang]) {
+	for _, table := range wordTables[lang] {
+		for field, text := range wordsOf(t, table.file, table.name) {
 			if strings.TrimSpace(hole.ReplaceAllString(text, "")) == "" {
 				continue // no words of its own
 			}
@@ -287,7 +286,7 @@ func coverWords(t *testing.T, lang string, steps []screenStep) {
 // textNames are the texts an admin may write, by their names in the settings.
 func textNames() []string {
 	var out []string
-	for f := range reflect.TypeFor[tgbot.Texts]().Fields() {
+	for f := range reflect.TypeFor[bottext.Texts]().Fields() {
 		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		out = append(out, name)
 	}

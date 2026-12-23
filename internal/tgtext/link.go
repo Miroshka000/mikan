@@ -84,6 +84,10 @@ func addressOf(s string) (string, bool) {
 	return a.String(), true
 }
 
+// Address is addressOf for a caller that compares two addresses: those of one spelling here are one
+// address to Telegram. What it gives may still name a host in ways other programs read otherwise.
+func Address(s string) (string, bool) { return addressOf(Clean(s)) }
+
 func appAddress(app, rest string) (string, bool) {
 	a, ok := takeApart(rest)
 	_, http := cutFold(rest, "http://")

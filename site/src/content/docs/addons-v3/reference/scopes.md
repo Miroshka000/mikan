@@ -91,7 +91,7 @@ description: "Все области прав аддонов v3: что даёт 
 | `org:write` | Папки, группы, шаблоны подписок | `crit` | — | `public` | все | `changes_per_day` (0, до 1000) | 1 | — |
 | `lifecycle:read` | Жизненный цикл | `low` | — | `public` | все | — | 1 | — |
 | `stats:read` | Статистика | `low` | — | `public` | все | — | 1 | — |
-| `alerts:send` | Алерты админу | `low` | — | `public` | все | — | 1 | `bot` |
+| `alerts:send` | Алерты админу | `low` | — | `public` | все | `alerts_per_day` (100, до 10000) | 1 | `bot` |
 | `storage:series` | Ряды данных | `low` | — | `public` | все | — | 2 | — |
 | `events.payments:read` | События оплат | `sens` | `contacts`, `own` (по умолчанию), `segment`, `all` | `public`; по запросу `pii` | все | — | 1 | `events` |
 | `events.users:read` | События подписок | `sens` | `contacts`, `own` (по умолчанию), `segment`, `all` | `public`; по запросу `pii` | все | — | 1 | `events` |
@@ -165,7 +165,7 @@ description: "Все области прав аддонов v3: что даёт 
 | `org:write` | Менять папки, группы и шаблоны подписок: до {changes_per_day} правок в сутки |
 | `lifecycle:read` | Видеть настройки жизненного цикла и неактивные подписки |
 | `stats:read` | Видеть агрегаты дашборда |
-| `alerts:send` | Присылать вам уведомления в панели и в ваши каналы алертов с подписью аддона |
+| `alerts:send` | Присылать вам уведомления в панели и в ваши каналы алертов с подписью аддона: до {alerts_per_day} в сутки |
 | `storage:series` | Хранить ряды данных до 90 дней |
 | `events.payments:read` | Получать события оплат и пополнений {objects}: сумма, способ, оффер, подписка{pii:, Telegram ID} |
 | `events.users:read` | Получать события подписок {objects}: состояние, тариф, сроки, трафик{pii:, имя и Telegram ID} |

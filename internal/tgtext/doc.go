@@ -11,6 +11,9 @@
 // from (settle). Splice puts something else in the place of pieces of a text, Edit does it for
 // the entities of a message that came from Telegram, whatever types and fields they have.
 //
+// Links finds every address in a text, those Telegram will make a link of itself among them, and
+// Defuse takes the link off these. Which address is allowed is not for this package to say.
+//
 // # Offsets
 //
 // An Entity is laid out in UTF-16 units, as the Bot API has it, and Len counts them. A Range and

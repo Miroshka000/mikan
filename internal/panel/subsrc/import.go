@@ -135,6 +135,16 @@ func (h *Handler) importFailed(w http.ResponseWriter, err error) {
 // page they see (cfg.Page): without the admin's pages, and when the page's settings do not
 // read, the default one, as publicOf shows it.
 func (h *Handler) importedApp(ctx context.Context, cfg serve.Config, id string) (subpage.ImportApp, bool) {
+	apps := h.importApps(ctx, cfg)
+	i := slices.IndexFunc(apps, func(a subpage.ImportApp) bool { return a.ID == id })
+	if i < 0 {
+		return subpage.ImportApp{}, false
+	}
+	return apps[i], true
+}
+
+// importApps are the apps importedApp chooses from.
+func (h *Handler) importApps(ctx context.Context, cfg serve.Config) []subpage.ImportApp {
 	page := subpage.Default()
 	if h.pages != nil {
 		var err error
@@ -142,12 +152,7 @@ func (h *Handler) importedApp(ctx context.Context, cfg serve.Config, id string) 
 			h.warn("import-page", "subscription page: its settings were not read, the import page takes the default page's apps", "err", err)
 		}
 	}
-	apps := subpage.ImportApps(page.Apps, cfg.Responses.BlockedIDs())
-	i := slices.IndexFunc(apps, func(a subpage.ImportApp) bool { return a.ID == id })
-	if i < 0 {
-		return subpage.ImportApp{}, false
-	}
-	return apps[i], true
+	return subpage.ImportApps(page.Apps, cfg.Responses.BlockedIDs())
 }
 
 // importLink is the link that opens app with sub, whose address is address: Happ's crypt link

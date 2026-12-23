@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/events"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
@@ -437,6 +438,17 @@ func TestRedeemTrafficAndDays(t *testing.T) {
 	}
 	if u.ExpiresAt.Int64 != now.Add(31*24*time.Hour).Unix() {
 		t.Fatalf("expiry %d", u.ExpiresAt.Int64)
+	}
+	// Each bonus is told as it is applied, and a refused one is not.
+	if _, err := s.RedeemBonus(ctx, 77, 1, p2.Code); !errors.Is(err, ErrUserLimit) {
+		t.Fatalf("a second time: %v", err)
+	}
+	evs, err := st.Q.ListAddonEvents(ctx, db.ListAddonEventsParams{Types: []string{events.PromoRedeemed}, Lim: 10})
+	if err != nil || len(evs) != 3 {
+		t.Fatalf("told %d times: %v", len(evs), err)
+	}
+	if want := fmt.Sprintf(`{"promo_id":%d,"code":%q}`, p2.ID, p2.Code); evs[2].Data != want || evs[2].UserID.Int64 != 1 || evs[2].TgID.Int64 != 77 {
+		t.Fatalf("told %+v, want %s", evs[2], want)
 	}
 }
 

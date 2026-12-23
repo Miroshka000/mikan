@@ -1,5 +1,5 @@
 # Точки расширения протокола аддонов v3 (spec-v3 §8, сводная таблица §8.0).
-# Контракт, права, меры, кому и с какой фазы; поля элемента payment.invoice (§8.14).
+# Контракт, права, меры, кому и с какой фазы; поля элементов полосы payments (§8.14).
 format: 1
 
 # Vocabularies are repeated here so the generator validates every entry
@@ -514,6 +514,7 @@ points:
     scopes: [alerts:send]
     danger: {base: low}
     tiers: [core, official, verified, community, local]
+    budgets: [alerts_per_day]
     measures:
       - "рамка и подпись «аддон <имя>»"
       - "простой текст без кнопок и ссылок"
@@ -751,6 +752,9 @@ points:
         contract: "Адаптер берёт работу полосой payments: элементы items ниже."
       wasm:
         contract: "Адаптер модулем WASM в отдельном процессе (§11.2)."
+    # The types of the fields below: int64, integer, string, boolean, object, array<T> and map<T>,
+    # an object with names of its own and values of T.
+    #
     # Present in every item of the lane, as with each protocol 1 call today.
     item_common_fields:
       settings: {type: object, class: public, note: "несекретные настройки установки"}
@@ -809,3 +813,95 @@ points:
         required: false
         class: pii
         note: "Telegram ID покупателя; только у адаптера с возможностью telegram_buyer"
+    # The bodies of the other kinds, beside item_common_fields as invoice_fields is; payment.check
+    # has nothing of its own.
+    body_fields:
+      payment.status:
+        external_id: {type: string, required: true, class: public, note: "из ответа payment.invoice"}
+      payment.webhook:
+        remote_ip: {type: string, required: true, class: public, note: "адрес, с которого пришло уведомление"}
+        headers: {type: "map<array<string>>", required: true, class: pii, note: "без webhook.headers.dropped и без заголовков из secret_headers"}
+        secret_headers:
+          type: "map<string>"
+          required: true
+          class: public
+          note: >-
+            имя заголовка → имя секрета установки, чьё значение в нём пришло; пустой, когда таких нет.
+            Сверяет панель за постоянное время до постановки элемента и сам заголовок из headers
+            убирает: значения ключа адаптер не видит, а отправитель вписать сюда ничего не может
+        body_base64: {type: string, required: true, class: pii, note: "тело байт в байт: подпись считают по нему"}
+      payment.refund:
+        external_id: {type: string, required: true, class: public}
+        amount:
+          type: object
+          required: true
+          class: public
+          fields:
+            minor: {type: int64, required: true}
+            currency: {type: string, required: true}
+            exp: {type: integer, required: true, note: "2 у RUB, USD и EUR"}
+        idempotency_key: {type: string, required: true, class: public, note: "mikan-refund-, mikan-trial- или mikan-promo-late-<payment_id>"}
+    # The result of an answer by kind. One not of this form is adapter_bad_answer; a field that is
+    # not here is ignored. The result of payment.refund is empty.
+    result_fields:
+      payment.check:
+        ok: {type: boolean, required: true}
+        problems:
+          type: "array<object>"
+          note: "только при ok: false; пределы — problems в inbox.yaml"
+          fields:
+            field: {type: string, required: true}
+            code: {type: string, required: true}
+            message: {type: "map<string>"}
+      payment.invoice:
+        external_id: {type: string, required: true, pattern: '^[!-~]{1,256}$'}
+        pay_url: {type: string, required: true, format: url}
+      payment.status:
+        status: {type: string, required: true, values: [pending, paid, canceled, refunded]}
+        amount:
+          type: object
+          required: true
+          fields:
+            minor: {type: int64, required: true, note: "не меньше нуля"}
+            currency: {type: string, required: true}
+            exp: {type: integer, required: true, note: "2 у RUB, USD и EUR, другое значение — ответ не по форме"}
+      payment.webhook:
+        external_id: {type: string, pattern: '^[!-~]{1,256}$', note: "без него — уведомление не о счёте"}
+    # What an error of an answer, or no answer, means. retry: false is a refusal: the code stays in
+    # payments.error and a provider's webhook gets 403. retry: true is a method that does not answer
+    # now: billing leaves it alone until its next pass and a webhook gets 503 with Retry-After.
+    # Codes of the provider's own refusals are <id>_<code>, such as yookassa_refund_canceled.
+    errors:
+      bad_credentials: {by: adapter, retry: false, ru: "Провайдер не принял ключи", en: "The provider refused the keys"}
+      bad_request: {by: adapter, retry: false, ru: "Запрос не по форме или поддельное уведомление", en: "A malformed request or a forged notification"}
+      not_found: {by: adapter, retry: false, ru: "У провайдера нет такого счёта", en: "The provider has no such invoice"}
+      adapter_misconfigured: {by: adapter, retry: false, ru: "Адаптер обратился к хосту или секрету, которых нет в его манифесте", en: "The adapter named a host or a secret its manifest does not have"}
+      provider_unavailable: {by: adapter, retry: true, ru: "Провайдер не ответил или ответил непонятно", en: "The provider did not answer, or answered nonsense"}
+      internal_error: {by: adapter, retry: true, ru: "Сбой в адаптере", en: "A failure of the adapter"}
+      addon_unavailable: {by: panel, retry: true, ru: "Адаптер не опрашивает полосу payments", en: "The adapter does not poll the lane payments"}
+      addon_timeout: {by: panel, retry: true, ru: "Адаптер не ответил до дедлайна", en: "The adapter did not answer by the deadline"}
+      adapter_bad_answer: {by: panel, retry: true, ru: "Результат не по форме result_fields", en: "The result is not of the form of result_fields"}
+      checkout_host_denied: {by: panel, retry: false, ru: "pay_url ведёт не на checkout_hosts: счёт не создан", en: "pay_url leads outside checkout_hosts: no invoice is made"}
+    # A provider's notification on its way into payment.webhook. A larger body gets 413, more
+    # headers 400; the headers are counted without the dropped ones, their names in any case.
+    webhook:
+      body_max: 64KiB
+      headers:
+        names_max: 64
+        total_max: 16KiB
+        dropped: [Cookie, Authorization, Connection, Keep-Alive, TE, Trailer, Transfer-Encoding, Upgrade, Forwarded, X-Real-Ip]
+        dropped_prefixes: [Proxy-, X-Forwarded-]
+      retry_after_s: 30
+    # What /verify of a secret takes beside verify.algs of egress.yaml, only with the Mikan-Item of
+    # a live payment.webhook of the same installation. They are here and not there because the
+    # reference for authors is made of egress.yaml. mac is hex in either case.
+    verify:
+      per_item_max: 8
+      algs:
+        hmac-sha256-sha256key: {ru: "HMAC-SHA256 с ключом SHA-256 от секрета", en: "HMAC-SHA256 keyed with the SHA-256 of the secret"}
+        md5-colon-secret: {ru: "MD5 от <данные>:<секрет>", en: "MD5 of <data>:<secret>"}
+      vectors:
+        - {alg: hmac-sha256-sha256key, secret: "12345:AAexample", data: '{"update_type":"invoice_paid","payload":{"invoice_id":528890}}', mac: bea90027e52cba942ed5e4746013aa8072417703562173af73f63280b08ced33}
+        - {alg: hmac-sha256-sha256key, secret: "12345:AAexample", data_base64: "/wD+e30=", mac: 2578c69499cac7fa4b44cb691408b3db50b00854e50f9296945a53b35f3f544a}
+        - {alg: md5-colon-secret, secret: "cl_example_token", data: '199.00:88123', mac: d1f1deede6adf7cdb998c31f8fcbff62}
+        - {alg: md5-colon-secret, secret: "cl_example_token", data_base64: "z/Do4uXyOjg4MTIz", mac: 9a53875536cee2ce73cce7f574be9be2}

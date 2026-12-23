@@ -1,0 +1,293 @@
+package tgtext
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+func never(Link) bool { return false }
+
+func automatics(links []Link) []Link {
+	return slices.DeleteFunc(slices.Clone(links), func(l Link) bool { return !l.automatic() })
+}
+
+func TestLinks(t *testing.T) {
+	raw, err := os.ReadFile("testdata/telegram/autolink.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		sample
+		Links []string `json:"links"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		text, err := c.read()
+		if err != nil {
+			t.Fatalf("%q: %v", c.Text, err)
+		}
+		if c.Plain != nil && text.Plain != *c.Plain {
+			t.Errorf("%q: text %q, want %q", c.Text, text.Plain, *c.Plain)
+		}
+		got := []string{}
+		for _, l := range Links(text) {
+			got = append(got, string(l.Kind)+" "+l.URL)
+			if author := l.Kind == LinkText || l.Kind == LinkAccount; !author && text.Plain[l.Start:l.End] != l.URL {
+				t.Errorf("%q: %+v is not where it says", c.Text, l)
+			}
+		}
+		if !slices.Equal(got, c.Links) {
+			t.Errorf("%q: links\n  %q\nwant\n  %q", c.Text, got, c.Links)
+		}
+		defusesRight(t, text)
+	}
+}
+
+func TestDefuse(t *testing.T) {
+	for name, c := range map[string]struct{ html, want string }{
+		"a name and a tariff": {"<b>ivan.example</b>: PRO.VIP, @vasya", "<b>ivan.\u2060example</b>: PRO.\u2060VIP, @\u2060vasya"},
+		"every dot of it":     {"a.b.example/c.php?u=d.example.", "a.\u2060b.\u2060example/c.\u2060php?u=d.\u2060example."},
+		"what is allowed":     {"ours.example/x ours.example.evil.example @ours_bot", "ours.example/x ours.\u2060example.\u2060evil.\u2060example @ours_bot"},
+		"a scheme, a link, code": {`https://evil.example/x.php <a href="https://evil.example/">x</a> <code>a.example</code>`,
+			`https://evil.example/x.php <a href="https://evil.example/">x</a> <code>a.example</code>`},
+		"on the edge of a style": {"<b>acme.</b><i>example</i>", "<b>acme.</b>\u2060<i>example</i>"},
+		"a joiner of the author": {"5.\u2060 x@\u2060\u2060", "5.\u2060\u2060 x@\u2060\u2060\u2060"},
+	} {
+		text, err := Parse(HTML, c.html)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ours := func(l Link) bool { return l.URL == "ours.example/x" || l.URL == "@ours_bot" }
+		if got := Defuse(text, ours).HTML(); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// defusesRight: nothing is left for Telegram to make a link of, and Undefuse gives the text back.
+func defusesRight(t *testing.T, text Text) {
+	t.Helper()
+	defused := Defuse(text, never)
+	if left := automatics(Links(defused)); len(left) > 0 {
+		t.Fatalf("%q defused is %q, and has %+v", text.Plain, defused.Plain, left)
+	}
+	for _, l := range addresses(text) {
+		if l.Kind == LinkScheme && (strings.Contains(l.URL, ".\u2060") || strings.Contains(l.URL, "@\u2060")) {
+			return // left as it was, joiner and all
+		}
+	}
+	if back := Undefuse(defused.Plain); back != text.Plain {
+		t.Fatalf("%q defused is %q, and back %q", text.Plain, defused.Plain, back)
+	}
+}
+
+// The search of the test, with nothing of autolink.go: one expression for each kind of address.
+var (
+	plainScheme  = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://`)
+	plainHost    = regexp.MustCompile(`[\pL\pN_~-]\.\pL[\pL\pM]`)
+	plainIPv4    = regexp.MustCompile(`\b[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\b`)
+	plainMention = regexp.MustCompile(`@[A-Za-z0-9_]{2}`)
+)
+
+// findsAll: whatever the simple search sees, in the text as it is and without the invisible
+// characters, is in one of our links.
+func findsAll(t *testing.T, text Text) {
+	t.Helper()
+	links := Links(text)
+	schemes := slices.DeleteFunc(slices.Clone(links), func(l Link) bool { return l.Kind != LinkScheme })
+	in := func(links []Link, from, to int) bool {
+		return slices.ContainsFunc(links, func(l Link) bool {
+			return l.Kind != LinkText && l.Kind != LinkAccount && l.Start < to && from < l.End
+		})
+	}
+	open := []byte(text.Plain) // with spaces for code
+	for i, r := range text.Ranges() {
+		if isCode(text.Entities[i].Type) {
+			copy(open[r.Start:r.End], strings.Repeat(" ", r.End-r.Start))
+		}
+	}
+	for _, joined := range []bool{false, true} {
+		whole, at := seen(text.Plain, joined)
+		for _, m := range plainScheme.FindAllStringIndex(whole, -1) {
+			if colon := at[m[1]-3]; !in(schemes, colon, colon+1) {
+				t.Fatalf("%q: %q is passed over: %+v", text.Plain, whole[m[0]:m[1]], links)
+			}
+		}
+		bare, at := seen(string(open), joined)
+		for _, kind := range []*regexp.Regexp{plainHost, plainIPv4, plainMention} {
+			for _, m := range kind.FindAllStringIndex(bare, -1) {
+				if !in(links, at[m[0]], at[m[1]-1]+1) {
+					t.Fatalf("%q: %q is passed over: %+v", text.Plain, bare[m[0]:m[1]], links)
+				}
+			}
+		}
+	}
+}
+
+// seen is s without the format characters, or as it is, and where each byte of it was. The mark
+// of Defuse stays.
+func seen(s string, joined bool) (string, []int) {
+	var out []byte
+	var at []int
+	for i, r := range s {
+		mark := r == '\u2060' && i > 0 && (s[i-1] == '.' || s[i-1] == '@')
+		if joined && unicode.Is(unicode.Cf, r) && !mark {
+			continue
+		}
+		for j := range utf8.RuneLen(r) {
+			out, at = append(out, s[i+j]), append(at, i+j)
+		}
+	}
+	return string(out), at
+}
+
+// FuzzAutolink: no address the simple search sees is passed over, and none is left by Defuse.
+func FuzzAutolink(f *testing.F) {
+	addSamples(f)
+	for _, piece := range []string{"a.bc/)", "a.bc/x\u200b", "@ab", "a://b", "1.1.1.1.", "a://", "<code>a.bc</code>a.bc", "....", "a.bc,"} {
+		f.Add(strings.Repeat(piece, MaxSource/len(piece)))
+	}
+	f.Fuzz(func(t *testing.T, src string) {
+		for _, mode := range []Mode{Plain, HTML} {
+			text, err := Parse(mode, src)
+			if err != nil {
+				continue
+			}
+			start := time.Now()
+			_, _ = Links(text), Defuse(text, never)
+			if took := time.Since(start); took > time.Second {
+				t.Fatalf("%d bytes took %v", len(src), took)
+			}
+			findsAll(t, text)
+			defusesRight(t, text)
+			findsAll(t, Defuse(text, never)) // which has no links but those with a scheme
+		}
+	})
+}
+
+// TestLinksOfScreens: the screens of the bot are read, and lead only where the panel or the
+// admin sends a subscriber (testdata/addons-v3/bot-golden, world.json there has the addresses).
+// @guest and @anna are the names of subscriptions and accounts: what Defuse is for.
+func TestLinksOfScreens(t *testing.T) {
+	paths, err := filepath.Glob("../../testdata/addons-v3/bot-golden/*/*.json")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no screens: %v", err)
+	}
+	texts := 0
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var screens struct {
+			Steps []struct {
+				Calls []struct {
+					Text    string `json:"text"`
+					Caption string `json:"caption"`
+				} `json:"calls"`
+			} `json:"steps"`
+		}
+		if err := json.Unmarshal(raw, &screens); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		for _, step := range screens.Steps {
+			for _, call := range step.Calls {
+				for _, src := range []string{call.Text, call.Caption} {
+					texts++
+					screenLinks(t, path, src)
+				}
+			}
+		}
+	}
+	if texts < 100 {
+		t.Errorf("only %d texts: have the snapshots another form?", texts)
+	}
+}
+
+var screenAddress = regexp.MustCompile(`^(https://example\.com(/|/rules|/\?a=1&b=2)?|https://t\.me/(mikan_news|mikan_support|\+invite)|https://vpn\.example\.com:21355/sub/.*|@(mikan_news|guest|anna))$`)
+
+func screenLinks(t *testing.T, path, src string) {
+	t.Helper()
+	text, err := Parse(HTML, src)
+	if err != nil {
+		t.Errorf("%s: %q: %v", path, src, err)
+		return
+	}
+	for _, l := range Links(text) {
+		if !screenAddress.MatchString(l.URL) {
+			t.Errorf("%s: %q leads to %+v", path, src, l)
+		}
+	}
+}
+
+// TestRecordedLinks: what Telegram itself made a link of is in one of ours.
+func TestRecordedLinks(t *testing.T) {
+	raw, err := os.ReadFile("testdata/telegram/recorded/answers.json")
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skip("Telegram's answers are not recorded yet, record/main.go tells how")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []recorded
+	if err := json.Unmarshal(raw, &all); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range all {
+		if missed := passedOver(t, r.Answer.Text, r.Answer.Entities); missed != "" {
+			t.Errorf("%q in %q: Telegram makes a link of %q", r.Text, r.Mode, missed)
+		}
+	}
+}
+
+// passedOver is an address Telegram found in its text and Links did not, "" for none.
+func passedOver(t *testing.T, plain string, entities []Entity) string {
+	t.Helper()
+	text, err := FromEntities(plain, entities)
+	if err != nil {
+		t.Fatalf("%q: %v", plain, err)
+	}
+	links := addresses(text)
+	at := byteOffsets(plain)
+	for _, e := range entities {
+		start, end := at[e.Offset], at[e.end()]
+		switch {
+		case e.Type == "url", e.Type == "email", e.Type == "mention":
+		case (e.Type == "hashtag" || e.Type == "cashtag") && strings.Contains(plain[start:end], "@"):
+			start += strings.IndexByte(plain[start:end], '@')
+		default:
+			continue
+		}
+		if !slices.ContainsFunc(links, func(l Link) bool { return l.Start < end && start < l.End }) {
+			return plain[start:end]
+		}
+	}
+	return ""
+}
+
+func TestPassedOver(t *testing.T) {
+	for want, c := range map[string]struct {
+		plain  string
+		entity Entity
+	}{
+		"":          {"см. a.example", Entity{Type: "url", Offset: 4, Length: 9}},
+		"x y":       {"см. x y", Entity{Type: "url", Offset: 4, Length: 3}},
+		"@\u2060ab": {"#x@\u2060ab", Entity{Type: "hashtag", Offset: 0, Length: 6}},
+	} {
+		if got := passedOver(t, c.plain, []Entity{c.entity}); got != want {
+			t.Errorf("%q: %q, want %q", c.plain, got, want)
+		}
+	}
+}

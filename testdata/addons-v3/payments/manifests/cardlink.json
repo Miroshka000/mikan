@@ -1,0 +1,103 @@
+{
+  "manifest": 3,
+  "ref": "getmikan/cardlink",
+  "version": "3.0.0",
+  "name": {
+    "ru": "Cardlink",
+    "en": "Cardlink"
+  },
+  "description": {
+    "ru": "Карты и СБП через Cardlink",
+    "en": "Bank cards and SBP through Cardlink"
+  },
+  "homepage": "https://github.com/getmikan/marketplace/tree/main/addons/payments/cardlink",
+  "source": {
+    "repo": "github.com/getmikan/marketplace",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "publisher": {
+    "ns": "getmikan",
+    "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
+  },
+  "engines": {
+    "addon-api": ">=3.0 <4"
+  },
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/getmikan/adapter-cardlink",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "mem_mb": 64,
+    "cpus": 0.25
+  },
+  "secrets": {
+    "api_token": {
+      "title": {
+        "ru": "Токен API",
+        "en": "API token"
+      },
+      "hosts": [
+        "cardlink.link"
+      ],
+      "inject": {
+        "header": "Authorization",
+        "format": "Bearer {}"
+      }
+    }
+  },
+  "settings": {
+    "type": "object",
+    "properties": {
+      "shop_id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,64}$",
+        "title": {
+          "ru": "ID магазина",
+          "en": "Shop ID"
+        }
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "BANK_CARD",
+          "SBP"
+        ],
+        "title": {
+          "ru": "Способ оплаты (пусто: выбирает плательщик)",
+          "en": "Payment method (empty: the payer picks)"
+        }
+      },
+      "payer_pays_commission": {
+        "type": "boolean",
+        "title": {
+          "ru": "Комиссию платит плательщик",
+          "en": "The payer pays the fee"
+        }
+      }
+    },
+    "required": [
+      "shop_id"
+    ]
+  },
+  "contributes": {
+    "payment": {
+      "currencies": [
+        "RUB",
+        "USD",
+        "EUR"
+      ],
+      "capabilities": [
+        "webhook"
+      ],
+      "api_hosts": [
+        "cardlink.link"
+      ],
+      "checkout_hosts": [
+        "cardlink.link"
+      ],
+      "help": {
+        "ru": "Токен API — в личном кабинете Cardlink → API интеграция, ID магазина — в списке магазинов. В настройках магазина в поле Result URL укажите адрес уведомлений из панели. Способ оплаты: BANK_CARD карты, SBP СБП; пусто — плательщик выберет сам. Если в кабинете включён белый список IP, добавьте в него адрес сервера панели.",
+        "en": "The API token is in the Cardlink dashboard → API integration, the shop ID in the list of shops. Enter the panel's notification URL as the shop's Result URL. Payment method: BANK_CARD cards, SBP; empty lets the payer choose. If the dashboard has an IP allowlist, add the panel server's address to it."
+      }
+    }
+  }
+}
