@@ -1,0 +1,10 @@
+# The image is pinned by digest, so that a build takes the same bytes.
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+# The files of a container are read-only. ctx.net takes the proxy from HTTPS_PROXY, which the host
+# sets: a container has no other way out, and another client has to use it too (trust_env of aiohttp).
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY *.py mikan.addon.json[[if .Page]] ui.tar.gz[[end]] ./
+CMD ["python", "main.py"]

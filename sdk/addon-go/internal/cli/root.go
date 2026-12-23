@@ -13,6 +13,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/internal/keystore"
 	"github.com/Miroshka000/mikan/sdk/addon-go/internal/relay"
+	"github.com/Miroshka000/mikan/sdk/addon-go/internal/session"
 )
 
 // The exit codes of mikan-addon.
@@ -31,11 +32,13 @@ type App struct {
 	Now  func() time.Time
 	// Tool runs docker, git and gh.
 	Tool toolFunc
+	// Version is that of this mikan-addon, and so of the SDKs released with it.
+	Version string
 }
 
 // OS is the App of the process.
 func OS() *App {
-	return &App{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Keys: keystore.System(), Now: time.Now, Tool: runTool}
+	return &App{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Keys: keystore.System(), Now: time.Now, Tool: runTool, Version: session.ModuleVersion()}
 }
 
 // say prints a line of a command's result.
@@ -50,9 +53,10 @@ type command struct {
 	run     func(ctx context.Context, a *App, args []string) error
 }
 
-// commands are in the order of an addon's way: its key, its version, its release, a new key; then its work.
+// commands are in the order of an addon's way: its key, its project, its version, its release, a new key; then its work.
 var commands = []command{
 	{"key", "new|import|show|export", "the publisher's key in the key store of this computer", runKey},
+	{"init", "--lang go|ts|py --template holder|page|events [--local] [--image IMAGE] [--dir DIR] <ns>/<name>", "make the project of a new addon: its manifest, code, Dockerfile and release workflow", runInit},
 	{"pack", "[--dir DIR] [--ui DIR] [--platform LIST]", "build the pages and the image, push it and write its digest into mikan.addon.json", runPack},
 	{"sign", "[--dir DIR] [--key-file FILE] [--check]", "sign mikan.addon.json, or check its signature", runSign},
 	{"publish", "[--dir DIR]", "make the release of the signed version on GitHub and list what the registry reviews by hand", runPublish},

@@ -9,6 +9,8 @@ export interface Manifest {
   readonly contributes?: {
     readonly events?: { readonly subscribe?: readonly string[] };
     readonly ui?: { readonly bundle: string };
+    /** The other points, so that an import of a manifest with none of these two is one as well. */
+    readonly [point: string]: unknown;
   };
 }
 

@@ -208,4 +208,12 @@ describe("the built files", () => {
     assert.doesNotMatch(script, /\beval\b|new Function|innerHTML|createElement|XMLHttpRequest|WebSocket|sendBeacon|(?<!\.)\bimport\b|(?<![.\w#])fetch\(\s*["'`]/);
     assert.doesNotMatch(style, /@import|url\(/);
   });
+
+  it("are those mikan-addon init puts into a new project", async () => {
+    for (const name of ["addon-ui.js", "addon-ui.css"]) {
+      const built = await readFile(new URL(`../dist/${name}`, import.meta.url), "utf8");
+      const template = await readFile(new URL(`../../addon-go/internal/cli/templates/ui/ui/${name}`, import.meta.url), "utf8");
+      assert.equal(template, built, `copy dist/${name} into sdk/addon-go/internal/cli/templates/ui/ui`);
+    }
+  });
 });
