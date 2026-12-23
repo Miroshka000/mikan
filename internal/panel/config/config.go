@@ -55,6 +55,18 @@ type Config struct {
 	// AddonsSubnet is the subnet of the addons' bridge (MIKAN_ADDONS_SUBNET, spec §10.1), whose
 	// addresses get none of the trust a private one has (addons/v3net). The zero Prefix: none.
 	AddonsSubnet netip.Prefix
+	// AddonsCatalogV3 and AddonsRegistryV3 are read in place of mikan's own catalog and registry of
+	// addons v3, with their own keys, by a panel run for development alone (MIKAN_DEV): what a
+	// server installs hangs on the keys of the build and nothing a server's settings say.
+	AddonsCatalogV3, AddonsRegistryV3 AddonsSite
+}
+
+// AddonsSite is a catalog or a registry of addons v3 of the developer's own: the address of its
+// index.v3.json and the key that signs it, as the documents of addons write a key (ed25519:…).
+type AddonsSite struct {
+	URL, Key string
+	// Publisher is the key the official addons of a catalog are signed with.
+	Publisher string
 }
 
 func FromEnv() (Config, error) {
@@ -109,7 +121,33 @@ func FromEnv() (Config, error) {
 	if c.Dev && !loopback(c.Listen) {
 		return c, fmt.Errorf("MIKAN_DEV=1 allowed only with a loopback MIKAN_PANEL_LISTEN, got %q", c.Listen)
 	}
-	return c, nil
+	err = c.addonsSitesEnv()
+	return c, err
+}
+
+// addonsSitesEnv reads the sites of addons v3 of a panel run for development: MIKAN_ADDONS_CATALOG_V3
+// and MIKAN_ADDONS_REGISTRY_V3 with the keys in _KEY and, of the catalog, _PUBLISHER.
+func (c *Config) addonsSitesEnv() error {
+	for _, site := range []struct {
+		name string
+		to   *AddonsSite
+		of   map[string]*string // the rest of the site by the ending of its variable
+	}{
+		{"MIKAN_ADDONS_CATALOG_V3", &c.AddonsCatalogV3, map[string]*string{"_KEY": &c.AddonsCatalogV3.Key, "_PUBLISHER": &c.AddonsCatalogV3.Publisher}},
+		{"MIKAN_ADDONS_REGISTRY_V3", &c.AddonsRegistryV3, map[string]*string{"_KEY": &c.AddonsRegistryV3.Key}},
+	} {
+		site.to.URL = strings.TrimSpace(os.Getenv(site.name))
+		for ending, value := range site.of {
+			*value = strings.TrimSpace(os.Getenv(site.name + ending))
+			if (*value == "") != (site.to.URL == "") {
+				return fmt.Errorf("%s and %s%s are set together", site.name, site.name, ending)
+			}
+		}
+		if site.to.URL != "" && !c.Dev {
+			return fmt.Errorf("%s is allowed only with MIKAN_DEV=1", site.name)
+		}
+	}
+	return nil
 }
 
 // AddonListeners are the addresses the addon listener takes: AddonsListen and, when that is the

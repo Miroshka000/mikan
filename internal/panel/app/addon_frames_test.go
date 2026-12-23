@@ -87,7 +87,7 @@ func (h *harness) addon(method, path, body, authorization string) *httptest.Resp
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", authorization)
 	w := httptest.NewRecorder()
-	addonListener(netip.MustParseAddrPort(addr), h.p.addonsAPI).ServeHTTP(w, r)
+	addonListener([]netip.AddrPort{netip.MustParseAddrPort(addr)}, h.p.addonsAPI).ServeHTTP(w, r)
 	return w
 }
 

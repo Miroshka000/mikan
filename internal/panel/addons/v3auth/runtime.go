@@ -16,6 +16,9 @@ type Runtime struct {
 	Check     CheckOutcome
 	Refusal   HandshakeRefusal
 	Migration Migration
+	// Failure is the last build the host did not bring up (§11.5): an update it went back from, or the
+	// build an installation is stopped for.
+	Failure StartFailure
 	// UnreadSince is when the oldest event of the feed came that the installation has not read
 	// (§7.3): how far behind it is. Zero for one that has read them all or has no events lane.
 	UnreadSince time.Time

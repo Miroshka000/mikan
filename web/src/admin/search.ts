@@ -85,6 +85,9 @@ export const ADDON_KINDS = ["bot", "payment", "ui"] as const;
 export type AddonKind = (typeof ADDON_KINDS)[number];
 export type AddonsSearch = { tab?: (typeof ADDON_TABS)[number]; q?: string; kind?: AddonKind };
 
+/** The pages of one addon: which of them is open, the first one without. A page of protocol v2 is one, and has none. */
+export type AddonAppSearch = { page?: string };
+
 /** Diagnostics: the logs, the server check with the restart, and (for support) the terminal. */
 export const DIAG_TABS = ["logs", "check", "reach", "geo", "terminal"] as const;
 export type DiagSearch = { tab?: (typeof DIAG_TABS)[number]; source?: string };
@@ -163,6 +166,11 @@ export function addonsSearch(s: Record<string, unknown>): AddonsSearch {
     q: typeof s.q === "string" && s.q.trim() ? s.q.slice(0, 100) : undefined,
     kind: ADDON_KINDS.includes(s.kind as (typeof ADDON_KINDS)[number]) ? (s.kind as AddonsSearch["kind"]) : undefined,
   };
+}
+
+export function addonAppSearch(s: Record<string, unknown>): AddonAppSearch {
+  // The form of a page's id in the manifest; whether the addon has such a page its own list says.
+  return { page: typeof s.page === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(s.page) ? s.page : undefined };
 }
 
 export function telegramSearch(s: Record<string, unknown>): TelegramSearch {

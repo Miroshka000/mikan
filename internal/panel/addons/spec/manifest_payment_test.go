@@ -104,7 +104,7 @@ func TestPaymentAdapterManifests(t *testing.T) {
 				t.Errorf("%s: secret %+v, want it by reference to %v", id, s, g.Payment.API)
 			}
 		}
-		if n := InstallBudgets(g, TierOfficial)[budgetEgress]; n != 10240 {
+		if n := InstallBudgets(g, TierOfficial)[BudgetEgress]; n != 10240 {
 			t.Errorf("%s: %d MiB of egress a day", id, n)
 		}
 		for way, ns := range map[string]string{"verified": "acme", "community": "acme", "local": "local", "local, dev": "local"} {

@@ -38,10 +38,11 @@ type Approved struct {
 	Apply *HostApply
 }
 
-// Suspension is what a suspension did. Changed: a slot, the installation's state, its tokens or
-// its interactions changed; a repeat of a suspension that holds already changes nothing and
+// Suspension is what a suspension did, or what taking in a stop of the host's own or a build it did
+// not bring up did (v3store.Grants.AfterHalt). Changed: a slot, the installation's state, its tokens
+// or its interactions changed; a repeat of a suspension that holds already changes nothing and
 // writes no line of the journal, so the caller tells neither the host nor the admin again.
-// InForce: the build in force (current) is among those it suspended, so the installation is to
+// InForce: the build in force (current) is among those it ended, so the installation is to
 // stop; otherwise it is the approved update's alone (next), which the host is to give up while the
 // build in force runs on. Tokens is the number of tokens it dropped.
 type Suspension struct {

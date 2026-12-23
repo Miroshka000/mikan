@@ -238,16 +238,17 @@ func marksOf(marks map[string]v3host.Stop) map[string]any {
 }
 
 // want.json says of every installation what the grants do, in the host's form: the build with its
-// slot's rev and what an update goes back to, the stops and the removals. Of the marks of stops a
-// start takes off the panel's own, and one the host made by itself only once the states tell of it:
-// otherwise the panel would undo a stop on the server's console that nobody has told the admin of. A
-// mark that does not read has no id to take it off by.
+// slot's rev and what an update goes back to, the stops and the removals. A start takes a mark of a
+// stop off only once the states tell of it, whoever stopped the installation: otherwise the panel would
+// undo a stop on the server's console that nobody has told the admin of, or one of his own that a
+// restore made the database forget. A mark that does not read has no id to take it off by.
 func TestWantSaysWhatTheGrantsDo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := newAsking(t)
 		a.writeJSON(v3host.StopsFile, marksOf(map[string]v3host.Stop{
 			"telegram": {ID: "m-telegram", By: v3host.StoppedByPanel}, "crm": {ID: "m-crm", By: v3host.StoppedByPanel},
-			"unseen": {ID: "m-unseen", By: v3host.StoppedByCLI}, "seen": {ID: "m-seen", By: v3host.StoppedByCLI},
+			"forgotten": {ID: "m-forgotten", By: v3host.StoppedByPanel},
+			"unseen":    {ID: "m-unseen", By: v3host.StoppedByCLI}, "seen": {ID: "m-seen", By: v3host.StoppedByCLI},
 			"crashed": {ID: "m-crashed", By: v3host.StoppedByHealth}, "again": {ID: "m-again", By: v3host.StoppedByCLI}, "broken": {}}))
 		a.start()
 		a.run()
@@ -256,8 +257,10 @@ func TestWantSaysWhatTheGrantsDo(t *testing.T) {
 		before := buildOf("1.4.0", 7)
 		update.Fallback = &before
 		seen, crashed, again := running("seen", "1.0.0", 1), running("crashed", "1.0.0", 1), running("again", "1.0.0", 1)
-		seen.StopSeen, crashed.StopSeen, again.StopSeen = "m-seen", "m-crashed", "m-seen-before"
-		a.says(again, running("broken", "1.0.0", 1), crashed, stopped(running("crm", "2.1.0", 2)), v3store.Wanted{IID: "notes", Removed: true},
+		telegram.StopSeen, seen.StopSeen, crashed.StopSeen, again.StopSeen = "m-telegram", "m-seen", "m-crashed", "m-seen-before"
+		crm := stopped(running("crm", "2.1.0", 2))
+		crm.StopSeen = "m-crm"
+		a.says(again, running("broken", "1.0.0", 1), crashed, crm, running("forgotten", "1.0.0", 1), v3store.Wanted{IID: "notes", Removed: true},
 			update, seen, telegram, running("unseen", "1.0.0", 1), v3store.Wanted{IID: "zoo", Removed: true})
 
 		time.Sleep(time.Second)
@@ -269,7 +272,7 @@ func TestWantSaysWhatTheGrantsDo(t *testing.T) {
 		}
 		want := v3host.Want{Format: 1, Gen: gen, Removed: []string{"notes", "zoo"}, Installs: map[string]v3host.WantInstall{
 			"again": entry(again, ""), "broken": entry(running("broken", "1.0.0", 1), ""), "crashed": entry(crashed, "m-crashed"),
-			"crm": entry(stopped(running("crm", "2.1.0", 2)), ""), "referrals": entry(update, ""), "seen": entry(seen, "m-seen"),
+			"crm": entry(crm, ""), "forgotten": entry(running("forgotten", "1.0.0", 1), ""), "referrals": entry(update, ""), "seen": entry(seen, "m-seen"),
 			"telegram": entry(telegram, "m-telegram"), "unseen": entry(running("unseen", "1.0.0", 1), "")}}
 		bot, referrals := want.Installs["telegram"], want.Installs["referrals"]
 		bot.Tier, bot.Holder = "official", true
@@ -641,10 +644,9 @@ func TestApplyWaitsFiveSecondsAtMost(t *testing.T) {
 	})
 }
 
-// A stop asked for right before a start marks the installation once the host gets to it, after the
-// want.json of the start: that file takes no mark off, as there was none. The panel sees the new mark
-// and writes want.json again, so the start is what stands. So it does for a mark that has come in the
-// place of another.
+// The host marks an installation that is to run by a stop the states tell of: want.json, which does not
+// know of the mark, is written again and takes it off. So it is for a mark that has come in the place of
+// another.
 func TestNewMarkIsTakenOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := newAsking(t)
@@ -652,6 +654,9 @@ func TestNewMarkIsTakenOff(t *testing.T) {
 		a.run()
 		gen, looks := a.writeWant(), a.grants.looked()
 		for _, id := range []string{"m1", "m2"} {
+			subs := running("subs", "1.4.0", 1)
+			subs.StopSeen = id
+			a.says(subs)
 			a.marks(v3host.Stop{ID: id, By: v3host.StoppedByPanel, Req: id, ReqAt: gen - 1})
 			time.Sleep(3 * time.Second)
 			want := a.want()

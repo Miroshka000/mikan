@@ -29,13 +29,10 @@ const addonBodyMax = 1 << 20
 // runs the action again.
 const keptAnswerMax = 1 << 20
 
-// budgetExhausted aborts the transaction of the spending: the budget and when its window ends.
-type budgetExhausted struct {
-	budget string
-	end    time.Time
-}
+// budgetExhausted aborts the transaction of the spending: what did not fit.
+type budgetExhausted struct{ spend v3auth.BudgetSpend }
 
-func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.budget }
+func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.spend.Budget }
 
 // addonIdempotent runs a mutation once per Idempotency-Key (§6.7) and spends its budgets
 // (§4.6). The handlers open their own transactions (Store.Tx in 65 places of the package and
@@ -149,8 +146,11 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope
 	var exhausted *budgetExhausted
 	switch {
 	case errors.As(err, &exhausted):
-		d := addonauth.Decision{Code: addonauth.CodeBudgetExhausted, Status: http.StatusTooManyRequests, Value: exhausted.budget}
-		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), exhausted.end.Sub(now))
+		d := addonauth.Decision{Code: addonauth.CodeBudgetExhausted, Status: http.StatusTooManyRequests, Value: exhausted.spend.Budget}
+		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), exhausted.spend.WindowEnd().Sub(now))
+		if gate.Exhausted != nil {
+			gate.Exhausted(ctx.Context(), exhausted.spend)
+		}
 	case err != nil:
 		h.addonFail(ctx, "addon idempotency", err)
 	case found && kept.RequestSHA256 != call.sha:
@@ -170,7 +170,7 @@ func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries
 			return fmt.Errorf("spend %s of %s: %w", s.Budget, s.Scope, err)
 		}
 		if !ok {
-			return &budgetExhausted{budget: s.Budget, end: s.WindowStart.Add(v3auth.BudgetWindows[spec.Budgets[s.Budget].Window])}
+			return &budgetExhausted{spend: s}
 		}
 	}
 	return nil

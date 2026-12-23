@@ -1,0 +1,35 @@
+// Package v3migrate moves what the addons of protocols 1 and 2 left in the panel to addons v3 (spec
+// §16.5, §16.6, §16.7).
+//
+// # Who moves
+//
+// Seven addons mikan builds itself go over with their data and their rights: OfficialOf tells one by
+// its entry in the host's state. Any other stops, keeps its data and waits for the admin, who installs
+// a version of v3 over it in a window of consent like any new addon's. Explain gives that window the
+// rights of v2 beside what stands in their place.
+//
+// # With what rights
+//
+// The move only narrows. The grant of v3 is, scope by scope,
+//
+//	what the manifest asks ∩ what the rights of v2 open ∩ the ceiling
+//
+// and Carry works it out. What a right opens is the table of scopes.go; tests hold it to the field v2
+// of scopes.yaml, to the map of official/telegram.yaml and to the lines of §16.9.1. The ceiling of the
+// bot is spec.OfficialBotCeiling. Two permissions of one scope never join into one, selectors of which
+// neither covers the other give nothing, a budget is at most the default of its scope, and a list or a
+// range nobody picks for the admin.
+//
+// A scope the addon does not work without that is not open just as it asks (Carried.Missing) holds the
+// installation back until the admin approves it: half a right would let the addon run and fail.
+//
+// The table and the ceiling are of scopes alone. The hosts, the secrets and the contributions of a
+// manifest had no right in v2, whose official addons ran in the network of the server.
+//
+// # What goes with the package
+//
+// It is all of one use and leaves in the first release no server from before v3 updates to
+// (.github/upgrade-from). With it goes what nobody else reads by then: the tables addon_grants,
+// addon_cursors, addon_origins, addon_id_claims, addon_community and addon_grant_keys, and the
+// settings addon.<id> of the adapters nobody moved.
+package v3migrate

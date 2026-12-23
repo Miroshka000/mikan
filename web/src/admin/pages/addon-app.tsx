@@ -1,17 +1,21 @@
-// An addon's own page in the admin panel (docs/pipeline/addons.md, section 9). The panel
-// serves the addon's files at a signed address into a frame sandboxed without
-// allow-same-origin: the page gets an opaque origin, so no cookie, no storage, no admin API
-// and no reach into this window. What it needs from its addon it asks this window for over
-// postMessage, and this window makes the call with the admin's session.
+// An addon's own page in the admin panel, in a frame of its own: of protocol v3 by the bridge of
+// addon-frame-v3.tsx, of protocol v2 (docs/pipeline/addons.md, section 9) by what is below. A page
+// of v2 the panel serves at a signed address into a frame sandboxed without allow-same-origin: it
+// gets an opaque origin, so no cookie, no storage, no admin API and no reach into this window. What
+// it needs from its addon it asks this window for over postMessage, and this window makes the call
+// with the admin's session.
 import { useQuery } from "@tanstack/react-query";
-import { useParams } from "@tanstack/react-router";
+import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { Blocks, RefreshCw, ShieldOff, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { api, ApiError, errorText, unwrap, type Schemas } from "../../api/client";
-import { qk } from "../../api/hooks";
+import { qk, useAddonPages, useAddonsV3 } from "../../api/hooks";
+import { useToast } from "../../components/toast";
 import { Button, EmptyState, ErrorState, PageHeader, Skeleton } from "../../components/ui";
 import { getLocale, t } from "../../i18n";
 import { localized } from "../../lib/localized";
+import type { AddonAppSearch } from "../search";
+import { AddonFrameV3, FRAME_HEIGHT } from "./addon-frame-v3";
 import { BackToAddons } from "./addon-row";
 import { ADDON_ID_RE } from "./market-common";
 import { serverNow } from "../../lib/now";
@@ -24,8 +28,82 @@ const MAX_CALLS = 8;
 /** The signed address lets the frame load files for ten minutes. */
 const ADDRESS_TTL = 10 * 60_000;
 
+const statusOf = (error: unknown) => (error instanceof ApiError ? error.status : 0);
+
+/** An addon has one id in every protocol: one without pages of v3 is asked of v2, which says so when it has none either. */
 export function AddonAppPage() {
   const { id = "" } = useParams({ strict: false }) as { id?: string };
+  const { page } = useSearch({ strict: false }) as AddonAppSearch;
+  const v3 = useAddonsV3() && ADDON_ID_RE.test(id);
+  const pages = useAddonPages(id, v3);
+  if (!v3 || statusOf(pages.error) === 404) return <AddonPageV2 key={id} id={id} />;
+  return <AddonPageV3 key={id} id={id} asked={page} pages={pages} />;
+}
+
+function AddonPageV3({ id, asked, pages }: { id: string; asked?: string; pages: ReturnType<typeof useAddonPages> }) {
+  const toast = useToast();
+  const view = pages.data;
+  const page = view?.pages.find((p) => p.id === asked) ?? view?.pages[0];
+  const reload = async () => {
+    const { error } = await pages.refetch();
+    if (error) toast.error(errorText(error));
+  };
+  return (
+    <>
+      <PageHeader
+        title={page ? localized(page.title, page.id) : id}
+        sub={t("addonPage.sub", { name: view ? localized(view.name, id) : id })}
+        actions={
+          <>
+            {view ? (
+              <Button onClick={() => void reload()} loading={pages.isRefetching && view.ready}>
+                <RefreshCw size={16} aria-hidden />
+                {t("addonPage.reload")}
+              </Button>
+            ) : null}
+            <BackToAddons />
+          </>
+        }
+      />
+      {view && page ? (
+        <>
+          {/* A frame holds one page from its first load on: another page, and the same one asked for anew, is another frame. */}
+          <AddonFrameV3 key={`${page.id} ${pages.dataUpdatedAt}`} iid={id} view={view} page={page.id} />
+          {view.recommend_domain && view.role === "owner" ? <DomainHint /> : null}
+        </>
+      ) : pages.isError ? (
+        <PageErrorV3 error={pages.error} onRetry={() => void pages.refetch()} />
+      ) : (
+        <FrameSkeleton />
+      )}
+    </>
+  );
+}
+
+function PageErrorV3({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <section className="card glass">
+      {statusOf(error) === 403 ? (
+        <EmptyState icon={ShieldOff} title={t("addonPage.closedToYouTitle")} text={t("addonPage.closedToYouText")} />
+      ) : (
+        <ErrorState text={errorText(error)} onRetry={onRetry} />
+      )}
+    </section>
+  );
+}
+
+function DomainHint() {
+  return (
+    <p className="mt-3 text-xs text-[var(--ink-500)]">
+      {t("addonPage.domainHint")}{" "}
+      <Link to="/settings" search={{ tab: "general" }} className="link-btn">
+        {t("addonPage.domainDo")}
+      </Link>
+    </p>
+  );
+}
+
+function AddonPageV2({ id }: { id: string }) {
   const valid = ADDON_ID_RE.test(id);
   const q = useQuery({
     queryKey: qk.addonPage(id),
@@ -78,7 +156,7 @@ function NoPages({ id }: { id: string }) {
 }
 
 function PageError({ id, error, onRetry }: { id: string; error: unknown; onRetry: () => void }) {
-  const status = error instanceof ApiError ? error.status : 0;
+  const status = statusOf(error);
   if (status === 404 || status === 422) return <NoPages id={id} />;
   return (
     <section className="card glass">
@@ -93,12 +171,9 @@ function PageError({ id, error, onRetry }: { id: string; error: unknown; onRetry
   );
 }
 
-/** The page fills the content area below the header, but never gets too short to use. */
-const frameHeight = "max(480px, calc(100dvh - 176px))";
-
 function FrameSkeleton() {
   return (
-    <div className="flex flex-col gap-4" style={{ height: frameHeight }} role="status" aria-busy aria-label={t("addonApp.loading")}>
+    <div className="flex flex-col gap-4" style={{ height: FRAME_HEIGHT }} role="status" aria-busy aria-label={t("addonApp.loading")}>
       <Skeleton style={{ height: 48, borderRadius: 16 }} />
       <Skeleton style={{ flex: 1, borderRadius: 20 }} />
     </div>
@@ -128,7 +203,7 @@ function AddonFrame({ id, page, title, reloading, onReload }: { id: string; page
           </Button>
         </div>
       ) : null}
-      <section className="card glass relative overflow-hidden" style={{ padding: 0, height: frameHeight }}>
+      <section className="card glass relative overflow-hidden" style={{ padding: 0, height: FRAME_HEIGHT }}>
         {!loaded ? (
           <div className="absolute inset-0 flex flex-col gap-4 p-5" role="status" aria-busy aria-label={t("addonApp.loading")}>
             <Skeleton style={{ width: 240, height: 28 }} />

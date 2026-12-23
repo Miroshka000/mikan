@@ -19,12 +19,15 @@ import (
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/addonkv"
+	"mikan/internal/panel/addons/egresspolicy"
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/netfetch"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
+	"mikan/internal/panel/addons/v3index"
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/auth"
@@ -98,6 +101,11 @@ type Panel struct {
 	// addonV3Host asks that host to act: to run what the grants approve and to stop an installation at
 	// once; nil where addons v3 are off, or without a data directory.
 	addonV3Host *v3host.Host
+	// addonEgress keeps what the addons may reach outside; nil where addons v3 are off.
+	addonEgress *egresspolicy.Keeper
+	// addonFetches makes the requests the addons ask the panel for (spec §9.3); a change of a grant
+	// ends those of its installation.
+	addonFetches *netfetch.Runner
 	// AddonSecrets keeps what the admin enters as a secret of an addon, encrypted (spec §9.3).
 	AddonSecrets *v3secrets.Service
 	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
@@ -109,6 +117,10 @@ type Panel struct {
 	addonKV *addonkv.Store
 	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
 	addonsAPI http.Handler
+	// addonIndex reads the catalog, the registry and the sources of addons v3, and one of
+	// addonV3Workers keeps them fresh; nil where addons v3 are off.
+	addonIndex *v3index.Index
+
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them
 	geoBases  *geo.Manager   // the routing's geo bases: Run downloads them; nil without DataDir
 	server    *server.Server
@@ -190,6 +202,13 @@ type Options struct {
 	SelfAddr *selfaddr.Watcher
 	// DataDir is where the host updater and the panel meet (update/); "" turns that off.
 	DataDir string
+	// EgressSpool is where the egress proxy of addons v3 writes down what they send out
+	// (config.EgressDirs), for the panel to take in; "": the panel takes nothing (tests).
+	EgressSpool string
+	// EgressPolicy is where the panel puts the policy that proxy goes by (config.EgressDirs), and
+	// AddonsSubnet the subnet of the addons' bridge; "": the panel makes none (tests).
+	EgressPolicy string
+	AddonsSubnet netip.Prefix
 	// Releases finds the release to update to; nil never checks.
 	Releases updates.Source
 	// WarpAPI is Cloudflare's WARP client API; "" is the real one.
@@ -198,6 +217,9 @@ type Options struct {
 	AddonsCatalog string
 	// AddonsCommunity is the registry of community addons; "" is the real one.
 	AddonsCommunity string
+	// AddonsV3Catalog and AddonsV3Registry are those of protocol v3, with the keys they hang on; the
+	// zero Site is the real one with the keys of the build.
+	AddonsV3Catalog, AddonsV3Registry v3index.Site
 	// Dev is the panel running for development: addon sources may be read over plain http
 	// from 127.0.0.1.
 	Dev bool
@@ -234,6 +256,9 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	w.certs()
 	w.addons()
 	w.addonsV3()
+	w.addonIndex()
+	w.addonInstaller()
+	w.addonTrust()
 	w.billing()
 	w.telegram()
 	w.upkeep()

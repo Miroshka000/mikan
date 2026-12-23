@@ -180,10 +180,19 @@ func (r consentRenderer) limitValue(limit ScopeLimit) (string, error) {
 	if n < 0 || limit.Max.Set && n > limit.Max.N {
 		return "", fmt.Errorf("%s = %d is outside 0..%d", limit.Name, n, limit.Max.N)
 	}
-	if budget.Unit == unitBytes {
-		return formatBytes(n, r.lang), nil
+	return LimitText(limit.Name, n, r.lang), nil
+}
+
+// LimitText is a number of a budget as the window writes it, alone or in the text of its scope: a
+// size in the largest unit that divides it, and money in whole units of its currency.
+func LimitText(budget string, n int64, lang Lang) string {
+	switch Budgets[budget].Unit {
+	case unitBytes:
+		return formatBytes(n, lang)
+	case unitMoney:
+		return formatMoney(n, "")
 	}
-	return strconv.FormatInt(n, 10), nil
+	return strconv.FormatInt(n, 10)
 }
 
 func (r consentRenderer) listValue(name string) string {
@@ -223,6 +232,23 @@ func formatBytes(n int64, lang Lang) string {
 		}
 	}
 	return strconv.FormatInt(n, 10) + " " + Text{Ru: "Б", En: "B"}.In(lang)
+}
+
+// starsCurrency is the one currency the panel counts whole, Telegram Stars; any other, that of the
+// balance too, it counts in hundredths, whatever the currency's own smallest unit is.
+const starsCurrency = "XTR"
+
+// formatMoney writes an amount in minor units as the admin enters it, in whole units of the
+// currency, "" being the balance's: 199, 100.50. In minor units it would read a hundred times over.
+func formatMoney(minor int64, currency string) string {
+	const inOne = 100
+	if currency == starsCurrency {
+		return strconv.FormatInt(minor, 10)
+	}
+	if minor%inOne == 0 {
+		return strconv.FormatInt(minor/inOne, 10)
+	}
+	return fmt.Sprintf("%d.%02d", minor/inOne, minor%inOne)
 }
 
 // ruCase is a Russian grammatical case of {objects}.

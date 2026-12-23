@@ -74,7 +74,7 @@ function AddForm({ full, limit, onAdded }: { full: boolean; limit: number | unde
           id={`${uid}-key`}
           className="input mono"
           value={key}
-          maxLength={64}
+          maxLength={128}
           autoComplete="off"
           spellCheck={false}
           aria-invalid={!!server.key}

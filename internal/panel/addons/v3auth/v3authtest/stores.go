@@ -6,6 +6,7 @@ package v3authtest
 import (
 	"cmp"
 	"context"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -87,6 +88,12 @@ func (s *Installs) InstallByIID(_ context.Context, iid string) (v3auth.Install, 
 		return v3auth.Install{}, v3auth.ErrNotFound
 	}
 	return inst, nil
+}
+
+// BootstrapOwner finds what InstallByBootstrap would, as the host's state in memory does.
+func (s *Installs) BootstrapOwner(sha256Hex string) (string, netip.Addr, bool) {
+	inst, err := s.byCredential(s.bootstrap, sha256Hex)
+	return inst.IID, inst.Addr, err == nil
 }
 
 func (s *Installs) InstallByBootstrap(_ context.Context, sha256Hex string) (v3auth.Install, error) {
@@ -246,6 +253,10 @@ func (l *Limiter) Deny(wait time.Duration) {
 }
 
 func (l *Limiter) Allow(string, int64, bool, time.Time) (string, time.Duration) {
+	return l.answer("rps")
+}
+
+func (l *Limiter) AllowLocal(int, time.Time) (string, time.Duration) {
 	return l.answer("rps")
 }
 

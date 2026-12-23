@@ -24,7 +24,7 @@ const (
 	KindBackupPassword Kind = "backup_password"
 	// KindTooLarge: the value was not checked to its end. It is past a limit of the scan, holds
 	// a word or a node key LoadSecrets was not given, or is a Go value Scan does not read (a
-	// struct). Refuse it as too large.
+	// struct). Refuse it as too large; Redact has replaced it whole.
 	KindTooLarge Kind = "too_large"
 )
 
@@ -64,7 +64,7 @@ const (
 // JSON. A struct is refused as KindTooLarge: give Scan what of it an addon gets, its JSON or a
 // map.
 func Scan(v any, s PanelSecrets) *Finding {
-	seen := newLookups()
-	w := walk{check: func(str string) Kind { return s.kindOf(str, seen) }}
+	seen := newLookups(false)
+	w := walk{check: func(r *reading) []hit { return s.hits(r, seen) }}
 	return w.value(v)
 }

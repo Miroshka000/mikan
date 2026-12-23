@@ -1,5 +1,5 @@
-import { usePaymentSettings } from "../api/hooks";
-import { NAV } from "./nav";
+import { useAddonMenu, useAddonsV3, usePaymentSettings } from "../api/hooks";
+import { addonLinks, NAV, type AddonLink } from "./nav";
 
 export type NavItem = (typeof NAV)[number];
 
@@ -12,4 +12,9 @@ export type NavItem = (typeof NAV)[number];
 export function useNav(): readonly NavItem[] {
   const selling = usePaymentSettings().data?.enabled;
   return selling === false ? NAV.filter((n) => n.key !== "payments") : NAV;
+}
+
+/** The pages of addons in the menu; none on a panel without addons v3. */
+export function useAddonLinks(): readonly AddonLink[] {
+  return addonLinks(useAddonMenu(useAddonsV3()).data ?? []);
 }

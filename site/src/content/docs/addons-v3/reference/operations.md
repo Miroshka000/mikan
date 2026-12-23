@@ -636,7 +636,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 372. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 182. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 379. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 189. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
@@ -668,10 +668,27 @@ description: "Каждая операция /api/v1 панели для аддо
 | `start-addon-install` | `POST /api/v1/addon-installs/{iid}/start` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `remove-addon-install` | `POST /api/v1/addon-installs/{iid}/remove` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 
+## Аддоны v3: установка своего аддона
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `preview-local-addon` | `POST /api/v1/addon-installs/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `install-local-addon` | `POST /api/v1/addon-installs` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
+## Аддоны v3: каталог, окно согласия и установка
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `list-addon-catalog` | `GET /api/v1/addon-catalog` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `get-addon-consent` | `GET /api/v1/marketplace/{ns}/{name}/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `preview-addon-consent` | `POST /api/v1/marketplace/{ns}/{name}/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `install-addon-version` | `POST /api/v1/marketplace/{ns}/{name}/install` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
 ## Аддоны v3: страницы в админке
 
 | Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
 |---|---|---|---|---|---|---|
+| `list-addon-menu` | `GET /api/v1/addon-menu` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `get-addon-pages` | `GET /api/v1/addon-installs/{iid}/pages` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `call-addon-page-rpc` | `POST /api/v1/addon-installs/{iid}/pages/{page}/rpc` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `report-addon-page-left` | `POST /api/v1/addon-installs/{iid}/pages/{page}/left` | никогда: аддоны, бот и вебхуки | — | — | — | — |

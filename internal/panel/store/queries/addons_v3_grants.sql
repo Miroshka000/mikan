@@ -103,7 +103,8 @@ RETURNING i.version;
 -- slots of the grant, the secrets, the kept answers, the budgets spent, the contacts, the
 -- objects opened, the requests for scopes, the settings, the event cursor with the events
 -- delivered and the runtime. The KV, the key of the handles and their refs stay with the row 30
--- days.
+-- days, and so does the journal of what the addon sent out (addon_egress_log), until its rows'
+-- time is up.
 WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = sqlc.arg(iid)),
   secrets AS (DELETE FROM addon_secrets s WHERE s.iid = sqlc.arg(iid)),
   answers AS (DELETE FROM addon_idempotency a WHERE a.iid = sqlc.arg(iid)),

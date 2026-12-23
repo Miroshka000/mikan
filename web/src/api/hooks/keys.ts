@@ -45,6 +45,11 @@ export const qk = {
   botSlot: ["bot-slot"] as const,
   addonStorage: ["addon-storage"] as const,
   addonPage: (id: string) => ["addon-page", id] as const,
+  // An installation of protocol v3; what is read of it lies under it.
+  addonInstall: (iid: string) => ["addon-installs", iid] as const,
+  addonSettings: (iid: string) => ["addon-installs", iid, "settings"] as const,
+  addonPages: (iid: string) => ["addon-pages", iid] as const,
+  addonMenu: ["addon-menu"] as const,
   telegramBackup: ["telegram-backup"] as const,
   warp: (node: number) => ["warp", node] as const,
   cascade: (node: number) => ["cascade", node] as const,

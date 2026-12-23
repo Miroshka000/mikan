@@ -90,7 +90,8 @@ DELETE FROM addon_runtime r WHERE r.iid = $1
 // slots of the grant, the secrets, the kept answers, the budgets spent, the contacts, the
 // objects opened, the requests for scopes, the settings, the event cursor with the events
 // delivered and the runtime. The KV, the key of the handles and their refs stay with the row 30
-// days.
+// days, and so does the journal of what the addon sent out (addon_egress_log), until its rows'
+// time is up.
 func (q *Queries) DeleteAddonInstallData(ctx context.Context, iid string) error {
 	_, err := q.db.ExecContext(ctx, deleteAddonInstallData, iid)
 	return err

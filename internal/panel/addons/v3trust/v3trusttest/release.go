@@ -143,8 +143,11 @@ func (r Release) Files() map[string][]byte {
 		addons = append(addons, r.addon(files, a))
 	}
 	root := Doc{"format": 3, "seq": r.Seq, "expires": Time(r.Expires), "addons": addons}
-	if r.Kind == v3auth.SourceCatalog {
+	switch r.Kind {
+	case v3auth.SourceCatalog:
 		root["timestamp_keys"] = []string{KeyText(r.freshnessKey())}
+	case v3auth.SourceThirdParty:
+		root["key"] = KeyText(r.Key)
 	}
 	addRevoked(root, "revoked_keys", "fp", r.RevokedKeys)
 	addRevoked(root, "revoked_refs", "ref", r.RevokedRefs)

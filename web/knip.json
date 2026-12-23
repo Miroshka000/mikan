@@ -1,3 +1,4 @@
 {
+  "entry": ["src/admin/pages/addon-settings-v3.tsx"],
   "ignore": ["public/**", "src/api/schema.d.ts", "src/gen/**"]
 }

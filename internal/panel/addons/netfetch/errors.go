@@ -1,6 +1,8 @@
 package netfetch
 
 import (
+	"time"
+
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
 	"mikan/internal/egress"
@@ -27,6 +29,8 @@ type Error struct {
 	Result egress.Code
 	Host   string
 	Port   uint16
+	// Wait is how long until the request is worth another try, for Retry-After; 0: nobody says.
+	Wait time.Duration
 }
 
 func (e *Error) Error() string {
@@ -49,6 +53,11 @@ func UnsetSecret(name string, reenter bool) *Error {
 		e.Value = reasonReenter
 	}
 	return e
+}
+
+// RefOnly refuses an operation that would give the value of a secret by reference away.
+func RefOnly(name string) *Error {
+	return &Error{Code: addonauth.CodeSecretRefOnly, Value: name}
 }
 
 // denied is a request that did not go out: code is a refusal of the proxy's, or FetchScheme.
@@ -81,7 +90,8 @@ const (
 	FieldURL       = "url"          // no address, or one with a user, a fragment or a wrong port
 	FieldName      = "header_name"  // no name of a header
 	FieldValue     = "header_value" // a value with a control character
-	FieldConflict  = "conflict"     // body and body_base64 at once
+	FieldConflict  = "conflict"     // one field or another, not both: body and body_base64, for one
+	FieldRequired  = "required"     // a field the request cannot do without
 )
 
 func (e *FieldError) Error() string { return "netfetch: " + e.Field + ": " + e.Code }

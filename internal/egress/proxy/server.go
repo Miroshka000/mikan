@@ -1,0 +1,242 @@
+package proxy
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"mikan/internal/egress"
+	"mikan/internal/pace"
+	"mikan/internal/panel/safefetch"
+)
+
+const (
+	// rebindEvery is how often the proxy tries for its address: the host makes the bridge after
+	// the container has started, and may make it anew.
+	rebindEvery = 5 * time.Second
+	// acceptPause is the wait for descriptors or memory to come back when there is none for one
+	// more connection.
+	acceptPause = 100 * time.Millisecond
+	// pollEvery is how often the policy's file is looked at: an installation that is gone from it
+	// loses its tunnels within a second.
+	pollEvery = 500 * time.Millisecond
+	// flushEvery is how often the journal goes to the spool, noteEvery how often the bytes of the
+	// open tunnels go to the journal. One lives for days, and its traffic is of the hour it went in.
+	flushEvery = 5 * time.Second
+	noteEvery  = 30 * time.Second
+)
+
+// Options are what a Server is built with.
+type Options struct {
+	// Listen is where the addons find the proxy: the gateway of their bridge and its port.
+	Listen netip.AddrPort
+	// Subnet is the subnet of the bridge. Nobody from outside it is an installation.
+	Subnet netip.Prefix
+	// PolicyDir is where the panel puts the policy (egress.PolicyFile), SpoolDir where the proxy
+	// puts the journal and its status (StatusFile).
+	PolicyDir, SpoolDir string
+	// Log takes what goes wrong with the proxy itself; nil: slog's default. Refusals are counted
+	// in the journal: an addon may bring about twenty a second.
+	Log *slog.Logger
+}
+
+// Server is the proxy.
+type Server struct {
+	o       Options
+	health  *health
+	local   *egress.Local
+	meter   *egress.Meter
+	journal *egress.Journal
+	gate    *gate
+
+	policy atomic.Pointer[egress.Policy] // nil: nothing goes out
+	read   os.FileInfo                   // the policy's file as it was read last; load alone has it
+
+	mu      sync.Mutex
+	tunnels map[*tunnel]struct{}
+
+	// Where connections come from and go to. Tests put pipes in their place.
+	bind func(context.Context) (net.Listener, error)
+	dial func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error)
+}
+
+// New makes a proxy. It fails without its spool: what went out would go unseen.
+func New(o Options) (*Server, error) {
+	o.Log = cmp.Or(o.Log, slog.Default())
+	journal, err := egress.NewJournal(o.SpoolDir)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{o: o, health: newHealth(o.SpoolDir, o.Log), meter: egress.NewMeter(), journal: journal,
+		gate: newGate(o.Subnet), tunnels: map[*tunnel]struct{}{}}
+	s.local = egress.NewLocal(egress.Options{Subnet: o.Subnet, Names: s.panelNames, Log: o.Log})
+	s.bind = func(ctx context.Context) (net.Listener, error) {
+		return new(net.ListenConfig).Listen(ctx, "tcp", o.Listen.String())
+	}
+	s.dial = func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error) {
+		return safefetch.Dialer(policy, egress.DialTimeout).DialContext(ctx, "tcp", address)
+	}
+	return s, nil
+}
+
+func (s *Server) panelNames() []string { return s.policy.Load().PanelNames() }
+
+// Run serves until ctx ends. Then it closes every connection, and returns once the last of them
+// is in the spool.
+func (s *Server) Run(ctx context.Context) {
+	s.load(s.stat(), time.Now())
+	var work, clients sync.WaitGroup
+	work.Go(func() { s.local.Run(ctx) })
+	work.Go(func() { pace.Tick(ctx, pollEvery, func(context.Context) { s.poll(time.Now()) }) })
+	work.Go(func() { s.report(ctx) })
+	for ctx.Err() == nil {
+		ln, err := s.bind(ctx)
+		s.health.listener(err)
+		if err != nil {
+			pace.Sleep(ctx, rebindEvery)
+			continue
+		}
+		s.o.Log.Info("egress: listening", "addr", ln.Addr().String())
+		s.accept(ctx, ln, &clients)
+	}
+	clients.Wait()
+	work.Wait()
+	s.flush(time.Now())
+}
+
+// report brings the journal to the spool until ctx ends.
+func (s *Server) report(ctx context.Context) {
+	for tick := 1; pace.Sleep(ctx, flushEvery); tick++ {
+		if tick%int(noteEvery/flushEvery) == 0 {
+			s.noteOpen(time.Now())
+		}
+		s.flush(time.Now())
+	}
+}
+
+func (s *Server) flush(now time.Time) {
+	s.health.spool(s.journal.Flush(s.meter.Changed(now), now))
+}
+
+// accept takes the connections of ln until it is closed, as it is when ctx ends.
+func (s *Server) accept(ctx context.Context, ln net.Listener, clients *sync.WaitGroup) {
+	defer ln.Close()
+	defer context.AfterFunc(ctx, func() { ln.Close() })()
+	failing := false
+	for {
+		conn, err := ln.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if failing != (err != nil) {
+			failing = !failing
+			s.health.listener(err)
+		}
+		if err != nil {
+			pace.Sleep(ctx, acceptPause)
+			continue
+		}
+		c := &client{conn: conn, addr: addrOf(conn.RemoteAddr())}
+		var ok bool
+		if c.pass, ok = s.gate.enter(c.addr); !ok {
+			conn.Close()
+			continue
+		}
+		clients.Go(func() {
+			defer s.gate.leave(c.pass)
+			s.serve(ctx, c)
+		})
+	}
+}
+
+// client is a connection to the proxy.
+type client struct {
+	conn net.Conn
+	addr netip.Addr
+	pass
+}
+
+// addrOf is the address of a TCP connection's end; the zero Addr for an end that has none.
+func addrOf(a net.Addr) netip.Addr {
+	end, _ := netip.ParseAddrPort(a.String())
+	return end.Addr().Unmap()
+}
+
+// serve takes a connection from its first byte to its end: one request, and the tunnel it asks
+// for or its refusal.
+func (s *Server) serve(ctx context.Context, c *client) {
+	defer c.conn.Close()
+	defer context.AfterFunc(ctx, func() { c.conn.Close() })() // the proxy stops
+	if c.conn.SetReadDeadline(time.Now().Add(egress.ConnectTimeout)) != nil {
+		return
+	}
+	r, err := readRequest(c.conn)
+	if err != nil {
+		// Who hung up, or did not come to the end of a request in time, waits for no answer.
+		if bad, ok := errors.AsType[badRequest](err); ok {
+			hangUp(c.conn, answer(int(bad), http.Header{}))
+		}
+		return
+	}
+	ctx, cut := context.WithCancelCause(ctx)
+	defer cut(nil)
+	t := &tunnel{addr: c.addr, port: r.port, cut: cut, began: time.Now()}
+	in := &stream{Conn: c.conn, ahead: r.ahead}
+	var host net.Conn
+	code := s.admit(c, r, t)
+	if code == egress.CodeOK {
+		host, code = s.reach(ctx, t, in)
+	}
+	if code != egress.CodeOK {
+		hangUp(c.conn, refusal(s.finish(ctx, t, code), time.Now()))
+		return
+	}
+	defer host.Close()
+	defer context.AfterFunc(ctx, func() { c.conn.Close(); host.Close() })()
+	s.finish(ctx, t, s.carry(ctx, c, in, t, host))
+}
+
+// admit judges a request by all that is known before DNS, in the contract's order (Refusals).
+// From then on every new policy judges t again, until it is finished.
+func (s *Server) admit(c *client, r request, t *tunnel) egress.Code {
+	now, p := time.Now(), s.policy.Load()
+	in, _ := p.Source(c.addr)
+	t.iid = in.IID
+	if !r.tunnel {
+		return egress.CodeMethod
+	}
+	t.to, _ = p.Allow(in.IID, r.host, r.port)
+	s.add(t)
+	code := s.judge(t, now)
+	if code != egress.CodeSource && (c.over || !c.peer.connects.TryTake(1, now)) {
+		return egress.CodeLimit
+	}
+	return code
+}
+
+// judge names the first rule t breaks by the policy in force; CodeOK: none.
+func (s *Server) judge(t *tunnel, now time.Time) egress.Code {
+	p := s.policy.Load()
+	in, known := p.Source(t.addr)
+	switch {
+	case !known || in.IID != t.iid:
+		return egress.CodeSource
+	case in.Budget.Left(s.meter.Used(in.IID, now), now) == 0:
+		return egress.CodeBudget
+	}
+	if _, code := p.Allow(in.IID, t.to.Host, t.port); code != egress.CodeOK {
+		return code
+	}
+	if t.remote.IsValid() && egress.AddrPolicy(p, s.local)(t.remote) != nil {
+		return egress.CodeAddress
+	}
+	return egress.CodeOK
+}

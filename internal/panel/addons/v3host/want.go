@@ -100,12 +100,12 @@ func wantOf(wanted []v3store.Wanted, marks map[string]Stop) Want {
 }
 
 // liftOf is the id of mark, the host's on an installation, when what the grants say is a start that
-// takes it off; "" otherwise. A state that lets an installation run came after a stop the panel asked
-// for: the stop changed the state first. The host makes marks by itself too, for mikan addon stop and
-// for a container that keeps crashing, and such a mark holds until the state tells of it
-// (v3store.Wanted.StopSeen): before that the state is the one from before the stop.
+// takes it off; "" otherwise. A mark holds until the state tells of it (v3store.Wanted.StopSeen): before
+// that the state may be the one from before the stop, which the host made by itself or the panel asked
+// for before a restore. The Reconciler tells which, and has want.json written again when a start came
+// after the stop.
 func liftOf(w v3store.Wanted, mark Stop) string {
-	if !w.Run || mark.By != StoppedByPanel && mark.ID != w.StopSeen {
+	if !w.Run || mark.ID != w.StopSeen {
 		return ""
 	}
 	return mark.ID

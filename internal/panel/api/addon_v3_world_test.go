@@ -1,14 +1,20 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,7 +23,10 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3consent"
+	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3settings"
+	"mikan/internal/panel/addons/v3trust/v3trusttest"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
@@ -62,13 +71,27 @@ type v3World struct {
 	origins  *pageOrigins                              // the domains of the pages, none at first
 	inbox    *inbox.Dispatcher
 	control  *inbox.Control // a test that wants it runs it: it looks for news as it starts and when woken alone
+	secrets  *v3secrets.Service
+	gate     *AddonGate
+	log      logged // what the panel logged
 	runtimes *v3store.Runtimes
 	support  *support.Service
 	reviewer *settingsReviewer // the addon as its settings ask it
 	outside  *addonOutside     // what follows the admin's changes outside the database
+	shelf    *addonShelf       // what the catalog, the registry and the sources publish
 }
 
+// newV3World is newBareV3World with the installation of install and its session.
 func newV3World(t *testing.T) *v3World {
+	t.Helper()
+	w := newBareV3World(t)
+	w.install()
+	w.token = w.session(v3Peer, v3Bootstrap(1))
+	return w
+}
+
+// newBareV3World is the panel with its admin and no addon.
+func newBareV3World(t *testing.T) *v3World {
 	t.Helper()
 	ctx := context.Background()
 	st, err := storetest.Open(ctx, t.TempDir())
@@ -92,8 +115,6 @@ func newV3World(t *testing.T) *v3World {
 	}
 	w.cookie, w.csrf = cookie, sess.CsrfToken
 	w.handler = w.api(sessions)
-	w.install()
-	w.token = w.session(v3Peer, v3Bootstrap(1))
 	return w
 }
 
@@ -107,7 +128,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.users = domain.NewUsers(st, pool, noChanges{}, w.now)
 	set := settings.New(st.Q)
 	limiter := v3auth.NewLimiter()
-	log := slog.New(slog.DiscardHandler)
+	log := slog.New(slog.NewTextHandler(&w.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	w.host = v3store.NewHostTable()
 	feed := v3store.NewFeed(st)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
@@ -116,16 +137,22 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.inbox = inbox.New(inbox.SystemClock{}, grantees, map[string]inbox.LaneSource{"events": inbox.NewEventLane(feed, objects, inbox.SystemClock{}, log)})
 	w.t.Cleanup(w.inbox.Close)
 	w.outside = &addonOutside{inbox: w.inbox}
+	w.shelf = newAddonShelf(w.now)
 	w.grants = v3store.NewGrants(w.outside.hooks(), w.host, w.now)
+	keys, err := v3secrets.NewKeyring(strings.Repeat("0a", 32))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.secrets = v3secrets.NewService(keys, v3store.NewSecrets(st.Q, w.now))
 	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	grantees.Tokens = w.tokens
 	w.runtimes = v3store.NewRuntimes(st.Q)
 	w.control = inbox.NewControl(w.inbox, w.runtimes, wokenClock{}, log)
 	w.outside.control = w.control
-	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+	w.gate = &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
 		Inbox: w.inbox, Runtimes: w.runtimes}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
-	gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
+	w.gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
 	w.support = support.New(st, w.now, log)
 	handler, _, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
@@ -136,14 +163,33 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.reviewer, w.now),
+		AddonGate:  w.gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now),
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
+		AddonIndex:    w.shelf.index(st.Q), AddonInstaller: w.installer(),
 	})
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	return handler
+}
+
+// logged is a log a test reads.
+type logged struct {
+	mu   sync.Mutex
+	text bytes.Buffer
+}
+
+func (l *logged) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(b)
+}
+
+func (l *logged) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
 }
 
 // wokenClock is the system's clock whose timers never run.
@@ -175,7 +221,8 @@ func v3Bootstrap(epoch int) string {
 }
 
 // install adds the installation of its signed manifest from the registry with an empty grant
-// and runs it in epoch 1.
+// and runs it in epoch 1. It writes the rows itself, so that a test of one rule gives itself any
+// grant (grant); newContractWorld installs by the window of consent.
 func (w *v3World) install() {
 	w.exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
 		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), decode(repeat('00', 64), 'hex'), $2, '1.4.0', $3, 1)`,
@@ -322,4 +369,113 @@ func (w *v3World) count(query string, args ...any) int64 {
 		w.t.Fatalf("%s: %v", query, err)
 	}
 	return n
+}
+
+// The addons the contract tests publish in the registry of community addons, by the file of their
+// manifest in contractFixtures.
+const (
+	contractFixtures = "../../../testdata/addons-v3/contract/"
+	contractVersion  = "1.0.0"
+	contractUpdate   = "1.1.0"
+
+	laterMinor, laterFeature, laterParts, higherTier = "acme/later-minor", "acme/later-feature", "acme/later-parts", "acme/higher-tier"
+)
+
+// contractAsk is what the file of name says its addon asks: a manifest without what its release sets.
+func contractAsk(t *testing.T, name string) v3trusttest.Doc {
+	t.Helper()
+	body, err := os.ReadFile(contractFixtures + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc v3trusttest.Doc
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	delete(doc, "_comment")
+	return doc
+}
+
+// contractRegistry is the registry of the fixtures with the addons of the contract tests in it, each at
+// contractVersion and v3Ref at contractUpdate as well, all of the publisher acme.
+func contractRegistry(t *testing.T, now time.Time) v3trusttest.Release {
+	t.Helper()
+	r := v3trusttest.Registry(now)
+	acme := r.Addons[slices.IndexFunc(r.Addons, func(a v3trusttest.Addon) bool { return a.Ref == v3trusttest.Referrals })].Keys
+	asks := map[string]v3trusttest.Doc{}
+	for _, ref := range []string{v3Ref, laterMinor, laterFeature, laterParts, higherTier} {
+		versions := []v3trusttest.Version{{Version: contractVersion}}
+		if ref == v3Ref {
+			versions = append(versions, v3trusttest.Version{Version: contractUpdate})
+		}
+		r.Addons = append(r.Addons, v3trusttest.Addon{Ref: ref, Keys: acme, Versions: versions})
+		asks[ref] = contractAsk(t, strings.TrimPrefix(ref, "acme/"))
+	}
+	r.Edit = func(kind, id string, doc v3trusttest.Doc) {
+		if ref, _, ok := strings.Cut(id, "@"); ok && kind == "manifest" {
+			maps.Copy(doc, asks[ref])
+		}
+	}
+	return r
+}
+
+// newContractWorld is the panel whose admin installed v3Ref as he does: he saw the window of the signed
+// version in the registry, made his choices (contractChoices) and approved it with his password. The
+// host runs the build in epoch 1, and the addon has its session.
+func newContractWorld(t *testing.T) *v3World {
+	t.Helper()
+	w := newBareV3World(t)
+	w.giveOwnerCredentials()
+	w.shelf.put(shelfRegistry, contractRegistry(t, w.now()))
+	w.approveChoices(v3Ref, contractVersion, w.contractChoices())
+	w.start(v3auth.SlotCurrent, 1)
+	return w
+}
+
+// contractChoices are the admin's: he shows the addon the subscriptions of the first tariff alone, gives
+// it two actions of users:moderate a day, the one tariff to sell and the prices in rubles, and no
+// catalog:read.
+func (w *v3World) contractChoices() string {
+	return fmt.Sprintf(`{"denied": ["catalog:read"], "scopes": {
+		"users:read": {"objects": "segment", "segment": {"tariffs": [%[1]d]}},
+		"users:moderate": {"limits": {"actions_per_day": 2}},
+		"users:create": {"lists": {"tariffs": [%[1]d]}},
+		"catalog:write": {"ranges": {"price_per_30d_bounds": {"RUB": {"min": 10000, "max": 50000}}}}}}`, w.firstTariff())
+}
+
+// firstTariff is the tariff of the subscriptions of addUser.
+func (w *v3World) firstTariff() int64 {
+	return w.count(`SELECT id FROM tariffs ORDER BY sort, id LIMIT 1`)
+}
+
+// choose is the window of version of ref with the admin's choices.
+func (w *v3World) choose(ref, version, choices string) addonAnswer {
+	return w.admin(http.MethodPost, marketPath(ref, "consent"), fmt.Sprintf(`{"version": %q, "choices": %s}`, version, choices))
+}
+
+// approveChoices approves version of ref by the window with choices, and gives the installation.
+func (w *v3World) approveChoices(ref, version, choices string) AddonInstallView {
+	w.t.Helper()
+	seen := w.choose(ref, version, choices)
+	if seen.status != http.StatusOK {
+		w.t.Fatalf("the window of %s %s: %d %s", ref, version, seen.status, seen.body)
+	}
+	more := `, "ack": true, "choices": ` + choices + `, ` + strings.Trim(w.credentials(""), "{}")
+	got := w.approveHash(ref, version, decoded[v3consent.ConsentWindow](w.t, seen).ConsentSHA256, more)
+	if got.status != http.StatusOK {
+		w.t.Fatalf("the approval of %s %s: %d %s", ref, version, got.status, got.body)
+	}
+	return decoded[AddonInstallView](w.t, got)
+}
+
+// start has the host start the build of slot in epoch, and the addon take its session there.
+func (w *v3World) start(slot v3auth.GrantSlot, epoch int) {
+	w.t.Helper()
+	g, ok := w.grantSlot(v3IID, string(slot))
+	if !ok {
+		w.t.Fatalf("%s has no %s", v3IID, slot)
+	}
+	w.host.Run(v3IID, v3store.HostRuntime{Epoch: int64(epoch), RunningDigest: g.Digest, ManifestSHA256: g.ManifestSha256,
+		Addr: netip.MustParseAddrPort(v3Peer).Addr()}, secure.SHA256Hex(v3Bootstrap(epoch)), "")
+	w.token = w.session(v3Peer, v3Bootstrap(epoch))
 }

@@ -1,0 +1,229 @@
+{
+  "ref": "acme/referrals",
+  "version": "1.4.0",
+  "name": "Referrals",
+  "description": "Days for invited friends",
+  "homepage": "https://github.com/acme/referrals",
+  "tier": "community",
+  "publisher": {
+    "ns": "acme",
+    "fp": "SHA256:OfcT0KZEJT8EUpQhufUbmwiXnQgpWVnE85kO5hf1E58"
+  },
+  "source": {
+    "repo": "github.com/acme/referrals",
+    "commit": "9f2c4e1d7a3b5c6d7e8f9a0b1c2d3e4f5a6b7c8d"
+  },
+  "digest": "sha256:4b1d2c3e5f60718293a4b5c6d7e8f9000112233445566778899aabbccddeeff0",
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/acme/referrals",
+    "mem_mb": 128,
+    "cpus": 0.25
+  },
+  "danger": "crit",
+  "requires_reauth": true,
+  "requires_ack": true,
+  "ready": true,
+  "scopes": [
+    {
+      "scope": "users:read",
+      "title": "Subscriptions: read",
+      "text": "See the interacting subscriber: state, tariff, expiry and traffic",
+      "why": "Показать другу срок его подписки",
+      "danger": "low",
+      "optional": false,
+      "given": true,
+      "objects": "subject"
+    },
+    {
+      "scope": "users:grant",
+      "title": "Subscriptions: grant",
+      "text": "Grant days and traffic to the add-on's contacts and switch their tariff: up to 300 days, 0 B and 0 tariff switches a day",
+      "why": "Начислить дни пригласившему",
+      "danger": "crit",
+      "optional": false,
+      "given": true,
+      "objects": "contacts",
+      "limits": [
+        {
+          "name": "days_per_day",
+          "title": "Days a day",
+          "value": 300,
+          "max": 300,
+          "unit": "days",
+          "window": "1d"
+        },
+        {
+          "name": "bytes_per_day",
+          "title": "Traffic a day",
+          "value": 0,
+          "max": 0,
+          "unit": "bytes",
+          "window": "1d"
+        },
+        {
+          "name": "switches_per_day",
+          "title": "Tariff switches a day",
+          "value": 0,
+          "max": 0,
+          "unit": "tariff_switches",
+          "window": "1d"
+        }
+      ]
+    },
+    {
+      "scope": "billing.payments:read",
+      "title": "Payments",
+      "text": "See payments of the add-on's contacts: amount, method, offer and subscription",
+      "why": "Статистика оплат приглашённых",
+      "danger": "sens",
+      "optional": true,
+      "given": true,
+      "objects": "contacts"
+    },
+    {
+      "scope": "events.payments:read",
+      "title": "Payment events",
+      "text": "Receive payment and top-up events of the add-on's contacts: amount, method, offer, subscription",
+      "why": "Узнать, что приглашённый оплатил",
+      "danger": "sens",
+      "optional": false,
+      "given": true,
+      "objects": "contacts"
+    }
+  ],
+  "contacts": {
+    "window_days": 365,
+    "max_days": 365,
+    "why": "Бонус приходит, когда друг оплатит, иногда через месяцы"
+  },
+  "pairs": [
+    {
+      "reads": "Subscriptions: read (interacting subscriber)",
+      "to": [
+        "api.acme.dev",
+        "the add-on's admin pages",
+        "Subscriptions: grant (changes)"
+      ]
+    },
+    {
+      "reads": "Subscriptions: grant (add-on's contacts)",
+      "to": [
+        "api.acme.dev",
+        "the add-on's admin pages"
+      ]
+    },
+    {
+      "reads": "Payments (add-on's contacts)",
+      "to": [
+        "api.acme.dev",
+        "the add-on's admin pages",
+        "Subscriptions: grant (changes)"
+      ]
+    },
+    {
+      "reads": "Payment events (add-on's contacts)",
+      "to": [
+        "api.acme.dev",
+        "the add-on's admin pages",
+        "Subscriptions: grant (changes)"
+      ]
+    }
+  ],
+  "contributions": [
+    {
+      "point": "bot.links",
+      "text": "Links in bot messages",
+      "danger": "low"
+    },
+    {
+      "point": "events.subscribe",
+      "text": "Events (events.subscribe)",
+      "items": [
+        "payment.paid"
+      ]
+    },
+    {
+      "point": "ui.bundle",
+      "text": "Admin pages (ui.bundle)"
+    },
+    {
+      "point": "ui.pages",
+      "text": "Admin pages",
+      "items": [
+        "Рефералы"
+      ]
+    }
+  ],
+  "inactive": [
+    {
+      "point": "bot.commands",
+      "title": "Bot commands",
+      "reason": "phase",
+      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+    },
+    {
+      "point": "bot.deeplinks",
+      "title": "Start deeplinks",
+      "reason": "phase",
+      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+    },
+    {
+      "point": "events.publish",
+      "title": "Events (events.publish)",
+      "reason": "phase",
+      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+    },
+    {
+      "point": "jobs",
+      "title": "Scheduled jobs",
+      "reason": "phase",
+      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+    },
+    {
+      "point": "routes",
+      "title": "Public routes",
+      "reason": "phase",
+      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+    },
+    {
+      "point": "ui.slots",
+      "title": "Admin slots",
+      "reason": "phase",
+      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+    },
+    {
+      "scope": "bot:send",
+      "title": "Bot messages",
+      "reason": "phase",
+      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+    }
+  ],
+  "egress": [
+    "Connect to api.acme.dev: port 443"
+  ],
+  "links": [
+    "subscribers will get links to acme.dev"
+  ],
+  "secrets": [
+    {
+      "name": "partner_token",
+      "title": "Токен партнёрского API",
+      "text": "Make any request to api.acme.dev on your behalf with the secret partner_token",
+      "hosts": [
+        "api.acme.dev"
+      ],
+      "delivery": "ref"
+    }
+  ],
+  "kv_limit_mib": 256,
+  "diff": {
+    "widens": false,
+    "added": [],
+    "widened": [],
+    "removed": [],
+    "narrowed": [],
+    "withheld": []
+  },
+  "consent_sha256": "74dc465a564f9c54164a0abce74f3e728d636490ce8452fa19ef9acef0d47694"
+}

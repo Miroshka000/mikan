@@ -284,12 +284,14 @@ CREATE INDEX addon_idempotency_expires ON addon_idempotency (expires_at);
 -- Windowed budgets (§4.6), spent by a conditional write in the action's transaction. A
 -- counter is its scope's: the limit is the grant's for that scope, so users:write spending its
 -- changes_per_day leaves org:write's whole (budgets.yaml: each scope counts on its own).
+-- notified_at is when the admin was told that the window is used up, once a window.
 CREATE TABLE addon_budget_use (
   iid          TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   scope        TEXT   NOT NULL,
   budget       TEXT   NOT NULL,
   window_start BIGINT NOT NULL,
   used         BIGINT NOT NULL CHECK (used >= 0),
+  notified_at  BIGINT,
   PRIMARY KEY (iid, scope, budget, window_start)
 );
 CREATE INDEX addon_budget_use_window ON addon_budget_use (window_start);
@@ -325,9 +327,17 @@ CREATE TABLE addon_runtime (
   refused_code     TEXT    NOT NULL DEFAULT '',
   refused_at       BIGINT  NOT NULL DEFAULT 0,
   -- The id of the host's mark of a stop (§4.9) that the state and the grant already tell of. The
-  -- host makes marks by itself too, as mikan addon stop on the server does: a start takes such a
-  -- mark off only once the panel has taken it in, never one the admin was not told of.
-  host_stop_seen   TEXT    NOT NULL DEFAULT ''
+  -- host makes marks by itself too, as mikan addon stop on the server does, and keeps those of
+  -- before a restore: a start takes a mark off only once the panel has taken it in, never one the
+  -- state knows nothing of.
+  host_stop_seen   TEXT    NOT NULL DEFAULT '',
+  -- The last build the host did not bring up (§11.5): its version, why, by the host's own code or
+  -- one of errors.yaml and its line beside it, and when the panel took that in. The host forgets
+  -- it once it is asked not to run the build, which comes right after, so the admin reads it here.
+  failed_version   TEXT    NOT NULL DEFAULT '',
+  failed_code      TEXT    NOT NULL DEFAULT '',
+  failed_error     TEXT    NOT NULL DEFAULT '',
+  failed_at        BIGINT  NOT NULL DEFAULT 0
 );
 
 -- The bundles of the addons' pages (§8.6): what an installation uploaded, by the sha256 of
@@ -447,10 +457,64 @@ CREATE TABLE addon_panel_media (
 CREATE INDEX addon_panel_media_file ON addon_panel_media (file_sha256);
 CREATE INDEX addon_panel_media_user ON addon_panel_media (user_id);
 
+-- What addons sent out, and what of it was refused (§6.9, §10.4): a row an hour for each host,
+-- port and result (ok, or why it did not go through) of an installation, by its way out: the
+-- egress proxy or net/fetch (kind). conns counts the connections, up and down their bytes from
+-- the addon and to it, with_secret the requests of net/fetch that carried a secret. The path and
+-- the parameters of a request are in no column. An addon names what it likes, so an hour of an
+-- installation has a bounded number of rows (egresslog.Store): what comes past them is summed up
+-- under the mask that let the host through, or under other, which has no port (0). The bytes of
+-- a day count against egress_mib_per_day in addon_budget_use, in two rows with one limit: the
+-- odometer of the proxy (scope egress) and what net/fetch spent (scope net/fetch). A row lives 30
+-- days, one of an installation removed since too: what an addon did is asked after it is gone.
+CREATE TABLE addon_egress_log (
+  iid         TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  hour        BIGINT  NOT NULL CHECK (hour % 3600 = 0),
+  host        TEXT    NOT NULL CHECK (host <> ''),
+  port        INTEGER NOT NULL CHECK (port BETWEEN 0 AND 65535),
+  kind        TEXT    NOT NULL CHECK (kind IN ('proxy', 'fetch')),
+  result      TEXT    NOT NULL CHECK (result <> ''),
+  conns       BIGINT  NOT NULL CHECK (conns >= 0),
+  up          BIGINT  NOT NULL CHECK (up >= 0),
+  down        BIGINT  NOT NULL CHECK (down >= 0),
+  with_secret BIGINT  NOT NULL CHECK (with_secret >= 0),
+  PRIMARY KEY (iid, hour, host, port, kind, result)
+);
+CREATE INDEX addon_egress_log_hour ON addon_egress_log (hour);
+
+-- The files of the egress proxy's spool the panel has taken in, by name: no two files ever have
+-- the same. A name is written in the transaction that writes what the file holds, so a file the
+-- panel meets again, as it stopped before it removed it, counts nothing twice. A name goes a
+-- day after its file was last seen.
+CREATE TABLE addon_egress_files (
+  name TEXT   PRIMARY KEY,
+  at   BIGINT NOT NULL
+);
+CREATE INDEX addon_egress_files_at ON addon_egress_files (at);
+
+-- What a source of addons (migration 0029) is to protocol 3 (§2.4). format is 3 once the panel
+-- has verified its index of protocol 3 and pinned key_v3, the key that signs it, in the form of
+-- the documents (§2.3), which want.json hands to the host as it is; 2 until then. seq is that
+-- of the newest index of key_v3 the panel has taken: none below it is, also after the files of
+-- the data directory are lost, and another key counts anew. key stays the key of the source's
+-- file of protocol 2, '' of an unsigned one and of a source that was added by its index of
+-- protocol 3 and has no such file.
+ALTER TABLE addon_sources
+  ADD COLUMN format SMALLINT NOT NULL DEFAULT 2,
+  ADD COLUMN key_v3 TEXT     NOT NULL DEFAULT '',
+  ADD COLUMN seq    BIGINT   NOT NULL DEFAULT 0,
+  ADD CONSTRAINT addon_sources_format CHECK (format IN (2, 3)),
+  ADD CONSTRAINT addon_sources_key_v3 CHECK (key_v3 = '' OR key_v3 ~ '^ed25519:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'),
+  ADD CONSTRAINT addon_sources_pinned CHECK ((format = 3) = (key_v3 <> '')),
+  ADD CONSTRAINT addon_sources_seq CHECK (seq >= 0 AND (format = 3 OR seq = 0));
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
 DROP TABLE IF EXISTS addon_panel_media;
+ALTER TABLE addon_sources DROP COLUMN IF EXISTS seq, DROP COLUMN IF EXISTS key_v3, DROP COLUMN IF EXISTS format;
+DROP TABLE IF EXISTS addon_egress_files;
+DROP TABLE IF EXISTS addon_egress_log;
 DROP TABLE IF EXISTS addon_settings_v3;
 DROP TABLE IF EXISTS addon_grant_requests;
 DROP TABLE IF EXISTS addon_dev_mode;

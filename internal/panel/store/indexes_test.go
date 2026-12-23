@@ -30,6 +30,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	const (
+		egressHours     = "SELECT l.iid IS NOT NULL, h.rows, h.failed FROM (SELECT unnest(ARRAY['a']) AS iid, unnest(ARRAY[0::BIGINT]) AS hour, unnest(ARRAY['h']) AS host, unnest(ARRAY[443]) AS port, unnest(ARRAY['ok']) AS result, generate_subscripts(ARRAY['a'], 1) AS nth) AS t LEFT JOIN addon_egress_log l ON l.iid = t.iid AND l.hour = t.hour AND l.host = t.host AND l.port = t.port AND l.kind = 'proxy' AND l.result = t.result LEFT JOIN (SELECT c.iid, c.hour, count(*) AS rows, count(*) FILTER (WHERE c.result <> 'ok') AS failed FROM (SELECT DISTINCT unnest(ARRAY['a']) AS iid, unnest(ARRAY[0::BIGINT]) AS hour) AS p JOIN addon_egress_log c ON c.iid = p.iid AND c.hour = p.hour GROUP BY c.iid, c.hour) AS h ON h.iid = t.iid AND h.hour = t.hour ORDER BY t.nth"
 		removedKV       = "DELETE FROM addon_kv WHERE (addon_id, key) IN (SELECT k.addon_id, k.key FROM addon_installs i JOIN addon_kv k ON k.addon_id = i.iid WHERE i.removed_at <= 1 LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		unusedManifests = "DELETE FROM addon_manifests WHERE sha256 IN (SELECT m.sha256 FROM addon_manifests m WHERE m.publisher_fp = '' AND NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256) AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.manifest_sha256 = m.sha256) LIMIT 1000 FOR UPDATE SKIP LOCKED)"
 		unnamedUIFiles  = "DELETE FROM addon_ui_files WHERE (iid, bundle, path) IN (SELECT f.iid, f.bundle, f.path FROM addon_installs i JOIN addon_ui_bundles b ON b.iid = i.iid JOIN addon_ui_files f ON f.iid = b.iid AND f.bundle = b.bundle WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
@@ -39,6 +40,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		secretManifests = "SELECT s.iid, s.names, m.sha256, m.body FROM (SELECT iid, array_agg(name) AS names FROM addon_secrets WHERE iid > '' AND set_at <= 1 GROUP BY iid ORDER BY iid LIMIT 50) AS s LEFT JOIN LATERAL (SELECT i.manifest_sha256 AS sha256 FROM addon_installs i WHERE i.iid = s.iid AND i.state <> 'removed' UNION SELECT g.manifest_sha256 FROM addon_grants_v3 g WHERE g.iid = s.iid) AS d ON TRUE LEFT JOIN addon_manifests m ON m.sha256 = d.sha256 ORDER BY s.iid"
 		controlDue      = "SELECT i.iid FROM addon_runtime r JOIN addon_installs i ON i.iid = r.iid JOIN addon_grants_v3 g ON g.iid = i.iid AND g.slot = 'current' WHERE r.iid = ANY(ARRAY['subs']) AND i.protocol = 3 AND (g.rev > r.grant_rev_seen OR r.settings_rev_due > 0 OR r.migrate_from <> i.version AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = i.iid AND n.slot = 'next' AND n.state = 'active'))"
 		addonsWanted    = "SELECT i.iid, i.ref, i.tier, i.source_kind, i.state, COALESCE(r.host_stop_seen, '')::TEXT, g.slot, g.rev, g.state, g.digest, g.manifest_sha256, m.version, (g.permissions -> 'bot:holder' IS NOT NULL)::BOOLEAN FROM addon_installs i LEFT JOIN addon_runtime r ON r.iid = i.iid LEFT JOIN addon_grants_v3 g ON g.iid = i.iid LEFT JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 WHERE i.protocol = 3 ORDER BY i.iid, g.slot"
+		egressGrants    = "SELECT i.iid, i.tier, g.slot, g.state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until, COALESCE(s.values::TEXT, '{}')::TEXT, (CASE WHEN m.sha256 = ANY(ARRAY['a']) THEN ''::BYTEA ELSE m.body END)::BYTEA FROM addon_installs i JOIN addon_grants_v3 g ON g.iid = i.iid JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 LEFT JOIN addon_settings_v3 s ON s.iid = i.iid WHERE i.iid = ANY(ARRAY['a']) AND i.protocol = 3 AND i.state IN ('installing', 'running', 'pending_consent') ORDER BY i.iid, g.slot"
 	)
 	for _, c := range []struct{ sql, table, index string }{
 		{"DELETE FROM traffic_hourly WHERE hour < 1", "traffic_hourly", "traffic_hourly_hour"},
@@ -76,6 +78,13 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM addon_tokens WHERE expires_at <= 1 AND hash IN (SELECT t.hash FROM addon_tokens t WHERE t.expires_at <= 1 LIMIT 1000)", "addon_tokens", "addon_tokens_expires"},
 		{"DELETE FROM addon_interactions WHERE expires_at <= 1 AND hash IN (SELECT i.hash FROM addon_interactions i WHERE i.expires_at <= 1 LIMIT 1000)", "addon_interactions", "addon_interactions_iid"},
 		{"DELETE FROM addon_object_access WHERE expires_at <= 1 AND (iid, kind, object_id, source) IN (SELECT a.iid, a.kind, a.object_id, a.source FROM addon_object_access a WHERE a.expires_at IS NOT NULL AND a.expires_at <= 1 LIMIT 1000)", "addon_object_access", "addon_object_access_expires"},
+		// What addons sent out: the spool taken in every five seconds, which looks its hours up and holds
+		// their installations, the budgets the policy of the proxy carries, and the sweep.
+		{egressHours, "addon_egress_log", "addon_egress_log_pkey"},
+		{"SELECT iid FROM addon_installs WHERE iid = ANY(ARRAY['a', 'b']) ORDER BY iid FOR KEY SHARE", "addon_installs", "addon_installs_pkey"},
+		{"SELECT iid, scope, used FROM addon_budget_use WHERE iid = ANY(ARRAY['a', 'b']) AND scope = ANY(ARRAY['egress', 'net/fetch']) AND budget = 'egress_mib_per_day' AND window_start = 1", "addon_budget_use", "addon_budget_use_pkey"},
+		{"DELETE FROM addon_egress_log WHERE hour < 1 AND (iid, hour, host, port, kind, result) IN (SELECT l.iid, l.hour, l.host, l.port, l.kind, l.result FROM addon_egress_log l WHERE l.hour < 1 LIMIT 1000)", "addon_egress_log", "addon_egress_log_hour"},
+		{"DELETE FROM addon_egress_files WHERE at < 1 AND name IN (SELECT f.name FROM addon_egress_files f WHERE f.at < 1 LIMIT 1000)", "addon_egress_files", "addon_egress_files_at"},
 		// The same sweep takes what a removed installation keeps 30 days, then the unsigned
 		// manifests nothing refers to, which their partial index lists apart from the signed
 		// ones the table keeps for good: each anti-join goes by the index of its foreign key.
@@ -99,6 +108,9 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{addonsWanted, "addon_grants_v3", "addon_grants_v3_pkey"},
 		{addonsWanted, "addon_manifests", "addon_manifests_pkey"},
 		{addonsWanted, "addon_runtime", "addon_runtime_pkey"},
+		// The policy of egress, made every few seconds (egresspolicy.Keeper).
+		{egressGrants, "addon_grants_v3", "addon_grants_v3_pkey"},
+		{egressGrants, "addon_manifests", "addon_manifests_pkey"},
 		// The secrets no manifest declares: a page of installations by the key of the secrets, their
 		// manifests by keys too, as the signed ones are kept for good. As the panel starts, it
 		// counts the secrets of other master keys without reading its own.

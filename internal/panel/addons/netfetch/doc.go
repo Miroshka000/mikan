@@ -3,9 +3,13 @@
 // a secret by reference goes to its hosts and the addon never sees it.
 //
 // Prepare reads what the addon asks for, checks where it goes and places the secrets; Client
-// sends the Call that comes of it and gives the host's answer without any of them. The package
-// has no database and no list of its own: what an installation may reach comes as a Way, the
-// values as Secrets, and the limits and the closed headers from the contract (package egress).
+// sends the Call that comes of it and gives the host's answer without any of them. Neither knows the
+// database or has a list of its own: what an installation may reach comes as a Way, the values as
+// Secrets, and the limits and the closed headers from the contract (package egress).
+//
+// Runner puts them together for the API: a place among the requests at once, the policy of egress in
+// force, the day's budget and the journal (egresslog), and an end to the requests of an installation
+// that is suspended. The database is asked before a request goes out and after it is over.
 //
 // The answer is a stranger's text. What went out is looked for in every form the contract lists
 // (redaction in spec/addons/egress.yaml) and cut out of the headers and the body, and a body the

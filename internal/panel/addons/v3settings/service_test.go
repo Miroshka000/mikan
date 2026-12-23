@@ -254,7 +254,7 @@ func TestRunningSettingsAreWorkedOutOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer watched.Close()
-	s := New(watched, nil, nil, func() time.Time { return start })
+	s := New(watched, nil, nil, nil, func() time.Time { return start })
 	reads := func(want string, worked int) {
 		t.Helper()
 		manifests = 0
@@ -378,7 +378,7 @@ func TestCheckAsksTheAddon(t *testing.T) {
 // A panel whose inbox does not run saves what nobody checks, and has nobody to ask.
 func TestSettingsWithoutAnInbox(t *testing.T) {
 	w := newWorld(t, daysField)
-	w.settings.addon = New(w.st, nil, nil, nil).addon
+	w.settings.addon = New(w.st, nil, nil, nil, nil).addon
 	if saved := w.mustSave(`{"days": 9}`); saved.Verified != v3auth.VerifiedUnchecked {
 		t.Errorf("saved %+v", saved)
 	}
