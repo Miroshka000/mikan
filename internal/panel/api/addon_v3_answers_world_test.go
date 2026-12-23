@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
-	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/nodehello"
@@ -69,7 +68,6 @@ var realityKey = regexp.MustCompile(`private-key: "?([A-Za-z0-9_-]+)`)
 // subscriber with a device, traffic, reports and a history, the admin's lists and texts.
 type answersWorld struct {
 	*v3World
-	panel    huma.API
 	full     addonauth.Grant // every scope with every class it offers
 	nameless addonauth.Grant // full without the class pii
 	far      int64           // the remote node

@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/addons/bot/ask"
 	"mikan/internal/panel/addons/bot/chats"
@@ -68,6 +70,7 @@ type v3World struct {
 	t        *testing.T
 	st       *store.Store
 	handler  http.Handler
+	panel    huma.API
 	host     *v3store.HostTable
 	tokens   *v3auth.Tokens
 	grants   *v3store.Grants
@@ -178,7 +181,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.settings = v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now)
 	w.payInbox = v3paytest.NewInbox()
 	w.methods = v3pay.New(v3pay.Deps{Store: v3store.NewPayments(st.Q, w.host), Tx: st.Tx, Secrets: w.secrets, Inbox: w.payInbox, Log: log, Now: w.now})
-	handler, _, err := New(Deps{
+	handler, panel, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return !w.noPage.Load() }, Now: w.now},
 			Outbox: w.outbox.Load, Log: log, Now: w.now}),
@@ -201,6 +204,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.panel = panel
 	return handler
 }
 
@@ -349,13 +353,17 @@ func (w *v3World) addon(method, path, body string, headers ...string) addonAnswe
 	if mutates(method) && !hasHeader(headers, idempotencyHeader) {
 		headers = append(headers, idempotencyHeader, "k-"+strconv.FormatInt(w.keyCount.Add(1), 10))
 	}
-	return call(w.via(v3Peer, true), method, path, body, headers...)
+	got := call(w.via(v3Peer, true), method, path, body, headers...)
+	wantLists(w.t, w.panel, method, path, got)
+	return got
 }
 
 // admin calls the API as the admin's session on the main listener.
 func (w *v3World) admin(method, path, body string, headers ...string) addonAnswer {
 	headers = append([]string{"Cookie", auth.CookieName + "=" + w.cookie, "X-CSRF-Token", w.csrf}, headers...)
-	return call(w.via(v3Peer, false), method, path, body, headers...)
+	got := call(w.via(v3Peer, false), method, path, body, headers...)
+	wantLists(w.t, w.panel, method, path, got)
+	return got
 }
 
 func hasHeader(headers []string, name string) bool {
