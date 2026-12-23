@@ -194,7 +194,7 @@ func (h *handlers) noteRefusedSession(ctx context.Context, err error) {
 		return
 	}
 	if err := h.d.AddonGate.Runtimes.SaveRefusal(ctx, h.d.Store.Q, refused.IID, refused.Refusal.Detail, h.d.Now()); err != nil {
-		logFailure(h.d.Log, "addon handshake: the refusal is not kept", err, "addon", refused.IID, "code", refused.Refusal.Detail)
+		logFailure(ctx, h.d.Log, "addon handshake: the refusal is not kept", err, "addon", refused.IID, "code", refused.Refusal.Detail)
 	}
 }
 
@@ -287,7 +287,7 @@ func (h *handlers) sessionBundle(ctx context.Context, p v3auth.Principal) *addon
 	}
 	have, err := bundles.Have(ctx, p.IID, p.UIBundle)
 	if err != nil {
-		logFailure(h.d.Log, "addon handshake: the bundle of the pages is not looked for", err, "addon", p.IID, "bundle", p.UIBundle)
+		logFailure(ctx, h.d.Log, "addon handshake: the bundle of the pages is not looked for", err, "addon", p.IID, "bundle", p.UIBundle)
 	}
 	return &addonSessionBundle{Have: have}
 }

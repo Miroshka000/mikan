@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -18,12 +19,18 @@ func TestAddonsKeepToTheirConnections(t *testing.T) {
 	defer st.Close()
 	addon := ForAddon(ctx)
 	of := pools{panel: st.DB, addons: st.addons}
+	var held []*sql.Tx
+	defer func() {
+		for _, tx := range held {
+			_ = tx.Rollback()
+		}
+	}()
 	for range addonPoolSize {
 		tx, err := of.of(addon).BeginTx(addon, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = tx.Rollback() }()
+		held = append(held, tx)
 	}
 	short, cancel := context.WithTimeout(addon, 200*time.Millisecond)
 	defer cancel()
