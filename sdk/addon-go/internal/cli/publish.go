@@ -39,6 +39,7 @@ type publication struct {
 func runPublish(ctx context.Context, a *App, args []string) error {
 	flags := a.newFlags("publish")
 	dir := flags.String("dir", ".", "the folder of the project")
+	sameImage := flags.Bool("same-image", false, "the version changes the manifest alone: it goes out with the image of the last release")
 	if _, err := parse(flags, args); err != nil {
 		return err
 	}
@@ -55,6 +56,11 @@ func runPublish(ctx context.Context, a *App, args []string) error {
 	last, err := b.lastManifest(ctx)
 	if err != nil {
 		return err
+	}
+	if !*sameImage {
+		if err := b.checkBuilt(last); err != nil {
+			return err
+		}
 	}
 	review, err := b.review(last)
 	if err != nil {
@@ -200,6 +206,17 @@ func (b *publication) lastManifest(ctx context.Context) (*manifest.Manifest, err
 		return nil, nil
 	}
 	return m, nil
+}
+
+// checkBuilt refuses a new version with the image of the last release: its author has forgotten
+// pack, and the servers would get new permissions with the old code.
+func (b *publication) checkBuilt(last *manifest.Manifest) error {
+	digest := b.p.manifest.Runtime.Digest
+	if last == nil || digest == "" || digest != last.Runtime.Digest {
+		return nil
+	}
+	return fmt.Errorf("the image of %s is that of the last release, %s: run mikan-addon pack and sign, or pass --same-image if the version changes %s alone",
+		b.p.manifest.Version, last.Version, manifestFile)
 }
 
 // review is what a registry will look at by hand. A key other than that of the last release is

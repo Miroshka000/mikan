@@ -15,6 +15,38 @@ const sdkCatalogFile = "sdk/addon-go/internal/contract/zz_catalog.go"
 
 func init() { register(target{name: "sdk-catalog", render: renderSDKCatalog}) }
 
+// limitDefaults is a literal with the defaults of a scope's limits, empty for none.
+func limitDefaults(limits addonspec.Ordered[addonspec.Limit]) (string, error) {
+	var items []string
+	for _, name := range slices.Sorted(maps.Keys(limits.Items)) {
+		switch v := limits.Items[name].Default.(type) {
+		case int:
+			items = append(items, fmt.Sprintf("%q: %d", name, v))
+		case string:
+			size, err := addonspec.ParseSize(v)
+			if err != nil {
+				return "", fmt.Errorf("limit %s: %w", name, err)
+			}
+			items = append(items, fmt.Sprintf("%q: %d", name, size.Bytes()))
+		}
+	}
+	if len(items) == 0 {
+		return "", nil
+	}
+	return "map[string]int64{" + strings.Join(items, ", ") + "}", nil
+}
+
+// selfWritable are the scopes of the combos' self_writable, sorted.
+func selfWritable(combos addonspec.Ordered[addonspec.Combo]) []string {
+	scopes := map[string]bool{}
+	for _, combo := range combos.Items {
+		for scope := range combo.SelfWritable {
+			scopes[scope] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(scopes))
+}
+
 // renderSDKCatalog writes what the CLI and the relay tell an author of his manifest: since when a
 // scope, a point or an event is there, what a registry reviews by hand and which capability of the
 // host a contribution needs. The operations have their own table, api.Operations.
@@ -29,9 +61,24 @@ func renderSDKCatalog(c *addonspec.Contract) (map[string][]byte, error) {
 			review.list("ManualObjects", "string", by.Objects)
 			review.list("ManualFields", "string", by.Fields)
 		}
-		fmt.Fprintf(&b, "%q: {Since: %q, Review: Review{%s}},\n", name, s.Since, strings.Join(review.fields, ", "))
+		var scope literal
+		scope.str("Since", s.Since)
+		scope.raw("Review", "Review{"+strings.Join(review.fields, ", ")+"}")
+		if s.Objects.Default != nil {
+			scope.str("Objects", *s.Objects.Default)
+		}
+		limits, err := limitDefaults(s.Limits)
+		if err != nil {
+			return nil, fmt.Errorf("scope %s: %w", name, err)
+		}
+		if limits != "" {
+			scope.raw("Limits", limits)
+		}
+		fmt.Fprintf(&b, "%q: {%s},\n", name, strings.Join(scope.fields, ", "))
 	}
-	b.WriteString("}\n\n// Points are the minors that added the points of extension, by the point's name.\nvar Points = map[string]string{\n")
+	b.WriteString("}\n\n// SelfWritable are the scopes by which an addon changes what a segment goes by: next to one of them\n// a segment counts as all (combos.K2 of scopes.yaml).\n")
+	fmt.Fprintf(&b, "var SelfWritable = %s\n", panelStrings(selfWritable(c.Scopes.Combos)))
+	b.WriteString("\n// Points are the minors that added the points of extension, by the point's name.\nvar Points = map[string]string{\n")
 	for _, name := range slices.Sorted(maps.Keys(c.Points.Points.Items)) {
 		fmt.Fprintf(&b, "%q: %q,\n", name, c.Points.Points.Items[name].Since)
 	}
