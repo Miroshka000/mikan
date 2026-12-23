@@ -45,11 +45,21 @@ func BootstrapFile() string {
 func Contained(file string) bool { return path.Dir(filepath.ToSlash(file)) == hostDir }
 
 // GoSDK is what this module says of itself in the handshake, such as go/1.0.0.
-func GoSDK() string {
-	const name = "go/"
+func GoSDK() string { return "go/" + moduleVersion() }
+
+// RelaySDK is GoSDK for the relay. Its image names the version, "" for that of the module.
+func RelaySDK(version string) string {
+	if version == "" {
+		version = moduleVersion()
+	}
+	return "relay/" + version
+}
+
+func moduleVersion() string {
+	const unknown = "devel"
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
-		return name + "devel"
+		return unknown
 	}
 	version := ""
 	for _, m := range append(info.Deps, &info.Main) {
@@ -58,9 +68,9 @@ func GoSDK() string {
 		}
 	}
 	if version == "" || version == "(devel)" {
-		return name + "devel"
+		return unknown
 	}
-	return name + version
+	return version
 }
 
 // readBootstrap reads the bootstrap anew for each handshake: mikan addon rotate writes another

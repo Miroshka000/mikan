@@ -160,14 +160,6 @@ func TestKeys(t *testing.T) {
 	}
 }
 
-// A conditional write is not repeated: it would refuse what it wrote itself.
-func TestConditionalWritesGoOnce(t *testing.T) {
-	put := &Operation{Method: http.MethodPut}
-	if !repeats(put, Request{}) || repeats(put, Request{Header: http.Header{"If-Match": {"3"}}}) || repeats(put, Request{Query: map[string][]string{"if_absent": {"1"}}}) {
-		t.Error("the condition of a write is not looked at")
-	}
-}
-
 func TestInteractionGoesToScopedCalls(t *testing.T) {
 	p := &panel{status: http.StatusNoContent}
 	c := clientOf(t, p, io.Discard)

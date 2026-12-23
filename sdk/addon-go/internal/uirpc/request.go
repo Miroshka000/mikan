@@ -127,11 +127,17 @@ func safePath(target string) bool {
 	if err != nil || strings.ContainsFunc(decoded, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return false
 	}
-	segments := strings.Split(decoded[1:], "/")
-	if slices.Contains(segments, ".") || slices.Contains(segments, "..") {
-		return false
+	first := ""
+	for segment := range strings.SplitSeq(decoded[1:], "/") {
+		// The servers of Java drop what follows a semicolon before they route: to them /..;/ is /../.
+		name, _, _ := strings.Cut(segment, ";")
+		if name = strings.TrimSpace(name); name == "." || name == ".." {
+			return false
+		}
+		if first == "" {
+			first = name
+		}
 	}
 	// Some routers fold the case of a path and merge its slashes.
-	first := segments[0]
-	return !strings.EqualFold(strings.TrimSpace(first), reserved)
+	return !strings.EqualFold(first, reserved)
 }

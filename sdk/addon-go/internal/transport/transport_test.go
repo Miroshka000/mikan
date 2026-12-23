@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -74,6 +75,14 @@ func TestPanelIsReachedStraight(t *testing.T) {
 	}
 	if proxied.Load()+elsewhere.Load() != 0 {
 		t.Errorf("%d requests to the proxy, %d after the redirect", proxied.Load(), elsewhere.Load())
+	}
+}
+
+// A conditional write is not repeated: it would refuse what it wrote itself.
+func TestConditionalWritesGoOnce(t *testing.T) {
+	put := func(h http.Header, q url.Values) bool { return Harmless(http.MethodPut, "", false, h, q) }
+	if !put(nil, nil) || put(http.Header{"If-Match": {"3"}}, nil) || put(nil, url.Values{"if_absent": {"1"}}) {
+		t.Error("the condition of a write is not looked at")
 	}
 }
 

@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,9 +48,6 @@ const (
 	headerInteraction    = "Mikan-Interaction"
 	headerItem           = "Mikan-Item"
 	headerAPI            = "Mikan-Api"
-	headerIfMatch        = "If-Match"
-
-	queryIfAbsent = "if_absent"
 
 	// keyMax is the panel's limit on an Idempotency-Key.
 	keyMax = 255
@@ -78,7 +73,7 @@ func keyOf(ctx context.Context, op *Operation) (string, error) {
 	}
 	current := item.From(ctx)
 	if current == nil {
-		current = item.Outside(newRun())
+		current = item.Outside()
 	}
 	key := ""
 	if named {
@@ -92,13 +87,6 @@ func keyOf(ctx context.Context, op *Operation) (string, error) {
 	return key, nil
 }
 
-// newRun is the id of a call outside of any item, which nothing brings again.
-func newRun() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:]) // it never fails (crypto/rand)
-	return hex.EncodeToString(b[:])
-}
-
 // callOf is the request of op for r, less what the session adds.
 func callOf(ctx context.Context, op *Operation, r Request) (*transport.Call, error) {
 	path, err := pathOf(op.Path, r.Path)
@@ -108,7 +96,7 @@ func callOf(ctx context.Context, op *Operation, r Request) (*transport.Call, err
 	if len(r.Query) > 0 {
 		path += "?" + r.Query.Encode()
 	}
-	c := &transport.Call{Op: op.ID, Method: op.Method, Path: path, Header: r.Header.Clone(), Rate: transport.Rate(op.Rate), Repeat: repeats(op, r)}
+	c := &transport.Call{Op: op.ID, Method: op.Method, Path: path, Header: r.Header.Clone(), Rate: transport.Rate(op.Rate), Repeat: transport.Harmless(op.Method, transport.Rate(op.Rate), op.Idempotency, r.Header, r.Query)}
 	if c.Header == nil {
 		c.Header = http.Header{}
 	}
@@ -132,21 +120,6 @@ func callOf(ctx context.Context, op *Operation, r Request) (*transport.Call, err
 		c.Header.Set(headerIdempotencyKey, key)
 	}
 	return c, nil
-}
-
-// repeats tells a call that may go again when nobody knows whether the panel did it: a read, one
-// with a key, one of the protocol, and a write that sets the same value whatever was before. A
-// counter would count twice, and a conditional write would refuse what it wrote itself.
-func repeats(op *Operation, r Request) bool {
-	switch {
-	case op.Idempotency, op.Rate == string(transport.RateProtocol):
-		return true
-	case op.Method == http.MethodGet, op.Method == http.MethodHead:
-		return true
-	case op.Method == http.MethodPut, op.Method == http.MethodDelete:
-		return r.Header.Get(headerIfMatch) == "" && !r.Query.Has(queryIfAbsent)
-	}
-	return false
 }
 
 // pathOf fills the parameters of an operation's path, each one segment whatever it holds.

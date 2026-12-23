@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -58,4 +59,13 @@ func TestHintWithoutKeyStore(t *testing.T) {
 		t.Errorf("no key store: %v", err)
 	}
 	a.mustRun("sign", "--dir", a.dir, "--key-file", a.writeKey("key.pem", rfcKey(t)))
+}
+
+// A command that has told its reason itself gives its exit code alone.
+func TestRelayTellsItsReasonOnce(t *testing.T) {
+	t.Setenv("MIKAN_BOOTSTRAP_FILE", filepath.Join(t.TempDir(), "bootstrap"))
+	code, _, stderr := newAuthor(t).run("", "relay")
+	if code != exitFailed || strings.Count(stderr, "\n") != 1 || !strings.HasPrefix(stderr, "mikan: the relay") {
+		t.Errorf("%d: %s", code, stderr)
+	}
 }
