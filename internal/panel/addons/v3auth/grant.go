@@ -304,6 +304,13 @@ func (g GrantRecord) DevOver(now time.Time) bool {
 	return !g.DevUntil.IsZero() && !now.Before(g.DevUntil)
 }
 
+// Waits: the approved update of the slot g, nil without one, is still to take over: it is active, or
+// suspended for a reason the admin lifts himself. Past any other suspension only a new approval goes,
+// which writes the slot whole, so such an update holds nothing back of the build in force.
+func (g *GrantRecord) Waits() bool {
+	return g != nil && (g.State == GrantActive || g.Reason.Resumable())
+}
+
 // CheckResume refuses to lift the suspension of g, the grant in force of an installation in state,
 // that the admin does not lift himself (§4.9): a StateError when it is not suspended, and otherwise a
 // SuspendedError. A revoked or outdated version passes only with an update, a revoked key only with

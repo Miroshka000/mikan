@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/store/db"
 )
 
 // Less than the grant holds takes no password and holds from the addon's next request (§4.9, Р10); the
@@ -135,6 +136,58 @@ func TestGrantEditBesideAnUpdate(t *testing.T) {
 	expect(t, "less", grant(`{"rev": 1, "take": ["users:read"]}`), http.StatusOK, "")
 	if n := w.count(`SELECT count(*) FROM addon_grants_v3 WHERE NOT permissions ? 'users:read'`); n != 2 {
 		t.Errorf("%d slots without the scope", n)
+	}
+}
+
+// An approved update the trust scanner revoked takes over no more: only a new approval, which writes its
+// slot whole, brings the next one (§2.7). It holds nothing back of the build that runs, while one the
+// admin suspended himself he may resume.
+func TestGrantEditBesideAnUpdateThatIsOver(t *testing.T) {
+	w := newInstallsWorld(t)
+	grant := func(body string) addonAnswer { return w.admin(http.MethodPatch, v3InstallPath+"/grant", body) }
+	next := installManifest("1.5.0", nil)
+	if err := w.approveNext(next, "sha256:next", v3auth.GrantRecord{Permissions: map[string]v3Permission{
+		"users:moderate": {Objects: []v3Selector{"contacts"}, Limits: map[string]int64{"actions_per_day": 20}}}}); err != nil {
+		t.Fatal(err)
+	}
+	more, less := `{"rev": 1, "scopes": {"catalog:read": {}}}`, `{"rev": %d, "scopes": {"users:moderate": {"limits": {"actions_per_day": 1}}}}`
+	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'admin', suspended_at = 1 WHERE slot = 'next'`)
+	expect(t, "more beside a suspended one", grant(more), http.StatusConflict, "update_waiting")
+	expect(t, "less beside a suspended one", grant(fmt.Sprintf(less, 1)), http.StatusConflict, "update_waiting")
+
+	if err := w.st.Tx(context.Background(), func(q *db.Queries) error {
+		_, err := w.grants.SuspendBuilds(context.Background(), q, v3IID, v3auth.Verdict{Reason: v3auth.SuspendRevoked, Manifests: []string{w.sum(next)}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "more", grant(more), http.StatusOK, "")
+	got := grant(fmt.Sprintf(less, w.count(`SELECT rev FROM addon_grants_v3 WHERE slot = 'current'`)))
+	expect(t, "less of what it holds otherwise", got, http.StatusOK, "")
+	if n := w.count(`SELECT (permissions->'users:moderate'->'limits'->>'actions_per_day')::int FROM addon_grants_v3 WHERE slot = 'current'`); n != 1 {
+		t.Errorf("actions_per_day %d", n)
+	}
+	if w.installState() != "running()" {
+		t.Errorf("the installation is %s", w.installState())
+	}
+}
+
+// The host runs a build with the bot's token or without it, so it hears at once that the admin took
+// bot:holder away (host.yaml, want_v3): no other edit is its business. The grant is narrowed whatever
+// becomes of that word.
+func TestHostHearsThatTheHolderIsNone(t *testing.T) {
+	w := newInstallsWorld(t)
+	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"bot:holder": {"objects": [], "fields": []}, "users:read": {"objects": ["all"], "fields": []}}'`)
+	w.outside.retractErr = errors.New("the disk is full")
+	for rev, c := range []struct {
+		take string
+		told bool
+	}{{"users:read", false}, {"bot:holder", true}} {
+		w.outside.asked()
+		expect(t, c.take, w.admin(http.MethodPatch, v3InstallPath+"/grant", fmt.Sprintf(`{"rev": %d, "take": [%q]}`, rev+1, c.take)), http.StatusOK, "")
+		if calls := w.outside.asked(); slices.Contains(calls, "host.Retract "+v3IID) != c.told {
+			t.Errorf("%s: asked %q", c.take, calls)
+		}
 	}
 }
 

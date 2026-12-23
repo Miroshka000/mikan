@@ -21,8 +21,9 @@ type addonOutside struct {
 	calls   []string
 	healths map[string]inbox.Health
 	last    map[string]v3host.Last
-	// applyErr, stopErr and controlErr are the answers of the host to Apply and to Stop and of the addon.
-	applyErr, stopErr, controlErr error
+	// applyErr, stopErr and retractErr are the answers of the host to Apply, Stop and Retract, controlErr
+	// that of the addon.
+	applyErr, stopErr, retractErr, controlErr error
 	// onApply runs while the host is asked to run a build, onStop while the addon is asked to stop.
 	onApply, onStop func()
 }
@@ -97,7 +98,7 @@ func (o outsideHost) Apply(_ context.Context, a v3auth.HostApply) error {
 
 func (o outsideHost) Retract(_ context.Context, iid string) error {
 	o.record("host.Retract " + iid)
-	return nil
+	return o.retractErr
 }
 
 func (o outsideHost) Stop(_ context.Context, iid string) error {

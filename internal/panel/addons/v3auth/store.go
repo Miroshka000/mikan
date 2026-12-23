@@ -211,7 +211,8 @@ type Host interface {
 	// Apply asks the host to run the build of an installation, a new one or an update: to have the
 	// host told, not to wait until the build runs. ErrHostOutdated: this host runs no addons v3.
 	Apply(ctx context.Context, a HostApply) error
-	// Retract asks the host to give up what the grant of an installation approves no more: an update
+	// Retract asks the host to give up what the grant of an installation approves no more: the bot's
+	// token of a build that holds the bot no more, an update
 	// under a verdict, or an approval undone. What its grant still approves runs on.
 	Retract(ctx context.Context, iid string) error
 	// Stop asks the host to stop the installation's container at once (§4.9): not behind the

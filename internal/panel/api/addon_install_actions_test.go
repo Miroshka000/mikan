@@ -16,6 +16,7 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
 )
 
 // do is an action of the admin on the installation.
@@ -140,6 +141,60 @@ func TestResumeAddon(t *testing.T) {
 	}
 	if calls := w.outside.asked(); len(calls) != 0 {
 		t.Errorf("asked %q", calls)
+	}
+}
+
+// A resume makes the approved update active as well, and the host runs it: the password is asked by the
+// level of that one too (Р10), whatever the build in force may do.
+func TestResumeTakesThePasswordOfTheUpdate(t *testing.T) {
+	w := newInstallsWorld(t)
+	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"catalog:read": {"objects": [], "fields": []}}'`)
+	if err := w.approveNext(installManifest("1.5.0", nil), "sha256:next", critGrant()); err != nil {
+		t.Fatal(err)
+	}
+	w.done("suspend", `{}`)
+	expect(t, "no password", w.do("resume", `{}`), http.StatusUnprocessableEntity, "validation")
+	if got := w.installState(); got != "suspended(admin)" {
+		t.Fatalf("resumed without the password: %s", got)
+	}
+	if got := w.done("resume", w.credentials("")); got.State != "installing" {
+		t.Errorf("answer %+v", got)
+	}
+}
+
+// critGrant is a grant of the level crit.
+func critGrant() v3auth.GrantRecord {
+	return v3auth.GrantRecord{Permissions: map[string]v3Permission{
+		"users:moderate": {Objects: []v3Selector{"contacts"}, Limits: map[string]int64{"actions_per_day": 20}}}}
+}
+
+// An update approved between the look by which the level was told and the transaction of the resume is
+// not what the admin confirmed (§4.8): the resume is refused, and nothing runs.
+func TestResumeSeesAnUpdateApprovedMeanwhile(t *testing.T) {
+	w := newInstallsWorld(t)
+	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"catalog:read": {"objects": [], "fields": []}}'`)
+	w.done("suspend", `{}`)
+	looks := 0
+	raced, err := storetest.WithFault(context.Background(), w.st, func(query string) error {
+		if strings.HasPrefix(query, "-- name: ListAddonInstallCards ") {
+			if looks++; looks == 2 { // the first is the handler's own, this one that of the transaction
+				return w.approveNext(installManifest("1.5.0", nil), "sha256:next", critGrant())
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raced.Close()
+	h := &handlers{d: Deps{Store: raced, AddonGrants: w.grants, AddonInstalls: w.outside.installs(), AddonsV3: true, Now: w.now, Log: slog.New(slog.DiscardHandler)}}
+	asAdmin := context.WithValue(context.Background(), keySession, db.Session{AdminID: w.count(`SELECT id FROM admins`)})
+	var refused huma.StatusError
+	if _, err := h.resumeAddonInstall(asAdmin, &addonResumeInput{IID: v3IID}); !errors.As(err, &refused) || refused.Error() != "permissions_changed" {
+		t.Errorf("resumed with %v, want permissions_changed", err)
+	}
+	if got := w.installState(); got != "suspended(admin)" {
+		t.Errorf("the installation is %s", got)
 	}
 }
 

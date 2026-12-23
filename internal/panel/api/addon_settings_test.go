@@ -334,6 +334,40 @@ func TestOperatorReadsTheFormWhole(t *testing.T) {
 	}
 }
 
+// What an addon says in its own words may name a person, and no mask finds a name in a text: an operator
+// the admin does not show the subscribers gets the codes of its report, of its problems and the scopes it
+// asks for, without the words (§8.6).
+func TestSupportReadsNoWordsOfAnAddon(t *testing.T) {
+	const name = "Иван Петров"
+	w := newSettingsWorld(t)
+	words := map[string]string{"ru": "Не доставлено: " + name}
+	problems := []v3auth.AddonProblem{{Field: "days", Code: "too_big", Message: words}}
+	w.outside.healths = map[string]inbox.Health{v3IID: {Runtime: v3auth.Runtime{Report: v3auth.AddonReport{Status: v3auth.ReportDegraded, Code: "undelivered", Message: words, At: v3Start},
+		Check: v3auth.CheckOutcome{Status: v3auth.CheckFail, Problems: problems, At: v3Start}}}}
+	w.reviewer.verdict = inbox.Verdict{Problems: problems}
+	expect(t, "forced", w.save(0, `{"days": 20}`, `, "force": true`), http.StatusOK, "")
+	w.exec(`UPDATE addon_grants_v3 SET denied_optional = '{users:moderate}'`)
+	expect(t, "ask", w.addon(http.MethodPost, askPath, fmt.Sprintf(`{"scope": "users:moderate", "why": {"ru": %q}}`, name)), http.StatusAccepted, "")
+	for _, reader := range []struct {
+		who   string
+		as    func() caller // an access opened ends the one before
+		words bool
+	}{
+		{"not shown the subscribers", func() caller { return w.operator(support.CreateInput{Level: support.LevelView}) }, false},
+		{"shown them", func() caller { return w.operator(support.CreateInput{Level: support.LevelView, ShowPeople: true}) }, true},
+		{"the admin", func() caller { return w.asAdmin }, true},
+	} {
+		as := reader.as()
+		for path, code := range map[string]string{v3InstallPath: "undelivered", v3SettingsPath: "too_big", v3RequestsOfInst1: "users:moderate"} {
+			got := as(http.MethodGet, path, "")
+			expect(t, reader.who+" "+path, got, http.StatusOK, "")
+			if strings.Contains(got.body, name) != reader.words || !strings.Contains(got.body, code) {
+				t.Errorf("%s, %s: %s", reader.who, path, got.body)
+			}
+		}
+	}
+}
+
 // apiKey calls the panel with an API key of scope.
 func (w *v3World) apiKey(scope string) caller {
 	w.t.Helper()
