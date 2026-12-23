@@ -145,6 +145,8 @@ func TestPlaceholderOutOfPlace(t *testing.T) {
 		{tgtext.Plain, "x{{mikan:sub_link}}"},
 		{tgtext.Plain, "{{mikan:sub_link}}."},
 		{tgtext.Plain, "acme.dev/\u200b{{mikan:sub_link}}"},
+		{tgtext.Plain, "https://acme.dev/x?\u0085{{mikan:sub_link}}"}, // no space to Telegram
+		{tgtext.Plain, "{{mikan:sub_link}}\u0085&x"},
 		{tgtext.Plain, "{{mikan:sub_link}}{{mikan:sub_link}}"},
 		{tgtext.HTML, `<a href="https://acme.dev/?u={{mikan:sub_link}}">x</a>`},
 		{tgtext.HTML, `<a href="{{mikan:sub_link}}">x</a>`},

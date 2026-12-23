@@ -91,5 +91,9 @@ func inPlace(t tgtext.Text, atoms []atom) error {
 func apart(plain string, r tgtext.Range) bool {
 	before, n := utf8.DecodeLastRuneInString(plain[:r.Start])
 	after, m := utf8.DecodeRuneInString(plain[r.End:])
-	return (n == 0 || unicode.IsSpace(before)) && (m == 0 || unicode.IsSpace(after))
+	return (n == 0 || parts(before)) && (m == 0 || parts(after))
 }
+
+// parts: Telegram ends an address at r, a space or a line break. It does not at U+0085, a space to
+// unicode.IsSpace: an address before one would take the value in.
+func parts(r rune) bool { return r == '\n' || unicode.Is(unicode.Z, r) }
