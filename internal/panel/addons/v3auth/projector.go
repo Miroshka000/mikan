@@ -57,6 +57,32 @@ var deviceFields = map[string][]string{
 	"openapi.DeviceBanView":   {"hwid"},
 }
 
+// fieldValues are the fields with the values of the admin's own fields of a subscription, by the keys
+// of fields.yaml. The handler puts there those of the subscriptions and the classes the grant's
+// users.fields:read opens; an answer that does not show them (ShowsFieldValues) has {} instead, so a
+// handler that forgets it leaks no value and an answer kept for a key holds none.
+var fieldValues = map[string][]string{
+	"openapi.ReissueResult": {"custom_fields"},
+	"openapi.UserView":      {"custom_fields"},
+}
+
+// The scopes of the admin's own fields. Their pii is that of the fields whose class the admin set to it
+// (custom_fields.class): it opens no pii of an answer.
+const (
+	fieldsReadScope  = "users.fields:read"
+	fieldsWriteScope = "users.fields:write"
+)
+
+// fieldValuesScope is the scope whose answers show the values of the admin's own fields.
+const fieldValuesScope = "users:read"
+
+// ShowsFieldValues: an answer to p under scope has the values of the admin's own fields that
+// users.fields:read opens.
+func ShowsFieldValues(p Principal, scope string) bool {
+	_, granted := p.Grant[fieldsReadScope]
+	return granted && scope == fieldValuesScope
+}
+
 // wholeIPScope is the scope whose answers keep IP addresses whole.
 const wholeIPScope = "traffic.detail:read"
 
@@ -73,7 +99,8 @@ const (
 // dropped, so a field added later stays closed until someone classes it. A field's class
 // bounds the whole value: an object or a list under it is projected again by its own schema.
 // An IP address (ipFields) goes as its network, /24 or /48, under every scope but
-// traffic.detail:read, and a device's HWID only as the installation's handle (deviceFields). What is
+// traffic.detail:read, a device's HWID only as the installation's handle (deviceFields), and the
+// admin's own fields only in the reads of users:read (fieldValues). What is
 // cut already stays as it is when it is projected again (a kept answer, §6.7), so a class or a form
 // added later must hold to that. It runs on the JSON the operation wrote, by the OpenAPI schema of
 // that answer, for an addon's request only: the admin's session, mk_ keys and support get the
@@ -121,7 +148,7 @@ func (pr *Projector) Project(p Principal, scope string, schema *huma.Schema, bod
 	if err != nil {
 		return nil, err
 	}
-	out, err := projection{registry: pr.registry, open: open, parts: parts, cutIPs: scope != wholeIPScope}.value(body, schema)
+	out, err := projection{registry: pr.registry, open: open, parts: parts, cutIPs: scope != wholeIPScope, fieldValues: ShowsFieldValues(p, scope)}.value(body, schema)
 	if err != nil {
 		return nil, fmt.Errorf("v3auth: projection of the answer under %s: %w", scope, err)
 	}
@@ -156,6 +183,9 @@ func OpenClasses(p Principal, scope string) ([]spec.FieldClass, error) {
 		return nil, fmt.Errorf("%w: %s", errScopeNotGranted, scope)
 	}
 	open := []spec.FieldClass{spec.FieldPublic, sc.BaseFields}
+	if scope == fieldsReadScope || scope == fieldsWriteScope {
+		return open, nil
+	}
 	for _, asked := range perm.Fields {
 		// A class the scope does not offer is not opened even if the grant names it: the
 		// grant is checked at consent, the catalogue is what the field classes mean.
@@ -209,12 +239,15 @@ func mapValues(s *huma.Schema) *huma.Schema {
 }
 
 // projection is one answer's walk: the classes open to the addon over the document's schemas,
-// those open besides in a schema of parts alone, and whether its IP addresses go as their networks.
+// those open besides in a schema of parts alone, whether its IP addresses go as their networks and
+// whether it shows the values of the admin's own fields.
 type projection struct {
 	registry huma.Registry
 	open     []spec.FieldClass
 	parts    map[string][]spec.FieldClass
 	cutIPs   bool
+
+	fieldValues bool
 }
 
 // value projects raw by schema s: a named schema by its classes, a list or a map element by
@@ -267,13 +300,16 @@ func (pj projection) object(raw json.RawMessage, ref string) (json.RawMessage, e
 
 // field projects v, the value of the open field name, by the field's schema s; schemaKey names
 // the object's schema as fields.yaml does. An IP field goes as networks unless the answer
-// keeps addresses whole, a device's only as a handle; nil: nothing of v goes out.
+// keeps addresses whole, a device's only as a handle, the admin's own fields only where they show; nil: nothing of v goes out.
 func (pj projection) field(schemaKey, name string, v json.RawMessage, s *huma.Schema) (json.RawMessage, error) {
 	if pj.cutIPs && slices.Contains(ipFields[schemaKey], name) {
 		return networks(v)
 	}
 	if slices.Contains(deviceFields[schemaKey], name) {
 		return deviceHandle(v), nil
+	}
+	if !pj.fieldValues && slices.Contains(fieldValues[schemaKey], name) {
+		return json.RawMessage("{}"), nil
 	}
 	return pj.value(v, s)
 }

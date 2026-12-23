@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/lib/pq"
 )
@@ -77,10 +78,10 @@ func (q *Queries) CountCustomFieldValues(ctx context.Context) ([]CountCustomFiel
 }
 
 const createCustomField = `-- name: CreateCustomField :one
-INSERT INTO custom_fields (scope, key, label, kind, sort, created_at)
-VALUES ($1, $2, $3, $4,
-        (SELECT COALESCE(MAX(sort), 0) + 1 FROM custom_fields WHERE scope = $1), $5)
-RETURNING id, scope, key, label, kind, sort, created_at
+INSERT INTO custom_fields (scope, key, label, kind, class, sort, created_at)
+VALUES ($1, $2, $3, $4, $5,
+        (SELECT COALESCE(MAX(sort), 0) + 1 FROM custom_fields WHERE scope = $1), $6)
+RETURNING id, scope, key, label, kind, sort, created_at, class
 `
 
 type CreateCustomFieldParams struct {
@@ -88,6 +89,7 @@ type CreateCustomFieldParams struct {
 	Key       string
 	Label     string
 	Kind      string
+	Class     string
 	CreatedAt int64
 }
 
@@ -98,6 +100,7 @@ func (q *Queries) CreateCustomField(ctx context.Context, arg CreateCustomFieldPa
 		arg.Key,
 		arg.Label,
 		arg.Kind,
+		arg.Class,
 		arg.CreatedAt,
 	)
 	var i CustomField
@@ -109,6 +112,7 @@ func (q *Queries) CreateCustomField(ctx context.Context, arg CreateCustomFieldPa
 		&i.Kind,
 		&i.Sort,
 		&i.CreatedAt,
+		&i.Class,
 	)
 	return i, err
 }
@@ -127,7 +131,7 @@ func (q *Queries) DeleteCustomField(ctx context.Context, id int64) (int64, error
 }
 
 const getCustomField = `-- name: GetCustomField :one
-SELECT id, scope, key, label, kind, sort, created_at FROM custom_fields WHERE id = $1
+SELECT id, scope, key, label, kind, sort, created_at, class FROM custom_fields WHERE id = $1
 `
 
 func (q *Queries) GetCustomField(ctx context.Context, id int64) (CustomField, error) {
@@ -141,12 +145,13 @@ func (q *Queries) GetCustomField(ctx context.Context, id int64) (CustomField, er
 		&i.Kind,
 		&i.Sort,
 		&i.CreatedAt,
+		&i.Class,
 	)
 	return i, err
 }
 
 const listCustomFields = `-- name: ListCustomFields :many
-SELECT id, scope, key, label, kind, sort, created_at FROM custom_fields ORDER BY scope, sort, id
+SELECT id, scope, key, label, kind, sort, created_at, class FROM custom_fields ORDER BY scope, sort, id
 `
 
 func (q *Queries) ListCustomFields(ctx context.Context) ([]CustomField, error) {
@@ -166,6 +171,7 @@ func (q *Queries) ListCustomFields(ctx context.Context) ([]CustomField, error) {
 			&i.Kind,
 			&i.Sort,
 			&i.CreatedAt,
+			&i.Class,
 		); err != nil {
 			return nil, err
 		}
@@ -274,30 +280,6 @@ func (q *Queries) NodeFieldValuesOf(ctx context.Context, nodeID int64) ([]NodeFi
 	return items, nil
 }
 
-const renameCustomField = `-- name: RenameCustomField :one
-UPDATE custom_fields SET label = $1 WHERE id = $2 RETURNING id, scope, key, label, kind, sort, created_at
-`
-
-type RenameCustomFieldParams struct {
-	Label string
-	ID    int64
-}
-
-func (q *Queries) RenameCustomField(ctx context.Context, arg RenameCustomFieldParams) (CustomField, error) {
-	row := q.db.QueryRowContext(ctx, renameCustomField, arg.Label, arg.ID)
-	var i CustomField
-	err := row.Scan(
-		&i.ID,
-		&i.Scope,
-		&i.Key,
-		&i.Label,
-		&i.Kind,
-		&i.Sort,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const setCustomFieldSort = `-- name: SetCustomFieldSort :exec
 UPDATE custom_fields SET sort = $1 WHERE id = $2
 `
@@ -344,10 +326,43 @@ func (q *Queries) SetUserFieldValue(ctx context.Context, arg SetUserFieldValuePa
 	return err
 }
 
+const updateCustomField = `-- name: UpdateCustomField :one
+UPDATE custom_fields SET label = $1, class = COALESCE($2::TEXT, class)
+WHERE id = $3 RETURNING id, scope, key, label, kind, sort, created_at, class
+`
+
+type UpdateCustomFieldParams struct {
+	Label string
+	Class sql.NullString
+	ID    int64
+}
+
+// Without a class the field keeps its own.
+func (q *Queries) UpdateCustomField(ctx context.Context, arg UpdateCustomFieldParams) (CustomField, error) {
+	row := q.db.QueryRowContext(ctx, updateCustomField, arg.Label, arg.Class, arg.ID)
+	var i CustomField
+	err := row.Scan(
+		&i.ID,
+		&i.Scope,
+		&i.Key,
+		&i.Label,
+		&i.Kind,
+		&i.Sort,
+		&i.CreatedAt,
+		&i.Class,
+	)
+	return i, err
+}
+
 const userFieldValues = `-- name: UserFieldValues :many
 SELECT v.user_id, f.key, v.value FROM user_field_values v JOIN custom_fields f ON f.id = v.field_id
-WHERE v.user_id = ANY($1::bigint[])
+WHERE v.user_id = ANY($1::bigint[]) AND f.class = ANY($2::text[])
 `
+
+type UserFieldValuesParams struct {
+	Ids     []int64
+	Classes []string
+}
 
 type UserFieldValuesRow struct {
 	UserID int64
@@ -355,9 +370,9 @@ type UserFieldValuesRow struct {
 	Value  string
 }
 
-// The values of the users of ids.
-func (q *Queries) UserFieldValues(ctx context.Context, ids []int64) ([]UserFieldValuesRow, error) {
-	rows, err := q.db.QueryContext(ctx, userFieldValues, pq.Array(ids))
+// The values the users of ids have in the fields of classes.
+func (q *Queries) UserFieldValues(ctx context.Context, arg UserFieldValuesParams) ([]UserFieldValuesRow, error) {
+	rows, err := q.db.QueryContext(ctx, userFieldValues, pq.Array(arg.Ids), pq.Array(arg.Classes))
 	if err != nil {
 		return nil, err
 	}

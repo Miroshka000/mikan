@@ -595,6 +595,7 @@ export interface CreditBalanceInputBody {
 }
 
 export interface CustomFieldView {
+  class: "public" | "pii" | "admin" | (string & {});
   id: number;
   key: string;
   kind: "text" | "number" | "bool" | "date" | "url" | (string & {});
@@ -1929,6 +1930,7 @@ export interface ReissueResult {
   boost: UserBoostConfig;
   bound_devices: number;
   created_at: string;
+  custom_fields: Record<string, string>;
   device_limit: number | null;
   device_mode: "bound" | "online" | (string & {});
   effective_group_id: number | null;
@@ -2846,6 +2848,7 @@ export interface UserView {
   boost: UserBoostConfig;
   bound_devices: number;
   created_at: string;
+  custom_fields: Record<string, string>;
   device_limit: number | null;
   device_mode: "bound" | "online" | (string & {});
   effective_group_id: number | null;

@@ -9112,6 +9112,15 @@
       "CreateCustomFieldInputBody": {
         "additionalProperties": false,
         "properties": {
+          "class": {
+            "description": "Что видят аддоны; без поля — admin. Открыть поле аддонам может только сессия админа",
+            "enum": [
+              "public",
+              "pii",
+              "admin"
+            ],
+            "type": "string"
+          },
           "key": {
             "description": "Латиница в нижнем регистре, цифры и _, с буквы; потом не меняется",
             "pattern": "^[a-z][a-z0-9_]{0,31}$",
@@ -9935,6 +9944,15 @@
       "CustomFieldView": {
         "additionalProperties": false,
         "properties": {
+          "class": {
+            "description": "Что видят аддоны: public — значения открывает право на свои поля, pii — ещё и право на персональные данные, admin — поле закрыто для всех аддонов. Поля нод аддонам не видны при любом классе",
+            "enum": [
+              "public",
+              "pii",
+              "admin"
+            ],
+            "type": "string"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -9978,6 +9996,7 @@
           "key",
           "label",
           "kind",
+          "class",
           "values"
         ],
         "type": "object"
@@ -17123,6 +17142,15 @@
       "PatchCustomFieldInputBody": {
         "additionalProperties": false,
         "properties": {
+          "class": {
+            "description": "Что видят аддоны; без поля остаётся прежним. Открыть поле аддонам может только сессия админа",
+            "enum": [
+              "public",
+              "pii",
+              "admin"
+            ],
+            "type": "string"
+          },
           "label": {
             "maxLength": 64,
             "minLength": 1,
@@ -33517,7 +33545,7 @@
             "description": "Error"
           }
         },
-        "summary": "Переименовать своё поле",
+        "summary": "Переименовать своё поле или сменить его класс для аддонов",
         "tags": [
           "users"
         ],

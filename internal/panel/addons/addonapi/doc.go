@@ -19,10 +19,11 @@ const (
 // among them, is closed whatever a Filter says.
 var optionalClasses = []string{classCredential, classPII}
 
-// Extensions of the document: the first four are what the panel writes on an operation, the
+// Extensions of the document: the first five are what the panel writes on an operation, the
 // others what the reduction adds to schemas.
 const (
 	extScope       = "x-mikan-scope"
+	extBodyScopes  = "x-mikan-body-scopes"
 	extAddonOnly   = "x-mikan-addon-only"
 	extNever       = "x-mikan-never"
 	extSessionOnly = "x-session-only"
@@ -57,7 +58,8 @@ type Rules struct {
 // ever have, with the fields of every class a grant may open.
 type Filter struct {
 	// Scopes are the field classes open under each granted scope; public is, named or not. An
-	// operation of a scope not listed is left out. nil: every scope with every class.
+	// operation of a scope not listed is left out, unless a listed one opens a field of its body.
+	// nil: every scope with every class.
 	Scopes map[string][]string
 	// Parts are the classes open besides in the schemas another scope opens, by the schema's name;
 	// they do not reach the schemas under it. With Scopes nil every class is open there too.

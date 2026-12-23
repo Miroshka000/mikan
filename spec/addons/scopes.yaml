@@ -23,6 +23,8 @@ combos:
       users:write: [tags, folder]
       # Дни оживляют истёкшую подписку, трафик — исчерпанную; следующий тариф меняет тариф.
       users:grant: [tariff, state]
+      # update-user с disabled выключает и включает подписку.
+      users:moderate: [state]
       # delete-group отпускает своих участников группы в группу их тарифа (ON DELETE CASCADE в user_group_members).
       org:write: [group]
     then: {treat_objects_as: all}

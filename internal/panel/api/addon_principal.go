@@ -92,14 +92,16 @@ func addonPastBudget(location, budget string) *v3auth.Problem {
 	return refusal
 }
 
-// addonFieldsOnly refuses an addon's body that sets a field outside open; anyone else passes.
+// addonFieldsOnly refuses an addon's body that sets a field outside open and those the call was let
+// through with by their own scopes (Principal.BodyFields); anyone else passes.
 // body is the request's Body struct: a field is set when it is not its zero value, so a
 // required field must be listed in open for the addon to call the operation at all.
 func addonFieldsOnly(ctx context.Context, body any, open []string) error {
-	if _, ok := v3auth.PrincipalOf(ctx); !ok {
+	p, ok := v3auth.PrincipalOf(ctx)
+	if !ok {
 		return nil
 	}
-	if name := setFieldOutside(reflect.ValueOf(body), open); name != "" {
+	if name := setFieldOutside(reflect.ValueOf(body), slices.Concat(open, p.BodyFields)); name != "" {
 		return addonNever("body." + name)
 	}
 	return nil

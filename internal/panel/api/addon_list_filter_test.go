@@ -413,7 +413,7 @@ func TestAddonListsOfTrafficDetail(t *testing.T) {
 // none of the nodes'.
 func TestAddonCustomFields(t *testing.T) {
 	w := newOpenWorld(t)
-	w.exec(`INSERT INTO custom_fields (scope, key, label, kind, created_at) VALUES ('user', 'city', 'City', 'text', 1), ('node', 'hoster', 'Hoster', 'text', 1)`)
+	w.exec(`INSERT INTO custom_fields (scope, key, label, kind, class, created_at) VALUES ('user', 'city', 'City', 'text', 'public', 1), ('node', 'hoster', 'Hoster', 'text', 'public', 1)`)
 	w.exec(`INSERT INTO user_field_values (user_id, field_id, value) SELECT $1, id, 'Riga' FROM custom_fields WHERE key = 'city'`, w.ids["plain"])
 	w.give("users.fields:read", v3auth.Segment{}, nil, addonauth.SelectorOwn)
 	got := w.addon(http.MethodGet, "/api/v1/custom-fields", "")

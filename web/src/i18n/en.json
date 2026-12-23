@@ -8224,6 +8224,15 @@
     "labelPlaceholder": "Order number",
     "key": "API key",
     "keyHint": "Latin letters, digits and _, starting with a letter; cannot be changed later",
+    "classLabel": "Addon access",
+    "classOf": "Addon access to “{name}”",
+    "classHint": "Only an addon with the permission for custom fields sees and changes an open field. Personal data also takes the permission for it.",
+    "class": {
+      "admin": "Closed",
+      "pii": "Personal data",
+      "public": "Open"
+    },
+    "classSaved": "Addon access changed",
     "add": "Add field",
     "created": "Field “{label}” added",
     "renameTitle": "Rename field",

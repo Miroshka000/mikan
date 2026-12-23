@@ -2209,6 +2209,8 @@ class CreditBalanceInputBody:
 
 @dataclass(slots=True, kw_only=True)
 class CustomFieldView:
+    # Known values: public, pii, admin.
+    class_: str
     id: int
     key: str
     # Known values: text, number, bool, date, url.
@@ -2221,6 +2223,7 @@ class CustomFieldView:
     def from_json(cls, value: Any) -> CustomFieldView:
         found = codec.members("CustomFieldView", value)
         return cls(
+            class_=found.get("class"),
             id=found.get("id"),
             key=found.get("key"),
             kind=found.get("kind"),
@@ -2231,6 +2234,7 @@ class CustomFieldView:
     def to_json(self) -> dict[str, Any]:
         return codec.fields(
             {
+                "class": self.class_,
                 "id": self.id,
                 "key": self.key,
                 "kind": self.kind,
@@ -7549,6 +7553,7 @@ class ReissueResult:
     boost: UserBoostConfig
     bound_devices: int
     created_at: datetime
+    custom_fields: dict[str, str]
     device_limit: int | None
     # Known values: bound, online.
     device_mode: str
@@ -7606,6 +7611,7 @@ class ReissueResult:
             boost=codec.optional(UserBoostConfig.from_json, found.get("boost")),
             bound_devices=found.get("bound_devices"),
             created_at=codec.optional(codec.time, found.get("created_at")),
+            custom_fields=found.get("custom_fields"),
             device_limit=found.get("device_limit"),
             device_mode=found.get("device_mode"),
             effective_group_id=found.get("effective_group_id"),
@@ -7652,6 +7658,7 @@ class ReissueResult:
                 "boost": self.boost,
                 "bound_devices": self.bound_devices,
                 "created_at": self.created_at,
+                "custom_fields": self.custom_fields,
                 "device_limit": self.device_limit,
                 "device_mode": self.device_mode,
                 "effective_group_id": self.effective_group_id,
@@ -11189,6 +11196,7 @@ class UserView:
     boost: UserBoostConfig
     bound_devices: int
     created_at: datetime
+    custom_fields: dict[str, str]
     device_limit: int | None
     # Known values: bound, online.
     device_mode: str
@@ -11243,6 +11251,7 @@ class UserView:
             boost=codec.optional(UserBoostConfig.from_json, found.get("boost")),
             bound_devices=found.get("bound_devices"),
             created_at=codec.optional(codec.time, found.get("created_at")),
+            custom_fields=found.get("custom_fields"),
             device_limit=found.get("device_limit"),
             device_mode=found.get("device_mode"),
             effective_group_id=found.get("effective_group_id"),
@@ -11287,6 +11296,7 @@ class UserView:
                 "boost": self.boost,
                 "bound_devices": self.bound_devices,
                 "created_at": self.created_at,
+                "custom_fields": self.custom_fields,
                 "device_limit": self.device_limit,
                 "device_mode": self.device_mode,
                 "effective_group_id": self.effective_group_id,

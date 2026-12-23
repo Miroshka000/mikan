@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -157,11 +158,15 @@ func addonMayCall(op *huma.Operation, p v3auth.Principal) bool {
 	if !marked {
 		return false
 	}
-	req := addonauth.Request{Operation: op.OperationID, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant, HasInteraction: true, HasIdempotencyKey: true}
-	if mark.Object != nil {
-		req.Object = &addonauth.ObjectMatch{Selectors: p.Grant[mark.Scope].Objects}
+	opens := func(scope string) bool {
+		req := addonauth.Request{Operation: op.OperationID, Scope: scope, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant, HasInteraction: true, HasIdempotencyKey: true}
+		if mark.Object != nil {
+			req.Object = &addonauth.ObjectMatch{Selectors: p.Grant[scope].Objects}
+		}
+		return addonauth.Decide(req).Allowed
 	}
-	return addonauth.Decide(req).Allowed
+	// A change of an object may set the fields of another scope alone (calledScopes).
+	return opens(mark.Scope) || mark.Object != nil && slices.ContainsFunc(slices.Collect(maps.Values(mark.BodyScopes)), opens)
 }
 
 type addonOpenAPIInput struct {

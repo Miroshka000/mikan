@@ -111,20 +111,17 @@ func (h *handlers) createUser(ctx context.Context, in *createUserInput) (*userOu
 	if err := addonTariffAllowed(ctx, in.Body.TariffID); err != nil {
 		return nil, err
 	}
-	fields, err := checkFieldValues(ctx, h.d.Store.Q, "user", in.Body.CustomFields)
-	if err != nil {
+	spec := in.Body.spec()
+	var err error
+	if spec.CustomFields, err = h.checkUserFields(ctx, in.Body.CustomFields); err != nil {
 		return nil, err
 	}
-	u, err := h.d.Users.CreateClient(ctx, in.Body.Name, in.Body.Contact, in.Body.spec())
+	u, err := h.d.Users.CreateClient(ctx, in.Body.Name, in.Body.Contact, spec)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, fieldErr("body.tariff_id", "tariff_not_found")
 	}
 	if err == nil {
 		h.audit(ctx, sessionOf(ctx).AdminID, "user.create", "user", strconv.FormatInt(u.ID, 10), byTemplate(map[string]any{"tariff_id": in.Body.TariffID}, in.Body.TemplateID))
-		// The user is there already: a field deleted since the check is skipped (liveChanges).
-		if len(fields) > 0 {
-			err = h.d.Store.Tx(ctx, func(q *db.Queries) error { return setUserFields(ctx, q, u.ID, fields) })
-		}
 	}
 	return h.userResult(ctx, u, err)
 }
@@ -164,22 +161,22 @@ func (h *handlers) updateUser(ctx context.Context, in *patchUserInput) (*userOut
 		}
 		before = old.Name
 	}
-	fields, err := checkFieldValues(ctx, h.d.Store.Q, "user", b.CustomFields)
+	fields, err := h.checkUserFields(ctx, b.CustomFields)
 	if err != nil {
 		return nil, err
 	}
 	var u db.User
 	// Only the own fields: nothing of the user's access changes, so nothing is told to the nodes.
 	if p == (domain.Patch{}) && b.CustomFields != nil {
-		u, err = h.d.Users.Get(ctx, in.ID)
+		u, err = h.d.Users.SetFields(ctx, in.ID, fields)
 	} else {
+		if len(fields) > 0 {
+			p.CustomFields = &fields
+		}
 		u, err = h.d.Users.Update(ctx, in.ID, p)
 	}
 	if err == nil {
 		h.audit(ctx, sessionOf(ctx).AdminID, "user.update", "user", strconv.FormatInt(in.ID, 10), userUpdateAudit(in, u, before))
-		if len(fields) > 0 {
-			err = h.d.Store.Tx(ctx, func(q *db.Queries) error { return setUserFields(ctx, q, u.ID, fields) })
-		}
 	}
 	return h.userResult(ctx, u, err)
 }

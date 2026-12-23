@@ -50,7 +50,7 @@ func (e *budgetExhausted) forGood() bool { return e.past || e.spend.Limit <= 0 }
 // addonIdempotent runs a mutation once per Idempotency-Key (§6.7) and spends its budgets (§4.6).
 //
 // Before the action, in a short transaction, it looks for the key's answer and spends a unit of
-// each counter of the scope: the conditional UPDATE of BudgetStore passes no limit. In the
+// each counter of the call's scopes: the conditional UPDATE of BudgetStore passes no limit. In the
 // action's own transaction, which the handler opens, addonAction writes the key, what the action
 // spends of the budgets of its body and the line of the journal. After it the answer goes to the
 // key. So an action whose key is taken has happened, and no failure in between runs it twice: the
@@ -67,8 +67,7 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), in
 	}
 	defer gate.release(in.p.IID, key)
 	sum := sha256.Sum256(body.raw)
-	a := newAddonAction(ctx, gate, in.p, mark, keyedCall{iid: in.p.IID, key: key, sha: hex.EncodeToString(sum[:])}, h.d.Now())
-	a.byEvent = in.byEvent
+	a := newAddonAction(ctx, gate, in, mark, keyedCall{iid: in.p.IID, key: key, sha: hex.EncodeToString(sum[:])}, h.d.Now())
 	if h.addonBeforeAction(ctx, a) {
 		return
 	}
@@ -152,7 +151,7 @@ func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries
 // replay writes the answer kept for the key: a success, as addonKeep keeps no other. It is cut
 // anew by the grant of now: a class the admin has closed since does not come out of an old answer.
 func (h *handlers) replay(ctx huma.Context, a *addonAction, kept v3auth.IdempotencyRecord) {
-	if a.byEvent {
+	if a.silent {
 		ctx.SetStatus(http.StatusNoContent)
 		return
 	}
@@ -226,11 +225,11 @@ func (h *handlers) addonAfterAction(ctx huma.Context, a *addonAction, held *held
 	h.writeUndone(bg, ctx, a, held)
 }
 
-// addonDone keeps the answer of an action that happened for its key and gives it. By an event the
-// addon learns that it is done and nothing of the object.
+// addonDone keeps the answer of an action that happened for its key and gives it. By an event, and
+// under scopes of no objects, the addon learns that it is done and nothing of the object.
 func (h *handlers) addonDone(bg context.Context, ctx huma.Context, a *addonAction, held *heldAnswer) {
 	status, body := held.Status(), held.body.Bytes()
-	if a.byEvent {
+	if a.silent {
 		status, body, held.headers = http.StatusNoContent, nil, nil
 	} else {
 		var ok bool

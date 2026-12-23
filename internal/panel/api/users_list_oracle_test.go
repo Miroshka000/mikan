@@ -41,7 +41,7 @@ func loadListOracle(t *testing.T, ctx context.Context, q *db.Queries, now time.T
 	for i, u := range o.users {
 		ids[i] = u.ID
 	}
-	all, err := userFields(ctx, q, ids)
+	all, err := userFields(ctx, q, ids, everyFieldClass)
 	if err != nil {
 		t.Fatal(err)
 	}
