@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -25,7 +27,7 @@ import (
 const (
 	repoRoot     = "../../../.."
 	panelAddress = "10.77.0.1:9443"
-	caseLimit    = time.Hour // of the bubble's clock
+	caseLimit    = 3 * time.Hour // of the bubble's clock
 )
 
 // leaks are the credentials, the panel's address and the text all bodies of the scenarios have.
@@ -147,6 +149,12 @@ func (a *author) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	for _, call := range do.Calls {
 		a.call(req, call)
+	}
+	switch do.HTTP.Down {
+	case "refused":
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	case "cut":
+		return nil, io.ErrUnexpectedEOF
 	}
 	for name, value := range do.HTTP.Headers {
 		rec.Header().Set(name, value)
