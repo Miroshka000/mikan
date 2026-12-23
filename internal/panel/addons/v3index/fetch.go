@@ -187,24 +187,38 @@ func (x *Index) getRoot(p *place, seen record) release.Getter {
 	}
 }
 
-// held reads a document another one names by its sha256: from the disk, else from next to the root
-// of p. verify is its check, that of the sha256 too; what passes is kept.
-func (x *Index) held(ctx context.Context, p *place, file, sha256 string, verify func(b []byte) error) error {
-	if b, have := x.disk.document(sha256); have {
-		// Bytes the disk has spoilt are read anew. Whatever else is wrong is the document's own.
+// reader reads a document another one names by its sha256. verify is its check, that of the sha256 too.
+type reader func(file, sha256 string, verify func(b []byte) error) error
+
+// kept is the reader of the disk alone: ErrNotKept for a document it does not have or has spoilt.
+func (x *Index) kept(file, sha256 string, verify func(b []byte) error) error {
+	b, have := x.disk.document(sha256)
+	if have {
+		// Whatever else is wrong is the document's own.
 		if err := verify(b); !errors.Is(err, v3trust.ErrHash) {
 			return err
 		}
 	}
-	b, err := x.get(p)(ctx, p.beside(file), documentMax)
-	if err != nil {
-		return err
+	return fmt.Errorf("%w: %s", ErrNotKept, file)
+}
+
+// held is the reader of the disk and, for what it does not have, of the files next to the root of p. What
+// passes is kept.
+func (x *Index) held(ctx context.Context, p *place) reader {
+	return func(file, sha256 string, verify func(b []byte) error) error {
+		if err := x.kept(file, sha256, verify); !errors.Is(err, ErrNotKept) {
+			return err
+		}
+		b, err := x.get(p)(ctx, p.beside(file), documentMax)
+		if err != nil {
+			return err
+		}
+		if err := verify(b); err != nil {
+			return err
+		}
+		x.keepDocument(sha256, b)
+		return nil
 	}
-	if err := verify(b); err != nil {
-		return err
-	}
-	x.keepDocument(sha256, b)
-	return nil
 }
 
 // signed is a signed document as the record keeps it, sig its .sig file.

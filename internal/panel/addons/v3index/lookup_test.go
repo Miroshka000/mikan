@@ -757,10 +757,4 @@ func TestHostChain(t *testing.T) {
 			t.Errorf("%s: the doc again: %v", c.ref, err)
 		}
 	}
-	if _, err := hostChain(t, x, inRegistry, "acme/nothing"); !errors.Is(err, v3trust.ErrNotListed) {
-		t.Errorf("of an addon that is not listed: %v", err)
-	}
-	if _, err := hostChain(t, x, Place{v3auth.SourceThirdParty, 99}, v3trusttest.Tools); !errors.Is(err, v3trust.ErrNotListed) {
-		t.Errorf("of a source that is not there: %v", err)
-	}
 }

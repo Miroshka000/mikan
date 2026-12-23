@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"mikan/internal/panel/addons/v3auth"
-	"mikan/internal/panel/addons/v3trust"
 )
 
 // HostChain is what the host of addons v3 checks a version by before it starts it.
@@ -14,9 +13,11 @@ type HostChain struct {
 	// one; both "" for the catalog and the registry, whose keys the host has.
 	URL, Key string
 	// Documents are those of the chain of the version's own place and, after them, those of the catalog
-	// and the registry as far as they have a say on it: what they revoke, and whose the namespace is.
+	// and the registry as far as they have a say on it: what they revoke, and whose the namespace is. Of an
+	// addon that is gone from the root of its place there is no doc: the root says that it is revoked.
 	Documents []Document
-	// Err is why the host cannot be given the chain; the rest is empty then.
+	// Err is why documents of the version's own place are missing. The others are there all the same: a
+	// revocation in one of them holds.
 	Err error
 }
 
@@ -28,53 +29,60 @@ type Listing struct {
 
 // HostChains are the chains of the addons of, in their order, as the panel goes by them now: by the indexes
 // at hand, the ones the versions were approved by or newer, and no index is waited for. A doc the panel
-// has not read yet is read within ctx. What the catalog or the registry cannot tell of an addon of another
-// place is left out. The error is of the table of the sources; that of one chain is its own (Err).
+// has not read yet is read from the disk, or else within ctx: a place that is slow or down holds up the chains
+// of no other. What the catalog or the registry cannot tell of an addon of another place is left out.
+// The error is of the table of the sources; that of one chain is its own (Err).
 func (x *Index) HostChains(ctx context.Context, of []Listing) ([]HostChain, error) {
 	places, err := x.places(ctx)
 	if err != nil {
 		return nil, err
 	}
 	chains := make([]HostChain, len(of))
-	for i, l := range of {
-		h, err := x.hostChain(ctx, places, l)
-		h.Err = err
-		chains[i] = h
-	}
+	each(len(of), func(i int) { chains[i] = x.hostChain(ctx, places, of[i]) })
 	return chains, nil
 }
 
-func (x *Index) hostChain(ctx context.Context, places []*place, l Listing) (HostChain, error) {
-	ref := l.Ref
+func (x *Index) hostChain(ctx context.Context, places []*place, l Listing) HostChain {
+	var h HostChain
 	p, err := placeAt(places, l.Place)
-	if err != nil {
-		return HostChain{}, err
+	if err == nil {
+		h.Documents, err = x.own(ctx, p, l.Ref)
+		if p.isSource() {
+			h.URL, h.Key = p.root, p.keyText()
+		}
 	}
+	h.Err = err
+	switch l.Kind {
+	case v3auth.SourceRegistry:
+		h.Documents = append(h.Documents, x.saying(ctx, x.catalog, l.Ref)...)
+	case v3auth.SourceThirdParty:
+		h.Documents = append(h.Documents, x.saying(ctx, x.catalog, l.Ref)...)
+		h.Documents = append(h.Documents, x.saying(ctx, x.registry, l.Ref)...)
+	}
+	return h
+}
+
+// own are the documents of p, the place ref was installed from: its root and freshness, and the docs of ref
+// while the root lists it. The error is why some of them are missing.
+func (x *Index) own(ctx context.Context, p *place, ref string) ([]Document, error) {
 	x.recall(p)
 	c := p.atHand()
 	if c == nil {
-		return HostChain{}, fmt.Errorf("%w: no index of the %s is at hand", ErrNotKept, p.Kind)
+		return nil, fmt.Errorf("%w: no index of the %s is at hand", ErrNotKept, p.Kind)
+	}
+	roots, err := x.bodies(c.roots(p))
+	if err != nil {
+		return nil, err
 	}
 	if _, listed := c.root.Entry(ref); !listed {
-		return HostChain{}, fmt.Errorf("%w: %s", v3trust.ErrNotListed, ref)
+		return roots, nil
 	}
 	doc, err := x.document(ctx, p, c, ref)
 	if err != nil {
-		return HostChain{}, err
+		return roots, err
 	}
-	var h HostChain
-	if p.isSource() {
-		h.URL, h.Key = p.root, p.keyText()
-	}
-	if h.Documents, err = x.bodies(append(c.roots(p), docsOf(doc)...)); err != nil {
-		return HostChain{}, err
-	}
-	for _, other := range []*place{x.catalog, x.registry} {
-		if other != p && (other == x.catalog || p.isSource()) {
-			h.Documents = append(h.Documents, x.saying(ctx, other, ref)...)
-		}
-	}
-	return h, nil
+	docs, err := x.bodies(docsOf(doc))
+	return append(roots, docs...), err
 }
 
 // saying are the documents by which p, the catalog or the registry, has a say on ref of another place: its

@@ -139,13 +139,19 @@ func (x *Index) document(ctx context.Context, p *place, c *chain, ref string) (*
 		return doc, err
 	}
 	if ctx.Err() != nil {
-		return nil, ctx.Err() // nobody waits for it
+		// Nobody waits for the network any more, and what the disk has takes no waiting.
+		doc, err := x.readDocument(p, c.root, ref, x.kept)
+		if err != nil {
+			return nil, ctx.Err()
+		}
+		c.docs.put(ref, doc, nil, x.now())
+		return doc, nil
 	}
 	read := c.docs.flight.DoChan(ref, func() (any, error) {
 		// It is read for everybody who waits: that the one who came first leaves stops nothing.
 		ctx, done := x.bounded(context.WithoutCancel(ctx))
 		defer done()
-		doc, err := x.readDocument(ctx, p, c.root, ref)
+		doc, err := x.readDocument(p, c.root, ref, x.held(ctx, p))
 		c.docs.put(ref, doc, err, x.now())
 		return doc, err
 	})
@@ -176,22 +182,23 @@ func (x *Index) documents(ctx context.Context, p *place, c *chain, refs []string
 	return errors.Join(errs...)
 }
 
-// readDocument reads the doc of ref and, when its key has changed before, the doc of its publisher.
-func (x *Index) readDocument(ctx context.Context, p *place, root *v3trust.Root, ref string) (whole *v3trust.Document, err error) {
+// readDocument reads the doc of ref and, when its key has changed before, the doc of its publisher, each
+// by read: held or kept.
+func (x *Index) readDocument(p *place, root *v3trust.Root, ref string, read reader) (whole *v3trust.Document, err error) {
 	defer x.guard(p, &err)
 	if err := v3trust.CheckNamespace(ref, root.Origin.Kind); err != nil {
 		return nil, err
 	}
 	entry, _ := root.Entry(ref)
 	var doc *v3trust.Document
-	err = x.held(ctx, p, entry.Doc, entry.DocSHA256, func(b []byte) (err error) {
+	err = read(entry.Doc, entry.DocSHA256, func(b []byte) (err error) {
 		doc, err = v3trust.VerifyDocument(root, ref, b)
 		return err
 	})
 	if err != nil || doc.PublisherDoc == "" {
 		return doc, err
 	}
-	err = x.held(ctx, p, doc.PublisherDoc, doc.PublisherSHA256, func(b []byte) (err error) {
+	err = read(doc.PublisherDoc, doc.PublisherSHA256, func(b []byte) (err error) {
 		whole, err = v3trust.VerifyPublisher(doc, b, x.now())
 		return err
 	})
@@ -209,7 +216,7 @@ func (x *Index) version(ctx context.Context, p *place, doc *v3trust.Document, ve
 	ctx, done := x.bounded(ctx)
 	defer done()
 	sha := doc.Versions[i].ManifestSHA256
-	err = x.held(ctx, p, v3trust.ManifestFile(sha), sha, func(b []byte) (err error) {
+	err = x.held(ctx, p)(v3trust.ManifestFile(sha), sha, func(b []byte) (err error) {
 		v, err = v3trust.Link(doc, version, b)
 		return err
 	})
