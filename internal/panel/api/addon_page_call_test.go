@@ -132,7 +132,8 @@ func TestPageCallForms(t *testing.T) {
 		"no method": `{"lang": "ru"}`, "an empty method": `{"method": "", "lang": "ru"}`, "a method of a path": `{"method": "a/b", "lang": "ru"}`,
 		"a long method": fmt.Sprintf(`{"method": %q, "lang": "ru"}`, strings.Repeat("a", 65)), "no language": `{"method": "x"}`,
 		"another language": `{"method": "x", "lang": "de"}`, "a short deadline": `{"method": "x", "lang": "ru", "deadline_ms": 299}`,
-		"a long deadline": `{"method": "x", "lang": "ru", "deadline_ms": 15001}`, "a caller": `{"method": "x", "lang": "ru", "caller": {"role": "owner"}}`,
+		"a long deadline": `{"method": "x", "lang": "ru", "deadline_ms": 15001}`, "params too deep for a poll": `{"method": "x", "lang": "ru", "params": ` + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + `}`,
+		"a caller": `{"method": "x", "lang": "ru", "caller": {"role": "owner"}}`,
 	} {
 		if got := w.asAdmin(http.MethodPost, v3CallPath, body); got.status != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d %s", name, got.status, got.body)

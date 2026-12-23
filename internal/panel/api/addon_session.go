@@ -133,8 +133,8 @@ func (h *handlers) registerAddonSession() {
 		Description: "Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. " +
 			"Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. " +
 			"Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`. " +
-			"Код отказа самой установке админ видит на её карточке.",
-		Tags: []string{"addon"}, Security: []map[string][]string{{}}}, h.createAddonSession)
+			"Код отказа самой установке админ видит на её карточке. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
+		Tags: []string{"addon"}, Security: []map[string][]string{{}}, MaxBodyBytes: addonShortBodyMax}, h.createAddonSession)
 }
 
 func (h *handlers) createAddonSession(ctx context.Context, in *addonSessionInput) (*addonSessionOutput, error) {
@@ -194,7 +194,7 @@ func (h *handlers) noteRefusedSession(ctx context.Context, err error) {
 		return
 	}
 	if err := h.d.AddonGate.Runtimes.SaveRefusal(ctx, h.d.Store.Q, refused.IID, refused.Refusal.Detail, h.d.Now()); err != nil {
-		h.d.Log.Error("addon handshake: the refusal is not kept", "addon", refused.IID, "code", refused.Refusal.Detail, "err", err)
+		logFailure(h.d.Log, "addon handshake: the refusal is not kept", err, "addon", refused.IID, "code", refused.Refusal.Detail)
 	}
 }
 
@@ -287,7 +287,7 @@ func (h *handlers) sessionBundle(ctx context.Context, p v3auth.Principal) *addon
 	}
 	have, err := bundles.Have(ctx, p.IID, p.UIBundle)
 	if err != nil {
-		h.d.Log.Error("addon handshake: the bundle of the pages is not looked for", "addon", p.IID, "bundle", p.UIBundle, "err", err)
+		logFailure(h.d.Log, "addon handshake: the bundle of the pages is not looked for", err, "addon", p.IID, "bundle", p.UIBundle)
 	}
 	return &addonSessionBundle{Have: have}
 }

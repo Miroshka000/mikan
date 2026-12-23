@@ -136,8 +136,8 @@ func (h *handlers) registerAddonGrantRequests() {
 		Summary: "Попросить у админа необязательное право",
 		Description: "Только на слушателе аддонов. Просить можно право из `denied_optional`: другое — 403 `scope_denied`. Одна просьба на область раз в 7 дней, " +
 			"считая от просьбы, — раньше 429 `rate_limited` со значением `grant_requests` и `Retry-After`, что бы админ ни ответил. " +
-			"Выданное право приходит элементом `grant.changed`.",
-		Tags: []string{"addon"}, Security: []map[string][]string{{}}, DefaultStatus: http.StatusAccepted}, h.requestAddonGrant)
+			"Выданное право приходит элементом `grant.changed`. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
+		Tags: []string{"addon"}, Security: []map[string][]string{{}}, DefaultStatus: http.StatusAccepted, MaxBodyBytes: addonShortBodyMax}, h.requestAddonGrant)
 	op := sessionOps(tagAddonsV3)
 	huma.Register(h.api, op("list-addon-grant-requests", http.MethodGet, grantRequestsPath, "Просьбы аддона о правах", 0), h.listAddonGrantRequests)
 	answer := op("answer-addon-grant-request", http.MethodPost, grantRequestsPath, "Ответить на просьбу аддона о праве", 0)

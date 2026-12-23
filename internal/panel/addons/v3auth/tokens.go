@@ -281,6 +281,12 @@ func principalOf(inst Install, via Credential, now time.Time) Principal {
 	}
 }
 
+// IsBootstrap: s has the form of a bootstrap, whoever's it is.
+func IsBootstrap(s string) bool {
+	secret, ok := strings.CutPrefix(s, BootstrapPrefix)
+	return ok && isSecret(secret)
+}
+
 // credentialHash is the hex sha256 of token, which the stores key by, when token is prefix
 // and TokenChars base64url characters; anything else is refused before any lookup.
 func credentialHash(token, prefix string) (string, bool) {

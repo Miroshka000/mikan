@@ -394,7 +394,7 @@ export interface paths {
         put?: never;
         /**
          * Попросить у админа необязательное право
-         * @description Только на слушателе аддонов. Просить можно право из `denied_optional`: другое — 403 `scope_denied`. Одна просьба на область раз в 7 дней, считая от просьбы, — раньше 429 `rate_limited` со значением `grant_requests` и `Retry-After`, что бы админ ни ответил. Выданное право приходит элементом `grant.changed`.
+         * @description Только на слушателе аддонов. Просить можно право из `denied_optional`: другое — 403 `scope_denied`. Одна просьба на область раз в 7 дней, считая от просьбы, — раньше 429 `rate_limited` со значением `grant_requests` и `Retry-After`, что бы админ ни ответил. Выданное право приходит элементом `grant.changed`. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["request-addon-grant"];
         delete?: never;
@@ -414,7 +414,7 @@ export interface paths {
         put?: never;
         /**
          * Подтвердить события
-         * @description Только на слушателе аддонов. Курсор полосы `events` идёт только вперёд и не дальше последнего выданного `id`.
+         * @description Только на слушателе аддонов. Курсор полосы `events` идёт только вперёд и не дальше последнего выданного `id`. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["ack-addon-inbox"];
         delete?: never;
@@ -434,7 +434,7 @@ export interface paths {
         put?: never;
         /**
          * Взять элементы из очереди
-         * @description Только на слушателе аддонов. Длинный опрос: ответ приходит с первым элементом, а без элементов — через `wait_ms` пустым списком. Ожидающих опросов у установки не больше 8, девятый получает 429 `rate_limited` со значением `pending_polls`. Приостановка, остановка и удаление установки заканчивают её опросы отказом.
+         * @description Только на слушателе аддонов. Длинный опрос: ответ приходит с первым элементом, а без элементов — через `wait_ms` пустым списком. Ожидающих опросов у установки не больше 8, девятый получает 429 `rate_limited` со значением `pending_polls`. Приостановка, остановка и удаление установки заканчивают её опросы отказом. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["poll-addon-inbox"];
         delete?: never;
@@ -474,7 +474,7 @@ export interface paths {
         put?: never;
         /**
          * Продлить аренду элемента
-         * @description Только на слушателе аддонов. Продлеваются аренды полосы `events` и элемента `lifecycle.migrate`, остальные — 409 `lease_not_extendable`. Аренды нет — 404 `lease_unknown`.
+         * @description Только на слушателе аддонов. Продлеваются аренды полосы `events` и элемента `lifecycle.migrate`, остальные — 409 `lease_not_extendable`. Аренды нет — 404 `lease_unknown`. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["extend-addon-inbox"];
         delete?: never;
@@ -492,7 +492,7 @@ export interface paths {
         };
         /**
          * Ключи KV со значениями
-         * @description Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8, приходит в `value` как JSON без незначащих пробелов, другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя.
+         * @description Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8 с вложенностью до 100, приходит в `value` как JSON без незначащих пробелов, другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя.
          */
         get: operations["list-addon-kv"];
         put?: never;
@@ -534,7 +534,7 @@ export interface paths {
         put?: never;
         /**
          * Счётчик KV
-         * @description Прибавляет `by` к целому числу под ключом и отдаёт итог; живого значения нет — счёт с 0. Без `ttl` срок прежнего значения остаётся. Значение не целое число или итог не помещается в 64 бита — 422, квота занята — 507 `kv_quota_exceeded`.
+         * @description Прибавляет `by` к целому числу под ключом и отдаёт итог; живого значения нет — счёт с 0. Без `ttl` срок прежнего значения остаётся. Значение не целое число или итог не помещается в 64 бита — 422, квота занята — 507 `kv_quota_exceeded`. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["incr-addon-kv"];
         delete?: never;
@@ -582,7 +582,7 @@ export interface paths {
         put?: never;
         /**
          * Рукопожатие аддона
-         * @description Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`. Код отказа самой установке админ видит на её карточке.
+         * @description Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`. Код отказа самой установке админ видит на её карточке. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["create-addon-session"];
         delete?: never;
@@ -622,7 +622,7 @@ export interface paths {
         put?: never;
         /**
          * Сообщить админу о состоянии аддона
-         * @description Только на слушателе аддонов. Админ видит отчёт на карточке аддона, пока не придёт следующий или не начнётся новая эпоха. Не чаще раза в 10 секунд, иначе 429 `rate_limited` со значением `status_reports`. Поле сверх пределов справочника очереди — 422 `problems_invalid` с указателем на него.
+         * @description Только на слушателе аддонов. Админ видит отчёт на карточке аддона, пока не придёт следующий или не начнётся новая эпоха. Не чаще раза в 10 секунд, иначе 429 `rate_limited` со значением `status_reports`. Поле сверх пределов справочника очереди — 422 `problems_invalid` с указателем на него. Тело — до 16 КиБ, больше — 413 `body_too_large`.
          */
         post: operations["report-addon-status"];
         delete?: never;
@@ -5804,9 +5804,9 @@ export interface components {
              */
             expires_at: string | null;
             key: string;
-            /** @description Значение, если это JSON в UTF-8: как JSON, без незначащих пробелов */
+            /** @description Значение, если это JSON в UTF-8 с вложенностью до 100: как JSON, без незначащих пробелов */
             value?: unknown;
-            /** @description Значение в base64, если это не JSON; у элемента всегда одно из двух полей */
+            /** @description Любое другое значение, в base64; у элемента всегда одно из двух полей */
             value_base64?: string;
             /** Format: int64 */
             version: number;
@@ -5853,9 +5853,9 @@ export interface components {
              * @description Статус, как у такой же операции отдельно
              */
             status: number;
-            /** @description get: значение, если это JSON в UTF-8: как JSON, без незначащих пробелов */
+            /** @description get: значение, если это JSON в UTF-8 с вложенностью до 100: как JSON, без незначащих пробелов */
             value?: unknown;
-            /** @description get: значение в base64, если это не JSON */
+            /** @description get: любое другое значение, в base64 */
             value_base64?: string;
             /**
              * Format: int64
@@ -6656,7 +6656,7 @@ export interface components {
             text: string;
         };
         ApplyNodeProfileInputBody: {
-            /** @description Ноды, к которым применить профиль */
+            /** @description Ноды, к которым применить профиль, каждая один раз */
             node_ids: number[];
             /** @description Удалить незанятые подключения на нодах перед применением профиля */
             replace?: boolean;
@@ -12236,7 +12236,7 @@ export interface components {
              * @description Для outbound=node: через какую ноду
              */
             exit_node_id?: number;
-            /** @description Подключения */
+            /** @description Подключения, каждое один раз */
             ids: number[];
             /**
              * @description Выход в интернет: напрямую, через WARP своей ноды или через другую ноду

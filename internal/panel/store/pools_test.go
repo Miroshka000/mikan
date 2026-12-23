@@ -23,7 +23,7 @@ func TestAddonsKeepToTheirConnections(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 	}
 	short, cancel := context.WithTimeout(addon, 200*time.Millisecond)
 	defer cancel()

@@ -445,7 +445,9 @@ CREATE TABLE addon_settings_v3 (
 
 -- A list of the addons' store takes the keys under a prefix as a range of the primary key
 -- (ListAddonValues), which only the order of bytes makes one: by the rules of a language a list
--- would read the whole namespace, however few keys the prefix has.
+-- would read the whole namespace, however few keys the prefix has. The type stays the same, so
+-- PostgreSQL makes the index anew and does not rewrite the table.
+-- squawk-ignore changing-column-type
 ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "C";
 
 -- The journal without what addons did (ListAuditWithoutAddons): an addon may write a line with
@@ -456,6 +458,7 @@ CREATE INDEX audit_log_not_addons ON audit_log (id) WHERE COALESCE(strpos(detail
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
 DROP INDEX IF EXISTS audit_log_not_addons;
+-- squawk-ignore changing-column-type
 ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "default";
 DROP TABLE IF EXISTS addon_settings_v3;
 DROP TABLE IF EXISTS addon_grant_requests;

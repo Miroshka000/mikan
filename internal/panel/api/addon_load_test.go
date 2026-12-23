@@ -22,7 +22,7 @@ func TestAddonV3SlowCallsHoldNobodyElse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lock.Rollback()
+	defer func() { _ = lock.Rollback() }()
 	if _, err := lock.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('mikan-addon-kv:' || $1::TEXT, 0))`, v3IID); err != nil {
 		t.Fatal(err)
 	}

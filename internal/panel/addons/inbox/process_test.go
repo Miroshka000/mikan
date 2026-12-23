@@ -133,7 +133,7 @@ func TestLatePollOfTheProcessBeforeTakesNothing(t *testing.T) {
 		h.startEpoch(1)
 		h.pollNow(t, laneControl)
 		late := h.pollRequest(allLanes...)
-		h.clock.Advance(freshFor / 2)
+		h.clock.Advance(FreshFor / 2)
 		h.startEpoch(2)
 		h.pollNow(t, laneControl)
 		inHand := h.queue(t, request("cfg_1", "configure", 30*time.Second))

@@ -129,8 +129,8 @@ func TestAddonAsksInVain(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM addon_grant_requests`); n != 0 {
 		t.Errorf("%d requests written", n)
 	}
-	// A long why is cut to what the panel shows, whatever its size.
-	long := w.addon(http.MethodPost, askPath, fmt.Sprintf(`{"scope": "catalog:read", "why": {"en": %q}}`, strings.Repeat("why ", 100_000)))
+	// A long why is cut to what the panel shows, when the body is within its limit.
+	long := w.addon(http.MethodPost, askPath, fmt.Sprintf(`{"scope": "catalog:read", "why": {"en": %q}}`, strings.Repeat("why ", 3_000)))
 	expect(t, "a long why", long, http.StatusAccepted, "")
 	if _, asked := w.requests(); len([]rune(asked["catalog:read"].Why.En)) != 500 {
 		t.Errorf("why of %d characters", len([]rune(asked["catalog:read"].Why.En)))

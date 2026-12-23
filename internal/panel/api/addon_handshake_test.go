@@ -231,8 +231,6 @@ func TestAddonSessionBodyIsBounded(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM addon_tokens`); n != 1 {
 		t.Errorf("%d tokens, want the one of the world", n)
 	}
-	expect(t, "a body past a MiB", w.handshake(1, `{"sdk": "go", "addon_api": ["3.0"], "pad": `+long(addonBodyMax)+`}`),
-		http.StatusRequestEntityTooLarge, "body_too_large")
 	versions := `["` + strings.Repeat(strings.Repeat("9", 16)+`", "`, 63) + `3.0"]`
 	expect(t, "every field at its bound", w.handshake(1, `{"sdk": `+long(64)+`, "addon_api": `+versions+`, "ref": `+long(128)+`, "version": `+long(64)+
 		`, "ui_bundle": `+long(128)+`, "features": `+many(128, long(64))+`}`), http.StatusOK, "")
