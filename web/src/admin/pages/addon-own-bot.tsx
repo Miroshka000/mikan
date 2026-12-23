@@ -213,8 +213,8 @@ function Credentials({ iid }: { iid: string }) {
       <Field label={t("ownBot.owner")} htmlFor={id} hint={t("ownBot.ownerHint")} error={owner.trim() && !isReady ? t("ownBot.wrong.owner") : undefined}>
         <input id={id} className="input mono max-w-[320px]" autoComplete="off" spellCheck={false} value={owner} onChange={(e) => setOwner(e.target.value)} aria-invalid={!!owner.trim() && !isReady} />
       </Field>
-      <div className="link-field">
-        <code className="mono text-xs break-all">{command}</code>
+      <div className="panel-soft flex items-center gap-2 py-1 pr-1 pl-3">
+        <code className="mono min-w-0 flex-1 text-xs break-words">{command}</code>
         <button type="button" className="icon-btn" disabled={!isReady} onClick={() => void copy(command, t("ownBot.copied"))} aria-label={t("ownBot.copyCommand")}>
           <Copy size={18} aria-hidden />
         </button>

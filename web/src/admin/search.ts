@@ -186,7 +186,7 @@ export function addonInstallSearch(s: Record<string, unknown>): AddonInstallSear
 
 export function ownBotSearch(s: Record<string, unknown>): OwnBotSearch {
   // The form of an installation's id: it goes into a command the admin runs as root.
-  return { iid: typeof s.iid === "string" && /^[a-z0-9-]{1,32}$/.test(s.iid) ? s.iid : undefined };
+  return { iid: typeof s.iid === "string" && /^[a-z0-9][a-z0-9-]{0,31}$/.test(s.iid) ? s.iid : undefined };
 }
 
 export function telegramSearch(s: Record<string, unknown>): TelegramSearch {

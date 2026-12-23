@@ -209,6 +209,6 @@ describe("the card of an installed addon", () => {
   });
   it("takes no other id into the command of an own bot's credentials", () => {
     expect(ownBotSearch({ iid: "own-bot" })).toEqual({ iid: "own-bot" });
-    for (const iid of ["x; reboot", "Bot", "", 1, undefined]) expect(ownBotSearch({ iid }).iid).toBeUndefined();
+    for (const iid of ["x; reboot", "-x", "Bot", "", 1, undefined]) expect(ownBotSearch({ iid }).iid).toBeUndefined();
   });
 });
