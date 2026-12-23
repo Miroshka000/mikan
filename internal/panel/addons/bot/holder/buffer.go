@@ -53,17 +53,14 @@ func (h *Holder) prepare(ctx context.Context, iid string, up tgapi.Update) (*v3s
 	if m == nil {
 		return nil, nil
 	}
+	if ours, err := h.press(ctx, up); ours {
+		return nil, err
+	}
 	switch closed, err := h.Closed(ctx, m.Chat.ID); {
 	case err != nil:
 		return nil, err
 	case closed:
 		return nil, tgate.ErrClosedChat
-	}
-	if kind == kindPress && strings.HasPrefix(up.CallbackQuery.Data, PanelPrefix) {
-		if h.presses == nil {
-			return nil, nil
-		}
-		return nil, h.presses.Press(ctx, up.CallbackQuery)
 	}
 	held := &v3store.HeldUpdate{ID: up.UpdateID, TgID: m.Chat.ID, Kind: kind}
 	if kind == kindMessage && h.linker != nil {
@@ -92,6 +89,17 @@ func (h *Holder) prepare(ctx context.Context, iid string, up tgapi.Update) (*v3s
 	}
 	held.Body = bodies[0]
 	return held, nil
+}
+
+// press gives the panel the press of a button of its own; ours: up is one, and no holder's.
+func (h *Holder) press(ctx context.Context, up tgapi.Update) (ours bool, err error) {
+	if up.CallbackQuery == nil || !strings.HasPrefix(up.CallbackQuery.Data, PanelPrefix) {
+		return false, nil
+	}
+	if h.presses == nil {
+		return true, nil
+	}
+	return true, h.presses.Press(ctx, up.CallbackQuery)
 }
 
 // note puts the message of an update into the ledger of iid. The one whose button is pressed is the

@@ -51,16 +51,15 @@ type Owners interface {
 	Ask(ctx context.Context, userID, owner, to int64) (LinkResult, error)
 }
 
-// LinkingDeps are what a Linking asks. All but Owners are required.
+// LinkingDeps are what a Linking asks. All are required.
 type LinkingDeps struct {
 	Q        *db.Queries
 	Settings *settings.Settings
 	Links    *tglink.Service
 	// UserOfCode is the subscription a code was made for (tgate.Gateway.UserOfCode).
 	UserOfCode func(ctx context.Context, code string) (int64, error)
-	// Owners is nil while the panel asks nobody: a subscription another account holds is Busy then.
-	Owners Owners
-	Now    func() time.Time
+	Owners     Owners
+	Now        func() time.Time
 }
 
 // Linking is the panel's Linker: it links the subscription whose code or address a subscriber sent.
@@ -226,11 +225,8 @@ func (l *Linking) link(ctx context.Context, tgID, userID int64, via string) (*Li
 	case tglink.Limit:
 		link.Result = Limit
 	case tglink.Taken:
-		link.Result = Busy
-		if l.d.Owners != nil {
-			if link.Result, err = l.d.Owners.Ask(ctx, userID, done.Owner, tgID); err != nil {
-				return nil, fmt.Errorf("holder: ask the owner of a subscription: %w", err)
-			}
+		if link.Result, err = l.d.Owners.Ask(ctx, userID, done.Owner, tgID); err != nil {
+			return nil, fmt.Errorf("holder: ask the owner of a subscription: %w", err)
 		}
 	default:
 		link.Result = Linked

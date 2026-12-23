@@ -72,7 +72,7 @@ func (s *Service) Link(ctx context.Context, tgID, userID int64, via string) (Lin
 		var asking error
 		linking := domain.LinkTg(ctx, q, tgID, userID, model.MaxLinks, s.d.Now(), func(prev int64) bool {
 			var can bool
-			can, asking = reachable(ctx, q, prev)
+			can, asking = Reachable(ctx, q, prev)
 			return can || asking != nil
 		}, via)
 		if err := errors.Join(asking, linking); err != nil {
@@ -168,8 +168,8 @@ func owner(ctx context.Context, q *db.Queries, userID int64) (int64, error) {
 	return link.TgID, err
 }
 
-// reachable: the account has a chat with the bot and has not blocked it, so it can be asked.
-func reachable(ctx context.Context, q *db.Queries, tgID int64) (bool, error) {
+// Reachable: the account has a chat with the bot and has not blocked it, so it can be asked.
+func Reachable(ctx context.Context, q *db.Queries, tgID int64) (bool, error) {
 	ch, err := q.GetTgChat(ctx, tgID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil

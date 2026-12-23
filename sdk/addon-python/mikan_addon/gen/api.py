@@ -12779,6 +12779,15 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="traffic-control:write",
         since="3.0",
     ),
+    "transfer-user": Operation(
+        id="transfer-user",
+        method="POST",
+        path="/api/v1/users/{id}/transfer",
+        scope="accounts:link",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
     "unban-device": Operation(
         id="unban-device",
         method="DELETE",
@@ -12794,6 +12803,15 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:moderate",
         since="3.0",
         idempotency=True,
+    ),
+    "unlink-user": Operation(
+        id="unlink-user",
+        method="POST",
+        path="/api/v1/users/{id}/unlink",
+        scope="accounts:link",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
     ),
     "update-campaign": Operation(
         id="update-campaign",

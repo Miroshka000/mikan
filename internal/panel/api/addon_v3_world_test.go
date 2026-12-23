@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/addons/bot/ask"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
@@ -41,6 +42,7 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/support"
+	"mikan/internal/panel/tglink"
 	"mikan/internal/tgapi"
 )
 
@@ -189,7 +191,9 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
 		AddonAlerts:   w.alerts,
-		AddonIndex:    w.shelf.index(st.Q), AddonInstaller: w.installer(),
+		AddonQuestions: ask.New(ask.Deps{Store: st, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
+			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: w.users, Now: w.now})}),
+		AddonIndex: w.shelf.index(st.Q), AddonInstaller: w.installer(),
 	})
 	if err != nil {
 		w.t.Fatal(err)

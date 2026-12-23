@@ -35,7 +35,9 @@ SELECT hash, iid, epoch, digest, addr, created_at, expires_at FROM addon_tokens 
 DELETE FROM addon_tokens WHERE iid = $1;
 
 -- name: DeleteAddonInteractions :execrows
-DELETE FROM addon_interactions WHERE iid = $1;
+-- What iid asked the subscribers goes with them: an answer to it counts no more.
+WITH questions AS (DELETE FROM addon_questions q WHERE q.iid = sqlc.arg(iid)::TEXT)
+DELETE FROM addon_interactions i WHERE i.iid = sqlc.arg(iid);
 
 -- name: GetAddonInteraction :one
 SELECT * FROM addon_interactions WHERE iid = $1 AND hash = $2;
