@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/store/db"
@@ -609,27 +610,32 @@ type GrantInput struct {
 	Lifetime string
 	Days     int64
 	Note     string
-	// By says who gives, when it is not the admin (an addon: "addon:<id>"): the grants list
-	// shows only the note, so the note starts with it, outside the note's own length limit.
+	// By says who gives, when it is not the admin (an addon: "addon:<id>", or its ref, which
+	// Grant sets itself): the grants list shows only the note, so the note starts with it,
+	// outside the note's own length limit.
 	By string
 }
 
-// Grant gives the user traffic from the admin. A user (or a pool) that ran out gets back
-// in at once: the nodes get the bigger quota.
+// Grant gives the user traffic from the admin, or from the addon that acts in ctx. A user (or a
+// pool) that ran out gets back in at once: the nodes get the bigger quota.
 func (s *Users) Grant(ctx context.Context, userID int64, in GrantInput) (db.TrafficGrant, error) {
 	in, err := checkGrantInput(in)
 	if err != nil {
 		return db.TrafficGrant{}, err
 	}
+	in.By = action.AddonRef(ctx)
 	var g db.TrafficGrant
 	err = s.st.Tx(ctx, func(q *db.Queries) (err error) {
-		g, err = s.grantOn(ctx, q, userID, in)
-		return err
+		if g, err = s.grantOn(ctx, q, userID, in); err != nil {
+			return err
+		}
+		action.Spend(ctx, action.Bytes, g.Bytes)
+		return toldGranted(ctx, q, s.now(), userID, events.Granted{Bytes: g.Bytes, PoolID: g.PoolID.Int64})
 	})
 	if err != nil {
 		return db.TrafficGrant{}, err
 	}
-	s.changes.PoliciesChanged()
+	s.Changed()
 	return g, nil
 }
 
@@ -668,7 +674,7 @@ func (s *Users) grantOn(ctx context.Context, q *db.Queries, userID int64, in Gra
 	}
 	note := in.Note
 	if in.By != "" {
-		note = in.By + ": " + note
+		note = strings.TrimSuffix(in.By+": "+note, ": ")
 	}
 	return GrantTx(ctx, q, u, GrantSpec{PoolID: in.PoolID, Bytes: in.Bytes, Lifetime: in.Lifetime, Days: in.Days, Source: SourceAdmin, Note: note}, s.now())
 }

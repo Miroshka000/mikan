@@ -831,11 +831,12 @@ var operations = map[string]operationRule{
 		never:  "node_keys",
 	},
 	"clear-next-tariff": {
-		method:      "DELETE",
-		path:        "/api/v1/users/{id}/next-tariff",
-		scope:       "users:grant",
-		object:      &objectRef{from: "path", name: "id", resource: "user"},
-		idempotency: true,
+		method:          "DELETE",
+		path:            "/api/v1/users/{id}/next-tariff",
+		scope:           "users:grant",
+		object:          &objectRef{from: "path", name: "id", resource: "user"},
+		excludedObjects: []Selector{"event"},
+		idempotency:     true,
 	},
 	"clear-node-certificate": {
 		method: "DELETE",

@@ -319,7 +319,7 @@ func mapDomainErr(err error) error {
 	if fe, ok := fieldFromDomain(err); ok {
 		return fe
 	}
-	return err
+	return addonGrantRefusal(err)
 }
 
 // fieldFromDomain is the API's 422 of a field the domain refused (domain.FieldError), at

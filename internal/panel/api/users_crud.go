@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store"
@@ -278,8 +279,10 @@ func (h *handlers) resetUserTraffic(ctx context.Context, in *userIDInput) (*user
 func (h *handlers) reissueUser(ctx context.Context, in *reissueUserInput) (*reissueOutput, error) {
 	notify := in.Body != nil && in.Body.NotifyTelegram
 	// The message goes to the subscriber's Telegram account, which an operator who may not see
-	// the subscribers is not shown: whether it went would tell it whether there is one.
-	if notify && hidesPeople(ctx) {
+	// the subscribers is not shown: whether it went would tell it whether there is one. An addon
+	// knows of the account by its handle, and without the message the subscriber would be left
+	// with no link: the addon does not get it.
+	if _, addon := v3auth.PrincipalOf(ctx); notify && !addon && hidesPeople(ctx) {
 		return nil, peopleDenied(ctx)
 	}
 	u, err := h.d.Users.Reissue(ctx, in.ID)

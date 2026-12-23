@@ -104,7 +104,9 @@ type User struct {
 }
 
 // Granted is the data of UserGranted: an addon with users:grant gave a subscription days or
-// traffic. The envelope's user_id is the subscription, tg_id the account linked to it. The
+// traffic. Days are those of the next tariff too; Bytes also what the limits of server groups
+// grew by, a boost's volume and the traffic a reset gave back; PoolID is the server group when
+// it is one. The envelope's user_id is the subscription, tg_id the account linked to it. The
 // reason is the admin's to read in the journal, not every addon's.
 type Granted struct {
 	Days   int64  `json:"days,omitempty"`

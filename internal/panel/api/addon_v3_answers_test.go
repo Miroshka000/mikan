@@ -24,9 +24,6 @@ import (
 // number of the call: the addon and then the admin make an object each, with a name of its own.
 type answerCase struct {
 	op, path, body string
-	// budget: the operation spends a budget of its body and is closed to addons until the panel
-	// reckons it (addonIdempotent), so the run cuts the admin's answer alone.
-	budget bool
 	// pause is how long the panel makes the second call wait.
 	pause time.Duration
 }
@@ -68,12 +65,9 @@ func (w *answersWorld) answers(t *testing.T, c answerCase) string {
 	}
 	mark, _ := op.Metadata[addonMarkKey].(addonauth.Mark)
 	asked := w.addon(op.Method, c.path, w.numbered(c.body))
-	switch {
-	case c.budget:
-		expect(t, "the addon before the budget is reckoned", asked, http.StatusForbidden, "scope_denied")
-	case asked.status < http.StatusOK || asked.status >= http.StatusMultipleChoices:
+	if asked.status < http.StatusOK || asked.status >= http.StatusMultipleChoices {
 		t.Errorf("the addon: %d %s", asked.status, asked.body)
-	default:
+	} else {
 		w.cutToGrant(t, "the addon's answer", mark.Scope, asked.body)
 	}
 	w.clock.Add(int64(c.pause / time.Second))
@@ -191,7 +185,7 @@ func (w *answersWorld) userCalls() []answerCase {
 		{op: "lift-torrent-ban", path: user + "/torrent-ban/lift"},
 		// The bound device: any other finds the trial's one place taken and gets no servers.
 		{op: "user-sub-preview", path: user + "/sub-preview", body: `{"user_agent":"clash-verge/v2.4.0","headers":[{"name":"X-Hwid","value":"` + answersHWID + `"}]}`},
-		{op: "set-next-tariff", path: user + "/next-tariff", body: fmt.Sprintf(`{"tariff_id":%d}`, w.tariff), budget: true},
+		{op: "set-next-tariff", path: user + "/next-tariff", body: fmt.Sprintf(`{"tariff_id":%d}`, w.tariff)},
 		{op: "create-users-batch", path: "/api/v1/users/batch", body: fmt.Sprintf(`{"count":2,"name_pattern":"batch @n-{n}","tariff_id":%d}`, w.tariff)},
 		{op: "create-user-template", path: "/api/v1/user-templates", body: fmt.Sprintf(`{"name":"Office @n","tariff_id":%d}`, w.tariff)},
 		{op: "update-user-template", path: fmt.Sprintf("/api/v1/user-templates/%d", w.template),

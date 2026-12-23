@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/netip"
 	"os"
@@ -437,44 +436,36 @@ func contractRedelivery(t *testing.T, w *v3World) {
 	}
 }
 
-// The accruals by an event wait for the budgets of a body (step5-plan.md, section 7), so the action is
-// the one of users:grant without one: to take the next tariff away.
 func contractActionByEvent(t *testing.T, w *v3World) {
 	payer, other := w.addUser("anna"), w.addUser("boris")
-	next := fmt.Sprintf(`{"tariff_id": %d}`, w.firstTariff())
-	set := func() {
-		t.Helper()
-		for _, id := range []int64{payer, other} {
-			expect(t, "the admin sets the next tariff", w.admin(http.MethodPut, userPath(id)+"/next-tariff", next), http.StatusOK, "")
-		}
-	}
-	left := func(id int64) int64 { return w.count(`SELECT count(*) FROM user_next_tariffs WHERE user_id = $1`, id) }
-	set()
+	expires := func(id int64) int64 { return w.count(`SELECT expires_at FROM users WHERE id = $1`, id) }
+	until, others := expires(payer), expires(other)
 	w.paid(payer)
 	items := w.polledEvents()
 	if len(items) != 1 {
 		t.Fatalf("the poll got %+v", items)
 	}
-	unset := func(id int64, key string) addonAnswer {
-		return w.addon(http.MethodDelete, userPath(id)+"/next-tariff", "", idempotencyHeader, key)
+	extend := func(id int64, key string) addonAnswer {
+		return w.addon(http.MethodPost, userPath(id)+"/extend", `{"days": 3}`, idempotencyHeader, key)
 	}
-	key := v3auth.EventKeyPrefix + string(items[0].ID) + ":0"
-	expect(t, "without an event", unset(payer, "job:1"), http.StatusNotFound, "object_denied")
-	expect(t, "of a subscription the event is not of", unset(other, key), http.StatusNotFound, "object_denied")
-	expect(t, "by the event", unset(payer, key), http.StatusNoContent, "")
-	if left(payer) != 0 || left(other) != 1 {
-		t.Fatalf("the payer has %d next tariffs, the other %d", left(payer), left(other))
+	event := v3auth.EventKeyPrefix + string(items[0].ID)
+	expect(t, "without an event", extend(payer, "job:1"), http.StatusNotFound, "object_denied")
+	expect(t, "of a subscription the event is not of", extend(other, event+":0"), http.StatusNotFound, "object_denied")
+	expect(t, "the second action of the event", extend(payer, event+":1"), http.StatusNotFound, "object_denied")
+	for _, try := range []string{"by the event", "for the event delivered again"} {
+		if got := extend(payer, event+":0"); got.status != http.StatusNoContent || got.body != "" {
+			t.Errorf("%s: %d %q, want 204 without a body", try, got.status, got.body)
+		}
+		w.leaseOver()
+		if again := w.polledEvents(); len(again) != 1 || string(again[0].ID) != string(items[0].ID) {
+			t.Fatalf("delivered again: %+v", again)
+		}
 	}
-	set()
-	w.leaseOver()
-	if again := w.polledEvents(); len(again) != 1 || string(again[0].ID) != string(items[0].ID) {
-		t.Fatalf("delivered again: %+v", again)
+	if got := expires(payer) - until; got != 3*24*3600 || expires(other) != others {
+		t.Errorf("the payer has %d seconds more, the other %d, want 3 days once", got, expires(other)-others)
 	}
-	expect(t, "for the event delivered again", unset(payer, key), http.StatusNoContent, "")
-	if left(payer) != 1 {
-		t.Error("the action was done again")
-	}
-	expect(t, "by an event nobody delivered", unset(payer, v3auth.EventKeyPrefix+"9000000:0"), http.StatusNotFound, "object_denied")
+	expect(t, "by an event nobody delivered", extend(payer, v3auth.EventKeyPrefix+"9000000:0"), http.StatusNotFound, "object_denied")
+	expect(t, "what is no accrual", w.addon(http.MethodDelete, userPath(payer)+"/next-tariff", "", idempotencyHeader, event+":0"), http.StatusForbidden, "object_denied")
 }
 
 func contractGap(t *testing.T, w *v3World) {

@@ -350,7 +350,10 @@ operations:
     budget: [days, months]
     idempotency: required
     fields: [pii, credential]
-    note: months переводится в дни по фактическому продлению и списывает days_per_day
+    note: >-
+      months переводится в дни по фактическому продлению и списывает days_per_day. Бессрочная подписка —
+      409 no_term_end (продление поставило бы ей срок), выключенная — 409 user_disabled (продление её
+      включило бы, а это users:moderate)
   - op: user-grants
     method: GET
     path: "/api/v1/users/{id}/grants"
@@ -375,7 +378,10 @@ operations:
     scope: users:grant
     object: {from: path, name: id, resource: user}
     idempotency: required
-    note: снимает заданное той же областью; может отменить оплаченный следующий тариф, поэтому не users:write
+    excluded_objects: [event]
+    note: >-
+      снимает заданное той же областью; может отменить оплаченный следующий тариф, поэтому не users:write.
+      По событию закрыто: событие разрешает одно начисление в бюджете, а снятие — не начисление
   - op: set-next-tariff
     method: PUT
     path: "/api/v1/users/{id}/next-tariff"
@@ -384,7 +390,10 @@ operations:
     budget: [tariff_id, term_days]
     idempotency: required
     fields: [pii, credential]
-    note: tariff_id списывает switches_per_day, term_days — days_per_day; при switched=true тариф применяется сразу
+    note: >-
+      tariff_id списывает switches_per_day, term_days — days_per_day по фактическим дням, без него — первый
+      срок тарифа на момент вызова. Срок 0 (бессрочный) — 403 budget_exhausted. При switched=true тариф
+      применяется сразу
   - op: user-nodes
     method: GET
     path: "/api/v1/users/{id}/nodes"
@@ -410,8 +419,9 @@ operations:
     budget: [pools.traffic_limit]
     idempotency: required
     note: >-
-      mode=unlimited даёт трафик без лимита и bytes_per_day не выражается: без бюджета
-      bytes_per_day без предела такой режим отклоняется (403 budget_exhausted)
+      списывает прирост лимита каждой группы; снижение и закрытие ничего не списывают и не возвращают.
+      mode=unlimited даёт трафик без лимита и bytes_per_day не выражается: 403 budget_exhausted. Так же
+      отвечает mode=main из own или closed, если основной трафик подписки без лимита
   - op: reissue-user
     method: POST
     path: "/api/v1/users/{id}/reissue"
@@ -439,8 +449,7 @@ operations:
     fields: [pii, credential]
     note: >-
       сброс возвращает израсходованный трафик; полей тела нет, панель списывает bytes_per_day
-      на сброшенный объём сама: reset_bytes в budget — этот объём, а не поле тела. Пока панель
-      его не считает, операция аддону закрыта, как другие операции с budget
+      на сброшенный объём основного трафика и групп сама: reset_bytes в budget — этот объём, а не поле тела
   - op: user-sites
     method: GET
     path: "/api/v1/users/{id}/sites"

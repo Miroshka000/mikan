@@ -838,7 +838,7 @@ var Combos = []Combo{
 	{ID: "K2",
 		When: []Condition{
 			{On: ConditionPermission, Scope: "", ObjectsAny: []Selector{SelectorSegment}, FieldsAny: nil, PredicateUsesSelfWritable: true}},
-		SelfWritable: map[string][]string{"org:write": {"group"}, "users:annotate": {"x.<ns>.*"}, "users:write": {"tags", "folder"}},
+		SelfWritable: map[string][]string{"org:write": {"group"}, "users:annotate": {"x.<ns>.*"}, "users:grant": {"tariff", "state"}, "users:write": {"tags", "folder"}},
 		Then:         ComboEffect{TreatObjectsAs: SelectorAll}},
 	{ID: "K3",
 		When: []Condition{

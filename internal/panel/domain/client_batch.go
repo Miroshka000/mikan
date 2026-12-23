@@ -145,7 +145,7 @@ func (s *Users) CreateMany(ctx context.Context, names []string, spec ClientSpec)
 	}
 	var out []db.User
 	err := s.makeUsers(ctx, func(q *db.Queries) (err error) {
-		if action.By(ctx) != action.Addon {
+		if !byAddon(ctx) {
 			if err := holdFreeNames(ctx, q, names); err != nil {
 				return err
 			}
@@ -238,7 +238,7 @@ func lockPlace(ctx context.Context, q *db.Queries, spec ClientSpec) error {
 // tariff's word on the wait is read here, once for the whole batch.
 func clientInput(ctx context.Context, q *db.Queries, t db.Tariff, contact string, spec ClientSpec) (CreateInput, error) {
 	in := CreateInput{Contact: contact, Note: spec.Note, Tags: spec.Tags, TariffID: t.ID, StartsOnConnect: spec.StartsOnConnect}
-	if action.By(ctx) == action.Addon {
+	if byAddon(ctx) {
 		in.Source = UserFromAddon
 	}
 	if spec.TermDays != nil {
