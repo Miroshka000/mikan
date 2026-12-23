@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	stdhmac "crypto/hmac"
 	"crypto/sha256"
 	"crypto/x509"
@@ -222,6 +223,67 @@ func TestFetchTriesASecretBeforeItIsSaved(t *testing.T) {
 	expect(t, "after it", w.fetch(fetchHost, `, "secrets": ["token"]`), http.StatusOK, "")
 	if first, then := <-seen, <-seen; first != "Key "+typed || then != "Key "+secretValue {
 		t.Errorf("the host got %q, then %q", first, then)
+	}
+}
+
+// The addon gets the value of a secret once its line is in the journal and not before: of two requests
+// at a time the second does not outrun the line of the first, nor does the first one's going away take
+// the line back. When the line cannot be written neither the value nor a signature is given.
+func TestNoSecretBeforeItsLineOfTheJournal(t *testing.T) {
+	w := newFetchWorld(t, func(http.ResponseWriter, *http.Request) {})
+	lines := func() int64 { return w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.secret_read'`) }
+	w.exec(`ALTER TABLE audit_log RENAME TO audit_log_away`)
+	for _, got := range []addonAnswer{w.addon(http.MethodGet, secretsPath+"socket", ""),
+		w.addon(http.MethodPost, secretsPath+"socket/hmac", `{"data": "text", "alg": "hmac-sha256"}`)} {
+		if got.status != http.StatusInternalServerError || strings.Contains(got.body, socketValue) || strings.Contains(got.body, `"mac"`) {
+			t.Errorf("without a journal: %d %s", got.status, got.body)
+		}
+	}
+	w.exec(`ALTER TABLE audit_log_away RENAME TO audit_log`)
+
+	hold, err := w.st.DB.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback() }()
+	if _, err := hold.ExecContext(t.Context(), `LOCK TABLE audit_log IN EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	read := func(ctx context.Context) <-chan addonAnswer {
+		answer := make(chan addonAnswer, 1)
+		h := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			w.via(v3Peer, true).ServeHTTP(rw, r.WithContext(ctx))
+		})
+		go func() {
+			answer <- call(h, http.MethodGet, secretsPath+"socket", "", "Authorization", bearerAccess+w.token)
+		}()
+		return answer
+	}
+	ctx, giveUp := context.WithCancel(t.Context())
+	defer giveUp()
+	first := read(ctx)
+	for deadline := time.Now().Add(5 * time.Second); w.count(`SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'audit_log'::regclass AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`) == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the first request writes no line")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	second := read(t.Context())
+	select {
+	case got := <-second:
+		t.Fatalf("an answer before the line: %d %s", got.status, got.body)
+	case <-time.After(300 * time.Millisecond):
+	}
+	giveUp()
+	if err := hold.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	<-first
+	if got := <-second; got.status != http.StatusOK || !strings.Contains(got.body, socketValue) {
+		t.Errorf("after the line: %d %s", got.status, got.body)
+	}
+	if n := lines(); n != 1 {
+		t.Errorf("%d lines", n)
 	}
 }
 
