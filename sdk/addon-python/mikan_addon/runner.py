@@ -45,7 +45,7 @@ _KILL_WAIT = 30.0
 _WATCH_EVERY = 1.0
 _STANDSTILL = 5.0
 
-Handler = Callable[[Item], Awaitable[Any]]
+Handler = Callable[[Item, float], Awaitable[Any]]  # with the time it has to be done by, of the loop's clock
 Loop = Callable[[Scope], Awaitable[None]]
 
 
@@ -241,7 +241,7 @@ class Runner:
         self._seen.add(name)
         try:
             async with scope.within(until):
-                return await handler(item), None
+                return await handler(item, until), None
         except asyncio.CancelledError:
             task = asyncio.current_task()
             if task is not None and task.cancelling():
@@ -262,10 +262,12 @@ class Runner:
         while True:
             began = now()
             await asyncio.sleep(_WATCH_EVERY)
-            late = now() - began - _WATCH_EVERY
-            if late > _STANDSTILL:
+            passed = now() - began
+            if passed > _STANDSTILL:
                 at_work = ", ".join(sorted(self._seen)) or "no item"
                 self._log.warning(
-                    "the event loop stood still for %.0f s and no lane was polled: have what blocks run in asyncio.to_thread. At work: %s", late, at_work
+                    "the event loop stood still for about %.0f s and no lane was polled: have what blocks run in asyncio.to_thread. At work: %s",
+                    passed,
+                    at_work,
                 )
             self._seen = set(self._running)

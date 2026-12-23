@@ -139,6 +139,7 @@ class Http:
         if url is None or not url.host or url.scheme not in ("http", "https"):
             raise AddonError("the address of the panel (MIKAN_API) is not host:port nor an http URL")
         self._base = base
+        self._host = url.netloc.decode()
         limits = httpx2.Limits(max_connections=None, max_keepalive_connections=_KEPT_CONNECTIONS, keepalive_expiry=_KEPT_FOR)
         # No environment: the egress proxy refuses the panel's address.
         self._network = network or httpx2.AsyncHTTPTransport(trust_env=False, limits=limits)
@@ -159,7 +160,7 @@ class Http:
         raise broken
 
     async def _send(self, request: Request, scheme: str, credential: Secret) -> Response:
-        headers = {"Accept": JSON, **request.headers, "Authorization": f"{scheme} {credential.reveal()}"}
+        headers = {"Host": self._host, "Accept": JSON, **request.headers, "Authorization": f"{scheme} {credential.reveal()}"}
         if request.content_type:
             headers["Content-Type"] = request.content_type
         if request.body or request.method not in ("GET", "HEAD", "DELETE"):

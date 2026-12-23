@@ -35,7 +35,7 @@ class CheckResult:
     problems: Sequence[Problem] = ()
 
     def to_json(self) -> dict[str, Any]:
-        return {"status": self.status, **({"problems": list(self.problems)} if self.problems else {})}
+        return {"status": self.status, **({"problems": [one.to_json() for one in self.problems]} if self.problems else {})}
 
 
 @dataclass(frozen=True, slots=True)

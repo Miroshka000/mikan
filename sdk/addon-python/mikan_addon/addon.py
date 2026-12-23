@@ -130,12 +130,12 @@ class Addon:
 
     def settings_changed(self, handler: F) -> F:
         """Tells that the admin has saved the settings: ctx.settings has them. handler(ctx)."""
-        return self._kind(SETTINGS_CHANGED, handler, lambda item, ctx: handler(ctx))
+        return self._kind(SETTINGS_CHANGED, handler, _told(handler))
 
     def grant_changed(self, handler: F) -> F:
         """Tells that the admin has changed the grant or the chats of the bot: can() and the calls go by
         the new one already. An exception brings it again, three times in all. handler(ctx)."""
-        return self._kind(GRANT_CHANGED, handler, lambda item, ctx: handler(ctx))
+        return self._kind(GRANT_CHANGED, handler, _told(handler))
 
     def migrate(self, handler: F) -> F:
         """Brings the addon's data to this version after an update or a rollback: handler(version, ctx),
@@ -300,6 +300,15 @@ class Addon:
         ]
         if faults:
             raise ManifestError("; ".join(faults))
+
+
+def _told(handler: Callable[[Ctx], Awaitable[Any]]) -> _Handler:
+    """A handler that only takes note: the answer has nothing in it."""
+
+    async def take(item: Item, ctx: Ctx) -> None:
+        await handler(ctx)
+
+    return take
 
 
 def _add(handlers: dict[str, _Handler], name: str, given: Any, take: _Handler) -> None:

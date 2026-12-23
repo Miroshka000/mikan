@@ -12,7 +12,7 @@ import httpx2
 from .bundle import Bundle, Manifest
 from .client import Calls, Panel
 from .context import Ctx
-from .control import handler_deadline, tried_again
+from .control import tried_again
 from .credentials import sdk_name
 from .egress import outside
 from .errors import AddonError
@@ -98,24 +98,24 @@ class Run:
         return ctx
 
     def _handler(self, handler: Callable[[Item, Ctx], Awaitable[Any]]) -> Handler:
-        async def take(item: Item) -> Any:
+        async def take(item: Item, until: float) -> Any:
             life = self.runner.handling
             try:
                 settings = await self._settings.load(Calls(self._panel, life))
             except AddonError as err:
                 raise tried_again(err) from err  # nobody has looked at the item: no event is passed over for it
             log = self._log.about(kind=item.kind, item=item.id)
-            return await handler(item, self._context(life, settings, log, item.call(), handler_deadline(item)))
+            return await handler(item, self._context(life, settings, log, item.call(), until))
 
         return take
 
     def _settings_changed(self, handler: Handler | None) -> Handler:
         """The change is always taken, so that the handlers after it have the new settings."""
 
-        async def take(item: Item) -> Any:
+        async def take(item: Item, until: float) -> Any:
             self._settings.forget()
             if handler is not None:
-                return await handler(item)
+                return await handler(item, until)
             await self._settings.load(Calls(self._panel, self.runner.handling))
             return None
 
@@ -135,9 +135,12 @@ class Run:
                 if intake.closed or (task is not None and task.cancelling()):
                     raise
                 raise AddonError(f"{name}: something it waited for was cancelled") from None
-            except Exception:
-                if not intake.closed:
-                    raise
+            except Exception as err:
+                if intake.closed:
+                    return
+                if self._session.ended is None:
+                    log.error("the background handler failed, and the addon stops", exc_info=err)
+                raise
 
         return run
 
