@@ -1,0 +1,123 @@
+package proxy
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/addons/bot/links"
+	"mikan/internal/panel/addons/bot/values"
+	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/tgtext"
+)
+
+// Refusal is the answer to a call that does not go to Telegram, in the shape of the Bot API
+// (bot_methods.yaml, error_format): a framework reads it as Telegram's own.
+type Refusal struct {
+	Status int
+	// Code is the panel's, the first word of the description. "" is a refusal in Telegram's words, by
+	// which frameworks know it, and Hint has them all.
+	Code addonauth.Code
+	// Hint is what is wrong and where. The addon reads it: there is nothing in it but what the addon
+	// sent.
+	Hint string
+	// RetryAfter is in seconds, of a 429.
+	RetryAfter int
+}
+
+// Refuse is the refusal of code, one of errors.yaml, with its status.
+func Refuse(code addonauth.Code, hint string) *Refusal {
+	return &Refusal{Status: v3auth.NewProblem(code, spec.LangEn).Status, Code: code, Hint: hint}
+}
+
+// Error is the description of the answer.
+func (r *Refusal) Error() string {
+	if r.Code == "" {
+		return r.Hint
+	}
+	return string(r.Code) + ": " + r.Hint
+}
+
+// Write answers with the refusal.
+func (r *Refusal) Write(w http.ResponseWriter) {
+	type parameters struct {
+		RetryAfter int `json:"retry_after"`
+	}
+	answer := struct {
+		OK          bool        `json:"ok"`
+		ErrorCode   int         `json:"error_code"`
+		Description string      `json:"description"`
+		Parameters  *parameters `json:"parameters,omitempty"`
+	}{ErrorCode: r.Status, Description: r.Error()}
+	if r.RetryAfter > 0 {
+		answer.Parameters = &parameters{RetryAfter: r.RetryAfter}
+	}
+	w.Header().Set("Content-Type", contentJSON)
+	w.WriteHeader(r.Status)
+	_ = json.NewEncoder(w).Encode(answer)
+}
+
+// tooLarge is a body over its limit, as Telegram has it.
+func tooLarge() *Refusal {
+	return &Refusal{Status: http.StatusRequestEntityTooLarge, Hint: "Request Entity Too Large"}
+}
+
+func badRequest(format string, args ...any) *Refusal {
+	return &Refusal{Status: http.StatusBadRequest, Hint: "Bad Request: " + fmt.Sprintf(format, args...)}
+}
+
+// wrongType is a value of another type than its parameter has.
+func wrongType(path, want string) *Refusal { return badRequest("%s must be %s", path, want) }
+
+// refusal is err about the parameter at path, "" for the whole call, as an answer. A failure of the
+// panel's own stays as it is.
+func refusal(path string, err error) error {
+	at := ""
+	if path != "" {
+		at = path + ": "
+	}
+	var (
+		value  *values.Refusal
+		denied *links.Denied
+		text   *tgtext.Error
+	)
+	switch {
+	case errors.As(err, &value):
+		if value.Placeholder != "" {
+			at += value.Placeholder + ": "
+		}
+		return Refuse(value.Code, at+value.Why)
+	case errors.As(err, &denied) && denied.Host == "":
+		return Refuse(addonauth.CodeLinkHostDenied, at+"this is no address a message may have")
+	case errors.As(err, &denied):
+		return Refuse(addonauth.CodeLinkHostDenied, at+shown(denied.Host)+" is not on the list of the links this message may have")
+	case errors.Is(err, tgtext.ErrTooLong):
+		return Refuse(addonauth.CodeMessageTooLong, at+"the text is longer than Telegram takes")
+	case errors.As(err, &text):
+		return &Refusal{Status: http.StatusBadRequest, Hint: text.Description}
+	}
+	return err
+}
+
+// maxShown bounds a word of the addon's that a refusal quotes, in characters.
+const maxShown = 64
+
+// shown is a word of the addon's as a refusal has it: a plain name as it is, anything else quoted.
+func shown(word string) string {
+	if r := []rune(word); len(r) > maxShown {
+		word = string(r[:maxShown]) + "…"
+	}
+	plain := func(r rune) bool {
+		return r == '_' || r == '.' || r == '-' || '0' <= r && r <= '9' || 'a' <= r|0x20 && r|0x20 <= 'z'
+	}
+	if word != "" && strings.IndexFunc(word, func(r rune) bool { return !plain(r) }) < 0 {
+		return word
+	}
+	return strconv.Quote(word)
+}
