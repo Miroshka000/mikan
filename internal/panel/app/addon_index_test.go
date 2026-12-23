@@ -128,16 +128,23 @@ func TestAddonIndex(t *testing.T) {
 	l := newV3Lab(t)
 	l.call(http.MethodPost, "/addon-sources", map[string]any{"url": l.sourceURL()}, http.StatusCreated)
 	ctx, stop := context.WithCancel(t.Context())
-	told := make(chan struct{}, 1)
+	told := make(chan struct{}, 3)
 	l.h.p.addonIndex.OnChange(func() { told <- struct{}{} })
 	var workers sync.WaitGroup
 	for _, run := range l.h.p.addonV3Workers { // as Panel.Run starts them
 		workers.Go(func() { run(ctx) })
 	}
-	select {
-	case <-told:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the worker has read nothing")
+	for places := 0; places < 3; { // each is told of as it comes
+		select {
+		case <-told:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("the worker has read %d places", places)
+		}
+		indexes, err := l.h.p.addonIndex.AtHand(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		places = len(indexes)
 	}
 	stop()
 	workers.Wait()
