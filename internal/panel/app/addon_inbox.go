@@ -16,7 +16,9 @@ import (
 func (w *wiring) addonInbox(feed *v3store.Feed, objects *v3auth.StoreObjectResolver, runtimes *v3store.Runtimes) *inbox.TokenGrantees {
 	p, clock, log := w.p, inbox.SystemClock{}, w.o.Log
 	grantees := &inbox.TokenGrantees{}
-	p.AddonInbox = inbox.New(clock, grantees, map[string]inbox.LaneSource{"events": inbox.NewEventLane(feed, objects, clock, log)})
+	events := inbox.NewEventLane(feed, objects, clock, log)
+	events.CountReads(p.addonActivity)
+	p.AddonInbox = inbox.New(clock, grantees, map[string]inbox.LaneSource{"events": events})
 	p.AddonControl = inbox.NewControl(p.AddonInbox, runtimes, clock, log)
 	p.AddonHealths = inbox.NewHealths(p.AddonInbox, runtimes, p.addonReader.Degraded, clock)
 	if w.o.AddonsV3 {

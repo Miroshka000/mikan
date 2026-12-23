@@ -76,7 +76,7 @@ const userJSON = `{"id":7,"name":"Ann","contact":"ann@example.com","note":"VIP <
 // project runs the projection and decodes the answer for comparison.
 func projectJSON(t *testing.T, p Principal, scope string, schema *huma.Schema, body string) any {
 	t.Helper()
-	out, err := NewProjector(testRegistry()).Project(p, scope, schema, []byte(body))
+	out, _, err := NewProjector(testRegistry()).Project(p, scope, schema, []byte(body))
 	if err != nil {
 		t.Fatalf("Project: %v", err)
 	}
@@ -312,6 +312,35 @@ func TestProjectNested(t *testing.T) {
 	})
 }
 
+// The objects with personal data are counted by what is left of the answer: each of a list, once
+// however many of its fields and parts have some.
+func TestProjectCountsPersonalObjects(t *testing.T) {
+	pii := grantWith("users:read", addonauth.ClassPII)
+	list := func(users ...string) string { return `{"items":[` + strings.Join(users, ",") + `],"total":1}` }
+	account := grantWith("accounts:read")
+	account["users:read"], account["devices:read"] = pii["users:read"], grantWith("devices:read", addonauth.ClassPII)["devices:read"]
+	for _, c := range []struct {
+		name         string
+		grant        addonauth.Grant
+		scope        string
+		schema, body string
+		want         int
+	}{
+		{"a list", pii, "users:read", "ListUsersOutputBody", list(userJSON, userJSON, `{"id":3}`), 2},
+		{"a list without pii", grantWith("users:read"), "users:read", "ListUsersOutputBody", list(userJSON, userJSON), 0},
+		{"fields that say nothing", pii, "users:read", "ListUsersOutputBody", list(`{"id":3,"name":"","online_ips":[],"telegram":{"id":0,"name":""}}`), 0},
+		{"a part alone", pii, "users:read", "UserView", `{"id":3,"telegram":{"id":42}}`, 1},
+		{"a link", grantWith("users.link:read"), "users.link:read", "UserView", userJSON, 1},
+		{"subscriptions with devices", account, "accounts:read", "Account",
+			`{"subscriptions":[{"user":1,"name":"Phone","devices":[{"id":1,"name":"Pixel"},{"id":2,"name":"iPad"}]},{"user":2,"name":"TV"}]}`, 2},
+	} {
+		_, got, err := NewProjector(testRegistry()).Project(projPrincipal(c.grant), c.scope, schemaRef(c.schema), []byte(c.body))
+		if err != nil || got != c.want {
+			t.Errorf("%s: %d objects, %v, want %d", c.name, got, err, c.want)
+		}
+	}
+}
+
 func TestProjectRefuses(t *testing.T) {
 	pr := NewProjector(testRegistry())
 	cases := []struct {
@@ -330,7 +359,7 @@ func TestProjectRefuses(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := pr.Project(tc.p, tc.scope, tc.schema, []byte(tc.body))
+			out, _, err := pr.Project(tc.p, tc.scope, tc.schema, []byte(tc.body))
 			if err == nil {
 				t.Fatalf("Project gave %s, want an error", out)
 			}
@@ -342,14 +371,14 @@ func TestProjectRefuses(t *testing.T) {
 }
 
 func TestProjectKeepsAnEmptyBody(t *testing.T) {
-	out, err := NewProjector(testRegistry()).Project(projPrincipal(grantWith("users:read")), "users:read", nil, nil)
+	out, _, err := NewProjector(testRegistry()).Project(projPrincipal(grantWith("users:read")), "users:read", nil, nil)
 	if err != nil || len(out) != 0 {
 		t.Errorf("Project(empty) = %q, %v", out, err)
 	}
 }
 
 func TestProjectDoesNotEscapeHTML(t *testing.T) {
-	out, err := NewProjector(testRegistry()).Project(projPrincipal(grantWith("users:read", addonauth.ClassPII)), "users:read", schemaRef("UserView"), []byte(`{"name":"a<b>&c"}`))
+	out, _, err := NewProjector(testRegistry()).Project(projPrincipal(grantWith("users:read", addonauth.ClassPII)), "users:read", schemaRef("UserView"), []byte(`{"name":"a<b>&c"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

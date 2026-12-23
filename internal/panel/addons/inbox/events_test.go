@@ -15,10 +15,12 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/secure"
+	"mikan/internal/panel/store/storetest"
 )
 
 // fakeFeed is a v3auth.EventCursors that gives the batches the test puts into it, one a look.
@@ -154,6 +156,49 @@ func TestEventLaneNotices(t *testing.T) {
 	}
 	if look := feed.looks[0]; !look.Notices || look.Digest != g.Principal.Digest {
 		t.Errorf("the look is %+v", look)
+	}
+}
+
+// A batch counts as a read of the scope of its events when they carry tg_id, and of the notices, which
+// always do; events without pii are none.
+func TestEventLaneCountsReads(t *testing.T) {
+	st, err := storetest.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if _, err := st.DB.ExecContext(t.Context(), `INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+		VALUES ($1, 'local/subs', '', 'local', 2, '1.0.0', '', NULL, 'local', 'running', 1, 1)`, testIID); err != nil {
+		t.Fatal(err)
+	}
+	reads := activity.NewRecorder(st.Q, slog.New(slog.DiscardHandler), time.Now)
+	paid := func(id, tg int64) v3auth.FeedEvent {
+		e := paidEvent(id)
+		e.TgID = tg
+		return e
+	}
+	noticed := paid(9, 42)
+	noticed.Notice, noticed.NoticeOnly = json.RawMessage(`{"tg_id": 42}`), true
+	feed := &fakeFeed{}
+	feed.give(v3auth.EventBatch{Events: []v3auth.FeedEvent{paid(5, 42)}},
+		v3auth.EventBatch{Events: []v3auth.FeedEvent{paid(6, 42), paid(7, 43), paid(8, 0), noticed}})
+	lane := newLane(feed, newFakeClock())
+	lane.CountReads(reads)
+	blind, seeing := subscriber(), subscriber()
+	seeing.Principal.Grant = addonauth.Grant{"bot:holder": {}, "bot:notices": objects(addonauth.SelectorBotContacts),
+		"events.payments:read": {Objects: []addonauth.Selector{addonauth.SelectorAll}, Fields: []addonauth.FieldClass{addonauth.ClassPII}}}
+	for _, g := range []Grantee{blind, seeing} {
+		if _, err := lane.Take(t.Context(), g, 100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads.Flush()
+	var got string
+	if err := st.DB.QueryRowContext(t.Context(), `SELECT COALESCE(string_agg(concat_ws(' ', kind, what, detail, calls, objects), '; ' ORDER BY what), '') FROM addon_activity`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "read bot:notices bot_contacts 1 1; read events.payments:read all 1 2"; got != want {
+		t.Errorf("counted %q, want %q", got, want)
 	}
 }
 

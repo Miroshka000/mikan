@@ -125,7 +125,7 @@ func (w *answersWorld) answers(t *testing.T, c answerCase) string {
 	}
 	schemas, schema := w.panel.OpenAPI().Components.Schemas, v3auth.ResponseSchema(op, whole.status)
 	for _, grant := range []addonauth.Grant{w.full, w.nameless} {
-		cut, err := v3auth.NewProjector(schemas).Project(v3auth.Principal{IID: v3IID, Grant: grant}, mark.Scope, schema, []byte(whole.body))
+		cut, _, err := v3auth.NewProjector(schemas).Project(v3auth.Principal{IID: v3IID, Grant: grant}, mark.Scope, schema, []byte(whole.body))
 		if err != nil {
 			t.Fatal(err)
 		}

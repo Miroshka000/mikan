@@ -245,7 +245,7 @@ func TestAddonProjectionOfTheUserCard(t *testing.T) {
 	body := []byte(`{"id":"u1","name":"Ann","note":"n","contact":"c","sub_url":"https://s/x","state":"active",` +
 		`"telegram":{"id":42,"name":"Ann","username":"ann"},"legacy":{"source":"marzban","active":true,"url":"https://old/x"}}`)
 	p := v3auth.Principal{IID: "i-1", Grant: addonauth.Grant{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorAll}}}}
-	out, err := v3auth.NewProjector(api.OpenAPI().Components.Schemas).Project(p, "users:read", v3auth.ResponseSchema(op, http.StatusOK), body)
+	out, _, err := v3auth.NewProjector(api.OpenAPI().Components.Schemas).Project(p, "users:read", v3auth.ResponseSchema(op, http.StatusOK), body)
 	if err != nil {
 		t.Fatal(err)
 	}

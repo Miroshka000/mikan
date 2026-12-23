@@ -64,6 +64,8 @@ type Principal struct {
 	// Scope is the scope the call was decided under, its operation's: what the answer shows goes by
 	// the fields of that permission. "" for an operation of the addon's own (addon_api.yaml).
 	Scope string
+	// Selector is the one of that permission that opened what the call reads (activity.SelectorOf).
+	Selector addonauth.Selector
 	// Interaction is the live Mikan-Interaction of the request; nil without one. The
 	// subscriber of an account operation is its, never the body's (§4.7).
 	Interaction *Interaction
