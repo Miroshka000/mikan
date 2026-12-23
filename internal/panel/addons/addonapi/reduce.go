@@ -36,7 +36,7 @@ func Reduce(doc []byte, rules Rules, f Filter) ([]byte, error) {
 	if err := dec.Decode(&source); err != nil {
 		return nil, fmt.Errorf("addonapi: the document: %w", err)
 	}
-	c := newComponents(source.Components.Schemas, rules.Classes)
+	c := newComponents(source.Components.Schemas, rules.Classes, f.Parts)
 	paths, err := reducePaths(source.Paths, c, f)
 	if err != nil {
 		return nil, err

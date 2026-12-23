@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/addons/spec"
@@ -67,7 +68,8 @@ const (
 // traffic.detail:read. What is cut already stays as it is when it is projected again (a kept
 // answer, §6.7), so a class or a form added later must hold to that. It runs on the JSON the operation wrote, by the OpenAPI schema of that
 // answer, for an addon's request only: the admin's session, mk_ keys and support get the
-// answer as it is.
+// answer as it is. A schema of spec.FieldParts opens by the classes of its own scope besides
+// (PartClasses).
 type Projector struct {
 	registry huma.Registry
 }
@@ -106,7 +108,11 @@ func (pr *Projector) Project(p Principal, scope string, schema *huma.Schema, bod
 	if err != nil {
 		return nil, err
 	}
-	out, err := projection{registry: pr.registry, open: open, cutIPs: scope != wholeIPScope}.value(body, schema)
+	parts, err := PartClasses(p)
+	if err != nil {
+		return nil, err
+	}
+	out, err := projection{registry: pr.registry, open: open, parts: parts, cutIPs: scope != wholeIPScope}.value(body, schema)
 	if err != nil {
 		return nil, fmt.Errorf("v3auth: projection of the answer under %s: %w", scope, err)
 	}
@@ -151,6 +157,30 @@ func OpenClasses(p Principal, scope string) ([]spec.FieldClass, error) {
 	return slices.DeleteFunc(open, func(c spec.FieldClass) bool { return slices.Contains(neverOpen, c) }), nil
 }
 
+// partSelectors are the selectors under which a permission covers the interlocutor's account, in
+// whose answers alone the schemas of spec.FieldParts stand.
+var partSelectors = []addonauth.Selector{addonauth.SelectorSubject, addonauth.SelectorAll}
+
+// PartClasses are the classes p sees in the schemas of spec.FieldParts, by their keys, besides the
+// ones open under the scope of the answer (§16.3): those of the part's own scope, when the grant
+// has it for the interlocutor. A permission of other objects alone (own, contacts, segment) opens
+// nothing here: whether it covers this very subscription is known to the operations of that scope.
+func PartClasses(p Principal) (map[string][]spec.FieldClass, error) {
+	out := map[string][]spec.FieldClass{}
+	for schema, scope := range spec.FieldParts {
+		covers := func(s addonauth.Selector) bool { return slices.Contains(partSelectors, s) }
+		if !slices.ContainsFunc(p.Grant[scope].Objects, covers) {
+			continue
+		}
+		open, err := OpenClasses(p, scope)
+		if err != nil {
+			return nil, err
+		}
+		out[schema] = open
+	}
+	return out, nil
+}
+
 // schemaName is the name of a schema of the document from its $ref.
 func schemaName(ref string) string {
 	return ref[strings.LastIndexByte(ref, '/')+1:]
@@ -163,10 +193,11 @@ func mapValues(s *huma.Schema) *huma.Schema {
 }
 
 // projection is one answer's walk: the classes open to the addon over the document's schemas,
-// and whether its IP addresses go as their networks.
+// those open besides in a schema of parts alone, and whether its IP addresses go as their networks.
 type projection struct {
 	registry huma.Registry
 	open     []spec.FieldClass
+	parts    map[string][]spec.FieldClass
 	cutIPs   bool
 }
 
@@ -204,7 +235,7 @@ func (pj projection) object(raw json.RawMessage, ref string) (json.RawMessage, e
 	kept := make(map[string]json.RawMessage, len(fields))
 	for name, v := range fields {
 		class, ok := classes[name]
-		if !ok || !slices.Contains(pj.open, class) {
+		if !ok || !slices.Contains(pj.open, class) && !slices.Contains(pj.parts[schemaKey], class) {
 			continue
 		}
 		projected, err := pj.field(schemaKey, name, v, fieldSchema(schema, name))

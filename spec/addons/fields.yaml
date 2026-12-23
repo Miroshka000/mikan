@@ -651,6 +651,115 @@ openapi.Money:
 openapi.AddonPromocodesOutputBody:
   accepts: public
 
+# Аккаунт собеседника (accounts:read): то, что подписчик видит в боте. Имя подписки и метки
+# устройств — pii: их открывает не accounts:read, а область из раздела parts в конце файла. Ссылки,
+# HWID, адресов, контакта и заметки админа в этих схемах нет вовсе.
+openapi.Account:
+  account: public
+  lang: public
+  current: public
+  menu_message_id: public
+  subscriptions: public     # openapi.AccountSubscription
+  offers: public            # openapi.Offer
+  balance: public           # openapi.AccountBalance
+  membership: public        # openapi.Membership
+
+openapi.AccountSubscription:
+  user: public
+  name: pii
+  tariff_id: public
+  tariff: public
+  state: public
+  expires_at: public
+  traffic: public           # openapi.AccountTraffic
+  device_mode: public
+  device_limit: public
+  device_count: public
+  vars: public              # переменные текстов без имени подписки
+  devices: public           # openapi.AccountDevice
+  pools: public             # openapi.AccountPool
+
+openapi.AccountTraffic:
+  used: public
+  limit: public
+  left: public
+  packages: public
+  resets_at: public
+
+openapi.AccountDevice:
+  id: public
+  name: pii
+  model: pii
+  os: pii
+  os_version: pii
+  app: pii
+  shared: public
+  traffic: public
+  last_seen_at: public
+
+openapi.AccountPool:
+  name: public              # имя группы серверов, его пишет админ
+  used: public
+  limit: public
+  packages: public
+  exhausted: public
+
+openapi.Membership:
+  required: public
+  member: public
+  url: public
+
+openapi.AccountBalance:
+  enabled: public
+  amount: public            # openapi.Money
+  topup_min: public
+  topup_max: public
+
+openapi.AddonBalanceHistoryOutputBody:
+  items: public             # openapi.BalanceEntry
+  next_cursor: public
+
+openapi.BalanceEntry:
+  id: public
+  kind: public
+  amount: public
+  note: public
+  at: public
+
+openapi.AddonTopupDraftOutputBody:
+  draft: public             # openapi.AccountTopup
+
+openapi.AccountTopup:
+  topup: public
+  status: public
+  amount: public
+  details: public           # реквизиты для перевода: их видит каждый, кто пополняет баланс
+
+# Состояния подписки для бота (users:read).
+openapi.GrantsLeft:
+  main: public
+  pools: public             # openapi.PoolLeft
+
+openapi.PoolLeft:
+  name: public
+  left: public
+
+openapi.UnbindState:
+  enabled: public
+  limit: public
+  days: public
+  left: public
+  next_at: public
+  returns: public
+  return_hours: public
+
+openapi.ReissueState:
+  enabled: public
+  limit: public
+  days: public
+  left: public
+  next_at: public
+
 # ---------------------------------------------------------------- платежи и счета (billing.*, balance:read)
 
 model.Payment:
@@ -2236,3 +2345,12 @@ openapi.AddonKVResult:
   value: public
   value_base64: public
   version: public
+
+# ---------------------------------------------------------------- чужие части ответа (§16.3)
+
+# Схема внутри ответа чужой области: схема → область, чьи классы открывают её поля сверх классов
+# самого ответа. Открывает только грант, который накрывает аккаунт собеседника (охват subject или
+# all). Такая схема бывает только в ответах операций с взаимодействием.
+parts:
+  openapi.AccountSubscription: users:read
+  openapi.AccountDevice: devices:read

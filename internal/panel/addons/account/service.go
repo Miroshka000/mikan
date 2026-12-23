@@ -3,11 +3,12 @@ package account
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"mikan/internal/panel/billing"
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/store"
-	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subpage"
 )
 
@@ -18,10 +19,17 @@ var ErrNotFound = model.ErrNotFound
 type Deps struct {
 	Store   *store.Store
 	Billing *billing.Service
+	Users   *domain.Users
+	Devices *domain.Devices
 	Pages   *subpage.Service
 	// Lang is the bot's language, "ru" or "en".
 	Lang func(ctx context.Context) string
 	Log  *slog.Logger
+	Now  func() time.Time
+	// Channel is the bot's; nil without a bot.
+	Channel Channel
+	// Rechecks outlive the Service: they are the panel's.
+	Rechecks *Rechecks
 }
 
 // Service answers for the accounts.
@@ -54,17 +62,4 @@ func (s *Service) PromoCodes(ctx context.Context, tgID int64) (bool, error) {
 		s.d.Log.Warn("addon accounts: whether the Mini App takes promo codes was not told by every page", "err", err)
 	}
 	return on, nil
-}
-
-// narrowed are users alone of id, all of them for 0; ErrNotFound when id is none of them.
-func narrowed(users []db.User, id int64) ([]db.User, error) {
-	if id == 0 {
-		return users, nil
-	}
-	for _, u := range users {
-		if u.ID == id {
-			return []db.User{u}, nil
-		}
-	}
-	return nil, ErrNotFound
 }
