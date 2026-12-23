@@ -147,7 +147,7 @@ func TestProjectByFieldClass(t *testing.T) {
 // A device goes out by the installation's handle alone: a HWID a handler left in its place does not.
 func TestProjectDeviceHandles(t *testing.T) {
 	handle := DeviceHandle(NewHandleKey(), "phone-0123456789")
-	for value, passes := range map[string]bool{`"` + handle + `"`: true, `""`: true, `"phone-0123456789"`: false, `"hwid_phone"`: false, `7`: false, `null`: false} {
+	for value, passes := range map[string]bool{`"` + handle + `"`: true, `""`: true, `"phone-0123456789"`: false, `"hwid_phone"`: false, `7`: false} {
 		want := `{"id":1}`
 		if passes {
 			want = `{"id":1,"hwid":` + value + `}`

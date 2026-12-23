@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,7 +69,7 @@ func (w *answersWorld) answers(t *testing.T, c answerCase) string {
 	if asked.status < http.StatusOK || asked.status >= http.StatusMultipleChoices {
 		t.Errorf("the addon: %d %s", asked.status, asked.body)
 	} else {
-		w.cutToGrant(t, "the addon's answer", mark.Scope, asked.body)
+		w.cutToGrant(t, "the addon's answer", mark.Scope, withoutOpenedLogs(c.op, asked.body))
 	}
 	w.clock.Add(int64(c.pause / time.Second))
 	whole := w.admin(op.Method, c.path, w.numbered(c.body))
@@ -83,9 +84,20 @@ func (w *answersWorld) answers(t *testing.T, c answerCase) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.cutToGrant(t, "the admin's answer cut by the classes", mark.Scope, string(cut))
+	w.cutToGrant(t, "the admin's answer cut by the classes", mark.Scope, withoutOpenedLogs(c.op, string(cut)))
 	return whole.body
 }
+
+// withoutOpenedLogs is the answer of op without the logs of an app's report: users.link:read of the full
+// grant opens them, the link in them among it. Who gets none is in TestAddonReadsAnAppReport.
+func withoutOpenedLogs(op, body string) string {
+	if op != "get-app-report" {
+		return body
+	}
+	return openedLogs.ReplaceAllLiteralString(body, "")
+}
+
+var openedLogs = regexp.MustCompile(`"logs":"(?:[^"\\]|\\.)*",?`)
 
 // numbered is body with the number of the call in place of @n.
 func (w *answersWorld) numbered(body string) string {

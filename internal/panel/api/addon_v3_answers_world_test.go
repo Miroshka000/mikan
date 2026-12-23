@@ -279,7 +279,7 @@ func (w *answersWorld) addSubscriber() {
 	w.device = w.count(`SELECT id FROM bound_devices WHERE user_id = $1`, w.user)
 	w.secrets["the subscription's token"], w.secrets["a slot's uuid"] = u.SubToken, slot.Uuid
 	w.report, err = w.st.Q.AddAppReport(ctx, db.AddAppReportParams{UserID: w.user, At: w.now().Unix(), App: "mikan/1.5.0", Agent: "Mikan/1.5.0", Ip: v3OnlineIPs[0],
-		Os: "Android", OsVersion: "15", Model: "Pixel 8", Text: "it does not work: https://" + answersSubAddress + "/s/" + u.SubToken, Logs: "dial tcp: i/o timeout"})
+		Os: "Android", OsVersion: "15", Model: "Pixel 8", Text: "it does not work", Logs: "GET https://" + answersSubAddress + "/s/" + u.SubToken + "\ndial " + answersNodeHost + " as " + slot.Uuid})
 	if err != nil {
 		w.t.Fatal(err)
 	}

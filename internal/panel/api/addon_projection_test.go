@@ -133,8 +133,7 @@ func TestAddonPreviewNeedsNoUsersRead(t *testing.T) {
 
 func second[T any](_ T, err error) error { return err }
 
-// A subscription, a payment and a top-up name their account by the installation's handle, a device and
-// its ban by one handle of the device; the admin and a key get the HWID and no handle.
+// A subscription names its account by the installation's handle, a device and its ban by one handle of the device; the admin and a key get the HWID and no handle.
 func TestAddonGetsHandlesOfAccountsAndDevices(t *testing.T) {
 	w := newV3World(t)
 	const tgID, hwid = 555, "phone-0123456789"
@@ -175,6 +174,7 @@ func TestAddonGetsHandlesOfAccountsAndDevices(t *testing.T) {
 	if got := w.addon(http.MethodGet, fmt.Sprintf("/api/v1/users/%d", plain), ""); strings.Contains(got.body, `"account"`) {
 		t.Errorf("a subscription of no account: %s", got.body)
 	}
+	w.giveOwnerCredentials()
 	key := w.apiKey("full")
 	for name, get := range map[string]func(path string) addonAnswer{
 		"admin": w.adminGet, "key": func(path string) addonAnswer { return key(http.MethodGet, path, "") }} {
@@ -189,12 +189,38 @@ func TestAddonGetsHandlesOfAccountsAndDevices(t *testing.T) {
 	}
 }
 
+// A payment and a top-up name their account by the handle for an addon alone.
+func TestAddonGetsHandlesOfPaymentsAndTopups(t *testing.T) {
+	w := newV3World(t)
+	w.exec(`INSERT INTO payments (provider, kind, status, tg_id, tariff_name, amount, currency, payload, created_at) VALUES ('stars', 'package', 'pending', 555, 'Month', 100, 'XTR', 'p-1', 1)`)
+	w.exec(`INSERT INTO topups (tg_id, amount, currency, status, created_at) VALUES (555, 100, 'RUB', 'pending', 1)`)
+	h := &handlers{d: Deps{Store: w.st, AddonGate: w.gate, Now: w.now}}
+	addon := v3auth.WithPrincipal(context.Background(), v3auth.Principal{IID: v3IID})
+	for name, ctx := range map[string]context.Context{"addon": addon, "admin": context.Background()} {
+		payments, err := h.listPayments(ctx, &listPaymentsInput{Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		topups, err := h.listTopups(ctx, &listTopupsInput{Before: 1 << 62, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(payments.Body.Items) != 1 || len(topups.Body.Items) != 1 {
+			t.Fatalf("%s: %+v, %+v", name, payments.Body, topups.Body)
+		}
+		paid, topped := payments.Body.Items[0].Account, topups.Body.Items[0].Account
+		if paid != topped || v3auth.IsAccountHandle(paid) != (name == "addon") {
+			t.Errorf("%s: the payment is of %q, the top-up of %q", name, paid, topped)
+		}
+	}
+}
+
 // The handles of a page of 500 subscriptions are one read of the links and one write of the handles.
 func TestAddonHandlesOfAPageAreOneQuery(t *testing.T) {
 	w := newV3World(t)
 	ctx := context.Background()
 	w.linkSubscription("ann", 555, 0)
-	w.exec(`INSERT INTO users (name, sub_token, created_at, updated_at) SELECT 'u' || i, 'token-' || i, 1, 1 FROM generate_series(1, 499) i`)
+	w.exec(`INSERT INTO users (name, sub_token, period_start, created_at, updated_at) SELECT 'u' || i, 'token-' || i, 1, 1, 1 FROM generate_series(1, 499) i`)
 	w.exec(`INSERT INTO tg_links (user_id, tg_id, created_at) SELECT id, 1000 + id, 1 FROM users ON CONFLICT DO NOTHING`)
 	traced, trace, err := storetest.WithTrace(ctx, w.st)
 	if err != nil {
