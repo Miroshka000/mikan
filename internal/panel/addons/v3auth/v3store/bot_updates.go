@@ -115,10 +115,19 @@ func (b *BotUpdates) DropUnheld(ctx context.Context, id int64) error {
 	return nil
 }
 
-// Ack deletes iid's updates below the id below.
-func (b *BotUpdates) Ack(ctx context.Context, iid string, below int64) error {
-	if err := b.q.AckHeldUpdates(ctx, db.AckHeldUpdatesParams{Iid: iid, Below: below}); err != nil {
+// Ack deletes iid's updates below the id below: those it has got and, when it asks for kinds alone,
+// those of any other.
+func (b *BotUpdates) Ack(ctx context.Context, iid string, below int64, kinds []string) error {
+	if err := b.q.AckHeldUpdates(ctx, db.AckHeldUpdatesParams{Iid: iid, Below: below, Kinds: append([]string{}, kinds...)}); err != nil {
 		return fmt.Errorf("v3store: confirm the updates of %q: %w", iid, err)
+	}
+	return nil
+}
+
+// Drop deletes all of iid's updates.
+func (b *BotUpdates) Drop(ctx context.Context, iid string) error {
+	if err := b.q.DropHeldUpdates(ctx, iid); err != nil {
+		return fmt.Errorf("v3store: drop the updates of %q: %w", iid, err)
 	}
 	return nil
 }
@@ -132,8 +141,8 @@ func (b *BotUpdates) KeepLast(ctx context.Context, iid string, n int64) error {
 	return nil
 }
 
-// List are up to limit of iid's updates from the id from on, oldest first, of kinds or, without
-// any, of all.
+// List are up to limit of iid's updates from the id from on, and of those below it that iid has not
+// got yet, in the order of their ids, of kinds or, without any, of all.
 func (b *BotUpdates) List(ctx context.Context, iid string, from int64, kinds []string, limit int32) ([]HeldUpdate, error) {
 	rows, err := b.q.ListHeldUpdates(ctx, db.ListHeldUpdatesParams{Iid: iid, FromID: from, Kinds: append([]string{}, kinds...), Lim: limit})
 	if err != nil {

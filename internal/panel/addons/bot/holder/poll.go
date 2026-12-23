@@ -24,8 +24,8 @@ const (
 
 // PollQuery are the parameters of getUpdates; numbers out of their range are taken to its end.
 type PollQuery struct {
-	// Offset confirms the updates below it; a negative one leaves only so many of the last. 0
-	// confirms nothing.
+	// Offset confirms the updates below it that were given; a negative one leaves only so many of
+	// the last. 0 confirms nothing.
 	Offset int64
 	// Limit is how many updates to give at most; 0: 100.
 	Limit int
@@ -63,7 +63,7 @@ func (h *Holder) Poll(ctx context.Context, p v3auth.Principal, q PollQuery) ([]j
 func (h *Holder) poll(ctx context.Context, p v3auth.Principal, q PollQuery) ([]json.RawMessage, error) {
 	expired := time.NewTimer(q.Timeout)
 	defer expired.Stop()
-	if err := h.confirm(ctx, p, q.Offset); err != nil {
+	if err := h.confirm(ctx, p, q); err != nil {
 		return nil, err
 	}
 	for {
@@ -89,7 +89,10 @@ func (h *Holder) poll(ctx context.Context, p v3auth.Principal, q PollQuery) ([]j
 // Drop forgets the updates that wait for p: deleteWebhook with drop_pending_updates. The refusals are
 // Poll's.
 func (h *Holder) Drop(ctx context.Context, p v3auth.Principal) error {
-	return h.confirm(ctx, p, math.MaxInt64)
+	if err := h.open(ctx, p); err != nil {
+		return err
+	}
+	return h.updates.Drop(ctx, p.IID)
 }
 
 // Admit refuses a call of p that does not hold the bot now, or may not act; the refusals are Poll's.
@@ -112,23 +115,29 @@ func (h *Holder) admitted(ctx context.Context, p v3auth.Principal) (v3store.BotH
 	return holder, nil
 }
 
-// confirm checks that p holds the bot and forgets the updates offset is past. The official bot gets
-// those that came while nobody held it first: their numbers are below those of its own.
-func (h *Holder) confirm(ctx context.Context, p v3auth.Principal, offset int64) error {
+// open checks that p holds the bot and has its buffer whole: the official bot gets the updates that
+// came while nobody held it.
+func (h *Holder) open(ctx context.Context, p v3auth.Principal) error {
 	holder, err := h.admitted(ctx, p)
 	if err != nil {
 		return err
 	}
 	if holder.Unheld && holder.Tier == addonauth.TierOfficial {
-		if err := h.takeUnheld(ctx, p.IID); err != nil {
-			return err
-		}
+		return h.takeUnheld(ctx, p.IID)
+	}
+	return nil
+}
+
+// confirm checks that p holds the bot and forgets the updates q confirms.
+func (h *Holder) confirm(ctx context.Context, p v3auth.Principal, q PollQuery) error {
+	if err := h.open(ctx, p); err != nil {
+		return err
 	}
 	switch {
-	case offset > 0:
-		return h.updates.Ack(ctx, p.IID, offset)
-	case offset < 0:
-		return h.updates.KeepLast(ctx, p.IID, -offset)
+	case q.Offset > 0:
+		return h.updates.Ack(ctx, p.IID, q.Offset, q.AllowedUpdates)
+	case q.Offset < 0:
+		return h.updates.KeepLast(ctx, p.IID, -q.Offset)
 	}
 	return nil
 }

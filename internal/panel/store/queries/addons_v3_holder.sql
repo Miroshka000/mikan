@@ -44,7 +44,15 @@ WHERE update_id = sqlc.arg(update_id) AND holder_iid IS NULL;
 DELETE FROM addon_updates WHERE update_id = $1 AND holder_iid IS NULL;
 
 -- name: AckHeldUpdates :exec
-DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT AND update_id < sqlc.arg(below)::BIGINT;
+-- Those iid has got; with another bot, or after a week without updates, the numbers begin anew below
+-- its offset, and what it has not got stays. Those of types other than kinds, which it does not ask
+-- for, go as well; no kinds are all of them.
+DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT AND update_id < sqlc.arg(below)::BIGINT
+  AND (delivered_at IS NOT NULL
+    OR cardinality(sqlc.arg(kinds)::TEXT[]) > 0 AND NOT kind = ANY(sqlc.arg(kinds)::TEXT[]));
+
+-- name: DropHeldUpdates :exec
+DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT;
 
 -- name: KeepLastHeldUpdates :exec
 -- All but the last keep of them go; fewer than keep all stay.
@@ -53,10 +61,10 @@ DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT AND update_id <
   ORDER BY u.update_id DESC LIMIT 1 OFFSET sqlc.arg(keep)::INT - 1);
 
 -- name: ListHeldUpdates :many
--- No kinds are all of them.
+-- Those from from_id on, and those below it that iid has not got yet. No kinds are all of them.
 SELECT update_id, body, tg_id::BIGINT AS tg_id, COALESCE(link::TEXT, '')::TEXT AS link, COALESCE(delivered_at, 0)::BIGINT AS delivered_at
 FROM addon_updates
-WHERE holder_iid = sqlc.arg(iid)::TEXT AND update_id >= sqlc.arg(from_id)::BIGINT
+WHERE holder_iid = sqlc.arg(iid)::TEXT AND (update_id >= sqlc.arg(from_id)::BIGINT OR delivered_at IS NULL)
   AND (cardinality(sqlc.arg(kinds)::TEXT[]) = 0 OR kind = ANY(sqlc.arg(kinds)::TEXT[]))
 ORDER BY update_id LIMIT sqlc.arg(lim)::INT;
 
