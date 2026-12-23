@@ -95,10 +95,8 @@ func TestEvents(t *testing.T) {
 	var gap events.Gap
 	err := runCase(t, c, func(a *App) {
 		On(a, events.PaymentPaid, func(c *Ctx, e events.Event[events.PaymentPaidData]) error {
-			for days, ctx := range map[int64]context.Context{3: c} {
-				if _, err := c.API.Users.ExtendUser(ctx, e.Subject.User, api.ExtendInputBody{Days: &days}); err != nil {
-					return err
-				}
+			if _, err := c.API.Users.ExtendUser(c, e.Subject.User, api.ExtendInputBody{Days: new(int64(3))}); err != nil {
+				return err
 			}
 			_, err := c.API.Users.ExtendUser(api.WithKey(c, "bonus"), e.Subject.User, api.ExtendInputBody{Days: new(int64(1))})
 			return err
