@@ -52,6 +52,7 @@ func runtimeOf(row db.ListAddonRuntimesRow) (v3auth.Runtime, error) {
 		Report:      v3auth.AddonReport{Status: v3auth.ReportStatus(r.ReportedStatus), Code: r.ReportedCode, At: unixOrZero(r.ReportedAt)},
 		Check:       v3auth.CheckOutcome{Status: v3auth.CheckStatus(r.CheckStatus), At: unixOrZero(r.CheckAt)},
 		Refusal:     v3auth.HandshakeRefusal{Code: r.RefusedCode, At: unixOrZero(r.RefusedAt)},
+		Failure:     v3auth.StartFailure{Version: r.FailedVersion, Code: r.FailedCode, Error: r.FailedError, At: unixOrZero(r.FailedAt)},
 		UnreadSince: unixOrZero(row.UnreadSince),
 	}
 	// The version the data are of is the running one's again once they were moved to it.

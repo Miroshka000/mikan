@@ -45,6 +45,7 @@ func (h *Host) write(ctx context.Context, anew bool) (int64, error) {
 	if err := h.putManifests(ctx, want); err != nil {
 		return 0, err
 	}
+	h.putChains(ctx, wanted, want)
 	there := h.written()
 	want.Gen = there.Gen
 	if anew || !reflect.DeepEqual(want, there) {
@@ -100,12 +101,12 @@ func wantOf(wanted []v3store.Wanted, marks map[string]Stop) Want {
 }
 
 // liftOf is the id of mark, the host's on an installation, when what the grants say is a start that
-// takes it off; "" otherwise. A state that lets an installation run came after a stop the panel asked
-// for: the stop changed the state first. The host makes marks by itself too, for mikan addon stop and
-// for a container that keeps crashing, and such a mark holds until the state tells of it
-// (v3store.Wanted.StopSeen): before that the state is the one from before the stop.
+// takes it off; "" otherwise. A mark holds until the state tells of it (v3store.Wanted.StopSeen): before
+// that the state may be the one from before the stop, which the host made by itself or the panel asked
+// for before a restore. The Reconciler tells which, and has want.json written again when a start came
+// after the stop.
 func liftOf(w v3store.Wanted, mark Stop) string {
-	if !w.Run || mark.By != StoppedByPanel && mark.ID != w.StopSeen {
+	if !w.Run || mark.ID != w.StopSeen {
 		return ""
 	}
 	return mark.ID
@@ -136,8 +137,11 @@ func (h *Host) putManifests(ctx context.Context, want Want) error {
 }
 
 // hasManifest: the file of the manifest of sum is there, and its bytes are those.
-func (h *Host) hasManifest(sum string) bool {
-	data, err := readFile(h.at(ManifestDir, sum), ManifestMaxBytes)
+func (h *Host) hasManifest(sum string) bool { return h.has(ManifestDir, sum, ManifestMaxBytes) }
+
+// has: the file of sum is there in dir, and its bytes are those.
+func (h *Host) has(dir, sum string, limit int) bool {
+	data, err := readFile(h.at(dir, sum), limit)
 	return err == nil && secure.SHA256Hex(string(data)) == sum
 }
 
@@ -154,17 +158,20 @@ func manifestsOf(want Want) []string {
 }
 
 // sweep deletes what the panel wrote for the host and want needs no more, once keepUnused has passed
-// since: manifests, handshakes, and what a write that stopped half way left.
+// since: manifests, documents of trust, handshakes, and what a write that stopped half way left.
 func (h *Host) sweep(want Want) {
 	needed := map[string]bool{}
 	for _, sum := range manifestsOf(want) {
 		needed[h.at(ManifestDir, sum)] = true
 	}
-	for iid := range want.Installs {
+	for iid, in := range want.Installs {
 		needed[h.at(HandshakeDir, iid+HandshakeExt)] = true
+		for _, doc := range in.Docs {
+			needed[h.at(DocDir, doc.SHA256)] = true
+		}
 	}
 	unused := map[string]time.Time{}
-	for _, dir := range []string{ManifestDir, HandshakeDir, stagedStops} {
+	for _, dir := range []string{ManifestDir, DocDir, HandshakeDir, stagedStops} {
 		entries, err := os.ReadDir(h.at(dir))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			h.log.Warn("addons v3: files the host needs no more are not looked for", "dir", dir, "err", err)

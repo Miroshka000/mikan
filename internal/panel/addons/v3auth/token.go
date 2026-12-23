@@ -100,5 +100,8 @@ type TokenService interface {
 // Retry-After of wait.
 type RateLimiter interface {
 	Allow(iid string, epoch int64, mutating bool, now time.Time) (refused string, wait time.Duration)
+	// AllowLocal counts a call from 127.0.0.1 before its token is looked up, when nobody knows yet
+	// which of the externals processes of the admin's makes it: all of them share one allowance.
+	AllowLocal(externals int, now time.Time) (refused string, wait time.Duration)
 	AllowSession(iid string, now time.Time) (refused string, wait time.Duration)
 }

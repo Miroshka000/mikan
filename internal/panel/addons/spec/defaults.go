@@ -12,15 +12,20 @@ const (
 	budgetRange     = "range"
 )
 
-// unitBytes is the unit of the budgets a manifest may ask, and the consent shows, as a size.
-const unitBytes = "bytes"
+// unitBytes is the unit of the budgets a manifest may ask, and the consent shows, as a size, and
+// unitMoney of those of money: the minor units of a currency.
+const (
+	unitBytes = "bytes"
+	unitMoney = "minor_currency"
+)
 
 // installBudgets of budgets.yaml bind every installation rather than a scope (§4.6): its
-// request rates; budgetEgress binds one with a host to go to. KV is not here: its quota is the
+// request rates; BudgetEgress binds one with a host to go to. KV is not here: its quota is the
 // panel's setting addons.kv_limit_mib for every addon (addonkv.LimitMiB).
 var installBudgets = []string{"rps", "mutations"}
 
-const budgetEgress = "egress_mib_per_day"
+// BudgetEgress is the budget of the bytes an installation sends out and gets in a UTC day.
+const BudgetEgress = "egress_mib_per_day"
 
 // WithDefaults is p with the number of every budget of its scope that binds the tier: the one
 // p asks, else the default of scopes.yaml, else that of budgets.yaml for the tier. A grant
@@ -62,11 +67,12 @@ func BudgetDefault(name string, tier Tier) (int64, bool) {
 // InstallBudgets are the numbers of the budgets that bind the whole installation for the
 // tier, with their defaults (§4.6): the request rates always, egress with a host to go to, and
 // those of the points its contributions run that are no scope's, a point no path declares
-// with the point it requires.
+// with the point it requires. A payment adapter gets the most egress there is: the panel polls each
+// unpaid invoice for a day, so by the default a few buyers' invoices would stop every payment.
 func InstallBudgets(g Grant, tier Tier) map[string]int64 {
 	names := slices.Clone(installBudgets)
 	if len(g.Egress) > 0 || len(g.Payment.API) > 0 || slices.Contains(g.SettingsExtensions, ExtensionEgress) {
-		names = append(names, budgetEgress)
+		names = append(names, BudgetEgress)
 	}
 	for _, path := range g.Contributes {
 		names = append(names, contributionBudgets(path)...)
@@ -80,6 +86,9 @@ func InstallBudgets(g Grant, tier Tier) map[string]int64 {
 		if n, ok := BudgetDefault(name, tier); ok {
 			out[name] = n
 		}
+	}
+	if len(g.Payment.API) > 0 {
+		out[BudgetEgress] = Budgets[BudgetEgress].Max.N
 	}
 	return out
 }

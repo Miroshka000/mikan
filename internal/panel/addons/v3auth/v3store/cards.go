@@ -16,6 +16,8 @@ type InstallCard struct {
 	// approved update's as Next. What only the host knows of it is not there.
 	Install     v3auth.Install
 	PublisherFP string
+	// FormerFPs are the keys this very installation belonged to before (v3trust.Installed.Former).
+	FormerFPs []string
 	// Source is the title of the source an admin added that it came from, "" for any other.
 	Source               string
 	CreatedAt, UpdatedAt time.Time
@@ -73,7 +75,7 @@ func readCards(ctx context.Context, q *db.Queries, iid sql.NullString) ([]Instal
 // cardOf is the card of the installation of rows, a row a slot of its grant.
 func cardOf(rows []db.ListAddonInstallCardsRow) (InstallCard, error) {
 	first := rows[0]
-	card := InstallCard{PublisherFP: first.PublisherFp, Source: first.SourceTitle, CreatedAt: time.Unix(first.CreatedAt, 0), UpdatedAt: time.Unix(first.UpdatedAt, 0)}
+	card := InstallCard{PublisherFP: first.PublisherFp, FormerFPs: first.FormerFps, Source: first.SourceTitle, CreatedAt: time.Unix(first.CreatedAt, 0), UpdatedAt: time.Unix(first.UpdatedAt, 0)}
 	slots := make([]db.GetAddonInstallV3Row, len(rows))
 	for i, row := range rows {
 		slots[i] = slotRow(row)
@@ -99,7 +101,7 @@ func slotRow(row db.ListAddonInstallCardsRow) db.GetAddonInstallV3Row {
 	return db.GetAddonInstallV3Row{
 		Iid: row.Iid, Ref: row.Ref, Version: row.Version, Tier: row.Tier, State: row.State, StateReason: row.StateReason,
 		SourceKind: row.SourceKind, SourceID: row.SourceID, ManifestSha256: row.ManifestSha256,
-		Slot: row.Slot, GrantRev: row.GrantRev, GrantState: row.GrantState, SuspendReason: row.SuspendReason, SuspendedAt: row.SuspendedAt,
+		Slot: row.Slot, GrantRev: row.GrantRev, AskedRev: row.AskedRev, GrantState: row.GrantState, SuspendReason: row.SuspendReason, SuspendedAt: row.SuspendedAt,
 		GrantDigest: row.GrantDigest, GrantManifestSha256: row.GrantManifestSha256, ConsentSha256: row.ConsentSha256,
 		Permissions: row.Permissions, Segments: row.Segments, ContactsWindowDays: row.ContactsWindowDays,
 		DeniedOptional: row.DeniedOptional, Inactive: row.Inactive, Events: row.Events, UiBundle: row.UiBundle,

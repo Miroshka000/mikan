@@ -26,6 +26,7 @@ type Limiter struct {
 
 	mu             sync.Mutex
 	callWindows    map[string]*callWindow
+	local          localWindow
 	sessionWindows map[string]*sessionWindow
 }
 
@@ -34,6 +35,12 @@ var _ RateLimiter = (*Limiter)(nil)
 type callWindow struct {
 	epoch, second int64
 	all, mutating int
+}
+
+// localWindow counts the calls from 127.0.0.1 in a second, whoever makes them.
+type localWindow struct {
+	second int64
+	count  int
 }
 
 type sessionWindow struct {
@@ -81,6 +88,22 @@ func (l *Limiter) Allow(iid string, epoch int64, mutating bool, now time.Time) (
 	if mutating {
 		w.mutating++
 	}
+	return "", 0
+}
+
+// AllowLocal implements RateLimiter: as many calls as the externals may make together, and those of
+// one while there are none.
+func (l *Limiter) AllowLocal(externals int, now time.Time) (string, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sec := now.Unix()
+	if l.local.second != sec {
+		l.local = localWindow{second: sec}
+	}
+	if l.local.count >= l.rps*max(1, externals) {
+		return budgetRPS, time.Unix(sec+1, 0).Sub(now)
+	}
+	l.local.count++
 	return "", 0
 }
 

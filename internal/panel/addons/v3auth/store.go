@@ -9,6 +9,7 @@ import (
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/store/db"
 )
 
@@ -131,9 +132,12 @@ func (inst Install) WithHostPart(read Install) Install {
 
 // GrantRecord is a row of addon_grants_v3: one slot of an installation's grant.
 type GrantRecord struct {
-	Slot  GrantSlot
-	Rev   int64
-	State GrantState
+	Slot GrantSlot
+	Rev  int64
+	// AskedRev is the rev the host is asked to run the build under (want_install.rev of host.yaml): that
+	// of the approval, which an edit of the scopes since has left behind.
+	AskedRev int64
+	State    GrantState
 	// Reason and SuspendedAt are the suspension's: "" and zero for an active grant.
 	Reason      SuspendReason
 	SuspendedAt time.Time
@@ -212,7 +216,8 @@ type Host interface {
 	// host told, not to wait until the build runs. ErrHostOutdated: this host runs no addons v3.
 	Apply(ctx context.Context, a HostApply) error
 	// Retract asks the host to give up what the grant of an installation approves no more: an update
-	// under a verdict, or an approval undone. What its grant still approves runs on.
+	// under a verdict, or an approval undone. What its grant still approves runs on. After the host
+	// stopped an installation by itself it tells the host so what the states say since.
 	Retract(ctx context.Context, iid string) error
 	// GrantsChanged has the host told of a grant in force that changed under the build it runs: of the
 	// new rev and of whether it holds the bot, which the host gives the bot token by. It does not wait
@@ -228,6 +233,9 @@ type Host interface {
 // the host's state, which the panel holds in memory.
 type InstallStore interface {
 	InstallByIID(ctx context.Context, iid string) (Install, error)
+	// BootstrapOwner is the installation the host issued the bootstrap of a hex sha256 to and the
+	// address it runs it at, from the host's state in memory: no read of the database.
+	BootstrapOwner(sha256Hex string) (iid string, addr netip.Addr, ok bool)
 	// InstallByBootstrap and InstallByBotToken find it by the hex sha256 of the credential.
 	InstallByBootstrap(ctx context.Context, sha256Hex string) (Install, error)
 	InstallByBotToken(ctx context.Context, sha256Hex string) (Install, error)
@@ -377,13 +385,18 @@ type BudgetSpend struct {
 	Limit       int64
 }
 
+// WindowEnd is when the window of s ends and the budget is whole again.
+func (s BudgetSpend) WindowEnd() time.Time {
+	return s.WindowStart.Add(BudgetWindows[spec.Budgets[s.Budget].Window])
+}
+
 // BudgetStore spends budgets by a conditional write in the caller's transaction, so a retry
 // of Store.Tx does not spend twice and a race does not pass the limit: INSERT … ON CONFLICT
 // (iid, scope, budget, window_start) DO UPDATE SET used = used + $amount WHERE used + $amount
 // <= $limit.
 type BudgetStore interface {
 	// Spend is false when the limit would be passed: the caller rolls the action back and
-	// answers 429 budget_exhausted with Retry-After to the window's end.
+	// answers 429 budget_exhausted with Retry-After to the window's end, 403 for a Limit of 0.
 	Spend(ctx context.Context, q *db.Queries, s BudgetSpend) (bool, error)
 	// Refund gives back a spending of a call the handler refused (4xx): nothing happened, so
 	// it costs the addon nothing of what the admin allowed for actions.

@@ -174,10 +174,15 @@ func (x *Index) judge(b Build) (Decision, error) {
 	if r, revoked := doc.Revoked[b.Version]; revoked {
 		return Decision{Reason: v3auth.SuspendRevoked, Note: r.Reason, At: r.At}, nil
 	}
-	if doc.MinSafeVersion != "" && compareVersions(b.Version, doc.MinSafeVersion) < 0 {
+	if doc.Unsafe(b.Version) {
 		return Decision{Reason: v3auth.SuspendOutdated, MinSafeVersion: doc.MinSafeVersion}, nil
 	}
 	return Decision{}, nil
+}
+
+// Unsafe says whether version is below the oldest one of the addon that may run.
+func (d *Document) Unsafe(version string) bool {
+	return d.MinSafeVersion != "" && compareVersions(version, d.MinSafeVersion) < 0
 }
 
 // weight orders the reasons by how hard they are to lift (v3auth.SuspendReason).

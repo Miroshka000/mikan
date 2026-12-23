@@ -135,9 +135,13 @@ type eventForm func(e v3auth.FeedEvent) (eventData, error)
 // eventForms are the forms of the types the panel emits (events.Docs). A type that comes later
 // brings its own.
 var eventForms = map[string]eventForm{
+	events.PaymentCreated:  form(paymentData),
 	events.PaymentPaid:     form(paymentData),
+	events.PaymentFailed:   form(paymentData),
+	events.PaymentExpired:  form(paymentData),
 	events.PaymentRefunded: form(paymentData),
 	events.BalanceTopup:    form(topupData),
+	events.PromoRedeemed:   form(promoData),
 	events.UserCreated:     withState(form(createdData)),
 	events.UserGranted:     withState(form(grantedData)),
 	events.UserStarted:     withState(form(startedData)),
@@ -145,6 +149,9 @@ var eventForms = map[string]eventForm{
 	events.UserExpiring:    form(noticeData),
 	events.UserExpired:     form(noticeData),
 	events.UserRemoved:     form(removedData),
+	events.UserUpdated:     withState(form(updatedData)),
+	events.UserReissued:    form(reissuedData),
+	events.AccountLinked:   linkedData,
 	events.Traffic90:       form(noticeData),
 	events.Traffic100:      form(noticeData),
 	events.TrialStarted:    form(trialData),
@@ -153,6 +160,7 @@ var eventForms = map[string]eventForm{
 	events.DeviceUnbound:   form(deviceData),
 	events.NodeDown:        form(nodeData),
 	events.NodeUp:          form(nodeData),
+	events.InboundChanged:  form(inboundData),
 }
 
 // dataOf is the data of e before it is cut to the classes the grant gives.
@@ -213,8 +221,22 @@ func paymentData(p events.Payment) eventData {
 	d.some("tariff", p.TariffID)
 	d.some("package", p.PackageID)
 	d.some("term_days", p.TermDays)
+	d.text("offer", p.Offer)
+	d.at("expires_at", p.ExpiresAt)
+	d.text("reason", p.Reason)
 	d.flag("created", p.Created)
 	d.flag("disabled", p.Disabled)
+	d.flag("by_hand", p.ByHand)
+	return d
+}
+
+func promoData(p events.Promo) eventData {
+	d := eventData{"promo": p.PromoID, "code": p.Code}
+	d.some("discount_pct", p.DiscountPct)
+	if p.Discount != 0 {
+		d["discount"] = moneyOf(p.Discount, p.Currency)
+	}
+	d.some("payment", p.PaymentID)
 	return d
 }
 
@@ -275,6 +297,31 @@ func removedData(r events.Removed) eventData {
 	d.at("online_at", r.OnlineAt)
 	return d
 }
+
+func updatedData(u events.Updated) eventData {
+	return eventData{"changed": names(u.Changed), "by": u.By}
+}
+
+func reissuedData(r events.Reissued) eventData { return eventData{"by": r.By} }
+
+// linkedData names the account a subscription was linked to before by its handle, as the
+// envelope names the one it is linked to now.
+func linkedData(e v3auth.FeedEvent) (eventData, error) {
+	return form(func(l events.Linked) eventData {
+		d := eventData{"via": l.Via}
+		d.text("from_account", e.FromAccount)
+		return d
+	})(e)
+}
+
+func inboundData(i events.Inbound) eventData {
+	d := eventData{"inbound": i.InboundID, "changed": names(i.Changed), "by": i.By}
+	d.some("node", i.NodeID)
+	return d
+}
+
+// names is a list on the wire: empty, never null.
+func names(list []string) []string { return append([]string{}, list...) }
 
 func trialData(t events.Trial) eventData {
 	d := eventData{"tariff": t.TariffID}

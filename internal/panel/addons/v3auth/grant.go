@@ -40,16 +40,30 @@ type Approved struct {
 	Apply *HostApply
 }
 
-// Suspension is what a suspension did. Changed: a slot, the installation's state, its tokens or
-// its interactions changed; a repeat of a suspension that holds already changes nothing and
+// Suspension is what a suspension did, or what taking in a stop of the host's own or a build it did
+// not bring up did (v3store.Grants.AfterHalt). Changed: a slot, the installation's state, its tokens
+// or its interactions changed; a repeat of a suspension that holds already changes nothing and
 // writes no line of the journal, so the caller tells neither the host nor the admin again.
-// InForce: the build in force (current) is among those it suspended, so the installation is to
+// InForce: the build in force (current) is among those it ended, so the installation is to
 // stop; otherwise it is the approved update's alone (next), which the host is to give up while the
-// build in force runs on. Tokens is the number of tokens it dropped.
+// build in force runs on. Tokens is the number of tokens it dropped. Slot is the slot it suspended,
+// current of both, and ManifestSHA256 its build: "" when it found the slots suspended already, or
+// ended the installation without suspending any.
 type Suspension struct {
-	Changed bool
-	InForce bool
-	Tokens  int64
+	Changed        bool
+	InForce        bool
+	Tokens         int64
+	Slot           GrantSlot
+	ManifestSHA256 string
+}
+
+// And is s with what other did after it.
+func (s Suspension) And(other Suspension) Suspension {
+	if s.Slot == "" {
+		s.Slot, s.ManifestSHA256 = other.Slot, other.ManifestSHA256
+	}
+	s.Changed, s.InForce, s.Tokens = s.Changed || other.Changed, s.InForce || other.InForce, s.Tokens+other.Tokens
+	return s
 }
 
 // Verdict is a suspension the trust scanner decided (§2.7, §4.9): the catalog or the registry

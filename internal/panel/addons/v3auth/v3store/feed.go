@@ -299,9 +299,13 @@ func feedEvents(ctx context.Context, q *db.Queries, look v3auth.EventLook, key [
 		return nil, nil
 	}
 	var accounts []int64
-	for _, r := range rows {
+	from := make([]int64, len(rows))
+	for i, r := range rows {
 		if r.TgID.Valid {
 			accounts = append(accounts, r.TgID.Int64)
+		}
+		if from[i] = linkedFrom(r); from[i] != 0 {
+			accounts = append(accounts, from[i])
 		}
 	}
 	handles, err := giveHandles(ctx, q, look.IID, key, accounts)
@@ -311,7 +315,7 @@ func feedEvents(ctx context.Context, q *db.Queries, look v3auth.EventLook, key [
 	given := make([]v3auth.FeedEvent, len(rows))
 	for i, r := range rows {
 		given[i] = v3auth.FeedEvent{ID: r.ID, Type: r.Type, At: time.Unix(r.CreatedAt, 0), UserID: r.UserID.Int64, TgID: r.TgID.Int64,
-			Account: handles[r.TgID.Int64], Data: json.RawMessage(r.Data)}
+			Account: handles[r.TgID.Int64], FromAccount: handles[from[i]], Data: json.RawMessage(r.Data)}
 		if r.SubjectState.Valid {
 			given[i].Subject = json.RawMessage(r.SubjectState.String)
 		}
@@ -320,6 +324,19 @@ func feedEvents(ctx context.Context, q *db.Queries, look v3auth.EventLook, key [
 		return given, nil
 	}
 	return given, keepDeliveries(ctx, q, look, given)
+}
+
+// linkedFrom is the account the subscription of an events.AccountLinked was linked to before; 0
+// for none, and for data that do not read, which the lane reports as it projects them.
+func linkedFrom(r db.ScanAddonEventsRow) int64 {
+	if r.Type != events.AccountLinked {
+		return 0
+	}
+	var linked events.Linked
+	if err := json.Unmarshal([]byte(r.Data), &linked); err != nil {
+		return 0
+	}
+	return linked.FromTgID
 }
 
 // keepDeliveries keeps the events of a batch as delivered, with the scope each came by.
