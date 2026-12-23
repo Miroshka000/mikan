@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -229,6 +230,10 @@ type Options struct {
 	// AddonsSubnet the subnet of the addons' bridge; "": the panel makes none (tests).
 	EgressPolicy string
 	AddonsSubnet netip.Prefix
+	// fetchAllowed and fetchRoots let net/fetch reach the servers of a test on 127.0.0.1
+	// (egress.Options.Allowed, netfetch.Client.Roots): only a test of this package can set them.
+	fetchAllowed func(netip.Addr) bool
+	fetchRoots   *x509.CertPool
 	// Releases finds the release to update to; nil never checks.
 	Releases updates.Source
 	// WarpAPI is Cloudflare's WARP client API; "" is the real one.
