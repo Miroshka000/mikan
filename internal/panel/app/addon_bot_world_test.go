@@ -321,19 +321,34 @@ func (c bridgeConn) RemoteAddr() net.Addr { return c.from }
 // post sends body as JSON to path of the panel and gives the answer's status and body.
 func (a *botAddonProcess) post(path, authorization string, body any) (int, []byte) {
 	a.t.Helper()
-	raw, err := json.Marshal(body)
-	if err != nil {
-		a.t.Fatal(err)
+	headers := map[string]string{}
+	if authorization != "" {
+		headers["Authorization"] = authorization
+	}
+	return a.request(http.MethodPost, path, headers, body)
+}
+
+// request is post with any method and headers; a nil body is none.
+func (a *botAddonProcess) request(method, path string, headers map[string]string, body any) (int, []byte) {
+	a.t.Helper()
+	var raw []byte
+	if body != nil {
+		var err error
+		if raw, err = json.Marshal(body); err != nil {
+			a.t.Fatal(err)
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*botPatience)
 	defer cancel()
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, a.url+path, bytes.NewReader(raw))
+	r, err := http.NewRequestWithContext(ctx, method, a.url+path, bytes.NewReader(raw))
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	r.Header.Set("Content-Type", "application/json")
-	if authorization != "" {
-		r.Header.Set("Authorization", authorization)
+	if body != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	for name, value := range headers {
+		r.Header.Set(name, value)
 	}
 	resp, err := a.http.Do(r)
 	if err != nil {
@@ -366,8 +381,14 @@ func (a *botAddonProcess) bot(method string, params map[string]any) botAnswer {
 	return answer
 }
 
-// api posts body to path of /api/v1 in the session of the installation, which the first call opens.
+// api posts body to path of /api/v1 in the session of the installation.
 func (a *botAddonProcess) api(path string, body any) (int, []byte) {
+	a.t.Helper()
+	return a.post(path, a.session(), body)
+}
+
+// session is the Authorization of the installation's session, which the first call opens.
+func (a *botAddonProcess) session() string {
 	a.t.Helper()
 	if a.access == "" {
 		status, raw := a.post("/api/v1/addon/session", v3auth.BootstrapScheme+a.bootstrap, map[string]any{"sdk": "go", "addon_api": []string{"3.0"}})
@@ -379,7 +400,7 @@ func (a *botAddonProcess) api(path string, body any) (int, []byte) {
 		}
 		a.access = session.Token
 	}
-	return a.post(path, v3auth.AccessScheme+a.access, body)
+	return v3auth.AccessScheme + a.access
 }
 
 // botUpdate is an update as the holder reads it.
