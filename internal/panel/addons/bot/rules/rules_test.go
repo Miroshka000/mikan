@@ -43,13 +43,15 @@ func TestMethodsAreTheContracts(t *testing.T) {
 // would open a way round it.
 func TestDefences(t *testing.T) {
 	inline, reply := rules.Buttons["inline_keyboard"], rules.Buttons["keyboard"]
+	markup := rules.Methods["sendMessage"].Params["reply_markup"]
 	for what, ok := range map[string]bool{
 		"paid broadcasts are closed":                 rules.Denied["allow_paid_broadcast"] != "",
 		"login_url is closed":                        inline.Denied["login_url"] != "",
 		"a phone is not asked for":                   reply.Denied["request_contact"] != "",
 		"a press of the panel's own is not forged":   inline.Fields["callback_data"].DenyPrefix == "~",
 		"copy_text takes no foreign address":         inline.Fields["copy_text"].Fields["text"].Links,
-		"no Mini App in a granted chat":              !slices.Contains(inline.Granted, "web_app"),
+		"no Mini App in a granted chat":              len(inline.Granted) > 0 && !slices.Contains(inline.Granted, "web_app"), // none listed is all of them
+		"buttons alone in a granted chat":            slices.Equal(markup.Granted, []string{"inline_keyboard"}),
 		"a Mini App opens by a placeholder alone":    inline.Fields["web_app"].Fields["url"].Kind == rules.KindPlaceholder,
 		"no reply to another chat":                   rules.Methods["sendMessage"].Params["reply_parameters"].Denied["chat_id"] != "",
 		"incoming messages are not edited":           !slices.Contains(rules.Methods["editMessageText"].Params["message_id"].Ledger[rules.Contacts], rules.Incoming),
