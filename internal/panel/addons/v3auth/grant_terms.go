@@ -22,6 +22,8 @@ type GrantTerms struct {
 	held    spec.Grant
 	// assessed is held's, empty when it cannot be told.
 	assessed spec.Assessment
+	// takesBot: the edit gives the bot to the installation (TakeHolder), which Edit alone refuses.
+	takesBot bool
 }
 
 // TermsOf reads the grant inst.Grant and the manifest body it was approved with. devUntil is the

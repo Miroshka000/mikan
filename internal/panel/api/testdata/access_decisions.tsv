@@ -111,6 +111,7 @@ get-app-report	ok	ok	ok	ok	ok	ok	ok	ok
 get-app-report-settings	ok	ok	ok	ok	ok	ok	ok	ok
 get-balance	ok	ok	ok	ok	ok	ok	ok	ok
 get-bot-addon	session_only	session_only	ok	ok	ok	ok	ok	ok
+get-bot-holder	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-exit-dns	ok	ok	ok	ok	ok	ok	ok	ok
 get-filters	ok	ok	ok	ok	ok	ok	ok	ok
 get-group-page	ok	ok	ok	ok	ok	ok	ok	ok
@@ -319,6 +320,7 @@ support-enter	ok	ok	ok	ok	ok	ok	ok	ok
 support-leave	read_only_key	ok	ok	ok	ok	ok	ok	ok
 support-whoami	ok	ok	ok	ok	ok	ok	ok	ok
 suspend-addon-install	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+take-bot-holder	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 telegram-broadcast	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 telegram-infrastructure-connect	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 telegram-infrastructure-disconnect	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied

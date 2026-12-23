@@ -17,6 +17,7 @@ import (
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/tgapi"
 )
 
 const (
@@ -87,7 +88,8 @@ func (w *wiring) botHolder() {
 		return
 	}
 	w.p.BotHolder = holder.New(holder.Deps{Store: w.st, Settings: w.set, Log: w.o.Log, Now: w.o.Now,
-		LinkCode: func(word string) bool { return w.p.Gateway.SignedLinkCode(word) }})
+		LinkCode: func(word string) bool { return w.p.Gateway.SignedLinkCode(word) },
+		Client:   func() *tgapi.Client { return w.p.Gateway.Client() }})
 }
 
 // botNotices has the holder of the bot told of what a subscriber should hear, from the events of feed
@@ -120,7 +122,7 @@ func (w *wiring) addonInstaller() {
 		return
 	}
 	w.deps.AddonInstaller = v3install.New(v3install.Deps{Store: w.st, Grants: p.AddonGrants, Host: w.deps.AddonInstalls.Host,
-		HostFeatures: p.addonReader.HostFeatures, Build: p.addonReader.Build, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Resolve: w.deps.Resolve, Log: w.o.Log, Now: w.o.Now})
+		HostFeatures: p.addonReader.HostFeatures, Build: p.addonReader.Build, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Resolve: w.deps.Resolve, Bot: p.BotHolder, Log: w.o.Log, Now: w.o.Now})
 }
 
 // savedSettings are the values the admin saved in the form of the installation iid, nil for none.

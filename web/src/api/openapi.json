@@ -846,6 +846,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "take_holder": {
+            "description": "Забрать бота у нынешнего держателя, если аддон просит bot:holder. Без этого при другом держателе — 409 holder_taken",
+            "type": "boolean"
+          },
           "totp": {
             "description": "Код из приложения вместе с паролем, если включена 2FA",
             "maxLength": 16,
@@ -3198,6 +3202,10 @@
             "description": "Файл mikan.addon.json.sig как есть. Без подписи ставится только local/\u003cимя\u003e без publisher",
             "maxLength": 256,
             "type": "string"
+          },
+          "take_holder": {
+            "description": "Забрать бота у нынешнего держателя, если аддон просит bot:holder. Без этого при другом держателе — 409 holder_taken",
+            "type": "boolean"
           },
           "totp": {
             "description": "Код из приложения вместе с паролем, если включена 2FA",
@@ -6648,6 +6656,185 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "BotHolderAddon": {
+        "additionalProperties": false,
+        "properties": {
+          "iid": {
+            "description": "Установка; у аддона протокола 2 — его id",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название из манифеста, слова автора; пусто, если его не узнать"
+          },
+          "ref": {
+            "description": "Издатель и имя; нет — аддон протокола 2 или уже удалён",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "iid",
+          "name"
+        ],
+        "type": "object"
+      },
+      "BotHolderOffer": {
+        "additionalProperties": false,
+        "properties": {
+          "consent_sha256": {
+            "description": "Хэш показанного вместе с нынешним держателем: с ним идёт смена. Нет — см. refused",
+            "type": "string"
+          },
+          "gives": {
+            "description": "Что аддон сможет делать с ботом, строка на право, как в окне согласия",
+            "items": {
+              "$ref": "#/components/schemas/AddonWords"
+            },
+            "type": "array"
+          },
+          "iid": {
+            "description": "Установка; у аддона протокола 2 — его id",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название из манифеста, слова автора; пусто, если его не узнать"
+          },
+          "ref": {
+            "description": "Издатель и имя; нет — аддон протокола 2 или уже удалён",
+            "type": "string"
+          },
+          "refused": {
+            "description": "Почему отдать бота сейчас нельзя: addon_state — аддон не работает, update_waiting, dev_mode_off, grant_suspended, tier_denied и другие коды прав",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "gives",
+          "iid",
+          "name"
+        ],
+        "type": "object"
+      },
+      "BotHolderTakeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "consent_sha256": {
+            "description": "Из offers. Держатель, права аддона или его версия с тех пор другие — 409 permissions_changed",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "password": {
+            "description": "Пароль админа",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "consent_sha256"
+        ],
+        "type": "object"
+      },
+      "BotHolderTaken": {
+        "additionalProperties": false,
+        "properties": {
+          "holder": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Нет — бота не держит никто: обновления сутки ждут официального бота"
+          },
+          "offers": {
+            "description": "Другие установки, которые просят bot:holder",
+            "items": {
+              "$ref": "#/components/schemas/BotHolderOffer"
+            },
+            "type": "array"
+          },
+          "official_returns": {
+            "description": "Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота",
+            "type": "boolean"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Кто держал бота до него"
+          },
+          "warnings": {
+            "description": "bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: они останутся, пока новый не поставит свои",
+            "items": {
+              "enum": [
+                "bot_face_kept"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "warnings",
+          "official_returns",
+          "offers"
+        ],
+        "type": "object"
+      },
+      "BotHolderView": {
+        "additionalProperties": false,
+        "properties": {
+          "holder": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Нет — бота не держит никто: обновления сутки ждут официального бота"
+          },
+          "offers": {
+            "description": "Другие установки, которые просят bot:holder",
+            "items": {
+              "$ref": "#/components/schemas/BotHolderOffer"
+            },
+            "type": "array"
+          },
+          "official_returns": {
+            "description": "Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота",
+            "type": "boolean"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Кто держал бота до него"
+          }
+        },
+        "required": [
+          "official_returns",
+          "offers"
+        ],
         "type": "object"
       },
       "BotPreview": {
@@ -28489,7 +28676,7 @@
         "x-session-only": true
       },
       "post": {
-        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.",
+        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Аддон с `bot:holder` при другом держателе — 409 `holder_taken`, с `take_holder` он забирает бота. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.",
         "operationId": "install-local-addon",
         "requestBody": {
           "content": {
@@ -29205,6 +29392,61 @@
           }
         },
         "summary": "Ответить на просьбу аддона о праве",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/holder": {
+      "post": {
+        "description": "Всегда с паролем и кодом 2FA. Прежний держатель теряет `bot:holder`, `bot:notices`, `bot:chats` и выданные чаты, его взаимодействия и вопросы подписчикам закрываются; остальные права целы, и он работает дальше, а если без бота он не может — ждёт согласия в `pending_consent`. Новый получает эти права, какие просит его манифест, и только новые обновления. Права меняются разом: отказ не меняет ничего. Приостановленному или остановленному аддону бота не отдать — 409 `addon_state`; ждёт одобренное обновление — 409 `update_waiting`.",
+        "operationId": "take-bot-holder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotHolderTakeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotHolderTaken"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Сделать аддон держателем бота",
         "tags": [
           "addons-v3"
         ],
@@ -36239,7 +36481,7 @@
     },
     "/api/v1/marketplace/{ns}/{name}/install": {
       "post": {
-        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.",
+        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`, а с `take_holder` бота получает этот аддон. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.",
         "operationId": "install-addon-version",
         "parameters": [
           {
@@ -44292,6 +44534,40 @@
         "summary": "Разослать сообщение всем в боте",
         "tags": [
           "telegram"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/telegram/holder": {
+      "get": {
+        "description": "Кто отвечает в боте сервиса, кто держал его раньше и каким ещё установкам его можно отдать.",
+        "operationId": "get-bot-holder",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotHolderView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Кто держит бота",
+        "tags": [
+          "addons-v3"
         ],
         "x-mikan-never": "platform",
         "x-session-only": true

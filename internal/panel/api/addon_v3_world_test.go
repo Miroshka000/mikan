@@ -22,6 +22,7 @@ import (
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/addons/bot/ask"
 	"mikan/internal/panel/addons/bot/chats"
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
@@ -96,7 +97,8 @@ type v3World struct {
 	outbox   atomic.Pointer[tgapi.Outbox] // of the bot of the service; nil: it is off
 	noPage   atomic.Bool                  // Telegram opens no Mini App: the panel has no trusted certificate
 	alerts   *v3alerts.Service
-	bot      atomic.Pointer[tgapi.Client] // asks Telegram of the chats; nil: it is off
+	bot      atomic.Pointer[tgapi.Client] // asks Telegram of the chats and of its commands; nil: it is off
+	holder   *holder.Holder
 }
 
 // newV3World is newBareV3World with the installation of install and its session.
@@ -167,6 +169,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.runtimes = v3store.NewRuntimes(st.Q)
 	w.control = inbox.NewControl(w.inbox, w.runtimes, wokenClock{}, log)
 	w.outside.control = w.control
+	w.holder = holder.New(holder.Deps{Store: st, Settings: set, LinkCode: func(string) bool { return false }, Client: w.bot.Load, Log: log, Now: w.now})
 	w.gate = &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Tx: st.Tx,
 		Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{}, Handles: v3store.NewHandles(st.Q),
 		Inbox: w.inbox, Runtimes: w.runtimes}
@@ -195,6 +198,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		AddonAlerts:   w.alerts,
 		AddonQuestions: ask.New(ask.Deps{Store: st, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
 			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: w.users, Now: w.now})}),
+		BotHolder:  w.holder,
 		AddonChats: w.chatsOf(chats.Deps{Store: st, Settings: set, Grants: w.grants}),
 		AddonIndex: w.shelf.index(st.Q), AddonInstaller: w.installer(),
 	})

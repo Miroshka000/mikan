@@ -1416,6 +1416,11 @@ var operations = map[string]operationRule{
 		lists:     "none",
 		addonOnly: true,
 	},
+	"get-bot-holder": {
+		method: "GET",
+		path:   "/api/v1/telegram/holder",
+		never:  "platform",
+	},
 	"get-exit-dns": {
 		method: "GET",
 		path:   "/api/v1/exit-dns",
@@ -2733,6 +2738,11 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"take-bot-holder": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/holder",
+		never:  "platform",
+	},
 	"telegram-broadcast": {
 		method: "POST",
 		path:   "/api/v1/telegram/broadcast",
@@ -3251,6 +3261,7 @@ var neverOperations = map[string]string{
 	"get-addon-storage":                  "platform",
 	"get-app-report-settings":            "server",
 	"get-bot-addon":                      "platform",
+	"get-bot-holder":                     "platform",
 	"get-legacy-links":                   "data_dump",
 	"get-logs":                           "data_dump",
 	"get-node-warp":                      "node_keys",
@@ -3361,6 +3372,7 @@ var neverOperations = map[string]string{
 	"support-leave":                      "support",
 	"support-whoami":                     "support",
 	"suspend-addon-install":              "platform",
+	"take-bot-holder":                    "platform",
 	"telegram-broadcast":                 "platform",
 	"telegram-infrastructure-connect":    "platform",
 	"telegram-infrastructure-disconnect": "platform",

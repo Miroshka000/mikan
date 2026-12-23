@@ -1,0 +1,14 @@
+# Операции части API «addon_holder» (аддоны v3: кто держит бота сервиса).
+# Правила: спецификация аддонов v3, §6.3, §8.2.
+format: 1
+area: addon_holder
+operations:
+  - op: get-bot-holder
+    method: GET
+    path: /api/v1/telegram/holder
+    never: platform
+  - op: take-bot-holder
+    method: POST
+    path: /api/v1/addon-installs/{iid}/holder
+    never: platform
+    note: держателя бота меняет только админ из своей сессии и с паролем

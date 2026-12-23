@@ -1026,7 +1026,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Админ или панель приостановили права аддона ({reason}). Работа продолжится после решения админа", En: "The admin or the panel suspended the addon's grant ({reason}). Work resumes after the admin decides"}},
 	"holder_taken": {Code: "holder_taken", Status: 409, Value: "iid", Values: nil,
 		Text: Text{Ru: "Держатель бота уже есть", En: "The bot already has a holder"},
-		Hint: Text{Ru: "Держатель бота у панели один, и это уже установка {iid}. Снимите bot:holder с неё или удалите её", En: "A panel has one bot holder, and it is installation {iid} already. Take bot:holder from it or remove it"}},
+		Hint: Text{Ru: "Держатель бота у панели один, и это уже {iid}. Чтобы забрать у него бота, повторите установку с take_holder: true или сделайте держателем уже установленный аддон на его странице", En: "A panel has one bot holder, and it is {iid} already. To take the bot from it, repeat the installation with take_holder: true, or make an installed add-on the holder on its page"}},
 	"host_outdated": {Code: "host_outdated", Status: 409, Value: "feature", Values: nil,
 		Text: Text{Ru: "Хост не умеет нужного", En: "The host lacks a required feature"},
 		Hint: Text{Ru: "Хосту нужна возможность {feature}: обновите mikan командой mikan update", En: "The host needs the {feature} feature: update mikan with mikan update"}},
