@@ -44,6 +44,19 @@ type addonLocalInstallInput struct {
 	}
 }
 
+// AddonLocalBuild is an image mikan addon build made on this server.
+type AddonLocalBuild struct {
+	Ref string `json:"ref" doc:"ref манифеста в каталоге: local/<имя>"`
+	v3consent.ConsentBuild
+	Manifest string `json:"manifest,omitempty" doc:"Манифест, по которому ставится образ: его принимают окно согласия и установка. Нет — файл манифеста не читается, образ нужно собрать заново"`
+}
+
+type addonBuildsOutput struct {
+	Body struct {
+		Builds []AddonLocalBuild `json:"builds" doc:"Сначала новые, не больше 32"`
+	}
+}
+
 func (h *handlers) registerAddonLocal() {
 	op := sessionOps(tagAddonsV3)
 	preview := op("preview-local-addon", http.MethodPost, addonInstallsPath+"/consent", "Окно согласия на свой аддон v3", 0)
@@ -57,6 +70,31 @@ func (h *handlers) registerAddonLocal() {
 		"Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. " +
 		"Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки."
 	huma.Register(h.api, install, h.installLocalAddon)
+	builds := op("list-addon-builds", http.MethodGet, addonInstallsPath+"/builds", "Образы своих аддонов, собранные на сервере", 0)
+	builds.Description = "Образы, которые собрала команда `mikan addon build` на этом сервере, с тем, из чего они собраны. Только им и процессам `external` режим разработчика даёт права не для своих аддонов."
+	huma.Register(h.api, builds, h.listAddonBuilds)
+}
+
+func (h *handlers) listAddonBuilds(ctx context.Context, _ *struct{}) (*addonBuildsOutput, error) {
+	if err := requireOwner(ctx, "builds"); err != nil {
+		return nil, err
+	}
+	if err := h.addonsV3Here(); err != nil {
+		return nil, err
+	}
+	out := &addonBuildsOutput{}
+	out.Body.Builds = []AddonLocalBuild{}
+	if h.d.AddonInstalls.Builds == nil {
+		return out, nil
+	}
+	for _, b := range h.d.AddonInstalls.Builds.Builds() {
+		manifest, err := h.d.AddonInstalls.Builds.BuiltManifest(b.ImageID)
+		if err != nil {
+			h.d.Log.Warn("addons v3: a build is listed without its manifest", "image", b.ImageID, "err", err)
+		}
+		out.Body.Builds = append(out.Body.Builds, AddonLocalBuild{Ref: b.Ref, ConsentBuild: v3install.ConsentBuild(b), Manifest: manifest})
+	}
+	return out, nil
 }
 
 func (h *handlers) previewLocalAddon(ctx context.Context, in *addonLocalPreviewInput) (*addonConsentOutput, error) {

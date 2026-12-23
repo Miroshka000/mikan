@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { Schemas } from "../../api/client";
 import { Pill } from "../../components/ui";
 import { getLocale, t } from "../../i18n";
-import { num } from "../../lib/format";
+import { dateTime, num } from "../../lib/format";
 import { repoHref, safeHref } from "../../lib/url";
 import type { ConsentWindow } from "./addon-consent-model";
 import { DangerPill } from "./addon-consent-scopes";
@@ -103,6 +103,30 @@ export function BuildFacts({ w }: { w: ConsentWindow }) {
         ))}
       </dl>
     </>
+  );
+}
+
+/** What an image built on this server was made of. The lines are the Dockerfile's, whoever wrote it. */
+export function ImageOrigin({ build }: { build: ConsentWindow["build"] }) {
+  if (!build) return null;
+  return (
+    <Section title={t("addonConsent.build.title")}>
+      <p className="mb-2 text-[var(--ink-500)]">{t("addonConsent.build.text", { at: dateTime(build.built_at) })}</p>
+      <div className="mono text-xs break-all">
+        <Lines items={build.from} />
+      </div>
+      {build.external.length > 0 ? (
+        <>
+          <p className="mt-3 mb-1">{t("addonConsent.build.external")}</p>
+          <div className="mono text-xs break-all">
+            <Lines items={build.external} />
+          </div>
+        </>
+      ) : null}
+      <p className="mt-3 text-xs text-[var(--ink-500)]">
+        {t("addonConsent.build.context")} <span className="mono break-all">{build.context_sha256}</span>
+      </p>
+    </Section>
   );
 }
 

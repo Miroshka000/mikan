@@ -47,6 +47,7 @@ func (s *Service) look(ctx context.Context, q *db.Queries, r Request) (look, err
 		if l.input.DevUntil, err = s.d.Grants.DevModeUntil(ctx, q, r.By); err != nil {
 			return look{}, err
 		}
+		l.input.Build = s.buildOf(r.Version)
 	}
 	if err := s.readPanel(ctx, q, &l.input); err != nil {
 		return look{}, err

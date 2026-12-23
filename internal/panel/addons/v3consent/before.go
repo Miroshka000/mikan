@@ -37,7 +37,7 @@ func readBefore(in Installed, ref string, tier spec.Tier) (*before, error) {
 			return nil, fmt.Errorf("v3consent: the installation is of %s, the version of %s", m.Ref, ref)
 		}
 		// The build is installed, so neither the host nor the developer mode is asked of it anew.
-		checked, refused := spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: true, PanelFeatures: spec.PanelFeatures(),
+		checked, refused := spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: true, HostBuilt: spec.NamedHostBuilt(m.Runtime), PanelFeatures: spec.PanelFeatures(),
 			HostFeatures: slices.Collect(maps.Keys(spec.HostFeatures))})
 		if refused == nil {
 			b.manifest, b.asked = m, withoutInactive(checked.Grant, in.Grant.Inactive)

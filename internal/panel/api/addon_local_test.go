@@ -5,12 +5,14 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
 
 	"mikan/internal/panel/addons/v3consent"
+	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
 )
 
@@ -153,6 +155,78 @@ func TestLocalAddonInDeveloperMode(t *testing.T) {
 	expect(t, "in the mode", w.approveLocal(routing, nil), http.StatusOK, "")
 	if got := w.count(`SELECT dev_until FROM addon_grants_v3 WHERE iid = 'router'`); got != until.Unix() {
 		t.Errorf("dev_until %d, want the mode's end %d", got, until.Unix())
+	}
+}
+
+// asBuilt makes a manifest that of an image mikan addon build named.
+func asBuilt(doc v3trusttest.Doc) {
+	doc["runtime"].(v3trusttest.Doc)["image"] = "mikan-local/router"
+}
+
+// The developer mode covers an image that is on the host's record of its builds, and no other whatever
+// its name (§2.8). The window shows what it is made of, and the record gone since is another window.
+func TestBuiltAddonInDeveloperMode(t *testing.T) {
+	w := newMarketWorld(t)
+	routing := localManifest("local/router", "1.0.0", asBuilt, asksRouting)
+	built := v3host.Build{ImageID: v3trusttest.Digest("local/router", "1.0.0"), LocalBuild: v3host.LocalBuild{Ref: "local/router",
+		ContextSHA256: strings.Repeat("ab", 32), From: []string{"FROM <b>scratch</b>"}, External: []string{"ADD https://acme.dev/x /x"}, BuiltAt: 1797920000000}}
+	onRecord := func(records ...v3host.Build) { w.outside.builds.records = records }
+
+	onRecord(built)
+	expect(t, "outside of the mode", w.postLocal(localConsentPath, localBody{"manifest": routing}), http.StatusForbidden, "tier_denied")
+	until := w.devModeOn()
+	win := w.localWindow(routing)
+	if b := win.Build; b == nil || b.ImageID != win.Digest || b.ContextSHA256 != built.ContextSHA256 || !slices.Equal(b.From, built.From) ||
+		!slices.Equal(b.External, built.External) || b.BuiltAt.UnixMilli() != built.BuiltAt {
+		t.Errorf("the build in the window: %+v", b)
+	}
+
+	onRecord()
+	expect(t, "loaded by docker, or of a registry", w.postLocal(localConsentPath, localBody{"manifest": routing}), http.StatusForbidden, "tier_denied")
+	body := localBody{}
+	if err := json.Unmarshal([]byte(w.credentials("")), &body); err != nil {
+		t.Fatal(err)
+	}
+	body["manifest"], body["consent_sha256"], body["ack"] = routing, win.ConsentSHA256, true
+	expect(t, "the record went after the window", w.postLocal(addonInstallsPath, body), http.StatusConflict, "permissions_changed")
+	if w.left() != 0 {
+		t.Fatal("a refused approval left something")
+	}
+
+	onRecord(built)
+	expect(t, "in the mode", w.approveLocal(routing, nil), http.StatusOK, "")
+	if got := w.count(`SELECT dev_until FROM addon_grants_v3 WHERE iid = 'router'`); got != until.Unix() {
+		t.Errorf("dev_until %d, want the mode's end %d", got, until.Unix())
+	}
+	card := decoded[AddonInstallView](t, w.admin(http.MethodGet, addonInstallsPath+"/router", ""))
+	if len(card.Scopes) != 1 {
+		t.Errorf("the card of the installation shows %d scopes, want 1", len(card.Scopes))
+	}
+}
+
+// The admin sees his builds with the manifests they are installed by.
+func TestListAddonBuilds(t *testing.T) {
+	w := newMarketWorld(t)
+	list := func() string {
+		t.Helper()
+		got := w.admin(http.MethodGet, addonInstallsPath+"/builds", "")
+		expect(t, "the list", got, http.StatusOK, "")
+		return got.body
+	}
+	if body := list(); !strings.Contains(body, `"builds":[]`) {
+		t.Errorf("no builds: %s", body)
+	}
+	one, two := v3trusttest.Digest("local/one", "1"), v3trusttest.Digest("local/two", "1")
+	from := []string{"FROM scratch"}
+	w.outside.builds = outsideBuilds{manifests: map[string]string{one: `{"manifest": 3}`}, records: []v3host.Build{
+		{ImageID: one, LocalBuild: v3host.LocalBuild{Ref: "local/one", From: from, BuiltAt: 1}}, {ImageID: two, LocalBuild: v3host.LocalBuild{Ref: "local/two", From: from, BuiltAt: 1}}}}
+	var got struct{ Builds []AddonLocalBuild }
+	if err := json.Unmarshal([]byte(list()), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Builds) != 2 || got.Builds[0].Ref != "local/one" || got.Builds[0].ImageID != one || got.Builds[0].Manifest != `{"manifest": 3}` ||
+		got.Builds[1].Manifest != "" || got.Builds[1].External == nil {
+		t.Errorf("builds %+v", got.Builds)
 	}
 }
 

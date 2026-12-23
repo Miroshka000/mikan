@@ -16,6 +16,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3consent"
+	"mikan/internal/panel/addons/v3host"
 	"mikan/internal/panel/addons/v3trust"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -32,6 +33,9 @@ type Deps struct {
 	// (v3host.Reader.HostFeatures).
 	Host         v3auth.Host
 	HostFeatures func() []string
+	// Build is the host's record of an image mikan addon build made on this server, by the image's ID
+	// (v3host.Reader.Build). nil: there are none.
+	Build func(imageID string) (v3host.Build, bool)
 	// HostIDs are the ids of v1 and v2 the host has or is asked to run, which no iid takes until
 	// step 10 moves them (§2.2). nil: none.
 	HostIDs func() ([]string, error)
@@ -166,6 +170,8 @@ func (s *Service) approve(ctx context.Context, q *db.Queries, o Order) (approval
 	}
 	w, err := v3consent.Build(l.input, spec.LangEn) // the hash is of no language
 	switch {
+	case buildGone(l.input, err):
+		return approval{}, v3auth.ErrStale
 	case err != nil:
 		return approval{}, err
 	case w.ConsentSHA256 != o.ConsentSHA256:

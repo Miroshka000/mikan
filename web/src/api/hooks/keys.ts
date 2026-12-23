@@ -51,6 +51,7 @@ export const qk = {
   addonConsent: (target: object, choices: object, lang: string) => ["addon-consent", target, choices, lang] as const,
   // The installations of protocol v3, their list and all that is read of each.
   addonInstalls: ["addon-installs"] as const,
+  addonBuilds: ["addon-builds"] as const,
   // An installation of protocol v3; what is read of it lies under it.
   addonInstall: (iid: string) => ["addon-installs", iid] as const,
   addonSettings: (iid: string) => ["addon-installs", iid, "settings"] as const,

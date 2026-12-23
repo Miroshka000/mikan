@@ -160,6 +160,7 @@ install-local-addon	session_only	session_only	support_denied	support_denied	supp
 install-marketplace	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 lift-torrent-ban	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 link-telegram	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+list-addon-builds	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 list-addon-catalog	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-grant-requests	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-installs	session_only	session_only	ok	ok	ok	ok	ok	ok

@@ -25,7 +25,9 @@ type consentForm struct {
 	Kind     v3auth.SourceKind
 	SourceID int64
 	Source   *manifest.Source
-	Grant    spec.Grant
+	// Build is what the image was made of. A form without one is that of before there was the field.
+	Build *ConsentBuild `json:",omitempty"`
+	Grant spec.Grant
 	// Opened are the hosts the admin entered in the settings, which the grant opens by their fields.
 	Opened []manifest.OpenedHost
 	Diff   changes
@@ -37,7 +39,7 @@ type consentForm struct {
 func (o *offer) form(d *decision) consentForm {
 	v := o.in.Version
 	f := consentForm{Ref: v.Ref, Version: v.Version, Digest: v.Digest, ManifestSHA256: v.ManifestSHA256, Tier: o.tier, PublisherFP: v.PublisherFP,
-		Kind: v.Kind, SourceID: v.SourceID, Source: v.Source, Grant: d.grant, Opened: o.opened, Diff: d.changes}
+		Kind: v.Kind, SourceID: v.SourceID, Source: v.Source, Build: o.in.Build, Grant: d.grant, Opened: o.opened, Diff: d.changes}
 	if o.in.Installed != nil {
 		f.Rev = o.in.Installed.Grant.Rev
 	}

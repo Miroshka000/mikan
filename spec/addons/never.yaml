@@ -211,6 +211,7 @@
     ops:
       - preview-local-addon
       - install-local-addon
+      - list-addon-builds
   reason: platform
 
 # Запросы панели по адресу из ввода

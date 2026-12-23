@@ -6334,6 +6334,11 @@
       "empty": "The file is empty",
       "tooLarge": "The file is too large",
       "notText": "The file could not be read: it has to be UTF-8 text"
+    },
+    "builds": {
+      "title": "Built on this server",
+      "failed": "The list of built images could not be loaded.",
+      "noManifest": "The manifest of the image cannot be read: build the image again."
     }
   },
   "addonConsent": {
@@ -6357,7 +6362,13 @@
       "official": "An addon by mikan",
       "verified": "mikan has checked who the publisher is",
       "community": "A third-party author: mikan has not checked the code",
-      "local": "Installed from a file: mikan has not checked it"
+      "local": "Installed by you: mikan has not checked it"
+    },
+    "build": {
+      "title": "What the image is built from",
+      "text": "Built on this server {at}. The code of these images is part of the addon, and mikan has not checked it.",
+      "external": "What else does not come from the directory:",
+      "context": "SHA-256 of the build directory:"
     },
     "publisher": "Publisher",
     "noPublisher": "none: the manifest is not signed",

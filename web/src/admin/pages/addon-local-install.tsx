@@ -1,10 +1,11 @@
 import { FileUp, Upload } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
-import { useAddonsV3, type ConsentTarget } from "../../api/hooks";
+import { useAddonBuilds, useAddonsV3, type ConsentTarget } from "../../api/hooks";
 import { useSupportMode } from "../../api/support";
 import { Drawer, DrawerFooter } from "../../components/overlay";
 import { Button, Field } from "../../components/ui";
 import { t } from "../../i18n";
+import { dateTime } from "../../lib/format";
 import { useRecordDrawer } from "../../lib/opening";
 import { AddonConsentDrawer } from "./addon-consent";
 import { MANIFEST_MAX, readAddonFile, SIGNATURE_MAX } from "./addon-local-model";
@@ -18,8 +19,8 @@ export function AddonLocalInstall() {
 }
 
 /**
- * Installs or updates an addon of the admin's own: the files of its manifest and signature, then the
- * window of consent of what they ask. The panel finds by the manifest whether it is installed already.
+ * Installs or updates an addon of the admin's own: the files of its manifest and signature, or an image
+ * built on the server, then the window of consent of what they ask. The panel finds by the manifest whether it is installed already.
  */
 function LocalInstall() {
   const [open, setOpen] = useState(false);
@@ -76,7 +77,46 @@ function FilesDrawer({ open, onClose, onClosed, onPicked }: { open: boolean; onC
         <FileField label={t("addonLocal.manifest")} hint={t("addonLocal.manifestHint")} accept=".json,application/json" max={MANIFEST_MAX} picked={manifest} onPick={setManifest} />
         <FileField label={t("addonLocal.sig")} hint={t("addonLocal.sigHint")} accept=".sig" max={SIGNATURE_MAX} picked={sig} onPick={setSig} />
       </form>
+      <Builds onPicked={onPicked} />
     </Drawer>
+  );
+}
+
+/** The images built on this server, each installed by the manifest the server made for it. */
+function Builds({ onPicked }: { onPicked: (manifest: string) => void }) {
+  const builds = useAddonBuilds();
+  if (builds.isError) {
+    return (
+      <p role="alert" className="mt-4 text-[13px] text-[var(--berry-600)]">
+        {t("addonLocal.builds.failed")}{" "}
+        <button type="button" className="link-btn" onClick={() => void builds.refetch()}>
+          {t("common.retry")}
+        </button>
+      </p>
+    );
+  }
+  if (!builds.data?.length) return null;
+  return (
+    <section className="mt-4 text-[13px]">
+      <h3 className="mb-2 font-semibold">{t("addonLocal.builds.title")}</h3>
+      <ul className="space-y-3">
+        {builds.data.map(({ image_id, ref, built_at, manifest }) => (
+          <li key={image_id} className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <bdi className="font-medium break-all">{ref}</bdi>
+              <p className="text-xs text-[var(--ink-500)]">{dateTime(built_at)}</p>
+              <p className="mono text-xs break-all text-[var(--ink-500)]">{image_id}</p>
+              {manifest ? null : <p className="text-xs text-[var(--honey-600)]">{t("addonLocal.builds.noManifest")}</p>}
+            </div>
+            {manifest ? (
+              <Button size="sm" aria-label={`${t("addonLocal.next")}: ${ref}, ${dateTime(built_at)}`} onClick={() => onPicked(manifest)}>
+                {t("addonLocal.next")}
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

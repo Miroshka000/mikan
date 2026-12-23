@@ -26,6 +26,10 @@ const officialNS = "getmikan"
 // getmikan/* takes them as an iid.
 var officialIIDs = []string{"telegram", "cardlink", "cryptobot", "platega", "rollypay", "tribute", "yookassa"}
 
+// pathIIDs are what the admin's API has in the place of an iid (GET /api/v1/addon-installs/builds):
+// the card of an installation of that name could not be asked for.
+var pathIIDs = []string{"builds"}
+
 // The grammar of a ref (§2.1): a publisher's namespace, like a name of GitHub, and the name.
 var (
 	refNamespace = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,38}$`)
@@ -38,7 +42,7 @@ var lowerBase32 = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPad
 
 // IIDCandidates are the iids an installation of the pair (ref, publisherFP) from source may
 // take, in the order it takes them (§2.2): its name, unless only the catalog's getmikan/* takes
-// that name, then the name with a suffix of the pair growing from 4 characters to 30. Another
+// that name or the API has it for its own, then the name with a suffix of the pair growing from 4 characters to 30. Another
 // key of the same ref is another pair with suffixes of its own (T9). Which of them is free the
 // installation's transaction decides. false: ref is no <namespace>/<name> of §2.1.
 func IIDCandidates(ref, publisherFP string, source SourceKind) ([]string, bool) {
@@ -49,7 +53,7 @@ func IIDCandidates(ref, publisherFP string, source SourceKind) ([]string, bool) 
 	sum := sha256.Sum256([]byte(ref + "|" + publisherFP))
 	suffix := lowerBase32.EncodeToString(sum[:])
 	candidates := make([]string, 0, maxIIDSuffix-minIIDSuffix+2)
-	if !ReservedIID(ref, source, name) {
+	if !ReservedIID(ref, source, name) && !slices.Contains(pathIIDs, name) {
 		candidates = append(candidates, name)
 	}
 	for k := minIIDSuffix; k <= maxIIDSuffix; k++ {

@@ -13,8 +13,9 @@ type CheckEnv struct {
 	// Tier follows from where the manifest came from, never from the manifest (§2.5): official is
 	// the catalog's alone and local what the admin uploaded.
 	Tier Tier
-	// DevMode is the owner's developer mode (§2.8). It matters to a process of the tier local.
-	DevMode bool
+	// DevMode is the owner's developer mode (§2.8). It matters to a process of the tier local, and to
+	// an image of that tier with HostBuilt: mikan addon build made it on this server.
+	DevMode, HostBuilt bool
 	// PanelFeatures and HostFeatures are the capabilities the panel and its host have now (§12.2).
 	PanelFeatures, HostFeatures []string
 	// PanelHosts are the panel's own names: no secret goes to them (§9.3).
@@ -100,7 +101,7 @@ func invalid(pointer, format string, args ...any) *InstallError {
 // not change m, so one parsed manifest may be checked by many requests at once. It judges the
 // registry of the image by its name: whoever has the image pulled looks the name up right before.
 func CheckManifest(m *manifest.Manifest, env CheckEnv) (Checked, *InstallError) {
-	c := &manifestCheck{m: m, env: env, devMode: inDevMode(env.Tier, env.DevMode, m.Runtime.Type), texts: TextsOf(m)}
+	c := &manifestCheck{m: m, env: env, devMode: inDevMode(env.Tier, env.DevMode, m.Runtime.Type, env.HostBuilt), texts: TextsOf(m)}
 	c.asked.Namespace = namespaceOf(m.Ref)
 	c.asked.ContactsWindowDays = m.Contacts.WindowDays
 	for _, step := range []func() *InstallError{

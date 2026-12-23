@@ -66,7 +66,7 @@ var (
 		"update-addon-install-settings", "check-addon-install",
 		"update-addon-grant", "suspend-addon-install", "resume-addon-install", "stop-addon-install", "start-addon-install", "remove-addon-install",
 		"preview-addon-consent", "install-addon-version",
-		"preview-local-addon", "install-local-addon"}
+		"preview-local-addon", "install-local-addon", "list-addon-builds"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",
 		"update-node", "update-node-cascade", "register-node-warp", "order-nodes", "delete-node",

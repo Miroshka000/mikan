@@ -55,7 +55,7 @@ func checkSoundGrant(t *testing.T, name string, env CheckEnv, m *manifest.Manife
 	t.Helper()
 	g := got.Grant
 	for _, p := range g.Permissions {
-		if err := Eligible(p, env.Tier, env.DevMode, m.Runtime.Type); err != nil || !scopeOpen(Scopes[p.Scope]) {
+		if err := Eligible(p, env.Tier, env.DevMode, m.Runtime.Type, env.HostBuilt); err != nil || !scopeOpen(Scopes[p.Scope]) {
 			t.Errorf("%s holds %s (%v)", name, p.Scope, err)
 		}
 		if p.Scope == "users.link:read" && env.Tier == TierLocal && !got.DevMode {

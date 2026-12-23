@@ -1746,6 +1746,11 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"list-addon-builds": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/builds",
+		never:  "platform",
+	},
 	"list-addon-catalog": {
 		method: "GET",
 		path:   "/api/v1/addon-catalog",
@@ -3211,6 +3216,7 @@ var neverOperations = map[string]string{
 	"install-local-addon":                "platform",
 	"install-marketplace":                "platform",
 	"link-telegram":                      "admin_credentials",
+	"list-addon-builds":                  "platform",
 	"list-addon-catalog":                 "platform",
 	"list-addon-grant-requests":          "platform",
 	"list-addon-installs":                "platform",
