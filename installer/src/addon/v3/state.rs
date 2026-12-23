@@ -486,8 +486,14 @@ mod tests {
     fn a_malformed_key_costs_nothing_else() {
         let (root, net) = server("malformed", "172.30.0.0/24");
         let mut state = example();
-        for (key, value) in [("installs", json!([1])), ("host_features", json!({"a": 1})), ("bridge", json!("x")), ("want_gen", json!(-1))]
-        {
+        let unread = [
+            ("installs", json!([1])),
+            ("host_features", json!({"a": 1})),
+            ("bridge", json!("x")),
+            ("want_gen", json!(-1)),
+            ("builds", json!([1])),
+        ];
+        for (key, value) in unread {
             state[key] = value;
         }
         file(&root, ROOT_STATE, &state.to_string());
