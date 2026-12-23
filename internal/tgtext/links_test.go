@@ -81,6 +81,7 @@ func TestDefuse(t *testing.T) {
 		"a name in what is allowed": {"/ours.example/@evil_bot ours.example/@ours_bot", "/ours.\u2060example/@\u2060evil_bot ours.example/@ours_bot"},
 		"a site behind a dash":      {"ours.example/x—evil.example", "ours.\u2060example/x—evil.\u2060example"},
 		"a name in an address":      {"1.https://ours.example/@evil_bot", "1.https://ours.example/@evil_bot"},
+		"a host before a scheme":    {"123.tg://user?id=42", "123.\u2060tg://user?id=42"},
 		"a joiner of the author":    {"5.\u2060 x@\u2060\u2060", "5.\u2060\u2060 x@\u2060\u2060\u2060"},
 	} {
 		text, err := Parse(HTML, c.html)
