@@ -23,6 +23,10 @@ import (
 // minute for that alone.
 const startWait = 90 * time.Second
 
+// applyWait is how long the host may take to apply a want.json: it pulls the images of all it starts, and
+// waits for the handshake of each.
+const applyWait = 3 * time.Minute
+
 // adminPanel is the panel itself, which runs on this server: the checks ask it as its admin does. The
 // addons shake hands by themselves (probe listen -session).
 type adminPanel struct {
@@ -87,6 +91,7 @@ func (p *adminPanel) stopsDone() (map[string]v3host.Stop, error) {
 }
 
 func (p *adminPanel) want(addons ...addon) error {
+	p.asked.Wait() // what the host is to apply says what they have come to
 	// A restart of Docker has been one of the panel's as well.
 	if err := p.awaitAnswer(); err != nil {
 		return err
@@ -111,8 +116,29 @@ func (p *adminPanel) want(addons ...addon) error {
 			return err
 		}
 	}
-	_, err = command("mikan", "addon", "apply")
-	return err
+	return p.applied()
+}
+
+// applied waits until the host has applied the want.json there is, by which the panel has woken it: the
+// checks run no mikan addon apply here, or nobody would see that the panel's word does not reach the host.
+func (p *adminPanel) applied() error {
+	var want v3host.Want
+	var state v3host.StateV3
+	var err error
+	if _, ok := until(here.slack*applyWait, func() bool {
+		var raw []byte
+		if raw, err = os.ReadFile(here.panelFile(v3host.WantFile)); err != nil {
+			return false
+		}
+		if err = json.Unmarshal(raw, &want); err != nil {
+			return false
+		}
+		state, err = here.state()
+		return err == nil && state.WantGen >= want.Gen
+	}); !ok {
+		return fmt.Errorf("the host has applied want.json %d and not %d, by which the panel wakes it: %v", state.WantGen, want.Gen, err)
+	}
+	return nil
 }
 
 // start installs a, or starts it again when a says to take off the stop that holds it.

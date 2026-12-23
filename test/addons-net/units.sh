@@ -45,7 +45,7 @@ start() {
       begin "$1" sh -c "while sleep 60; do mikan addon stop --requested; done" ;;
     mikan-addon-health.timer)
       begin "$1" sh -c "while sleep 60; do
-        systemctl start mikan-addons-net.service mikan-addons-watch.service mikan-addon-stop.path mikan-addon-stop.timer
+        systemctl start mikan-addons-net.service mikan-addons-watch.service mikan-addon-stop.path mikan-addon-stop.timer mikan-update-request.path
         mikan addon health --requested
       done" ;;
     mikan-update-request.path)

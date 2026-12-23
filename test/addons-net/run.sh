@@ -55,6 +55,8 @@ checks() {
   stand_install
   if [ "$panel" = 1 ]; then stand_panel; fi
   stand_env "$programs/driver" -test.v -test.timeout 25m "$@"
+  # What the panel wakes its host by is up still, after all the checks have asked of it.
+  if [ "$panel" = 1 ]; then systemctl is-active mikan-update-request.path || stand_fail 'the host hears the panel no more'; fi
   stand_off
 }
 

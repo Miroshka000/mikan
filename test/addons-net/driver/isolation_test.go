@@ -349,6 +349,9 @@ func TestConnectionsOfOneAddress(t *testing.T) {
 
 // Without its tables nothing starts: here nft answers with an error.
 func TestNoStartWithoutTables(t *testing.T) {
+	if here.panel != nil {
+		t.Skip("the panel's host applies by a unit, which has nft: the pass without a panel shows it")
+	}
 	ready(t)
 	const late = "late"
 	broken := t.TempDir()

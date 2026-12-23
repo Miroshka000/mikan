@@ -6,6 +6,8 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
@@ -141,13 +143,17 @@ func withProcess(t *testing.T, p *adminPanel) caller {
 	}
 	t.Cleanup(func() {
 		// The test's own context is over by now.
-		if err := p.api.Act(context.Background(), omega, "remove", nil); err != nil {
+		if err := errors.Join(p.api.Act(context.Background(), omega, "remove", nil), p.applied()); err != nil {
 			t.Error(err)
 		}
-		run(t, "mikan", "addon", "apply")
+		if _, err := here.install(omega); err == nil {
+			t.Errorf("the host still has %s", omega)
+		}
 		p.forget(omega)
 	})
-	run(t, "mikan", "addon", "apply")
+	if err := p.applied(); err != nil {
+		t.Fatal(err)
+	}
 	run(t, "mikan", "addon", "credentials", omega, "--owner", "root")
 	return onServer(omega)
 }
@@ -345,6 +351,21 @@ func wantSuspended(t *testing.T, p *adminPanel, iid string) {
 	if card.State != "suspended" || card.Grant == nil || card.Grant.State != string(v3auth.GrantSuspended) || card.Grant.Reason != string(v3auth.SuspendEmergencyStop) {
 		t.Errorf("%s is %s with the grant %+v", iid, card.State, card.Grant)
 	}
+}
+
+// The unit by which the panel wakes its host goes on after more wake-ups than systemd lets a unit start in
+// ten seconds by itself. A directory is no request, so a run takes it away and is over in no time.
+func TestPanelWakesItsHostInARow(t *testing.T) {
+	p := realPanel(t)
+	needs(t, systemd)
+	ready(t)
+	oftenerThanAllowed(t, "mikan-update-request", filepath.Join(here.root, "data/panel/update/request"), func(request string) error {
+		if err := os.Mkdir(request, 0o700); !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		return nil // the panel has woken it just now
+	})
+	withProcess(t, p) // the panel's own word gets through after that
 }
 
 // A stop on the server's console: the panel hears of it from the host, suspends the grant, and ends
