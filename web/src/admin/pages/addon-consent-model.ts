@@ -102,7 +102,7 @@ export const pricesOf = (r: Schemas["ConsentRange"], d: ScopeDraft): Record<stri
     }),
   );
 
-export const isEmptySegment = (s: Segment): boolean => ![s.tariffs, s.groups, s.folders, s.tags, s.states].some((list) => list?.length);
+const isEmptySegment = (s: Segment): boolean => ![s.tariffs, s.groups, s.folders, s.tags, s.states].some((list) => list?.length);
 
 /** The choices of a draft as the API takes them, and what is wrong with it by its place in them. */
 export type ReadChoices = { choices: ConsentChoices; errors: Record<string, string> };

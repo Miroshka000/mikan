@@ -20,7 +20,7 @@ export function useAddonCatalog(ref?: string) {
 /** A version of an addon somebody lists. With `iid` it updates that installation, or rolls it back; without `version` it is the last one. */
 export type ListedAddon = { kind: "listed"; ref: string } & Pick<Schemas["AddonConsentPreviewInputBody"], "version" | "iid" | "from" | "source_id">;
 /** An addon of the admin's own, by the files as they are: the signature and the hash are over their very bytes. */
-export type LocalAddon = { kind: "local" } & Pick<Schemas["AddonLocalPreviewInputBody"], "manifest" | "sig" | "iid">;
+type LocalAddon = { kind: "local" } & Pick<Schemas["AddonLocalPreviewInputBody"], "manifest" | "sig" | "iid">;
 /** What a window of consent is about. */
 export type ConsentTarget = ListedAddon | LocalAddon;
 
@@ -72,7 +72,7 @@ function approve(target: ConsentTarget, body: Approval): Promise<Schemas["AddonI
 }
 
 /** Reads again what an installation of v3 shows in: the catalog, the installations, the menu of the addons' pages and who holds the bot. */
-export function addonInstallsChanged(qc: QueryClient) {
+function addonInstallsChanged(qc: QueryClient) {
   for (const queryKey of [qk.addonCatalog, qk.addonInstalls, qk.addonMenu, qk.botSlot]) void qc.invalidateQueries({ queryKey });
 }
 
@@ -80,7 +80,7 @@ export function addonInstallsChanged(qc: QueryClient) {
  * Approves a window: installs the addon, updates it or rolls it back. The cache of mutations holds the
  * password it was called with: with no time to keep it, the caller's reset() once it is settled drops it.
  */
-export function approvingAddon(qc: QueryClient, target: ConsentTarget) {
+function approvingAddon(qc: QueryClient, target: ConsentTarget) {
   return mutationOptions({
     gcTime: 0,
     mutationFn: (body: Approval) => approve(target, body),

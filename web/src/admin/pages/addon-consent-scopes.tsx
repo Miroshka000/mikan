@@ -29,7 +29,7 @@ import {
   type Segment,
 } from "./addon-consent-model";
 
-export const DANGER_TONE = { low: "off", sens: "warn", crit: "bad" } as const;
+const DANGER_TONE = { low: "off", sens: "warn", crit: "bad" } as const;
 
 export function DangerPill({ danger }: { danger: ConsentWindow["danger"] }) {
   return <Pill tone={DANGER_TONE[danger]}>{t(`addonConsent.danger.${danger}`)}</Pill>;

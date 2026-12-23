@@ -2,7 +2,7 @@
 // choices, which only narrow it, and his approval, which installs it, updates it or rolls it back.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Schemas } from "../../api/client";
 import { consentQuery, useApproveAddon, type ConsentTarget } from "../../api/hooks";
 import { useSupportMode } from "../../api/support";
@@ -56,6 +56,10 @@ function ConsentDrawer({ target, open, onClose, onClosed, onApproved }: { target
     onClose();
   });
   const { w } = consent;
+  // An approval on its way is not taken back by shutting the window: its answer has to be seen.
+  const close = () => {
+    if (!approval.sending) onClose();
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     approval.send();
@@ -64,13 +68,13 @@ function ConsentDrawer({ target, open, onClose, onClosed, onApproved }: { target
     <Drawer
       wide
       open={open}
-      onOpenChange={(v) => !v && !approval.sending && onClose()}
+      onOpenChange={(v) => !v && close()}
       onClosed={onClosed}
       title={w?.name || w?.ref || t("addonConsent.title")}
       meta={w ? `${w.ref} · v${w.version}` : undefined}
       footer={
         w && !readOnly ? (
-          <DrawerFooter form={id} onCancel={onClose} loading={approval.sending} disabled={!approval.ready}>
+          <DrawerFooter form={id} onCancel={close} loading={approval.sending} disabled={!approval.ready}>
             {t(w.installed_version ? "addonConsent.approve" : "addonConsent.install")}
           </DrawerFooter>
         ) : undefined
@@ -187,11 +191,7 @@ function WindowBody({ id, w, consent, approval, target, readOnly }: { id: string
   const loose = [...looseChoices(errors, w), consent.failed?.text, refusal?.text].filter((text): text is string => !!text);
   return (
     <>
-      {refusal?.changed ? (
-        <div className="banner warn" role="alert">
-          {t("addonConsent.changed")}
-        </div>
-      ) : null}
+      {refusal?.changed ? <ChangedNote /> : null}
       <BuildFacts w={w} />
       <Changes w={w} />
       <Unfilled unfilled={w.unfilled} />
@@ -225,6 +225,19 @@ function WindowBody({ id, w, consent, approval, target, readOnly }: { id: string
       ) : null}
       {readOnly ? <p className="muted">{t("addonConsent.readOnly")}</p> : <AnswerFields id={id} w={w} approval={approval} />}
     </>
+  );
+}
+
+/** The approval was refused at the foot of the window; what has changed is read again from its top. */
+function ChangedNote() {
+  const note = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    note.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  return (
+    <div ref={note} className="banner warn" role="alert">
+      {t("addonConsent.changed")}
+    </div>
   );
 }
 

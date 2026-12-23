@@ -112,13 +112,8 @@ function AgainstNote({ against }: { against: Schemas["AddonAgainst"] }) {
   return (
     <ShieldBanner tone="err" role="note">
       {apiCodeText(against.code)}
-      {against.note ? (
-        <>
-          {" "}
-          <bdi>{against.note}</bdi>
-        </>
-      ) : null}
-      {against.min_safe_version ? ` ${t("addonCatalog.minSafe", { version: against.min_safe_version })}` : null}
+      {against.note ? <bdi className="block">{against.note}</bdi> : null}
+      {against.min_safe_version ? <span className="block">{t("addonCatalog.minSafe", { version: against.min_safe_version })}</span> : null}
     </ShieldBanner>
   );
 }

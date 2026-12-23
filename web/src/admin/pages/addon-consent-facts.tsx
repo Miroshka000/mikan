@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { Schemas } from "../../api/client";
 import { Pill } from "../../components/ui";
-import { t } from "../../i18n";
+import { getLocale, t } from "../../i18n";
 import { num } from "../../lib/format";
 import { repoHref, safeHref } from "../../lib/url";
 import type { ConsentWindow } from "./addon-consent-model";
@@ -84,7 +84,7 @@ export function BuildFacts({ w }: { w: ConsentWindow }) {
       {runtime.image ? `${runtime.image}@${w.digest}` : w.digest}
     </span>,
   ]);
-  if (runtime.mem_mb) facts.push([t("addonConsent.resources"), t("addonConsent.resourcesOf", { mem: num(runtime.mem_mb), cpus: num(runtime.cpus ?? 0) })]);
+  if (runtime.mem_mb) facts.push([t("addonConsent.resources"), t("addonConsent.resourcesOf", { mem: num(runtime.mem_mb), cpus: (runtime.cpus ?? 0).toLocaleString(getLocale()) })]);
   facts.push([t("addonConsent.storage"), w.kv_limit_mib ? t("addonConsent.storageOf", { n: num(w.kv_limit_mib) }) : t("addonConsent.storageNoLimit")]);
   return (
     <>
