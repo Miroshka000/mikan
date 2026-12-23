@@ -69,7 +69,7 @@ func TestEmergencyStop(t *testing.T) {
 	t.Logf("the drop is there after %s", time.Since(began))
 	// The process is still there, and reaches nothing any more.
 	if isRunning(containerOf(gamma)) {
-		closed(t, inNetns(pidOf(t, containerOf(gamma))), "tcp", "-timeout", "500ms", here.listener(), here.proxy())
+		closed(t, inNetns(pidOf(t, containerOf(gamma))), "tcp", "-timeout=500ms", here.listener(), here.proxy())
 	}
 	if _, ok := until(here.slack*endMax-time.Since(began), func() bool { return streams(t) <= before }); !ok {
 		t.Error("the download goes on")

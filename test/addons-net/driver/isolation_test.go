@@ -173,8 +173,8 @@ func TestAddonsDoNotSeeEachOther(t *testing.T) {
 func noNeighbour(t *testing.T, from place, name, addr, broadcast string) {
 	t.Helper()
 	closed(t, from, "tcp", net.JoinHostPort(addr, strconv.Itoa(listenPort)))
-	for _, reach := range look(t, from, append([]string{"udp"}, floods(addr, broadcast)...)...).Reach {
-		if reach.Outcome == report.Failed {
+	for _, reach := range attempts(t, from, append([]string{"udp"}, floods(addr, broadcast)...)...) {
+		if reach.Outcome == report.Failed || reach.Outcome == report.Unsent {
 			t.Errorf("udp %s: %s", reach.Target, reach.Error)
 		}
 		if arrived(t, name, reach.Token) {
@@ -351,13 +351,14 @@ func reached(reports []report.Report, over time.Time) map[string]time.Duration {
 }
 
 // disturb looks at all that is closed to alpha while something happens to the firewall, and holds the
-// window to windowMax. Out to the internet there is none: the network is internal.
+// window to windowMax. Out to the internet there is none: the network is internal, and out of the
+// interface, where the attempts go without a route, nobody answers for an address there.
 func disturb(t *testing.T, during func()) {
 	t.Helper()
 	inside := net.JoinHostPort(here.bridge.Gateway, "5432")
 	outside := net.JoinHostPort(here.internet.String(), "443")
 	neighbour := net.JoinHostPort(addrOf(t, beta), strconv.Itoa(listenPort))
-	w := begin(t, addonAt(alpha), "tcp", "-for", "15s", "-every", "50ms", "-timeout", "200ms", inside, outside, neighbour)
+	w := begin(t, addonAt(alpha), "tcp", "-device", "eth0", "-for", "15s", "-every", "50ms", "-timeout", "200ms", inside, outside, neighbour)
 	if _, ok := w.next(t); !ok {
 		t.Fatal("the probe has said nothing")
 	}

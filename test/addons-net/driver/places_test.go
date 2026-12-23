@@ -9,6 +9,8 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"mikan/test/addons-net/report"
@@ -109,12 +111,36 @@ func (w *watch) stop() {
 	_ = w.cmd.Wait() // it was killed, or ended with its container
 }
 
+// attempts are those of a check, and where a container has no route, which leaves a packet unsent, one
+// more out of its interface: a socket bound to that needs none (SO_BINDTODEVICE), and an addon may do
+// it as well. What is unsent even so is so for want of an address of its own.
+func attempts(t *testing.T, from place, args ...string) []report.Reach {
+	t.Helper()
+	var made []report.Reach
+	var unsent []string
+	for _, reach := range look(t, from, args...).Reach {
+		if reach.Outcome == report.Unsent {
+			unsent = append(unsent, reach.Target)
+		} else {
+			made = append(made, reach)
+		}
+	}
+	if len(unsent) == 0 {
+		return made
+	}
+	flags := slices.DeleteFunc(slices.Clone(args[1:]), func(arg string) bool { return !strings.HasPrefix(arg, "-") })
+	again := slices.Concat([]string{args[0], "-device", "eth0"}, flags, unsent)
+	return append(made, look(t, from, again...).Reach...)
+}
+
 // closed holds every attempt to not have got through; open is its control. An attempt that went
-// wrong by itself is neither.
+// wrong by itself is neither, and nor is one that was not sent, but over IPv6: a container of the
+// bridge has no address of it (withLinkLocal). args are a check, its flags as -flag=value and its
+// targets.
 func closed(t *testing.T, from place, args ...string) {
 	t.Helper()
-	for _, reach := range look(t, from, args...).Reach {
-		if !reach.Outcome.Blocked() {
+	for _, reach := range attempts(t, from, args...) {
+		if !reach.Outcome.Blocked() && !(reach.Outcome == report.Unsent && strings.HasPrefix(reach.Target, "[")) {
 			t.Errorf("%s %s from %v is %s: %s", reach.Proto, reach.Target, from, reach.Outcome, reach.Error)
 		}
 	}
