@@ -31,7 +31,13 @@ const TONES: Record<AddonBrief["state"], State["tone"]> = {
   outdated: "bad",
 };
 
-export const stateOf = (i: Pick<AddonBrief, "state">): State => ({ tone: TONES[i.state], text: t(`addonInstall.state.${i.state}`) });
+/** The stops nobody asked for. */
+const FAILED_STOPS = ["start_failed", "host_refused"];
+
+export const stateOf = (i: Pick<AddonBrief, "state" | "state_reason">): State => ({
+  tone: i.state === "stopped" && FAILED_STOPS.includes(i.state_reason ?? "") ? "bad" : TONES[i.state],
+  text: t(`addonInstall.state.${i.state}`),
+});
 
 /** Why an installation does not work, or not as it should, one line a reason. */
 export function reasonsOf(i: Pick<AddonBrief, "state" | "state_reason" | "degraded">): string[] {

@@ -1,7 +1,7 @@
 // What an installed addon of v3 may do, and the drawer that changes it by the controls of the window of
 // consent. The texts are the panel's; why the addon needs a permission is its author's.
 import { Link } from "@tanstack/react-router";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { apiCodeText } from "../../api/client";
 import { useEditAddonGrant, useTariffs, type AddonInstall } from "../../api/hooks";
 import { Card } from "../../components/layout";
@@ -180,14 +180,23 @@ function GrantDrawer({ view, grant, name, open, onClose, onClosed }: DrawerProps
             <ContactsField choosing={choosing} />
           </div>
         )}
-        {form.withPassword ? (
-          <div>
-            <p className="mb-3">{t("addonInstall.edit.reauth")}</p>
-            <ReauthFields id={id} reauth={form.reauth} errors={form.refusal?.reauth ?? {}} disabled={sending} set={form.setReauth} />
-          </div>
-        ) : null}
+        {form.withPassword ? <PasswordQuestion id={id} form={form} /> : null}
       </form>
     </Drawer>
+  );
+}
+
+/** The password for what the admin gives. It appears at the foot of the form, so it comes into view. */
+function PasswordQuestion({ id, form }: { id: string; form: ReturnType<typeof useGrantForm> }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  return (
+    <div ref={box}>
+      <p className="mb-3">{t("addonInstall.edit.reauth")}</p>
+      <ReauthFields id={id} reauth={form.reauth} errors={form.refusal?.reauth ?? {}} disabled={form.sending} set={form.setReauth} />
+    </div>
   );
 }
 

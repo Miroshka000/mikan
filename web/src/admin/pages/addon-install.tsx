@@ -38,7 +38,7 @@ export function AddonInstallPage() {
         sub={view ? `${view.ref} · v${view.version}` : undefined}
         actions={
           <>
-            {view ? <PageLinks iid={iid} /> : null}
+            {view?.state === "running" || view?.state === "degraded" ? <PageLinks iid={iid} /> : null}
             <BackToAddons />
           </>
         }
@@ -56,7 +56,7 @@ export function AddonInstallPage() {
   );
 }
 
-/** The addon's own pages in the panel: those of an addon that has none, or does not run, are a 404. */
+/** The addon's own pages in the panel, which open while it runs; one that has none answers 404. */
 function PageLinks({ iid }: { iid: string }) {
   const pages = useAddonPages(iid, true).data;
   return pages?.pages.map((p) => (
