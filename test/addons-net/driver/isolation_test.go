@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/egress"
 	"mikan/test/addons-net/report"
 )
 
@@ -329,7 +330,7 @@ func TestForgedAddress(t *testing.T) {
 // The 65th connection at once from one address, on both ports, while its neighbour goes on.
 func TestConnectionsOfOneAddress(t *testing.T) {
 	ready(t)
-	const most = 64
+	const most = egress.GatewayConnsPerAddress
 	for _, target := range []string{here.listener(), here.proxy()} {
 		w := begin(t, addonAt(alpha), "tcp", "-conns", strconv.Itoa(most+1), "-every", "20ms", "-hold", "3s", target)
 		r, ok := w.next(t)
