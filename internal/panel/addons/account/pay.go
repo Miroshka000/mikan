@@ -88,9 +88,13 @@ func (s *Service) Trial(ctx context.Context, tgID int64) (AccountGiven, error) {
 	return s.given(ctx, u, err)
 }
 
-// FreePlan gives the account tgID the free plan.
+// FreePlan gives the account tgID the free plan. Who is in the channel is asked as Member asks.
 func (s *Service) FreePlan(ctx context.Context, tgID int64) (AccountGiven, error) {
-	u, err := s.d.Billing.FreePlan(asSubscriber(ctx), tgID)
+	var inChannel billing.MemberCheck
+	if s.d.Channel != nil {
+		inChannel = s.inChannel
+	}
+	u, err := s.d.Billing.FreePlanBy(asSubscriber(ctx), tgID, inChannel)
 	return s.given(ctx, u, err)
 }
 

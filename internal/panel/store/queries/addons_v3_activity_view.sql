@@ -7,11 +7,18 @@ SELECT * FROM audit_log
 WHERE addon_iid = sqlc.arg(iid)::TEXT AND id < sqlc.arg(before_id)::BIGINT
 ORDER BY id DESC LIMIT sqlc.arg(lim)::BIGINT;
 
--- name: SumAddonActivity :many
--- What iid read and was refused, the most first. Every name is one of the contract's, so the rows are few.
-SELECT kind, what, detail, LEAST(sum(calls), 9007199254740991)::BIGINT AS calls, LEAST(sum(objects), 9007199254740991)::BIGINT AS objects
-FROM addon_activity WHERE iid = sqlc.arg(iid)::TEXT AND hour >= sqlc.arg(since)::BIGINT
-GROUP BY kind, what, detail ORDER BY kind, 4 DESC, what, detail;
+-- name: SumAddonReads :many
+-- What iid read, the most often first. The rows are few: a scope of the contract with a selector of its own.
+SELECT what AS scope, detail AS selector, LEAST(sum(calls), 9007199254740991)::BIGINT AS calls, LEAST(sum(objects), 9007199254740991)::BIGINT AS objects
+FROM addon_activity WHERE iid = sqlc.arg(iid)::TEXT AND hour >= sqlc.arg(since)::BIGINT AND kind = 'read'
+GROUP BY what, detail ORDER BY 3 DESC, what, detail;
+
+-- name: SumAddonRefusals :many
+-- What iid was refused, the most often first. refusals is how many pairs of a code and an operation there
+-- are in all: an addon comes to as many as it likes to try.
+SELECT what AS code, detail AS operation, LEAST(sum(calls), 9007199254740991)::BIGINT AS calls, count(*) OVER () AS refusals
+FROM addon_activity WHERE iid = sqlc.arg(iid)::TEXT AND hour >= sqlc.arg(since)::BIGINT AND kind = 'refused'
+GROUP BY what, detail ORDER BY 3 DESC, what, detail LIMIT sqlc.arg(lim)::BIGINT;
 
 -- name: SumAddonBotUse :many
 SELECT kind, LEAST(sum(n), 9007199254740991)::BIGINT AS n
@@ -33,7 +40,8 @@ GROUP BY host, port
 ORDER BY sum(up) + sum(down) DESC, 4 DESC, host, port LIMIT sqlc.arg(lim)::BIGINT;
 
 -- name: ListAddonHours :many
--- The hours in which iid read, was refused, sent or went out, with how much of each.
+-- The hours in which iid read, was refused, wrote as the bot or went out, with how much of each. refused is
+-- whatever did not go through: calls of the API, those of the bot (refused:<code>) and connections outside.
 SELECT hour, LEAST(sum(objects), 9007199254740991)::BIGINT AS objects, LEAST(sum(refused), 9007199254740991)::BIGINT AS refused,
   LEAST(sum(messages), 9007199254740991)::BIGINT AS messages,
   LEAST(sum(bytes), 9007199254740991)::BIGINT AS bytes
@@ -41,10 +49,10 @@ FROM (
   SELECT a.hour, sum(a.objects) AS objects, COALESCE(sum(a.calls) FILTER (WHERE a.kind = 'refused'), 0) AS refused, 0::NUMERIC AS messages, 0::NUMERIC AS bytes
   FROM addon_activity a WHERE a.iid = sqlc.arg(iid)::TEXT AND a.hour >= sqlc.arg(since)::BIGINT GROUP BY a.hour
   UNION ALL
-  SELECT b.hour, 0, 0, sum(b.n), 0
-  FROM addon_bot_use b WHERE b.iid = sqlc.arg(iid)::TEXT AND b.hour >= sqlc.arg(since)::BIGINT AND b.kind = 'sent' GROUP BY b.hour
+  SELECT b.hour, 0, COALESCE(sum(b.n) FILTER (WHERE b.kind LIKE 'refused:%'), 0), COALESCE(sum(b.n) FILTER (WHERE b.kind IN ('sent', 'edited', 'deleted')), 0), 0
+  FROM addon_bot_use b WHERE b.iid = sqlc.arg(iid)::TEXT AND b.hour >= sqlc.arg(since)::BIGINT GROUP BY b.hour
   UNION ALL
-  SELECT e.hour, 0, 0, 0, sum(e.up) + sum(e.down)
+  SELECT e.hour, 0, COALESCE(sum(e.conns) FILTER (WHERE e.result <> sqlc.arg(ok)::TEXT), 0), 0, sum(e.up) + sum(e.down)
   FROM addon_egress_log e WHERE e.iid = sqlc.arg(iid)::TEXT AND e.hour >= sqlc.arg(since)::BIGINT GROUP BY e.hour
 ) AS h GROUP BY hour ORDER BY hour;
 

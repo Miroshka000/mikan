@@ -16,6 +16,8 @@ import (
 
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/account"
+	"mikan/internal/panel/addons/v3pay"
+	"mikan/internal/panel/addons/v3pay/v3paytest"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
@@ -146,6 +148,45 @@ func (w *world) offers(tgID, userID int64, kinds ...string) []account.Offer {
 	out, err := w.s.Offers(w.ctx, tgID, userID, kinds)
 	must(w.t, err)
 	return out
+}
+
+// invoicing is the rest of billing.Methods, which nobody here calls.
+type invoicing = interface {
+	Method(ctx context.Context, iid string) (v3pay.Method, bool, error)
+	Invoice(ctx context.Context, iid string, r v3pay.InvoiceRequest) (v3pay.Invoice, error)
+	Status(ctx context.Context, iid, externalID string) (v3pay.Status, error)
+	Webhook(ctx context.Context, iid string, n v3pay.Notification) (string, error)
+	Refund(ctx context.Context, iid string, r v3pay.RefundRequest) error
+}
+
+// adaptersV3 are payment addons of protocol v3 that take rubles, with how many times they were read.
+type adaptersV3 struct {
+	invoicing
+	methods []v3pay.Method
+	reads   int
+}
+
+func (a *adaptersV3) Methods(context.Context) ([]v3pay.Method, error) {
+	a.reads++
+	return a.methods, nil
+}
+
+// takeReads is how many times they were read since the last takeReads.
+func (a *adaptersV3) takeReads() int {
+	n := a.reads
+	a.reads = 0
+	return n
+}
+
+// adaptersV3 installs some payment addons.
+func (w *world) adaptersV3() *adaptersV3 {
+	w.t.Helper()
+	a := &adaptersV3{}
+	for _, iid := range []string{"cardlink", "cryptobot", "platega", "yookassa"} {
+		v3paytest.Install(w.t, w.st, iid)
+		a.methods = append(a.methods, v3pay.Method{IID: iid, Name: map[string]string{"ru": "Касса " + iid}, Currencies: []string{"RUB"}, Enabled: true, Live: true})
+	}
+	return a
 }
 
 // runKassa runs a payment addon that takes rubles, and gives the panel's data directory that lists it.

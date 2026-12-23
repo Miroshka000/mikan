@@ -109,7 +109,7 @@ const (
 	// floodInputs in floodWindow are what the panel takes from a chat before it is deaf to it (tgate).
 	floodInputs = 20
 	floodWindow = 10 * time.Second
-	// freshMember is how soon the panel asks Telegram anew who is in the channel.
+	// freshMember is how soon the panel asks Telegram again whether an account is in the channel.
 	freshMember = 3 * time.Second
 )
 
@@ -250,7 +250,7 @@ func (p *play) given(g *goldenGiven) {
 func (p *play) step(st *goldenStep) []goldenCall {
 	p.t.Helper()
 	p.advance(time.Second) // the calls of a second are counted by the panel's clock
-	if st.In.Press == "gc" {
+	if st.In.Press == "gc" || st.Given.Channel != nil {
 		p.advance(freshMember)
 	}
 	p.given(&st.Given)

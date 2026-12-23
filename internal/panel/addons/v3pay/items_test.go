@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3pay/v3paytest"
 )
@@ -71,6 +73,46 @@ func jsonOf(t *testing.T, text string) any {
 		t.Fatalf("%s: %v", text, err)
 	}
 	return v
+}
+
+// An item with a buyer's address, his Telegram id or what the provider wrote is a read of the adapter's once
+// it has it (§6.9); one without them, or that no adapter took, is none.
+func TestItemsWithPersonalDataAreCounted(t *testing.T) {
+	const answer = `{"external_id": "inv-1", "pay_url": %q, "status": "paid", "amount": {"minor": 1, "currency": "RUB", "exp": 2}}`
+	for _, tt := range []struct {
+		iid, payURL string
+		install     func(w *world)
+		want        int
+	}{
+		{"yookassa", "https://yoomoney.ru/pay", (*world).yookassa, 2},
+		{"tribute", "https://t.me/tribute", (*world).tribute, 2},
+		{"platega", "https://pay.platega.io/x", (*world).platega, 1},
+	} {
+		t.Run(tt.iid, func(t *testing.T) {
+			w := newWorld(t)
+			tt.install(w)
+			reads := activity.NewRecorder(w.st.Q, slog.New(slog.DiscardHandler), now)
+			w.pay.d.Reads = reads
+			if _, err := w.pay.Invoice(t.Context(), tt.iid, order); err == nil {
+				t.Fatal("an invoice without an adapter")
+			}
+			w.run(tt.iid, fmt.Sprintf(answer, tt.payURL))
+			_, invoiceErr := w.pay.Invoice(t.Context(), tt.iid, order)
+			_, statusErr := w.pay.Status(t.Context(), tt.iid, "inv-1")
+			_, webhookErr := w.pay.Webhook(t.Context(), tt.iid, Notification{Body: []byte("{}")})
+			if err := errors.Join(invoiceErr, statusErr, webhookErr); err != nil {
+				t.Fatal(err)
+			}
+			reads.Flush()
+			var got int
+			if err := w.st.DB.QueryRowContext(t.Context(), `SELECT COALESCE(sum(objects), 0) FROM addon_activity WHERE iid = $1 AND kind = 'read' AND what = 'payment.provider' AND detail = ''`, tt.iid).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("%d items are counted, want %d", got, tt.want)
+			}
+		})
+	}
 }
 
 // An item waits no longer than its caller, and 40 seconds when nobody hurries it.

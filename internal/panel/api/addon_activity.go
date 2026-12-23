@@ -26,6 +26,8 @@ const (
 	activityChanges = 50
 	// activityHosts bounds the hosts of an answer, as an addon can make up any number of names.
 	activityHosts = 200
+	// activityRefusals bounds the refusals, as it can try every operation in several wrong ways.
+	activityRefusals = 200
 )
 
 type addonActivityInput struct {
@@ -39,16 +41,17 @@ type addonActivityOutput struct{ Body AddonActivityView }
 // AddonActivityView is what an installation did in a period. The names of hosts and the details of the
 // changes come from the addon and are plain text: whoever shows them escapes them and makes no links.
 type AddonActivityView struct {
-	Since    time.Time              `json:"since"`
-	Changes  AddonChangesView       `json:"changes"`
-	Hours    []AddonHourView        `json:"hours" doc:"Часы, в которые аддон что-то делал, по порядку"`
-	Reads    []AddonReadView        `json:"reads" doc:"Чтения персональных данных; отстают до минуты"`
-	Refusals []AddonRefusedCallView `json:"refusals" doc:"В чём панель аддону отказала"`
-	Messages []AddonBotUseView      `json:"messages" doc:"Что аддон делал от имени бота"`
-	Hosts    []AddonHostView        `json:"hosts" doc:"До 200 хостов: сначала с большим объёмом, потом с большим числом отказов"`
-	HostsAll int64                  `json:"hosts_all" doc:"Сколько хостов всего"`
-	Budgets  []AddonBudgetView      `json:"budgets" doc:"Бюджеты прав с окном от часа и их расход сейчас"`
-	Egress   AddonEgressLimitView   `json:"egress"`
+	Since       time.Time              `json:"since"`
+	Changes     AddonChangesView       `json:"changes"`
+	Hours       []AddonHourView        `json:"hours" doc:"Часы, в которые аддон что-то делал, по порядку"`
+	Reads       []AddonReadView        `json:"reads" doc:"Чтения персональных данных; отстают до минуты"`
+	Refusals    []AddonRefusedCallView `json:"refusals" doc:"В чём панель аддону отказала: до 200 пар кода и операции, сначала самые частые"`
+	RefusalsAll int64                  `json:"refusals_all" doc:"Сколько таких пар всего"`
+	Messages    []AddonBotUseView      `json:"messages" doc:"Что аддон делал от имени бота"`
+	Hosts       []AddonHostView        `json:"hosts" doc:"До 200 хостов: сначала с большим объёмом, потом с большим числом отказов"`
+	HostsAll    int64                  `json:"hosts_all" doc:"Сколько хостов всего"`
+	Budgets     []AddonBudgetView      `json:"budgets" doc:"Бюджеты прав с окном от часа и их расход сейчас"`
+	Egress      AddonEgressLimitView   `json:"egress"`
 }
 
 // AddonChangesView is a page of the journal of what an addon changed.
@@ -61,23 +64,23 @@ type AddonChangesView struct {
 type AddonHourView struct {
 	Hour     time.Time `json:"hour"`
 	Objects  int64     `json:"objects" doc:"Прочитано объектов с персональными данными"`
-	Refused  int64     `json:"refused"`
-	Messages int64     `json:"messages" doc:"Отправлено сообщений"`
+	Refused  int64     `json:"refused" doc:"Отказов API и бота, несостоявшихся соединений и запросов наружу"`
+	Messages int64     `json:"messages" doc:"Сообщений бота: отправлено, изменено и удалено"`
 	Bytes    int64     `json:"bytes" doc:"Трафик наружу в обе стороны"`
 }
 
 // AddonReadView is what an installation read under a scope.
 type AddonReadView struct {
-	Scope    string `json:"scope"`
+	Scope    string `json:"scope" doc:"Область; payment.provider — счета и уведомления платёжного аддона"`
 	Selector string `json:"selector,omitempty" doc:"Селектор, который открыл объекты; нет — у области селекторов нет"`
-	Calls    int64  `json:"calls" doc:"Ответов и пачек событий"`
+	Calls    int64  `json:"calls" doc:"Ответов, пачек событий и апдейтов бота, элементов оплаты"`
 	Objects  int64  `json:"objects" doc:"Объектов с персональными данными в них"`
 }
 
 // AddonRefusedCallView is what an installation was refused.
 type AddonRefusedCallView struct {
 	Code      string `json:"code" doc:"Код отказа или статус, например 422"`
-	Operation string `json:"operation" doc:"operationId; other — не из контракта"`
+	Operation string `json:"operation" doc:"operationId; other — не из контракта, вызов без годного токена или операции сверх предела часа"`
 	Calls     int64  `json:"calls"`
 }
 
@@ -190,7 +193,7 @@ func (h *handlers) addonChanges(ctx context.Context, iid string, before int64, s
 }
 
 func (h *handlers) fillAddonHours(ctx context.Context, iid string, since int64, view *AddonActivityView) error {
-	rows, err := h.d.Store.Q.ListAddonHours(ctx, db.ListAddonHoursParams{Iid: iid, Since: since})
+	rows, err := h.d.Store.Q.ListAddonHours(ctx, db.ListAddonHoursParams{Iid: iid, Since: since, Ok: string(egress.CodeOK)})
 	for _, r := range rows {
 		view.Hours = append(view.Hours, AddonHourView{Hour: time.Unix(r.Hour, 0).UTC(), Objects: r.Objects, Refused: r.Refused, Messages: r.Messages, Bytes: r.Bytes})
 	}
@@ -199,16 +202,20 @@ func (h *handlers) fillAddonHours(ctx context.Context, iid string, since int64, 
 
 // fillAddonCounts has what iid read, was refused and did as the bot.
 func (h *handlers) fillAddonCounts(ctx context.Context, iid string, since int64, view *AddonActivityView) error {
-	counts, err := h.d.Store.Q.SumAddonActivity(ctx, db.SumAddonActivityParams{Iid: iid, Since: since})
+	reads, err := h.d.Store.Q.SumAddonReads(ctx, db.SumAddonReadsParams{Iid: iid, Since: since})
 	if err != nil {
 		return err
 	}
-	for _, r := range counts {
-		if r.Kind == "refused" {
-			view.Refusals = append(view.Refusals, AddonRefusedCallView{Code: r.What, Operation: r.Detail, Calls: r.Calls})
-			continue
-		}
-		view.Reads = append(view.Reads, AddonReadView{Scope: r.What, Selector: r.Detail, Calls: r.Calls, Objects: r.Objects})
+	for _, r := range reads {
+		view.Reads = append(view.Reads, AddonReadView(r))
+	}
+	refusals, err := h.d.Store.Q.SumAddonRefusals(ctx, db.SumAddonRefusalsParams{Iid: iid, Since: since, Lim: activityRefusals})
+	if err != nil {
+		return err
+	}
+	for _, r := range refusals {
+		view.RefusalsAll = r.Refusals
+		view.Refusals = append(view.Refusals, AddonRefusedCallView{Code: r.Code, Operation: r.Operation, Calls: r.Calls})
 	}
 	messages, err := h.d.Store.Q.SumAddonBotUse(ctx, db.SumAddonBotUseParams{Iid: iid, Since: since})
 	for _, r := range messages {

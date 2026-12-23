@@ -422,54 +422,64 @@ func (s *Users) resetOn(ctx context.Context, q *db.Queries, id int64) error {
 // Reissue gives the user a new slot and subscription token. The old credentials stop
 // working at once: the old slot is burned and stays denied until it is purged.
 func (s *Users) Reissue(ctx context.Context, id int64) (db.User, error) {
-	err := s.WithSlots(ctx, func() error { return s.reissue(ctx, id) })
-	if err != nil {
+	return s.reissued(ctx, func(q *db.Queries) (db.User, error) {
+		return s.reissueOn(ctx, q, id, s.now().Unix(), action.ByOr(ctx, action.Admin))
+	})
+}
+
+// reissued commits reissue and tells the nodes. Nothing after the commit may fail: the old link is
+// dead by then, and whoever is to send the new one to its owner must hear of it.
+func (s *Users) reissued(ctx context.Context, reissue func(q *db.Queries) (db.User, error)) (db.User, error) {
+	var u db.User
+	run := func(q *db.Queries) (err error) {
+		u, err = reissue(q)
+		return err
+	}
+	if err := s.WithSlots(ctx, func() error { return s.st.Tx(ctx, run) }); err != nil {
 		return db.User{}, err
 	}
 	s.hub.Kick()
 	s.changes.PoliciesChanged()
-	return s.Get(ctx, id)
+	return u, nil
 }
 
-func (s *Users) reissue(ctx context.Context, id int64) error {
-	now := s.now().Unix()
-	return s.st.Tx(ctx, func(q *db.Queries) error { return s.reissueOn(ctx, q, id, now, action.ByOr(ctx, action.Admin)) })
-}
-
-// reissueOn gives the user a new slot and token on q's transaction and tells the addons of it; by
-// is who asked. The caller tells the nodes.
-func (s *Users) reissueOn(ctx context.Context, q *db.Queries, id, now int64, by action.Actor) error {
+// reissueOn gives the user a new slot and token on q's transaction, tells the addons of it and gives
+// the user as it is then; by is who asked. The caller tells the nodes.
+func (s *Users) reissueOn(ctx context.Context, q *db.Queries, id, now int64, by action.Actor) (db.User, error) {
 	u, err := q.GetUser(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
+		return u, ErrNotFound
 	}
 	if err != nil {
-		return err
+		return u, err
 	}
 	slot, err := q.TakeFreeSlot(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNoSlots
+		return u, ErrNoSlots
 	}
 	if err != nil {
-		return err
+		return u, err
 	}
 	if u.SlotID.Valid {
 		if err := q.BurnSlot(ctx, db.BurnSlotParams{BurnedAt: sql.NullInt64{Int64: now, Valid: true}, ID: u.SlotID.Int64}); err != nil {
-			return err
+			return u, err
 		}
 	}
 	// A new link: every bound device registers again with it.
 	if err := burnDevices(ctx, q, id, now); err != nil {
-		return err
+		return u, err
 	}
 	// The old panel's links go too: a leaked one must not serve the new keys.
 	if err := q.DeleteLegacySubTokensOf(ctx, id); err != nil {
-		return err
+		return u, err
 	}
 	if err := q.SetUserCredentials(ctx, db.SetUserCredentialsParams{SlotID: sql.NullInt64{Int64: slot.ID, Valid: true}, SubToken: secure.Token(24), UpdatedAt: now, ID: id}); err != nil {
-		return err
+		return u, err
 	}
-	return toldReissued(ctx, q, id, now, by)
+	if err := toldReissued(ctx, q, id, now, by); err != nil {
+		return u, err
+	}
+	return q.GetUser(ctx, id)
 }
 
 func (s *Users) Delete(ctx context.Context, id int64) error {

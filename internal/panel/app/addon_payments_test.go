@@ -65,6 +65,11 @@ func TestPaymentOfV3EndToEnd(t *testing.T) {
 	}
 	sent.Wait()
 	w.sold(p)
+	// What the provider wrote of the payment went to the adapter whole, and is counted (§6.9).
+	w.p.addonActivity.Flush()
+	if n := w.count(`SELECT count(*) FROM addon_activity WHERE iid = $1 AND kind = 'read' AND what = 'payment.provider' AND objects = calls`, shopIID); n != 1 {
+		t.Errorf("the notifications are %d rows of what the adapter read", n)
+	}
 	if w.provider.keyed.Load() == 0 {
 		t.Error("the provider never had the key")
 	}

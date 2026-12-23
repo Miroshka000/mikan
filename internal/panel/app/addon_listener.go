@@ -52,7 +52,7 @@ func (w *wiring) addonsV3() {
 	w.deps.AddonSettings = v3settings.New(st, w.p.AddonGrants, w.p.AddonSecrets, w.p.settledAddon(), now)
 	w.deps.AddonInstalls = w.addonInstalls()
 	w.p.AddonPayments = v3pay.New(v3pay.Deps{Store: v3store.NewPayments(st.Q, w.p.AddonHost), Tx: st.Tx, Secrets: w.p.AddonSecrets,
-		Inbox: w.p.AddonInbox, Log: w.o.Log, Now: now})
+		Inbox: w.p.AddonInbox, Reads: w.p.addonActivity, Log: w.o.Log, Now: now})
 	w.deps.AddonPayments, w.deps.AddonSettings.Verifier = w.p.AddonPayments, w.p.AddonPayments
 	w.addonAlerts()
 	w.addonChats()

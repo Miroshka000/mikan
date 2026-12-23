@@ -640,9 +640,9 @@ CREATE TABLE addon_chat_grants (
 -- of a scope (what) by a selector (detail, '' of a scope without them): calls is how many answers and
 -- batches of events held personal data or a subscription's link, objects how many objects in them did.
 -- A refusal is a code of errors.yaml or a status (what) of an operation (detail). All of them come from
--- the contract and none from the addon, so an hour of an installation has a bounded number of rows. The
--- panel counts in memory and writes once a minute (activity.Recorder). A row lives as one of
--- addon_bot_use does.
+-- the contract and none from the addon, and an hour of an installation names a bounded number of refusals:
+-- those past it have the operation other. The panel counts in memory and writes once a minute
+-- (activity.Recorder). A row lives as one of addon_bot_use does.
 CREATE TABLE addon_activity (
   iid     TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   hour    BIGINT NOT NULL CHECK (hour % 3600 = 0),
