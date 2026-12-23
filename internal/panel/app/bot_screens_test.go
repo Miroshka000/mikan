@@ -14,21 +14,27 @@ import (
 
 // The screens of the bot of 3.x against the panel itself: what a subscriber sees of the menu, the
 // subscription, its devices and link, the channel and the linking is what the bot of protocol 2 showed
-// (testdata/addons-v3/bot-golden), but for what differs says. The scenarios of the shop, the money and the
-// notices are not here, nor are such steps of these.
+// (testdata/addons-v3/bot-golden), but for what differs says. The shop, the money and the notices are
+// in the files beside this one.
 func TestBotScreens(t *testing.T) {
+	playAll(t, "menu", "start", "devices", "new-link", "transfer", "dates", "channel", "custom-menu", "texts")
+}
+
+// elsewhere are the steps with a refusal that comes otherwise now: the tariffs come with the account, and
+// one that is not read is told by the unit tests of the bot; the code of a page is the panel's to look at,
+// and one of nobody's is a step of start.
+var elsewhere = map[string]bool{"Shop.Offers: error": true, "UserOfCode: link_invalid": true, "UserOfCode: link_expired": true}
+
+// playAll plays the scenarios in both languages.
+func playAll(t *testing.T, scenarios ...string) {
 	for _, lang := range []string{"ru", "en"} {
-		for _, name := range []string{"menu", "start", "devices", "new-link", "transfer", "dates", "channel", "custom-menu", "texts"} {
+		for _, name := range scenarios {
 			t.Run(lang+"/"+name, func(t *testing.T) {
 				p := newPlay(t, lang)
 				sc := readScenario(t, lang, name)
 				for i := range sc.Steps {
 					st := &sc.Steps[i]
-					if name == "channel" && st.Name == "the free plan asks for the channel" {
-						return // from here on the panel gives the free plan
-					}
-					if st.In.From == "" && !st.In.Started {
-						p.skip(st)
+					if elsewhere[st.Name] {
 						continue
 					}
 					st.Calls = p.differs(&sc, st)
