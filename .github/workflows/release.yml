@@ -129,6 +129,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client-18
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      # Every test has a database of its own (internal/panel/store/testdb), and none has to outlive
+      # the job: PostgreSQL does not wait for the disk.
+      - name: PostgreSQL that waits for no disk
+        run: |
+          psql "$MIKAN_TEST_DATABASE_URL" -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET synchronous_commit = off' \
+            -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()'
       # The same pinned xray-core as ci.yml, so the release checks the xray JSON configs too.
       - name: xray-core for the xray JSON checks
         run: |
@@ -242,6 +248,10 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      # What only root can do is tested by root: the owners of the credentials' files and directories.
+      - run: |
+          bin=$(cargo test --locked --no-run --message-format=json | jq -r 'select(.profile.test == true) | .executable')
+          sudo "$bin" addon::v3::creds:: panelfs::
       - run: cargo build --locked
       # The updater takes its lock in /run, as on a server: the stand runs as root.
       - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh

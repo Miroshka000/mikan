@@ -2,10 +2,13 @@
 //! names a node's inbounds, relays and router), the verdict on each, and the rules a move to
 //! another server carries.
 
+use std::net::Ipv4Addr;
+
 use serde::Deserialize;
 
-use super::Item;
-use crate::addon;
+use super::{Item, addons};
+use crate::addon::v3::Net;
+use crate::addon::{self, Door};
 use crate::ops::Install;
 use crate::system::{self, Level, Proto};
 
@@ -255,8 +258,13 @@ fn firewall_items(status: &str, wanted: &[Want]) -> Vec<Item> {
 }
 
 pub(super) fn firewall(install: &Install) -> Vec<Item> {
+    // Settings that do not say where the bridge is have an item of their own (addons.rs).
+    let addons_net = addons::net(install).and_then(Result::ok);
     if !install.ufw() {
-        return Vec::new();
+        // The admin keeps ufw and knows what it lets in, but for the doors of addons v3: the host
+        // makes none then, and no addon works without them.
+        let doors = addons_net.and_then(|net| Some(addons_v3_item(&system::ufw_status()?, &net)));
+        return doors.into_iter().collect();
     }
     let Some(status) = system::ufw_status() else {
         return vec![Item::ok("Firewall (ufw)", "off; a firewall in the hoster's panel is not checked here")];
@@ -267,6 +275,7 @@ pub(super) fn firewall(install: &Install) -> Vec<Item> {
         let bridge = addon::load_state().map(|s| s.panel_api_bridge).unwrap_or_default();
         items.extend(addons_item(&status, &bridge));
     }
+    items.extend(addons_net.map(|net| addons_v3_item(&status, &net)));
     items
 }
 
@@ -282,8 +291,10 @@ fn node_state(install: &Install) -> Option<NodeState> {
 
 /// The public ports mikan's own processes listen on, in the text of `ss -Hlntup`: the
 /// panel's port, its subscription port (no file here names it: it is in the database) and
-/// the inbounds of the panel's node. Loopback sockets are left out.
-fn mikan_listeners(ss: &str) -> Vec<(u16, Proto)> {
+/// the inbounds of the panel's node. Loopback sockets are left out, and so is one on addons_gateway,
+/// that of the bridge of addons v3: it is for their containers alone.
+fn mikan_listeners(ss: &str, addons_gateway: Option<Ipv4Addr>) -> Vec<(u16, Proto)> {
+    let addons_gateway = addons_gateway.map(|ip| ip.to_string());
     let mut out = Vec::new();
     for line in ss.lines() {
         let f: Vec<&str> = line.split_whitespace().collect();
@@ -299,8 +310,8 @@ fn mikan_listeners(ss: &str) -> Vec<(u16, Proto)> {
             continue;
         }
         let Some((addr, port)) = f[4].rsplit_once(':') else { continue };
-        let loopback = addr.starts_with("127.") || addr == "[::1]" || addr.contains("%lo");
-        if let (false, Ok(port)) = (loopback, port.parse::<u16>())
+        let inner = addr.starts_with("127.") || addr == "[::1]" || addr.contains("%lo") || Some(addr) == addons_gateway.as_deref();
+        if let (false, Ok(port)) = (inner, port.parse::<u16>())
             && !out.contains(&(port, proto))
         {
             out.push((port, proto));
@@ -319,9 +330,10 @@ pub fn moved_rules(install: &Install) -> Vec<String> {
     let mut wanted = wants(None, panel, node_state(install).as_ref());
     let status = if install.ufw() { system::ufw_status() } else { None };
     let ss = system::output("ss", &["-Hlntup"]).unwrap_or_default();
+    let addons_gateway = addons::net(install).and_then(Result::ok).map(|net| net.gateway);
     // With ufw off no rule tells the core's own UDP sockets (its outgoing ones, on random
     // ports) from a listener: only TCP listeners count then.
-    for (port, proto) in mikan_listeners(&ss).into_iter().filter(|(_, p)| status.is_some() || *p == Proto::Tcp) {
+    for (port, proto) in mikan_listeners(&ss, addons_gateway).into_iter().filter(|(_, p)| status.is_some() || *p == Proto::Tcp) {
         wanted.push(Want { what: "mikan listens".into(), lo: port, hi: port, proto: Some(proto), anyone: true, level: Level::Warn });
     }
     let skip = crate::host::rules(install.kind(), panel);
@@ -356,20 +368,37 @@ fn carried(status: Option<&str>, wanted: &[Want]) -> Vec<String> {
 fn addons_item(status: &str, panel_api_bridge: &str) -> Option<Item> {
     const LABEL: &str = "Firewall (ufw)";
     let door = addon::door(panel_api_bridge)?;
-    Some(if addon::parse_doors(status).contains(&door) {
+    Some(if addon::parse_doors(status, door.iface).contains(&door) {
         Item::ok(LABEL, format!("custom addons reach the panel at {panel_api_bridge}"))
     } else {
         Item::warn(
             LABEL,
             format!("no rule lets the custom addons' network reach the panel at {panel_api_bridge}: they cannot call it"),
-            addon::allow_command(door),
+            door.allow_command(),
         )
     })
+}
+
+/// Addons v3 reach the panel and the egress proxy at the gateway of their bridge, and nothing else
+/// of the server. The host makes a rule for each, without which ufw's default `deny incoming`
+/// drops both: no addon works then.
+fn addons_v3_item(status: &str, net: &Net) -> Item {
+    const LABEL: &str = "Firewall (ufw)";
+    let open = addon::parse_doors(status, net.iface);
+    let doors = ["the panel", "the egress proxy"].into_iter().zip(net.doors());
+    let closed: Vec<(&str, Door)> = doors.filter(|(_, door)| !open.contains(door)).collect();
+    if closed.is_empty() {
+        return Item::ok(LABEL, format!("addons reach the panel and the egress proxy at {}", net.gateway));
+    }
+    let what: Vec<String> = closed.iter().map(|(to, door)| format!("{to} at {}:{}", door.gateway, door.port)).collect();
+    let fix: Vec<String> = closed.iter().map(|(_, door)| door.allow_command()).collect();
+    Item::error(LABEL, format!("no rule lets addons reach {}: they do not work", what.join(" and ")), fix.join("; "))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::addon::v3::fixture::net;
 
     const UFW: &str = "Status: active
 
@@ -497,8 +526,12 @@ tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=700,fd=3))
 tcp LISTEN 0 4096 0.0.0.0:21355 0.0.0.0:* users:(("mikan",pid=901,fd=10))
 "#;
         let tcp = Proto::Tcp;
-        assert_eq!(mikan_listeners(ss), [(21355, tcp), (2096, tcp), (443, tcp), (20000, Proto::Udp)]);
-        assert!(mikan_listeners("").is_empty());
+        assert_eq!(mikan_listeners(ss, None), [(21355, tcp), (2096, tcp), (443, tcp), (20000, Proto::Udp)]);
+        assert!(mikan_listeners("", None).is_empty());
+        // what the panel serves addons v3 on their bridge is no port of the server's to open
+        let bridge = format!("tcp LISTEN 0 4096 172.30.0.1:41990 0.0.0.0:* users:((\"mikan\",pid=901,fd=11))\n{ss}");
+        assert_eq!(mikan_listeners(&bridge, Some(net("172.30.0.0/24").gateway)), mikan_listeners(ss, None));
+        assert_eq!(mikan_listeners(&bridge, None)[0], (41990, tcp));
     }
 
     #[test]
@@ -552,8 +585,35 @@ tcp LISTEN 0 4096 0.0.0.0:21355 0.0.0.0:* users:(("mikan",pid=901,fd=10))
         assert_eq!(addons_item(&open, "172.18.0.1:21355").unwrap().level, Level::Ok);
         let closed = addons_item("Status: active\n\n22/tcp ALLOW Anywhere\n", "172.18.0.1:21355").unwrap();
         assert_eq!(closed.level, Level::Warn);
-        assert_eq!(closed.fix.as_deref(), Some("ufw allow in on mikan-addons to 172.18.0.1 port 21355 proto tcp comment mikan-addons"));
+        assert_eq!(
+            closed.fix.as_deref(),
+            Some("ufw prepend allow in on mikan-addons to 172.18.0.1 port 21355 proto tcp comment mikan-addons")
+        );
         // the rule of the gateway before it moved does not open the new one
         assert_eq!(addons_item(&open, "172.19.0.1:21355").unwrap().level, Level::Warn);
+    }
+
+    #[test]
+    fn addons_v3_need_both_of_their_doors() {
+        let net = net("172.30.0.0/24");
+        let panel = "172.30.0.1 41990/tcp on mikan-addons-v3 ALLOW       Anywhere                   # mikan-addons-v3";
+        let proxy = "172.30.0.1 41991/tcp on mikan-addons-v3 ALLOW       Anywhere                   # mikan-addons-v3";
+        let item = |rules: &[&str]| addons_v3_item(&format!("Status: active\n\n22/tcp ALLOW Anywhere\n{}\n", rules.join("\n")), &net);
+        let open = item(&[panel, proxy]);
+        assert_eq!((open.level, open.detail.as_str()), (Level::Ok, "addons reach the panel and the egress proxy at 172.30.0.1"));
+        let half = item(&[panel]);
+        assert_eq!(half.level, Level::Error);
+        assert_eq!(half.detail, "no rule lets addons reach the egress proxy at 172.30.0.1:41991: they do not work");
+        assert_eq!(
+            half.fix.as_deref(),
+            Some("ufw prepend allow in on mikan-addons-v3 to 172.30.0.1 port 41991 proto tcp comment mikan-addons-v3")
+        );
+        // the door of custom addons, on their bridge, is none of these
+        let none = item(&["172.30.0.1 41990/tcp on mikan-addons ALLOW       Anywhere"]);
+        assert_eq!(
+            none.detail,
+            "no rule lets addons reach the panel at 172.30.0.1:41990 and the egress proxy at 172.30.0.1:41991: they do not work"
+        );
+        assert_eq!(none.fix.as_deref().unwrap().matches("ufw prepend allow in on mikan-addons-v3 ").count(), 2);
     }
 }

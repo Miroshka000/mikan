@@ -2,8 +2,9 @@
 
 // Package spec is the addon protocol v3 contract as the panel uses it: the scope catalogue,
 // the combination rules of danger, the budgets, the error codes, the field classes, the
-// extension points, the capabilities of the panel, the SDK and the host, the inbox and the
-// runtime limits, from spec/addons. Run `go run ./spec/addons/cmd/addongen` after a change there.
+// extension points, the capabilities of the panel, the SDK and the host, the inbox, the runtime
+// limits and the rules of a manifest's hosts and secrets, from spec/addons. Run
+// `go run ./spec/addons/cmd/addongen` after a change there.
 package spec
 
 // Danger is a danger level of §4.2; the zero value is no level.
@@ -46,8 +47,11 @@ type Scope struct {
 	Danger         ScopeDanger
 	Limits         []ScopeLimit
 	// TierLimits narrow the scope for a tier: the anti-fraud hooks of community (§7.6).
-	TierLimits     map[Tier]TierLimit
-	Title, Consent Text
+	TierLimits map[Tier]TierLimit
+	// Requires are the scopes this one does nothing without (§4.3): the notices of the bot are its
+	// holder's alone. RequiresInPhase1 are those until phase 2 opens another way to use the scope.
+	Requires, RequiresInPhase1 []string
+	Title, Consent             Text
 }
 
 // TierLimit narrows a scope for one tier. Decisions are the only answers the host takes from
@@ -423,8 +427,9 @@ var Scopes = map[string]Scope{
 		Limits: []ScopeLimit{
 			{Name: "messages_per_day", Default: Amount{N: 1000, Set: true}, Max: Amount{N: 100000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
-		Title:      Text{Ru: "Публикация в выданные чаты", En: "Posting to granted chats"},
-		Consent:    Text{Ru: "Публиковать в чаты и каналы, которые вы выдадите аддону на его странице: до {messages_per_day} сообщений в сутки", En: "Post to chats and channels you grant to the add-on on its page: up to {messages_per_day} messages a day"}},
+		Requires:   nil, RequiresInPhase1: []string{"bot:holder"},
+		Title:   Text{Ru: "Публикация в выданные чаты", En: "Posting to granted chats"},
+		Consent: Text{Ru: "Публиковать в чаты и каналы, которые вы выдадите аддону на его странице: до {messages_per_day} сообщений в сутки", En: "Post to chats and channels you grant to the add-on on its page: up to {messages_per_day} messages a day"}},
 	"bot:holder": {Name: "bot:holder", Phase: "1", Resource: "account", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: true,
 		Objects: []Selector{SelectorBotContacts}, DefaultObjects: SelectorBotContacts, BaseFields: FieldPii, OptionalFields: nil,
 		Danger: ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: []string{"K5"}},
@@ -438,8 +443,9 @@ var Scopes = map[string]Scope{
 		Danger:     ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
 		Limits:     nil,
 		TierLimits: nil,
-		Title:      Text{Ru: "Уведомления бота", En: "Bot notices"},
-		Consent:    Text{Ru: "Видеть оплаты и сроки подписчиков, которые писали боту: сумма, тариф, Telegram ID", En: "See payments and expiry of subscribers who wrote to the bot: amount, tariff, Telegram ID"}},
+		Requires:   []string{"bot:holder"}, RequiresInPhase1: nil,
+		Title:   Text{Ru: "Уведомления бота", En: "Bot notices"},
+		Consent: Text{Ru: "Видеть оплаты и сроки подписчиков, которые писали боту: сумма, тариф, Telegram ID", En: "See payments and expiry of subscribers who wrote to the bot: amount, tariff, Telegram ID"}},
 	"bot:send": {Name: "bot:send", Phase: "2", Resource: "account", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorSubject, SelectorContacts}, DefaultObjects: SelectorSubject, BaseFields: FieldPublic, OptionalFields: nil,
 		Danger: ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
@@ -513,7 +519,7 @@ var Scopes = map[string]Scope{
 		Limits:     nil,
 		TierLimits: nil,
 		Title:      Text{Ru: "События промокодов", En: "Promo code events"},
-		Consent:    Text{Ru: "Получать погашения промокодов {objects}: код, скидка, подписка", En: "Receive promo code redemptions of {objects}: code, discount, subscription"}},
+		Consent:    Text{Ru: "Получать погашения промокодов {objects}: код (кто его видит, может применить), скидка, подписка", En: "Receive promo code redemptions of {objects}: code (whoever sees it can use it), discount, subscription"}},
 	"events.users:read": {Name: "events.users:read", Phase: "1", Resource: "user", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorContacts, SelectorOwn, SelectorSegment, SelectorAll}, DefaultObjects: SelectorOwn, BaseFields: FieldPublic, OptionalFields: []FieldClass{FieldPii},
 		Danger:     ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: []string{"K1"}},
@@ -672,7 +678,7 @@ var Scopes = map[string]Scope{
 		Limits:     nil,
 		TierLimits: nil,
 		Title:      Text{Ru: "Промокоды: чтение", En: "Promo codes: read"},
-		Consent:    Text{Ru: "Видеть промокоды ({objects}) и их погашения{pii:, с Telegram ID}", En: "See promo codes ({objects}) and their redemptions{pii:, with Telegram ID}"}},
+		Consent:    Text{Ru: "Видеть промокоды ({objects}) без самих кодов и их погашения{pii:, с Telegram ID}", En: "See promo codes ({objects}) without the codes themselves, and their redemptions{pii:, with Telegram ID}"}},
 	"promo:write": {Name: "promo:write", Phase: "1", Resource: "promocode", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorOwn, SelectorAll}, DefaultObjects: SelectorOwn, BaseFields: FieldPublic, OptionalFields: nil,
 		Danger: ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
@@ -909,7 +915,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Нет общей версии addon_api: обновите панель или укажите в SDK диапазон ниже", En: "No common addon_api version: update the panel or lower the range in the SDK"}},
 	"body_too_large": {Code: "body_too_large", Status: 413, Value: "", Values: nil,
 		Text: Text{Ru: "Тело запроса больше предела", En: "Request body over the limit"},
-		Hint: Text{Ru: "Тело запроса — до 1 МиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл", En: "A request body is at most 1 MiB, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"}},
+		Hint: Text{Ru: "Тело запроса — до 1 МиБ, у коротких вызовов протокола — до 16 КиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл", En: "A request body is at most 1 MiB, 16 KiB for the short calls of the protocol, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"}},
 	"bootstrap_invalid": {Code: "bootstrap_invalid", Status: 401, Value: "", Values: nil,
 		Text: Text{Ru: "Bootstrap-токен не подходит", En: "Bootstrap token is not valid"},
 		Hint: Text{Ru: "Аддон запущен не той установкой или с чужим mab_: переустановите аддон из панели", En: "The addon runs with another installation's mab_ or a wrong one: reinstall it from the panel"}},
@@ -924,7 +930,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Архив — tar в формате ustar или PAX, можно в gzip; только обычные файлы и каталоги с именами [A-Za-z0-9._-] без «..», каждый путь один раз, не больше 1000 файлов и 32 МиБ; sha256 должен совпасть с манифестом", En: "The archive is a tar of the ustar or PAX format, in gzip or not; regular files and directories only, names of [A-Za-z0-9._-] without “..”, each path once, at most 1000 files and 32 MiB; the sha256 must match the manifest"}},
 	"catalog_stale": {Code: "catalog_stale", Status: 503, Value: "document", Values: nil,
 		Text: Text{Ru: "Каталог устарел", En: "Catalog is stale"},
-		Hint: Text{Ru: "Срок свежести каталога или корня реестра либо источника истёк: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера", En: "The freshness of the catalog or the root of the registry or source has expired: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock"}},
+		Hint: Text{Ru: "Срок свежести каталога или корня реестра либо источника истёк, или документ не удалось прочитать: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера и его доступ к сети", En: "The freshness of the catalog or the root of the registry or source has expired, or the document could not be read: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock and its network access"}},
 	"chat_denied": {Code: "chat_denied", Status: 403, Value: "chat_id", Values: nil,
 		Text: Text{Ru: "Чат не разрешён", En: "Chat not allowed"},
 		Hint: Text{Ru: "Пишите только числовым chat_id: в личный чат подписчика, который писал боту, или в чат, выданный этой установке (bot:chats). @username не принимается; в выданном чате разрешены только send* и sendMediaGroup", En: "Use a numeric chat_id only: a private chat of a subscriber who wrote to the bot, or a chat granted to this installation (bot:chats). @username is not accepted; in a granted chat only send* and sendMediaGroup are allowed"}},
@@ -934,9 +940,29 @@ var Errors = map[string]ErrorCode{
 	"confirmation_pending": {Code: "confirmation_pending", Status: 202, Value: "", Values: nil,
 		Text: Text{Ru: "Ждёт подтверждения подписчика", En: "Waiting for the subscriber's confirmation"},
 		Hint: Text{Ru: "Панель спросила владельца подписки. Итог придёт уведомлением account.transfer.confirmed или declined; без ответа за 1 час запрос гаснет", En: "The panel asked the subscription's owner. The result comes as account.transfer.confirmed or declined; with no answer in 1 hour the request lapses"}},
+	"egress_denied": {Code: "egress_denied", Status: 403, Value: "reason", Values: []ErrorValue{
+		{Name: "host", Text: Text{Ru: "Хоста нет в списке установки: его нет в egress манифеста, или админ ещё не одобрил хост из настроек. Так же отвечает IP-адрес вместо имени и любое закрытое имя вне списка", En: "The host is not on the installation's list: egress of the manifest does not have it, or the admin has not approved a host from the settings yet. An IP address in place of a name and any closed name off the list get the same"}},
+		{Name: "port", Text: Text{Ru: "Хост в списке есть, а этого порта у него нет: добавьте его в ports", En: "The host is on the list, this port of it is not: add it to ports"}},
+		{Name: "address", Text: Text{Ru: "Имя ведёт на закрытый адрес: частная сеть, loopback, метаданные облака, подсеть аддонов, этот сервер, нода или Telegram", En: "The name leads to a closed address: a private network, loopback, a cloud's metadata, the addons' subnet, this server, a node or Telegram"}},
+		{Name: "telegram", Text: Text{Ru: "Имя Telegram: в Telegram аддон ходит только через прокси Bot API", En: "A name of Telegram: an addon reaches Telegram through the Bot API proxy alone"}},
+		{Name: "panel", Text: Text{Ru: "Имя панели или ноды: к панели аддон ходит только через MIKAN_API", En: "A name of the panel or of a node: an addon reaches the panel through MIKAN_API alone"}},
+		{Name: "scheme", Text: Text{Ru: "Адрес не https", En: "The address is not https"}}},
+		Text: Text{Ru: "Этот адрес закрыт для аддона", En: "This address is closed to the addon"},
+		Hint: Text{Ru: "Панель не отправила запрос ({reason}). Наружу аддон ходит только по https и только на хосты и порты из egress манифеста и из настроек, которые одобрил админ", En: "The panel did not send the request ({reason}). An addon goes out over https alone, to the hosts and ports of the manifest's egress and of the settings the admin approved"}},
 	"epoch_stale": {Code: "epoch_stale", Status: 409, Value: "", Values: nil,
 		Text: Text{Ru: "Токен прошлой эпохи", En: "Token of a past epoch"},
 		Hint: Text{Ru: "Установку перезапустили или переустановили: пройдите рукопожатие заново с новым bootstrap", En: "The installation was restarted or reinstalled: do the handshake again with the new bootstrap"}},
+	"fetch_failed": {Code: "fetch_failed", Status: 502, Value: "reason", Values: []ErrorValue{
+		{Name: "dns", Text: Text{Ru: "Имя не нашлось в DNS", En: "The name was not found in DNS"}},
+		{Name: "connect", Text: Text{Ru: "Хост не принял соединение или оборвал его", En: "The host did not take the connection or broke it off"}},
+		{Name: "tls", Text: Text{Ru: "Сертификат хоста не прошёл проверку, или TLS не согласовался", En: "The host's certificate did not pass, or TLS was not agreed on"}},
+		{Name: "too_large", Text: Text{Ru: "Ответ больше 1 МиБ после распаковки", En: "The answer is over 1 MiB once unpacked"}},
+		{Name: "encoding", Text: Text{Ru: "В запросе был секрет, а ответ сжат тем, чего панель не распаковывает: вымарать секрет в нём нельзя. Панель распаковывает gzip и deflate", En: "The request had a secret and the answer is packed in a way the panel does not unpack, so the secret cannot be cut out of it. The panel unpacks gzip and deflate"}}},
+		Text: Text{Ru: "Запрос к хосту не удался", En: "The request to the host failed"},
+		Hint: Text{Ru: "Ответа хоста нет ({reason}). Хост мог получить запрос: повторяйте его, только если повтор безвреден", En: "There is no answer of the host ({reason}). The host may have got the request: repeat it only when a repeat does no harm"}},
+	"fetch_timeout": {Code: "fetch_timeout", Status: 504, Value: "", Values: nil,
+		Text: Text{Ru: "Хост не ответил вовремя", En: "The host did not answer in time"},
+		Hint: Text{Ru: "Хост не ответил за timeout_ms (по умолчанию 10 секунд, не больше 30). Он мог получить запрос: повторяйте его, только если повтор безвреден", En: "The host did not answer within timeout_ms (10 seconds unless set, at most 30). It may have got the request: repeat it only when a repeat does no harm"}},
 	"grant_digest": {Code: "grant_digest", Status: 403, Value: "", Values: nil,
 		Text: Text{Ru: "Нет согласия на эту сборку", En: "No consent for this build"},
 		Hint: Text{Ru: "Запущен образ с digest, на который админ не давал согласия. Обновление ждёт одобрения в панели", En: "The running image has a digest the admin did not consent to. The update waits for approval in the panel"}},
@@ -944,7 +970,7 @@ var Errors = map[string]ErrorCode{
 		{Name: "admin", Text: Text{Ru: "Приостановил админ. Вернуть может только он", En: "The admin suspended it. Only the admin can resume it"}},
 		{Name: "emergency_stop", Text: Text{Ru: "Аварийный стоп: админ остановил аддон кнопкой или командой mikan addon stop. Вернуть может только он", En: "Emergency stop: the admin stopped the addon with the button or mikan addon stop. Only the admin can resume it"}},
 		{Name: "revoked", Text: Text{Ru: "Каталог или реестр отозвал эту версию или весь аддон. Поможет обновление на неотозванную версию не ниже min_safe_version", En: "The catalog or the registry revoked this version or the whole addon. An update to a version that is not revoked and not below min_safe_version helps"}},
-		{Name: "key_revoked", Text: Text{Ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием", En: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent"}},
+		{Name: "key_revoked", Text: Text{Ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием. Официальный аддон возвращает обновление, подписанное новым ключом getmikan", En: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent. An official addon comes back with an update signed by the new key of getmikan"}},
 		{Name: "outdated", Text: Text{Ru: "Версия ниже min_safe_version каталога или реестра. Поможет обновление на версию не ниже неё", En: "The version is below min_safe_version of the catalog or the registry. An update to a version not below it helps"}},
 		{Name: "dev_mode", Text: Text{Ru: "Грант с правами режима разработчика, а режим выключен или истёк. Нужно новое одобрение при включённом режиме", En: "The grant holds developer-mode scopes and the mode is off or expired. It takes a new approval while the mode is on"}}},
 		Text: Text{Ru: "Грант приостановлен", En: "Grant suspended"},
@@ -955,6 +981,9 @@ var Errors = map[string]ErrorCode{
 	"host_outdated": {Code: "host_outdated", Status: 409, Value: "feature", Values: nil,
 		Text: Text{Ru: "Хост не умеет нужного", En: "The host lacks a required feature"},
 		Hint: Text{Ru: "Хосту нужна возможность {feature}: обновите mikan командой mikan update", En: "The host needs the {feature} feature: update mikan with mikan update"}},
+	"host_unknown": {Code: "host_unknown", Status: 409, Value: "", Values: nil,
+		Text: Text{Ru: "Хост ещё не доложил, что запустил", En: "The host has not reported what it runs"},
+		Hint: Text{Ru: "Панель ещё не знает, какую сборку аддона запустил хост: так бывает первые секунды после её перезапуска. Повторите после Retry-After; если не помогает, проверьте сервер командой mikan doctor", En: "The panel does not know yet which build of the addon the host runs, as in the first seconds after its restart. Retry after Retry-After; if that does not help, check the server with mikan doctor"}},
 	"idempotency_in_progress": {Code: "idempotency_in_progress", Status: 409, Value: "", Values: nil,
 		Text: Text{Ru: "Запрос с этим ключом ещё выполняется", En: "A request with this key is still running"},
 		Hint: Text{Ru: "Повторите позже с тем же ключом: получите сохранённый ответ", En: "Retry later with the same key to get the stored answer"}},
@@ -964,6 +993,9 @@ var Errors = map[string]ErrorCode{
 	"idempotency_required": {Code: "idempotency_required", Status: 428, Value: "", Values: nil,
 		Text: Text{Ru: "Нужен Idempotency-Key", En: "Idempotency-Key required"},
 		Hint: Text{Ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, itx:, job:)", En: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, itx:, job:)"}},
+	"inject_invalid": {Code: "inject_invalid", Status: 422, Value: "pointer", Values: nil,
+		Text: Text{Ru: "Запрос не подходит под inject", En: "The request does not fit inject"},
+		Hint: Text{Ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель, а рядом с секретом по ссылке — и Range", En: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself, nor Range next to a secret by reference"}},
 	"interaction_expired": {Code: "interaction_expired", Status: 403, Value: "", Values: nil,
 		Text: Text{Ru: "Взаимодействие истекло", En: "Interaction expired"},
 		Hint: Text{Ru: "Взаимодействие живёт 30 минут после последнего апдейта (у уведомления — 10 минут). Дождитесь нового действия подписчика", En: "An interaction lives 30 minutes after the last update (10 minutes for a notice). Wait for the subscriber's next action"}},
@@ -1039,6 +1071,23 @@ var Errors = map[string]ErrorCode{
 	"scope_never": {Code: "scope_never", Status: 403, Value: "reason", Values: nil,
 		Text: Text{Ru: "Операция недоступна аддонам", En: "Operation is never open to addons"},
 		Hint: Text{Ru: "Эта операция закрыта для любого аддона ({reason}). Для разового действия админа используйте intent", En: "This operation is closed to every addon ({reason}). Use an intent for a one-off admin action"}},
+	"secret_host_denied": {Code: "secret_host_denied", Status: 403, Value: "secret", Values: nil,
+		Text: Text{Ru: "Секрет не для этого хоста", En: "The secret is not for this host"},
+		Hint: Text{Ru: "Хоста запроса нет в hosts секрета {secret}. Добавьте его туда; новый хост в hosts админ одобряет вместе с новой версией", En: "The request's host is not in hosts of the secret {secret}. Add it there; the admin approves a new host in hosts with the new version"}},
+	"secret_ref_only": {Code: "secret_ref_only", Status: 403, Value: "secret", Values: nil,
+		Text: Text{Ru: "Секрет доступен только по ссылке", En: "The secret is for use by reference only"},
+		Hint: Text{Ru: "Операция раскрыла бы значение секрета {secret}. Значение и /hmac есть только у секрета с delivery: value, equal в /verify — только у секрета без hosts. Подписывайте запросы через inject, а подпись вебхука проверяйте /verify", En: "The operation would give the value of the secret {secret} away. The value and /hmac are only for a secret with delivery: value, equal of /verify only for one without hosts. Sign requests with inject and check a webhook's signature with /verify"}},
+	"secret_unknown": {Code: "secret_unknown", Status: 404, Value: "secret", Values: nil,
+		Text: Text{Ru: "Такого секрета нет", En: "No such secret"},
+		Hint: Text{Ru: "Секрета {secret} нет в secrets манифеста той версии, которая сейчас работает", En: "The manifest of the version that runs now has no secret {secret}"}},
+	"secret_unset": {Code: "secret_unset", Status: 409, Value: "reason", Values: []ErrorValue{
+		{Name: "unset", Text: Text{Ru: "Админ не ввёл значение", En: "The admin has not entered the value"}},
+		{Name: "reenter", Text: Text{Ru: "Значение есть, но панель не может его расшифровать, например после восстановления копии на другом сервере. Админ видит у поля «введите заново»", En: "There is a value, but the panel cannot decrypt it, such as after a backup restored on another server. The admin sees “enter it again” at the field"}}},
+		Text: Text{Ru: "Секрет не задан", En: "The secret is not set"},
+		Hint: Text{Ru: "У секрета нет значения, которым можно воспользоваться ({reason}). Его вводит админ на странице настроек аддона, после сохранения приходит settings.changed", En: "The secret has no value to use ({reason}). The admin enters it on the addon's settings page; settings.changed comes after the save"}},
+	"secrets_unavailable": {Code: "secrets_unavailable", Status: 503, Value: "", Values: nil,
+		Text: Text{Ru: "Панель не может хранить секреты", En: "The panel cannot keep secrets"},
+		Hint: Text{Ru: "У панели нет ключа, которым она шифрует секреты аддонов: файла secrets/addon_master_key на сервере. Настройки без секретов сохраняются. Обновите mikan на сервере или восстановите каталог secrets из копии", En: "The panel has no key to encrypt the addons' secrets with: the file secrets/addon_master_key on the server. Settings without secrets are saved. Update mikan on the server or restore the secrets directory from a backup"}},
 	"support_denied": {Code: "support_denied", Status: 403, Value: "", Values: nil,
 		Text: Text{Ru: "Недоступно оператору поддержки", En: "Not available to a support operator"},
 		Hint: Text{Ru: "Это действие выполняет только собственная сессия админа: остановку аддонов, intents, выдачу чатов, страницы шире уровня оператора", En: "Only the admin's own session does this: stopping addons, intents, granting chats, pages above the operator's level"}},
@@ -1610,7 +1659,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"name":        FieldPublic,
 	},
 	"openapi.PromoCodeView": {
-		"code":                FieldPublic,
+		"code":                FieldAdmin,
 		"created_at":          FieldPublic,
 		"created_by":          FieldAdmin,
 		"currency":            FieldPublic,
@@ -1640,7 +1689,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 	},
 	"openapi.PromoRedemptionView": {
 		"bytes":           FieldPublic,
-		"code":            FieldPublic,
+		"code":            FieldAdmin,
 		"currency":        FieldPublic,
 		"days":            FieldPublic,
 		"discount_amount": FieldPublic,
@@ -2272,6 +2321,45 @@ var ProtocolOps = map[string]bool{
 	"poll-addon-inbox":     true,
 	"report-addon-status":  true,
 }
+
+// ReadOps are the calls that change nothing in the panel though most of them are POST, such as
+// net/fetch: they count in rps and never in mutations, and need no Idempotency-Key (§9.3).
+var ReadOps = map[string]bool{
+	"fetch-addon-net":     true,
+	"get-addon-secret":    true,
+	"hmac-addon-secret":   true,
+	"verify-addon-secret": true,
+}
+
+// EgressMaskPrefix starts a host of egress with a mask: "*.example.com" is one label over
+// example.com and never example.com itself (§10.4). What follows it is no public suffix.
+const EgressMaskPrefix = "*."
+
+// EgressMaskTiers are the tiers whose manifests may have masks.
+var EgressMaskTiers = []Tier{TierOfficial, TierVerified}
+
+// EgressHostsMax bounds the hosts of egress in a manifest; a tier that is not here has the schema's
+// limit alone.
+var EgressHostsMax = map[Tier]int{
+	TierCommunity: 16,
+	TierLocal:     16,
+}
+
+// EgressClosedPorts are the ports no manifest opens a host on: services that read lines of text
+// listen there (§10.4).
+var EgressClosedPorts = []int{21, 23, 25, 110, 119, 143, 514, 587, 2003, 2525, 6379, 6667, 9100, 11211}
+
+// TelegramSuffixes are closed as names of Telegram, each one and all below it, in egress and in the
+// hosts of secrets (§10.4).
+var TelegramSuffixes = []string{"telegram.org", "telegram.me", "t.me", "telegra.ph", "telesco.pe"}
+
+// DeniedInjectHeaders are the headers inject.header of a secret may not name, in lower case, those
+// net/fetch refuses, those it drops and those that ask for a part of an answer, and DeniedInjectHeaderPrefixes what such a header starts
+// with (§9.3).
+var (
+	DeniedInjectHeaders        = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive", "accept-encoding", "accept-charset", "range", "request-range"}
+	DeniedInjectHeaderPrefixes = []string{"proxy-"}
+)
 
 // RuntimeTypes are the values of runtime.type (§11).
 var RuntimeTypes = []string{"container", "external", "wasm"}

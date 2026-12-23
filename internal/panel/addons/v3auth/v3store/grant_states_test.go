@@ -159,11 +159,12 @@ func TestVerdictOfAKey(t *testing.T) {
 }
 
 // A suspension takes the reasons of its kind alone (§4.9) and writes nothing otherwise: the
-// trust scanner's hold for builds, which its verdict names, and the installation's for both
-// slots.
+// trust scanner's hold for builds, which its verdict names, the end of a developer mode for the
+// slots approved in it, and the admin's own for the installation, both slots.
 func TestSuspensionTakesReasonsOfItsKind(t *testing.T) {
 	w := newGrantWorld(t)
-	for _, reason := range []v3auth.SuspendReason{v3auth.SuspendRevoked, v3auth.SuspendOutdated, v3auth.SuspendKeyRevoked, "bored"} {
+	for _, reason := range []v3auth.SuspendReason{v3auth.SuspendRevoked, v3auth.SuspendOutdated, v3auth.SuspendKeyRevoked,
+		v3auth.SuspendDevMode, "bored"} {
 		err := w.tx(func(q *db.Queries) error {
 			_, err := w.grants.Suspend(context.Background(), q, worldIID, reason, 0)
 			return err
@@ -216,7 +217,7 @@ func TestSuspendKeepsTheAdminsStop(t *testing.T) {
 
 	w = newGrantWorld(t)
 	w.stop()
-	w.suspend(v3auth.SuspendDevMode)
+	w.suspendInForce(v3auth.SuspendDevMode)
 	approved := w.approve(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0")), readAll())
 	if state, _ := w.state(); approved.Apply != nil || state != v3auth.InstallStopped || w.slots()[v3auth.SlotCurrent].State != "active" {
 		t.Fatalf("an approval of a stopped one: %+v, %s, %+v", approved, state, w.slots())

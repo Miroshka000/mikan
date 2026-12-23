@@ -8,7 +8,7 @@ import { CircleCheck, ChevronRight, ClipboardCopy, Copy, ExternalLink, FileVideo
 import { useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../../api/client";
 import { meQuery, useNodes } from "../../../api/hooks";
-import { isLive, supportKey, useSupportGrants, type SupportAction, type SupportGrant } from "../../../api/support";
+import { isLive, supportKey, useSupportGrants, type AddonPageCalls, type SupportAction, type SupportGrant } from "../../../api/support";
 import { CastPlayer } from "../../../components/cast-player";
 import { Confirm, Drawer, DrawerFooter } from "../../../components/overlay";
 import { QueryBoundary } from "../../../components/query";
@@ -63,6 +63,7 @@ export function SupportCard() {
               </div>
             ) : null}
             <Journal actions={actions} onRecording={(source, name) => setRec({ source, name })} />
+            <PageCalls calls={grants.data?.page_calls ?? []} />
           </>
         )}
       </QueryBoundary>
@@ -274,6 +275,8 @@ const detailsOf = (a: SupportAction): Details => (a.details && typeof a.details 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
 
+const moment = (at: string) => new Date(at).toLocaleString(getLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
 /** One line of the journal in words; an action the operator took that has no words is its code. */
 function actionText(a: SupportAction, names: { id: number; name: string }[]): string {
   const d = detailsOf(a);
@@ -327,7 +330,7 @@ function Journal({ actions, onRecording }: { actions: SupportAction[]; onRecordi
                     {actionText(a, names)}
                   </div>
                   <div className="text-xs text-[var(--ink-500)]">
-                    {new Date(a.at).toLocaleString(getLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                    {moment(a.at)}
                     {a.ip ? <span className="mono"> · {a.ip}</span> : null}
                   </div>
                 </div>
@@ -339,6 +342,38 @@ function Journal({ actions, onRecording }: { actions: SupportAction[]; onRecordi
               </li>
             );
           })}
+        </ul>
+      </div>
+    </details>
+  );
+}
+
+/** The method of the calls past the panel's bound on different ones a minute (otherMethods). */
+const OTHER_METHODS = "*";
+
+/** What the pages of addons called under the access: apart from the journal, as a page calls by itself. */
+function PageCalls({ calls }: { calls: AddonPageCalls[] }) {
+  if (calls.length === 0) return null;
+  const title = t("support.journal.pagesTitle", { n: calls.reduce((sum, c) => sum + c.calls, 0) });
+  return (
+    <details className="disclosure mt-4">
+      <summary>
+        <ChevronRight size={16} aria-hidden />
+        <span className="disclosure-title">{title}</span>
+      </summary>
+      <div className="disclosure-body">
+        <p className="mb-2 text-xs text-[var(--ink-500)]">{t("support.journal.pagesLead")}</p>
+        <ul className="row-list max-h-[360px] overflow-y-auto" tabIndex={0} aria-label={title}>
+          {calls.map((c) => (
+            <li key={`${c.iid}/${c.page}/${c.method}`} className="py-2">
+              <div className="break-words text-[13px] text-[var(--ink-900)]">
+                {c.iid} · {c.page} · {c.method === OTHER_METHODS ? t("support.journal.pagesOther") : <span className="mono">{c.method}</span>}
+              </div>
+              <div className="text-xs text-[var(--ink-500)]">
+                {t("support.journal.pagesCount", { n: c.calls })} · {moment(c.last_at)}
+              </div>
+            </li>
+          ))}
         </ul>
       </div>
     </details>

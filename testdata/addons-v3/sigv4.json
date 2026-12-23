@@ -1,0 +1,283 @@
+{
+  "format": 1,
+  "about": "Requests AWS publishes with their Signature Version 4: the cases get-* and post-* of its SigV4 test suite, iam-list-users of the General Reference and s3-* of the S3 API Reference (Authenticating Requests: Using the Authorization Header). The keys are the examples of those documents.",
+  "cases": [
+    {
+      "name": "get-vanilla",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com/",
+      "signed_headers": "host;x-amz-date",
+      "signature": "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"
+    },
+    {
+      "name": "get-vanilla-query-order-key-case",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com/?Param2=value2&Param1=value1",
+      "signed_headers": "host;x-amz-date",
+      "signature": "b97d918cfa904a5beff61c982a1b6f458b799221646efd99d3219ec94cdf2500"
+    },
+    {
+      "name": "get-vanilla-empty-query-key",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com/?Param1=value1",
+      "signed_headers": "host;x-amz-date",
+      "signature": "a67d582fa61cc504c4bae71f336f98b97f1ea3c7a6bfe1b6e45aec72011b9aeb"
+    },
+    {
+      "name": "get-vanilla-utf8-query",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com/?ሴ=bar",
+      "signed_headers": "host;x-amz-date",
+      "signature": "2cdec8eed098649ff3a119c94853b13c643bcf08f8b0a1d91e12c9027818dd04"
+    },
+    {
+      "name": "get-unreserved",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com/-._~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+      "signed_headers": "host;x-amz-date",
+      "signature": "07ef7494c76fa4850883e2b006601f940f8a34d404d0cfa977f52a65bbf5f24f"
+    },
+    {
+      "name": "get-header-value-trim",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com/",
+      "headers": {
+        "My-Header1": " value1",
+        "My-Header2": " \"a   b   c\""
+      },
+      "signed_headers": "host;my-header1;my-header2;x-amz-date",
+      "signature": "acc3ed3afb60bb290fc8d2dd0098b9911fcaa05412b367055dee359757a9c736"
+    },
+    {
+      "name": "get-relative",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com/example/..",
+      "signed_headers": "host;x-amz-date",
+      "signature": "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"
+    },
+    {
+      "name": "get-slash",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com//",
+      "signed_headers": "host;x-amz-date",
+      "signature": "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"
+    },
+    {
+      "name": "get-slash-dot-slash",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com/./",
+      "signed_headers": "host;x-amz-date",
+      "signature": "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"
+    },
+    {
+      "name": "get-slash-pointless-dot",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com/./example",
+      "signed_headers": "host;x-amz-date",
+      "signature": "ef75d96142cf21edca26f06005da7988e4f8dc83a165a80865db7089db637ec5"
+    },
+    {
+      "name": "get-slashes",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://example.amazonaws.com//example//",
+      "signed_headers": "host;x-amz-date",
+      "signature": "9a624bd73a37c9a373b5312afbebe7a714a789de108f0bdfe846570885f57e84"
+    },
+    {
+      "name": "post-vanilla",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "POST",
+      "url": "https://example.amazonaws.com/",
+      "signed_headers": "host;x-amz-date",
+      "signature": "5da7c1a2acd57cee7505fc6676e4e544621c30862966e37dddb68e92efbe5d6b"
+    },
+    {
+      "name": "post-vanilla-query",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "POST",
+      "url": "https://example.amazonaws.com/?Param1=value1",
+      "signed_headers": "host;x-amz-date",
+      "signature": "28038455d6de14eafc1f9222cf5aa6f1a96197d7deb8263271d420d138af7f11"
+    },
+    {
+      "name": "post-header-key-sort",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "POST",
+      "url": "https://example.amazonaws.com/",
+      "headers": {
+        "My-Header1": "value1"
+      },
+      "signed_headers": "host;my-header1;x-amz-date",
+      "signature": "c5410059b04c1ee005303aed430f6e6645f61f4dc9e1461ec8f8916fdf18852c"
+    },
+    {
+      "name": "post-header-value-case",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "POST",
+      "url": "https://example.amazonaws.com/",
+      "headers": {
+        "My-Header1": "VALUE1"
+      },
+      "signed_headers": "host;my-header1;x-amz-date",
+      "signature": "cdbc9802e29d2942e5e10b5bccfdd67c5f22c7c4e8ae67b53629efa58b974b7d"
+    },
+    {
+      "name": "post-x-www-form-urlencoded",
+      "service": "service",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "POST",
+      "url": "https://example.amazonaws.com/",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "Param1=value1",
+      "signed_headers": "content-type;host;x-amz-date",
+      "signature": "ff11897932ad3f4e8b18135d722051e5ac45fc38421b1da7b9d196a0fe09473a"
+    },
+    {
+      "name": "iam-list-users",
+      "service": "iam",
+      "region": "us-east-1",
+      "key_id": "AKIDEXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+      "at": "2015-08-30T12:36:00Z",
+      "method": "GET",
+      "url": "https://iam.amazonaws.com/?Action=ListUsers&Version=2010-05-08",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded; charset=utf-8"
+      },
+      "signed_headers": "content-type;host;x-amz-date",
+      "signature": "5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7"
+    },
+    {
+      "name": "s3-get-object",
+      "service": "s3",
+      "region": "us-east-1",
+      "key_id": "AKIAIOSFODNN7EXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "at": "2013-05-24T00:00:00Z",
+      "method": "GET",
+      "url": "https://examplebucket.s3.amazonaws.com/test.txt",
+      "headers": {
+        "Range": "bytes=0-9"
+      },
+      "signed_headers": "host;range;x-amz-content-sha256;x-amz-date",
+      "signature": "f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
+    },
+    {
+      "name": "s3-put-object",
+      "service": "s3",
+      "region": "us-east-1",
+      "key_id": "AKIAIOSFODNN7EXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "at": "2013-05-24T00:00:00Z",
+      "method": "PUT",
+      "url": "https://examplebucket.s3.amazonaws.com/test$file.text",
+      "headers": {
+        "Date": "Fri, 24 May 2013 00:00:00 GMT",
+        "X-Amz-Storage-Class": "REDUCED_REDUNDANCY"
+      },
+      "body": "Welcome to Amazon S3.",
+      "signed_headers": "date;host;x-amz-content-sha256;x-amz-date;x-amz-storage-class",
+      "signature": "98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd"
+    },
+    {
+      "name": "s3-get-bucket-lifecycle",
+      "service": "s3",
+      "region": "us-east-1",
+      "key_id": "AKIAIOSFODNN7EXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "at": "2013-05-24T00:00:00Z",
+      "method": "GET",
+      "url": "https://examplebucket.s3.amazonaws.com/?lifecycle",
+      "signed_headers": "host;x-amz-content-sha256;x-amz-date",
+      "signature": "fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543"
+    },
+    {
+      "name": "s3-list-objects",
+      "service": "s3",
+      "region": "us-east-1",
+      "key_id": "AKIAIOSFODNN7EXAMPLE",
+      "secret": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "at": "2013-05-24T00:00:00Z",
+      "method": "GET",
+      "url": "https://examplebucket.s3.amazonaws.com/?max-keys=2&prefix=J",
+      "signed_headers": "host;x-amz-content-sha256;x-amz-date",
+      "signature": "34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"
+    }
+  ]
+}

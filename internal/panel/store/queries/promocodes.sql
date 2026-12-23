@@ -78,15 +78,15 @@ VALUES (sqlc.arg(promo_id),sqlc.narg(user_id),sqlc.arg(tg_id),sqlc.narg(payment_
 SELECT * FROM promo_redemptions WHERE payment_id=sqlc.arg(payment_id);
 
 -- name: ListPromoRedemptionsWithCode :many
--- q: a part of the code (any case), or the client's id or Telegram id whole; '': every one.
+-- q: a part of the code (any case) when by_code, or the client's id or Telegram id whole; '': every one.
 SELECT r.*, c.code FROM promo_redemptions r JOIN promo_codes c ON c.id=r.promo_id
-WHERE sqlc.arg(q)::text = '' OR strpos(lower(c.code), lower(sqlc.arg(q)::text)) > 0
+WHERE sqlc.arg(q)::text = '' OR sqlc.arg(by_code)::bool AND strpos(lower(c.code), lower(sqlc.arg(q)::text)) > 0
   OR CAST(r.user_id AS TEXT) = sqlc.arg(q)::text OR CAST(r.tg_id AS TEXT) = sqlc.arg(q)::text
 ORDER BY r.id DESC LIMIT CAST(sqlc.arg(lim) AS BIGINT) OFFSET CAST(sqlc.arg(row_offset) AS BIGINT);
 
 -- name: CountPromoRedemptions :one
 SELECT COUNT(*) FROM promo_redemptions r JOIN promo_codes c ON c.id=r.promo_id
-WHERE sqlc.arg(q)::text = '' OR strpos(lower(c.code), lower(sqlc.arg(q)::text)) > 0
+WHERE sqlc.arg(q)::text = '' OR sqlc.arg(by_code)::bool AND strpos(lower(c.code), lower(sqlc.arg(q)::text)) > 0
   OR CAST(r.user_id AS TEXT) = sqlc.arg(q)::text OR CAST(r.tg_id AS TEXT) = sqlc.arg(q)::text;
 
 -- name: MarkPromoApplied :execrows

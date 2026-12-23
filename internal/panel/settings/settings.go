@@ -374,7 +374,6 @@ func (s *Settings) String(ctx context.Context, key string) (string, error) {
 	return v, err
 }
 
-// On reads a switch; its default when it was never set.
 // FrontSeed is the installation's seed of the front pages (KeyFrontSeed), made at the
 // first call.
 func (s *Settings) FrontSeed(ctx context.Context) (string, error) {
@@ -393,6 +392,31 @@ func (s *Settings) FrontSeed(ctx context.Context) (string, error) {
 	return seed, nil
 }
 
+// secretMin is the fewest characters an internal secret is taken with.
+const secretMin = 32
+
+// Secret is an internal secret of the panel's under key: the first call makes it, and every
+// other one, in another process too, gets the same. It is read from the database each time.
+func (s *Settings) Secret(ctx context.Context, key string) (string, error) {
+	fresh, err := json.Marshal(rand.Text() + rand.Text())
+	if err != nil {
+		return "", err
+	}
+	raw, err := s.q.GetOrCreateSetting(ctx, db.GetOrCreateSettingParams{Key: key, Value: string(fresh)})
+	if err != nil {
+		return "", err
+	}
+	var secret string
+	if err := json.Unmarshal([]byte(raw), &secret); err != nil {
+		return "", fmt.Errorf("setting %s: %w", key, err)
+	}
+	if len(secret) < secretMin {
+		return "", fmt.Errorf("setting %s: a secret of fewer than %d characters", key, secretMin)
+	}
+	return secret, nil
+}
+
+// On reads a switch; its default when it was never set.
 func (s *Settings) On(ctx context.Context, sw Switch) (bool, error) {
 	v, ok, err := Get[bool](ctx, s, sw.Key)
 	if err != nil || !ok {

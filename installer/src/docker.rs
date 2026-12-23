@@ -17,8 +17,8 @@ use crate::system::output;
 
 mod exec;
 
-use exec::{ask, succeeded, wait_within, with_stdin};
-pub use exec::{check, follow, output_within, stream, stream_with};
+use exec::{ask, succeeded, wait_within};
+pub use exec::{check, follow, output_within, stream, stream_with, with_stdin};
 
 /// The database's image, pinned to the multi-arch index: compose.yaml and the pull before
 /// an update name the same bytes, and a moved tag never starts another PostgreSQL.

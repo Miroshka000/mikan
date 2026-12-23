@@ -2,6 +2,8 @@ package v3auth
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -15,8 +17,8 @@ import (
 // of an update the host has not started yet. Of Grant the approval takes what the admin
 // approved: the build (Digest, ManifestSHA256), the window (ConsentSHA256), the permissions
 // with their budgets, segments and contacts, what the handshake tells (DeniedOptional,
-// Inactive, Events, UIBundle) and DevUntil; the slot, rev, state, owner and the epoch the host
-// runs it in (ApprovedEpoch) it sets itself.
+// Inactive, Events, UIBundle) and DevUntil; the slot, rev, state, owner, the epoch the host
+// runs it in (ApprovedEpoch) and whether it takes payments (PaymentProvider) it sets itself.
 type Approval struct {
 	IID   string
 	Slot  GrantSlot
@@ -41,9 +43,12 @@ type Approved struct {
 // Suspension is what a suspension did. Changed: a slot, the installation's state, its tokens or
 // its interactions changed; a repeat of a suspension that holds already changes nothing and
 // writes no line of the journal, so the caller tells neither the host nor the admin again.
-// Tokens is the number of tokens it dropped.
+// InForce: the build in force (current) is among those it suspended, so the installation is to
+// stop; otherwise it is the approved update's alone (next), which the host is to give up while the
+// build in force runs on. Tokens is the number of tokens it dropped.
 type Suspension struct {
 	Changed bool
+	InForce bool
 	Tokens  int64
 }
 
@@ -92,6 +97,8 @@ type Change struct {
 	ConsentSHA256 string
 	// DevUntil ends a raise approved in the owner's developer mode (§2.8); zero keeps it.
 	DevUntil time.Time
+	// Told is what the change does, an entry of spec.GrantDiff a line, for the journal.
+	Told []string
 	// By is the admin who approved it.
 	By int64
 }
@@ -109,6 +116,9 @@ var (
 	// ErrSlotsDiffer: a narrowing of a scope the approved update holds otherwise than the build
 	// that runs. The update takes over with its own form, so the admin narrows it once it runs.
 	ErrSlotsDiffer = errors.New("v3auth: the approved update holds the scope otherwise")
+	// ErrUpdateWaits: an approved update is to take over with the permissions it was approved with, so
+	// what is given to the build in force would be gone within the minute.
+	ErrUpdateWaits = errors.New("v3auth: an approved update waits to take over")
 	// ErrStale: the grant in force is no longer the one of Change.BaseRev, so the change was
 	// decided for another grant; the admin looks at the grant anew.
 	ErrStale = errors.New("v3auth: the grant changed since it was read")
@@ -116,6 +126,9 @@ var (
 	// runs the installation in (Install.RunsNext), and the panel does not know that epoch, as
 	// between its restart and the host's next report. The caller retries once the host reports.
 	ErrHostUnknown = errors.New("v3auth: the host has not reported the epoch it runs the installation in")
+	// ErrHostOutdated: the host of this server runs no addons v3, as it lacks their capability
+	// (host_features.yaml, addons-v3) or has not reported yet: nobody would take the request.
+	ErrHostOutdated = errors.New("v3auth: the host does not run addons v3")
 	// ErrVerdict: a suspension for a reason of builds (SuspendReason.OfBuilds) is a Verdict that
 	// names the builds it holds for, and a verdict has no other reason.
 	ErrVerdict = errors.New("v3auth: a verdict names a reason of builds and the builds it holds for")
@@ -130,19 +143,40 @@ func (e *StateError) Error() string { return "v3auth: the installation is " + st
 
 // SuspendedError: the grant is suspended for a reason the transition does not lift (§4.9):
 // the admin resumes admin and emergency_stop alone, a revoked or outdated version passes only
-// with an update, a revoked key only with removal.
+// with an update, a revoked key only with removal, or of an official addon with an update
+// another key signed.
 type SuspendedError struct {
 	Reason SuspendReason
 }
 
 func (e *SuspendedError) Error() string { return "v3auth: the grant is suspended: " + string(e.Reason) }
 
-// Check refuses an approval of no slot or with an empty segment before anything is written.
+// Check refuses an approval of no slot, of a scope without the one it needs or with an empty
+// segment before anything is written.
 func (a Approval) Check() error {
 	if a.Slot != SlotCurrent && a.Slot != SlotNext {
 		return ErrSlot
 	}
+	if err := a.Grant.checkNeeds(); err != nil {
+		return err
+	}
 	return checkSegments(a.Grant.Segments)
+}
+
+// checkNeeds refuses a grant with a scope that does nothing without another one g does not hold
+// (spec.MissingScope): the admin gives the two together.
+func (g GrantRecord) checkNeeds() error {
+	for _, scope := range slices.Sorted(maps.Keys(g.Permissions)) {
+		if needed := spec.MissingScope(scope, g.holds); needed != "" {
+			return fmt.Errorf("%w: %s without %s", ErrNeedsScope, scope, needed)
+		}
+	}
+	return nil
+}
+
+func (g GrantRecord) holds(scope string) bool {
+	_, held := g.Permissions[scope]
+	return held
 }
 
 // checkSegments refuses an empty predicate, which the migration's check refuses as well: a
@@ -185,8 +219,9 @@ func (r SuspendReason) Resumable() bool {
 }
 
 // OfBuilds: a suspension for r is the trust scanner's verdict on builds (§2.7): their version
-// revoked or below min_safe_version, or their key revoked. The admin's own reasons and the end
-// of developer mode hold for the installation, both slots of its grant.
+// revoked or below min_safe_version, or their key revoked. The admin's own reasons hold for the
+// installation, both slots of its grant, and the end of a developer mode for the slots approved
+// in it (GrantRecord.DevUntil).
 func (r SuspendReason) OfBuilds() bool {
 	switch r {
 	case SuspendRevoked, SuspendOutdated, SuspendKeyRevoked:
@@ -216,13 +251,27 @@ func (r SuspendReason) Replaces() []SuspendReason {
 // ApprovalLifts: a new approval of a build in slot lifts a suspension for r (§4.9). An
 // update in next lifts all but a revoked key, which removal alone lifts; the build approved
 // again in current lifts what the admin or the end of developer mode suspended, but not a
-// version revoked or outdated, which an update to a safe one lifts.
+// version revoked or outdated, which an update to a safe one lifts. Of an official addon an
+// update lifts a revoked key too (Install.ApprovalLifts).
 func (r SuspendReason) ApprovalLifts(slot GrantSlot) bool {
 	lift, ok := liftedBy[r]
 	if slot == SlotNext {
 		return ok && lift <= liftedByUpdate
 	}
 	return ok && lift <= liftedByApproval
+}
+
+// ApprovalLifts: a new approval of a build of inst in slot lifts a suspension for r. Under a new key
+// any other addon is a new installation (T9), so a revoked key ends the one it signed. An official
+// addon is getmikan's whatever the key (§2.4): when the key is stolen, a release of mikan pins
+// another, and the update it signed brings the installation back with its iid and its data. An
+// update the revoked key signed as well brings nothing back: the verdict holds for it too
+// (v3store.Grants.Approve).
+func (inst Install) ApprovalLifts(r SuspendReason, slot GrantSlot) bool {
+	if r == SuspendKeyRevoked && slot == SlotNext && OfficialRef(inst.Ref, inst.SourceKind) {
+		return true
+	}
+	return r.ApprovalLifts(slot)
 }
 
 // InstallState is the state a suspension for r puts the installation in (§11.4): revoked by the
@@ -243,6 +292,14 @@ func (s InstallState) Halted() bool {
 	return s == InstallStopped || s == InstallCrashloop || s == InstallRemoved
 }
 
+// DevEnded: the grant was approved in the owner's developer mode and that mode ended by now
+// (§2.8), whether the panel suspended the grant for it, by its term or by the admin turning it
+// off, or is yet to (DevOver). A new approval in the mode alone brings it back, and writes it
+// whole: nothing is added to it until then.
+func (g GrantRecord) DevEnded(now time.Time) bool {
+	return g.Reason == SuspendDevMode || g.DevOver(now)
+}
+
 // DevOver: the grant was approved in the owner's developer mode and the mode is over at now
 // (§2.8). Such a grant holds scopes of the mode, so from dev_until on it refuses as one
 // suspended for dev_mode, before the panel gets to write the suspension.
@@ -250,14 +307,43 @@ func (g GrantRecord) DevOver(now time.Time) bool {
 	return !g.DevUntil.IsZero() && !now.Before(g.DevUntil)
 }
 
+// Waits: the approved update of the slot g, nil without one, is still to take over: it is active, or
+// suspended for a reason the admin lifts himself. Past any other suspension only a new approval goes,
+// which writes the slot whole, so such an update holds nothing back of the build in force.
+func (g *GrantRecord) Waits() bool {
+	return g != nil && (g.State == GrantActive || g.Reason.Resumable())
+}
+
+// CheckResume refuses to lift the suspension of g, the grant in force of an installation in state,
+// that the admin does not lift himself (§4.9): a StateError when it is not suspended, and otherwise a
+// SuspendedError. A revoked or outdated version passes only with an update, a revoked key only with
+// removal, developer mode only with a new approval in it.
+func (g GrantRecord) CheckResume(state InstallState, now time.Time) error {
+	switch {
+	case g.State != GrantSuspended:
+		return &StateError{State: state}
+	case !g.Reason.Resumable():
+		return &SuspendedError{Reason: g.Reason}
+	case g.DevOver(now):
+		return &SuspendedError{Reason: SuspendDevMode}
+	}
+	return nil
+}
+
 // RunsNext: the host runs the build of the approved update in next (§11.5); its handshake makes
-// next current. An update of the very image the build before runs is that build only in an
-// epoch past the one it was approved in: until the host starts it anew, with what the new
-// manifest sets up, the process that runs is the build before, renewing its token included.
+// next current. A build is its image by its manifest, so an update of the manifest alone runs once
+// the host says it runs the image by that manifest, and no longer once it went back to the build
+// before, whatever the epoch. By a host that names no manifest an update of the very image the
+// build before runs is that build only in an epoch past the one it was approved in: until the host
+// starts it anew, with what the new manifest sets up, the process that runs is the build before,
+// renewing its token included.
 func (inst Install) RunsNext() bool {
 	n := inst.Next
 	if n == nil || n.Digest != inst.RunningDigest {
 		return false
+	}
+	if inst.RunningManifestSHA256 != "" {
+		return inst.RunningManifestSHA256 == n.ManifestSHA256
 	}
 	sameImage := inst.Grant != nil && inst.Grant.Slot == SlotCurrent && inst.Grant.Digest == n.Digest
 	return !sameImage || inst.Epoch > n.ApprovedEpoch

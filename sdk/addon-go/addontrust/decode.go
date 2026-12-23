@@ -14,8 +14,8 @@ import (
 // take.
 type decoder struct {
 	scanner
-	// fields are the field tables of the struct types in the target, by type.
-	fields map[reflect.Type]map[string]int
+	// structs are the plans of the struct types in the target, by type.
+	structs map[reflect.Type]structPlan
 }
 
 // value reads the value at the scanner into v.
@@ -130,14 +130,25 @@ func (d *decoder) structValue(v reflect.Value) error {
 	if d.peek() != '{' {
 		return d.fail("want an object")
 	}
-	fields := d.fields[v.Type()]
-	return d.object(func(key string) error {
-		i, ok := fields[key]
+	plan := d.structs[v.Type()]
+	filled := make([]bool, v.NumField())
+	err := d.object(func(key string) error {
+		i, ok := plan.index[key]
 		if !ok {
 			return d.fail("unknown field")
 		}
+		filled[i] = true
 		return d.value(v.Field(i))
 	})
+	if err != nil {
+		return err
+	}
+	for _, name := range plan.required {
+		if !filled[plan.index[name]] {
+			return d.fail("the field " + name + " is required")
+		}
+	}
+	return nil
 }
 
 func (d *decoder) mapValue(v reflect.Value) error {
@@ -264,12 +275,40 @@ func (d *decoder) floatValue(v reflect.Value) error {
 	if err != nil {
 		return err
 	}
-	f, err := strconv.ParseFloat(text, v.Type().Bits())
+	f, err := nearestFloat(text, v.Type().Bits())
 	if err != nil {
 		return d.fail("the number is out of the range of " + v.Type().String())
 	}
 	v.SetFloat(f)
 	return nil
+}
+
+// farExponent is past any run of zeros a document holds: a number with an exponent of its size
+// is 0 or out of range.
+const farExponent = 1 << 40
+
+// nearestFloat reads the text of a number as the float of bits nearest to it. strconv.ParseFloat
+// keeps five digits of an exponent, as a number that far out is 0 or out of range whatever the
+// rest is, and a run of zeros breaks that: 0.000...1e100000 with 9999 zeros comes out as 1, where
+// the host finds it out of range. So the zeros go into the exponent first.
+func nearestFloat(text string, bits int) (float64, error) {
+	text, negative := strings.CutPrefix(text, "-")
+	mantissa, exponent, _ := strings.Cut(strings.ToLower(text), "e")
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	// The number is 0.<digits> times ten to this power.
+	power := int64(len(digits) - len(fraction))
+	if exponent != "" {
+		// The scanner has read it as an integer, so the one error is that of its range, and an
+		// exponent out of it comes as the last value within.
+		n, _ := strconv.ParseInt(exponent, 10, 64)
+		power += min(max(n, -farExponent), farExponent)
+	}
+	f, err := strconv.ParseFloat("0."+digits+"e"+strconv.FormatInt(power, 10), bits)
+	if negative {
+		f = -f
+	}
+	return f, err
 }
 
 // numberText reads the number at the scanner and returns its text; what is not a number is

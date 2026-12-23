@@ -2,6 +2,7 @@ package spec
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -224,19 +225,20 @@ func scopeTitle(name string, lang Lang) string {
 func EgressLines(g Grant, lang Lang) []string {
 	var out []string
 	for _, r := range g.Egress {
-		out = append(out, egressText(r.Host, r.Ports, lang))
+		out = append(out, withPorts(fmt.Sprintf(connectTo.In(lang), r.Host), r.Ports, lang))
 	}
 	for _, h := range g.Payment.API {
-		out = append(out, egressText(h, nil, lang))
+		out = append(out, fmt.Sprintf(connectTo.In(lang), h))
 	}
 	if slices.Contains(g.SettingsExtensions, ExtensionEgress) {
-		out = append(out, settingsEgress.In(lang))
+		ports := slices.Sorted(slices.Values(slices.Concat(slices.Collect(maps.Values(g.SettingsPorts))...)))
+		out = append(out, withPorts(settingsEgress.In(lang), slices.Compact(ports), lang))
 	}
 	return out
 }
 
-func egressText(host string, ports []int, lang Lang) string {
-	text := fmt.Sprintf(connectTo.In(lang), host)
+// withPorts names the ports after the text, none when they are not known.
+func withPorts(text string, ports []int, lang Lang) string {
 	switch len(ports) {
 	case 0:
 		return text

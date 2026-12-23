@@ -1,0 +1,21 @@
+{
+  "manifest": 3,
+  "ref": "local/my-bot",
+  "version": "0.1.0",
+  "name": {"ru": "Мой бот"},
+  "description": {"ru": "Свой бот без подписи, процессом на сервере панели"},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "runtime": {"type": "external"},
+  "permissions": [{"scope": "bot:holder", "why": {"ru": "Вести бота сервиса"}}],
+  "settings": {
+    "type": "object",
+    "properties": {
+      "crm_host": {"type": "string", "format": "host", "x-mikan-egress": true, "title": {"ru": "Адрес вашей CRM"}},
+      "menu_hosts": {"type": "array", "maxItems": 20,
+                     "items": {"type": "string", "format": "host"},
+                     "x-mikan-links": true,
+                     "title": {"ru": "Сайты для кнопок и картинок меню"}}
+    }
+  },
+  "contributes": {"bot": {"holder": true}}
+}

@@ -14,6 +14,7 @@ import (
 
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3authtest"
+	"mikan/internal/panel/store/db"
 )
 
 const (
@@ -100,6 +101,56 @@ func TestExchangeIssuesATokenOfTheInstallation(t *testing.T) {
 	}
 	if again := f.session(t); again.Token == s.Token {
 		t.Error("two sessions got the same token")
+	}
+}
+
+// handshakes are what the observer of a test was told: the installation of each handshake.
+type handshakes struct{ told []v3auth.Install }
+
+func (h *handshakes) Handshaken(inst v3auth.Install) { h.told = append(h.told, inst) }
+
+// refusingTokens is a store whose transaction does not commit: the handshake in it was made for
+// nothing.
+type refusingTokens struct{ *v3authtest.Tokens }
+
+func (r refusingTokens) IssueAccess(_ context.Context, _ v3auth.AccessRecord, _ int, within func(*db.Queries) error) error {
+	return errors.Join(within(nil), errors.New("the database went away at the commit"))
+}
+
+// The observer, which tells the host that the build it started is up (§11.5), hears of a handshake
+// once it has committed, with the installation as the session's principal sees it; a refusal, before
+// the transaction or in it, and a commit that failed are no handshakes.
+func TestObserverHearsOfCommittedHandshakes(t *testing.T) {
+	f := newFixture(t)
+	f.installs.Update(testIID, func(inst *v3auth.Install) {
+		inst.RunningManifestSHA256 = "bbbb"
+		inst.Next = &v3auth.GrantRecord{Slot: v3auth.SlotNext, Rev: 5, State: v3auth.GrantActive, Digest: testDigest, ManifestSHA256: "bbbb"}
+	})
+	observer := &handshakes{}
+	f.svc.ObserveHandshakes(observer)
+	f.session(t)
+	if len(observer.told) != 1 {
+		t.Fatalf("told of %d handshakes, want 1", len(observer.told))
+	}
+	if inst := observer.told[0]; inst.IID != testIID || inst.Epoch != testEpoch || inst.Grant == nil || inst.Grant.Rev != 6 || inst.Next != nil {
+		t.Errorf("told of %+v", inst)
+	}
+
+	if _, err := f.svc.Exchange(context.Background(), bootstrap, strangerAddr); err == nil {
+		t.Fatal("a stranger got a session")
+	}
+	f.grant(func(g *v3auth.GrantRecord) { g.State, g.Reason = v3auth.GrantSuspended, v3auth.SuspendRevoked })
+	if _, err := f.svc.Exchange(context.Background(), bootstrap, addonAddr); err == nil {
+		t.Fatal("a suspended installation got a session")
+	}
+	f.grant(func(g *v3auth.GrantRecord) { g.State, g.Reason = v3auth.GrantActive, "" })
+	failing := v3auth.NewTokens(f.installs, f.installs, refusingTokens{f.tokens}, f.interactions, f.limiter, func() time.Time { return f.now })
+	failing.ObserveHandshakes(observer)
+	if _, err := failing.Exchange(context.Background(), bootstrap, addonAddr); err == nil {
+		t.Fatal("a session of a transaction that did not commit")
+	}
+	if len(observer.told) != 1 {
+		t.Errorf("told of %d handshakes, want the committed one alone", len(observer.told))
 	}
 }
 
@@ -305,6 +356,38 @@ func TestExchangeOfTheSameImageWaitsForANewEpoch(t *testing.T) {
 	f.installs.SetBootstrap(bootstrap, testIID, testEpoch+1)
 	if s := f.session(t); s.Principal.GrantRev != 5 {
 		t.Fatalf("the image started anew acts by %+v", s.Principal)
+	}
+}
+
+// The host may hold an installation stopped before the panel's database says so: mikan addon stop
+// on the server, or five restarts (§4.9, §12.4). No credential of it opens anything then: an
+// external process goes on running, as the host has no container of it to stop. The handshake goes
+// by the grant first, so a suspension is told with its reason.
+func TestStoppedByTheHostOpensNothing(t *testing.T) {
+	f := newFixture(t)
+	f.grant(func(g *v3auth.GrantRecord) { g.Permissions = addonauth.Grant{"bot:holder": {}} })
+	s := f.session(t)
+	f.installs.Update(testIID, func(i *v3auth.Install) { i.StoppedByHost = true })
+	v3authtest.WantRefusal(t, f.authenticate(s.Token), http.StatusUnauthorized, addonauth.CodeUnauthorized)
+	_, err := f.svc.AuthenticateBot(context.Background(), botToken, addonAddr)
+	v3authtest.WantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeUnauthorized)
+	_, err = f.svc.Exchange(context.Background(), bootstrap, addonAddr)
+	v3authtest.WantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeBootstrapInvalid)
+
+	f.grant(func(g *v3auth.GrantRecord) { g.State, g.Reason = v3auth.GrantSuspended, v3auth.SuspendEmergencyStop })
+	_, err = f.svc.Exchange(context.Background(), bootstrap, addonAddr)
+	v3authtest.WantSuspended(t, err, v3auth.SuspendEmergencyStop)
+}
+
+// The handshake goes on by what the host said when the installation was found, the manifest it runs
+// and the mark of a stop included: the transaction reads the database anew, not the host.
+func TestExchangeKeepsTheHostsPart(t *testing.T) {
+	read := v3auth.Install{IID: testIID, Epoch: 7, RunningDigest: testDigest, RunningManifestSHA256: "m", Addr: addonAddr, StoppedByHost: true, CredentialEpoch: 6}
+	fresh := v3auth.Install{IID: testIID, Version: "1.5.0", State: v3auth.InstallStopped, Epoch: 1, RunningDigest: "sha256:zz", ManifestSHA256: "own"}
+	want := v3auth.Install{IID: testIID, Version: "1.5.0", State: v3auth.InstallStopped, ManifestSHA256: "own",
+		Epoch: 7, RunningDigest: testDigest, RunningManifestSHA256: "m", Addr: addonAddr, StoppedByHost: true, CredentialEpoch: 6}
+	if got := fresh.WithHostPart(read); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
 

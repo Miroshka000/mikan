@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"mikan/internal/hostchan"
 	"mikan/internal/logbuf"
@@ -18,8 +19,11 @@ import (
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/once"
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -64,7 +68,15 @@ type Deps struct {
 	Log        *slog.Logger
 	// AddonGate serves the addon listener (spec §5, §6); nil: no addon gets in.
 	AddonGate *AddonGate
-	Now       func() time.Time
+	// AddonGrants changes the grants of addons v3 and keeps the admin's developer mode (spec §2.8,
+	// §4.8, §4.9); nil in tests that do not need it.
+	AddonGrants *v3store.Grants
+	// AddonSettings reads and saves the settings of addons v3 (spec §12.5); nil in tests that do not
+	// need them.
+	AddonSettings *v3settings.Service
+	// AddonInstalls runs the installations of addons v3 and tells how they do (spec §11.4, §12.4).
+	AddonInstalls AddonInstalls
+	Now           func() time.Time
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
@@ -159,6 +171,9 @@ type Deps struct {
 	// AddonsCert is the addons' domain's certificate (acme.Manager.Status); nil in development
 	// and tests.
 	AddonsCert func() acme.Status
+	// AddonsDomainReady says whether the addons' pages open on the addons' domain now
+	// (uiserve.Pages.OnDomain); nil in tests.
+	AddonsDomainReady func() bool
 	// StageCert gets the certificate for a new name of the panel ready before the name is
 	// saved (acme.Manager.Stage), StageSubCert the subscription domain's, StageAddonsCert the
 	// addons' domain's; nil in development.
@@ -194,6 +209,8 @@ type Deps struct {
 	Addons *addons.Manager
 	// Pages are the addons' own pages in the admin panel; nil: none.
 	Pages *pages.Pages
+	// AddonPages are the pages of the addons of protocol v3 (spec §8.6); nil: none.
+	AddonPages *AddonPages
 	// Webhooks sends the events to the addresses the admin names; nil in tests that do not
 	// need it.
 	Webhooks *webhooks.Service
@@ -280,6 +297,7 @@ const (
 	keyClient ctxKey = iota
 	keySession
 	keyOutsideWork // *atomic.Bool of an addon's call: see markOutsideWork
+	keyAddonCaller // addonCaller of an addon's call
 )
 
 type client struct{ IP, UserAgent string }
@@ -310,6 +328,14 @@ type handlers struct {
 	telegramUsed    map[string]time.Time
 
 	metricsCache metricsCache
+
+	// pageManifests are the manifests the pages of the addons are opened by, by iid
+	// (addonManifest).
+	pageManifests once.Latest[readManifest]
+	// pageCalls counts the calls of the addons' pages a second, by installation, and pageScans bounds
+	// how many of them are looked through at once (callAddonPageRPC).
+	pageCalls *v3auth.Limiter
+	pageScans chan struct{}
 
 	// speedCooldown spaces the speed tests of a node.
 	speedCooldown speedCooldown
@@ -359,7 +385,8 @@ func Config(version string) huma.Config {
 var hideInternalOnce sync.Once
 
 // hideInternal keeps the text of unexpected errors (SQL constraints, file paths) out of
-// responses: huma would put it into the 500 body. It is logged instead.
+// responses: huma would put it into the 500 body. It is logged instead. What a refusal says of the
+// request is bounded (boundedDetails).
 func hideInternal(log *slog.Logger) {
 	hideInternalOnce.Do(func() {
 		base := huma.NewError
@@ -368,23 +395,27 @@ func hideInternal(log *slog.Logger) {
 				logInternal(log, status, errors.Join(errs...))
 				return base(status, msg)
 			}
-			return base(status, msg, errs...)
+			return base(status, msg, boundedDetails(errs)...)
 		}
 	})
 }
 
-// logInternal logs what an answer of status 5xx carried. A request its client gave up on
-// (the page closed or went on, its context canceled) is no fault of the panel's: it is a
-// debug line, not an error an admin goes looking into.
+// logInternal logs what an answer of status 5xx carried.
 func logInternal(log *slog.Logger, status int, err error) {
-	if log == nil {
-		return
+	if log != nil {
+		logFailure(context.Background(), log, "api internal error", err, "status", status)
 	}
+}
+
+// logFailure logs the err a request came to, with what of it as the message. A request its client
+// gave up on (the page closed or went on, an addon hung up, its context canceled) is no fault of the
+// panel's: it is a debug line, not an error an admin goes looking into.
+func logFailure(ctx context.Context, log *slog.Logger, what string, err error, args ...any) {
+	level := slog.LevelError
 	if errors.Is(err, context.Canceled) {
-		log.Debug("api request canceled by its client", "status", status, "err", err)
-		return
+		level, args = slog.LevelDebug, append(args, "canceled_by_client", true)
 	}
-	log.Error("api internal error", "status", status, "err", err)
+	log.Log(ctx, level, what, append(args, "err", err)...)
 }
 
 func New(d Deps) (http.Handler, huma.API, error) {
@@ -396,6 +427,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 		return nil, nil, err
 	}
 	h := &handlers{d: d, api: api, dummyHash: dummy, hashSem: make(chan struct{}, 4), pending: map[int64]pendingTOTP{},
+		pageCalls: v3auth.NewLimiter(), pageScans: make(chan struct{}, pageCallScans),
 		passkeyAdd: map[int64]passkeyCeremony{}, passkeyLogins: map[string]passkeyCeremony{},
 		githubStates: map[string]githubState{}, identityTickets: map[string]identityTicket{}, telegramLinks: map[int64]time.Time{}, telegramUsed: map[string]time.Time{}}
 	api.UseMiddleware(h.middleware)
@@ -462,9 +494,16 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerBotSlot()
 	h.registerAddonStorage()
 	h.registerAddonPages()
+	h.registerAddonPagesV3()
 	h.registerAddonSession()
+	h.registerAddonInbox()
+	h.registerAddonStatus()
 	h.registerAddonKV()
 	h.registerAddonUIBundle()
+	h.registerAddonDevMode()
+	h.registerAddonGrantRequests()
+	h.registerAddonSettings()
+	h.registerAddonInstalls()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()
@@ -497,7 +536,8 @@ func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
 	if h.addonOnMainListener(ctx) {
 		return
 	}
-	ctx = huma.WithValue(ctx, keyClient, client{IP: server.ClientIP(http.Header{"X-Forwarded-For": {ctx.Header("X-Forwarded-For")}}, ctx.RemoteAddr(), h.d.TrustProxy), UserAgent: ctx.Header("User-Agent")})
+	r, _ := humago.Unwrap(ctx) // ctx.Header gives the first line of a header alone
+	ctx = huma.WithValue(ctx, keyClient, client{IP: server.ClientIP(r.Header, r.RemoteAddr, h.d.TrustProxy), UserAgent: r.UserAgent()})
 	op := ctx.Operation()
 	mutating := mutates(op.Method)
 	if mutating && !sameOrigin(ctx) {

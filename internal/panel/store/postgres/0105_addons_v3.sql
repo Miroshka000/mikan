@@ -1,9 +1,10 @@
 -- +goose Up
 -- Addons of protocol 3 (.claude/design/addons-v3/spec-v3.md). The whole schema of the v3
 -- release is this one file, so one transaction (§16.6): the later steps of the release extend
--- it rather than add 0106. It only adds tables; the tables of v1 and v2 stay as they are and
--- step 10 moves their data. Times are unix seconds. Tokens are never stored, only the hex
--- sha256 of the whole token, prefix included: a dump of the database lets no one in.
+-- it rather than add another. It only adds tables, an index of the journal and the order of
+-- addon_kv's keys; the tables of v1 and v2 stay as they are and step 10 moves their data. Times
+-- are unix seconds. Tokens are never stored, only the hex sha256 of the whole token, prefix
+-- included: a dump of the database lets no one in.
 
 -- The signed manifests installations are approved with, by the hex sha256 of their bytes, kept
 -- as they came (§2.3, §3.2): what the admin approved is what the host runs. sig is the
@@ -41,11 +42,12 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- has no publisher's key (publisher_fp ''). state is §11.4's, for the admin and the host: what
 -- an installation may do is its grant's alone; degraded the panel works out from the health
 -- and never stores. source_id is the source an admin added, which a removed installation lets
--- go of: installing the pair again names its source anew. handle_key is the key of its account
--- handles acc_… (§4.7), 32 random bytes made with the first handle. A removed installation
--- keeps its row, the key and its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to
--- take back; then the sweep deletes them. publisher_fp has the manifests' one form of a
--- fingerprint, of protocol 1 and 2 as well: step 10 writes a key of v2 in it, never its hex.
+-- go of: installing the pair again names its source anew. handle_key is the key of its handles,
+-- acc_… of accounts (§4.7) and adm_… of who opens its pages (§8.6), 32 random bytes made with
+-- the first handle. A removed installation keeps its row, the key and its KV 30 days (§9.4), for
+-- the same pair (ref, publisher_fp) to take back; then the sweep deletes them. publisher_fp has
+-- the manifests' one form of a fingerprint, of protocol 1 and 2 as well: step 10 writes a key of
+-- v2 in it, never its hex.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -92,12 +94,15 @@ CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed
 -- currency). segments is {scope: predicate}, and no predicate is empty: a list left empty
 -- narrows nothing (§4.1), so an empty predicate would open every subscription.
 -- denied_optional, inactive and events are what the handshake tells of the grant (§12.2);
--- ui_bundle is the sha256 the manifest names for the bundle of its pages. dev_until ends a
+-- ui_bundle is the sha256 the manifest names for the bundle of its pages. payment_provider says
+-- that the manifest makes the build a payment adapter (§8.14), read from it at the approval: the
+-- installation has the payments lane by it. dev_until ends a
 -- grant approved in the owner's developer mode (§2.8). approved_epoch is the epoch the host ran
 -- the installation in at the approval, by the panel's memory of the host, 0 when it held none:
--- an update of the very image that runs takes over at a handshake of a later epoch alone, never
--- at the token's renewal of the process before it, so it is approved only while the panel
--- knows the epoch, never in the gap from a restart of the panel to the host's report (§11.5).
+-- where the host does not say which manifest it runs, an update of the very image that runs takes
+-- over at a handshake of a later epoch alone, never at the token's renewal of the process before
+-- it, so it is approved only while the panel knows the epoch, never in the gap from a restart of
+-- the panel to the host's report (§11.5). A host that numbers the epochs anew lowers it.
 CREATE TABLE addon_grants_v3 (
   iid                  TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   slot                 TEXT    NOT NULL CHECK (slot IN ('current', 'next')),
@@ -117,6 +122,7 @@ CREATE TABLE addon_grants_v3 (
   inactive             JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(inactive) = 'array'),
   events               TEXT[]  NOT NULL DEFAULT '{}',
   ui_bundle            TEXT    NOT NULL DEFAULT '' CHECK (ui_bundle = '' OR ui_bundle ~ '^sha256:[0-9a-f]{64}$'),
+  payment_provider     BOOLEAN NOT NULL DEFAULT FALSE,
   approved_by          BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
   approved_at          BIGINT  NOT NULL,
   approved_epoch       BIGINT  NOT NULL DEFAULT 0 CHECK (approved_epoch >= 0),
@@ -204,6 +210,68 @@ CREATE TABLE addon_account_refs (
   UNIQUE (iid, tg_id)
 );
 
+-- The feed of events (migration 0027) as the events lane reads it (§7.3, §12.3). subject_state
+-- is what the subject of an event looked like as the event was written, in one transaction
+-- with it (events.SubjectState): the subscription with its tariff, group, folder, tags and
+-- state, or every subscription of the account when the event is an account's alone. A
+-- permission of a segment goes by it: an event is judged by the moment it tells of, a
+-- subscription deleted since included. NULL for an event of no subscriber, and for one of
+-- before this migration: no segment takes it.
+ALTER TABLE addon_events ADD COLUMN subject_state JSONB
+  CHECK (subject_state IS NULL OR COALESCE(jsonb_typeof(subject_state->'subscriptions'), '') = 'array');
+
+-- How far the feed is pruned: pruned_upto is the id of the newest event the housekeeping
+-- deleted. An installation whose cursor stands below it may have lost events it had not read,
+-- and its lane tells it so (gap); the feed alone cannot, as an emit that repeats a dedupe_key
+-- burns an id and leaves a hole like a pruned event's. One row, moved by the statement that
+-- prunes.
+CREATE TABLE addon_feed_state (
+  id          SMALLINT PRIMARY KEY CHECK (id = 1),
+  pruned_upto BIGINT   NOT NULL CHECK (pruned_upto >= 0)
+);
+INSERT INTO addon_feed_state (id, pruned_upto) SELECT 1, COALESCE(min(id) - 1, 0) FROM addon_events;
+
+-- How far each installation has read the feed (§7.3, §12.3). Everything up to acked_id it has
+-- handled or was never its own, and every look starts there; it only moves forward, never
+-- below floor_id, the end of the feed as its grant began. delivered_id is as far as a look has
+-- given or passed over events, and an ack goes no further. A batch is out under one lease, kept
+-- by its hex sha256: an ack up to lease_upto, the id of the batch's last item, ends it, and
+-- leased_at, when it went out, bounds its extensions. A batch whose lease ran out comes again,
+-- from acked_id. earlier is what the grant gave of the feed each time it came to give more, for
+-- the events the installation had not read by then: [{"upto": the end of the feed as the grant
+-- changed, "rights": v3auth.EventRights}], oldest first. An event up to upto goes by these rights
+-- as well as by those of now, so what the admin gives opens nothing written before he gave it.
+CREATE TABLE addon_event_cursors (
+  iid              TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  floor_id         BIGINT NOT NULL CHECK (floor_id >= 0),
+  acked_id         BIGINT NOT NULL,
+  delivered_id     BIGINT NOT NULL,
+  earlier          JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(earlier) = 'array'),
+  lease            TEXT   CHECK (lease ~ '^[0-9a-f]{64}$'),
+  lease_upto       BIGINT,
+  leased_at        BIGINT,
+  lease_expires_at BIGINT,
+  updated_at       BIGINT NOT NULL,
+  CONSTRAINT addon_event_cursors_acked CHECK (acked_id >= floor_id),
+  CONSTRAINT addon_event_cursors_delivered CHECK (delivered_id >= acked_id),
+  CONSTRAINT addon_event_cursors_lease CHECK (num_nonnulls(lease, lease_upto, leased_at, lease_expires_at) IN (0, 4)),
+  CONSTRAINT addon_event_cursors_lease_upto CHECK (lease_upto > acked_id AND lease_upto <= delivered_id),
+  CONSTRAINT addon_event_cursors_lease_expires CHECK (lease_expires_at > leased_at)
+);
+
+-- The events an installation got, kept while its grant has a permission that acts on an
+-- event's object (the selector event, §4.1): scope is the events.*:read it got the event by.
+-- An action named by evt:<event id>:0 opens the object of such an event alone. A row lives as
+-- long as the event is in the feed, seven days, and goes with it by the index on event_id.
+CREATE TABLE addon_event_deliveries (
+  iid      TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  event_id BIGINT NOT NULL REFERENCES addon_events(id) ON DELETE CASCADE,
+  scope    TEXT   NOT NULL,
+  at       BIGINT NOT NULL,
+  PRIMARY KEY (iid, event_id)
+);
+CREATE INDEX addon_event_deliveries_event ON addon_event_deliveries (event_id);
+
 -- The answer of an action that happened under its Idempotency-Key (§6.7): a 2xx only, as a
 -- refusal changed nothing and leaves its key free. The sweep goes by expires_at alone.
 CREATE TABLE addon_idempotency (
@@ -231,29 +299,44 @@ CREATE TABLE addon_budget_use (
 );
 CREATE INDEX addon_budget_use_window ON addon_budget_use (window_start);
 
--- What the panel knows of an installation's process (§12.2, §12.4, §12.5): the rev of the
--- grant the addon has seen (a newer one is grant.changed for it), the version an update moves
--- from until the addon has migrated (lifecycle.migrate) and how often that failed, its last
--- handshake with its SDK and the features agreed, what it reported of itself (status, code,
--- message by language), the outcome of the last check with its problems, and the code of the
--- last refusal, for the admin's card.
+-- What the panel knows of an installation's process (§12.2, §12.4, §12.5). What it has still
+-- to tell the addon, so that a restart of the panel forgets none of it (§12.3): the rev of the
+-- grant the addon has seen (a newer one is grant.changed for it), the rev of the settings saved
+-- that it was not told of, 0 for none (settings.changed), and the version its data are of from
+-- the first update on: while another version runs, the addon has yet to move them
+-- (lifecycle.migrate), with how often that failed and the code of the last failure. And what the
+-- admin's card shows: the last handshake with its epoch, the SDK, the features agreed and the
+-- lanes given, what the addon reported of itself in that epoch (status, code, message by
+-- language), the outcome of the last check with its problems, and the code of the last refusal.
 CREATE TABLE addon_runtime (
   iid              TEXT    PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   grant_rev_seen   BIGINT  NOT NULL DEFAULT 0 CHECK (grant_rev_seen >= 0),
+  settings_rev_due BIGINT  NOT NULL DEFAULT 0 CHECK (settings_rev_due >= 0),
   migrate_from     TEXT    NOT NULL DEFAULT '',
   migrate_failures INTEGER NOT NULL DEFAULT 0 CHECK (migrate_failures >= 0),
+  migrate_code     TEXT    NOT NULL DEFAULT '',
   last_session_at  BIGINT  NOT NULL DEFAULT 0,
+  session_epoch    BIGINT  NOT NULL DEFAULT 0,
   sdk              TEXT    NOT NULL DEFAULT '',
   features         TEXT[]  NOT NULL DEFAULT '{}',
-  reported_status  TEXT    NOT NULL DEFAULT '',
+  lanes            TEXT[]  NOT NULL DEFAULT '{}',
+  reported_status  TEXT    NOT NULL DEFAULT '' CHECK (reported_status IN ('', 'ok', 'degraded')),
   reported_code    TEXT    NOT NULL DEFAULT '',
   reported_message JSONB   NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(reported_message) = 'object'),
   reported_at      BIGINT  NOT NULL DEFAULT 0,
+  -- The changes of the report since noted_from: the journal has the first few of an hour, and the
+  -- next line after them counts the rest.
+  noted_from       BIGINT  NOT NULL DEFAULT 0,
+  noted_changes    INTEGER NOT NULL DEFAULT 0 CHECK (noted_changes >= 0),
   check_status     TEXT    NOT NULL DEFAULT '' CHECK (check_status IN ('', 'ok', 'warn', 'fail')),
   check_problems   JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(check_problems) = 'array'),
   check_at         BIGINT  NOT NULL DEFAULT 0,
   refused_code     TEXT    NOT NULL DEFAULT '',
-  refused_at       BIGINT  NOT NULL DEFAULT 0
+  refused_at       BIGINT  NOT NULL DEFAULT 0,
+  -- The id of the host's mark of a stop (§4.9) that the state and the grant already tell of. The
+  -- host makes marks by itself too, as mikan addon stop on the server does: a start takes such a
+  -- mark off only once the panel has taken it in, never one the admin was not told of.
+  host_stop_seen   TEXT    NOT NULL DEFAULT ''
 );
 
 -- The bundles of the addons' pages (§8.6): what an installation uploaded, by the sha256 of
@@ -287,14 +370,109 @@ CREATE TABLE addon_ui_files (
 );
 CREATE INDEX addon_ui_files_blob ON addon_ui_files (blob);
 
+-- The secrets an admin entered for an installation (§9.3), by the names of its manifest: each
+-- encrypted with AES-256-GCM under the panel's master key, which is a file of the server and
+-- never in the database. So a dump, the copy in Telegram included, holds ciphertext alone.
+-- key_id is a hash of that key: by it a panel with another one tells a value it has no key for
+-- from a damaged one, and asks for it again. Each value has a nonce of its own, and the
+-- installation and the name are bound to it as additional data: a row moved to another of
+-- either does not decrypt. A ciphertext is the value, 1 to 8192 bytes, and its tag of 16 bytes.
+-- Where a value goes, how, and whether the addon sees it are not here: the manifest of the build
+-- that runs says so. The sweep drops a secret no manifest of its installation declares.
+CREATE TABLE addon_secrets (
+  iid        TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  name       TEXT   NOT NULL CHECK (name ~ '^[a-z][a-z0-9_]{0,63}$'),
+  key_id     TEXT   NOT NULL CHECK (key_id ~ '^[0-9a-f]{16}$'),
+  nonce      BYTEA  NOT NULL CHECK (octet_length(nonce) = 12),
+  ciphertext BYTEA  NOT NULL CHECK (octet_length(ciphertext) BETWEEN 17 AND 8208),
+  set_at     BIGINT NOT NULL,
+  set_by     BIGINT REFERENCES admins(id) ON DELETE SET NULL,
+  PRIMARY KEY (iid, name)
+);
+CREATE INDEX addon_secrets_key_id ON addon_secrets (key_id);
+
+-- The owner's developer mode of an admin (§2.8): on since enabled_at, when the admin turned it on
+-- or extended it last by his password and a code of 2FA, until until, 7 days later at most. A row
+-- past until is a mode that is over, and the housekeeping deletes it; the admin who turns the
+-- mode or his 2FA off deletes it at once. A grant approved in the mode has the admin in
+-- approved_by and the mode's end in dev_until: what ends the mode suspends those grants in the
+-- same transaction, and finds the ones past their end by the index.
+CREATE TABLE addon_dev_mode (
+  admin_id   BIGINT PRIMARY KEY REFERENCES admins(id) ON DELETE CASCADE,
+  enabled_at BIGINT NOT NULL,
+  until      BIGINT NOT NULL,
+  CONSTRAINT addon_dev_mode_term CHECK (until > enabled_at AND until - enabled_at <= 604800)
+);
+CREATE INDEX addon_grants_v3_dev_until ON addon_grants_v3 (dev_until) WHERE dev_until IS NOT NULL;
+
+-- What an installation asked the admin for (§4.8): an optional scope of its manifest he did not
+-- give, asked at most once in 7 days, and his answer; never stops the asking. A row is the last
+-- request for the scope. why is what the addon said of it, by language, clean enough to be shown.
+-- Whether the installation holds the scope is its grant's to say, not the answer's.
+CREATE TABLE addon_grant_requests (
+  iid          TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  scope        TEXT   NOT NULL CHECK (scope <> ''),
+  why          JSONB  NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(why) = 'object'),
+  requested_at BIGINT NOT NULL,
+  answer       TEXT   NOT NULL DEFAULT 'pending' CHECK (answer IN ('pending', 'granted', 'denied', 'never')),
+  answered_at  BIGINT,
+  answered_by  BIGINT REFERENCES admins(id) ON DELETE SET NULL,
+  PRIMARY KEY (iid, scope),
+  CONSTRAINT addon_grant_requests_answered_at CHECK ((answer = 'pending') = (answered_at IS NULL)),
+  CONSTRAINT addon_grant_requests_answered_by CHECK (answer <> 'pending' OR answered_by IS NULL)
+);
+
+-- What the admin saved in the form of an installation (§3.3, §12.5), a row an installation: values
+-- are by the field of the form and never hold a secret (§9.3), and rev counts the saves, which
+-- settings.changed tells the addon by. The hosts the values open (x-mikan-egress, x-mikan-links) the
+-- admin approved with them: a save that opens one the installation did not have raises the grant in
+-- the same transaction, and grant_rev is the rev of the grant in force once the save was done.
+-- verified is what came of configure before the save: the addon took the values (ok), said nothing
+-- of them (unchecked), or had problems with them, which the admin saved them over (forced) and
+-- which are kept. A form changes with the version: the values one no longer takes stay here, and
+-- neither the addon nor the admin reads them.
+CREATE TABLE addon_settings_v3 (
+  iid        TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  rev        BIGINT NOT NULL CHECK (rev > 0),
+  values     JSONB  NOT NULL CHECK (jsonb_typeof(values) = 'object'),
+  grant_rev  BIGINT NOT NULL CHECK (grant_rev > 0),
+  verified   TEXT   NOT NULL CHECK (verified IN ('ok', 'unchecked', 'forced')),
+  problems   JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(problems) = 'array'),
+  updated_by BIGINT REFERENCES admins(id) ON DELETE SET NULL,
+  updated_at BIGINT NOT NULL,
+  CONSTRAINT addon_settings_v3_forced CHECK (verified = 'forced' OR problems = '[]')
+);
+
+-- A list of the addons' store takes the keys under a prefix as a range of the primary key
+-- (ListAddonValues), which only the order of bytes makes one: by the rules of a language a list
+-- would read the whole namespace, however few keys the prefix has. The type stays the same, so
+-- PostgreSQL makes the index anew and does not rewrite the table.
+-- squawk-ignore changing-column-type
+ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "C";
+
+-- The journal without what addons did (ListAuditWithoutAddons): an addon may write a line with
+-- each change it makes, and what the admins did is found past any number of those.
+CREATE INDEX audit_log_not_addons ON audit_log (id) WHERE COALESCE(strpos(details, '"actor":"addon:'), 0) = 0;
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP INDEX IF EXISTS audit_log_not_addons;
+-- squawk-ignore changing-column-type
+ALTER TABLE addon_kv ALTER COLUMN key TYPE TEXT COLLATE "default";
+DROP TABLE IF EXISTS addon_settings_v3;
+DROP TABLE IF EXISTS addon_grant_requests;
+DROP TABLE IF EXISTS addon_dev_mode;
+DROP TABLE IF EXISTS addon_secrets;
 DROP TABLE IF EXISTS addon_ui_files;
 DROP TABLE IF EXISTS addon_ui_bundles;
 DROP TABLE IF EXISTS addon_runtime;
 DROP TABLE IF EXISTS addon_budget_use;
 DROP TABLE IF EXISTS addon_idempotency;
+DROP TABLE IF EXISTS addon_event_deliveries;
+DROP TABLE IF EXISTS addon_event_cursors;
+DROP TABLE IF EXISTS addon_feed_state;
+ALTER TABLE addon_events DROP COLUMN IF EXISTS subject_state;
 DROP TABLE IF EXISTS addon_account_refs;
 DROP TABLE IF EXISTS addon_contacts;
 DROP TABLE IF EXISTS addon_object_access;

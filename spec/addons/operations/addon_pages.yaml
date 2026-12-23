@@ -1,0 +1,19 @@
+# Операции части API «addon_pages» (аддоны v3: страницы аддона в админке).
+# Правила: спецификация аддонов v3, §6.3, §8.6.
+format: 1
+area: addon_pages
+operations:
+  - op: get-addon-pages
+    method: GET
+    path: "/api/v1/addon-installs/{iid}/pages"
+    never: platform
+  - op: call-addon-page-rpc
+    method: POST
+    path: "/api/v1/addon-installs/{iid}/pages/{page}/rpc"
+    never: platform
+    note: вызов кадра страницы; аддон получает его элементом ui.rpc (inbox.yaml)
+  - op: report-addon-page-left
+    method: POST
+    path: "/api/v1/addon-installs/{iid}/pages/{page}/left"
+    never: platform
+    note: админка сообщает, что кадр ушёл со своей страницы

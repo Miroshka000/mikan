@@ -42,7 +42,8 @@ type Grantees interface {
 // lease ends, as delivery is at least once.
 type LaneSource interface {
 	// Take leases up to room items of the lane to g and returns them without waiting; none is
-	// no error.
+	// no error. ErrLookAgain is none of them in the part of the lane it looked through, with more
+	// of it to look through.
 	Take(ctx context.Context, g Grantee, room int) ([]Item, error)
 	// Extend moves the end of a lease of the lane g holds to by from now, within the lane's
 	// bounds, and returns what is left of it; a lease that is not a live one of g's is
@@ -50,14 +51,19 @@ type LaneSource interface {
 	Extend(ctx context.Context, g Grantee, lease string, by time.Duration) (time.Duration, error)
 }
 
+// ErrLookAgain is a source's answer to Take when it has nothing for the poll so far but did not get
+// to the end of its lane: the poll looks again at once rather than wait, its credential read
+// anew, and one that is over leaves it to the next.
+var ErrLookAgain = errors.New("inbox: there is more of the lane to look through")
+
 // PollRequest is one long poll, POST /api/v1/addon/inbox/poll.
 type PollRequest struct {
 	// Grantee is who the poll acts for, as the request's middleware read its credential.
 	Grantee Grantee
-	// ReadAt is when the middleware read Grantee. The addon may send the body after its headers
-	// as slowly as the server lets it, so a Grantee older than freshFor, or older than the last
-	// revocation of the installation's access, is read again before the poll serves any lane;
-	// zero counts as old.
+	// ReadAt is when the middleware began to read Grantee. The addon may send the body after its
+	// headers as slowly as the server lets it, so a Grantee older than FreshFor, or older than the
+	// last revocation of the installation's access, is read again before the poll serves any lane;
+	// zero counts as old. Of two processes the later read tells which one runs (meet).
 	ReadAt time.Time
 	// Credential is what the request came with: the poll reads it again after a wait, and at
 	// its start when Grantee is old.
@@ -76,9 +82,9 @@ func (r PollRequest) bounded() PollRequest {
 	return r
 }
 
-// freshFor is how old a poll's Grantee may be for the poll to act on it: between the
-// middleware's read and the poll lies only the body of the request, which an SDK sends at once.
-const freshFor = time.Second
+// FreshFor is how old the read of a request's credential may be for the request to act on it: between
+// the middleware's read and the action lies only the body of the request, which an SDK sends at once.
+const FreshFor = time.Second
 
 // revokedFor is how long after a revocation every new poll of the installation reads its
 // credential again: longer than the 30 seconds the panel's server gives a request to arrive
@@ -89,9 +95,9 @@ const revokedFor = time.Minute
 // (rate_limited's value): it is inbox.yaml's poll.pending_max, no budget of budgets.yaml.
 const pendingPollsLimit = "pending_polls"
 
-// errPollOver ends a poll that Revoke or Close took out: it hands out nothing. They end the
-// poll's context with it as the cause.
-var errPollOver = errors.New("inbox: the poll was revoked or the panel stops")
+// errPollOver ends a poll that Revoke, Close or a process that took over (meet) took out: it hands
+// out nothing. They end the poll's context with it as the cause.
+var errPollOver = errors.New("inbox: the poll was revoked, its process replaced or the panel stops")
 
 // Poll answers one long poll: the items of the lanes it serves, in the order of the answer,
 // up to its Max, waiting up to its Wait for the first. A lane the panel does not know or the
@@ -99,9 +105,10 @@ var errPollOver = errors.New("inbox: the poll was revoked or the panel stops")
 // items. Items there already go to the poll at once when its Grantee is fresh; an old one, and
 // any after a wait, is read again first, and a refusal then (401, 403 grant_suspended) is the
 // poll's answer, with no items. One poll more than the 8 an installation may hold is 429
-// rate_limited. Close ends a poll at once with no items, whatever it is doing, and so does
-// Revoke one that is not waiting; the end of ctx ends it with ctx's error. A panic of Grantees
-// or of a source, which the server recovers, ends the poll as an error does.
+// rate_limited. Close ends a poll at once with no items, whatever it is doing, and so do Revoke
+// and the first poll of another process of the installation one that is not waiting; the end of
+// ctx ends it with ctx's error. A panic of Grantees or of a source, which the server recovers,
+// ends the poll as an error does.
 func (d *Dispatcher) Poll(ctx context.Context, req PollRequest) ([]Item, error) {
 	if req.Grantee.Principal.IID == "" {
 		return nil, errors.New("inbox: a poll of no installation")
@@ -148,28 +155,30 @@ func (d *Dispatcher) startPoll(req PollRequest, stop context.CancelCauseFunc) (w
 	if d.closed {
 		return nil, false, errPollOver
 	}
-	iid := req.Grantee.Principal.IID
-	inst := d.install(iid)
+	p := req.Grantee.Principal
+	inst := d.install(p.IID)
+	// Before the count: the polls of a process that is gone end now, though this one is refused.
+	runs := d.meet(p.IID, inst, p.Epoch, req.ReadAt)
 	if len(inst.waiters) >= spec.InboxPendingPollsMax {
 		// One waiting poll ends within 25 seconds; a second is the SDK's to retry in.
 		return nil, false, v3auth.RateLimited(pendingPollsLimit, time.Second)
 	}
-	stale = !d.fresh(iid, req.ReadAt, d.clock.Now())
+	stale = !runs || !d.fresh(p.IID, req.ReadAt, d.clock.Now())
 	var lanes []string
 	if !stale {
 		lanes = d.servedLanes(req.Lanes, req.Grantee.Lanes)
 	}
-	w = newWaiter(iid, lanes, stop)
+	w = newWaiter(p, lanes, stop)
 	inst.waiters = append(inst.waiters, w)
 	inst.attach(w)
 	return w, stale, nil
 }
 
 // fresh: at now, a poll may act on the Grantee its middleware read at readAt. The read is less
-// than freshFor old, and no revocation of the installation's access came within revokedFor:
+// than FreshFor old, and no revocation of the installation's access came within revokedFor:
 // the read may have come before it. Under d.mu.
 func (d *Dispatcher) fresh(iid string, readAt, now time.Time) bool {
-	if readAt.IsZero() || now.Sub(readAt) >= freshFor {
+	if readAt.IsZero() || now.Sub(readAt) >= FreshFor {
 		return false
 	}
 	at, revoked := d.revoked[iid]
@@ -236,12 +245,20 @@ func (d *Dispatcher) await(ctx context.Context, w *waiter, req PollRequest) ([]I
 		if items, err := d.collect(ctx, w, g, req.Max); err != nil || len(items) > 0 {
 			return items, err
 		}
+		// A source that has more to look through keeps its lane from waiting: the poll still ends
+		// with its Wait, and the next one goes on.
+		select {
+		case <-expired:
+			return nil, nil
+		default:
+		}
 	}
 }
 
 // recheck reads the poll's credential again and serves the lanes it gives now. A Revoke while
 // it reads ends the poll, and the read with it: the read may have come before the revocation.
 func (d *Dispatcher) recheck(ctx context.Context, w *waiter, req PollRequest) (Grantee, error) {
+	readAt := d.clock.Now()
 	g, err := d.grantees.Grantee(ctx, req.Credential)
 	if err != nil {
 		return Grantee{}, err
@@ -251,10 +268,10 @@ func (d *Dispatcher) recheck(ctx context.Context, w *waiter, req PollRequest) (G
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if w.revoked || d.closed {
+	inst := d.installs[w.iid]
+	if w.revoked || d.closed || !d.meet(w.iid, inst, w.epoch, readAt) {
 		return Grantee{}, errPollOver
 	}
-	inst := d.installs[w.iid]
 	inst.detach(w, time.Time{})
 	w.lanes = d.servedLanes(req.Lanes, g.Lanes)
 	inst.attach(w)
@@ -329,10 +346,25 @@ func (d *Dispatcher) takeFrom(ctx context.Context, w *waiter, g Grantee, lane st
 		return nil, err
 	}
 	items, err := d.sources[lane].Take(ctx, g, room)
+	if errors.Is(err, ErrLookAgain) {
+		d.keepNews(w, lane)
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("inbox: take from the %s lane: %w", lane, err)
 	}
 	return items[:min(len(items), room)], nil
+}
+
+// keepNews leaves the lane its news after a look of w that did not get to its end: w looks again
+// rather than wait, and when it ends first, another poll does.
+func (d *Dispatcher) keepNews(w *waiter, lane string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if w.revoked || d.closed {
+		return
+	}
+	d.installs[w.iid].lane(lane).news = true
 }
 
 // lookAt readies the poll w to look at the source of lane: it spends the lane's news, unless w

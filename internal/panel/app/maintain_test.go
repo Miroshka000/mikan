@@ -131,6 +131,37 @@ func TestMaintainSweepsAddonsV3(t *testing.T) {
 	}
 }
 
+// The housekeeping forgets what addons leave whatever protocol they speak: values past their term,
+// updates of the bot no addon took for a day, events older than a week; and it marks how far
+// the feed is gone, for the addons of v3 that fell behind.
+func TestMaintainForgetsWhatAddonsLeave(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := h.st.DB.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	day := 24 * time.Hour
+	exec(`INSERT INTO addon_kv (addon_id, key, value, version, updated_at, expires_at)
+		VALUES ('a', 'past', '', 1, 1, $1), ('a', 'live', '', 1, 1, $1 + 1), ('a', 'kept', '', 1, 1, NULL)`, h.now.Unix())
+	exec(`INSERT INTO addon_updates (update_id, body, created_at) VALUES (1, '{}', $1), (2, '{}', $2)`, h.now.Add(-25*time.Hour).Unix(), h.now.Add(-23*time.Hour).Unix())
+	exec(`INSERT INTO addon_events (type, data, created_at) VALUES ('node.up', '{}', $1), ('node.up', '{}', $2)`, h.now.Add(-8*day).Unix(), h.now.Add(-6*day).Unix())
+
+	h.p.maintain(ctx)
+
+	var got string
+	if err := h.st.DB.QueryRowContext(ctx, `SELECT concat_ws(' ', (SELECT string_agg(key, ',' ORDER BY key) FROM addon_kv),
+		(SELECT string_agg(update_id::TEXT, ',') FROM addon_updates), (SELECT count(*) FROM addon_events),
+		(SELECT min(id) FROM addon_events) - (SELECT pruned_upto FROM addon_feed_state))`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "kept,live 2 1 1"; got != want {
+		t.Errorf("the housekeeping leaves %q, want %q: the values, the updates, the events, and how far past the mark they begin", got, want)
+	}
+}
+
 // The housekeeping's round moves the lifecycle on: a waiting term keeps its whole term, a
 // next tariff takes over from a term that ends before the next round, and an inactive
 // subscription goes by the admin's rules, only once they are on.

@@ -21,7 +21,7 @@ import (
 
 // grantWorld is the installation subs from the registry with the grant of its build, which the
 // host runs: the token service and the grants over the database, as app.addonsV3 wires them,
-// and the inbox and the host as a recorder. Admin 1 is the panel's owner.
+// and what a change of a grant tells outside it as a recorder. Admin 1 is the panel's owner.
 type grantWorld struct {
 	t      *testing.T
 	st     *store.Store
@@ -44,7 +44,7 @@ var worldStart = time.Unix(1_800_000_000, 0)
 func newGrantWorld(t *testing.T) *grantWorld {
 	t.Helper()
 	w := &grantWorld{t: t, st: openStore(t), host: NewHostTable(), hooks: &hookRecorder{}, now: worldStart}
-	w.grants = NewGrants(v3auth.Hooks{Inbox: w.hooks, Host: w.hooks}, w.host, w.clock)
+	w.grants = NewGrants(v3auth.Hooks{Egress: w.hooks, Inbox: w.hooks, Fetches: w.hooks, Host: w.hooks}, w.host, w.clock)
 	w.tokens = v3auth.NewTokens(NewInstalls(w.st.Q, w.host), w.grants, NewTokens(w.st), NewInteractions(w.st.Q), &v3authtest.Limiter{}, w.clock)
 	exec(t, w.st, `INSERT INTO admins (id, username, password_hash, created_at) VALUES (1, 'owner', 'x', 1)`)
 	addInstall(t, w.st, worldIID, 3)
@@ -255,13 +255,20 @@ func verdictOn(reason v3auth.SuspendReason, versions ...string) v3auth.Verdict {
 }
 
 // suspendInForce suspends the build in force, 1.4.0, for reason: by the trust scanner's
-// verdict for a reason of builds, by the panel's Suspend for one of the installation.
-func (w *grantWorld) suspendInForce(reason v3auth.SuspendReason) v3auth.Suspension {
+// verdict for a reason of builds, by the end of the owner's developer mode for dev_mode, by the
+// panel's Suspend for one of the installation.
+func (w *grantWorld) suspendInForce(reason v3auth.SuspendReason) {
 	w.t.Helper()
-	if reason.OfBuilds() {
-		return w.judge(verdictOn(reason, "1.4.0"))
+	switch {
+	case reason.OfBuilds():
+		w.judge(verdictOn(reason, "1.4.0"))
+	case reason == v3auth.SuspendDevMode:
+		exec(w.t, w.st, `UPDATE addon_grants_v3 SET dev_until = $2, approved_by = 1 WHERE iid = $1 AND slot = 'current'`,
+			worldIID, w.clock().Add(time.Hour).Unix())
+		w.turnOff(1)
+	default:
+		w.suspend(reason)
 	}
-	return w.suspend(reason)
 }
 
 // updatedAt is when the installation's row changed last.
@@ -330,18 +337,33 @@ func (w *grantWorld) lastAudit() (string, map[string]any) {
 	return action, got
 }
 
-// hookRecorder is the inbox and the host of a test, by what they were asked.
+// hookRecorder is what a change of a grant tells outside the database (v3auth.Hooks), by what each
+// was asked.
 type hookRecorder struct {
 	mu    sync.Mutex
 	calls []string
 }
 
+func (r *hookRecorder) Drop(iid string) error {
+	r.record("egress.Drop " + iid)
+	return nil
+}
+
 func (r *hookRecorder) Revoke(iid string) { r.record("inbox.Revoke " + iid) }
+
+func (r *hookRecorder) Cancel(iid string) { r.record("fetches.Cancel " + iid) }
 
 func (r *hookRecorder) Apply(_ context.Context, a v3auth.HostApply) error {
 	r.record("host.Apply " + a.IID)
 	return nil
 }
+
+func (r *hookRecorder) Retract(_ context.Context, iid string) error {
+	r.record("host.Retract " + iid)
+	return nil
+}
+
+func (r *hookRecorder) GrantsChanged() { r.record("host.GrantsChanged") }
 
 func (r *hookRecorder) Stop(_ context.Context, iid string) error {
 	r.record("host.Stop " + iid)
@@ -354,8 +376,11 @@ func (r *hookRecorder) record(call string) {
 	r.calls = append(r.calls, call)
 }
 
+// got are the calls since the last time.
 func (r *hookRecorder) got() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]string(nil), r.calls...)
+	calls := r.calls
+	r.calls = nil
+	return calls
 }

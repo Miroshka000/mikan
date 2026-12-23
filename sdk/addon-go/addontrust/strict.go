@@ -41,6 +41,8 @@ func (e *DecodeError) Error() string {
 //   - a key twice in an object, also in another case of the ASCII letters A-Z;
 //   - in a struct, a key that matches no field's JSON name byte for byte, unknown fields
 //     included: there is no case folding as encoding/json does it;
+//   - an object without a field its struct tags strict:"required", as soon as the object ends:
+//     a list of a million empty objects costs no more memory than its first;
 //   - for an integer, a fraction, an exponent, -0 and a value its type cannot hold;
 //   - null where Go has no nil: only pointers and interfaces take it.
 //
@@ -52,7 +54,8 @@ func (e *DecodeError) Error() string {
 // keys, structs by their exported fields and json tags (embedded fields and the ,string
 // option are not supported), empty interfaces, json.RawMessage, which gets the value's bytes
 // as they are, and json.Number, which gets a number's text as it is and no string. An empty
-// interface gets map[string]any, []any, string, json.Number, bool or nil. A type with an
+// interface gets map[string]any, []any, string, json.Number, bool or nil. A float gets the
+// value nearest to the number, however long its digits and its exponent are. A type with an
 // UnmarshalJSON, UnmarshalText or UnmarshalJSONFrom of its own, as time.Time and netip.Addr
 // have, is not supported: DecodeStrict calls none of them, so a check written there would be
 // skipped, and calling one would let a type loosen the rules.
@@ -77,7 +80,7 @@ func DecodeStrict(b []byte, limit int, v any) error {
 		return err
 	}
 	out := reflect.New(target.Elem().Type())
-	d := decoder{scanner: scanner{data: b}, fields: plan.fields}
+	d := decoder{scanner: scanner{data: b}, structs: plan.structs}
 	d.skipSpace()
 	if err := d.value(out.Elem()); err != nil {
 		return err
@@ -134,7 +137,7 @@ func (s *scanner) checkValue() error {
 // encoding/json, which folds more, never reads these documents: DecodeStrict matches field
 // names byte for byte.
 func (s *scanner) checkObject() error {
-	keys := map[string]string{}
+	var keys map[string]string // made for the first key: a list of empty objects costs none
 	return s.object(func(key string) error {
 		folded := foldASCII(key)
 		if prev, seen := keys[folded]; seen {
@@ -142,6 +145,9 @@ func (s *scanner) checkObject() error {
 				return s.fail("the key is repeated")
 			}
 			return s.fail(fmt.Sprintf("the key repeats %q in another case", prev))
+		}
+		if keys == nil {
+			keys = map[string]string{}
 		}
 		keys[folded] = key
 		return s.checkValue()

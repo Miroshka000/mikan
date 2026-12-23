@@ -13,6 +13,11 @@
 // phase 2) is a LaneSource: Poll takes from it after the lanes in memory, and Wake wakes its
 // polls.
 //
+// An installation has the lanes something may come to it in by its grant (GrantedLanes), and the
+// handshake tells it which: control always, interactive with pages of its own, payments as a
+// payment adapter, events when it gets any. It need not poll another. One of these a caller waits
+// in, left silent, makes it degraded (Healths).
+//
 // The numbers are the contract's, generated from inbox.yaml into addons/spec: the items a lane
 // holds in flight (32 interactive, 16 payments, 1 control), the bounds of deadlines, the 8
 // polls an installation may hold, the form of a lease and the order a poll fills its answer in
@@ -28,6 +33,12 @@
 // addon_unavailable), one handed out and left unanswered with ErrTimeout (504 addon_timeout).
 // In memory only lifecycle.migrate of the control lane extends, up to 10 minutes from its
 // delivery; the events lease is its source's to extend.
+//
+// What a process has in hand goes with it. The host runs one process of an installation at a time,
+// each in an epoch of its own: an update, a rotation of the credentials and a start after a stop
+// begin another. With its first poll the leases in memory of the one before end, ErrUnavailable to
+// their callers, and so do its polls (meet). A container Docker started again is of the same epoch
+// and changes nothing: an item it fell over ends at its deadline.
 //
 // # Liveness
 //
@@ -50,10 +61,11 @@
 // is fresh: an addon may send the body long after the headers, so a read over a second old, or
 // one of an installation whose access was revoked within the last minute, is done again before
 // the poll serves any lane. After any wait the poll reads its credential again through
-// Grantees: the token, its address and the grant as they are now, with the lanes they give, so
-// no item leaves for an installation suspended or narrowed meanwhile (§4.9, §5.2). An item of
-// a lane in memory wakes one poll of the lane, and Wake, news of a source, one poll of the lane
-// in each installation; with nothing for it, a poll answers no items once its wait_ms is over.
+// Grantees, which is the token service (TokenGrantees): the token, its address and the grant as
+// they are now, with the lanes they give, so no item leaves for an installation suspended or
+// narrowed meanwhile (§4.9, §5.2). An item of a lane in memory wakes one poll of the lane, and
+// Wake, news of a source, one poll of the lane in each installation; with nothing for it, a poll
+// answers no items once its wait_ms is over.
 //
 // Revoke, which follows a suspension, a stop or a removal of the grant, fails the callers of
 // the installation, drops its leases, ends the liveness of its lanes and wakes its polls: a
@@ -65,7 +77,44 @@
 // items at once. A source is not asked for a poll that is over; what it gave one that ended
 // while it looked comes again when its lease ends.
 //
-// There is no database and no HTTP here: the operations of the addon API are the API
-// package's, and the events lane and the control items the panel derives from its database
-// are LaneSource and Call users of their own.
+// # Events
+//
+// EventLane is the source of the events lane: the panel's feed through the grant of each
+// installation. A look takes the next batch from v3auth.EventCursors, which keeps the cursors
+// and the leases in the database, and makes each event the envelope of events.yaml: whom the
+// contract names and the fields of the classes the grant gives. A gap comes first when the feed
+// no longer has what the installation did not read. A look goes through a part of the feed; with
+// nothing in it and more to come it answers ErrLookAgain, and the poll goes on at once rather
+// than wait. An ack moves the cursor (Dispatcher.Ack), and one of the whole batch wakes a poll of
+// the installation for the next. FollowEvents wakes the polls of every installation as the panel
+// writes events, many of them by one wake.
+//
+// # The control lane
+//
+// Control is the control lane as the panel uses it. What an admin waits for goes in by a call:
+// Configure offers the values of the form before they are saved, Check asks how the addon does
+// with them, Stop asks it to finish. What the panel tells an addon by itself, Run derives from
+// the database: grant.changed from a rev of the grant past the one the addon has seen,
+// settings.changed from a save it has not heard of, lifecycle.migrate from data of another
+// version than the one that runs. None of it is kept as an item, so a restart of the panel loses
+// none, and whoever changes a grant or saves settings sends nothing. Run looks every 5 seconds
+// for what is due to the installations that poll the lane, gives each one item at a time and
+// stores what came of it, again and again while the database does not take it; such an item yields
+// its place in the queue to an admin's.
+//
+// An addon's words reach the admin through this lane and its report of itself: the panel takes
+// them within the limits of inbox.yaml problems alone (422 problems_invalid with a pointer
+// otherwise; the lease lives on for the right answer) and as plain text on one line.
+//
+// # Health
+//
+// Healths works out how installations do, from their polls and from addon_runtime (§12.4). One
+// that runs is degraded when a lane its handshake gave takes no work, its last handshake is over
+// 20 minutes old, its data were not moved after an update, its last check failed, or it says so
+// itself or the host does (HostHealth). Nothing of it is stored (§11.4). Since when it has not
+// read the feed is told beside (UnreadSince) and makes nothing degraded: the events wait for it.
+//
+// There is no database and no HTTP here: the operations of the addon API and of the admin's are
+// the API package's, and what the control lane, the health and the events lane keep is
+// v3store's.
 package inbox

@@ -1,0 +1,23 @@
+{
+  "format": 3,
+  "publisher": {
+    "doc": "publisher.acme.json",
+    "doc_sha256": "e877f32df29acc65c198db3df2b8af1f6fcb3e7c13a0d41eb3c353f12df226e0",
+    "key": "ed25519:MCowBQYDK2VwAyEAA5e5SKALy/3eakJD/HFkKUHf3G3KmevWNdp9MnPwZTQ=",
+    "ns": "acme"
+  },
+  "ref": "acme/referrals",
+  "versions": [
+    {
+      "digest": "sha256:d67d97436f619ff90f4f83d75f85a3468d3b2afc0c0a8f18e257d1c21a252843",
+      "manifest_sha256": "b9d84ba024f6a3a1dcd3efcbe418908fd7d9509fd9455d2f20c7b16c36131b64",
+      "manifest_sig": "KqqzBINkfDTdEy6dUj70AWPG5Z8INp8iw/533wVOk3fDuraiAFlpVth+B+8oSRtjNvxMOcU+u2cpin+EVoFYBg==",
+      "published_at": "2026-06-01T10:00:00Z",
+      "source": {
+        "commit": "58e2b17c0db8e00c0a41be26fa7c48cca27c7625",
+        "repo": "github.com/acme/referrals"
+      },
+      "version": "1.4.1"
+    }
+  ]
+}

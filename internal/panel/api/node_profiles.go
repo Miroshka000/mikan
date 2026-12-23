@@ -54,7 +54,7 @@ type patchNodeProfileInput struct {
 type applyNodeProfileInput struct {
 	ID   int64 `path:"id" minimum:"1"`
 	Body struct {
-		NodeIDs []int64 `json:"node_ids" minItems:"1" maxItems:"200" uniqueItems:"true" doc:"Ноды, к которым применить профиль"`
+		NodeIDs []int64 `json:"node_ids" minItems:"1" maxItems:"200" doc:"Ноды, к которым применить профиль, каждая один раз"`
 		Replace bool    `json:"replace,omitempty" doc:"Удалить незанятые подключения на нодах перед применением профиля"`
 	}
 }
@@ -190,6 +190,9 @@ func (h *handlers) deleteNodeProfile(ctx context.Context, in *nodeProfileIDInput
 }
 
 func (h *handlers) applyNodeProfile(ctx context.Context, in *applyNodeProfileInput) (*applyNodeProfileOutput, error) {
+	if err := eachOnce("body.node_ids", in.Body.NodeIDs); err != nil {
+		return nil, err
+	}
 	results, err := domain.ApplyNodeProfile(ctx, h.d.Store, h.d.Inbounds, in.ID, in.Body.NodeIDs, in.Body.Replace)
 	if errors.Is(err, domain.ErrUnknownProfile) {
 		return nil, huma.Error404NotFound("not_found")

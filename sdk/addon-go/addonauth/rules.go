@@ -60,7 +60,7 @@ type operationRule struct {
 type budgetRule struct {
 	unit    string
 	window  string // 1s, 1m, 1h, 1d; "" for a quota, cap, range or list
-	counter string // memory, tx or size
+	counter string // memory, tx, size or meter
 	kind    string // "" for a counter; allowlist, range, cap or quota
 	applies []string
 	tiers   []Tier // tiers the budget binds; empty: every tier

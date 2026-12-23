@@ -45,14 +45,19 @@ const (
 	CodeChatDenied             Code = "chat_denied"
 	CodeChatNotOwned           Code = "chat_not_owned"
 	CodeConfirmationPending    Code = "confirmation_pending"
+	CodeEgressDenied           Code = "egress_denied"
 	CodeEpochStale             Code = "epoch_stale"
+	CodeFetchFailed            Code = "fetch_failed"
+	CodeFetchTimeout           Code = "fetch_timeout"
 	CodeGrantDigest            Code = "grant_digest"
 	CodeGrantSuspended         Code = "grant_suspended"
 	CodeHolderTaken            Code = "holder_taken"
 	CodeHostOutdated           Code = "host_outdated"
+	CodeHostUnknown            Code = "host_unknown"
 	CodeIdempotencyInProgress  Code = "idempotency_in_progress"
 	CodeIdempotencyMismatch    Code = "idempotency_mismatch"
 	CodeIdempotencyRequired    Code = "idempotency_required"
+	CodeInjectInvalid          Code = "inject_invalid"
 	CodeInteractionExpired     Code = "interaction_expired"
 	CodeInteractionRequired    Code = "interaction_required"
 	CodeKVAnswerFull           Code = "kv_answer_full"
@@ -78,6 +83,11 @@ const (
 	CodeRateLimited            Code = "rate_limited"
 	CodeScopeDenied            Code = "scope_denied"
 	CodeScopeNever             Code = "scope_never"
+	CodeSecretHostDenied       Code = "secret_host_denied"
+	CodeSecretRefOnly          Code = "secret_ref_only"
+	CodeSecretUnknown          Code = "secret_unknown"
+	CodeSecretUnset            Code = "secret_unset"
+	CodeSecretsUnavailable     Code = "secrets_unavailable"
 	CodeSupportDenied          Code = "support_denied"
 	CodeTierDenied             Code = "tier_denied"
 	CodeTokenExpired           Code = "token_expired"
@@ -103,14 +113,19 @@ var errorStatus = map[Code]int{
 	CodeChatDenied:             403,
 	CodeChatNotOwned:           400,
 	CodeConfirmationPending:    202,
+	CodeEgressDenied:           403,
 	CodeEpochStale:             409,
+	CodeFetchFailed:            502,
+	CodeFetchTimeout:           504,
 	CodeGrantDigest:            403,
 	CodeGrantSuspended:         403,
 	CodeHolderTaken:            409,
 	CodeHostOutdated:           409,
+	CodeHostUnknown:            409,
 	CodeIdempotencyInProgress:  409,
 	CodeIdempotencyMismatch:    422,
 	CodeIdempotencyRequired:    428,
+	CodeInjectInvalid:          422,
 	CodeInteractionExpired:     403,
 	CodeInteractionRequired:    403,
 	CodeKVAnswerFull:           413,
@@ -136,6 +151,11 @@ var errorStatus = map[Code]int{
 	CodeRateLimited:            429,
 	CodeScopeDenied:            403,
 	CodeScopeNever:             403,
+	CodeSecretHostDenied:       403,
+	CodeSecretRefOnly:          403,
+	CodeSecretUnknown:          404,
+	CodeSecretUnset:            409,
+	CodeSecretsUnavailable:     503,
 	CodeSupportDenied:          403,
 	CodeTierDenied:             403,
 	CodeTokenExpired:           401,
@@ -633,6 +653,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/balances/{tg_id}/adjust",
 		never:  "money",
 	},
+	"answer-addon-grant-request": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/grant-requests",
+		never:  "platform",
+	},
 	"answer-addon-inbox": {
 		method:    "POST",
 		path:      "/api/v1/addon/inbox/{lease}",
@@ -695,6 +720,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addons/{id}/ui/rpc",
 		never:  "platform",
 	},
+	"call-addon-page-rpc": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/pages/{page}/rpc",
+		never:  "platform",
+	},
 	"cancel-account-topup": {
 		method:      "DELETE",
 		path:        "/api/v1/accounts/{account}/topups/{id}",
@@ -707,6 +737,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/auth/password",
 		never:  "admin_credentials",
+	},
+	"check-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/check",
+		never:  "platform",
 	},
 	"check-certificate": {
 		method: "POST",
@@ -777,6 +812,7 @@ var operations = map[string]operationRule{
 		scope:       "users:grant",
 		object:      &objectRef{from: "path", name: "id", resource: "user"},
 		idempotency: true,
+		bodyBudgets: []string{"tariff_id"},
 	},
 	"clear-node-certificate": {
 		method: "DELETE",
@@ -1174,6 +1210,11 @@ var operations = map[string]operationRule{
 		object: &objectRef{from: "path", name: "id", resource: "user"},
 		fields: []FieldClass{"pii"},
 	},
+	"disable-addon-dev-mode": {
+		method: "DELETE",
+		path:   "/api/v1/addon-dev-mode",
+		never:  "platform",
+	},
 	"doctor-node": {
 		method: "POST",
 		path:   "/api/v1/nodes/{id}/doctor",
@@ -1183,6 +1224,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/system/doctor",
 		never:  "server",
+	},
+	"enable-addon-dev-mode": {
+		method: "PUT",
+		path:   "/api/v1/addon-dev-mode",
+		never:  "platform",
 	},
 	"enable-promocode": {
 		method:      "POST",
@@ -1204,6 +1250,11 @@ var operations = map[string]operationRule{
 		fields:      []FieldClass{"pii", "credential"},
 		idempotency: true,
 		bodyBudgets: []string{"days", "months"},
+	},
+	"fetch-addon-net": {
+		method:    "POST",
+		path:      "/api/v1/addon/net/fetch",
+		addonOnly: true,
 	},
 	"get-account": {
 		method:      "GET",
@@ -1233,6 +1284,16 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"get-addon-install": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}",
+		never:  "platform",
+	},
+	"get-addon-install-settings": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/settings",
+		never:  "platform",
+	},
 	"get-addon-kv": {
 		method:    "GET",
 		path:      "/api/v1/addon/kv/{key}",
@@ -1247,6 +1308,16 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/addons/{id}/ui",
 		never:  "platform",
+	},
+	"get-addon-pages": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/pages",
+		never:  "platform",
+	},
+	"get-addon-secret": {
+		method:    "GET",
+		path:      "/api/v1/addon/secrets/{name}",
+		addonOnly: true,
 	},
 	"get-addon-settings": {
 		method:    "GET",
@@ -1526,6 +1597,11 @@ var operations = map[string]operationRule{
 		idempotency: true,
 		bodyBudgets: []string{"volume_bytes"},
 	},
+	"hmac-addon-secret": {
+		method:    "POST",
+		path:      "/api/v1/addon/secrets/{name}/hmac",
+		addonOnly: true,
+	},
 	"identity-providers": {
 		method: "GET",
 		path:   "/api/v1/auth/identity-providers",
@@ -1613,6 +1689,16 @@ var operations = map[string]operationRule{
 		scope:       "accounts:read",
 		interaction: true,
 		addonOnly:   true,
+	},
+	"list-addon-grant-requests": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/grant-requests",
+		never:  "platform",
+	},
+	"list-addon-installs": {
+		method: "GET",
+		path:   "/api/v1/addon-installs",
+		never:  "platform",
 	},
 	"list-addon-kv": {
 		method:    "GET",
@@ -2147,6 +2233,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addons/{id}/remove",
 		never:  "money",
 	},
+	"remove-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/remove",
+		never:  "platform",
+	},
 	"remove-former-domain": {
 		method: "DELETE",
 		path:   "/api/v1/settings/former-domains/{name}",
@@ -2190,6 +2281,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/settings/fingerprints/replace",
 		never:  "server",
+	},
+	"report-addon-page-left": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/pages/{page}/left",
+		never:  "platform",
 	},
 	"report-addon-status": {
 		method:    "POST",
@@ -2237,6 +2333,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/system/restart",
 		never:  "server",
+	},
+	"resume-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/resume",
+		never:  "platform",
 	},
 	"revoke-session": {
 		method: "DELETE",
@@ -2409,6 +2510,11 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"start-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/start",
+		never:  "platform",
+	},
 	"stats-nodes": {
 		method: "GET",
 		path:   "/api/v1/stats/nodes",
@@ -2424,6 +2530,11 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/stats/traffic",
 		scope:  "stats:read",
+	},
+	"stop-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/stop",
+		never:  "platform",
 	},
 	"submit-account-topup": {
 		method:      "POST",
@@ -2447,6 +2558,11 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/support/whoami",
 		never:  "support",
+	},
+	"suspend-addon-install": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/suspend",
+		never:  "platform",
 	},
 	"tag-account-campaign": {
 		method:      "POST",
@@ -2584,6 +2700,16 @@ var operations = map[string]operationRule{
 		method: "PATCH",
 		path:   "/api/v1/addons/{id}",
 		never:  "money",
+	},
+	"update-addon-grant": {
+		method: "PATCH",
+		path:   "/api/v1/addon-installs/{iid}/grant",
+		never:  "platform",
+	},
+	"update-addon-install-settings": {
+		method: "PUT",
+		path:   "/api/v1/addon-installs/{iid}/settings",
+		never:  "platform",
 	},
 	"update-campaign": {
 		method:      "PATCH",
@@ -2899,6 +3025,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/inbounds/validate",
 		never:  "node_keys",
 	},
+	"verify-addon-secret": {
+		method:    "POST",
+		path:      "/api/v1/addon/secrets/{name}/verify",
+		addonOnly: true,
+	},
 }
 
 // neverOperations are never.yaml with its tag rules expanded by openapi.json: operationId -> reason.
@@ -2906,13 +3037,16 @@ var neverOperations = map[string]string{
 	"add-addon-source":                   "platform",
 	"add-passkey":                        "admin_credentials",
 	"adjust-balance":                     "money",
+	"answer-addon-grant-request":         "platform",
 	"apply-node-profile":                 "node_keys",
 	"apply-security-preset":              "server",
 	"apply-tariff":                       "server",
 	"bulk-users":                         "server",
 	"bulk-users-preview":                 "server",
 	"call-addon-page":                    "platform",
+	"call-addon-page-rpc":                "platform",
 	"change-password":                    "admin_credentials",
+	"check-addon-install":                "platform",
 	"check-certificate":                  "node_keys",
 	"check-geo":                          "egress_bypass",
 	"check-reach":                        "egress_bypass",
@@ -2944,9 +3078,14 @@ var neverOperations = map[string]string{
 	"delete-node-warp":                   "node_keys",
 	"delete-passkey":                     "admin_credentials",
 	"delete-webhook":                     "platform",
+	"disable-addon-dev-mode":             "platform",
 	"doctor-node":                        "server",
 	"doctor-server":                      "server",
+	"enable-addon-dev-mode":              "platform",
+	"get-addon-install":                  "platform",
+	"get-addon-install-settings":         "platform",
 	"get-addon-page":                     "platform",
+	"get-addon-pages":                    "platform",
 	"get-addon-storage":                  "platform",
 	"get-app-report-settings":            "server",
 	"get-bot-addon":                      "platform",
@@ -2978,6 +3117,8 @@ var neverOperations = map[string]string{
 	"install-external-addon":             "platform",
 	"install-marketplace":                "platform",
 	"link-telegram":                      "admin_credentials",
+	"list-addon-grant-requests":          "platform",
+	"list-addon-installs":                "platform",
 	"list-addon-sources":                 "platform",
 	"list-addons":                        "money",
 	"list-api-keys":                      "admin_credentials",
@@ -3013,16 +3154,19 @@ var neverOperations = map[string]string{
 	"register-node-warp":                 "node_keys",
 	"rekey-node":                         "node_keys",
 	"remove-addon":                       "money",
+	"remove-addon-install":               "platform",
 	"remove-former-domain":               "admin_paths",
 	"remove-marketplace":                 "platform",
 	"renew-certificate":                  "node_keys",
 	"renew-node-certificate":             "node_keys",
 	"renew-sub-certificate":              "node_keys",
 	"replace-outdated-fingerprints":      "server",
+	"report-addon-page-left":             "platform",
 	"request-update":                     "server",
 	"reset-admin-path":                   "admin_paths",
 	"restart-node":                       "server",
 	"restart-server":                     "server",
+	"resume-addon-install":               "platform",
 	"revoke-session":                     "admin_credentials",
 	"revoke-support-grant":               "support",
 	"rotate-webhook-secret":              "platform",
@@ -3035,9 +3179,12 @@ var neverOperations = map[string]string{
 	"set-github-app":                     "admin_credentials",
 	"set-node-certificate":               "node_keys",
 	"set-sub-certificate":                "node_keys",
+	"start-addon-install":                "platform",
+	"stop-addon-install":                 "platform",
 	"support-enter":                      "support",
 	"support-leave":                      "support",
 	"support-whoami":                     "support",
+	"suspend-addon-install":              "platform",
 	"telegram-broadcast":                 "platform",
 	"telegram-infrastructure-connect":    "platform",
 	"telegram-infrastructure-disconnect": "platform",
@@ -3051,6 +3198,8 @@ var neverOperations = map[string]string{
 	"totp-setup":                         "admin_credentials",
 	"unlink-telegram":                    "platform",
 	"update-addon":                       "money",
+	"update-addon-grant":                 "platform",
+	"update-addon-install-settings":      "platform",
 	"update-custom-field":                "server",
 	"update-ingress-list":                "egress_bypass",
 	"update-legacy-links":                "data_dump",
@@ -3124,7 +3273,7 @@ var budgets = map[string]budgetRule{
 	"egress_mib_per_day": {
 		unit:    "MiB",
 		window:  "1d",
-		counter: "tx",
+		counter: "meter",
 		applies: []string{"egress", "net/fetch"},
 	},
 	"identities_per_day": {

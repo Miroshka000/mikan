@@ -56,27 +56,101 @@ func TestLocalNodeEnv(t *testing.T) {
 	}
 }
 
-// MIKAN_ADDONS_LISTEN is off when unset and takes only an address of the server's own or
-// private network with a port: a wildcard, a public address or a name stops the start.
-func TestAddonsListenEnv(t *testing.T) {
+// MIKAN_ADDONS_SUBNET is the addons' bridge as the host makes it: one private IPv4 network of
+// /24 to /28, cut to its own bits. Any other stops the start: a wider one would take its trust
+// from the admin's own networks, a public one is no bridge.
+func TestAddonsSubnetEnv(t *testing.T) {
 	for _, tc := range []struct {
-		value, want string
-		bad         bool
+		value, want string // want "": the start is refused
+	}{
+		{"172.30.0.0/24", "172.30.0.0/24"},
+		{" 10.9.8.16/28 ", "10.9.8.16/28"},
+		{"192.168.7.64/26", "192.168.7.64/26"},
+		{"172.30.0.1/24", "172.30.0.0/24"},
+		{"172.30.0.0/23", ""},
+		{"172.30.0.0/29", ""},
+		{"172.16.0.0/12", ""},
+		{"0.0.0.0/0", ""},
+		{"203.0.113.0/24", ""},
+		{"172.32.0.0/24", ""}, // past 172.16.0.0/12: the internet
+		{"127.0.0.0/24", ""},
+		{"100.64.0.0/24", ""},
+		{"169.254.0.0/24", ""},
+		{"fd00::/24", ""}, // private and of the size, but IPv6
+		{"fd00:30::/120", ""},
+		{"::ffff:172.30.0.0/120", ""},
+		{"172.30.0.0", ""},
+		{"172.30.0.0/24, 172.29.0.0/24", ""},
+		{"mikan-addons-v3", ""},
+	} {
+		t.Setenv("MIKAN_ADDONS_SUBNET", tc.value)
+		c, err := FromEnv()
+		if tc.want == "" {
+			if err == nil {
+				t.Errorf("%q: taken as %s", tc.value, c.AddonsSubnet)
+			}
+			continue
+		}
+		if err != nil || c.AddonsSubnet != netip.MustParsePrefix(tc.want) {
+			t.Errorf("%q: %s %v, want %s", tc.value, c.AddonsSubnet, err, tc.want)
+		}
+	}
+	t.Setenv("MIKAN_ADDONS_SUBNET", "")
+	if c, err := FromEnv(); err != nil || c.AddonsSubnet.IsValid() {
+		t.Errorf("unset: %s %v", c.AddonsSubnet, err)
+	}
+}
+
+// MIKAN_ADDONS_LISTEN is off when unset and takes a loopback address, or the gateway of the
+// addons' bridge inside MIKAN_ADDONS_SUBNET, with a port. A gateway of a subnet that is not
+// named, or outside the one that is, stops the start, as a wildcard, a public address, an IPv6
+// one and a name do.
+func TestAddonsListenEnv(t *testing.T) {
+	const subnet = "172.30.0.0/24"
+	for _, tc := range []struct {
+		value, subnet, want string
+		bad                 bool
 	}{
 		{value: "", want: ""},
+		{value: "", subnet: subnet, want: ""},
 		{value: "127.0.0.1:9311", want: "127.0.0.1:9311"},
-		{value: "172.30.0.1:9311", want: "172.30.0.1:9311"},
-		{value: "[::1]:9311", want: "[::1]:9311"},
-		{value: "0.0.0.0:9311", bad: true},
-		{value: "[::]:9311", bad: true},
-		{value: "203.0.113.7:9311", bad: true},
+		{value: "127.0.0.1:9311", subnet: subnet, want: "127.0.0.1:9311"},
+		{value: "172.30.0.1:9311", subnet: subnet, want: "172.30.0.1:9311"},
+		{value: "[::ffff:172.30.0.1]:9311", subnet: subnet, want: "172.30.0.1:9311"},
+		{value: "172.30.0.1:9311", bad: true},
+		{value: "172.30.1.1:9311", subnet: subnet, bad: true},
+		{value: "10.0.0.1:9311", subnet: subnet, bad: true},
+		{value: "0.0.0.0:9311", subnet: subnet, bad: true},
+		{value: "[::]:9311", subnet: subnet, bad: true},
+		{value: "203.0.113.7:9311", subnet: subnet, bad: true},
+		{value: "[::1]:9311", bad: true},
+		{value: "[fd00:30::1]:9311", subnet: subnet, bad: true},
 		{value: "localhost:9311", bad: true},
 		{value: "127.0.0.1", bad: true},
+		{value: "127.0.0.1:0", bad: true},
 	} {
 		t.Setenv("MIKAN_ADDONS_LISTEN", tc.value)
-		got, err := addonsListenEnv("MIKAN_ADDONS_LISTEN")
-		if tc.bad != (err != nil) || got != tc.want {
-			t.Errorf("%q: got %q %v", tc.value, got, err)
+		t.Setenv("MIKAN_ADDONS_SUBNET", tc.subnet)
+		c, err := FromEnv()
+		if tc.bad != (err != nil) || !tc.bad && c.AddonsListen != tc.want {
+			t.Errorf("%q in %q: got %q %v", tc.value, tc.subnet, c.AddonsListen, err)
+		}
+	}
+}
+
+// The listener on the bridge's gateway takes 127.0.0.1 on the same port too, for the addons
+// that run on the server itself; one on a loopback address takes that alone.
+func TestAddonListeners(t *testing.T) {
+	t.Setenv("MIKAN_ADDONS_SUBNET", "172.30.0.0/24")
+	for listen, want := range map[string][]netip.AddrPort{
+		"":                nil,
+		"127.0.0.1:9311":  {netip.MustParseAddrPort("127.0.0.1:9311")},
+		"172.30.0.1:9311": {netip.MustParseAddrPort("172.30.0.1:9311"), netip.MustParseAddrPort("127.0.0.1:9311")},
+	} {
+		t.Setenv("MIKAN_ADDONS_LISTEN", listen)
+		c, err := FromEnv()
+		if got := c.AddonListeners(); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%q: %v %v, want %v", listen, got, err, want)
 		}
 	}
 }

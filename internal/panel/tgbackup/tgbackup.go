@@ -5,6 +5,11 @@
 // certificates and node keys stay on the server; the panel cannot read them, by design,
 // and a backup sent from the panel must not reach further than the panel does.
 //
+// The secrets of the addons go as the database has them, encrypted. The master key that opens
+// them, a file of the server the panel does read (secrets/addon_master_key), is never sent: a
+// server restored from the copy has a key of its own, and its panel asks the admin to enter
+// them again (addons/v3secrets).
+//
 // The file is a tar.gz with data/panel/backup.dump inside (pg_dump, custom format, as the
 // host's own backups have it), encrypted with age (scrypt):
 //

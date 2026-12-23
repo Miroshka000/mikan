@@ -37,7 +37,8 @@ const (
 // SuspendReason is why a grant is suspended (§4.9), the value of grant_suspended. It says
 // what brings the grant back: the admin resumes admin and emergency_stop; revoked and outdated
 // pass with an update to a version neither revoked nor below min_safe_version; key_revoked
-// passes with removal alone; dev_mode with a new approval in developer mode.
+// passes with removal alone, an official addon's with an update another key of getmikan signed
+// (Install.ApprovalLifts); dev_mode with a new approval in developer mode.
 type SuspendReason string
 
 const (
@@ -92,11 +93,17 @@ type Install struct {
 	SourceID   int64
 	// ManifestSHA256 is the hex sha256 of the manifest of the installed version.
 	ManifestSHA256 string
-	// Epoch, RunningDigest and Addr are the host's: the container's epoch, the digest it
-	// runs and its address on the bridge (127.0.0.1 for an external process, §11.3).
-	Epoch         int64
-	RunningDigest string
-	Addr          netip.Addr
+	// Epoch, RunningDigest, RunningManifestSHA256 and Addr are the host's: the container's epoch,
+	// the digest it runs, the hex sha256 of the manifest it runs that by ("" when the host names
+	// none) and its address on the bridge (127.0.0.1 for an external process, §11.3).
+	Epoch                 int64
+	RunningDigest         string
+	RunningManifestSHA256 string
+	Addr                  netip.Addr
+	// StoppedByHost: the host holds the installation stopped by a mark of its own (§4.9), from the
+	// panel's request, mikan addon stop on the server or five restarts. No credential of it holds
+	// until the host takes the mark off, whatever State says yet.
+	StoppedByHost bool
 	// CredentialEpoch is the epoch of the bootstrap or bot token it was found by, which the
 	// host keeps for the epoch before the current one as well: a credential of a past epoch
 	// answers epoch_stale rather than an unknown one (§12.2). 0 when found by iid.
@@ -105,11 +112,21 @@ type Install struct {
 	// current first. With neither it is current, or next without a current, and its digest
 	// refuses the build (grant_digest). nil when the installation has no grant. The requests
 	// with a mat_ go by it; the handshake and the bot token go by HandshakeGrant, next for an
-	// update of the very image from the epoch after its approval.
+	// update of the very image once the host runs it (RunsNext).
 	Grant *GrantRecord
 	// Next is the slot next: the grant of an update's build the host has not started yet, nil
 	// without one. Once the host runs that build, Grant is Next.
 	Next *GrantRecord
+}
+
+// WithHostPart is inst with what the host said of it when read was found: how it runs, and the
+// epoch of the credential it was found by. The transaction of a handshake reads the database anew
+// and goes on by the runtime its token is issued for (Handshake).
+func (inst Install) WithHostPart(read Install) Install {
+	inst.Epoch, inst.Addr, inst.StoppedByHost = read.Epoch, read.Addr, read.StoppedByHost
+	inst.RunningDigest, inst.RunningManifestSHA256 = read.RunningDigest, read.RunningManifestSHA256
+	inst.CredentialEpoch = read.CredentialEpoch
+	return inst
 }
 
 // GrantRecord is a row of addon_grants_v3: one slot of an installation's grant.
@@ -140,12 +157,16 @@ type GrantRecord struct {
 	Inactive       []Inactive
 	Events         []string
 	// UIBundle is the sha256:… of the bundle of the manifest's pages, "" without one (§8.6).
-	UIBundle   string
-	ApprovedBy int64
+	UIBundle string
+	// PaymentProvider: the build is a payment adapter (ProvidesPayments). The store reads it from
+	// the manifest it approves, whatever the approval says.
+	PaymentProvider bool
+	ApprovedBy      int64
 	// ApprovedEpoch is the epoch the host ran the installation in when the slot was approved, by
 	// the panel's memory of the host; 0 when it held none, as from a restart of the panel until
-	// the host reports again. An update of the very image that runs takes over in a later epoch
-	// alone (Install.RunsNext), so it is never approved without one (ErrHostUnknown).
+	// the host reports again. By a host that does not say which manifest it runs, an update of the
+	// very image takes over in a later epoch alone (Install.RunsNext), so it is never approved
+	// without one (ErrHostUnknown).
 	ApprovedEpoch int64
 	// DevUntil is the end of the owner's developer mode the grant was approved in (§2.8):
 	// the installation acts in developer mode until then. Zero when approved outside of it.
@@ -181,15 +202,25 @@ type HostApply struct {
 	ManifestSHA256 string
 }
 
-// Host is the host of addons v3 as the panel asks it to act. A request goes after the
-// transaction that changed the grant commits, never inside it: the host may be slow or away,
-// and an Apply it refused is undone by a transaction of its own. The host's side comes with
-// step 6 of §19; until then only tests implement it.
+// Host is the host of addons v3 as the panel asks it to act (v3host.Host). A request goes after the
+// transaction that changed the grant commits, never inside it: the host may be slow or away. What
+// the host is to run it takes from the grants and the states as they are then, so an Apply it did
+// not take is undone by a transaction of the caller's own, and Retract tells the host of that. How a
+// build went, the host's refusal of it included, comes later, with the host's report.
 type Host interface {
-	// Apply asks the host to run the build of an installation, a new one or an update.
+	// Apply asks the host to run the build of an installation, a new one or an update: to have the
+	// host told, not to wait until the build runs. ErrHostOutdated: this host runs no addons v3.
 	Apply(ctx context.Context, a HostApply) error
+	// Retract asks the host to give up what the grant of an installation approves no more: an update
+	// under a verdict, or an approval undone. What its grant still approves runs on.
+	Retract(ctx context.Context, iid string) error
+	// GrantsChanged has the host told of a grant in force that changed under the build it runs: of the
+	// new rev and of whether it holds the bot, which the host gives the bot token by. It does not wait
+	// for that: the change holds for the addon already, whenever the host hears of it.
+	GrantsChanged()
 	// Stop asks the host to stop the installation's container at once (§4.9): not behind the
-	// requests that wait for the host's lock.
+	// requests that wait for the host's lock. It returns once the host has cut the installation off.
+	// When ctx ends first, that is an error and the request stands.
 	Stop(ctx context.Context, iid string) error
 }
 
@@ -228,13 +259,22 @@ type TokenStore interface {
 type Handshake interface {
 	// Exchange reads inst's installation anew in q, its row locked until q ends, so that a
 	// suspension, a stop or a removal that committed meanwhile is seen; the host's part of
-	// inst (epoch, running digest, address, the credential's epoch) stays. It checks the
+	// inst stays (Install.WithHostPart), the epoch of its credential included. It checks the
 	// installation again by CheckHandshake at now, then the build that runs takes its grant:
 	// next becomes current when it is that build's (Install.RunsNext), with a rev past both
 	// slots', so the grant in force never goes back to a rev the addon has seen; and an
 	// installation installing runs. The answer is the installation as the session's principal
 	// sees it, its Grant the slot in force.
 	Exchange(ctx context.Context, q *db.Queries, inst Install, now time.Time) (Install, error)
+}
+
+// HandshakeObserver hears of a handshake once its transaction has committed: inst is the installation
+// as the session's principal sees it, its Grant the slot in force. The host waits for the handshake
+// of a build it started and goes back to the one before without it (§11.5), so it is to know. An
+// addon renews its session the same way every few minutes: the observer tells the first one of an
+// epoch from the others.
+type HandshakeObserver interface {
+	Handshaken(inst Install)
 }
 
 // InteractionSource is what opened an interaction (§4.7, §7.5).

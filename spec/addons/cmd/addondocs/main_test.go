@@ -75,3 +75,20 @@ func TestPagesStayAuthorFacing(t *testing.T) {
 		}
 	}
 }
+
+// A call counts in mutations only when it changes something in the panel: an author plans the pace
+// of an addon by this column.
+func TestCounted(t *testing.T) {
+	for _, tc := range []struct {
+		method, rate, want string
+	}{
+		{"GET", "", "`rps`"},
+		{"POST", "", "`rps`, `mutations`"},
+		{"POST", addonspec.RateProtocol, "`rps`"},
+		{"POST", addonspec.RateRead, "`rps`"},
+	} {
+		if got := counted(addonspec.AddonAPIOperation{Method: tc.method, Rate: tc.rate}); got != tc.want {
+			t.Errorf("%s with rate %q counts in %s, want %s", tc.method, tc.rate, got, tc.want)
+		}
+	}
+}

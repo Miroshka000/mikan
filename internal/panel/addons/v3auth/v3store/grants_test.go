@@ -30,7 +30,8 @@ func TestSuspendRefusesTheNextRequest(t *testing.T) {
 	if _, err := w.authenticate(s.Token); err != nil {
 		t.Fatalf("before: %v", err)
 	}
-	if done := w.suspend(v3auth.SuspendAdmin); done.Tokens != 1 || !done.Changed {
+	done := w.suspend(v3auth.SuspendAdmin)
+	if done.Tokens != 1 || !done.Changed {
 		t.Fatalf("suspension %+v, want 1 token dropped", done)
 	}
 	_, err := w.authenticate(s.Token)
@@ -53,14 +54,50 @@ func TestSuspendRefusesTheNextRequest(t *testing.T) {
 	if action, details := w.lastAudit(); action != "addon.suspended" || details["reason"] != "admin" || details["tokens"] != float64(1) {
 		t.Errorf("audit %s %v", action, details)
 	}
-	if err := w.grants.AfterCommit(context.Background(), worldIID); err != nil {
+	if err := w.grants.AfterSuspend(context.Background(), worldIID, done); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.hooks.got(); !slices.Equal(got, []string{"inbox.Revoke subs", "host.Stop subs"}) {
+	if got := w.hooks.got(); !slices.Equal(got, revokedHooks) {
 		t.Errorf("hooks %q", got)
 	}
 	if _, ok := w.host.Runtime(worldIID); !ok {
 		t.Error("the panel took the host's runtime away")
+	}
+}
+
+// revokedHooks are what is told of a build in force that ended, in order.
+var revokedHooks = []string{"egress.Drop subs", "inbox.Revoke subs", "fetches.Cancel subs", "host.Stop subs"}
+
+// What follows a suspension goes by what it suspended (§2.7, §11.5). A verdict on the approved
+// update's build alone has the host give the update up, and stops nothing: the build in force runs
+// on. One on the build in force stops the installation, as a stop and a removal do. A repeat that
+// changed nothing tells nobody.
+func TestAfterAChangeTheHostGoesByTheBuildInForce(t *testing.T) {
+	w := newGrantWorld(t)
+	w.approve(v3auth.SlotNext, "sha256:next", addManifest(t, w.st, worldRef, "1.5.0"), readAll())
+	for _, c := range []struct {
+		what    string
+		verdict v3auth.Verdict
+		want    []string
+	}{
+		{"the update's build", verdictOn(v3auth.SuspendRevoked, "1.5.0"), []string{"host.Retract subs"}},
+		{"the same again", verdictOn(v3auth.SuspendRevoked, "1.5.0"), nil},
+		{"a build of neither slot", verdictOn(v3auth.SuspendRevoked, "1.3.0"), nil},
+		{"the build in force", verdictOn(v3auth.SuspendRevoked, "1.4.0"), revokedHooks},
+		{"both again", verdictOn(v3auth.SuspendRevoked, "1.4.0", "1.5.0"), nil},
+	} {
+		if err := w.grants.AfterSuspend(context.Background(), worldIID, w.judge(c.verdict)); err != nil {
+			t.Fatalf("%s: %v", c.what, err)
+		}
+		if got := w.hooks.got(); !slices.Equal(got, c.want) {
+			t.Errorf("after a verdict on %s: %q, want %q", c.what, got, c.want)
+		}
+	}
+	if err := w.grants.AfterStop(context.Background(), worldIID); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.hooks.got(); !slices.Equal(got, revokedHooks) {
+		t.Errorf("after a stop: %q", got)
 	}
 }
 
@@ -450,6 +487,7 @@ func TestUpdateOfTheSameImageAfterTheHostStartedOver(t *testing.T) {
 func TestDevUntilEndsTheGrant(t *testing.T) {
 	w := newGrantWorld(t)
 	until := worldStart.Add(v3auth.AccessTTL / 2) // a token issued before it outlives it
+	exec(t, w.st, `INSERT INTO addon_dev_mode (admin_id, enabled_at, until) VALUES (1, $1, $2)`, worldStart.Unix()-1, until.Unix())
 	if err := w.tx(func(q *db.Queries) error {
 		_, err := w.grants.Approve(context.Background(), q, v3auth.Approval{IID: worldIID, Slot: v3auth.SlotCurrent, By: 1,
 			Grant: v3auth.GrantRecord{Digest: worldBuild, ManifestSHA256: sha256Hex(manifestBody(worldRef, "1.4.0")),
@@ -524,6 +562,13 @@ func TestRemove(t *testing.T) {
 		`INSERT INTO addon_contacts (iid, tg_id, first_at, last_at) VALUES ($1, 42, 1, 1)`,
 		`INSERT INTO addon_object_access (iid, kind, object_id, source, expires_at) VALUES ($1, 'user', '7', 'own', NULL)`,
 		`INSERT INTO addon_runtime (iid) VALUES ($1)`,
+		`INSERT INTO addon_secrets (iid, name, key_id, nonce, ciphertext, set_at) VALUES ($1, 'api_key', repeat('0', 16),
+			decode(repeat('00', 12), 'hex'), decode(repeat('00', 17), 'hex'), 1)`,
+		`INSERT INTO addon_event_cursors (iid, floor_id, acked_id, delivered_id, updated_at) VALUES ($1, 0, 0, 0, 1)`,
+		`WITH e AS (INSERT INTO addon_events (type, data, created_at) VALUES ('node.up', '{}', 1) RETURNING id)
+			INSERT INTO addon_event_deliveries (iid, event_id, scope, at) SELECT $1, id, 'events.nodes:read', 1 FROM e`,
+		`INSERT INTO addon_grant_requests (iid, scope, requested_at) VALUES ($1, 'users:write', 1)`,
+		`INSERT INTO addon_settings_v3 (iid, rev, values, grant_rev, verified, updated_at) VALUES ($1, 1, '{}', 1, 'ok', 1)`,
 		`INSERT INTO addon_account_refs (iid, ref, tg_id) VALUES ($1, 'acc_x', 42)`,
 		`INSERT INTO addon_kv (addon_id, key, value, version, updated_at) VALUES ($1, 'k', 'v', 1, 1)`,
 		`UPDATE addon_installs SET handle_key = decode(repeat('ab', 32), 'hex') WHERE iid = $1`,
@@ -539,7 +584,8 @@ func TestRemove(t *testing.T) {
 		t.Fatalf("remove: %d tokens, %v", tokens, err)
 	}
 	for table, want := range map[string]int{"addon_grants_v3": 0, "addon_tokens": 0, "addon_interactions": 0, "addon_idempotency": 0,
-		"addon_budget_use": 0, "addon_contacts": 0, "addon_object_access": 0, "addon_runtime": 0, "addon_account_refs": 1} {
+		"addon_budget_use": 0, "addon_contacts": 0, "addon_object_access": 0, "addon_runtime": 0, "addon_secrets": 0,
+		"addon_event_cursors": 0, "addon_event_deliveries": 0, "addon_grant_requests": 0, "addon_settings_v3": 0, "addon_account_refs": 1} {
 		if n := countRows(t, w.st, `SELECT count(*) FROM `+table+` WHERE iid = $1`, worldIID); n != want {
 			t.Errorf("%s: %d rows, want %d", table, n, want)
 		}
@@ -690,11 +736,39 @@ func TestApproveRefusesWhatAVerdictHoldsFor(t *testing.T) {
 	}
 }
 
+// The key of getmikan is stolen and revoked: a release of mikan pins another, and the update that key
+// signed brings the official addon back with its iid, its data and its history (§2.4). One the
+// revoked key signed as well does not, nor the build in force approved again.
+func TestAnOfficialAddonOutlivesItsRevokedKey(t *testing.T) {
+	const official = "getmikan/subs"
+	w := newGrantWorld(t)
+	exec(t, w.st, `UPDATE addon_installs SET ref = $2, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, worldIID, official)
+	exec(t, w.st, `UPDATE addon_manifests SET ref = $1`, official)
+	stolen, renewed := addManifest(t, w.st, official, "1.5.0"), addManifestOf(t, w.st, official, "1.5.1", otherFP)
+	w.judge(v3auth.Verdict{Reason: v3auth.SuspendKeyRevoked, Keys: []string{publisherFP}})
+	if state, reason := w.state(); state != v3auth.InstallRevoked || reason != string(v3auth.SuspendKeyRevoked) {
+		t.Fatalf("installation %s (%s)", state, reason)
+	}
+	wantSuspendedError(t, w.tryApprove(v3auth.SlotNext, "sha256:next", stolen, otherFP), v3auth.SuspendKeyRevoked)
+	wantSuspendedError(t, w.tryApprove(v3auth.SlotCurrent, "sha256:renewed", renewed, otherFP), v3auth.SuspendKeyRevoked)
+	if err := w.tryApprove(v3auth.SlotNext, "sha256:renewed", renewed, otherFP); err != nil {
+		t.Fatalf("the update of the new key: %v", err)
+	}
+	w.run(2, "sha256:renewed")
+	w.session(2)
+	if state, reason := w.state(); state != v3auth.InstallRunning || reason != "" {
+		t.Fatalf("installation %s (%s) after the handshake", state, reason)
+	}
+	if slots := w.slots(); len(slots) != 1 || slots[v3auth.SlotCurrent].State != "active" || slots[v3auth.SlotCurrent].Digest != "sha256:renewed" {
+		t.Fatalf("slots %+v", slots)
+	}
+}
+
 // A new approval in developer mode brings back a grant the end of the mode suspended (§2.8):
 // the installation installs, and the host starts the build anew.
 func TestApproveLiftsDevMode(t *testing.T) {
 	w := newGrantWorld(t)
-	w.suspend(v3auth.SuspendDevMode)
+	w.suspendInForce(v3auth.SuspendDevMode)
 	if approved := w.approve(v3auth.SlotCurrent, worldBuild, sha256Hex(manifestBody(worldRef, "1.4.0")), readAll()); approved.Rev != 2 ||
 		approved.Apply == nil || *approved.Apply != buildOf("1.4.0", worldBuild) {
 		t.Fatalf("approved %+v", approved)

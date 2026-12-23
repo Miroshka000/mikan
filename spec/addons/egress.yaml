@@ -1,0 +1,283 @@
+# Выход аддонов в сеть (§10.4) и запросы с секретами (§9.3): то, что одинаково делают egress-прокси,
+# net/fetch панели, проверка манифеста, хост и документация. Числа, которых в спецификации нет, —
+# решения владельца по плану шага 6. Константы для internal/egress, addons/spec и installer пишет
+# addongen, справочник reference/egress — addondocs.
+format: 1
+
+# The hosts of a manifest: egress[].host, secrets.*.hosts, contributes.payment. They are compared
+# once normalized: lower case, no dot at the end, no IP literal.
+hosts:
+  # "*.example.com" stands for one label in place of the star and no other: a.example.com, neither
+  # example.com itself nor a.b.example.com. Its base, what follows "*.", is no public suffix.
+  mask: {prefix: "*.", labels: 1}
+  mask_tiers: [official, verified]
+  # Hosts of egress in one manifest; a tier that is not here has the schema's limit alone.
+  max: {community: 16, local: 16}
+  default_port: 443
+  # Ports of services that read lines of text and go on after one they do not know. Such a server
+  # takes a ClientHello with text in it for commands, and none of these speaks TLS from the first
+  # byte on its port. A manifest names none of them, in ports or in x-mikan-egress-ports.
+  closed_ports: [21, 23, 25, 110, 119, 143, 514, 587, 2003, 2525, 6379, 6667, 9100, 11211]
+  note:
+    ru: "Маска `*.example.com` — ровно одна метка на месте звёздочки: `a.example.com` подходит, `example.com` и `a.b.example.com` — нет, их объявляют отдельно. То, что стоит после `*.`, не может быть публичным суффиксом вроде `co.uk` или `github.io`. Запреты сильнее списка: закрытое имя не открывает ни точный хост, ни маска"
+    en: "The mask `*.example.com` is exactly one label in place of the star: `a.example.com` fits, `example.com` and `a.b.example.com` do not and are declared on their own. What follows `*.` cannot be a public suffix such as `co.uk` or `github.io`. What is closed stays closed: neither an exact host nor a mask opens it"
+
+# How the name of a host is asked for, by the proxy and by net/fetch. The owner of a host answers
+# for it in DNS, and a refusal says that an address is closed: asked for each connection anew, he
+# would find the addresses of the nodes by trying one after another.
+dns:
+  addrs_max: 8         # of an answer, IPv4 and IPv6 together; the rest is not looked at
+  hold_ms: 300000      # how long an answer stands, whatever its TTL
+  # An answer that led to this server, the panel or a node is the name's last: it stands until the UTC
+  # day ends, and the admin gets a notice of the first one.
+  refusals_max: 3      # answers of one installation in a UTC day that led to this server, the panel or a node; from then on the names they were for are closed until the day ends
+
+# Telegram is closed to every addon (§10.4): with the bot's own token and a way out an addon would
+# pass by the panel's proxy of the Bot API and its rules. By name wherever a host is named, and by
+# address when a connection is made, as a name of one's own may lead to Telegram's address. The
+# networks are the list Telegram publishes; a release brings a new one, which is no break of 3.x.
+telegram:
+  # A name is closed when it is one of these or ends in a dot and one of these.
+  suffixes: [telegram.org, telegram.me, t.me, telegra.ph, telesco.pe]
+  networks_source: "https://core.telegram.org/resources/cidr.txt"
+  networks:
+    - 91.108.56.0/22
+    - 91.108.4.0/22
+    - 91.108.8.0/22
+    - 91.108.16.0/22
+    - 91.108.12.0/22
+    - 149.154.160.0/20
+    - 91.105.192.0/23
+    - 91.108.20.0/22
+    - 185.76.151.0/24
+    - "2001:b28:f23d::/48"
+    - "2001:b28:f23f::/48"
+    - "2001:67c:4e8::/48"
+    - "2001:b28:f23c::/48"
+    - "2a0a:f280::/32"
+
+# The two ports of the bridge's gateway, the panel's listener for addons and the proxy, as the
+# host's nftables and the panel hold them for each address.
+gateway:
+  conns_per_address: 64       # at once, on each of the two ports
+  listener_new_per_s: 50      # new connections to the listener
+  listener_new_burst: 100
+
+# The egress proxy (§10.4). A connection counts from the accept on, so half-open ones count too. The
+# traffic of a day is the budget egress_mib_per_day of budgets.yaml, whose note says what counts.
+proxy:
+  conns: 32                   # of one installation at once
+  conns_total: 1024           # of the process
+  connects_per_s: 20          # new CONNECTs of one installation
+  mib_per_s: 2                # of one installation, each way
+  connect: {max: 8KiB, timeout_ms: 5000}    # the CONNECT line with its headers
+  hello: {max: 16KiB, timeout_ms: 5000}     # the ClientHello, counted from the 200
+  dial_timeout_ms: 10000
+  idle_timeout_ms: 600000     # a tunnel with no byte either way
+
+  # The header a refused CONNECT carries, with one of these codes, in the order they are checked.
+  # A name off the installation's list is host whatever it is, before any DNS query: a code of its
+  # own for a closed name would let an addon guess the names of nodes and of past domains.
+  refused_header: Mikan-Egress-Refused
+  refusals:
+    method:
+      status: 405
+      headers: [Allow]
+      ru: "Прокси принимает только `CONNECT`. Обычный запрос через прокси (`GET http://…`) он не выполняет"
+      en: "The proxy takes `CONNECT` alone. It does not carry out a plain request through it (`GET http://…`)"
+    source:
+      status: 403
+      ru: "Запрос пришёл с адреса, который не принадлежит ни одной работающей установке"
+      en: "The request came from an address of no running installation"
+    limit:
+      status: 429
+      headers: [Retry-After]
+      ru: "Предел соединений установки: одновременных или новых в секунду"
+      en: "The installation's limit of connections: open at once or new in a second"
+    budget:
+      status: 429
+      headers: [Retry-After]
+      ru: "Исчерпан суточный бюджет `egress_mib_per_day`. `Retry-After` — до конца суток UTC"
+      en: "The daily budget `egress_mib_per_day` is used up. `Retry-After` runs to the end of the UTC day"
+    host:
+      status: 403
+      ru: "Хоста нет в списке установки: его нет в `egress` манифеста, или админ ещё не одобрил хост из настроек. Так же отвечает IP-адрес вместо имени и любое закрытое имя вне списка"
+      en: "The host is not on the installation's list: `egress` of the manifest does not have it, or the admin has not approved a host from the settings yet. An IP address in place of a name and any closed name off the list get the same"
+    port:
+      status: 403
+      ru: "Хост в списке есть, а этого порта у него нет"
+      en: "The host is on the list, this port of it is not"
+    telegram:
+      status: 403
+      ru: "Имя Telegram: в Telegram аддон ходит только через прокси Bot API"
+      en: "A name of Telegram: an addon reaches Telegram through the Bot API proxy alone"
+    panel:
+      status: 403
+      ru: "Имя панели или ноды: к панели аддон ходит только через `MIKAN_API`"
+      en: "A name of the panel or of a node: an addon reaches the panel through `MIKAN_API` alone"
+    address:
+      status: 403
+      ru: "Имя ведёт на закрытый адрес: частная сеть, loopback, метаданные облака, подсеть аддонов, этот сервер, нода или Telegram"
+      en: "The name leads to a closed address: a private network, loopback, a cloud's metadata, the addons' subnet, this server, a node or Telegram"
+
+  # What ends a tunnel after the 200: the check of the ClientHello, before which no byte goes either
+  # way. The addon sees the connection close; the reason is in the journal.
+  hello_refusals:
+    sni_missing:
+      ru: "В ClientHello нет имени сервера (SNI)"
+      en: "The ClientHello has no server name (SNI)"
+    sni_mismatch:
+      ru: "Имя в SNI не равно хосту `CONNECT`"
+      en: "The name in the SNI is not the host of the `CONNECT`"
+    ech:
+      ru: "В ClientHello есть расширение ECH или ESNI. Chromium добавляет пустое ECH (GREASE) и без настоящего, прокси их не различает"
+      en: "The ClientHello has the ECH or ESNI extension. Chromium adds an empty ECH (GREASE) without a real one, and the proxy cannot tell them apart"
+    not_tls:
+      ru: "Первые байты не TLS: открытый HTTP, STARTTLS или другой протокол"
+      en: "The first bytes are no TLS: plain HTTP, STARTTLS or another protocol"
+    hello_invalid:
+      ru: "ClientHello не разбирается, или в нём больше одного имени сервера"
+      en: "The ClientHello does not parse, or it has more than one server name"
+    hello_timeout:
+      ru: "ClientHello не пришёл вовремя, например потому, что клиент ждёт, пока сервер заговорит первым"
+      en: "The ClientHello did not come in time, for one because the client waits for the server to speak first"
+    hello_too_large:
+      ru: "ClientHello больше предела"
+      en: "The ClientHello is over the limit"
+
+# What goes wrong on the way to a host that is allowed. The proxy answers a CONNECT with the status
+# and without the header of a refusal; net/fetch answers fetch_failed with the name, or
+# fetch_timeout. Names without a status are net/fetch's alone.
+failures:
+  dns:
+    status: 502
+    ru: "Имя не нашлось в DNS"
+    en: "The name was not found in DNS"
+  connect:
+    status: 502
+    ru: "Хост не принял соединение или оборвал его"
+    en: "The host did not take the connection or broke it off"
+  timeout:
+    status: 504
+    ru: "Хост не ответил вовремя"
+    en: "The host did not answer in time"
+  tls:
+    ru: "Сертификат хоста не прошёл проверку, или TLS не согласовался"
+    en: "The host's certificate did not pass, or TLS was not agreed on"
+  too_large:
+    ru: "Ответ больше предела"
+    en: "The answer is over the limit"
+  encoding:
+    ru: "В запросе был секрет, а ответ сжат тем, чего панель не распаковывает, написан в кодировке, которую она не читает, или так длинен для многих искомых значений, что поиск занял бы слишком много: вымарать секрет в нём нельзя"
+    en: "The request had a secret and the answer is packed in a way the panel does not unpack, written in a charset it does not read or, for many values to look for, so long that the search would take too much, so the secret cannot be cut out of it"
+
+# POST /api/v1/addon/net/fetch (§9.3). The host and the port go by the same list and the same
+# refusals as the proxy's.
+fetch:
+  # errors[0].value of egress_denied for a URL that is not https; its other values are names of
+  # refusals. No row of the journal has it: the rule is of the request, not of a host.
+  scheme_refusal: scheme
+  methods: [GET, HEAD, POST, PUT, PATCH, DELETE]
+  timeout_ms: {min: 1, max: 30000, default: 10000}
+  response_max: 1MiB          # once unpacked
+  unpacks: [gzip, deflate]
+  secrets_max: 4              # in one request
+  sigv4_max: 1                # of them
+  concurrent: {install: 8, panel: 64}
+  limit_name: net_fetch       # errors[0].value of rate_limited
+  # The addon sets none of these headers, and no inject.header of a manifest names one: they frame
+  # the request on the wire or speak to a proxy. Names are compared in lower case.
+  denied_headers: [Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive]
+  denied_header_prefixes: [Proxy-]
+  # Left out of the addon's request without a refusal: the panel unpacks the answer itself, and a
+  # secret is looked for in it in UTF-8. So is a charset parameter of Accept, of the addon's and of an
+  # inject.header, and what of the header does not read. No inject.header names one of these either.
+  dropped_headers: [Accept-Encoding, Accept-Charset]
+  # Refused with inject_invalid next to a secret by reference, but for one of sigv4, which sends no
+  # value: with them an answer that has the value would be read a part at a time. No inject.header of
+  # a manifest names one: next to another secret it would do the same.
+  range_headers: [Range, Request-Range]
+  note:
+    ru: "Редиректы панель не исполняет никогда: ответ 3xx возвращается аддону. Без секрета `Location` приходит как есть, с секретом его значение вымарано. Параметр `charset` в `Accept` панель убирает, как и части этого заголовка, которые не разбираются. На `HEAD` с секретом `Content-Length` и `Content-Encoding` аддону не приходят: длина сжатой страницы выдавала бы секрет, который на ней есть"
+    en: "The panel never follows a redirect: a 3xx answer comes back to the addon. Without a secret `Location` comes as it is, with one the secret's value is cut out of it. The `charset` parameter in `Accept` is left out, and so are the parts of the header that do not parse. The answer to a `HEAD` with a secret comes without `Content-Length` and `Content-Encoding`: the length of a packed page would give away a secret that is on it"
+
+# The value of a secret (§9.3).
+secret_value:
+  max: 8192            # bytes
+  # Characters of a secret by reference that goes out to hosts, the blanks around it left out. A
+  # shorter one would be cut out of answers it is not in, and an addon would find it by the gap in
+  # an answer that lists all there are; of digits alone, or of hex digits, there are fewer. The same
+  # holds for a value in the query of a url secret, once it is long enough to be cut out on its own; a
+  # shorter one of digits alone, or of hex digits, needs a key beside it in the address. In a header
+  # with a scheme or with parameters it holds for the key in it.
+  min_with_hosts: 8
+  min_digits: 12
+  min_hex: 10
+
+# Every form of the value that went out which the panel cuts out of the answer's headers and body.
+# A value goes out as inject wrote it: the whole header after format, Basic in base64 and so on.
+redaction:
+  part_min: 8          # characters of a part of a url secret or of a header worth cutting out
+  forms:
+    verbatim:
+      ru: "значение секрета и то, что ушло в сеть, в любом регистре: заголовок целиком после `format`, `Basic` в base64"
+      en: "the secret's value and what went out, in any case: the whole header after `format`, `Basic` in base64"
+    url_parts:
+      ru: "у `inject: url` — ещё путь, параметры, путь вместе с параметрами, путь с любого его сегмента, каждый сегмент и каждое значение query длиной от 8 знаков: сервер часто возвращает строку запроса или токен из адреса отдельно"
+      en: "with `inject: url` also the path, the query, both together, the path from any of its segments on, each segment and each value of the query of 8 characters and more: a server often gives the request line or the token of the address back on its own"
+    header_parts:
+      ru: "у `inject: header` — ещё части заголовка от 8 знаков: ключ после схемы (`Bearer`, `Token`), значения параметров и cookie, части вокруг двоеточия, имя и пароль из `Basic`. Часть, которую легко подобрать, отдельно не ищется"
+      en: "with `inject: header` also the parts of the header of 8 characters and more: the key behind the scheme (`Bearer`, `Token`), the values of parameters and cookies, what stands around a colon, the user and the password of `Basic`. A part that is easy to guess is not looked for on its own"
+    uuid:
+      ru: "UUID с дефисами и без, как бы его ни ввели"
+      en: "a UUID with its dashes and without, however it was entered"
+    base64:
+      ru: "base64 и base64url с любым сдвигом, с `=` в конце и без, в том числе разбитый на строки"
+      en: "base64 and base64url at any offset, with `=` at the end and without, broken into lines or not"
+    hex:
+      ru: "hex в любом регистре, в том числе разбитый на строки"
+      en: "hex in any case, broken into lines or not"
+    percent:
+      ru: "URL-кодировка `%XX` в любом регистре"
+      en: "URL encoding `%XX` in any case"
+    json:
+      ru: "экранирование JSON: `\\u`, `\\/`"
+      en: "JSON escapes: `\\u`, `\\/`"
+    wide:
+      ru: "UTF-16 и UTF-32: ответ в них панель переводит в UTF-8 и меняет `charset` в `Content-Type`"
+      en: "UTF-16 and UTF-32: the panel writes an answer in them in UTF-8 and changes the `charset` in `Content-Type`"
+
+# POST /api/v1/addon/secrets/{name}/verify and /hmac (§9.3). The comparison takes the same time
+# whatever the answer.
+verify:
+  # equal compares the value itself, so it is closed to a secret with hosts: a secret that opens an
+  # API would be guessed by it.
+  algs:
+    hmac-sha256: {ru: "HMAC-SHA256", en: "HMAC-SHA256"}
+    hmac-sha1: {ru: "HMAC-SHA1", en: "HMAC-SHA1"}
+    hmac-sha512: {ru: "HMAC-SHA512", en: "HMAC-SHA512"}
+    equal: {ru: "сравнение `data` с самим значением, без `mac`; только у секрета без `hosts`", en: "compares `data` with the value itself, without `mac`; only for a secret without `hosts`"}
+  mac_encodings: [hex, base64]          # hex is the default; base64 of either alphabet
+  # Failed checks of one secret of one installation: past them /verify answers 429 rate_limited
+  # until the window ends, and the admin gets one notice a window.
+  failures: {max: 10, window: 1h}
+  limit_name: verify_failures           # errors[0].value of rate_limited
+
+# The journal of what went out (§6.9), the proxy's and net/fetch's together: one row an hour for a
+# host, a port and a result. The path and the query of a request are in none of its fields.
+journal:
+  keep_days: 30
+  hosts_per_hour: 256         # of one installation; the rest go to one row, a mask's under *.<base>
+  other: other
+  kinds: [proxy, fetch]
+  ok: ok                      # result of a connection that went through; else a name of refusals, hello_refusals or failures
+  fields:
+    hour: {ru: "час, за который собрана строка", en: "the hour the row sums up"}
+    host: {ru: "хост; пути и параметров запроса в журнале нет", en: "the host; the journal has no path and no parameters of a request"}
+    port: {ru: "порт", en: "the port"}
+    kind: {ru: "чем ходил аддон: `proxy` — прокси, `fetch` — `net/fetch`", en: "how the addon went out: `proxy` is the proxy, `fetch` is `net/fetch`"}
+    result: {ru: "`ok` или причина отказа", en: "`ok` or why it was refused"}
+    conns: {ru: "сколько было соединений", en: "how many connections there were"}
+    up: {ru: "байты от аддона", en: "bytes from the addon"}
+    down: {ru: "байты к аддону", en: "bytes to the addon"}
+    with_secret: {ru: "сколько запросов `net/fetch` ушло с секретом", en: "how many `net/fetch` requests carried a secret"}

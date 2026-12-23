@@ -34,11 +34,17 @@ func TestSuspendReasonRules(t *testing.T) {
 			t.Errorf("%s: known %t, resumable %t, of builds %t, state %s", c.reason, c.reason.Known(), c.reason.Resumable(),
 				c.reason.OfBuilds(), c.reason.InstallState())
 		}
+		if next := (&v3auth.GrantRecord{State: v3auth.GrantSuspended, Reason: c.reason}); next.Waits() != c.resumable {
+			t.Errorf("an update suspended for %s: waits %t", c.reason, next.Waits())
+		}
 	}
 	for _, r := range []v3auth.SuspendReason{"", "bored", "ADMIN"} {
 		if r.Known() || r.OfBuilds() {
 			t.Errorf("%q is known", r)
 		}
+	}
+	if none := (*v3auth.GrantRecord)(nil); none.Waits() || !(&v3auth.GrantRecord{State: v3auth.GrantActive}).Waits() {
+		t.Error("no update waits, or an active one does not")
 	}
 }
 
@@ -87,6 +93,39 @@ func TestApprovalLifts(t *testing.T) {
 	} {
 		if c.reason.ApprovalLifts(v3auth.SlotCurrent) != c.current || c.reason.ApprovalLifts(v3auth.SlotNext) != c.next {
 			t.Errorf("%s: current %t, next %t", c.reason, c.reason.ApprovalLifts(v3auth.SlotCurrent), c.reason.ApprovalLifts(v3auth.SlotNext))
+		}
+	}
+}
+
+// An official addon is getmikan's whatever the key (§2.4), so an update lifts a revoked key of its
+// own, as removal does of any other. Its build in force stays revoked, approved again or not, and
+// what lifts the other reasons is the same for all.
+func TestApprovalLiftsARevokedKeyOfAnOfficialAddon(t *testing.T) {
+	official := v3auth.Install{Ref: "getmikan/telegram", SourceKind: v3auth.SourceCatalog}
+	if !official.ApprovalLifts(v3auth.SuspendKeyRevoked, v3auth.SlotNext) || official.ApprovalLifts(v3auth.SuspendKeyRevoked, v3auth.SlotCurrent) {
+		t.Error("of an official addon a revoked key is lifted by an update, and by an update alone")
+	}
+	others := map[string]v3auth.Install{
+		"of the registry":                {Ref: "acme/telegram", SourceKind: v3auth.SourceRegistry},
+		"of a source":                    {Ref: "acme/telegram", SourceKind: v3auth.SourceThirdParty},
+		"the admin's own":                {Ref: "acme/telegram", SourceKind: v3auth.SourceLocal},
+		"getmikan's by its name alone":   {Ref: "getmikan/telegram", SourceKind: v3auth.SourceThirdParty},
+		"of the catalog and no getmikan": {Ref: "acme/telegram", SourceKind: v3auth.SourceCatalog},
+	}
+	for name, inst := range others {
+		if inst.ApprovalLifts(v3auth.SuspendKeyRevoked, v3auth.SlotNext) {
+			t.Errorf("%s: an update lifts a revoked key", name)
+		}
+	}
+	others["official"] = official
+	for name, inst := range others {
+		for _, reason := range []v3auth.SuspendReason{v3auth.SuspendAdmin, v3auth.SuspendEmergencyStop, v3auth.SuspendDevMode, v3auth.SuspendRevoked,
+			v3auth.SuspendOutdated} {
+			for _, slot := range []v3auth.GrantSlot{v3auth.SlotCurrent, v3auth.SlotNext} {
+				if got, want := inst.ApprovalLifts(reason, slot), reason.ApprovalLifts(slot); got != want {
+					t.Errorf("%s, %s in %s: %t, want %t", name, reason, slot, got, want)
+				}
+			}
 		}
 	}
 }
@@ -159,6 +198,11 @@ func TestApprovalCheck(t *testing.T) {
 		"a segment of annotations alone": {func(a *v3auth.Approval) {
 			a.Grant.Segments["users:grant"] = v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}
 		}, nil},
+		"notices of no holder": {func(a *v3auth.Approval) { a.Grant.Permissions = addonauth.Grant{"bot:notices": {}} }, v3auth.ErrNeedsScope},
+		"chats of no holder":   {func(a *v3auth.Approval) { a.Grant.Permissions = addonauth.Grant{"bot:chats": {}} }, v3auth.ErrNeedsScope},
+		"the holder's notices and chats": {func(a *v3auth.Approval) {
+			a.Grant.Permissions = addonauth.Grant{"bot:holder": {}, "bot:notices": {}, "bot:chats": {}}
+		}, nil},
 	} {
 		a := good
 		a.Grant.Segments = map[string]v3auth.Segment{"users:read": {Tariffs: []int64{3}}}
@@ -225,6 +269,42 @@ func TestNarrowedTakesAScopeAwayFromBothSlots(t *testing.T) {
 	}
 	if cur.Permissions["users:read"].Objects == nil || len(next.Segments) != 1 {
 		t.Error("Narrowed changed the grants it was given")
+	}
+}
+
+// §4.3, §7.5: what the holder of the bot alone may do goes with bot:holder, out of both slots, and
+// out of the update's when it alone asks it.
+func TestNarrowedTakesAwayWhatNeedsTheScope(t *testing.T) {
+	cur, next := grantOf(), grantOf()
+	next.Slot = v3auth.SlotNext
+	for _, g := range []v3auth.GrantRecord{cur, next} {
+		g.Permissions["bot:holder"] = addonauth.Permission{Limits: map[string]int64{"messages_per_day": 100}}
+	}
+	cur.Permissions["bot:chats"] = addonauth.Permission{}
+	next.Permissions["bot:notices"] = addonauth.Permission{}
+	c := changeOf(cur)
+	kept, keptNext, err := v3auth.Narrowed(cur, &next, c)
+	if err != nil || len(kept.Permissions) != len(cur.Permissions) || len(keptNext.Permissions) != len(next.Permissions) {
+		t.Fatalf("with the holder kept: %v, %v, %v", kept.Permissions, keptNext.Permissions, err)
+	}
+	delete(c.Permissions, "bot:holder")
+	got, gotNext, err := v3auth.Narrowed(cur, &next, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		got    v3auth.GrantRecord
+		denied []string
+	}{
+		{got, []string{"billing.payments:read", "bot:chats", "bot:holder"}},
+		{*gotNext, []string{"billing.payments:read", "bot:holder", "bot:notices"}},
+	} {
+		if len(tc.got.Permissions) != len(grantOf().Permissions) || !slices.Equal(tc.got.DeniedOptional, tc.denied) {
+			t.Errorf("%s holds %v, denied %q, want %q denied", tc.got.Slot, tc.got.Permissions, tc.got.DeniedOptional, tc.denied)
+		}
+	}
+	if len(c.Permissions) != len(cur.Permissions)-1 || len(next.Permissions) != len(grantOf().Permissions)+2 || len(next.DeniedOptional) != 1 {
+		t.Error("Narrowed changed what it was given")
 	}
 }
 
@@ -352,6 +432,11 @@ func TestRaised(t *testing.T) {
 	if _, err := v3auth.Raised(cur, c); !errors.Is(err, v3auth.ErrEmptySegment) {
 		t.Fatalf("an empty segment: %v", err)
 	}
+	c = changeOf(cur)
+	c.Permissions["bot:notices"] = addonauth.Permission{}
+	if _, err := v3auth.Raised(cur, c); !errors.Is(err, v3auth.ErrNeedsScope) {
+		t.Fatalf("the notices of a bot it does not hold: %v", err)
+	}
 }
 
 // The handshake and the bot token go by the slot the build that runs takes: next when it is that
@@ -380,5 +465,69 @@ func TestHandshakeGrant(t *testing.T) {
 	inst.Next = nil
 	if inst.HandshakeGrant() != &cur {
 		t.Error("without next: no grant")
+	}
+}
+
+// The build of next runs once the host runs it by its manifest (§11.5): an update of the manifest
+// alone keeps the image, so what tells the two builds apart is the manifest the host says it runs.
+// The host goes back to the build before in an epoch later than all the update's, and that build
+// takes nothing from next. A host that names no manifest leaves the epoch to tell them: past the
+// one the update was approved in.
+func TestRunsNext(t *testing.T) {
+	const image, other = "sha256:image", "sha256:other"
+	for _, c := range []struct {
+		name            string
+		nextDigest      string
+		runs            string // the digest the host runs
+		manifest        string // the manifest it says it runs that by
+		epoch, approved int64
+		want            bool
+	}{
+		{"the manifest alone changed, the host runs the update", image, image, "new", 8, 7, true},
+		{"the same in the epoch it was approved in, approved again once it ran", image, image, "new", 8, 8, true},
+		{"the manifest alone changed, the process before", image, image, "old", 7, 7, false},
+		{"the host went back to the build before", image, image, "old", 10, 7, false},
+		{"another image, the host runs the update", other, other, "new", 8, 7, true},
+		{"another image, the host runs the build before", other, image, "old", 7, 7, false},
+		{"another image, the host went back", other, image, "old", 10, 7, false},
+		{"another image by a manifest the admin approved over", other, other, "between", 8, 7, false},
+		{"no manifest named: the image in the epoch of the approval", image, image, "", 7, 7, false},
+		{"no manifest named: the image in a later epoch", image, image, "", 8, 7, true},
+		{"no manifest named: another image", other, other, "", 7, 7, true},
+		{"nothing runs", image, "", "", 0, 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inst := v3auth.Install{Epoch: c.epoch, RunningDigest: c.runs, RunningManifestSHA256: c.manifest,
+				Grant: &v3auth.GrantRecord{Slot: v3auth.SlotCurrent, Digest: image, ManifestSHA256: "old"},
+				Next:  &v3auth.GrantRecord{Slot: v3auth.SlotNext, Digest: c.nextDigest, ManifestSHA256: "new", ApprovedEpoch: c.approved}}
+			if got := inst.RunsNext(); got != c.want {
+				t.Fatalf("RunsNext %t, want %t", got, c.want)
+			}
+		})
+	}
+	if (v3auth.Install{RunningDigest: image, RunningManifestSHA256: "new"}).RunsNext() {
+		t.Error("an installation without next runs it")
+	}
+}
+
+// The admin lifts his own suspensions alone (§4.9): of any other the refusal says what holds the grant,
+// and of one whose developer mode is over that, whatever it was suspended for.
+func TestCheckResume(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	for _, reason := range []v3auth.SuspendReason{v3auth.SuspendAdmin, v3auth.SuspendEmergencyStop, v3auth.SuspendRevoked, v3auth.SuspendOutdated, v3auth.SuspendKeyRevoked, v3auth.SuspendDevMode} {
+		err := v3auth.GrantRecord{State: v3auth.GrantSuspended, Reason: reason}.CheckResume(v3auth.InstallSuspended, now)
+		var refused *v3auth.SuspendedError
+		if own := reason == v3auth.SuspendAdmin || reason == v3auth.SuspendEmergencyStop; own != (err == nil) || !own && (!errors.As(err, &refused) || refused.Reason != reason) {
+			t.Errorf("%s: %v", reason, err)
+		}
+	}
+	var refused *v3auth.SuspendedError
+	over := v3auth.GrantRecord{State: v3auth.GrantSuspended, Reason: v3auth.SuspendAdmin, DevUntil: now}
+	if err := over.CheckResume(v3auth.InstallSuspended, now); !errors.As(err, &refused) || refused.Reason != v3auth.SuspendDevMode {
+		t.Errorf("a developer mode that is over: %v", err)
+	}
+	var state *v3auth.StateError
+	if err := (v3auth.GrantRecord{State: v3auth.GrantActive}).CheckResume(v3auth.InstallRunning, now); !errors.As(err, &state) || state.State != v3auth.InstallRunning {
+		t.Errorf("a grant that is not suspended: %v", err)
 	}
 }

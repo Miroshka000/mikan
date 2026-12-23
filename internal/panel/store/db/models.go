@@ -42,14 +42,46 @@ type AddonCursor struct {
 	UpdatedAt int64
 }
 
+type AddonDevMode struct {
+	AdminID   int64
+	EnabledAt int64
+	Until     int64
+}
+
 type AddonEvent struct {
-	ID        int64
-	Type      string
-	UserID    sql.NullInt64
-	TgID      sql.NullInt64
-	Data      string
-	DedupeKey sql.NullString
-	CreatedAt int64
+	ID           int64
+	Type         string
+	UserID       sql.NullInt64
+	TgID         sql.NullInt64
+	Data         string
+	DedupeKey    sql.NullString
+	CreatedAt    int64
+	SubjectState sql.NullString
+}
+
+type AddonEventCursor struct {
+	Iid            string
+	FloorID        int64
+	AckedID        int64
+	DeliveredID    int64
+	Earlier        json.RawMessage
+	Lease          sql.NullString
+	LeaseUpto      sql.NullInt64
+	LeasedAt       sql.NullInt64
+	LeaseExpiresAt sql.NullInt64
+	UpdatedAt      int64
+}
+
+type AddonEventDelivery struct {
+	Iid     string
+	EventID int64
+	Scope   string
+	At      int64
+}
+
+type AddonFeedState struct {
+	ID         int16
+	PrunedUpto int64
 }
 
 type AddonGrant struct {
@@ -66,6 +98,16 @@ type AddonGrantKey struct {
 	UserID    int64
 	Result    string
 	CreatedAt int64
+}
+
+type AddonGrantRequest struct {
+	Iid         string
+	Scope       string
+	Why         json.RawMessage
+	RequestedAt int64
+	Answer      string
+	AnsweredAt  sql.NullInt64
+	AnsweredBy  sql.NullInt64
 }
 
 type AddonGrantsV3 struct {
@@ -86,6 +128,7 @@ type AddonGrantsV3 struct {
 	Inactive           json.RawMessage
 	Events             []string
 	UiBundle           string
+	PaymentProvider    bool
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
 	ApprovedEpoch      int64
@@ -171,20 +214,48 @@ type AddonOrigin struct {
 type AddonRuntime struct {
 	Iid             string
 	GrantRevSeen    int64
+	SettingsRevDue  int64
 	MigrateFrom     string
 	MigrateFailures int32
+	MigrateCode     string
 	LastSessionAt   int64
+	SessionEpoch    int64
 	Sdk             string
 	Features        []string
+	Lanes           []string
 	ReportedStatus  string
 	ReportedCode    string
 	ReportedMessage json.RawMessage
 	ReportedAt      int64
+	NotedFrom       int64
+	NotedChanges    int32
 	CheckStatus     string
 	CheckProblems   json.RawMessage
 	CheckAt         int64
 	RefusedCode     string
 	RefusedAt       int64
+	HostStopSeen    string
+}
+
+type AddonSecret struct {
+	Iid        string
+	Name       string
+	KeyID      string
+	Nonce      []byte
+	Ciphertext []byte
+	SetAt      int64
+	SetBy      sql.NullInt64
+}
+
+type AddonSettingsV3 struct {
+	Iid       string
+	Rev       int64
+	Values    json.RawMessage
+	GrantRev  int64
+	Verified  string
+	Problems  json.RawMessage
+	UpdatedBy sql.NullInt64
+	UpdatedAt int64
 }
 
 type AddonSource struct {

@@ -1,5 +1,6 @@
 # Операции /api/v1, которые появляются в v3 только для аддонов: аккаунт собеседника, держатель
-# бота, сессия, очередь, KV и алерты (§4.7, §5.2, §8.2, §8.3, §8.5, §8.8, §8.9, §9.2, §12.3, §16.9.3).
+# бота, сессия, очередь, KV, алерты, запросы наружу и секреты (§4.7, §5.2, §8.2, §8.3, §8.5, §8.8,
+# §8.9, §9.2, §9.3, §12.3, §16.9.3).
 # reissue и unbind подписчика живут под /accounts/{account}/users/{id}: путь POST /users/{id}/reissue
 # занят админской операцией reissue-user (users:moderate), а у операции одна область (§6.2).
 # incr и пакет KV — на /kv-incr и /kv-batch: ключ может содержать «/», и /kv/{key}/incr был бы неоднозначен.
@@ -13,8 +14,12 @@ format: 1
 #   scope        the scope it needs; empty — any installation with a live token
 #   interaction  required — Mikan-Interaction of the account in the path (§4.7)
 #   idempotency  required — Idempotency-Key (§6.7)
+#   item         optional — the call takes the header Mikan-Item, the id of the configure item it is
+#                made for: it then sees the secrets the admin has entered and not saved yet (§12.5)
 #   rate         protocol — a call of the protocol itself: it counts in rps, never in mutations,
-#                so polls and answers do not eat the budget of the addon's own changes (§6.5)
+#                so polls and answers do not eat the budget of the addon's own changes (§6.5);
+#                read — a call that changes nothing in the panel though it is a POST: it counts in
+#                rps alone too and takes no Idempotency-Key
 #   ru           what it does, for the reference page
 #   request      example body
 #   response     example body of the success answer; status when not 200
@@ -290,13 +295,17 @@ areas:
         rate: protocol
         ru: >-
           рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут. addon_api — старшая
-          версия, которую знают обе стороны; features — пересечение возможностей панели и SDK. В grant —
-          одобренные права: scopes с выбором админа, denied_optional (необязательные права, которые админ
-          не дал) и inactive — вклады и области, которые не работают: {point или scope, reason}, где reason
-          phase (фаза ещё не открыта) или unsupported (панель не знает, в манифесте optional). inbox.lanes —
-          полосы этой установки. ui_bundle есть, только если в манифесте есть contributes.ui; have: false
-          просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403 not_approved, grant_suspended (причина
-          в errors[0].value), grant_digest; 409 epoch_stale; 426 api_unsupported; 429 rate_limited
+          версия, которую знают обе стороны; features — пересечение возможностей панели и SDK. ref, version и
+          ui_bundle аддон называет сам: права от них не зависят, расхождение с установкой панель пишет в
+          журнал. В grant — одобренные права: scopes с выбором админа (objects, fields, limits, у
+          бюджетов-списков — lists, у границ цен по валютам — ranges), denied_optional (необязательные права,
+          которые админ не дал, и любые, которые он забрал) и inactive — вклады и области, которые не работают: {point или scope,
+          reason}, где reason phase (фаза ещё не открыта) или unsupported (панель не знает, в манифесте
+          optional). inbox.lanes — полосы этой установки. ui_bundle есть, только если в манифесте есть
+          contributes.ui; have: false просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403
+          not_approved, grant_suspended (причина в errors[0].value), grant_digest; 409 epoch_stale; 426
+          api_unsupported; 429 rate_limited, если рукопожатий больше 6 в минуту. Код последнего отказа самой
+          установке админ видит на её карточке. Тело — до 16 КиБ
         request: {sdk: go/1.0.0, addon_api: ["3.0"], ref: acme/referrals, version: "1.4.0", ui_bundle: "sha256:9a0c…", features: [inbox.batch, ui.bundle, relay]}
         response:
           token: "mat_Qv8…"
@@ -308,9 +317,10 @@ areas:
             rev: 7
             state: active
             scopes:
-              - {scope: users:read, objects: subject}
-              - {scope: users:grant, objects: contacts, limits: {days_per_day: 60}}
               - {scope: events.payments:read, objects: contacts}
+              - {scope: users:create, limits: {users_per_day: 10}, lists: {tariffs: [3, 5]}}
+              - {scope: users:grant, objects: contacts, limits: {days_per_day: 60}}
+              - {scope: users:read, objects: subject, fields: [pii]}
             contacts: {window_days: 180}
             denied_optional: [billing.payments:read]
             inactive:
@@ -318,7 +328,7 @@ areas:
               - {point: ui.slots, reason: phase}
               - {scope: bot:send, reason: phase}
           limits: {rps: 20, mutations: 5}
-          inbox: {lanes: [interactive, events, control], max_wait_ms: 25000}
+          inbox: {lanes: [control, interactive, events], max_wait_ms: 25000}
           ui_bundle: {have: false}
           deprecations: []
       - op: get-addon-openapi
@@ -332,8 +342,9 @@ areas:
         ru: >-
           длинный опрос очереди по полосам: max — от 1 до 100 элементов, wait_ms — от 0 до 25000. Если за
           wait_ms элементов нет — 200 с {"items": []}. Неизвестные полосы и полосы вне гранта опрос пропускает.
-          Ожидающих опросов у установки не больше 8, девятый получает 429 rate_limited. id элемента в полосе
-          events — число, которое берёт ack, в остальных — строка
+          Ожидающих опросов у установки не больше 8, девятый получает 429 rate_limited со значением
+          pending_polls. id элемента в полосе events — число, которое берёт ack, в остальных — строка.
+          Тело — до 16 КиБ
         request: {lanes: [interactive, events, control], max: 8, wait_ms: 25000}
         response:
           items:
@@ -357,7 +368,8 @@ areas:
         ru: >-
           продлить аренду на ms от текущего момента, в пределах полосы: только events, control
           (lifecycle.migrate) и jobs. Ответ — сколько теперь осталось. Отказы: 404 lease_unknown; 409
-          lease_not_extendable на полосах interactive и payments и у элементов control, кроме lifecycle.migrate
+          lease_not_extendable на полосах interactive и payments и у элементов control, кроме lifecycle.migrate.
+          Тело — до 16 КиБ
         request: {ms: 30000}
         response: {deadline_ms: 30000}
       - op: ack-addon-inbox
@@ -366,7 +378,7 @@ areas:
         rate: protocol
         ru: >-
           подтвердить события пачкой: курсор полосы events двигается только вперёд и не дальше последнего
-          выданного id. Ответ — где курсор теперь
+          выданного id. Ответ — где курсор теперь. Тело — до 16 КиБ
         request: {lane: events, upto: 81240}
         response: {upto: 81240}
       - op: get-addon-settings
@@ -376,8 +388,9 @@ areas:
         ru: >-
           значения настроек с типами из манифеста. Секретов в ответе нет, только признак set и время.
           rev растёт с каждым сохранением; verified — итог проверки configure: ok, unchecked (аддон не
-          ответил) или forced (админ сохранил поверх проблем). После сохранения приходит элемент
-          settings.changed
+          ответил) или forced (админ сохранил поверх проблем). Пока админ ничего не сохранил, values
+          пуст, rev — 0, verified — unchecked. Значение, которое не подходит под форму работающей
+          версии, в ответ не входит. После сохранения приходит элемент settings.changed
         response: {values: {bonus_days: 7, gift_tariff: 3}, secrets: {partner_token: {set: true, set_at: "2026-12-14T08:00:00Z"}}, rev: 4, verified: ok}
       - op: report-addon-status
         method: POST
@@ -385,8 +398,9 @@ areas:
         rate: protocol
         ru: >-
           сообщить админу о своей проблеме или о том, что она прошла: status — ok или degraded, code и
-          message по правилам problems справочника очереди, сверх них — 422 problems_invalid. Админ видит
-          это на карточке аддона. Не чаще раза в 10 секунд, иначе 429 rate_limited
+          message по правилам problems справочника очереди, сверх них — 422 problems_invalid; у degraded
+          code обязателен. Админ видит это на карточке аддона до следующего отчёта или новой эпохи. Не чаще
+          раза в 10 секунд, иначе 429 rate_limited со значением status_reports. Тело — до 16 КиБ
         request: {status: degraded, code: partner_api_down, message: {ru: "Партнёрский API не отвечает", en: "The partner API does not answer"}}
         status: 204
       - op: put-addon-ui-bundle
@@ -408,9 +422,13 @@ areas:
         ru: >-
           попросить у админа необязательное право манифеста, которое он не дал при согласии. Админ видит
           просьбу на карточке аддона и отвечает: дать, отказать или не спрашивать. Одна просьба на область
-          раз в 7 дней, иначе 429 rate_limited с Retry-After. Область вне необязательных прав манифеста —
-          403 scope_denied. Ответ — состояние просьбы: pending, granted, denied или never (админ попросил
-          не спрашивать). Выданное право приходит элементом grant.changed
+          раз в 7 дней, считая от просьбы, а не от ответа; иначе, и после отказа тоже, 429 rate_limited со
+          значением grant_requests и Retry-After. Область вне необязательных прав манифеста, как и та, что
+          ждёт открытия фазы (inactive), — 403 scope_denied. why — зачем право сейчас, его видит админ:
+          простой текст на ru или en, необязателен, длиннее 500 знаков панель обрезает. Ответ — состояние
+          просьбы: pending — записана и ждёт админа, granted — право уже есть, never — админ попросил не
+          спрашивать, и просьба не записана. Выданное право приходит элементом grant.changed.
+          Тело — до 16 КиБ
         request: {scope: billing.payments:read, why: {ru: "Показывать статистику оплат приглашённых", en: "Show the invitees' payment stats"}}
         status: 202
         response: {scope: billing.payments:read, state: pending}
@@ -420,9 +438,9 @@ areas:
         ru: >-
           ключи со значениями по префиксу, курсором: prefix, cursor, limit от 1 до 1000. Ключ — от 1 до 256
           знаков: латинские буквы, цифры и `._:/-`; ключей «.» и «..» нет, в пути запроса они означают
-          другой адрес. Значение, которое само является JSON в UTF-8, приходит в value как JSON без
-          незначащих пробелов, поэтому его байты могут отличаться от записанных; любое другое значение
-          приходит в value_base64. У элемента всегда одно из этих двух полей, байт в байт значение отдаёт
+          другой адрес. Значение, которое само является JSON в UTF-8 с вложенностью до 100 уровней, приходит
+          в value как JSON без незначащих пробелов, поэтому его байты могут отличаться от записанных; любое
+          другое значение приходит в value_base64. У элемента всегда одно из этих двух полей, байт в байт значение отдаёт
           GET. Страница — не больше limit ключей и около 1 МиБ значений, хотя бы одно значение; next_cursor
           — cursor следующей страницы, null — страница последняя
         query: "prefix=order:&limit=100"
@@ -461,7 +479,7 @@ areas:
           прибавить by к целому числу под ключом и вернуть итог; ключа нет — счёт с 0. by — целое, можно
           меньше нуля, без него 1. ttl — секунды до 366 суток, срок итога. Без ttl срок прежнего значения
           остаётся. Под ключом не целое число или итог не помещается в 64 бита — 422, квота занята — 507
-          kv_quota_exceeded
+          kv_quota_exceeded. Тело — до 16 КиБ
         request: {key: "invites:1042", by: 1}
         response: {key: "invites:1042", value: 3, version: 3}
       - op: batch-addon-kv
@@ -491,3 +509,65 @@ areas:
         idempotency: required
         ru: "уведомление админу в панели и в его каналах алертов"
         request: {level: warn, text: "Касса не отвечает 5 минут"}
+
+  - name: net
+    title: {ru: "Запросы наружу и секреты", en: "Requests out and secrets"}
+    intro:
+      ru: >-
+        Запросы к хостам из egress с секретами, которые ввёл админ, и проверка подписей. Области эти
+        операции не требуют: что можно, решают egress и secrets манифеста той версии, которая работает.
+        В панели они ничего не меняют, поэтому считаются только в rps, а Idempotency-Key им не нужен:
+        повтор net/fetch — новый запрос к хосту. Заголовок Mikan-Item с id элемента configure берут
+        net/fetch и verify: с ним они видят секреты, которые админ ввёл в форму и ещё не сохранил, пока
+        аддон этот элемент проверяет. Пределы, причины отказов и формы вымарывания — в справочнике
+        выхода в сеть.
+    operations:
+      - op: fetch-addon-net
+        method: POST
+        path: /api/v1/addon/net/fetch
+        rate: read
+        item: optional
+        ru: >-
+          запрос к хосту из egress, в который панель подставляет секреты по inject манифеста. Поля: method
+          (GET, HEAD, POST, PUT, PATCH или DELETE), url (только https), headers {имя: значение}, body
+          текстом или body_base64 байтами, secrets — имена секретов, до 4, timeout_ms — от 1 до 30000, без
+          него 10000. Любой ответ хоста, 4xx и 5xx тоже, — это 200 с его status, headers {имя: [значения]}
+          и телом: body, если оно в UTF-8, иначе body_base64. Тело ответа — до 1 МиБ после распаковки,
+          редиректы панель не исполняет, значения секретов в ответе вымараны. Отказы: 403 egress_denied, 403
+          secret_host_denied, 404 secret_unknown, 409 secret_unset, 422 inject_invalid, 429 budget_exhausted,
+          429 rate_limited, 502 fetch_failed, 504 fetch_timeout
+        request: {method: POST, url: "https://api.acme.dev/v1/report", headers: {Content-Type: application/json}, body: "{\"day\":\"2026-12-13\"}", secrets: [partner_token], timeout_ms: 10000}
+        response: {status: 200, headers: {Content-Type: [application/json]}, body: "{\"id\":\"r_1042\",\"accepted\":true}"}
+      - op: verify-addon-secret
+        method: POST
+        path: "/api/v1/addon/secrets/{name}/verify"
+        rate: read
+        item: optional
+        ru: >-
+          проверить подпись, например вебхука партнёра, не получая значения секрета. data — подписанный
+          текст, или data_base64 — байты; mac — подпись, mac_encoding — hex (по умолчанию) или base64; alg —
+          hmac-sha256, hmac-sha1, hmac-sha512 или equal. equal сравнивает с самим значением data, без mac, и
+          есть только у секрета без hosts. Подпись не сошлась — 200 с valid: false; после 10 таких ответов
+          за час по одному секрету — 429 rate_limited со значением verify_failures. Другие отказы: 404
+          secret_unknown, 409 secret_unset, 403 secret_ref_only (equal у секрета с hosts)
+        request: {data: "{\"id\":\"r_1042\"}", mac: "0f6a2c7d5b1e4839a0c4d2f7e8b96135c1a7e0d94b58f3266d9e2b7a405c18f3", alg: hmac-sha256}
+        response: {valid: true}
+      - op: hmac-addon-secret
+        method: POST
+        path: "/api/v1/addon/secrets/{name}/hmac"
+        rate: read
+        ru: >-
+          подписать секретом data или data_base64: alg — hmac-sha256, hmac-sha1 или hmac-sha512,
+          mac_encoding — hex (по умолчанию) или base64. Подпись чего угодно равна выдаче значения, поэтому
+          операция есть только у секрета с delivery: value, у остальных — 403 secret_ref_only. Другие отказы:
+          404 secret_unknown, 409 secret_unset
+        request: {data: "1798272000.report", alg: hmac-sha256}
+        response: {mac: "7c1e90d3a4b5f6e8291c0d3b4a5f6e7d8c9b0a1f2e3d4c5b6a798897a6b5c4d3"}
+      - op: get-addon-secret
+        method: GET
+        path: "/api/v1/addon/secrets/{name}"
+        rate: read
+        ru: >-
+          значение секрета с delivery: value, например для токена внутри WebSocket. У остальных секретов —
+          403 secret_ref_only. Другие отказы: 404 secret_unknown, 409 secret_unset
+        response: {value: "wss_4f1c…"}

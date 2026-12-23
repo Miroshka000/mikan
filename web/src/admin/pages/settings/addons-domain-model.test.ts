@@ -33,28 +33,32 @@ describe("the domain the card offers in one click", () => {
 });
 
 describe("how far the addons' domain has come", () => {
+  /** The state of a saved domain with a certificate; ready is what the panel says of it. */
+  const state = (ready: boolean, certificate?: Status) => addonsDomainState({ addons_domain: "addons.example.com", addons_domain_ready: ready, addons_certificate: certificate });
+
   it("is off without a domain, whatever certificate is left", () => {
-    expect(addonsDomainState({ addons_domain: "", addons_certificate: cert({ kind: "acme" }) })).toBe("off");
-    expect(addonsDomainState({ addons_domain: "" })).toBe("off");
+    expect(addonsDomainState({ addons_domain: "", addons_domain_ready: false, addons_certificate: cert({ kind: "acme" }) })).toBe("off");
+    expect(addonsDomainState({ addons_domain: "", addons_domain_ready: false })).toBe("off");
   });
 
-  it("is ready with the CA's certificate, or an own one browsers trust", () => {
-    expect(addonsDomainState({ addons_domain: "addons.example.com", addons_certificate: cert({ kind: "acme" }) })).toBe("ready");
-    expect(addonsDomainState({ addons_domain: "addons.example.com", addons_certificate: cert({ kind: "custom", trusted: true }) })).toBe("ready");
+  it("is ready once the panel opens the pages from it, on a certificate of the panel's as well", () => {
+    expect(state(true, cert({ kind: "acme" }))).toBe("ready");
+    expect(state(true, cert({ kind: "self-signed", error: "port80_busy" }))).toBe("ready");
   });
 
-  it("is not ready with an own certificate browsers do not trust, or for another name", () => {
-    expect(addonsDomainState({ addons_domain: "addons.example.com", addons_certificate: cert({ kind: "custom" }) })).toBe("pending");
-    expect(addonsDomainState({ addons_domain: "addons.example.com", addons_certificate: cert({ kind: "custom", trusted: true, error: "custom_wrong_host" }) })).toBe("failed");
+  it("is pending with a certificate while the pages stay on the panel's address, as at a panel without a domain", () => {
+    expect(state(false, cert({ kind: "acme" }))).toBe("pending");
+    expect(state(false, cert({ kind: "custom" }))).toBe("pending");
   });
 
   it("is pending while the certificate is on the way, failed once an order was refused", () => {
-    expect(addonsDomainState({ addons_domain: "addons.example.com", addons_certificate: cert({ kind: "self-signed" }) })).toBe("pending");
-    expect(addonsDomainState({ addons_domain: "addons.example.com", addons_certificate: cert({ kind: "self-signed", ordering: true, error: "port80_busy" }) })).toBe("pending");
-    expect(addonsDomainState({ addons_domain: "addons.example.com", addons_certificate: cert({ kind: "self-signed", error: "port80_busy" }) })).toBe("failed");
+    expect(state(false, cert({ kind: "self-signed" }))).toBe("pending");
+    expect(state(false, cert({ kind: "self-signed", ordering: true, error: "port80_busy" }))).toBe("pending");
+    expect(state(false, cert({ kind: "self-signed", error: "port80_busy" }))).toBe("failed");
+    expect(state(false, cert({ kind: "custom", trusted: true, error: "custom_wrong_host" }))).toBe("failed");
   });
 
   it("is pending where the panel keeps no certificate (development)", () => {
-    expect(addonsDomainState({ addons_domain: "addons.example.com" })).toBe("pending");
+    expect(state(false)).toBe("pending");
   });
 });

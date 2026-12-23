@@ -3,13 +3,13 @@ package store
 import (
 	"context"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/testdb"
 )
 
 // A slot belongs to one buyer even when two purchases reach PostgreSQL together.
@@ -91,18 +91,11 @@ func TestConcurrentFreshPostgresMigrations(t *testing.T) {
 
 func fixtureDSN(t *testing.T, s *Store) string {
 	t.Helper()
-	var schema string
-	if err := s.DB.QueryRowContext(context.Background(), "SELECT current_schema()").Scan(&schema); err != nil {
-		t.Fatal(err)
-	}
-	u, err := url.Parse(os.Getenv("MIKAN_TEST_DATABASE_URL"))
+	dsn, err := testdb.DSN(context.Background(), s.DB)
 	if err != nil {
 		t.Fatal(err)
 	}
-	query := u.Query()
-	query.Set("search_path", schema)
-	u.RawQuery = query.Encode()
-	return u.String()
+	return dsn
 }
 
 func TestRuntimeRefusesIncompleteOrLostMigration(t *testing.T) {

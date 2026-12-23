@@ -1,0 +1,20 @@
+# Операции части API «addon_settings» (аддоны v3: настройки аддона, форма и проверка).
+# Правила: спецификация аддонов v3, §3.3, §6.3, §12.5.
+format: 1
+area: addon_settings
+operations:
+  - op: get-addon-install-settings
+    method: GET
+    path: /api/v1/addon-installs/{iid}/settings
+    never: platform
+    note: форма и сохранённые значения для админа; сам аддон читает свои через GET /api/v1/addon/settings (addon_api.yaml)
+  - op: update-addon-install-settings
+    method: PUT
+    path: /api/v1/addon-installs/{iid}/settings
+    never: platform
+    note: до сохранения аддон получает значения элементом configure (inbox.yaml)
+  - op: check-addon-install
+    method: POST
+    path: /api/v1/addon-installs/{iid}/check
+    never: platform
+    note: кнопка «Проверить»; аддон получает элемент check (inbox.yaml)

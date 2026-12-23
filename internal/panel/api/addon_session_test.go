@@ -14,6 +14,7 @@ import (
 
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3authtest"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
@@ -53,7 +54,7 @@ func newSessionPanel(t *testing.T) *sessionPanel {
 	p.installs.SetBootstrap(sessionBootstrap, sessionIID, sessionEpoch)
 	p.tokens = v3auth.NewTokens(p.installs, p.installs, v3authtest.NewTokens(), v3authtest.NewInteractions(), p.limiter, time.Now)
 	p.api, _, err = New(Deps{Store: st, Now: time.Now, Log: slog.New(slog.DiscardHandler),
-		AddonGate: &AddonGate{Tokens: p.tokens, Limits: p.limiter}})
+		AddonGate: &AddonGate{Tokens: p.tokens, Limits: p.limiter, Runtimes: v3store.NewRuntimes(st.Q)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +124,49 @@ func TestAddonSessionJournalsAClaimOfAnotherAddon(t *testing.T) {
 	}
 	if line := lastAuditLine(t, p.store); !strings.Contains(line.Details.String, `"claimed_ref":"evil/other"`) {
 		t.Errorf("audit details %s", line.Details.String)
+	}
+}
+
+// The SDK renews its token by the same handshake every ten minutes: the journal has a line of the
+// first one of an epoch and of one that tells a new grant, not of each. What the SDK says of
+// itself makes no line, or an addon would fill the journal with it.
+func TestAddonSessionJournalsAnEpochOnce(t *testing.T) {
+	p := newSessionPanel(t)
+	ctx := context.Background()
+	if _, err := p.store.DB.ExecContext(ctx, `INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, source_kind, state, created_at, updated_at)
+		VALUES ($1, 'acme/referrals', 'community', 2, '1.4.0', 'sha256:aaaa', 'registry', 'running', 1, 1)`, sessionIID); err != nil {
+		t.Fatal(err)
+	}
+	renew := func(body string) {
+		t.Helper()
+		if w := p.handshake(true, sessionPeer, v3auth.BootstrapScheme+sessionBootstrap, body); w.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", w.Code, w.Body)
+		}
+	}
+	otherSDK := strings.Replace(sessionBody, "go/1.0.0", "go/1.0.1", 1)
+	for _, step := range []struct {
+		what       string
+		epoch, rev int64
+		bodies     []string
+		lines      int
+	}{
+		{"an epoch begins", sessionEpoch, 2, []string{sessionBody, sessionBody, sessionBody}, 1},
+		{"the SDK calls itself another", sessionEpoch, 2, []string{otherSDK, sessionBody}, 1},
+		{"the grant changed", sessionEpoch, 3, []string{sessionBody, sessionBody}, 2},
+		{"the next epoch", sessionEpoch + 1, 3, []string{sessionBody, sessionBody}, 3},
+	} {
+		p.installs.Update(sessionIID, func(i *v3auth.Install) { i.Epoch, i.Grant.Rev = step.epoch, step.rev })
+		p.installs.SetBootstrap(sessionBootstrap, sessionIID, step.epoch)
+		for _, body := range step.bodies {
+			renew(body)
+		}
+		var lines int
+		if err := p.store.DB.QueryRowContext(ctx, `SELECT count(*) FROM audit_log WHERE action = 'addon.session'`).Scan(&lines); err != nil {
+			t.Fatal(err)
+		}
+		if lines != step.lines {
+			t.Errorf("%s: %d lines in the journal, want %d", step.what, lines, step.lines)
+		}
 	}
 }
 
