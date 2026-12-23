@@ -18,6 +18,7 @@ import (
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/nodeupdate"
 	"mikan/internal/panel/settings"
@@ -215,7 +216,7 @@ func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inboun
 		mode = domain.NodeModeAuto
 	}
 	v := NodeInfo{ID: n.ID, Name: n.Name, PublicName: n.PublicName, Local: n.Address == "", Address: n.Address, Host: domain.NodeHost(n), ServerHost: n.PublicHost, Domain: n.Domain,
-		Tags: domain.DecodeTags(n.Tags), Mode: mode, MissingDefaults: domain.MissingDefaultPresets(nodeInbounds), Enabled: n.Enabled != 0, Inbounds: len(nodeInbounds), Status: "unknown",
+		Tags: model.DecodeTags(n.Tags), Mode: mode, MissingDefaults: domain.MissingDefaultPresets(nodeInbounds), Enabled: n.Enabled != 0, Inbounds: len(nodeInbounds), Status: "unknown",
 		FairShare: n.FairShare != 0, ChannelMbps: store.Int64Ptr(n.ChannelMbps), BalanceGroup: n.BalanceGroup, Capacity: store.Int64Ptr(n.Capacity),
 		HTTPRedirect: n.HttpRedirect != 0, SNIRouter: n.SniRouter != 0, SNIByKey: n.SniByKey != 0, FrontPage: n.FrontPage, InAuto: n.NoAuto == 0, APILockdown: n.ApiLockdown != 0, APIAllow: n.ApiAllow,
 		CustomFields: map[string]string{}}
@@ -418,7 +419,7 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 		}
 		billing = &v
 	}
-	fields, err := checkFieldValues(ctx, h.d.Store.Q, "node", b.CustomFields)
+	fields, err := checkFieldValues(ctx, h.d.Store.Q, "node", b.CustomFields, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +501,7 @@ func changedReach(in *patchNodeInput, cur db.Node) []string {
 
 // updateNodeFields stores the admin's own fields of node id alone: nothing the node carries
 // changes, so nothing is told to the nodes. given are the fields as the request named them.
-func (h *handlers) updateNodeFields(ctx context.Context, id int64, given map[string]string, fields []fieldChange) (*nodeInfoOutput, error) {
+func (h *handlers) updateNodeFields(ctx context.Context, id int64, given map[string]string, fields []domain.FieldChange) (*nodeInfoOutput, error) {
 	if _, err := h.getNode(ctx, id); err != nil {
 		return nil, err
 	}
@@ -544,7 +545,7 @@ func (h *handlers) patchNode(ctx context.Context, in *patchNodeInput, billing *d
 // admin's own fields the request named.
 func nodeUpdateAudit(n db.Node, customFields map[string]string) map[string]any {
 	return map[string]any{"name": n.Name, "mode": n.Mode, "public_name": n.PublicName, "enabled": n.Enabled != 0,
-		"fair_share": n.FairShare != 0, "channel_mbps": n.ChannelMbps.Int64, "http_redirect": n.HttpRedirect != 0, "sni_router": n.SniRouter != 0, "sni_by_key": n.SniByKey != 0, "front_page": n.FrontPage, "in_auto": n.NoAuto == 0, "api_lockdown": n.ApiLockdown != 0, "api_allow": n.ApiAllow, "own_ports": n.OwnPorts, "tags": domain.DecodeTags(n.Tags),
+		"fair_share": n.FairShare != 0, "channel_mbps": n.ChannelMbps.Int64, "http_redirect": n.HttpRedirect != 0, "sni_router": n.SniRouter != 0, "sni_by_key": n.SniByKey != 0, "front_page": n.FrontPage, "in_auto": n.NoAuto == 0, "api_lockdown": n.ApiLockdown != 0, "api_allow": n.ApiAllow, "own_ports": n.OwnPorts, "tags": model.DecodeTags(n.Tags),
 		"billing": billingView(domain.BillingOf(n)), "custom_fields": slices.Sorted(maps.Keys(customFields)), "ipv6_host": n.Ipv6Host, "egress_ip_version": n.EgressIpVersion, "country": n.Country}
 }
 

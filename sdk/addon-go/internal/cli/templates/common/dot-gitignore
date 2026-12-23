@@ -1,0 +1,11 @@
+# The publisher's private key never enters the repository, nor does anything else secret.
+*.pem
+.env
+
+# mikan-addon pack and sign write these for each version.
+ui.tar.gz
+mikan.addon.json.sig
+
+node_modules/
+__pycache__/
+.venv/

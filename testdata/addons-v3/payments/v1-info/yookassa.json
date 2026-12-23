@@ -1,0 +1,56 @@
+{
+  "id": "yookassa",
+  "protocol": 1,
+  "version": "1.0.7",
+  "name": {
+    "en": "YooKassa",
+    "ru": "ЮKassa"
+  },
+  "currencies": [
+    "RUB"
+  ],
+  "capabilities": [
+    "webhook",
+    "refund",
+    "receipt_email"
+  ],
+  "settings": [
+    {
+      "key": "shop_id",
+      "label": {
+        "en": "Shop ID",
+        "ru": "shopId"
+      },
+      "type": "string",
+      "secret": false,
+      "required": true,
+      "pattern": "^[0-9]{1,20}$"
+    },
+    {
+      "key": "secret_key",
+      "label": {
+        "en": "Secret key",
+        "ru": "Секретный ключ"
+      },
+      "type": "string",
+      "secret": true,
+      "required": true,
+      "pattern": "^[!-~]{1,200}$"
+    },
+    {
+      "key": "receipt_vat_code",
+      "label": {
+        "en": "VAT code for website receipts",
+        "ru": "Код НДС для чеков с сайта"
+      },
+      "type": "string",
+      "secret": false,
+      "required": false,
+      "pattern": "^([1-9]|1[0-2])$"
+    }
+  ],
+  "help": {
+    "en": "The shop ID and the secret key are in the YooKassa dashboard → Integration → API keys. Enter the panel's notification URL under Integration → HTTP notifications, with the events payment.succeeded and payment.canceled.",
+    "ru": "shopId и секретный ключ — в личном кабинете ЮKassa → Интеграция → Ключи API. Адрес для уведомлений из панели укажите там же, в разделе HTTP-уведомления, с событиями payment.succeeded и payment.canceled."
+  }
+}

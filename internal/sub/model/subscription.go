@@ -82,9 +82,9 @@ type AddressOverride struct {
 
 // Host is one place clients reach an inbound at; an empty field (port 0) keeps what they get
 // without it: the node's address, the inbound's port, the usual TLS name, the server's HTTP
-// Host, the panel's fingerprint, the app's own ALPN, IP version and multiplexing, a TLS hello
-// sent whole, the inbound's name. The host's own fields (ALPN to Name) are the default host's
-// too, and no template holds them.
+// Host, the app's own ALPN, IP version and multiplexing, a TLS hello sent whole, the
+// inbound's name. The host's own fields (ALPN to Name) are the default host's too, and no
+// template holds them. A host has no TLS fingerprint: the inbound's is every host's.
 type Host struct {
 	ID int64 // the panel's, for good: a user's choice of Addresses and SNIs follows it
 	// Order is the host's place among the servers of every node (the admin's order of the
@@ -94,7 +94,6 @@ type Host struct {
 	Port        int
 	SNI         string
 	Host        string // HTTP Host of WebSocket and XHTTP
-	Fingerprint string // uTLS profile
 	ALPN        []string
 	IPVersion   string // ipv4, ipv6, ipv4-prefer, ipv6-prefer (mihomo's ip-version)
 	Mux         bool   // sing-mux

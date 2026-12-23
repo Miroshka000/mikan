@@ -9,6 +9,8 @@ import AppsTable from '../../../../components/AppsTable.astro';
 The list of compatible apps appeared in 0.5.3.0.
 :::
 
+The table below helps you decide which app to recommend to your clients: which apps the panel recognises, what it gives them and what of the subscription's answer each one shows and sends back.
+
 The panel tells an app by its `User-Agent` header and gives it the format and the protocols it runs, see [The app](/mikan/en/subscriptions/spec/#the-app) in the specification. What the app does with the rest of the answer is the app's own business: the table says it as the app's documents or source do (the "source" link), and for the Mikan and Kabosu apps as mikan's code does. An empty cell means neither says it: the app may still do it.
 
 The columns of the table:
@@ -17,7 +19,7 @@ The columns of the table:
 - **Format**: what the panel gives the app when the link has no `?format=`. Happ and INCY get Xray configs while **Settings → Subscription → Apps → Xray configs for Happ and INCY** is on, see [The Xray format](/mikan/en/subscriptions/spec/#the-xray-format). The discontinued Clash apps get a notice in place of the servers while [the built-in protection](/mikan/en/subscriptions/spec/#response-rules) is on.
 - **Shows**: the term and traffic (`Subscription-Userinfo`), the support link (`Support-Url`) and the announcement (`Announce`), and for the announcement how many of its lines the panel gives the app.
 - **Device ID**: whether the app sends `X-Hwid`. "Yes": with every subscription fetch. "Yes, can be turned off": by default, until the user turns it off in the app. "Once turned on": only after the user turns it on. "By a setting": the app's documents do not say whether the setting is on by default. With device binding on, a client's apps without an ID share one device place, and with **Only allow apps that identify the device** on they get a notice in place of the servers, see [Plans and users](/mikan/en/billing/plans/#devices).
-- **More**: the branding headers the app reads (see [Branding in apps](/mikan/en/subscriptions/spec/#branding-in-apps)), the headers of Happ it gets (see [Happ and INCY](/mikan/en/subscriptions/spec/#happ-and-incy)), whether it reads the list of apps to keep out of the VPN (see [Apps past the VPN](/mikan/en/subscriptions/spec/#apps-past-the-vpn)), what it asks for in `X-Mikan-Features`, and how it gets the TLS split (see [Splitting the TLS handshake](/mikan/en/subscriptions/spec/#splitting-the-tls-handshake)).
+- **More**: the branding headers the app reads (see [Branding in apps](/mikan/en/subscriptions/spec/#branding-in-apps)), the headers of Happ it gets (see [Happ and INCY](/mikan/en/subscriptions/spec/#happ-and-incy)), whether it reads the list of apps to keep out of the VPN (see [Apps past the VPN](/mikan/en/subscriptions/spec/#apps-past-the-vpn)), whether it moves to a new subscription address (see [Moving a subscription](/mikan/en/subscriptions/spec/#moving-a-subscription)), what it asks for in `X-Mikan-Features`, and how it gets the TLS split (see [Splitting the TLS handshake](/mikan/en/subscriptions/spec/#splitting-the-tls-handshake)).
 
 <AppsTable lang="en" />
 

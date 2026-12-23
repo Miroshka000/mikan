@@ -6,12 +6,14 @@ package v3authtest
 import (
 	"cmp"
 	"context"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
 
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/secure"
+	"mikan/internal/panel/store/db"
 )
 
 // credential is a bootstrap or a bot token the host keeps by its hash, with its epoch.
@@ -21,7 +23,7 @@ type credential struct {
 }
 
 // Installs is v3auth.InstallStore: the installations as the host runs them, with their
-// grants, and the host's credentials by hash.
+// grants, and the host's credentials by hash. It is the handshake's v3auth.Handshake as well.
 type Installs struct {
 	mu        sync.Mutex
 	byIID     map[string]v3auth.Install
@@ -29,7 +31,10 @@ type Installs struct {
 	bot       map[string]credential
 }
 
-var _ v3auth.InstallStore = (*Installs)(nil)
+var (
+	_ v3auth.InstallStore = (*Installs)(nil)
+	_ v3auth.Handshake    = (*Installs)(nil)
+)
 
 // NewInstalls is an empty store.
 func NewInstalls() *Installs {
@@ -85,12 +90,50 @@ func (s *Installs) InstallByIID(_ context.Context, iid string) (v3auth.Install, 
 	return inst, nil
 }
 
+// BootstrapOwner finds what InstallByBootstrap would, as the host's state in memory does.
+func (s *Installs) BootstrapOwner(sha256Hex string) (string, netip.Addr, bool) {
+	inst, err := s.byCredential(s.bootstrap, sha256Hex)
+	return inst.IID, inst.Addr, err == nil
+}
+
 func (s *Installs) InstallByBootstrap(_ context.Context, sha256Hex string) (v3auth.Install, error) {
 	return s.byCredential(s.bootstrap, sha256Hex)
 }
 
 func (s *Installs) InstallByBotToken(_ context.Context, sha256Hex string) (v3auth.Install, error) {
 	return s.byCredential(s.bot, sha256Hex)
+}
+
+// Exchange checks the installation as it is now and makes the update's build current when it is
+// the one that runs, with a rev past both slots', as the database's handshake does: by the host's
+// part of inst as it was read before the transaction (epoch, running digest, address, the
+// credential's epoch), which the token is issued for. A runtime a test moved the installation on
+// to meanwhile stays the store's, for the next request to refuse the token by.
+func (s *Installs) Exchange(_ context.Context, _ *db.Queries, inst v3auth.Install, now time.Time) (v3auth.Install, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, ok := s.byIID[inst.IID]
+	if !ok {
+		return v3auth.Install{}, v3auth.ErrNotFound
+	}
+	fresh := stored.WithHostPart(inst)
+	if err := v3auth.CheckHandshake(fresh, now); err != nil {
+		return v3auth.Install{}, err
+	}
+	if fresh.RunsNext() {
+		current := *fresh.Next
+		if fresh.Grant != nil {
+			current.Rev = max(current.Rev, fresh.Grant.Rev)
+		}
+		current.Slot, current.Rev = v3auth.SlotCurrent, current.Rev+1
+		fresh.Grant, fresh.Next, fresh.State = &current, nil, v3auth.InstallRunning
+	}
+	if fresh.State == v3auth.InstallInstalling {
+		fresh.State = v3auth.InstallRunning
+	}
+	stored.Grant, stored.Next, stored.State = fresh.Grant, fresh.Next, fresh.State
+	s.byIID[inst.IID] = stored
+	return fresh, nil
 }
 
 func (s *Installs) byCredential(m map[string]credential, hash string) (v3auth.Install, error) {
@@ -128,7 +171,11 @@ func NewTokens() *Tokens {
 	return &Tokens{rows: map[string]issued{}}
 }
 
-func (s *Tokens) IssueAccess(_ context.Context, rec v3auth.AccessRecord, keep int) error {
+// IssueAccess runs within with no transaction: the in-memory stores need none.
+func (s *Tokens) IssueAccess(_ context.Context, rec v3auth.AccessRecord, keep int, within func(q *db.Queries) error) error {
+	if err := within(nil); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seq++
@@ -157,19 +204,6 @@ func (s *Tokens) AccessByHash(_ context.Context, hash string) (v3auth.AccessReco
 		return v3auth.AccessRecord{}, v3auth.ErrNotFound
 	}
 	return r.rec, nil
-}
-
-func (s *Tokens) DeleteInstallTokens(_ context.Context, iid string) (int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var n int64
-	for hash, r := range s.rows {
-		if r.rec.IID == iid {
-			delete(s.rows, hash)
-			n++
-		}
-	}
-	return n, nil
 }
 
 // Interactions is v3auth.InteractionStore.
@@ -219,6 +253,18 @@ func (l *Limiter) Deny(wait time.Duration) {
 }
 
 func (l *Limiter) Allow(string, int64, bool, time.Time) (string, time.Duration) {
+	return l.answer("rps")
+}
+
+func (l *Limiter) AllowHolder(string, int64, time.Time) (string, time.Duration) {
+	return l.answer("rps")
+}
+
+func (l *Limiter) AllowUngiven(string, int64, time.Time) (string, time.Duration) {
+	return l.answer("rps")
+}
+
+func (l *Limiter) AllowLocal(int, bool, time.Time) (string, time.Duration) {
 	return l.answer("rps")
 }
 

@@ -12,6 +12,38 @@ import (
 	"github.com/lib/pq"
 )
 
+const countSupportPageCall = `-- name: CountSupportPageCall :execrows
+UPDATE audit_log SET details = $1::text || '"calls":' || ((details::json->>'calls')::bigint + 1) || ',"last_at":' || $2::bigint || '}'
+WHERE id = (SELECT line.id FROM audit_log line
+            WHERE line.ts > $3 AND line.action = 'addon.page_call' AND line.target_id = $4::text
+              AND COALESCE(line.ip, '') = $5::text AND starts_with(line.details, $1::text)
+            ORDER BY line.id DESC LIMIT 1)
+`
+
+type CountSupportPageCallParams struct {
+	Head  string
+	Now   int64
+	Since int64
+	Iid   string
+	Ip    string
+}
+
+// One more call in the line that began after since with the same head, its details up to the number
+// of calls (api.pageCallDetails). 0 rows: there is none.
+func (q *Queries) CountSupportPageCall(ctx context.Context, arg CountSupportPageCallParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, countSupportPageCall,
+		arg.Head,
+		arg.Now,
+		arg.Since,
+		arg.Iid,
+		arg.Ip,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createSupportGrant = `-- name: CreateSupportGrant :one
 INSERT INTO support_grants (token_hash, admin_id, level, show_people, terminal_targets, note, created_at, expires_at, extended)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -339,9 +371,10 @@ func (q *Queries) SeeSupportOperator(ctx context.Context, arg SeeSupportOperator
 }
 
 const supportAudit = `-- name: SupportAudit :many
-SELECT id, ts, admin_id, action, target_type, target_id, ip, details FROM audit_log
-WHERE (target_type = 'support_grant' AND target_id = $1::text)
-   OR details LIKE '%"actor":"support:' || $1::text || '"%'
+SELECT id, ts, admin_id, action, target_type, target_id, ip, details, addon_iid FROM audit_log
+WHERE action <> 'addon.page_call'
+  AND ((target_type = 'support_grant' AND target_id = $1::text)
+    OR details LIKE '%"actor":"support:' || $1::text || '"%')
 ORDER BY id DESC
 LIMIT CAST($2 AS BIGINT)
 `
@@ -352,7 +385,8 @@ type SupportAuditParams struct {
 }
 
 // What the grant's operator did and what happened to the grant: the lines whose actor is
-// "support:<id>" (audit.ActorSupport) and the grant's own lines.
+// "support:<id>" (audit.ActorSupport) and the grant's own lines. What the pages of addons called
+// is SupportPageCalls': the pages call by themselves and would leave no room for the rest.
 func (q *Queries) SupportAudit(ctx context.Context, arg SupportAuditParams) ([]AuditLog, error) {
 	rows, err := q.db.QueryContext(ctx, supportAudit, arg.GrantID, arg.Lim)
 	if err != nil {
@@ -371,6 +405,83 @@ func (q *Queries) SupportAudit(ctx context.Context, arg SupportAuditParams) ([]A
 			&i.TargetID,
 			&i.Ip,
 			&i.Details,
+			&i.AddonIid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const supportPageCallLines = `-- name: SupportPageCallLines :one
+SELECT count(*) FROM audit_log
+WHERE ts > $1 AND action = 'addon.page_call' AND target_id = $2::text
+  AND starts_with(details, '{"actor":"' || $3::text || '",')
+`
+
+type SupportPageCallLinesParams struct {
+	Since int64
+	Iid   string
+	Actor string
+}
+
+// How many lines the calls of actor from the pages of an addon began after since.
+func (q *Queries) SupportPageCallLines(ctx context.Context, arg SupportPageCallLinesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, supportPageCallLines, arg.Since, arg.Iid, arg.Actor)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const supportPageCalls = `-- name: SupportPageCalls :many
+SELECT COALESCE(target_id, '')::text AS iid,
+       COALESCE(details::json->>'page', '')::text AS page,
+       COALESCE(details::json->>'method', '')::text AS method,
+       SUM((details::json->>'calls')::bigint)::bigint AS calls,
+       MAX((details::json->>'last_at')::bigint)::bigint AS last_at
+FROM audit_log
+WHERE action = 'addon.page_call' AND starts_with(details, '{"actor":"support:' || $1::text || '",')
+GROUP BY 1, 2, 3
+ORDER BY 5 DESC, 1, 2, 3
+LIMIT CAST($2 AS BIGINT)
+`
+
+type SupportPageCallsParams struct {
+	GrantID string
+	Lim     int64
+}
+
+type SupportPageCallsRow struct {
+	Iid    string
+	Page   string
+	Method string
+	Calls  int64
+	LastAt int64
+}
+
+// The calls the pages of addons made under the grant, by method, the latest first.
+func (q *Queries) SupportPageCalls(ctx context.Context, arg SupportPageCallsParams) ([]SupportPageCallsRow, error) {
+	rows, err := q.db.QueryContext(ctx, supportPageCalls, arg.GrantID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SupportPageCallsRow{}
+	for rows.Next() {
+		var i SupportPageCallsRow
+		if err := rows.Scan(
+			&i.Iid,
+			&i.Page,
+			&i.Method,
+			&i.Calls,
+			&i.LastAt,
 		); err != nil {
 			return nil, err
 		}

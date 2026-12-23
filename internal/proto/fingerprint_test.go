@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -76,6 +77,31 @@ func TestRealityFingerprint(t *testing.T) {
 	} {
 		if got, replaced := RealityFingerprint(c.fp, c.mlkem); got != c.want || replaced != c.replaced {
 			t.Errorf("%q, mlkem %v: %q %v, want %q %v", c.fp, c.mlkem, got, replaced, c.want, c.replaced)
+		}
+	}
+}
+
+// The browsers of today, and a random one of them, are recommended; the rest of the list is
+// outdated. An own fingerprint and none at all are neither: the admin's call, and the panel's.
+func TestOutdatedFingerprint(t *testing.T) {
+	for _, fp := range Fingerprints {
+		if got, want := OutdatedFingerprint(fp), !slices.Contains(RecommendedFingerprints, fp); got != want {
+			t.Errorf("%s: outdated %v, want %v", fp, got, want)
+		}
+	}
+	for _, fp := range []string{"ios", "android", "edge", "360", "qq", "randomized"} {
+		if !OutdatedFingerprint(fp) {
+			t.Errorf("%s is not outdated", fp)
+		}
+	}
+	for _, fp := range []string{"", "chrome", "firefox", "safari", "random", "chrome120", "firefox160"} {
+		if OutdatedFingerprint(fp) {
+			t.Errorf("%q is outdated", fp)
+		}
+	}
+	for _, fp := range RecommendedFingerprints {
+		if !KnownFingerprint(fp) {
+			t.Errorf("recommended %s is not one of Fingerprints", fp)
 		}
 	}
 }

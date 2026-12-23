@@ -18,7 +18,11 @@ use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
 use crate::config::{Config, Kind};
 use crate::setup;
 use crate::terminal::{self, permit, permit::Permit};
-use crate::{DIR, acme, addon, docker, hello, host, lock, panelfs, release, system};
+use crate::{DIR, acme, docker, hello, host, lock, panelfs, release, system};
+
+mod uninstall;
+
+pub use uninstall::uninstall;
 
 pub struct Install {
     pub config: Config,
@@ -114,6 +118,7 @@ pub fn cert_proxy(domain: &str, yes: bool) -> Result<()> {
     if !crate::net::valid_domain(&domain) && domain.parse::<IpAddr>().is_err() {
         bail!("{domain:?} is not a domain or an IP address: give the address clients reach this server by");
     }
+    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
     let mut install = Install::load()?;
     // recreate writes this release's compose file, which runs the panel on PostgreSQL: a
     // panel still on SQLite moves there only through `mikan update`. Asked only where
@@ -124,7 +129,6 @@ pub fn cert_proxy(domain: &str, yes: bool) -> Result<()> {
         }
         Ok(())
     };
-    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
     let what = if install.node { "node" } else { "panel" };
     let owner = system::port_owner(80, system::Proto::Tcp);
     match acme::port80(owner.as_deref(), install.config.get("MIKAN_ACME_LISTEN"), acme::free_port) {
@@ -347,15 +351,16 @@ fn has_logs(kind: Kind, service: Option<&str>) -> Result<()> {
 }
 
 pub fn restart() -> Result<()> {
-    let install = Install::load()?;
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
+    // Read under the lock: the command it waited for, such as an update, may have changed them.
+    let install = Install::load()?;
     // compose.yaml carries config.json's values: a setting changed by hand reaches the
     // containers only through a fresh one, and `up` recreates the services it changed. One of
     // MIKAN_LOCAL_NODE changes the directories they mount, which are made and given first.
     docker::ensure_compose(Path::new(DIR), &install.config)?;
     panelfs::own_dirs(Path::new(DIR), install.kind())?;
     docker::up(install.kind())?;
-    docker::compose_run(&["restart"])?;
+    docker::restart()?;
     setup::wait_ready(install.node_port(), Duration::from_secs(90))?;
     crate::out("Restarted.");
     Ok(())
@@ -365,8 +370,8 @@ pub fn restart() -> Result<()> {
 /// --for root allows the support terminal on this server until D from now (terminal/permit.rs).
 /// Without --for the terminal stays as it is, and the last line says how it stands.
 pub fn support_access_on(terminal_for: Option<u64>) -> Result<()> {
-    let mut install = Install::load()?;
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
+    let mut install = Install::load()?;
     install.config.remove(host::SUPPORT_ACCESS);
     apply_support_access(&install)?;
     crate::out("Support access is back in the panel's hands: Settings, Security, Support access.");
@@ -382,8 +387,9 @@ pub fn support_access_on(terminal_for: Option<u64>) -> Result<()> {
 /// `mikan support-access off`: root's permission for the terminal goes first (end_terminal),
 /// then support access itself.
 pub fn support_access_off() -> Result<()> {
-    let mut install = end_terminal(Path::new(DIR))?;
+    end_terminal(Path::new(DIR))?;
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
+    let mut install = Install::load()?;
     install.config.set(host::SUPPORT_ACCESS, "off")?;
     apply_support_access(&install)?;
     crate::out("Support access is off on this server: the panel opens none, and no support terminal runs here.");
@@ -393,9 +399,9 @@ pub fn support_access_off() -> Result<()> {
 /// Takes root's permission for the terminal away, then reads the install in root: a session
 /// that runs ends within a second even when the settings cannot be read (that error stops the
 /// rest of `off`) or an update holds the lock for minutes.
-fn end_terminal(root: &Path) -> Result<Install> {
+fn end_terminal(root: &Path) -> Result<()> {
     permit::remove(root)?;
-    Install::load_in(root)
+    Install::load_in(root).map(drop)
 }
 
 /// `mikan support-access status`: the setting, and until when the terminal is allowed.
@@ -665,25 +671,6 @@ pub fn join(key: &str, panel_ip: Option<IpAddr>) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// Stops mikan and removes what it put on the host; the data stays, a panel's database in
-/// its volume too. True for a panel.
-pub fn uninstall() -> Result<bool> {
-    let panel = !Install::load()?.node;
-    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
-    docker::compose_run(&["down"])?;
-    addon::down();
-    addon::drop_network();
-    host::remove_units();
-    // A mikan installed here again starts with the terminal off, as any new install does.
-    permit::remove(Path::new(DIR))?;
-    crate::apilock::remove();
-    if fs::remove_file(host::SYSCTL).is_ok() {
-        let _ = system::succeeds("sysctl", &["--system"]);
-    }
-    let _ = fs::remove_file(host::BIN);
-    Ok(panel)
 }
 
 #[cfg(test)]

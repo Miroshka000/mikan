@@ -7,3 +7,15 @@ internal/panel/model/testdata/* text eol=lf
 # Golden files of the subscription profiles (subtest.Golden): -update writes them with LF,
 # so a CRLF checkout would show every file as changed after a run.
 internal/sub/*/testdata/golden/* text eol=lf
+# Archives tar writers made, which sdk/addon-go/uibundle reads in its tests: bytes, never text.
+sdk/addon-go/uibundle/testdata/** binary
+# Documents of trust v3 signed with test keys: their hashes and signatures are over the bytes.
+testdata/addons-v3/chains/** -text
+# The verdicts on their chains, compared with what the test writes.
+testdata/addons-v3/chains.json text eol=lf
+# Snapshots of the bot's screens (botpanel, TestScreens): -update writes them with LF.
+testdata/addons-v3/bot-golden/** text eol=lf
+# What mikan-addon init writes: the same bytes from every checkout, and a manifest is signed with LF.
+sdk/addon-go/internal/cli/templates/** text eol=lf
+# Manifests the form of the admin's own bot writes: vitest compares and -u writes them with LF.
+testdata/addons-v3/own-bot/** text eol=lf

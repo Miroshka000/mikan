@@ -1,50 +1,59 @@
-import type { GrantedChat, SettingsProblem } from "./types.ts";
+import type { AddonBotChat, Ctx, Problem, Verdict } from "@getmikan/addon-sdk";
 
-// Values of the form declared in mikan.addon.json → settings. The panel draws the form and
-// stores the values (the addons-v3/manifest docs); the add-on checks them in `configure` (the addons-v3/runtime docs) and reads them
-// with GET /api/v1/addon/settings.
-
-export interface BotSettings {
-  welcomeText: string;
-  postPayments: boolean;
-  staffChat?: number;
-  statusUrl?: string;
+/** The form of the settings in mikan.addon.json. */
+export interface Settings {
+  welcome_text: string;
+  post_payments: boolean;
+  /** One of the granted chats: the panel offers no other. */
+  staff_chat: number;
+  status_url: string;
 }
 
 const WELCOME_MAX = 1000;
+const STATUS_TIMEOUT_MS = 8_000;
 
-export const DEFAULT_SETTINGS: BotSettings = {
-  welcomeText: "Здравствуйте! Это ваш VPN-бот.",
-  postPayments: true,
-};
+/** A field the admin left empty has no value: the defaults are the addon's. */
+export const welcomeOf = ({ welcome_text = "Здравствуйте! Это ваш VPN-бот." }: Readonly<Partial<Settings>>): string => welcome_text;
 
-export function parseSettings(raw: Record<string, unknown>): BotSettings {
-  return {
-    welcomeText: typeof raw.welcome_text === "string" ? raw.welcome_text : DEFAULT_SETTINGS.welcomeText,
-    postPayments: typeof raw.post_payments === "boolean" ? raw.post_payments : DEFAULT_SETTINGS.postPayments,
-    staffChat: typeof raw.staff_chat === "number" ? raw.staff_chat : undefined,
-    statusUrl: typeof raw.status_url === "string" && raw.status_url !== "" ? raw.status_url : undefined,
-  };
+/** The chats the admin has granted on the addon's page, none without the optional permission. */
+export async function grantedChats(ctx: Ctx<Settings>): Promise<readonly AddonBotChat[]> {
+  return ctx.can("bot:chats") ? (await ctx.api.bot.listBotChats()).items : [];
 }
 
-// The panel already checked types against the schema; here go the rules a schema
-// cannot hold: the chat must be one the admin granted, the text must fit a message.
-export function validateSettings(raw: Record<string, unknown>, chats: GrantedChat[]): SettingsProblem[] {
-  const s = parseSettings(raw);
-  const problems: SettingsProblem[] = [];
-  if (s.welcomeText.length > WELCOME_MAX) {
-    problems.push({ field: "welcome_text", code: "too_long", message: { ru: `Не длиннее ${WELCOME_MAX} символов` } });
+/** Looks at what the admin is about to save, after the panel has checked it by the manifest. */
+export function checkForm({ welcome_text = "", status_url = "" }: Readonly<Partial<Settings>>): Problem[] {
+  const problems: Problem[] = [];
+  if ([...welcome_text].length > WELCOME_MAX) {
+    problems.push({ field: "welcome_text", code: "too_long", message: { ru: `Не длиннее ${WELCOME_MAX} знаков`, en: `At most ${WELCOME_MAX} characters` } });
   }
-  if (s.staffChat !== undefined && !chats.some((c) => c.id === s.staffChat)) {
-    problems.push({
-      field: "staff_chat",
-      code: "not_granted",
-      message: { ru: "Этот чат не выдан аддону: выдайте его на странице аддона" },
-    });
-  }
-  if (s.statusUrl !== undefined && !s.statusUrl.startsWith("https://")) {
-    // The egress proxy passes TLS only (the addons-v3/proxy docs), so plain http would fail later anyway.
-    problems.push({ field: "status_url", code: "https_only", message: { ru: "Нужен адрес https://" } });
+  if (status_url !== "" && !status_url.startsWith("https://")) {
+    problems.push({ field: "status_url", code: "not_https", message: { ru: "Нужен адрес https://", en: "An https:// address is needed" } });
   }
   return problems;
+}
+
+/** Answers the button Check: the status page opens, and there is a chat to post to. */
+export async function checkBot(ctx: Ctx<Settings>): Promise<Verdict> {
+  const { status_url, post_payments = true } = ctx.settings;
+  const problems: Problem[] = [];
+  if (status_url && !(await opens(status_url, ctx))) {
+    problems.push({ field: "status_url", code: "unreachable", message: { ru: "Страница статуса не открылась", en: "The status page does not open" } });
+  }
+  if (post_payments && ctx.can("bot:chats") && (await grantedChats(ctx)).length === 0) {
+    problems.push({ field: "post_payments", code: "no_chat", message: { ru: "Выдайте аддону чат персонала на его странице", en: "Grant the addon a staff chat on its page" } });
+  }
+  return problems.length > 0 ? { status: "warn", problems } : {}; // the bot works all the same
+}
+
+/** The SDK has the global fetch go through the proxy of the container. */
+async function opens(page: string, ctx: Ctx<Settings>): Promise<boolean> {
+  try {
+    const answer = await fetch(page, { signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(STATUS_TIMEOUT_MS)]) });
+    await answer.body?.cancel();
+    if (!answer.ok) ctx.log.warn("the status page does not open", { status: answer.status });
+    return answer.ok;
+  } catch (reason) {
+    ctx.log.warn("the status page does not open", { reason });
+    return false;
+  }
 }

@@ -127,11 +127,15 @@ impl Plan {
             Step::Restore if copied => vec![on_new(&format!("{su}mikan restore {REMOTE_BACKUPS}/{file}"))],
             Step::Restore => vec![on_new(&format!("{su}mikan restore ~/{file}"))],
             Step::Firewall => vec![on_new(&self.ufw_rules().iter().map(|r| format!("{su}ufw allow {r}")).collect::<Vec<_>>().join("; "))],
-            Step::StopOld => vec![
-                format!("[ -e {ADDONS_COMPOSE} ] && docker compose -p mikan-addons -f {ADDONS_COMPOSE} down"),
-                format!("docker compose --project-directory {DIR} stop"),
-                format!("systemctl disable --now {UPDATE_TIMER}"),
-            ],
+            Step::StopOld => {
+                let v3_off = self.addons_v3.then(|| "mikan addon v3 off".to_owned());
+                let rest = [
+                    format!("[ -e {ADDONS_COMPOSE} ] && docker compose -p mikan-addons -f {ADDONS_COMPOSE} down"),
+                    format!("docker compose --project-directory {DIR} stop"),
+                    format!("systemctl disable --now {UPDATE_TIMER}"),
+                ];
+                v3_off.into_iter().chain(rest).collect()
+            }
         }
     }
 }

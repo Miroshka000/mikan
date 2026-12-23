@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/store/db"
 )
 
@@ -61,25 +62,25 @@ func bulkIDs(ids []int64) []int64 {
 	return slices.Compact(want)
 }
 
-// Bulk does one action to every user of ids in one transaction: all of them, or, if one
+// Bulk does one action, act, to every user of ids in one transaction: all of them, or, if one
 // fails, none (half a list applied, and no record of it, was what a loop of single
 // changes left behind). A user that is gone is skipped; a user listed twice is done once.
 // It returns how many users changed.
 //
 // The users are locked in ID order and changed by a few set-based statements.
-func (s *Users) Bulk(ctx context.Context, ids []int64, action string, opt BulkOpt) (int, error) {
-	if err := checkBulk(action, opt); err != nil {
+func (s *Users) Bulk(ctx context.Context, ids []int64, act string, opt BulkOpt) (int, error) {
+	if err := checkBulk(act, opt); err != nil {
 		return 0, err
 	}
 	want := bulkIDs(ids)
 	done := 0
 	err := s.st.TxRC(ctx, func(q *db.Queries) error {
 		done = 0
-		if err := lockBulkTargets(ctx, q, action, opt); err != nil {
+		if err := lockBulkTargets(ctx, q, act, opt); err != nil {
 			return err
 		}
 		lock := q.LockUserRows
-		if action == BulkDelete {
+		if act == BulkDelete {
 			lock = q.LockUserRowsForDelete
 		}
 		users, err := lock(ctx, want)
@@ -90,19 +91,35 @@ func (s *Users) Bulk(ctx context.Context, ids []int64, action string, opt BulkOp
 		for i, u := range users {
 			found[i] = u.ID
 		}
-		if err := applyBulk(ctx, q, action, opt, users, found, s.now()); err != nil {
+		now := s.now()
+		before, err := LookAtUsers(ctx, q, now, toldOfBulk(act, found))
+		if err != nil {
+			return err
+		}
+		if err := applyBulk(ctx, q, act, opt, users, found, now); err != nil {
 			return err
 		}
 		done = len(found)
-		return nil
+		return before.Tell(ctx, q, action.By(ctx))
 	})
 	if err != nil {
 		return 0, err
 	}
-	if done > 0 && action != BulkHide && action != BulkUnhide {
-		s.changes.PoliciesChanged()
+	if done > 0 && act != BulkHide && act != BulkUnhide {
+		s.Changed()
 	}
 	return done, nil
+}
+
+// toldOfBulk are the users, of those found, whose change by act the addons are told of
+// (events.UserUpdated): nobody of a new traffic period, as the counters move all the time, of the
+// admin's own deletion and of who is shown in the list.
+func toldOfBulk(act string, found []int64) []int64 {
+	switch act {
+	case BulkExtend, BulkDisable, BulkEnable, BulkMove, BulkGroup:
+		return found
+	}
+	return nil
 }
 
 // lockBulkTargets locks the folder or the group the users go into before the users: the

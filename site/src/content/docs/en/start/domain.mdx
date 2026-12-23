@@ -3,6 +3,8 @@ title: Domain and certificates
 description: Public certificates for the panel and nodes, the choice of certificate authority, the check, your own certificate, the subscription port.
 ---
 
+The panel gets HTTPS certificates by itself, for itself and for every node, and renews them, so usually there is nothing to do here. This page helps when a certificate will not issue, when you need your own certificate or another certificate authority, or when you change the domain.
+
 ## Panel certificate
 
 The panel gets a public certificate by itself and renews it:
@@ -83,7 +85,7 @@ Without access to the panel, a command on the server does the same: `mikan domai
 
 ## The server's IP changed
 
-The hoster changed the IP or the panel moved to another server: the panel finds the address that leads to it (the domain's DNS, the server's addresses, the address the server goes out from), checks it over the panel's port with its answer to a challenge of its own, keyed by a secret only this panel holds (a copy of the panel left on the old server cannot give it), and after two checks in a row five minutes apart saves it in place of the old one. A Telegram notice comes. Turn it off in **Settings → System → Automatic fixes → Follow the server's address**.
+If the hoster changed the IP or the panel moved to another server, the panel finds its new address by itself. It looks at the domain's DNS, the server's addresses and the address the server goes out from, and checks each one over the panel's port. The answer must be signed with a key only this panel holds, so a copy of the panel left on the old server cannot pass for it. After two good checks five minutes apart the new address replaces the old one, and a Telegram notice comes. Turn it off in **Settings → System → Automatic fixes → Follow the server's address**.
 
 With a domain, clients notice nothing: links go to the domain, point its A record at the new IP. Without one, clients' links lead to the old IP: they have to add the subscription again. So set up a domain beforehand.
 
@@ -109,7 +111,7 @@ The new file is picked up without a restart. `mikan cert show` shows what is ins
 
 The panel itself orders a public certificate for each remote node: for the node's domain if it has one, otherwise for its IP (a six-day Let's Encrypt certificate, renewed automatically). The authority checks the node on the node's port 80 (HTTP-01). The node opens port 80 only for the few seconds of a check and releases it after.
 
-So port 80/tcp must be open on the node's server. The installer opens it in ufw, and `mikan update` opens it on nodes installed earlier. If port 80 on the node is held by another program (nginx, Caddy), the panel says so and names the program when the node can tell. Like on the panel, you can set a port for the check on the node with the line `"MIKAN_ACME_LISTEN": "127.0.0.1:18080"` in `/opt/mikan/config.json` on the node's server (then `mikan restart`; on a server older than 0.5.2.0 it is the `MIKAN_ACME_LISTEN=127.0.0.1:18080` line in `.env`, see [The mikan command](/mikan/en/operations/cli/#settings-files)), and pass `/.well-known/acme-challenge/` there from the web server.
+So port 80/tcp must be open on the node's server. The installer opens it in ufw, and `mikan update` opens it on nodes installed earlier. If port 80 on the node is held by another program (nginx, Caddy), the panel says so and names the program when the node can tell. Like on the panel, the check can go through your web server. Give the node a port for it with the line `"MIKAN_ACME_LISTEN": "127.0.0.1:18080"` in `/opt/mikan/config.json` on its server, run `mikan restart`, and pass `/.well-known/acme-challenge/` from the web server to that port. On a server older than 0.5.2.0 it is the `MIKAN_ACME_LISTEN=127.0.0.1:18080` line in `.env` instead, see [The mikan command](/mikan/en/operations/cli/#settings-files).
 
 The certificate used by the node's protocols on TLS is chosen in this order:
 

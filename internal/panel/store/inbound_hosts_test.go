@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"mikan/internal/panel/store/db"
+	"mikan/internal/proto"
 )
 
 // Migrations 0063 and 64 give every inbound a default host: its template's mikan.client, the
@@ -62,7 +63,15 @@ func TestInboundHostsMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := map[int64]db.InboundHost{
+	// The columns of 0063: the sqlc queries read the later ones, which this version of the
+	// table does not have yet, and not fingerprint, which migration 106 took away.
+	type hostRow struct {
+		ID, InboundID, Position int64
+		Address                 string
+		Port                    int64
+		Sni, Host, Fingerprint  string
+	}
+	want := map[int64]hostRow{
 		71: {InboundID: 71, Address: "cdn.example.com", Port: 8443, Sni: "front.example.com", Host: "h.example.com", Fingerprint: "firefox"},
 		72: {InboundID: 72},
 		73: {InboundID: 73, Address: "203.0.113.9"},
@@ -70,9 +79,7 @@ func TestInboundHostsMigration(t *testing.T) {
 	}
 	check := func(when string) {
 		t.Helper()
-		// The columns of 0063 written out: the sqlc queries read the later ones too, which
-		// this version of the table does not have yet.
-		var got []db.InboundHost
+		var got []hostRow
 		if err := func() error {
 			rows, err := s.DB.QueryContext(ctx, `SELECT id, inbound_id, position, address, port, sni, host, fingerprint FROM inbound_hosts
 WHERE inbound_id IN (71, 72, 73, 74) ORDER BY inbound_id, position`)
@@ -81,7 +88,7 @@ WHERE inbound_id IN (71, 72, 73, 74) ORDER BY inbound_id, position`)
 			}
 			defer rows.Close()
 			for rows.Next() {
-				var h db.InboundHost
+				var h hostRow
 				if err := rows.Scan(&h.ID, &h.InboundID, &h.Position, &h.Address, &h.Port, &h.Sni, &h.Host, &h.Fingerprint); err != nil {
 					return err
 				}
@@ -91,7 +98,7 @@ WHERE inbound_id IN (71, 72, 73, 74) ORDER BY inbound_id, position`)
 		}(); err != nil {
 			t.Fatal(err)
 		}
-		var defaults []db.InboundHost
+		var defaults []hostRow
 		for _, h := range got {
 			if h.Position == 0 {
 				defaults = append(defaults, h)
@@ -181,7 +188,8 @@ WHERE inbound_id IN (71, 72, 73, 74) ORDER BY inbound_id, position`)
 }
 
 // The frozen reader of migration 64 reads a template as proto did when it was written: the
-// same five fields as DefaultHost for every shape of mikan.client the panel has seen.
+// same host fields as DefaultHost, and the fingerprint as the template's mikan.client, for
+// every shape of mikan.client the panel has seen.
 func TestFrozenClientReadsAsProto(t *testing.T) {
 	for _, config := range []string{
 		"type: vless\nmikan:\n    client:\n        server: a.example.com\n        port: 8443\n        sni: s.example.com\n        host: h.example.com\n        fingerprint: ios\n",
@@ -195,9 +203,16 @@ func TestFrozenClientReadsAsProto(t *testing.T) {
 	} {
 		w := DefaultHost(1, config)
 		address, port, sni, host, fp := frozenClient(config)
-		got := db.SetDefaultInboundHostParams{InboundID: 1, Address: address, Port: port, Sni: sni, Host: host, Fingerprint: fp}
+		got := db.SetDefaultInboundHostParams{InboundID: 1, Address: address, Port: port, Sni: sni, Host: host}
 		if got != w {
 			t.Errorf("%q: frozen %+v, proto %+v", config, got, w)
+		}
+		wantFP := ""
+		if tpl, err := proto.Parse(config); err == nil {
+			wantFP = tpl.Ext().Client.Fingerprint
+		}
+		if fp != wantFP {
+			t.Errorf("%q: frozen fingerprint %q, proto %q", config, fp, wantFP)
 		}
 	}
 }

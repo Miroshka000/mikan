@@ -1,5 +1,5 @@
 // The bot's texts as Telegram shows them. The panel converts the admin's Markdown to
-// Telegram's HTML (internal/panel/tgbot/markdown.go); the preview asks the panel for that
+// Telegram's HTML (internal/bottext/markdown.go); the preview asks the panel for that
 // HTML, so it is the very message the bot sends, and builds it here as React nodes with
 // only the tags the bot can send: a text cannot put other markup on the admin's page.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";

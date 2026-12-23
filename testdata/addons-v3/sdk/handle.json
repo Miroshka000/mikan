@@ -1,0 +1,10 @@
+{"cases": [
+  {"name": "an item of any kind, with the author's code for a failure", "manifest": {},
+   "session": {"inbox": {"lanes": ["control", "payments"], "max_wait_ms": 25000}},
+   "handlers": {"payment.invoice": [{"result": {"external_id": "x1", "pay_url": "https://pay.acme.dev/x1"}}, {"error": {"code": "provider_unavailable", "retry": true}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["payments"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "payment.invoice", "deadline_ms": 40000, "body": {"payment_id": 88123, "tg_id": 100200300, "description": "sekret"}, "lane": "payments"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"external_id": "x1", "pay_url": "https://pay.acme.dev/x1"}}}, "reply": {"status": 204}, "id": "a1"},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["payments"]}}, "reply": {"body": {"items": [{"id": "it_2", "lease": "l_2", "kind": "payment.invoice", "deadline_ms": 40000, "body": {"payment_id": 88124}, "lane": "payments"}]}}, "after": "a1"},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_2", "body": {"ok": false, "error": {"code": "provider_unavailable", "retry": true}}}, "reply": {"status": 204}}]}
+]}

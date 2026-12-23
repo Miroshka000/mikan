@@ -1,0 +1,13 @@
+[
+{"mode": "", "text": ""},
+{"mode": "", "text": "<b>x</b> *y* _z_ &amp; [a](http://a.example/) \\*"},
+{"mode": "", "text": "a\tb\u0000c\u0001d\u001fe\u000bf\u000cg", "plain": "a b c d e f g", "note": "a control character becomes a space"},
+{"mode": "", "text": "a\r\nb\rc", "plain": "a\nbc"},
+{"mode": "", "text": "a\u2028b\u2029c\u202ad\u202be\u202cf\u202dg\u202eh", "plain": "abcdefgh"},
+{"mode": "", "text": "a\u2027b\u202fc"},
+{"mode": "", "text": "a\u030ab\u0333c\u033fd\u0301", "plain": "abcd\u0301"},
+{"mode": "", "text": "a\u007fb\u0085c\u00add\u061ce\u180ef\u200bg\u200ch\u200di\u200ej\u200fk\u2060l\u2061m\u2064n\u2066o\u2069p\ufeffq\ufff9r", "note": "invisible, and none of these is taken out"},
+{"mode": "", "text": "acme\r.example acme\u202e.example acme\u030a.example acme\u0000.example", "plain": "acme.example acme.example acme.example acme .example", "note": "a name joined by what is taken out is a link only then"},
+{"mode": "", "text": "👨‍👩‍👧‍👦 🇷🇺 1️⃣ 👍🏽 𝕏 漢字 עברית"},
+{"mode": "", "text": "  a  \n\n b \n"}
+]

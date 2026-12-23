@@ -1,0 +1,37 @@
+{"cases": [
+  {"name": "not_approved",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 403, "body": {"title": "t", "status": 403, "detail": "not_approved", "hint": "ask the admin"}}}],
+   "want": {"exit": "not_approved", "sessions": 1}},
+  {"name": "grant_suspended",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 403, "body": {"title": "t", "status": 403, "detail": "grant_suspended", "hint": "ask the admin"}}}],
+   "want": {"exit": "grant_suspended", "sessions": 1}},
+  {"name": "grant_digest",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 403, "body": {"title": "t", "status": 403, "detail": "grant_digest", "hint": "ask the admin"}}}],
+   "want": {"exit": "grant_digest", "sessions": 1}},
+  {"name": "api_unsupported",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 426, "body": {"title": "t", "status": 426, "detail": "api_unsupported", "hint": "ask the admin"}}}],
+   "want": {"exit": "api_unsupported", "sessions": 1}},
+  {"name": "protocol_removed",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 410, "body": {"title": "t", "status": 410, "detail": "protocol_removed", "hint": "ask the admin"}}}],
+   "want": {"exit": "protocol_removed", "sessions": 1}},
+  {"name": "wrong_listener",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 401, "body": {"title": "t", "status": 401, "detail": "wrong_listener", "hint": "ask the admin"}}}],
+   "want": {"exit": "wrong_listener", "sessions": 1}},
+  {"name": "another's bootstrap",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 401, "body": {"title": "t", "status": 401, "detail": "bootstrap_invalid", "hint": ""}}, "times": 6}],
+   "want": {"exit": "bootstrap_invalid", "sessions": 6, "end_ms": [35000, 35000]}},
+  {"name": "suspended at work keeps the event",
+   "session": {"inbox": {"lanes": ["events", "control"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{"calls": [{"op": {"id": "get-addon-settings", "method": "GET", "path": "/api/v1/addon/settings", "rate": "protocol"}}]}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"status": 403, "body": {"title": "t", "status": 403, "detail": "grant_suspended", "hint": "the admin suspended it"}}}],
+   "want": {"exit": "grant_suspended", "handled": {"event": 1}}}
+]}

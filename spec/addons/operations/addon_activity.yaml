@@ -1,0 +1,14 @@
+# Операции части API «addon_activity» (аддоны v3: что делал аддон и предел его трафика наружу).
+# Правила: спецификация аддонов v3, §4.6, §6.9, §10.4.
+format: 1
+area: addon_activity
+operations:
+  - op: get-addon-activity
+    method: GET
+    path: /api/v1/addon-installs/{iid}/activity
+    never: platform
+  - op: set-addon-egress-limit
+    method: PATCH
+    path: /api/v1/addon-installs/{iid}/egress-limit
+    never: platform
+    note: предел трафика аддона снижает и возвращает только админ

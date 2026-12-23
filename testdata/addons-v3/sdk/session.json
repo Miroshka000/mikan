@@ -1,0 +1,23 @@
+{"cases": [
+  {"name": "handshake",
+   "session": {"deprecations": [{"what": "event.payment.paid.tg_id", "sunset": "2027-09-01"}], "new_field": {"of": "a later minor"}},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session", "headers": {"Authorization": "Bootstrap mab_test_1"},
+       "body": {"sdk": "go/1.0.0", "addon_api": ["3.0"], "ref": "acme/referrals", "version": "1.4.0", "features": ["inbox.batch", "kv.batch", "ui.bundle"]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "headers": {"Authorization": "Bearer mat_test_1"}, "body": {"lanes": ["control"], "max": 1, "wait_ms": 25000}},
+      "reply": {"body": {"items": []}}, "after_ms": 25000}],
+   "want": {"sessions": 1}},
+  {"name": "the host is a moment late",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "at_ms": [0, 0], "reply": {"status": 401, "body": {"detail": "bootstrap_invalid", "hint": "wait"}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "at_ms": [1000, 1000], "reply": {"status": 401, "body": {"detail": "bootstrap_invalid", "hint": "wait"}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "at_ms": [4000, 4000]}],
+   "want": {"sessions": 3}},
+  {"name": "the panel starts after the addon",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "times": 2, "reply": {"broken": true}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 502, "body": "bad gateway"}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "reply": {"status": 200, "body": "hello"}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/session"}, "at_ms": [7500, 7500]}],
+   "want": {"sessions": 5}}
+]}

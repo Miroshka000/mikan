@@ -3,7 +3,7 @@ title: API
 description: The panel's REST API, keys with "Read" and "Full access" scopes, the methods reference, the OpenAPI file, SDKs and request examples.
 ---
 
-The panel has a REST API for bots, billing and monitoring. All the methods with their parameters and answers are in the [reference](/mikan/en/api/reference/) on this site, and the same reference is built into the panel itself. Guides: [create a user](/mikan/en/api/create-user/), [your own bot](/mikan/en/api/own-bot/), [SDK](/mikan/en/api/sdk/), [webhooks](/mikan/en/api/webhooks/), [stability and changes](/mikan/en/api/stability/).
+The REST API is for when users are created not by a person in the panel but by your bot, site or billing, or when your monitoring watches the panel. All the methods with their parameters and answers are in the [reference](/mikan/en/api/reference/) on this site, and the same reference is built into the panel itself. Guides: [create a user](/mikan/en/api/create-user/), [your own bot](/mikan/en/api/own-bot/), [SDK](/mikan/en/api/sdk/), [webhooks](/mikan/en/api/webhooks/), [stability and changes](/mikan/en/api/stability/).
 
 ## Where the documentation is
 
@@ -114,7 +114,7 @@ Changing a balance moves a client's money, so an API key cannot call it: the ans
 ## Purchase and renewal API
 
 Send POST requests to the configured subscription base URL with `Content-Type: application/json`.
-Enable **Sell on the website** in **Payments → Rules** to accept browser orders. The built-in
+Enable **Sell on the website** in **Payments → Sales rules** to accept browser orders. The built-in
 storefront is at `<subscription base URL>/shop` when sales to new people are enabled. A third-party server or bot can
 call the same endpoints directly. With an external subscription domain, `mikan-sub` forwards
 the storefront and these requests to the panel. Payment providers send webhooks to the panel

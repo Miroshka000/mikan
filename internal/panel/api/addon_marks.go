@@ -28,7 +28,7 @@ func newMarkedAPI(mux *http.ServeMux, config huma.Config) huma.API {
 	// NewAPI itself and are no operations of /api/v1.
 	adapter.armed = true
 	oapi := api.OpenAPI()
-	oapi.OnAddOperation = append(oapi.OnAddOperation, markForAddons)
+	oapi.OnAddOperation = append(oapi.OnAddOperation, markForAddons, hidePasswords)
 	return api
 }
 
@@ -69,6 +69,18 @@ func markForAddons(_ *huma.OpenAPI, op *huma.Operation) {
 	op.Extensions = withEntries(op.Extensions, markExtensions(mark))
 }
 
+// hidePasswords marks an operation that takes the password of the admin, or a code of his app: no refusal
+// quotes its body (secretBody).
+func hidePasswords(oapi *huma.OpenAPI, op *huma.Operation) {
+	body := jsonBodySchema(op)
+	if body != nil && body.Ref != "" {
+		body = oapi.Components.Schemas.SchemaFromRef(body.Ref)
+	}
+	if body != nil && (body.Properties["password"] != nil || body.Properties["totp"] != nil) {
+		op.Metadata = withEntries(op.Metadata, secretBody)
+	}
+}
+
 // decided: the contract says who may call the operation, a scope or never, or it is an
 // addon-only one, which is never never.
 func decided(m addonauth.Mark) bool {
@@ -97,6 +109,12 @@ func markExtensions(m addonauth.Mark) map[string]any {
 	}
 	if m.Object != nil {
 		ext["x-mikan-object"] = map[string]string{"from": m.Object.From, "name": m.Object.Name, "resource": m.Object.Resource}
+	}
+	if m.Lists != "" {
+		ext["x-mikan-lists"] = string(m.Lists)
+	}
+	if len(m.BodyScopes) > 0 {
+		ext["x-mikan-body-scopes"] = m.BodyScopes
 	}
 	if m.Idempotency {
 		ext["x-mikan-idempotency"] = "required"

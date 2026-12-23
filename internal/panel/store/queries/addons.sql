@@ -10,45 +10,48 @@ ON CONFLICT (addon_id) DO UPDATE SET version = EXCLUDED.version, permissions = E
 -- name: DeleteAddonGrant :exec
 DELETE FROM addon_grants WHERE addon_id = $1;
 
--- name: GetAddonValue :one
-SELECT * FROM addon_kv WHERE addon_id = $1 AND key = $2 AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT);
-
--- name: LockAddonValue :one
-SELECT * FROM addon_kv WHERE addon_id = $1 AND key = $2 FOR UPDATE;
-
--- name: PutAddonValue :exec
-INSERT INTO addon_kv (addon_id, key, value, version, expires_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (addon_id, key) DO UPDATE SET value = EXCLUDED.value, version = EXCLUDED.version,
-  expires_at = EXCLUDED.expires_at, updated_at = EXCLUDED.updated_at;
-
--- name: DeleteAddonValue :execrows
-DELETE FROM addon_kv WHERE addon_id = $1 AND key = $2;
-
--- name: AddonKVSize :one
-SELECT COALESCE(sum(octet_length(value) + octet_length(key)), 0)::BIGINT AS size
-FROM addon_kv WHERE addon_id = $1 AND key <> $2 AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT);
-
 -- name: ListAddonKeys :many
 SELECT key, version, expires_at FROM addon_kv
-WHERE addon_id = $1 AND starts_with(key, sqlc.arg(prefix)::TEXT) AND key > sqlc.arg(after)::TEXT
+WHERE addon_id = $1 AND key >= sqlc.arg(prefix)::TEXT AND key < sqlc.arg(prefix)::TEXT || '{' AND key > sqlc.arg(after)::TEXT
   AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT)
 ORDER BY key LIMIT sqlc.arg(lim)::INT;
 
 -- name: PruneAddonKV :execrows
-DELETE FROM addon_kv WHERE expires_at IS NOT NULL AND expires_at <= sqlc.arg(now)::BIGINT;
+-- One batch of the sweep (v3store.Sweep): the values past their end of addons of every protocol.
+-- A row a write holds waits for the next round, so the sweep and a batch of an addon over the
+-- same keys never wait for each other.
+DELETE FROM addon_kv
+WHERE expires_at <= sqlc.arg(now)::BIGINT AND (addon_id, key) IN (
+  SELECT k.addon_id, k.key FROM addon_kv k
+  WHERE k.expires_at IS NOT NULL AND k.expires_at <= sqlc.arg(now)::BIGINT
+  LIMIT sqlc.arg(batch)::INT
+  FOR UPDATE SKIP LOCKED);
 
 -- name: LockAddonEvents :exec
 SELECT pg_advisory_xact_lock(sqlc.arg(key)::BIGINT);
 
 -- name: AddAddonEvent :exec
-INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+-- iid is the one installation the event is for, NULL for every reader.
+INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state, iid)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (dedupe_key) DO NOTHING;
+
+-- name: AddAddonEvents :exec
+-- Several events in one statement, in the order of the arrays, which are of one length; 0 and an
+-- empty text stand for NULL.
+INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state)
+SELECT t.type, NULLIF(t.user_id, 0), NULLIF(t.tg_id, 0), t.data, NULLIF(t.dedupe_key, ''), sqlc.arg(created_at)::BIGINT, NULLIF(t.subject_state, '')::JSONB
+FROM (SELECT generate_series(1, cardinality(sqlc.arg(types)::TEXT[])) AS n, unnest(sqlc.arg(types)::TEXT[]) AS type,
+  unnest(sqlc.arg(user_ids)::BIGINT[]) AS user_id, unnest(sqlc.arg(tg_ids)::BIGINT[]) AS tg_id, unnest(sqlc.arg(data)::TEXT[]) AS data,
+  unnest(sqlc.arg(dedupe_keys)::TEXT[]) AS dedupe_key, unnest(sqlc.arg(subject_states)::TEXT[]) AS subject_state) AS t
+ORDER BY t.n
 ON CONFLICT (dedupe_key) DO NOTHING;
 
 -- name: ListAddonEvents :many
+-- The feed as the addons of protocol 2 and the webhooks read it: without what is for one
+-- installation of protocol 3 alone.
 SELECT * FROM addon_events
-WHERE id > sqlc.arg(after)::BIGINT
+WHERE id > sqlc.arg(after)::BIGINT AND iid IS NULL
   AND (COALESCE(cardinality(sqlc.arg(types)::TEXT[]), 0) = 0 OR type = ANY(sqlc.arg(types)::TEXT[]))
 ORDER BY id LIMIT sqlc.arg(lim)::INT;
 
@@ -60,24 +63,33 @@ INSERT INTO addon_cursors (addon_id, last_id, updated_at)
 VALUES ($1, LEAST(sqlc.arg(last_id)::BIGINT, (SELECT COALESCE(max(id), 0) FROM addon_events)), $2)
 ON CONFLICT (addon_id) DO UPDATE SET last_id = GREATEST(addon_cursors.last_id, EXCLUDED.last_id), updated_at = EXCLUDED.updated_at;
 
--- name: PruneAddonEvents :execrows
-DELETE FROM addon_events WHERE created_at < sqlc.arg(before)::BIGINT;
+-- name: PruneAddonEvents :one
+-- Deletes the events written before that time and, in the same statement, moves the mark of how
+-- far the feed is pruned: no look of an addon at the feed finds the events gone and the mark
+-- where it was. It gives how many it deleted.
+WITH pruned AS (DELETE FROM addon_events WHERE created_at < sqlc.arg(before)::BIGINT RETURNING id),
+  marked AS (UPDATE addon_feed_state SET pruned_upto = GREATEST(pruned_upto, (SELECT max(id) FROM pruned))
+    WHERE EXISTS (SELECT 1 FROM pruned))
+SELECT count(*) FROM pruned;
 
 -- name: AddAddonUpdate :exec
 INSERT INTO addon_updates (update_id, body, created_at) VALUES ($1, $2, $3)
 ON CONFLICT (update_id) DO NOTHING;
 
 -- name: CountAddonUpdates :one
-SELECT count(*) FROM addon_updates;
+-- The updates kept for an addon of protocol 2, as the three after it: those an installation of
+-- protocol 3 holds are its own (addons_v3_holder.sql).
+SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL;
 
 -- name: ListAddonUpdates :many
-SELECT update_id, body FROM addon_updates WHERE update_id >= sqlc.arg(from_id)::BIGINT
+SELECT update_id, body FROM addon_updates WHERE holder_iid IS NULL AND update_id >= sqlc.arg(from_id)::BIGINT
 ORDER BY update_id LIMIT sqlc.arg(lim)::INT;
 
 -- name: AckAddonUpdates :exec
-DELETE FROM addon_updates WHERE update_id < sqlc.arg(below)::BIGINT;
+DELETE FROM addon_updates WHERE holder_iid IS NULL AND update_id < sqlc.arg(below)::BIGINT;
 
 -- name: PruneAddonUpdates :execrows
+-- Whoever holds them.
 DELETE FROM addon_updates WHERE created_at < sqlc.arg(before)::BIGINT;
 
 -- name: DeleteAddonData :exec

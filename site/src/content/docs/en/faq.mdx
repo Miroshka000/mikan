@@ -3,6 +3,8 @@ title: FAQ and troubleshooting
 description: Common problems when installing and running mikan, and what to do about them.
 ---
 
+Common problems and what to do about them, by section: installation, moving, access, connections, nodes, addons and updates. If your problem is not here, run the check on the [Diagnostics](/mikan/en/operations/diagnostics/#check) page or ask in the [mikan forum on Telegram](https://t.me/+I2JFR7DbPow1ZmQy).
+
 ## Installation
 
 ### Port 80 or 443 is taken by nginx or Caddy
@@ -87,7 +89,7 @@ These protocols run over UDP. Some hosting providers and networks block UDP enti
 
 ### The app does not see a protocol
 
-A subscription gives an app only what it can run. Happ and v2RayTun will not get TUIC and AnyTLS, and TrustTunnel, Mieru and other new protocols go only to Clash apps with a recent core (Mieru, ShadowQUIC and Gecko to SMProxy as well). The "Delivered to" line in the connection form shows who gets it. See the [table](/mikan/en/protocols/presets/#who-gets-what). If some apps have a protocol and SFA or SFI do not, see the next question.
+A subscription gives an app only what it can run. The "Delivered to" line in the connection form shows exactly who gets a connection, and the [Who gets what](/mikan/en/protocols/presets/#who-gets-what) table gives the overall picture by protocol. If some apps have a protocol and SFA or SFI do not, see the next question.
 
 ### It works here but not there: Hysteria2, TUIC, AnyTLS are missing in SFA or SFI
 

@@ -2,147 +2,24 @@ package app
 
 import (
 	"context"
-	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
-	"mikan/internal/panel/addons"
 	"mikan/internal/panel/domain"
-	"mikan/internal/panel/settings"
-	"mikan/internal/panel/store/db"
-	"mikan/internal/panel/tgate"
 )
-
-const (
-	ykShop   = "100000"
-	ykSecret = "test_not-a-real-key-made-up-for-the-tests"
-)
-
-// ykAdapter is the marketplace's YooKassa adapter as far as the panel uses it: its keys,
-// invoices with YooKassa's payment links, statuses the test sets, and notifications only
-// from YooKassa's addresses.
-type ykAdapter struct {
-	mu    sync.Mutex
-	pays  map[string]addons.Status
-	count int
-	// failCreate answers a new invoice with the adapter's own failure.
-	failCreate bool
-}
-
-func (f *ykAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	fail := func(status int, code string) {
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": code})
-	}
-	if r.Header.Get("Authorization") != "Bearer yk-token" {
-		fail(http.StatusUnauthorized, "unauthorized")
-		return
-	}
-	if r.URL.Path == "/v1/info" {
-		_, _ = w.Write([]byte(`{"id":"yookassa","protocol":1,"version":"1.0.1","name":{"ru":"ЮKassa","en":"YooKassa"},"currencies":["RUB"],"capabilities":["webhook"],
-			"settings":[{"key":"shop_id","type":"string","required":true,"pattern":"^[0-9]{1,20}$"},{"key":"secret_key","type":"string","secret":true,"required":true}]}`))
-		return
-	}
-	var in struct {
-		Settings   addons.Settings `json:"settings"`
-		Amount     int64           `json:"amount"`
-		Currency   string          `json:"currency"`
-		ExternalID string          `json:"external_id"`
-		RemoteIP   string          `json:"remote_ip"`
-		Body       string          `json:"body"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&in)
-	if in.Settings["shop_id"] != ykShop || in.Settings["secret_key"] != ykSecret {
-		fail(http.StatusUnprocessableEntity, "bad_credentials")
-		return
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	switch r.URL.Path {
-	case "/v1/check":
-		_, _ = w.Write([]byte(`{}`))
-	case "/v1/invoices":
-		if f.failCreate {
-			fail(http.StatusBadGateway, "provider_error")
-			return
-		}
-		f.count++
-		id := "yk-" + strconv.Itoa(f.count)
-		f.pays[id] = addons.Status{Status: "pending", Amount: in.Amount, Currency: in.Currency}
-		_ = json.NewEncoder(w).Encode(addons.Invoice{ExternalID: id, PayURL: "https://yoomoney.ru/checkout/" + id})
-	case "/v1/status":
-		_ = json.NewEncoder(w).Encode(f.pays[in.ExternalID])
-	case "/v1/webhook":
-		if !strings.HasPrefix(in.RemoteIP, "185.71.76.") {
-			fail(http.StatusBadRequest, "bad_request")
-			return
-		}
-		raw, _ := base64.StdEncoding.DecodeString(in.Body)
-		var n struct {
-			Object struct {
-				ID string `json:"id"`
-			} `json:"object"`
-		}
-		_ = json.Unmarshal(raw, &n)
-		_ = json.NewEncoder(w).Encode(map[string]string{"external_id": n.Object.ID})
-	default:
-		fail(http.StatusNotFound, "not_found")
-	}
-}
-
-func (f *ykAdapter) paid(id string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	s := f.pays[id]
-	s.Status = "paid"
-	f.pays[id] = s
-}
 
 // Payments over HTTP: an adapter's keys are checked before they are saved and never come
 // back, only an admin session sets them, the Mini App sells to the signed-in account only,
 // and what clients and YooKassa knew from the built-in provider still works.
 func TestPaymentsOverHTTP(t *testing.T) {
-	yk := &ykAdapter{pays: map[string]addons.Status{}}
-	srv := httptest.NewServer(yk)
-	t.Cleanup(srv.Close)
-	dir := t.TempDir()
-	state, _ := json.Marshal(addons.State{Adapters: map[string]addons.Installed{"yookassa": {Version: "1.0.1", Digest: "sha256:1", Status: "running",
-		Listen: strings.TrimPrefix(srv.URL, "http://"), Token: "yk-token"}}})
-	if err := os.MkdirAll(filepath.Join(dir, "addons"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "addons", "state.json"), state, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	h := newHarness(t, func(o *Options) { o.DataDir = dir })
+	w, _ := newTill(t)
+	w.putOnSale()
+	h, sale := w.harness, w.plan
 	ctx := context.Background()
-	if err := domain.Seed(ctx, h.st, h.now); err != nil {
-		t.Fatal(err)
-	}
-	set := settings.New(h.st.Q)
-	for k, v := range map[string]any{settings.KeyPublicHost: "203.0.113.10", settings.KeyPanelPort: 21355, tgate.KeyToken: tgToken} {
-		if err := settings.Set(ctx, set, k, v); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ts, _ := h.st.Q.ListTariffs(ctx)
-	sale, err := h.st.Q.UpdateTariff(ctx, db.UpdateTariffParams{Name: "Месяц", TrafficLimit: ts[1].TrafficLimit, DurationDays: 30, DeviceLimit: ts[1].DeviceLimit,
-		ResetStrategy: ts[1].ResetStrategy, PriceRub: sql.NullInt64{Int64: 19900, Valid: true}, OnSale: 1, ID: ts[1].ID})
-	if err != nil {
-		t.Fatal(err)
-	}
 	api := "/" + adminPath + "/api/v1"
-	if resp, _ := h.login(password, ""); resp.StatusCode != http.StatusOK {
-		t.Fatal("login")
-	}
 	csrf := map[string]string{"X-CSRF-Token": h.csrf}
 
 	// A tariff on sale needs a price.
@@ -156,11 +33,17 @@ func TestPaymentsOverHTTP(t *testing.T) {
 	if resp, body := h.do(http.MethodPatch, api+"/payments/settings", map[string]any{"enabled": true}, csrf); resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"on_sale":0`) {
 		t.Fatalf("selling on: %d %s", resp.StatusCode, body)
 	}
-	if resp, body := h.do(http.MethodPatch, api+"/addons/yookassa", map[string]any{"enabled": true, "settings": map[string]any{"shop_id": ykShop, "secret_key": "test_wrong"}}, csrf); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(body), "bad_credentials") {
+	form := func(key string) map[string]any {
+		return map[string]any{"rev": 0, "values": map[string]any{"shop_id": shopID}, "secrets": map[string]any{"secret_key": key}}
+	}
+	if resp, body := h.do(http.MethodPut, api+"/addon-installs/yookassa/settings", form("test_wrong"), csrf); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(body), "bad_credentials") {
 		t.Fatalf("wrong secret: %d %s", resp.StatusCode, body)
 	}
-	if resp, body := h.do(http.MethodPatch, api+"/addons/yookassa", map[string]any{"enabled": true, "settings": map[string]any{"shop_id": ykShop, "secret_key": ykSecret}}, csrf); resp.StatusCode != http.StatusOK || strings.Contains(string(body), ykSecret) {
+	if resp, body := h.do(http.MethodPut, api+"/addon-installs/yookassa/settings", form(shopKey), csrf); resp.StatusCode != http.StatusOK || strings.Contains(string(body), shopKey) {
 		t.Fatalf("keys: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := h.do(http.MethodPatch, api+"/payment-methods/yookassa", map[string]any{"enabled": true}, csrf); resp.StatusCode != http.StatusOK || strings.Contains(string(body), shopKey) {
+		t.Fatalf("switched on: %d %s", resp.StatusCode, body)
 	}
 	resp, body := h.do(http.MethodGet, api+"/payments/settings", nil, nil)
 	var ps struct {
@@ -186,7 +69,8 @@ func TestPaymentsOverHTTP(t *testing.T) {
 		t.Fatalf("key reads payments: %d", resp.StatusCode)
 	}
 	for _, c := range []struct{ method, path string }{{http.MethodGet, "/payments/settings"}, {http.MethodPatch, "/payments/settings"}, {http.MethodGet, "/addons"},
-		{http.MethodPatch, "/addons/yookassa"}, {http.MethodPost, "/addons/yookassa/remove"}} {
+		{http.MethodPatch, "/addons/yookassa"}, {http.MethodPost, "/addons/yookassa/remove"},
+		{http.MethodGet, "/payment-methods"}, {http.MethodPatch, "/payment-methods/yookassa"}, {http.MethodPut, "/addon-installs/yookassa/settings"}} {
 		if resp, _ := h.do(c.method, api+c.path, map[string]any{"enabled": false}, bearer); resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("%s %s with a key: %d", c.method, c.path, resp.StatusCode)
 		}
@@ -219,8 +103,8 @@ func TestPaymentsOverHTTP(t *testing.T) {
 	if strings.Contains(string(body), `"note"`) {
 		t.Fatalf("a note without a description: %s", body)
 	}
-	if resp, raw := h.do(http.MethodPut, api+"/tariffs/"+strconv.FormatInt(sale.ID, 10), map[string]any{"name": "Месяц", "duration_days": 30, "reset_strategy": ts[1].ResetStrategy,
-		"traffic_limit": ts[1].TrafficLimit.Int64, "device_limit": ts[1].DeviceLimit.Int64, "price_rub": 19900, "on_sale": true, "description": "С белыми списками\nбез рекламы"}, csrf); resp.StatusCode != http.StatusOK {
+	if resp, raw := h.do(http.MethodPut, api+"/tariffs/"+strconv.FormatInt(sale.ID, 10), map[string]any{"name": "Месяц", "duration_days": 30, "reset_strategy": sale.ResetStrategy,
+		"traffic_limit": sale.TrafficLimit.Int64, "device_limit": sale.DeviceLimit.Int64, "price_rub": 19900, "on_sale": true, "description": "С белыми списками\nбез рекламы"}, csrf); resp.StatusCode != http.StatusOK {
 		t.Fatalf("describe the plan: %d %s", resp.StatusCode, raw)
 	}
 	resp, body = h.do(http.MethodPost, shop, map[string]any{"init_data": initData(tgToken, 555, h.now)}, same)
@@ -267,7 +151,7 @@ func TestPaymentsOverHTTP(t *testing.T) {
 		t.Fatalf("webhook from 127.0.0.1: %d", resp.StatusCode)
 	}
 	// Paid at YooKassa: the reconcile pass applies it and the history shows it.
-	yk.paid("yk-1")
+	w.provider.paid("yk-1")
 	h.p.Billing.Reconcile(ctx)
 	resp, body = h.do(http.MethodGet, api+"/payments?status=applied", nil, nil)
 	var hist struct {
@@ -317,7 +201,7 @@ func TestPaymentsOverHTTP(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &inv) != nil || inv.URL != "https://yoomoney.ru/checkout/yk-2" {
 		t.Fatalf("package pay: %d %s", resp.StatusCode, body)
 	}
-	yk.paid("yk-2")
+	w.provider.paid("yk-2")
 	h.p.Billing.Reconcile(ctx)
 	h.p.Billing.Reconcile(ctx)
 	if gs, _ := h.st.Q.ListUserGrants(ctx, mine.ID); len(gs) != 1 || gs[0].Bytes != 50<<30 {
@@ -353,10 +237,7 @@ func TestPaymentsOverHTTP(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &inv) != nil || inv.URL != "https://yoomoney.ru/checkout/yk-3" {
 		t.Fatalf("pay for 90 days: %d %s", resp.StatusCode, body)
 	}
-	yk.mu.Lock()
-	amount := yk.pays["yk-3"].Amount
-	yk.mu.Unlock()
-	if amount != 49900 {
+	if amount := w.provider.invoice("yk-3").Amount; amount != 49900 {
 		t.Fatalf("90 days invoiced for %d", amount)
 	}
 	if resp, body := h.do(http.MethodPost, pay, map[string]any{"init_data": initData(tgToken, 555, h.now), "tariff_id": sale.ID, "term_days": 14, "provider": "addon:yookassa"}, same); resp.StatusCode == http.StatusOK {

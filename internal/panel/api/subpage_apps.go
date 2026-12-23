@@ -195,12 +195,9 @@ func (h *handlers) putAppIcon(ctx context.Context, in *putAppIconInput) (*subIma
 }
 
 func (h *handlers) deleteAppIcon(ctx context.Context, in *appIconInput) (*struct{}, error) {
-	n, err := h.d.Store.Q.DeleteSubAsset(ctx, subpage.AppIconAsset(in.ID))
+	err := h.changeRow(ctx, func(q *db.Queries) (int64, error) { return q.DeleteSubAsset(ctx, subpage.AppIconAsset(in.ID)) })
 	if err != nil {
 		return nil, err
-	}
-	if n == 0 {
-		return nil, huma.Error404NotFound("not_found")
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_page.app_icon_delete", "sub_page_app", in.ID, nil)
 	return nil, nil

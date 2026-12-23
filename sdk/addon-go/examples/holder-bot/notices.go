@@ -1,119 +1,92 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
-	"fmt"
-	"strconv"
+	"errors"
+	"regexp"
 	"strings"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go"
+	"github.com/Miroshka000/mikan/sdk/addon-go/bot"
 )
 
-// notice is the body of a bot.notice item (the addons-v3/bot docs): text variables the panel
-// computed and the subscription's machine fields, never a payment id or a payment method.
-// Account and Interaction come together, only with notices about the subscriber's own action.
-type notice struct {
-	Type          string                     `json:"type"`
-	TgID          int64                      `json:"tg_id"`
-	User          int64                      `json:"user"`
-	Account       string                     `json:"account"`
-	Interaction   string                     `json:"interaction"`
-	TariffID      int64                      `json:"tariff_id"`
-	State         string                     `json:"state"`
-	ExpiresAt     string                     `json:"expires_at"`
-	Vars          map[string]json.RawMessage `json:"vars"`
-	PackageOffers bool                       `json:"package_offers"`
-}
+const paid = "payment.paid"
 
-// Texts per notice type; {var} is replaced with the panel's variables. A real
-// bot would take them from GET /api/v1/bot/config, where the admin edits them.
-var noticeTemplates = map[string]string{
-	"payment.paid":               "Оплата {amount} прошла. Подписка «{name}» действует до {until}.",
-	"payment.refunded":           "Платёж {amount} возвращён.",
-	"trial.not_given":            "Пробный период выдать не удалось. Деньги вернёт администратор, напишите в поддержку.",
-	"user.expiring":              "Подписка «{name}» закончится через {days} дн. ({until}).",
-	"user.expired":               "Подписка «{name}» закончилась.",
-	"traffic.90":                 "Израсходовано 90% трафика: {used} из {limit}.",
-	"traffic.100":                "Трафик закончился: {used} из {limit}. Обновится {reset}.",
-	"balance.topup":              "Баланс пополнен на {amount}.",
-	"account.transfer.confirmed": "Владелец согласился: подписка «{name}» теперь ваша.",
-	"account.transfer.declined":  "Владелец отказался передавать подписку «{name}».",
-}
-
-func (b *bot) handleNotice(ctx context.Context, raw json.RawMessage) error {
-	var n notice
-	if err := json.Unmarshal(raw, &n); err != nil {
-		return fmt.Errorf("notice body: %w", err)
+// notice writes out a notice of the panel and sends it. An error brings the notice again, so what
+// follows the message to the subscriber gives none: he would get the message twice.
+func (h *holder) notice(c *addon.Ctx, n *bot.Notice) error {
+	text := noticeText(n)
+	if text == "" {
+		return nil // of a later panel
 	}
-	template, ok := noticeTemplates[n.Type]
-	if !ok {
-		b.log.Info("notice type not handled", "type", n.Type)
-		return nil
+	if n.Type == paid && is(n.Created) && n.User != nil {
+		text += "\n\nСсылка подписки:\n" + placeholder("sub_link", *n.User)
 	}
-	msg := outgoing{ChatID: n.TgID, Text: fillVars(template, n.Vars), ReplyMarkup: noticeButtons(n)}
-	if err := b.tg.send(ctx, msg); err != nil {
+	err := h.tg.send(c, message{ChatID: n.TgID, Text: text, Keyboard: &keyboard{[][]button{{{Text: noticeButton(n), Callback: onMenu}}}}})
+	var refused *telegramError
+	if errors.As(err, &refused) && refused.final() {
+		return addon.Fail("not_sent", false, err) // he has blocked the bot, for one
+	}
+	if err != nil || n.Type != paid {
 		return err
 	}
-	b.afterNotice(ctx, n)
-	return nil
-}
-
-// afterNotice does the optional follow-ups. They are best effort: failing
-// them must not redeliver the notice and repeat the message to the subscriber.
-func (b *bot) afterNotice(ctx context.Context, n notice) {
-	if n.Type != "payment.paid" {
-		return
+	if err := h.tellStaff(c, n); err != nil {
+		c.Log.Warn("the staff is not told of a payment", "reason", err)
 	}
-	staffText := fillVars("Новая оплата: {tariff}, {amount}.", n.Vars)
-	if err := b.postToStaff(ctx, staffText); err != nil {
-		b.log.Warn("staff post failed", "err", err)
+	if c.Subject == nil {
+		return nil
 	}
-	if n.Interaction == "" || n.Account == "" {
-		return
-	}
-	mk := &mikanField{Account: n.Account, Interaction: n.Interaction}
-	if err := b.showMenu(ctx, n.TgID, mk); err != nil {
-		b.log.Warn("menu after payment failed", "err", err)
-	}
-}
-
-func noticeButtons(n notice) *inlineKeyboard {
-	switch n.Type {
-	case "user.expiring", "user.expired", "traffic.100":
-		label := "Продлить"
-		if n.Type == "traffic.100" && n.PackageOffers {
-			label = "Докупить трафик"
-		}
-		return &inlineKeyboard{Rows: [][]button{{{Text: label, CallbackData: cbMenu}}}}
+	if err := h.showMenu(c, n.TgID); err != nil {
+		c.Log.Warn("no menu after a payment", "reason", err)
 	}
 	return nil
 }
 
-// fillVars substitutes {name} with a variable. A variable is a string, a
-// number or money {minor, currency, exp}; unknown ones stay visible as is,
-// which is easier to notice in testing than an empty gap.
-func fillVars(template string, vars map[string]json.RawMessage) string {
-	pairs := make([]string, 0, 2*len(vars))
-	for name, raw := range vars {
-		pairs = append(pairs, "{"+name+"}", varText(raw))
+// noticeText goes by the fields where the text depends on what has happened: the variables are
+// words for the text alone. The words of the admin are in get-bot-config, for a bot that wants them.
+func noticeText(n *bot.Notice) string {
+	template := map[string]string{
+		paid:                         "Оплата {amount} прошла: {title}. Подписка «{name}» действует до {until}.",
+		"payment.refunded":           "Платёж {amount} возвращён.",
+		"trial.not_given":            "Пробный период выдать не удалось. Деньги вернёт администратор, напишите в поддержку.",
+		"user.expiring":              "Подписка «{name}» закончится {until}, осталось: {days}.",
+		"user.expired":               "Подписка «{name}» закончилась.",
+		"traffic.90":                 "Подписка «{name}»: израсходовано {used} из {limit}.",
+		"traffic.100":                "Подписка «{name}»: трафик закончился. Обновится {reset}.",
+		"balance.topup":              "Баланс пополнен на {amount}. Сейчас на нём {balance}.",
+		"account.transfer.confirmed": "Подписка «{name}» теперь ваша.",
+		"account.transfer.declined":  "Владелец не отдал подписку «{name}».",
+	}[n.Type]
+	switch {
+	case n.Type == "balance.topup" && n.Vars["status"].Text == "rejected":
+		template = "Пополнение на {amount} отклонено. {reason}"
+	// The same two types answer the question about an unlinking. State is there when the
+	// subscription is the subscriber's after the answer.
+	case n.Type == "account.transfer.confirmed" && n.State == nil:
+		template = "Подписка «{name}» отвязана."
+	case n.Type == "account.transfer.declined" && n.State != nil:
+		template = "Подписка «{name}» осталась у вас."
 	}
-	return strings.NewReplacer(pairs...).Replace(template)
+	return strings.TrimSpace(fill(template, n.Vars))
 }
 
-func varText(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
+func noticeButton(n *bot.Notice) string {
+	if is(n.PackageOffers) {
+		return "Докупить трафик"
 	}
-	var m money
-	if json.Unmarshal(raw, &m) == nil && m.Currency != "" {
-		return m.String()
-	}
-	var n json.Number
-	if json.Unmarshal(raw, &n) == nil {
-		if i, err := n.Int64(); err == nil {
-			return strconv.FormatInt(i, 10)
-		}
-		return n.String()
-	}
-	return string(raw)
+	return "Меню"
 }
+
+var variable = regexp.MustCompile(`\{[a-z_]+\}`)
+
+// fill puts the variables in place of {name}. One the notice does not have leaves nothing.
+func fill(template string, vars map[string]bot.Var) string {
+	return variable.ReplaceAllStringFunc(template, func(found string) string {
+		v := vars[strings.Trim(found, "{}")]
+		if v.Money != nil {
+			return moneyText(*v.Money)
+		}
+		return v.Text
+	})
+}
+
+func is(flag *bool) bool { return flag != nil && *flag }

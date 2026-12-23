@@ -165,9 +165,9 @@ var notSet = Text{Ru: "не заданы", En: "not set"}
 func (r consentRenderer) limitValue(limit ScopeLimit) (string, error) {
 	budget := Budgets[limit.Name]
 	switch budget.Kind {
-	case "allowlist":
+	case budgetAllowlist:
 		return r.listValue(limit.Name), nil
-	case "range":
+	case budgetRange:
 		return r.rangeValue(limit.Name), nil
 	}
 	n, ok := r.perm.Limits[limit.Name]
@@ -180,10 +180,19 @@ func (r consentRenderer) limitValue(limit ScopeLimit) (string, error) {
 	if n < 0 || limit.Max.Set && n > limit.Max.N {
 		return "", fmt.Errorf("%s = %d is outside 0..%d", limit.Name, n, limit.Max.N)
 	}
-	if budget.Unit == "bytes" {
-		return formatBytes(n, r.lang), nil
+	return LimitText(limit.Name, n, r.lang), nil
+}
+
+// LimitText is a number of a budget as the window writes it, alone or in the text of its scope: a
+// size in the largest unit that divides it, and money in whole units of its currency.
+func LimitText(budget string, n int64, lang Lang) string {
+	switch Budgets[budget].Unit {
+	case unitBytes:
+		return formatBytes(n, lang)
+	case unitMoney:
+		return formatMoney(n, "")
 	}
-	return strconv.FormatInt(n, 10), nil
+	return strconv.FormatInt(n, 10)
 }
 
 func (r consentRenderer) listValue(name string) string {
@@ -191,11 +200,7 @@ func (r consentRenderer) listValue(name string) string {
 	if len(ids) == 0 {
 		return notSet.In(r.lang)
 	}
-	out := make([]string, len(ids))
-	for i, id := range ids {
-		out[i] = strconv.FormatInt(id, 10)
-	}
-	return strings.Join(out, ", ")
+	return strings.Join(numberStrings(ids), ", ")
 }
 
 func (r consentRenderer) rangeValue(name string) string {
@@ -205,7 +210,7 @@ func (r consentRenderer) rangeValue(name string) string {
 	}
 	out := make([]string, len(ranges))
 	for i, pr := range ranges {
-		out[i] = fmt.Sprintf("%s %d–%d", pr.Currency, pr.Min, pr.Max)
+		out[i] = rangeText(pr)
 	}
 	return strings.Join(out, "; ")
 }
@@ -229,6 +234,23 @@ func formatBytes(n int64, lang Lang) string {
 	return strconv.FormatInt(n, 10) + " " + Text{Ru: "Б", En: "B"}.In(lang)
 }
 
+// starsCurrency is the one currency the panel counts whole, Telegram Stars; any other, that of the
+// balance too, it counts in hundredths, whatever the currency's own smallest unit is.
+const starsCurrency = "XTR"
+
+// formatMoney writes an amount in minor units as the admin enters it, in whole units of the
+// currency, "" being the balance's: 199, 100.50. In minor units it would read a hundred times over.
+func formatMoney(minor int64, currency string) string {
+	const inOne = 100
+	if currency == starsCurrency {
+		return strconv.FormatInt(minor, 10)
+	}
+	if minor%inOne == 0 {
+		return strconv.FormatInt(minor/inOne, 10)
+	}
+	return fmt.Sprintf("%d.%02d", minor/inOne, minor%inOne)
+}
+
 // ruCase is a Russian grammatical case of {objects}.
 type ruCase int
 
@@ -246,7 +268,7 @@ const (
 // author picks the case instead of getting a wrong one.
 var ruCaseAfter = map[string]ruCase{
 	"Видеть": caseAcc, "на": caseAcc, "включать": caseAcc,
-	"трафик": caseDat, "сервиса": caseDat, "панелью": caseDat,
+	"трафик": caseDat, "сервиса": caseDat, "панелью": caseDat, "бота": caseDat,
 	"у": caseGen, "папку": caseGen, "подписок": caseGen, "устройства": caseGen, "трафика": caseGen,
 	"приложений": caseGen, "платежи": caseGen, "баланса": caseGen, "балансы": caseGen, "баланс": caseGen,
 	"пополнений": caseGen, "устройств": caseGen, "промокодов": caseGen,

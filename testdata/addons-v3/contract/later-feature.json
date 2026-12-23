@@ -1,0 +1,7 @@
+{
+  "_comment": "An addon that does not work without a capability no panel of 3.0 has.",
+  "manifest": 3,
+  "name": {"en": "Feature"},
+  "description": {"en": "Wants time travel"},
+  "engines": {"addon-api": ">=3.0 <4", "features": ["time.travel"]}
+}

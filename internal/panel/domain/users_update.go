@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -59,6 +60,8 @@ type Patch struct {
 	// Extend adds a term to the expiry the transaction reads, so a payment that lands
 	// meanwhile is not overwritten by an absolute date worked out before it.
 	Extend *Extension
+	// CustomFields are values of the admin's own fields, checked by the caller.
+	CustomFields *[]FieldChange
 	// StartsOnConnect true makes the term wait for the first connection (starts.go): only
 	// a subscription that never connected and whose term is still ahead; false starts a
 	// waiting term now. An end given by hand (ExpiresAt, ClearExpiry) ends a wait too and
@@ -103,20 +106,42 @@ func (e Extension) until(now time.Time, exp sql.NullInt64, billingDay sql.NullIn
 func (s *Users) Update(ctx context.Context, id int64, p Patch) (db.User, error) {
 	var out db.User
 	err := s.st.Tx(ctx, func(q *db.Queries) (err error) {
-		out, err = s.updateOn(ctx, q, id, p)
+		out, err = s.updateTold(ctx, q, id, p)
 		return err
 	})
 	if err == nil {
-		// A wait that ended is told (events.UserStarted).
-		if p.StartsOnConnect != nil || p.ExpiresAt != nil || p.ClearExpiry {
-			s.hub.Kick()
-		}
-		s.changes.PoliciesChanged()
+		s.Changed()
 	}
 	return out, err
 }
 
-// updateOn applies a patch on q's transaction; the caller tells the nodes.
+// updateTold is updateOn that tells the addons what changed (events.UserUpdated), for a change
+// with no event of its own. The end of a wait has one (events.UserStarted), with the term.
+func (s *Users) updateTold(ctx context.Context, q *db.Queries, id int64, p Patch) (db.User, error) {
+	before, err := LookAtUsers(ctx, q, s.now(), []int64{id})
+	if err != nil {
+		return db.User{}, err
+	}
+	waited, err := Waiting(ctx, q, id)
+	if err != nil {
+		return db.User{}, err
+	}
+	out, err := s.updateOn(ctx, q, id, p)
+	if err != nil {
+		return out, err
+	}
+	var told []string
+	if waited {
+		if waits, err := Waiting(ctx, q, id); err != nil {
+			return out, err
+		} else if !waits {
+			told = []string{changedExpiry}
+		}
+	}
+	return out, before.Tell(ctx, q, action.By(ctx), told...)
+}
+
+// updateOn applies a patch on q's transaction; the caller tells the nodes and the addons.
 func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) (db.User, error) {
 	// The folder is locked before the user's row, as a deleted folder locks its own first
 	// and then its users': the two never wait for each other in a circle. So is the group.
@@ -172,6 +197,11 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 	// statements, and the row returned follows.
 	if out, err = placeUser(ctx, q, id, out, p, now); err != nil {
 		return out, err
+	}
+	if p.CustomFields != nil {
+		if err := setUserFields(ctx, q, id, *p.CustomFields); err != nil {
+			return out, err
+		}
 	}
 	return s.waitOn(ctx, q, out, p)
 }
@@ -330,9 +360,10 @@ func LockFolder(ctx context.Context, q *db.Queries, id int64) error {
 }
 
 // Extend adds days to the current expiry, or to now if the term already ended.
-// The three extensions read the user and write the new expiry in one transaction (Update).
+// The three extensions read the user and write the new expiry in one transaction (Update); of an
+// addon that acts in ctx they spend the budget (extendGranted).
 func (s *Users) Extend(ctx context.Context, id int64, days int64) (db.User, error) {
-	return s.Update(ctx, id, Patch{Extend: &Extension{Days: days}})
+	return s.extend(ctx, id, Extension{Days: days})
 }
 
 // MaxExtendDays bounds one extension by days: ten years. Every way to extend (Update's
@@ -351,5 +382,5 @@ func (s *Users) ExtendOn(ctx context.Context, q *db.Queries, id, days int64) (db
 // ExtendMonths adds n months: to the n-th billing day, or without one to the same day of
 // the month (see AddMonths). A term that already ended restarts from now.
 func (s *Users) ExtendMonths(ctx context.Context, id int64, n int) (db.User, error) {
-	return s.Update(ctx, id, Patch{Extend: &Extension{Months: n}})
+	return s.extend(ctx, id, Extension{Months: n})
 }

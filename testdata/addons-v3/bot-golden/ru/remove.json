@@ -1,0 +1,378 @@
+{
+  "about": "Taking a subscription off the account and bringing it back",
+  "steps": [
+    {
+      "name": "the menu",
+      "in": {"from": "lev", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "lev", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "lev",
+          "text": "Mikan VPN · Lev at home\n\n✅ Работает\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (2)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the subscription",
+      "in": {"from": "lev", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "<b>Подписка «Lev at home»</b>\n✅ Работает\n\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 150 ГБ\n📦 WL: 0 Б из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 Новая ссылка"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "removing asks",
+      "in": {"from": "lev", "press": "rm"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "Убрать подписку «Lev at home» из этого Telegram?\n\nОна продолжит работать в приложениях, но уведомления о ней сюда приходить перестанут. Чтобы вернуть её, пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "rd:10", "text": "✅ Да, убрать"},
+              {"callback_data": "s", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "and may be cancelled",
+      "in": {"from": "lev", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "<b>Подписка «Lev at home»</b>\n✅ Работает\n\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 150 ГБ\n📦 WL: 0 Б из 50 ГБ\n🔄 Обновится: 14 февраля\n📱 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Докупить устройство"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 Новая ссылка"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "removing asks again",
+      "in": {"from": "lev", "press": "rm"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "Убрать подписку «Lev at home» из этого Telegram?\n\nОна продолжит работать в приложениях, но уведомления о ней сюда приходить перестанут. Чтобы вернуть её, пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "rd:10", "text": "✅ Да, убрать"},
+              {"callback_data": "s", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "removed, the next one shows",
+      "in": {"from": "lev", "press": "rd:10"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "✅ Подписка «Lev at home» убрана из бота.\n\nMikan VPN · Lev&#39;s *parents*\n\n✅ Работает\n📅 до 5 февраля 2027 — осталось 21 день\n📦 0 Б из 1,5 ГБ\n📱 Устройства: 0 из 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "removed already",
+      "in": {"from": "lev", "press": "rd:10", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "Mikan VPN · Lev&#39;s *parents*\n\n✅ Работает\n📅 до 5 февраля 2027 — осталось 21 день\n📦 0 Б из 1,5 ГБ\n📱 Устройства: 0 из 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "somebody else's",
+      "in": {"from": "lev", "press": "rd:1", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "Mikan VPN · Lev&#39;s *parents*\n\n✅ Работает\n📅 до 5 февраля 2027 — осталось 21 день\n📦 0 Б из 1,5 ГБ\n📱 Устройства: 0 из 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "the last one",
+      "in": {"from": "lev", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "<b>Подписка «Lev&#39;s *parents*»</b>\n✅ Работает\n\n📅 до 5 февраля 2027 — осталось 21 день\n📦 0 Б из 1,5 ГБ\n📱 0 из 1",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Докупить трафик"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 Новая ссылка"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Убрать из бота"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the last one asks",
+      "in": {"from": "lev", "press": "rm"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "Убрать подписку «Lev&#39;s *parents*» из этого Telegram?\n\nОна продолжит работать в приложениях, но уведомления о ней сюда приходить перестанут. Чтобы вернуть её, пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "rd:11", "text": "✅ Да, убрать"},
+              {"callback_data": "s", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the last one is removed",
+      "in": {"from": "lev", "press": "rd:11"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "✅ Подписка «Lev&#39;s *parents*» убрана из бота.\n\nЭто бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "brought back by its address",
+      "in": {
+        "from": "lev",
+        "text": "{{mikan:sub_link:10}}"
+      },
+      "calls": [
+        {"method": "deleteMessage", "chat": "lev", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "lev", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "lev",
+          "text": "✅ Подписка «Lev at home» подключена.\n\nMikan VPN · Lev at home\n\n✅ Работает\n📅 до 25 января 2027 — осталось 10 дней\n📦 0 Б из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -10,9 +10,6 @@ import (
 	"time"
 
 	"mikan/internal/panel/domain"
-	"mikan/internal/panel/events"
-	"mikan/internal/panel/model"
-	"mikan/internal/panel/promo"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -293,7 +290,7 @@ func (s *Service) takeBackTariff(ctx context.Context, q *db.Queries, p db.Paymen
 	if !rv.Exact {
 		// Applied before the snapshot existed: a new subscription is turned off, a renewal
 		// loses the days of its term.
-		ri = revertInfo{Created: p.Kind == "new" || p.Kind == KindTrial}
+		ri = revertInfo{Created: p.Kind == KindNew || p.Kind == KindTrial}
 	}
 	now := s.d.Now().Unix()
 	// Payments after this one build on it: the subscription stays, only this term goes.
@@ -449,50 +446,27 @@ func rolledBack(cur sql.NullInt64, ri revertInfo, appliedAt, days, now int64) sq
 
 // refunded records a refunded payment: it is marked refunded and what it gave is taken
 // back on one transaction, so a second call for the same refund (the admin's button and
-// Telegram's update about it) finds it done and changes nothing.
-func (s *Service) refunded(ctx context.Context, id int64) (Reverted, error) {
+// Telegram's update about it) finds it done and changes nothing. byHand: the admin returned the
+// money themselves, which the event tells.
+func (s *Service) refunded(ctx context.Context, id int64, byHand bool) (Reverted, error) {
 	var (
-		p          db.Payment
-		u          db.User
 		rv         Reverted
 		done, open bool
 	)
 	err := s.d.Store.Tx(ctx, func(q *db.Queries) error {
 		// A conflict runs this again: nothing from an attempt that rolled back may stay.
-		p, u, rv, done, open = db.Payment{}, db.User{}, Reverted{Action: "none"}, false, false
-		var err error
-		if p, err = q.GetPayment(ctx, id); err != nil {
+		rv, done, open = Reverted{Action: "none"}, false, false
+		p, err := q.GetPayment(ctx, id)
+		if err != nil {
 			return err
 		}
-		at := sql.NullInt64{Int64: s.d.Now().Unix(), Valid: true}
 		switch p.Status {
 		case PaymentApplied:
-			n, err := q.MarkPaymentRefunded(ctx, db.MarkPaymentRefundedParams{RefundedAt: at, ID: id})
-			if err != nil || n != 1 {
-				return err
-			}
-			done = true
-			if err := refundToBalance(ctx, q, p, at.Int64); err != nil {
-				return err
-			}
-			if rv, u, err = s.takeBack(ctx, q, p); err != nil {
-				return err
-			}
-			return emitPayment(ctx, q, s.d.Now(), events.PaymentRefunded, p, u.ID, false, rv.Action == "disabled")
+			rv, done, err = s.refundedApplied(ctx, q, p, byHand)
 		case PaymentPending, PaymentExpired, PaymentPaid, PaymentFailed:
-			// Refunded before it was applied: it never will be.
-			n, err := q.MarkLatePromoRefunded(ctx, db.MarkLatePromoRefundedParams{RefundedAt: at, ID: id})
-			open = n == 1
-			if err != nil || !open {
-				return err
-			}
-			if err := refundToBalance(ctx, q, p, at.Int64); err != nil {
-				return err
-			}
-			// Still a refund the addons count: told once, in the transaction of the change.
-			return emitPayment(ctx, q, s.d.Now(), events.PaymentRefunded, p, 0, false, false)
+			open, err = s.refundedOpen(ctx, q, p, byHand)
 		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return Reverted{}, err
@@ -514,6 +488,39 @@ func (s *Service) refunded(ctx context.Context, id int64) (Reverted, error) {
 	return rv, nil
 }
 
+// refundedApplied is refunded for a payment that gave something, which is taken back. done is
+// false when the payment is refunded already.
+func (s *Service) refundedApplied(ctx context.Context, q *db.Queries, p db.Payment, byHand bool) (rv Reverted, done bool, err error) {
+	at := sql.NullInt64{Int64: s.d.Now().Unix(), Valid: true}
+	n, err := q.MarkPaymentRefunded(ctx, db.MarkPaymentRefundedParams{RefundedAt: at, ID: p.ID})
+	if err != nil || n != 1 {
+		return Reverted{Action: "none"}, false, err
+	}
+	if err := refundToBalance(ctx, q, p, at.Int64); err != nil {
+		return Reverted{}, false, err
+	}
+	rv, u, err := s.takeBack(ctx, q, p)
+	if err != nil {
+		return Reverted{}, false, err
+	}
+	return rv, true, emitRefunded(ctx, q, s.d.Now(), p, u.ID, rv.Action == "disabled", byHand)
+}
+
+// refundedOpen is refunded for a payment that was not applied: it never will be. open is false
+// when the payment is refunded already.
+func (s *Service) refundedOpen(ctx context.Context, q *db.Queries, p db.Payment, byHand bool) (open bool, err error) {
+	at := sql.NullInt64{Int64: s.d.Now().Unix(), Valid: true}
+	n, err := q.MarkLatePromoRefunded(ctx, db.MarkLatePromoRefundedParams{RefundedAt: at, ID: p.ID})
+	if err != nil || n != 1 {
+		return false, err
+	}
+	if err := refundToBalance(ctx, q, p, at.Int64); err != nil {
+		return false, err
+	}
+	// Still a refund the addons count: told once, in the transaction of the change.
+	return true, emitRefunded(ctx, q, s.d.Now(), p, 0, false, byHand)
+}
+
 // Refund returns a payment to the buyer and takes back what it gave (revert.go): Stars
 // through Telegram, the balance onto the balance, an adapter's payment through the adapter
 // when it can refund (else ErrNotRefunable: the admin refunds in the dashboard and marks it,
@@ -525,43 +532,27 @@ func (s *Service) Refund(ctx context.Context, id int64) (Reverted, error) {
 	if err != nil {
 		return Reverted{}, err
 	}
-	if p.Provider != Stars && p.Provider != Balance && model.AddonID(p.Provider) == "" || p.Status != PaymentApplied && p.Status != PaymentPaid || !p.ExternalID.Valid {
+	if p.Status != PaymentApplied && p.Status != PaymentPaid || !p.ExternalID.Valid {
 		return Reverted{}, ErrNotRefunable
 	}
-	if p.Provider == Balance {
-		// The money goes back on the balance, on the transaction of the refund (refunded).
-		return s.refunded(ctx, id)
+	if can, err := s.method(p.Provider).refunds(ctx); err != nil {
+		return Reverted{}, err
+	} else if !can {
+		return Reverted{}, ErrNotRefunable
 	}
-	if model.AddonID(p.Provider) != "" {
-		// An adapter that can give money back does, with a key of its own per payment so a
-		// retry does not refund twice; one that cannot leaves it to the admin's dashboard
-		// (RefundedByHand).
-		if err := s.validatePromoProvider(ctx, p.Provider); errors.Is(err, promo.ErrRefundUnsupported) {
-			return Reverted{}, ErrNotRefunable
-		} else if err != nil {
-			return Reverted{}, err
-		}
-		if err := s.refundCharge(ctx, p, p.ExternalID.String, "mikan-refund-"+strconv.FormatInt(p.ID, 10)); err != nil {
-			return Reverted{}, err
-		}
-		rv, err := s.refunded(ctx, id)
-		if err != nil {
-			return Reverted{}, fmt.Errorf("%w: %w", ErrRefundNotApplied, err)
-		}
-		return rv, nil
-	}
-	tg := s.telegram()
-	if tg == nil {
+	err = s.refundCharge(ctx, p, p.ExternalID.String, "mikan-refund-"+strconv.FormatInt(p.ID, 10))
+	if errors.Is(err, errStarsBotOff) {
 		return Reverted{}, ErrProviderOff
 	}
-	if err := tg.RefundStars(ctx, p.TgID, p.ExternalID.String); err != nil {
+	if err != nil {
 		return Reverted{}, err
 	}
-	rv, err := s.refunded(ctx, id)
-	if err != nil {
+	rv, err := s.refunded(ctx, id, false)
+	if err != nil && p.Provider != Balance {
+		// The balance's money was on the transaction that failed; the others' is with the buyer.
 		return Reverted{}, fmt.Errorf("%w: %w", ErrRefundNotApplied, err)
 	}
-	return rv, nil
+	return rv, err
 }
 
 // StarsRefunded takes Telegram's word that a Stars payment was refunded (refunded_payment:
@@ -576,6 +567,6 @@ func (s *Service) StarsRefunded(ctx context.Context, tgID int64, chargeID string
 	if err != nil {
 		return err
 	}
-	_, err = s.refunded(ctx, p.ID)
+	_, err = s.refunded(ctx, p.ID, false)
 	return err
 }

@@ -9,6 +9,7 @@ import type { AddonKind } from "../search";
 import type { AddonActions } from "./addons-installed";
 import { CatalogCard, CatalogSkeleton } from "./addons-catalog";
 import { toItem } from "./addons-catalog-model";
+import { AddonsV3Section } from "./addons-catalog-v3";
 import { queuedIds, type Market } from "./market-common";
 import { KindChips, ShieldBanner } from "./market-parts";
 
@@ -62,6 +63,7 @@ export function CommunityTab({
           <input type="search" placeholder={t("community.searchPlaceholder")} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("addons.searchLabel")} />
         </label>
       </div>
+      <AddonsV3Section tab="community" q={q} kind={kind} />
       {loading ? (
         <CatalogSkeleton />
       ) : failed ? (

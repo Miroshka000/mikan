@@ -24,7 +24,7 @@ export const ADDON_DANGER_LEVELS = ["low", "sens", "crit"] as const;
 export type AddonDangerLevel = (typeof ADDON_DANGER_LEVELS)[number];
 
 /** Danger rules over a combination of permissions (§4.2). */
-export const ADDON_DANGER_COMBOS = ["K1", "K2", "K3", "K4", "K5"] as const;
+export const ADDON_DANGER_COMBOS = ["K1", "K2", "K3", "K4", "K5", "K6", "K7"] as const;
 export type AddonDangerCombo = (typeof ADDON_DANGER_COMBOS)[number];
 
 /** Object selectors of the scopes, from the narrowest (§4.1). */
@@ -39,9 +39,14 @@ export type AddonFieldClass = (typeof ADDON_FIELD_CLASSES)[number];
 export const ADDON_SCOPE_PHASES = ["1", "2", "3", "3.1"] as const;
 export type AddonScopePhase = (typeof ADDON_SCOPE_PHASES)[number];
 
+/** Why a contribution or a scope of a valid manifest is not active (§3.4, §12.2). */
+export const ADDON_INACTIVE_REASONS = ["phase", "unsupported"] as const;
+export type AddonInactiveReason = (typeof ADDON_INACTIVE_REASONS)[number];
+
 export type AddonScopeId = keyof typeof ADDON_SCOPES;
 export type AddonBudgetId = keyof typeof ADDON_BUDGETS;
 export type AddonErrorCode = keyof typeof ADDON_ERRORS;
+export type AddonPointId = keyof typeof ADDON_POINTS;
 
 export type AddonLimit = {
   readonly default: AddonLimitValue;
@@ -90,6 +95,28 @@ export type AddonError = {
   readonly status: number;
   readonly text: AddonText;
   readonly hint: AddonText;
+  /** What errors[0].value carries, such as scope or reason; null when the code carries none. */
+  readonly value: string | null;
+  /** The closed list of the value's names with what each means, when the list is fixed. */
+  readonly values: Readonly<Record<string, AddonText>>;
+};
+
+/**
+ * An extension point as the consent window names it. Who may declare it and how dangerous it
+ * is differ by tier and by part, so the server works them out and sends them with the window
+ * (§4.2, §4.8).
+ */
+export type AddonPoint = {
+  readonly title: AddonText;
+  /** The phase it opens in, or the phases by part or tier when they differ (§8.0). */
+  readonly phase: number | Readonly<Record<string, number>>;
+  /** Official only and outside the SDK (payment.provider). */
+  readonly internal: boolean;
+};
+
+export type AddonContribution = {
+  readonly point: AddonPointId;
+  readonly part: string | null;
 };
 
 /** The scope catalogue in the order of scopes.yaml (§4.3). */
@@ -108,7 +135,7 @@ export const ADDON_SCOPES = {
   },
   "users:annotate": {
     title: { ru: "Подписки: свои пометки", en: "Subscriptions: own annotations" },
-    consent: { ru: "Ставить свои пометки на {objects} и выбирать подписки по ним", en: "Put own annotations on {objects} and select subscriptions by them" },
+    consent: { ru: "Ставить свои пометки на {objects} и выбирать подписки по ним: до {changes_per_day} правок в сутки", en: "Put own annotations on {objects} and select subscriptions by them: up to {changes_per_day} changes a day" },
     phase: "1",
     objects: { allowed: ["subject", "contacts", "own", "segment", "all"], default: "subject" },
     fields: { base: "public", optional: [] },
@@ -116,7 +143,7 @@ export const ADDON_SCOPES = {
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,
-    limits: {},
+    limits: { changes_per_day: { default: 5000, max: 50000, tiers: [] } },
   },
   "users:write": {
     title: { ru: "Подписки: имя, теги, папка", en: "Subscriptions: name, tags, folder" },
@@ -144,7 +171,7 @@ export const ADDON_SCOPES = {
   },
   "users.fields:write": {
     title: { ru: "Поля админа: запись", en: "Admin fields: write" },
-    consent: { ru: "Менять значения полей админа у {objects}{pii:, включая персональные}", en: "Change admin field values for {objects}{pii:, including personal ones}" },
+    consent: { ru: "Менять значения полей админа у {objects}{pii:, включая персональные}: до {changes_per_day} правок в сутки", en: "Change admin field values for {objects}{pii:, including personal ones}: up to {changes_per_day} changes a day" },
     phase: "1",
     objects: { allowed: ["subject", "contacts", "own", "segment", "all"], default: "subject" },
     fields: { base: "public", optional: ["pii"] },
@@ -152,7 +179,7 @@ export const ADDON_SCOPES = {
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,
-    limits: {},
+    limits: { changes_per_day: { default: 5000, max: 50000, tiers: [] } },
   },
   "users:create": {
     title: { ru: "Подписки: создание", en: "Subscriptions: create" },
@@ -396,7 +423,7 @@ export const ADDON_SCOPES = {
   },
   "promo:read": {
     title: { ru: "Промокоды: чтение", en: "Promo codes: read" },
-    consent: { ru: "Видеть промокоды ({objects}) и их погашения{pii:, с Telegram ID}", en: "See promo codes ({objects}) and their redemptions{pii:, with Telegram ID}" },
+    consent: { ru: "Видеть промокоды ({objects}) без самих кодов и их погашения{pii:, с Telegram ID}", en: "See promo codes ({objects}) without the codes themselves, and their redemptions{pii:, with Telegram ID}" },
     phase: "1",
     objects: { allowed: ["own", "all"], default: "own" },
     fields: { base: "public", optional: ["pii"] },
@@ -432,7 +459,7 @@ export const ADDON_SCOPES = {
   },
   "campaigns:write": {
     title: { ru: "Кампании: изменение", en: "Campaigns: write" },
-    consent: { ru: "Создавать и менять рекламные кампании ({objects}) и их ссылки /start", en: "Create and change ad campaigns ({objects}) and their /start links" },
+    consent: { ru: "Создавать и менять рекламные кампании ({objects}) и их ссылки /start: до {changes_per_day} правок в сутки", en: "Create and change ad campaigns ({objects}) and their /start links: up to {changes_per_day} changes a day" },
     phase: "1",
     objects: { allowed: ["own", "all"], default: "own" },
     fields: { base: "public", optional: [] },
@@ -440,7 +467,7 @@ export const ADDON_SCOPES = {
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,
-    limits: {},
+    limits: { changes_per_day: { default: 100, max: 1000, tiers: [] } },
   },
   "balance:credit": {
     title: { ru: "Начисление на баланс", en: "Balance credit" },
@@ -472,7 +499,7 @@ export const ADDON_SCOPES = {
     phase: "1",
     objects: { allowed: ["granted"], default: "granted" },
     fields: { base: "public", optional: [] },
-    danger: { base: "sens", objects: {}, fields: {}, tiers: {}, combos: [] },
+    danger: { base: "sens", objects: {}, fields: {}, tiers: {}, combos: ["K7"] },
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,
@@ -564,7 +591,7 @@ export const ADDON_SCOPES = {
   },
   "pages:write": {
     title: { ru: "Страницы на доменах панели", en: "Pages on panel domains" },
-    consent: { ru: "Менять страницы на доменах панели: сайт, страницу подписки, документацию и страницы групп", en: "Change pages on panel domains: site, subscription page, docs and group pages" },
+    consent: { ru: "Менять страницы на доменах панели — сайт, страницу подписки, документацию и страницы групп: до {changes_per_day} правок в сутки", en: "Change pages on panel domains (site, subscription page, docs and group pages): up to {changes_per_day} changes a day" },
     phase: "1",
     objects: { allowed: [], default: null },
     fields: { base: "public", optional: [] },
@@ -572,7 +599,7 @@ export const ADDON_SCOPES = {
     tiers: ["core", "official", "verified"],
     devMode: true,
     exclusive: false,
-    limits: {},
+    limits: { changes_per_day: { default: 100, max: 1000, tiers: [] } },
   },
   "nodes.check:run": {
     title: { ru: "Проверка нод", en: "Node checks" },
@@ -592,7 +619,7 @@ export const ADDON_SCOPES = {
     phase: "1",
     objects: { allowed: [], default: null },
     fields: { base: "public", optional: [] },
-    danger: { base: "crit", objects: {}, fields: {}, tiers: {}, combos: [] },
+    danger: { base: "crit", objects: {}, fields: {}, tiers: {}, combos: ["K2"] },
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,
@@ -624,7 +651,7 @@ export const ADDON_SCOPES = {
   },
   "alerts:send": {
     title: { ru: "Алерты админу", en: "Admin alerts" },
-    consent: { ru: "Присылать вам уведомления в панели и в ваши каналы алертов с подписью аддона", en: "Send you notifications in the panel and to your alert channels, signed with the add-on's name" },
+    consent: { ru: "Присылать вам уведомления в панели и в ваши каналы алертов с подписью аддона: до {alerts_per_day} в сутки", en: "Send you notifications in the panel and to your alert channels, signed with the add-on's name: up to {alerts_per_day} a day" },
     phase: "1",
     objects: { allowed: [], default: null },
     fields: { base: "public", optional: [] },
@@ -632,7 +659,7 @@ export const ADDON_SCOPES = {
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,
-    limits: {},
+    limits: { alerts_per_day: { default: 100, max: 10000, tiers: [] } },
   },
   "storage:series": {
     title: { ru: "Ряды данных", en: "Time series" },
@@ -696,7 +723,7 @@ export const ADDON_SCOPES = {
   },
   "events.promo:read": {
     title: { ru: "События промокодов", en: "Promo code events" },
-    consent: { ru: "Получать погашения промокодов {objects}: код, скидка, подписка", en: "Receive promo code redemptions of {objects}: code, discount, subscription" },
+    consent: { ru: "Получать погашения промокодов {objects}: код (кто его видит, может применить), скидка, подписка", en: "Receive promo code redemptions of {objects}: code (whoever sees it can use it), discount, subscription" },
     phase: "1",
     objects: { allowed: ["contacts", "own", "segment", "all"], default: "own" },
     fields: { base: "public", optional: [] },
@@ -979,9 +1006,9 @@ export const ADDON_BUDGETS = {
     window: "1d",
     kind: null,
     default: 0,
-    max: 1000,
-    applies: ["catalog:write", "inbounds:write", "traffic-control:write", "users:write", "org:write"],
-    note: null,
+    max: 50000,
+    applies: ["catalog:write", "inbounds:write", "traffic-control:write", "users:write", "org:write", "users:annotate", "users.fields:write", "campaigns:write", "pages:write"],
+    note: { ru: "умолчание и максимум у каждой области свои, они в таблице областей: пометки и поля аддон пишет по вызову на подписку, поэтому у них 5000 и 50000", en: "each scope has a default and a maximum of its own, in the table of scopes: annotations and fields take a call per subscription, so theirs are 5000 and 50000" },
   },
   price_per_30d_bounds: {
     unit: "minor_currency",
@@ -1073,6 +1100,15 @@ export const ADDON_BUDGETS = {
     applies: ["bot:send", "bot:chats", "bot:holder"],
     note: { ru: "у каждой области свой счётчик: посты в выданные чаты тратят бюджет bot:chats, сообщения в личные чаты по инициативе держателя — бюджет bot:holder", en: "each scope counts on its own: posts to granted chats spend the bot:chats budget, the holder's own-initiative private messages spend the bot:holder budget" },
   },
+  alerts_per_day: {
+    unit: "alerts",
+    window: "1d",
+    kind: null,
+    default: 100,
+    max: 10000,
+    applies: ["alerts:send"],
+    note: null,
+  },
   recipients_per_day: {
     unit: "recipients",
     window: "1d",
@@ -1089,7 +1125,7 @@ export const ADDON_BUDGETS = {
     default: { community: 256, local: 256, official: 1024, verified: 1024 },
     max: 10240,
     applies: ["egress", "net/fetch"],
-    note: null,
+    note: { ru: "байты соединений в обе стороны вместе с TLS за сутки UTC; прокси и net/fetch тратят один бюджет. На исчерпании открытые туннели рвутся: сверх предела проходит только то, что успело пройти до обрыва", en: "the bytes of connections both ways with TLS in a UTC day; the proxy and net/fetch spend one budget. When it runs out open tunnels are cut: only what passed before the cut goes over the limit" },
   },
   kv_mib: {
     unit: "MiB",
@@ -1131,42 +1167,255 @@ export const ADDON_BUDGETS = {
 
 /** Error codes of the addon API: detail is the code, hint says what to do (§6.6). */
 export const ADDON_ERRORS = {
-  unauthorized: { status: 401, text: { ru: "Нет токена или токен неизвестен", en: "Missing or unknown token" }, hint: { ru: "Получите токен рукопожатием POST /api/v1/addon/session и передавайте его в Authorization: Bearer", en: "Get a token with the handshake POST /api/v1/addon/session and send it in Authorization: Bearer" } },
-  token_expired: { status: 401, text: { ru: "Токен истёк", en: "Token expired" }, hint: { ru: "Обновите сессию через POST /api/v1/addon/session; SDK делает это сам", en: "Renew the session with POST /api/v1/addon/session; the SDK does it for you" } },
-  bootstrap_invalid: { status: 401, text: { ru: "Bootstrap-токен не подходит", en: "Bootstrap token is not valid" }, hint: { ru: "Аддон запущен не той установкой или с чужим mab_: переустановите аддон из панели", en: "The addon runs with another installation's mab_ or a wrong one: reinstall it from the panel" } },
-  wrong_listener: { status: 401, text: { ru: "Токен аддона на публичном слушателе", en: "Addon token on the public listener" }, hint: { ru: "Ходите на адрес из MIKAN_API (слушатель аддонов), а не на публичный адрес панели", en: "Call the address in MIKAN_API (the addon listener), not the panel's public address" } },
-  admin_credential_refused: { status: 403, text: { ru: "Учётные данные админа аддону не принимаются", en: "Admin credentials are refused for addons" }, hint: { ru: "Ключи mk_, ms_ и cookie админа аддонам не нужны и не работают. Не просите их в README и не кладите похожие значения в настройки, секреты, configure или ui.rpc", en: "Addons neither need nor can use mk_, ms_ keys or the admin's cookie. Do not ask for them in a README or put such values into settings, secrets, configure or ui.rpc" } },
-  epoch_stale: { status: 409, text: { ru: "Токен прошлой эпохи", en: "Token of a past epoch" }, hint: { ru: "Установку перезапустили или переустановили: пройдите рукопожатие заново с новым bootstrap", en: "The installation was restarted or reinstalled: do the handshake again with the new bootstrap" } },
-  api_unsupported: { status: 426, text: { ru: "Панель не поддерживает нужную версию API аддонов", en: "The panel does not support the required addon API" }, hint: { ru: "Нет общей версии addon_api: обновите панель или укажите в SDK диапазон ниже", en: "No common addon_api version: update the panel or lower the range in the SDK" } },
-  protocol_removed: { status: 410, text: { ru: "Протокол удалён", en: "Protocol removed" }, hint: { ru: "Протоколы v1 и v2 удалены в релизе v3. Переход описан в руководстве «С v2 на v3»", en: "Protocols v1 and v2 were removed in the v3 release. See the guide “From v2 to v3”" } },
-  scope_denied: { status: 403, text: { ru: "Нет права", en: "Scope not granted" }, hint: { ru: "Добавьте {scope} в permissions манифеста; админ одобрит при обновлении", en: "Add {scope} to the manifest's permissions; the admin approves it on update" } },
-  scope_never: { status: 403, text: { ru: "Операция недоступна аддонам", en: "Operation is never open to addons" }, hint: { ru: "Эта операция закрыта для любого аддона ({reason}). Для разового действия админа используйте intent", en: "This operation is closed to every addon ({reason}). Use an intent for a one-off admin action" } },
-  tier_denied: { status: 403, text: { ru: "Право не для этого уровня", en: "Scope not available at this tier" }, hint: { ru: "{scope} выдаётся только official и verified (local — в режиме разработчика)", en: "{scope} is only for official and verified addons (local ones in developer mode)" } },
-  object_denied: { status: 403, text: { ru: "Объект или список вне доступа гранта", en: "Object or list out of the grant's reach" }, hint: { ru: "404: объекта нет или он вне селекторов гранта. 403: списку нужен селектор all, или операция не принимает селектор гранта (own у get-balance)", en: "404: no such object, or it is outside the grant's selectors. 403: a list needs the all selector, or the operation does not take the grant's selector (own for get-balance)" } },
-  interaction_required: { status: 403, text: { ru: "Нужно взаимодействие", en: "Interaction required" }, hint: { ru: "Передайте заголовок Mikan-Interaction: itx_… из апдейта, вызова Mini App или уведомления этого аккаунта", en: "Send the Mikan-Interaction: itx_… header from this account's update, Mini App call or notice" } },
-  interaction_expired: { status: 403, text: { ru: "Взаимодействие истекло", en: "Interaction expired" }, hint: { ru: "Взаимодействие живёт 30 минут после последнего апдейта (у уведомления — 10 минут). Дождитесь нового действия подписчика", en: "An interaction lives 30 minutes after the last update (10 minutes for a notice). Wait for the subscriber's next action" } },
-  grant_suspended: { status: 403, text: { ru: "Грант приостановлен", en: "Grant suspended" }, hint: { ru: "Админ или панель приостановили права аддона ({reason}). Работа продолжится после решения админа", en: "The admin or the panel suspended the addon's grant ({reason}). Work resumes after the admin decides" } },
-  not_approved: { status: 403, text: { ru: "Нет одобренного гранта", en: "No approved grant" }, hint: { ru: "Админ ещё не одобрил установку или обновление прав в панели", en: "The admin has not approved the installation or the permission update in the panel yet" } },
-  grant_digest: { status: 403, text: { ru: "Нет согласия на эту сборку", en: "No consent for this build" }, hint: { ru: "Запущен образ с digest, на который админ не давал согласия. Обновление ждёт одобрения в панели", en: "The running image has a digest the admin did not consent to. The update waits for approval in the panel" } },
-  support_denied: { status: 403, text: { ru: "Недоступно оператору поддержки", en: "Not available to a support operator" }, hint: { ru: "Это действие выполняет только собственная сессия админа: остановку аддонов, intents, выдачу чатов, страницы шире уровня оператора", en: "Only the admin's own session does this: stopping addons, intents, granting chats, pages above the operator's level" } },
-  totp_required: { status: 403, text: { ru: "Нужна двухфакторная аутентификация", en: "Two-factor authentication required" }, hint: { ru: "Включите 2FA в настройках админа, чтобы открыть режим разработчика", en: "Turn on 2FA in the admin's settings to open developer mode" } },
-  permissions_changed: { status: 409, text: { ru: "Права изменились после показа согласия", en: "Permissions changed after the consent was shown" }, hint: { ru: "Окно согласия устарело: откройте его заново и подтвердите то, что видите", en: "The consent window is out of date: open it again and confirm what it shows" } },
-  confirmation_pending: { status: 202, text: { ru: "Ждёт подтверждения подписчика", en: "Waiting for the subscriber's confirmation" }, hint: { ru: "Панель спросила владельца подписки. Итог придёт уведомлением account.transfer.confirmed или declined; без ответа за 1 час запрос гаснет", en: "The panel asked the subscription's owner. The result comes as account.transfer.confirmed or declined; with no answer in 1 hour the request lapses" } },
-  idempotency_required: { status: 428, text: { ru: "Нужен Idempotency-Key", en: "Idempotency-Key required" }, hint: { ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, itx:, job:)", en: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, itx:, job:)" } },
-  idempotency_mismatch: { status: 422, text: { ru: "Тот же ключ с другим телом", en: "Same key, different body" }, hint: { ru: "Ключ уже использован с другим телом запроса. Для нового действия возьмите новый ключ", en: "The key was already used with another request body. Use a new key for a new action" } },
-  idempotency_in_progress: { status: 409, text: { ru: "Запрос с этим ключом ещё выполняется", en: "A request with this key is still running" }, hint: { ru: "Повторите позже с тем же ключом: получите сохранённый ответ", en: "Retry later with the same key to get the stored answer" } },
-  rate_limited: { status: 429, text: { ru: "Слишком часто", en: "Too many requests" }, hint: { ru: "Превышена частота запросов установки ({limit}). Повторите после Retry-After", en: "The installation's request rate ({limit}) is exceeded. Retry after Retry-After" } },
-  budget_exhausted: { status: 429, text: { ru: "Бюджет исчерпан", en: "Budget exhausted" }, hint: { ru: "Бюджет {budget} исчерпан. Окно (429) откроется после Retry-After, предел или список (403) меняет только админ", en: "The {budget} budget is used up. A window (429) reopens after Retry-After; a cap or a list (403) only the admin can change" } },
-  bot_method_denied: { status: 403, text: { ru: "Метод или параметр Bot API не разрешён", en: "Bot API method or parameter not allowed" }, hint: { ru: "{method} или его параметр вне bot_methods.yaml. callback_data с «~» ставит только панель; reply_parameters.message_id — только на сообщение из учёта панели", en: "{method} or its parameter is outside bot_methods.yaml. Only the panel sets callback_data starting with “~”; reply_parameters.message_id must point to a message the panel tracks" } },
-  chat_denied: { status: 403, text: { ru: "Чат не разрешён", en: "Chat not allowed" }, hint: { ru: "Пишите только числовым chat_id: в личный чат подписчика, который писал боту, или в чат, выданный этой установке (bot:chats). @username не принимается; в выданном чате разрешены только send* и sendMediaGroup", en: "Use a numeric chat_id only: a private chat of a subscriber who wrote to the bot, or a chat granted to this installation (bot:chats). @username is not accepted; in a granted chat only send* and sendMediaGroup are allowed" } },
-  chat_not_owned: { status: 400, text: { ru: "Чат нельзя выдать", en: "Chat cannot be granted" }, hint: { ru: "Бот сервиса должен состоять в чате с правом писать, а Telegram-аккаунт админа — быть его создателем или администратором", en: "The service bot must be a member of the chat allowed to post, and the admin's Telegram account its creator or an administrator" } },
-  placeholder_denied: { status: 403, text: { ru: "Плейсхолдер не разрешён", en: "Placeholder not allowed" }, hint: { ru: "Плейсхолдер подписки подставляется только её владельцу, отдельным токеном и в разрешённом поле. В выданных чатах плейсхолдеры одного подписчика не подставляются", en: "A subscription placeholder expands only for its owner, as a separate token, in an allowed field. Single-subscriber placeholders do not expand in granted chats" } },
-  link_host_denied: { status: 403, text: { ru: "Ссылка на неразрешённый хост", en: "Link to a host not allowed" }, hint: { ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}", en: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder" } },
-  message_too_long: { status: 400, text: { ru: "Текст длиннее предела Telegram", en: "Text exceeds the Telegram limit" }, hint: { ru: "После подстановки текст превышает предел: 4096 знаков для текста, 1024 для подписи, 256 для copy_text. Сократите шаблон", en: "After substitution the text exceeds the limit: 4096 characters for text, 1024 for a caption, 256 for copy_text. Shorten the template" } },
-  kv_version_mismatch: { status: 412, text: { ru: "Версия значения другая", en: "The value has another version" }, hint: { ru: "If-Match назвал не ту версию, или if_absent застал живое значение. Перечитайте ключ и решите заново", en: "If-Match named another version, or if_absent found a live value. Read the key again and decide anew" } },
-  kv_value_too_large: { status: 413, text: { ru: "Значение больше 64 КиБ", en: "The value exceeds 64 KiB" }, hint: { ru: "Значение KV — до 64 КиБ. Разбейте его на несколько ключей", en: "A KV value is at most 64 KiB. Split it over several keys" } },
-  kv_quota_exceeded: { status: 507, text: { ru: "Хранилище аддона заполнено", en: "The addon's store is full" }, hint: { ru: "KV установки занял квоту {budget}. Удалите лишние ключи или попросите админа поднять квоту", en: "The installation's KV used up its quota {budget}. Delete keys you no longer need or ask the admin to raise the quota" } },
-  panel_outdated: { status: 409, text: { ru: "Панель не умеет нужного", en: "The panel lacks a required feature" }, hint: { ru: "Нужна возможность панели {feature} или версия addon-api новее: обновите mikan", en: "The panel feature {feature} or a newer addon-api is required: update mikan" } },
-  host_outdated: { status: 409, text: { ru: "Хост не умеет нужного", en: "The host lacks a required feature" }, hint: { ru: "Хосту нужна возможность {feature}: обновите mikan командой mikan update", en: "The host needs the {feature} feature: update mikan with mikan update" } },
-  bundle_invalid: { status: 422, text: { ru: "Бандл UI нарушает правила", en: "UI bundle breaks the rules" }, hint: { ru: "Только обычные файлы с именами [A-Za-z0-9._-] без «..», не больше 1000 файлов и 32 МиБ; sha256 должен совпасть с манифестом", en: "Regular files only, names of [A-Za-z0-9._-] without “..”, at most 1000 files and 32 MiB; the sha256 must match the manifest" } },
+  unauthorized: { status: 401, text: { ru: "Нет токена или токен неизвестен", en: "Missing or unknown token" }, hint: { ru: "Получите токен рукопожатием POST /api/v1/addon/session и передавайте его в Authorization: Bearer", en: "Get a token with the handshake POST /api/v1/addon/session and send it in Authorization: Bearer" }, value: null, values: {} },
+  token_expired: { status: 401, text: { ru: "Токен истёк", en: "Token expired" }, hint: { ru: "Обновите сессию через POST /api/v1/addon/session; SDK делает это сам", en: "Renew the session with POST /api/v1/addon/session; the SDK does it for you" }, value: null, values: {} },
+  bootstrap_invalid: { status: 401, text: { ru: "Bootstrap-токен не подходит", en: "Bootstrap token is not valid" }, hint: { ru: "Аддон запущен не той установкой или с чужим mab_: переустановите аддон из панели", en: "The addon runs with another installation's mab_ or a wrong one: reinstall it from the panel" }, value: null, values: {} },
+  wrong_listener: { status: 401, text: { ru: "Токен аддона на публичном слушателе", en: "Addon token on the public listener" }, hint: { ru: "Ходите на адрес из MIKAN_API (слушатель аддонов), а не на публичный адрес панели", en: "Call the address in MIKAN_API (the addon listener), not the panel's public address" }, value: null, values: {} },
+  admin_credential_refused: { status: 403, text: { ru: "Учётные данные админа аддону не принимаются", en: "Admin credentials are refused for addons" }, hint: { ru: "Ключи mk_, ms_ и cookie админа аддонам не нужны и не работают. Не просите их в README и не кладите похожие значения в настройки, секреты, configure или ui.rpc", en: "Addons neither need nor can use mk_, ms_ keys or the admin's cookie. Do not ask for them in a README or put such values into settings, secrets, configure or ui.rpc" }, value: null, values: {} },
+  epoch_stale: { status: 409, text: { ru: "Токен прошлой эпохи", en: "Token of a past epoch" }, hint: { ru: "Установку перезапустили или переустановили: пройдите рукопожатие заново с новым bootstrap", en: "The installation was restarted or reinstalled: do the handshake again with the new bootstrap" }, value: null, values: {} },
+  api_unsupported: { status: 426, text: { ru: "Панель не поддерживает нужную версию API аддонов", en: "The panel does not support the required addon API" }, hint: { ru: "Нет общей версии addon_api: обновите панель или укажите в SDK диапазон ниже", en: "No common addon_api version: update the panel or lower the range in the SDK" }, value: null, values: {} },
+  protocol_removed: { status: 410, text: { ru: "Протокол удалён", en: "Protocol removed" }, hint: { ru: "Протоколы v1 и v2 удалены в релизе v3. Переход описан в руководстве «С v2 на v3»", en: "Protocols v1 and v2 were removed in the v3 release. See the guide “From v2 to v3”" }, value: null, values: {} },
+  scope_denied: { status: 403, text: { ru: "Нет права", en: "Scope not granted" }, hint: { ru: "Добавьте {scope} в permissions манифеста; админ одобрит при обновлении", en: "Add {scope} to the manifest's permissions; the admin approves it on update" }, value: "scope", values: {} },
+  scope_never: { status: 403, text: { ru: "Операция недоступна аддонам", en: "Operation is never open to addons" }, hint: { ru: "Эта операция закрыта для любого аддона ({reason}). Для разового действия админа используйте intent", en: "This operation is closed to every addon ({reason}). Use an intent for a one-off admin action" }, value: "reason", values: {} },
+  tier_denied: { status: 403, text: { ru: "Право не для этого уровня", en: "Scope not available at this tier" }, hint: { ru: "{scope} выдаётся только official и verified (local — в режиме разработчика)", en: "{scope} is only for official and verified addons (local ones in developer mode)" }, value: "scope", values: {} },
+  object_denied: { status: 403, text: { ru: "Объект или список вне доступа гранта", en: "Object or list out of the grant's reach" }, hint: { ru: "404: объекта нет или он вне селекторов гранта. 403: списки не открываются по subject и event, общим счётчикам и порядку каталога нужен all, или операция не принимает селектор гранта (own у get-balance)", en: "404: no such object, or it is outside the grant's selectors. 403: subject and event open no lists, totals and the catalog order need all, or the operation does not take the grant's selector (own for get-balance)" }, value: null, values: {} },
+  interaction_required: { status: 403, text: { ru: "Нужно взаимодействие", en: "Interaction required" }, hint: { ru: "Передайте заголовок Mikan-Interaction: itx_… из апдейта, вызова Mini App или уведомления этого аккаунта", en: "Send the Mikan-Interaction: itx_… header from this account's update, Mini App call or notice" }, value: null, values: {} },
+  interaction_expired: { status: 403, text: { ru: "Взаимодействие истекло", en: "Interaction expired" }, hint: { ru: "Взаимодействие живёт 30 минут после последнего апдейта (у уведомления — 10 минут). Дождитесь нового действия подписчика", en: "An interaction lives 30 minutes after the last update (10 minutes for a notice). Wait for the subscriber's next action" }, value: null, values: {} },
+  grant_suspended: { status: 403, text: { ru: "Грант приостановлен", en: "Grant suspended" }, hint: { ru: "Админ или панель приостановили права аддона ({reason}). Работа продолжится после решения админа", en: "The admin or the panel suspended the addon's grant ({reason}). Work resumes after the admin decides" }, value: "reason", values: { admin: { ru: "Приостановил админ. Вернуть может только он", en: "The admin suspended it. Only the admin can resume it" }, emergency_stop: { ru: "Аварийный стоп: админ остановил аддон кнопкой или командой mikan addon stop. Вернуть может только он", en: "Emergency stop: the admin stopped the addon with the button or mikan addon stop. Only the admin can resume it" }, revoked: { ru: "Каталог или реестр отозвал эту версию или весь аддон. Поможет обновление на неотозванную версию не ниже min_safe_version", en: "The catalog or the registry revoked this version or the whole addon. An update to a version that is not revoked and not below min_safe_version helps" }, key_revoked: { ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием. Официальный аддон возвращает обновление, подписанное новым ключом getmikan", en: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent. An official addon comes back with an update signed by the new key of getmikan" }, outdated: { ru: "Версия ниже min_safe_version каталога или реестра. Поможет обновление на версию не ниже неё", en: "The version is below min_safe_version of the catalog or the registry. An update to a version not below it helps" }, dev_mode: { ru: "Грант с правами режима разработчика, а режим выключен или истёк. Нужно новое одобрение при включённом режиме", en: "The grant holds developer-mode scopes and the mode is off or expired. It takes a new approval while the mode is on" } } },
+  not_approved: { status: 403, text: { ru: "Нет одобренного гранта", en: "No approved grant" }, hint: { ru: "Админ ещё не одобрил установку или обновление прав в панели", en: "The admin has not approved the installation or the permission update in the panel yet" }, value: null, values: {} },
+  grant_digest: { status: 403, text: { ru: "Нет согласия на эту сборку", en: "No consent for this build" }, hint: { ru: "Запущен образ с digest, на который админ не давал согласия. Обновление ждёт одобрения в панели", en: "The running image has a digest the admin did not consent to. The update waits for approval in the panel" }, value: null, values: {} },
+  support_denied: { status: 403, text: { ru: "Недоступно оператору поддержки", en: "Not available to a support operator" }, hint: { ru: "Это действие выполняет только собственная сессия админа: остановку аддонов, intents, выдачу чатов, страницы шире уровня оператора", en: "Only the admin's own session does this: stopping addons, intents, granting chats, pages above the operator's level" }, value: null, values: {} },
+  totp_required: { status: 403, text: { ru: "Нужна двухфакторная аутентификация", en: "Two-factor authentication required" }, hint: { ru: "Включите 2FA в настройках админа, чтобы открыть режим разработчика", en: "Turn on 2FA in the admin's settings to open developer mode" }, value: null, values: {} },
+  permissions_changed: { status: 409, text: { ru: "Права изменились после показа согласия", en: "Permissions changed after the consent was shown" }, hint: { ru: "Окно согласия устарело: откройте его заново и подтвердите то, что видите", en: "The consent window is out of date: open it again and confirm what it shows" }, value: null, values: {} },
+  confirmation_pending: { status: 202, text: { ru: "Ждёт подтверждения подписчика", en: "Waiting for the subscriber's confirmation" }, hint: { ru: "Панель спросила подписчика кнопками. Итог переноса и отвязки придёт уведомлением account.transfer.confirmed или declined, оплаты с баланса — payment.paid; без ответа за 1 час запрос гаснет", en: "The panel asked the subscriber with buttons. The result of a transfer or an unlink comes as account.transfer.confirmed or declined, that of a payment from the balance as payment.paid; with no answer in 1 hour the request lapses" }, value: null, values: {} },
+  account_refused: { status: 409, text: { ru: "Подписчику это сейчас недоступно", en: "Not available to the subscriber now" }, hint: { ru: "Причина в errors[0].value: {reason}. Скажите её подписчику своими словами; незнакомую причину показывайте как «сейчас недоступно»", en: "The reason is in errors[0].value: {reason}. Tell it to the subscriber in your own words; show a reason you do not know as “not available now”" }, value: "reason", values: { not_for_sale: { ru: "Это сейчас не продаётся", en: "This is not for sale now" }, new_off: { ru: "Новые подписки не продаются, можно только продлить", en: "New subscriptions are not sold, only renewals" }, too_many_subs: { ru: "У аккаунта уже предел подписок", en: "The account holds as many subscriptions as it may" }, too_many_invoices: { ru: "Слишком много счетов за последнее время", en: "Too many invoices lately" }, not_yours: { ru: "Подписка не этого аккаунта", en: "The subscription is not this account's" }, provider_off: { ru: "Ни один способ оплаты сейчас это не принимает", en: "No payment method takes this purchase now" }, promo_unavailable: { ru: "Промокод не действует", en: "The promo code does not work" }, trial_off: { ru: "Пробного периода нет", en: "There is no trial" }, trial_used: { ru: "Пробный период уже был", en: "The trial was taken already" }, trial_paid: { ru: "Пробный период платный: создайте счёт", en: "The trial has a price: create an invoice" }, free_off: { ru: "Бесплатного тарифа нет", en: "There is no free plan" }, free_active: { ru: "Бесплатный тариф ещё действует", en: "The free plan is still on" }, free_channel: { ru: "Бесплатному тарифу нужна подписка на канал", en: "The free plan asks to join the channel" }, devices_unlimited: { ru: "У подписки нет предела устройств", en: "The subscription has no device limit" }, devices_max: { ru: "Куплено столько мест, сколько разрешает тариф", en: "As many places are bought as the tariff allows" }, balance_off: { ru: "Баланс выключен", en: "The balance is off" }, balance_low: { ru: "На балансе не хватает денег", en: "Not enough on the balance" }, topup_amount: { ru: "Сумма пополнения вне границ", en: "The top-up amount is out of its bounds" }, topup_many: { ru: "Слишком много пополнений ждут проверки", en: "Too many top-ups are waiting for review" }, topup_none: { ru: "Нет пополнения, к которому приложить снимок", en: "There is no top-up to attach the screenshot to" }, topup_gone: { ru: "Пополнение уже решено или отменено", en: "The top-up is decided or cancelled already" }, topup_currency: { ru: "Валюта баланса с тех пор сменилась", en: "The currency of the balance has changed since" }, photo_used: { ru: "Этот снимок уже подан с другой заявкой", en: "This screenshot was submitted with another top-up" }, unbind_off: { ru: "Устройства отвязывает только админ", en: "Only the admin unbinds devices" }, unbind_cooldown: { ru: "Отвязки на этот срок исчерпаны", en: "The unbinds of this period are used up" }, reissue_off: { ru: "Ссылку перевыпускает только админ", en: "Only the admin reissues the link" }, reissue_cooldown: { ru: "Перевыпуски на этот срок исчерпаны", en: "The reissues of this period are used up" }, link_limit: { ru: "У аккаунта уже предел привязанных подписок", en: "The account has as many linked subscriptions as it may" }, busy: { ru: "Владельца уже спрашивают о другом аккаунте", en: "The owner is being asked about another account" }, declined: { ru: "Владелец отказал этому аккаунту меньше суток назад", en: "The owner refused this account less than a day ago" } } },
+  payment_unavailable: { status: 503, text: { ru: "Касса не ответила", en: "The payment provider did not answer" }, hint: { ru: "Счёт не создан, ничего не списано. Повторите позже с тем же Idempotency-Key или предложите другой способ оплаты", en: "No invoice was made and nothing was charged. Try later with the same Idempotency-Key or offer another payment method" }, value: null, values: {} },
+  idempotency_required: { status: 428, text: { ru: "Нужен Idempotency-Key", en: "Idempotency-Key required" }, hint: { ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, itx:, job:)", en: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, itx:, job:)" }, value: null, values: {} },
+  idempotency_mismatch: { status: 422, text: { ru: "Тот же ключ у другого запроса", en: "Same key, different request" }, hint: { ru: "Ключ уже использован с другим методом, адресом или телом запроса. Для нового действия возьмите новый ключ", en: "The key was already used with another method, address or body. Use a new key for a new action" }, value: null, values: {} },
+  idempotency_in_progress: { status: 409, text: { ru: "Запрос с этим ключом ещё выполняется", en: "A request with this key is still running" }, hint: { ru: "Повторите позже с тем же ключом: получите сохранённый ответ", en: "Retry later with the same key to get the stored answer" }, value: null, values: {} },
+  idempotency_answer_lost: { status: 409, text: { ru: "Действие выполнено, ответ не сохранён", en: "The action is done, its answer is not kept" }, hint: { ru: "Запрос с этим ключом уже выполнен, второй раз панель его не выполнит. Ответ был слишком большим или потерялся при сбое: прочитайте итог обычным запросом. Новый ключ повторит действие", en: "The request with this key is done, and the panel will not run it again. Its answer was too large or was lost in a failure: read the outcome with a usual request. A new key would repeat the action" }, value: null, values: {} },
+  rate_limited: { status: 429, text: { ru: "Слишком часто", en: "Too many requests" }, hint: { ru: "Установка упёрлась в предел {limit}. Повторите после Retry-After", en: "The installation hit the limit {limit}. Retry after Retry-After" }, value: "limit", values: {} },
+  budget_exhausted: { status: 429, text: { ru: "Бюджет исчерпан", en: "Budget exhausted" }, hint: { ru: "Бюджет {budget} исчерпан. Окно (429) откроется после Retry-After, предел или список (403) меняет только админ", en: "The {budget} budget is used up. A window (429) reopens after Retry-After; a cap or a list (403) only the admin can change" }, value: "budget", values: {} },
+  bot_method_denied: { status: 403, text: { ru: "Метод или параметр Bot API не разрешён", en: "Bot API method or parameter not allowed" }, hint: { ru: "{method} или его параметр вне bot_methods.yaml. callback_data с «~» ставит только панель; reply_parameters.message_id — только на сообщение из учёта панели", en: "{method} or its parameter is outside bot_methods.yaml. Only the panel sets callback_data starting with “~”; reply_parameters.message_id must point to a message the panel tracks" }, value: "method", values: {} },
+  chat_denied: { status: 403, text: { ru: "Чат не разрешён", en: "Chat not allowed" }, hint: { ru: "Пишите только числовым chat_id: в личный чат подписчика, который писал боту, или в чат, выданный этой установке (bot:chats). @username не принимается; в выданном чате разрешены только отправка, правка и удаление своих сообщений", en: "Use a numeric chat_id only: a private chat of a subscriber who wrote to the bot, or a chat granted to this installation (bot:chats). @username is not accepted; in a granted chat only sending, editing and deleting your own messages is allowed" }, value: "chat_id", values: {} },
+  chat_not_owned: { status: 400, text: { ru: "Чат нельзя выдать", en: "Chat cannot be granted" }, hint: { ru: "Бот сервиса должен состоять в чате с правом писать, а Telegram-аккаунт админа — быть его создателем или администратором", en: "The service bot must be a member of the chat allowed to post, and the admin's Telegram account its creator or an administrator" }, value: "reason", values: { no_admin_account: { ru: "У админа не привязан Telegram: панель не может проверить, что чат его", en: "The admin has no Telegram account linked: the panel cannot check that the chat is theirs" }, bot_not_member: { ru: "Бота сервиса нет в этом чате", en: "The service bot is not in the chat" }, bot_cannot_post: { ru: "Боту нельзя писать в этот чат", en: "The bot may not post to the chat" }, not_admin: { ru: "Telegram-аккаунт админа — не создатель и не администратор чата", en: "The admin's Telegram account is neither the creator nor an administrator of the chat" }, closed_chat: { ru: "Чат занят панелью: уведомления админа, алерты, статус или обязательный канал", en: "The panel uses the chat itself: the admin's notifications, alerts, the status or the required channel" }, private_chat: { ru: "Это личный чат: выдать можно группу, супергруппу или канал", en: "It is a private chat: only a group, a supergroup or a channel can be granted" } } },
+  placeholder_denied: { status: 403, text: { ru: "Плейсхолдер не разрешён", en: "Placeholder not allowed" }, hint: { ru: "Плейсхолдер подписки подставляется только её владельцу, отдельным токеном и в разрешённом поле. В выданных чатах плейсхолдеры одного подписчика не подставляются", en: "A subscription placeholder expands only for its owner, as a separate token, in an allowed field. Single-subscriber placeholders do not expand in granted chats" }, value: "placeholder", values: {} },
+  link_host_denied: { status: 403, text: { ru: "Ссылка на неразрешённый хост", en: "Link to a host not allowed" }, hint: { ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога, в именах подписок и устройств от аддона ссылок не бывает: поле — в errors[0].location", en: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog and names of subscriptions and devices written by an add-on carry no links: the field is in errors[0].location" }, value: "host", values: {} },
+  message_too_long: { status: 400, text: { ru: "Текст длиннее предела Telegram", en: "Text exceeds the Telegram limit" }, hint: { ru: "После подстановки текст превышает предел: 4096 знаков для текста, 1024 для подписи, 256 для copy_text. Сократите шаблон", en: "After substitution the text exceeds the limit: 4096 characters for text, 1024 for a caption, 256 for copy_text. Shorten the template" }, value: null, values: {} },
+  kv_version_mismatch: { status: 412, text: { ru: "Версия значения другая", en: "The value has another version" }, hint: { ru: "If-Match назвал не ту версию, или if_absent застал живое значение. Перечитайте ключ и решите заново", en: "If-Match named another version, or if_absent found a live value. Read the key again and decide anew" }, value: null, values: {} },
+  kv_value_too_large: { status: 413, text: { ru: "Значение больше 64 КиБ", en: "The value exceeds 64 KiB" }, hint: { ru: "Значение KV — до 64 КиБ. Разбейте его на несколько ключей", en: "A KV value is at most 64 KiB. Split it over several keys" }, value: null, values: {} },
+  kv_quota_exceeded: { status: 507, text: { ru: "Хранилище аддона заполнено", en: "The addon's store is full" }, hint: { ru: "KV установки занял квоту {budget}. Удалите лишние ключи или попросите админа поднять квоту", en: "The installation's KV used up its quota {budget}. Delete keys you no longer need or ask the admin to raise the quota" }, value: "budget", values: {} },
+  kv_answer_full: { status: 413, text: { ru: "Ответ пакета уже полон", en: "The batch's answer is full" }, hint: { ru: "Ответ пакета KV несёт около 1 МиБ значений, get сверх этого получает этот код. Прочтите такие ключи отдельными GET", en: "A KV batch answers about 1 MiB of values, and a get past that gets this code. Read those keys with a GET each" }, value: null, values: {} },
+  egress_denied: { status: 403, text: { ru: "Этот адрес закрыт для аддона", en: "This address is closed to the addon" }, hint: { ru: "Панель не отправила запрос ({reason}). Наружу аддон ходит только по https и только на хосты и порты из egress манифеста и из настроек, которые одобрил админ", en: "The panel did not send the request ({reason}). An addon goes out over https alone, to the hosts and ports of the manifest's egress and of the settings the admin approved" }, value: "reason", values: { host: { ru: "Хоста нет в списке установки: его нет в egress манифеста, или админ ещё не одобрил хост из настроек. Так же отвечает IP-адрес вместо имени и любое закрытое имя вне списка", en: "The host is not on the installation's list: egress of the manifest does not have it, or the admin has not approved a host from the settings yet. An IP address in place of a name and any closed name off the list get the same" }, port: { ru: "Хост в списке есть, а этого порта у него нет: добавьте его в ports", en: "The host is on the list, this port of it is not: add it to ports" }, address: { ru: "Имя ведёт на закрытый адрес: частная сеть, loopback, метаданные облака, подсеть аддонов, этот сервер, нода или Telegram", en: "The name leads to a closed address: a private network, loopback, a cloud's metadata, the addons' subnet, this server, a node or Telegram" }, telegram: { ru: "Имя Telegram: в Telegram аддон ходит только через прокси Bot API", en: "A name of Telegram: an addon reaches Telegram through the Bot API proxy alone" }, panel: { ru: "Имя панели или ноды: к панели аддон ходит только через MIKAN_API", en: "A name of the panel or of a node: an addon reaches the panel through MIKAN_API alone" }, scheme: { ru: "Адрес не https", en: "The address is not https" } } },
+  fetch_failed: { status: 502, text: { ru: "Запрос к хосту не удался", en: "The request to the host failed" }, hint: { ru: "Ответа хоста нет ({reason}). Хост мог получить запрос: повторяйте его, только если повтор безвреден", en: "There is no answer of the host ({reason}). The host may have got the request: repeat it only when a repeat does no harm" }, value: "reason", values: { dns: { ru: "Имя не нашлось в DNS", en: "The name was not found in DNS" }, connect: { ru: "Хост не принял соединение или оборвал его", en: "The host did not take the connection or broke it off" }, tls: { ru: "Сертификат хоста не прошёл проверку, или TLS не согласовался", en: "The host's certificate did not pass, or TLS was not agreed on" }, too_large: { ru: "Ответ больше 1 МиБ после распаковки", en: "The answer is over 1 MiB once unpacked" }, encoding: { ru: "В запросе был секрет, а ответ сжат тем, чего панель не распаковывает: вымарать секрет в нём нельзя. Панель распаковывает gzip и deflate", en: "The request had a secret and the answer is packed in a way the panel does not unpack, so the secret cannot be cut out of it. The panel unpacks gzip and deflate" } } },
+  fetch_timeout: { status: 504, text: { ru: "Хост не ответил вовремя", en: "The host did not answer in time" }, hint: { ru: "Хост не ответил за timeout_ms (по умолчанию 10 секунд, не больше 30). Он мог получить запрос: повторяйте его, только если повтор безвреден", en: "The host did not answer within timeout_ms (10 seconds unless set, at most 30). It may have got the request: repeat it only when a repeat does no harm" }, value: null, values: {} },
+  secret_unknown: { status: 404, text: { ru: "Такого секрета нет", en: "No such secret" }, hint: { ru: "Секрета {secret} нет в secrets манифеста той версии, которая сейчас работает", en: "The manifest of the version that runs now has no secret {secret}" }, value: "secret", values: {} },
+  secret_unset: { status: 409, text: { ru: "Секрет не задан", en: "The secret is not set" }, hint: { ru: "У секрета нет значения, которым можно воспользоваться ({reason}). Его вводит админ на странице настроек аддона, после сохранения приходит settings.changed", en: "The secret has no value to use ({reason}). The admin enters it on the addon's settings page; settings.changed comes after the save" }, value: "reason", values: { unset: { ru: "Админ не ввёл значение", en: "The admin has not entered the value" }, reenter: { ru: "Значение есть, но панель не может его расшифровать, например после восстановления копии на другом сервере. Админ видит у поля «введите заново»", en: "There is a value, but the panel cannot decrypt it, such as after a backup restored on another server. The admin sees “enter it again” at the field" } } },
+  secret_ref_only: { status: 403, text: { ru: "Секрет доступен только по ссылке", en: "The secret is for use by reference only" }, hint: { ru: "Операция раскрыла бы значение секрета {secret}. Значение и /hmac есть только у секрета с delivery: value, equal в /verify — только у секрета без hosts. Подписывайте запросы через inject, а подпись вебхука проверяйте /verify", en: "The operation would give the value of the secret {secret} away. The value and /hmac are only for a secret with delivery: value, equal of /verify only for one without hosts. Sign requests with inject and check a webhook's signature with /verify" }, value: "secret", values: {} },
+  secret_host_denied: { status: 403, text: { ru: "Секрет не для этого хоста", en: "The secret is not for this host" }, hint: { ru: "Хоста запроса нет в hosts секрета {secret}. Добавьте его туда; новый хост в hosts админ одобряет вместе с новой версией", en: "The request's host is not in hosts of the secret {secret}. Add it there; the admin approves a new host in hosts with the new version" }, value: "secret", values: {} },
+  inject_invalid: { status: 422, text: { ru: "Запрос не подходит под inject", en: "The request does not fit inject" }, hint: { ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель, а рядом с секретом по ссылке — и Range", en: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself, nor Range next to a secret by reference" }, value: "pointer", values: {} },
+  secrets_unavailable: { status: 503, text: { ru: "Панель не может хранить секреты", en: "The panel cannot keep secrets" }, hint: { ru: "У панели нет ключа, которым она шифрует секреты аддонов: файла secrets/addon_master_key на сервере. Настройки без секретов сохраняются. Обновите mikan на сервере или восстановите каталог secrets из копии", en: "The panel has no key to encrypt the addons' secrets with: the file secrets/addon_master_key on the server. Settings without secrets are saved. Update mikan on the server or restore the secrets directory from a backup" }, value: null, values: {} },
+  panel_outdated: { status: 409, text: { ru: "Панель не умеет нужного", en: "The panel lacks a required feature" }, hint: { ru: "Нужна возможность панели {feature} или версия addon-api новее: обновите mikan", en: "The panel feature {feature} or a newer addon-api is required: update mikan" }, value: "feature", values: {} },
+  host_outdated: { status: 409, text: { ru: "Хост не умеет нужного", en: "The host lacks a required feature" }, hint: { ru: "Хосту нужна возможность {feature}: обновите mikan командой mikan update", en: "The host needs the {feature} feature: update mikan with mikan update" }, value: "feature", values: {} },
+  host_unknown: { status: 409, text: { ru: "Хост ещё не доложил, что запустил", en: "The host has not reported what it runs" }, hint: { ru: "Панель ещё не знает, какую сборку аддона запустил хост: так бывает первые секунды после её перезапуска. Повторите после Retry-After; если не помогает, проверьте сервер командой mikan doctor", en: "The panel does not know yet which build of the addon the host runs, as in the first seconds after its restart. Retry after Retry-After; if that does not help, check the server with mikan doctor" }, value: null, values: {} },
+  bundle_invalid: { status: 422, text: { ru: "Бандл UI нарушает правила", en: "UI bundle breaks the rules" }, hint: { ru: "Архив — tar в формате ustar или PAX, можно в gzip; только обычные файлы и каталоги с именами [A-Za-z0-9._-] без «..», каждый путь один раз, не больше 1000 файлов и 32 МиБ; sha256 должен совпасть с манифестом", en: "The archive is a tar of the ustar or PAX format, in gzip or not; regular files and directories only, names of [A-Za-z0-9._-] without “..”, each path once, at most 1000 files and 32 MiB; the sha256 must match the manifest" }, value: "path", values: {} },
+  body_too_large: { status: 413, text: { ru: "Тело запроса больше предела", en: "Request body over the limit" }, hint: { ru: "Тело запроса — до 1 МиБ, у коротких вызовов протокола — до 16 КиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл", en: "A request body is at most 1 MiB, 16 KiB for the short calls of the protocol, a UI bundle at most 16 MiB. Split the request or make the bundle smaller" }, value: null, values: {} },
+  manifest_invalid: { status: 422, text: { ru: "Манифест не прошёл проверку", en: "The manifest failed the check" }, hint: { ru: "Манифест нарушает схему или правило панели в {pointer}; пустое значение — весь файл: до 64 КиБ, UTF-8 без BOM, без повторов ключей и текста после JSON. Исправьте манифест и опубликуйте новую версию", en: "The manifest breaks the schema or a panel rule at {pointer}; an empty value means the whole file: at most 64 KiB, UTF-8 without BOM, no repeated keys and no text after the JSON. Fix the manifest and publish a new version" }, value: "pointer", values: {} },
+  manifest_signature: { status: 403, text: { ru: "Подпись манифеста не сходится", en: "The manifest signature does not verify" }, hint: { ru: "Подпись должна быть Ed25519 ключом из publisher.key над строкой «mikan addon manifest v3» с переводом строки и байтами mikan.addon.json как есть. Без подписи ставится только local/<имя>", en: "The signature must be Ed25519 by the key in publisher.key over the line “mikan addon manifest v3” with its newline and the bytes of mikan.addon.json as they are. Only local/<name> installs without a signature" }, value: null, values: {} },
+  publisher_mismatch: { status: 409, text: { ru: "Ключ издателя не тот", en: "Wrong publisher key" }, hint: { ru: "Манифест подписан не тем ключом, что указан в каталоге, реестре или источнике, или ns закреплён за другим ключом. Подпишите ключом своего ns; смена ключа — документом ротации", en: "The manifest is signed by another key than the catalog, the registry or the source names, or the ns is pinned to another key. Sign with the key of your ns; a key change goes through a rotation document" }, value: null, values: {} },
+  publisher_revoked: { status: 409, text: { ru: "Ключ издателя отозван", en: "Publisher key revoked" }, hint: { ru: "Каталог или реестр отозвал ключ, которым подписан аддон. Под новым ключом издателя это новая установка с новым согласием", en: "The catalog or the registry revoked the key the addon is signed with. Under a new publisher key it is a new installation with a new consent" }, value: null, values: {} },
+  addon_revoked: { status: 409, text: { ru: "Версия или аддон отозваны", en: "Version or addon revoked" }, hint: { ru: "Каталог или реестр отозвал эту версию или весь аддон. Ставьте неотозванную версию не ниже min_safe_version", en: "The catalog or the registry revoked this version or the whole addon. Install a version that is not revoked and not below min_safe_version" }, value: null, values: {} },
+  version_unsafe: { status: 409, text: { ru: "Версия ниже безопасной", en: "Version below the safe one" }, hint: { ru: "Версия ниже min_safe_version ({min_safe_version}) каталога или реестра: выберите версию не ниже неё", en: "The version is below min_safe_version ({min_safe_version}) of the catalog or the registry: pick a version not below it" }, value: "min_safe_version", values: {} },
+  catalog_stale: { status: 503, text: { ru: "Каталог устарел", en: "Catalog is stale" }, hint: { ru: "Срок свежести каталога или корня реестра либо источника истёк, или документ не удалось прочитать: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера и его доступ к сети", en: "The freshness of the catalog or the root of the registry or source has expired, or the document could not be read: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock and its network access" }, value: "document", values: {} },
+  ns_reserved: { status: 403, text: { ru: "Пространство имён зарезервировано", en: "Namespace reserved" }, hint: { ru: "Пространство {ns} зарезервировано: getmikan — только каталог, local — только неподписанные установки админа, mikan, core, legacy и x — никому. Возьмите своё", en: "The namespace {ns} is reserved: getmikan is the catalog's, local is for the admin's unsigned installs, mikan, core, legacy and x are nobody's. Take your own" }, value: "ns", values: {} },
+  holder_taken: { status: 409, text: { ru: "Держатель бота уже есть", en: "The bot already has a holder" }, hint: { ru: "Держатель бота у панели один, и это уже {iid}. Чтобы забрать у него бота, повторите установку с take_holder: true или сделайте держателем уже установленный аддон на его странице", en: "A panel has one bot holder, and it is {iid} already. To take the bot from it, repeat the installation with take_holder: true, or make an installed add-on the holder on its page" }, value: "iid", values: {} },
+  lease_unknown: { status: 404, text: { ru: "Аренда неизвестна", en: "Unknown lease" }, hint: { ru: "Аренды нет, она чужая или уже истекла: элемент ушёл по дедлайну или вернулся в очередь. Ответ не дошёл; возьмите элемент следующим опросом", en: "The lease does not exist, belongs to another installation or has expired: the item ran out of its deadline or went back to the queue. The answer was not taken; get the item with the next poll" }, value: null, values: {} },
+  lease_not_extendable: { status: 409, text: { ru: "Аренду нельзя продлить", en: "The lease cannot be extended" }, hint: { ru: "Продлеваются только аренды полос events и jobs и элемента lifecycle.migrate полосы control. Ответьте на элемент до его дедлайна", en: "Only the leases of the events and jobs lanes and of lifecycle.migrate in the control lane extend. Answer the item before its deadline" }, value: null, values: {} },
+  problems_invalid: { status: 422, text: { ru: "Тексты для админа сверх пределов", en: "Texts for the admin over the limits" }, hint: { ru: "{pointer} нарушает пределы текстов для админа: проблем до 50, сообщение до 500 знаков на язык, код из a-z, 0-9, «_» и «.» до 64 знаков. Ответ не принят: исправьте и отправьте снова, аренда элемента жива до его дедлайна", en: "{pointer} breaks the limits of texts for the admin: up to 50 problems, a message of up to 500 characters a language, a code of a-z, 0-9, “_” and “.” up to 64 characters. It was not taken: fix it and send it again, the item's lease lives until its deadline" }, value: "pointer", values: {} },
+  addon_unavailable: { status: 503, text: { ru: "Аддон не забирает работу", en: "The addon takes no work" }, hint: { ru: "У аддона нет опроса нужной полосы дольше 5 секунд: он остановлен, упал или не держит опросы. Повторите после Retry-After и проверьте здоровье на карточке аддона", en: "The addon has not polled the lane for more than 5 seconds: it is stopped, crashed or keeps no polls. Retry after Retry-After and check the health on the addon's card" }, value: null, values: {} },
+  addon_timeout: { status: 504, text: { ru: "Аддон не ответил вовремя", en: "The addon did not answer in time" }, hint: { ru: "Аддон взял элемент, но не ответил до дедлайна. Повторите; если повторяется, смотрите журнал аддона", en: "The addon took the item but did not answer before the deadline. Retry; if it repeats, look at the addon's log" }, value: null, values: {} },
 } as const satisfies Readonly<Record<string, AddonError>>;
+
+/** Why a grant is suspended: errors[0].value of grant_suspended (§4.9). */
+export const ADDON_SUSPEND_REASONS = ["admin", "emergency_stop", "revoked", "key_revoked", "outdated", "dev_mode"] as const;
+export type AddonSuspendReason = (typeof ADDON_SUSPEND_REASONS)[number];
+
+/** What each reason of the inactive list means (§3.4). */
+export const ADDON_INACTIVE_REASON_TEXTS: Readonly<Record<AddonInactiveReason, AddonText>> = { phase: { ru: "Эта версия панели их ещё не поддерживает. Они заработают в одной из следующих, и панель сначала спросит согласие", en: "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first" }, unsupported: { ru: "Эта версия панели их не знает. Аддон работает и без них: автор отметил их как необязательные", en: "This version of the panel does not know them. The addon works without them: its author marked them as optional" } };
+
+/** Extension points in the order of points.yaml (§8.0). */
+export const ADDON_POINTS = {
+  "storage.kv": {
+    title: { ru: "Хранилище ключ-значение", en: "Key-value storage" },
+    phase: 1,
+    internal: false,
+  },
+  "storage.series": {
+    title: { ru: "Временные ряды", en: "Time series" },
+    phase: 2,
+    internal: false,
+  },
+  settings: {
+    title: { ru: "Настройки", en: "Settings" },
+    phase: 1,
+    internal: false,
+  },
+  events: {
+    title: { ru: "События", en: "Events" },
+    phase: { groups: 1, x_events: 2 },
+    internal: false,
+  },
+  "bot.commands": {
+    title: { ru: "Команды бота", en: "Bot commands" },
+    phase: 2,
+    internal: false,
+  },
+  "bot.menu": {
+    title: { ru: "Пункты меню бота", en: "Bot menu entries" },
+    phase: 2,
+    internal: false,
+  },
+  "bot.deeplinks": {
+    title: { ru: "Ссылки /start", en: "Start deeplinks" },
+    phase: 2,
+    internal: false,
+  },
+  "bot.callbacks": {
+    title: { ru: "Нажатия кнопок", en: "Button callbacks" },
+    phase: 2,
+    internal: false,
+  },
+  "bot.input": {
+    title: { ru: "Свободный текст", en: "Free-text input" },
+    phase: 2,
+    internal: false,
+  },
+  "bot.holder": {
+    title: { ru: "Держатель бота", en: "Bot holder" },
+    phase: 1,
+    internal: false,
+  },
+  "bot.links": {
+    title: { ru: "Ссылки в сообщениях бота", en: "Links in bot messages" },
+    phase: 1,
+    internal: false,
+  },
+  "bot.chats": {
+    title: { ru: "Публикация в выданные чаты", en: "Posting to granted chats" },
+    phase: { holder: 1, send: 2 },
+    internal: false,
+  },
+  "bot.broadcast": {
+    title: { ru: "Рассылка панелью", en: "Panel broadcast" },
+    phase: 2,
+    internal: false,
+  },
+  "bot.miniapp": {
+    title: { ru: "Mini App", en: "Mini App" },
+    phase: 2,
+    internal: false,
+  },
+  "ui.pages": {
+    title: { ru: "Страницы админки", en: "Admin pages" },
+    phase: 1,
+    internal: false,
+  },
+  "ui.slots": {
+    title: { ru: "Слоты админки", en: "Admin slots" },
+    phase: 2,
+    internal: false,
+  },
+  routes: {
+    title: { ru: "Публичные маршруты", en: "Public routes" },
+    phase: 2,
+    internal: false,
+  },
+  jobs: {
+    title: { ru: "Задачи по расписанию", en: "Scheduled jobs" },
+    phase: 2,
+    internal: false,
+  },
+  "notify.channel": {
+    title: { ru: "Канал уведомлений", en: "Notification channel" },
+    phase: 2,
+    internal: false,
+  },
+  alerts: {
+    title: { ru: "Алерты админу", en: "Admin alerts" },
+    phase: 1,
+    internal: false,
+  },
+  intents: {
+    title: { ru: "Разовые действия (intents)", en: "Intents" },
+    phase: 2,
+    internal: false,
+  },
+  "accounts.identity": {
+    title: { ru: "Внешние личности", en: "External identities" },
+    phase: 2,
+    internal: false,
+  },
+  "subscription.transform": {
+    title: { ru: "Политика выдачи подписки", en: "Subscription policy" },
+    phase: { policy: 2, servers: 3, wasm: 3 },
+    internal: false,
+  },
+  "subscription.format": {
+    title: { ru: "Свой формат подписки", en: "Custom subscription format" },
+    phase: 3,
+    internal: false,
+  },
+  "hooks.before": {
+    title: { ru: "Хуки before.*", en: "before.* hooks" },
+    phase: { community: 3, official: 3, verified: 4 },
+    internal: false,
+  },
+  "node.protocol": {
+    title: { ru: "Протокол на нодах", en: "Node protocol" },
+    phase: { official: 3, verified: 4 },
+    internal: false,
+  },
+  "node.data": {
+    title: { ru: "Данные для нод", en: "Node data sets" },
+    phase: { official: 3, verified: 4 },
+    internal: false,
+  },
+  "net.via_node": {
+    title: { ru: "Выход через ноду", en: "Egress via node" },
+    phase: 3,
+    internal: false,
+  },
+  "payment.provider": {
+    title: { ru: "Способ оплаты", en: "Payment provider" },
+    phase: { lane: 1, wasm: 3 },
+    internal: true,
+  },
+} as const satisfies Readonly<Record<string, AddonPoint>>;
+
+/** The point, and its part, of each path of contributes in the manifest (§3.4). */
+export const ADDON_CONTRIBUTIONS = {
+  "bot.callbacks": { point: "bot.callbacks", part: null },
+  "bot.commands": { point: "bot.commands", part: null },
+  "bot.deeplinks": { point: "bot.deeplinks", part: null },
+  "bot.holder": { point: "bot.holder", part: null },
+  "bot.input": { point: "bot.input", part: null },
+  "bot.links": { point: "bot.links", part: null },
+  "bot.menu": { point: "bot.menu", part: null },
+  "bot.miniapp": { point: "bot.miniapp", part: null },
+  "events.publish": { point: "events", part: "x_events" },
+  "events.subscribe": { point: "events", part: "groups" },
+  hooks: { point: "hooks.before", part: null },
+  identity: { point: "accounts.identity", part: null },
+  jobs: { point: "jobs", part: null },
+  "node.data": { point: "node.data", part: null },
+  "node.protocol": { point: "node.protocol", part: null },
+  "notify.channels": { point: "notify.channel", part: null },
+  payment: { point: "payment.provider", part: "lane" },
+  routes: { point: "routes", part: null },
+  "transform.formats": { point: "subscription.format", part: null },
+  "transform.policy": { point: "subscription.transform", part: "policy" },
+  "transform.servers": { point: "subscription.transform", part: "servers" },
+  "ui.bundle": { point: "ui.pages", part: "bundle" },
+  "ui.pages": { point: "ui.pages", part: null },
+  "ui.slots": { point: "ui.slots", part: null },
+} as const satisfies Readonly<Record<string, AddonContribution>>;

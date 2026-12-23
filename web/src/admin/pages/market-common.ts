@@ -127,6 +127,9 @@ export function marketName(id: string, d: Market | undefined): string {
 /** The site's guide to running a bot of the admin's own through the panel's Bot API proxy. */
 export const ownBotDocs = () => `https://miroshka000.github.io/mikan/${getLocale() === "en" ? "en/" : ""}api/own-bot/`;
 
+/** The same guide for the addons v3; the English site shows its Russian text while there is no translation. */
+export const ownBotV3Docs = () => `https://miroshka000.github.io/mikan/${getLocale() === "en" ? "en/" : ""}addons-v3/own-bot/`;
+
 export const KIND_ICONS: Record<Kind, LucideIcon> = { bot: Bot, ui: LayoutPanelTop, generic: Puzzle };
 
 /** Every permission the panel knows, in the order the admin reads them, with its words. */

@@ -1,0 +1,14 @@
+# Операции части API «payment_methods» (аддоны v3: способы оплаты).
+# Правила: спецификация аддонов v3, §6.3, §8.14.
+format: 1
+area: payment_methods
+operations:
+  - op: list-payment-methods
+    method: GET
+    path: /api/v1/payment-methods
+    never: money
+  - op: update-payment-method
+    method: PATCH
+    path: /api/v1/payment-methods/{iid}
+    never: money
+    note: включение ждёт ответа адаптера на payment.check (inbox.yaml); ключи и настройки сохраняет PUT /api/v1/addon-installs/{iid}/settings

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	addonspec "mikan/spec/addons"
 )
 
 // preliminary is the notice every page of the v3 section opens with.
@@ -104,6 +106,27 @@ func clean(s string) string {
 
 // ct is clean, then escaped for a cell.
 func ct(s string) string { return text(clean(s)) }
+
+// sizeUnits are the units of a size the way the docs write them.
+var sizeUnits = map[string]string{"B": "Б", "KiB": "КиБ", "MiB": "МиБ", "GiB": "ГиБ", "TiB": "ТиБ"}
+
+// sizeText writes a size of the contract such as 16MiB the way the docs do: 16 МиБ.
+func sizeText(s string) string {
+	size, err := addonspec.ParseSize(s)
+	if err != nil {
+		return text(s)
+	}
+	return strconv.FormatInt(size.N, 10) + " " + sizeUnits[size.Unit]
+}
+
+// sentence is ct of a text that stands as a paragraph: it ends with a full stop.
+func sentence(s string) string {
+	out := ct(s)
+	if out != "" && !strings.ContainsAny(out[len(out)-1:], ".!?:") {
+		out += "."
+	}
+	return out
+}
 
 // value formats a number, size, null or {min, max} of the contract.
 func value(v any) string {
@@ -218,18 +241,6 @@ func unwrap(n *yaml.Node) *yaml.Node {
 		return n.Content[0]
 	}
 	return n
-}
-
-func mapKeys(n *yaml.Node) []string {
-	n = unwrap(n)
-	if n == nil || n.Kind != yaml.MappingNode {
-		return nil
-	}
-	out := make([]string, 0, len(n.Content)/2)
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		out = append(out, n.Content[i].Value)
-	}
-	return out
 }
 
 func seq(n *yaml.Node) []string {

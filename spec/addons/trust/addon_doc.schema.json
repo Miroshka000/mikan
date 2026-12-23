@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://getmikan.dev/spec/addons/3/trust/addon_doc.schema.json",
+  "title": "Mikan addon doc v3",
+  "description": "addon.<ns>.<name>.json of the catalog, the registry or a source (§2.4): no signature of its own, doc_sha256 of the root's entry holds it. At most 1 MiB (trust.yaml). Parsed strictly.",
+  "$comment": "Rules in code: ref is the root entry's and publisher.ns is its ns; publisher.doc, when there, is publisher.<ns>.json of that ns, has the sha256 doc_sha256 and its key is publisher.key; versions are unique; every time in it is one the calendar has; a version's manifest has the sha256 manifest_sha256, carries the same ref, version and runtime.digest == digest, and verifies with manifest_sig in the context \"mikan addon manifest v3\\n\" under its own publisher.key, which is publisher.key of this doc or a key of the publisher doc's rotation chain that no revoked_keys names: a version signed before a rotation stays, and an installation that was under that key itself rolls back to it (§2.6, §2.7). source is required of verified; repo, repo_id and owner_id come only from the registry; auto_install only from the catalog. A version in revoked or below min_safe_version is refused at install and suspends installations (§2.7).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "ref", "publisher", "versions"],
+  "properties": {
+    "format": {"const": 3},
+    "ref": {"$ref": "#/$defs/ref"},
+    "publisher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ns", "key"],
+      "dependentRequired": {"doc": ["doc_sha256"], "doc_sha256": ["doc"]},
+      "properties": {
+        "ns": {"$ref": "#/$defs/ns"},
+        "key": {"$ref": "#/$defs/key"},
+        "doc": {"type": "string", "pattern": "^publisher\\.[a-z0-9][a-z0-9-]{1,38}\\.json$", "description": "publisher.<ns>.json with the rotations of the key, when it has any"},
+        "doc_sha256": {"$ref": "#/$defs/sha256hex"}
+      }
+    },
+    "versions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "manifest_sha256", "manifest_sig", "digest", "published_at"],
+        "properties": {
+          "version": {"$ref": "#/$defs/semver"},
+          "manifest_sha256": {"$ref": "#/$defs/sha256hex"},
+          "manifest_sig": {"$ref": "#/$defs/sig"},
+          "digest": {"$ref": "#/$defs/sha256", "description": "runtime.digest of the version's manifest"},
+          "published_at": {"$ref": "#/$defs/time"},
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["repo", "commit"],
+            "properties": {
+              "repo": {"type": "string", "pattern": "^[a-z0-9.-]+(/[A-Za-z0-9._-]+){2,}$", "maxLength": 256},
+              "commit": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"}
+            }
+          }
+        }
+      }
+    },
+    "min_safe_version": {"$ref": "#/$defs/semver"},
+    "revoked": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "reason", "at"],
+        "properties": {"version": {"$ref": "#/$defs/semver"}, "reason": {"$ref": "#/$defs/reason"}, "at": {"$ref": "#/$defs/time"}}
+      }
+    },
+    "auto_install": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scopes"],
+      "properties": {
+        "scopes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {"$ref": "#/$defs/scope"},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["scope"],
+                "properties": {
+                  "scope": {"$ref": "#/$defs/scope"},
+                  "objects": {"enum": ["subject", "contacts", "own", "segment", "all", "event"]},
+                  "fields": {"type": "array", "uniqueItems": true, "items": {"enum": ["pii", "credential"]}}
+                }
+              }
+            ]
+          }
+        }
+      },
+      "description": "the grant the panel gives the official bot by itself (§16.3); generated from spec/addons/official/telegram.yaml, never written by hand"
+    },
+    "repo": {"type": "string", "pattern": "^[a-z0-9.-]+(/[A-Za-z0-9._-]+){2,}$", "maxLength": 256, "description": "the registry's: the author's repository"},
+    "repo_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "the registry's: the repository's numeric id on GitHub"},
+    "owner_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "the registry's: the numeric id of the repository's owner on GitHub"}
+  },
+
+  "$defs": {
+    "time": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$", "description": "RFC 3339 in UTC, whole seconds"},
+    "key": {"type": "string", "pattern": "^ed25519:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$", "description": "ed25519: and base64 of the 44-byte SubjectPublicKeyInfo DER"},
+    "sig": {"type": "string", "pattern": "^[A-Za-z0-9+/]{85}[AQgw]==$", "description": "base64 of a 64-byte Ed25519 signature"},
+    "sha256hex": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "ns": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}$"},
+    "ref": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}/[a-z][a-z0-9-]{1,31}$", "description": "<ns>/<name> (§2.1)"},
+    "scope": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*:[a-z][a-z0-9_.-]*$", "maxLength": 64},
+    "reason": {"type": "string", "minLength": 1, "maxLength": 500},
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+      "maxLength": 64
+    }
+  },
+
+  "examples": [
+    {
+      "format": 3,
+      "ref": "getmikan/telegram",
+      "publisher": {"ns": "getmikan", "key": "ed25519:MCowBQYDK2VwAyEA/FHNjmIYoaONpH7QAjDwWAgW7RO6MwOsXeuRFUiQgCU="},
+      "versions": [
+        {"version": "3.0.2", "manifest_sha256": "f7262bc0b1988b8e608f1146c2f4af5a0eb0ca00dc0d558ca9f4c38227256641",
+         "manifest_sig": "LdMSrvSxjWlZ+TVLGkogeXz0ppKw3RElBDmytfOj9XORWXoms9JOptIiiCxcjw2LM27WXR/fUdghZar4ed4n+A==",
+         "digest": "sha256:92c3c1320a44d83a1192566fe2e015d7ae40a17dc2bfefa97aecff8bb31da219",
+         "published_at": "2027-03-02T10:00:00Z",
+         "source": {"repo": "github.com/getmikan/marketplace", "commit": "0d34b5a1c2e3f405162738495a6b7c8d9e0f1a2b"}}
+      ],
+      "min_safe_version": "3.0.1",
+      "revoked": [{"version": "3.0.0", "reason": "token leaked into the log", "at": "2027-02-20T12:00:00Z"}],
+      "auto_install": {"scopes": ["bot:holder", "bot:notices", "accounts:read", "accounts:act", "accounts:link",
+                                  "billing:invoice", "service:read", "catalog:read",
+                                  {"scope": "users:read", "objects": "subject", "fields": ["pii"]},
+                                  {"scope": "devices:read", "objects": "subject", "fields": ["pii"]}]}
+    },
+    {
+      "format": 3,
+      "ref": "acme/referrals",
+      "publisher": {"ns": "acme", "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=",
+                    "doc": "publisher.acme.json", "doc_sha256": "ce789f8673135917cc0ee0bf5165b98e2490d5d4fc27057b96f0f72652b8d341"},
+      "versions": [
+        {"version": "1.4.0", "manifest_sha256": "3e85279270f9edecca312be51604c7517bb4158a77ff16f36f5b916040e30051",
+         "manifest_sig": "LdMSrvSxjWlZ+TVLGkogeXz0ppKw3RElBDmytfOj9XORWXoms9JOptIiiCxcjw2LM27WXR/fUdghZar4ed4n+A==",
+         "digest": "sha256:c8177b861871e1734a2e49a00db030d6273bbcf8220fcd094508d7171ddb423b",
+         "published_at": "2027-03-05T09:30:00Z",
+         "source": {"repo": "github.com/acme/referrals", "commit": "9f2c4e1d7a3b5c6d7e8f9a0b1c2d3e4f5a6b7c8d"}}
+      ],
+      "repo": "github.com/acme/referrals",
+      "repo_id": 812345678,
+      "owner_id": 91234567
+    }
+  ]
+}

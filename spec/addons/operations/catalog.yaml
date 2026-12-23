@@ -7,10 +7,12 @@ operations:
     method: GET
     path: /api/v1/campaigns
     scope: campaigns:read
+    lists: campaigns
   - op: create-campaign
     method: POST
     path: /api/v1/campaigns
     scope: campaigns:write
+    lists: none
     idempotency: required
   - op: delete-campaign
     method: DELETE
@@ -33,9 +35,10 @@ operations:
     method: POST
     path: /api/v1/packages
     scope: catalog:write
+    lists: none
     budget: [price_rub, price_stars]
     idempotency: required
-    note: "budget здесь — поля, по которым проверяются границы цены админа (§4.6): цена за ГиБ в границах package_price_per_gib_bounds; без заданного диапазона — 403 budget_exhausted. changes_per_day списывается за вызов"
+    note: "budget здесь — поля, по которым проверяются границы цены админа (§4.6): цена за ГиБ в границах package_price_per_gib_bounds; без заданного диапазона — 403 budget_exhausted. changes_per_day списывается за вызов. Ссылка любого вида в имени пакета — 403 link_host_denied, как в текстах create-tariff"
   - op: archive-package
     method: DELETE
     path: "/api/v1/packages/{id}"
@@ -49,15 +52,17 @@ operations:
     object: {from: path, name: id, resource: package}
     budget: [price_rub, price_stars]
     idempotency: required
-    note: "цена за ГиБ в границах package_price_per_gib_bounds, как у create-package"
+    note: "цена за ГиБ в границах package_price_per_gib_bounds, имя без ссылок, как у create-package; имя, которое вернулось без правки, не проверяется"
   - op: list-promocodes
     method: GET
     path: /api/v1/promocodes
     scope: promo:read
+    lists: promocodes
   - op: create-promocode
     method: POST
     path: /api/v1/promocodes
     scope: promo:write
+    lists: none
     idempotency: required
     budget: [value, max_uses]
     note: "аддону доступен только type=percent; value сверяется с discount_pct_max, codes_per_day — за вызов. type=fixed, days и traffic — 403 budget_exhausted, пока для них нет своих бюджетов: fixed дал бы скидку до 100% цены (promo.discountAmount), days и traffic начисляли бы дни и байты мимо бюджетов users:grant. max_uses обязателен и не больше uses_per_code_max"
@@ -65,12 +70,14 @@ operations:
     method: GET
     path: /api/v1/promocodes/redemptions
     scope: promo:read
+    lists: promocodes
     fields: [pii]
-    note: "в строках истории tg_id активировавшего (класс pii, §9.1); без pii поле вырезается. q с ID клиента или Telegram ID принимается только при promo:read с fields: [pii], иначе 403 scope_denied: по ответу проверялось бы, клиент ли этот tg_id. Поиск по коду — всегда"
+    note: "в строках истории tg_id активировавшего (класс pii, §9.1); без pii поле вырезается. q с ID клиента или Telegram ID принимается только при promo:read с fields: [pii], иначе 403 scope_denied: по ответу проверялось бы, клиент ли этот tg_id. По части кода аддон не ищет: 403 scope_denied, сам code тоже вырезается"
   - op: promocode-stats
     method: GET
     path: /api/v1/promocodes/stats
     scope: promo:read
+    lists: promocodes
   - op: delete-promocode
     method: DELETE
     path: "/api/v1/promocodes/{id}"
@@ -194,7 +201,7 @@ operations:
     method: GET
     path: /api/v1/sub-snippets
     scope: traffic-control:write
-    note: "тело сниппета сейчас скрыто от mk_ read и поддержки (hidesSecrets): в нём бывают ключи outbound; класс поля body в fields.yaml не определён (§9.1)"
+    note: "тело сниппета сейчас скрыто от mk_ read и поддержки (hidesSecrets): в нём бывают ключи outbound; в fields.yaml body — secret (§9.1)"
   - op: create-sub-snippet
     method: POST
     path: /api/v1/sub-snippets
@@ -258,15 +265,17 @@ operations:
     method: POST
     path: /api/v1/tariffs
     scope: catalog:write
+    lists: none
     budget: [price_rub, price_stars, terms, extra_devices]
     idempotency: required
-    note: "цена сверяется с price_per_30d_bounds в пересчёте на 30 дней для каждого срока terms[] и duration_days; без заданного диапазона — 403 budget_exhausted. duration_days=0, terms[].days=0 (бессрочно), traffic_limit=0 (без лимита), gifts, group_id, servers и pools аддону не принимаются: 403 budget_exhausted. Цена 0 — только если админ задал min 0 явно"
+    note: "цена сверяется с price_per_30d_bounds в пересчёте на 30 дней для каждого срока terms[] и duration_days; без заданного диапазона — 403 budget_exhausted. traffic_limit обязателен: без этого поля тариф безлимитный, а ноль схема не принимает. Больше 100 ТиБ (как у одного начисления трафика) — тоже 403 budget_exhausted: такой лимит ничего не ограничивает. Тело без traffic_limit, duration_days=0, terms[].days=0 (бессрочно), gifts, group_id, servers и pools аддону не принимаются: 403 budget_exhausted. Цена 0 — только если админ задал min 0 явно. Ссылок в name, description и price_label от аддона не бывает: адрес, голый домен, @имя или схема приложения — 403 link_host_denied. Адреса из этих текстов держатель бота вправе слать подписчикам, и свой тариф с чужим адресом обошёл бы bot.links и согласие (К4)"
   - op: order-tariffs
     method: PUT
     path: /api/v1/tariffs/order
     scope: catalog:write
+    lists: all
     idempotency: required
-    note: "переставляет все тарифы сразу: с селектором own допустимо только при одних своих тарифах в теле"
+    note: "тело — весь каталог, поэтому только при all: с селектором own — 403 object_denied"
   - op: archive-tariff
     method: DELETE
     path: "/api/v1/tariffs/{id}"
@@ -280,7 +289,7 @@ operations:
     object: {from: path, name: id, resource: tariff}
     budget: [price_rub, price_stars, terms, extra_devices]
     idempotency: required
-    note: "как у create-tariff: цена в границах price_per_30d_bounds на 30 дней; бессрочно, без лимита трафика, gifts, group_id, servers и pools — 403 budget_exhausted: серверы, группа и пулы тарифа действуют сразу на всех его клиентов, это шире «цен» из §4.3"
+    note: "как у create-tariff: цена в границах price_per_30d_bounds на 30 дней; бессрочно, тело без traffic_limit (тариф заменяется целиком, и лимит бы снялся) или с лимитом больше 100 ТиБ, gifts, group_id, servers и pools — 403 budget_exhausted: серверы, группа и пулы тарифа действуют сразу на всех его клиентов, это шире «цен» из §4.3. terms: null оставляет прежние сроки со второго, их цены сверяются тоже. Ссылки в текстах — 403 link_host_denied, как у create-tariff; текст админа, который вернулся без правки, не проверяется"
   - op: apply-tariff
     method: POST
     path: "/api/v1/tariffs/{id}/apply"

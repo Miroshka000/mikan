@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/store/db"
 	"mikan/internal/release"
 )
 
@@ -95,11 +96,23 @@ func Fingerprint(key string) string {
 	return strings.Join(groups, ":")
 }
 
-// ParseSourceKey reads a base64 ed25519 public key.
+// ParseSourceKey reads an ed25519 public key as protocol 2 writes one, the base64 of its 32 bytes.
 func ParseSourceKey(key string) (ed25519.PublicKey, bool) {
 	pub, err := release.Key(strings.TrimSpace(key))
 	return pub, err == nil
 }
+
+// The formats of a source (addon_sources.format): 3 once the panel has pinned the key of its
+// index of protocol 3.
+const (
+	FormatV2 = 2
+	FormatV3 = 3
+)
+
+// ReadsV2 says whether this package reads the source: its file of protocol 2. One that was added
+// by its index of protocol 3 has no such file, and v3index reads it alone; one that signed its
+// file of protocol 2 with a key goes on offering its addons of both protocols.
+func ReadsV2(s db.AddonSource) bool { return s.Format != FormatV3 || s.Key != "" }
 
 // SourcePin says which key a fetch must find. Key is the pinned one ("" for a source that
 // was not signed); Accept is the fingerprint the admin looked at and takes as the new key.
@@ -168,7 +181,7 @@ func (m *Manager) fetchSourceOnce(ctx context.Context, n *sourceNet, canonical s
 		if file, sigURL, err = n.githubFiles(ctx, *gh); err != nil {
 			return SourceDoc{}, err
 		}
-		title = gh.owner + "/" + gh.repo
+		title = gh.title()
 	}
 	data, status, err := n.get(ctx, file, SourceLimit, "")
 	if err != nil {
@@ -189,7 +202,7 @@ func (m *Manager) fetchSourceOnce(ctx context.Context, n *sourceNet, canonical s
 			return SourceDoc{}, err
 		case sig == nil:
 			sig = []byte{}
-		case pin.Key == "" && looksLikePage(sig):
+		case pin.Key == "" && LooksLikePage(sig):
 			// A static host's fallback page, taken for the signature of a file that has none.
 			sig = nil
 		}
@@ -197,8 +210,9 @@ func (m *Manager) fetchSourceOnce(ctx context.Context, n *sourceNet, canonical s
 	return m.parseSourceDoc(data, sig, title, pin.Key)
 }
 
-// looksLikePage: what came for a signature is a web page (HTML), not a signature.
-func looksLikePage(b []byte) bool {
+// LooksLikePage: what came for a file or its signature is a web page (HTML), which some hosts
+// answer every path with, and no such file is there.
+func LooksLikePage(b []byte) bool {
 	return strings.HasPrefix(strings.TrimSpace(string(b)), "<")
 }
 

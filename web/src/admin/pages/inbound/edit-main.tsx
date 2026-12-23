@@ -7,7 +7,7 @@ import { Select } from "../../../components/select";
 import { SwitchRow } from "../../../components/switch";
 import { Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { fingerprintLabel } from "../../../lib/fingerprints";
+import { DEFAULT_FINGERPRINT, fingerprintLabel, isKnownFingerprint } from "../../../lib/fingerprints";
 import { hopPorts, MAX_HOP_PORTS } from "../../../lib/hop";
 import { ExitPicker, ExitWarning, exitHint } from "../node-cascade-exit";
 import { AutoSection } from "./auto-fixes";
@@ -74,7 +74,7 @@ export function MainTab({ inbound, ed, reads }: Props) {
       ) : null}
       <ProxySection inbound={inbound} ed={ed} />
       <Disclosure title={t("inbounds.hosts.title")} sub={t("inbounds.hosts.sub")}>
-        <HostsSettings inbound={inbound} defaultFingerprint={reads.fingerprint} />
+        <HostsSettings inbound={inbound} />
       </Disclosure>
       {ed.schema ? (
         <Disclosure title={t("inbounds.schemaSection")} sub={t("inbounds.schemaSectionSub")} open={inbound.preset === "custom" || Object.keys(errors).some((k) => k.startsWith("fields."))}>
@@ -150,13 +150,28 @@ function WireFields({ inbound, ed, reads }: Props) {
               clearError("fingerprint");
             }}
             defaultLabel={t("inbounds.fingerprintDefault", { fp: fingerprintLabel(reads.fingerprint) })}
+            defaultFp={reads.fingerprint}
+            shared={reads.fingerprint}
             invalid={!!errors.fingerprint}
             disabled={configChanged}
           />
         </Field>
       ) : null}
+      {inbound.fingerprint !== undefined && mlkemSwap(inbound, form.fp || reads.fingerprint) ? (
+        <p className="banner info -mt-2 mb-4 text-[13px]" role="note">
+          {t("fingerprints.mlkem")}
+        </p>
+      ) : null}
     </>
   );
+}
+
+/**
+ * A REALITY server that lets in only the clients with the post-quantum key share: the apps on
+ * Xray and sing-box get chrome in place of another fingerprint of the list (proto.RealityFingerprint).
+ */
+function mlkemSwap(inbound: Inbound, fp: string): boolean {
+  return !!inbound.fingerprint_mlkem && isKnownFingerprint(fp) && fp !== DEFAULT_FINGERPRINT;
 }
 
 /** Where the traffic goes out, the group of servers it is in and whether the automatic choice takes it. */

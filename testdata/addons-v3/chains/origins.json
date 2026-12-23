@@ -1,0 +1,62 @@
+{
+  "_comment": "What the catalog, the registry of community addons and a source the admin added publish (spec §2.4), each in its folder as its release has it, signed with test keys. The panel (internal/panel/addons/v3trust) and the host check the same bytes: origins has the key that signs each root and, of the catalog, the key of getmikan pinned in the build; now is the time the documents are of. The seed of a test key is the sha256 of the text «mikan addons v3 test key: » and its name. Written by go test ./internal/panel/addons/v3trust -run TestFixturesAreCurrent -update. The bytes are signed: no reader or editor may change a line ending in them.",
+  "keys": {
+    "acme": {
+      "fp": "SHA256:JUiLDLiUHKbmVyWyViPzg2A8PgD06DrctW+dmYY1MhY",
+      "key": "ed25519:MCowBQYDK2VwAyEAMwaApNh3fPTs+w4DfNKK4y2vGipS4KVz23ysyWgt6ng="
+    },
+    "acme 2": {
+      "fp": "SHA256:OWuFbMtT7SwpYWIgEdG3g3yWW+Sg6WBdB7cFFdU6Qks",
+      "key": "ed25519:MCowBQYDK2VwAyEALqdFGQaK9B/RASwADt6aHWjm6cJ09ZAiMQnCSqJ+4ik="
+    },
+    "acme 3": {
+      "fp": "SHA256:5WlyPZ514tsoUJTIUS+OpSQulFtnzDany5y3DGCzbWM",
+      "key": "ed25519:MCowBQYDK2VwAyEAA5e5SKALy/3eakJD/HFkKUHf3G3KmevWNdp9MnPwZTQ="
+    },
+    "beta": {
+      "fp": "SHA256:bQ3mz+KmxINOgwhvFLlzxGAh5A5LslfSQ1LlSbI/+8A",
+      "key": "ed25519:MCowBQYDK2VwAyEA5OWx63q4Z1DHwW6OADuTThqHlcwDn+1+PTP/sEU+rDA="
+    },
+    "catalog": {
+      "fp": "SHA256:DYCKlXWOogiJxAuik/zCICf2dVnfe6NabCdAih3tCN0",
+      "key": "ed25519:MCowBQYDK2VwAyEA+YWoW9YgHKz5dhd3NCloRZHyG6i7Vk5pppjyA12t53I="
+    },
+    "catalog freshness": {
+      "fp": "SHA256:QaPzjJKpGm3uccXcP8zC/Uokq6NBtzgpFi380n/mNZA",
+      "key": "ed25519:MCowBQYDK2VwAyEA9SFjC/9fhF0OlwA61pXjCfYzqDKbDBiKmy+vK7K/i+k="
+    },
+    "getmikan": {
+      "fp": "SHA256:3KBfqo0Z39YSg1r2e7mJ2Oc3KTRpLX+r59CZyRwJReo",
+      "key": "ed25519:MCowBQYDK2VwAyEAZtIlzk6HB90z8VFsdEuK2al5VTItnANjuO2Sbk8dN5s="
+    },
+    "getmikan 2": {
+      "fp": "SHA256:6dbNi7qWVIySUtCiensLFqSZUv11Q+enou2LjsatOeQ",
+      "key": "ed25519:MCowBQYDK2VwAyEALNhcwdNaMRZTX2SNVJNQGInu4pjUT5YWme/5VZW1SsA="
+    },
+    "registry": {
+      "fp": "SHA256:onfEU8QpdQFojvS/ExVHzoBJvgr6mXFf++XTjnh/sos",
+      "key": "ed25519:MCowBQYDK2VwAyEAYtd8gGXQu28/sY46ry1TXD6xm0vCf8XchgSF/eLHQJ8="
+    },
+    "solo": {
+      "fp": "SHA256:3bi0nAOoUosHsOoA5IvBpS4KfbNzfTJW8QPUr01joXs",
+      "key": "ed25519:MCowBQYDK2VwAyEAG8MAemfoJrrLEal0qogaQpguxtyidEW89XTKlTeHa20="
+    },
+    "source": {
+      "fp": "SHA256:nmmfs7N4HoeacQ6QmWRsy5soX4mPE88Krtn2plAtZgs",
+      "key": "ed25519:MCowBQYDK2VwAyEAoH1BDe2C/WdilC08VLu3K36EK1kMlMUw6ehbQQeUxn0="
+    }
+  },
+  "now": "2026-12-15T12:00:00Z",
+  "origins": {
+    "catalog": {
+      "key": "ed25519:MCowBQYDK2VwAyEA+YWoW9YgHKz5dhd3NCloRZHyG6i7Vk5pppjyA12t53I=",
+      "publisher": "ed25519:MCowBQYDK2VwAyEAZtIlzk6HB90z8VFsdEuK2al5VTItnANjuO2Sbk8dN5s="
+    },
+    "registry": {
+      "key": "ed25519:MCowBQYDK2VwAyEAYtd8gGXQu28/sY46ry1TXD6xm0vCf8XchgSF/eLHQJ8="
+    },
+    "source": {
+      "key": "ed25519:MCowBQYDK2VwAyEAoH1BDe2C/WdilC08VLu3K36EK1kMlMUw6ehbQQeUxn0="
+    }
+  }
+}

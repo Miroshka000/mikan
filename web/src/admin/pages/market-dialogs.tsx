@@ -9,7 +9,7 @@ import { Button, Field, Pill, Segmented } from "../../components/ui";
 import { t } from "../../i18n";
 import { fieldErrors } from "../../lib/fields";
 import { localized } from "../../lib/localized";
-import { ShieldBanner } from "./market-parts";
+import { ShieldBanner, Tick } from "./market-parts";
 import { safeHref } from "../../lib/url";
 import { ADDON_ID_RE, PERMISSIONS, actsAsAdmin, installMarket, ownBotDocs, installPayment, sortPermissions, sourceLabel, type Kind, type MarketEntry, type MarketInstalled, type MarketOrigin } from "./market-common";
 
@@ -80,16 +80,6 @@ function OriginWarning({ origin, className }: { origin: MarketOrigin; className?
     <ShieldBanner tone={community ? "err" : "warn"} className={className}>
       {t(key, { title: origin.title })}
     </ShieldBanner>
-  );
-}
-
-/** A box the admin ticks before an unofficial addon goes in. */
-function Tick({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: string }) {
-  return (
-    <label className="mt-4 flex items-start gap-2 text-[13px] font-medium">
-      <input type="checkbox" className="check mt-0.5 shrink-0" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span className="min-w-0 flex-1">{children}</span>
-    </label>
   );
 }
 
