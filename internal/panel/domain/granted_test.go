@@ -215,6 +215,39 @@ func TestAddonResetGivesBackTrafficAlone(t *testing.T) {
 	}
 }
 
+// A term that ends on a billing day gives no more days than were spent on it, though the switch has moved
+// since and the nearest such day is too close by then.
+func TestAddonNextTariffGivesWhatItSpent(t *testing.T) {
+	now := time.Date(2027, time.January, 10, 0, 0, 0, 0, time.UTC)
+	st, users, _ := setup(t, &now)
+	ledger := new(action.Ledger)
+	ctx := action.With(context.Background(), action.Call{Actor: action.Addon, AddonRef: grantRef, Ledger: ledger})
+	tariffs, _ := st.Q.ListTariffs(ctx)
+	u, err := users.Create(ctx, CreateInput{Name: "u", TariffID: tariffs[1].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ends := time.Date(2027, time.January, 17, 0, 0, 0, 0, time.UTC)
+	mustExec(t, st, `UPDATE users SET expires_at = $2 WHERE id = $1`, u.ID, ends.Unix())
+	mustExec(t, st, `UPDATE tariffs SET billing_day = 1, duration_days = 30 WHERE id = $1`, tariffs[2].ID)
+	if _, _, err := users.SetNextTariff(ctx, u.ID, NextTariff{TariffID: tariffs[2].ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := users.Extend(ctx, u.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	now = ends.AddDate(0, 0, 1)
+	if n, err := users.SwitchDue(context.Background()); err != nil || n != 1 {
+		t.Fatalf("%d switched, %v", n, err)
+	}
+	if u, err = st.Q.GetUser(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := time.Unix(u.ExpiresAt.Int64, 0).UTC(), time.Date(2027, time.February, 2, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("the term ends on %s, want %s: 15 days for the tariff and one for the extension", got, want)
+	}
+}
+
 // The next tariff an addon sets has the days it was spent for, whatever becomes of the tariff, and
 // one that takes over at once is told as both.
 func TestAddonNextTariffKeepsItsTerm(t *testing.T) {

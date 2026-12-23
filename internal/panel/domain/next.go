@@ -106,7 +106,8 @@ func (s *Users) setNextOn(ctx context.Context, q *db.Queries, userID int64, n Ne
 			return u, false, err
 		}
 	}
-	if err := q.SetNextTariff(ctx, db.SetNextTariffParams{UserID: userID, TariffID: t.ID, TermDays: n.TermDays, CreatedAt: now.Unix()}); err != nil {
+	if err := q.SetNextTariff(ctx, db.SetNextTariffParams{UserID: userID, TariffID: t.ID, TermDays: n.TermDays,
+		GrantedDays: sql.NullInt64{Int64: given.Days, Valid: given.Days > 0}, CreatedAt: now.Unix()}); err != nil {
 		return u, false, err
 	}
 	waiting, err := Waiting(ctx, q, userID)
@@ -226,7 +227,7 @@ func (s *Users) switchNext(ctx context.Context, q *db.Queries, u db.User, now ti
 	from := u.TariffID
 	// Nothing is paid for the switch: places bought on top stay only while they were bought
 	// for, as with a renewal onto another tariff, and the subscription stays on or off.
-	if u, err = takeTariff(ctx, q, u, t, tariffTake{base: base, days: termDays(t, n.TermDays)}, now); err != nil {
+	if u, err = takeTariff(ctx, q, u, t, tariffTake{base: base, days: termDays(t, n.TermDays), atMost: n.GrantedDays}, now); err != nil {
 		return u, err
 	}
 	if err := StartPeriod(ctx, q, u.ID, now.Unix(), now); err != nil {

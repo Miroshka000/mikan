@@ -1538,10 +1538,11 @@ type UserGroupTariff struct {
 }
 
 type UserNextTariff struct {
-	UserID    int64
-	TariffID  int64
-	TermDays  sql.NullInt64
-	CreatedAt int64
+	UserID      int64
+	TariffID    int64
+	TermDays    sql.NullInt64
+	CreatedAt   int64
+	GrantedDays sql.NullInt64
 }
 
 type UserNodeTraffic struct {

@@ -777,6 +777,10 @@ CREATE INDEX addon_found_credentials_admin ON addon_found_credentials (decided_b
 ALTER TABLE users DROP CONSTRAINT users_source_check;
 ALTER TABLE users ADD CONSTRAINT users_source_check CHECK (source IN ('admin', 'bot', 'trial', 'import', 'free', 'web', 'addon'));
 
+-- The days an addon spent on the next tariff it set (§4.3), NULL for one the admin set: a term that ends
+-- on a billing day is another one once the switch has moved, and gives no more than that.
+ALTER TABLE user_next_tariffs ADD COLUMN granted_days BIGINT CHECK (granted_days > 0);
+
 -- What a source of addons (migration 0029) is to protocol 3 (§2.4). format is 3 once the panel
 -- has verified its index of protocol 3 and pinned key_v3, the key that signs it, in the form of
 -- the documents (§2.3), which want.json hands to the host as it is; 2 until then. seq is that
@@ -916,6 +920,7 @@ DROP TABLE IF EXISTS addon_feed_state;
 -- Without the column an event for one installation would reach every reader.
 DELETE FROM addon_events WHERE type IN ('account.transfer.confirmed', 'account.transfer.declined');
 ALTER TABLE addon_events DROP COLUMN IF EXISTS iid, DROP COLUMN IF EXISTS subject_state;
+ALTER TABLE user_next_tariffs DROP COLUMN IF EXISTS granted_days;
 UPDATE users SET source = 'admin' WHERE source = 'addon';
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_source_check;
 ALTER TABLE users ADD CONSTRAINT users_source_check CHECK (source IN ('admin', 'bot', 'trial', 'import', 'free', 'web'));
