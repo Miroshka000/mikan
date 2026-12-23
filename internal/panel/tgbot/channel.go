@@ -52,7 +52,7 @@ func channelButtons(cfg bottext.Config, w *bottext.WordTable, data string) [][]t
 }
 
 // freeButton is the free plan's button, while the account may take it.
-func (b *Bot) freeButton(ctx context.Context, cfg bottext.Config, w *bottext.WordTable, chat int64) (tgapi.Button, bool) {
+func (b *Bot) freeButton(ctx context.Context, cfg bottext.Config, chat int64) (tgapi.Button, bool) {
 	shop := b.d.Backend.Shop()
 	if _, ok := shop.FreeOffer(ctx, chat); !ok {
 		return tgapi.Button{}, false

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -208,53 +209,73 @@ func (b *Bot) shopTariff(ctx context.Context, w *bottext.WordTable, arg, prefix,
 	id, days := tariffArg(arg)
 	offers, av := b.offers(ctx)
 	lang := b.lang(ctx)
-	for _, o := range offers {
-		if o.Tariff.ID != id {
-			continue
-		}
-		name := "<b>" + html.EscapeString(o.Tariff.Name) + "</b>\n"
-		ref := strconv.FormatInt(id, 10)
-		if days == nil && len(o.Terms) == 1 && o.Terms[0].Days != o.First {
-			// The first term is not sold now (no provider takes its price): the buttons name
-			// the one that is, as an invoice without days would be for the first.
-			only := o.Terms[0].Days
-			days = &only
-		}
-		if days == nil && len(o.Terms) > 1 {
-			rows := [][]tgapi.Button{}
-			for _, t := range o.Terms {
-				label := model.TermLabel(o.Tariff, t.Days, lang) + " · " + cheapest(w, model.Offer{Stars: t.Stars, Rub: t.Rub})
-				rows = append(rows, []tgapi.Button{{Text: label, CallbackData: prefix + ":" + ref + "." + strconv.FormatInt(t.Days, 10)}})
-			}
-			return name + html.EscapeString(model.DescribeLimits(o.Tariff, lang)) + contentsOf(o, lang) + noteOf(o.Tariff.Description) + "\n\n" + w.PickTerm, &tgapi.Keyboard{InlineKeyboard: append(rows, back)}
-		}
-		t, ok := o.Term(days)
-		if !ok {
-			break
-		}
-		if days != nil {
-			ref += "." + strconv.FormatInt(t.Days, 10)
-		}
-		text := name + html.EscapeString(model.Describe(o.Tariff, t.Days, lang)) + contentsOf(o, lang) + noteOf(o.Tariff.Description) + "\n\n" + w.PayHow
-		stars, rub := t.Stars, t.Rub
-		if renewing != nil {
-			if renewing.TariffID.Valid && renewing.TariffID.Int64 != o.Tariff.ID {
-				// The renewal moves the subscription to this tariff (domain.carryOver).
-				text += "\n<i>" + html.EscapeString(w.CarryOver) + "</i>"
-			}
-			// The devices bought that stay with renewals, as Invoice adds them.
-			moreStars, moreRub := model.RenewalExtras(b.d.Backend.Shop().Config(ctx), *renewing, o.Tariff)
-			if stars > 0 {
-				stars += moreStars
-			}
-			if rub > 0 {
-				rub += moreRub
-			}
-		}
-		rows := payButtons(w, pay+":"+ref+":", stars, rub, av, b.addonName(ctx))
-		return text, &tgapi.Keyboard{InlineKeyboard: append(rows, back)}
+	notForSale := func() (string, *tgapi.Keyboard) {
+		return html.EscapeString(w.NotForSale), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
 	}
-	return html.EscapeString(w.NotForSale), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
+	i := slices.IndexFunc(offers, func(o model.Offer) bool { return o.Tariff.ID == id })
+	if i < 0 {
+		return notForSale()
+	}
+	o := offers[i]
+	if days == nil && len(o.Terms) == 1 && o.Terms[0].Days != o.First {
+		// The first term is not sold now (no provider takes its price): the buttons name
+		// the one that is, as an invoice without days would be for the first.
+		only := o.Terms[0].Days
+		days = &only
+	}
+	if days == nil && len(o.Terms) > 1 {
+		return termsScreen(w, o, lang, prefix, back)
+	}
+	t, ok := o.Term(days)
+	if !ok {
+		return notForSale()
+	}
+	ref := strconv.FormatInt(id, 10)
+	if days != nil {
+		ref += "." + strconv.FormatInt(t.Days, 10)
+	}
+	text := tariffText(o, lang, model.Describe(o.Tariff, t.Days, lang)) + w.PayHow
+	stars, rub := t.Stars, t.Rub
+	if renewing != nil {
+		if renewing.TariffID.Valid && renewing.TariffID.Int64 != o.Tariff.ID {
+			// The renewal moves the subscription to this tariff (domain.carryOver).
+			text += "\n<i>" + html.EscapeString(w.CarryOver) + "</i>"
+		}
+		stars, rub = b.renewalPrice(ctx, *renewing, o.Tariff, t)
+	}
+	rows := payButtons(w, pay+":"+ref+":", stars, rub, av, b.addonName(ctx))
+	return text, &tgapi.Keyboard{InlineKeyboard: append(rows, back)}
+}
+
+// tariffText is a tariff on its own screen, down to the question under it: its name, what it
+// gives in limits, what it is made of and the admin's description.
+func tariffText(o model.Offer, lang, limits string) string {
+	return "<b>" + html.EscapeString(o.Tariff.Name) + "</b>\n" + html.EscapeString(limits) + contentsOf(o, lang) + noteOf(o.Tariff.Description) + "\n\n"
+}
+
+// termsScreen is a tariff sold for several terms: a button each, to the screen of prefix.
+func termsScreen(w *bottext.WordTable, o model.Offer, lang, prefix string, back []tgapi.Button) (string, *tgapi.Keyboard) {
+	rows := [][]tgapi.Button{}
+	for _, t := range o.Terms {
+		label := model.TermLabel(o.Tariff, t.Days, lang) + " · " + cheapest(w, model.Offer{Stars: t.Stars, Rub: t.Rub})
+		data := prefix + ":" + strconv.FormatInt(o.Tariff.ID, 10) + "." + strconv.FormatInt(t.Days, 10)
+		rows = append(rows, []tgapi.Button{{Text: label, CallbackData: data}})
+	}
+	return tariffText(o, lang, model.DescribeLimits(o.Tariff, lang)) + w.PickTerm, &tgapi.Keyboard{InlineKeyboard: append(rows, back)}
+}
+
+// renewalPrice is what term t of tariff costs subscription u: with the devices bought that stay
+// with renewals, as Invoice adds them. A price that is 0 is not for sale, and stays 0.
+func (b *Bot) renewalPrice(ctx context.Context, u model.User, tariff model.Tariff, t model.OfferTerm) (stars, rub int64) {
+	stars, rub = t.Stars, t.Rub
+	moreStars, moreRub := model.RenewalExtras(b.d.Backend.Shop().Config(ctx), u, tariff)
+	if stars > 0 {
+		stars += moreStars
+	}
+	if rub > 0 {
+		rub += moreRub
+	}
+	return stars, rub
 }
 
 // shopBack is where the back button of a tariff screen leads: the term list of a tariff
