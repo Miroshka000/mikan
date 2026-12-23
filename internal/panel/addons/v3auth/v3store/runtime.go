@@ -149,15 +149,21 @@ func (s *Runtimes) MigrationFailed(ctx context.Context, f v3auth.MigrationFailur
 }
 
 // SaveSession notes a handshake of iid that went through and the grant its answer told. What the
-// addon reported of itself in another epoch goes: another process said it. An installation
-// removed meanwhile keeps nothing.
-func (s *Runtimes) SaveSession(ctx context.Context, q *db.Queries, iid string, rs v3auth.RuntimeSession) error {
-	err := q.SaveAddonSession(ctx, db.SaveAddonSessionParams{Iid: iid, GrantRev: rs.GrantRev, At: rs.At.Unix(), Epoch: rs.Epoch,
+// addon reported of itself in another epoch goes: another process said it. It tells whether the
+// handshake is news, the first of its epoch or one of a grant the addon has not seen, which the
+// caller writes to the journal in the same transaction q; the others only renew the token. An
+// installation removed meanwhile keeps nothing, and nothing is there to know its handshake by: it
+// is news.
+func (s *Runtimes) SaveSession(ctx context.Context, q *db.Queries, iid string, rs v3auth.RuntimeSession) (news bool, err error) {
+	news, err = q.SaveAddonSession(ctx, db.SaveAddonSessionParams{Iid: iid, GrantRev: rs.GrantRev, At: rs.At.Unix(), Epoch: rs.Epoch,
 		Sdk: rs.SDK, Features: orEmpty(rs.Features), Lanes: orEmpty(rs.Lanes)})
-	if err != nil {
-		return fmt.Errorf("v3store: the session of %q: %w", iid, err)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
 	}
-	return nil
+	if err != nil {
+		return false, fmt.Errorf("v3store: the session of %q: %w", iid, err)
+	}
+	return news, nil
 }
 
 // SaveRefusal notes the code a handshake of iid was refused with at at. One of an installation

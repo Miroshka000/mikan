@@ -17,7 +17,15 @@ WHERE addon_id = $1 AND starts_with(key, sqlc.arg(prefix)::TEXT) AND key > sqlc.
 ORDER BY key LIMIT sqlc.arg(lim)::INT;
 
 -- name: PruneAddonKV :execrows
-DELETE FROM addon_kv WHERE expires_at IS NOT NULL AND expires_at <= sqlc.arg(now)::BIGINT;
+-- One batch of the sweep (v3store.Sweep): the values past their end of addons of every protocol.
+-- A row a write holds waits for the next round, so the sweep and a batch of an addon over the
+-- same keys never wait for each other.
+DELETE FROM addon_kv
+WHERE expires_at <= sqlc.arg(now)::BIGINT AND (addon_id, key) IN (
+  SELECT k.addon_id, k.key FROM addon_kv k
+  WHERE k.expires_at IS NOT NULL AND k.expires_at <= sqlc.arg(now)::BIGINT
+  LIMIT sqlc.arg(batch)::INT
+  FOR UPDATE SKIP LOCKED);
 
 -- name: LockAddonEvents :exec
 SELECT pg_advisory_xact_lock(sqlc.arg(key)::BIGINT);

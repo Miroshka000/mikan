@@ -74,12 +74,13 @@ WHERE r.iid = sqlc.arg(iid) AND r.migrate_from = sqlc.arg(moved_from) AND i.iid 
   AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = r.iid AND n.slot = 'next' AND n.state = 'active')
 RETURNING r.migrate_failures;
 
--- name: SaveAddonSession :exec
+-- name: SaveAddonSession :one
 -- A handshake of iid (§12.2) and the rev of the grant its answer told. One of another epoch is
 -- another process: what the one before reported of itself goes. The last check and the last
 -- refusal stay for the admin's card. An installation removed since the handshake keeps none of
 -- it (§9.4): installed anew, it counts the revs of its grant from the start. The lock of its row
--- waits for a removal under way.
+-- waits for a removal under way. news: the handshake is the first of its epoch, or tells a grant
+-- the addon has not seen; the row read there is the one before this statement.
 INSERT INTO addon_runtime (iid, grant_rev_seen, last_session_at, session_epoch, sdk, features, lanes)
 SELECT i.iid, sqlc.arg(grant_rev), sqlc.arg(at), sqlc.arg(epoch), sqlc.arg(sdk), sqlc.arg(features)::TEXT[], sqlc.arg(lanes)::TEXT[]
 FROM addon_installs i
@@ -91,7 +92,9 @@ ON CONFLICT (iid) DO UPDATE SET grant_rev_seen = GREATEST(addon_runtime.grant_re
   reported_status = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_status ELSE '' END,
   reported_code = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_code ELSE '' END,
   reported_message = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_message ELSE '{}' END,
-  reported_at = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_at ELSE 0 END;
+  reported_at = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_at ELSE 0 END
+RETURNING COALESCE((SELECT was.session_epoch <> addon_runtime.session_epoch OR was.grant_rev_seen < addon_runtime.grant_rev_seen
+  FROM addon_runtime was WHERE was.iid = addon_runtime.iid), true)::BOOL AS news;
 
 -- name: SaveAddonRefusal :exec
 -- The code of the last refusal of a handshake of iid, its first one maybe. A removed

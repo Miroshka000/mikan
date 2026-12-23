@@ -37,7 +37,8 @@ var budgetUseKeep = slices.Max(slices.Collect(maps.Values(v3auth.BudgetWindows))
 const RemovedKeep = 30 * 24 * time.Hour
 
 // Sweep deletes what the tables of addons v3 keep past its term, with the rest of the panel's
-// housekeeping (app.maintain): the answers of idempotency keys (§6.7), the windows of
+// housekeeping (app.maintain): the values of the addons' KV past their end (§9.2), those of
+// protocol 2 in the same table too, the answers of idempotency keys (§6.7), the windows of
 // budgets long ended (§4.6), the tokens and interactions an hour after their end (§5.1,
 // §4.7: those of a past epoch nothing else pushes out), what an interaction or a slot
 // opened (§4.7; own has no end), the index of the pages' bundles no slot of a grant names
@@ -50,6 +51,9 @@ const RemovedKeep = 30 * 24 * time.Hour
 func Sweep(ctx context.Context, q *db.Queries, now time.Time) error {
 	at, ended, removed := now.Unix(), now.Add(-expiredKeep).Unix(), now.Add(-RemovedKeep).Unix()
 	return errors.Join(
+		sweep(ctx, "expired values of the KV", func(ctx context.Context) (int64, error) {
+			return q.PruneAddonKV(ctx, db.PruneAddonKVParams{Now: at, Batch: sweepBatch})
+		}),
 		sweep(ctx, "answers of idempotency keys", func(ctx context.Context) (int64, error) {
 			return q.PruneAddonIdempotency(ctx, db.PruneAddonIdempotencyParams{Now: at, Batch: sweepBatch})
 		}),

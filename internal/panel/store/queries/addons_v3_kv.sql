@@ -21,12 +21,26 @@ ORDER BY key
 FOR UPDATE;
 
 -- name: AddonKVSizeExcept :one
--- What the live values of addon_id take besides those of keys, as the quota counts them: the
--- bytes of each key and value and row_bytes more a key, for its row.
+-- What the values of addon_id take besides those of keys, as the quota counts them: the bytes of
+-- each key and value and row_bytes more a key, for its row. The expired count too: they take the
+-- disk until they are deleted.
 SELECT COALESCE(sum(octet_length(value) + octet_length(key) + sqlc.arg(row_bytes)::BIGINT), 0)::BIGINT AS size
 FROM addon_kv
-WHERE addon_id = $1 AND key <> ALL(sqlc.arg(keys)::TEXT[])
-  AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT);
+WHERE addon_id = $1 AND key <> ALL(sqlc.arg(keys)::TEXT[]);
+
+-- name: ReclaimAddonKV :one
+-- Deletes up to batch expired values of addon_id besides those of keys, for a write short of room
+-- (addonkv.settle), and gives how many went and what they took, counted as AddonKVSizeExcept does.
+-- A row another transaction holds, the sweep's above all, is passed over: neither waits.
+WITH gone AS (
+  DELETE FROM addon_kv d
+  WHERE d.addon_id = $1 AND d.key IN (
+    SELECT k.key FROM addon_kv k
+    WHERE k.addon_id = $1 AND k.expires_at <= sqlc.arg(now)::BIGINT AND k.key <> ALL(sqlc.arg(keys)::TEXT[])
+    LIMIT sqlc.arg(batch)::INT
+    FOR UPDATE SKIP LOCKED)
+  RETURNING octet_length(d.value) + octet_length(d.key) + sqlc.arg(row_bytes)::BIGINT AS size)
+SELECT count(*) AS deleted, COALESCE(sum(size), 0)::BIGINT AS freed FROM gone;
 
 -- name: PutAddonValues :exec
 -- A write's values in one statement; expires 0: kept until deleted. The rows go in key
