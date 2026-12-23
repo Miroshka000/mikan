@@ -19,13 +19,12 @@ const attached = "attach://"
 var fileID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,512}$`)
 
 // ownFiles gives a file that came in a part with the name of a parameter to that parameter.
-func (r *reader) ownFiles(params map[string]any) error {
+func (r *reader) ownFiles(params map[string]any) {
 	for name := range r.files {
 		if rule, ok := r.call.method.Params[name]; ok && rule.Kind == rules.KindMedia {
 			params[name] = attached + name
 		}
 	}
-	return nil
 }
 
 // allNamed refuses a file no parameter names: Telegram would not say what became of it.

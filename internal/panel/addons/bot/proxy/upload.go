@@ -16,10 +16,7 @@ import (
 	"mikan/internal/tgtext"
 )
 
-const (
-	contentBinary = "application/octet-stream"
-	contentPNG    = "image/png"
-)
+const contentBinary = "application/octet-stream"
 
 // The calls with files that are in progress at once: of one installation and of them all. Each takes
 // up to rules.Limits.UploadBytes of the disk until it is over.
@@ -37,9 +34,9 @@ type upload struct {
 	content *io.SectionReader
 }
 
-// inMemory is a file the panel made.
-func inMemory(name, contentType string, content []byte) *upload {
-	return &upload{name: name, contentType: contentType, content: section(content)}
+// picture is a file of the panel's own: a QR code it drew.
+func picture(png []byte) *upload {
+	return &upload{name: "qr.png", contentType: "image/png", content: section(png)}
 }
 
 func section(b []byte) *io.SectionReader {

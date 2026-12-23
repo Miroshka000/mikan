@@ -171,7 +171,7 @@ func read(t testing.TB, out *proxy.Outgoing) sent {
 	}
 }
 
-// want is a refusal: "" for the code of one in Telegram's words, which text is then a piece of.
+// refused checks that err is a refusal with text in its hint; code is "" for one in Telegram's words.
 func refused(t *testing.T, name string, err error, status int, code addonauth.Code, text string) {
 	t.Helper()
 	var r *proxy.Refusal
@@ -346,6 +346,13 @@ func TestFiles(t *testing.T) {
 	}
 	if want := (file{"photo.png", "application/octet-stream", "one"}); got.fields["photo"] != "attach://f0" || got.files["f0"] != want || len(got.files) != 1 {
 		t.Errorf("a part named as the parameter: %v %v", got.fields, got.files)
+	}
+
+	r := upload(t, map[string]string{"chat_id": "500"}, map[string]string{"document": "one"})
+	raw := string(must(io.ReadAll(r.Body)))
+	got, err = send(t, p, "sendDocument", post(r.Header.Get("Content-Type"), strings.Replace(raw, "document.png", "a\u202egnp.exe", 1)))
+	if err != nil || got.files["f0"].name != "agnp.exe" {
+		t.Errorf("a name that turns its end around: %v %v", got.files, err)
 	}
 
 	album := `[{"type":"video","media":"attach://a","thumbnail":"attach://b"},{"type":"photo","media":"attach://c"},{"type":"photo","media":"AgAC"}]`

@@ -128,10 +128,9 @@ func (c *Call) read(r *http.Request) error {
 		return err
 	}
 	read := &reader{call: c, files: q.files}
-	if err := read.ownFiles(q.params); err != nil {
-		return err
-	}
-	if _, err := read.names("", rules.Param{Fields: c.method.Params, Denied: rules.Denied}, q.params); err != nil {
+	read.ownFiles(q.params)
+	whole := rules.Param{Fields: c.method.Params, Denied: rules.Denied}
+	if _, err := read.names("", whole, q.params); err != nil {
 		return err
 	}
 	if err := c.readChat(q.params); err != nil {
@@ -143,7 +142,7 @@ func (c *Call) read(r *http.Request) error {
 	if err := c.named(q.params); err != nil {
 		return err
 	}
-	if c.Params, err = read.object("", rules.Param{Fields: c.method.Params, Denied: rules.Denied}, q.params); err != nil {
+	if c.Params, err = read.object("", whole, q.params); err != nil {
 		return err
 	}
 	if c.method.Message {
@@ -249,7 +248,7 @@ func (c *Call) fill(filled values.Values) ([]Picture, error) {
 			if err != nil {
 				return nil, err
 			}
-			f.set(c.attach(inMemory("qr.png", contentPNG, png)))
+			f.set(c.attach(picture(png)))
 			pictures = append(pictures, Picture{User: f.placeholder.User, Message: f.message})
 		default:
 			f.set(filled[f.placeholder])
