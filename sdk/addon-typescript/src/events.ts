@@ -66,12 +66,13 @@ export class EventsLane {
     const scope = new Scope([this.#runner.handling], longest);
     const lease = this.#runner.keep(items[0]!, longest);
     try {
-      for (const item of items) {
+      for (const [i, item] of items.entries()) {
         if (intake.aborted) return 0;
         const verdict = await this.#take(scope, item);
         // Nothing comes before the lease of the batch ends.
         if (verdict !== "done") return Math.max(now() + verdict.pauseMs, await lease.release());
-        this.#handled = item.seq;
+        // An event and its notice have one id, and one ack is of both.
+        if (items[i + 1]?.seq !== item.seq) this.#handled = item.seq;
       }
       return 0;
     } finally {

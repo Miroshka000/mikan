@@ -13,15 +13,21 @@ import (
 
 const ackHeldUpdates = `-- name: AckHeldUpdates :exec
 DELETE FROM addon_updates WHERE holder_iid = $1::TEXT AND update_id < $2::BIGINT
+  AND (delivered_at IS NOT NULL
+    OR cardinality($3::TEXT[]) > 0 AND NOT kind = ANY($3::TEXT[]))
 `
 
 type AckHeldUpdatesParams struct {
 	Iid   string
 	Below int64
+	Kinds []string
 }
 
+// Those iid has got; with another bot, or after a week without updates, the numbers begin anew below
+// its offset, and what it has not got stays. Those of types other than kinds, which it does not ask
+// for, go as well; no kinds are all of them.
 func (q *Queries) AckHeldUpdates(ctx context.Context, arg AckHeldUpdatesParams) error {
-	_, err := q.db.ExecContext(ctx, ackHeldUpdates, arg.Iid, arg.Below)
+	_, err := q.db.ExecContext(ctx, ackHeldUpdates, arg.Iid, arg.Below, pq.Array(arg.Kinds))
 	return err
 }
 
@@ -142,6 +148,15 @@ func (q *Queries) CountHeldUpdates(ctx context.Context, iid string) (int64, erro
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const dropHeldUpdates = `-- name: DropHeldUpdates :exec
+DELETE FROM addon_updates WHERE holder_iid = $1::TEXT
+`
+
+func (q *Queries) DropHeldUpdates(ctx context.Context, iid string) error {
+	_, err := q.db.ExecContext(ctx, dropHeldUpdates, iid)
+	return err
 }
 
 const dropUnheldUpdate = `-- name: DropUnheldUpdate :exec
@@ -319,7 +334,7 @@ func (q *Queries) ListAddonBotMessages(ctx context.Context, arg ListAddonBotMess
 const listHeldUpdates = `-- name: ListHeldUpdates :many
 SELECT update_id, body, tg_id::BIGINT AS tg_id, COALESCE(link::TEXT, '')::TEXT AS link, COALESCE(delivered_at, 0)::BIGINT AS delivered_at
 FROM addon_updates
-WHERE holder_iid = $1::TEXT AND update_id >= $2::BIGINT
+WHERE holder_iid = $1::TEXT AND (update_id >= $2::BIGINT OR delivered_at IS NULL)
   AND (cardinality($3::TEXT[]) = 0 OR kind = ANY($3::TEXT[]))
 ORDER BY update_id LIMIT $4::INT
 `
@@ -339,7 +354,7 @@ type ListHeldUpdatesRow struct {
 	DeliveredAt int64
 }
 
-// No kinds are all of them.
+// Those from from_id on, and those below it that iid has not got yet. No kinds are all of them.
 func (q *Queries) ListHeldUpdates(ctx context.Context, arg ListHeldUpdatesParams) ([]ListHeldUpdatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listHeldUpdates,
 		arg.Iid,

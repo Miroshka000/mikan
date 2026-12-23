@@ -57,6 +57,7 @@ var types = slices.Sorted(maps.Keys(forms))
 type round struct {
 	d         Deps
 	iid       string
+	closed    int64 // the chat no holder is told of (holder.ClosedChat), 0 for none
 	now       time.Time
 	words     *bottext.WordTable
 	notify    bottext.Notify
@@ -141,7 +142,7 @@ func (r *round) candidates(feed []v3auth.FeedEvent) []candidate {
 	out := make([]candidate, 0, len(feed))
 	for _, e := range feed {
 		c := candidate{FeedEvent: e, form: forms[e.Type]}
-		if c.form.body == nil || e.TgID == 0 {
+		if c.form.body == nil || e.TgID == 0 || e.TgID == r.closed {
 			continue
 		}
 		if err := c.read(); err != nil {

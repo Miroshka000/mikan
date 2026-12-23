@@ -80,7 +80,7 @@ func (r *Runner) takeBatch(intake context.Context, f *feed, items []*Item) time.
 	defer cancel()
 	l := r.keep(items[0].Lease, items[0].Deadline, longest, nil)
 	defer l.release()
-	for _, it := range items {
+	for i, it := range items {
 		if intake.Err() != nil {
 			return time.Time{}
 		}
@@ -93,7 +93,10 @@ func (r *Runner) takeBatch(intake context.Context, f *feed, items []*Item) time.
 			}
 			return again
 		}
-		f.handled = it.Seq
+		// An event and its notice have one id, and one ack is of both.
+		if i+1 == len(items) || items[i+1].Seq != it.Seq {
+			f.handled = it.Seq
+		}
 	}
 	return time.Time{}
 }
