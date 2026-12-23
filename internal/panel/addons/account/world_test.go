@@ -71,13 +71,7 @@ func newWorld(t *testing.T) *world {
 	st, err := storetest.Open(ctx, t.TempDir())
 	must(t, err)
 	t.Cleanup(func() { st.Close() })
-	return newWorldOn(t, st)
-}
-
-// newWorldOn is the world in the empty store st.
-func newWorldOn(t *testing.T, st *store.Store) *world {
-	t.Helper()
-	w := &world{t: t, ctx: context.Background(), st: st, now: time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)}
+	w := &world{t: t, ctx: ctx, st: st, now: time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)}
 	must(t, domain.Seed(w.ctx, st, w.now))
 	w.set = settings.New(st.Q)
 	w.users = domain.NewUsers(st, domain.NewPool(st, w.clock), noChanges{}, w.clock)
@@ -85,7 +79,7 @@ func newWorldOn(t *testing.T, st *store.Store) *world {
 	w.billing = billing.New(billing.Deps{Store: st, Settings: w.set, Users: w.users, Log: log, Now: w.clock, MaxLinks: model.MaxLinks,
 		Addons: addons.New(runKassa(t), "", "0.5.0", log, w.clock)})
 	w.billing.SetTelegram(starsBot{})
-	_, err := w.billing.SetAddonConfig(w.ctx, kassa, true, addons.Settings{})
+	_, err = w.billing.SetAddonConfig(w.ctx, kassa, true, addons.Settings{})
 	must(t, err)
 	w.s = w.service(st)
 
