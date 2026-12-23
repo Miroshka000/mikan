@@ -32,6 +32,7 @@ use crate::addon::firewall::{Door, sync_doors};
 use crate::addon::r#gen::{BRIDGE_NAME, BRIDGE_SUBNET};
 use crate::config::{ADDONS_PORT, ADDONS_SUBNET, ADDONS_V3, Config, EGRESS_PORT, Kind};
 use crate::docker::{self, EGRESS_SERVICE, Service};
+use crate::doctor;
 use crate::host::{self, addon_units};
 use crate::lock::{self, Wait};
 use crate::nft::Nft;
@@ -97,6 +98,9 @@ pub fn disable(config: &mut Config, say: &mut dyn FnMut(&str)) -> Result<()> {
 trait Site {
     /// Fails, with the reason, where addons v3 cannot run.
     fn check(&mut self) -> Result<()>;
+    /// Fails, with the reason, where what is to be at net could not run or reach the panel. ufw: its
+    /// doors are mikan's to open.
+    fn check_net(&mut self, net: &Net, ufw: bool) -> Result<()>;
     fn free_port(&mut self) -> u16;
     fn is_free(&mut self, port: u16) -> bool;
     fn choose_subnet(&mut self, wanted: Subnet, say: &mut dyn FnMut(&str)) -> Result<Subnet>;
@@ -127,6 +131,7 @@ fn enable_on(site: &mut dyn Site, config: &mut Config, port_hint: Option<u16>, s
     config.set(ADDONS_SUBNET, &site.choose_subnet(wanted, say)?.to_string())?;
     setup::addon_master_key_env(config)?;
     let net = Net::from_config(config)?;
+    site.check_net(&net, has_ufw(config))?;
 
     site.put_tables(&net)?;
     site.put_bridge(&net)?;
@@ -232,6 +237,11 @@ impl Site for Here {
             bail!("Docker runs containers without seccomp here: nothing would limit what an addon asks of the kernel (mikan doctor)");
         }
         Ok(())
+    }
+
+    fn check_net(&mut self, net: &Net, ufw: bool) -> Result<()> {
+        support::users(net)?;
+        doctor::shut_out(net, ufw)
     }
 
     fn free_port(&mut self) -> u16 {
@@ -345,6 +355,9 @@ mod tests {
         fn check(&mut self) -> Result<()> {
             self.step("check")
         }
+        fn check_net(&mut self, net: &Net, ufw: bool) -> Result<()> {
+            self.step(format!("check {}{}", net.subnet, if ufw { " with ufw" } else { "" }))
+        }
         fn free_port(&mut self) -> u16 {
             self.ports.pop_front().expect("a port")
         }
@@ -399,8 +412,17 @@ mod tests {
         enable_on(site, config, None, &mut |_| {})
     }
 
-    const ON: [&str; 8] =
-        ["check", "tables 172.30.0.0/24", "bridge 172.30.0.0/24", "doors 41990 41991", "write on", "restart with the proxy", "units", ""];
+    const ON: [&str; 9] = [
+        "check",
+        "check 172.30.0.0/24 with ufw",
+        "tables 172.30.0.0/24",
+        "bridge 172.30.0.0/24",
+        "doors 41990 41991",
+        "write on",
+        "restart with the proxy",
+        "units",
+        "",
+    ];
 
     // The bridge is never there without its tables, the settings are whole when they are written, and
     // the units come when all they go by is there. A second run changes no setting.
@@ -408,20 +430,20 @@ mod tests {
     fn the_switch_goes_on_in_order_and_again_with_the_same_settings() {
         let (mut site, mut config) = (Noting::new(), panel(""));
         on(&mut site, &mut config).unwrap();
-        assert_eq!(site.taken(), ON[..7]);
+        assert_eq!(site.taken(), ON[..8]);
         assert_eq!((config.get(ADDONS_PORT), config.get(EGRESS_PORT)), (Some("41990"), Some("41991")), "not the panel's, and two");
         assert_eq!((config.get(ADDONS_SUBNET), config.get(ADDON_MASTER_KEY).map(str::len)), (Some("172.30.0.0/24"), Some(64)));
         let settings = config.to_env_text().unwrap();
         assert_eq!(site.written.as_ref(), Some(&settings));
         on(&mut site, &mut config).unwrap();
-        assert_eq!(site.taken(), ON[..7]);
+        assert_eq!(site.taken(), ON[..8]);
         assert_eq!(config.to_env_text().unwrap(), settings);
     }
 
     // Whatever step fails, none after it is made, and the next run makes them all.
     #[test]
     fn a_switch_that_failed_half_way_goes_on_the_next_time() {
-        for (at, fails) in ON.iter().enumerate().take(7).filter(|(_, step)| !step.starts_with("doors")) {
+        for (at, fails) in ON.iter().enumerate().take(8).filter(|(_, step)| !step.starts_with("doors")) {
             let (mut site, mut config) = (Noting::new(), panel(""));
             site.fails = Some(fails);
             assert!(on(&mut site, &mut config).is_err(), "{fails}");
@@ -431,7 +453,7 @@ mod tests {
             let mut config = panel(&site.written.clone().unwrap_or_default());
             site.ports = Noting::new().ports;
             on(&mut site, &mut config).unwrap();
-            assert_eq!(site.taken(), ON[..7], "{fails}");
+            assert_eq!(site.taken(), ON[..8], "{fails}");
         }
         let (mut site, mut node) = (Noting::new(), panel("MIKAN_MODE=node\n"));
         assert!(on(&mut site, &mut node).is_err() && disable_on(&mut site, &mut node, &mut |_| {}).is_err());

@@ -185,6 +185,20 @@ fn nft_items(net: &Net, ruleset: Answer) -> Vec<Item> {
     items
 }
 
+/// Fails, with the command that lets them in, where rules of this server's own keep addons from the
+/// panel and the proxy: asked before addons v3 are switched on, when the bridge is not there yet. ufw:
+/// its doors are opened with them, so what it refuses now is no obstacle.
+pub fn shut_out(net: &Net, ufw: bool) -> anyhow::Result<()> {
+    let text = system::ask(&["nft", "-s", "-t", "list", "ruleset"], ASK_LIMIT)?;
+    shut_out_by(&Ruleset::parse(&text), net, ufw)
+}
+
+fn shut_out_by(ruleset: &Ruleset, net: &Net, ufw: bool) -> anyhow::Result<()> {
+    let refusals = ruleset.refusals(net);
+    let Some(refusal) = refusals.iter().find(|refusal| refusal.sure && !(ufw && refusal.by_ufw)) else { return Ok(()) };
+    anyhow::bail!("rules of this server would keep addons from the panel: {}; let them in first: {}", refusal.by, way_in(net, refusal))
+}
+
 /// Rules of the server's own that shut the bridge out of the two ports of its gateway.
 fn refusal_item(net: &Net, refusal: &Refusal) -> Item {
     const LABEL: &str = "Addons firewall";
@@ -604,6 +618,24 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
         let doubt =
             told(format!("{RULESET}{}", own("table inet filter", "input").replace("drop;\n", "drop;\n\t\tip saddr @friends accept\n")));
         assert_eq!(doubt.level, Level::Warn);
+    }
+
+    // Before the switch goes on there are neither doors nor a bridge: what ufw refuses then its doors
+    // open, and nothing opens the rest.
+    #[test]
+    fn a_firewall_that_would_shut_the_bridge_out_stops_the_switch() {
+        let of = |ruleset: &str, ufw| shut_out_by(&Ruleset::parse(ruleset), &net(), ufw).map_err(|e| e.to_string());
+        let door = |line: &&str| !(line.contains("iifname \"mikan-addons-v3\"") && line.ends_with("counter accept"));
+        let no_doors: Vec<&str> = RULESET.lines().filter(door).collect();
+        let deny = "\tchain ufw-user-input {\n";
+        let denied = format!("{}\n", no_doors.join("\n")).replace(deny, &format!("{deny}\t\tcounter drop\n"));
+        assert_eq!(of(&denied, true), Ok(()));
+        assert!(of(&denied, false).unwrap_err().contains("let them in first: ufw "), "ufw is not mikan's to change");
+        let own = "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n";
+        let refused = of(own, true).unwrap_err();
+        assert!(refused.contains("inet filter input: policy drop; let them in first: nft insert rule"), "{refused}");
+        let doubt = own.replace("drop;\n", "drop;\n\t\tip saddr @friends accept\n");
+        assert_eq!(of(&doubt, true), Ok(()), "doctor tells of what is not sure");
     }
 
     #[test]
