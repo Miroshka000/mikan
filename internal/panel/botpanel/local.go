@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
@@ -70,16 +71,16 @@ func (l *Local) TagCampaign(ctx context.Context, tgID int64, code string) (bool,
 	return domain.NewCampaigns(l.Store, l.Now).Tag(ctx, tgID, code)
 }
 
-func (l *Local) Config(ctx context.Context) tgbot.Config {
+func (l *Local) Config(ctx context.Context) bottext.Config {
 	// A setup saved before an option existed gets that option's default. A saved menu
 	// replaces the default one whole.
-	cfg, lang, saved := tgate.ReadSetup(ctx, l.Settings, func(lang string) tgbot.Config {
-		def := tgbot.Default(lang)
+	cfg, lang, saved := tgate.ReadSetup(ctx, l.Settings, func(lang string) bottext.Config {
+		def := bottext.Default(lang)
 		def.Buttons = nil
 		return def
 	})
 	if !saved {
-		return tgbot.Default(lang)
+		return bottext.Default(lang)
 	}
 	_ = cfg.Validate()
 	return cfg
@@ -249,8 +250,16 @@ func (l *Local) Transfer(ctx context.Context, userID, to int64) error {
 	return nil
 }
 
+// Unlink takes the subscription from its account; ErrNotFound for one no account owns.
 func (l *Local) Unlink(ctx context.Context, userID int64) error {
-	return l.Store.Q.UnlinkTg(ctx, userID)
+	return l.Store.TxRC(ctx, func(q *db.Queries) error {
+		if n, err := q.UnlinkTg(ctx, userID); err != nil {
+			return err
+		} else if n == 0 {
+			return model.ErrNotFound
+		}
+		return nil
+	})
 }
 
 func (l *Local) User(ctx context.Context, id int64) (model.User, error) {
