@@ -6286,6 +6286,7 @@
     "gone": "#{id}, not in the panel",
     "pattern": "Pattern: {pattern}",
     "integer": "A whole number",
+    "grouped": "Enter the number without a thousands separator: 10000, not 10,000",
     "range": {
       "both": "From {min} to {max}",
       "least": "{min} or more",
