@@ -221,6 +221,10 @@ jobs:
           key: audit
       - run: cargo install --locked --version 0.22.2 cargo-audit
       - run: cargo audit --deny warnings
+      # And their licenses: every crate is under one installer/about.toml takes, and has the
+      # files the release's notices are written from (installer/notices.py).
+      - run: cargo install --locked --version 0.9.3 --features cli cargo-about
+      - run: cargo about generate --locked --fail -c about.toml about.hbs -o "$RUNNER_TEMP/notices.txt"
 
   image:
     runs-on: ubuntu-24.04

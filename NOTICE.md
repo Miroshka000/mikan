@@ -18,6 +18,6 @@ These terms apply to mikan as a whole and to every copy and modified version of 
 
 - **[mihomo](https://github.com/MetaCubeX/mihomo)**, GPL-3.0, by MetaCubeX and contributors: the proxy core mikan runs.
 - **[3x-ui](https://github.com/MHSanaei/3x-ui)**, GPL-3.0, by MHSanaei and contributors: parts of mikan are adapted from it, among them the local Happ crypt links (`internal/panel/subsrc/happcrypt.go`, after MHSanaei/3x-ui#6494, with the key from [Omegaplexx/hpwnr](https://github.com/Omegaplexx/hpwnr)).
-- **Fonts:** Unbounded, Onest and JetBrains Mono, SIL Open Font License 1.1.
+- **Fonts:** Onest, Unbounded and JetBrains Mono, and for the site builder Inter, Lora, Manrope, Playfair Display, Rubik and Source Serif 4, SIL Open Font License 1.1.
 
-The other libraries mikan builds with keep their own licenses, listed in `go.mod`, `web/package.json` and `installer/Cargo.toml`.
+The other libraries mikan builds with keep their own licenses, and their license and notice files go with every build: the image has them in `/usr/share/licenses/mikan/` (`THIRD-PARTY-NOTICES.txt` for the Go modules, `THIRD-PARTY-NOTICES-web.txt` for the web interface, which the panel also serves as `THIRD-PARTY-NOTICES.txt`), and every release has `THIRD-PARTY-NOTICES-installer.txt` for the installer. The web build writes the second one (`web/vite.config.ts`), `scripts/notices` the first and `installer/notices.py` the third.
