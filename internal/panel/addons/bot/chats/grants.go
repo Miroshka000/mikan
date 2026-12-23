@@ -3,6 +3,9 @@ package chats
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"slices"
+	"time"
 
 	"mikan/internal/panel/addons/bot/links"
 	"mikan/internal/panel/addons/bot/proxy"
@@ -11,6 +14,7 @@ import (
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/tgate"
 	"mikan/internal/tgapi"
 )
 
@@ -22,6 +26,8 @@ type Deps struct {
 	Settings *settings.Settings
 	// Telegram is the service's bot that runs with its account's id, or tgate.ErrOff.
 	Telegram func() (client *tgapi.Client, bot int64, err error)
+	Log      *slog.Logger
+	Now      func() time.Time
 	// Changed is told after the chats of an installation changed, for the addon to hear of it.
 	Changed func()
 }
@@ -30,6 +36,7 @@ type Deps struct {
 type Service struct {
 	d     Deps
 	chats *v3store.Chats
+	names names
 }
 
 var (
@@ -59,22 +66,33 @@ func (s *Service) change(ctx context.Context, do func(q *db.Queries) error) erro
 }
 
 // List are the chats of iid, the latest first. One that is closed has its Reason: what the panel took
-// it back for, or ClosedChat for one it uses itself by now.
+// it back for, or ClosedChat for one it uses itself by now. While Telegram does not tell which chat a
+// name of the settings is, it is looked for by the names the granted ones had last.
 func (s *Service) List(ctx context.Context, iid string) ([]v3store.ChatGrant, error) {
-	chats, err := s.chats.Of(ctx, iid)
-	if err != nil || len(chats) == 0 {
-		return nil, err
+	chats, silent, err := s.list(ctx, iid)
+	if silent != nil && !errors.Is(silent, tgate.ErrOff) {
+		s.d.Log.Debug("addons: the panel's own chats are known by their names alone", "err", silent)
+	}
+	return chats, err
+}
+
+// list is List with what Telegram did not tell of the panel's own chats.
+func (s *Service) list(ctx context.Context, iid string) (chats []v3store.ChatGrant, silent, err error) {
+	chats, err = s.chats.Of(ctx, iid)
+	if err != nil || !slices.ContainsFunc(chats, v3store.ChatGrant.Open) {
+		return chats, nil, err
 	}
 	taken, err := s.own(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	taken, silent = s.numbered(ctx, taken)
 	for i, chat := range chats {
 		if chat.Open() && taken.has(chat.ID, chat.Thread, chat.Username) {
 			chats[i].Reason = string(ClosedChat)
 		}
 	}
-	return chats, nil
+	return chats, silent, nil
 }
 
 // Open are the chats iid may post to now, the latest first.
@@ -89,16 +107,23 @@ func (s *Service) Open(ctx context.Context, iid string) ([]v3store.ChatGrant, er
 	return open, err
 }
 
-// Topics implements proxy.ChatGrants.
+// Topics implements proxy.ChatGrants. While nobody can tell whether the panel has taken the chat for
+// itself, it is an error rather than open. With the bot off nothing goes there anyway.
 func (s *Service) Topics(ctx context.Context, iid string, chat int64) ([]int64, error) {
-	open, err := s.Open(ctx, iid)
+	chats, silent, err := s.list(ctx, iid)
+	if err != nil {
+		return nil, err
+	}
 	var topics []int64
-	for _, c := range open {
-		if c.ID == chat {
+	for _, c := range chats {
+		if c.ID == chat && c.Reason == "" {
 			topics = append(topics, c.Thread)
 		}
 	}
-	return topics, err
+	if len(topics) > 0 && silent != nil && !errors.Is(silent, tgate.ErrOff) {
+		return nil, silent
+	}
+	return topics, nil
 }
 
 // PublicNames implements links.ChatNames.

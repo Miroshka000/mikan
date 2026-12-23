@@ -75,6 +75,9 @@ type admission struct {
 	scopes  []string
 	byEvent bool
 	silent  bool
+	// answers: the call sends a subscriber what he has just asked for, so it costs no message
+	// (addonAnswers).
+	answers bool
 }
 
 // addonAdmitted lets a call of p through by its grant; false: the request is answered. It reads nothing

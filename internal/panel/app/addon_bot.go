@@ -54,7 +54,7 @@ func (w *wiring) botProxy() {
 // Telegram of them, is wired later and before any request comes.
 func (w *wiring) addonChats() {
 	p := w.p
-	p.AddonChats = chats.New(chats.Deps{Store: w.st, Grants: p.AddonGrants, Settings: p.reload, Changed: w.p.wakeAddons,
+	p.AddonChats = chats.New(chats.Deps{Store: w.st, Grants: p.AddonGrants, Settings: p.reload, Log: w.o.Log, Now: w.o.Now, Changed: w.p.wakeAddons,
 		Telegram: func() (*tgapi.Client, int64, error) {
 			client, bot := p.Gateway.Client(), p.Gateway.Status().Bot.ID
 			if client == nil || bot == 0 {
@@ -62,6 +62,9 @@ func (w *wiring) addonChats() {
 			}
 			return client, bot, nil
 		}})
+	if p.BotHolder != nil { // addons v3 are on
+		p.addonV3Workers = append(p.addonV3Workers, p.AddonChats.Run)
+	}
 	w.deps.AddonChats, w.deps.BotHolder = p.AddonChats, p.BotHolder
 }
 

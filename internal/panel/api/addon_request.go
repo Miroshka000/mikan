@@ -51,7 +51,8 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 		return
 	}
 	caller := addonCaller{credential: inbox.Credential{Token: token, Peer: addr}, readAt: h.d.AddonGate.readTime()}
-	p, ok := h.addonPrincipal(ctx, caller.credential, from)
+	p, given, ok := h.addonPrincipal(ctx, caller.credential, from)
+	caller.given = given
 	answer.iid = cmp.Or(p.IID, from.IID)
 	if !ok {
 		return
@@ -97,27 +98,28 @@ func (h *handlers) addonHandshake(ctx huma.Context, next func(huma.Context), add
 // and the installation is told once its token has named it.
 // The call is counted before its token is looked up, so a token made up costs its sender a call and
 // the panel no read past the rate. One of the calls an update or a notice gave the bot's holder, which
-// the interaction it comes with tells, counts in no rate but the holder's (§8.2).
-func (h *handlers) addonPrincipal(ctx huma.Context, cred inbox.Credential, from v3store.HostPeer) (v3auth.Principal, bool) {
+// the interaction it comes with tells, counts in no rate but the holder's (§8.2): given.
+func (h *handlers) addonPrincipal(ctx huma.Context, cred inbox.Credential, from v3store.HostPeer) (p v3auth.Principal, given, ok bool) {
 	gate, mutating, now := h.d.AddonGate, addonMutates(ctx.Operation()), h.d.Now()
-	given := gate.given(from, addonInteractionToken(ctx))
-	if limit, wait := gate.count(from, mutating, given != "", now); limit != "" {
+	to := gate.given(from, addonInteractionToken(ctx))
+	if limit, wait := gate.count(from, mutating, to != "", now); limit != "" {
 		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
-		return v3auth.Principal{}, false
+		return v3auth.Principal{}, false, false
 	}
 	p, err := gate.Tokens.Authenticate(ctx.Context(), cred.Token, cred.Peer)
 	if err != nil {
 		h.addonFail(ctx, "addon token", err)
-		return v3auth.Principal{}, false
+		return v3auth.Principal{}, false, false
 	}
+	given = to == p.IID
 	if from.IID != "" {
-		return p, true
+		return p, given, true
 	}
-	if limit, wait := gate.count(v3store.HostPeer{IID: p.IID, Epoch: p.Epoch}, mutating, given == p.IID, now); limit != "" {
+	if limit, wait := gate.count(v3store.HostPeer{IID: p.IID, Epoch: p.Epoch}, mutating, given, now); limit != "" {
 		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
-		return p, false
+		return p, given, false
 	}
-	return p, true
+	return p, given, true
 }
 
 // BotCaller is the installation whose bot token came from remote, the address of the socket, on the Bot
@@ -149,6 +151,8 @@ func (g *AddonGate) BotCaller(ctx context.Context, remote, token string, now tim
 type addonCaller struct {
 	credential inbox.Credential
 	readAt     time.Time
+	// given: the call is one of those an update or a notice gave the bot's holder (AddonGate.given).
+	given bool
 }
 
 func addonCallerOf(ctx context.Context) addonCaller {

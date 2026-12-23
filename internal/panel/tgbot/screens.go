@@ -14,6 +14,7 @@ import (
 	"mikan/internal/bottext"
 	"mikan/internal/panel/model"
 	"mikan/internal/tgapi"
+	"mikan/internal/tgtext"
 )
 
 // Callback data: m main, s subscription, d devices, dc:<id> confirm unbind, du:<id>
@@ -119,7 +120,7 @@ func (b *Bot) subScreen(ctx context.Context, v *subView, cmd, arg string) (strin
 	case "rm":
 		// The id goes with the button: a tap after switching subscriptions removes the
 		// one that was asked about, not the one shown now.
-		return v.withNotice(html.EscapeString(fmt.Sprintf(w.ConfirmRemove, u.Name))), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
+		return v.withNotice(html.EscapeString(fmt.Sprintf(w.ConfirmRemove, nameOf(u)))), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
 			{{Text: w.YesRemove, CallbackData: "rd:" + strconv.FormatInt(u.ID, 10)}, {Text: w.Cancel, CallbackData: "s"}}}}
 	case "rl":
 		text, kb, ok := b.reissueConfirm(ctx, w, u)
@@ -154,7 +155,7 @@ func (b *Bot) subScreen(ctx context.Context, v *subView, cmd, arg string) (strin
 // detailsScreen is "s": the subscription and what may be done with it.
 func (b *Bot) detailsScreen(ctx context.Context, v *subView) (string, *tgapi.Keyboard) {
 	w, u := v.w, v.u
-	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.SubTitle, u.Name)) + "</b>", html.EscapeString(v.vars["state"]), "",
+	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.SubTitle, nameOf(u))) + "</b>", html.EscapeString(v.vars["state"]), "",
 		"📅 " + html.EscapeString(v.vars["term"]), "📦 " + html.EscapeString(v.vars["traffic"])}
 	for _, p := range b.poolLines(ctx, w, u.ID) {
 		lines = append(lines, "📦 "+html.EscapeString(p))
@@ -194,7 +195,7 @@ func (b *Bot) connectScreen(ctx context.Context, v *subView) (string, *tgapi.Key
 // renewScreen is "r": the tariffs to renew with, or the admin's text while none is sold.
 func (b *Bot) renewScreen(ctx context.Context, v *subView) (string, *tgapi.Keyboard) {
 	if offers, _ := b.offers(ctx); len(offers) > 0 {
-		text, kb := b.shopList(ctx, v.w, fmt.Sprintf(v.w.RenewTitle, v.u.Name), "t", v.notice, nil)
+		text, kb := b.shopList(ctx, v.w, fmt.Sprintf(v.w.RenewTitle, nameOf(v.u)), "t", v.notice, nil)
 		if btn, ok := b.supportButton(ctx, v.cfg, v.w); ok {
 			kb.InlineKeyboard = append(kb.InlineKeyboard, []tgapi.Button{btn})
 		}
@@ -531,7 +532,7 @@ func (b *Bot) act(ctx context.Context, chat int64, data string) (screen, notice 
 				return "s", ""
 			}
 			b.d.Log.Info("telegram: a subscription removed from its account", "user", id)
-			return "m", fmt.Sprintf(w.Removed, s.Name)
+			return "m", fmt.Sprintf(w.Removed, nameOf(s))
 		}
 		return "m", ""
 	}
@@ -554,6 +555,10 @@ func VarsOf(ctx context.Context, be Backend, log *slog.Logger, w *bottext.WordTa
 	return v
 }
 
+// nameOf is the name of subscription u in a text. An addon may have given it, so no messenger makes a
+// link of it.
+func nameOf(u model.User) string { return tgtext.Unlinked(u.Name).Plain }
+
 // subscriptionOf is subscription u as the texts tell of it.
 func subscriptionOf(ctx context.Context, be Backend, log *slog.Logger, u model.User, now time.Time) bottext.Subscription {
 	grants, err := be.GrantsLeft(ctx, u.ID, now)
@@ -561,7 +566,7 @@ func subscriptionOf(ctx context.Context, be Backend, log *slog.Logger, u model.U
 		log.Warn("telegram: traffic packages", "err", err)
 	}
 	used := u.UsedUp + u.UsedDown
-	s := bottext.Subscription{Name: u.Name, State: bottext.State(model.State(u, grants.Main, now)), Used: used,
+	s := bottext.Subscription{Name: nameOf(u), State: bottext.State(model.State(u, grants.Main, now)), Used: used,
 		Left: model.TrafficLeft(u.TrafficLimit, used, grants.Main), Packages: grants.Main, OnlineLimit: !model.BindsDevices(u.DeviceMode)}
 	if u.ExpiresAt.Valid {
 		s.ExpiresAt = model.Time(u.ExpiresAt.Int64)

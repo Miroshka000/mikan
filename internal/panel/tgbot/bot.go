@@ -230,13 +230,13 @@ func (b *Bot) link(ctx context.Context, w *bottext.WordTable, chat int64, name s
 	case err != nil:
 		return w.LinkInvalid
 	case res.Status == LinkAlready:
-		return fmt.Sprintf(w.AlreadyLinked, res.User.Name)
+		return fmt.Sprintf(w.AlreadyLinked, nameOf(res.User))
 	case res.Status == LinkLimit:
 		return fmt.Sprintf(w.LinkLimit, model.MaxLinks)
 	case res.Status == LinkTaken:
 		return b.askOwner(w, chat, name, res.User, res.Owner)
 	}
-	return fmt.Sprintf(w.Linked, res.User.Name)
+	return fmt.Sprintf(w.Linked, nameOf(res.User))
 }
 
 // who is how a Telegram account is named to the owner of a subscription it asks for.
@@ -290,7 +290,7 @@ func (b *Bot) askOwner(w *bottext.WordTable, chat int64, name string, u model.Us
 	}
 	b.transfers[u.ID] = transfer{to: chat, until: now.Add(transferTTL)}
 	b.mu.Unlock()
-	text := html.EscapeString(fmt.Sprintf(w.TransferAsk, u.Name, name))
+	text := html.EscapeString(fmt.Sprintf(w.TransferAsk, nameOf(u), name))
 	data := strconv.FormatInt(u.ID, 10) + ":" + strconv.FormatInt(chat, 10)
 	kb := &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.TransferAllow, CallbackData: "ta:" + data}, {Text: w.TransferDeny, CallbackData: "tx:" + data}}}}
 	b.d.Outbox.Notice(owner, func(ctx context.Context, c *tgapi.Client) error {
@@ -355,7 +355,7 @@ func (b *Bot) onTransfer(ctx context.Context, q *tgapi.CallbackQuery) {
 		return
 	}
 	if cmd == "tx" {
-		say(fmt.Sprintf(w.TransferDenied, u.Name))
+		say(fmt.Sprintf(w.TransferDenied, nameOf(u)))
 		tell(to, w.TransferDeniedNew)
 		return
 	}
@@ -368,8 +368,8 @@ func (b *Bot) onTransfer(ctx context.Context, q *tgapi.CallbackQuery) {
 		say(w.TransferStale)
 		return
 	}
-	say(fmt.Sprintf(w.TransferDone, u.Name))
-	b.freshMenu(to, fmt.Sprintf(w.TransferNotice, u.Name))
+	say(fmt.Sprintf(w.TransferDone, nameOf(u)))
+	b.freshMenu(to, fmt.Sprintf(w.TransferNotice, nameOf(u)))
 }
 
 // subs are the chat's subscriptions and the one it shows.

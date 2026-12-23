@@ -8434,6 +8434,7 @@
         "alerts_out": "Sending of an addon's alerts to the admin's channels changed",
         "chat_granted": "Chat granted to an addon",
         "chat_revoked": "Chat taken back from an addon",
+        "chat_published": "A chat of an addon became public",
         "holder_lost": "Addon no longer holds the bot",
         "holder_returned": "Bot returned to an addon: the new holder did not start",
         "bot_taken": "Addon became the holder of the bot",

@@ -256,7 +256,7 @@ points:
       - "ссылки по §8.3"
       - "выдача — изменение согласия: опасность гранта пересчитывается, публичный чат при чтении pii даёт crit"
       - "migrate_to_chat_id или исключение бота снимают выдачу, админ видит причину"
-      - "аудит addon.chat_granted и addon.chat_revoked"
+      - "аудит addon.chat_granted, addon.chat_revoked и addon.chat_published"
     parts:
       holder:
         requires_point: bot.holder
