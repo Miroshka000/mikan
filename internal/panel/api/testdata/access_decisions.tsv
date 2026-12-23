@@ -33,6 +33,7 @@ clear-node-certificate	session_only	session_only	support_read_only	support_read_
 clear-sub-certificate	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 clear-traffic-detail	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 copy-inbound	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+count-addon-alerts	session_only	session_only	ok	ok	ok	ok	ok	ok
 create-api-key	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 create-campaign	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 create-custom-field	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
@@ -162,6 +163,7 @@ lift-torrent-ban	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	o
 link-telegram	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 list-addon-catalog	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-grant-requests	session_only	session_only	ok	ok	ok	ok	ok	ok
+list-addon-install-alerts	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-installs	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-menu	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-sources	session_only	session_only	ok	ok	ok	ok	ok	ok
@@ -214,6 +216,7 @@ list-webhooks	session_only	session_only	support_extended	ok	support_extended	ok	
 login	ok	ok	ok	ok	ok	ok	ok	ok
 login-methods	ok	ok	ok	ok	ok	ok	ok	ok
 logout	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+mark-addon-install-alerts-seen	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 mark-payment-refunded	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 me	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 metrics	ok	ok	ok	ok	ok	ok	ok	ok
@@ -285,6 +288,7 @@ run-node-speedtest	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok
 scan-targets	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 seed-node-defaults	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 send-telegram-backup	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+set-addon-install-alerts-out	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 set-addon-storage	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 set-bot-addon	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 set-certificate	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok

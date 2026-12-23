@@ -858,6 +858,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/inbounds/{id}/copy",
 		never:  "node_keys",
 	},
+	"count-addon-alerts": {
+		method: "GET",
+		path:   "/api/v1/addon-alerts/unread",
+		never:  "platform",
+	},
 	"create-account-invoice": {
 		method:      "POST",
 		path:        "/api/v1/accounts/{account}/invoices",
@@ -1756,6 +1761,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addon-installs/{iid}/grant-requests",
 		never:  "platform",
 	},
+	"list-addon-install-alerts": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/alerts",
+		never:  "platform",
+	},
 	"list-addon-installs": {
 		method: "GET",
 		path:   "/api/v1/addon-installs",
@@ -2044,6 +2054,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/auth/logout",
 		never:  "admin_credentials",
+	},
+	"mark-addon-install-alerts-seen": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/alerts/seen",
+		never:  "platform",
 	},
 	"mark-payment-refunded": {
 		method: "POST",
@@ -2514,6 +2529,11 @@ var operations = map[string]operationRule{
 		scope:       "accounts:act",
 		interaction: true,
 		addonOnly:   true,
+	},
+	"set-addon-install-alerts-out": {
+		method: "PUT",
+		path:   "/api/v1/addon-installs/{iid}/alerts/out",
+		never:  "platform",
 	},
 	"set-addon-storage": {
 		method: "PUT",
@@ -3149,6 +3169,7 @@ var neverOperations = map[string]string{
 	"clear-node-certificate":             "node_keys",
 	"clear-sub-certificate":              "node_keys",
 	"copy-inbound":                       "node_keys",
+	"count-addon-alerts":                 "platform",
 	"create-api-key":                     "admin_credentials",
 	"create-custom-field":                "server",
 	"create-inbound":                     "node_keys",
@@ -3213,6 +3234,7 @@ var neverOperations = map[string]string{
 	"link-telegram":                      "admin_credentials",
 	"list-addon-catalog":                 "platform",
 	"list-addon-grant-requests":          "platform",
+	"list-addon-install-alerts":          "platform",
 	"list-addon-installs":                "platform",
 	"list-addon-menu":                    "platform",
 	"list-addon-sources":                 "platform",
@@ -3233,6 +3255,7 @@ var neverOperations = map[string]string{
 	"login":                              "admin_credentials",
 	"login-methods":                      "admin_credentials",
 	"logout":                             "admin_credentials",
+	"mark-addon-install-alerts-seen":     "platform",
 	"mark-payment-refunded":              "money",
 	"me":                                 "admin_credentials",
 	"order-custom-fields":                "server",
@@ -3270,6 +3293,7 @@ var neverOperations = map[string]string{
 	"scan-targets":                       "egress_bypass",
 	"seed-node-defaults":                 "node_keys",
 	"send-telegram-backup":               "data_dump",
+	"set-addon-install-alerts-out":       "platform",
 	"set-addon-storage":                  "platform",
 	"set-bot-addon":                      "platform",
 	"set-certificate":                    "node_keys",

@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/addon-alerts/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Непрочитанные алерты аддонов */
+        get: operations["count-addon-alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-catalog": {
         parameters: {
             query?: never;
@@ -106,6 +123,57 @@ export interface paths {
         get: operations["get-addon-install"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Алерты аддона */
+        get: operations["list-addon-install-alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/alerts/out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Отправлять ли алерты аддона в каналы алертов */
+        put: operations["set-addon-install-alerts-out"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/{iid}/alerts/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отметить алерты аддона прочитанными */
+        post: operations["mark-addon-install-alerts-seen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -441,6 +509,26 @@ export interface paths {
         /** Лимит хранилища аддона или без лимита */
         put: operations["set-addon-storage"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отправить админу алерт
+         * @description Только на слушателе аддонов. Админ видит алерт в панели с именем аддона, и панель передаёт его в каналы алертов, если админ не оставил алерты аддона только в панели: не чаще раза в минуту на установку, остальные склеиваются в одно сообщение. Каналы не настроены — это не ошибка. Хранятся 200 последних алертов установки.
+         */
+        post: operations["send-addon-alert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5503,6 +5591,54 @@ export interface components {
             /** @description Причина, как она записана в документе */
             note?: string;
         };
+        AddonAlertInputBody: {
+            /** @enum {string} */
+            level: "info" | "warn" | "error";
+            /** @description Простой текст, до 1000 знаков. Управляющие и невидимые знаки панель убирает, ссылок из текста не делает */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonAlertView: {
+            /** Format: date-time */
+            at: string;
+            /** @description Текст скрыт: в нём могут быть данные подписчиков, а оператору поддержки их не показывают */
+            hidden?: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            level: "info" | "warn" | "error";
+            /**
+             * Format: date-time
+             * @description Нет — админ алерт ещё не видел
+             */
+            seen_at?: string;
+            /** @description Слова аддона, простой текст, строки разделены \n. Показывайте в рамке с именем аддона и без ссылок */
+            text: string;
+        };
+        AddonAlertsOutInputBody: {
+            /** @description false — алерты аддона остаются в панели, и те, что ещё не ушли, тоже */
+            out: boolean;
+        };
+        AddonAlertsOutputBody: {
+            /** @description До 200 последних, новые сверху */
+            alerts: components["schemas"]["AddonAlertView"][];
+            /** @description Алерты аддона уходят и в каналы алертов админа, иначе остаются в панели */
+            out: boolean;
+        };
+        AddonAlertsSeenInputBody: {
+            /**
+             * Format: int64
+             * @description id последнего показанного алерта: пришедшие позже останутся непрочитанными
+             */
+            upto: number;
+        };
+        AddonAlertsUnreadOutputBody: {
+            /** @description Только установки, у которых есть непрочитанные */
+            installs: components["schemas"]["AddonUnreadAlerts"][];
+            /** Format: int64 */
+            total: number;
+        };
         AddonApproveInputBody: {
             /** @description Админ подтвердил, что код не проверен mikan (requires_ack) */
             ack?: boolean;
@@ -6830,6 +6966,11 @@ export interface components {
              * @enum {string}
              */
             reason: "admin" | "emergency_stop";
+        };
+        AddonUnreadAlerts: {
+            iid: string;
+            /** Format: int64 */
+            unread: number;
         };
         AddonUpdateBrief: {
             /** @enum {string} */
@@ -14988,6 +15129,35 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "count-addon-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAlertsUnreadOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-addon-catalog": {
         parameters: {
             query?: {
@@ -15199,6 +15369,103 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AddonInstallView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-addon-install-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonAlertsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-addon-install-alerts-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonAlertsOutInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mark-addon-install-alerts-seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonAlertsSeenInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -15877,6 +16144,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AddonStorageView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "send-addon-alert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonAlertInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
