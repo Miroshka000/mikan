@@ -110,8 +110,19 @@ func (s *Installs) InstallByBootstrap(ctx context.Context, sha256Hex string) (v3
 	return s.byCredential(ctx, s.host.Bootstrap, sha256Hex)
 }
 
+// InstallByBotToken implements v3auth.InstallStore. The token acts by the build of its epoch before
+// any handshake makes that build the installation's, so its version is read of the manifest then.
 func (s *Installs) InstallByBotToken(ctx context.Context, sha256Hex string) (v3auth.Install, error) {
-	return s.byCredential(ctx, s.host.BotToken, sha256Hex)
+	inst, err := s.byCredential(ctx, s.host.BotToken, sha256Hex)
+	if err != nil {
+		return v3auth.Install{}, err
+	}
+	if g := inst.HandshakeGrant(); g != nil && g.ManifestSHA256 != inst.ManifestSHA256 {
+		if inst.Version, err = s.q.GetAddonManifestVersion(ctx, g.ManifestSHA256); err != nil {
+			return v3auth.Install{}, fmt.Errorf("v3store: the version of the build %q acts by: %w", inst.IID, err)
+		}
+	}
+	return inst, nil
 }
 
 func (s *Installs) byCredential(ctx context.Context, find func(string) (HostCredential, bool), hash string) (v3auth.Install, error) {

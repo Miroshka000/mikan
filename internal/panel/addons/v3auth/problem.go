@@ -73,7 +73,7 @@ func (p *Problem) SetLang(lang spec.Lang) {
 func (p *Problem) MarshalJSON() ([]byte, error) {
 	type plain Problem // the same fields without this method
 	out := plain(*p)
-	out.Hint = p.filledHint()
+	out.Hint = p.FilledHint()
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false) // a hint shows {{mikan:import:<app>}} as it is
@@ -83,10 +83,10 @@ func (p *Problem) MarshalJSON() ([]byte, error) {
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
 
-// filledHint is the hint with errors[0].value in its placeholder. A refusal that has no value
-// to give, such as a suspension the admin gave no reason for, loses the aside " ({reason})"
-// rather than show the author a template; any other placeholder stays.
-func (p *Problem) filledHint() string {
+// FilledHint is the hint with errors[0].value in its placeholder, as MarshalJSON writes it. A refusal
+// that has no value to give, such as a suspension the admin gave no reason for, loses the aside
+// " ({reason})" rather than show the author a template; any other placeholder stays.
+func (p *Problem) FilledHint() string {
 	e, ok := spec.Errors[p.Detail]
 	if !ok || e.Value == "" {
 		return p.Hint

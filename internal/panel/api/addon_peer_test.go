@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -44,6 +45,11 @@ func (s *countedStores) InstallByIID(ctx context.Context, iid string) (v3auth.In
 func (s *countedStores) InstallByBootstrap(ctx context.Context, hash string) (v3auth.Install, error) {
 	s.reads++
 	return s.Installs.InstallByBootstrap(ctx, hash)
+}
+
+func (s *countedStores) InstallByBotToken(ctx context.Context, hash string) (v3auth.Install, error) {
+	s.reads++
+	return s.Installs.InstallByBotToken(ctx, hash)
 }
 
 func (s *countedStores) AccessByHash(ctx context.Context, hash string) (v3auth.AccessRecord, error) {
@@ -235,6 +241,61 @@ func TestAddonHandshakeIsCountedBeforeTheDatabase(t *testing.T) {
 			expect(t, c.iid+": past the sessions of a minute", got, http.StatusTooManyRequests, "rate_limited")
 			if got.value != v3auth.SessionsLimit || got.retryAfter == "" {
 				t.Errorf("%s: value %q, Retry-After %q", c.iid, got.value, got.retryAfter)
+			}
+		})
+	}
+}
+
+// The bot's token goes the same way (§8.2): an address nobody has and a call past the rate cost no read
+// of the database, and one of an installation the host holds stopped is told why its grant does not hold.
+func TestBotCallerIsCountedBeforeTheDatabase(t *testing.T) {
+	w := newPeerWorld(t)
+	botToken := func(iid string) string {
+		return "7" + v3auth.BotTokenMarker + strings.Repeat(iid[:1], v3auth.TokenChars-1) + "A"
+	}
+	for _, iid := range []string{"runs", "stopped", "local"} {
+		w.stores.SetBotToken(botToken(iid), iid, 1)
+		w.stores.Update(iid, func(inst *v3auth.Install) { inst.Grant.Permissions["bot:holder"] = addonauth.Permission{} })
+	}
+	call := func(peer, iid string) (v3auth.Principal, time.Duration, *v3auth.Problem) {
+		p, wait, err := w.gate.BotCaller(context.Background(), peer, botToken(iid), v3Start)
+		var refused *v3auth.Problem
+		if err != nil && !errors.As(err, &refused) {
+			t.Fatal(err)
+		}
+		return p, wait, refused
+	}
+	refused := func(name, peer, iid, code string) *v3auth.Problem {
+		t.Helper()
+		_, _, p := call(peer, iid)
+		if p == nil || p.Detail != code {
+			t.Fatalf("%s: %+v, want %s", name, p, code)
+		}
+		return p
+	}
+	w.unread(t, "an address of nobody's", func() { refused("an address of nobody's", peerNobody, "runs", "unauthorized") })
+	refused("another installation's token", peerRuns, "local", "unauthorized")
+	refused("stopped by the host, the grant in force", peerStopped, "stopped", "unauthorized")
+	w.stores.Update("stopped", func(inst *v3auth.Install) {
+		inst.Grant.State, inst.Grant.Reason = v3auth.GrantSuspended, v3auth.SuspendEmergencyStop
+	})
+	if p := refused("stopped by the host, suspended", peerStopped, "stopped", "grant_suspended"); !strings.Contains(p.FilledHint(), string(v3auth.SuspendEmergencyStop)) {
+		t.Errorf("the reason is not told: %s", p.FilledHint())
+	}
+	for iid, peer := range map[string]string{"runs": peerRuns, "local": peerLocal} {
+		for {
+			p, _, limited := call(peer, iid)
+			if limited == nil && p.IID == iid && p.Via == v3auth.CredentialBot {
+				continue
+			}
+			if limited == nil || limited.Detail != "rate_limited" {
+				t.Fatalf("%s: %+v %+v", iid, p, limited)
+			}
+			break
+		}
+		w.unread(t, iid, func() {
+			if _, wait, p := call(peer, iid); p == nil || p.Detail != "rate_limited" || wait <= 0 {
+				t.Errorf("%s past the rate: %+v, wait %v", iid, p, wait)
 			}
 		})
 	}

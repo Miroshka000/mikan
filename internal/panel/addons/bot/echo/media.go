@@ -25,7 +25,7 @@ var ErrNoPicture = errors.New("echo: no picture in the message the panel sent it
 // MediaStore keeps the pictures: *db.Queries.
 type MediaStore interface {
 	RememberPanelMedia(ctx context.Context, arg db.RememberPanelMediaParams) error
-	IsPanelMedia(ctx context.Context, fileSha256 string) (bool, error)
+	IsPanelMedia(ctx context.Context, fileSha256s []string) (bool, error)
 }
 
 // Media are the pictures with the QR code of a subscription's address the panel sent for the
@@ -73,7 +73,11 @@ func collectFiles(n *node, files map[string]string) {
 	}
 }
 
-// Known: fileID is of a picture the panel sent. A call that names one is refused (§8.3).
-func (m *Media) Known(ctx context.Context, fileID string) (bool, error) {
-	return m.store.IsPanelMedia(ctx, secure.SHA256Hex(fileID))
+// Known: one of fileIDs is of a picture the panel sent. A call that names one is refused (§8.3).
+func (m *Media) Known(ctx context.Context, fileIDs ...string) (bool, error) {
+	hashes := make([]string, len(fileIDs))
+	for i, id := range fileIDs {
+		hashes[i] = secure.SHA256Hex(id)
+	}
+	return m.store.IsPanelMedia(ctx, hashes)
 }

@@ -20,6 +20,7 @@ import (
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/addons/bot/holder"
+	"mikan/internal/panel/addons/bot/proxy"
 	"mikan/internal/panel/addons/egresspolicy"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/netfetch"
@@ -126,8 +127,10 @@ type Panel struct {
 	addonUI *v3store.UIBundles
 	// addonKV is the addons' own store of every protocol: the housekeeping prunes it.
 	addonKV *addonkv.Store
-	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
+	// addonsAPI is the API's handler the addon listener of protocol v3 serves, addonBot the Bot API of the
+	// installation that holds the bot; nil where addons v3 are off, or without a data directory.
 	addonsAPI http.Handler
+	addonBot  *proxy.Handler
 	// addonIndex reads the catalog, the registry and the sources of addons v3, and one of
 	// addonV3Workers keeps them fresh; nil where addons v3 are off.
 	addonIndex *v3index.Index
@@ -284,6 +287,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		return nil, err
 	}
 	w.p.addonsAPI = apiHandler
+	w.botProxy()
 	w.server(apiHandler)
 	return w.p, nil
 }

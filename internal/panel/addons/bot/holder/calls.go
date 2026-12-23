@@ -15,6 +15,9 @@ import (
 // has it: 409.
 var ErrConflict = errors.New("holder: another getUpdates came")
 
+// ErrStopping ends the getUpdates that wait as the panel stops (Close).
+var ErrStopping = errors.New("holder: the panel is stopping")
+
 // call is a call of an installation in progress; stop ends its context with a cause.
 type call struct {
 	stop context.CancelCauseFunc
@@ -23,8 +26,9 @@ type call struct {
 
 // calls are the calls in progress, by installation.
 type calls struct {
-	mu sync.Mutex
-	of map[string]map[*call]struct{}
+	mu     sync.Mutex
+	of     map[string]map[*call]struct{}
+	closed bool
 }
 
 // Track is ctx for a call of the installation iid: Revoke ends it with the refusal as its
@@ -37,6 +41,17 @@ func (h *Holder) Track(ctx context.Context, iid string) (tracked context.Context
 // Revoke implements v3auth.BotRevoker: the calls of iid that wait end within the moment.
 func (h *Holder) Revoke(iid string) { h.calls.end(iid, refuse(addonauth.CodeGrantSuspended)) }
 
+// Close ends the getUpdates that wait, now and from now on: one waits longer than a stop of the panel
+// gives the requests in flight.
+func (h *Holder) Close() {
+	h.calls.mu.Lock()
+	defer h.calls.mu.Unlock()
+	h.calls.closed = true
+	for iid := range h.calls.of {
+		h.calls.stop(iid, ErrStopping, true)
+	}
+}
+
 // enter counts a call of iid; a poll takes the place of the one before it.
 func (c *calls) enter(ctx context.Context, iid string, poll bool) (context.Context, func()) {
 	ctx, stop := context.WithCancelCause(ctx)
@@ -45,6 +60,9 @@ func (c *calls) enter(ctx context.Context, iid string, poll bool) (context.Conte
 	defer c.mu.Unlock()
 	if poll {
 		c.stop(iid, ErrConflict, true)
+		if c.closed {
+			stop(ErrStopping)
+		}
 	}
 	if c.of[iid] == nil {
 		c.of[iid] = map[*call]struct{}{}

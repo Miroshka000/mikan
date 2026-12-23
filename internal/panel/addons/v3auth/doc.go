@@ -180,9 +180,14 @@
 // addons that run on the server itself. An address that cannot be taken, as the gateway before the
 // host has made the bridge, is tried again and holds up nothing else. One address of a client gets
 // egress.GatewayConnsPerAddress connections at once. It serves only /api/v1/ with the very
-// http.Handler api.New returns, refuses a request with Origin (403) or a Host other than one of its
-// addresses (421), and marks the request's context by WithAddonListener. Off, nothing changes for the
-// admin, mk_ keys or support. The listeners of addons/panelapi (v2) go with v2 in step 12.
+// http.Handler api.New returns and the Bot API of the bot's holder (addons/bot/proxy), refuses a
+// request with Origin (403) or a Host other than one of its addresses (421), and marks the request's
+// context by WithAddonListener. Off, nothing changes for the admin, mk_ keys or support. The listeners
+// of addons/panelapi (v2) go with v2 in step 12.
+//
+// The Bot API is outside the middleware below: api.AddonGate.BotCaller takes the token in the path the
+// same way, counted before the database, and Tokens.AuthenticateBot says whose it is. The main listener
+// has no such path (404).
 //
 // An address of the bridge has none of the trust of a private network anywhere else in the
 // panel (addons/v3net, §10.5): the main listener reads no X-Forwarded-For from it, and no

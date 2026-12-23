@@ -17,8 +17,8 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 )
 
-// addonAPIPrefix is what the addon listener serves: the panel's /api/v1 and nothing else of
-// the admin's side (spec §6.1).
+// addonAPIPrefix is what the addon listener serves of the admin's side: the panel's /api/v1 and nothing
+// else (spec §6.1). Beside it is the Bot API of the bot's holder (botPath).
 const addonAPIPrefix = "/api/v1/"
 
 const (
@@ -35,8 +35,7 @@ type addonServer struct {
 	api   http.Handler
 	// externals is how many addons share 127.0.0.1 (v3store.HostTable.Externals).
 	externals func() int
-	// closePolls ends the polls of the addons' inbox: one waits up to 25 seconds for an item,
-	// longer than a stop gives.
+	// closePolls ends the polls of the addons (Panel.closeAddonPolls).
 	closePolls func()
 	log        *slog.Logger
 	listen     func(ctx context.Context, addr netip.AddrPort) (net.Listener, error)
@@ -45,7 +44,7 @@ type addonServer struct {
 
 // addonServer is the panel's addon listener at addrs (config.Config.AddonListeners).
 func (p *Panel) addonServer(addrs []netip.AddrPort) *addonServer {
-	return &addonServer{addrs: addrs, api: p.addonsAPI, externals: p.AddonHost.Externals, closePolls: p.AddonInbox.Close, log: p.log,
+	return &addonServer{addrs: addrs, api: p.addonRoutes(), externals: p.AddonHost.Externals, closePolls: p.closeAddonPolls, log: p.log,
 		listen: listenTCP, again: addonListenAgain}
 }
 
@@ -97,8 +96,8 @@ func (s *addonServer) serveAt(ctx context.Context, srv *http.Server, conns *addo
 	}
 }
 
-// addonListener serves the API's handler to addons at addrs: the very handlers of /api/v1,
-// with the request marked so that the API's middleware takes the addon's branch. A browser's
+// addonListener serves the handler of addonRoutes to addons at addrs: the very handlers of /api/v1,
+// with the request marked so that the API's middleware takes the addon's branch, and the Bot API. A browser's
 // request (Origin) is refused, and a Host other than the listener's own answers 421, so a page
 // that rebinds a name to the bridge reaches nothing (as the listener of Panel API v2 does).
 func addonListener(addrs []netip.AddrPort, api http.Handler) http.Handler {
@@ -111,7 +110,7 @@ func addonListener(addrs []netip.AddrPort, api http.Handler) http.Handler {
 			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
 			return
 		}
-		if !strings.HasPrefix(r.URL.Path, addonAPIPrefix) {
+		if !strings.HasPrefix(r.URL.Path, addonAPIPrefix) && !botPath(r.URL.Path) {
 			http.NotFound(w, r)
 			return
 		}

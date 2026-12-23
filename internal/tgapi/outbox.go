@@ -355,6 +355,15 @@ func (o *Outbox) finish(j *job, err error) {
 	}
 }
 
+// Off is how long Telegram asked to leave chat alone, by a 429 of its own or of the whole bot: nothing
+// goes there before. 0: it did not.
+func (o *Outbox) Off(chat int64) time.Duration {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	now := o.now()
+	return max(0, o.paused.Sub(now), o.chatOff[chat].Sub(now))
+}
+
 // Do runs a call of a bot addon in its chat's turn, at the level it asked for ("notice",
 // "bulk", else a reply), and calls done once with how it ended: the Bot API proxy waits for
 // Telegram's own answer, so nothing is merged by key here.

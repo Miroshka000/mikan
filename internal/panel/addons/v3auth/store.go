@@ -228,7 +228,8 @@ type InstallStore interface {
 	// BootstrapOwner is the installation the host issued the bootstrap of a hex sha256 to and the
 	// address it runs it at, from the host's state in memory: no read of the database.
 	BootstrapOwner(sha256Hex string) (iid string, addr netip.Addr, ok bool)
-	// InstallByBootstrap and InstallByBotToken find it by the hex sha256 of the credential.
+	// InstallByBootstrap and InstallByBotToken find it by the hex sha256 of the credential. By the bot
+	// token, which acts without a handshake, Version is that of the build of its epoch (HandshakeGrant).
 	InstallByBootstrap(ctx context.Context, sha256Hex string) (Install, error)
 	InstallByBotToken(ctx context.Context, sha256Hex string) (Install, error)
 }

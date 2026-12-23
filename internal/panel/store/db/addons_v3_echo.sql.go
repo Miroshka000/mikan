@@ -62,11 +62,12 @@ func (q *Queries) EchoSecrets(ctx context.Context, arg EchoSecretsParams) ([]Ech
 }
 
 const isPanelMedia = `-- name: IsPanelMedia :one
-SELECT EXISTS (SELECT 1 FROM addon_panel_media WHERE file_sha256 = $1::TEXT)
+SELECT EXISTS (SELECT 1 FROM addon_panel_media WHERE file_sha256 = ANY($1::TEXT[]))
 `
 
-func (q *Queries) IsPanelMedia(ctx context.Context, fileSha256 string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isPanelMedia, fileSha256)
+// One of the files is a picture the panel sent.
+func (q *Queries) IsPanelMedia(ctx context.Context, fileSha256s []string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isPanelMedia, pq.Array(fileSha256s))
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
