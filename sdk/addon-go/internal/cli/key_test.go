@@ -1,0 +1,61 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/internal/keystore"
+)
+
+func TestKeyCommands(t *testing.T) {
+	a := newAuthor(t)
+	made := a.mustRun("key", "new", "beta")
+	if a.key("beta") == nil || !strings.Contains(made, fp(a.key("beta"))) {
+		t.Errorf("key new has printed %q", made)
+	}
+	a.refused("another key", "key", "new", "beta")
+
+	// The key and the fingerprint OpenSSL gives by the commands of publish.mdx.
+	shown := a.mustRun("key", "show", "acme")
+	for _, want := range []string{"ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=", "SHA256:OfcT0KZEJT8EUpQhufUbmwiXnQgpWVnE85kO5hf1E58"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("key show has printed %q without %q", shown, want)
+		}
+	}
+	file := a.writeKey("key.pem", rfcKey(t))
+	a.mustRun("key", "import", "gamma", file)
+	if !rfcKey(t).Equal(a.key("gamma")) {
+		t.Error("key import has not stored the key")
+	}
+	a.refused("another key", "key", "import", "beta", file)
+	a.refused("no such key", "key", "show", "nobody")
+	a.keptSecret(rfcKey(t), a.key("beta"))
+
+	exported := a.mustRun("key", "export", "beta")
+	if code, _, stderr := a.run(exported, "key", "import", "delta", "-"); code != exitOK || !a.key("beta").Equal(a.key("delta")) {
+		t.Errorf("import of what export printed: %d, %s", code, stderr)
+	}
+}
+
+func TestUsage(t *testing.T) {
+	a := newAuthor(t)
+	for _, args := range [][]string{{}, {"nothing"}, {"key"}, {"key", "new"}, {"key", "new", "local"}, {"key", "new", "Acme"}, {"key", "show", "a\"b"}, {"sign", "more"}, {"sign", "--none"}} {
+		if code, _, _ := a.run("", args...); code != exitUsage {
+			t.Errorf("%q: exit code %d", args, code)
+		}
+	}
+	for _, args := range [][]string{{"help"}, {"key", "help"}, {"sign", "-h"}} {
+		if code, stdout, stderr := a.run("", args...); code != exitOK || stdout+stderr == "" {
+			t.Errorf("%q: exit code %d", args, code)
+		}
+	}
+}
+
+func TestHintWithoutKeyStore(t *testing.T) {
+	a := newAuthor(t)
+	err := withKeyHint(keystore.ErrUnavailable)
+	if err == nil || !strings.Contains(err.Error(), "--key-file") {
+		t.Errorf("no key store: %v", err)
+	}
+	a.mustRun("sign", "--dir", a.dir, "--key-file", a.writeKey("key.pem", rfcKey(t)))
+}
