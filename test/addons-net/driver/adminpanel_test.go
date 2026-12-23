@@ -87,6 +87,10 @@ func (p *adminPanel) stopsDone() (map[string]v3host.Stop, error) {
 }
 
 func (p *adminPanel) want(addons ...addon) error {
+	// A restart of Docker has been one of the panel's as well.
+	if err := p.awaitAnswer(); err != nil {
+		return err
+	}
 	ctx := context.Background()
 	cards, err := p.api.Cards(ctx)
 	if err != nil {
