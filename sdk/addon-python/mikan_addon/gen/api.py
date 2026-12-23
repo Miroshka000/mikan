@@ -1140,6 +1140,7 @@ class BoostTriggers:
 class BoundDeviceView:
     app: str
     created_at: datetime
+    hwid: str
     id: int
     # Only where the grant has pii in fields.
     last_ip: str | None = None
@@ -1159,6 +1160,7 @@ class BoundDeviceView:
         return cls(
             app=found.get("app"),
             created_at=codec.optional(codec.time, found.get("created_at")),
+            hwid=found.get("hwid"),
             id=found.get("id"),
             last_ip=found.get("last_ip"),
             last_seen=codec.optional(codec.time, found.get("last_seen")),
@@ -1176,6 +1178,7 @@ class BoundDeviceView:
             {
                 "app": self.app,
                 "created_at": self.created_at,
+                "hwid": self.hwid,
                 "id": self.id,
                 "last_seen": self.last_seen,
                 "model": self.model,
@@ -2116,6 +2119,7 @@ class DNSPolicy:
 class DeviceBanView:
     banned_at: datetime
     forever: bool | None = None
+    hwid: str
     id: int
     # Only where the grant has pii in fields.
     label: str | None = None
@@ -2127,6 +2131,7 @@ class DeviceBanView:
         return cls(
             banned_at=codec.optional(codec.time, found.get("banned_at")),
             forever=found.get("forever"),
+            hwid=found.get("hwid"),
             id=found.get("id"),
             label=found.get("label"),
             until=codec.optional(codec.time, found.get("until")),
@@ -2136,6 +2141,7 @@ class DeviceBanView:
         return codec.fields(
             {
                 "banned_at": self.banned_at,
+                "hwid": self.hwid,
                 "id": self.id,
             },
             {
@@ -6156,6 +6162,7 @@ class PaymentTotal:
 
 @dataclass(slots=True, kw_only=True)
 class PaymentView:
+    account: str | None = None
     amount: int
     applied_at: datetime | None = None
     created_at: datetime
@@ -6184,6 +6191,7 @@ class PaymentView:
     def from_json(cls, value: Any) -> PaymentView:
         found = codec.members("PaymentView", value)
         return cls(
+            account=found.get("account"),
             amount=found.get("amount"),
             applied_at=codec.optional(codec.time, found.get("applied_at")),
             created_at=codec.optional(codec.time, found.get("created_at")),
@@ -6217,6 +6225,7 @@ class PaymentView:
                 "tariff_name": self.tariff_name,
             },
             {
+                "account": self.account,
                 "applied_at": self.applied_at,
                 "error": self.error,
                 "external_id": self.external_id,
@@ -7363,6 +7372,7 @@ class RegionAnswer:
 
 @dataclass(slots=True, kw_only=True)
 class ReissueResult:
+    account: str | None = None
     billing_day: int | None
     boost: UserBoostConfig
     bound_devices: int
@@ -7419,6 +7429,7 @@ class ReissueResult:
     def from_json(cls, value: Any) -> ReissueResult:
         found = codec.members("ReissueResult", value)
         return cls(
+            account=found.get("account"),
             billing_day=found.get("billing_day"),
             boost=codec.optional(UserBoostConfig.from_json, found.get("boost")),
             bound_devices=found.get("bound_devices"),
@@ -7501,6 +7512,7 @@ class ReissueResult:
                 "used_up": self.used_up,
             },
             {
+                "account": self.account,
                 "legacy": self.legacy,
                 "name": self.name,
                 "online_ips": self.online_ips,
@@ -10196,6 +10208,7 @@ class TopUser:
 
 @dataclass(slots=True, kw_only=True)
 class TopupView:
+    account: str | None = None
     amount: int
     balance: int
     created_at: datetime
@@ -10214,6 +10227,7 @@ class TopupView:
     def from_json(cls, value: Any) -> TopupView:
         found = codec.members("TopupView", value)
         return cls(
+            account=found.get("account"),
             amount=found.get("amount"),
             balance=found.get("balance"),
             created_at=codec.optional(codec.time, found.get("created_at")),
@@ -10237,6 +10251,7 @@ class TopupView:
                 "status": self.status,
             },
             {
+                "account": self.account,
                 "decided_at": self.decided_at,
                 "reason": self.reason,
                 "tg_id": self.tg_id,
@@ -10997,6 +11012,7 @@ class UserTemplateView:
 
 @dataclass(slots=True, kw_only=True)
 class UserView:
+    account: str | None = None
     billing_day: int | None
     boost: UserBoostConfig
     bound_devices: int
@@ -11050,6 +11066,7 @@ class UserView:
     def from_json(cls, value: Any) -> UserView:
         found = codec.members("UserView", value)
         return cls(
+            account=found.get("account"),
             billing_day=found.get("billing_day"),
             boost=codec.optional(UserBoostConfig.from_json, found.get("boost")),
             bound_devices=found.get("bound_devices"),
@@ -11130,6 +11147,7 @@ class UserView:
                 "used_up": self.used_up,
             },
             {
+                "account": self.account,
                 "legacy": self.legacy,
                 "name": self.name,
                 "online_ips": self.online_ips,

@@ -58,7 +58,7 @@ func (w *wiring) addonsV3() {
 	w.deps.AddonGate = &api.AddonGate{
 		Peers: w.p.AddonHost, Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
 		Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Exhausted: w.p.addonCallExhausted, Tx: st.Tx,
-		Access: access, Journal: audit.Journal{},
+		Access: access, Journal: audit.Journal{}, Handles: v3store.NewHandles(st.Q),
 		Inbox: w.p.AddonInbox, Runtimes: runtimes, NetFetch: w.p.addonFetches,
 		Secrets: v3secrets.NewUses(w.p.AddonSecrets, w.deps.AddonSettings, w.p.AddonInbox, now, w.p.tellAdminOfFailedChecks),
 	}

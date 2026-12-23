@@ -300,6 +300,7 @@ type BoostTriggers struct {
 type BoundDeviceView struct {
 	App       string    `json:"app"`
 	CreatedAt time.Time `json:"created_at"`
+	HWID      string    `json:"hwid"`
 	ID        int64     `json:"id"`
 	// Only where the grant has pii in fields.
 	LastIP   *string   `json:"last_ip,omitzero"`
@@ -555,6 +556,7 @@ type DNSPolicy struct {
 type DeviceBanView struct {
 	BannedAt time.Time `json:"banned_at"`
 	Forever  *bool     `json:"forever,omitzero"`
+	HWID     string    `json:"hwid"`
 	ID       int64     `json:"id"`
 	// Only where the grant has pii in fields.
 	Label *string    `json:"label,omitzero"`
@@ -1623,6 +1625,7 @@ type PaymentTotal struct {
 }
 
 type PaymentView struct {
+	Account    *string    `json:"account,omitzero"`
 	Amount     int64      `json:"amount"`
 	AppliedAt  *time.Time `json:"applied_at,omitzero"`
 	CreatedAt  time.Time  `json:"created_at"`
@@ -1929,6 +1932,7 @@ type RegionAnswer struct {
 }
 
 type ReissueResult struct {
+	Account      *string         `json:"account,omitzero"`
 	BillingDay   *int64          `json:"billing_day"`
 	Boost        UserBoostConfig `json:"boost"`
 	BoundDevices int64           `json:"bound_devices"`
@@ -2684,6 +2688,7 @@ type TopUser struct {
 }
 
 type TopupView struct {
+	Account   *string    `json:"account,omitzero"`
 	Amount    int64      `json:"amount"`
 	Balance   int64      `json:"balance"`
 	CreatedAt time.Time  `json:"created_at"`
@@ -2895,6 +2900,7 @@ type UserTemplateView struct {
 }
 
 type UserView struct {
+	Account      *string         `json:"account,omitzero"`
 	BillingDay   *int64          `json:"billing_day"`
 	Boost        UserBoostConfig `json:"boost"`
 	BoundDevices int64           `json:"bound_devices"`

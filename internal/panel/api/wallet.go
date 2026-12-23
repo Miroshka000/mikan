@@ -22,6 +22,7 @@ import (
 type TopupView struct {
 	ID         int64      `json:"id"`
 	TgID       int64      `json:"tg_id"`
+	Account    string     `json:"account,omitempty" doc:"Только аддонам: ручка acc_… Telegram-аккаунта, своя у каждой установки"`
 	TgUsername string     `json:"tg_username,omitempty"`
 	Amount     int64      `json:"amount" doc:"В копейках (сотых) валюты"`
 	Currency   string     `json:"currency"`
@@ -127,8 +128,17 @@ func (h *handlers) listTopups(ctx context.Context, in *listTopupsInput) (*topups
 	}
 	out := &topupsOutput{}
 	out.Body.Items = make([]TopupView, 0, len(rows))
+	tgIDs := make([]int64, 0, len(rows))
 	for _, r := range rows {
 		out.Body.Items = append(out.Body.Items, topupView(r.Topup, r.TgUsername, r.Balance))
+		tgIDs = append(tgIDs, r.Topup.TgID)
+	}
+	accounts, err := h.accountHandles(ctx, tgIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i, v := range out.Body.Items {
+		out.Body.Items[i].Account = accounts[v.TgID]
 	}
 	if out.Body.Pending, err = h.d.Store.Q.CountPendingTopups(ctx); err != nil {
 		return nil, err

@@ -30,6 +30,7 @@ type UserView struct {
 	Legacy        *LegacyLinks           `json:"legacy,omitempty" doc:"Старые ссылки подписки из панели, откуда импортирован пользователь. Только в карточке и не для ключа только на чтение: это тоже ссылка"`
 	ID            int64                  `json:"id"`
 	Name          string                 `json:"name"`
+	Account       string                 `json:"account,omitempty" doc:"Только аддонам: ручка acc_… Telegram-аккаунта, к которому привязана подписка, своя у каждой установки; нет поля — подписка не привязана"`
 	Contact       string                 `json:"contact"`
 	Note          string                 `json:"note"`
 	Tags          []string               `json:"tags"`
@@ -93,6 +94,7 @@ type userEnv struct {
 	members      map[int64]int64
 	tariffGroups map[int64]int64
 	tariffFUP    map[int64]*domain.FUPConfig
+	accounts     map[int64]string // the handle of each user's account for an addon (accountsOfUsers)
 }
 
 // groupsOf reads the groups of their own of the users of ids into e: one read for the whole
@@ -205,7 +207,7 @@ func (h *handlers) online() map[string]nodeapi.Online {
 func (h *handlers) viewUser(u db.User, slots []string, bound int64, grants domain.GrantsLeft, env userEnv) UserView {
 	now := h.d.Now()
 	v := UserView{
-		ID: u.ID, Name: u.Name, Contact: u.Contact, Note: u.Note, Tags: model.DecodeTags(u.Tags),
+		ID: u.ID, Name: u.Name, Account: env.accounts[u.ID], Contact: u.Contact, Note: u.Note, Tags: model.DecodeTags(u.Tags),
 		State: domain.State(u, grants.Main(u.ID), now), TariffID: store.Int64Ptr(u.TariffID),
 		TrafficLimit: store.Int64Ptr(u.TrafficLimit), TrafficExtra: grants.Main(u.ID), UsedUp: u.UsedUp, UsedDown: u.UsedDown,
 		TotalUp: u.TotalUp, TotalDown: u.TotalDown, DeviceLimit: store.Int64Ptr(u.DeviceLimit), DeviceMode: u.DeviceMode,
@@ -356,6 +358,9 @@ func (h *handlers) userResult(ctx context.Context, u db.User, err error) (*userO
 		return nil, err
 	}
 	if err := h.groupsOf(ctx, &env, []int64{u.ID}); err != nil {
+		return nil, err
+	}
+	if env.accounts, err = h.accountsOfUsers(ctx, []int64{u.ID}); err != nil {
 		return nil, err
 	}
 	return &userOutput{Body: h.viewUser(u, slots, bound, grants, env)}, nil

@@ -117,7 +117,9 @@ func TestAccountOpensByTheGrantOfItsParts(t *testing.T) {
 }
 
 // A schema of the parts stands in the answers of operations of an account alone: under partSelectors
-// its scope opens it for the interlocutor, whom another operation may not have.
+// its scope opens it for the interlocutor, whom another operation may not have. The report of an app is
+// the exception: its operation asks itself whether the part's permission covers the subscription
+// (TestAddonReadsAnAppReport).
 func TestPartsStandInTheAnswersOfAnAccount(t *testing.T) {
 	api := registeredAPI(t)
 	found := map[string]bool{}
@@ -134,7 +136,7 @@ func TestPartsStandInTheAnswersOfAnAccount(t *testing.T) {
 				continue
 			}
 			found[part] = true
-			if !mark.Interaction {
+			if !mark.Interaction && id != "get-app-report" {
 				t.Errorf("%s answers with %s and takes no interaction", id, part)
 			}
 		}

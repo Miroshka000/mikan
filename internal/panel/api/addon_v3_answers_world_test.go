@@ -131,7 +131,7 @@ func (w *answersWorld) wholePanel() {
 		},
 		HappLink: subs.HappLink, RoutesPreview: subs.Preview, CheckTemplate: subs.CheckTemplate, TemplatePreview: subs.PreviewTemplate, ServerNames: subs.ServerNames, SubPreview: subs.PreviewUser,
 		AddonGate: &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Tx: st.Tx,
-			Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{}},
+			Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{}, Handles: v3store.NewHandles(st.Q)},
 		AddonsV3: true,
 	})
 	if err != nil {

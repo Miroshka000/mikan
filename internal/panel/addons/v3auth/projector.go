@@ -49,6 +49,14 @@ var ipFields = map[string][]string{
 	"openapi.UserView":         {"online_ips"},
 }
 
+// deviceFields are the fields with a device's HWID, by the keys of fields.yaml. The handler puts the
+// installation's handle of the device there (DeviceHandle); anything else in them does not go out,
+// so a handler that forgets it leaks no HWID (§9.4).
+var deviceFields = map[string][]string{
+	"openapi.BoundDeviceView": {"hwid"},
+	"openapi.DeviceBanView":   {"hwid"},
+}
+
 // wholeIPScope is the scope whose answers keep IP addresses whole.
 const wholeIPScope = "traffic.detail:read"
 
@@ -65,9 +73,10 @@ const (
 // dropped, so a field added later stays closed until someone classes it. A field's class
 // bounds the whole value: an object or a list under it is projected again by its own schema.
 // An IP address (ipFields) goes as its network, /24 or /48, under every scope but
-// traffic.detail:read. What is cut already stays as it is when it is projected again (a kept
-// answer, §6.7), so a class or a form added later must hold to that. It runs on the JSON the operation wrote, by the OpenAPI schema of that
-// answer, for an addon's request only: the admin's session, mk_ keys and support get the
+// traffic.detail:read, and a device's HWID only as the installation's handle (deviceFields). What is
+// cut already stays as it is when it is projected again (a kept answer, §6.7), so a class or a form
+// added later must hold to that. It runs on the JSON the operation wrote, by the OpenAPI schema of
+// that answer, for an addon's request only: the admin's session, mk_ keys and support get the
 // answer as it is. A schema of spec.FieldParts opens by the classes of its own scope besides
 // (PartClasses).
 type Projector struct {
@@ -161,14 +170,21 @@ func OpenClasses(p Principal, scope string) ([]spec.FieldClass, error) {
 // whose answers alone the schemas of spec.FieldParts stand.
 var partSelectors = []addonauth.Selector{addonauth.SelectorSubject, addonauth.SelectorAll}
 
+// checkedParts are the schemas of spec.FieldParts outside the answers of an account. Their operation
+// has the object at hand and asks itself whether the part's permission covers it, leaving the
+// part's fields empty when it does not, so a permission of any objects opens the schema.
+var checkedParts = []string{"openapi.AppReportView"}
+
 // PartClasses are the classes p sees in the schemas of spec.FieldParts, by their keys, besides the
 // ones open under the scope of the answer (§16.3): those of the part's own scope, when the grant
 // has it for the interlocutor. A permission of other objects alone (own, contacts, segment) opens
-// nothing here: whether it covers this very subscription is known to the operations of that scope.
+// nothing here: whether it covers this very subscription is known to the operations of that scope,
+// and to those of checkedParts.
 func PartClasses(p Principal) (map[string][]spec.FieldClass, error) {
 	out := map[string][]spec.FieldClass{}
 	for schema, scope := range spec.FieldParts {
-		covers := func(s addonauth.Selector) bool { return slices.Contains(partSelectors, s) }
+		checked := slices.Contains(checkedParts, schema)
+		covers := func(s addonauth.Selector) bool { return checked || slices.Contains(partSelectors, s) }
 		if !slices.ContainsFunc(p.Grant[scope].Objects, covers) {
 			continue
 		}
@@ -251,12 +267,25 @@ func (pj projection) object(raw json.RawMessage, ref string) (json.RawMessage, e
 
 // field projects v, the value of the open field name, by the field's schema s; schemaKey names
 // the object's schema as fields.yaml does. An IP field goes as networks unless the answer
-// keeps addresses whole; nil: nothing of v goes out.
+// keeps addresses whole, a device's only as a handle; nil: nothing of v goes out.
 func (pj projection) field(schemaKey, name string, v json.RawMessage, s *huma.Schema) (json.RawMessage, error) {
 	if pj.cutIPs && slices.Contains(ipFields[schemaKey], name) {
 		return networks(v)
 	}
+	if slices.Contains(deviceFields[schemaKey], name) {
+		return deviceHandle(v), nil
+	}
 	return pj.value(v, s)
+}
+
+// deviceHandle is the value of a field of deviceFields that holds a device's handle, or "" of the place
+// the apps without an id share; nil for anything else.
+func deviceHandle(raw json.RawMessage) json.RawMessage {
+	var s string
+	if json.Unmarshal(raw, &s) != nil || s != "" && !isHandle(s, DevicePrefix) {
+		return nil
+	}
+	return raw
 }
 
 // networks is the value of an IP field with each address cut to its network (networkOf): a

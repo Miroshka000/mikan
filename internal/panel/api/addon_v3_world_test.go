@@ -164,7 +164,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.control = inbox.NewControl(w.inbox, w.runtimes, wokenClock{}, log)
 	w.outside.control = w.control
 	w.gate = &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Tx: st.Tx,
-		Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{},
+		Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{}, Handles: v3store.NewHandles(st.Q),
 		Inbox: w.inbox, Runtimes: w.runtimes}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
 	w.gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)

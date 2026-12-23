@@ -340,6 +340,7 @@ export interface BoostTriggers {
 export interface BoundDeviceView {
   app: string;
   created_at: string;
+  hwid: string;
   id: number;
   /** Only where the grant has pii in fields. */
   last_ip?: string;
@@ -578,6 +579,7 @@ export interface DNSPolicy {
 export interface DeviceBanView {
   banned_at: string;
   forever?: boolean;
+  hwid: string;
   id: number;
   /** Only where the grant has pii in fields. */
   label?: string;
@@ -1589,6 +1591,7 @@ export interface PaymentTotal {
 }
 
 export interface PaymentView {
+  account?: string;
   amount: number;
   applied_at?: string;
   created_at: string;
@@ -1885,6 +1888,7 @@ export interface RegionAnswer {
 }
 
 export interface ReissueResult {
+  account?: string;
   billing_day: number | null;
   boost: UserBoostConfig;
   bound_devices: number;
@@ -2597,6 +2601,7 @@ export interface TopUser {
 }
 
 export interface TopupView {
+  account?: string;
   amount: number;
   balance: number;
   created_at: string;
@@ -2800,6 +2805,7 @@ export interface UserTemplateView {
 }
 
 export interface UserView {
+  account?: string;
   billing_day: number | null;
   boost: UserBoostConfig;
   bound_devices: number;
