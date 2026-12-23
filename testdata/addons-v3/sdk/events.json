@@ -110,5 +110,21 @@
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}, {"id": 6, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 6, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_a/extend", "body": {"ms": 60000}}, "reply": {"body": {"deadline_ms": 60000}}, "times": 3},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 6}}, "reply": {"body": {"upto": 6}}, "at_ms": [100000, 100000]}],
-   "want": {"handled": {"event": 2}}}
+   "want": {"handled": {"event": 2}}},
+  {"name": "an event and its notice are acked together",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{}], "bot.notice": [{"fail": true}, {}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 4, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 4, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}, {"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}, {"id": 5, "lease": "l_a", "lane": "events", "kind": "bot.notice", "deadline_ms": 60000, "body": {"type": "payment.paid", "tg_id": 555, "vars": {}}}, {"id": 6, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 6, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}},
+     {"id": "part", "expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 4}}, "reply": {"body": {"upto": 4}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_b", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}, {"id": 5, "lease": "l_b", "lane": "events", "kind": "bot.notice", "deadline_ms": 60000, "body": {"type": "payment.paid", "tg_id": 555, "vars": {}}}, {"id": 6, "lease": "l_b", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 6, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}, "after": "part", "at_ms": [60000, 60000]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 6}}, "reply": {"body": {"upto": 6}}}],
+   "want": {"handled": {"event": 4, "bot.notice": 2}}},
+  {"name": "a stop between an event and its notice acks neither",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{"sleep_ms": 5000}], "bot.notice": [{}]},
+   "stop_at_ms": 2000,
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}, {"id": 5, "lease": "l_a", "lane": "events", "kind": "bot.notice", "deadline_ms": 60000, "body": {"type": "payment.paid", "tg_id": 555, "vars": {}}}]}}}],
+   "want": {"handled": {"event": 1}}}
 ]}

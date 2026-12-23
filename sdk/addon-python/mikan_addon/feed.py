@@ -92,14 +92,16 @@ class Feed:
         until = now() + longest
         lease = Lease(self._inbox, items[0].lease, items[0].deadline, longest, self._log)
         try:
-            for item in items:
+            for i, item in enumerate(items):
                 if intake.closed:
                     break
                 pause = await self._take(item, until)
                 if pause is not None:
                     # Nothing comes before the lease of the batch ends.
                     return max(now() + pause, lease.release())
-                self._handled = item.seq
+                # An event and its notice have one id, and one ack is of both.
+                if i + 1 == len(items) or items[i + 1].seq != item.seq:
+                    self._handled = item.seq
         finally:
             lease.release()
         return 0.0
