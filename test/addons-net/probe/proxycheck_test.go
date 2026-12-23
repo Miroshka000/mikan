@@ -297,6 +297,9 @@ func TestConnectCountsWhatItCarries(t *testing.T) {
 			t.Errorf("nobody reads on: %+v", got)
 		}
 	}
+	if got := tunnel(t, "-proxy", proxy, "-op", "D:"+bytes, "-stall", "1000", "-abandon", "allowed.test:443"); got.Outcome != report.Passed || got.Down != 1000 || got.Error != "" {
+		t.Errorf("broken off: %+v", got)
+	}
 
 	// A budget that is spent: the way ends in the middle, and the tunnel had passed.
 	short := serve(t, func(c net.Conn) {

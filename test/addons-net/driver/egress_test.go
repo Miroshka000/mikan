@@ -179,6 +179,50 @@ func TestStalledDownloads(t *testing.T) {
 	}
 }
 
+// Tunnels that are broken off with bytes on their way to a host that does not read leave no connection
+// behind: the kernel would keep each with all in it for minutes, and there may be twenty more a second.
+func TestAbandonedTunnels(t *testing.T) {
+	ready(t)
+	egressAt := run(t, "docker", "ps", "-q", "--filter", "label=com.docker.compose.service=egress")
+	// The target does not read while it sends.
+	args := []string{"connect", "-proxy", here.proxy(), "-timeout", "12s", "-op", "D:" + strconv.Itoa(budgetOf), "-stall", "1",
+		"-abandon", "-conns", strconv.Itoa(egress.InstallConns), inZone("allowed") + ":443"}
+	for i, tunnel := range look(t, addonAt(alpha), args...).Tunnels {
+		if tunnel.Outcome != report.Passed {
+			t.Errorf("tunnel %d is %s as %q: %s", i+1, tunnel.Outcome, refusal(tunnel), tunnel.Error)
+		}
+	}
+	left := leftBehind(t, egressAt)
+	for deadline := time.Now().Add(here.slack * 5 * time.Second); left > 0 && time.Now().Before(deadline); left = leftBehind(t, egressAt) {
+		time.Sleep(time.Second)
+	}
+	if left > 0 {
+		t.Errorf("the kernel still has %d connections of the proxy's to hosts, closed and not sent", left)
+	}
+}
+
+// leftBehind is how many connections to a port 443 are closed on the side of a container, with bytes or
+// their end not taken yet.
+func leftBehind(t *testing.T, container string) int {
+	t.Helper()
+	const remote, state = 2, 3
+	unsent := []string{"04", "09", "0B"} // FIN_WAIT1, LAST_ACK, CLOSING
+	n := 0
+	for _, table := range []string{"tcp", "tcp6"} {
+		raw, err := os.ReadFile(filepath.Join("/proc", pidOf(t, container), "net", table))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(raw)) {
+			fields := strings.Fields(line)
+			if strings.HasSuffix(fields[remote], ":01BB") && slices.Contains(unsent, fields[state]) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // socketMemory is how much the kernel holds for the sockets of a container.
 func socketMemory(t *testing.T, container string) int64 {
 	t.Helper()

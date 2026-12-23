@@ -50,6 +50,7 @@ type plan struct {
 	records, segments     int
 	early                 bool
 	stall                 int64
+	abandon               bool
 	op                    operation
 }
 
@@ -88,6 +89,7 @@ func parsePlan(args []string) (p plan, conns int, hold time.Duration, err error)
 	fs.BoolVar(&p.early, "early", false, "send the first bytes along with the CONNECT, before its answer")
 	op := fs.String("op", "", "what to ask of test/e2e/target then: N (its name), W (who it sees), D:BYTES (down), U:BYTES (up), S:RATE (down until -for is over)")
 	fs.Int64Var(&p.stall, "stall", 0, "read so many bytes of what the operation D or S sends and then nothing: with -conns and -hold too")
+	fs.BoolVar(&p.abandon, "abandon", false, "after -stall send until nobody takes more, and reset the connection")
 	fs.DurationVar(&p.timeout, "timeout", 15*time.Second, "how long to wait for the opening of the tunnel, and then for every byte")
 	fs.DurationVar(&p.lasting, "for", 0, "how long the operation S goes on (until the tunnel ends)")
 	fs.DurationVar(&p.every, "every", 60*time.Millisecond, "the pause between two connections")
@@ -145,6 +147,8 @@ func (p *plan) check(conns int, hold time.Duration) error {
 		return errors.New("-stall is for -op D and -op S")
 	case p.stall > 0 && p.lasting > 0:
 		return errors.New("-stall goes on for as long as -hold")
+	case p.abandon && (p.stall == 0 || hold > 0):
+		return errors.New("-abandon goes with -stall, and leaves nothing to -hold")
 	case asks && p.stall == 0 && (conns > 1 || hold > 0):
 		return errors.New("the target ends a connection after its operation: no -op with -conns or -hold")
 	case p.lasting > 0 && p.op.kind != 'S':
@@ -184,7 +188,22 @@ func (p *plan) run(ctx context.Context) (report.Tunnel, net.Conn) {
 		conn.Close()
 		return tunnel, nil
 	}
+	if p.abandon {
+		abandon(conn.(*net.TCPConn), far)
+		return tunnel, nil
+	}
 	return tunnel, far
+}
+
+// abandonPause is how long nobody takes a byte when the whole way to the far end is full.
+const abandonPause = 500 * time.Millisecond
+
+// abandon leaves all that the way to the far end holds on it: it sends until nothing more is taken,
+// and resets conn, over which far goes.
+func abandon(conn *net.TCPConn, far net.Conn) {
+	_, _ = pour(far, math.MaxInt64, abandonPause) // it ends when the way is full
+	_ = conn.SetLinger(0)
+	conn.Close()
 }
 
 // refusal is a proxy's answer other than 200.

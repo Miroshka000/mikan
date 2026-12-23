@@ -66,6 +66,8 @@ type Server struct {
 	// Where connections come from and go to. Tests put pipes in their place.
 	bind func(context.Context) (net.Listener, error)
 	dial func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error)
+	// sendOffTime is the constant of that name. Tests do not wait for so long.
+	sendOffTime time.Duration
 }
 
 // New makes a proxy. It fails without its spool: what went out would go unseen.
@@ -76,7 +78,7 @@ func New(o Options) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{o: o, health: newHealth(o.SpoolDir, o.Log), meter: egress.NewMeter(), journal: journal,
-		gate: newGate(o.Subnet), tunnels: map[*tunnel]struct{}{}}
+		gate: newGate(o.Subnet), tunnels: map[*tunnel]struct{}{}, sendOffTime: sendOffTime}
 	s.local = egress.NewLocal(egress.Options{Subnet: o.Subnet, Names: s.panelNames, Log: o.Log})
 	s.bind = func(ctx context.Context) (net.Listener, error) {
 		return new(net.ListenConfig).Listen(ctx, "tcp", o.Listen.String())
@@ -174,8 +176,8 @@ func addrOf(a net.Addr) netip.Addr {
 // serve takes a connection from its first byte to its end: one request, and the tunnel it asks
 // for or its refusal.
 func (s *Server) serve(ctx context.Context, c *client) {
-	defer c.conn.Close()
-	defer context.AfterFunc(ctx, func() { c.conn.Close() })() // the proxy stops
+	defer release(c.conn)
+	defer context.AfterFunc(ctx, func() { reset(c.conn) })() // the proxy stops
 	if c.conn.SetReadDeadline(time.Now().Add(egress.ConnectTimeout)) != nil {
 		return
 	}
@@ -200,8 +202,8 @@ func (s *Server) serve(ctx context.Context, c *client) {
 		hangUp(c.conn, refusal(s.finish(ctx, t, code), time.Now()))
 		return
 	}
-	defer host.Close()
-	defer context.AfterFunc(ctx, func() { c.conn.Close(); host.Close() })()
+	defer release(host)
+	defer context.AfterFunc(ctx, func() { reset(c.conn); reset(host) })()
 	s.finish(ctx, t, s.carry(ctx, c, in, t, host))
 }
 

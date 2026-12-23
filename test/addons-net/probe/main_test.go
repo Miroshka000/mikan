@@ -133,6 +133,8 @@ func TestACommandLineThatIsNotTaken(t *testing.T) {
 		{"connect", "-op", "U:1", "-stall", "1", "allowed.test:443"},
 		{"connect", "-op", "S:1", "-stall", "1", "-for", "1s", "allowed.test:443"},
 		{"connect", "-op", "D:1", "-stall", "-1", "allowed.test:443"},
+		{"connect", "-op", "D:1", "-abandon", "allowed.test:443"},
+		{"connect", "-op", "D:1", "-stall", "1", "-abandon", "-hold", "1s", "allowed.test:443"},
 		{"spoof", "more"},
 		{"spoof", "-source", "172.30.0.9"},
 		{"spoof", "-source", "::1", "-to", "[::1]:53"},

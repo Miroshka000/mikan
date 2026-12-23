@@ -29,6 +29,12 @@ var loopback = netip.MustParsePrefix("127.0.0.0/8")
 // from there, and may go to the rules' hosts. It gives the proxy's address and its spool.
 func startOnSockets(t *testing.T, rules ...egress.Rule) (address, spool string, stop func()) {
 	t.Helper()
+	s, address, stop := serverOnSockets(t, rules...)
+	return address, s.o.SpoolDir, stop
+}
+
+func serverOnSockets(t *testing.T, rules ...egress.Rule) (s *Server, address string, stop func()) {
+	t.Helper()
 	policyDir, spoolDir := t.TempDir(), t.TempDir()
 	s, err := New(Options{Listen: netip.MustParseAddrPort("127.0.0.1:0"), Subnet: loopback, PolicyDir: policyDir, SpoolDir: spoolDir,
 		Log: slog.New(slog.DiscardHandler)})
@@ -45,6 +51,7 @@ func startOnSockets(t *testing.T, rules ...egress.Rule) (address, spool string, 
 	}
 	s.local = egress.NewLocal(egress.Options{Subnet: loopback, Names: s.panelNames,
 		Allowed: func(a netip.Addr) bool { return a == netip.MustParseAddr("127.0.0.1") }})
+	s.sendOffTime = 2 * time.Second
 	bind, bound := s.bind, make(chan string, 1)
 	s.bind = func(ctx context.Context) (net.Listener, error) {
 		ln, err := bind(ctx)
@@ -58,7 +65,7 @@ func startOnSockets(t *testing.T, rules ...egress.Rule) (address, spool string, 
 	go func() { defer close(ended); s.Run(ctx) }()
 	stop = func() { cancel(); <-ended }
 	t.Cleanup(stop)
-	return <-bound, spoolDir, stop
+	return s, <-bound, stop
 }
 
 // through is a client as an addon's HTTPS_PROXY makes it. It keeps the last answer to a CONNECT.
