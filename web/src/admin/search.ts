@@ -92,6 +92,9 @@ export type AddonAppSearch = { page?: string };
 export const ADDON_INSTALL_TABS = ["overview", "rights", "activity", "chats", "alerts", "settings"] as const;
 export type AddonInstallSearch = { tab?: (typeof ADDON_INSTALL_TABS)[number] };
 
+/** The form of a bot of the admin's own; `iid` once it is installed, for the command of its credentials. */
+export type OwnBotSearch = { iid?: string };
+
 /** Diagnostics: the logs, the server check with the restart, and (for support) the terminal. */
 export const DIAG_TABS = ["logs", "check", "reach", "geo", "terminal"] as const;
 export type DiagSearch = { tab?: (typeof DIAG_TABS)[number]; source?: string };
@@ -179,6 +182,11 @@ export function addonAppSearch(s: Record<string, unknown>): AddonAppSearch {
 
 export function addonInstallSearch(s: Record<string, unknown>): AddonInstallSearch {
   return { tab: ADDON_INSTALL_TABS.includes(s.tab as (typeof ADDON_INSTALL_TABS)[number]) && s.tab !== "overview" ? (s.tab as AddonInstallSearch["tab"]) : undefined };
+}
+
+export function ownBotSearch(s: Record<string, unknown>): OwnBotSearch {
+  // The form of an installation's id: it goes into a command the admin runs as root.
+  return { iid: typeof s.iid === "string" && /^[a-z0-9-]{1,32}$/.test(s.iid) ? s.iid : undefined };
 }
 
 export function telegramSearch(s: Record<string, unknown>): TelegramSearch {

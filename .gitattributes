@@ -15,3 +15,5 @@ testdata/addons-v3/chains/** -text
 testdata/addons-v3/chains.json text eol=lf
 # Snapshots of the bot's screens (botpanel, TestScreens): -update writes them with LF.
 testdata/addons-v3/bot-golden/** text eol=lf
+# Manifests the form of the admin's own bot writes: vitest compares and -u writes them with LF.
+testdata/addons-v3/own-bot/** text eol=lf
