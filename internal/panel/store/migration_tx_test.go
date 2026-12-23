@@ -73,7 +73,7 @@ func TestMigrateReportsTheWholeUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	execAll(ctx, t, s, "CREATE TABLE addon_manifests (id BIGINT)") // in the way of the last migration
+	execAll(ctx, t, s, "CREATE TABLE addon_manifests (id BIGINT)") // in the way of 0105
 	if _, err := Migrate(ctx, dsn, dir); err == nil {
 		t.Fatal("migrated over a table in the way")
 	}
