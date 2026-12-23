@@ -302,14 +302,14 @@ func TestProjectNested(t *testing.T) {
 	t.Run("list in an object", func(t *testing.T) {
 		body := `{"items":[` + userJSON + `,null],"total":2,"group_counts":{"a":{"id":1,"name":"x"},"b":null}}`
 		got := projectJSON(t, p, "users:read", schemaRef("ListUsersOutputBody"), body)
-		want := decodeJSON(t, `{"items":[{"id":7,"inbounds":[1,2],"next_tariff":{}},null],"total":2,"group_counts":{"a":{},"b":null}}`)
+		want := decodeJSON(t, `{"items":[{"id":7,"inbounds":[1,2],"custom_fields":{},"next_tariff":{}},null],"total":2,"group_counts":{"a":{},"b":null}}`)
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("got %v\nwant %v", got, want)
 		}
 	})
 	t.Run("list at the top", func(t *testing.T) {
 		got := projectJSON(t, p, "users:read", &huma.Schema{Type: huma.TypeArray, Items: schemaRef("UserView")}, `[`+userJSON+`]`)
-		if want := decodeJSON(t, `[{"id":7,"inbounds":[1,2],"next_tariff":{}}]`); !reflect.DeepEqual(got, want) {
+		if want := decodeJSON(t, `[{"id":7,"inbounds":[1,2],"custom_fields":{},"next_tariff":{}}]`); !reflect.DeepEqual(got, want) {
 			t.Errorf("got %v, want %v", got, want)
 		}
 	})

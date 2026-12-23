@@ -283,14 +283,20 @@ function ClassSelect({ id, label, value, disabled, onChange }: { id: string; lab
 function FieldClassPicker({ f }: { f: CustomField }) {
   const toast = useToast();
   const update = useCustomFieldMutation(customFieldActions.update, { values: false });
+  const id = `field-class-${f.id}`;
   return (
-    <ClassSelect
-      id={`field-class-${f.id}`}
-      label={t("customFields.classOf", { name: f.label })}
-      value={update.isPending ? (update.variables.body.class ?? f.class) : f.class}
-      disabled={update.isPending}
-      onChange={(next) => update.mutate({ id: f.id, body: { label: f.label, class: next } }, { onSuccess: () => toast.ok(t("customFields.classSaved")), onError: (e) => toast.error(errorText(e)) })}
-    />
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ink-500)]">
+      <span aria-hidden>{t("customFields.classLabel")}</span>
+      <div className="w-52 max-w-full">
+        <ClassSelect
+          id={id}
+          label={t("customFields.classOf", { name: f.label })}
+          value={update.isPending ? (update.variables.body.class ?? f.class) : f.class}
+          disabled={update.isPending}
+          onChange={(next) => update.mutate({ id: f.id, body: { label: f.label, class: next } }, { onSuccess: () => toast.ok(t("customFields.classSaved")), onError: (e) => toast.error(errorText(e)) })}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -303,9 +309,9 @@ function FieldRow({ f, i, list, onMove, onRename, onDelete }: { f: CustomField; 
         <div className="text-xs text-[var(--ink-500)]">
           <span className="mono">{f.key}</span> · {t(`customFields.kind.${f.kind}`)} · {t("customFields.values", { n: f.values })}
         </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
         {f.scope === "user" ? <FieldClassPicker f={f} /> : null}
+      </div>
+      <div className="flex shrink-0 gap-1">
         <button type="button" id={upId(f.id)} className="icon-btn" aria-label={t("customFields.up", { name: f.label })} disabled={i === 0} onClick={() => onMove(list, i, -1)}>
           <ArrowUp size={16} aria-hidden />
         </button>
