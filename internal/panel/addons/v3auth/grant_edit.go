@@ -213,7 +213,7 @@ func (t *GrantTerms) mayGive(p spec.Permission, held *spec.Permission, tariffs [
 		return t.refused
 	case asked == nil:
 		return refuseEdit(editScopes+p.Scope, EditNotOffered, "the manifest does not ask it")
-	case held == nil && spec.Scopes[p.Scope].Exclusive:
+	case held == nil && spec.Scopes[p.Scope].Exclusive && !t.takesBot:
 		return ErrExclusive
 	}
 	if err := spec.Narrow(withLists(*asked, held, tariffs), p); err != nil {

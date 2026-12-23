@@ -581,6 +581,21 @@ func (c *Client) SetCommands(ctx context.Context, desc string) error {
 	return c.call(ctx, "setMyCommands", map[string]any{"commands": []map[string]string{{"command": "start", "description": desc}}}, nil)
 }
 
+// DeleteCommands takes the command menu off for the users of the language lang, or with "" for those of
+// every language without a menu of its own.
+func (c *Client) DeleteCommands(ctx context.Context, lang string) error {
+	in := map[string]any{}
+	if lang != "" {
+		in["language_code"] = lang
+	}
+	return c.call(ctx, "deleteMyCommands", in, nil)
+}
+
+// ResetMenuButton puts Telegram's own button next to the input field of every private chat again.
+func (c *Client) ResetMenuButton(ctx context.Context) error {
+	return c.call(ctx, "setChatMenuButton", map[string]any{"menu_button": map[string]any{"type": "default"}}, nil)
+}
+
 // SetMenuButton puts the Mini App next to the input field of every private chat (url
 // empty: back to the command list).
 func (c *Client) SetMenuButton(ctx context.Context, text, url string) error {

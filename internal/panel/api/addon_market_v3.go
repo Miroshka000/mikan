@@ -73,6 +73,7 @@ type AddonApprovalBody struct {
 	Ack           bool                     `json:"ack,omitempty" doc:"Админ подтвердил, что код не проверен mikan (requires_ack)"`
 	Password      string                   `json:"password,omitempty" maxLength:"256" doc:"Пароль админа, если окно его просит (requires_reauth)"`
 	TOTP          string                   `json:"totp,omitempty" maxLength:"16" doc:"Код из приложения вместе с паролем, если включена 2FA"`
+	TakeHolder    bool                     `json:"take_holder,omitempty" doc:"Забрать бота у нынешнего держателя, если аддон просит bot:holder. Без этого при другом держателе — 409 holder_taken"`
 }
 
 func (h *handlers) registerAddonMarketV3() {
@@ -87,7 +88,7 @@ func (h *handlers) registerAddonMarketV3() {
 	huma.Register(h.api, preview, h.previewAddonConsent)
 	approve := op("install-addon-version", http.MethodPost, addonMarketPath+"/install", "Одобрить версию аддона v3: установить, обновить или откатить", 0)
 	approve.Description = "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. " +
-		"Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`. " +
+		"Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`, а с `take_holder` бота получает этот аддон. " +
 		"Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки."
 	huma.Register(h.api, approve, h.installAddonVersion)
 }
@@ -131,10 +132,13 @@ func (h *handlers) installAddonVersion(ctx context.Context, in *addonApproveInpu
 // when it was removed, and answers with the installation.
 func (h *handlers) approveAddon(ctx context.Context, r v3install.Request, a AddonApprovalBody, kept v3install.KeptData) (*addonInstallOutput, error) {
 	r.Choices = a.Choices
-	done, err := h.d.AddonInstaller.Install(ctx, v3install.Order{Request: r, ConsentSHA256: a.ConsentSHA256, Ack: a.Ack, Kept: kept,
+	done, err := h.d.AddonInstaller.Install(ctx, v3install.Order{Request: r, ConsentSHA256: a.ConsentSHA256, Ack: a.Ack, Kept: kept, TakeHolder: a.TakeHolder,
 		Confirm: func(ctx context.Context, danger spec.Danger) error {
 			return h.confirmDanger(ctx, danger, a.Password, a.TOTP)
 		}})
+	if a.TakeHolder {
+		h.tellAddons() // the holder before lost the bot, or got it back when the host refused
+	}
 	if err != nil {
 		return nil, h.approvalErr(err)
 	}

@@ -812,8 +812,8 @@ errors:
     retry: false
     text: {ru: "Держатель бота уже есть", en: "The bot already has a holder"}
     hint:
-      ru: "Держатель бота у панели один, и это уже установка {iid}. Снимите bot:holder с неё или удалите её"
-      en: "A panel has one bot holder, and it is installation {iid} already. Take bot:holder from it or remove it"
+      ru: "Держатель бота у панели один, и это уже {iid}. Чтобы забрать у него бота, повторите установку с take_holder: true или сделайте держателем уже установленный аддон на его странице"
+      en: "A panel has one bot holder, and it is {iid} already. To take the bot from it, repeat the installation with take_holder: true, or make an installed add-on the holder on its page"
     refs: ["§8.2", "§4.2"]
 
   # --- inbox and the admin's calls to the addon ---

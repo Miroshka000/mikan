@@ -62,7 +62,7 @@ func (w *wiring) addonChats() {
 			}
 			return client, bot, nil
 		}})
-	w.deps.AddonChats = p.AddonChats
+	w.deps.AddonChats, w.deps.BotHolder = p.AddonChats, p.BotHolder
 }
 
 // wakeAddons has the addons told at once of what changed for them.

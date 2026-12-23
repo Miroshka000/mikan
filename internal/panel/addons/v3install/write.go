@@ -5,12 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 
-	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -38,6 +36,8 @@ type written struct {
 	// that was planned before an update.
 	before    *db.AddonGrantsV3
 	migration db.GetAddonMigrationRow
+	// bot is who the bot was taken from, nil for an approval that does not hold it.
+	bot *holder.Eviction
 }
 
 // isNew: there was no installation before the approval.
@@ -69,7 +69,7 @@ func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed s
 	if err != nil {
 		return err
 	}
-	if err := checkHolder(ctx, q, w.iid, a.record); err != nil {
+	if w.bot, err = s.makeWay(ctx, q, o, w.iid, a.record); err != nil {
 		return err
 	}
 	approved, err := s.d.Grants.Approve(ctx, q, v3auth.Approval{IID: w.iid, Slot: w.slot, Grant: a.record, ChainFPs: a.chain, By: o.By})
@@ -77,6 +77,11 @@ func (s *Service) write(ctx context.Context, q *db.Queries, o Order, confirmed s
 		return err
 	}
 	w.rev, w.apply = approved.Rev, approved.Apply
+	if w.bot != nil {
+		if _, err := s.d.Bot.Take(ctx, q, w.iid, o.By); err != nil {
+			return err
+		}
+	}
 	return s.journal(ctx, q, w, o, a.danger)
 }
 
@@ -169,21 +174,23 @@ func (s *Service) writeUpdate(ctx context.Context, q *db.Queries, target v3store
 	return v3store.NewRuntimes(q).PlanMigration(ctx, q, w.iid)
 }
 
-// checkHolder refuses a grant with a scope one installation alone holds while another has it (Р37).
-func checkHolder(ctx context.Context, q *db.Queries, iid string, g v3auth.GrantRecord) error {
-	for _, scope := range slices.Sorted(maps.Keys(g.Permissions)) {
-		if !spec.Scopes[scope].Exclusive {
-			continue
+// makeWay readies the bot for the grant g of iid: it is taken from the addon that holds it by the admin's
+// word, and without his word another holder refuses the approval (Р37). nil: g does not hold the bot, the one
+// scope one installation alone holds.
+func (s *Service) makeWay(ctx context.Context, q *db.Queries, o Order, iid string, g v3auth.GrantRecord) (*holder.Eviction, error) {
+	if !g.HoldsBot() {
+		return nil, nil
+	}
+	if !o.TakeHolder {
+		held, err := s.d.Bot.HeldBesides(ctx, q, iid)
+		if err != nil {
+			return nil, err
 		}
-		holder, err := q.AddonHolderBesides(ctx, db.AddonHolderBesidesParams{Iid: iid, Scope: scope})
-		switch {
-		case err == nil:
-			return &spec.InstallError{Code: string(addonauth.CodeHolderTaken), Value: holder, Reason: holder + " holds " + scope}
-		case !errors.Is(err, sql.ErrNoRows):
-			return fmt.Errorf("v3install: who holds %s: %w", scope, err)
+		if held != "" {
+			return nil, v3store.HolderTaken(held)
 		}
 	}
-	return nil
+	return s.d.Bot.Evict(ctx, q, s.d.Grants, iid, o.By)
 }
 
 // auditTarget is the target_type of the lines of an installation, as v3store writes them.

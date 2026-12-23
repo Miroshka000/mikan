@@ -236,6 +236,13 @@
       - revoke-addon-install-chat
   reason: platform
 
+# Аддоны v3: кто держит бота (§8.2). Бот — это чаты всех подписчиков, отдаёт его только админ
+- match:
+    ops:
+      - get-bot-holder
+      - take-bot-holder
+  reason: platform
+
 # Запросы панели по адресу из ввода
 - match:
     ops:

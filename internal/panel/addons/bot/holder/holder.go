@@ -51,14 +51,17 @@ type Presses interface {
 // PanelPrefix begins the data of the panel's own buttons: no addon may set it or see it.
 const PanelPrefix = "~"
 
-// Deps are what a Holder asks. All are required.
+// Deps are what a Holder asks. All but Client are required.
 type Deps struct {
 	Store    *store.Store
 	Settings *settings.Settings
 	// LinkCode: the panel signed word as a code that links a subscription, expired or not
 	// (tgate.Gateway.SignedLinkCode).
 	LinkCode func(word string) bool
-	Log      *slog.Logger
+	// Client asks Telegram as the bot, nil while the bot is off (tgate.Gateway.Client). A nil Client is a
+	// panel without one: what a holder put on the bot stays there.
+	Client func() *tgapi.Client
+	Log    *slog.Logger
 	Now      func() time.Time
 }
 
