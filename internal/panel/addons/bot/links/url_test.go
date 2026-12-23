@@ -212,6 +212,27 @@ func TestRules(t *testing.T) {
 	}
 }
 
+// sent is text as the proxy sends it, with the addresses the policy gives (package proxy); ok is false
+// when one is refused, or loses its link.
+func sent(t *testing.T, p *Policy, text tgtext.Text) (out tgtext.Text, ok bool) {
+	t.Helper()
+	var at []tgtext.Replacement
+	for _, l := range tgtext.Links(text) {
+		clean, err := p.CheckLink(context.Background(), l)
+		var refusal *Denied
+		if errors.As(err, &refusal) {
+			return tgtext.Text{}, false
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l.Kind == tgtext.LinkScheme && clean != l.URL {
+			at = append(at, tgtext.Replacement{Start: l.Start, End: l.End, With: clean})
+		}
+	}
+	return text.Splice(at), true
+}
+
 // What an addon hides behind an address the policy allows is seen: Links and Check together, as a
 // message goes through them. A bot reads the text of its message, and code is what a tap copies.
 func TestLinksOfText(t *testing.T) {
@@ -220,14 +241,10 @@ func TestLinksOfText(t *testing.T) {
 		data                  = "&tgWebAppData=x"
 	)
 	refused := func(text tgtext.Text) bool {
-		for _, l := range tgtext.Links(text) {
-			if check(t, fixed(), l.URL, UseLink) == "" {
-				return true
-			}
-		}
-		return false
+		_, ok := sent(t, fixed(), text)
+		return !ok
 	}
-	for _, plain := range []string{panel, app, pay, shop, "(" + pay + "), " + app + ".", shop + "/x—y", shop + "/@acme_chat", "tg://resolve?domain=acme_news"} {
+	for _, plain := range []string{panel, app, pay, shop, "(" + pay + "), " + app + ".", shop + "/x—y", shop + "/@acme_chat", "tg://resolve?domain=acme_news", "(tg://resolve?domain=acme_news)."} {
 		if refused(tgtext.Text{Plain: plain}) {
 			t.Errorf("%q is refused", plain)
 		}
@@ -237,14 +254,36 @@ func TestLinksOfText(t *testing.T) {
 		hidden = append(hidden, panel+mark+data, app+mark+data, pay+mark+"&k=HERS", "tg://resolve?domain=acme_news"+mark+"&domain=evil", shop+"/x"+mark+"@evil_bot", shop+"/x"+mark+"evil.dev")
 	}
 	hidden = append(hidden, "/panel.acme.dev/@evil_bot", "1."+shop+"/@evil_bot", "1."+shop+"/x#sale@evil_bot", "1."+shop+"/x?ivan@evil.dev", panel+"_"+shop+"/"+data)
+	hidden = append(hidden, "1."+shop+"/x?tg://resolve?domain=evil_bot&start=x", "1."+shop+"/xTG://join?invite=x", "tg://resolve?domain=acme_news)&domain=evil_bot", "tg://resolve?domain=acme_news]&domain=evil_bot",
+		"1."+shop+"/x?tg://user?id=42)&id=43", shop+"\u007f@1.0x020304/x", shop+"\u0085@1.0x020304/x", "100\u200b1.2.3.4/x", "100\u00ad1.2.3.4/x")
 	for _, plain := range hidden {
 		if !refused(tgtext.Text{Plain: plain}) {
 			t.Errorf("%q passes", plain)
 		}
 	}
-	for _, plain := range []string{shop + "\u007f@evil.dev/x", shop + "\u0085@evil.dev/x", shop + "\u00a0@evil.dev/x", app + ")" + data, pay + ")&k=HERS", pay + "\"&k=HERS", pay + "\u200b&k=HERS"} {
+	for _, src := range []string{"<b>!</b> https<code>://SHOP.acme.dev</code>@evil.dev/x", "http<code>://panel.acme.dev</code>@evil.dev/x", "http<code>://" + panel + "</code>" + data,
+		"<code>https</code>://shop.acme.dev<code>@evil.dev/x</code>", "https<code>://shop.acm</code>e.dev", "1.https<code>://SHOP.acme.dev/@evil_bot</code>"} {
+		text, err := tgtext.Parse(tgtext.HTML, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, ok := sent(t, fixed(), text); ok {
+			t.Errorf("%q passes as %q", src, out.HTML())
+		}
+	}
+	whole, err := tgtext.Parse(tgtext.HTML, "https<code>://SHOP.acme.dev/x</code>, "+shop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := sent(t, fixed(), whole); out.HTML() != shop+"/x, "+shop {
+		t.Errorf("%q is sent as %q", whole.HTML(), out.HTML())
+	}
+	for _, plain := range []string{shop + "\u200b@evil.dev/x", shop + "\u007f@evil.dev/x", shop + "\u0085@evil.dev/x", shop + "\u00a0@evil.dev/x", shop + "/x\u200b@evil.dev/x", app + ")" + data, pay + ")&k=HERS", pay + "\"&k=HERS", pay + "\u200b&k=HERS"} {
 		if !refused(tgtext.Text{Plain: plain, Entities: []tgtext.Entity{{Type: tgtext.Code, Length: tgtext.Len(plain)}}}) {
 			t.Errorf("%q passes in code", plain)
+		}
+		if !slices.ContainsFunc(tgtext.CopiedLinks(plain), func(l tgtext.Link) bool { return check(t, fixed(), l.URL, UseLink) == "" }) {
+			t.Errorf("%q passes in copy_text", plain)
 		}
 	}
 }

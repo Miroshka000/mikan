@@ -1,6 +1,8 @@
 package tgtext
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -72,38 +74,43 @@ func invisible(r rune) bool {
 }
 
 // addresses are the links in the text itself, by where they start. One may have others in it.
+//
+// An address with a scheme on one side of a border of code and its host on the other is read as if
+// the code were not there: where the panel writes it anew the code goes with the old one, and what
+// stood behind the border is a part of the address. What Telegram makes of the text as it is counts
+// too, so such a text is read both ways.
 func addresses(t Text) []Link {
 	text := visible(t)
-	var out []Link
-	inScheme := 0 // where the last address with a scheme ends, in bytes
-	add := func(kind LinkKind, from, to int) {
-		start, end := text[from].at, text[to-1].end()
-		if kind == LinkScheme {
-			inScheme = max(inScheme, end)
-		} else if start < inScheme {
-			kind = LinkInside
-		}
-		out = append(out, Link{Kind: kind, URL: t.Plain[start:end], Start: start, End: end})
+	asIs := search{plain: t.Plain, text: text}
+	asIs.all()
+	out := asIs.links
+	if len(asIs.across) > 0 {
+		uncode(text, asIs.across)
+		joined := search{plain: t.Plain, text: text, joined: true}
+		joined.all()
+		out = append(out, joined.links...)
 	}
-	s := search{text: text, add: add}
-	done := 0
-	for i := 0; i+len("://") <= len(text); i++ {
-		start, ok := schemeBefore(text, done, i)
-		if !ok {
+	slices.SortStableFunc(out, func(a, b Link) int { return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(b.End, a.End)) })
+	return slices.Compact(out)
+}
+
+// uncodedZone is that of the words uncode took out of code.
+const uncodedZone = -2
+
+// uncode takes the words around the places given, up to the spaces beside them, out of code.
+func uncode(text []char, places []int) {
+	space := func(c char) bool { return c.r == ' ' || c.r == '\n' }
+	for _, place := range places {
+		if text[place].zone == uncodedZone {
 			continue
 		}
-		s.bare(done, start)
-		slashes := text[i+len("://")-1]
-		e := s.endsOf(i+len("://"), len(text), slashes.zone)
-		add(LinkScheme, start, e.last)
-		if !slashes.inCode() {
-			mentions(text, e.host, e.first, add)
+		for place > 0 && !space(text[place-1]) {
+			place--
 		}
-		done = e.first
-		i = done - 1
+		for ; place < len(text) && !space(text[place]); place++ {
+			text[place].zone = uncodedZone
+		}
 	}
-	s.bare(done, len(text))
-	return out
 }
 
 // schemeBefore tells whether "://" stands at i with a name of a scheme before it, and where the
@@ -126,38 +133,161 @@ func latin(r rune) bool      { return 'a' <= r && r <= 'z' || 'A' <= r && r <= '
 func decimal(r rune) bool    { return '0' <= r && r <= '9' }
 func schemeChar(r rune) bool { return latin(r) || decimal(r) || strings.ContainsRune("+-.", r) }
 
+// appSchemes are the schemes Telegram looks for apart from any other address and with whatever
+// before them (TDLib, match_tg_urls): in the path of a site too, and in "xtg://" from the "t" on.
+var appSchemes = []string{"tg", "ton", "tonsite"}
+
+// appBefore tells whether "://" stands at i with one of appSchemes before it, and where that begins,
+// not before from.
+func appBefore(text []char, from, i int) (start int, ok bool) {
+	if text[i].r != ':' || text[i+1].r != '/' || text[i+2].r != '/' {
+		return 0, false
+	}
+	for _, name := range appSchemes {
+		start = i - len(name)
+		if start >= from && spells(text[start:i], name) {
+			return start, true
+		}
+	}
+	return 0, false
+}
+
+// spells: the text is name, in small letters or not. They are as long.
+func spells(text []char, name string) bool {
+	for i, c := range text {
+		if unicode.ToLower(c.r) != rune(name[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 // search looks through a text for addresses, from its start to its end.
 type search struct {
-	text []char
-	add  func(kind LinkKind, from, to int)
+	plain string
+	text  []char
+	links []Link
+	// across are the places where a scheme begins with its "://" behind a border of code. Such an
+	// address is a link of the second reading alone, the joined one.
+	across []int
+	joined bool
 	// reach is the furthest an address went so far. One that begins before it is a piece of that
 	// address and goes as far: to look for the end anew each time would take the square of the text.
 	reach int
+	app   stretch
+	// scheme is the address with a scheme that goes the furthest so far, and site the last without one.
+	scheme, site around
+}
+
+// around is an address others may be in, in bytes.
+type around struct {
+	start, end int
+	url        string // Link.Outer of those in it
+}
+
+func (a around) holds(l Link) bool { return a.start <= l.Start && l.End <= a.end }
+
+func (s *search) add(kind LinkKind, from, to int) {
+	l := Link{Kind: kind, Start: s.text[from].at, End: s.text[to-1].end()}
+	l.URL = s.plain[l.Start:l.End]
+	if s.scheme.holds(l) {
+		l.Outer = s.scheme.url
+	} else if s.site.holds(l) {
+		l.Outer = s.site.url
+	}
+	if kind != LinkScheme && l.Start < s.scheme.end {
+		l.Kind = LinkInside
+	}
+	s.links = append(s.links, l)
+	if kind != LinkScheme && kind != LinkURL {
+		return
+	}
+	a := around{start: l.Start, end: l.End}
+	if standsFree(s.text, from) {
+		a.url = l.URL
+	}
+	if kind == LinkURL {
+		s.site = a
+	} else if a.end > s.scheme.end {
+		s.scheme = a
+	}
+}
+
+// standsFree: nothing right before the address that begins at i keeps Telegram from making a link of
+// it, as "1." does or "/". Only then what is in the address is no link of its own.
+func standsFree(text []char, i int) bool {
+	return i == 0 || endsPath(text[i-1].r) || strings.ContainsRune("([{,;:!", text[i-1].r)
+}
+
+func (s *search) all() {
+	text, done := s.text, 0
+	for i := 0; i+len("://") <= len(text); i++ {
+		start, ok := schemeBefore(text, done, i)
+		if !ok {
+			continue
+		}
+		s.bare(done, start)
+		from := i + len("://")
+		slashes := text[from-1]
+		e := s.endsOf(from, len(text), slashes.zone, endsNamedHost)
+		if _, ok := appBefore(text, start, i); ok {
+			e.last = max(e.last, s.appEnd(from))
+		}
+		if s.joined || text[start].zone == slashes.zone {
+			s.add(LinkScheme, start, e.last)
+		} else {
+			s.across = append(s.across, start)
+		}
+		if !slashes.inCode() {
+			s.apps(from, e.first)
+			s.mentions(e.host, e.first)
+		}
+		done = e.first
+		i = done - 1
+	}
+	s.bare(done, len(text))
+}
+
+// apps finds the links to apps of Telegram's own in an address, between from and to.
+func (s *search) apps(from, to int) {
+	for i := from; i+len("://") <= to; i++ {
+		if start, ok := appBefore(s.text, from, i); ok {
+			s.add(LinkScheme, start, max(s.appEnd(i+len("://")), i+len("://")))
+		}
+	}
+}
+
+// appEnd is where a link to an app of Telegram's own ends whose "://" is right before from. A bracket
+// nobody opened does not end it, as it does the path of a site: "tg://resolve?domain=a)&domain=b" is
+// one link.
+func (s *search) appEnd(from int) int {
+	zone := s.text[from-1].zone
+	return s.app.endFrom(s.text, from, func(c char) bool { return c.zone != zone || c.cut || endsPath(c.r) })
 }
 
 // bare finds the links without a scheme between from and to.
 func (s *search) bare(from, to int) {
-	text, add := s.text, s.add
+	text := s.text
 	for i := from; i < to; {
 		if text[i].inCode() || endsHost(text[i].r) {
 			i++
 			continue
 		}
-		host := hostEnd(text, i, to, text[i].zone)
+		host := hostEnd(text, i, to, text[i].zone, endsHost)
 		if !hasHost(text[:host], i) {
-			mentions(text, i, host, add)
+			s.mentions(i, host)
 			i = host
 			continue
 		}
 		for strings.ContainsRune(marksAround, text[i].r) && !hostAt(text[:host], i) {
 			i++
 		}
-		e := s.endsOf(i, to, text[i].zone)
+		e := s.endsOf(i, to, text[i].zone, endsHost)
 		if email(text[i:e.last]) {
-			add(LinkEmail, i, e.last)
+			s.add(LinkEmail, i, e.last)
 		} else {
-			add(LinkURL, i, e.last)
-			mentions(text, e.host, e.first, add)
+			s.add(LinkURL, i, e.last)
+			s.mentions(e.host, e.first)
 		}
 		i = e.first
 	}
@@ -167,12 +297,12 @@ func (s *search) bare(from, to int) {
 // is looked through anew, and at the latest, up to where it is one address to the policy.
 type ends struct{ host, first, last int }
 
-// endsOf finds the ends of an address whose host begins at from, in the zone given. Only the last
-// one may lie behind to, where an address with a scheme begins: Telegram may take that for a part
-// of the path before it.
-func (s *search) endsOf(from, to, zone int) ends {
+// endsOf finds the ends of an address whose host begins at from, in the zone given, and ends where
+// endsHost says. Only the last one may lie behind to, where an address with a scheme begins: Telegram
+// may take that for a part of the path before it.
+func (s *search) endsOf(from, to, zone int, endsHost func(rune) bool) ends {
 	text := s.text
-	host := hostEnd(text, from, to, zone)
+	host := hostEnd(text, from, to, zone, endsHost)
 	bare := withoutMarks(text, from, host, marksAround+marksBehind)
 	e := ends{host: host, first: bare, last: bare}
 	if host < to && text[host].zone == zone && !separator(text[host].r) {
@@ -187,28 +317,40 @@ func (s *search) endsOf(from, to, zone int) ends {
 	if from < s.reach {
 		e.last = max(e.last, s.reach)
 	} else if from < len(text) && zone%2 == 1 {
-		e.last = max(e.last, copiedEnd(text, from, zone))
+		_, copied := fullEnd(text, from, func(c char) bool { return c.zone != zone || c.r == ' ' || c.r == '\n' })
+		e.last = max(e.last, copied)
 	}
 	s.reach = max(s.reach, e.last)
 	return e
 }
 
-// copiedEnd is where an address in code ends whose host begins at from. Telegram makes no link
-// there and so ends none: a tap copies the whole of the code, and the program it is pasted into
-// may read on up to a space or a line break. Of the marks at the end only those go that lead
-// nowhere else.
-func copiedEnd(text []char, from, zone int) int {
+// stretch is a piece of the text no address in it goes past, and where those that go as far as they
+// can end there.
+type stretch struct{ limit, end int }
+
+// endFrom is where an address with its host at from ends, which only grows from call to call.
+func (s *stretch) endFrom(text []char, from int, stops func(char) bool) int {
+	if from >= s.limit {
+		s.limit, s.end = fullEnd(text, from, stops)
+	}
+	return s.end
+}
+
+// fullEnd is where an address ends that goes as far as it can: limit is the first character that stops
+// it for certain, and of the marks at the end only those are left out that lead nowhere else. In code
+// that is a space or a line break: Telegram makes no link there and so ends none, a tap copies the
+// whole of the code, and the program it is pasted into may read on.
+func fullEnd(text []char, from int, stops func(char) bool) (limit, end int) {
 	var unopened [len(closing)]int
-	end := from
-	for end < len(text) && text[end].zone == zone && text[end].r != ' ' && text[end].r != '\n' {
+	for end = from; end < len(text) && !stops(text[end]); end++ {
 		if n := strings.IndexRune(opening, text[end].r); n >= 0 {
 			unopened[n]--
 		}
 		if n := strings.IndexRune(closing, text[end].r); n >= 0 {
 			unopened[n]++
 		}
-		end++
 	}
+	limit = end
 	for ; end > from; end-- {
 		last := text[end-1].r
 		n := strings.IndexRune(closing, last)
@@ -218,7 +360,7 @@ func copiedEnd(text []char, from, zone int) int {
 			break
 		}
 	}
-	return end
+	return limit, end
 }
 
 // withoutMarks is the end of what is between from and to when the marks at its end are left out.
@@ -241,14 +383,20 @@ const (
 	marksAfterCode = "\"«»“”‘’"
 )
 
-func hostEnd(text []char, from, to, zone int) int {
+func hostEnd(text []char, from, to, zone int, endsHost func(rune) bool) int {
 	for from < to && text[from].zone == zone && !endsHost(text[from].r) {
 		from++
 	}
 	return from
 }
 
-func endsHost(r rune) bool { return separator(r) || r == '/' || r == '?' || r == '#' }
+// endsHost: a host without a scheme before it goes no further than r, endsNamedHost: nor does one with
+// a scheme. That one goes on behind a control character, for up to "@" Telegram takes these for a part
+// of the address, and what stands behind it is the host then.
+func endsHost(r rune) bool { return unicode.IsControl(r) || endsNamedHost(r) }
+func endsNamedHost(r rune) bool {
+	return r == '\n' || unicode.Is(unicode.Z, r) || strings.ContainsRune("/?#", r)
+}
 
 func separator(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Z, r) }
 
@@ -340,9 +488,10 @@ func topLevel(text []char) bool {
 	return len(text) > 1 && unicode.IsLetter(text[0].r) && (unicode.IsLetter(text[1].r) || unicode.IsMark(text[1].r))
 }
 
-// ipv4: four numbers of up to three digits with dots between them begin at i.
+// ipv4: four numbers of up to three digits with dots between them begin at i. To Telegram what is
+// invisible and a border of code part them from the digits beside: "100\u200b1.2.3.4".
 func ipv4(text []char, i int) bool {
-	if i > 0 && decimal(text[i-1].r) {
+	if i > 0 && decimal(text[i-1].r) && !text[i].hidden && text[i-1].zone == text[i].zone {
 		return false
 	}
 	for part := range 4 {
@@ -353,7 +502,7 @@ func ipv4(text []char, i int) bool {
 			i++
 		}
 		first := i
-		for i < len(text) && decimal(text[i].r) {
+		for i < len(text) && i-first <= 3 && decimal(text[i].r) && (part < 3 || i == first || !text[i].hidden) {
 			i++
 		}
 		if n := i - first; n == 0 || n > 3 {
@@ -385,13 +534,14 @@ func email(text []char) bool {
 // goes on past to, which may be where a scheme begins: "@acme_https://…".
 // Whatever stands before "@" is no matter to a name: of "#sale@acme" Telegram makes a link to the
 // channel. One letter is no name.
-func mentions(text []char, from, to int, add func(kind LinkKind, from, to int)) {
+func (s *search) mentions(from, to int) {
+	text := s.text
 	for i := from; i < to; i++ {
 		if text[i].r != '@' {
 			continue
 		}
 		if start, end := emailAround(text[:to], from, i); email(text[start:end]) && hasHost(text[:end], i+1) {
-			add(LinkEmail, start, end)
+			s.add(LinkEmail, start, end)
 			i = end - 1
 			continue
 		}
@@ -400,7 +550,7 @@ func mentions(text []char, from, to int, add func(kind LinkKind, from, to int)) 
 			end++
 		}
 		if end-i > 2 {
-			add(LinkMention, i, end)
+			s.add(LinkMention, i, end)
 			i = end - 1
 		}
 	}

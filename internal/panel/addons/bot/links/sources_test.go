@@ -21,6 +21,7 @@ import (
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/tgapi"
+	"mikan/internal/tgtext"
 )
 
 const (
@@ -162,7 +163,7 @@ func TestSources(t *testing.T) {
 		w.bot = bottext.Config{
 			Buttons: []bottext.MenuButton{{Action: "url", On: true, URL: "tg://resolve?domain=acme_news"}, {Action: "page", On: true, Text: "Ask @acme_page"},
 				{Action: "url", URL: "https://off.dev/"}},
-			Texts: bottext.Texts{Main: "Read https://docs.dev/start, or [here](https://docs.dev/faq). https://old.acme.dev/x"},
+			Texts: bottext.Texts{Main: "Read https://docs.dev/start, or [here](https://docs.dev/faq). https://old.acme.dev/x https://video.dev/@acme_tube video.dev/@acme_clips"},
 		}
 		w.exec(`INSERT INTO tariffs (name, duration_days, description, created_at) VALUES ('Pro', 30, 'Terms: https://terms.dev/pro. Site: PRO.dev', 1)`)
 		w.exec(`INSERT INTO topups (tg_id, amount, currency, status, reason, created_at) VALUES ($1, 1, 'RUB', 'rejected', 'See https://why.dev/1', 1),
@@ -174,7 +175,17 @@ func TestSources(t *testing.T) {
 		w.want(holder, mine, UseLink, true, "tg://resolve?domain=acme_news", "@acme_page", "https://docs.dev/start", "https://docs.dev/faq", "https://terms.dev/pro",
 			"pro.dev", "https://why.dev/1", "brand.dev", "https://card.dev/7")
 		w.want(holder, mine, UseLink, false, "tg://resolve?domain=acme_new", "https://docs.dev/", "https://off.dev/", "https://terms.dev/other", "https://terms.dev/pro/x",
-			"https://why.dev/2", "https://old.acme.dev/x")
+			"https://why.dev/2", "https://old.acme.dev/x", "@acme_tube", "@acme_clips")
+		policy, err := w.policies.For(context.Background(), holder, mine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for plain, passes := range map[string]bool{"See https://video.dev/@acme_tube": true, "video.dev/@acme_clips": true, "@acme_tube": false,
+			"1.https://video.dev/@acme_tube": false, "https://shop.acme.dev/@acme_tube": false, "https://video.dev/@acme_tube @acme_clips": false} {
+			if _, ok := sent(t, policy, tgtext.Text{Plain: plain}); ok != passes {
+				t.Errorf("%q: passes %v, want %v", plain, ok, passes)
+			}
+		}
 		w.want(poster, mine, UseLink, false, "tg://resolve?domain=acme_news", "https://docs.dev/start", "https://terms.dev/pro") // not the holder
 	})
 

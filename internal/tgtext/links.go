@@ -41,6 +41,10 @@ type Link struct {
 	Kind       LinkKind
 	URL        string
 	Start, End int
+	// Outer is the URL of the address in the text this link is a part of, for one matched as a whole:
+	// an @name in an address the admin wrote is his as well. It is "" for a link of its own, and where
+	// Telegram may make this link and none of the address around it.
+	Outer string
 }
 
 // automatic: Telegram makes this link itself, with nothing asked by the author.
@@ -54,12 +58,17 @@ func (l Link) automatic() bool {
 // of the author's and an address in the text under it are two links, and so are an address and an
 // @name in its path.
 //
-// In code an address with a scheme goes on up to a space or a line break. A text that is only
-// copied (copy_text of a button) is to be given as one Code from its start to its end.
+// In code an address with a scheme goes on up to a space or a line break.
 func Links(t Text) []Link {
 	out := append(authored(t), addresses(t)...)
 	slices.SortStableFunc(out, func(a, b Link) int { return cmp.Compare(a.Start, b.Start) })
 	return out
+}
+
+// CopiedLinks are the links of a text a tap copies and nobody follows, that of a button with
+// copy_text: the addresses with a scheme, read as in code.
+func CopiedLinks(plain string) []Link {
+	return Links(Text{Plain: plain, Entities: []Entity{{Type: Code, Length: Len(plain)}}})
 }
 
 // authored are the links the entities make.

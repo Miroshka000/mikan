@@ -241,12 +241,20 @@ func (s *Policies) shopLinks(ctx context.Context, iid string, to int64, texts bo
 	return out, nil
 }
 
-// linksIn are the addresses of t the way a check of a message gives them.
+// linksIn are the addresses of t the way a check of a message gives them. An @name or an e-mail in an
+// address is left out: on another site that is not the admin's name at Telegram, and anybody may take
+// it there. In that address it passes (Policy.CheckLink).
 func linksIn(t tgtext.Text) []string {
-	found := tgtext.Links(t)
-	out := make([]string, len(found))
-	for i, l := range found {
-		out[i] = l.URL
+	var out []string
+	end := 0 // of the addresses so far
+	for _, l := range tgtext.Links(t) {
+		author := l.Kind == tgtext.LinkText || l.Kind == tgtext.LinkAccount
+		if author || l.Kind == tgtext.LinkScheme || l.Start >= end {
+			out = append(out, l.URL)
+		}
+		if !author {
+			end = max(end, l.End)
+		}
 	}
 	return out
 }

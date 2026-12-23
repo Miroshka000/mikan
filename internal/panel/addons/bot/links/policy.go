@@ -2,6 +2,7 @@ package links
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -118,6 +119,24 @@ func (p *Policy) Check(ctx context.Context, raw string, use Use) (string, error)
 		}
 	}
 	return p.whole(ctx, raw, use)
+}
+
+// CheckLink is Check of a link a text has, for UseLink. What is a part of an address matched as a whole
+// goes with it: the admin wrote the @name of a video channel in it too. By itself that name is
+// nobody's he knows, and Links of his text do not let it in (linksIn).
+func (p *Policy) CheckLink(ctx context.Context, l tgtext.Link) (string, error) {
+	sent, err := p.Check(ctx, l.URL, UseLink)
+	var refusal *Denied
+	if l.Outer == "" || !errors.As(err, &refusal) {
+		return sent, err
+	}
+	switch _, outer := p.whole(ctx, l.Outer, UseLink); {
+	case outer == nil:
+		return l.URL, nil
+	case !errors.As(outer, &refusal):
+		return "", outer
+	}
+	return "", err
 }
 
 // verdict is what the rules make of an address.

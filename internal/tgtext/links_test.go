@@ -55,6 +55,20 @@ func TestLinks(t *testing.T) {
 	}
 }
 
+// Outer is there for one who knows the address around a link: where Telegram makes a link of that one.
+func TestOuter(t *testing.T) {
+	const site = "https://a.example/@name"
+	for plain, want := range map[string]string{
+		site: site, "см. (" + site + ")": site, "\u201c" + site: site, "a.example/@name": "a.example/@name", "@name": "",
+		"1." + site: "", "/a.example/@name": "", "a.example/x—" + site: "", site + "\u200b_x": "",
+	} {
+		links := Links(Text{Plain: plain})
+		if got := links[len(links)-1]; got.Outer != want || !strings.HasPrefix(got.URL, "@name") {
+			t.Errorf("%q: %+v, want the outer one %q", plain, got, want)
+		}
+	}
+}
+
 func TestDefuse(t *testing.T) {
 	for name, c := range map[string]struct{ html, want string }{
 		"a name and a tariff": {"<b>ivan.example</b>: PRO.VIP, @vasya", "<b>ivan.\u2060example</b>: PRO.\u2060VIP, @\u2060vasya"},
@@ -102,15 +116,22 @@ var (
 	plainHost    = regexp.MustCompile(`[\pL\pN_~-]\.\pL[\pL\pM]`)
 	plainIPv4    = regexp.MustCompile(`\b[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\b`)
 	plainMention = regexp.MustCompile(`@[A-Za-z0-9_]{2}`)
+	plainApp     = regexp.MustCompile(`(?i)(?:tg|ton|tonsite)://`)
 )
 
 // findsAll: whatever the simple search sees, in the text as it is and without the invisible
-// characters, is in one of our links, and a name of the text as it is in one of its own or before
-// the path of another.
+// characters, is in one of our links. In the text as it is a name is in one of its own or before the
+// path of another, and a link to an app of Telegram's own is never in the path of another alone.
 func findsAll(t *testing.T, text Text) {
 	t.Helper()
 	links := Links(text)
 	schemes := slices.DeleteFunc(slices.Clone(links), func(l Link) bool { return l.Kind != LinkScheme })
+	colons := map[int]bool{} // of the schemes of those
+	for _, l := range schemes {
+		if i := strings.Index(l.URL, "://"); i >= 0 {
+			colons[l.Start+i] = true
+		}
+	}
 	in := func(links []Link, from, to int) bool {
 		return slices.ContainsFunc(links, func(l Link) bool {
 			return l.Kind != LinkText && l.Kind != LinkAccount && l.Start <= from && to <= l.End
@@ -135,6 +156,11 @@ func findsAll(t *testing.T, text Text) {
 			}
 		}
 		bare, at := seen(string(open), joined)
+		for _, m := range plainApp.FindAllStringIndex(bare, -1) {
+			if !joined && !colons[at[m[1]-3]] {
+				t.Fatalf("%q: %q is in the path of another: %+v", text.Plain, bare[m[0]:m[1]], links)
+			}
+		}
 		for _, kind := range []*regexp.Regexp{plainHost, plainIPv4, plainMention} {
 			for _, m := range kind.FindAllStringIndex(bare, -1) {
 				from, to := at[m[0]], at[m[1]-1]+1
@@ -165,18 +191,28 @@ func (l Link) holdsName(from, to int) bool {
 	case LinkEmail:
 		return true
 	case LinkURL, LinkScheme:
-		before := strings.Map(func(r rune) rune {
-			if invisible(r) {
-				return -1
-			}
-			return r
-		}, l.URL[:from-l.Start])
-		if _, behind, ok := strings.Cut(before, "://"); ok {
-			before = behind
-		}
-		return !strings.ContainsAny(before, "/?#")
+		return l.beforePath(from)
 	}
 	return false
+}
+
+// beforePath: the place in the text is in the link and before its path.
+func (l Link) beforePath(from int) bool {
+	if from < l.Start || l.End <= from {
+		return false
+	}
+	slashes := 0 // of the scheme, still to come
+	if l.Kind == LinkScheme {
+		slashes = len("//")
+	}
+	for _, r := range l.URL[:from-l.Start] {
+		if r == '/' && slashes > 0 {
+			slashes--
+		} else if r == '/' || r == '?' || r == '#' {
+			return false
+		}
+	}
+	return true
 }
 
 // seen is s without the format characters, or as it is, and where each byte of it was. The mark
@@ -199,9 +235,10 @@ func seen(s string, joined bool) (string, []int) {
 // FuzzAutolink: no address the simple search sees is passed over, and none is left by Defuse.
 func FuzzAutolink(f *testing.F) {
 	addSamples(f)
-	for _, piece := range []string{"a.bc/)", "a.bc/x\u200b", "@ab", "a://b", "1.1.1.1.", "a://", "<code>a.bc</code>a.bc", "....", "a.bc,", "a.bc/\u2014", "a://b.c/\u007f", "a.bc/@ab", "<code>a://b)"} {
+	for _, piece := range []string{"a.bc/)", "a.bc/x\u200b", "@ab", "a://b", "1.1.1.1.", "a://", "<code>a.bc</code>a.bc", "....", "a.bc,", "a.bc/\u2014", "a://b.c/\u007f", "a.bc/@ab", "<code>a://b)", "a://tg://", "tg://a)", "1\u200b1.2.3.4", "1\u200b", "@\u200ba.bc"} {
 		f.Add(strings.Repeat(piece, MaxSource/len(piece)))
 	}
+	f.Add(strings.Repeat("a<code>://</code>", 100))
 	f.Fuzz(func(t *testing.T, src string) {
 		for _, mode := range []Mode{Plain, HTML} {
 			text, err := Parse(mode, src)
@@ -275,8 +312,8 @@ func screenLinks(t *testing.T, path, src string) {
 	}
 }
 
-// TestRecordedLinks: what Telegram itself made a link of is in one of ours, the whole of it, and a
-// name in one of its own.
+// TestRecordedLinks: what Telegram itself made a link of is in one of ours, the whole of it, an
+// address where ours has its host and a name in one of its own.
 func TestRecordedLinks(t *testing.T) {
 	raw, err := os.ReadFile("testdata/telegram/recorded/answers.json")
 	if errors.Is(err, fs.ErrNotExist) {
@@ -318,7 +355,7 @@ func passedOver(t *testing.T, plain string, entities []Entity) string {
 			continue
 		}
 		if !slices.ContainsFunc(links, func(l Link) bool {
-			return l.Start <= start && end <= l.End && (!name || l.holdsName(start, end))
+			return end <= l.End && (name && l.holdsName(start, end) || !name && l.beforePath(start))
 		}) {
 			return plain[start:end]
 		}
@@ -338,7 +375,8 @@ func TestPassedOver(t *testing.T) {
 		{"https://a.example/x y", Entity{Type: "url", Offset: 0, Length: 21}, "https://a.example/x y"}, // longer than ours
 		{"/a.example/@evil_bot", Entity{Type: "mention", Offset: 11, Length: 9}, ""},
 		{"1.https://a.example/@evil_bot", Entity{Type: "mention", Offset: 20, Length: 9}, ""},
-		{"/a.example/@x", Entity{Type: "mention", Offset: 11, Length: 2}, "@x"}, // in an address only
+		{"1.https://a.example/x?b://c", Entity{Type: "url", Offset: 22, Length: 5}, "b://c"}, // in the path of another
+		{"/a.example/@x", Entity{Type: "mention", Offset: 11, Length: 2}, "@x"},              // in an address only
 		{"https://u@a.example", Entity{Type: "email", Offset: 8, Length: 11}, ""},
 	} {
 		if got := passedOver(t, c.plain, []Entity{c.entity}); got != c.want {
