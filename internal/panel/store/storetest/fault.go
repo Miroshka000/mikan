@@ -5,26 +5,26 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
-	"os"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/testdb"
 )
 
-// WithFault opens a second store on st's schema whose every statement goes past fault
+// WithFault opens a second store on st's database whose every statement goes past fault
 // first: an error from it fails the statement in PostgreSQL's place, nil sends it on. A test
 // makes the database fail on cue with it where PostgreSQL would only now and then (a
 // serialization failure on one statement of a transaction). fault sees sqlc's statements by
 // their text, which starts with "-- name: <Query> ". Close the store before st.
 func WithFault(ctx context.Context, st *store.Store, fault func(query string) error) (*store.Store, error) {
-	var schema string
-	if err := st.DB.QueryRowContext(ctx, "SELECT current_schema()").Scan(&schema); err != nil {
+	dsn, err := testdb.DSN(ctx, st.DB)
+	if err != nil {
 		return nil, err
 	}
-	cfg, err := pgx.ParseConfig(withSearchPath(os.Getenv("MIKAN_TEST_DATABASE_URL"), schema))
+	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, err
 	}
