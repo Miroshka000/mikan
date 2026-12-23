@@ -247,7 +247,7 @@ func (p *driverPanel) shakeHands() error {
 
 // Names of the zone (stand.sh) and what the installations may reach by them.
 var (
-	openNames = []string{"allowed", "private", "metadata", "server", "server6", "loop", "gateway", "telegram4", "telegram6", "mixed", "rebind", "panel"}
+	openNames = []string{"allowed", "private", "metadata", "server", "server6", "loop", "gateway", "telegram4", "telegram6", "mixed", "rebind", "rebound", "panel"}
 	// closedNames are the panel's own.
 	closedNames = []string{"panel"}
 )

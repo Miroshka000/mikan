@@ -98,6 +98,8 @@ func TestEmergencyStop(t *testing.T) {
 	if isRunning(containerOf(gamma)) {
 		t.Fatal("an apply has started what is stopped")
 	}
+	// The host notes the end when Docker has told it, a moment after the process is gone.
+	until(here.slack*dropMax, func() bool { return markOf(t, gamma).Container })
 	mark := markOf(t, gamma)
 	if mark.By != v3host.StoppedByPanel || !mark.NFT || !mark.Container {
 		t.Errorf("the mark is %+v", mark)

@@ -133,7 +133,7 @@ stand_wait() {
 # closes that address too.
 stand_internet() {
   names=''
-  for name in allowed other panel private metadata mixed rebind; do names="$names${names:+,}$name.$STAND_ZONE"; done
+  for name in allowed other panel private metadata mixed rebind rebound; do names="$names${names:+,}$name.$STAND_ZONE"; done
   stand_far "$STAND_BIN/target" -journal -tls :443 -tls-name "$names" -tls-dir "$STAND_RUN" >"$STAND_RUN/target.log" &
   echo $! >"$STAND_RUN/target.pid"
   stand_far "$STAND_BIN/probe" listen -udp "$STAND_INTERNET:443" >/dev/null &
@@ -144,7 +144,8 @@ stand_internet() {
     -rr "server 0 A $STAND_SERVER" -rr "server6 0 AAAA $STAND_SERVER6" -rr "gateway 0 A $STAND_GATEWAY" \
     -rr 'telegram4 0 A 149.154.167.220' -rr 'telegram6 0 AAAA 2001:b28:f23d:f001::a' \
     -rr "mixed 0 A 127.0.0.1,$STAND_INTERNET" -rr 'mixed 0 AAAA ::1' \
-    -rr "rebind 0 A $STAND_INTERNET | 127.0.0.1 | $STAND_INTERNET | $STAND_SERVER" >"$STAND_RUN/dnsauth.log" &
+    -rr "rebind 0 A $STAND_INTERNET | 127.0.0.1 | $STAND_INTERNET | $STAND_SERVER" \
+    -rr "rebound 0 A 127.0.0.1 | $STAND_INTERNET | $STAND_SERVER | $STAND_INTERNET" >"$STAND_RUN/dnsauth.log" &
   echo $! >"$STAND_RUN/dnsauth.pid"
   stand_wait 'the internet' stand_answers
 }

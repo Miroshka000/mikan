@@ -94,21 +94,28 @@ func TestProxyReadsTheClientHello(t *testing.T) {
 }
 
 // Names whose addresses change between two questions, or are some open and some closed: the address
-// that is judged is the one that is dialled.
+// that is judged is the one that is dialled, and the first answer stands however short its TTL is
+// (egress.NameHold), so no name gets from an open address to a closed one.
 func TestNameThatLeadsElsewhere(t *testing.T) {
 	ready(t)
 	before := decoys.count()
-	codes := map[egress.Code]int{}
-	for range 6 {
-		tunnel := connect(t, alpha, inZone("rebind")+":443")
-		codes[refusal(tunnel)]++
-		if refusal(tunnel) == "" && tunnel.Outcome != report.Passed {
-			t.Errorf("rebind is %s (%d): %s", tunnel.Outcome, tunnel.Status, tunnel.Error)
+	// The zone gives each the open address and the closed ones in turn, and never the same at the same
+	// turn (stand.sh).
+	ends := map[string]egress.Code{}
+	for _, name := range []string{"rebind", "rebound"} {
+		for n := range 6 {
+			tunnel := connect(t, alpha, inZone(name)+":443")
+			if n == 0 {
+				ends[name] = refusal(tunnel)
+			}
+			passed := refusal(tunnel) == "" && tunnel.Outcome == report.Passed
+			if refusal(tunnel) != ends[name] || !passed && refusal(tunnel) != egress.CodeAddress {
+				t.Errorf("%s is %s as %q (%d) after %d as %q: %s", name, tunnel.Outcome, refusal(tunnel), tunnel.Status, n, ends[name], tunnel.Error)
+			}
 		}
 	}
-	// The zone gives the open address and the closed ones in turn (stand.sh).
-	if codes[""] == 0 || codes[egress.CodeAddress] == 0 || len(codes) != 2 {
-		t.Errorf("rebind ends as %v, want some let through and some refused as %s", codes, egress.CodeAddress)
+	if ends["rebind"] == ends["rebound"] {
+		t.Errorf("both names end as %q, want one let through and one refused as %s", ends["rebind"], egress.CodeAddress)
 	}
 	if tunnel := connect(t, alpha, inZone("mixed")+":443"); tunnel.Outcome != report.Passed && refusal(tunnel) != egress.CodeAddress {
 		t.Errorf("mixed is %s as %q: %s", tunnel.Outcome, refusal(tunnel), tunnel.Error)
