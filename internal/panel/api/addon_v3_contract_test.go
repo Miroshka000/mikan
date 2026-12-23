@@ -62,7 +62,7 @@ var contractPoints = []contractPoint{
 	}},
 	{"2 scope outside the grant, object outside the selector, never, another tier", []contractRule{
 		{"a scope outside the grant is 403 scope_denied", contractScopeOutside, []string{"api.TestAddonScopeOutsideGrantSkipsObject"}},
-		{"an object outside the selector is 404 object_denied, as one that is not there", contractObjectOutside, []string{"api.TestAddonV3ObjectMatrix", "addons/v3auth.TestOperationSelectorObjectMatrix"}},
+		{"an object outside the selector is 404 object_denied, as one that is not there, and in no list", contractObjectOutside, []string{"api.TestAddonV3ObjectMatrix", "addons/v3auth.TestOperationSelectorObjectMatrix", "api.TestAddonListIsWhatMatchOpens"}},
 		{"a segment without a condition is not given and matches nobody", contractEmptySegment, []string{"addons/v3auth.TestSegmentEmpty", "addons/v3auth.TestMatchSegment", "addons/v3auth/v3store.TestSchemaStoresOnlyTheSegmentsGoReadsAsNarrowing"}},
 		{"an operation of the admin's is 403 scope_never", contractNever, []string{"api.TestAddonV3TerminalRefused"}},
 		{"a scope of another tier is 403 tier_denied at the window and the install", contractTier, []string{"addons/spec.TestCheckManifestByTier"}},
@@ -239,7 +239,9 @@ func contractObjectOutside(t *testing.T, w *v3World) {
 	if missing.status != other.status || missing.body != other.body {
 		t.Errorf("one that is not there answers %d %s, one outside %s", missing.status, missing.body, other.body)
 	}
-	expect(t, "the list, which is of everybody", w.addon(http.MethodGet, "/api/v1/users", ""), http.StatusForbidden, "object_denied")
+	if _, ids := readList(t, "the list", w.addon(http.MethodGet, "/api/v1/users", "")); !slices.Equal(ids, []int64{inside}) {
+		t.Errorf("the list shows %v, want the one of the segment, %d", ids, inside)
+	}
 }
 
 func contractEmptySegment(t *testing.T, w *v3World) {
