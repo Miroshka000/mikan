@@ -34,6 +34,7 @@ var en = WordTable{
 	ConfirmRemove:     "Remove the subscription “%s” from this Telegram account?\n\nIt keeps working in the apps, but its notices stop coming here. To bring it back, send its subscription link here.",
 	YesRemove:         "✅ Yes, remove",
 	Removed:           "✅ The subscription “%s” is removed from the bot.",
+	RemoveKept:        "The subscription “%s” stays in the bot.",
 	Wait:              "⏳ You can unbind the next device %s.",
 	ConnectText:       "1. Install an app: Happ (iPhone, Android), ClashFest (Android), Koala Clash (Windows), SlothClash (Windows, Mac, Linux) or another from the subscription page.\n2. Add this link to it:\n<code>%s</code>\n\nThe subscription page has “Add” buttons for every app.",
 	Linked:            "✅ Subscription “%s” is connected.",

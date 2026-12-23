@@ -180,7 +180,7 @@ func TestNoticesAreForWhoCanHearThem(t *testing.T) {
 }
 
 // A notice tells of a subscription only to the account that has it: a refund of one that is gone is of
-// the money alone, and a transfer the owner refused names it and no more.
+// the money alone, and a transfer the owner refused and an unlink name it and no more.
 func TestNoticesTellNothingOfAnothersSubscription(t *testing.T) {
 	w := newWorld(t)
 	refund := paidData()
@@ -196,6 +196,11 @@ func TestNoticesTellNothingOfAnothersSubscription(t *testing.T) {
 	w.emitTo(iid, events.TransferDeclined, other, buyer, struct{}{})
 	if n := w.one(); n.State != nil || n.TariffID != nil || n.ExpiresAt != nil || !vars(n, "name") {
 		t.Errorf("a transfer the owner refused: %+v", n)
+	}
+	w.exec(`DELETE FROM tg_links WHERE user_id = $1`, phone)
+	w.emitTo(iid, events.TransferConfirmed, phone, buyer, events.Settled{Unlink: true})
+	if n := w.one(); n.User == nil || n.State != nil || n.TariffID != nil || !vars(n, "name") {
+		t.Errorf("a subscription taken off the account: %+v", n)
 	}
 }
 

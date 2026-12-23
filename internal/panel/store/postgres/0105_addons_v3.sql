@@ -523,6 +523,40 @@ CREATE TABLE tg_link_uses (
 );
 CREATE INDEX tg_link_uses_until ON tg_link_uses (until);
 
+-- What the panel asks a subscriber with buttons of its own (§8.5), a row while it is open: may the
+-- subscription go to the account to_tg_id (transfer), is it to be taken off chat_id (unlink), may the
+-- balance pay for request (balance_invoice). chat_id is who is asked, iid the installation that asked
+-- for it, NULL for the panel itself, to which another account sent a code or the address. The nonce of
+-- the buttons is kept as its hex sha256. message_id is the message with them, NULL until Telegram took it.
+CREATE TABLE addon_questions (
+  id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  nonce_sha256 TEXT   NOT NULL UNIQUE CHECK (nonce_sha256 ~ '^[0-9a-f]{64}$'),
+  kind         TEXT   NOT NULL CHECK (kind IN ('transfer', 'unlink', 'balance_invoice')),
+  iid          TEXT   REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  user_id      BIGINT REFERENCES users(id) ON DELETE CASCADE,
+  chat_id      BIGINT NOT NULL,
+  to_tg_id     BIGINT,
+  message_id   BIGINT,
+  request      JSONB  NOT NULL DEFAULT '{}',
+  created_at   BIGINT NOT NULL,
+  expires_at   BIGINT NOT NULL,
+  CONSTRAINT addon_questions_to CHECK ((kind = 'transfer') = (to_tg_id IS NOT NULL)),
+  CONSTRAINT addon_questions_user CHECK (user_id IS NOT NULL OR kind = 'balance_invoice')
+);
+CREATE UNIQUE INDEX addon_questions_open ON addon_questions (user_id, kind) WHERE user_id IS NOT NULL;
+CREATE INDEX addon_questions_iid ON addon_questions (iid) WHERE iid IS NOT NULL;
+CREATE INDEX addon_questions_expires ON addon_questions (expires_at);
+
+-- The accounts the owner of a subscription did not let have it: until then the panel does not ask him
+-- about that account again.
+CREATE TABLE addon_refusals (
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tg_id   BIGINT NOT NULL,
+  until   BIGINT NOT NULL,
+  PRIMARY KEY (user_id, tg_id)
+);
+CREATE INDEX addon_refusals_until ON addon_refusals (until);
+
 -- What addons sent out, and what of it was refused (§6.9, §10.4): a row an hour for each host,
 -- port and result (ok, or why it did not go through) of an installation, by its way out: the
 -- egress proxy or net/fetch (kind). conns counts the connections, up and down their bytes from
@@ -711,6 +745,8 @@ ON CONFLICT DO NOTHING;
 DROP TABLE IF EXISTS addon_alerts;
 DROP INDEX IF EXISTS audit_log_addon;
 ALTER TABLE audit_log DROP COLUMN IF EXISTS addon_iid;
+DROP TABLE IF EXISTS addon_refusals;
+DROP TABLE IF EXISTS addon_questions;
 DROP TABLE IF EXISTS tg_link_uses;
 DROP TABLE IF EXISTS addon_bot_messages;
 ALTER TABLE addon_updates DROP COLUMN IF EXISTS holder_iid, DROP COLUMN IF EXISTS tg_id, DROP COLUMN IF EXISTS kind,

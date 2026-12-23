@@ -49,14 +49,19 @@ const (
 	PromoRedeemed = "promo.redeemed"
 )
 
-// The outcome of a transfer an installation of protocol v3 asked the owner of a subscription for
-// (§8.5): the envelope's user_id is the subscription, tg_id the account it was asked for. They have no
-// data and are not in Docs: feed.EmitTo writes them for that installation alone, which gets them as
-// notices of the holder of the bot.
+// What the owner of a subscription answered the panel (§8.5): the envelope's user_id is the
+// subscription, tg_id the account it was asked for, the data is Settled. They are not in Docs:
+// feed.EmitTo writes them for the installation that holds the bot alone, which gets them as notices.
 const (
 	TransferConfirmed = "account.transfer.confirmed"
 	TransferDeclined  = "account.transfer.declined"
 )
+
+// Settled is the data of TransferConfirmed and TransferDeclined. Unlink: the owner was asked to take
+// the subscription off their own account, not to give it to another.
+type Settled struct {
+	Unlink bool `json:"unlink,omitempty"`
+}
 
 // Payment is the data of payment.*: enough to thank, notify or count, nothing of the provider's
 // secrets, of its own words on a failure or of the page to pay at. The envelope's user_id is the

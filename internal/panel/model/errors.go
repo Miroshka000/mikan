@@ -27,6 +27,10 @@ var (
 	// the subscriber used up the reissues the admin's rules allow for now.
 	ErrReissueOff      = errors.New("reissue_off")
 	ErrReissueCooldown = errors.New("reissue_cooldown")
+	// ErrOwnerBusy: the owner of a subscription is being asked about another account;
+	// ErrOwnerDeclined: they refused it this account less than a day ago.
+	ErrOwnerBusy     = errors.New("busy")
+	ErrOwnerDeclined = errors.New("declined")
 )
 
 // The refusals of a purchase: why the buyer cannot have it (an invoice, a package, a device,

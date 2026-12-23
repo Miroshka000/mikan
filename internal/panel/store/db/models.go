@@ -306,6 +306,26 @@ type AddonPanelMedium struct {
 	CreatedAt  int64
 }
 
+type AddonQuestion struct {
+	ID          int64
+	NonceSha256 string
+	Kind        string
+	Iid         sql.NullString
+	UserID      sql.NullInt64
+	ChatID      int64
+	ToTgID      sql.NullInt64
+	MessageID   sql.NullInt64
+	Request     json.RawMessage
+	CreatedAt   int64
+	ExpiresAt   int64
+}
+
+type AddonRefusal struct {
+	UserID int64
+	TgID   int64
+	Until  int64
+}
+
 type AddonRuntime struct {
 	Iid             string
 	GrantRevSeen    int64

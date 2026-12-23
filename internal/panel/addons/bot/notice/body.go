@@ -98,15 +98,22 @@ func (r *round) topup(c candidate) (Body, bool) {
 	return b, true
 }
 
-// confirmed tells the account of c that the subscription is its own now.
+// confirmed tells the account of c that the subscription is its own now, or, after an unlink, that it
+// is not any more.
 func (r *round) confirmed(c candidate) (Body, bool) {
+	if c.settled.Unlink {
+		return r.named(c)
+	}
 	b, _, ok := r.about(c)
 	return b, ok
 }
 
-// declined tells the account of c that the owner kept the subscription. It is somebody else's, so
-// nothing is told of it but the name.
-func (r *round) declined(c candidate) (Body, bool) {
+// declined tells the account of c that the owner kept the subscription.
+func (r *round) declined(c candidate) (Body, bool) { return r.named(c) }
+
+// named is a body about a subscription that is not the account's of c, or need not be: nothing is told
+// of it but the name.
+func (r *round) named(c candidate) (Body, bool) {
 	s, there := r.subscriptions[c.UserID]
 	return Body{User: c.UserID, Vars: map[string]any{"name": s.told.Name}}, there
 }

@@ -2307,6 +2307,12 @@ openapi.AddonBotChannel:
   id: public
   url: public
 
+# Вопрос владельцу подписки: перенос и отвязка (§8.5). Кого спросили, ответ не говорит.
+openapi.AddonConfirmation:
+  status: public
+  user: public
+  expires_at: public
+
 # Сервис: то, что подписчик и так видит на странице и в боте.
 openapi.AddonServiceView:
   brand: public

@@ -129,6 +129,11 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL", "addon_updates", "addon_updates_holder"},
 		{"DELETE FROM addon_bot_messages WHERE kind = 'incoming' AND at <= 1", "addon_bot_messages", "addon_bot_messages_at"},
 		{"DELETE FROM tg_link_uses WHERE until < 1", "tg_link_uses", "tg_link_uses_until"},
+		// The questions of the panel to the subscribers: their sweep, and the end of what an
+		// installation asked.
+		{"DELETE FROM addon_questions WHERE expires_at <= 1", "addon_questions", "addon_questions_expires"},
+		{"DELETE FROM addon_questions WHERE iid = 'a'", "addon_questions", "addon_questions_iid"},
+		{"DELETE FROM addon_refusals WHERE until <= 1", "addon_refusals", "addon_refusals_until"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
 		// The alerts of addons: those that wait for the admin's channels, the count of the unread, and an
 		// installation's own, which each new one trims.

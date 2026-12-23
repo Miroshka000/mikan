@@ -74,6 +74,7 @@ type candidate struct {
 	payment  events.Payment
 	notGiven events.NotGiven
 	topup    events.Topup
+	settled  events.Settled
 	due      events.Notice
 }
 
@@ -166,7 +167,7 @@ func (c *candidate) read() error {
 	case events.BalanceTopup:
 		return json.Unmarshal(c.Data, &c.topup)
 	case events.TransferConfirmed, events.TransferDeclined:
-		return nil
+		return json.Unmarshal(c.Data, &c.settled)
 	}
 	return json.Unmarshal(c.Data, &c.due)
 }

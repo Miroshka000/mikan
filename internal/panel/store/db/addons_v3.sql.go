@@ -70,9 +70,11 @@ func (q *Queries) AddonObjectInSegment(ctx context.Context, arg AddonObjectInSeg
 }
 
 const deleteAddonInteractions = `-- name: DeleteAddonInteractions :execrows
-DELETE FROM addon_interactions WHERE iid = $1
+WITH questions AS (DELETE FROM addon_questions q WHERE q.iid = $1::TEXT)
+DELETE FROM addon_interactions i WHERE i.iid = $1
 `
 
+// What iid asked the subscribers goes with them: an answer to it counts no more.
 func (q *Queries) DeleteAddonInteractions(ctx context.Context, iid string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteAddonInteractions, iid)
 	if err != nil {

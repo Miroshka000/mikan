@@ -21,7 +21,7 @@ type WordTable struct {
 	ConnectText, Linked, AlreadyLinked, LinkExpired, LinkInvalid string
 	LinkLimit, NoSub, SharedPlace, Device, JustNow               string
 	// Taking a subscription off the Telegram account: it keeps working in the apps.
-	RemoveSub, ConfirmRemove, YesRemove, Removed string
+	RemoveSub, ConfirmRemove, YesRemove, Removed, RemoveKept string
 	// A subscription already linked to another account is moved only if its owner agrees.
 	TransferAsk, TransferAllow, TransferDeny, TransferAsked, TransferBusy, TransferDone string
 	TransferDenied, TransferDeniedNew, TransferStale, TransferNotice                    string
