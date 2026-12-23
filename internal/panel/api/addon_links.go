@@ -93,8 +93,9 @@ func confirmationOf(asked v3store.Question) *addonConfirmationOutput {
 	return &addonConfirmationOutput{Body: AddonConfirmation{Status: string(addonauth.CodeConfirmationPending), User: asked.User, ExpiresAt: asked.ExpiresAt.UTC()}}
 }
 
-// questionRefusal is err of a question (package ask) as an addon's call is answered. A refusal that tells of
-// the subscription keeps what the call spent: given back, it would let the addon try id after id.
+// questionRefusal is err of a question (package ask) as an addon's call is answered. A refusal that
+// tells of the subscription keeps what the call spent: given back, it would let the addon try id after
+// id.
 func questionRefusal(ctx context.Context, err error, lang spec.Lang) error {
 	switch {
 	case errors.Is(err, tgate.ErrOff):

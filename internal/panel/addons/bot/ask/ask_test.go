@@ -200,8 +200,12 @@ func TestNobodyToAsk(t *testing.T) {
 		t.Errorf("it went to %d", w.ownerOf(phone))
 	}
 	w.bot.outbox = nil
-	_, err = w.s.Transfer(w.ctx, iid, phone, asker.ID)
-	wantErr(t, "with the bot off", err, tgate.ErrOff)
+	for _, user := range []int64{phone, 99999} {
+		_, err = w.s.Transfer(w.ctx, iid, user, asker.ID)
+		wantErr(t, "a transfer with the bot off", err, tgate.ErrOff)
+		_, err = w.s.Unlink(w.ctx, iid, user, asker.ID)
+		wantErr(t, "an unlink with the bot off", err, tgate.ErrOff)
+	}
 }
 
 // A question outlives a restart of the panel, and one the panel stopped with before Telegram took it is

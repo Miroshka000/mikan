@@ -13,6 +13,7 @@ import (
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tglink"
 )
 
@@ -27,6 +28,9 @@ const refusedFor = 24 * time.Hour
 // subscriptions as it may. A subscription that is not there, has no owner or is to's own is
 // model.ErrNotFound like one whose owner the bot cannot write to.
 func (s *Questions) Transfer(ctx context.Context, iid string, user, to int64) (v3store.Question, error) {
+	if s.d.Bot.Outbox() == nil { // before the subscription: which one it is tells nothing then
+		return v3store.Question{}, tgate.ErrOff
+	}
 	n, err := s.d.Store.Q.CountTgLinksOf(ctx, to)
 	if err != nil {
 		return v3store.Question{}, fmt.Errorf("ask: the subscriptions of the account: %w", err)

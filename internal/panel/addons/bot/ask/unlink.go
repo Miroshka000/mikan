@@ -10,12 +10,16 @@ import (
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tglink"
 )
 
 // Unlink asks the account owner, for the installation iid, whether subscription user is to be taken
 // off it. Its errors are those of Ask; a subscription that is not the account's is model.ErrNotFound.
 func (s *Questions) Unlink(ctx context.Context, iid string, user, owner int64) (v3store.Question, error) {
+	if s.d.Bot.Outbox() == nil { // as in Transfer
+		return v3store.Question{}, tgate.ErrOff
+	}
 	now, err := s.d.Links.Owner(ctx, user)
 	if err != nil {
 		return v3store.Question{}, fmt.Errorf("ask: the owner of the subscription: %w", err)
