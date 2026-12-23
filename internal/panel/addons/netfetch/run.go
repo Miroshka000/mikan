@@ -35,8 +35,9 @@ type Journal interface {
 
 // Options are what a Runner is built with.
 type Options struct {
-	// Policy is the policy of egress in force, nil while there is none: nobody goes out then.
-	Policy func() *egress.Policy
+	// Policy is the policy of egress for a request of the installation iid, nil while there is none:
+	// nobody goes out then. It may wait for one that is being made.
+	Policy func(ctx context.Context, iid string) *egress.Policy
 	// Local knows the addresses that are this server's own.
 	Local *egress.Local
 	// Names makes the connections of all installations.
@@ -76,7 +77,7 @@ func (r *Runner) Fetch(ctx context.Context, iid string, req *Request, secrets Se
 func (r *Runner) fetch(ctx context.Context, iid string, req *Request, secrets Secrets) (*Answer, error) {
 	// The policy is read once the request has its place: Cancel sees the request, or the policy has
 	// dropped the installation already.
-	policy := r.o.Policy()
+	policy := r.o.Policy(ctx, iid)
 	w := &installWay{iid: iid, policy: policy, names: r.o.Names, addrs: egress.AddrPolicy(policy, r.o.Local)}
 	call, err := Prepare(ctx, req, w, secrets, r.o.Now())
 	if err != nil {

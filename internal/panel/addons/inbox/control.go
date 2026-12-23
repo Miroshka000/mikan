@@ -95,7 +95,7 @@ func (c *Control) Configure(ctx context.Context, iid string, p Proposal) (Verdic
 	if id == "" {
 		id = NewItemID()
 	}
-	return ask(ctx, c.inbox, iid, Request{ID: id, Kind: "configure", Deadline: adminDeadline, Body: raw}, verdictOf)
+	return ask(ctx, c.inbox, iid, Request{ID: id, Kind: "configure", Deadline: adminDeadline, Body: raw}, VerdictOf)
 }
 
 // Unchecked: err ended a Configure in which the addon said nothing of the values, so the panel

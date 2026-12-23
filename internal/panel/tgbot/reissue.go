@@ -54,7 +54,7 @@ func (b *Bot) reissueConfirm(ctx context.Context, w *bottext.WordTable, u model.
 	case !st.Next.IsZero():
 		return fmt.Sprintf(w.NewLinkWait, w.In(st.Next, b.d.Now())), nil, false
 	}
-	return html.EscapeString(fmt.Sprintf(w.NewLinkConfirm, u.Name)), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
+	return html.EscapeString(fmt.Sprintf(w.NewLinkConfirm, nameOf(u))), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{
 		{{Text: w.NewLinkYes, CallbackData: "rn:" + strconv.FormatInt(u.ID, 10)}, {Text: w.Cancel, CallbackData: "s"}}}}, true
 }
 

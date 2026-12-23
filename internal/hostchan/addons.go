@@ -2,9 +2,13 @@ package hostchan
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
+
+	"mikan/internal/fsutil"
 )
 
 const (
@@ -29,7 +33,10 @@ func (c *Channel) WakeAddons() error {
 	if err != nil {
 		return err
 	}
-	return c.put(updateDir, raw)
+	if err := c.putBy(fsutil.WriteNewFileAtomic, updateDir, raw); !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return nil
 }
 
 // IsAddonsWake: raw is a request WakeAddons made, not an update somebody waits for.

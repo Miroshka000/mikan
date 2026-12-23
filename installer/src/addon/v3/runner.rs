@@ -210,10 +210,17 @@ impl<'a> Runner<'a> {
         }
     }
 
-    /// Has the image here, and gives its VOLUME paths. A pull that is not done when the time for pulls is over
+    /// Has the image here, and gives its VOLUME paths. One of this server's own is taken only if mikan built
+    /// it: docker load gives any image any name. A pull that is not done when the time for pulls is over
     /// is the fault of its registry when it had nearly all of that time, as the first of a command has. Any
     /// other is left for the next command, which begins with it.
     fn image(&mut self, iid: &str, image: &RunRef, seen: Option<&Stop>, say: &mut dyn FnMut(&str)) -> Result<Vec<VolumePath>, Trouble> {
+        if let RunRef::Local { id } = image
+            && !self.host.v3.builds.contains_key(id)
+        {
+            let why = format!("the image {id} is none that mikan addon build made on this server, as its records go: build it again");
+            return Err(ImageFault::Unavailable(why).into());
+        }
         let Tools { engine, marks, clock, .. } = &self.tools;
         let (pulls_until, mut own) = (&mut self.pulls_until, None);
         let mut cut = || {

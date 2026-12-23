@@ -121,5 +121,19 @@
     "listen_port": 41990,
     "egress_port": 41991
   },
-  "want_gen": 1797930900123
+  "want_gen": 1797930900123,
+  "builds": {
+    "sha256:79764024493849ea4138e653e864c62df643adce3bce3caf4e992e6600ad2acd": {
+      "ref": "local/crm",
+      "context_sha256": "5b0d1f0ab2f5d6c1f4ea1b2a6f9c3e7d8091a2b3c4d5e6f708192a3b4c5d6e7f",
+      "from": [
+        "FROM golang:1.27 AS build",
+        "FROM gcr.io/distroless/static"
+      ],
+      "external": [
+        "COPY --from=ghcr.io/acme/certs:1 /certs /certs"
+      ],
+      "built_at": 1797920000000
+    }
+  }
 }

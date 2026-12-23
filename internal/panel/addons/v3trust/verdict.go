@@ -180,6 +180,11 @@ func (x *Index) judge(b Build) (Decision, error) {
 	return Decision{}, nil
 }
 
+// NewestFirst are the versions of the addon, which its publisher may write down in any order.
+func (d *Document) NewestFirst() []Version {
+	return slices.SortedStableFunc(slices.Values(d.Versions), func(a, b Version) int { return compareVersions(b.Version, a.Version) })
+}
+
 // Unsafe says whether version is below the oldest one of the addon that may run.
 func (d *Document) Unsafe(version string) bool {
 	return d.MinSafeVersion != "" && compareVersions(version, d.MinSafeVersion) < 0

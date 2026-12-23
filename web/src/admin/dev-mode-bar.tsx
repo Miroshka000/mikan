@@ -1,10 +1,11 @@
 // The red strip across every page while the admin's developer mode of addons is on: until when,
 // and the way to end it, so the mode is never forgotten.
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { errorText } from "../api/client";
-import { useAddonsV3, useDevMode, useTurnOffDevMode } from "../api/hooks";
+import { addonNames, useAddonsV3, useDevMode, useTurnOffDevMode } from "../api/hooks";
 import { Confirm } from "../components/overlay";
 import { useToast } from "../components/toast";
 import { Button } from "../components/ui";
@@ -42,6 +43,7 @@ function LiveMode({ until, now }: { until: string; now: number }) {
 
 /** Ends the mode, once the admin has read what it takes from their addons. */
 export function TurnOffDevMode({ size }: { size?: "sm" }) {
+  const qc = useQueryClient();
   const toast = useToast();
   const [confirm, setConfirm] = useState(false);
   const off = useTurnOffDevMode();
@@ -49,7 +51,7 @@ export function TurnOffDevMode({ size }: { size?: "sm" }) {
     try {
       const { suspended, not_stopped } = await off.mutateAsync();
       toast.ok(suspended.length > 0 ? t("settings.devMode.offSuspended", { n: suspended.length }) : t("settings.devMode.offDone"));
-      if (not_stopped.length > 0) toast.error(t("settings.devMode.notStopped", { addons: not_stopped.join(", ") }));
+      if (not_stopped.length > 0) toast.error(t("settings.devMode.notStopped", { addons: (await addonNames(qc, not_stopped)).join(", ") }));
     } catch (e) {
       toast.error(errorText(e));
     }

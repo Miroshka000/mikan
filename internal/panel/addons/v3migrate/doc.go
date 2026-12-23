@@ -30,6 +30,7 @@
 //
 // It is all of one use and leaves in the first release no server from before v3 updates to
 // (.github/upgrade-from). With it goes what nobody else reads by then: the tables addon_grants,
-// addon_cursors, addon_origins, addon_id_claims, addon_community and addon_grant_keys, and the
-// settings addon.<id> of the adapters nobody moved.
+// addon_cursors, addon_origins, addon_id_claims, addon_community and addon_grant_keys, the settings
+// addon.<id> of the adapters nobody moved, and the tables of the move itself: addon_migration_runs,
+// addon_migrations and addon_found_credentials.
 package v3migrate

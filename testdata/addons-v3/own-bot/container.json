@@ -1,0 +1,102 @@
+{
+  "manifest": 3,
+  "ref": "local/own-bot",
+  "version": "1.0.0",
+  "name": {
+    "ru": "own-bot",
+    "en": "own-bot"
+  },
+  "description": {
+    "ru": "Свой бот вместо официального",
+    "en": "The admin's own bot instead of the official one"
+  },
+  "engines": {
+    "addon-api": ">=3.0 <4"
+  },
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/acme/bot",
+    "digest": "sha256:abababababababababababababababababababababababababababababababab"
+  },
+  "permissions": [
+    {
+      "scope": "bot:holder",
+      "limits": {
+        "messages_per_day": 5000
+      },
+      "why": {
+        "ru": "Отвечать подписчикам в боте",
+        "en": "Answer subscribers in the bot"
+      }
+    },
+    {
+      "scope": "bot:notices",
+      "why": {
+        "ru": "Писать подписчикам об оплатах и сроках",
+        "en": "Tell subscribers about payments and expiry"
+      }
+    },
+    {
+      "scope": "accounts:read",
+      "why": {
+        "ru": "Показывать подписчику его подписку и баланс",
+        "en": "Show subscribers their subscription and balance"
+      }
+    },
+    {
+      "scope": "accounts:act",
+      "why": {
+        "ru": "Менять меню и текущую подписку по просьбе подписчика",
+        "en": "Change the menu and the current subscription when the subscriber asks"
+      }
+    },
+    {
+      "scope": "billing:invoice",
+      "why": {
+        "ru": "Продавать подписки и пополнять баланс",
+        "en": "Sell subscriptions and top up balances"
+      }
+    },
+    {
+      "scope": "service:read",
+      "why": {
+        "ru": "Показывать название сервиса и адрес поддержки",
+        "en": "Show the name of the service and its support contact"
+      }
+    },
+    {
+      "scope": "catalog:read",
+      "why": {
+        "ru": "Показывать тарифы и цены",
+        "en": "Show tariffs and prices"
+      }
+    },
+    {
+      "scope": "accounts:link",
+      "limits": {
+        "transfers_per_day": 20
+      },
+      "why": {
+        "ru": "Переносить и отвязывать подписку с согласия владельца",
+        "en": "Transfer and unlink a subscription with its owner's consent"
+      }
+    },
+    {
+      "scope": "bot:chats",
+      "why": {
+        "ru": "Публиковать в чаты, которые выдаст админ",
+        "en": "Post to the chats the admin grants"
+      }
+    }
+  ],
+  "contributes": {
+    "bot": {
+      "holder": true,
+      "links": [
+        "shop.example",
+        "help.example",
+        "xn--e1afmkfd.xn--p1ai"
+      ]
+    }
+  }
+}

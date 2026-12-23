@@ -143,7 +143,7 @@ func (q *Queries) GetInactiveUser(ctx context.Context, arg GetInactiveUserParams
 }
 
 const getNextTariff = `-- name: GetNextTariff :one
-SELECT user_id, tariff_id, term_days, created_at FROM user_next_tariffs WHERE user_id = $1
+SELECT user_id, tariff_id, term_days, created_at, granted_days FROM user_next_tariffs WHERE user_id = $1
 `
 
 func (q *Queries) GetNextTariff(ctx context.Context, userID int64) (UserNextTariff, error) {
@@ -154,6 +154,7 @@ func (q *Queries) GetNextTariff(ctx context.Context, userID int64) (UserNextTari
 		&i.TariffID,
 		&i.TermDays,
 		&i.CreatedAt,
+		&i.GrantedDays,
 	)
 	return i, err
 }
@@ -306,7 +307,7 @@ func (q *Queries) ListInactiveUsers(ctx context.Context, arg ListInactiveUsersPa
 }
 
 const listNextTariffsOf = `-- name: ListNextTariffsOf :many
-SELECT user_id, tariff_id, term_days, created_at FROM user_next_tariffs WHERE user_id = ANY($1::bigint[]) ORDER BY user_id
+SELECT user_id, tariff_id, term_days, created_at, granted_days FROM user_next_tariffs WHERE user_id = ANY($1::bigint[]) ORDER BY user_id
 `
 
 func (q *Queries) ListNextTariffsOf(ctx context.Context, ids []int64) ([]UserNextTariff, error) {
@@ -323,6 +324,7 @@ func (q *Queries) ListNextTariffsOf(ctx context.Context, ids []int64) ([]UserNex
 			&i.TariffID,
 			&i.TermDays,
 			&i.CreatedAt,
+			&i.GrantedDays,
 		); err != nil {
 			return nil, err
 		}
@@ -419,15 +421,17 @@ func (q *Queries) ListUserStartsOf(ctx context.Context, ids []int64) ([]UserStar
 }
 
 const setNextTariff = `-- name: SetNextTariff :exec
-INSERT INTO user_next_tariffs (user_id, tariff_id, term_days, created_at) VALUES ($1, $2, $3, $4)
-ON CONFLICT (user_id) DO UPDATE SET tariff_id = excluded.tariff_id, term_days = excluded.term_days, created_at = excluded.created_at
+INSERT INTO user_next_tariffs (user_id, tariff_id, term_days, granted_days, created_at) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (user_id) DO UPDATE SET tariff_id = excluded.tariff_id, term_days = excluded.term_days,
+  granted_days = excluded.granted_days, created_at = excluded.created_at
 `
 
 type SetNextTariffParams struct {
-	UserID    int64
-	TariffID  int64
-	TermDays  sql.NullInt64
-	CreatedAt int64
+	UserID      int64
+	TariffID    int64
+	TermDays    sql.NullInt64
+	GrantedDays sql.NullInt64
+	CreatedAt   int64
 }
 
 func (q *Queries) SetNextTariff(ctx context.Context, arg SetNextTariffParams) error {
@@ -435,6 +439,7 @@ func (q *Queries) SetNextTariff(ctx context.Context, arg SetNextTariffParams) er
 		arg.UserID,
 		arg.TariffID,
 		arg.TermDays,
+		arg.GrantedDays,
 		arg.CreatedAt,
 	)
 	return err

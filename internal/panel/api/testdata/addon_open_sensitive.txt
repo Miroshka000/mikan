@@ -44,13 +44,21 @@ UserTemplateView.ip_limit: how many addresses at once
 UserView.ip_limit: how many addresses at once
 
 # What the scope is for (§4.3).
+AddonBotButton.text: the caption of a button of the bot's menu, which every subscriber sees
+AddonBotButton.url: the address of a button of the bot, which every subscriber sees
+AddonBotChannel.url: the public link by which subscribers join the channel
 AddonFetchAnswer.body: the answer of the host the addon asked for, with its secrets redacted
 AddonFetchAnswer.body_base64: the same answer when it is no text
+AddonServiceView.support_url: the public address of the support, on the subscription page and in the bot
 AddonSessionOutputBody.token: the installation's own session token, which the handshake is asked for
+BalanceEntry.note: what the subscriber reads in the history of his own balance
 CampaignView.link: the link of the bot with the campaign's mark, which the admin publishes
 InboundView.dest: the site REALITY borrows, or the server's own one on its loopback; inbounds:write moves it with the SNI
 InboundView.port: inbounds:write changes the port
 InboundView.server_names: inbounds:write changes the SNI; with the server's own site it is the server's domain, which the subscribers' apps send in the clear
+Membership.url: the public link by which subscribers join the channel
+AccountInvoice.pay_url: where the subscriber pays the invoice this very installation has just opened for him
+Offer.description: the text of the tariff or the package its buyers read
 PaymentView.error: a code of the panel or up to 120 letters of the provider's refusal, without secrets (billing.errCode)
 PromoCodeView.description: what the code is for, which promo:write writes
 TariffView.description: the text of the tariff its buyers read

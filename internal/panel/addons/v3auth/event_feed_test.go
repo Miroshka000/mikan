@@ -36,3 +36,20 @@ func TestSubscribedEvents(t *testing.T) {
 		}
 	}
 }
+
+// The notices are the holder's of the bot alone, and they need a cursor of the feed with no event
+// subscribed to.
+func TestGivesNotices(t *testing.T) {
+	for _, c := range []struct {
+		scopes []string
+		want   bool
+	}{{[]string{"bot:holder", "bot:notices"}, true}, {[]string{"bot:holder"}, false}, {[]string{"bot:notices"}, false}, {nil, false}} {
+		grant := addonauth.Grant{}
+		for _, scope := range c.scopes {
+			grant[scope] = addonauth.Permission{}
+		}
+		if got := GivesNotices(grant); got != c.want || (GrantRecord{Permissions: grant}).ReadsEvents() != c.want {
+			t.Errorf("%v gives notices: %v", c.scopes, got)
+		}
+	}
+}

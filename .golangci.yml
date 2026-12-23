@@ -8,6 +8,7 @@ linters:
   enable:
     - bodyclose
     - contextcheck
+    - depguard
     - dupl
     - durationcheck
     - errorlint
@@ -24,6 +25,17 @@ linters:
     - unparam
     - wastedassign
   settings:
+    depguard:
+      rules:
+        # The bot of 3.x is an addon like any other: it has the panel's API and nothing else of
+        # it. TestBotLinksNoPanel (cmd/mikan) sees what comes in through a third package.
+        bot:
+          files:
+            - "**/internal/telegrambot/**"
+            - "**/cmd/mikan-telegram/**"
+          deny:
+            - pkg: mikan/internal/panel
+              desc: the bot is an addon, it works with the panel through sdk/addon-go
     dupl:
       threshold: 100
     funlen:
@@ -54,7 +66,7 @@ linters:
       - std-error-handling
     rules:
       - path: _test\.go
-        linters: [bodyclose, dupl, funlen, gocognit, gosec, nestif, noctx, unparam]
+        linters: [bodyclose, contextcheck, dupl, funlen, gocognit, gosec, nestif, noctx, unparam]
       # A run of an addon has a context for each of its lives: what it polls with ends at a stop,
       # what the handlers have a while later, and what the answers go with last of all.
       - path: sdk/addon-go/internal/runner/

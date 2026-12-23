@@ -27,9 +27,24 @@ func SubscribedEvents(subscribed []string, grant addonauth.Grant) map[string][]s
 	return byScope
 }
 
-// ReadsEvents: the grant gives events of the feed, so its installation has a cursor in it.
+// The scopes of the holder of the bot: what it writes through, and the notices it gets to write
+// out (§7.5), which are nobody else's.
+const (
+	scopeBotHolder  = "bot:holder"
+	ScopeBotNotices = "bot:notices"
+)
+
+// GivesNotices: grant gives the notices of the bot's holder, which come from the feed as well.
+func GivesNotices(grant addonauth.Grant) bool {
+	_, holds := grant[scopeBotHolder]
+	_, noticed := grant[ScopeBotNotices]
+	return holds && noticed
+}
+
+// ReadsEvents: the grant gives events of the feed or notices of them, so its installation has a
+// cursor in it.
 func (g GrantRecord) ReadsEvents() bool {
-	return len(SubscribedEvents(g.Events, g.Permissions)) > 0
+	return len(SubscribedEvents(g.Events, g.Permissions)) > 0 || GivesNotices(g.Permissions)
 }
 
 // EventFilter is which events of the feed an installation gets (§7.3): the types it subscribes
@@ -63,10 +78,15 @@ func (f EventFilter) Empty() bool {
 type EventLook struct {
 	IID    string
 	Filter EventFilter
+	// Notices: the grant gives the notices of the bot's holder (GivesNotices), for the build of
+	// Digest.
+	Notices bool
+	Digest  string
 	// Earlier is the filter of events that earlier bounds beside the grant (Principal.BoundBy): those
 	// the installation had not read when its grant came to give more.
 	Earlier func(earlier []EventRights) (EventFilter, error)
-	// Room is how many items the batch may hold, its gap included.
+	// Room is how many items the batch may hold, its gap included. An event that is a notice too
+	// is two, which go together: with room for one alone they go all the same.
 	Room int
 	// LeaseSHA256 is the hex sha256 of the lease the batch goes out under, which holds for
 	// LeaseFor from Now.
@@ -113,6 +133,10 @@ type FeedEvent struct {
 	// Subject is what its subscriber looked like as it was written, an events.SubjectState; nil:
 	// the feed kept nothing.
 	Subject json.RawMessage
+	// Notice is the body of the notice of it (events.yaml, notices) for the holder of the bot;
+	// nil: there is none. NoticeOnly: the grant does not give the event itself.
+	Notice     json.RawMessage
+	NoticeOnly bool
 }
 
 // EventExtension moves the end of the live lease an installation holds to Until, never closer and

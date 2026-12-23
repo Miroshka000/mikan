@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/tgapi"
@@ -29,14 +30,11 @@ import (
 // the calls an addon may make go to Telegram through the gateway's outbox (its limits) and
 // come back with Telegram's own answer, and the rest is refused as Telegram would.
 
-// SlotKey is the setting naming the addon that holds the bot; "" or absent: none, and the
-// updates wait in the buffer for one (app/botaddon.go installs the official bot).
-const SlotKey = "addons.bot"
-
-// AutoBotKey is false once the admin removed the addon that answered in the bot: the panel
-// stops installing the official one by itself until the admin turns the bot on again or
-// installs a bot from the catalog. Absent means true.
-const AutoBotKey = "addons.bot_auto"
+// SlotKey and AutoBotKey are the holder's (bot/holder), by their old names until protocol 2 goes.
+const (
+	SlotKey    = holder.SlotKey
+	AutoBotKey = holder.AutoBotKey
+)
 
 const (
 	maxBuffered = 2000    // updates kept for an addon that does not read them
@@ -86,7 +84,7 @@ func (s *Server) Slot(ctx context.Context) string {
 // BotHolder is the addon the admin chose to hold the bot, grant or not; "" when none or the
 // setting cannot be read.
 func BotHolder(ctx context.Context, set *settings.Settings) string {
-	id, _, err := settings.Get[string](ctx, set, SlotKey)
+	id, err := holder.Slot(ctx, set)
 	if err != nil {
 		return ""
 	}
@@ -101,8 +99,9 @@ func (s *Server) holds(ctx context.Context, c Caller) bool {
 	return c.Can("bot") && s.slotSetting(ctx) == c.ID
 }
 
-// BotSlot is the gateway's handler: it keeps the updates in the buffer for the addon that
-// holds the bot, or for the one to come, as the bot addon is installed after the bot is on.
+// BotSlot takes the bot's updates while no installation of protocol 3 holds it (holder.Router):
+// it keeps them in the buffer for the addon that holds the bot, or for the one to come, as the
+// bot addon is installed after the bot is on.
 type BotSlot struct {
 	s *Server
 
@@ -241,7 +240,7 @@ func (s *Server) botAPI(w http.ResponseWriter, r *http.Request) {
 		answer []byte
 	)
 	done := make(chan error, 1)
-	out.Do(chat, r.Header.Get("X-Mikan-Priority"), func(ctx context.Context, c *tgapi.Client) error {
+	leave := out.Do(chat, r.Header.Get("X-Mikan-Priority"), 1, func(ctx context.Context, c *tgapi.Client) error {
 		var err error
 		code, answer, err = c.Forward(ctx, method, ct, body)
 		return err
@@ -250,6 +249,7 @@ func (s *Server) botAPI(w http.ResponseWriter, r *http.Request) {
 	case err := <-done:
 		s.answer(w, code, answer, err)
 	case <-r.Context().Done():
+		leave()
 	}
 }
 

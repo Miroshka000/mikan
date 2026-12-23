@@ -32,7 +32,7 @@ type MediaStore interface {
 	SendPanelMedia(ctx context.Context, arg db.SendPanelMediaParams) (int64, error)
 	DropPanelMediaSent(ctx context.Context, id int64) error
 	RememberPanelMedia(ctx context.Context, arg db.RememberPanelMediaParams) error
-	IsPanelMedia(ctx context.Context, fileSha256 string) (bool, error)
+	IsPanelMedia(ctx context.Context, fileSha256s []string) (bool, error)
 }
 
 // Media are the pictures with the QR code of a subscription's address the panel sent for the
@@ -94,7 +94,10 @@ func collectFiles(n *node, files map[string]string) {
 }
 
 // picture is a picture in a message of a bot's: the chat, and between which times it got there.
-type picture struct{ chat, since, until int64 }
+type picture struct {
+	chat, since, until int64
+	forwarded          bool
+}
 
 // lostSpan is how far, in seconds, the time of a note may be from that of its message: the call
 // waits for its turn, and the clock of the panel is not Telegram's. Outside it other pictures of the
@@ -115,6 +118,7 @@ func pictureOf(message *node) (p picture, ok bool) {
 	if !forwarded && !sentByBot(message) {
 		return picture{}, false
 	}
+	p.forwarded = forwarded
 	p.chat, ok = message.get("chat").get("id").integer()
 	p.until = timeOf(message, "date", math.MaxInt64)
 	if forwarded {
@@ -148,7 +152,11 @@ func withoutIDs(n *node) {
 	}
 }
 
-// Known: fileID is of a picture the panel sent. A call that names one is refused (§8.3).
-func (m *Media) Known(ctx context.Context, fileID string) (bool, error) {
-	return m.store.IsPanelMedia(ctx, secure.SHA256Hex(fileID))
+// Known: one of fileIDs is of a picture the panel sent. A call that names one is refused (§8.3).
+func (m *Media) Known(ctx context.Context, fileIDs ...string) (bool, error) {
+	hashes := make([]string, len(fileIDs))
+	for i, id := range fileIDs {
+		hashes[i] = secure.SHA256Hex(id)
+	}
+	return m.store.IsPanelMedia(ctx, hashes)
 }

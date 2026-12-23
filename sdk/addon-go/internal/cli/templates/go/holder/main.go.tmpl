@@ -1,0 +1,95 @@
+// The addon holds the bot of the service: it shows subscribers their subscriptions.
+package main
+
+import (
+	"context"
+	_ "embed"
+	"os"
+	"strings"
+	"time"
+
+	addon "github.com/Miroshka000/mikan/sdk/addon-go"
+	"github.com/Miroshka000/mikan/sdk/addon-go/api"
+)
+
+//go:embed mikan.addon.json
+var manifest []byte
+
+// pauseAfterError is between two getUpdates when the first has failed.
+const pauseAfterError = 5 * time.Second
+
+func main() {
+	if addon.SelfCheck(manifest) {
+		return
+	}
+	a := addon.New(addon.WithManifest(manifest))
+	a.Go("updates", func(c *addon.Ctx) error {
+		base, token := a.BotAPI()
+		if token == "" {
+			return nil // the journal says why
+		}
+		takeUpdates(c, a, newTelegram(base, token))
+		return nil
+	})
+	if a.Run(context.Background()) != nil {
+		os.Exit(1)
+	}
+}
+
+// takeUpdates handles what subscribers write until the addon stops. A framework for Telegram does
+// the same: give it the address and the token of BotAPI, and each update to FromUpdate.
+func takeUpdates(c *addon.Ctx, a *addon.App, bot *telegram) {
+	var next int64
+	for c.Err() == nil {
+		updates, err := bot.updates(c, next)
+		if err != nil {
+			c.Log.Warn("no updates", "reason", err)
+			select {
+			case <-c.Done():
+			case <-time.After(pauseAfterError):
+			}
+			continue
+		}
+		for _, u := range updates {
+			next = u.ID + 1
+			if u.Message == nil {
+				continue
+			}
+			// One subscriber's trouble must not stop the bot for the others.
+			if err := reply(a, bot, u); err != nil {
+				c.Log.Error("an update has no answer", "update", u.ID, "reason", err)
+			}
+		}
+	}
+}
+
+func reply(a *addon.App, bot *telegram, u update) error {
+	c, err := a.FromUpdate(u.raw)
+	if err != nil || c.Subject == nil {
+		return err
+	}
+	account, err := c.API.Accounts.GetAccount(c, c.Subject.Account, api.GetAccountQuery{Expand: "subscriptions"})
+	if err != nil {
+		return err
+	}
+	return bot.send(c, u.Message.Chat.ID, textOf(account))
+}
+
+func textOf(account *api.Account) string {
+	none, until := "You have no subscriptions yet.", "until"
+	if account.Lang == "ru" {
+		none, until = "У вас пока нет подписок.", "до"
+	}
+	if len(account.Subscriptions) == 0 {
+		return none
+	}
+	var lines []string
+	for _, s := range account.Subscriptions {
+		line := s.Tariff + ": " + s.State
+		if s.ExpiresAt != nil {
+			line += ", " + until + " " + s.ExpiresAt.Format(time.DateOnly)
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}

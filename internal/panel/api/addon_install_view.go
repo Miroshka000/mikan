@@ -25,7 +25,7 @@ type AddonInstallBrief struct {
 
 	State       string            `json:"state" enum:"pending_consent,installing,running,degraded,suspended,stopped,crashloop,revoked,outdated" doc:"degraded — работает с ошибками, почему — в degraded"`
 	StateReason string            `json:"state_reason,omitempty" doc:"Почему установка не работает. suspended: admin, emergency_stop, dev_mode; revoked: revoked, key_revoked; stopped: admin или причина сервера"`
-	Degraded    []string          `json:"degraded" doc:"session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер"`
+	Degraded    []string          `json:"degraded" enum:"session_stale,lane_silent,migrate_failed,reported,check_failed,restarts,out_of_memory,not_isolated" doc:"session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны"`
 	Danger      string            `json:"danger,omitempty" enum:"low,sens,crit" doc:"Уровень всех прав вместе. crit и тогда, когда панель не может его узнать (refused)"`
 	Holder      bool              `json:"holder" doc:"Аддон — держатель бота: пока он не работает, бот молчит"`
 	Payment     bool              `json:"payment" doc:"Аддон принимает оплату: пока он не работает, его способ оплаты недоступен"`
@@ -200,7 +200,7 @@ func (h *handlers) addonInstallView(ctx context.Context, card v3store.InstallCar
 		return AddonInstallView{}, err
 	}
 	health, seen := healths[inst.IID]
-	view := AddonInstallView{AddonInstallBrief: addonBrief(card, terms, health), CreatedAt: card.CreatedAt.UTC(), Outcome: h.addonOutcome(card)}
+	view := AddonInstallView{AddonInstallBrief: addonBrief(card, terms, health), CreatedAt: card.CreatedAt.UTC(), Outcome: h.addonOutcome(card, health.Failure)}
 	if seen {
 		view.Health = healthView(health)
 		if hidesPeople(ctx) {

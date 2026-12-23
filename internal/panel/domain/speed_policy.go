@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"mikan/internal/panel/events"
 	"mikan/internal/panel/store/db"
 )
 
@@ -409,7 +410,8 @@ type BoostGrantInput struct {
 	ExcludeFUP      bool
 }
 
-// GrantBoost grants or replaces an active manual speed boost for userID.
+// GrantBoost grants or replaces an active manual speed boost for userID, from the admin or from
+// the addon that acts in ctx.
 func (s *Users) GrantBoost(ctx context.Context, userID int64, in BoostGrantInput) (db.UserBoost, error) {
 	var out db.UserBoost
 	err := s.st.Tx(ctx, func(q *db.Queries) error {
@@ -425,11 +427,19 @@ func (s *Users) GrantBoost(ctx context.Context, userID int64, in BoostGrantInput
 		if err != nil {
 			return err
 		}
-		out, err = q.UpsertUserBoost(ctx, params)
-		return err
+		var given events.Granted
+		if byAddon(ctx) {
+			if given.Bytes, err = boostGranted(ctx, in); err != nil {
+				return err
+			}
+		}
+		if out, err = q.UpsertUserBoost(ctx, params); err != nil {
+			return err
+		}
+		return toldGranted(ctx, q, now, userID, given)
 	})
 	if err == nil {
-		s.changes.PoliciesChanged()
+		s.Changed()
 	}
 	return out, err
 }

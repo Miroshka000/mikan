@@ -20,15 +20,12 @@ func served(t *testing.T, records ...string) (addr string, journal func() report
 	t.Helper()
 	out, in := io.Pipe()
 	s := &server{zone: testZone(t, records...), enc: json.NewEncoder(in)}
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ln, err := net.Listen("tcp", conn.LocalAddr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, stop := context.WithCancel(t.Context())
+	conn, ln, err := bind(ctx, "127.0.0.1:0")
+	if err != nil {
+		stop()
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		stop()
 		conn.Close()

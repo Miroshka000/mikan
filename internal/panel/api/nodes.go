@@ -419,7 +419,7 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 		}
 		billing = &v
 	}
-	fields, err := checkFieldValues(ctx, h.d.Store.Q, "node", b.CustomFields)
+	fields, err := checkFieldValues(ctx, h.d.Store.Q, "node", b.CustomFields, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -501,7 +501,7 @@ func changedReach(in *patchNodeInput, cur db.Node) []string {
 
 // updateNodeFields stores the admin's own fields of node id alone: nothing the node carries
 // changes, so nothing is told to the nodes. given are the fields as the request named them.
-func (h *handlers) updateNodeFields(ctx context.Context, id int64, given map[string]string, fields []fieldChange) (*nodeInfoOutput, error) {
+func (h *handlers) updateNodeFields(ctx context.Context, id int64, given map[string]string, fields []domain.FieldChange) (*nodeInfoOutput, error) {
 	if _, err := h.getNode(ctx, id); err != nil {
 		return nil, err
 	}

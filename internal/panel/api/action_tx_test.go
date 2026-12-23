@@ -72,8 +72,9 @@ func loadActionCalls(t *testing.T) []actionCall {
 // actionsWithoutTransaction change nothing in the panel's database, so there is no transaction
 // of theirs to keep an addon's key and the journal's line in: those are written after the
 // action, and a retry in between does no harm. The list is closed. Any other operation makes
-// its change in one transaction, or nothing holds the two together.
-var actionsWithoutTransaction = []string{"check-node", "check-node-geo", "check-node-regions", "check-node-russia", "reset-user-connections"}
+// its change in one transaction, or nothing holds the two together. A retry of
+// send-subscription-link sends the subscriber his own link again, a minute later at the soonest.
+var actionsWithoutTransaction = []string{"check-node", "check-node-geo", "check-node-regions", "check-node-russia", "reset-user-connections", "send-subscription-link"}
 
 // needsActionCall: the operation changes something under a scope of an addon. Those of
 // addon_api.yaml, which addons alone call, are among them: invoices, top-ups and the balance.

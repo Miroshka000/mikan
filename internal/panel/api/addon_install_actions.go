@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -84,20 +85,20 @@ func (h *handlers) stopAddonInstall(ctx context.Context, in *addonInstallInput) 
 	if err := requireOwner(ctx, "iid"); err != nil {
 		return nil, err
 	}
-	return h.endAddon(ctx, in.IID, inbox.StopAdmin, h.d.AddonGrants.Stop)
+	return h.endAddon(ctx, in.IID, inbox.StopAdmin, false, h.d.AddonGrants.Stop)
 }
 
 func (h *handlers) removeAddonInstall(ctx context.Context, in *addonInstallInput) (*addonActionOutput, error) {
 	if err := requireOwner(ctx, "iid"); err != nil {
 		return nil, err
 	}
-	return h.endAddon(ctx, in.IID, inbox.StopRemove, h.d.AddonGrants.Remove)
+	return h.endAddon(ctx, in.IID, inbox.StopRemove, true, h.d.AddonGrants.Remove)
 }
 
 // endAddon ends an installation by change, a stop or a removal, once the addon had its time to finish
 // what it has in hand: after the change it takes no item. An addon told to stop exits, so what began
-// goes on to its end whether the admin still waits or not.
-func (h *handlers) endAddon(ctx context.Context, iid string, reason inbox.StopReason,
+// goes on to its end whether the admin still waits or not. The bot it held goes to the official one.
+func (h *handlers) endAddon(ctx context.Context, iid string, reason inbox.StopReason, removed bool,
 	change func(ctx context.Context, q *db.Queries, iid string, by int64) (int64, error)) (*addonActionOutput, error) {
 	if _, err := h.addonCard(ctx, iid); err != nil {
 		return nil, err
@@ -109,8 +110,23 @@ func (h *handlers) endAddon(ctx context.Context, iid string, reason inbox.StopRe
 		}
 	}
 	return h.haltAddon(ctx, iid, func(ctx context.Context, q *db.Queries, by int64) (func(context.Context) error, error) {
-		_, err := change(ctx, q, iid, by)
-		return func(ctx context.Context) error { return h.d.AddonGrants.AfterStop(ctx, iid) }, err
+		from, err := h.giveUpBot(ctx, q, iid, removed, by, func() error {
+			_, err := change(ctx, q, iid, by)
+			return err
+		})
+		return func(ctx context.Context) error {
+			if from == "" {
+				return h.d.AddonGrants.AfterStop(ctx, iid)
+			}
+			// Telegram and the host are not waited for one after the other: the next holder may be up and set
+			// its commands before the host has stopped this one, and they are not the ones to take off.
+			var moved sync.WaitGroup
+			moved.Go(func() { h.botMoved(ctx, from) })
+			stopErr := h.d.AddonGrants.AfterStop(ctx, iid)
+			moved.Wait()
+			h.grantChanged() // the official bot may have the bot again
+			return stopErr
+		}, err
 	})
 }
 

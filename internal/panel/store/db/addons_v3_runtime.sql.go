@@ -264,6 +264,7 @@ const saveAddonRefusal = `-- name: SaveAddonRefusal :exec
 INSERT INTO addon_runtime (iid, refused_code, refused_at)
 SELECT i.iid, $1, $2 FROM addon_installs i
 WHERE i.iid = $3 AND i.protocol = 3 AND i.state <> 'removed'
+FOR SHARE OF i
 ON CONFLICT (iid) DO UPDATE SET refused_code = EXCLUDED.refused_code, refused_at = EXCLUDED.refused_at
 `
 
@@ -274,7 +275,7 @@ type SaveAddonRefusalParams struct {
 }
 
 // The code of the last refusal of a handshake of iid, its first one maybe. A removed
-// installation, whose runtime went with it (§9.4), gets none.
+// installation, whose runtime went with it (§9.4), gets none; one that is being removed is waited for.
 func (q *Queries) SaveAddonRefusal(ctx context.Context, arg SaveAddonRefusalParams) error {
 	_, err := q.db.ExecContext(ctx, saveAddonRefusal, arg.Code, arg.At, arg.Iid)
 	return err
@@ -288,10 +289,10 @@ UPDATE addon_runtime r SET reported_status = $1, reported_code = $2,
 FROM (SELECT w.iid, w.noted_changes,
     (w.reported_status <> $1 OR w.reported_code <> $2) AS changed,
     (w.noted_from <= $6::BIGINT OR w.noted_from > $4) AS anew
-  FROM addon_runtime w WHERE w.iid = $7 FOR UPDATE) was
+  FROM addon_runtime w WHERE w.iid = $7 AND w.session_epoch <= $8::BIGINT FOR UPDATE) was
 WHERE r.iid = was.iid AND (r.reported_at <= $5::BIGINT OR r.reported_at > $4)
-RETURNING (was.changed AND r.noted_changes <= $8::INT)::BOOL AS noted,
-  (CASE WHEN was.changed AND was.anew THEN GREATEST(was.noted_changes - $8::INT, 0) ELSE 0 END)::INT AS unnoted
+RETURNING (was.changed AND r.noted_changes <= $9::INT)::BOOL AS noted,
+  (CASE WHEN was.changed AND was.anew THEN GREATEST(was.noted_changes - $9::INT, 0) ELSE 0 END)::INT AS unnoted
 `
 
 type SaveAddonReportParams struct {
@@ -302,6 +303,7 @@ type SaveAddonReportParams struct {
 	Before     int64
 	HourBefore int64
 	Iid        string
+	Epoch      int64
 	Lines      int32
 }
 
@@ -310,7 +312,8 @@ type SaveAddonReportRow struct {
 	Unnoted int32
 }
 
-// What the addon reports of itself; no row when its last report came later than before. A report
+// What the addon reports of itself; no row when its last report came later than before, or when a
+// process of a later epoch than epoch has made its handshake: the card is of that one by now. A report
 // from past at, which a clock set back since leaves behind, holds none back. noted: the report
 // changed its status or code, and is among the first lines of an hour of changes, which begins with
 // the first past hour_before; unnoted counts those of the hour before that were not.
@@ -323,6 +326,7 @@ func (q *Queries) SaveAddonReport(ctx context.Context, arg SaveAddonReportParams
 		arg.Before,
 		arg.HourBefore,
 		arg.Iid,
+		arg.Epoch,
 		arg.Lines,
 	)
 	var i SaveAddonReportRow

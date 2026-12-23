@@ -2,7 +2,8 @@
 //!
 //!   the panel, its database and the node    a failure here changes nothing else
 //!   addons v3                               their units, containers, proxy, tables and bridge
-//!   what those leave on the host            the tokens, the marks of the stops, the proxy's volumes
+//!   what those leave on the host            the tokens, the marks of the stops, the proxy's volumes,
+//!                                           the images mikan addon build made
 //!   the addons of before, their network, the units and the command
 
 use std::fs;
@@ -13,7 +14,7 @@ use anyhow::{Context, Result};
 
 use super::{Install, warn};
 use crate::addon::r#gen::CREDENTIALS_HOST_DIR;
-use crate::addon::v3::{enable, stops};
+use crate::addon::v3::{enable, local_build, stops};
 use crate::config::Config;
 use crate::terminal::permit;
 use crate::{DIR, addon, docker, host, lock, system};
@@ -62,7 +63,8 @@ impl Site for Here {
 
     fn drop_addon_traces(&mut self) -> Result<()> {
         remove_dirs(Path::new(DIR), Path::new(CREDENTIALS_HOST_DIR))?;
-        docker::run(&[&["volume", "rm", "--force"][..], &docker::EGRESS_VOLUMES].concat(), docker::ASK_LIMIT).map(drop)
+        docker::run(&[&["volume", "rm", "--force"][..], &docker::EGRESS_VOLUMES].concat(), docker::ASK_LIMIT)?;
+        local_build::remove_images()
     }
 
     fn remove_the_rest(&mut self) -> Result<()> {

@@ -69,7 +69,7 @@ func (h *handlers) fetchAddonNet(ctx context.Context, in *addonFetchInput) (*add
 
 // secretUser is the installation p as it uses its secrets for the item of the inbox a request names.
 func secretUser(p v3auth.Principal, item string) v3secrets.User {
-	return v3secrets.User{IID: p.IID, ManifestSHA256: p.ManifestSHA256, Item: strings.TrimSpace(item)}
+	return v3secrets.User{IID: p.IID, ManifestSHA256: p.ManifestSHA256, Item: strings.TrimSpace(item), PaymentProvider: p.PaymentProvider}
 }
 
 // secretRefusal is err of net/fetch or of a use of a secret as the API answers it.

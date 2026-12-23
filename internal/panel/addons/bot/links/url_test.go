@@ -85,12 +85,12 @@ func webHost(s string) string {
 func fixed() *Policy {
 	p := &Policy{
 		panel:  []settings.Endpoint{{Host: "panel.acme.dev", Port: 443}, {Host: "sub.acme.dev", Port: 8443}},
-		closed: []string{"addons.acme.dev"},
+		closed: []string{"addons.acme.dev", "xn--bcher-kva.acme.dev"},
 		hosts:  []string{"addons.acme.dev", "shop.acme.dev"},
 		names:  names{bot: "acme_bot", support: "acme_help", chats: []string{"acme_chat"}},
 		to:     42, exact: map[string]string{},
 	}
-	p.add("https://pay.dev/i/7?k=V", "tg://resolve?domain=acme_news")
+	p.add("https://pay.dev/i/7?k=V", "tg://resolve?domain=acme_news", "https://bücher.acme.dev/help", "https://xn--bcher-kva.acme.dev/help")
 	return p
 }
 
@@ -161,6 +161,8 @@ func TestRules(t *testing.T) {
 		{"https://addons.acme.dev/ui/subs/", UseLink, ""},
 		{"https://addons.acme.dev/ui/subs/", UseMedia, ""},
 		{"https://addons.acme.dev/ui/subs/", UsePreview, ""},
+		{"https://bücher.acme.dev/help", UseLink, ""},
+		{"https://xn--bcher-kva.acme.dev/help", UseLink, ""},
 		// Telegram.
 		{"https://t.me/Acme_Bot", UseLink, "https://t.me/Acme_Bot"},
 		{"t.me/acme_bot?start=ref_7", UseLink, "https://t.me/acme_bot?start=ref_7"},

@@ -18,6 +18,7 @@
 //!   want            what the panel wants this host to run
 //!   build           what a build is run by, from its manifest
 //!   image           the image of a container: its size, the room for it, its VOLUMEs
+//!   local_build     mikan addon build: an image of the admin's own, made on this server
 //!   compose         the compose file of the containers
 //!   engine          Docker, as far as the containers need it
 //!   runner          the steps of a start and of a stop, in their order
@@ -68,6 +69,7 @@ mod handshake;
 pub mod health;
 pub mod image;
 pub mod list;
+pub mod local_build;
 mod net;
 pub mod nft;
 mod report;

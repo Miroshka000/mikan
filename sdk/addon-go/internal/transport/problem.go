@@ -27,6 +27,8 @@ type Problem struct {
 	RetryAfter time.Duration
 	// Attempt is which attempt of the call was refused, from 1.
 	Attempt int
+	// Answer is the refusal as it came: the relay passes it on.
+	Answer Response
 }
 
 // Detail is one entry of a problem's errors.
@@ -76,7 +78,7 @@ func problemOf(status int, h http.Header, body []byte) *Problem {
 		Hint   string   `json:"hint"`
 		Errors []Detail `json:"errors"`
 	}
-	p := &Problem{Status: status, RetryAfter: retryAfter(h)}
+	p := &Problem{Status: status, RetryAfter: RetryAfter(h), Answer: Response{Status: status, Header: h, Body: body}}
 	if json.Unmarshal(body, &doc) != nil {
 		return p
 	}
@@ -90,8 +92,8 @@ func problemOf(status int, h http.Header, body []byte) *Problem {
 // maxRetryAfter bounds what a Retry-After may ask, so that the seconds fit a duration.
 const maxRetryAfter = 7 * 24 * time.Hour
 
-// retryAfter reads the seconds of Retry-After, the only form the panel sends.
-func retryAfter(h http.Header) time.Duration {
+// RetryAfter reads the seconds of Retry-After, the only form the panel sends.
+func RetryAfter(h http.Header) time.Duration {
 	seconds, err := strconv.ParseInt(h.Get("Retry-After"), 10, 64)
 	if err != nil || seconds < 0 {
 		return 0

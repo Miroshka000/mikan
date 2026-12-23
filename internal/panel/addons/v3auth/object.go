@@ -2,6 +2,7 @@ package v3auth
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -41,5 +42,37 @@ type ListFilter struct {
 	// since then.
 	ContactsIID   string
 	ContactsSince time.Time
-	Segment       *Segment
+	// Segment shows the subscriptions the predicate holds for, by the annotations SegmentIID put.
+	Segment    *Segment
+	SegmentIID string
+}
+
+// offeredFilter is the filter a list must be cut by, and whether its handler took it.
+type offeredFilter struct {
+	filter ListFilter
+	taken  atomic.Bool
+}
+
+// WithListFilter is ctx of a call of a list that shows what f opens. The handler takes it by
+// ListFilterOf and puts it into its SQL.
+func WithListFilter(ctx context.Context, f ListFilter) context.Context {
+	return context.WithValue(ctx, keyListFilter, &offeredFilter{filter: f})
+}
+
+// ListFilterOf is what the list a request asks for may show, and marks it taken; false: not a list
+// an addon asks for, so the caller sees it whole.
+func ListFilterOf(ctx context.Context) (ListFilter, bool) {
+	o, ok := ctx.Value(keyListFilter).(*offeredFilter)
+	if !ok {
+		return ListFilter{}, false
+	}
+	o.taken.Store(true)
+	return o.filter, true
+}
+
+// ListFilterMissed: ctx has a filter that closes some objects and no handler took it, so what the
+// handler answered may hold objects the grant does not open.
+func ListFilterMissed(ctx context.Context) bool {
+	o, ok := ctx.Value(keyListFilter).(*offeredFilter)
+	return ok && !o.filter.All && !o.taken.Load()
 }

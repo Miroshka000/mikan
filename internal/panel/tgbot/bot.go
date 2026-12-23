@@ -49,23 +49,25 @@ func New(d Deps) *Bot {
 
 func (b *Bot) config(ctx context.Context) bottext.Config { return b.d.Backend.Config(ctx) }
 
+// chatSetup is the admin's setup and the Mini App's address, or the error of a panel that could
+// not be reached, for which config gives the defaults.
+func (b *Bot) chatSetup(ctx context.Context) (bottext.Config, string, error) {
+	if remote, ok := b.d.Backend.(interface {
+		ChatSetup(context.Context) (bottext.Config, string, error)
+	}); ok {
+		return remote.ChatSetup(ctx)
+	}
+	cfg := b.config(ctx)
+	return cfg, b.miniAppURL(ctx, cfg), nil
+}
+
 // Started sets up what the chats show: the command menu and the Mini App's button beside
 // the input field, in the bot's language. An error means some of it is not set: the caller
 // tries again.
 func (b *Bot) Started(ctx context.Context) error {
-	var cfg bottext.Config
-	var url string
-	if remote, ok := b.d.Backend.(interface {
-		ChatSetup(context.Context) (bottext.Config, string, error)
-	}); ok {
-		var err error
-		cfg, url, err = remote.ChatSetup(ctx)
-		if err != nil {
-			return err
-		}
-	} else {
-		cfg = b.config(ctx)
-		url = b.miniAppURL(ctx, cfg)
+	cfg, url, err := b.chatSetup(ctx)
+	if err != nil {
+		return err
 	}
 	w := bottext.Words(cfg.Lang)
 	text := ""
@@ -228,13 +230,13 @@ func (b *Bot) link(ctx context.Context, w *bottext.WordTable, chat int64, name s
 	case err != nil:
 		return w.LinkInvalid
 	case res.Status == LinkAlready:
-		return fmt.Sprintf(w.AlreadyLinked, res.User.Name)
+		return fmt.Sprintf(w.AlreadyLinked, nameOf(res.User))
 	case res.Status == LinkLimit:
 		return fmt.Sprintf(w.LinkLimit, model.MaxLinks)
 	case res.Status == LinkTaken:
 		return b.askOwner(w, chat, name, res.User, res.Owner)
 	}
-	return fmt.Sprintf(w.Linked, res.User.Name)
+	return fmt.Sprintf(w.Linked, nameOf(res.User))
 }
 
 // who is how a Telegram account is named to the owner of a subscription it asks for.
@@ -288,7 +290,7 @@ func (b *Bot) askOwner(w *bottext.WordTable, chat int64, name string, u model.Us
 	}
 	b.transfers[u.ID] = transfer{to: chat, until: now.Add(transferTTL)}
 	b.mu.Unlock()
-	text := html.EscapeString(fmt.Sprintf(w.TransferAsk, u.Name, name))
+	text := html.EscapeString(fmt.Sprintf(w.TransferAsk, nameOf(u), name))
 	data := strconv.FormatInt(u.ID, 10) + ":" + strconv.FormatInt(chat, 10)
 	kb := &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: w.TransferAllow, CallbackData: "ta:" + data}, {Text: w.TransferDeny, CallbackData: "tx:" + data}}}}
 	b.d.Outbox.Notice(owner, func(ctx context.Context, c *tgapi.Client) error {
@@ -353,7 +355,7 @@ func (b *Bot) onTransfer(ctx context.Context, q *tgapi.CallbackQuery) {
 		return
 	}
 	if cmd == "tx" {
-		say(fmt.Sprintf(w.TransferDenied, u.Name))
+		say(fmt.Sprintf(w.TransferDenied, nameOf(u)))
 		tell(to, w.TransferDeniedNew)
 		return
 	}
@@ -366,8 +368,8 @@ func (b *Bot) onTransfer(ctx context.Context, q *tgapi.CallbackQuery) {
 		say(w.TransferStale)
 		return
 	}
-	say(fmt.Sprintf(w.TransferDone, u.Name))
-	b.freshMenu(to, fmt.Sprintf(w.TransferNotice, u.Name))
+	say(fmt.Sprintf(w.TransferDone, nameOf(u)))
+	b.freshMenu(to, fmt.Sprintf(w.TransferNotice, nameOf(u)))
 }
 
 // subs are the chat's subscriptions and the one it shows.

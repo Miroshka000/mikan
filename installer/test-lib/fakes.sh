@@ -229,6 +229,8 @@ case "$*" in
     grep -qxF "$5" "$state/images" || fail "Error response from daemon: No such image: $5"
     echo '{"Entrypoint":["/addon"],"Volumes":null}' ;;
   'image inspect '*) grep -qxF "$3" "$state/images" || fail "Error response from daemon: No such image: $3" ;;
+  # Nothing was built here with mikan addon build.
+  'image ls --format {{.Repository}}:{{.Tag}} --filter reference=mikan-local/*') ;;
   'pull --quiet '*) echo "$3" >>"$state/images" ;;
   # A name without a digest is that of a release: this server's registry has none.
   'pull '*) fail "Error response from daemon: manifest for $2 not found: manifest unknown" ;;

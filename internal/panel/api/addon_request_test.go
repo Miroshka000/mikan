@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/store/db"
 )
@@ -39,6 +41,8 @@ const (
 
 type fakeTokens struct {
 	peers []netip.Addr
+	// grant, if set, is the installation's in place of testPrincipal's.
+	grant addonauth.Grant
 	err   error // what every check of a token fails with, if set
 }
 
@@ -50,7 +54,11 @@ func (f *fakeTokens) Authenticate(_ context.Context, token string, peer netip.Ad
 	if token != testAccess {
 		return v3auth.Principal{}, v3auth.NewProblem(addonauth.CodeUnauthorized, spec.LangEn)
 	}
-	return testPrincipal(), nil
+	p := testPrincipal()
+	if f.grant != nil {
+		p.Grant = f.grant
+	}
+	return p, nil
 }
 
 func (f *fakeTokens) Interaction(_ context.Context, _ v3auth.Principal, token string) (v3auth.Interaction, error) {
@@ -84,19 +92,31 @@ func (f *fakeLimits) Allow(string, int64, bool, time.Time) (string, time.Duratio
 	return "", 0
 }
 
-func (f *fakeLimits) AllowLocal(int, time.Time) (string, time.Duration) {
+func (f *fakeLimits) AllowHolder(string, int64, time.Time) (string, time.Duration) {
+	return f.Allow("", 0, false, time.Time{})
+}
+
+func (f *fakeLimits) AllowUngiven(string, int64, time.Time) (string, time.Duration) {
+	return f.Allow("", 0, false, time.Time{})
+}
+
+func (f *fakeLimits) AllowLocal(int, bool, time.Time) (string, time.Duration) {
 	return f.Allow("", 0, false, time.Time{})
 }
 
 func (f *fakeLimits) AllowSession(string, time.Time) (string, time.Duration) { return "", 0 }
 
-// fakeObjects: the user "7" is the installation's own, any other matches nothing.
-type fakeObjects struct{ calls int }
+// fakeObjects: the user "7" is the installation's own, or opened by the selector by; any other
+// matches nothing.
+type fakeObjects struct {
+	calls int
+	by    addonauth.Selector
+}
 
 func (f *fakeObjects) Match(_ context.Context, _ v3auth.Principal, q v3auth.ObjectQuery) (addonauth.ObjectMatch, error) {
 	f.calls++
 	if q.ID == "7" {
-		return addonauth.ObjectMatch{Selectors: []addonauth.Selector{addonauth.SelectorOwn}}, nil
+		return addonauth.ObjectMatch{Selectors: []addonauth.Selector{cmp.Or(f.by, addonauth.SelectorOwn)}}, nil
 	}
 	return addonauth.ObjectMatch{}, nil
 }
@@ -114,10 +134,37 @@ func (f *fakeIdempotency) Stored(_ context.Context, _ *db.Queries, iid, key stri
 	return rec, ok, nil
 }
 
-func (f *fakeIdempotency) Save(_ context.Context, _ *db.Queries, rec v3auth.IdempotencyRecord) error {
+func (f *fakeIdempotency) Reserve(_ context.Context, _ *db.Queries, rec v3auth.IdempotencyRecord) (bool, error) {
+	if _, taken := f.kept[rec.IID+rec.Key]; taken {
+		return false, nil
+	}
 	f.kept[rec.IID+rec.Key] = rec
+	return true, nil
+}
+
+func (f *fakeIdempotency) Finish(_ context.Context, _ *db.Queries, iid, key string, status int, body []byte) error {
+	rec := f.kept[iid+key]
+	rec.Status, rec.Body = status, bytes.Clone(body)
+	f.kept[iid+key] = rec
 	return nil
 }
+
+func (f *fakeIdempotency) Release(_ context.Context, _ *db.Queries, iid, key string) error {
+	delete(f.kept, iid+key)
+	return nil
+}
+
+func (f *fakeIdempotency) KeptBytes(context.Context, string) (int64, error) { return 0, nil }
+
+// fakeJournal counts the lines of the actions.
+type fakeJournal struct{ opened int }
+
+func (f *fakeJournal) Open(context.Context, *db.Queries, time.Time, audit.Entry) (int64, error) {
+	f.opened++
+	return int64(f.opened), nil
+}
+
+func (f *fakeJournal) Fill(context.Context, *db.Queries, int64, audit.Entry) error { return nil }
 
 // fakeBudgets counts by scope and budget, as addon_budget_use does.
 type fakeBudgets struct{ used map[string]int64 }
@@ -148,6 +195,7 @@ func testPrincipal() v3auth.Principal {
 }
 
 type addonWorld struct {
+	h           *handlers
 	addon, main http.Handler
 	gate        *AddonGate
 	tokens      *fakeTokens
@@ -159,6 +207,8 @@ type addonWorld struct {
 	// updateUser, if set, is what update-user does before it answers: a refusal it returns
 	// is the handler's.
 	updateUser func(ctx context.Context) error
+	// extendUser is the same of extend-user, an operation of a body budget.
+	extendUser func(ctx context.Context) error
 }
 
 type userPathInput struct {
@@ -188,7 +238,7 @@ func newAddonWorld(t *testing.T) *addonWorld {
 	host := v3store.NewHostTable()
 	host.Run("inst1", v3store.HostRuntime{Epoch: 1, Addr: testPeer}, "", "")
 	w.gate = &AddonGate{Peers: host, Tokens: w.tokens, Limits: w.limits, Objects: w.objects, Idempotency: &fakeIdempotency{kept: map[string]v3auth.IdempotencyRecord{}},
-		Budgets: w.budgets, Tx: func(_ context.Context, fn func(q *db.Queries) error) error { return fn(nil) }}
+		Budgets: w.budgets, Journal: &fakeJournal{}, Tx: func(_ context.Context, fn func(q *db.Queries) error) error { return fn(nil) }}
 	mux := http.NewServeMux()
 	api := newMarkedAPI(mux, Config("test"))
 	log := slog.New(slog.NewTextHandler(&w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -214,10 +264,17 @@ func newAddonWorld(t *testing.T) *addonWorld {
 			return ok(), nil
 		})
 	huma.Register(api, huma.Operation{OperationID: "extend-user", Method: http.MethodPost, Path: "/api/v1/users/{id}/extend"},
-		func(context.Context, *userPathInput) (*okOutput, error) { return ok(), nil })
+		func(ctx context.Context, _ *userPathInput) (*okOutput, error) {
+			if w.extendUser != nil {
+				if err := w.extendUser(ctx); err != nil {
+					return nil, err
+				}
+			}
+			return ok(), nil
+		})
 	huma.Register(api, huma.Operation{OperationID: "get-account", Method: http.MethodGet, Path: "/api/v1/accounts/{account}"},
 		func(context.Context, *accountInput) (*okOutput, error) { return ok(), nil })
-	w.main = mux
+	w.h, w.main = h, mux
 	w.addon = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		mux.ServeHTTP(rw, r.WithContext(v3auth.WithAddonListener(r.Context())))
 	})
@@ -359,6 +416,10 @@ func TestAddonMarkDecides(t *testing.T) {
 	}
 	expect(t, "own user", call(w.addon, http.MethodGet, "/api/v1/users/7", "", authz...), http.StatusOK, "")
 	expect(t, "someone else's user", call(w.addon, http.MethodGet, "/api/v1/users/8", "", authz...), http.StatusNotFound, "object_denied")
+	// An operation whose handlers do not tell what they spend of a body budget is closed (addonReckons).
+	was := reckonedOps["extend-user"]
+	delete(reckonedOps, "extend-user")
+	t.Cleanup(func() { reckonedOps["extend-user"] = was })
 	expect(t, "body budget", call(w.addon, http.MethodPost, "/api/v1/users/7/extend", "{}", append(authz, idempotencyHeader, "k")...), http.StatusForbidden, "scope_denied")
 	if w.runs != 1 {
 		t.Fatalf("handlers ran %d times, want 1", w.runs)

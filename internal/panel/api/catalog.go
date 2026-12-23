@@ -12,6 +12,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/action"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/store"
@@ -173,7 +175,7 @@ type tariffBody struct {
 	ExtraDevices  *ExtraDevices             `json:"extra_devices,omitempty" doc:"Докупка устройств; не передана — без изменений (у нового тарифа — нет). Нужен лимит устройств"`
 	// Sort left out keeps the order PUT /api/v1/tariffs/order set: a client that does not
 	// know the field does not move the tariff.
-	Sort *int64 `json:"sort,omitempty" doc:"Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order"`
+	Sort *int64 `json:"sort,omitempty" minimum:"-1000000000" maximum:"1000000000" doc:"Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order"`
 	// CarryOver and StartsOnConnect: the tariff's own part of the lifecycle; left out, as it was.
 	CarryOver       string `json:"carry_over,omitempty" enum:"inherit,on,off" doc:"Перенос остатка трафика: inherit — как в правилах подписок, on, off. Не передан — без изменений (у нового тарифа — inherit)"`
 	StartsOnConnect *bool  `json:"starts_on_connect,omitempty" doc:"Срок новой подписки начинается с первого подключения. Не передан — без изменений (у нового тарифа — нет)"`
@@ -268,6 +270,9 @@ func (h *handlers) listTariffs(ctx context.Context, _ *struct{}) (*tariffsOutput
 // in one transaction: a refused part leaves the tariff, and what it had, as it was.
 func (h *handlers) createTariff(ctx context.Context, in *tariffInput) (*tariffOutput, error) {
 	b := in.Body
+	if err := addonTariffClosed(ctx, b); err != nil {
+		return nil, err
+	}
 	terms, err := b.terms(nil)
 	if err != nil {
 		return nil, err
@@ -285,6 +290,9 @@ func (h *handlers) createTariff(ctx context.Context, in *tariffInput) (*tariffOu
 	// The catalog holds no invariant across rows (a pool deleted meanwhile fails on its
 	// foreign key): READ COMMITTED.
 	err = h.d.Store.TxRC(ctx, func(q *db.Queries) error {
+		if err := addonTariffApproved(ctx, b, terms, db.Tariff{}); err != nil {
+			return err
+		}
 		// The group first: a group's deletion takes its row before its tariffs'.
 		if err := lockTariffGroup(ctx, q, b.GroupID); err != nil {
 			return err
@@ -300,6 +308,7 @@ func (h *handlers) createTariff(ctx context.Context, in *tariffInput) (*tariffOu
 		if err != nil {
 			return err
 		}
+		action.Created(ctx, v3auth.ResourceTariff, t.ID)
 		if err := setTariffMode(ctx, q, &t, b.DeviceMode); err != nil {
 			return err
 		}
@@ -323,6 +332,9 @@ func (h *handlers) createTariff(ctx context.Context, in *tariffInput) (*tariffOu
 
 func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*tariffOutput, error) {
 	b := in.Body
+	if err := addonTariffClosed(ctx, b); err != nil {
+		return nil, err
+	}
 	description, err := cleanDescription(b.Description)
 	if err != nil {
 		return nil, err
@@ -353,6 +365,9 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 		}
 		terms, err := b.terms(kept)
 		if err != nil {
+			return err
+		}
+		if err := addonTariffApproved(ctx, b, terms, cur); err != nil {
 			return err
 		}
 		fupJSON, boostJSON, err := encodeTariffSpeedPolicies(b, cur.Fup, cur.Boost)

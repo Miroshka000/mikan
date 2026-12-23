@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -93,6 +94,14 @@ func TestPanelIsReachedStraight(t *testing.T) {
 	}
 }
 
+// A conditional write is not repeated: it would refuse what it wrote itself.
+func TestConditionalWritesGoOnce(t *testing.T) {
+	put := func(h http.Header, q url.Values) bool { return Harmless(http.MethodPut, "", false, h, q) }
+	if !put(nil, nil) || put(http.Header{"If-Match": {"3"}}, nil) || put(nil, url.Values{"if_absent": {"1"}}) {
+		t.Error("the condition of a write is not looked at")
+	}
+}
+
 func TestAddressOfThePanel(t *testing.T) {
 	for _, address := range []string{"", "ftp://x", "http://", "::"} {
 		if _, err := NewHTTP(address, nil); err == nil {
@@ -139,6 +148,27 @@ func TestProtocolGoesFirst(t *testing.T) {
 		defer cancel()
 		if _, err := tr.Do(ctx, &Call{Method: http.MethodPost, Path: "/"}); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("a change past its deadline: %v", err)
+		}
+		time.Sleep(time.Minute)
+	})
+}
+
+// A flood of items, each with its poll and its answer, stops no call of the author's.
+func TestFloodOfTheProtocolStopsNoCall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tr := New(respond(func(*http.Request) {}), fixedSession{Limits{RPS: 10}})
+		began := time.Now()
+		for range 60 {
+			go func() {
+				_, _ = tr.Do(t.Context(), &Call{Method: http.MethodPost, Path: "/", Rate: RateProtocol})
+			}()
+		}
+		synctest.Wait()
+		if _, err := tr.Do(t.Context(), &Call{Method: http.MethodGet, Path: "/"}); err != nil {
+			t.Fatal(err)
+		}
+		if waited := time.Since(began); waited > time.Second {
+			t.Errorf("the call waited %v", waited)
 		}
 		time.Sleep(time.Minute)
 	})

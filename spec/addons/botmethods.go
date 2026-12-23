@@ -145,7 +145,8 @@ type BotDownload struct {
 // Kinds of BotRule: how the proxy checks a value.
 const (
 	BotKindFlag          = "flag"           // a boolean, passed as it is
-	BotKindPlain         = "plain"          // a number or a string without links, passed as it is
+	BotKindPlain         = "plain"          // a number or a string without links, within max_bytes, passed as it is
+	BotKindSaid          = "said"           // a text the subscriber sends as his own, without a link the policy does not let in
 	BotKindInteger       = "integer"        // within min and max
 	BotKindString        = "string"         // within max, max_bytes, enum, pattern and deny_prefix
 	BotKindText          = "text"           // a text with links and placeholders
@@ -154,7 +155,7 @@ const (
 	BotKindVariant       = "variant"        // an object whose field type chooses one of types
 	BotKindMarkup        = "markup"         // an object that holds the name of one of types
 	BotKindArray         = "array"          // items
-	BotKindRows          = "rows"           // an array of arrays of items
+	BotKindRows          = "rows"           // an array of arrays of items, up to max of them in all
 	BotKindChat          = "chat"           // the chat the call is for
 	BotKindThread        = "thread"         // the topic of a granted forum
 	BotKindMessage       = "message"        // a message of the ledger

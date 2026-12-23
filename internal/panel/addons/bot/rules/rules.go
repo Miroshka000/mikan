@@ -45,7 +45,8 @@ type Kind string
 
 const (
 	KindFlag          Kind = "flag"           // a boolean, passed as it is
-	KindPlain         Kind = "plain"          // a number or a string without links, passed as it is
+	KindSaid          Kind = "said"           // a text the subscriber sends as his own by a press, without a link the policy does not let in
+	KindPlain         Kind = "plain"          // a number or a string without links, within MaxBytes, passed as it is
 	KindInteger       Kind = "integer"        // within Min and Max
 	KindString        Kind = "string"         // within Max, MaxBytes, Enum, Pattern and DenyPrefix
 	KindText          Kind = "text"           // a text of up to Max characters with links and Placeholders
@@ -54,7 +55,7 @@ const (
 	KindVariant       Kind = "variant"        // an object whose field type chooses one of Types
 	KindMarkup        Kind = "markup"         // an object that holds the name of one of Types
 	KindArray         Kind = "array"          // from Min to Max of Items
-	KindRows          Kind = "rows"           // an array of arrays of Items
+	KindRows          Kind = "rows"           // an array of arrays of Items, up to Max of them in all
 	KindChat          Kind = "chat"           // the chat the call is for
 	KindThread        Kind = "thread"         // the topic of a granted forum
 	KindMessage       Kind = "message"        // a message of the ledger, by Ledger

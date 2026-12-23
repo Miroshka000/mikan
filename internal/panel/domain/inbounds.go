@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/events"
 	"mikan/internal/panel/presets"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
@@ -60,7 +61,12 @@ type Inbounds struct {
 	byKey   ByKeyLookup                                                  // nil: every node's router has its setting's way
 	// localOff: the panel is installed without a node of its own (SetLocalNodeOff).
 	localOff bool
+	hub      *events.Hub // woken after an inbound is changed; nil: no one waits
 }
+
+// SetEvents connects the hub that wakes the addons reading the feed (events.InboundChanged is
+// written in the transaction of the change).
+func (s *Inbounds) SetEvents(h *events.Hub) { s.hub = h }
 
 // NewInbounds: dry nil skips the nodes' own check, for callers that do not talk to the
 // nodes (the CLI, the automatic moves).

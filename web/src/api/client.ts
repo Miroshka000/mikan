@@ -205,6 +205,9 @@ export function knownCodeText(code: string): string | undefined {
   return code ? tMaybe(`errors.api.${code}`) : undefined;
 }
 
+/** What an error of the addons says, by its code's own words first: errorText takes any 503 for a node that is down. */
+export const codeText = (e: unknown): string => (e instanceof ApiError ? knownCodeText(e.detail) : undefined) ?? errorText(e);
+
 /** A request refused for what it holds: the first field's error, else what its code says. */
 function refusedInputText(e: ApiError): string {
   return Object.values(e.fields)[0] || tMaybe(`errors.api.${e.detail}`) || t("errors.checkInput");

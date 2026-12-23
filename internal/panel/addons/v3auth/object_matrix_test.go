@@ -66,7 +66,7 @@ func readYAML(t *testing.T, file string, into any) {
 }
 
 // resolverOpens is which resources a selector can open at all: the subscriber's selectors
-// open subscriptions and accounts, granted opens chats, own anything an installation creates.
+// open subscriptions, what is of one (a report of its app) and accounts, granted opens chats, own anything an installation creates.
 func resolverOpens(resource string, sel addonauth.Selector) bool {
 	switch sel {
 	case addonauth.SelectorAll:
@@ -74,7 +74,7 @@ func resolverOpens(resource string, sel addonauth.Selector) bool {
 	case addonauth.SelectorOwn:
 		return resource != ResourceAccount && resource != ResourceChat
 	case addonauth.SelectorSubject, addonauth.SelectorContacts, addonauth.SelectorSegment, addonauth.SelectorEvent:
-		return resource == ResourceUser || resource == ResourceAccount
+		return resource == ResourceUser || resource == ResourceAccount || resource == ResourceAppReport
 	case addonauth.SelectorGranted:
 		return resource == ResourceChat
 	}

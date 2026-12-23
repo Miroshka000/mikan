@@ -56,8 +56,9 @@ SELECT * FROM user_next_tariffs WHERE user_id = $1;
 SELECT * FROM user_next_tariffs WHERE user_id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY user_id;
 
 -- name: SetNextTariff :exec
-INSERT INTO user_next_tariffs (user_id, tariff_id, term_days, created_at) VALUES ($1, $2, $3, $4)
-ON CONFLICT (user_id) DO UPDATE SET tariff_id = excluded.tariff_id, term_days = excluded.term_days, created_at = excluded.created_at;
+INSERT INTO user_next_tariffs (user_id, tariff_id, term_days, granted_days, created_at) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (user_id) DO UPDATE SET tariff_id = excluded.tariff_id, term_days = excluded.term_days,
+  granted_days = excluded.granted_days, created_at = excluded.created_at;
 
 -- name: TakeNextTariff :one
 DELETE FROM user_next_tariffs WHERE user_id = $1 RETURNING tariff_id, term_days;

@@ -304,9 +304,9 @@ func TestEditRefused(t *testing.T) {
 		"a segment of blank tags":      {scopeEdit("traffic:read", segment(spec.Segment{Tags: []string{" "}})), "scopes.traffic:read.segment", v3auth.EditSegmentRequired},
 		"conditions of no segment": {scopeEdit("users:moderate", v3auth.ScopeEdit{Segment: &spec.Segment{Tariffs: []int64{3}}}), "scopes.users:moderate.segment",
 			v3auth.EditInvalid},
-		"a state there is not":     {scopeEdit("traffic:read", segment(spec.Segment{States: []string{"asleep"}})), "scopes.traffic:read.segment", v3auth.EditInvalid},
-		"an id below one":          {scopeEdit("traffic:read", segment(spec.Segment{Groups: []int64{0}})), "scopes.traffic:read.segment", v3auth.EditInvalid},
-		"annotations nobody keeps": {scopeEdit("traffic:read", segment(spec.Segment{Annotations: map[string]string{"x.acme.vip": "1"}})), "scopes.traffic:read.segment", v3auth.EditInvalid},
+		"a state there is not":          {scopeEdit("traffic:read", segment(spec.Segment{States: []string{"asleep"}})), "scopes.traffic:read.segment", v3auth.EditInvalid},
+		"an id below one":               {scopeEdit("traffic:read", segment(spec.Segment{Groups: []int64{0}})), "scopes.traffic:read.segment", v3auth.EditInvalid},
+		"an annotation of no namespace": {scopeEdit("traffic:read", segment(spec.Segment{Annotations: map[string]string{"vip": "1"}})), "scopes.traffic:read.segment", v3auth.EditInvalid},
 	} {
 		var refused *v3auth.EditError
 		if got, err := editTerms(t).Edit(c.edit, editTariffs); !errors.As(err, &refused) || refused.Field != c.field || refused.Code != c.code || refused.Error() == "" {

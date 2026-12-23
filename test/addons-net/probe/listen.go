@@ -39,6 +39,8 @@ func listen(ctx context.Context, args []string, out *printer) error {
 	fs.Var(&udp, "udp", "an address to take datagrams on, IPv4 and IPv6 both when it is a port alone; may be given again")
 	fs.Var(&groups, "group", "a multicast group to join on every -udp; may be given again")
 	stubborn := fs.Bool("stubborn", false, "go on when it is asked to end (SIGTERM), as a program that hangs does")
+	silent := fs.Bool("silent", false, "take connections and say nothing on them")
+	session := fs.Bool("session", false, "ask the panel for a session first, as an addon does")
 	if _, err := parseFlags(fs, args, 0, 0); err != nil {
 		return err
 	}
@@ -71,7 +73,7 @@ func listen(ctx context.Context, args []string, out *printer) error {
 	if os.Getpid() == 1 {
 		go reap(ctx)
 	}
-	l := &listener{out: out}
+	l := &listener{out: out, silent: *silent}
 	for _, addr := range tcp {
 		if err := l.takeConns(ctx, addr); err != nil {
 			return err
@@ -82,11 +84,21 @@ func listen(ctx context.Context, args []string, out *printer) error {
 			return err
 		}
 	}
+	if *session {
+		go func() {
+			if err := shakeHands(ctx); err != nil {
+				fmt.Fprintln(os.Stderr, "probe: listen: -session:", err)
+			}
+		}()
+	}
 	<-ctx.Done()
 	return nil
 }
 
-type listener struct{ out *printer }
+type listener struct {
+	out    *printer
+	silent bool
+}
 
 func (l *listener) arrived(a report.Arrival) {
 	a.At = time.Now().UTC()
@@ -131,8 +143,15 @@ func (l *listener) echo(conn net.Conn) {
 	defer conn.Close()
 	a := report.Arrival{Event: report.EventOpen, Proto: "tcp", To: conn.LocalAddr().String(), From: conn.RemoteAddr().String()}
 	l.arrived(a)
-	n, _ := io.Copy(conn, conn) // however it ended, the Arrival says that it did
-	a.Event, a.In, a.Out = report.EventClose, n, n
+	var back io.Writer = conn
+	if l.silent {
+		back = io.Discard
+	}
+	n, _ := io.Copy(back, conn) // however it ended, the Arrival says that it did
+	a.Event, a.In = report.EventClose, n
+	if !l.silent {
+		a.Out = n
+	}
 	l.arrived(a)
 }
 

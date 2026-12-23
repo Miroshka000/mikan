@@ -84,7 +84,7 @@ func TestStateExampleReadsAndWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	var state v3host.StateV3
-	v3 := map[string]any{"installs": &state.Installs, "host_features": &state.HostFeatures, "bridge": &state.Bridge, "want_gen": &state.WantGen}
+	v3 := map[string]any{"installs": &state.Installs, "host_features": &state.HostFeatures, "bridge": &state.Bridge, "want_gen": &state.WantGen, "builds": &state.Builds}
 	for key, into := range v3 {
 		if err := addontrust.DecodeStrict(keys[key], v3host.StateMaxBytes, into); err != nil {
 			t.Fatalf("%s: %v", key, err)
@@ -109,6 +109,7 @@ func TestStateExampleReadsAndWrites(t *testing.T) {
 	for key, value := range back {
 		sameJSON(t, "state.json "+key, value, keys[key])
 	}
+	entries[v3host.LocalBuild](t, "state.json", state.Builds)
 	installs := entries[v3host.StateInstall](t, "state.json", state.Installs)
 	external := installs["own-bot"]
 	if external.Addr != v3host.ExternalAddr || external.Digest != v3host.ExternalDigestPrefix+external.ManifestSHA256 {

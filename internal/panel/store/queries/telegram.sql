@@ -11,6 +11,15 @@ UPDATE tg_chats SET menu_msg_id = $1 WHERE tg_id = $2;
 -- name: SetTgCurrent :exec
 UPDATE tg_chats SET current = $1 WHERE tg_id = $2;
 
+-- name: SetAccountMenu :exec
+-- SetTgMenu and SetTgCurrent for an account in an interaction: a press alone brings no chat of its own.
+INSERT INTO tg_chats (tg_id, menu_msg_id, created_at, updated_at) VALUES (sqlc.arg(tg_id), sqlc.arg(menu_msg_id), sqlc.arg(now), sqlc.arg(now))
+ON CONFLICT (tg_id) DO UPDATE SET menu_msg_id = excluded.menu_msg_id;
+
+-- name: SetAccountCurrent :exec
+INSERT INTO tg_chats (tg_id, current, created_at, updated_at) VALUES (sqlc.arg(tg_id), sqlc.arg(current), sqlc.arg(now), sqlc.arg(now))
+ON CONFLICT (tg_id) DO UPDATE SET current = excluded.current;
+
 -- name: SetTgBlocked :exec
 UPDATE tg_chats SET blocked = $1 WHERE tg_id = $2;
 
@@ -30,6 +39,18 @@ SELECT EXISTS (SELECT 1 FROM tg_clients WHERE tg_id = $1);
 
 -- name: UnlinkTg :execrows
 DELETE FROM tg_links WHERE user_id = $1;
+
+-- name: UnlinkTgFrom :execrows
+DELETE FROM tg_links WHERE user_id = sqlc.arg(user_id) AND tg_id = sqlc.arg(tg_id);
+
+-- name: UseTgLinkCode :one
+-- The account that came with the code first: tg_id, unless another did.
+INSERT INTO tg_link_uses (code_sha256, tg_id, until) VALUES (sqlc.arg(code_sha256), sqlc.arg(tg_id), sqlc.arg(until))
+ON CONFLICT (code_sha256) DO UPDATE SET until = tg_link_uses.until
+RETURNING tg_id;
+
+-- name: PruneTgLinkUses :exec
+DELETE FROM tg_link_uses WHERE until < sqlc.arg(now)::BIGINT;
 
 -- name: GetTgLink :one
 SELECT * FROM tg_links WHERE user_id = $1;
@@ -52,15 +73,15 @@ SELECT COUNT(DISTINCT tg_id) FROM tg_links;
 -- Accounts with a linked subscription that did not block the bot.
 SELECT DISTINCT l.tg_id FROM tg_links l LEFT JOIN tg_chats c ON c.tg_id = l.tg_id WHERE COALESCE(c.blocked, 0) = 0;
 
--- name: AddTgNotice :execrows
-INSERT INTO tg_notices (user_id, kind, period, sent_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING;
-
--- name: PruneTgNotices :exec
-DELETE FROM tg_notices WHERE sent_at < $1;
-
 -- name: CountTgLinks :one
 SELECT COUNT(*) FROM tg_links;
 
 -- name: LockTgLinks :exec
 -- The subscriptions of one Telegram account are linked one transaction at a time.
 SELECT pg_advisory_xact_lock(hashtextextended('mikan-tg-links:' || CAST(sqlc.arg(tg_id) AS BIGINT), 0));
+
+-- name: ForgetBotMessages :exec
+-- What is kept by the numbers of one bot, as another takes its place: its updates nobody has taken, the
+-- messages an installation may name and the menus.
+WITH updates AS (DELETE FROM addon_updates), messages AS (DELETE FROM addon_bot_messages)
+UPDATE tg_chats SET menu_msg_id = 0 WHERE menu_msg_id <> 0;

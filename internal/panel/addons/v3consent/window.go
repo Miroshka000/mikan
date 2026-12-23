@@ -16,6 +16,9 @@ type WindowInput struct {
 	Version v3trust.Verified
 	// DevUntil is the end of the developer mode of the admin who looks, zero while it is off (§2.8).
 	DevUntil time.Time
+	// Build is the host's record of the image of the version, nil for one mikan addon build did not
+	// make on this server. The developer mode covers no other image.
+	Build *ConsentBuild
 	// HostFeatures are the capabilities the host reports, and PanelHosts the panel's own names
 	// (spec.CheckEnv).
 	HostFeatures, PanelHosts []string
@@ -39,6 +42,8 @@ type Installed struct {
 	Manifest []byte
 	// Settings are the values of its form, nil while nobody has filled it in.
 	Settings map[string]any
+	// PublicChats is v3auth.Install.PublicChats: the chats stay granted under the version.
+	PublicChats bool
 }
 
 // ConsentWindow is the window of consent of a version (§4.8) in one language. Everything in it is
@@ -58,6 +63,7 @@ type ConsentWindow struct {
 	Source    *ConsentSource    `json:"source,omitempty" doc:"Репозиторий и коммит, из которых собрана версия, по слову автора"`
 	Digest    string            `json:"digest"`
 	Runtime   ConsentRuntime    `json:"runtime"`
+	Build     *ConsentBuild     `json:"build,omitempty" doc:"Из чего собран образ, по записи сервера; нет — образ собран не командой mikan addon build на этом сервере"`
 
 	Danger         string     `json:"danger" enum:"low,sens,crit"`
 	RequiresReauth bool       `json:"requires_reauth" doc:"Одобрение идёт с паролем и кодом 2FA, если она включена"`
@@ -108,6 +114,16 @@ type ConsentRuntime struct {
 	Image string  `json:"image,omitempty"`
 	MemMB int     `json:"mem_mb,omitempty"`
 	CPUs  float64 `json:"cpus,omitempty"`
+}
+
+// ConsentBuild is what an image mikan addon build made on this server was made of (§2.8), by the
+// record of the host.
+type ConsentBuild struct {
+	ImageID       string    `json:"image_id" doc:"ID образа, он же digest версии"`
+	ContextSHA256 string    `json:"context_sha256" doc:"sha256 архива каталога, из которого собран образ"`
+	From          []string  `json:"from" doc:"Строки FROM из Dockerfile"`
+	External      []string  `json:"external" doc:"Другие строки Dockerfile, которые берут что-то не из каталога: COPY --from, ADD с адреса и подобные"`
+	BuiltAt       time.Time `json:"built_at"`
 }
 
 // ConsentScope is a scope of the window: what the addon asks, what the admin gives of it and what

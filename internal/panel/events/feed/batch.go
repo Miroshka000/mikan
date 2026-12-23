@@ -17,6 +17,10 @@ type Item struct {
 	Dedupe       string
 }
 
+// Lock takes the lock of the feed till the end of the transaction before its first event does: for
+// a writer that also locks rows an emitter may hold while it waits for the feed.
+func Lock(ctx context.Context, q *db.Queries) error { return q.LockAddonEvents(ctx, emitLock) }
+
 // EmitBatch is Emit of several events, in their order, for a pass over many rows: their
 // subscribers are read by one statement, the lock of the feed is taken once and one statement
 // writes them.
@@ -45,7 +49,7 @@ func EmitBatch(ctx context.Context, q *db.Queries, now time.Time, items []Item) 
 		arg.Data, arg.DedupeKeys = append(arg.Data, string(data)), append(arg.DedupeKeys, item.Dedupe)
 		arg.SubjectStates = append(arg.SubjectStates, state.String)
 	}
-	if err := q.LockAddonEvents(ctx, emitLock); err != nil {
+	if err := Lock(ctx, q); err != nil {
 		return err
 	}
 	return q.AddAddonEvents(ctx, arg)

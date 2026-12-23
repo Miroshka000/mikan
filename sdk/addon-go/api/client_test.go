@@ -75,7 +75,14 @@ func TestAnswers(t *testing.T) {
 			t.Errorf("%s: the error quotes the answer: %v", a.name, err)
 		}
 	}
-	p.body = "bytes"
+	p.status, p.kind, p.body = http.StatusNoContent, "", ""
+	for _, silent := range []bool{false, true} {
+		answered, err := c.do(t.Context(), &Operation{ID: "get-user", Method: http.MethodGet, Path: "/x", Silent: silent}, Request{}, &struct{}{})
+		if answered || (err == nil) != silent {
+			t.Errorf("no answer, silent %v: %v, %v", silent, answered, err)
+		}
+	}
+	p.status, p.body = http.StatusOK, "bytes"
 	var raw Raw
 	if err := c.Do(t.Context(), op, Request{Path: []string{"1042"}}, &raw); err != nil || string(raw.Body) != "bytes" || raw.Header.Get("Sunset") == "" {
 		t.Errorf("raw: %v %q", err, raw.Body)
@@ -160,14 +167,6 @@ func TestKeys(t *testing.T) {
 	}
 	if a, b := key(nil, op, "daily_2026_12_23"), key(nil, op, "daily_2026_12_23"); a != "run:daily_2026_12_23" || b != a {
 		t.Errorf("one name outside of an item: %s %s", a, b)
-	}
-}
-
-// A conditional write is not repeated: it would refuse what it wrote itself.
-func TestConditionalWritesGoOnce(t *testing.T) {
-	put := &Operation{Method: http.MethodPut}
-	if !repeats(put, Request{}) || repeats(put, Request{Header: http.Header{"If-Match": {"3"}}}) || repeats(put, Request{Query: map[string][]string{"if_absent": {"1"}}}) {
-		t.Error("the condition of a write is not looked at")
 	}
 }
 

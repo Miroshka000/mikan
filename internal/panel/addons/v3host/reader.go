@@ -22,6 +22,7 @@ const looksApart = time.Second
 type Reader struct {
 	table *v3store.HostTable
 	log   *slog.Logger
+	built string // the directory of the manifests of builds
 
 	// The turns of looks: next is closed once the look that callers wait for is over, nil while none
 	// is due, and looked is when the last one began.
@@ -51,7 +52,7 @@ type hostSaid struct {
 // table with what it runs. It has read nothing before the first Refresh.
 func NewReader(dir string, table *v3store.HostTable, log *slog.Logger) *Reader {
 	at := func(file string) string { return filepath.Join(dir, filepath.FromSlash(file)) }
-	r := &Reader{table: table, log: log, changes: events.NewHub(),
+	r := &Reader{table: table, log: log, built: at(BuiltDir), changes: events.NewHub(),
 		state:  hostFile[hostState]{path: at(StateFile), limit: StateMaxBytes, parse: parseState},
 		stops:  hostFile[map[string]Stop]{path: at(StopsFile), limit: StopsMaxBytes, parse: parseStops},
 		health: hostFile[*HealthReport]{path: at(HealthFile), limit: HealthMaxBytes, parse: parseHealth},

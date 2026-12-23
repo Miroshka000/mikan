@@ -415,8 +415,7 @@ pub fn sync_file(path: &Path) -> Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e).with_context(|| format!("sync {}", path.display())),
     }
-    sync_directory(path);
-    Ok(())
+    sync_directory(path).with_context(|| format!("sync the directory of {}", path.display()))
 }
 
 /// Replaces path at once with a file of data: a new file under its own name (never a
@@ -425,15 +424,14 @@ pub fn sync_file(path: &Path) -> Result<()> {
 /// leaves path as it was.
 pub fn write_as(path: &Path, data: &[u8], mode: u32, owner: Option<(u32, u32)>) -> Result<()> {
     replace(path, data, mode, owner, true)?;
-    sync_directory(path);
+    // The file is there and whole: that its name may not outlive a power cut is no reason to stop.
+    let _ = sync_directory(path);
     Ok(())
 }
 
 /// A rename is only as durable as its directory.
-fn sync_directory(path: &Path) {
-    if let Some(dir) = path.parent().and_then(|d| fs::File::open(d).ok()) {
-        let _ = dir.sync_all();
-    }
+fn sync_directory(path: &Path) -> std::io::Result<()> {
+    path.parent().map_or(Ok(()), |dir| fs::File::open(dir)?.sync_all())
 }
 
 fn replace(path: &Path, data: &[u8], mode: u32, owner: Option<(u32, u32)>, synced: bool) -> Result<()> {

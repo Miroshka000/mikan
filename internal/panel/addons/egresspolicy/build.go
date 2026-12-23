@@ -134,7 +134,8 @@ func (b *builder) learn(rows []db.ListAddonEgressGrantsRow) {
 }
 
 func (b *builder) list(row db.ListAddonEgressGrantsRow) list {
-	if was, ok := b.lists[row.Iid]; ok && was.manifest == row.ManifestSha256 && was.tier == row.Tier && was.values == row.SavedValues {
+	if was, ok := b.lists[row.Iid]; ok && was.manifest == row.ManifestSha256 && was.tier == row.Tier && was.values == row.SavedValues &&
+		was.left == row.EgressMibPerDay {
 		return was
 	}
 	return listOf(row, b.manifests[row.ManifestSha256])

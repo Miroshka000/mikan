@@ -410,7 +410,8 @@ var (
 		DenyPrefix: "~",
 	}
 	ruleCallbackQuery = Param{
-		Kind: KindCallbackQuery,
+		Kind:     KindCallbackQuery,
+		MaxBytes: 256,
 	}
 	ruleCallbackURL = Param{
 		Kind: KindBotLink,
@@ -477,7 +478,8 @@ var (
 		Items: &ruleDeletableMessage,
 	}
 	ruleEffect = Param{
-		Kind: KindPlain,
+		Kind:     KindPlain,
+		MaxBytes: 4096,
 	}
 	ruleEntities = Param{
 		Kind:  KindEntities,
@@ -529,6 +531,7 @@ var (
 	}
 	ruleInlineRows = Param{
 		Kind:  KindRows,
+		Max:   300,
 		Items: &ruleInlineButton,
 	}
 	ruleInputMedia = Param{
@@ -711,7 +714,8 @@ var (
 		Ledger: map[Chat][]Source{Contacts: {Own, Incoming}},
 	}
 	rulePlain = Param{
-		Kind: KindPlain,
+		Kind:     KindPlain,
+		MaxBytes: 4096,
 	}
 	ruleReply = Param{
 		Kind: KindObject,
@@ -732,7 +736,7 @@ var (
 		Kind: KindObject,
 		Fields: map[string]Param{
 			"icon_custom_emoji_id": ruleCustomEmoji,
-			"text":                 rulePlain,
+			"text":                 ruleSaid,
 			"web_app":              ruleWebApp,
 		},
 		Denied: map[string]string{
@@ -750,7 +754,12 @@ var (
 	}
 	ruleReplyRows = Param{
 		Kind:  KindRows,
+		Max:   300,
 		Items: &ruleReplyButton,
+	}
+	ruleSaid = Param{
+		Kind:     KindSaid,
+		MaxBytes: 4096,
 	}
 	ruleText = Param{
 		Kind:         KindText,

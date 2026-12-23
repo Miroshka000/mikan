@@ -1,0 +1,23 @@
+# Операции части API «addon_chats» (аддоны v3: чаты и каналы, которые админ выдал держателю бота).
+# Правила: спецификация аддонов v3, §6.3, §8.9.
+format: 1
+area: addon_chats
+operations:
+  - op: list-addon-install-chats
+    method: GET
+    path: /api/v1/addon-installs/{iid}/chats
+    never: platform
+    note: сам аддон читает свои чаты через GET /api/v1/bot/chats (addon_api.yaml)
+  - op: check-addon-install-chat
+    method: POST
+    path: /api/v1/addon-installs/{iid}/chats/check
+    never: platform
+  - op: grant-addon-install-chat
+    method: POST
+    path: /api/v1/addon-installs/{iid}/chats
+    never: platform
+    note: выдача чата меняет согласие, её делает только админ из своей сессии
+  - op: revoke-addon-install-chat
+    method: DELETE
+    path: /api/v1/addon-installs/{iid}/chats/{chat}
+    never: platform

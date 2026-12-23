@@ -21,6 +21,7 @@ use super::build::{Build, Runtime};
 use super::engine::Container;
 use super::failure::{Failure, IID_TAKEN, RUNTIME_UNSUPPORTED};
 use super::faults::Faults;
+use super::resume::raise_again;
 use super::runner::{self, Launch, Runner, Trouble, at_once};
 use super::sound::{WANT_INVALID, one_line, refusal};
 use super::want::{Invalid, Want};
@@ -146,7 +147,7 @@ impl Round<'_, '_> {
 
     /// Stops what is not to run and refuses what does not read. Gives the builds to start.
     fn sort_out(&mut self, want: &Want) -> Vec<Start> {
-        let (mut rests, mut starts) = (self.unnamed(want), Vec::new());
+        let (mut rests, mut raises, mut starts) = (self.unnamed(want), Vec::new(), Vec::new());
         for (iid, wanted) in want.installs() {
             if !valid_id(iid) {
                 (self.say)(&format!("want.json has an installation {iid:?}, which is no addon's id: it is passed over"));
@@ -165,9 +166,15 @@ impl Round<'_, '_> {
                 Step::Keep => self.keep(iid, &wanted),
                 Step::Rest(status) => rests.push(Rest { iid: iid.to_owned(), status, forget: !wanted.run }),
                 Step::Start => starts.push(Start { iid: iid.to_owned(), wanted, seen: mark }),
+                Step::Raise => raises.push(iid.to_owned()),
             }
         }
         self.rest(rests);
+        for iid in raises {
+            (self.say)(&format!("{iid} is brought up again, with the build it went back to"));
+            let raised = raise_again(self.runner, &iid, self.containers.get(&iid), self.say);
+            self.faults.take(raised);
+        }
         starts
     }
 

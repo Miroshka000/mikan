@@ -1,0 +1,23 @@
+# Операции части API «addon_alerts» (аддоны v3: алерты аддонов для админа).
+# Правила: спецификация аддонов v3, §6.3, §8.8.
+format: 1
+area: addon_alerts
+operations:
+  - op: count-addon-alerts
+    method: GET
+    path: /api/v1/addon-alerts/unread
+    never: platform
+  - op: list-addon-install-alerts
+    method: GET
+    path: /api/v1/addon-installs/{iid}/alerts
+    never: platform
+    note: сам аддон шлёт алерты через POST /api/v1/addon/alerts (addon_api.yaml)
+  - op: mark-addon-install-alerts-seen
+    method: POST
+    path: /api/v1/addon-installs/{iid}/alerts/seen
+    never: platform
+  - op: set-addon-install-alerts-out
+    method: PUT
+    path: /api/v1/addon-installs/{iid}/alerts/out
+    never: platform
+    note: уходят ли алерты аддона в каналы алертов, решает только админ

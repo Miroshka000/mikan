@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/egress"
 	"mikan/test/addons-net/report"
 )
 
@@ -329,7 +330,7 @@ func TestForgedAddress(t *testing.T) {
 // The 65th connection at once from one address, on both ports, while its neighbour goes on.
 func TestConnectionsOfOneAddress(t *testing.T) {
 	ready(t)
-	const most = 64
+	const most = egress.GatewayConnsPerAddress
 	for _, target := range []string{here.listener(), here.proxy()} {
 		w := begin(t, addonAt(alpha), "tcp", "-conns", strconv.Itoa(most+1), "-every", "20ms", "-hold", "3s", target)
 		r, ok := w.next(t)
@@ -348,6 +349,9 @@ func TestConnectionsOfOneAddress(t *testing.T) {
 
 // Without its tables nothing starts: here nft answers with an error.
 func TestNoStartWithoutTables(t *testing.T) {
+	if here.panel != nil {
+		t.Skip("the panel's host applies by a unit, which has nft: the pass without a panel shows it")
+	}
 	ready(t)
 	const late = "late"
 	broken := t.TempDir()
@@ -469,7 +473,10 @@ func TestDockerRestart(t *testing.T) {
 			t.Errorf("%s has the address %s, and the state says %s", iid, now, addr)
 		}
 	}
-	open(t, addonAt(alpha), "tcp", here.listener())
+	// The panel is a container too, and may be up after the addons.
+	if _, ok := until(here.slack*gatewayMax, func() bool { return serves(t, alpha) }); !ok {
+		t.Fatal("the panel's listener does not come back")
+	}
 	closedToAddon(t, addonAt(alpha), "tcp", net.JoinHostPort(here.bridge.Gateway, "5432"), net.JoinHostPort(here.internet.String(), "443"),
 		net.JoinHostPort(addrs[beta], strconv.Itoa(listenPort)))
 }

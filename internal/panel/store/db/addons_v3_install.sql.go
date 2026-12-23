@@ -14,8 +14,9 @@ import (
 
 const addAddonInstall = `-- name: AddAddonInstall :exec
 INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, source_id,
-  state, created_at, updated_at)
-VALUES ($1, $2, $3, $4, 3, $5, $6, $9::TEXT, $7, $8, 'installing', $10, $10)
+  repo_id, owner_id, state, created_at, updated_at)
+VALUES ($1, $2, $3, $4, 3, $5, $6, $9::TEXT, $7, $8, $10, $11, 'installing',
+  $12, $12)
 `
 
 type AddAddonInstallParams struct {
@@ -28,6 +29,8 @@ type AddAddonInstallParams struct {
 	SourceKind     string
 	SourceID       sql.NullInt64
 	ManifestSha256 string
+	RepoID         sql.NullInt64
+	OwnerID        sql.NullInt64
 	At             int64
 }
 
@@ -42,6 +45,8 @@ func (q *Queries) AddAddonInstall(ctx context.Context, arg AddAddonInstallParams
 		arg.SourceKind,
 		arg.SourceID,
 		arg.ManifestSha256,
+		arg.RepoID,
+		arg.OwnerID,
 		arg.At,
 	)
 	return err
@@ -124,7 +129,7 @@ func (q *Queries) DropAddonInstalling(ctx context.Context, iid string) error {
 }
 
 const getAddonGrantSlot = `-- name: GetAddonGrantSlot :one
-SELECT iid, slot, rev, asked_rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256, consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle, payment_provider, approved_by, approved_at, approved_epoch, dev_until FROM addon_grants_v3 WHERE iid = $1 AND slot = $2
+SELECT iid, slot, rev, asked_rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256, consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle, payment_provider, approval, approved_by, approved_at, approved_epoch, dev_until FROM addon_grants_v3 WHERE iid = $1 AND slot = $2
 `
 
 type GetAddonGrantSlotParams struct {
@@ -155,6 +160,7 @@ func (q *Queries) GetAddonGrantSlot(ctx context.Context, arg GetAddonGrantSlotPa
 		pq.Array(&i.Events),
 		&i.UiBundle,
 		&i.PaymentProvider,
+		&i.Approval,
 		&i.ApprovedBy,
 		&i.ApprovedAt,
 		&i.ApprovedEpoch,
@@ -164,7 +170,7 @@ func (q *Queries) GetAddonGrantSlot(ctx context.Context, arg GetAddonGrantSlotPa
 }
 
 const getAddonInstallRow = `-- name: GetAddonInstallRow :one
-SELECT iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, source_id, state, state_reason, handle_key, former_fps, created_at, updated_at, removed_at FROM addon_installs WHERE iid = $1
+SELECT iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, source_id, repo_id, owner_id, state, state_reason, handle_key, alerts_out, egress_mib_per_day, former_fps, created_at, updated_at, removed_at FROM addon_installs WHERE iid = $1
 `
 
 func (q *Queries) GetAddonInstallRow(ctx context.Context, iid string) (AddonInstall, error) {
@@ -181,9 +187,13 @@ func (q *Queries) GetAddonInstallRow(ctx context.Context, iid string) (AddonInst
 		&i.ManifestSha256,
 		&i.SourceKind,
 		&i.SourceID,
+		&i.RepoID,
+		&i.OwnerID,
 		&i.State,
 		&i.StateReason,
 		&i.HandleKey,
+		&i.AlertsOut,
+		&i.EgressMibPerDay,
 		pq.Array(&i.FormerFps),
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -236,15 +246,15 @@ func (q *Queries) LockAddonInstalling(ctx context.Context) error {
 const putBackAddonGrantSlot = `-- name: PutBackAddonGrantSlot :exec
 INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256,
   consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle,
-  payment_provider, approved_by, approved_at, approved_epoch, dev_until)
+  payment_provider, approval, approved_by, approved_at, approved_epoch, dev_until)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $20::TEXT::JSONB, $21::TEXT::JSONB, $11, $12,
-  $22::TEXT::JSONB, $13, $14, $15, $16, $17, $18, $19)
+  $22::TEXT::JSONB, $13, $14, $15, $23, $16, $17, $18, $19)
 ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, asked_rev = NULL, state = EXCLUDED.state, suspend_reason = EXCLUDED.suspend_reason,
   suspended_at = EXCLUDED.suspended_at, suspended_by = EXCLUDED.suspended_by, digest = EXCLUDED.digest,
   manifest_sha256 = EXCLUDED.manifest_sha256, consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions,
   segments = EXCLUDED.segments, contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
   inactive = EXCLUDED.inactive, events = EXCLUDED.events, ui_bundle = EXCLUDED.ui_bundle,
-  payment_provider = EXCLUDED.payment_provider, approved_by = EXCLUDED.approved_by,
+  payment_provider = EXCLUDED.payment_provider, approval = EXCLUDED.approval, approved_by = EXCLUDED.approved_by,
   approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch, dev_until = EXCLUDED.dev_until
 `
 
@@ -271,6 +281,7 @@ type PutBackAddonGrantSlotParams struct {
 	Permissions        string
 	Segments           string
 	Inactive           string
+	Approval           string
 }
 
 // The slot as it was before an approval the host did not take, with a rev of its own: the addon may
@@ -299,6 +310,7 @@ func (q *Queries) PutBackAddonGrantSlot(ctx context.Context, arg PutBackAddonGra
 		arg.Permissions,
 		arg.Segments,
 		arg.Inactive,
+		arg.Approval,
 	)
 	return err
 }
@@ -327,8 +339,8 @@ func (q *Queries) PutBackAddonMigration(ctx context.Context, arg PutBackAddonMig
 
 const returnAddonRemoved = `-- name: ReturnAddonRemoved :exec
 UPDATE addon_installs SET tier = $2, protocol = $3, version = $4, digest = $5, manifest_sha256 = $6, source_kind = $7,
-  source_id = (SELECT s.id FROM addon_sources s WHERE s.id = $11::BIGINT), state = 'removed', state_reason = $8,
-  updated_at = $9, removed_at = $10
+  source_id = (SELECT s.id FROM addon_sources s WHERE s.id = $11::BIGINT), repo_id = $12,
+  owner_id = $13, state = 'removed', state_reason = $8, updated_at = $9, removed_at = $10
 WHERE iid = $1 AND state = 'installing'
 `
 
@@ -344,6 +356,8 @@ type ReturnAddonRemovedParams struct {
 	UpdatedAt      int64
 	RemovedAt      sql.NullInt64
 	SourceID       sql.NullInt64
+	RepoID         sql.NullInt64
+	OwnerID        sql.NullInt64
 }
 
 // TakeBackAddonInstall undone: the row is removed again, from the time it was. Its source may be
@@ -361,13 +375,16 @@ func (q *Queries) ReturnAddonRemoved(ctx context.Context, arg ReturnAddonRemoved
 		arg.UpdatedAt,
 		arg.RemovedAt,
 		arg.SourceID,
+		arg.RepoID,
+		arg.OwnerID,
 	)
 	return err
 }
 
 const takeBackAddonInstall = `-- name: TakeBackAddonInstall :exec
 UPDATE addon_installs SET tier = $2, protocol = 3, version = $3, digest = $4, manifest_sha256 = $7::TEXT,
-  source_kind = $5, source_id = $6, state = 'installing', state_reason = '', updated_at = $8, removed_at = NULL
+  source_kind = $5, source_id = $6, repo_id = $8, owner_id = $9, state = 'installing',
+  state_reason = '', updated_at = $10, removed_at = NULL
 WHERE iid = $1 AND state = 'removed'
 `
 
@@ -379,6 +396,8 @@ type TakeBackAddonInstallParams struct {
 	SourceKind     string
 	SourceID       sql.NullInt64
 	ManifestSha256 string
+	RepoID         sql.NullInt64
+	OwnerID        sql.NullInt64
 	At             int64
 }
 
@@ -393,6 +412,8 @@ func (q *Queries) TakeBackAddonInstall(ctx context.Context, arg TakeBackAddonIns
 		arg.SourceKind,
 		arg.SourceID,
 		arg.ManifestSha256,
+		arg.RepoID,
+		arg.OwnerID,
 		arg.At,
 	)
 	return err

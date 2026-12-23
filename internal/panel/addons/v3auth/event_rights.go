@@ -22,7 +22,8 @@ type EventRight struct {
 	Fields       []addonauth.FieldClass `json:"fields,omitempty"`
 }
 
-// EventRights are what a grant gives of the feed, by the scope that reads each group.
+// EventRights are what a grant gives of the feed, by the scope that reads each group, and by that of
+// the notices when it gives the bot's holder those.
 type EventRights map[string]EventRight
 
 // EventRights are what g gives of the feed.
@@ -43,7 +44,16 @@ func eventRights(subscribed []string, grant addonauth.Grant, segments map[string
 		}
 		rights[scope] = right
 	}
+	if GivesNotices(grant) {
+		rights[ScopeBotNotices] = EventRight{}
+	}
 	return rights
+}
+
+// GiveNotices: r gives the notices of the bot's holder beside its events.
+func (r EventRights) GiveNotices() bool {
+	_, given := r[ScopeBotNotices]
+	return given
 }
 
 // Wider: r gives an event, or a field of one, that before did not.

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/settings"
@@ -139,39 +140,32 @@ func (s *Users) ReissueByOwner(ctx context.Context, id int64, via string) (db.Us
 	if rules.Off {
 		return db.User{}, ErrReissueOff
 	}
-	err = s.WithSlots(ctx, func() error { return s.reissueByOwner(ctx, rules, id, via) })
+	return s.reissued(ctx, func(q *db.Queries) (db.User, error) { return s.reissueByOwner(ctx, q, rules, id, via) })
+}
+
+func (s *Users) reissueByOwner(ctx context.Context, q *db.Queries, rules ReissueRules, id int64, via string) (db.User, error) {
+	now := s.now()
+	// The user first, locked: a double tap waits here and finds the reissue counted,
+	// instead of passing the limit twice.
+	if _, err := q.LockUser(ctx, id); errors.Is(err, sql.ErrNoRows) {
+		return db.User{}, ErrNotFound
+	} else if err != nil {
+		return db.User{}, err
+	}
+	st, err := reissueState(ctx, q, rules, id, now)
 	if err != nil {
 		return db.User{}, err
 	}
-	s.hub.Kick() // the devices it unbound
-	s.changes.PoliciesChanged()
-	return s.Get(ctx, id)
-}
-
-func (s *Users) reissueByOwner(ctx context.Context, rules ReissueRules, id int64, via string) error {
-	now := s.now()
-	return s.st.Tx(ctx, func(q *db.Queries) error {
-		// The user first, locked: a double tap waits here and finds the reissue counted,
-		// instead of passing the limit twice.
-		if _, err := q.LockUser(ctx, id); errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		st, err := reissueState(ctx, q, rules, id, now)
-		if err != nil {
-			return err
-		}
-		if !st.Next.IsZero() {
-			return ErrReissueCooldown
-		}
-		if err := s.reissueOn(ctx, q, id, now.Unix()); err != nil {
-			return err
-		}
-		if err := q.AddLinkReissue(ctx, db.AddLinkReissueParams{UserID: id, At: now.Unix()}); err != nil {
-			return err
-		}
-		return audit.Write(ctx, q, now, audit.Entry{Action: "user.reissue", TargetType: "user", TargetID: strconv.FormatInt(id, 10),
-			Details: map[string]any{"actor": audit.ActorSubscriber, "via": via}})
-	})
+	if !st.Next.IsZero() {
+		return db.User{}, ErrReissueCooldown
+	}
+	u, err := s.reissueOn(ctx, q, id, now.Unix(), action.ByOr(ctx, action.Subscriber))
+	if err != nil {
+		return db.User{}, err
+	}
+	if err := q.AddLinkReissue(ctx, db.AddLinkReissueParams{UserID: id, At: now.Unix()}); err != nil {
+		return db.User{}, err
+	}
+	return u, audit.Write(ctx, q, now, audit.Entry{Action: "user.reissue", TargetType: "user", TargetID: strconv.FormatInt(id, 10),
+		Details: map[string]any{"actor": audit.ActorSubscriber, "via": via}})
 }

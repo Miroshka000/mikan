@@ -158,7 +158,7 @@ func TestEgressLimits(t *testing.T) {
 		"proxy.hello.timeout_ms":      {int64(e.Proxy.Hello.TimeoutMS), 5000},
 		"proxy.dial_timeout_ms":       {int64(e.Proxy.DialTimeoutMS), 10000},
 		"proxy.idle_timeout_ms":       {int64(e.Proxy.IdleTimeoutMS), 600000},
-		"gateway.conns_per_address":   {int64(e.Gateway.ConnsPerAddress), 64},
+		"gateway.conns_per_address":   {int64(e.Gateway.ConnsPerAddress), 128},
 		"gateway.listener_new_per_s":  {int64(e.Gateway.ListenerNewPerS), 50},
 		"gateway.listener_new_burst":  {int64(e.Gateway.ListenerNewBurst), 100},
 		"fetch.response_max":          {size(e.Fetch.ResponseMax), 1 << 20},

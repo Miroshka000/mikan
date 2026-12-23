@@ -69,8 +69,8 @@ func TestUserPatchThroughTheAPI(t *testing.T) {
 	}
 	folder, group := f.ID, g.ID
 	for _, field := range []db.CreateCustomFieldParams{
-		{Scope: "user", Key: "phone", Label: "Phone", Kind: "text", CreatedAt: 1},
-		{Scope: "user", Key: "order_no", Label: "Order", Kind: "text", CreatedAt: 1},
+		{Scope: "user", Key: "phone", Label: "Phone", Kind: "text", Class: fieldAdmin, CreatedAt: 1},
+		{Scope: "user", Key: "order_no", Label: "Order", Kind: "text", Class: fieldAdmin, CreatedAt: 1},
 	} {
 		if _, err := st.Q.CreateCustomField(ctx, field); err != nil {
 			t.Fatal(err)

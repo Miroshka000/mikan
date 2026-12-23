@@ -1,0 +1,59 @@
+{
+  "manifest": 3,
+  "ref": "[[.Ref]]",
+  "version": "0.1.0",
+  "name": {"ru": "[[.Name]]", "en": "[[.Name]]"},
+[[- if eq .Template "holder"]]
+  "description": {
+    "ru": "Бот, который показывает подписчику его подписки",
+    "en": "A bot that shows subscribers their subscriptions"
+  },
+[[- else if eq .Template "page"]]
+  "description": {
+    "ru": "Страница админки со сводкой по подпискам",
+    "en": "A page of the admin panel with an overview of the subscriptions"
+  },
+[[- else]]
+  "description": {
+    "ru": "Помнит, когда каждая нода последний раз перестала отвечать",
+    "en": "Remembers when each node last stopped answering"
+  },
+[[- end]]
+[[- if not .Local]]
+  "publisher": {"ns": "[[.NS]]", "key": "[[.Key]]"},
+[[- end]]
+  "engines": {"addon-api": ">=3.0 <4"},
+  "runtime": {
+    "type": "container",
+    "image": "[[.Image]]",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "mem_mb": [[if eq .Lang "go"]]64[[else]]128[[end]],
+    "cpus": 0.25
+  },
+  "permissions": [
+[[- if eq .Template "holder"]]
+    {"scope": "bot:holder", "limits": {"messages_per_day": 100},
+     "why": {"ru": "Отвечать подписчикам в боте", "en": "Answer the subscribers in the bot"}},
+    {"scope": "accounts:read", "objects": "subject",
+     "why": {"ru": "Показать собеседнику его подписки", "en": "Show subscribers their own subscriptions"}}
+[[- else if eq .Template "page"]]
+    {"scope": "stats:read",
+     "why": {"ru": "Показать на странице число подписок", "en": "Show the number of subscriptions on the page"}}
+[[- else]]
+    {"scope": "events.nodes:read",
+     "why": {"ru": "Узнавать, что нода перестала отвечать", "en": "Learn that a node has stopped answering"}}
+[[- end]]
+  ],
+  "contributes": {
+[[- if eq .Template "holder"]]
+    "bot": {"holder": true}
+[[- else if eq .Template "page"]]
+    "ui": {
+      "bundle": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "pages": [{"id": "overview", "title": {"ru": "Сводка", "en": "Overview"}, "nav": true}]
+    }
+[[- else]]
+    "events": {"subscribe": ["node.down", "node.up"]}
+[[- end]]
+  }
+}

@@ -3,35 +3,47 @@ package spec
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 )
 
 // Eligible says whether an installation of the tier may hold a permission of the scope (§2.5,
 // §4.3): nil when it may. In the owner's developer mode local holds what is otherwise for
-// official and verified addons alone, but only as a process of the admin (runtime external): an
-// image may be anyone's (§2.8).
-func Eligible(p Permission, tier Tier, devMode bool, runtime string) error {
+// official and verified addons alone, but only as a process of the admin (runtime external) or as
+// an image this server built, hostBuilt: any other image may be anyone's (§2.8).
+func Eligible(p Permission, tier Tier, devMode bool, runtime string, hostBuilt bool) error {
 	s, ok := Scopes[p.Scope]
 	if !ok {
 		return fmt.Errorf("unknown scope %q", p.Scope)
 	}
-	if slices.Contains(s.Tiers, tier) || heldAsOV(s, tier, inDevMode(tier, devMode, runtime)) {
+	if slices.Contains(s.Tiers, tier) || heldAsOV(s, tier, inDevMode(tier, devMode, runtime, hostBuilt)) {
 		return nil
 	}
 	return refusedTier(p.Scope, tier, s.DevMode)
 }
 
 // inDevMode says whether the owner's developer mode holds for an installation of the tier and
-// the runtime.
-func inDevMode(tier Tier, devMode bool, runtime string) bool {
-	return devMode && tier == TierLocal && runtime == manifest.RuntimeExternal
+// the runtime, an image of which mikan addon build made on this server if hostBuilt.
+func inDevMode(tier Tier, devMode bool, runtime string, hostBuilt bool) bool {
+	return devMode && tier == TierLocal && (runtime == manifest.RuntimeExternal || runtime == manifest.RuntimeContainer && hostBuilt)
+}
+
+// localImagePrefix is LocalImagePrefix of v3host, which this package is below of.
+const localImagePrefix = "mikan-local/"
+
+// NamedHostBuilt says whether the runtime names an image as mikan addon build does. Docker load gives
+// any image any name, so of a version yet to be approved the host's record of its builds says whether
+// it is one. The host runs no image of such a name without the record, so the name is enough for a
+// build that is installed.
+func NamedHostBuilt(r manifest.Runtime) bool {
+	return r.Type == manifest.RuntimeContainer && strings.HasPrefix(r.Image, localImagePrefix)
 }
 
 // refusedTier says that what is not for the tier; byMode is what local has in developer mode.
 func refusedTier(what string, tier Tier, byMode bool) error {
 	if byMode && tier == TierLocal {
-		return fmt.Errorf("%s is not for the tier %s outside of developer mode, which covers a process alone (runtime external)", what, tier)
+		return fmt.Errorf("%s is not for the tier %s outside of developer mode, which covers a process (runtime external) and an image of mikan addon build alone", what, tier)
 	}
 	return fmt.Errorf("%s is not for the tier %s", what, tier)
 }

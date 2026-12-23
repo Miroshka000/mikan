@@ -178,7 +178,8 @@ const (
 	badFormat   = "invalid date-time format specified"
 )
 
-var dateTimeFormat = regexp.MustCompile(`^(?:r|w?[dD]?[tT]?)$`)
+// dateTimeFormat is what TDLib takes (get_date_flags): the relative one alone, or the parts in any order.
+var dateTimeFormat = regexp.MustCompile(`^(?:[rR]|[tTdDwW]*)$`)
 
 func checkDateTime(unix int64, format string) error {
 	switch {

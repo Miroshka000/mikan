@@ -1,0 +1,22 @@
+{"cases": [
+  {"name": "proposed values are not in force until they are saved", "manifest": {},
+   "handlers": {"configure": [{"do": [{"settings": {"bonus_days": 7}}]}], "settings.changed": [{"do": [{"settings": {"bonus_days": 9}}]}], "check": [{"do": [{"settings": {"bonus_days": 9}}]}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "configure", "deadline_ms": 30000, "body": {"settings": {"bonus_days": 9}, "secrets_set": []}, "lane": "control"}]}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"body": {"values": {"bonus_days": 7}, "secrets": {}, "rev": 3, "verified": "ok"}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"ok": true}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_2", "lease": "l_2", "kind": "settings.changed", "deadline_ms": 30000, "body": {"rev": 4}, "lane": "control"}]}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"body": {"values": {"bonus_days": 9}, "secrets": {}, "rev": 4, "verified": "ok"}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_2", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_3", "lease": "l_3", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_3", "body": {"ok": true, "result": {"status": "ok"}}}, "reply": {"status": 204}}]},
+  {"name": "problems of the form and of the check", "manifest": {},
+   "handlers": {"configure": [{"problems": [{"field": "bonus_days", "code": "too_big", "message": {"ru": "Не больше 8", "en": "At most 8"}}]}], "check": [{"problems": [{"field": "bonus_days", "code": "too_big", "message": {"ru": "Не больше 8", "en": "At most 8"}}]}, {"status": "warn", "problems": [{"field": "bonus_days", "code": "too_big", "message": {"ru": "Не больше 8", "en": "At most 8"}}]}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "configure", "deadline_ms": 30000, "body": {"settings": {"bonus_days": 9}, "secrets_set": []}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"ok": false, "problems": [{"field": "bonus_days", "code": "too_big", "message": {"ru": "Не больше 8", "en": "At most 8"}}]}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_2", "lease": "l_2", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_2", "body": {"ok": true, "result": {"status": "fail", "problems": [{"field": "bonus_days", "code": "too_big", "message": {"ru": "Не больше 8", "en": "At most 8"}}]}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_3", "lease": "l_3", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_3", "body": {"ok": true, "result": {"status": "warn", "problems": [{"field": "bonus_days", "code": "too_big", "message": {"ru": "Не больше 8", "en": "At most 8"}}]}}}, "reply": {"status": 204}}]}
+]}

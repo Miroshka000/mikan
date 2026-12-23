@@ -317,6 +317,7 @@ var scopes = map[string]scopeRule{
 		baseField:     "public",
 		tiers:         []Tier{"core", "official", "verified", "community", "local"},
 		phase:         "1",
+		budgets:       []string{"changes_per_day"},
 	},
 	"catalog:read": {
 		baseField: "public",
@@ -493,6 +494,7 @@ var scopes = map[string]scopeRule{
 		tiers:     []Tier{"core", "official", "verified"},
 		devMode:   true,
 		phase:     "1",
+		budgets:   []string{"changes_per_day"},
 	},
 	"promo:read": {
 		objects:       []Selector{"own", "all"},
@@ -579,6 +581,7 @@ var scopes = map[string]scopeRule{
 		optional:      []FieldClass{"pii"},
 		tiers:         []Tier{"core", "official", "verified", "community", "local"},
 		phase:         "1",
+		budgets:       []string{"changes_per_day"},
 	},
 	"users.link:read": {
 		objects:       []Selector{"subject", "own", "segment", "all"},
@@ -594,6 +597,7 @@ var scopes = map[string]scopeRule{
 		baseField:     "public",
 		tiers:         []Tier{"core", "official", "verified", "community", "local"},
 		phase:         "1",
+		budgets:       []string{"changes_per_day"},
 	},
 	"users:create": {
 		baseField: "public",
@@ -767,6 +771,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addon-installs/{iid}/check",
 		never:  "platform",
 	},
+	"check-addon-install-chat": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/chats/check",
+		never:  "platform",
+	},
 	"check-certificate": {
 		method: "POST",
 		path:   "/api/v1/settings/certificate/check",
@@ -831,12 +840,13 @@ var operations = map[string]operationRule{
 		never:  "node_keys",
 	},
 	"clear-next-tariff": {
-		method:      "DELETE",
-		path:        "/api/v1/users/{id}/next-tariff",
-		scope:       "users:grant",
-		object:      &objectRef{from: "path", name: "id", resource: "user"},
-		idempotency: true,
-		bodyBudgets: []string{"tariff_id"},
+		method:          "DELETE",
+		path:            "/api/v1/users/{id}/next-tariff",
+		scope:           "users:grant",
+		object:          &objectRef{from: "path", name: "id", resource: "user"},
+		excludedObjects: []Selector{"event"},
+		idempotency:     true,
+		bodyBudgets:     []string{"tariff_id"},
 	},
 	"clear-node-certificate": {
 		method: "DELETE",
@@ -858,6 +868,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/inbounds/{id}/copy",
 		never:  "node_keys",
+	},
+	"count-addon-alerts": {
+		method: "GET",
+		path:   "/api/v1/addon-alerts/unread",
+		never:  "platform",
 	},
 	"create-account-invoice": {
 		method:      "POST",
@@ -1322,6 +1337,11 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"get-addon-activity": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/activity",
+		never:  "platform",
+	},
 	"get-addon-consent": {
 		method: "GET",
 		path:   "/api/v1/marketplace/{ns}/{name}/consent",
@@ -1404,6 +1424,11 @@ var operations = map[string]operationRule{
 		scope:     "bot:holder",
 		lists:     "none",
 		addonOnly: true,
+	},
+	"get-bot-holder": {
+		method: "GET",
+		path:   "/api/v1/telegram/holder",
+		never:  "platform",
 	},
 	"get-exit-dns": {
 		method: "GET",
@@ -1632,6 +1657,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/auth/login/github/begin",
 		never:  "admin_credentials",
 	},
+	"grant-addon-install-chat": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/chats",
+		never:  "platform",
+	},
 	"grant-traffic": {
 		method:      "POST",
 		path:        "/api/v1/users/{id}/grants",
@@ -1752,6 +1782,11 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"list-addon-builds": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/builds",
+		never:  "platform",
+	},
 	"list-addon-catalog": {
 		method: "GET",
 		path:   "/api/v1/addon-catalog",
@@ -1760,6 +1795,16 @@ var operations = map[string]operationRule{
 	"list-addon-grant-requests": {
 		method: "GET",
 		path:   "/api/v1/addon-installs/{iid}/grant-requests",
+		never:  "platform",
+	},
+	"list-addon-install-alerts": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/alerts",
+		never:  "platform",
+	},
+	"list-addon-install-chats": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/chats",
 		never:  "platform",
 	},
 	"list-addon-installs": {
@@ -1894,6 +1939,11 @@ var operations = map[string]operationRule{
 		method: "GET",
 		path:   "/api/v1/auth/passkeys",
 		never:  "admin_credentials",
+	},
+	"list-payment-methods": {
+		method: "GET",
+		path:   "/api/v1/payment-methods",
+		never:  "money",
 	},
 	"list-payments": {
 		method: "GET",
@@ -2050,6 +2100,11 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/auth/logout",
 		never:  "admin_credentials",
+	},
+	"mark-addon-install-alerts-seen": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/alerts/seen",
+		never:  "platform",
 	},
 	"mark-payment-refunded": {
 		method: "POST",
@@ -2419,13 +2474,14 @@ var operations = map[string]operationRule{
 		idempotency: true,
 	},
 	"reset-user-traffic": {
-		method:      "POST",
-		path:        "/api/v1/users/{id}/reset-traffic",
-		scope:       "users:grant",
-		object:      &objectRef{from: "path", name: "id", resource: "user"},
-		fields:      []FieldClass{"pii", "credential"},
-		idempotency: true,
-		bodyBudgets: []string{"reset_bytes"},
+		method:          "POST",
+		path:            "/api/v1/users/{id}/reset-traffic",
+		scope:           "users:grant",
+		object:          &objectRef{from: "path", name: "id", resource: "user"},
+		fields:          []FieldClass{"pii", "credential"},
+		excludedObjects: []Selector{"event"},
+		idempotency:     true,
+		bodyBudgets:     []string{"reset_bytes"},
 	},
 	"restart-node": {
 		method: "POST",
@@ -2440,6 +2496,11 @@ var operations = map[string]operationRule{
 	"resume-addon-install": {
 		method: "POST",
 		path:   "/api/v1/addon-installs/{iid}/resume",
+		never:  "platform",
+	},
+	"revoke-addon-install-chat": {
+		method: "DELETE",
+		path:   "/api/v1/addon-installs/{iid}/chats/{chat}",
 		never:  "platform",
 	},
 	"revoke-session": {
@@ -2525,6 +2586,16 @@ var operations = map[string]operationRule{
 		scope:       "accounts:act",
 		interaction: true,
 		addonOnly:   true,
+	},
+	"set-addon-egress-limit": {
+		method: "PATCH",
+		path:   "/api/v1/addon-installs/{iid}/egress-limit",
+		never:  "platform",
+	},
+	"set-addon-install-alerts-out": {
+		method: "PUT",
+		path:   "/api/v1/addon-installs/{iid}/alerts/out",
+		never:  "platform",
 	},
 	"set-addon-storage": {
 		method: "PUT",
@@ -2681,6 +2752,11 @@ var operations = map[string]operationRule{
 		idempotency: true,
 		interaction: true,
 		addonOnly:   true,
+	},
+	"take-bot-holder": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/holder",
+		never:  "platform",
 	},
 	"telegram-broadcast": {
 		method: "POST",
@@ -2913,6 +2989,11 @@ var operations = map[string]operationRule{
 		object:      &objectRef{from: "path", name: "id", resource: "package"},
 		idempotency: true,
 		bodyBudgets: []string{"price_rub", "price_stars"},
+	},
+	"update-payment-method": {
+		method: "PATCH",
+		path:   "/api/v1/payment-methods/{iid}",
+		never:  "money",
 	},
 	"update-payment-settings": {
 		method: "PATCH",
@@ -3150,6 +3231,7 @@ var neverOperations = map[string]string{
 	"call-addon-page-rpc":                "platform",
 	"change-password":                    "admin_credentials",
 	"check-addon-install":                "platform",
+	"check-addon-install-chat":           "platform",
 	"check-certificate":                  "node_keys",
 	"check-geo":                          "egress_bypass",
 	"check-reach":                        "egress_bypass",
@@ -3160,6 +3242,7 @@ var neverOperations = map[string]string{
 	"clear-node-certificate":             "node_keys",
 	"clear-sub-certificate":              "node_keys",
 	"copy-inbound":                       "node_keys",
+	"count-addon-alerts":                 "platform",
 	"create-api-key":                     "admin_credentials",
 	"create-custom-field":                "server",
 	"create-inbound":                     "node_keys",
@@ -3185,6 +3268,7 @@ var neverOperations = map[string]string{
 	"doctor-node":                        "server",
 	"doctor-server":                      "server",
 	"enable-addon-dev-mode":              "platform",
+	"get-addon-activity":                 "platform",
 	"get-addon-consent":                  "platform",
 	"get-addon-install":                  "platform",
 	"get-addon-install-settings":         "platform",
@@ -3193,6 +3277,7 @@ var neverOperations = map[string]string{
 	"get-addon-storage":                  "platform",
 	"get-app-report-settings":            "server",
 	"get-bot-addon":                      "platform",
+	"get-bot-holder":                     "platform",
 	"get-legacy-links":                   "data_dump",
 	"get-logs":                           "data_dump",
 	"get-node-warp":                      "node_keys",
@@ -3210,6 +3295,7 @@ var neverOperations = map[string]string{
 	"github-link-begin":                  "admin_credentials",
 	"github-login":                       "admin_credentials",
 	"github-login-begin":                 "admin_credentials",
+	"grant-addon-install-chat":           "platform",
 	"identity-providers":                 "admin_credentials",
 	"import-bot":                         "data_dump",
 	"import-cancel":                      "data_dump",
@@ -3223,8 +3309,11 @@ var neverOperations = map[string]string{
 	"install-local-addon":                "platform",
 	"install-marketplace":                "platform",
 	"link-telegram":                      "admin_credentials",
+	"list-addon-builds":                  "platform",
 	"list-addon-catalog":                 "platform",
 	"list-addon-grant-requests":          "platform",
+	"list-addon-install-alerts":          "platform",
+	"list-addon-install-chats":           "platform",
 	"list-addon-installs":                "platform",
 	"list-addon-menu":                    "platform",
 	"list-addon-sources":                 "platform",
@@ -3235,6 +3324,7 @@ var neverOperations = map[string]string{
 	"list-ingress-lists":                 "egress_bypass",
 	"list-marketplace":                   "platform",
 	"list-passkeys":                      "admin_credentials",
+	"list-payment-methods":               "money",
 	"list-routing-geo-names":             "egress_bypass",
 	"list-sessions":                      "admin_credentials",
 	"list-support-grants":                "support",
@@ -3245,6 +3335,7 @@ var neverOperations = map[string]string{
 	"login":                              "admin_credentials",
 	"login-methods":                      "admin_credentials",
 	"logout":                             "admin_credentials",
+	"mark-addon-install-alerts-seen":     "platform",
 	"mark-payment-refunded":              "money",
 	"me":                                 "admin_credentials",
 	"order-custom-fields":                "server",
@@ -3277,12 +3368,15 @@ var neverOperations = map[string]string{
 	"restart-node":                       "server",
 	"restart-server":                     "server",
 	"resume-addon-install":               "platform",
+	"revoke-addon-install-chat":          "platform",
 	"revoke-session":                     "admin_credentials",
 	"revoke-support-grant":               "support",
 	"rotate-webhook-secret":              "platform",
 	"scan-targets":                       "egress_bypass",
 	"seed-node-defaults":                 "node_keys",
 	"send-telegram-backup":               "data_dump",
+	"set-addon-egress-limit":             "platform",
+	"set-addon-install-alerts-out":       "platform",
 	"set-addon-storage":                  "platform",
 	"set-bot-addon":                      "platform",
 	"set-certificate":                    "node_keys",
@@ -3295,6 +3389,7 @@ var neverOperations = map[string]string{
 	"support-leave":                      "support",
 	"support-whoami":                     "support",
 	"suspend-addon-install":              "platform",
+	"take-bot-holder":                    "platform",
 	"telegram-broadcast":                 "platform",
 	"telegram-infrastructure-connect":    "platform",
 	"telegram-infrastructure-disconnect": "platform",
@@ -3320,6 +3415,7 @@ var neverOperations = map[string]string{
 	"update-node-version":                "server",
 	"update-node-warp":                   "node_keys",
 	"update-nodes":                       "server",
+	"update-payment-method":              "money",
 	"update-payment-settings":            "money",
 	"update-routing-geo":                 "egress_bypass",
 	"update-settings":                    "admin_paths",
@@ -3354,7 +3450,7 @@ var budgets = map[string]budgetRule{
 		unit:    "changes",
 		window:  "1d",
 		counter: "tx",
-		applies: []string{"catalog:write", "inbounds:write", "traffic-control:write", "users:write", "org:write"},
+		applies: []string{"catalog:write", "inbounds:write", "traffic-control:write", "users:write", "org:write", "users:annotate", "users.fields:write", "campaigns:write", "pages:write"},
 	},
 	"checks_per_day": {
 		unit:    "node_checks",

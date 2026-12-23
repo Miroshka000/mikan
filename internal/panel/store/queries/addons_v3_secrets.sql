@@ -25,6 +25,10 @@ DELETE FROM addon_secrets WHERE iid = $1 AND name = ANY(sqlc.arg(names)::TEXT[])
 SELECT name, key_id, nonce, ciphertext, terms, set_at FROM addon_secrets
 WHERE iid = $1 AND name = ANY(sqlc.arg(names)::TEXT[]);
 
+-- name: ListAddonSecretsOfInstalls :many
+-- The secrets of several installations, for what a list of them tells of each.
+SELECT iid, name, key_id, nonce, ciphertext, terms, set_at FROM addon_secrets WHERE iid = ANY(sqlc.arg(iids)::TEXT[]);
+
 -- name: ListAddonSecretTerms :many
 SELECT name, terms FROM addon_secrets WHERE iid = $1 ORDER BY name;
 

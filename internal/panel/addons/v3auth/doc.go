@@ -20,7 +20,8 @@
 //	addon_installs(iid text PK, ref, publisher_fp, tier, protocol smallint, version, digest,
 //	    manifest_sha256 → addon_manifests (NULL for protocol 1 and 2 alone), source_kind
 //	    'catalog'|'registry'|'source'|'local', source_id → addon_sources SET NULL (of a source
-//	    alone; a removed one lets it go), state (the nine of §11.4 the panel stores: not
+//	    alone; a removed one lets it go), repo_id, owner_id bigint NULL (GitHub's numbers, of
+//	    the registry alone), state (the nine of §11.4 the panel stores: not
 //	    degraded), state_reason, handle_key bytea NULL (32 bytes), former_fps text[] (the
 //	    keys it belonged to before, as its publisher changed them), created_at, updated_at,
 //	    removed_at (of a removed one alone), UNIQUE(ref, publisher_fp)). Protocol
@@ -33,7 +34,8 @@
 //	    permissions jsonb, segments jsonb (Segment's own keys, each a list or, annotations,
 //	    an object; no empty predicate), contacts_window_days int,
 //	    denied_optional text[], inactive jsonb, events text[], ui_bundle, payment_provider bool
-//	    (the manifest's contributes.payment: ProvidesPayments), approved_by bigint
+//	    (the manifest's contributes.payment: ProvidesPayments), approval
+//	    'admin'|'auto_install'|'migrated' (ApprovalKind), approved_by bigint
 //	    NULL → admins, approved_at, dev_until bigint NULL, PK (iid, slot))      §4.1, §4.9, §11.5
 //	addon_tokens(hash text PK, seq identity, iid → addon_installs ON DELETE CASCADE, epoch,
 //	    digest, addr text, created_at, expires_at), INDEX (iid, epoch, seq),
@@ -44,8 +46,12 @@
 //	    expires_at bigint NULL (NULL for own), PK (iid, kind, object_id, source))        §4.7
 //	addon_contacts(iid, tg_id bigint, first_at, last_at, PK (iid, tg_id))               §4.7
 //	addon_account_refs(iid, ref text, tg_id bigint, PK (iid, ref), UNIQUE (iid, tg_id)) §4.7
+//	addon_annotations(iid → addon_installs, user_id → users, both ON DELETE CASCADE, key,
+//	    value text, updated_at, PK (iid, user_id, key)), INDEX (user_id)                  §4.3
 //	addon_events.subject_state jsonb NULL (events.SubjectState), beside the events of migration
 //	    0027                                                                              §7.3
+//	addon_events.iid NULL → addon_installs ON DELETE CASCADE: the one installation an event is
+//	    for (feed.EmitTo), NULL for every reader; INDEX (iid) of those                §7.5, §8.5
 //	addon_feed_state(id = 1, pruned_upto: the newest event pruned)                        §7.3
 //	addon_event_cursors(iid PK → addon_installs ON DELETE CASCADE, floor_id, acked_id,
 //	    delivered_id, earlier jsonb ([{upto, rights}]: the EventRights the events up to upto go
@@ -55,8 +61,8 @@
 //	    DELETE CASCADE, scope, at, PK (iid, event_id)), INDEX (event_id) for the cascade
 //	                                                                                §4.1, §7.3
 //	addon_idempotency(iid, key text (1-255 visible ASCII), request_sha256 text, status int
-//	    (a 2xx only), body bytea, created_at, expires_at, PK (iid, key)),
-//	    INDEX (expires_at) for the sweep                                                 §6.7
+//	    (a 2xx, or 0 until the answer is kept), body bytea, created_at, expires_at,
+//	    PK (iid, key)), INDEX (expires_at) for the sweep                                 §6.7
 //	addon_egress_log(iid → addon_installs ON DELETE CASCADE, hour (when it starts), host, port int
 //	    (0 for the row of many hosts), kind 'proxy'|'fetch', result, conns, up, down, with_secret,
 //	    PK (iid, hour, host, port, kind, result)), INDEX (hour) for the sweep 30 days on: what
@@ -88,8 +94,9 @@
 //	    alone), answered_by bigint NULL → admins, PK (iid, scope))                         §4.8
 //	addon_settings_v3(iid PK → addon_installs ON DELETE CASCADE, rev, values jsonb (by the
 //	    field of the form), grant_rev, verified 'ok'|'unchecked'|'forced', problems jsonb (of a
-//	    forced one alone), updated_by bigint NULL → admins, updated_at): v3store.Settings
-//	    writes it                                                                  §3.3, §12.5
+//	    forced one alone), enabled bool (a payment adapter the admin offers), updated_by bigint
+//	    NULL → admins, updated_at): v3store.Settings writes it but for enabled,
+//	    which is v3pay.SetEnabled's                                                    §3.3, §12.5
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
@@ -111,8 +118,8 @@
 // the host's: their sha256 lives in the host's state with the installation's epoch, address
 // and running digest (§5.1), which InstallStore reads; the panel's tables have neither.
 // v3store.HostTable holds that state in the panel's memory (app.Panel.AddonHost); v3host.Reader
-// fills it from the host's files. The chats of bot:chats come with the bot's step: until then
-// v3store.ClosedChats opens no object by granted.
+// fills it from the host's files. The chats of granted are those the admin gave the
+// installation (v3store.Chats).
 //
 // # Events
 //
@@ -179,9 +186,14 @@
 // addons that run on the server itself. An address that cannot be taken, as the gateway before the
 // host has made the bridge, is tried again and holds up nothing else. One address of a client gets
 // egress.GatewayConnsPerAddress connections at once. It serves only /api/v1/ with the very
-// http.Handler api.New returns, refuses a request with Origin (403) or a Host other than one of its
-// addresses (421), and marks the request's context by WithAddonListener. Off, nothing changes for the
-// admin, mk_ keys or support. The listeners of addons/panelapi (v2) go with v2 in step 12.
+// http.Handler api.New returns and the Bot API of the bot's holder (addons/bot/proxy), refuses a
+// request with Origin (403) or a Host other than one of its addresses (421), and marks the request's
+// context by WithAddonListener. Off, nothing changes for the admin, mk_ keys or support. The listeners
+// of addons/panelapi (v2) go with v2 in step 12.
+//
+// The Bot API is outside the middleware below: api.AddonGate.BotCaller takes the token in the path the
+// same way, counted before the database, and Tokens.AuthenticateBot says whose it is. The main listener
+// has no such path (404).
 //
 // An address of the bridge has none of the trust of a private network anywhere else in the
 // panel (addons/v3net, §10.5): the main listener reads no X-Forwarded-For from it, and no
@@ -208,7 +220,8 @@
 // share, count together, and each by its installation once the token has told it. A handshake counts
 // by the installation of its bootstrap (InstallStore.BootstrapOwner). A call of the protocol itself,
 // such as a poll of the inbox, and one the contract has for a read count in rps alone (rate of
-// addon_api.yaml).
+// addon_api.yaml). The calls an update or a notice gives the bot's holder count in neither, and all its
+// calls keep to HolderRPS (holder.Credits).
 //
 // After TokenService.Authenticate: Mikan-Interaction through TokenService.Interaction when the
 // mark wants it, then ObjectResolver.Match for the mark's object, then addonauth.Decide. A call
@@ -217,13 +230,33 @@
 // with WithPrincipal and the answer through Projector.Project, by ResponseSchema of the operation
 // and the status.
 //
+// # A change
+//
+// A change is made once by its Idempotency-Key (api.addonIdempotent). Its handler opens the
+// transaction itself and knows nothing of addons; the middleware goes with it as its companion
+// (store.Companion, api.addonAction). Before the action, in a transaction of its own, a unit of
+// each counter of the scope is spent (Principal.Scope). In the action's transaction go the key
+// with status 0 (IdempotencyStore.Reserve), what the action spends of the budgets of its body and
+// the objects it made, as the domain tells them (package action), and the line of the journal
+// addon.call. After it the answer goes to the key (Finish) and what the handler tells h.audit to
+// that line. So an action whose key is there has happened: the retry gets the answer, cut anew by
+// the grant of then, or 409 idempotency_answer_lost, and nothing runs twice. An action taken back
+// after its commit (action.Undone) frees the key and gives its units back.
+//
+// An operation of a body budget is closed until its handlers reckon it (api.addonReckons): one
+// that tells nothing of what it spends does not commit. A change that nothing but the event of its
+// key opens (selector event) answers 204 without a body, and every refusal of its handler the same
+// 404 object_denied: the addon learns nothing of the object, the admin's journal has the reason.
+//
 // # sessionOf, audit, the session operation
 //
 // An addon gets no db.Session: sessionOf(ctx) is the zero session, AdminID 0, as the principal
 // is the installation and not the admin who approved it (§6.1). Every operation a scope opens
 // must work with AdminID 0 (the 190 places of step 3). h.audit takes the principal like
 // apiKeyOf and supportActor: AdminID 0, Details["actor"] = Principal.Actor() ("addon:<iid>",
-// audit.AddonActor), with addon_ref and addon_version beside it (§6.9).
+// audit.AddonActor), with addon_ref and addon_version beside it (§6.9). audit.Write keeps the
+// installation of any line written in an addon's call in audit_log.addon_iid, the domain's own
+// lines among them (action.AddonIID).
 //
 // POST /api/v1/addon/session (create-addon-session of spec/addons/addon_api.yaml) is
 // registered in internal/panel/api like any operation, tag "addon". Its handler answers by

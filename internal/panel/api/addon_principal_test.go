@@ -19,8 +19,8 @@ import (
 	"mikan/internal/panel/support"
 )
 
-// addonCtx is a request of an addon whose grant holds scopes; users:read opens pii when
-// withPII.
+// addonCtx is a request of an addon whose grant holds scopes, under the first of them; users:read
+// opens pii when withPII, and is the scope of the request without another.
 func addonCtx(withPII bool, scopes ...string) context.Context {
 	g := addonauth.Grant{}
 	for _, s := range scopes {
@@ -29,7 +29,10 @@ func addonCtx(withPII bool, scopes ...string) context.Context {
 	if withPII {
 		g[scopeUsersRead] = addonauth.Permission{Fields: []addonauth.FieldClass{addonauth.ClassPublic, addonauth.ClassPII}}
 	}
-	p := v3auth.Principal{IID: "i-1", Ref: "acme/shop", Version: "1.2.0", Grant: g}
+	p := v3auth.Principal{IID: "i-1", Ref: "acme/shop", Version: "1.2.0", Grant: g, Scope: scopeUsersRead}
+	if len(scopes) > 0 {
+		p.Scope = scopes[0]
+	}
 	return v3auth.WithPrincipal(context.Background(), p)
 }
 
@@ -90,8 +93,8 @@ func TestRequireSessionForAddon(t *testing.T) {
 	}
 }
 
-// An addon sees no secrets, the links only under users.link:read and the people only when
-// users:read opens pii.
+// An addon sees no secrets, the links only under users.link:read and the people only when the scope of
+// its call opens them (TestAddonHidesPeopleByTheScopeOfTheCall).
 func TestAddonHides(t *testing.T) {
 	plain := addonCtx(false, scopeUsersRead)
 	linked := addonCtx(true, scopeUsersLink)
@@ -245,7 +248,10 @@ func TestAuditActor(t *testing.T) {
 	}
 
 	// A code an addon made is nobody's: the admin id 0 of its session is no admin's row.
-	out, err := h.createPromocode(addonCtx(false, "promo:write"), &struct{ Body PromoBody }{Body: PromoBody{Code: "ADDON10", Type: "percent", Value: 10, PerUserLimit: 1}})
+	addon := addonCtx(false, "promo:write")
+	p, _ := v3auth.PrincipalOf(addon)
+	p.Grant["promo:write"] = addonauth.Permission{Limits: map[string]int64{"discount_pct_max": 10, "uses_per_code_max": 5}}
+	out, err := h.createPromocode(addon, &struct{ Body PromoBody }{Body: PromoBody{Code: "ADDON10", Type: "percent", Value: 10, PerUserLimit: 1, MaxUses: new(int64(5))}})
 	if err != nil {
 		t.Fatalf("createPromocode for an addon: %v", err)
 	}

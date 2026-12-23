@@ -52,8 +52,8 @@ func newOffer(in WindowInput) (*offer, error) {
 		return nil, errors.New("v3consent: a version without its manifest")
 	}
 	tier := spec.Tier(in.Version.Tier)
-	checked, refused := spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: !in.DevUntil.IsZero(), PanelFeatures: spec.PanelFeatures(),
-		HostFeatures: in.HostFeatures, PanelHosts: in.PanelHosts})
+	checked, refused := spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: !in.DevUntil.IsZero(), HostBuilt: in.Build != nil,
+		PanelFeatures: spec.PanelFeatures(), HostFeatures: in.HostFeatures, PanelHosts: in.PanelHosts})
 	if refused != nil {
 		return nil, refused
 	}
@@ -188,6 +188,7 @@ func put[V any](m map[string]V, key string, v V) map[string]V {
 func (o *offer) given() spec.Grant {
 	g := o.checked.Grant
 	g.ContactsWindowDays, g.Permissions = o.contacts, nil
+	g.PublicChats = o.in.Installed != nil && o.in.Installed.PublicChats
 	for _, s := range o.scopes {
 		if !s.denied {
 			g.Permissions = append(g.Permissions, s.given)

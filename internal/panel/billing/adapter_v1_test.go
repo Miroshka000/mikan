@@ -520,16 +520,16 @@ func TestAdaptersOnOffer(t *testing.T) {
 		{"mute", "en", "mute", false},
 		{"ghost", "en", "ghost", false},
 	} {
-		if name, receipt := e.s.AddonCheckoutInfo(ctx, c.id, c.lang); name != c.name || receipt != c.receipt {
-			t.Errorf("%s in %q: %q %v", c.id, c.lang, name, receipt)
+		if got, want := e.s.AddonCheckouts(ctx, []string{c.id}, c.lang), []AddonCheckout{{c.id, c.name, c.receipt}}; !slices.Equal(got, want) {
+			t.Errorf("%s in %q: %+v", c.id, c.lang, got)
 		}
 		if name := e.s.AddonName(ctx, c.id, c.lang); name != c.name {
 			t.Errorf("the name of %s in %q: %q", c.id, c.lang, name)
 		}
 	}
 	defer e.noMarketplace()()
-	if name, receipt := e.s.AddonCheckoutInfo(ctx, "b", "en"); name != "b" || receipt {
-		t.Errorf("without the marketplace: %q %v", name, receipt)
+	if got := e.s.AddonCheckouts(ctx, []string{"b"}, "en"); !slices.Equal(got, []AddonCheckout{{ID: "b", Name: "b"}}) {
+		t.Errorf("without the marketplace: %+v", got)
 	}
 }
 

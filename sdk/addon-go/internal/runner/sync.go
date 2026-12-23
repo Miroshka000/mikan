@@ -37,6 +37,10 @@ const (
 	codeUnsupported = "unsupported_kind"
 )
 
+// ErrUnhandled of a handler is as if the kind had none: the application behind the relay is asked
+// before anybody knows what it takes.
+var ErrUnhandled = errors.New("the kind has no handler")
+
 // errPanic is a handler that panicked: the item may be tried again.
 var errPanic = errors.New("the handler panicked")
 
@@ -73,11 +77,11 @@ func (r *Runner) takeSync(it *Item) {
 func (r *Runner) handle(ctx context.Context, it *Item) (result any, err error) {
 	h := r.handlers[it.Kind]
 	if h == nil {
-		return unhandled(it)
+		return r.unhandled(it)
 	}
 	defer func() {
 		if p := recover(); p != nil {
-			r.log.Error("the handler panicked", "kind", it.Kind, "item", it.ID, "panic", redact.Text(fmt.Sprint(p)), "stack", redact.Text(string(debug.Stack())))
+			r.panicked(it, p)
 			result, err = nil, errPanic
 		}
 	}()
@@ -85,12 +89,26 @@ func (r *Runner) handle(ctx context.Context, it *Item) (result any, err error) {
 	if it.Lane == laneEvents {
 		call = item.Event(it.Seq, it.interaction())
 	}
-	return h(item.With(ctx, call), it)
+	if result, err = h(item.With(ctx, call), it); errors.Is(err, ErrUnhandled) {
+		return r.unhandled(it)
+	}
+	return result, err
+}
+
+// panicked puts what the author's code panicked with in the journal; it is for his deferred recover.
+func (r *Runner) panicked(it *Item, p any) {
+	r.log.Error("the handler panicked", "kind", it.Kind, "item", it.ID, "panic", redact.Text(fmt.Sprint(p)), "stack", redact.Text(string(debug.Stack())))
 }
 
 // unhandled is the answer to a kind the author does not handle: what the panel may take for
-// nothing to do, and a refusal for a call somebody waits a result of.
-func unhandled(it *Item) (any, error) {
+// nothing to do, and a refusal for a call somebody waits a result of. An event is passed over.
+func (r *Runner) unhandled(it *Item) (any, error) {
+	if it.Kind == kindGap {
+		r.log.Warn("events are gone before the addon took them, and it does not handle the gap", "item", it.ID)
+	}
+	if it.Lane == laneEvents {
+		return nil, nil
+	}
 	switch it.Kind {
 	case kindConfigure:
 		return map[string]any{"ok": true}, nil

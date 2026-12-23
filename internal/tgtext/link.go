@@ -72,10 +72,13 @@ func cutFold(s, prefix string) (string, bool) {
 // takes those of its own apps. A name before "@" and a port stay in the address for the policy
 // of links to see.
 func addressOf(s string) (string, bool) {
-	for _, app := range []string{"tg", "ton", "tonsite"} {
+	for _, app := range []string{"tg", "ton"} {
 		if rest, ok := cutFold(s, app+":"); ok {
 			return appAddress(app, strings.TrimPrefix(rest, "//"))
 		}
+	}
+	if rest, ok := cutFold(s, tonSite+":"); ok {
+		return siteAddress(strings.TrimPrefix(rest, "//"))
 	}
 	a, ok := takeApart(s)
 	if !ok || !a.ipv6 && !strings.Contains(a.host, ".") {
@@ -94,6 +97,18 @@ func Address(s string) (string, bool) {
 		return "", false
 	}
 	return addressOf(s)
+}
+
+// tonSite is the scheme of the sites in TON, whose names are those of hosts.
+const tonSite = "tonsite"
+
+func siteAddress(rest string) (string, bool) {
+	a, ok := takeApart(rest)
+	if _, http := cutFold(rest, "http://"); !ok || http || a.scheme == "https" || !a.ipv6 && !strings.Contains(a.host, ".") {
+		return "", false
+	}
+	_, site, _ := strings.Cut(a.String(), "://")
+	return tonSite + "://" + site, true
 }
 
 func appAddress(app, rest string) (string, bool) {

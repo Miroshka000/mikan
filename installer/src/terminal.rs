@@ -60,6 +60,10 @@ pub mod permit;
 mod recording;
 mod shell;
 
+/// The variable a support terminal's shell has: the grant it is of. A command that is the admin's own
+/// to run refuses with it.
+pub const GRANT_ENV: &str = "MIKAN_SUPPORT_GRANT";
+
 pub use recording::sweep;
 
 use frame::{DATA, EXIT, FrameReader, HELLO, RESIZE, exit_payload, frame, hello_payload};

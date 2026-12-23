@@ -16,12 +16,16 @@ import (
 func TestLinkCode(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	now := time.Unix(1_800_000_000, 0)
-	code := LinkCode(secret, 42, now)
-	if len(code) > 64 || strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != "" {
+	code := LinkCode(secret, 42, "token", now)
+	if len(code) != LinkCodeLen || LinkCodeLen > 64 || strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != "" {
 		t.Fatalf("a /start parameter is at most 64 of [A-Za-z0-9_-]: %q", code)
 	}
-	if id, err := ParseLinkCode(secret, code, now.Add(LinkTTL-time.Second)); err != nil || id != 42 {
-		t.Fatalf("fresh code: %d %v", id, err)
+	made, err := ParseLinkCode(secret, code, now.Add(LinkTTL-time.Second))
+	if err != nil || made.User != 42 || !made.OfLink(secret, "token") {
+		t.Fatalf("fresh code: %+v %v", made, err)
+	}
+	if made.OfLink(secret, "the next token") || made.OfLink([]byte("another secret"), "token") {
+		t.Fatal("a code of another link")
 	}
 	if _, err := ParseLinkCode(secret, code, now.Add(LinkTTL+time.Second)); !errors.Is(err, ErrLinkExpired) {
 		t.Fatalf("stale code: %v", err)

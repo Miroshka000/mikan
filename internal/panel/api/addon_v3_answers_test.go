@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,9 +26,6 @@ import (
 // number of the call: the addon and then the admin make an object each, with a name of its own.
 type answerCase struct {
 	op, path, body string
-	// budget: the operation spends a budget of its body and is closed to addons until the panel
-	// reckons it (addonIdempotent), so the run cuts the admin's answer alone.
-	budget bool
 	// pause is how long the panel makes the second call wait.
 	pause time.Duration
 }
@@ -99,7 +97,7 @@ func (w *answersWorld) namelessRead(t *testing.T, c answerCase) {
 	if got.status != http.StatusOK {
 		t.Fatalf("the addon without pii: %d %s", got.status, got.body)
 	}
-	w.cutToGrant(t, "the answer to the addon without pii", w.nameless, mark.Scope, got.body)
+	w.cutToGrant(t, "the answer to the addon without pii", w.nameless, mark.Scope, withoutOpenedLogs(c.op, got.body))
 }
 
 // answers makes the call as the addon and as the admin, holds what an addon gets of either to
@@ -112,13 +110,10 @@ func (w *answersWorld) answers(t *testing.T, c answerCase) string {
 	}
 	mark, _ := op.Metadata[addonMarkKey].(addonauth.Mark)
 	asked := w.addon(op.Method, c.path, w.numbered(c.body))
-	switch {
-	case c.budget:
-		expect(t, "the addon before the budget is reckoned", asked, http.StatusForbidden, "scope_denied")
-	case asked.status < http.StatusOK || asked.status >= http.StatusMultipleChoices:
+	if asked.status < http.StatusOK || asked.status >= http.StatusMultipleChoices {
 		t.Errorf("the addon: %d %s", asked.status, asked.body)
-	default:
-		w.cutToGrant(t, "the addon's answer", w.full, mark.Scope, asked.body)
+	} else {
+		w.cutToGrant(t, "the addon's answer", w.full, mark.Scope, withoutOpenedLogs(c.op, asked.body))
 	}
 	w.clock.Add(int64(c.pause / time.Second))
 	whole := w.admin(op.Method, c.path, w.numbered(c.body))
@@ -130,11 +125,11 @@ func (w *answersWorld) answers(t *testing.T, c answerCase) string {
 	}
 	schemas, schema := w.panel.OpenAPI().Components.Schemas, v3auth.ResponseSchema(op, whole.status)
 	for _, grant := range []addonauth.Grant{w.full, w.nameless} {
-		cut, err := v3auth.NewProjector(schemas).Project(v3auth.Principal{IID: v3IID, Grant: grant}, mark.Scope, schema, []byte(whole.body))
+		cut, _, err := v3auth.NewProjector(schemas).Project(v3auth.Principal{IID: v3IID, Grant: grant}, mark.Scope, schema, []byte(whole.body))
 		if err != nil {
 			t.Fatal(err)
 		}
-		w.cutToGrant(t, "the admin's answer cut by the classes", grant, mark.Scope, string(cut))
+		w.cutToGrant(t, "the admin's answer cut by the classes", grant, mark.Scope, withoutOpenedLogs(c.op, string(cut)))
 	}
 	w.noteLists(schemas, schema, decodeAny(t, whole.body))
 	return whole.body
@@ -170,6 +165,17 @@ func (w *answersWorld) noteLists(schemas huma.Registry, s *huma.Schema, v any) {
 		}
 	}
 }
+
+// withoutOpenedLogs is the answer of op without the logs of an app's report: users.link:read of the full
+// grant opens them, the link in them among it. Who gets none is in TestAddonReadsAnAppReport.
+func withoutOpenedLogs(op, body string) string {
+	if op != "get-app-report" {
+		return body
+	}
+	return openedLogs.ReplaceAllLiteralString(body, "")
+}
+
+var openedLogs = regexp.MustCompile(`"logs":"(?:[^"\\]|\\.)*",?`)
 
 // numbered is body with the number of the call in place of @n.
 func (w *answersWorld) numbered(body string) string {
@@ -275,8 +281,8 @@ func (w *answersWorld) userCalls() []answerCase {
 		{op: "lift-torrent-ban", path: user + "/torrent-ban/lift"},
 		// The bound device: any other finds the trial's one place taken and gets no servers.
 		{op: "user-sub-preview", path: user + "/sub-preview", body: `{"user_agent":"clash-verge/v2.4.0","headers":[{"name":"X-Hwid","value":"` + answersHWID + `"}]}`},
-		{op: "set-next-tariff", path: user + "/next-tariff", body: fmt.Sprintf(`{"tariff_id":%d}`, w.tariff), budget: true},
-		{op: "create-users-batch", path: "/api/v1/users/batch", body: fmt.Sprintf(`{"count":2,"name_pattern":"batch @n-{n}","tariff_id":%d}`, w.tariff), budget: true},
+		{op: "set-next-tariff", path: user + "/next-tariff", body: fmt.Sprintf(`{"tariff_id":%d}`, w.tariff)},
+		{op: "create-users-batch", path: "/api/v1/users/batch", body: fmt.Sprintf(`{"count":2,"name_pattern":"batch @n-{n}","tariff_id":%d}`, w.tariff)},
 		{op: "create-user-template", path: "/api/v1/user-templates", body: fmt.Sprintf(`{"name":"Office @n","tariff_id":%d}`, w.tariff)},
 		{op: "update-user-template", path: fmt.Sprintf("/api/v1/user-templates/%d", w.template), body: fmt.Sprintf(`{"name":"Branch","tariff_id":%d}`, w.tariff)},
 		{op: "telegram-preview", path: "/api/v1/telegram/preview", body: `{"text":"**hello**"}`},

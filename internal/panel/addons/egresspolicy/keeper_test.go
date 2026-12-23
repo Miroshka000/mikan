@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -46,6 +47,57 @@ func TestRunWaitsForTheHost(t *testing.T) {
 	w.round() // with nothing new to say
 	if w.wantFile(v1); w.file().Seq() != first+1 {
 		t.Errorf("seq %d after %d", w.file().Seq(), first)
+	}
+}
+
+// A request of an installation waits for the policy that knows it, and for the round that sees what a
+// save has changed. One the policy does not get to know goes by what there is.
+func TestForWaitsForTheRound(t *testing.T) {
+	w := newWorld(t)
+	ask := func(iid string) <-chan []string {
+		got := make(chan []string, 1)
+		go func() { got <- lets(w.keep.For(t.Context(), iid)) }()
+		return got
+	}
+	waits := func(what string, got <-chan []string) {
+		t.Helper()
+		select {
+		case policy := <-got:
+			t.Errorf("%s: a request goes by %q", what, policy)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	gets := func(what string, got <-chan []string, want string) {
+		t.Helper()
+		select {
+		case policy := <-got:
+			if !slices.Equal(policy, []string{want}) {
+				t.Errorf("%s: a request goes by %q, want %q", what, policy, want)
+			}
+		case <-time.After(awaitMax / 2):
+			t.Errorf("%s: a request waits", what)
+		}
+	}
+
+	first := ask("subs")
+	waits("before the first policy", first)
+	w.round()
+	waits("before it is there", first)
+	w.install("subs", "running", bridgeAddr)
+	w.round()
+	gets("once it is there", first, v1)
+	gets("with nothing changed", ask("subs"), v1)
+
+	w.save("subs", "crm.acme.dev")
+	w.keep.Wake()
+	saved := ask("subs")
+	waits("after a save", saved)
+	w.round()
+	gets("after the round of the save", saved, v1+" crm.acme.dev[443]")
+
+	began := time.Now()
+	if policy := lets(w.keep.For(t.Context(), "other")); len(policy) != 1 || time.Since(began) < awaitMax {
+		t.Errorf("after %s an unknown one goes by %q", time.Since(began), policy)
 	}
 }
 

@@ -219,3 +219,41 @@ func TestItemIDIsANumberOfTheFeedOrAString(t *testing.T) {
 		t.Error("String is not the id as text")
 	}
 }
+
+// An item is used as many times as its limit says, while the installation it was handed to has it in
+// hand: not before a poll has taken it, not by another name, kind or installation, not once it is over.
+func TestAnItemIsUsedWhileItIsInHand(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		use := func(iid, id, kind string) bool { return h.d.UseItem(iid, id, kind, 2) }
+		const kind = "payment.webhook"
+		h.pollNow(t, lanePayments)
+		h.queue(t, request("pay_1", kind, 10*time.Second))
+		if use(testIID, "pay_1", kind) {
+			t.Error("an item no poll has taken is used")
+		}
+		lease := leaseOf(t, h.pollNow(t, lanePayments))
+		if use(otherIID, "pay_1", kind) || use(testIID, "pay_2", kind) || use(testIID, "pay_1", "payment.status") {
+			t.Error("another installation, id or kind uses the item")
+		}
+		used := 0
+		for range 3 {
+			if use(testIID, "pay_1", kind) {
+				used++
+			}
+		}
+		if used != 2 {
+			t.Errorf("the item is used %d times, want twice and no more", used)
+		}
+		h.answer(t, lease, `{}`)
+
+		h.queue(t, request("pay_2", kind, 10*time.Second))
+		h.answer(t, leaseOf(t, h.pollNow(t, lanePayments)), `{}`)
+		h.queue(t, request("pay_3", kind, 10*time.Second))
+		h.pollNow(t, lanePayments)
+		h.clock.Advance(10 * time.Second)
+		if use(testIID, "pay_2", kind) || use(testIID, "pay_3", kind) {
+			t.Error("an item answered or past its deadline is used")
+		}
+	})
+}

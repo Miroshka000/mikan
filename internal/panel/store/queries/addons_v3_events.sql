@@ -2,12 +2,23 @@
 -- What the subscribers of events are now, for the state an event keeps of its subject
 -- (events.SubjectState): the subscriptions user_ids and all those of the accounts tg_ids, each
 -- with the account it is linked to (0: none), its group, its own or its tariff's (0: none), and
--- what is left of its main grants, which its state goes by.
+-- what is left of its main grants, which its state goes by. device_limit is no part of that state:
+-- user.updated tells when it changes (domain.UsersBefore). annotations are those AddonObjectInSegment
+-- compares, <iid>:x.<ns>.<key>=<value>, by the names a segment of the installation asks for alone: an
+-- addon may put kilobytes on a subscription, and each of its events would keep them.
 SELECT u.id, COALESCE(l.tg_id, 0)::BIGINT AS tg_id, u.name, u.status, COALESCE(u.tariff_id, 0)::BIGINT AS tariff_id,
   COALESCE(m.group_id, gt.group_id, 0)::BIGINT AS group_id, COALESCE(u.folder_id, 0)::BIGINT AS folder_id, u.tags,
-  u.expires_at, u.traffic_limit, u.used_up, u.used_down,
+  u.expires_at, u.traffic_limit, u.device_limit, u.used_up, u.used_down,
   COALESCE((SELECT SUM(g.remaining) FROM traffic_grants g WHERE g.user_id = u.id AND g.pool_id IS NULL AND g.remaining > 0
-    AND (g.expires_at IS NULL OR g.expires_at > sqlc.arg(now)::BIGINT)), 0)::BIGINT AS grants_left
+    AND (g.expires_at IS NULL OR g.expires_at > sqlc.arg(now)::BIGINT)), 0)::BIGINT AS grants_left,
+  ARRAY(
+    SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+    FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+    WHERE a.user_id = u.id AND i.state <> 'removed'
+      AND 'x.' || split_part(i.ref, '/', 1) || '.' || a.key IN (
+        SELECT jsonb_object_keys(s.value->'annotations') FROM addon_grants_v3 w CROSS JOIN jsonb_each(w.segments) s
+        WHERE w.iid = a.iid AND jsonb_typeof(s.value->'annotations') = 'object')
+    ORDER BY 1)::TEXT[] AS annotations
 FROM users u
 LEFT JOIN tg_links l ON l.user_id = u.id
 LEFT JOIN user_group_members m ON m.user_id = u.id
@@ -23,7 +34,9 @@ ORDER BY u.id;
 -- reaches it (§7.3). The end is past the newest event pruned as well, or an empty feed would
 -- start it at 0 and tell it of a gap at once. restart moves a cursor that is there to the end,
 -- its lease dropped and the rights of before with it, for a grant that begins to give events;
--- without it one that is there stays.
+-- without it one that is there stays. The deliveries of before go too: an event the cursor is past
+-- opens its object no more (§4.1), as its key would be free again after a day.
+WITH deliveries AS (DELETE FROM addon_event_deliveries d WHERE d.iid = sqlc.arg(iid) AND sqlc.arg(restart)::BOOLEAN)
 INSERT INTO addon_event_cursors (iid, floor_id, acked_id, delivered_id, updated_at)
 SELECT i.iid, n.id, n.id, n.id, sqlc.arg(now)
 FROM addon_installs i
@@ -59,7 +72,7 @@ WHERE i.iid = $1 AND i.state <> 'removed';
 -- The same under a lock of the cursor until the look ends, so two polls never lease one batch.
 -- The installation's row is held first, as a change of its grant holds it before it touches the
 -- cursor: neither waits for the other in a circle.
-SELECT c.acked_id, c.earlier, c.lease_expires_at, i.handle_key,
+SELECT c.acked_id, c.delivered_id, c.earlier, c.lease_expires_at, i.handle_key,
   COALESCE((SELECT max(e.id) FROM addon_events e), 0)::BIGINT AS end_id,
   COALESCE((SELECT f.pruned_upto FROM addon_feed_state f), 0)::BIGINT AS pruned_upto
 FROM addon_installs i
@@ -74,41 +87,47 @@ FOR UPDATE OF c;
 -- type's permission opens subjects: all_types whatever the subject; contact_types when its
 -- account wrote to the addon since contacts_since; own_types when the installation made what it
 -- is about, a payment or a top-up of payment.* and balance.topup, a code of promo.*, the
--- subscription of the rest; and segments, [{types, tariffs, groups, folders, tags, states}], when a
+-- subscription of the rest; and segments, [{types, tariffs, groups, folders, tags, states, annotations}], when a
 -- subscription of its subject was in the predicate as it was written: every list that is not
 -- empty must hold, as in AddonObjectInSegment (keep the two alike), and an event that kept no
 -- state of its subject is in none. The account of an event of a subscription alone (device.*)
--- is the one its state keeps.
-SELECT e.id, e.type, e.user_id, e.tg_id, e.data, e.created_at, e.subject_state
+-- is the one its state keeps. given is what passes so; noticed, what the holder of the bot may
+-- write to somebody about (§7.5): notice_types, of every reader or of this installation alone, to
+-- an account that wrote to the bot and did not block it.
+SELECT e.id, e.type, e.user_id, e.tg_id, e.data, e.created_at, e.subject_state, v.given, v.noticed
 FROM addon_events e
-WHERE e.id > sqlc.arg(after)::BIGINT AND e.id <= sqlc.arg(upto)::BIGINT
-  AND (e.type = ANY(sqlc.arg(all_types)::TEXT[])
-    OR (e.type = ANY(sqlc.arg(contact_types)::TEXT[]) AND EXISTS (
-      SELECT 1 FROM addon_contacts c
-      WHERE c.iid = sqlc.arg(iid)::TEXT AND c.tg_id = COALESCE(e.tg_id, (e.subject_state->>'tg_id')::BIGINT)
-        AND c.last_at >= sqlc.arg(contacts_since)::BIGINT))
-    OR (e.type = ANY(sqlc.arg(own_types)::TEXT[]) AND EXISTS (
-      SELECT 1 FROM addon_object_access o
-      WHERE o.iid = sqlc.arg(iid)::TEXT AND o.source = 'own'
-        AND o.kind = CASE
-          WHEN e.type = 'balance.topup' OR (starts_with(e.type, 'payment.') AND e.data::JSONB->>'kind' = 'topup') THEN 'topup'
-          WHEN starts_with(e.type, 'payment.') THEN 'payment'
-          WHEN starts_with(e.type, 'promo.') THEN 'promocode'
-          ELSE 'user' END
-        AND o.object_id = CASE
-          WHEN e.type = 'balance.topup' THEN e.data::JSONB->>'topup_id'
-          WHEN starts_with(e.type, 'payment.') THEN e.data::JSONB->>'payment_id'
-          WHEN starts_with(e.type, 'promo.') THEN e.data::JSONB->>'promo_id'
-          ELSE e.user_id::TEXT END))
-    OR EXISTS (
-      SELECT 1 FROM jsonb_array_elements(sqlc.arg(segments)::TEXT::JSONB) g
-      CROSS JOIN jsonb_array_elements(e.subject_state->'subscriptions') s
-      WHERE g->'types' ? e.type
-        AND (g->'tariffs' = '[]' OR g->'tariffs' @> (s->'tariff'))
-        AND (g->'groups' = '[]' OR g->'groups' @> (s->'group'))
-        AND (g->'folders' = '[]' OR g->'folders' @> (s->'folder'))
-        AND (g->'tags' = '[]' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(g->'tags') t WHERE s->'tags' ? t))
-        AND (g->'states' = '[]' OR g->'states' @> (s->'state'))))
+CROSS JOIN LATERAL (SELECT
+  COALESCE(e.iid IS NULL AND (e.type = ANY(sqlc.arg(all_types)::TEXT[])
+      OR (e.type = ANY(sqlc.arg(contact_types)::TEXT[]) AND EXISTS (
+        SELECT 1 FROM addon_contacts c
+        WHERE c.iid = sqlc.arg(iid)::TEXT AND c.tg_id = COALESCE(e.tg_id, (e.subject_state->>'tg_id')::BIGINT)
+          AND c.last_at >= sqlc.arg(contacts_since)::BIGINT))
+      OR (e.type = ANY(sqlc.arg(own_types)::TEXT[]) AND EXISTS (
+        SELECT 1 FROM addon_object_access o
+        WHERE o.iid = sqlc.arg(iid)::TEXT AND o.source = 'own'
+          AND o.kind = CASE
+            WHEN e.type = 'balance.topup' OR (starts_with(e.type, 'payment.') AND e.data::JSONB->>'kind' = 'topup') THEN 'topup'
+            WHEN starts_with(e.type, 'payment.') THEN 'payment'
+            WHEN starts_with(e.type, 'promo.') THEN 'promocode'
+            ELSE 'user' END
+          AND o.object_id = CASE
+            WHEN e.type = 'balance.topup' THEN e.data::JSONB->>'topup_id'
+            WHEN starts_with(e.type, 'payment.') THEN e.data::JSONB->>'payment_id'
+            WHEN starts_with(e.type, 'promo.') THEN e.data::JSONB->>'promo_id'
+            ELSE e.user_id::TEXT END))
+      OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(sqlc.arg(segments)::TEXT::JSONB) g
+        CROSS JOIN jsonb_array_elements(e.subject_state->'subscriptions') s
+        WHERE g->'types' ? e.type
+          AND (g->'tariffs' = '[]' OR g->'tariffs' @> (s->'tariff'))
+          AND (g->'groups' = '[]' OR g->'groups' @> (s->'group'))
+          AND (g->'folders' = '[]' OR g->'folders' @> (s->'folder'))
+          AND (g->'tags' = '[]' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(g->'tags') t WHERE s->'tags' ? t))
+          AND (g->'states' = '[]' OR g->'states' @> (s->'state'))
+          AND (g->'annotations' = '[]' OR s->'annotations' @> (g->'annotations')))), false)::BOOLEAN AS given,
+  COALESCE(e.type = ANY(sqlc.arg(notice_types)::TEXT[]) AND (e.iid IS NULL OR e.iid = sqlc.arg(iid)::TEXT)
+    AND EXISTS (SELECT 1 FROM tg_chats h WHERE h.tg_id = e.tg_id AND h.blocked = 0), false)::BOOLEAN AS noticed) v
+WHERE e.id > sqlc.arg(after)::BIGINT AND e.id <= sqlc.arg(upto)::BIGINT AND (v.given OR v.noticed)
 ORDER BY e.id
 LIMIT sqlc.arg(lim)::INT;
 

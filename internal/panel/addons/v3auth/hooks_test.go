@@ -16,6 +16,7 @@ type recorder struct {
 	mu       sync.Mutex
 	calls    []string
 	dropErr  error
+	askedErr error
 	hostErr  error
 	deadline bool
 	live     bool
@@ -36,6 +37,11 @@ func (r *recorder) Revoke(iid string) { r.record("inbox.Revoke " + iid) }
 
 func (r *recorder) Cancel(iid string) { r.record("fetches.Cancel " + iid) }
 
+// botRecorder is the recorder as the bot's holder, whose Revoke is not the inbox's.
+type botRecorder struct{ r *recorder }
+
+func (b botRecorder) Revoke(iid string) { b.r.record("bot.Revoke " + iid) }
+
 func (r *recorder) Apply(_ context.Context, a v3auth.HostApply) error {
 	r.record("host.Apply " + a.IID)
 	return r.hostErr
@@ -55,13 +61,18 @@ func (r *recorder) Stop(ctx context.Context, iid string) error {
 	return r.hostErr
 }
 
+func (r *recorder) asked(_ context.Context, iid string) error {
+	r.record("asked " + iid)
+	return r.askedErr
+}
+
 // hooks are the hooks with r in every place.
 func (r *recorder) hooks() v3auth.Hooks {
-	return v3auth.Hooks{Egress: r, Inbox: r, Fetches: r, Host: r}
+	return v3auth.Hooks{Egress: r, Inbox: r, Fetches: r, Bot: botRecorder{r}, Asked: r.asked, Host: r}
 }
 
 // revokedCalls are what a revocation tells, in its order.
-var revokedCalls = []string{"egress.Drop subs", "inbox.Revoke subs", "fetches.Cancel subs", "host.Stop subs"}
+var revokedCalls = []string{"egress.Drop subs", "inbox.Revoke subs", "fetches.Cancel subs", "bot.Revoke subs", "asked subs", "host.Stop subs"}
 
 // After a transaction that took the tokens away the ways out close first: the egress proxy, what the
 // inbox holds and the requests in flight. The host, which may take seconds, stops the container last,
@@ -93,10 +104,10 @@ func TestHooksRevokedOutliveTheRequest(t *testing.T) {
 // What one of them could not do keeps none of the others from it, and comes back to the caller, who
 // tells the admin: the change of the grant stands.
 func TestHooksRevokedReturnWhatFailed(t *testing.T) {
-	noRoom, refused := errors.New("no room for the policy"), errors.New("no answer of the host")
-	r := &recorder{dropErr: noRoom, hostErr: refused}
+	noRoom, asked, refused := errors.New("no room for the policy"), errors.New("no database"), errors.New("no answer of the host")
+	r := &recorder{dropErr: noRoom, askedErr: asked, hostErr: refused}
 	err := r.hooks().Revoked(context.Background(), "subs")
-	if !errors.Is(err, noRoom) || !errors.Is(err, refused) || !slices.Equal(r.calls, revokedCalls) {
+	if !errors.Is(err, noRoom) || !errors.Is(err, asked) || !errors.Is(err, refused) || !slices.Equal(r.calls, revokedCalls) {
 		t.Fatalf("err %v, calls %q", err, r.calls)
 	}
 }
@@ -134,12 +145,12 @@ func TestHooksHaltedAskForNoStop(t *testing.T) {
 	if err := r.hooks().Halted(context.Background(), "subs"); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"egress.Drop subs", "inbox.Revoke subs", "fetches.Cancel subs", "host.Retract subs"}; !slices.Equal(r.calls, want) {
+	if want := []string{"egress.Drop subs", "inbox.Revoke subs", "fetches.Cancel subs", "bot.Revoke subs", "host.Retract subs"}; !slices.Equal(r.calls, want) {
 		t.Fatalf("calls %q, want %q", r.calls, want)
 	}
 	r = &recorder{dropErr: errors.New("no room for the policy"), hostErr: errors.New("the disk is full")}
 	err := r.hooks().Halted(context.Background(), "subs")
-	if !errors.Is(err, r.dropErr) || !errors.Is(err, r.hostErr) || len(r.calls) != 4 {
+	if !errors.Is(err, r.dropErr) || !errors.Is(err, r.hostErr) || len(r.calls) != 5 {
 		t.Fatalf("err %v, calls %q", err, r.calls)
 	}
 }

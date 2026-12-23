@@ -1,8 +1,11 @@
 //! What the panel asks to stop at once: stop/<iid> of its directory, each a request (gen::StopRequest)
 //! that is there whole from the start. A unit of this host's wakes up when anything lies in the
 //! directory, and again after every run for as long as anything does (host/addon_units.rs). So
-//! nothing may stay there: a request goes before it is read, and what is no request goes too.
+//! nothing may stay there: a request is put aside before it is read and goes once its stop is made
+//! (done), and what is no request goes too. One that lies aside is of a run that was cut short in
+//! between, and the next one takes it up.
 
+use std::collections::BTreeSet;
 use std::ffi::{CStr, CString};
 use std::io;
 use std::path::Path;
@@ -29,11 +32,16 @@ const NAMES_MAX: usize = 1024;
 /// How long a file whose name begins with a dot may be one that is still being written.
 const IN_THE_MAKING: Duration = Duration::from_secs(60);
 
+/// The end of the name of a request that is put aside, after a dot and the installation's id.
+const ASIDE: &str = ".taken";
+
 /// What a look at the directory found.
 #[derive(Debug, Default)]
 pub struct Found {
-    /// The stops asked for. They are gone from the directory.
+    /// The stops asked for.
     pub asked: Vec<Request>,
+    /// Where their requests lie now, for done.
+    pub aside: Vec<String>,
     /// What is to be told of the rest that was there.
     pub notes: Vec<String>,
     /// Something is there still, and is for the next look.
@@ -54,17 +62,27 @@ pub fn take(root: &Path) -> Found {
     found
 }
 
+/// Takes requests away that a look has put aside, once their stops are made.
+pub fn done(root: &Path, aside: &[String]) -> Result<()> {
+    if aside.is_empty() {
+        return Ok(());
+    }
+    let Some(dir) = open(root)? else { return Ok(()) };
+    aside.iter().try_for_each(|name| dir.discard(name))
+}
+
 impl Found {
     fn look(&mut self, dir: &Dir) {
         let Some(names) = self.check(dir.raw_names(NAMES_MAX)) else { return };
         self.more |= names.len() == NAMES_MAX;
-        let (mut asked, others): (Vec<CString>, Vec<CString>) = names.into_iter().partition(|name| asked_of(name).is_some());
+        let (asked, others): (Vec<CString>, Vec<CString>) =
+            names.into_iter().partition(|name| asked_of(name).is_some() && (!is_aside(name) || is_file(dir, name)));
         if asked.is_empty() {
             return self.sweep(dir, &others);
         }
-        self.more |= !others.is_empty() || asked.len() > REQUESTS_MAX;
-        asked.sort();
-        for iid in asked.iter().filter_map(|name| asked_of(name)).take(REQUESTS_MAX) {
+        let iids: BTreeSet<&str> = asked.iter().filter_map(|name| asked_of(name)).collect();
+        self.more |= !others.is_empty() || iids.len() > REQUESTS_MAX;
+        for iid in iids.into_iter().take(REQUESTS_MAX) {
             self.take_one(dir, iid);
         }
     }
@@ -73,10 +91,15 @@ impl Found {
     fn take_one(&mut self, dir: &Dir, iid: &str) {
         let Some(Some(aside)) = self.check(set_aside(dir, iid)) else { return };
         match read(dir, iid, &aside) {
-            Ok(request) => self.asked.push(request),
-            Err(e) => self.notes.push(format!("{PANEL_DIR}/{STOP_DIR}/{iid} is no request to stop an addon, removed: {}", told(&e))),
+            Ok(request) => {
+                self.asked.push(request);
+                self.aside.push(aside);
+            }
+            Err(e) => {
+                self.notes.push(format!("{PANEL_DIR}/{STOP_DIR}/{iid} is no request to stop an addon, removed: {}", told(&e)));
+                self.check(dir.discard(&aside));
+            }
         }
-        self.check(dir.discard(&aside));
     }
 
     /// Takes away what is no request, but for a file that may be on its way to become one.
@@ -124,9 +147,20 @@ fn open(root: &Path) -> Result<Option<Dir>> {
     Dir::open(root, &format!("{PANEL_DIR}/{STOP_DIR}"), false)
 }
 
-/// The installation a file of this name asks to stop.
+/// The installation a file of this name asks to stop, one that lies aside too.
 fn asked_of(name: &CStr) -> Option<&str> {
-    name.to_str().ok().filter(|name| valid_id(name))
+    let name = name.to_str().ok()?;
+    let iid = name.strip_prefix('.').and_then(|name| name.strip_suffix(ASIDE)).unwrap_or(name);
+    valid_id(iid).then_some(iid)
+}
+
+fn is_aside(name: &CStr) -> bool {
+    name.to_bytes().starts_with(b".")
+}
+
+/// Whether a file is under name: what a run has put aside and is none is no request, and may not go away.
+fn is_file(dir: &Dir, name: &CStr) -> bool {
+    stat(dir, name).is_some_and(|there| FileType::from_raw_mode(there.st_mode) == FileType::RegularFile)
 }
 
 /// An error as it is told: it may quote a name or a text of the panel's.
@@ -136,14 +170,19 @@ fn told(error: &anyhow::Error) -> String {
 
 /// Takes the request to stop iid out of its place by one step, and gives where it is now; None when it
 /// is gone already. The panel may put another one over it at any moment: read in its place and then
-/// removed, that one would be lost, and the panel would wait for it in vain.
+/// removed, that one would be lost, and the panel would wait for it in vain. It goes over one that lies
+/// aside still, which it covers: that one is of an earlier time.
 fn set_aside(dir: &Dir, iid: &str) -> Result<Option<String>> {
-    let aside = format!(".{iid}.taken");
-    // Of a run that was cut short, or whatever else the panel has there.
-    dir.discard(&aside)?;
-    match renameat(dir.fd(), iid, dir.fd(), &aside) {
+    let aside = format!(".{iid}{ASIDE}");
+    let mut moved = renameat(dir.fd(), iid, dir.fd(), &aside);
+    if !matches!(moved, Ok(()) | Err(Errno::NOENT)) {
+        // The panel may have anything there, a directory for one.
+        dir.discard(&aside)?;
+        moved = renameat(dir.fd(), iid, dir.fd(), &aside);
+    }
+    match moved {
         Ok(()) => Ok(Some(aside)),
-        Err(Errno::NOENT) => Ok(None),
+        Err(Errno::NOENT) => Ok(stat(dir, aside.as_str()).map(|_| aside)),
         Err(e) => Err(io::Error::from(e)).with_context(|| format!("take {}", dir.path().join(iid).display())),
     }
 }
@@ -223,8 +262,11 @@ mod tests {
             self.put(iid, format!(r#"{{"format":1,"id":"{id}","at":1000}}"#));
         }
 
+        /// A look whose stops are made.
         fn look(&self) -> Found {
-            take(&self.root)
+            let found = take(&self.root);
+            done(&self.root, &found.aside).unwrap();
+            found
         }
 
         /// Looks until nothing is left to see to, and gives all that was asked for and told.
@@ -272,6 +314,26 @@ mod tests {
         assert!(!found.more && found.fault.is_none() && found.notes.is_empty(), "{found:?}");
         assert!(panel.left().is_empty(), "the unit would start again and again");
         assert!(panel.look().asked.is_empty(), "each is taken once");
+    }
+
+    // The command ends between the look and the stop: the panel does not ask again, so the request is
+    // there for the next one, unless a later one has come over it.
+    #[test]
+    fn a_request_stays_until_its_stop_is_made() {
+        let panel = Panel::new("cut-short");
+        panel.ask("crm", "r1");
+        panel.ask("mailer", "r2");
+        assert_eq!(take(&panel.root).asked.len(), 2);
+        assert_eq!(panel.left(), [".crm.taken", ".mailer.taken"]);
+        panel.ask("mailer", "r3");
+        assert_eq!(panel.look().asked, [asked("crm", "r1", 1000), asked("mailer", "r3", 1000)]);
+        assert!(panel.left().is_empty() && panel.look().asked.is_empty());
+        // what lies there and is none goes as anything else does
+        fs::create_dir_all(panel.dir().join(".crm.taken/deep")).unwrap();
+        panel.ask("crm", "r4");
+        panel.put(".shop.taken", "{");
+        let (stops, notes) = panel.empty();
+        assert_eq!((stops, notes.len()), (vec![asked("crm", "r4", 1000)], 1));
     }
 
     #[test]

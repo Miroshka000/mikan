@@ -220,6 +220,9 @@ type Verdict struct {
 	Mask string
 }
 
+// Has says whether the policy knows the installation iid. Of one it does not know everything is closed.
+func (p *Policy) Has(iid string) bool { return p != nil && p.byIID[iid] != nil }
+
 // Allow says whether the installation iid may connect to host, as the request has it, at port:
 // CodeOK, or the first rule it breaks, without a look at DNS. Only a name of the list gets a
 // code that says more than CodeHost. Where the name leads is for AddrPolicy to judge.
@@ -229,7 +232,7 @@ func (p *Policy) Allow(iid, host string, port int) (Verdict, Code) {
 		return Verdict{}, CodeHost
 	}
 	v := Verdict{Host: name}
-	if p == nil || p.byIID[iid] == nil {
+	if !p.Has(iid) {
 		return v, CodeHost
 	}
 	mask, code := match(p.byIID[iid].Rules, name, port)

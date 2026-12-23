@@ -15,6 +15,8 @@
 //	  token, or the token alone          included; the database says whose words are tokens
 //	an imported link                   by the token, by the old panel's path, or by its signature
 //	happ://crypt…                      by its form
+//	the bot's own token                by value, its secret part: Telegram repeats none, an error
+//	                                     about the panel's call of it might
 //	a code that links a subscription   by its signature (LinkCode), an expired one too; what is
 //	                                     left is /start, as if it came without the code
 //

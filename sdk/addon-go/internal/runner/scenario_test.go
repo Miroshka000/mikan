@@ -33,7 +33,8 @@ const (
 	caseLimit  = 24 * time.Hour // of the bubble's clock
 )
 
-// TestScenarios plays every file of testdata/addons-v3/sdk. The clock is synctest's.
+// TestScenarios plays the cases of testdata/addons-v3/sdk that are of the runtime. The clock is
+// synctest's.
 func TestScenarios(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(repoRoot, "testdata", "addons-v3", "sdk", "*.json"))
 	if err != nil || len(files) == 0 {
@@ -46,6 +47,9 @@ func TestScenarios(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, c := range cases {
+			if c.Manifest != nil {
+				continue // of the whole SDK: the App plays it
+			}
 			t.Run(name+"/"+c.Name, func(t *testing.T) {
 				bootstrap := filepath.Join(t.TempDir(), "bootstrap")
 				synctest.Test(t, func(t *testing.T) { play(t, c, bootstrap) })
@@ -228,7 +232,7 @@ func (a *author) call(ctx context.Context, c sdktest.APICall) error {
 		ctx = api.WithKey(ctx, c.Key)
 	}
 	op := api.Operation{ID: c.Op.ID, Method: c.Op.Method, Path: c.Op.Path, Scope: c.Op.Scope, Since: c.Op.Since, Rate: c.Op.Rate,
-		Idempotency: c.Op.Idempotency, Interaction: c.Op.Interaction, Event: c.Op.Event}
+		Idempotency: c.Op.Idempotency, Interaction: c.Op.Interaction, Event: c.Op.Event, Silent: c.Op.Silent}
 	var out json.RawMessage
 	err := a.client.Do(ctx, &op, api.Request{Body: c.Body}, &out)
 	var refused *api.Error

@@ -362,7 +362,7 @@ func setup(t *testing.T, with ...func(e *env, d *wiring)) *env {
 	// The addon's screens on the gateway's client and outbox; the panel tells them its
 	// events directly, and the updates come to them as the proxy hands them out.
 	e.bot = tgbot.New(tgbot.Deps{Backend: e.backend, Client: e.gate.Client(), Outbox: e.gate.Outbox(), Go: e.gate.Go, Log: w.Log, Now: w.Now})
-	e.panel = New(Deps{Backend: e.local, Outbox: e.gate.Outbox, Emit: e.emit, Log: w.Log, Now: w.Now})
+	e.panel = New(Deps{Backend: e.local, Outbox: e.gate.Outbox, Log: w.Log, Now: w.Now})
 	e.bot.Started(ctx)
 	e.reads(t)
 	e.gate.SetHandler(screens{e})
@@ -375,16 +375,6 @@ type screens struct{ e *env }
 func (s screens) Update(ctx context.Context, up tgapi.Update) error {
 	s.e.bot.Update(ctx, up)
 	return nil
-}
-
-// emit is the panel's feed of events as the addon reads it, without the table between:
-// the event is what the addon would pull, and its handling is the bot's.
-func (e *env) emit(ctx context.Context, typ string, userID, tgID int64, data any, _ string) error {
-	raw, err := json.Marshal(data)
-	if err != nil {
-		return err
-	}
-	return e.bot.HandleEvent(ctx, events.Event{Type: typ, UserID: userID, TgID: tgID, Data: raw})
 }
 
 // drain hands the addon what is new in the panel's feed, the types it asks for, as the bot
@@ -642,13 +632,13 @@ func TestBot(t *testing.T) {
 		t.Fatal(err)
 	}
 	n = e.tg.count()
-	e.panel.Notify(e.ctx)
+	e.notify()
 	send, _ = find(e.tg.wait(t, n, "sendMessage"), "sendMessage")
 	if !strings.Contains(text(send), "заканчивается") || send.body["chat_id"] != float64(anna) {
 		t.Fatalf("expiring notice: %q", text(send))
 	}
 	n = e.tg.count()
-	e.panel.Notify(e.ctx)
+	e.notify()
 	time.Sleep(100 * time.Millisecond)
 	if e.tg.count() != n {
 		t.Fatal("the same notice twice")
