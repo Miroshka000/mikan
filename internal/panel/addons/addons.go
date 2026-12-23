@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"mikan/internal/fsutil"
+	"mikan/internal/hostchan"
 	"mikan/internal/httpjson"
 	"mikan/internal/panel/model"
 	"mikan/internal/release"
@@ -364,8 +365,9 @@ func (r Request) Valid() bool {
 
 // Manager reads the catalog and the host's state, and talks to the adapters.
 type Manager struct {
-	dir, updateDir string // "" without a data directory
-	catalogURL     string
+	dir        string // "" without a data directory
+	host       *hostchan.Channel
+	catalogURL string
 	// catalogKey and communityKey check the signed documents (release.CatalogKey,
 	// release.CommunityKey).
 	catalogKey, communityKey ed25519.PublicKey
@@ -405,7 +407,7 @@ func New(dataDir, catalogURL, panelVersion string, log *slog.Logger, now func() 
 	if catalogURL == "" {
 		catalogURL = CatalogURL
 	}
-	m := &Manager{catalogURL: catalogURL, communityURL: CommunityURL, version: panelVersion, log: log, now: now,
+	m := &Manager{host: hostchan.New(dataDir), catalogURL: catalogURL, communityURL: CommunityURL, version: panelVersion, log: log, now: now,
 		catalogKey: release.MustKey(release.CatalogKey), communityKey: release.MustKey(release.CommunityKey),
 		hc:    &http.Client{Timeout: 15 * time.Second},
 		infos: map[string]described[Info]{}, infos2: map[string]described[InfoV2]{}, noInfo: map[string]noInfo{},
@@ -415,7 +417,7 @@ func New(dataDir, catalogURL, panelVersion string, log *slog.Logger, now func() 
 	m.catalog = signedCache[Catalog]{name: "catalog", updated: func(c Catalog) time.Time { return c.Updated }}
 	m.community = signedCache[Community]{name: "community", updated: func(c Community) time.Time { return c.Updated }}
 	if dataDir != "" {
-		m.dir, m.updateDir = filepath.Join(dataDir, "addons"), filepath.Join(dataDir, "update")
+		m.dir = filepath.Join(dataDir, "addons")
 	}
 	return m
 }
@@ -558,22 +560,12 @@ func (m *Manager) Ask(r Request) error {
 	if err := writeFile(requests, name, r); err != nil {
 		return err
 	}
-	if err := m.wakeHost(r.At); err != nil {
+	if err := m.host.WakeAddons(); err != nil {
 		// The caller tells the admin nothing changed: the host must not find the request
 		// at its next wake either.
 		return errors.Join(err, os.Remove(filepath.Join(requests, name)))
 	}
 	return nil
-}
-
-// wakeHost has the host take the queue: its update request unit wakes up on this file, so
-// the addons need no unit of their own. An update the admin asked for stays asked: the host
-// takes the adapters after it.
-func (m *Manager) wakeHost(at string) error {
-	if _, err := os.Stat(filepath.Join(m.updateDir, "request")); err == nil {
-		return nil
-	}
-	return writeFile(m.updateDir, "request", map[string]string{"at": at, "do": "addons"})
 }
 
 func writeFile(dir, name string, v any) error {

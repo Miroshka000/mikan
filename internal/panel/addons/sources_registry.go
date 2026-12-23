@@ -6,36 +6,15 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"strings"
 	"time"
 
 	"mikan/internal/netaddr"
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/safefetch"
 )
 
 // The registries an unofficial addon's image may come from: public ones whose name leads to
 // public addresses.
-
-// publicRegistry: the registry an image names (Docker Hub when it names none) is a public
-// host. An unofficial addon's image is pulled by the root host on the source's word, and that
-// must not reach a loopback or a LAN endpoint.
-func publicRegistry(image string) bool {
-	host := registryHost(image)
-	return host == "" || netaddr.PublicHost(host)
-}
-
-// registryHost is the host of the registry an image names, as docker reads it: the first
-// part when it looks like a host; "" for none (Docker Hub).
-func registryHost(image string) string {
-	parts := strings.Split(image, "/")
-	if len(parts) < 2 || !(strings.ContainsAny(parts[0], ".:") || parts[0] == "localhost") {
-		return ""
-	}
-	if h, _, err := net.SplitHostPort(parts[0]); err == nil {
-		return h
-	}
-	return parts[0]
-}
 
 // registryLookup bounds the look-up of a registry before an install.
 const registryLookup = 3 * time.Second
@@ -47,7 +26,7 @@ const registryLookup = 3 * time.Second
 // registry written as no public host; one that resolves to nothing is ErrSourceUnreachable.
 // Docker Hub, named by no registry, is not looked up. resolve nil is the system's resolver.
 func CheckRegistry(ctx context.Context, image string, resolve func(ctx context.Context, host string) ([]netip.Addr, error)) error {
-	host := registryHost(image)
+	host := spec.RegistryHost(image)
 	switch {
 	case host == "":
 		return nil
