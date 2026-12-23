@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -214,10 +216,7 @@ func newFront(t *testing.T, panel string) *front {
 		reason, refuse := f.refusal(r.URL.Path)
 		f.mu.Unlock()
 		if refuse {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusConflict)
-			_ = json.NewEncoder(w).Encode(map[string]any{"status": http.StatusConflict, "title": "Refused", "detail": "account_refused",
-				"errors": []any{map[string]any{"location": "reason", "message": "refused", "value": reason}}})
+			writeRefusal(w, reason)
 			return
 		}
 		r.Body = &keptBody{ReadCloser: r.Body, e: e}
@@ -232,7 +231,22 @@ func newFront(t *testing.T, panel string) *front {
 	return f
 }
 
-// refuse has the next call of the operation whose path ends in what be refused as account_refused.
+// failed is the reason of a refusal that is none: a payment provider did not answer the panel.
+const failed = "error"
+
+func writeRefusal(w http.ResponseWriter, reason string) {
+	status, body := http.StatusConflict, map[string]any{"title": "Refused", "detail": "account_refused",
+		"errors": []any{map[string]any{"location": "reason", "message": "refused", "value": reason}}}
+	if reason == failed {
+		status, body = http.StatusServiceUnavailable, map[string]any{"title": "Unavailable", "detail": "payment_unavailable"}
+	}
+	body["status"] = status
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// refuse has the next call of the operation whose path ends in what (operationAt) be refused for reason.
 func (f *front) refuse(what, reason string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -240,10 +254,26 @@ func (f *front) refuse(what, reason string) {
 }
 
 func (f *front) refusal(path string) (reason string, refuse bool) {
-	what := path[strings.LastIndex(path, "/")+1:]
+	what := operationAt(path)
 	reason, refuse = f.refused[what]
 	delete(f.refused, what)
 	return reason, refuse
+}
+
+// operationAt is the end of the path of an operation: its last part, "topups/{id}" for a top-up itself.
+func operationAt(path string) string {
+	before, last := path[:strings.LastIndex(path, "/")], path[strings.LastIndex(path, "/")+1:]
+	if _, err := strconv.ParseInt(last, 10, 64); err == nil && strings.HasSuffix(before, "/topups") {
+		return "topups/{id}"
+	}
+	return last
+}
+
+// unrefused are the refusals no call has come for.
+func (f *front) unrefused() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Collect(maps.Keys(f.refused))
 }
 
 // since are the exchanges after the first from ones, the oldest first.

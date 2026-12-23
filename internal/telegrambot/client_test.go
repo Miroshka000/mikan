@@ -3,7 +3,6 @@ package telegrambot
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -63,9 +62,13 @@ var askedOf = []asked{
 		addonpanel.Call{Op: "unlink-user", Path: "/api/v1/users/7/unlink"}},
 }
 
-func TestClientAsksItsOperation(t *testing.T) {
+func TestClientAsksItsOperation(t *testing.T) { asksEach(t, askedOf) }
+
+// asksEach fails the test for a method that asks for more or less than it says.
+func asksEach(t *testing.T, methods []asked) {
+	t.Helper()
 	overSDK(t, func(ctx context.Context, p API, panel *addonpanel.Server) {
-		for _, a := range askedOf {
+		for _, a := range methods {
 			before := len(panel.Calls())
 			if err := a.call(ctx, p); err != nil {
 				t.Errorf("%s: %v", a.name, err)
@@ -117,22 +120,6 @@ func TestClientReadsAnswers(t *testing.T) {
 	})
 }
 
-// The money has no operations in the client yet: it is refused without a call.
-func TestClientMoneyIsUnavailable(t *testing.T) {
-	p := NewAPI(nil)
-	ctx := t.Context()
-	for name, err := range map[string]error{
-		"Invoice": only(p.Invoice(ctx, testAcc, InvoiceRequest{})), "Trial": only(p.Trial(ctx, testAcc)), "FreePlan": only(p.FreePlan(ctx, testAcc)),
-		"StartTopup": only(p.StartTopup(ctx, testAcc, nil)), "SetTopupAmount": only(p.SetTopupAmount(ctx, testAcc, 1, api.Money{})),
-		"CancelTopup": p.CancelTopup(ctx, testAcc, 1), "SubmitTopup": only(p.SubmitTopup(ctx, testAcc, 1, 2)),
-	} {
-		var refused *api.Error
-		if !errors.As(err, &refused) || refused.Code != "payment_unavailable" {
-			t.Errorf("%s gives %v", name, err)
-		}
-	}
-}
-
 // overSDK runs f in an addon on the SDK, with the context of an update of testAcc.
 func overSDK(t *testing.T, f func(ctx context.Context, p API, panel *addonpanel.Server)) {
 	t.Helper()
@@ -140,7 +127,7 @@ func overSDK(t *testing.T, f func(ctx context.Context, p API, panel *addonpanel.
 	if err != nil {
 		t.Fatal(err)
 	}
-	panel := addonpanel.New("bot:holder", "accounts:read", "accounts:act", "accounts:link", "service:read", "catalog:read", "users:read")
+	panel := addonpanel.New("bot:holder", "accounts:read", "accounts:act", "accounts:link", "service:read", "catalog:read", "users:read", "billing:invoice")
 	srv := httptest.NewServer(panel)
 	defer srv.Close()
 	app := addon.New(addon.WithManifest(manifest), addon.WithPanel(srv.URL), addon.WithBootstrapFile(addonpanel.Credentials(t)),

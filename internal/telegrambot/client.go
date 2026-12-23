@@ -17,11 +17,7 @@ const (
 
 // client is the API over the client of the SDK, which puts the interaction and the key of the update
 // into each call by its context.
-type client struct {
-	money
-
-	c *api.Client
-}
+type client struct{ c *api.Client }
 
 // NewAPI is the panel by the client of the addon's SDK.
 func NewAPI(c *api.Client) API { return &client{c: c} }

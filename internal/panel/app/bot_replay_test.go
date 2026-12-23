@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -14,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/db"
 	"mikan/internal/tgtext"
 	"mikan/test/fakes/telegram"
 )
@@ -32,25 +35,49 @@ type (
 		Name  string       `json:"name"`
 		Given goldenGiven  `json:"given"`
 		In    goldenInput  `json:"in"`
+		Told  []string     `json:"events"` // what the bot of protocol 2 was told of
 		Calls []goldenCall `json:"calls"`
 	}
 	goldenGiven struct {
-		Clock    string                      `json:"clock"`
-		Bot      json.RawMessage             `json:"bot"`
-		Billing  json.RawMessage             `json:"billing"`
-		Settings map[string]json.RawMessage  `json:"settings"`
-		State    map[int64]subscriptionState `json:"state"`
-		Link     map[string][]int64          `json:"link"`
-		Channel  map[string]string           `json:"channel"`
-		Blocked  map[string]bool             `json:"blocked"`
-		Refuse   map[string]string           `json:"refuse"`
+		Clock     string                      `json:"clock"`
+		Bot       json.RawMessage             `json:"bot"`
+		Billing   json.RawMessage             `json:"billing"`
+		Settings  map[string]json.RawMessage  `json:"settings"`
+		State     map[int64]subscriptionState `json:"state"`
+		Online    []int64                     `json:"online"`
+		Link      map[string][]int64          `json:"link"`
+		Channel   map[string]string           `json:"channel"`
+		Blocked   map[string]bool             `json:"blocked"`
+		Balance   map[string]int64            `json:"balance"`
+		Describe  map[int64]string            `json:"describe"`
+		OffSale   []int64                     `json:"off_sale"`
+		NoPackage []int64                     `json:"no_package"`
+		Refuse    map[string]string           `json:"refuse"`
 	}
 	goldenInput struct {
-		From     string `json:"from"`
-		Text     string `json:"text"`
-		Press    string `json:"press"`
-		Started  bool   `json:"started"`
-		Reissued int64  `json:"reissued"`
+		From      string          `json:"from"`
+		Text      string          `json:"text"`
+		Press     string          `json:"press"`
+		Stale     bool            `json:"stale"` // no message has the button any more; found out anew here
+		Photo     bool            `json:"photo"`
+		Pay       bool            `json:"pay"`
+		Refund    string          `json:"refund"`
+		Decide    *goldenDecision `json:"decide"`
+		Started   bool            `json:"started"`
+		Notify    bool            `json:"notify"`
+		Reissued  int64           `json:"reissued"`
+		Broadcast string          `json:"broadcast"`
+		Event     *goldenEvent    `json:"event"`
+	}
+	goldenDecision struct {
+		Approve bool   `json:"approve"`
+		Reason  string `json:"reason"`
+	}
+	goldenEvent struct {
+		Type   string          `json:"type"`
+		UserID int64           `json:"user_id"`
+		TgID   int64           `json:"tg_id"`
+		Data   json.RawMessage `json:"data"`
 	}
 	// goldenCall is a call of the Bot API as the subscriber sees it.
 	goldenCall struct {
@@ -66,7 +93,13 @@ type (
 )
 
 // The words of a refusal in a scenario, by the method of protocol 2 the bot of 3.x has an operation for.
-var refusedOperations = map[string]string{"Unbind": "unbind", "Reissue": "reissue"}
+var refusedOperations = map[string]string{"Unbind": "unbind", "Reissue": "reissue",
+	"Shop.Invoice": "invoices", "Shop.PackageInvoice": "invoices", "Shop.DeviceInvoice": "invoices", "Shop.TrialInvoice": "invoices",
+	"Shop.Trial": "trial", "Shop.FreePlan": "free-plan", "Shop.PackageOffers": "offers",
+	"Shop.StartTopup": "topups", "Shop.SetTopupAmount": "topups/{id}", "Shop.SubmitTopup": "submit"}
+
+// renamedReasons are the reasons the addon API has another word for.
+var renamedReasons = map[string]string{"too_many": "too_many_invoices"}
 
 const (
 	// callsAtMost is how many calls of the API and the Bot API an update may cost.
@@ -90,6 +123,8 @@ type play struct {
 	members map[int64]string      // who is in the channel; written between the steps
 	links   map[string]int64      // every address a subscription has had, by its token
 	inputs  map[int64][]time.Time // when an account wrote or pressed, by the real clock
+	// pictures is how many the subscribers have sent.
+	pictures int
 }
 
 func readScenario(t *testing.T, lang, name string) goldenScenario {
@@ -99,7 +134,9 @@ func readScenario(t *testing.T, lang, name string) goldenScenario {
 		t.Fatal(err)
 	}
 	var s goldenScenario
-	if err := json.Unmarshal(raw, &s); err != nil {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&s); err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
 	for _, st := range s.Steps {
@@ -167,6 +204,22 @@ func (p *play) given(g *goldenGiven) {
 			p.link(account, id)
 		}
 	}
+	for _, id := range g.Online {
+		p.exec("UPDATE users SET device_mode = 'online' WHERE id = $1", id)
+	}
+	for account, delta := range g.Balance {
+		_, err := p.p.Billing.AdjustBalance(p.ctx, p.account(account).ID, delta, 1, "by <hand>")
+		p.must(err)
+	}
+	for id, text := range g.Describe {
+		p.exec("UPDATE tariffs SET description = $1 WHERE id = $2", text, id)
+	}
+	for _, id := range g.OffSale {
+		p.exec("UPDATE tariffs SET on_sale = 0 WHERE id = $1", id)
+	}
+	for _, id := range g.NoPackage {
+		p.exec("UPDATE traffic_packages SET on_sale = 0 WHERE id = $1", id)
+	}
 	for account, blocked := range g.Blocked {
 		id := p.account(account).ID
 		p.exec("UPDATE tg_chats SET blocked = $1 WHERE tg_id = $2", map[bool]int64{true: 1}[blocked], id)
@@ -184,7 +237,7 @@ func (p *play) given(g *goldenGiven) {
 		if !known {
 			p.t.Fatalf("no operation is known for %s", method)
 		}
-		p.front.refuse(what, code)
+		p.front.refuse(what, cmp.Or(renamedReasons[code], code))
 	}
 }
 
@@ -210,7 +263,12 @@ func (p *play) step(st *goldenStep) []goldenCall {
 	}
 	p.await(st.Name+": the bot is not done", p.bot.idle)
 	p.remember()
-	p.cheap(st.Name, asked)
+	if st.In.From != "" {
+		p.cheap(st.Name, asked)
+	}
+	if left := p.front.unrefused(); len(left) > 0 {
+		p.t.Errorf("%s: the bot did not ask for %v", st.Name, left)
+	}
 
 	var seen []goldenCall
 	for _, c := range visible(p.tg.Calls(from)) {
@@ -264,8 +322,21 @@ func (p *play) do(in *goldenInput, labels map[int64]string) (ofBot bool) {
 		p.bot = p.startBot(p.front)
 		return false
 	}
+	if in.From == "" {
+		p.byPanel(in)
+		return false
+	}
 	who := p.person(in.From)
+	if in.Pay || in.Refund != "" || in.Decide != nil {
+		p.money(who, in)
+		return false
+	}
 	p.unhurried(who.ID)
+	if in.Photo {
+		p.pictures++ // each is another one: the panel takes a picture once
+		labels[p.tg.SendPicture(who, fmt.Appendf(nil, "receipt %d", p.pictures), "").Message] = "incoming"
+		return true
+	}
 	if in.Text != "" {
 		labels[p.tg.Say(who, p.expand(in.Text)).Message] = "incoming"
 		return true
@@ -281,6 +352,74 @@ func (p *play) do(in *goldenInput, labels map[int64]string) (ofBot bool) {
 	p.must(err)
 	labels[message] = "pressed"
 	return !strings.HasPrefix(data, "~")
+}
+
+// byPanel does what the panel or its admin does of itself.
+func (p *play) byPanel(in *goldenInput) {
+	p.t.Helper()
+	switch {
+	case in.Notify:
+		_, err := p.p.notices.Round(p.ctx)
+		p.must(err)
+	case in.Reissued != 0:
+		_, err := p.users.Reissue(p.ctx, in.Reissued)
+		p.must(err)
+		p.must(p.p.Telegram.SendReissued(p.ctx, in.Reissued))
+	case in.Broadcast != "":
+		_, err := p.p.Telegram.Broadcast(p.ctx, in.Broadcast)
+		p.must(err)
+	case in.Event != nil:
+		e := in.Event
+		p.must(p.st.Tx(p.ctx, func(q *db.Queries) error {
+			return feed.Emit(p.ctx, q, p.clock(), e.Type, e.UserID, e.TgID, e.Data, "")
+		}))
+		p.p.AddonInbox.Wake("events")
+	default:
+		p.t.Fatal("a step without an input")
+	}
+}
+
+// money pays the newest invoice in Stars of a chat, gives its last payment back or decides on its oldest
+// top-up.
+func (p *play) money(who telegram.Person, in *goldenInput) {
+	p.t.Helper()
+	switch {
+	case in.Pay:
+		_, _, err := p.tg.Pay(who, p.starsInvoice(who.ID))
+		p.must(err)
+	case in.Refund != "":
+		var id int64
+		var charge string
+		p.must(p.st.DB.QueryRowContext(p.ctx, "SELECT id, external_id FROM payments WHERE tg_id = $1 AND status = 'applied' ORDER BY id DESC LIMIT 1", who.ID).Scan(&id, &charge))
+		var err error
+		if in.Refund == "telegram" {
+			_, err = p.tg.Refund(charge)
+		} else {
+			_, err = p.p.Billing.Refund(p.ctx, id)
+		}
+		p.must(err)
+	default:
+		var id int64
+		p.must(p.st.DB.QueryRowContext(p.ctx, "SELECT id FROM topups WHERE tg_id = $1 AND status = 'pending' ORDER BY id LIMIT 1", who.ID).Scan(&id))
+		_, _, err := p.p.Billing.DecideTopup(p.ctx, id, in.Decide.Approve, 1, in.Decide.Reason)
+		p.must(err)
+	}
+}
+
+const starsLink = "https://t.me/$invoice"
+
+// starsInvoice is the link of the newest button of a chat that pays in Stars, "" without one.
+func (p *play) starsInvoice(chat int64) string {
+	for _, m := range slices.Backward(p.tg.Messages(chat)) {
+		for _, row := range keyboardOf(m) {
+			for _, b := range row {
+				if url, _ := b["url"].(string); strings.HasPrefix(url, starsLink) {
+					return url
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // withButton is the newest message of a chat with a button of data.
@@ -417,8 +556,8 @@ func (p *play) see(c telegram.Call, labels map[int64]string) goldenCall {
 	}
 	for k, v := range c.Body {
 		switch k {
-		case "text", "entities", "parse_mode", "callback_query_id", "reply_markup":
-		case "chat_id":
+		case "text", "entities", "parse_mode", "callback_query_id", "reply_markup", "pre_checkout_query_id", "payload", "telegram_payment_charge_id":
+		case "chat_id", "user_id":
 			seen.Chat = p.nameOf(c.Int(k))
 		case "message_id":
 			seen.Message = cmp.Or(labels[c.Int(k)], fmt.Sprint("unknown message ", v))
@@ -479,8 +618,14 @@ func (p *play) hide(text string) string {
 	for token, id := range p.links {
 		text = strings.ReplaceAll(text, p.world.SubBase+"/"+token, "{{mikan:sub_link:"+strconv.FormatInt(id, 10)+"}}")
 	}
-	return text
+	text = starsInvoices.ReplaceAllString(text, "{{pay_url:stars}}")
+	return adapterInvoices.ReplaceAllString(text, "{{pay_url:$1}}")
 }
+
+var (
+	starsInvoices   = regexp.MustCompile(regexp.QuoteMeta(starsLink) + `\d+`)
+	adapterInvoices = regexp.MustCompile(regexp.QuoteMeta(payHost) + `([a-z]+)-\d+`)
+)
 
 func (p *play) nameOf(id int64) string {
 	for name, a := range p.world.Accounts {
@@ -489,17 +634,6 @@ func (p *play) nameOf(id int64) string {
 		}
 	}
 	return fmt.Sprint("unknown chat ", id)
-}
-
-// skip leaves the panel as after a step without what the bot has to say of it.
-func (p *play) skip(st *goldenStep) {
-	p.t.Helper()
-	p.given(&st.Given)
-	if st.In.Reissued != 0 {
-		p.remember()
-		_, err := p.users.Reissue(p.ctx, st.In.Reissued)
-		p.must(err)
-	}
 }
 
 func sortCalls(calls []goldenCall) {
