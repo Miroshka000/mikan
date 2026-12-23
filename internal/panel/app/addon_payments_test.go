@@ -6,12 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"mikan/internal/panel/billing"
+	"mikan/internal/panel/settings"
 )
 
 // The payments of protocol v3 end to end (§8.14): the bot's invoice, the provider's notification and the
@@ -119,6 +122,104 @@ func TestNotificationsOfV3AreChecked(t *testing.T) {
 			t.Errorf("%s: %d %s", c.name, got.Code, got.Body)
 		}
 		w.sold(p)
+	}
+	w.wantNoKey(a)
+}
+
+// Behind the admin's own proxy the address a notification came from is the one the proxy wrote, the last
+// of X-Forwarded-For: a sender who names the provider before it is still a stranger.
+func TestNotificationsOfV3BehindAProxy(t *testing.T) {
+	w := newPayWorld(t, func(o *Options) { o.TrustProxy = true })
+	w.newAdapter().start()
+	w.enable()
+	p := w.buy(555)
+	w.provider.paid(p.ExternalID.String)
+	for _, c := range []struct {
+		forwarded string
+		code      int
+	}{
+		{providerIP + ", " + senderIP, http.StatusForbidden},
+		{senderIP + ", " + providerIP, http.StatusOK},
+	} {
+		if got := w.notify(p.ExternalID.String, "127.0.0.1", map[string]string{"X-Forwarded-For": c.forwarded}); got.Code != c.code {
+			t.Errorf("forwarded for %s: %d %s", c.forwarded, got.Code, got.Body)
+		}
+	}
+	w.sold(p)
+}
+
+// The provider of an adapter that has its settings and is not moved to v3 yet is told to send the
+// notification again; an address of nobody's is 404 (§8.14).
+func TestNotificationOfAnAdapterNotMoved(t *testing.T) {
+	w := newUnsoldWorld(t)
+	if err := settings.Set(t.Context(), w.p.Settings, "addon.cardlink", billing.AddonConfig{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		id, again string
+		code      int
+	}{
+		{"cardlink", "30", http.StatusServiceUnavailable},
+		{"ghost", "", http.StatusNotFound},
+	} {
+		got := w.notifyAt(w.p.Billing.AddonWebhookURL(t.Context(), c.id, ""), "ext-1", senderIP, nil)
+		if got.Code != c.code || got.Header().Get("Retry-After") != c.again {
+			t.Errorf("%s: %d, again in %q", c.id, got.Code, got.Header().Get("Retry-After"))
+		}
+	}
+}
+
+// The admin gives the money back with two presses at once: the provider has both under one key and with
+// the sum of the payment, and the subscription is taken back one time.
+func TestRefundOfV3EndToEnd(t *testing.T) {
+	w := newRefundWorld(t)
+	a := w.newAdapter()
+	var asked atomic.Int32
+	a.before = func(kind string) {
+		if kind != "payment.refund" {
+			return
+		}
+		// Neither is answered before both are here, so no press finds the payment refunded already.
+		asked.Add(1)
+		for end := time.Now().Add(10 * time.Second); asked.Load() < 2 && time.Now().Before(end); {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	a.start()
+	w.enable()
+	p := w.buy(555)
+	w.provider.paid(p.ExternalID.String)
+	if got := w.notify(p.ExternalID.String, providerIP, nil); got.Code != http.StatusOK {
+		t.Fatalf("the notification: %d %s", got.Code, got.Body)
+	}
+	w.sold(p)
+	id := strconv.FormatInt(p.ID, 10)
+	codes := make(chan int, 2)
+	for range cap(codes) {
+		go func() {
+			code := 0
+			defer func() { codes <- code }()
+			resp, _ := w.do(http.MethodPost, "/"+adminPath+"/api/v1/payments/"+id+"/refund", nil, map[string]string{"X-CSRF-Token": w.csrf})
+			code = resp.StatusCode
+		}()
+	}
+	for range cap(codes) {
+		if code := <-codes; code != http.StatusOK {
+			t.Errorf("a refund: %d", code)
+		}
+	}
+	want := providerRefund{Key: "mikan-refund-" + id, Invoice: p.ExternalID.String, Amount: p.Amount, Currency: p.Currency}
+	if got := w.provider.refunds(); len(got) != 2 || got[0] != want || got[1] != want {
+		t.Errorf("the provider was asked for %+v, want %+v twice", got, want)
+	}
+	if n := w.count(`SELECT count(*) FROM payments p JOIN users u ON u.id = p.user_id WHERE p.id = $1 AND p.status = $2 AND u.status = 'disabled'`, p.ID, billing.PaymentRefunded); n != 1 {
+		t.Error("the payment is not refunded, or its subscription is on")
+	}
+	if n := w.count(`SELECT count(*) FROM addon_events WHERE type = 'payment.refunded'`); n != 1 {
+		t.Errorf("the refund is told %d times", n)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_log WHERE action = 'payment.refund'`); n == 0 {
+		t.Error("the refund is not in the audit log")
 	}
 	w.wantNoKey(a)
 }

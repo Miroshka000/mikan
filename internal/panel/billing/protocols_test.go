@@ -359,6 +359,45 @@ func TestPaymentOverBothProtocols(t *testing.T) {
 	})
 }
 
+// What the provider says of a payment that is over. Money returned at the provider takes the subscription
+// back, once; money that comes for a closed payment buys nothing, and the admin sees it.
+func TestClosedPaymentsOverBothProtocols(t *testing.T) {
+	const late = "paid_after_close"
+	type word struct{ says, status, error string }
+	overBoth(t, yookassa, func(t *testing.T, e *env, a till) {
+		for i, c := range []struct {
+			name  string
+			words []word
+			sold  int // subscriptions made, and as many refunds told
+		}{
+			{"given back at the provider", []word{{"paid", PaymentApplied, ""}, {"refunded", PaymentRefunded, ""}, {"refunded", PaymentRefunded, ""}, {"paid", PaymentRefunded, late}}, 1},
+			{"given back and never seen paid", []word{{"refunded", PaymentPending, ""}}, 0},
+			{"paid after it was canceled", []word{{"canceled", PaymentFailed, ""}, {"paid", PaymentFailed, late}}, 0},
+		} {
+			before, told := e.users(), len(e.told(events.PaymentRefunded))
+			p := e.invoice(700+int64(i), 0, "addon:yookassa")
+			for _, w := range c.words {
+				a.set(p.ExternalID.String, func(s *adapterStatus) { s.Status = w.says })
+				if code := e.hook("addon/yookassa", e.token, "203.0.113.9", notice(p), signed); code != http.StatusOK {
+					t.Fatalf("%s, %s: %d", c.name, w.says, code)
+				}
+				if got := e.payment(p.ID); got.Status != w.status || got.Error != w.error {
+					t.Fatalf("%s, %s: the payment is %s %q, want %s %q", c.name, w.says, got.Status, got.Error, w.status, w.error)
+				}
+			}
+			if made, refunds := e.users()-before, len(e.told(events.PaymentRefunded))-told; made != c.sold || refunds != c.sold {
+				t.Errorf("%s: %d subscriptions made, %d refunds told", c.name, made, refunds)
+			}
+			if c.sold > 0 && e.user(e.payment(p.ID).UserID.Int64).Status != "disabled" {
+				t.Errorf("%s: the subscription is on still", c.name)
+			}
+		}
+		if len(a.refunds()) != 0 {
+			t.Errorf("the adapter was asked to give back %+v", a.refunds())
+		}
+	})
+}
+
 // The money goes back under the key of its reason, once.
 func TestRefundsOverBothProtocols(t *testing.T) {
 	ctx := context.Background()
