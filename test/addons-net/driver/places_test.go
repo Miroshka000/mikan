@@ -9,6 +9,9 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 
 	"mikan/test/addons-net/report"
@@ -104,9 +107,30 @@ func (w *watch) end(t *testing.T) []report.Report {
 
 // stop ends a probe nobody needs any more, or one whose container is gone.
 func (w *watch) stop() {
+	w.endInContainer()
 	_ = w.cmd.Process.Kill()
 	_, _ = io.Copy(io.Discard, w.out)
 	_ = w.cmd.Wait() // it was killed, or ended with its container
+}
+
+// endInContainer ends the probe docker exec has begun: that goes on, with all its connections, when
+// docker exec alone is killed.
+func (w *watch) endInContainer() {
+	const command = 3 // docker exec NAME
+	if w.cmd.Args[0] != "docker" {
+		return
+	}
+	processes, err := exec.Command("docker", "top", w.cmd.Args[command-1], "-eo", "pid,args").Output()
+	if err != nil {
+		return // the container is gone
+	}
+	probe := strings.Join(w.cmd.Args[command:], " ")
+	for line := range strings.Lines(string(processes)) {
+		id, args, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if pid, err := strconv.Atoi(id); err == nil && strings.TrimSpace(args) == probe {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
 }
 
 // addonDevice is the interface an addon has to the bridge.
