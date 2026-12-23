@@ -10,6 +10,7 @@ import (
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3trust"
+	"mikan/internal/panel/secure"
 )
 
 // Found is a version of an addon whose chain holds down to its manifest.
@@ -257,7 +258,7 @@ type Document struct {
 	SHA256, Sig string
 }
 
-// ErrNotKept: the disk does not have a document of the chain.
+// ErrNotKept: the disk does not have a document of the chain, or has spoilt it.
 var ErrNotKept = errors.New("v3index: a document of the chain is not kept")
 
 // placeAt is the place at among places.
@@ -291,7 +292,7 @@ func docsOf(doc *v3trust.Document) []Document {
 func (x *Index) bodies(documents []Document) ([]Document, error) {
 	for i, d := range documents {
 		body, kept := x.disk.document(d.SHA256)
-		if !kept {
+		if !kept || secure.SHA256Hex(string(body)) != d.SHA256 {
 			return nil, fmt.Errorf("%w: %s %s", ErrNotKept, d.Name, d.SHA256)
 		}
 		documents[i].Body = body

@@ -48,7 +48,13 @@ type SignedCache[T any] struct {
 	at     time.Time // when val was fetched
 	failAt time.Time // when the last fetch failed
 	err    error     // why
-	flight chan struct{}
+	flight *flight
+}
+
+// flight is a fetch under way. err is how it went, once done is closed.
+type flight struct {
+	done chan struct{}
+	err  error
 }
 
 // Get is the document: the one at hand while it is fresh (or the network failed lately),
@@ -71,10 +77,10 @@ func (d *SignedCache[T]) Get(ctx context.Context, now time.Time, fetch func(cont
 			d.mu.Unlock()
 			return v, err
 		}
-		wait := d.fly(ctx, now, fetch)
+		under := d.fly(ctx, now, fetch)
 		d.mu.Unlock()
 		select {
-		case <-wait:
+		case <-under.done:
 		case <-ctx.Done():
 			var zero T
 			return zero, ctx.Err()
@@ -86,30 +92,28 @@ func (d *SignedCache[T]) Get(ctx context.Context, now time.Time, fetch func(cont
 // under way, and says how it went: the copy at hand stays when it failed.
 func (d *SignedCache[T]) Refresh(ctx context.Context, now time.Time, fetch func(context.Context) (T, error)) error {
 	d.mu.Lock()
-	wait := d.fly(ctx, now, fetch)
+	under := d.fly(ctx, now, fetch)
 	d.mu.Unlock()
 	select {
-	case <-wait:
+	case <-under.done:
+		return under.err // d.err may be that of a later one by now
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.err
 }
 
 // fly is the fetch under way, a new one when there is none. The caller holds mu.
-func (d *SignedCache[T]) fly(ctx context.Context, now time.Time, fetch func(context.Context) (T, error)) chan struct{} {
+func (d *SignedCache[T]) fly(ctx context.Context, now time.Time, fetch func(context.Context) (T, error)) *flight {
 	if d.flight == nil {
-		d.flight = make(chan struct{})
+		d.flight = &flight{done: make(chan struct{})}
 		go d.refresh(context.WithoutCancel(ctx), now, fetch, d.flight)
 	}
 	return d.flight
 }
 
-// refresh runs one fetch for whoever waits on done and keeps how it went: the document, or
+// refresh runs one fetch for whoever waits for under and keeps how it went: the document, or
 // the failure, which the copy at hand covers for DocRetry.
-func (d *SignedCache[T]) refresh(ctx context.Context, now time.Time, fetch func(context.Context) (T, error), done chan struct{}) {
+func (d *SignedCache[T]) refresh(ctx context.Context, now time.Time, fetch func(context.Context) (T, error), under *flight) {
 	v, err := fetch(ctx)
 	if err == nil && d.Order != nil {
 		err = d.Order(v, d.Known())
@@ -121,8 +125,8 @@ func (d *SignedCache[T]) refresh(ctx context.Context, now time.Time, fetch func(
 	} else {
 		d.val, d.at, d.err = &v, now, nil
 	}
-	d.flight = nil
-	close(done)
+	d.flight, under.err = nil, err
+	close(under.done)
 }
 
 // stale is the copy at hand after a failed fetch: no error with one, the failure without.

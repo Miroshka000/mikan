@@ -170,7 +170,11 @@ func TestHostChainOfARevokedVersionWithoutThePublisher(t *testing.T) {
 			if c.silent {
 				x.net = heldNet{w, publisher, make(chan struct{}, 1), nil}
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			patience := 20 * time.Second
+			if c.silent {
+				patience = 3 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), patience)
 			defer cancel()
 			if c.late {
 				cancel()

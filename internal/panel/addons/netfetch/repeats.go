@@ -1,5 +1,7 @@
 package netfetch
 
+import "strings"
+
 const (
 	// repeatStretch are the bytes a text has in common with itself further on for that to be a repeat:
 	// a head of a needle in hex holds as many.
@@ -11,8 +13,14 @@ const (
 // repeats says whether a text starts again in itself, in any case of its letters, more than
 // repeatsMax times: thirty-seven letters a in a row do. A search of an answer
 // that has a long run of them would follow each start at once, and how long it takes would be up to the
-// text. This is told by the value alone, before it goes out.
+// text. This is told by the value alone, before it goes out. The search is for the text without the
+// blanks around it as well (newRedactor), and with them that one does not start again.
 func repeats(text string) bool {
+	bare := strings.TrimSpace(text)
+	return startsAgain(text) || len(bare) < len(text) && startsAgain(bare)
+}
+
+func startsAgain(text string) bool {
 	starts := 0
 	// common[i] is how long the text goes on from i as it does from its start; the furthest such
 	// stretch found is from..to.

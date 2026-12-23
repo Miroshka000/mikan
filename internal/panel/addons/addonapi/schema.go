@@ -213,6 +213,9 @@ func (c *components) schemas() (object, error) {
 // and an address the panel cannot cut to its network is dropped).
 func (c *components) answer(v variant) (object, error) {
 	source := c.source[v.schema]
+	if i := slices.IndexFunc(combinators, func(k string) bool { return source[k] != nil }); i >= 0 {
+		return nil, fmt.Errorf("%s in an answer: the projection does not cut it", combinators[i])
+	}
 	fields, _ := source["properties"].(object)
 	classes, open := c.classes[v.schema], v.as.open()
 	kept := object{}

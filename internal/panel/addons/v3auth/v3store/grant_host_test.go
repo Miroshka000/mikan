@@ -315,6 +315,25 @@ func TestFailedStartOfABuildLeftBehind(t *testing.T) {
 	}
 }
 
+// The admin has approved an update while the host was still at the build in force: that this one failed
+// does not stop the update.
+func TestFailedStartUnderAnApprovedUpdate(t *testing.T) {
+	w := newGrantWorld(t)
+	first := w.update("1.5.0")
+	w.run(2, "sha256:1.5.0")
+	w.session(2)
+	next := w.update("1.6.0")
+	if done := w.startFailed(failedStart("1.5.0", first)); done != (v3auth.Suspension{}) {
+		t.Errorf("the build in force: %+v", done)
+	}
+	if slot := w.slots()[v3auth.SlotNext]; slot.Rev != next || slot.State != string(v3auth.GrantActive) {
+		t.Errorf("the update is %+v", slot)
+	}
+	if state, reason := w.state(); state.Halted() {
+		t.Errorf("the installation is %s (%s)", state, reason)
+	}
+}
+
 // A container the host stopped for its crashes leaves the installation in crashloop, with its grant, and
 // one it holds stopped otherwise is stopped (§11.4): its tokens go. A start takes the mark off, so the
 // state tells of the mark by its id, and that mark halts the installation no more. Another one does.

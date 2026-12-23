@@ -23,7 +23,7 @@ func TestDeps(t *testing.T) {
 		"mikan/internal/fsutil", "mikan/internal/netaddr", "mikan/internal/pace",
 		"mikan/internal/panel/config", "mikan/internal/panel/safefetch",
 		"github.com/Miroshka000/mikan/sdk/addon-go/manifest", "github.com/Miroshka000/mikan/sdk/addon-go/addontrust",
-		"golang.org/x/crypto/cryptobyte", "golang.org/x/crypto/cryptobyte/asn1",
+		"golang.org/x/crypto/cryptobyte", "golang.org/x/crypto/cryptobyte/asn1", "golang.org/x/sys/unix",
 	}
 	for _, p := range strings.Fields(string(out)) {
 		if !slices.Contains(allowed, p) {

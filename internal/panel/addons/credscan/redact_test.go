@@ -246,6 +246,8 @@ func TestRedactKeepsTheLengthOfBinary(t *testing.T) {
 		"a row of SQLite": {"\x04\x2f\x3d\x01panel_key" + key + "\x07ivan" + w.subToken + "\x01", "\x04\x2f\x3d\x01panel_key" + drawn + "\x07ivan" + short + "\x01"},
 		// The addon's own bot: its token is somebody's too. A number and a hash after a colon are none.
 		"pickle, a bot":    {"\x80\x02X\x2e\x00\x00\x00" + bot + "q\x00X\x4a\x00\x00\x00123456789:" + strings.Repeat("ab", 32) + "q\x01.", "\x80\x02X\x2e\x00\x00\x00" + fit("", "", len(bot)) + "q\x00X\x4a\x00\x00\x00123456789:" + strings.Repeat("ab", 32) + "q\x01."},
+		"a bot and a name": {"\x01" + bot + "username\x02", "\x01" + fit("", "", len(bot)) + "username\x02"},
+		"a name and a bot": {"\x01ivan" + bot + "\x02", "\x01ivan" + fit("", "", len(bot)) + "\x02"},
 		"in color":         {"\x1b[32m" + key + "\x1b[0m", "\x1b[32m" + drawn + "\x1b[0m"},
 		"an address":       {"\xff https://203.0.113.7/" + w.subPath + "/xq\x01", "\xff " + fit("", "", len("https://203.0.113.7/"+w.subPath)) + "/xq\x01"},
 		"JSON of Latin-1":  {`{"name":"Caf` + "\xe9" + `","key":"\u0020` + key + `"}`, `{"name":"Caf` + "\xe9" + `","key":"\u0020` + drawn + `"}`},
@@ -280,6 +282,7 @@ func TestRedactReadsThroughEncodings(t *testing.T) {
 		{"Markdown in JSON", `{"text":` + inJSON("Ключ: "+markdown.Replace(key)) + `}`, `{"text":"Ключ: ` + Marker + `"}`},
 		{"a node's key in Markdown", markdown.Replace(w.nodeKey), Marker},
 		{"HTML", "<b>mk&#95;" + key[3:] + "</b>", "<b>" + Marker + "</b>"},
+		{"a dash by its name in HTML", "<b>mk&UnderBar;" + key[3:] + "</b>", "<b>" + Marker + "</b>"},
 		{"slashes of HTML", `<a href="` + strings.ReplaceAll(address, "/", "&#x2F;") + `">`, `<a href="` + Marker + `">`},
 		{"a password in HTML", "<i>" + strings.NewReplacer("&", "&amp;", `"`, "&quot;").Replace(w.password) + "</i>", "<i>" + Marker + "</i>"},
 		{"%XX in JSON in %XX", url.QueryEscape(`{"u":` + inJSON(url.QueryEscape(address)) + `}`), Marker},
