@@ -771,6 +771,7 @@
       "promo_already_applied": "Promo code was already applied",
       "promo_not_bonus": "This code is not a bonus promo",
       "promo_not_discount": "This code cannot be applied to a payment",
+      "payment_no_rubles": "The method does not take rubles, and the panel sells for nothing else",
       "payment_access_inbound": "Select an enabled VLESS inbound without a traffic group",
       "payment_access_domain": "Enter exact domain names without URLs or wildcards",
       "payment_access_limits": "Check the payment access window, traffic limit and speed",

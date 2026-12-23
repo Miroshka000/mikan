@@ -72,7 +72,8 @@ func (s *Service) Check(ctx context.Context, iid string, p inbox.Proposal) (inbo
 	return ask(ctx, s, iid, item{id: id, kind: kindCheck, body: body}, func(result json.RawMessage) (inbox.Verdict, error) {
 		verdict, err := inbox.VerdictOf(result)
 		if err != nil {
-			return inbox.Verdict{}, badAnswer("the verdict is not of the form of configure")
+			// The cause is what an answer no lane takes is of configure, so the settings read both alike.
+			return inbox.Verdict{}, &Error{Code: CodeBadAnswer, Retry: true, cause: &inbox.AnswerError{Code: CodeBadAnswer, Retry: true}}
 		}
 		return verdict, nil
 	})

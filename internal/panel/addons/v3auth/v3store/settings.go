@@ -110,6 +110,9 @@ type SettingsSave struct {
 	// names the manifest whose form took the values.
 	BaseRev        int64
 	ManifestSHA256 string
+	// Enabled is whether the payment method was on as the values were checked: one that is on takes
+	// none its provider does not.
+	Enabled  bool
 	Values         map[string]any
 	Verified       v3auth.Verified
 	Problems       []v3auth.AddonProblem
@@ -121,7 +124,8 @@ type SettingsSave struct {
 
 // Save writes in in place of what iid had saved, in the caller's transaction q, with its line of the
 // journal and the word to the addon of it (settings.changed), and gives the settings as they are
-// then. Settings saved since the admin read them are v3auth.ErrSettingsChanged; a build of another
+// then. Settings saved since the admin read them, and a payment method switched since, are
+// v3auth.ErrSettingsChanged; a build of another
 // manifest in force since, whose form the values were not checked by, v3auth.ErrStale; and an
 // installation that is removed, or without a grant, v3auth.ErrNotFound.
 func (s *Settings) Save(ctx context.Context, q *db.Queries, in SettingsSave) (v3auth.SavedSettings, error) {
@@ -135,12 +139,12 @@ func (s *Settings) Save(ctx context.Context, q *db.Queries, in SettingsSave) (v3
 		return v3auth.SavedSettings{}, err
 	case slots.current.ManifestSHA256 != in.ManifestSHA256:
 		return v3auth.SavedSettings{}, v3auth.ErrStale
-	case was.Rev != in.BaseRev:
+	case was.Rev != in.BaseRev, was.Enabled != in.Enabled:
 		return v3auth.SavedSettings{}, v3auth.ErrSettingsChanged
 	}
 	now := s.now()
 	saved := v3auth.SavedSettings{Rev: was.Rev + 1, Values: in.Values, GrantRev: slots.current.Rev, Verified: in.Verified,
-		Problems: in.Problems, SavedAt: time.Unix(now.Unix(), 0)}
+		Problems: in.Problems, SavedAt: time.Unix(now.Unix(), 0), Enabled: was.Enabled}
 	if err := putSettings(ctx, q, in.IID, saved, in.By); err != nil {
 		return v3auth.SavedSettings{}, err
 	}
@@ -184,7 +188,7 @@ func savedSettings(ctx context.Context, q *db.Queries, iid string) (v3auth.Saved
 	if err != nil {
 		return v3auth.SavedSettings{}, fmt.Errorf("v3store: the settings of %q: %w", iid, err)
 	}
-	saved := v3auth.SavedSettings{Rev: row.Rev, GrantRev: row.GrantRev, Verified: v3auth.Verified(row.Verified), SavedAt: time.Unix(row.UpdatedAt, 0)}
+	saved := v3auth.SavedSettings{Rev: row.Rev, GrantRev: row.GrantRev, Verified: v3auth.Verified(row.Verified), SavedAt: time.Unix(row.UpdatedAt, 0), Enabled: row.Enabled}
 	if saved.Values, err = FormValues(row.Values); err != nil {
 		return v3auth.SavedSettings{}, fmt.Errorf("v3store: the settings of %q: %w", iid, err)
 	}

@@ -55,14 +55,21 @@ func (s *Service) AddonCheckoutInfo(ctx context.Context, id, lang string) (name 
 // AddonWebhookURL is where the provider sends its notifications for an adapter: the admin
 // enters it in the provider's dashboard, as for the built-in providers.
 func (s *Service) AddonWebhookURL(ctx context.Context, id, subBase string) string {
+	return s.AddonWebhookURLs(ctx, subBase)(id)
+}
+
+// AddonWebhookURLs is AddonWebhookURL for any number of adapters by one read of the settings.
+func (s *Service) AddonWebhookURLs(ctx context.Context, subBase string) func(id string) string {
 	if s.d.SubBase != nil {
 		subBase = s.d.SubBase(ctx)
 	}
 	tok, err := s.WebhookToken(ctx)
-	if err != nil || subBase == "" {
-		return ""
+	return func(id string) string {
+		if err != nil || subBase == "" {
+			return ""
+		}
+		return subBase + "/pay/addon/" + id + "/" + tok
 	}
-	return subBase + "/pay/addon/" + id + "/" + tok
 }
 
 func (s *Service) openAddonInvoice(ctx context.Context, p db.Payment, description, returnURL, email string) (sql.NullString, string, error) {

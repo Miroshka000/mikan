@@ -55,6 +55,8 @@ func (m Method) Ready(currency string) bool {
 type adapter struct {
 	Method
 	build  *build
+	sum    string         // the hex sha256 of its manifest
+	rev    int64          // of the settings, 0 for none saved
 	values map[string]any // the settings the form of its build takes
 	set    []string       // the secrets with a value to use
 }
@@ -138,7 +140,7 @@ func (s *Service) adapterOf(row v3store.PaymentAdapter, b *build, missing map[st
 	if err != nil {
 		return nil, fmt.Errorf("v3pay: the settings of %q: %w", row.IID, err)
 	}
-	a := &adapter{build: b, values: b.settings.Fitting(saved), set: []string{}, Method: Method{
+	a := &adapter{build: b, rev: row.Rev, sum: row.Grant.ManifestSHA256, values: b.settings.Fitting(saved), set: []string{}, Method: Method{
 		IID: row.IID, Version: b.version, Name: maps.Clone(b.name), Help: maps.Clone(b.help),
 		Currencies: slices.Clone(b.currencies), Capabilities: slices.Clone(b.capabilities), CheckoutHosts: slices.Clone(b.hosts),
 		State: row.State, Enabled: row.Enabled, Live: s.d.Inbox.Live(row.IID, lane),

@@ -2723,7 +2723,7 @@
             "type": "string"
           },
           "field": {
-            "description": "Поле настроек; нет — о форме целиком",
+            "description": "Поле настроек, у способа оплаты и имя секрета; нет — о форме целиком",
             "type": "string"
           },
           "message": {
@@ -3765,7 +3765,7 @@
             "type": "array"
           },
           "force": {
-            "description": "Сохранить поверх проблем аддона. Проверки панели это не отменяет",
+            "description": "Сохранить поверх проблем аддона. Проверки панели это не отменяет, у включённого способа оплаты не действует",
             "type": "boolean"
           },
           "password": {
@@ -16724,6 +16724,156 @@
         ],
         "type": "object"
       },
+      "PaymentMethodFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "code": {
+            "description": "Код адаптера или панели: addon_unavailable, addon_timeout, adapter_bad_answer, checkout_host_denied",
+            "type": "string"
+          },
+          "host": {
+            "description": "При checkout_host_denied: хост страницы оплаты, которого нет в checkout_hosts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "at"
+        ],
+        "type": "object"
+      },
+      "PaymentMethodInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "PaymentMethodView": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "Покупатель видит способ прямо сейчас",
+            "type": "boolean"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "checkout_hosts": {
+            "description": "Хосты страниц оплаты: на другой адаптер покупателя не отправит",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "currencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "help": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Где взять ключи и куда вписать адрес уведомлений"
+          },
+          "iid": {
+            "type": "string"
+          },
+          "last_error": {
+            "$ref": "#/components/schemas/PaymentMethodFailure",
+            "description": "Последний сбой с запуска панели"
+          },
+          "missing": {
+            "description": "Имена незаполненных обязательных полей и секретов: пока они есть, способ не включить",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords"
+          },
+          "reason": {
+            "description": "Почему покупатель не видит способ: suspended — права приостановлены, stopped — аддон остановлен, secrets_reenter — панель не может расшифровать секрет, введите его заново, incomplete — не всё заполнено (missing), no_rubles — не принимает рубли, off — выключен, not_polling — включён, но не отвечает. Причин несколько — названа первая в этом порядке",
+            "enum": [
+              "off",
+              "incomplete",
+              "secrets_reenter",
+              "not_polling",
+              "suspended",
+              "stopped",
+              "no_rubles"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "webhook_url": {
+            "description": "Адрес для уведомлений в кабинете провайдера. Пусто — у панели нет адреса подписок, или смотрит оператор поддержки: в адресе секретный путь",
+            "type": "string"
+          }
+        },
+        "required": [
+          "iid",
+          "name",
+          "help",
+          "version",
+          "state",
+          "enabled",
+          "available",
+          "missing",
+          "webhook_url",
+          "currencies",
+          "capabilities",
+          "checkout_hosts"
+        ],
+        "type": "object"
+      },
+      "PaymentMethodsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentMethodView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "PaymentSettingsView": {
         "additionalProperties": false,
         "properties": {
@@ -26644,7 +26794,7 @@
         "x-session-only": true
       },
       "put": {
-        "description": "Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Секрет проверяется так же, его отказ — у `body.secrets.\u003cимя\u003e`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`.",
+        "description": "Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Секрет проверяется так же, его отказ — у `body.secrets.\u003cимя\u003e`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`. У способа оплаты вместо аддона отвечает провайдер, до 40 секунд. Выключенный способ сохраняется и заполненным наполовину; включённый — только если провайдер принял ключи: `force` не действует, а без ответа — 503 `addon_unavailable`, и ничего не записано.",
         "operationId": "update-addon-install-settings",
         "parameters": [
           {
@@ -35586,6 +35736,95 @@
           "resource": "package"
         },
         "x-mikan-scope": "catalog:write"
+      }
+    },
+    "/api/v1/payment-methods": {
+      "get": {
+        "description": "Платёжные адаптеры протокола v3. Их ключи и настройки — в `GET` и `PUT /api/v1/addon-installs/{iid}/settings`.",
+        "operationId": "list-payment-methods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Способы оплаты: аддоны v3",
+        "tags": [
+          "payments"
+        ],
+        "x-mikan-never": "money",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/payment-methods/{iid}": {
+      "patch": {
+        "description": "Включается заполненный способ, ключи которого принял провайдер: панель спрашивает его, до 40 секунд. Не хватает полей — 422 `setting_required` у `body.values.\u003cполе\u003e` и `body.secrets.\u003cимя\u003e`, провайдер отказал — 422 `addon_problem` там же, способ не принимает рубли — 422 `payment_no_rubles`, адаптер не ответил — 503 `addon_unavailable`, настройки за это время сохранили — 409 `settings_changed`. Выключенный способ не выставляет новых счетов, открытые дооплачиваются.",
+        "operationId": "update-payment-method",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentMethodInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethodView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Включить или выключить способ оплаты",
+        "tags": [
+          "payments"
+        ],
+        "x-mikan-never": "money",
+        "x-session-only": true
       }
     },
     "/api/v1/payments": {

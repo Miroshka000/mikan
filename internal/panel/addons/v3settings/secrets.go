@@ -46,6 +46,9 @@ func (s *Service) secretsOf(ctx context.Context, iid string, builds []build) (ma
 	return secrets, nil
 }
 
+// namesOf are the names of the secrets m declares, in order.
+func namesOf(m *manifest.Manifest) []string { return slices.Sorted(maps.Keys(m.Secrets)) }
+
 // manifestsOf are the manifests of builds in their order.
 func manifestsOf(builds []build) []*manifest.Manifest {
 	manifests := make([]*manifest.Manifest, len(builds))
@@ -58,7 +61,7 @@ func manifestsOf(builds []build) []*manifest.Manifest {
 // takesPayments: one of builds is a payment adapter by its grant, whatever its manifest says of it
 // (v3auth.ProvidesPayments).
 func takesPayments(builds []build) bool {
-	return slices.ContainsFunc(builds, func(b build) bool { return b.install.Grant.PaymentProvider })
+	return slices.ContainsFunc(builds, build.takesPayments)
 }
 
 // offer asks the addon what it makes of c. It hears which of its secrets would have a value, and
@@ -71,5 +74,9 @@ func (s *Service) offer(ctx context.Context, c *Change) (inbox.Verdict, error) {
 	}
 	item := inbox.NewItemID()
 	defer s.secrets.Offer(iid, item, c.values, c.secrets)()
-	return s.addon.Configure(ctx, iid, inbox.Proposal{ItemID: item, Values: c.values, SecretsSet: set})
+	proposal := inbox.Proposal{ItemID: item, Values: c.values, SecretsSet: set}
+	if s.Verifier != nil && c.state.Install.Grant.PaymentProvider {
+		return s.Verifier.Verify(ctx, iid, proposal)
+	}
+	return s.addon.Configure(ctx, iid, proposal)
 }

@@ -636,7 +636,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 379. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 189. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 381. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 191. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
@@ -932,6 +932,13 @@ description: "Каждая операция /api/v1 панели для аддо
 | `get-torrent` | `GET /api/v1/torrent` | `traffic-control:write` | — | `pii` | — | — |
 | `update-torrent` | `PATCH /api/v1/torrent` | `traffic-control:write` | — | — | — | да |
 | `list-torrent-hits` | `GET /api/v1/torrent/hits` | `traffic.detail:read` | список: только открытые подписки | `pii` | — | — |
+
+## payment_methods
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `list-payment-methods` | `GET /api/v1/payment-methods` | никогда: деньги | — | — | — | — |
+| `update-payment-method` | `PATCH /api/v1/payment-methods/{iid}` | никогда: деньги | — | — | — | — |
 
 ## Настройки и система
 

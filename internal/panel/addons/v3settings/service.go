@@ -46,13 +46,24 @@ func (nobody) Check(context.Context, string) (v3auth.CheckOutcome, error) {
 
 func (nobody) Wake() {}
 
+// Verifier is asked of the settings of a payment adapter in place of the addon (§8.14): its form and the
+// button «Check» are one question, whether the provider takes the keys. The errors are Addon's.
+type Verifier interface {
+	Verify(ctx context.Context, iid string, p inbox.Proposal) (inbox.Verdict, error)
+}
+
 // Service reads and saves the settings of the installations.
 type Service struct {
+	// Verifier is set before the service is used; without one a payment adapter is asked as any addon.
+	Verifier Verifier
+
 	store    *store.Store
 	settings *v3store.Settings
 	grants   *v3store.Grants
 	secrets  *v3secrets.Service
 	addon    Addon
+	runtimes *v3store.Runtimes
+	now      func() time.Time
 
 	// fits are what each addon reads of its settings, by iid (fit).
 	fitsMu sync.Mutex
@@ -65,7 +76,8 @@ func New(st *store.Store, grants *v3store.Grants, secrets *v3secrets.Service, ad
 	if addon == nil {
 		addon = nobody{}
 	}
-	return &Service{store: st, settings: v3store.NewSettings(st.Q, now), grants: grants, secrets: secrets, addon: addon, fits: map[string]fitted{}}
+	return &Service{store: st, settings: v3store.NewSettings(st.Q, now), grants: grants, secrets: secrets, addon: addon,
+		runtimes: v3store.NewRuntimes(st.Q), now: now, fits: map[string]fitted{}}
 }
 
 // ErrNoSettings: the installation asks its admin for nothing, neither a form nor a secret, and nor does
@@ -292,7 +304,13 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 	if err := s.checkCredentials(ctx, values, p.Secrets, takesPayments(builds)); err != nil {
 		return nil, err
 	}
-	if err := s.checkValues(ctx, builds[0].manifest.Settings, values, p.Secrets.Problems(manifestsOf(builds), values)); err != nil {
+	form, ofSecrets := builds[0].manifest.Settings, p.Secrets.Problems(manifestsOf(builds), values)
+	if builds[0].takesPayments() {
+		if form, ofSecrets, err = s.paymentForm(ctx, state, builds[0], p.Secrets, ofSecrets); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.checkValues(ctx, form, values, ofSecrets); err != nil {
 		return nil, err
 	}
 	opened := newHosts(builds, state.Saved.Values, values)
@@ -300,7 +318,7 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 		return nil, &HostsError{Hosts: waiting}
 	}
 	c := &Change{state: state, form: builds[0].manifest.Settings, values: values, opens: hostNames(opened),
-		secrets: p.Secrets, declared: slices.Sorted(maps.Keys(builds[0].manifest.Secrets))}
+		secrets: p.Secrets, declared: namesOf(builds[0].manifest)}
 	c.Danger, err = hostDanger(builds, func(b build) bool { return len(newHosts([]build{b}, state.Saved.Values, values)) > 0 })
 	return c, err
 }
@@ -311,32 +329,43 @@ type RefusedError struct {
 	// Problems are by the fields of the form, "" for the form as a whole. They may be none: the addon
 	// did not say what is wrong.
 	Problems []v3auth.AddonProblem
+	// Secrets are the names among their fields that are secrets' and no field's of the form.
+	Secrets []string
 }
 
 func (e *RefusedError) Error() string {
 	return fmt.Sprintf("v3settings: the addon has %d problems with the values", len(e.Problems))
 }
 
+// ErrUnverified: a payment method is on, and its adapter does not say whether the provider takes the
+// settings, so nothing is saved: a buyer is offered no method that may not work (§8.14).
+var ErrUnverified = errors.New("v3settings: the adapter of a payment method that is on did not check the settings")
+
 // Save asks the addon what it makes of c and saves it, the secrets with the values, by the admin by:
 // force saves it over the problems of the addon, which are a *RefusedError otherwise. Settings or a
 // build that changed since Propose are v3auth.ErrSettingsChanged and v3auth.ErrStale, and what a raise
-// of the grant is refused with is Raise's (v3store.Grants). An admin gone with his request saves
+// of the grant is refused with is Raise's (v3store.Grants). A payment method that is on is saved only as its
+// provider takes it: force saves nothing over a problem, and silence is ErrUnverified. An admin gone with his request saves
 // nothing.
 func (s *Service) Save(ctx context.Context, c *Change, by int64, force bool) (v3auth.SavedSettings, error) {
 	iid := c.state.Install.IID
 	verdict, err := s.offer(ctx, c)
-	problems := atFields(c.form, verdict.Problems)
-	save := v3store.SettingsSave{IID: iid, BaseRev: c.state.Saved.Rev, ManifestSHA256: c.state.Install.Grant.ManifestSHA256, Values: c.values,
+	refused := RefusedBy(c.form, c.declared, verdict)
+	offered := c.state.Saved.Enabled && c.state.Install.Grant.PaymentProvider
+	save := v3store.SettingsSave{IID: iid, BaseRev: c.state.Saved.Rev, ManifestSHA256: c.state.Install.Grant.ManifestSHA256,
+		Enabled: c.state.Saved.Enabled, Values: c.values,
 		Verified: v3auth.VerifiedOK, By: by, Fields: changedFields(c.state.Saved.Values, c.values), Hosts: c.opens}
 	switch {
+	case inbox.Unchecked(err) && offered:
+		return v3auth.SavedSettings{}, errors.Join(ErrUnverified, err)
 	case inbox.Unchecked(err):
 		save.Verified = v3auth.VerifiedUnchecked
 	case err != nil:
 		return v3auth.SavedSettings{}, err
-	case !verdict.OK && !force:
-		return v3auth.SavedSettings{}, &RefusedError{Problems: problems}
+	case !verdict.OK && (!force || offered):
+		return v3auth.SavedSettings{}, refused
 	case !verdict.OK:
-		save.Verified, save.Problems = v3auth.VerifiedForced, problems
+		save.Verified, save.Problems = v3auth.VerifiedForced, refused.Problems
 	}
 	var saved v3auth.SavedSettings
 	err = s.store.Tx(ctx, func(q *db.Queries) error {
@@ -376,21 +405,35 @@ func (s *Service) Check(ctx context.Context, iid string) (v3auth.CheckOutcome, e
 	if err != nil {
 		return v3auth.CheckOutcome{}, err
 	}
+	if s.Verifier != nil && builds[0].takesPayments() {
+		return s.checkPayments(ctx, builds[0], state.Saved.Values)
+	}
 	outcome, err := s.addon.Check(ctx, iid)
-	outcome.Problems = atFields(builds[0].manifest.Settings, outcome.Problems)
+	outcome.Problems, _ = atFields(builds[0].manifest.Settings, nil, outcome.Problems)
 	return outcome, err
 }
 
-// atFields are problems by the fields form has: a name the addon made up is one of the form as a
-// whole, where the admin sees it.
-func atFields(form *manifest.Settings, problems []v3auth.AddonProblem) []v3auth.AddonProblem {
-	out := slices.Clone(problems)
-	for i, p := range out {
-		if form == nil || form.Properties[p.Field] == nil {
-			out[i].Field = ""
+// RefusedBy is the refusal of values by verdict, its problems at the fields of form and the names of
+// secrets.
+func RefusedBy(form *manifest.Settings, secrets []string, verdict inbox.Verdict) *RefusedError {
+	problems, ofSecrets := atFields(form, secrets, verdict.Problems)
+	return &RefusedError{Problems: problems, Secrets: ofSecrets}
+}
+
+// atFields are problems by the fields form has and the names of secrets, with those that are secrets': a
+// name the addon made up is one of the form as a whole, where the admin sees it.
+func atFields(form *manifest.Settings, secrets []string, problems []v3auth.AddonProblem) (at []v3auth.AddonProblem, ofSecrets []string) {
+	at = slices.Clone(problems)
+	for i, p := range at {
+		switch {
+		case form != nil && form.Properties[p.Field] != nil:
+		case slices.Contains(secrets, p.Field):
+			ofSecrets = append(ofSecrets, p.Field)
+		default:
+			at[i].Field = ""
 		}
 	}
-	return out
+	return at, ofSecrets
 }
 
 // changedFields are the fields whose value differs between was and now, in order.
