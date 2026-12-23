@@ -445,19 +445,19 @@ func hideInternal(log *slog.Logger) {
 // logInternal logs what an answer of status 5xx carried.
 func logInternal(log *slog.Logger, status int, err error) {
 	if log != nil {
-		logFailure(log, "api internal error", err, "status", status)
+		logFailure(context.Background(), log, "api internal error", err, "status", status)
 	}
 }
 
 // logFailure logs the err a request came to, with what of it as the message. A request its client
 // gave up on (the page closed or went on, an addon hung up, its context canceled) is no fault of the
 // panel's: it is a debug line, not an error an admin goes looking into.
-func logFailure(log *slog.Logger, what string, err error, args ...any) {
+func logFailure(ctx context.Context, log *slog.Logger, what string, err error, args ...any) {
 	level := slog.LevelError
 	if errors.Is(err, context.Canceled) {
 		level, args = slog.LevelDebug, append(args, "canceled_by_client", true)
 	}
-	log.Log(context.Background(), level, what, append(args, "err", err)...)
+	log.Log(ctx, level, what, append(args, "err", err)...)
 }
 
 func New(d Deps) (http.Handler, huma.API, error) {

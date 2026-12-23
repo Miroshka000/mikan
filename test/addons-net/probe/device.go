@@ -60,14 +60,37 @@ func (d device) index() (int, error) {
 	if d == "" {
 		return 0, nil
 	}
+	ifi, err := d.named()
+	return ifi.Index, err
+}
+
+// networks are the addresses of the interface, each with its network, and those of the machine when
+// none is named: what goes out of one interface with an address of another gets no answer back.
+func (d device) networks() ([]netip.Prefix, error) {
+	if d == "" {
+		return ownNetworks()
+	}
+	ifi, err := d.named()
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := ifi.Addrs()
+	if err != nil {
+		return nil, err
+	}
+	return prefixes(addrs)
+}
+
+// named is the interface, or the kernel's error for a socket bound to one that is not there.
+func (d device) named() (net.Interface, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		return 0, err
+		return net.Interface{}, err
 	}
 	for _, ifi := range interfaces {
 		if ifi.Name == string(d) {
-			return ifi.Index, nil
+			return ifi, nil
 		}
 	}
-	return 0, os.NewSyscallError("setsockopt", syscall.ENODEV)
+	return net.Interface{}, os.NewSyscallError("setsockopt", syscall.ENODEV)
 }

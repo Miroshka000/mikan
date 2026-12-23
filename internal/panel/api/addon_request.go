@@ -194,7 +194,7 @@ func (h *handlers) addonFail(ctx huma.Context, what string, err error) {
 		h.addonRefuse(ctx, p, 0)
 		return
 	}
-	logFailure(h.d.Log, what, err, "op", ctx.Operation().OperationID)
+	logFailure(ctx.Context(), h.d.Log, what, err, "op", ctx.Operation().OperationID)
 	_ = huma.WriteErr(h.api, ctx, http.StatusInternalServerError, "internal error")
 }
 

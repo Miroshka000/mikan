@@ -75,7 +75,7 @@ type server struct {
 }
 
 // reply is the zone's, written to the journal before it goes out: whoever has the answer finds
-// the question there.
+// the question there. One the journal does not take is not answered.
 func (s *server) reply(message []byte, limit int, proto string, to, from net.Addr) []byte {
 	answer, query := s.zone.reply(message, limit)
 	query.At, query.Proto, query.To, query.From = time.Now().UTC(), proto, to.String(), from.String()
@@ -83,6 +83,7 @@ func (s *server) reply(message []byte, limit int, proto string, to, from net.Add
 	defer s.mu.Unlock()
 	if err := s.enc.Encode(query); err != nil {
 		complain(err)
+		return nil
 	}
 	return answer
 }

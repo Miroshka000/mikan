@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"encoding/binary"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -360,5 +361,17 @@ func TestAStoppedRunEndsAHold(t *testing.T) {
 	}
 	if took := time.Since(start); took > patience {
 		t.Errorf("it held for %v", took)
+	}
+}
+
+// A stream that stands still ends at its time, not when the wait for its next byte is over.
+func TestAStreamEndsAtItsTime(t *testing.T) {
+	near, far := net.Pipe()
+	defer near.Close()
+	defer far.Close()
+	start := time.Now()
+	got, err := drain(near, math.MaxInt64, time.Minute, start.Add(50*time.Millisecond))
+	if took := time.Since(start); got != 0 || err != nil || took > 10*time.Second {
+		t.Errorf("%d bytes after %s: %v", got, took, err)
 	}
 }

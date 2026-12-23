@@ -69,7 +69,7 @@ func FuzzBodyShape(f *testing.F) {
 	}
 	schemas, schema := shapeSchema()
 	f.Fuzz(func(t *testing.T, body []byte) {
-		bodyShapeFault(schemas, schema, body)
+		_ = bodyShapeFault(schemas, schema, body)
 		if !json.Valid(body) {
 			return
 		}
