@@ -24,24 +24,35 @@ import (
 
 // changeWorld is addonWorld over PostgreSQL: the handlers of update-user (a unit of
 // changes_per_day a call) and extend-user (a budget of its body) do what a test says, and what the
-// middleware writes with them is in the database.
+// middleware writes with them is in the database. The worlds of one test share a store, each empty.
 type changeWorld struct {
 	*addonWorld
 	t  *testing.T
 	st *store.Store
 }
 
-func newChangeWorld(t *testing.T) *changeWorld {
+func changeStore(t *testing.T) *store.Store {
 	t.Helper()
 	st, err := storetest.Open(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	return st
+}
+
+func newChangeWorld(t *testing.T, st *store.Store) *changeWorld {
+	t.Helper()
 	w := &changeWorld{addonWorld: newAddonWorld(t), t: t, st: st}
-	if _, err := st.DB.Exec(`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, source_kind, state, created_at, updated_at)
-		VALUES ('inst1', 'local/bot', 'local', 3, '1.0.0', 'sha256:build', 'local', 'running', 1, 1)`); err != nil {
-		t.Fatal(err)
+	for _, query := range []string{
+		`DELETE FROM addon_installs`, `DELETE FROM user_folders`, `DELETE FROM audit_log`,
+		`INSERT INTO addon_manifests (sha256, body, ref, version, created_at) VALUES (encode(sha256('{}'), 'hex'), '{}', 'local/bot', '1.0.0', 1) ON CONFLICT DO NOTHING`,
+		`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+			SELECT 'inst1', ref, 'local', 3, version, 'sha256:build', sha256, 'local', 'running', 1, 1 FROM addon_manifests`,
+	} {
+		if _, err := st.DB.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
 	}
 	w.h.d.Store = st
 	w.gate.Tx, w.gate.Idempotency, w.gate.Budgets = st.Tx, v3store.NewIdempotency(st.Q), v3store.Budgets{}
@@ -109,6 +120,7 @@ func (deafKeys) Finish(context.Context, *db.Queries, string, string, int, []byte
 // handler answers: an action that committed is never run again by its key, one that did not
 // leaves the key and the units free (§4.6, §6.7).
 func TestAddonActionKeepsItsKey(t *testing.T) {
+	st := changeStore(t)
 	for _, c := range []struct {
 		name   string
 		do     func(w *changeWorld, ctx context.Context) error
@@ -152,7 +164,7 @@ func TestAddonActionKeepsItsKey(t *testing.T) {
 			first: 200, again: 200, used: 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			w := newChangeWorld(t)
+			w := newChangeWorld(t, st)
 			if c.keys != nil {
 				w.gate.Idempotency = c.keys(w.gate.Idempotency)
 			}
@@ -184,7 +196,7 @@ func TestAddonActionKeepsItsKey(t *testing.T) {
 // Work a handler leaves behind it runs its transactions as its own: they are not the action, and
 // the taken key does not stop them.
 func TestAddonActionLeavesLaterWorkAlone(t *testing.T) {
-	w := newChangeWorld(t)
+	w := newChangeWorld(t, changeStore(t))
 	var left context.Context
 	w.updateUser = func(ctx context.Context) error { left = context.WithoutCancel(ctx); return nil }
 	expect(t, "the call", w.update("k"), http.StatusOK, "")
@@ -208,7 +220,7 @@ func (j *clashingJournal) Open(ctx context.Context, q *db.Queries, now time.Time
 
 // A conflict runs the transaction again and leaves one of everything (store.Tx).
 func TestAddonActionOnceAfterAConflict(t *testing.T) {
-	w := newChangeWorld(t)
+	w := newChangeWorld(t, changeStore(t))
 	journal := &clashingJournal{}
 	w.gate.Journal = journal
 	w.reckons("extend-user")
@@ -237,6 +249,7 @@ func (w *changeWorld) reckons(op string) {
 // rest of the window the change is undone and answers 429, past the whole window 403, and an
 // action that tells nothing does not commit (§4.6).
 func TestAddonActionReckonsItsBudget(t *testing.T) {
+	st := changeStore(t)
 	spend := func(b action.Budget, amounts ...int64) func(context.Context) {
 		return func(ctx context.Context) {
 			for _, n := range amounts {
@@ -261,7 +274,7 @@ func TestAddonActionReckonsItsBudget(t *testing.T) {
 		{"a unit the scope does not count", spend(action.Money, 1), 500, "", 20},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			w := newChangeWorld(t)
+			w := newChangeWorld(t, st)
 			w.reckons("extend-user")
 			var told []string
 			w.gate.Exhausted = func(_ context.Context, s v3auth.BudgetSpend) { told = append(told, s.Budget) }
@@ -302,7 +315,7 @@ func TestReckonCountsTheUnitOfTheCall(t *testing.T) {
 // is 204 without a body, a repeated one too, and every refusal the same 404. The journal has the
 // reason, once (§4.1, И5).
 func TestAddonActionByAnEvent(t *testing.T) {
-	w := newChangeWorld(t)
+	w := newChangeWorld(t, changeStore(t))
 	w.tokens.grant = addonauth.Grant{"users:grant": {Objects: []addonauth.Selector{addonauth.SelectorEvent}, Limits: map[string]int64{"days_per_day": 30}}}
 	w.objects.by = addonauth.SelectorEvent
 	w.reckons("extend-user")
@@ -353,6 +366,7 @@ func (muteJournal) Fill(context.Context, *db.Queries, int64, audit.Entry) error 
 // The line of the action is written with it and takes what the handler tells first; the handler's
 // others are lines of their own. When it cannot, who did what to what is there all the same (§6.9).
 func TestAddonActionInTheJournal(t *testing.T) {
+	st := changeStore(t)
 	const of = `SELECT count(*) FROM audit_log WHERE action = $1 AND admin_id IS NULL AND addon_iid = 'inst1' AND target_type = 'user' AND target_id = '7'
 		AND details::JSONB @> '{"actor": "addon:inst1", "addon_ref": "acme/bot", "addon_version": "1.0.0"}'`
 	const call = ` AND details::JSONB @> '{"operation": "update-user", "idempotency_key": "k"}'`
@@ -367,7 +381,7 @@ func TestAddonActionInTheJournal(t *testing.T) {
 		{"not filled", muteJournal{}, false, map[string]int64{"user.update": 0, addonCallLine: 1}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			w := newChangeWorld(t)
+			w := newChangeWorld(t, st)
 			w.gate.Journal = c.journal
 			w.updateUser = func(ctx context.Context) error {
 				tell := func(ctx context.Context) {
@@ -399,7 +413,7 @@ func TestAddonActionInTheJournal(t *testing.T) {
 // What is too large, or past what an installation may have kept, is not kept: the action is
 // done, and the retry learns that. Another installation has room of its own (§6.5).
 func TestAddonAnswerThatIsNotKept(t *testing.T) {
-	w := newChangeWorld(t)
+	w := newChangeWorld(t, changeStore(t))
 	w.updateUser = func(ctx context.Context) error { return w.change(ctx) }
 	ctx := context.Background()
 	keep := func(key string, size int) int {
