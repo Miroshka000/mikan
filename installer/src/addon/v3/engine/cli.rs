@@ -65,14 +65,23 @@ impl Docker {
 
     /// What docker args prints; an error says what docker said last.
     fn ask(&self, args: &[&str]) -> Result<Vec<u8>> {
-        let out = docker::output_within(self.command(args), self.limit)?;
+        self.ask_within(self.limit, args)
+    }
+
+    fn ask_within(&self, limit: Duration, args: &[&str]) -> Result<Vec<u8>> {
+        let out = docker::output_within(self.command(args), limit)?;
         Ok(docker::check(out).with_context(|| format!("docker {}", args.join(" ")))?.stdout)
+    }
+
+    /// How long docker may take to do what takes no time, unless it hangs.
+    fn brief(&self) -> Duration {
+        self.limit.min(docker::ASK_LIMIT)
     }
 
     /// Runs docker args, which are to leave a container in some state. idle is what docker says when the
     /// container is in it already: that is no error.
-    fn settle(&self, args: &[&str], idle: &[&str]) -> Result<()> {
-        match self.ask(args) {
+    fn settle(&self, limit: Duration, args: &[&str], idle: &[&str]) -> Result<()> {
+        match self.ask_within(limit, args) {
             Err(e) if !says(&e, idle) => Err(e),
             _ => Ok(()),
         }
@@ -110,19 +119,19 @@ impl Engine for Docker {
     }
 
     fn stop(&self, iid: &str, grace: Duration) -> Result<()> {
-        self.settle(&["stop", "-t", &grace.as_secs().to_string(), &container_name(iid)], &[GONE])
+        self.settle(self.limit, &["stop", "-t", &grace.as_secs().to_string(), &container_name(iid)], &[GONE])
     }
 
     fn kill(&self, iid: &str) -> Result<()> {
-        self.settle(&["kill", &container_name(iid)], &[GONE, ENDED])
+        self.settle(self.brief(), &["kill", &container_name(iid)], &[GONE, ENDED])
     }
 
     fn rm(&self, iid: &str) -> Result<()> {
-        self.settle(&["rm", "-f", "-v", &container_name(iid)], &[GONE])
+        self.settle(self.limit, &["rm", "-f", "-v", &container_name(iid)], &[GONE])
     }
 
     fn update_restart_no(&self, iid: &str) -> Result<()> {
-        self.settle(&["update", "--restart=no", &container_name(iid)], &[GONE])
+        self.settle(self.brief(), &["update", "--restart=no", &container_name(iid)], &[GONE])
     }
 
     fn inspect(&self) -> Result<Vec<Container>> {
@@ -144,7 +153,7 @@ impl Engine for Docker {
 
     fn image_present(&self, image: &RunRef) -> bool {
         let cmd = self.command(&["image", "inspect", &image.to_string()]);
-        docker::output_within(cmd, self.limit.min(docker::ASK_LIMIT)).is_ok_and(|out| out.status.success())
+        docker::output_within(cmd, self.brief()).is_ok_and(|out| out.status.success())
     }
 
     fn image_volumes(&self, image: &RunRef) -> Result<Vec<String>> {

@@ -35,6 +35,11 @@ impl Request {
         Self::new(iid, own_id()?, StoppedBy::Health, now())
     }
 
+    /// The one that made the mark of iid, for what is left of it.
+    pub(super) fn of_mark(iid: &str, mark: &Stop) -> Self {
+        Self { iid: iid.to_owned(), id: mark.id.clone(), by: mark.by, at: mark.at }
+    }
+
     fn new(iid: &str, id: String, by: StoppedBy, at: u64) -> Result<Self> {
         if !valid_id(iid) {
             bail!("{iid:?} is no addon's id");

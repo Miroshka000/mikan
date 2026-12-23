@@ -24,6 +24,18 @@ pub const RELEASE_KEYS: [&str; 1] = ["J4DbLqhnFdx8ncEiF4BQOW1aucukNCCgMhcZ18pCWF
 /// signed in its context (CATALOG_CONTEXT), and its signature is published as SIG_SUFFIX.
 pub const CATALOG_KEY: &str = "Z4QfL07dI/IRReSe6Gr76UcxxPoy4i2GiClBv8RcNuo=";
 
+/// The lowest seq of a root of the catalog of addons v3 this build takes
+/// (internal/release.CatalogSeqFloor): a new server has seen none, and an old root is signed all the same.
+pub const CATALOG_SEQ_FLOOR: i64 = 0;
+
+/// The public half of the key of the registry of community addons (internal/release.CommunityKey).
+pub const COMMUNITY_KEY: &str = "BKCw8Uf/qo3xSrYL+jwWyEThn/PXxHh0FiJvLDowmdc=";
+
+/// The key of the publisher getmikan, which signs the manifests of the official addons of v3
+/// (internal/release.GetmikanKey), as a manifest writes it: ed25519: and base64. Empty until it is made, and
+/// then no official addon of v3 is started here.
+pub const GETMIKAN_KEY: &str = "";
+
 /// What a catalog's signature covers before its bytes (internal/release.CatalogContext): a
 /// signature made for another kind of document never passes for the catalog.
 pub const CATALOG_CONTEXT: &str = "mikan catalog v1\n";
@@ -397,9 +409,13 @@ pub fn not_older(seen: &Path, doc: &[u8], field: &str, what: &str) -> Result<()>
     Ok(())
 }
 
+/// The 32 bytes of a key of the build.
+pub fn raw_key(b64: &str) -> Result<[u8; 32]> {
+    STANDARD.decode(b64)?.try_into().map_err(|_| anyhow::anyhow!("bad public key"))
+}
+
 fn decode_key(b64: &str) -> Result<VerifyingKey> {
-    let raw: [u8; 32] = STANDARD.decode(b64)?.try_into().map_err(|_| anyhow::anyhow!("bad public key"))?;
-    Ok(VerifyingKey::from_bytes(&raw)?)
+    Ok(VerifyingKey::from_bytes(&raw_key(b64)?)?)
 }
 
 /// The release keys (RELEASE_KEYS) decoded.
@@ -689,6 +705,9 @@ mod tests {
         let listed: String = RELEASE_KEYS.iter().map(|k| format!("\t\"{k}\",\n")).collect();
         assert!(go.contains(&format!("var ReleaseKeys = []string{{\n{listed}}}")), "internal/release.ReleaseKeys differs");
         assert!(go.contains(&format!("CatalogKey   = \"{CATALOG_KEY}\"")), "internal/release.CatalogKey differs");
+        assert!(go.contains(&format!("CommunityKey = \"{COMMUNITY_KEY}\"")), "internal/release.CommunityKey differs");
+        assert!(go.contains(&format!("const CatalogSeqFloor = {CATALOG_SEQ_FLOOR}\n")), "internal/release.CatalogSeqFloor differs");
+        assert!(go.contains(&format!("const GetmikanKey = \"{GETMIKAN_KEY}\"")), "internal/release.GetmikanKey differs");
         let signed = std::fs::read_to_string("../internal/release/signed.go").unwrap();
         assert!(
             signed.contains(&format!("CatalogContext = \"{}\"", CATALOG_CONTEXT.replace('\n', "\\n")))

@@ -39,7 +39,6 @@ fn on_this_server(command: &[&str]) -> Result<String> {
 /// Makes sure that the bridge of net is there and is the one mikan makes, before a container is
 /// started on it. Where there is none it is made, unless something else on this server has its
 /// addresses (choose_subnet finds others). The caller holds the shared lock.
-#[expect(dead_code, reason = "addons v3 are switched on by a later part of step 6 (§19)")]
 pub fn ensure(net: &Net) -> Result<()> {
     ensure_by(net, &mut on_this_server)
 }
@@ -47,13 +46,11 @@ pub fn ensure(net: &Net) -> Result<()> {
 /// The subnet for the bridge: wanted while the bridge is there with it, or while nothing else on
 /// this server has an address of it; else the next free one, which is said. The caller writes it
 /// into the settings, and everything of addons v3 is made by those.
-#[expect(dead_code, reason = "addons v3 are switched on by a later part of step 6 (§19)")]
 pub fn choose_subnet(wanted: Subnet, say: &mut dyn FnMut(&str)) -> Result<Subnet> {
     choose_by(wanted, &mut on_this_server, say)
 }
 
 /// Takes the bridge away once no container is on it; one that is not there is gone already.
-#[expect(dead_code, reason = "addons v3 are switched on by a later part of step 6 (§19)")]
 pub fn remove() -> Result<()> {
     remove_by(&mut on_this_server)
 }

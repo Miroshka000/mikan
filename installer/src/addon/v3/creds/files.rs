@@ -47,7 +47,7 @@ impl<'a> Files<'a> {
     }
 
     /// Those in dir, with another way to give them away: a test's, which need not be root.
-    pub(super) fn of(dir: &'a Path, give: Give<'a>) -> Self {
+    pub(in crate::addon::v3) fn of(dir: &'a Path, give: Give<'a>) -> Self {
         Self { dir, give }
     }
 
@@ -91,7 +91,6 @@ impl<'a> Files<'a> {
 
     /// Takes away the files of iid with their directory: its installation is removed, and its
     /// container gone.
-    #[cfg_attr(not(test), expect(dead_code, reason = "installations are removed by a later part of step 6 (§19)"))]
     pub fn remove(&self, iid: &str) -> Result<()> {
         self.all()?.map_or(Ok(()), |all| all.discard(iid))
     }

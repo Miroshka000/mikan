@@ -20,6 +20,8 @@ pub trait Firewall {
     fn apply(&mut self, script: &str) -> Result<()>;
     /// The tables that are there, each by its family and its name: "inet mikan_api".
     fn list_tables(&mut self) -> Result<BTreeSet<String>>;
+    /// Whether a table that is there, by such a name, has a rule: one that was flushed forbids nothing.
+    fn has_rules(&mut self, table: &str) -> Result<bool>;
 }
 
 /// The nft of this server.
@@ -36,6 +38,13 @@ impl Firewall for Nft {
     fn list_tables(&mut self) -> Result<BTreeSet<String>> {
         let out = run(nft(&["list", "tables"]), None, LIMIT)?;
         Ok(parse_tables(&String::from_utf8_lossy(&out.stdout)))
+    }
+
+    fn has_rules(&mut self, table: &str) -> Result<bool> {
+        let mut args = vec!["-s", "-t", "list", "table"];
+        args.extend(table.split_whitespace());
+        let out = run(nft(&args), None, LIMIT)?;
+        Ok(a_rule_in(&String::from_utf8_lossy(&out.stdout)))
     }
 }
 
@@ -69,6 +78,18 @@ fn parse_tables(text: &str) -> BTreeSet<String> {
         Some(format!("{} {}", words.next()?, words.next()?))
     };
     text.lines().filter_map(name).collect()
+}
+
+/// Whether a chain of `nft list table` has a line besides that of its hook. A set has lines too.
+fn a_rule_in(text: &str) -> bool {
+    let mut in_chain = false;
+    text.lines().map(str::trim).any(|line| {
+        if line.starts_with("chain ") || line == "}" {
+            in_chain = line != "}";
+            return false;
+        }
+        in_chain && !line.is_empty() && !line.starts_with("type ")
+    })
 }
 
 #[cfg(test)]
@@ -114,5 +135,17 @@ mod tests {
             table bridge mikan_addons\ntable\ntable ip6\n";
         assert_eq!(parse_tables(text), ["bridge mikan_addons", "inet mikan_api", "ip nat"].map(str::to_owned).into());
         assert!(parse_tables("").is_empty());
+    }
+
+    #[test]
+    fn a_table_that_was_flushed_has_no_rule() {
+        let table = |rule: &str| {
+            format!(
+                "table inet mikan_addons_stop {{\n\tset stopped {{\n\t\ttype ipv4_addr\n\t}}\n\n\tchain input {{\n\t\ttype filter hook input \
+                priority filter - 20; policy accept;\n{rule}\t}}\n}}\n"
+            )
+        };
+        assert!(a_rule_in(&table("\t\tip saddr @stopped drop\n")));
+        assert!(!a_rule_in(&table("")) && !a_rule_in("table inet x {\n}\n") && !a_rule_in(""));
     }
 }

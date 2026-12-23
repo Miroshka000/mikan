@@ -33,6 +33,8 @@
 //	                          request is neither lost nor done twice, and the host starts nothing the
 //	                          panel has stopped since
 //	v3/manifests/<sha256>     the manifests of the builds want.json names
+//	v3/docs/<sha256>          the documents of the chains of trust of these builds (Chains), which the
+//	                          host checks by its own keys before it starts one that is not local
 //	stop/<iid>                the request to stop one installation at once (§4.9), which a unit of the
 //	                          host's takes without the lock an update of mikan may hold for hours; it
 //	                          comes whole, from stop.tmp/

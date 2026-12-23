@@ -45,6 +45,7 @@ func (h *Host) write(ctx context.Context, anew bool) (int64, error) {
 	if err := h.putManifests(ctx, want); err != nil {
 		return 0, err
 	}
+	h.putChains(ctx, wanted, want)
 	there := h.written()
 	want.Gen = there.Gen
 	if anew || !reflect.DeepEqual(want, there) {
@@ -136,8 +137,11 @@ func (h *Host) putManifests(ctx context.Context, want Want) error {
 }
 
 // hasManifest: the file of the manifest of sum is there, and its bytes are those.
-func (h *Host) hasManifest(sum string) bool {
-	data, err := readFile(h.at(ManifestDir, sum), ManifestMaxBytes)
+func (h *Host) hasManifest(sum string) bool { return h.has(ManifestDir, sum, ManifestMaxBytes) }
+
+// has: the file of sum is there in dir, and its bytes are those.
+func (h *Host) has(dir, sum string, limit int) bool {
+	data, err := readFile(h.at(dir, sum), limit)
 	return err == nil && secure.SHA256Hex(string(data)) == sum
 }
 
@@ -154,17 +158,20 @@ func manifestsOf(want Want) []string {
 }
 
 // sweep deletes what the panel wrote for the host and want needs no more, once keepUnused has passed
-// since: manifests, handshakes, and what a write that stopped half way left.
+// since: manifests, documents of trust, handshakes, and what a write that stopped half way left.
 func (h *Host) sweep(want Want) {
 	needed := map[string]bool{}
 	for _, sum := range manifestsOf(want) {
 		needed[h.at(ManifestDir, sum)] = true
 	}
-	for iid := range want.Installs {
+	for iid, in := range want.Installs {
 		needed[h.at(HandshakeDir, iid+HandshakeExt)] = true
+		for _, doc := range in.Docs {
+			needed[h.at(DocDir, doc.SHA256)] = true
+		}
 	}
 	unused := map[string]time.Time{}
-	for _, dir := range []string{ManifestDir, HandshakeDir, stagedStops} {
+	for _, dir := range []string{ManifestDir, DocDir, HandshakeDir, stagedStops} {
 		entries, err := os.ReadDir(h.at(dir))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			h.log.Warn("addons v3: files the host needs no more are not looked for", "dir", dir, "err", err)

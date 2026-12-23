@@ -3,6 +3,7 @@
 //! protocol 1; bots, pages and the rest protocol 2, which also gives them a token to call the
 //! panel's API for addons. The panel has no Docker socket: it asks through files in its data
 //! directory (internal/panel/addons), and `mikan update --requested` hands the requests here.
+//! Addons of protocol 3 it asks for by a snapshot instead of requests (addon/v3).
 //!
 //!   addons/requests/<seq>-<id>.json  the panel: {"action": "install" | "remove", "id", "at"},
 //!                        for an addon of the admin's own also "source" (custom | external)
@@ -42,7 +43,6 @@ mod validate;
 
 pub use archive::load;
 pub use firewall::{Door, door, parse_doors};
-pub use queue::pending;
 pub use validate::port_ok;
 
 use catalog::catalog;
@@ -405,9 +405,29 @@ pub fn apply_here(say: &mut dyn FnMut(&str)) -> Result<()> {
     apply(&panel_version()?, say)
 }
 
-/// Does what the panel asked for and tells it how each request went.
+/// Whether the panel asks for something that is not done yet.
+pub fn pending() -> bool {
+    queue::pending() || v3::apply::pending()
+}
+
+/// Does what the panel asks for: the requests of its queue first, then what it wants of the addons of
+/// protocol 3. Neither waits for the other to succeed.
 pub fn apply(panel: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
     let _lock = lock::acquire(Wait::Block, say)?;
+    let requests = take_requests(panel, say);
+    both(requests, v3::apply::here(say))
+}
+
+/// What two steps gave that were both made, with the errors of both.
+fn both(one: Result<()>, other: Result<()>) -> Result<()> {
+    match (one, other) {
+        (Err(one), Err(other)) => bail!("{one:#}; {other:#}"),
+        (one, other) => one.and(other),
+    }
+}
+
+/// Does what the panel's queue asks for and tells it how each request went.
+fn take_requests(panel: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
     let Some(dir) = panel_dir()? else { return Ok(()) };
     let queue = match queue_dir() {
         Ok(q) => q,
@@ -442,13 +462,15 @@ pub fn apply(panel: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
 /// `mikan addon list`: what runs here and what the marketplace offers.
 pub fn list(panel: &str) -> Result<()> {
     let state = load_state()?;
-    if state.adapters.is_empty() {
+    let of_v3 = v3::list::lines(Path::new(crate::DIR)).unwrap_or_else(|e| vec![format!("The addons of protocol 3 are not known: {e:#}")]);
+    if state.adapters.is_empty() && of_v3.is_empty() {
         println!("No addons installed.");
     }
     for (id, a) in &state.adapters {
         let source = if a.source.is_empty() { "official" } else { &a.source };
         println!("{id:<16} {:<10} {:<8} {source:<9} {}", a.version, a.status, a.listen);
     }
+    of_v3.iter().for_each(|line| println!("{line}"));
     match catalog(panel) {
         Ok(entries) => {
             println!("\nIn the marketplace:");
@@ -467,13 +489,14 @@ pub fn list(panel: &str) -> Result<()> {
     Ok(())
 }
 
-/// Stops every adapter (mikan uninstall, a restore); the state stays with the data.
+/// Stops every addon (mikan uninstall, a restore); the state stays with the data.
 pub fn down() {
     if Path::new(COMPOSE_DIR).join("compose.yml").exists() {
         let _ = compose(&["down", "--remove-orphans"]);
     }
     // No custom addon is left to call the panel there; a restore opens it again in resume.
     sync_firewall("", &mut crate::out);
+    v3::resume::down(&mut crate::out);
 }
 
 /// The bridge goes with mikan (mikan uninstall), after the addons are down.
@@ -484,29 +507,38 @@ pub fn drop_network() {
 
 /// Writes this command's version into the state the panel reads when it is not there yet:
 /// the panel offers addons of protocol 2 only to a host that says it runs them, and a host
-/// that never installed one would otherwise never say so.
+/// that never installed one would otherwise never say so. Where addons v3 are on it writes what
+/// this host was seen to do of them as well, and where they are off nothing of theirs stays.
 pub fn touch(say: &mut dyn FnMut(&str)) {
-    let run = || -> Result<()> {
+    let run = |say: &mut dyn FnMut(&str)| -> Result<()> {
         let _lock = lock::acquire(Wait::Block, &mut |_| {})?;
-        let mut state = load_state()?;
-        if state.host_version == crate::version() && panel_dir()?.is_some_and(|d| d.exists("state.json")) {
-            return Ok(());
-        }
-        save_state(&mut state)
+        let root = Path::new(crate::DIR);
+        tell_version(root)?;
+        v3::features::tell(root, say)
     };
-    if let Err(e) = run() {
-        say(&format!("Addons: the panel is not told this host's version: {e:#}"));
+    if let Err(e) = run(say) {
+        say(&format!("Addons: the panel is not told what this host can do: {e:#}"));
     }
+}
+
+fn tell_version(root: &Path) -> Result<()> {
+    let mut state = load_from(&root.join(ROOT_STATE))?;
+    let off = state.v3 != v3::state::FileKeys::default() && !v3::enabled(&Config::load(root)?);
+    if !off && state.host_version == crate::version() && Dir::open(root, PANEL_DIR, false)?.is_some_and(|d| d.exists("state.json")) {
+        return Ok(());
+    }
+    save_in(root, &mut state)
 }
 
 /// Rebuild compose from validated state after restore; never run a compose file supplied
 /// by a backup archive. Synchronize the panel's adapter tokens with root's state, and the
-/// bridge's gateway, which a new server may have elsewhere.
+/// bridge's gateway, which a new server may have elsewhere. The addons of protocol 3 come after
+/// those, whatever became of them.
 pub fn resume(say: &mut dyn FnMut(&str)) -> Result<()> {
     let mut state = load_state()?;
     let started = up(&mut state, say);
     save_state(&mut state)?;
-    started
+    both(started, v3::resume::resume(say))
 }
 
 #[cfg(test)]
@@ -713,6 +745,25 @@ mod tests {
             want["host_version"] = crate::version().into();
             assert_eq!(serde_json::from_str::<serde_json::Value>(&both_copies(&d)).unwrap(), want, "{settings}");
         }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The switch off, the host says its version, and nothing of v3 is left in what it wrote before.
+    #[test]
+    fn the_version_is_told_once_and_without_the_keys_of_v3() {
+        let d = tmpdir("touch");
+        server(&d, r#"{"MIKAN_ADDONS_V3":"on"}"#);
+        crate::testdir::file(&d, ROOT_STATE, STATE_WITH_V3);
+        tell_version(&d).unwrap();
+        let with = both_copies(&d);
+        assert!(with.contains("\"installs\"") && with.contains(crate::version()), "{with}");
+        server(&d, "{}");
+        tell_version(&d).unwrap();
+        let without = both_copies(&d);
+        assert!(!without.contains("\"installs\"") && !without.contains("host_features") && without.contains("yookassa"), "{without}");
+        crate::testdir::file(&d, ROOT_STATE, &format!("{without}\n"));
+        tell_version(&d).unwrap();
+        assert!(fs::read_to_string(d.join(ROOT_STATE)).unwrap().ends_with("}\n"), "nothing new to tell: nothing is written");
         fs::remove_dir_all(&d).unwrap();
     }
 

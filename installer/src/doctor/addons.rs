@@ -16,17 +16,13 @@ use crate::addon::v3::bridge::{self, Attached, Found};
 use crate::addon::v3::engine::container_name;
 use crate::addon::v3::nft::TABLES;
 use crate::addon::v3::{self, Net, health, state, support};
-use crate::docker::{ASK_LIMIT, Service};
+use crate::docker::{self, ASK_LIMIT, Service};
 use crate::host::addon_units::ENABLED;
 use crate::ops::Install;
 use crate::{DIR, clock, system};
 
 /// What a command printed, or why it did not.
 type Answer = Result<String, String>;
-
-/// The egress proxy: its service in the panel's compose project, and its program.
-const EGRESS_SERVICE: &str = "egress";
-const EGRESS_PROGRAM: &str = "mikan-egress";
 
 /// Puts what is made for addons v3 back in place, and what is made of the settings with it.
 const SWITCH_ON: &str = "mikan addon v3 on";
@@ -179,7 +175,7 @@ fn listener_item(net: &Net, sockets: &Answer) -> Item {
 /// has an item of its own in the report. user tells the user of a container by its id.
 fn egress_item(net: &Net, services: &[Service], sockets: &Answer, user: impl Fn(&str) -> Answer) -> Option<Item> {
     const LABEL: &str = "Addons egress";
-    let Some(service) = services.iter().find(|service| service.name == EGRESS_SERVICE) else {
+    let Some(service) = services.iter().find(|service| service.name == docker::EGRESS_SERVICE) else {
         return Some(Item::error(LABEL, "there is no egress proxy: addons reach nothing outside", SWITCH_ON));
     };
     if service.state != "running" {
@@ -195,7 +191,7 @@ fn egress_item(net: &Net, services: &[Service], sockets: &Answer, user: impl Fn(
         }
         Ok(_) => {
             let at = SocketAddrV4::new(net.gateway, net.egress_port);
-            match listens(sockets, at, EGRESS_PROGRAM) {
+            match listens(sockets, at, docker::EGRESS_PROGRAM) {
                 Ok(()) => Item::ok(LABEL, format!("runs as the user {own} and answers addons at {at}")),
                 Err(why) => Item::error(LABEL, format!("{why}: addons reach nothing outside"), "mikan logs egress; mikan restart"),
             }
@@ -207,14 +203,7 @@ fn egress_item(net: &Net, services: &[Service], sockets: &Answer, user: impl Fn(
 /// error says what is so instead. No connection is tried: the tables let in none but the bridge's.
 fn listens(sockets: &Answer, at: SocketAddrV4, program: &str) -> Result<(), String> {
     let text = sockets.as_ref().map_err(|e| format!("cannot tell what listens at {at}: {e}"))?;
-    let at = at.to_string();
-    let Some(socket) = text.lines().find(|line| line.split_whitespace().nth(3) == Some(at.as_str())) else {
-        return Err(format!("nothing listens at {at}"));
-    };
-    match system::process_name(socket) {
-        Some(other) if other != program => Err(format!("{other} listens at {at}")),
-        _ => Ok(()),
-    }
+    system::listens(text, at, program)
 }
 
 /// states is what `systemctl is-active` prints of ENABLED, a line for each.
@@ -308,7 +297,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
 
     fn services(state: &str) -> Vec<Service> {
         let service = |name: &str| Service { name: name.into(), id: format!("{name}-id"), state: state.into(), ..Default::default() };
-        vec![service("panel"), service(EGRESS_SERVICE)]
+        vec![service("panel"), service(docker::EGRESS_SERVICE)]
     }
 
     fn egress(services: &[Service], sockets: &str, user: &str) -> Option<Item> {
