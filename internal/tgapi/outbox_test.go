@@ -262,15 +262,15 @@ func TestOutboxCallsLeft(t *testing.T) {
 	for range 30 {
 		o.Do(7, "bulk", 1, say(7, "left"), func(error) { t.Error("a call that was left is told of") })()
 	}
-	if !o.Idle() || o.Turn(7, "bulk", 1) != 0 {
-		t.Fatalf("the calls that were left wait still: %s", o.Turn(7, "bulk", 1))
+	if !o.Idle() || o.Turn(7, "bulk") != 0 {
+		t.Fatalf("the calls that were left wait still: %s", o.Turn(7, "bulk"))
 	}
 	o.Do(7, "bulk", 1, say(7, "one"), nil)
 	o.Do(7, "bulk", 1, say(7, "two"), nil)
-	if wait := o.Turn(7, "bulk", 1); wait < 1500*time.Millisecond || wait > 2*time.Second {
+	if wait := o.Turn(7, "bulk"); wait < 1500*time.Millisecond || wait > 2*time.Second {
 		t.Errorf("a third one would wait %s, want two seconds", wait)
 	}
-	if wait := o.Turn(7, "", 1); wait != 0 {
+	if wait := o.Turn(7, ""); wait != 0 {
 		t.Errorf("a reply goes before them, not in %s", wait)
 	}
 	run(t, o)
@@ -317,7 +317,7 @@ func TestOutboxFloodOfAGroup(t *testing.T) {
 	o.Reply(1, "", 1, say(1, "menu"))
 	o.Notice(2, say(2, "expiring"), nil)
 	s.wait(t, 3)
-	if wait := o.Turn(-100, "bulk", 1); wait < 38*time.Second {
+	if wait := o.Turn(-100, "bulk"); wait < 38*time.Second {
 		t.Errorf("the group is left alone for %s, want 40 seconds", wait)
 	}
 }
@@ -343,8 +343,72 @@ func TestOutboxPaceOfAGroupAndAnAlbum(t *testing.T) {
 			t.Errorf("%s: it does not go", tt.name)
 			continue
 		}
-		if wait := o.Turn(tt.chat, "bulk", 1).Round(time.Millisecond); wait != tt.want {
+		if wait := o.Turn(tt.chat, "bulk").Round(time.Millisecond); wait != tt.want {
 			t.Errorf("%s: the next one waits %s, want %s", tt.name, wait, tt.want)
 		}
+	}
+}
+
+// An album goes in its turn, whatever comes after it: neither the later messages of its chat nor a broadcast
+// to others take the tokens it waits for.
+func TestOutboxAlbumKeepsItsTurn(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	_, c := newSink(t)
+	o := NewOutbox(c, DefaultLimits, func() time.Time { return now }, nil, nil)
+	for range 5 { // the burst of the chat is spent
+		o.Do(7, "bulk", 1, say(7, "before"), nil)
+	}
+	album := o.Do(7, "bulk", 10, say(7, "album"), nil)
+	defer album()
+	for range 100 {
+		o.Do(7, "bulk", 1, say(7, "after"), nil)
+	}
+	for chat := range int64(1000) {
+		o.Bulk(1000+chat, say(1000+chat, "news"), nil)
+	}
+	sent := 0 // to the chat
+	for range 6 * 20 {
+		for j, _ := o.next(); j != nil; j, _ = o.next() {
+			o.finish(j, nil)
+			if j.chat != 7 {
+				continue
+			}
+			if sent++; (j.cost == 10) != (sent == 6) {
+				t.Fatalf("the message %d of the chat costs %v", sent, j.cost)
+			}
+		}
+		now = now.Add(50 * time.Millisecond)
+	}
+	if sent != 6 {
+		t.Errorf("%d messages went to the chat, want the album as the sixth", sent)
+	}
+}
+
+// The calls of an addon that Telegram is slow over leave requests to the panel's own messages.
+func TestOutboxSlowCallsOfAnAddon(t *testing.T) {
+	s, c := newSink(t)
+	lim := fast
+	lim.Workers, lim.Addon = DefaultLimits.Workers, DefaultLimits.Addon
+	o := NewOutbox(c, lim, time.Now, nil, nil)
+	held, free := make(chan struct{}, 10), make(chan struct{})
+	for chat := int64(1); chat <= 10; chat++ {
+		o.Do(chat, "", 1, func(context.Context, *Client) error {
+			held <- struct{}{}
+			<-free
+			return nil
+		}, nil)
+	}
+	run(t, o)
+	for range lim.Addon {
+		<-held
+	}
+	o.Reply(100, "", 1, say(100, "menu"))
+	s.wait(t, 1)
+	if n := len(held); n != 0 {
+		t.Errorf("%d calls of the addon more than it may have", n)
+	}
+	close(free)
+	for range 10 - lim.Addon {
+		<-held
 	}
 }

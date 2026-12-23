@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
 	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/tgapi"
 )
@@ -60,9 +62,10 @@ func commandName(command any) string {
 // noted before the call goes: an addon that breaks it off would leave to the next holder what nobody
 // knows of. What it takes off is noted once Telegram has done it.
 type faceChange struct {
-	before func(*holder.Face) // nil for a call that takes off
-	undo   func(*holder.Face) // of before, when the call was not done
-	after  func(*holder.Face) // nil for a call that puts there
+	// puts is nil for a call that takes off; false: the bot has as much as it may.
+	puts func(*holder.Face) bool
+	// takes is nil for a call that puts there.
+	takes func(*holder.Face)
 }
 
 // faceOf is what a call changes of the bot's face, nil for nothing. It is asked before withCore, of the
@@ -73,24 +76,22 @@ func faceOf(call *Call) *faceChange {
 		lang, _ := scalar(call.Params["language_code"])
 		own, _ := call.Params[fieldCommands].([]any)
 		if len(own) == 0 {
-			return &faceChange{after: func(f *holder.Face) { f.SetCommands(lang, false) }}
+			return &faceChange{takes: func(f *holder.Face) { f.SetCommands(lang, false) }}
 		}
-		var had bool
-		return &faceChange{
-			before: func(f *holder.Face) { had = slices.Contains(f.Languages, lang); f.SetCommands(lang, true) },
-			undo:   func(f *holder.Face) { f.SetCommands(lang, had) },
-		}
+		return &faceChange{puts: func(f *holder.Face) bool {
+			if len(f.Languages) >= holder.MaxLanguages && !slices.Contains(f.Languages, lang) {
+				return false
+			}
+			f.SetCommands(lang, true)
+			return true
+		}}
 	case methodSetMenuButton:
 		button, _ := call.Params["menu_button"].(map[string]any)
 		kind, _ := button["type"].(string)
 		if kind == "" || kind == "default" {
-			return &faceChange{after: func(f *holder.Face) { f.SetMenuButton("") }}
+			return &faceChange{takes: func(f *holder.Face) { f.SetMenuButton("") }}
 		}
-		var was string
-		return &faceChange{
-			before: func(f *holder.Face) { was = f.MenuButton; f.SetMenuButton(kind) },
-			undo:   func(f *holder.Face) { f.SetMenuButton(was) },
-		}
+		return &faceChange{puts: func(f *holder.Face) bool { f.SetMenuButton(kind); return true }}
 	}
 	return nil
 }
@@ -107,9 +108,21 @@ func (h *Handler) refaced(ctx context.Context, client *tgapi.Client, iid string,
 		return reply{}, err
 	}
 	defer done()
-	if change.before != nil {
-		if err := h.working(ctx, iid, func() error { return h.d.Holder.NoteFace(ctx, change.before) }); err != nil {
+	var was holder.Face // before the call: nothing else changes it until done
+	if change.puts != nil {
+		fits := false
+		if err := h.working(ctx, iid, func() error {
+			return h.d.Holder.NoteFace(ctx, func(f *holder.Face) {
+				f.HeldBy(iid)
+				was = f.Copy()
+				fits = change.puts(f)
+			})
+		}); err != nil {
 			return reply{}, fmt.Errorf("proxy: note the bot's face: %w", err)
+		}
+		if !fits {
+			return reply{}, Refuse(addonauth.CodeBotMethodDenied,
+				fmt.Sprintf("%s: the bot has commands for %d languages already, delete those of one first", out.Method, holder.MaxLanguages))
 		}
 	}
 	lasting, cancel := outlasting(ctx, faceGrace)
@@ -117,10 +130,10 @@ func (h *Handler) refaced(ctx context.Context, client *tgapi.Client, iid string,
 	got, err := forward(lasting, client, out)
 	var note func(*holder.Face)
 	switch {
-	case notDone(got, err):
-		note = change.undo
-	case err == nil && got.status == http.StatusOK:
-		note = change.after
+	case notDone(got, err) && change.puts != nil:
+		note = func(f *holder.Face) { *f = was }
+	case err == nil && got.status == http.StatusOK && change.takes != nil:
+		note = func(f *holder.Face) { f.HeldBy(iid); change.takes(f) }
 	}
 	if note == nil {
 		return got, err

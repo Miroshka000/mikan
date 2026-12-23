@@ -47,6 +47,7 @@ type AddonBotMessage struct {
 	Iid          string
 	ChatID       int64
 	MessageID    int64
+	ThreadID     int64
 	Kind         string
 	FileID       sql.NullString
 	FileUniqueID sql.NullString

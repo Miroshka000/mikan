@@ -38,10 +38,11 @@ type ChatGrants interface {
 // chat, its topic, the messages and the files. The press an answerCallbackQuery is for is Telegram's to
 // check: its id is random, and an add-on knows none but those of its updates.
 func (h *Handler) allowed(ctx context.Context, p v3auth.Principal, call *Call) error {
-	if err := h.chat(ctx, p, call); err != nil {
+	topics, err := h.chat(ctx, p, call)
+	if err != nil {
 		return err
 	}
-	if err := h.messages(ctx, p.IID, call); err != nil {
+	if err := h.messages(ctx, p.IID, call, topics); err != nil {
 		return err
 	}
 	if len(call.FileIDs) == 0 {
@@ -58,30 +59,35 @@ func (h *Handler) allowed(ctx context.Context, p v3auth.Principal, call *Call) e
 }
 
 // chat refuses a call to a chat that is not open to p. There is one word for all of them: which chat is
-// the admin's is not told.
-func (h *Handler) chat(ctx context.Context, p v3auth.Principal, call *Call) error {
+// the admin's is not told. topics are those of a granted chat that are open to p (ChatGrants.Topics).
+func (h *Handler) chat(ctx context.Context, p v3auth.Principal, call *Call) (topics []int64, err error) {
 	switch call.Kind {
 	case rules.Contacts:
 		open, err := h.contact(ctx, call.Chat)
 		if err != nil || open {
-			return err
+			return nil, err
 		}
 	case rules.Granted:
 		topics, err := h.topics(ctx, p, call.Chat)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if len(topics) == 0 {
 			break
 		}
-		if _, takes := call.method.Params[fieldThread]; takes && !slices.Contains(topics, 0) && !slices.Contains(topics, call.Thread) {
-			return Refuse(addonauth.CodeChatDenied, "of this chat a topic is granted, and "+fieldThread+" must be its number")
+		if _, takes := call.method.Params[fieldThread]; takes && !topicOpen(topics, call.Thread) {
+			return nil, Refuse(addonauth.CodeChatDenied, "of this chat a topic is granted, and "+fieldThread+" must be its number")
 		}
-		return nil
+		return topics, nil
 	default:
-		return nil // the method has no chat
+		return nil, nil // the method has no chat
 	}
-	return Refuse(addonauth.CodeChatDenied, "chat_id is neither a private chat of the bot nor a chat granted to the add-on")
+	return nil, Refuse(addonauth.CodeChatDenied, "chat_id is neither a private chat of the bot nor a chat granted to the add-on")
+}
+
+// topicOpen: thread is one of the topics granted, or the whole chat is.
+func topicOpen(topics []int64, thread int64) bool {
+	return slices.Contains(topics, 0) || slices.Contains(topics, thread)
 }
 
 // contact: the account wrote to the bot, and its chat is not one the panel keeps for itself.
@@ -115,8 +121,9 @@ func (h *Handler) topics(ctx context.Context, p v3auth.Principal, chat int64) ([
 }
 
 // messages refuses a call that names a message iid may not: one the ledger does not have, or has from
-// where the method does not take it.
-func (h *Handler) messages(ctx context.Context, iid string, call *Call) error {
+// where the method does not take it, or one in a topic of a granted chat that is not among topics, those
+// granted now: the methods that edit and delete name no topic.
+func (h *Handler) messages(ctx context.Context, iid string, call *Call, topics []int64) error {
 	if len(call.Messages) == 0 {
 		return nil
 	}
@@ -124,13 +131,17 @@ func (h *Handler) messages(ctx context.Context, iid string, call *Call) error {
 	for i, m := range call.Messages {
 		named[i] = echo.Message{Chat: call.Chat, ID: m.ID}
 	}
-	sources, err := h.d.Holder.Ledger().Sources(ctx, iid, named)
+	known, err := h.d.Holder.Ledger().Kept(ctx, iid, named)
 	if err != nil {
 		return fmt.Errorf("proxy: the ledger of messages: %w", err)
 	}
 	for i, m := range call.Messages {
-		if source, ok := sources[named[i]]; !ok || !slices.Contains(m.Sources, source) {
+		kept, ok := known[named[i]]
+		if !ok || !slices.Contains(m.Sources, kept.Source) {
 			return Refuse(addonauth.CodeBotMethodDenied, fmt.Sprintf("%s: the panel does not know the message %d as one the add-on may name here", call.Method, m.ID))
+		}
+		if call.Kind == rules.Granted && !topicOpen(topics, kept.Thread) {
+			return Refuse(addonauth.CodeChatDenied, fmt.Sprintf("the message %d is in a topic that is not granted to the add-on", m.ID))
 		}
 	}
 	return nil

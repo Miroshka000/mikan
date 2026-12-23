@@ -7040,7 +7040,7 @@
     "takeFree": "{name} will answer subscribers: nobody answers in the bot now.",
     "reauth": "The bot's holder sees the messages of every subscriber: confirm with your password.",
     "taken": "{name} answers in the bot now",
-    "faceKept": "Telegram did not remove the previous holder's commands or menu button: they stay until the new one sets its own.",
+    "faceKept": "Telegram did not remove the previous holder's commands or menu button yet. The panel tries again in a minute.",
     "refused": {
       "addon_state": "Only a running addon can get the bot: start it first."
     },

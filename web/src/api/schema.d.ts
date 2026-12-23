@@ -9243,7 +9243,7 @@ export interface components {
             official_returns: boolean;
             /** @description Кто держал бота до него */
             previous?: components["schemas"]["BotHolderAddon"];
-            /** @description bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: они останутся, пока новый не поставит свои */
+            /** @description bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: панель снимет их, когда Telegram ответит */
             warnings: "bot_face_kept"[];
         };
         BotHolderView: {

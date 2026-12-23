@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
@@ -175,7 +176,17 @@ func (c *Call) read(r *http.Request, large func() error) error {
 			c.Makes = len(album)
 		}
 	}
+	c.detach()
 	return read.allNamed()
+}
+
+// detach copies what Target keeps of the request: a word of a form is a part of its whole body, which would
+// be held for as long as the call is.
+func (c *Call) detach() {
+	c.CallbackQuery = strings.Clone(c.CallbackQuery)
+	for i, id := range c.FileIDs {
+		c.FileIDs[i] = strings.Clone(id)
+	}
 }
 
 // readChat reads where the call goes, by the parameter of rules.KindChat.

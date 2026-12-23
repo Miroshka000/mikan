@@ -25,7 +25,8 @@ import (
 const (
 	// formerKey is the setting with the Former.
 	formerKey = "addons.bot_former"
-	// movedTime bounds what follows a change of the holder, the calls to Telegram among it.
+	// movedTime bounds what follows a change of the holder, the calls to Telegram among it: the admin
+	// waits for them.
 	movedTime = 5 * time.Second
 	// permBot is the permission of protocol 2 to hold the bot.
 	permBot = "bot"
@@ -386,7 +387,7 @@ func (h *Holder) Reclaim(ctx context.Context, q *db.Queries, inst v3auth.Install
 
 // Moved follows a committed change of the holder: the calls of from, the holder before, end, and its
 // commands and menu button come off the bot. An error is of what is left of it: the bot is the new
-// holder's all the same. "" for from does nothing.
+// holder's all the same, and Run takes the rest off. "" for from does nothing.
 func (h *Holder) Moved(ctx context.Context, from string) error {
 	if from == "" {
 		return nil
@@ -395,7 +396,7 @@ func (h *Holder) Moved(ctx context.Context, from string) error {
 	// The change stands, whatever became of the request that made it.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), movedTime)
 	defer cancel()
-	return errors.Join(h.takeRest(ctx, from), h.takeOff(ctx))
+	return errors.Join(h.takeRest(ctx, from), h.leaveFace(ctx), h.takeOff(ctx))
 }
 
 // takeRest ends what from got of the bot while the change was on its way: an update kept for it, or handed
@@ -406,50 +407,4 @@ func (h *Holder) takeRest(ctx context.Context, from string) error {
 		return err
 	}
 	return v3store.DropBotUse(ctx, h.d.Store.Q, from)
-}
-
-// takeOff takes the face of the former holder off the bot. An addon of protocol 2 left none in Face, so the
-// commands of every language and the menu button are reset whatever is noted.
-func (h *Holder) takeOff(ctx context.Context) error {
-	if h.d.Client == nil {
-		return nil
-	}
-	done, err := h.ChangeFace(ctx) // the last call of the former holder may be on its way
-	if err != nil {
-		return err
-	}
-	defer done()
-	face, err := h.Face(ctx)
-	if err != nil {
-		return err
-	}
-	bot := h.d.Client()
-	if bot == nil { // the bot is off, and shows nobody anything
-		return nil
-	}
-	languages := face.Languages
-	if !slices.Contains(languages, "") {
-		languages = append([]string{""}, languages...)
-	}
-	var failed error
-	var off []string
-	for _, lang := range languages {
-		if err := bot.DeleteCommands(ctx, lang); err != nil {
-			failed = errors.Join(failed, fmt.Errorf("the commands for %q: %w", lang, err))
-			continue
-		}
-		off = append(off, lang)
-	}
-	button := bot.ResetMenuButton(ctx)
-	if button != nil {
-		failed = errors.Join(failed, fmt.Errorf("the menu button: %w", button))
-	}
-	return errors.Join(failed, h.NoteFace(ctx, func(f *Face) {
-		for _, lang := range off {
-			f.SetCommands(lang, false)
-		}
-		if button == nil {
-			f.SetMenuButton("")
-		}
-	}))
 }

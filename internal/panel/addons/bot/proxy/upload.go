@@ -33,7 +33,10 @@ const (
 	// takes (api.addonCallsAtOnce): with those it leaves the other addons connections of their pool
 	// (store.ForAddon). A wait for an update, for the turn of a chat or for Telegram is no such work.
 	maxWorks = 3
-	// slotWait is how long a call waits to be one of maxWorks, and a large body to be decoded
+	// maxDirects are the calls of an installation that are at Telegram past the outbox at once: answers to
+	// presses for the most part, a tenth of a second each.
+	maxDirects = 32
+	// slotWait is how long a call waits to be one of maxWorks or of maxDirects, and a large body to be decoded
 	// (Parser.large). worksLimit and largeLimit name them in a refusal, as the API does.
 	slotWait   = 5 * time.Second
 	worksLimit = "calls_at_once"

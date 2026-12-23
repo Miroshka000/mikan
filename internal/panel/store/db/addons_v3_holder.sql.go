@@ -84,9 +84,9 @@ func (q *Queries) AddAddonIncomingPicture(ctx context.Context, arg AddAddonIncom
 }
 
 const addAddonOwnMessages = `-- name: AddAddonOwnMessages :exec
-INSERT INTO addon_bot_messages (iid, chat_id, message_id, kind, at)
-SELECT DISTINCT $1::TEXT, $2::BIGINT, m.id, 'own', $3::BIGINT
-FROM unnest($4::BIGINT[]) AS m(id)
+INSERT INTO addon_bot_messages (iid, chat_id, message_id, thread_id, kind, at)
+SELECT DISTINCT $1::TEXT, $2::BIGINT, m.id, $3::BIGINT, 'own', $4::BIGINT
+FROM unnest($5::BIGINT[]) AS m(id)
 ON CONFLICT (iid, chat_id, message_id) DO UPDATE SET at = GREATEST(addon_bot_messages.at, EXCLUDED.at)
 WHERE addon_bot_messages.kind = 'own'
 `
@@ -94,15 +94,17 @@ WHERE addon_bot_messages.kind = 'own'
 type AddAddonOwnMessagesParams struct {
 	Iid        string
 	ChatID     int64
+	ThreadID   int64
 	At         int64
 	MessageIds []int64
 }
 
-// One that is known already counts from now again.
+// One that is known already counts from now again, in the topic it is in.
 func (q *Queries) AddAddonOwnMessages(ctx context.Context, arg AddAddonOwnMessagesParams) error {
 	_, err := q.db.ExecContext(ctx, addAddonOwnMessages,
 		arg.Iid,
 		arg.ChatID,
+		arg.ThreadID,
 		arg.At,
 		pq.Array(arg.MessageIds),
 	)
@@ -279,11 +281,11 @@ func (q *Queries) KeepLastHeldUpdates(ctx context.Context, arg KeepLastHeldUpdat
 
 const listAddonBotMessages = `-- name: ListAddonBotMessages :many
 WITH asked AS (SELECT unnest($1::BIGINT[]) AS chat_id, unnest($2::BIGINT[]) AS message_id)
-SELECT m.chat_id, m.message_id, m.kind FROM asked a
+SELECT m.chat_id, m.message_id, m.thread_id, m.kind FROM asked a
 JOIN addon_bot_messages m ON m.iid = $3::TEXT AND m.chat_id = a.chat_id AND m.message_id = a.message_id
 WHERE m.kind = 'own' OR m.at > $4::BIGINT
 UNION
-SELECT c.tg_id, c.menu_msg_id, 'own' FROM asked a
+SELECT c.tg_id, c.menu_msg_id, 0, 'own' FROM asked a
 JOIN tg_chats c ON c.tg_id = a.chat_id AND c.menu_msg_id = a.message_id
 WHERE a.message_id > 0
 `
@@ -298,6 +300,7 @@ type ListAddonBotMessagesParams struct {
 type ListAddonBotMessagesRow struct {
 	ChatID    int64
 	MessageID int64
+	ThreadID  int64
 	Kind      string
 }
 
@@ -317,7 +320,12 @@ func (q *Queries) ListAddonBotMessages(ctx context.Context, arg ListAddonBotMess
 	items := []ListAddonBotMessagesRow{}
 	for rows.Next() {
 		var i ListAddonBotMessagesRow
-		if err := rows.Scan(&i.ChatID, &i.MessageID, &i.Kind); err != nil {
+		if err := rows.Scan(
+			&i.ChatID,
+			&i.MessageID,
+			&i.ThreadID,
+			&i.Kind,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

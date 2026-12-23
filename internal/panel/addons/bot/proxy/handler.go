@@ -81,6 +81,8 @@ type Handler struct {
 	downloads *slots
 	// works are the calls that work with the database (working).
 	works *slots
+	// directs are the calls that went to Telegram past the outbox (direct).
+	directs *slots
 	// queue are the calls in the outbox.
 	queue *queue
 }
@@ -88,7 +90,8 @@ type Handler struct {
 // New makes a Handler.
 func New(d Deps) *Handler {
 	return &Handler{d: d, blocks: Blocks{Contacts: d.Contacts, Grants: d.Grants}, turn: maxTurn, core: coreCommands, files: newPaths(),
-		downloads: newSlots(maxUploads, maxUploadsEach), works: newSlots(maxWorks, maxWorks), queue: newQueue()}
+		downloads: newSlots(maxUploads, maxUploadsEach), works: newSlots(maxWorks, maxWorks),
+		directs: newSlots(maxDirects, maxDirects), queue: newQueue()}
 }
 
 // answer is Telegram's answer, or the panel's own to a call it answers itself, as the addon gets it.
@@ -174,12 +177,12 @@ func (h *Handler) serve(ctx context.Context, conn *http.ResponseController, r *h
 	}
 	face := faceOf(call)
 	var out *Outgoing
-	if err := h.working(ctx, p.IID, func() (err error) {
+	if err := h.workingApart(ctx, p.IID, func(at *place) (err error) {
 		if err = h.allowed(ctx, p, call); err != nil {
 			return err
 		}
 		h.withCore(call)
-		out, err = call.Check(ctx, Checks{Values: h.d.Values, Links: func(ctx context.Context, chat links.Chat) (Policy, error) {
+		out, err = call.Check(ctx, Checks{Values: at.apartFrom(h.d.Values), Links: func(ctx context.Context, chat links.Chat) (Policy, error) {
 			return h.d.Links(ctx, p, chat)
 		}})
 		return err
@@ -224,12 +227,17 @@ func (h *Handler) admit(ctx context.Context, p v3auth.Principal) error {
 
 // working has do work with the database for iid, as one of maxWorks.
 func (h *Handler) working(ctx context.Context, iid string, do func() error) error {
-	release, err := h.works.within(ctx, iid, worksLimit)
-	if err != nil {
+	return h.workingApart(ctx, iid, func(*place) error { return do() })
+}
+
+// workingApart is working for work that waits for the network in between, away from its place.
+func (h *Handler) workingApart(ctx context.Context, iid string, do func(at *place) error) error {
+	at := &place{take: func() (func(), error) { return h.works.within(ctx, iid, worksLimit) }}
+	if err := at.enter(); err != nil {
 		return err
 	}
-	defer release()
-	return do()
+	defer at.leave()
+	return do(at)
 }
 
 // noting is the context to note in what came of a call, whether or not the addon is still there. It is

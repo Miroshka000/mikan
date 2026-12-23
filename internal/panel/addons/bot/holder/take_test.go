@@ -3,11 +3,15 @@ package holder
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/tgapi"
+	"mikan/test/fakes/telegram"
 )
 
 // alone leaves bot:holder to the grant of iid.
@@ -98,5 +102,80 @@ func TestMovedEndsTheCallsOfTheHolderBefore(t *testing.T) {
 	}
 	if n := w.count(`SELECT count(*) FROM addon_updates`); n != 0 {
 		t.Errorf("%d updates are left", n)
+	}
+}
+
+// What the holder before put on the bot comes off whole, however slow Telegram is: the button first, each
+// thing noted as it goes, the rest later, also after a restart. What the new holder puts there stays.
+func TestFaceComesOffWhole(t *testing.T) {
+	w := newWorld(t)
+	tg := telegram.New(telegram.Config{Token: "1:x"})
+	srv := httptest.NewServer(tg)
+	defer srv.Close()
+	bot := tgapi.NewClient(srv.URL, "1:x", nil)
+	w.h.d.Client = func() *tgapi.Client { return bot }
+	put := func(iid string, languages ...string) {
+		t.Helper()
+		if err := w.h.NoteFace(w.ctx, func(f *Face) {
+			f.HeldBy(iid)
+			for _, lang := range languages {
+				f.SetCommands(lang, true)
+			}
+			f.SetMenuButton("web_app")
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	face := func(what string, want Face) {
+		t.Helper()
+		if got, err := w.h.Face(w.ctx); err != nil || !got.equal(want) {
+			t.Errorf("%s: %+v, %v, want %+v", what, got, err, want)
+		}
+	}
+	off := func(from int) (languages []string) {
+		for _, call := range tg.Calls(from) {
+			if call.Method == "deleteMyCommands" {
+				languages = append(languages, call.Str("language_code"))
+			}
+		}
+		return languages
+	}
+	put("subs", "de", "en", "ru", "uk")
+	left := 2 // so many languages Telegram takes, and then it fails
+	tg.Answer("deleteMyCommands", func(telegram.Call) (any, *telegram.Refusal) {
+		if left--; left < 0 {
+			return nil, &telegram.Refusal{Code: 500, Description: "Internal Server Error"}
+		}
+		return true, nil
+	})
+	w.holds("other")
+	if err := w.h.Moved(w.ctx, "subs"); err == nil {
+		t.Error("nothing is told of what is left")
+	}
+	if calls := tg.Calls(0); calls[0].Method != "setChatMenuButton" {
+		t.Errorf("%s goes before the button", calls[0].Method)
+	}
+	face("a part is off", Face{Left: []string{"en", "ru", "uk"}})
+
+	put("other", "ru")
+	from := tg.Count()
+	left = 100
+	w.h = w.holderOver(w.st) // the panel started again
+	w.h.d.Client = func() *tgapi.Client { return bot }
+	w.h.tidy(w.ctx)
+	face("the rest is off", Face{Of: "other", Languages: []string{"ru"}, MenuButton: "web_app"})
+	if got := off(from); !slices.Equal(got, []string{"en", "uk"}) {
+		t.Errorf("off now: %q", got)
+	}
+
+	// The panel stopped between the change and Moved, and Telegram knows none of the languages.
+	w.holds("subs")
+	tg.Refuse("deleteMyCommands", telegram.Refusal{Code: 400, Description: "Bad Request: LANGUAGE_CODE_INVALID"}, 0)
+	w.h.tidy(w.ctx)
+	face("off without Moved", Face{})
+	from = tg.Count()
+	w.h.tidy(w.ctx)
+	if n := tg.Count() - from; n != 0 {
+		t.Errorf("%d calls with nothing left", n)
 	}
 }

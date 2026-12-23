@@ -4,12 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
+	"mikan/internal/panel/addons/bot/holder"
+	"mikan/internal/panel/addons/bot/values"
 	"mikan/internal/tgapi"
 	"mikan/test/fakes/telegram"
 )
@@ -51,21 +55,167 @@ func TestCallsLeftInTheQueue(t *testing.T) {
 	}
 }
 
-// The outbox holds so many calls of a level, and the ideas of the addon's own leave the answers theirs.
+// The outbox holds so many calls of a level: the next is told so at once, and the ideas of the addon's own
+// leave the answers theirs.
 func TestQueueIsBounded(t *testing.T) {
-	q := newQueue()
-	for range maxQueued {
-		if !q.enter(LevelBulk) {
-			t.Fatal("refused before the limit")
+	w := newWorld(t)
+	free := make(chan struct{})
+	w.tg.Answer("sendMessage", func(telegram.Call) (any, *telegram.Refusal) {
+		<-free
+		return map[string]any{"message_id": 1}, nil
+	})
+	inQueue := func(level Level, want int) {
+		t.Helper()
+		for from := time.Now(); ; time.Sleep(5 * time.Millisecond) {
+			w.h.queue.mu.Lock()
+			n := w.h.queue.of[level]
+			w.h.queue.mu.Unlock()
+			if n == want {
+				return
+			}
+			if time.Since(from) > 10*time.Second {
+				t.Fatalf("%d calls of the level %s in the queue, want %d", n, level, want)
+			}
 		}
 	}
-	if q.enter(LevelBulk) || !q.enter(LevelReply) {
-		t.Error("the levels do not have places of their own")
+	w.usage.level = LevelBulk
+	var calls []<-chan got
+	for i := range maxQueued {
+		calls = append(calls, w.calling(w.ctx, "an idea"))
+		inQueue(LevelBulk, i+1)
 	}
-	q.leave(LevelBulk)
-	if !q.enter(LevelBulk) {
-		t.Error("a place that came free is not given")
+	from := time.Now()
+	if g := w.calls("sendMessage", sendText, account); g.status != 429 || g.Parameters.RetryAfter == 0 || time.Since(from) > 2*time.Second {
+		t.Errorf("one past the limit: %+v after %v", g, time.Since(from))
 	}
+	w.usage.level = LevelReply
+	calls = append(calls, w.calling(w.ctx, "an answer"))
+	inQueue(LevelReply, 1)
+	close(free)
+	for _, call := range calls {
+		if g := w.ends("a call in the queue", call, 10*time.Second); g.status != http.StatusOK {
+			t.Fatalf("a call in the queue: %+v", g)
+		}
+	}
+	inQueue(LevelBulk, 0)
+}
+
+// An album takes as much of the pace of its chat as it has messages.
+func TestAlbumTakesItsPace(t *testing.T) {
+	w := newWorld(t)
+	w.runs(w.tg, tgapi.DefaultLimits)
+	w.tg.Answer("sendMediaGroup", func(telegram.Call) (any, *telegram.Refusal) { return []any{map[string]any{"message_id": 1}}, nil })
+	w.done("sendMediaGroup", `{"chat_id":%d,"media":[%s]}`, account, strings.TrimSuffix(strings.Repeat(`{"type":"photo","media":"AgAC"},`, 10), ","))
+	if wait := w.running.outbox.Turn(account, ""); wait < 6*time.Second {
+		t.Errorf("after an album of ten the next one waits %s", wait)
+	}
+}
+
+// What a call holds while Telegram has it is bounded, however it grew on its way: a byte of a form is six
+// in JSON. Telegram hears of none of these.
+func TestBodiesAreBounded(t *testing.T) {
+	w := newWorld(t)
+	row := func(button string, n int) string {
+		return "[[" + strings.TrimSuffix(strings.Repeat(button+",", n), ",") + "]]"
+	}
+	form := func(fields url.Values) string { return fields.Encode() }
+	huge := strings.Repeat("\x01", 300<<10)
+	chat := fmt.Sprint(account)
+	for _, c := range []struct {
+		name, method, contentType, body string
+		status                          int
+	}{
+		{"a word", "answerCallbackQuery", contentForm, form(url.Values{"callback_query_id": {"1"}, "text": {huge}}), 403},
+		{"a press", "answerCallbackQuery", contentForm, form(url.Values{"callback_query_id": {huge}}), 403},
+		{"a number", "sendVideo", contentJSON, `{"chat_id":` + chat + `,"video":"AgAC","width":` + strings.Repeat("9", 5000) + `}`, 403},
+		{"buttons", "sendMessage", contentJSON, `{"chat_id":` + chat + `,"text":"a","reply_markup":{"keyboard":` + row(`""`, 300_000) + `}}`, 403},
+		{"rows", "sendMessage", contentJSON, `{"chat_id":` + chat + `,"text":"a","reply_markup":{"inline_keyboard":[` + strings.TrimSuffix(strings.Repeat("[],", 301), ",") + `]}}`, 403},
+		{"all together", "sendMessage", contentJSON, `{"chat_id":` + chat + `,"text":"a","reply_markup":{"keyboard":` + row(`"`+strings.Repeat("a", 1000)+`"`, 300) + `}}`, 413},
+		{"entities", "sendMessage", contentForm, form(url.Values{"chat_id": {chat}, "text": {"a"},
+			"entities": {`[{"type":"pre","offset":0,"length":1,"language":"` + strings.Repeat("a", 300<<10) + `"}]`}}), 413},
+	} {
+		r := w.request(w.ctx, c.method, c.body)
+		r.Header.Set("Content-Type", c.contentType)
+		if g := w.serve(r); g.status != c.status {
+			t.Errorf("%s: %+v, want %d", c.name, g, c.status)
+		}
+	}
+	if n := w.tg.Count(); n != 0 {
+		t.Errorf("Telegram got %d calls", n)
+	}
+	if n := weight(map[string]any{"a": "\x01\n\"я", "b": []any{int64(1), true}}); n < len(`{"a":"\u0001\n\"я","b":[1,true]}`) {
+		t.Errorf("a weight of %d is less than what is written", n)
+	}
+}
+
+// The calls past the outbox that are at Telegram at once are bounded: the next waits.
+func TestDirectCallsAreBounded(t *testing.T) {
+	w := newWorld(t)
+	var free []func()
+	for range maxDirects {
+		release, err := w.h.directs.take(w.ctx, "subs")
+		w.must(err)
+		free = append(free, release)
+	}
+	next := make(chan got, 1)
+	go func() { next <- w.serve(w.request(w.ctx, "getMe", "")) }()
+	w.waits("a call past the limit", next)
+	free[0]()
+	if g := w.ends("the call after one", next, 5*time.Second); g.status != http.StatusOK {
+		t.Errorf("after one: %+v", g)
+	}
+}
+
+// slowHapp are links whose service of Happ's answers once free is closed.
+type slowHapp struct {
+	values.Links
+	came chan struct{}
+	free chan struct{}
+}
+
+func (s slowHapp) HappLinks(_ context.Context, tokens []string) (map[string]string, error) {
+	s.came <- struct{}{}
+	<-s.free
+	return map[string]string{tokens[0]: "happ://crypt5/x"}, nil
+}
+
+// The wait for Happ's service is no work with the database: the other calls go on beside it.
+func TestHappIsWaitedForApart(t *testing.T) {
+	w := newWorld(t)
+	happ := slowHapp{came: make(chan struct{}, maxWorks), free: make(chan struct{})}
+	w.h.d.Values.Links = happ
+	var calls []<-chan got
+	for range maxWorks {
+		calls = append(calls, w.calling(w.ctx, "{{mikan:happ_link}}"))
+		<-happ.came
+	}
+	from := time.Now()
+	w.done("getMe", "")
+	if took := time.Since(from); took > 2*time.Second {
+		t.Errorf("getMe beside them took %v", took)
+	}
+	close(happ.free)
+	for _, call := range calls {
+		if g := w.ends("a call with a link of Happ's", call, 5*time.Second); g.status != http.StatusOK {
+			t.Errorf("a call with a link of Happ's: %+v", g)
+		}
+	}
+}
+
+// The holder gives commands for so many languages; one of them it may give anew.
+func TestLanguagesOfTheCommandsAreBounded(t *testing.T) {
+	w := newWorld(t)
+	w.must(w.bot.NoteFace(w.ctx, func(f *holder.Face) {
+		f.HeldBy("subs")
+		for i := range holder.MaxLanguages {
+			f.SetCommands(fmt.Sprintf("a%c", 'a'+i), true)
+		}
+	}))
+	const set = `{"commands":[{"command":"a","description":"b"}],"language_code":%q}`
+	w.denied("one more", addonauth.CodeBotMethodDenied, "setMyCommands", set, "ru")
+	w.done("setMyCommands", set, "aa")
+	w.done("deleteMyCommands", `{"language_code":"aa"}`)
+	w.done("setMyCommands", set, "ru")
 }
 
 // The calls of the holder go by the connections of the addons, so with those of the panel all taken they

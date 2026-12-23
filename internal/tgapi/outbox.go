@@ -36,12 +36,20 @@ type Limits struct {
 	PerGroup float64 // messages a second in one group or channel; 0: as PerChat
 	Burst    float64 // a chat's short burst: a message, its old menu gone, a new one sent
 	Workers  int     // requests in flight
+	Addon    int     // of them, the calls of a bot addon (Do); 0: all of them
 	MaxTries int     // a message that keeps failing is given up after this many sends
 }
 
 // DefaultLimits keep under Telegram's: 28 of ~30 a second, broadcasts at 20 so replies
 // always have room, one a second in a chat after a burst of three. A group takes 20 a minute.
-var DefaultLimits = Limits{Total: 28, Bulk: 20, PerChat: 1, PerGroup: 20.0 / 60, Burst: 3, Workers: 4, MaxTries: 5}
+// Telegram may take its time over a call of an addon, as it fetches the file of an address: two
+// requests are left to the panel's own messages.
+var DefaultLimits = Limits{Total: 28, Bulk: 20, PerChat: 1, PerGroup: 20.0 / 60, Burst: 3, Workers: 6, Addon: 4, MaxTries: 5}
+
+// turnCost is what a chat and the bot must have for the next message to go, however many it makes: were an
+// album to wait for all its tokens, each later message would take the one that came. What it takes past
+// them is a debt the next ones wait for.
+const turnCost = 1
 
 // job is one piece of work for one chat: a send, an edit, or a few calls in order.
 type job struct {
@@ -49,8 +57,10 @@ type job struct {
 	prio priority
 	key  string // a newer job with the same key replaces this one while it waits
 	cost float64
-	do   func(ctx context.Context, c *Client) error
-	done func(error) // nil or called once: sent, given up, or dropped at stop
+	// addon: it is a call of a bot addon, of which Limits.Addon go at once.
+	addon bool
+	do    func(ctx context.Context, c *Client) error
+	done  func(error) // nil or called once: sent, given up, or dropped at stop
 
 	tries     int
 	notBefore time.Time
@@ -75,11 +85,9 @@ func (b *bucket) refill(now time.Time) {
 	}
 }
 
-// wait is how long until n tokens are there (0: now). More than the burst never are: such a job goes at
-// a full bucket, and what it takes past that is a debt the next ones wait for.
+// wait is how long until n tokens, no more than the burst, are there (0: now).
 func (b *bucket) wait(now time.Time, n float64) time.Duration {
 	b.refill(now)
-	n = min(n, b.burst)
 	if b.tokens >= n {
 		return 0
 	}
@@ -101,6 +109,7 @@ type Outbox struct {
 	byKey    map[string]*job
 	chats    map[int64]*bucket
 	busy     map[int64]bool // a job of the chat is being sent
+	addons   int            // the calls of a bot addon that are being sent
 	total    *bucket
 	bulk     *bucket
 	paused   time.Time           // a 429 on a notice or a broadcast stops everything until then
@@ -209,6 +218,9 @@ func (o *Outbox) next() (*job, time.Duration) {
 	for p := range prioCount {
 		for e := o.queues[p].Front(); e != nil; e = e.Next() {
 			j := e.Value.(*job)
+			if j.addon && o.lim.Addon > 0 && o.addons >= o.lim.Addon {
+				continue // finish has the queue looked at again
+			}
 			if o.busy[j.chat] || now.Before(j.notBefore) {
 				if now.Before(j.notBefore) {
 					wait = min(wait, j.notBefore.Sub(now))
@@ -220,13 +232,13 @@ func (o *Outbox) next() (*job, time.Duration) {
 				continue
 			}
 			cb := o.pace(j.chat, now)
-			w := max(cb.wait(now, j.cost), o.total.wait(now, j.cost))
+			w := max(cb.wait(now, turnCost), o.total.wait(now, turnCost))
 			if p != prioReply {
-				w = max(w, o.bulk.wait(now, j.cost))
+				w = max(w, o.bulk.wait(now, turnCost))
 			}
 			if w > 0 {
 				wait = min(wait, w)
-				if p != prioReply && o.total.wait(now, j.cost) > 0 {
+				if p != prioReply && o.total.wait(now, turnCost) > 0 {
 					break // the whole lane waits for the total; later jobs would too
 				}
 				continue
@@ -242,6 +254,9 @@ func (o *Outbox) next() (*job, time.Duration) {
 				delete(o.byKey, j.key)
 			}
 			o.busy[j.chat] = true
+			if j.addon {
+				o.addons++
+			}
 			return j, 0
 		}
 	}
@@ -322,6 +337,9 @@ func (o *Outbox) finish(j *job, err error) {
 	now := o.now()
 	o.mu.Lock()
 	delete(o.busy, j.chat)
+	if j.addon {
+		o.addons--
+	}
 	retry := false
 	switch {
 	case err == nil:
@@ -389,13 +407,13 @@ func (o *Outbox) finish(j *job, err error) {
 	}
 }
 
-// Turn is how long a call of cost to chat, queued now at level, would wait in its chat: for the pause
-// Telegram asked for, by a 429 of the chat's or of the whole bot, and for what is before it there.
-func (o *Outbox) Turn(chat int64, level string, cost float64) time.Duration {
+// Turn is how long a call to chat, queued now at level, would wait in its chat: for the pause Telegram
+// asked for, by a 429 of the chat's or of the whole bot, and for what is before it there.
+func (o *Outbox) Turn(chat int64, level string) time.Duration {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	now := o.now()
-	need := min(cost, o.lim.Burst)
+	need := float64(turnCost)
 	for p := prioReply; p <= priorityOf(level); p++ {
 		for e := o.queues[p].Front(); e != nil; e = e.Next() {
 			if j := e.Value.(*job); j.chat == chat {
@@ -403,10 +421,7 @@ func (o *Outbox) Turn(chat int64, level string, cost float64) time.Duration {
 			}
 		}
 	}
-	b := o.pace(chat, now)
-	b.refill(now)
-	wait := time.Duration(max(0, need-b.tokens) / b.rate * float64(time.Second))
-	return max(wait, o.paused.Sub(now), o.chatOff[chat].Sub(now))
+	return max(o.pace(chat, now).wait(now, need), o.paused.Sub(now), o.chatOff[chat].Sub(now))
 }
 
 func priorityOf(level string) priority {
@@ -425,7 +440,7 @@ func priorityOf(level string) priority {
 // Whoever does not wait for it any more calls leave: a call in the queue is out of it at once and
 // costs nothing, done is not called for it, and one on its way does not go again.
 func (o *Outbox) Do(chat int64, level string, cost float64, do func(context.Context, *Client) error, done func(error)) (leave func()) {
-	j := &job{chat: chat, prio: priorityOf(level), cost: cost, do: do, done: done}
+	j := &job{chat: chat, prio: priorityOf(level), cost: cost, addon: true, do: do, done: done}
 	o.add(j)
 	return func() {
 		o.mu.Lock()

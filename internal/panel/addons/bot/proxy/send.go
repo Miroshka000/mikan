@@ -92,7 +92,7 @@ func (h *Handler) send(ctx context.Context, p v3auth.Principal, pass Pass, way r
 	case face != nil:
 		got, err = h.refaced(ctx, client, p.IID, face, out)
 	default:
-		got, err = forward(ctx, client, out)
+		got, err = h.direct(ctx, client, p.IID, out)
 	}
 	var limited *tgapi.APIError
 	if errors.As(err, &limited) {
@@ -163,11 +163,21 @@ func forward(ctx context.Context, client *tgapi.Client, out *Outgoing) (reply, e
 	return reply{status: status, body: body}, err
 }
 
+// direct makes the call at once, as one of maxDirects.
+func (h *Handler) direct(ctx context.Context, client *tgapi.Client, iid string, out *Outgoing) (reply, error) {
+	release, err := h.directs.within(ctx, iid, worksLimit)
+	if err != nil {
+		return reply{}, err
+	}
+	defer release()
+	return forward(ctx, client, out)
+}
+
 // queued makes the call in the turn of its chat. Until it begins, the end of ctx and a wait past h.turn
 // take it out of the queue; from then on what comes of it is waited for.
 func (h *Handler) queued(ctx context.Context, outbox *tgapi.Outbox, level Level, out *Outgoing) (reply, error) {
 	cost := float64(max(1, out.Makes))
-	if wait := outbox.Turn(out.Chat, string(level), cost); wait > h.turn {
+	if wait := outbox.Turn(out.Chat, string(level)); wait > h.turn {
 		return reply{}, tooMany(wait) // its turn would not come in time
 	}
 	if !h.queue.enter(level) {
@@ -210,7 +220,7 @@ func (h *Handler) queued(ctx context.Context, outbox *tgapi.Outbox, level Level,
 	case <-ctx.Done():
 		gone = context.Cause(ctx)
 	case <-wait.C:
-		gone = tooMany(outbox.Turn(out.Chat, string(level), cost))
+		gone = tooMany(outbox.Turn(out.Chat, string(level)))
 	case <-outbox.Stopped():
 		gone = botOff()
 	}
