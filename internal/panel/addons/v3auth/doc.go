@@ -47,6 +47,8 @@
 //	addon_account_refs(iid, ref text, tg_id bigint, PK (iid, ref), UNIQUE (iid, tg_id)) §4.7
 //	addon_events.subject_state jsonb NULL (events.SubjectState), beside the events of migration
 //	    0027                                                                              §7.3
+//	addon_events.iid NULL → addon_installs ON DELETE CASCADE: the one installation an event is
+//	    for (feed.EmitTo), NULL for every reader; INDEX (iid) of those                §7.5, §8.5
 //	addon_feed_state(id = 1, pruned_upto: the newest event pruned)                        §7.3
 //	addon_event_cursors(iid PK → addon_installs ON DELETE CASCADE, floor_id, acked_id,
 //	    delivered_id, lease text (hex sha256), lease_upto, leased_at, lease_expires_at (the
