@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -92,23 +91,15 @@ func (h *handlers) editGrant(ctx context.Context, card v3store.InstallCard, in *
 	if err := h.writeEdit(ctx, inst.IID, edited); err != nil {
 		return err
 	}
-	h.tellAddons()
-	if _, kept := edited.Change.Permissions[scopeBotHolder]; !kept && holdsBot(inst) {
-		h.tellHostOfNoHolder(ctx, inst.IID)
-	}
+	h.grantChanged()
 	return nil
 }
 
-// tellHostOfNoHolder has the host run the build of iid without the bot's token once bot:holder is taken
-// away: nothing else of a grant changes how the host runs a build. The grant is narrowed already, so a
-// host that is not told is no refusal: the panel refuses the token itself, and writes the file anew later.
-func (h *handlers) tellHostOfNoHolder(ctx context.Context, iid string) {
-	if h.d.AddonInstalls.Host == nil {
-		return
-	}
-	if err := h.d.AddonInstalls.Host.Retract(ctx, iid); err != nil {
-		h.d.Log.Warn("the host is not told that an addon holds the bot no more", "addon", iid, "err", err)
-	}
+// grantChanged tells of a committed change of a grant outside the database: the host, which has the
+// rev and the holder of the bot by it, and the addon.
+func (h *handlers) grantChanged() {
+	h.d.AddonGrants.AfterChange()
+	h.tellAddons()
 }
 
 // decideEdit is the edit of the request by the rules of the grant.
@@ -163,49 +154,42 @@ func (h *handlers) tariffsToGive(ctx context.Context) ([]int64, error) {
 	return ids, nil
 }
 
-// errUpdateWaits: an approved update is to take over with the permissions it was approved with, so
-// what is given to the build in force would be gone within the minute.
-var errUpdateWaits = errors.New("api: an approved update waits to take over")
-
 // mayRaise refuses to give anything to an installation that cannot keep it.
 func (h *handlers) mayRaise(inst v3auth.Install) error {
 	if err := h.addonsV3Here(); err != nil {
 		return err
 	}
-	if inst.Grant.DevEnded(h.d.Now()) {
+	return h.raisable(inst)
+}
+
+// raisable refuses for a grant that keeps nothing it is given: one whose developer mode ended, and one
+// an approved update is about to replace (v3auth.GrantRecord.Waits).
+func (h *handlers) raisable(inst v3auth.Install) error {
+	switch {
+	case inst.Grant.DevEnded(h.d.Now()):
 		return &v3auth.SuspendedError{Reason: v3auth.SuspendDevMode}
-	}
-	if inst.Next.Waits() {
-		return errUpdateWaits
+	case inst.Next.Waits():
+		return v3auth.ErrUpdateWaits
 	}
 	return nil
 }
 
-// writeEdit writes the edit in one transaction.
+// writeEdit writes the edit in one transaction. An update approved since the admin's look changes
+// nothing of the grant in force, so whether one waits is looked at anew.
 func (h *handlers) writeEdit(ctx context.Context, iid string, edited v3auth.EditedGrant) error {
-	if edited.Widens {
-		return h.raiseGrant(ctx, iid, func(q *db.Queries) error {
-			_, err := h.d.AddonGrants.Raise(ctx, q, iid, edited.Change)
+	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		if !edited.Widens {
+			_, err := h.d.AddonGrants.Narrow(ctx, q, iid, edited.Change)
 			return err
-		})
-	}
-	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		_, err := h.d.AddonGrants.Narrow(ctx, q, iid, edited.Change)
-		return err
-	})
-}
-
-// raiseGrant gives the installation more by raise, in one transaction. An update approved since the
-// admin's look changes nothing of the grant in force, so whether one waits is looked at anew.
-func (h *handlers) raiseGrant(ctx context.Context, iid string, raise func(q *db.Queries) error) error {
-	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		}
 		now, err := h.d.AddonGrants.Card(ctx, q, iid)
+		if err == nil && now.Install.Next.Waits() {
+			err = v3auth.ErrUpdateWaits
+		}
 		if err != nil {
 			return err
 		}
-		if now.Install.Next.Waits() {
-			return errUpdateWaits
-		}
-		return raise(q)
+		_, err = h.d.AddonGrants.Raise(ctx, q, iid, edited.Change)
+		return err
 	})
 }

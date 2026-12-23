@@ -27,7 +27,8 @@ func TestNarrowedGrantHoldsFromTheNextRequest(t *testing.T) {
 		t.Errorf("answer %+v", view.Grant)
 	}
 	expect(t, "after", w.addon(http.MethodGet, "/api/v1/users", ""), http.StatusForbidden, "scope_denied")
-	if calls := w.outside.asked(); !slices.Contains(calls, "addon.Wake") || slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "host.") }) {
+	told := slices.DeleteFunc(w.outside.asked(), func(c string) bool { return c == "health.List" })
+	if calls := slices.Sorted(slices.Values(told)); !slices.Equal(calls, []string{"addon.Wake", "host.GrantsChanged"}) {
 		t.Errorf("asked %q", calls)
 	}
 	if n := w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.grant_narrowed' AND admin_id IS NOT NULL
@@ -128,7 +129,7 @@ func TestGrantEditBesideAnUpdate(t *testing.T) {
 		"users:read": {Objects: []v3Selector{"all"}}, "users:moderate": {Objects: []v3Selector{"contacts"}, Limits: map[string]int64{"actions_per_day": 20}}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.writeEdit(context.Background(), v3IID, edited); !errors.Is(err, errUpdateWaits) {
+	if err := h.writeEdit(context.Background(), v3IID, edited); !errors.Is(err, v3auth.ErrUpdateWaits) {
 		t.Errorf("an update approved since the admin's look: %v", err)
 	}
 	expect(t, "more", grant(`{"rev": 1, "scopes": {"catalog:read": {}}}`), http.StatusConflict, "update_waiting")
@@ -169,25 +170,6 @@ func TestGrantEditBesideAnUpdateThatIsOver(t *testing.T) {
 	}
 	if w.installState() != "running()" {
 		t.Errorf("the installation is %s", w.installState())
-	}
-}
-
-// The host runs a build with the bot's token or without it, so it hears at once that the admin took
-// bot:holder away (host.yaml, want_v3): no other edit is its business. The grant is narrowed whatever
-// becomes of that word.
-func TestHostHearsThatTheHolderIsNone(t *testing.T) {
-	w := newInstallsWorld(t)
-	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"bot:holder": {"objects": [], "fields": []}, "users:read": {"objects": ["all"], "fields": []}}'`)
-	w.outside.retractErr = errors.New("the disk is full")
-	for rev, c := range []struct {
-		take string
-		told bool
-	}{{"users:read", false}, {"bot:holder", true}} {
-		w.outside.asked()
-		expect(t, c.take, w.admin(http.MethodPatch, v3InstallPath+"/grant", fmt.Sprintf(`{"rev": %d, "take": [%q]}`, rev+1, c.take)), http.StatusOK, "")
-		if calls := w.outside.asked(); slices.Contains(calls, "host.Retract "+v3IID) != c.told {
-			t.Errorf("%s: asked %q", c.take, calls)
-		}
 	}
 }
 
