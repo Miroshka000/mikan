@@ -40,6 +40,7 @@ import (
 	"mikan/internal/panel/support"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbackup"
+	"mikan/internal/panel/tglink"
 	"mikan/internal/panel/updates"
 	"mikan/internal/panel/warp"
 	"mikan/internal/panel/webhooks"
@@ -310,6 +311,8 @@ func (w *wiring) telegram() {
 	var buffer tgate.Handler = p.AddonsAPI.BotSlot()
 	if p.BotHolder != nil {
 		buffer = holder.NewRouter(p.BotHolder, buffer)
+		p.BotHolder.SetLinker(holder.NewLinking(holder.LinkingDeps{Q: st.Q, Settings: w.set, UserOfCode: p.Gateway.UserOfCode, Now: o.Now,
+			Links: tglink.New(tglink.Deps{Store: st, Settings: w.set, Users: deps.Users, Now: o.Now})}))
 	}
 	p.Gateway.SetHandler(buffer)
 	deps.Telegram, deps.Gateway = p.Telegram, p.Gateway

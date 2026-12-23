@@ -513,6 +513,16 @@ CREATE TABLE addon_bot_messages (
 );
 CREATE INDEX addon_bot_messages_at ON addon_bot_messages (kind, at);
 
+-- Which account came first with a code that links a subscription (§8.2): the code is that one's
+-- alone until its term ends, which until is not before. The code is kept as the hex sha256 of its
+-- bytes.
+CREATE TABLE tg_link_uses (
+  code_sha256 TEXT   PRIMARY KEY,
+  tg_id       BIGINT NOT NULL,
+  until       BIGINT NOT NULL
+);
+CREATE INDEX tg_link_uses_until ON tg_link_uses (until);
+
 -- What addons sent out, and what of it was refused (§6.9, §10.4): a row an hour for each host,
 -- port and result (ok, or why it did not go through) of an installation, by its way out: the
 -- egress proxy or net/fetch (kind). conns counts the connections, up and down their bytes from
@@ -701,6 +711,7 @@ ON CONFLICT DO NOTHING;
 DROP TABLE IF EXISTS addon_alerts;
 DROP INDEX IF EXISTS audit_log_addon;
 ALTER TABLE audit_log DROP COLUMN IF EXISTS addon_iid;
+DROP TABLE IF EXISTS tg_link_uses;
 DROP TABLE IF EXISTS addon_bot_messages;
 ALTER TABLE addon_updates DROP COLUMN IF EXISTS holder_iid, DROP COLUMN IF EXISTS tg_id, DROP COLUMN IF EXISTS kind,
   DROP COLUMN IF EXISTS link, DROP COLUMN IF EXISTS delivered_at;

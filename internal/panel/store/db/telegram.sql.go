@@ -198,6 +198,15 @@ func (q *Queries) LockTgLinks(ctx context.Context, tgID int64) error {
 	return err
 }
 
+const pruneTgLinkUses = `-- name: PruneTgLinkUses :exec
+DELETE FROM tg_link_uses WHERE until < $1::BIGINT
+`
+
+func (q *Queries) PruneTgLinkUses(ctx context.Context, now int64) error {
+	_, err := q.db.ExecContext(ctx, pruneTgLinkUses, now)
+	return err
+}
+
 const setTgBlocked = `-- name: SetTgBlocked :exec
 UPDATE tg_chats SET blocked = $1 WHERE tg_id = $2
 `
@@ -267,6 +276,23 @@ func (q *Queries) UnlinkTg(ctx context.Context, userID int64) error {
 	return err
 }
 
+const unlinkTgFrom = `-- name: UnlinkTgFrom :execrows
+DELETE FROM tg_links WHERE user_id = $1 AND tg_id = $2
+`
+
+type UnlinkTgFromParams struct {
+	UserID int64
+	TgID   int64
+}
+
+func (q *Queries) UnlinkTgFrom(ctx context.Context, arg UnlinkTgFromParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unlinkTgFrom, arg.UserID, arg.TgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const upsertTgChat = `-- name: UpsertTgChat :exec
 INSERT INTO tg_chats (tg_id, username, first_name, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (tg_id) DO UPDATE SET username = excluded.username, first_name = excluded.first_name, blocked = 0, updated_at = excluded.updated_at
@@ -289,6 +315,26 @@ func (q *Queries) UpsertTgChat(ctx context.Context, arg UpsertTgChatParams) erro
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const useTgLinkCode = `-- name: UseTgLinkCode :one
+INSERT INTO tg_link_uses (code_sha256, tg_id, until) VALUES ($1, $2, $3)
+ON CONFLICT (code_sha256) DO UPDATE SET until = tg_link_uses.until
+RETURNING tg_id
+`
+
+type UseTgLinkCodeParams struct {
+	CodeSha256 string
+	TgID       int64
+	Until      int64
+}
+
+// The account that came with the code first: tg_id, unless another did.
+func (q *Queries) UseTgLinkCode(ctx context.Context, arg UseTgLinkCodeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, useTgLinkCode, arg.CodeSha256, arg.TgID, arg.Until)
+	var tg_id int64
+	err := row.Scan(&tg_id)
+	return tg_id, err
 }
 
 const wasClient = `-- name: WasClient :one

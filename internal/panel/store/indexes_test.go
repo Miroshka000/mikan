@@ -128,6 +128,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"SELECT update_id FROM addon_updates WHERE holder_iid = 'a' AND update_id >= 1 ORDER BY update_id LIMIT 100", "addon_updates", "addon_updates_holder"},
 		{"SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL", "addon_updates", "addon_updates_holder"},
 		{"DELETE FROM addon_bot_messages WHERE kind = 'incoming' AND at <= 1", "addon_bot_messages", "addon_bot_messages_at"},
+		{"DELETE FROM tg_link_uses WHERE until < 1", "tg_link_uses", "tg_link_uses_until"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
 		// The alerts of addons: those that wait for the admin's channels, the count of the unread, and an
 		// installation's own, which each new one trims.

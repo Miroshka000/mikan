@@ -1240,6 +1240,12 @@ type TgLink struct {
 	CreatedAt int64
 }
 
+type TgLinkUse struct {
+	CodeSha256 string
+	TgID       int64
+	Until      int64
+}
+
 type TgNotice struct {
 	UserID int64
 	Kind   string
