@@ -90,12 +90,11 @@ func TestNoticesKeepToTheContract(t *testing.T) {
 				}
 			}
 		}
+		w.exec(`UPDATE users SET status = 'disabled', expires_at = $1`, w.now.Add(3*day).Unix())
 		w.emit(events.PaymentPaid, phone, buyer, paidData())
-		want := map[string]string{"ru": "Месяц", "en": "Месяц"}[lang]
-		n := w.one()
-		until := map[string]string{"ru": "2027", "en": ", 2027"}[lang]
-		if n.Vars["tariff"].Text != want || !strings.Contains(n.Vars["until"].Text, until) || n.Vars["name"].Text != "Телефон" ||
-			n.Vars["amount"].Money == nil || n.Vars["amount"].Money.Exp != 0 || *n.State != "expired" || *n.TariffID != 3 || *n.User != phone {
+		until := map[string]string{"ru": "18 января 2027", "en": "January 18, 2027"}[lang]
+		if n := w.one(); n.Vars["tariff"].Text != "Месяц" || n.Vars["until"].Text != until || n.Vars["name"].Text != "Телефон" ||
+			n.Vars["amount"].Money == nil || n.Vars["amount"].Money.Exp != 0 || *n.State != "off" || *n.TariffID != 3 || *n.User != phone {
 			t.Errorf("%s: %+v", lang, n)
 		}
 	}

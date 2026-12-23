@@ -171,11 +171,6 @@ func (w *world) none(what string) {
 	}
 }
 
-// expiring is the reminder of the term phone has now.
-func (w *world) expiring() events.Notice {
-	return events.Notice{Days: 3, ExpiresAt: time.Unix(1_800_000_000, 0).Add(3 * day).Unix()}
-}
-
 func paidData() events.Payment {
 	return events.Payment{PaymentID: 987654, Kind: "renew", Provider: "stars", Amount: 150, Currency: "XTR", TariffID: 3, TariffName: "Месяц", TermDays: 30}
 }
