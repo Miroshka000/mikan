@@ -102,9 +102,9 @@ def _safe(target: str) -> bool:
     decoded = unquote_to_bytes(path)
     if any(byte < 0x20 or byte == 0x7F for byte in decoded):
         return False
-    segments = decoded[1:].split(b"/")
+    segments = decoded[1:].decode(errors="replace").split("/")
     # Some routers fold the case of a path.
-    return b"." not in segments and b".." not in segments and segments[0].strip().lower() != _RESERVED.encode()
+    return "." not in segments and ".." not in segments and segments[0].strip().casefold() != _RESERVED
 
 
 async def call_app(app: AsgiApp, request: PageRequest, caller: Caller, ctx: Any) -> Any:

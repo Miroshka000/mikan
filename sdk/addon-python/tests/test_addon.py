@@ -335,7 +335,7 @@ class Parts(unittest.TestCase):
 
     def test_paths_a_page_may_not_ask_for(self) -> None:
         denied = ["", "users", "/mikan/v3/event", "//mikan/v3/event", "/x/../mikan/v3/event", "/./mikan/v3/event", "/%6dikan/v3/event"]
-        denied += ["/MIKAN/v3/event", "/mikan", "/mikan?x=1", "/%20mikan/v3/event", "/..%2fmikan", "/%2e%2e/mikan", "/x%5c..", "/x%252e", "/x\\..\\mikan"]
+        denied += ["/MIKAN/v3/event", "/mikan", "/mikan?x=1", "/%20mikan/v3/event", "/mi%E2%84%AAan/v3/event", "/..%2fmikan", "/%2e%2e/mikan", "/x%5c..", "/x%252e", "/x\\..\\mikan"]
         denied += ["/a\nb", "/a%0ab", "/a%00", "/a b", "/имя", "/a#b", "/%zz", "/%2", "http://panel/x", "/" + "a" * 1024, "/a\n"]
         for path in denied:
             with self.subTest(path), self.assertRaises(Fail):

@@ -92,7 +92,8 @@ class Runner:
         self._working: set[asyncio.Task[Any]] = set()  # the polls, the handlers and the loops
         self._stopping = False  # SIGTERM
         self._asked = False  # the panel asks to stop
-        self._failure: BaseException | None = None
+        self._failure: BaseException | None = None  # of a loop, or a fault of the SDK
+        self._ending: BaseException | None = None  # why the run ends, None when it was to stop
         self._running: set[str] = set()  # the items being handled
         self._seen: set[str] = set()  # and those since the last look at the loop
 
@@ -130,10 +131,10 @@ class Runner:
             except asyncio.CancelledError:
                 await self._drain(_STOP_GRACE)
                 raise
-        if self._session.ended is not None:
-            raise self._session.ended
-        if self._failure is not None:
-            raise self._failure
+        else:
+            self._ending = self._session.ended or self._failure
+        if self._ending is not None:
+            raise self._session.ended or self._ending  # a loop may have failed for the end of the session
 
     def _over(self) -> bool:
         return self._stopping or self._asked or self._failure is not None or self._session.ended is not None
@@ -144,9 +145,10 @@ class Runner:
             assert self._session.state is not None
             self._serve_lanes(self._session.state.lanes)
             await self._session.news.wait()
+        self._ending = self._session.ended or self._failure  # what comes while it stops is of no matter
         # Once the session has ended no call of the handlers would get an answer.
         await self._drain(_STOP_GRACE if self._session.ended is None else 0)
-        if self._asked and self._options.contained:
+        if self._asked and self._ending is None and self._options.contained:
             await self._session.news.until(lambda: self._stopping, _KILL_WAIT)
 
     async def _drain(self, grace: float) -> None:
