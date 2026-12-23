@@ -118,7 +118,7 @@ case "$*" in
   'up -d panel')
     second_ctrl_c "$@"
     touch "$TEST_STATE/healthy" ;;
-  'restart') touch "$TEST_STATE/healthy" ;;
+  'restart' | 'restart node panel postgres' | 'restart egress') touch "$TEST_STATE/healthy" ;;
   'exec -T panel mikan health')
     [ -f "$TEST_STATE/healthy" ] ;;
   # The ports the panel answers on: its own and a subscription port of its own, as a
@@ -572,6 +572,9 @@ same_key 'an update'
 [ ! -e /opt/mikan/.env ]
 "$bin" update next-image >>"$tmp/output" 2>&1
 same_key 'the update after it'
+# The panel comes first and by itself: the egress proxy ran all along and holds what it wrote down.
+[ "$(last 'up -d panel$')" -gt "$(last 'stop panel$')" ]
+[ "$(last 'up -d panel$')" -eq "$(($(last 'up -d$') - 1))" ]
 # Again, back to a version that reads config.json, and with a schema that keeps the new release.
 failed pg-fail-new
 failed migrate-fail

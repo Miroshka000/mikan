@@ -2,7 +2,9 @@ package egresspolicy
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -27,6 +29,9 @@ const (
 	// side by side.
 	lookupsTimeout = 5 * time.Second
 	lookupsAtOnce  = 8
+	// nodeAddrsSetting keeps where the names of the nodes led last (map[string][]netip.Addr): the policy's
+	// file is gone after a boot, when DNS may be out as well.
+	nodeAddrsSetting = "addon_egress_node_addrs"
 )
 
 // closer finds what is closed to every installation: the names and addresses of the panel and its nodes.
@@ -35,7 +40,9 @@ type closer struct {
 	set    *settings.Settings
 	lookup func(ctx context.Context, name string) ([]netip.Addr, error)
 	now    func() time.Time
-	nodes  map[string]answer // of the names of the nodes
+	nodes  map[string]answer // of the names of the nodes; nil until recall
+	// kept is what nodeAddrsSetting has.
+	kept map[string][]netip.Addr
 }
 
 // answer is where a name of a node leads.
@@ -59,6 +66,9 @@ func (c *closer) closed(ctx context.Context, f faults) (egress.Closed, error) {
 	if err != nil {
 		return egress.Closed{}, err
 	}
+	if err := c.recall(ctx, f); err != nil {
+		return egress.Closed{}, err
+	}
 	var out egress.Closed
 	var ofPanel, ofNodes []string
 	out.Panel, ofPanel = split("the panel's name", panel, f)
@@ -66,7 +76,50 @@ func (c *closer) closed(ctx context.Context, f faults) (egress.Closed, error) {
 	out.Addrs = slices.Concat(ofPanel, ofNodes, c.resolve(ctx, out.Nodes, f))
 	slices.Sort(out.Addrs)
 	out.Addrs = slices.Compact(out.Addrs)
+	c.keep(ctx, f)
 	return out, nil
+}
+
+// recall starts with the last answers the panel before this one got. Each name is asked for again at
+// once. What does not read is left out and told of: DNS may have it all the same.
+func (c *closer) recall(ctx context.Context, f faults) error {
+	if c.nodes != nil {
+		return nil
+	}
+	raw, found, err := c.set.Raw(ctx, nodeAddrsSetting)
+	if err != nil {
+		return fmt.Errorf("the last addresses of the nodes' names: %w", err)
+	}
+	if found {
+		if err := json.Unmarshal([]byte(raw), &c.kept); err != nil {
+			c.kept = nil
+			f["the last addresses of the nodes' names"] = err.Error()
+		}
+	}
+	c.nodes = make(map[string]answer, len(c.kept))
+	for name, addrs := range c.kept {
+		c.nodes[name] = answer{addrs: addrs}
+	}
+	return nil
+}
+
+// keep stores the answers for the panel after this one when they are not those kept. One that is not
+// stored is tried again with the next policy.
+func (c *closer) keep(ctx context.Context, f faults) {
+	now := map[string][]netip.Addr{}
+	for name, a := range c.nodes {
+		if len(a.addrs) > 0 {
+			now[name] = a.addrs
+		}
+	}
+	if maps.EqualFunc(now, c.kept, slices.Equal) {
+		return
+	}
+	if err := settings.Set(ctx, c.set, nodeAddrsSetting, now); err != nil {
+		f["the last addresses of the nodes' names"] = "they are not stored, a panel that starts without DNS will not have them: " + err.Error()
+		return
+	}
+	c.kept = now
 }
 
 // panelHosts are what the panel answers at and answered at before, the subscriptions' domain among them
@@ -127,7 +180,8 @@ func split(what string, hosts []string, f faults) (names, addrs []string) {
 }
 
 // resolve gives the addresses the names of the nodes lead to and asks DNS for those whose time has come.
-// A name that gives no answer keeps its last one: an outage of DNS opens no address that was closed.
+// A name that gives no answer keeps its last one, that of the panel before this one too: an outage of DNS
+// opens no address that was closed.
 func (c *closer) resolve(ctx context.Context, names []string, f faults) []string {
 	answers := make([]answer, len(names))
 	ctx, cancel := context.WithTimeout(ctx, lookupsTimeout)
@@ -165,5 +219,6 @@ func (c *closer) ask(ctx context.Context, name string, had answer) answer {
 	if err != nil {
 		return answer{addrs: had.addrs, next: c.now().Add(nodeNamesAgain), err: err}
 	}
-	return answer{addrs: addrs, next: c.now().Add(nodeNamesEvery)}
+	slices.SortFunc(addrs, netip.Addr.Compare) // DNS gives them in any order
+	return answer{addrs: slices.Compact(addrs), next: c.now().Add(nodeNamesEvery)}
 }

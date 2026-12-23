@@ -21,8 +21,10 @@
 // until the rate of the installation lets it through, and goes on (Server.spend). The proxy ends a
 // tunnel itself when the budget is used up, when a new policy does not let it out any more, when
 // nobody has said a word for ten minutes, and when it stops. All of these go by one way, the
-// cancelling of the tunnel's context, which closes both connections; its cause is what the journal
-// calls the end.
+// cancelling of the tunnel's context, which resets both connections; its cause is what the journal
+// calls the end. So does a way that breaks. When both ways have come to their end instead, the last
+// bytes have ten seconds to get where they go, and the tunnel keeps its place at the gate meanwhile
+// (Server.sendOff): what the kernel holds for a connection is counted to the last byte.
 //
 // # The panel
 //

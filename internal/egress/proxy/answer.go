@@ -66,7 +66,7 @@ func seconds(d time.Duration) string {
 // bytes that nobody has read, a ClientHello that came along with the CONNECT for one, the
 // connection would be reset, and the answer lost on its way.
 func hangUp(client net.Conn, last []byte) {
-	defer client.Close()
+	defer release(client)
 	if client.SetDeadline(time.Now().Add(answerTimeout)) != nil {
 		return
 	}

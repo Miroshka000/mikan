@@ -6,7 +6,7 @@ import (
 )
 
 // The directories the panel and the egress proxy, mikan-egress, share (spec §10.4). Both are
-// volumes on tmpfs in both containers: what is in them lives as long as the server is up.
+// volumes on tmpfs in both containers: what is in them lives for as long as one of the two runs.
 const (
 	// DefaultEgressPolicyDir is where the panel puts the policy, and the proxy reads it;
 	// MIKAN_EGRESS_POLICY_DIR moves it.

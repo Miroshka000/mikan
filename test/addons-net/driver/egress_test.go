@@ -147,6 +147,117 @@ func TestTunnelsOfOneInstallation(t *testing.T) {
 	w.end(t)
 }
 
+// Addons that ask for downloads, read a while and stop fill the kernel's buffers, which are memory of the
+// proxy's container: as many tunnels as the proxy takes leave it room to live. There are fewer here, so
+// it is the share of one that is held to.
+func TestStalledDownloads(t *testing.T) {
+	ready(t)
+	egressAt := run(t, "docker", "ps", "-q", "--filter", "label=com.docker.compose.service=egress")
+	allowed := inZone("allowed") + ":443"
+	stalled := []string{alpha, beta}
+	// Where nothing bounds a buffer, the kernel lets it grow by what is read out of it.
+	const readFirst = 256 << 10
+	for _, iid := range stalled {
+		w := begin(t, addonAt(iid), "connect", "-proxy", here.proxy(), "-op", "D:"+strconv.Itoa(budgetOf), "-stall", strconv.Itoa(readFirst),
+			"-conns", strconv.Itoa(egress.InstallConns), "-hold", "2m", allowed)
+		defer w.stop()
+		r, ok := w.next(t)
+		if !ok {
+			t.Fatal("the probe has said nothing")
+		}
+		for i, tunnel := range r.Tunnels {
+			if tunnel.Outcome != report.Passed {
+				t.Errorf("tunnel %d of %s is %s as %q: %s", i+1, iid, tunnel.Outcome, refusal(tunnel), tunnel.Error)
+			}
+		}
+	}
+	// All that the buffers take has come once a second brings nothing more.
+	held, last := socketMemory(t, egressAt), int64(-1)
+	for deadline := time.Now().Add(here.slack * 20 * time.Second); held != last && time.Now().Before(deadline); {
+		time.Sleep(time.Second)
+		held, last = socketMemory(t, egressAt), held
+	}
+	const socketsOfAll = 160 * mib // what the compose file leaves them (docker.rs of the installer)
+	if all := held / int64(len(stalled)*egress.InstallConns) * egress.TotalConns; held == 0 || all > socketsOfAll {
+		t.Errorf("the sockets hold %d bytes, so those of %d tunnels %d, want no more than %d", held, egress.TotalConns, all, socketsOfAll)
+	}
+	if tunnel := connect(t, gamma, allowed); tunnel.Outcome != report.Passed {
+		t.Errorf("the neighbour's tunnel is %s as %q: %s", tunnel.Outcome, refusal(tunnel), tunnel.Error)
+	}
+}
+
+// Tunnels that are broken off with bytes on their way to a host that does not read leave no connection
+// behind: the kernel would keep each with all in it for minutes, and there may be twenty more a second.
+func TestAbandonedTunnels(t *testing.T) {
+	ready(t)
+	egressAt := run(t, "docker", "ps", "-q", "--filter", "label=com.docker.compose.service=egress")
+	// The target does not read while it sends.
+	args := []string{"connect", "-proxy", here.proxy(), "-timeout", "12s", "-op", "D:" + strconv.Itoa(budgetOf), "-stall", "1",
+		"-abandon", "-conns", strconv.Itoa(egress.InstallConns), inZone("allowed") + ":443"}
+	for i, tunnel := range look(t, addonAt(alpha), args...).Tunnels {
+		if tunnel.Outcome != report.Passed {
+			t.Errorf("tunnel %d is %s as %q: %s", i+1, tunnel.Outcome, refusal(tunnel), tunnel.Error)
+		}
+	}
+	left := leftBehind(t, egressAt)
+	for deadline := time.Now().Add(here.slack * 5 * time.Second); left > 0 && time.Now().Before(deadline); left = leftBehind(t, egressAt) {
+		time.Sleep(time.Second)
+	}
+	if left > 0 {
+		t.Errorf("the kernel still has %d connections of the proxy's to hosts, closed and not sent", left)
+	}
+}
+
+// leftBehind is how many connections to a port 443 are closed on the side of a container, with bytes or
+// their end not taken yet.
+func leftBehind(t *testing.T, container string) int {
+	t.Helper()
+	const remote, state = 2, 3
+	unsent := []string{"04", "09", "0B"} // FIN_WAIT1, LAST_ACK, CLOSING
+	n := 0
+	for _, table := range []string{"tcp", "tcp6"} {
+		raw, err := os.ReadFile(filepath.Join("/proc", pidOf(t, container), "net", table))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(raw)) {
+			fields := strings.Fields(line)
+			if strings.HasSuffix(fields[remote], ":01BB") && slices.Contains(unsent, fields[state]) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// socketMemory is how much the kernel holds for the sockets of a container.
+func socketMemory(t *testing.T, container string) int64 {
+	t.Helper()
+	group, err := os.ReadFile("/proc/" + pidOf(t, container) + "/cgroup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, ok := strings.CutPrefix(strings.TrimSpace(string(group)), "0::")
+	if !ok {
+		t.Skip("NOT COVERED: this server has no cgroup v2")
+	}
+	stat, err := os.ReadFile(filepath.Join("/sys/fs/cgroup", path, "memory.stat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(stat)) {
+		if n, ok := strings.CutPrefix(line, "sock "); ok {
+			held, err := strconv.ParseInt(strings.TrimSpace(n), 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return held
+		}
+	}
+	t.Fatalf("the kernel does not tell of the sockets' memory: %s", stat)
+	return 0
+}
+
 // A day's bytes: the tunnel ends in the middle, and there is no other until tomorrow.
 func TestBudgetOfADay(t *testing.T) {
 	ready(t)

@@ -41,7 +41,8 @@ var (
 // connectLine is a request for a tunnel that testDoc lets crm have.
 const connectLine = "CONNECT api.acme.dev:443 HTTP/1.1\r\n\r\n"
 
-// testDoc is the policy of the tests: crm has a list, idle has none.
+// testDoc is the policy of the tests: crm has a list, idle has none, and so no budget either, as
+// the panel makes it.
 func testDoc() egress.Doc {
 	return egress.Doc{
 		Format: egress.PolicyFormat, Seq: 1,
@@ -51,7 +52,7 @@ func testDoc() egress.Doc {
 				{Host: "api.acme.dev"}, {Host: "mail.acme.dev", Ports: []int{465}}, {Host: "*.example.com"},
 				{Host: "*.telegram.org"}, {Host: "*.example.net"},
 			}},
-			{IID: "idle", Addr: addrB.String(), Budget: budget(1 << 30)},
+			{IID: "idle", Addr: addrB.String(), Budget: budget(0)},
 		},
 	}
 }

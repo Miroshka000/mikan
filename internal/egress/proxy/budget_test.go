@@ -19,7 +19,7 @@ func TestBudgetEndsTunnels(t *testing.T) {
 		const limit = 5 << 20
 		doc := testDoc()
 		doc.Installs[0].Budget = budget(limit)
-		doc.Installs[1].Rules = doc.Installs[0].Rules
+		doc.Installs[1].Rules, doc.Installs[1].Budget = doc.Installs[0].Rules, budget(1<<30)
 		w := newWorld(t)
 		w.policyIs(doc)
 		time.Sleep(23*time.Hour + 59*time.Minute) // of the day, before the proxy starts

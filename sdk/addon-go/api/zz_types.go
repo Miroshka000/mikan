@@ -825,13 +825,12 @@ type HostView struct {
 }
 
 type ImportedPaymentView struct {
-	Amount      int64     `json:"amount"`
-	CreatedAt   time.Time `json:"created_at"`
-	Currency    string    `json:"currency"`
-	Description *string   `json:"description,omitzero"`
-	Kind        string    `json:"kind"`
-	Method      *string   `json:"method,omitzero"`
-	Source      string    `json:"source"`
+	Amount    int64     `json:"amount"`
+	CreatedAt time.Time `json:"created_at"`
+	Currency  string    `json:"currency"`
+	Kind      string    `json:"kind"`
+	Method    *string   `json:"method,omitzero"`
+	Source    string    `json:"source"`
 }
 
 type InactiveOutputBody struct {
