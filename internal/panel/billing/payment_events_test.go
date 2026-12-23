@@ -397,6 +397,26 @@ func TestWebOrderEvents(t *testing.T) {
 	e.quiet(stopped, "buyer@example.com", "try later")
 }
 
+// An order whose provider took all the time of the request is failed all the same, and says why.
+func TestWebOrderOfASilentProvider(t *testing.T) {
+	e, _, _ := stubEnv(t)
+	cfg := e.s.Config(t.Context())
+	cfg.Website = true
+	must(t, settings.Set(t.Context(), e.s.d.Settings, KeyConfig, cfg))
+	e.s.d.CheckoutBase = func(context.Context) string { return "https://edge.example/sub/" }
+	must(t, firstErr(e.s.WebInvoice(t.Context(), WebOrder{Key: strings.Repeat("1", 64), Email: "buyer@example.com", TariffID: e.sale.ID, Provider: "addon:fake"})))
+	p := e.lastPayment()
+	e.unopened(p.ID)
+	const lease = 1_900_000_000
+	e.exec("INSERT INTO web_invoice_leases (payment_id, lease_until) VALUES ($1, $2)", p.ID, lease)
+	late, end := context.WithCancel(t.Context())
+	end()
+	must(t, firstErr(e.s.finishWebInvoice(late, p, db.FinishWebInvoiceParams{PaymentID: p.ID, LeaseUntil: lease, Status: PaymentFailed, Error: "addon_timeout"}, ErrProviderOff)))
+	if got := e.payment(p.ID); got.Status != PaymentFailed || got.Error != "addon_timeout" {
+		t.Errorf("the order is %s with %q", got.Status, got.Error)
+	}
+}
+
 // A top-up is told as it goes to the admin, not as a draft, and does not take the place of the
 // payment with its number.
 func TestTopupIsToldWhenSent(t *testing.T) {

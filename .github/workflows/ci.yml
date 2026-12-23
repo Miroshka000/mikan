@@ -354,7 +354,8 @@ jobs:
           buildkitd-config-inline: |
             [registry."docker.io"]
               mirrors = ["mirror.gcr.io"]
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -363,9 +364,12 @@ jobs:
           tags: mikan:ci
           build-args: VERSION=ci
           cache-from: type=gha
+      # Each pass tells of its own: one that fails does not keep the others from being seen.
       - name: The network of the addons
         run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:ci
       - name: The same under ufw that lets nothing in
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:ci --ufw
       - name: The same with the panel itself
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:ci --panel

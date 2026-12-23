@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3pay/v3paytest"
+	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/support"
 )
 
@@ -119,8 +122,16 @@ func TestPaymentMethodIsSwitchedOn(t *testing.T) {
 	if m := w.method(); m.Available || m.Reason != "not_polling" {
 		t.Errorf("silent: %+v", m)
 	}
-	if m := decoded[PaymentMethodView](t, w.enable("false")); m.Enabled || m.Reason != "off" {
-		t.Errorf("off: %+v", m)
+	// It goes off while the panel runs no such addons too, and comes on with them alone.
+	h := &handlers{d: Deps{Store: w.st, Settings: settings.New(w.st.Q), Billing: w.billing, AddonPayments: w.methods, Now: w.now}}
+	asAdmin := context.WithValue(t.Context(), keySession, db.Session{AdminID: w.count(`SELECT id FROM admins`)})
+	in := &paymentMethodInput{IID: "yookassa"}
+	if off, err := h.updatePaymentMethod(asAdmin, in); err != nil || off.Body.Enabled || off.Body.Reason != "off" {
+		t.Errorf("off without them: %+v, %v", off, err)
+	}
+	in.Body.Enabled = true
+	if _, err := h.updatePaymentMethod(asAdmin, in); err == nil || err.Error() != "addons_v3_off" {
+		t.Errorf("on without them: %v", err)
 	}
 	expect(t, "no method", w.admin(http.MethodPatch, methodsPath+"/"+v3IID, `{"enabled": true}`), http.StatusNotFound, "not_found")
 }

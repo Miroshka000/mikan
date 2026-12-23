@@ -102,8 +102,11 @@ func (h *handlers) updatePaymentMethod(ctx context.Context, in *paymentMethodInp
 	if err := requireOwner(ctx, "enabled"); err != nil {
 		return nil, err
 	}
-	if err := h.addonsV3Here(); err != nil {
-		return nil, err
+	// One is turned off without the addons of protocol 3 too: on again, they would bring it back on sale.
+	if in.Body.Enabled {
+		if err := h.addonsV3Here(); err != nil {
+			return nil, err
+		}
 	}
 	if h.d.AddonPayments == nil {
 		return nil, answerRefusal(v3auth.ErrNotFound)

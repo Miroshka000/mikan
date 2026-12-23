@@ -108,7 +108,7 @@ var en = WordTable{
 	DeviceKeep:     "The device stays with renewals: they cost its price more.",
 	DeviceUntil:    "The device lasts until the term ends: %s.",
 	DeviceLeft:     "You can buy %d more.",
-	PayDevice:      "the device is added",
+	PayDevice:      "device is added",
 	DeviceGone:     "One more device cannot be bought now.",
 	PaidDevice:     "✅ Payment received — a device is added to subscription “%s”, %d in all now.",
 	RefundedDevice: "↩️ The payment for a device is refunded. Subscription “%s”: %d devices.",

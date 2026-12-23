@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -114,11 +115,16 @@ func (h *handlers) endAddon(ctx context.Context, iid string, reason inbox.StopRe
 			return err
 		})
 		return func(ctx context.Context) error {
-			stopErr := h.d.AddonGrants.AfterStop(ctx, iid)
-			if from != "" {
-				h.botMoved(ctx, from)
-				h.grantChanged() // the official bot may have the bot again
+			if from == "" {
+				return h.d.AddonGrants.AfterStop(ctx, iid)
 			}
+			// Telegram and the host are not waited for one after the other: the next holder may be up and set
+			// its commands before the host has stopped this one, and they are not the ones to take off.
+			var moved sync.WaitGroup
+			moved.Go(func() { h.botMoved(ctx, from) })
+			stopErr := h.d.AddonGrants.AfterStop(ctx, iid)
+			moved.Wait()
+			h.grantChanged() // the official bot may have the bot again
 			return stopErr
 		}, err
 	})

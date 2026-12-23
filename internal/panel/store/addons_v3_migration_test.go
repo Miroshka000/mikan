@@ -104,6 +104,15 @@ func TestAddonsV3MigrationKeepsTheData(t *testing.T) {
 	if !slices.Equal(added, []string{"0||"}) {
 		t.Errorf("the new columns say %q", added)
 	}
+	// What an addon held meanwhile is nobody's below.
+	for _, q := range []string{
+		`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, source_kind, state, created_at, updated_at) VALUES ('held', 'acme/held', 'community', 2, '1.0.0', '', 'catalog', 'running', 1, 1)`,
+		`INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind) VALUES (6, '{"update_id": 6}', 1, 'held', 555, 'message')`,
+	} {
+		if _, err := s.DB.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
 	if _, err := p.DownTo(ctx, addonsV3Version-1); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +214,7 @@ func schemaVersionOf(ctx context.Context, t *testing.T, conn *sql.DB) int64 {
 func schemaSnapshot(ctx context.Context, t *testing.T, conn *sql.DB) []string {
 	t.Helper()
 	return queryLines(ctx, t, conn, `
-		SELECT 'column ' || table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '')
+		SELECT 'column ' || table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '') || ' ' || coalesce(collation_name, '')
 		FROM information_schema.columns WHERE table_schema = current_schema()
 		UNION ALL
 		SELECT 'index ' || tablename || '.' || indexname || ' ' || indexdef FROM pg_indexes WHERE schemaname = current_schema()

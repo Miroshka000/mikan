@@ -110,7 +110,7 @@
           "method": "editMessageText",
           "chat": "anna",
           "message": "pressed",
-          "text": "Invoice: “+1 device” — 49 ₽.\n\nPay with the button below: the the device is added as soon as it is paid, and the bot will message you.",
+          "text": "Invoice: “+1 device” — 49 ₽.\n\nPay with the button below: the device is added as soon as it is paid, and the bot will message you.",
           "keyboard": [
             [
               {
@@ -175,7 +175,7 @@
           "method": "editMessageText",
           "chat": "anna",
           "message": "pressed",
-          "text": "Invoice: “+1 device” — ⭐ 40.\n\nPay with the button below: the the device is added as soon as it is paid, and the bot will message you.",
+          "text": "Invoice: “+1 device” — ⭐ 40.\n\nPay with the button below: the device is added as soon as it is paid, and the bot will message you.",
           "keyboard": [
             [
               {
@@ -390,7 +390,7 @@
           "method": "editMessageText",
           "chat": "anna",
           "message": "pressed",
-          "text": "Invoice: “+1 device” — ⭐ 40.\n\nPay with the button below: the the device is added as soon as it is paid, and the bot will message you.",
+          "text": "Invoice: “+1 device” — ⭐ 40.\n\nPay with the button below: the device is added as soon as it is paid, and the bot will message you.",
           "keyboard": [
             [
               {

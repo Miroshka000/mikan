@@ -882,6 +882,8 @@ DROP TABLE IF EXISTS tg_link_uses;
 DROP TABLE IF EXISTS addon_activity;
 DROP TABLE IF EXISTS addon_bot_use;
 DROP TABLE IF EXISTS addon_bot_messages;
+-- The updates an installation holds are as it may see them: the bot of protocol 2 must not take them for its own.
+DELETE FROM addon_updates WHERE holder_iid IS NOT NULL;
 ALTER TABLE addon_updates DROP COLUMN IF EXISTS holder_iid, DROP COLUMN IF EXISTS tg_id, DROP COLUMN IF EXISTS kind,
   DROP COLUMN IF EXISTS link, DROP COLUMN IF EXISTS delivered_at;
 DROP TABLE IF EXISTS addon_panel_media;
