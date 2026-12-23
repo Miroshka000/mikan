@@ -136,6 +136,11 @@ type Config struct {
 	// with the client's own changes); 0: the source keeps none. The Mikan app gets it with its
 	// servers' fingerprint (X-Mikan-Conn) and asks whether they changed.
 	ConnVersion int64
+	// MoveBase is the address the subscriptions moved to and FallbackBase their spare one, each
+	// as SubBase has it (MoveBase); "" for none. Every answer with the profile or a stub names
+	// the user's link at them (moveHeaders).
+	MoveBase     string
+	FallbackBase string
 }
 
 // Routing is what the built-in profile is made by beside the servers: the mode, the routes and
@@ -395,7 +400,7 @@ func (h *Handler) sendPage(w http.ResponseWriter, r *http.Request, cfg Config, e
 }
 
 // setHeaders sets the headers every answer to f carries, a HEAD's too: the user's traffic, the
-// operator's, the app's and the response rules' own.
+// operator's, where the subscription moved, the app's and the response rules' own.
 func (h *Handler) setHeaders(f *profileFetch) {
 	ctx, cfg := f.r.Context(), f.cfg
 	f.count = sync.OnceValues(func() (int64, error) { return f.sub.Bound(ctx) })
@@ -409,6 +414,7 @@ func (h *Handler) setHeaders(f *profileFetch) {
 	hd := f.w.Header()
 	userInfoHeaders(hd, f.u, f.cfg, f.vars)
 	h.operatorHeaders(hd, f.r, f.sub, f.u, f.cfg, f.count)
+	moveHeaders(hd, f.u, f.cfg)
 	appHeaders(hd, f.ua, f.cfg)
 	answerHeaders(hd, f.cfg, f.ex.dec)
 	// The servers' version (conn.go): of none for a stub, of the profile's once it is made.

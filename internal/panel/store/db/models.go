@@ -569,7 +569,6 @@ type InboundHost struct {
 	Port        int64
 	Sni         string
 	Host        string
-	Fingerprint string
 	Alpn        []string
 	IpVersion   string
 	Mux         bool

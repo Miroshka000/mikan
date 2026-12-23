@@ -20,6 +20,8 @@ export const qk = {
   inbounds: ["inbounds"] as const,
   // Under the inbounds: a change of any of them (or of their addresses) moves the list.
   serverOrder: ["inbounds", "order"] as const,
+  // Where an outdated TLS fingerprint is set: a change of a protocol moves it too.
+  fingerprints: ["inbounds", "fingerprints"] as const,
   // The sections of servers: their names and order; which server is in one is the servers' own.
   sections: ["sections"] as const,
   presets: ["presets"] as const,

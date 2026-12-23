@@ -57,6 +57,8 @@ type docApp struct {
 	Happ []string `json:"happ,omitempty"`
 	// Bypass: it offers to keep the apps of the list the panel names out of the VPN.
 	Bypass        bool     `json:"bypass,omitempty"`
+	Move          bool     `json:"move,omitempty"` // it moves the subscription to the address the panel names (apps.Doc)
+	MoveSince     string   `json:"move_since,omitempty"`
 	Variant       string   `json:"variant,omitempty"`
 	Term          bool     `json:"term"`
 	Support       bool     `json:"support"`
@@ -173,6 +175,7 @@ func appsDocJSON(t *testing.T) []byte {
 		}
 		a.Variant, a.Term, a.Support, a.HWID, a.HWIDSince, a.Brand = d.Variant, d.Term, d.Support, d.HWID, d.HWIDSince, d.Brand
 		a.Features, a.Fragment, a.FragmentSince, a.Bypass, a.Sources = d.Features, d.Fragment, d.FragmentSince, d.Bypass, d.Sources
+		a.Move, a.MoveSince = d.Move, d.MoveSince
 		list.Apps = append(list.Apps, a)
 	}
 	var b bytes.Buffer

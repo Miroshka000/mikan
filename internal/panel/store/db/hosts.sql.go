@@ -13,17 +13,17 @@ import (
 )
 
 const addInboundHost = `-- name: AddInboundHost :one
-INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment, section_id)
+INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment, section_id)
 VALUES ($1, (SELECT COALESCE(max(position), 0) + 1 FROM inbound_hosts WHERE inbound_id = $1),
   COALESCE(
     (SELECT max(sort) FROM inbound_hosts WHERE inbound_id = $1),
     (SELECT max(h.sort) FROM inbound_hosts h JOIN inbounds i ON i.id = h.inbound_id WHERE i.node_id = (SELECT node_id FROM inbounds WHERE id = $1)),
     (SELECT COALESCE(max(sort), 0) + 1 FROM inbound_hosts)),
-  $2, $3, $4, $5, $6,
-  COALESCE($7::text[], '{}'), $8, $9, $10, $11, $12, $13,
-  COALESCE($14::text[], '{}'), COALESCE($15::text[], '{}'), COALESCE($16::text[], '{}'), $17,
-  $18, COALESCE($19::bigint[], '{}'), $20, $21)
-RETURNING id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id
+  $2, $3, $4, $5,
+  COALESCE($6::text[], '{}'), $7, $8, $9, $10, $11, $12,
+  COALESCE($13::text[], '{}'), COALESCE($14::text[], '{}'), COALESCE($15::text[], '{}'), $16,
+  $17, COALESCE($18::bigint[], '{}'), $19, $20)
+RETURNING id, inbound_id, position, address, port, sni, host, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id
 `
 
 type AddInboundHostParams struct {
@@ -32,7 +32,6 @@ type AddInboundHostParams struct {
 	Port        int64
 	Sni         string
 	Host        string
-	Fingerprint string
 	Alpn        []string
 	IpVersion   string
 	Mux         bool
@@ -59,7 +58,6 @@ func (q *Queries) AddInboundHost(ctx context.Context, arg AddInboundHostParams) 
 		arg.Port,
 		arg.Sni,
 		arg.Host,
-		arg.Fingerprint,
 		pq.Array(arg.Alpn),
 		arg.IpVersion,
 		arg.Mux,
@@ -85,7 +83,6 @@ func (q *Queries) AddInboundHost(ctx context.Context, arg AddInboundHostParams) 
 		&i.Port,
 		&i.Sni,
 		&i.Host,
-		&i.Fingerprint,
 		pq.Array(&i.Alpn),
 		&i.IpVersion,
 		&i.Mux,
@@ -128,13 +125,13 @@ func (q *Queries) CopyDefaultHostOptions(ctx context.Context, arg CopyDefaultHos
 }
 
 const copyInboundHosts = `-- name: CopyInboundHosts :exec
-INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment, section_id)
+INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment, section_id)
 SELECT $1, src.position,
   COALESCE(
     (SELECT max(sort) FROM inbound_hosts WHERE inbound_id = $1),
     (SELECT max(h.sort) FROM inbound_hosts h JOIN inbounds i ON i.id = h.inbound_id WHERE i.node_id = (SELECT node_id FROM inbounds WHERE id = $1)),
     (SELECT COALESCE(max(sort), 0) + 1 FROM inbound_hosts)),
-  src.address, src.port, src.sni, src.host, src.fingerprint,
+  src.address, src.port, src.sni, src.host,
   src.alpn, src.ip_version, src.mux, src.mux_protocol, src.mux_padding, src.cdn, src.name, src.addresses, src.snis, src.states, src.trial,
   src.group_mode, src.groups, src.fragment, src.section_id FROM inbound_hosts src
 WHERE src.inbound_id = $2 AND src.position > 0
@@ -172,7 +169,7 @@ func (q *Queries) DeleteInboundHost(ctx context.Context, arg DeleteInboundHostPa
 }
 
 const getInboundHost = `-- name: GetInboundHost :one
-SELECT id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id FROM inbound_hosts WHERE id = $1 AND inbound_id = $2
+SELECT id, inbound_id, position, address, port, sni, host, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id FROM inbound_hosts WHERE id = $1 AND inbound_id = $2
 `
 
 type GetInboundHostParams struct {
@@ -191,7 +188,6 @@ func (q *Queries) GetInboundHost(ctx context.Context, arg GetInboundHostParams) 
 		&i.Port,
 		&i.Sni,
 		&i.Host,
-		&i.Fingerprint,
 		pq.Array(&i.Alpn),
 		&i.IpVersion,
 		&i.Mux,
@@ -213,7 +209,7 @@ func (q *Queries) GetInboundHost(ctx context.Context, arg GetInboundHostParams) 
 }
 
 const listHostsInOrder = `-- name: ListHostsInOrder :many
-SELECT h.id, h.inbound_id, h.position, h.address, h.port, h.sni, h.host, h.fingerprint, h.alpn, h.ip_version, h.mux, h.mux_protocol, h.mux_padding, h.cdn, h.name, h.addresses, h.snis, h.states, h.trial, h.sort, h.group_mode, h.groups, h.fragment, h.section_id, i.node_id FROM inbound_hosts h
+SELECT h.id, h.inbound_id, h.position, h.address, h.port, h.sni, h.host, h.alpn, h.ip_version, h.mux, h.mux_protocol, h.mux_padding, h.cdn, h.name, h.addresses, h.snis, h.states, h.trial, h.sort, h.group_mode, h.groups, h.fragment, h.section_id, i.node_id FROM inbound_hosts h
 JOIN inbounds i ON i.id = h.inbound_id
 JOIN nodes n ON n.id = i.node_id
 ORDER BY h.sort, n.sort, n.id, i.id, h.position
@@ -244,7 +240,6 @@ func (q *Queries) ListHostsInOrder(ctx context.Context) ([]ListHostsInOrderRow, 
 			&i.InboundHost.Port,
 			&i.InboundHost.Sni,
 			&i.InboundHost.Host,
-			&i.InboundHost.Fingerprint,
 			pq.Array(&i.InboundHost.Alpn),
 			&i.InboundHost.IpVersion,
 			&i.InboundHost.Mux,
@@ -277,7 +272,7 @@ func (q *Queries) ListHostsInOrder(ctx context.Context) ([]ListHostsInOrderRow, 
 }
 
 const listHostsOfInbounds = `-- name: ListHostsOfInbounds :many
-SELECT id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id FROM inbound_hosts WHERE inbound_id = ANY($1::bigint[]) ORDER BY inbound_id, position
+SELECT id, inbound_id, position, address, port, sni, host, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id FROM inbound_hosts WHERE inbound_id = ANY($1::bigint[]) ORDER BY inbound_id, position
 `
 
 func (q *Queries) ListHostsOfInbounds(ctx context.Context, ids []int64) ([]InboundHost, error) {
@@ -297,7 +292,6 @@ func (q *Queries) ListHostsOfInbounds(ctx context.Context, ids []int64) ([]Inbou
 			&i.Port,
 			&i.Sni,
 			&i.Host,
-			&i.Fingerprint,
 			pq.Array(&i.Alpn),
 			&i.IpVersion,
 			&i.Mux,
@@ -329,7 +323,7 @@ func (q *Queries) ListHostsOfInbounds(ctx context.Context, ids []int64) ([]Inbou
 }
 
 const listInboundHosts = `-- name: ListInboundHosts :many
-SELECT id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id FROM inbound_hosts WHERE inbound_id = $1 ORDER BY position
+SELECT id, inbound_id, position, address, port, sni, host, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id FROM inbound_hosts WHERE inbound_id = $1 ORDER BY position
 `
 
 func (q *Queries) ListInboundHosts(ctx context.Context, inboundID int64) ([]InboundHost, error) {
@@ -349,7 +343,6 @@ func (q *Queries) ListInboundHosts(ctx context.Context, inboundID int64) ([]Inbo
 			&i.Port,
 			&i.Sni,
 			&i.Host,
-			&i.Fingerprint,
 			pq.Array(&i.Alpn),
 			&i.IpVersion,
 			&i.Mux,
@@ -405,27 +398,26 @@ func (q *Queries) LockSubOrder(ctx context.Context) error {
 }
 
 const setDefaultInboundHost = `-- name: SetDefaultInboundHost :exec
-INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint)
+INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host)
 VALUES ($1, 0,
   COALESCE(
     (SELECT max(sort) FROM inbound_hosts WHERE inbound_id = $1),
     (SELECT max(h.sort) FROM inbound_hosts h JOIN inbounds i ON i.id = h.inbound_id WHERE i.node_id = (SELECT node_id FROM inbounds WHERE id = $1)),
     (SELECT COALESCE(max(sort), 0) + 1 FROM inbound_hosts)),
-  $2, $3, $4, $5, $6)
+  $2, $3, $4, $5)
 ON CONFLICT (inbound_id) WHERE position = 0 DO UPDATE
-SET address = excluded.address, port = excluded.port, sni = excluded.sni, host = excluded.host, fingerprint = excluded.fingerprint
+SET address = excluded.address, port = excluded.port, sni = excluded.sni, host = excluded.host
 `
 
 type SetDefaultInboundHostParams struct {
-	InboundID   int64
-	Address     string
-	Port        int64
-	Sni         string
-	Host        string
-	Fingerprint string
+	InboundID int64
+	Address   string
+	Port      int64
+	Sni       string
+	Host      string
 }
 
-// The template's five fields only: the host's own (alpn and the rest) stay as they are, and
+// The template's four fields only: the host's own (alpn and the rest) stay as they are, and
 // its place too. A new inbound's default host takes the last place of its node's servers (the
 // inbound's id puts it after them), the first one of a node without servers the place after all.
 func (q *Queries) SetDefaultInboundHost(ctx context.Context, arg SetDefaultInboundHostParams) error {
@@ -435,7 +427,6 @@ func (q *Queries) SetDefaultInboundHost(ctx context.Context, arg SetDefaultInbou
 		arg.Port,
 		arg.Sni,
 		arg.Host,
-		arg.Fingerprint,
 	)
 	return err
 }
@@ -540,13 +531,13 @@ func (q *Queries) SetInboundHostOptions(ctx context.Context, arg SetInboundHostO
 }
 
 const updateInboundHost = `-- name: UpdateInboundHost :one
-UPDATE inbound_hosts SET address = $1, port = $2, sni = $3, host = $4, fingerprint = $5,
-  alpn = COALESCE($6::text[], '{}'), ip_version = $7, mux = $8, mux_protocol = $9, mux_padding = $10, cdn = $11,
-  name = $12, addresses = COALESCE($13::text[], '{}'), snis = COALESCE($14::text[], '{}'),
-  states = COALESCE($15::text[], '{}'), trial = $16, group_mode = $17, groups = COALESCE($18::bigint[], '{}'),
-  fragment = $19
-WHERE id = $20 AND inbound_id = $21
-RETURNING id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id
+UPDATE inbound_hosts SET address = $1, port = $2, sni = $3, host = $4,
+  alpn = COALESCE($5::text[], '{}'), ip_version = $6, mux = $7, mux_protocol = $8, mux_padding = $9, cdn = $10,
+  name = $11, addresses = COALESCE($12::text[], '{}'), snis = COALESCE($13::text[], '{}'),
+  states = COALESCE($14::text[], '{}'), trial = $15, group_mode = $16, groups = COALESCE($17::bigint[], '{}'),
+  fragment = $18
+WHERE id = $19 AND inbound_id = $20
+RETURNING id, inbound_id, position, address, port, sni, host, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id
 `
 
 type UpdateInboundHostParams struct {
@@ -554,7 +545,6 @@ type UpdateInboundHostParams struct {
 	Port        int64
 	Sni         string
 	Host        string
-	Fingerprint string
 	Alpn        []string
 	IpVersion   string
 	Mux         bool
@@ -579,7 +569,6 @@ func (q *Queries) UpdateInboundHost(ctx context.Context, arg UpdateInboundHostPa
 		arg.Port,
 		arg.Sni,
 		arg.Host,
-		arg.Fingerprint,
 		pq.Array(arg.Alpn),
 		arg.IpVersion,
 		arg.Mux,
@@ -606,7 +595,6 @@ func (q *Queries) UpdateInboundHost(ctx context.Context, arg UpdateInboundHostPa
 		&i.Port,
 		&i.Sni,
 		&i.Host,
-		&i.Fingerprint,
 		pq.Array(&i.Alpn),
 		&i.IpVersion,
 		&i.Mux,

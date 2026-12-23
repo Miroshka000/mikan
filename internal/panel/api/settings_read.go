@@ -48,6 +48,8 @@ func (h *handlers) readTexts(ctx context.Context, v *SettingsView) error {
 	get(settings.KeySubTitle, &v.SubTitle)
 	get(settings.KeyAnnounce, &v.Announce)
 	get(settings.KeyAnnounceURL, &v.AnnounceURL)
+	get(settings.KeySubMoveHost, &v.SubMoveHost)
+	get(settings.KeySubFallbackHost, &v.SubFallbackHost)
 	get(settings.KeyBrandAccent, &v.BrandAccent)
 	get(settings.KeyBrandLogo, &v.BrandLogoURL)
 	get(settings.KeyHappRouting, &v.HappRouting)
