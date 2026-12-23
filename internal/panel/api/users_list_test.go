@@ -17,6 +17,7 @@ import (
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/support"
 )
 
 // listWorld is a panel with users of every kind the list tells apart, many of them on the
@@ -277,6 +278,62 @@ func TestUserListAddonSearchMatchesTheOracle(t *testing.T) {
 				t.Errorf("%s q=%q: %v (total %d), the oracle %v", name, q, ids, got.Body.Total, want)
 			}
 		}
+	}
+}
+
+func TestUserListSorting(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	h, st, _ := lifecycleEnv(t, &now)
+	ctx := context.Background()
+	insert := func(name string, createdAt, usedUp, usedDown int64, expires sql.NullInt64, token string) int64 {
+		var id int64
+		if err := st.DB.QueryRowContext(ctx, `INSERT INTO users (name, status, used_up, used_down, period_start, expires_at, sub_token, created_at, updated_at, source)
+			VALUES ($1, 'active', $2, $3, 1, $4, $5, $6, $6, 'admin') RETURNING id`,
+			name, usedUp, usedDown, expires, token, createdAt).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	t1 := insert("charlie", 100, 10, 5, sql.NullInt64{Int64: now.Unix() + 300, Valid: true}, "tok-1")
+	t2 := insert("Alpha", 300, 50, 50, sql.NullInt64{}, "tok-2")
+	t3 := insert("bravo", 200, 20, 10, sql.NullInt64{Int64: now.Unix() + 100, Valid: true}, "tok-3")
+	t4 := insert("delta", 200, 20, 10, sql.NullInt64{Int64: now.Unix() + 200, Valid: true}, "tok-4")
+
+	listIDs := func(caller context.Context, sort, order string) []int64 {
+		t.Helper()
+		res, err := h.listUsers(caller, &listUsersInput{Sort: sort, Order: order, Limit: 10})
+		if err != nil {
+			t.Fatalf("sort=%s order=%s: %v", sort, order, err)
+		}
+		out := make([]int64, len(res.Body.Items))
+		for i, u := range res.Body.Items {
+			out[i] = u.ID
+		}
+		return out
+	}
+
+	cases := []struct {
+		sort, order string
+		want        []int64
+	}{
+		{"created", "desc", []int64{t4, t3, t2, t1}}, // default uses users.id DESC
+		{"created", "asc", []int64{t1, t2, t3, t4}},
+		{"traffic", "desc", []int64{t2, t4, t3, t1}},
+		{"traffic", "asc", []int64{t1, t3, t4, t2}},
+		{"expiry", "asc", []int64{t3, t4, t1, t2}},  // NULLS LAST
+		{"expiry", "desc", []int64{t1, t4, t3, t2}}, // NULLS LAST
+		{"name", "asc", []int64{t2, t3, t1, t4}},
+		{"name", "desc", []int64{t4, t1, t3, t2}},
+	}
+	for _, tc := range cases {
+		if got := listIDs(ctx, tc.sort, tc.order); !slices.Equal(got, tc.want) {
+			t.Errorf("sort=%s order=%s: got %v, want %v", tc.sort, tc.order, got, tc.want)
+		}
+	}
+	// The order would tell an operator who may not see the subscribers their names.
+	blind := withSupportGrant(ctx, db.SupportGrant{Level: support.LevelChange})
+	if got := listIDs(blind, "name", "asc"); !slices.Equal(got, []int64{t1, t2, t3, t4}) {
+		t.Errorf("by the name for an operator without the subscribers: %v, want them as created", got)
 	}
 }
 

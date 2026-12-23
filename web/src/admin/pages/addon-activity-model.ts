@@ -3,7 +3,7 @@
 import { ApiError, codeText, type Schemas } from "../../api/client";
 import { ADDON_SCOPES } from "../../gen/addons";
 import { t, tMaybe } from "../../i18n";
-import { inputDate, num } from "../../lib/format";
+import { inputDateTime, num } from "../../lib/format";
 import { localized } from "../../lib/localized";
 
 export type Activity = Schemas["AddonActivityView"];
@@ -26,7 +26,7 @@ export function daysOf(hours: readonly Hour[]): Day[] {
   const days = new Map<string, Day>();
   for (const { hour, objects, refused, messages, bytes } of hours) {
     if (objects + refused + messages + bytes === 0) continue;
-    const date = inputDate(hour);
+    const date = inputDateTime(hour).slice(0, "yyyy-mm-dd".length);
     const day = days.get(date) ?? { date, at: hour, objects: 0, refused: 0, messages: 0, bytes: 0 };
     days.set(date, {
       date,

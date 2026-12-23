@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"mikan/internal/panel/action"
 	"mikan/internal/panel/store/db"
@@ -28,12 +29,15 @@ const maxTakenShown = 5
 // waits for the first connection (nil: as the tariff says), the folder and the group (nil:
 // none of its own, the tariff's group), the labels, the note and the admin's own fields.
 type ClientSpec struct {
-	TariffID        int64
+	TariffID        int64  // 0: no tariff (custom limits and term directly)
 	TrafficLimit    *int64 // bytes a period
 	DeviceLimit     *int64
+	DeviceMode      *string
 	IPLimit         *int64 // concurrent IPs in bound mode
 	SpeedLimit      *int64 // Mbit/s each way
+	ResetStrategy   *string
 	TermDays        *int64
+	ExpiresAt       *time.Time
 	StartsOnConnect *bool
 	FolderID        *int64
 	GroupID         *int64
@@ -57,6 +61,12 @@ func (s ClientSpec) overTariff(t db.Tariff) db.Tariff {
 	over(s.DeviceLimit, &t.DeviceLimit)
 	over(s.IPLimit, &t.IpLimit)
 	over(s.SpeedLimit, &t.SpeedLimit)
+	if s.DeviceMode != nil {
+		t.DeviceMode = *s.DeviceMode
+	}
+	if s.ResetStrategy != nil {
+		t.ResetStrategy = *s.ResetStrategy
+	}
 	return t
 }
 
@@ -180,15 +190,15 @@ const objectUser = "user"
 // word on the wait, the folder and the group are read once for all of them; the limits over
 // the tariff go into the rows as they are written.
 func (s *Users) createClients(ctx context.Context, q *db.Queries, names []string, contact string, spec ClientSpec) ([]db.User, error) {
-	if v := spec.SpeedLimit; v != nil && *v != 0 && !ValidSpeedLimit(*v) {
-		return nil, ErrBadSpeedLimit
-	}
-	if v := spec.IPLimit; v != nil && *v != 0 && !ValidIPLimit(*v) {
-		return nil, ErrBadIPLimit
-	}
-	t, err := liveTariff(ctx, q, spec.TariffID, false)
-	if err != nil {
+	if err := validateClientSpec(spec); err != nil {
 		return nil, err
+	}
+	t := db.Tariff{DeviceMode: DeviceModeBound, ResetStrategy: "none"}
+	if spec.TariffID != 0 {
+		var err error
+		if t, err = liveTariff(ctx, q, spec.TariffID, false); err != nil {
+			return nil, err
+		}
 	}
 	if err := lockPlace(ctx, q, spec); err != nil {
 		return nil, err
@@ -226,6 +236,22 @@ func (s *Users) createClients(ctx context.Context, q *db.Queries, names []string
 	return out, nil
 }
 
+func validateClientSpec(spec ClientSpec) error {
+	if v := spec.SpeedLimit; v != nil && *v != 0 && !ValidSpeedLimit(*v) {
+		return ErrBadSpeedLimit
+	}
+	if v := spec.IPLimit; v != nil && *v != 0 && !ValidIPLimit(*v) {
+		return ErrBadIPLimit
+	}
+	if spec.DeviceMode != nil && !ValidDeviceMode(*spec.DeviceMode) {
+		return fieldErr("device_mode", "bad_device_mode")
+	}
+	if spec.ResetStrategy != nil && !ValidResetStrategy(*spec.ResetStrategy) {
+		return fieldErr("reset_strategy", "bad_reset_strategy")
+	}
+	return nil
+}
+
 // lockPlace keeps the folder and the group of spec from being deleted until the transaction
 // ends, locked before the users' rows as updateOn locks them; one that is not there is refused.
 func lockPlace(ctx context.Context, q *db.Queries, spec ClientSpec) error {
@@ -243,19 +269,25 @@ func lockPlace(ctx context.Context, q *db.Queries, spec ClientSpec) error {
 // clientInput is what every client of spec on the tariff t is created with but its name: the
 // tariff's word on the wait is read here, once for the whole batch.
 func clientInput(ctx context.Context, q *db.Queries, t db.Tariff, contact string, spec ClientSpec) (CreateInput, error) {
-	in := CreateInput{Contact: contact, Note: spec.Note, Tags: spec.Tags, TariffID: t.ID, StartsOnConnect: spec.StartsOnConnect}
+	in := CreateInput{Contact: contact, Note: spec.Note, Tags: spec.Tags, TariffID: t.ID, ExpiresAt: spec.ExpiresAt, StartsOnConnect: spec.StartsOnConnect}
 	if byAddon(ctx) {
 		in.Source = UserFromAddon
 	}
 	if spec.TermDays != nil {
 		in.TermDays = sql.NullInt64{Int64: *spec.TermDays, Valid: true}
 	}
-	if in.StartsOnConnect == nil {
-		tl, err := LoadTariffLifecycle(ctx, q, t.ID)
-		if err != nil {
-			return in, err
+	if spec.ExpiresAt != nil {
+		in.StartsOnConnect = nil
+	} else if in.StartsOnConnect == nil {
+		wait := false
+		if t.ID != 0 {
+			tl, err := LoadTariffLifecycle(ctx, q, t.ID)
+			if err != nil {
+				return in, err
+			}
+			wait = tl.StartOnConnect
 		}
-		in.StartsOnConnect = &tl.StartOnConnect
+		in.StartsOnConnect = &wait
 	}
 	return in, nil
 }

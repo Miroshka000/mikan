@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, type AsyncRouteComponent } from "@tanstack/react-router";
 import { basePath } from "../api/client";
 import { useLocale } from "../i18n";
+import { useDisplayPrefs } from "../lib/display-prefs";
 import { NotFoundPage, PageLoading, RouteError } from "./route-states";
 import { requireSession } from "./router-session";
 import { addonAppSearch, addonInstallSearch, addonsSearch, diagSearch, loginSearch, nodesSearch, ownBotSearch, paymentsSearch, PROMO_TABS, settingsSearch, supportSearch, tariffsSearch, telegramSearch, usersSearch, type TelegramSearch } from "./search";
@@ -16,6 +17,7 @@ function page<M extends Record<string, unknown>, K extends keyof M & string>(loa
   const Lazy = lazyRouteComponent(load, name) as AsyncRouteComponent<object>;
   const Page = () => {
     useLocale();
+    useDisplayPrefs(); // re-render page dates and clocks when display preferences change
     return <Lazy />;
   };
   // The router warms the chunk up when a link is hovered (defaultPreload: "intent").

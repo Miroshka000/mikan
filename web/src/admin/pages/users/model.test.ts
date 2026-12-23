@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { t } from "../../../i18n";
 import type { UsersSearch } from "../../search";
-import { countIn, emptyText, idChoiceOf, idFilterLabel, idFilterOf, menuFiltersOn, menuSections, usersSubtitle } from "./model";
+import { countIn, currentSort, emptyText, idChoiceOf, idFilterLabel, idFilterOf, menuFiltersOn, menuSections, nextSortPatch, setSortPatch, usersSubtitle } from "./model";
 
 const search = (s: Partial<UsersSearch> = {}): UsersSearch => ({ state: "all", q: "", ...s });
 /** What the menu reads of the first page: the users by source and how many are hidden. */
@@ -134,5 +134,27 @@ describe("what an empty list says", () => {
     // Shown with the rest they are not what emptied it.
     expect(emptyText(search({ hidden: "show" }), 10, 10)).toEqual(empty("users.notFoundTitle", "users.notFoundGroup"));
     expect(emptyText(search({ state: "active" }), 10, 9)).toEqual(empty("users.notFoundTitle", "users.notFoundGroup"));
+  });
+});
+
+describe("sorting the users list", () => {
+  it("defaults to created desc", () => {
+    expect(currentSort({})).toEqual({ sort: "created", order: "desc" });
+  });
+
+  it("picks natural direction when switching columns and toggles active ones", () => {
+    expect(nextSortPatch({}, "name")).toEqual({ sort: "name", order: "asc" });
+    expect(nextSortPatch({ sort: "name", order: "asc" }, "name")).toEqual({ sort: "name", order: "desc" });
+    expect(nextSortPatch({ sort: "name", order: "desc" }, "expiry")).toEqual({ sort: "expiry", order: "asc" });
+    expect(nextSortPatch({}, "traffic")).toEqual({ sort: "traffic", order: "desc" });
+    expect(nextSortPatch({ sort: "traffic", order: "desc" }, "traffic")).toEqual({ sort: "traffic", order: "asc" });
+    expect(nextSortPatch({}, "created")).toEqual({ sort: undefined, order: "asc" });
+    expect(nextSortPatch({ order: "asc" }, "created")).toEqual({ sort: undefined, order: undefined });
+  });
+
+  it("omits default sort/order from the URL patch", () => {
+    expect(setSortPatch("created", "desc")).toEqual({ sort: undefined, order: undefined });
+    expect(setSortPatch("created", "asc")).toEqual({ sort: undefined, order: "asc" });
+    expect(setSortPatch("traffic", "asc")).toEqual({ sort: "traffic", order: "asc" });
   });
 });

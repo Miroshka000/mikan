@@ -5,7 +5,7 @@ import { useToast } from "../../../components/toast";
 import { Button, Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useDraft } from "../../../lib/draft";
-import { dateLong, dateShort, days, expiryText, fromInputDate, inputDate, months, waitingDays } from "../../../lib/format";
+import { dateLong, dateShort, dateTime, days, expiryText, fromInputDateTime, inputDateTime, months, waitingDays } from "../../../lib/format";
 import { Section } from "./section";
 import { Select } from "../../../components/select";
 import { serverNow } from "../../../lib/now";
@@ -27,7 +27,8 @@ export function ExpirySection({ u }: { u: User }) {
         <WaitingTerm u={u} />
       ) : (
         <>
-          <div className="font-display text-lg font-medium tracking-tight">{u.expires_at ? t("users.until", { date: dateLong(u.expires_at) }) : t("userDrawer.forever")}</div>
+          <div className="font-display text-lg font-medium tracking-tight">{u.expires_at ? t("users.until", { date: dateTime(u.expires_at) }) : t("userDrawer.forever")}</div>
+          {u.expires_at ? <div className="text-xs text-[var(--ink-500)]">{dateLong(u.expires_at)}</div> : null}
           {u.expires_at ? <div className={`exp-days ${e.tone}`}>{e.tone === "bad" ? e.text : t("userDrawer.leftDays", { text: e.text })}</div> : null}
           <WaitOption u={u} />
         </>
@@ -131,19 +132,19 @@ function BillingDayField({ u }: { u: User }) {
 function ExactDateField({ u }: { u: User }) {
   const toast = useToast();
   const update = useUserMutation(userActions.update);
-  const current = u.expires_at ? inputDate(u.expires_at) : "";
+  const current = u.expires_at ? inputDateTime(u.expires_at) : "";
   const { draft: date, setDraft: setDate } = useDraft(current);
   // Chrome takes a six-digit year unless max caps it; such a date is not saved.
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date) && Number(date.slice(0, 4)) <= 9999;
+  const valid = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(date) && Number(date.slice(0, 4)) <= 9999;
   const apply = () =>
     update.mutate(
-      { id: u.id, body: { expires_at: fromInputDate(date, u.expires_at) } },
-      { onSuccess: (r) => toast.ok(t("userDrawer.extendedUntil", { date: dateShort(r.expires_at!) })), onError: (e) => toast.error(errorText(e)) },
+      { id: u.id, body: { expires_at: fromInputDateTime(date) } },
+      { onSuccess: (r) => toast.ok(t("userDrawer.extendedUntil", { date: dateTime(r.expires_at!) })), onError: (e) => toast.error(errorText(e)) },
     );
   return (
     <Field label={t("userDrawer.exactDate")} htmlFor={`u-date-${u.id}`} hint={t("userDrawer.exactDateHint")}>
       <div className="flex items-center gap-2">
-        <input id={`u-date-${u.id}`} type="date" className="input min-w-0" value={date} min={inputDate(new Date().toISOString())} max="9999-12-31" onChange={(e) => setDate(e.target.value)} />
+        <input id={`u-date-${u.id}`} type="datetime-local" className="input min-w-0" value={date} min={inputDateTime(new Date().toISOString())} max="9999-12-31T23:59" onChange={(e) => setDate(e.target.value)} />
         {valid && date !== current ? (
           <Button variant="primary" className="h-11 w-11 shrink-0 px-0" loading={update.isPending} onClick={apply} aria-label={t("common.save")} title={t("common.save")}>
             {update.isPending ? null : <Check size={18} aria-hidden />}

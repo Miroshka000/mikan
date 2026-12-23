@@ -32,6 +32,9 @@ type Config struct {
 	// one, through the providers that take its price: it needs selling on.
 	TrialStars int64 `json:"trial_stars,omitempty"`
 	TrialRub   int64 `json:"trial_rub,omitempty"`
+	// TrialTestTGIDs are admin Telegram account IDs allowed to take the trial repeatedly
+	// (without recording in trials) to test the trial tariff and bot texts in Telegram.
+	TrialTestTGIDs []int64 `json:"trial_test_tg_ids,omitempty"`
 	// FreeTariffID is the tariff of the free plan (free.go): unlike the trial, an account
 	// takes it again once its previous free subscription has ended, and the trial's counts
 	// as one while it runs; 0: no free plan. It takes no payment, so it works with selling
@@ -49,6 +52,9 @@ type Config struct {
 
 // TrialPaid: the trial has a price and is bought, not taken.
 func (c Config) TrialPaid() bool { return c.Model().TrialPaid() }
+
+// IsTrialTester reports whether tgID may take the trial repeatedly for testing.
+func (c Config) IsTrialTester(tgID int64) bool { return slices.Contains(c.TrialTestTGIDs, tgID) }
 
 // DefaultConfig: selling off until the admin turns it on; then Stars (it needs nothing but
 // the bot) and new buyers are welcome.

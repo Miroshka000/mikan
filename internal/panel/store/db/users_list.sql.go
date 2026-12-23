@@ -262,3 +262,111 @@ func (q *Queries) ListUserIDsMatching(ctx context.Context, arg ListUserIDsMatchi
 	}
 	return items, nil
 }
+
+const listUserIDsMatchingSorted = `-- name: ListUserIDsMatchingSorted :many
+SELECT users.id
+FROM users
+LEFT JOIN user_group_members m ON m.user_id = users.id
+LEFT JOIN user_group_tariffs gt ON gt.tariff_id = users.tariff_id
+LEFT JOIN (SELECT DISTINCT user_id FROM traffic_grants
+           WHERE pool_id IS NULL AND remaining > 0 AND (expires_at IS NULL OR expires_at > $1::bigint)) g
+  ON g.user_id = users.id
+LEFT JOIN (SELECT DISTINCT user_id FROM user_field_values
+           WHERE $2::boolean AND $3::bytea <> ''
+             AND position($3::bytea IN convert_to(lower(value COLLATE pg_c_utf8), 'UTF8')) > 0) fv
+  ON fv.user_id = users.id
+CROSS JOIN LATERAL (SELECT CASE
+    WHEN users.status = 'disabled' THEN 'disabled'
+    WHEN users.expires_at <= $1::bigint THEN 'expired'
+    WHEN users.traffic_limit <= users.used_up + users.used_down AND g.user_id IS NULL THEN 'limited'
+    WHEN users.expires_at <= $1::bigint + $4::bigint THEN 'expiring'
+    ELSE 'active' END AS state) s
+WHERE ($5::boolean OR users.folder_id = $6::bigint
+       OR ($6::bigint IS NULL AND users.folder_id IS NULL))
+  AND ($7::boolean OR COALESCE(m.group_id, gt.group_id) = $8::bigint
+       OR ($8::bigint IS NULL AND COALESCE(m.group_id, gt.group_id) IS NULL))
+  AND ($9::text IS NULL OR users.source = $9::text)
+  AND ($10::boolean IS NULL OR (users.hidden <> 0) = $10::boolean)
+  AND (COALESCE(cardinality($11::text[]), 0) = 0 OR s.state = ANY($11::text[]))
+  AND ($3::bytea = '' OR fv.user_id IS NOT NULL
+       OR position($3::bytea IN convert_to(lower((CASE
+            WHEN $2::boolean THEN users.name || ' ' || users.contact || ' ' || users.note || ' ' || users.tags
+            WHEN $12::boolean THEN users.name || ' ' || users.tags
+            ELSE users.tags END) COLLATE pg_c_utf8), 'UTF8')) > 0)
+ORDER BY CASE WHEN $13::boolean THEN CASE s.state WHEN 'limited' THEN 0 WHEN 'expiring' THEN 1 ELSE 2 END END,
+  CASE WHEN $14::text = 'created' AND $15::text = 'asc' THEN users.id END ASC,
+  CASE WHEN $14::text = 'created' AND $15::text = 'desc' THEN users.id END DESC,
+  CASE WHEN $14::text = 'traffic' AND $15::text = 'asc' THEN users.used_up + users.used_down END ASC,
+  CASE WHEN $14::text = 'traffic' AND $15::text = 'desc' THEN users.used_up + users.used_down END DESC,
+  CASE WHEN $14::text = 'expiry' AND $15::text = 'asc' THEN users.expires_at END ASC NULLS LAST,
+  CASE WHEN $14::text = 'expiry' AND $15::text = 'desc' THEN users.expires_at END DESC NULLS LAST,
+  CASE WHEN $14::text = 'name' AND $15::text = 'asc' THEN lower(users.name COLLATE pg_c_utf8) END ASC,
+  CASE WHEN $14::text = 'name' AND $15::text = 'desc' THEN lower(users.name COLLATE pg_c_utf8) END DESC,
+  CASE WHEN $15::text = 'asc' AND $14::text <> 'expiry' THEN users.id END ASC,
+  users.id DESC
+LIMIT $17::bigint OFFSET $16::bigint
+`
+
+type ListUserIDsMatchingSortedParams struct {
+	Now               int64
+	SearchAdminFields bool
+	Q                 []byte
+	ExpiringWithin    int64
+	AnyFolder         bool
+	FolderID          sql.NullInt64
+	AnyGroup          bool
+	GroupID           sql.NullInt64
+	Source            sql.NullString
+	Hidden            sql.NullBool
+	States            []string
+	SearchName        bool
+	Attention         bool
+	SortBy            string
+	SortDir           string
+	Off               int64
+	Lim               int64
+}
+
+// Same filter as ListUserIDsMatching, with a caller-chosen sort column (created, traffic,
+// expiry, name) and direction (asc, desc). Kept separate so the default list page still reads
+// straight off users_pkey backwards without a Sort node.
+func (q *Queries) ListUserIDsMatchingSorted(ctx context.Context, arg ListUserIDsMatchingSortedParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listUserIDsMatchingSorted,
+		arg.Now,
+		arg.SearchAdminFields,
+		arg.Q,
+		arg.ExpiringWithin,
+		arg.AnyFolder,
+		arg.FolderID,
+		arg.AnyGroup,
+		arg.GroupID,
+		arg.Source,
+		arg.Hidden,
+		pq.Array(arg.States),
+		arg.SearchName,
+		arg.Attention,
+		arg.SortBy,
+		arg.SortDir,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

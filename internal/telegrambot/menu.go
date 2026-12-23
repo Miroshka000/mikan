@@ -27,7 +27,8 @@ func (b *Bot) Home(ctx context.Context, t *Turn) (Screen, error) {
 	if s == nil {
 		return b.welcomeScreen(ctx, t), nil
 	}
-	rows := t.menuRows()
+	// An account the admin tests the trial with takes it again beside the subscriptions it has.
+	rows := append(t.menuRows(), b.trialRow(ctx, t)...)
 	// The free plan comes back to the menu once the account's free subscription has ended.
 	if b.offered(ctx, t, offerFree) != nil {
 		rows = append(rows, t.freeRow())

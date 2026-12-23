@@ -22,6 +22,8 @@ type listUsersInput struct {
 	Group  string `query:"group" maxLength:"20" default:"all" doc:"all — любая; none — ни в какой группе; число — id группы. Группа клиента — своя или его тарифа (effective_group_id)"`
 	Source string `query:"source" enum:"all,admin,bot,web,trial,free,addon,import" default:"all" doc:"Откуда пользователь, см. source у пользователя"`
 	Hidden string `query:"hidden" enum:"hide,show,only" default:"show" doc:"show — вместе со скрытыми (по умолчанию: скрытие касается только списка в панели); hide — без скрытых; only — только скрытые"`
+	Sort   string `query:"sort" enum:"created,traffic,expiry,name" default:"created" doc:"Сортировка: created — по дате создания, traffic — по трафику за период, expiry — по дате окончания, name — по имени"`
+	Order  string `query:"order" enum:"asc,desc" default:"desc" doc:"Направление сортировки: asc — по возрастанию, desc — по убыванию"`
 	Limit  int    `query:"limit" minimum:"1" maximum:"500" default:"100"`
 	Offset int    `query:"offset" minimum:"0" default:"0" doc:"Аддонам закрыто: их страницы — по cursor"`
 	Cursor string `query:"cursor" maxLength:"200" doc:"Только аддонам: next_cursor прошлой страницы. Порядок у них всегда по id, новые сверху"`
@@ -217,6 +219,22 @@ func (f userFilter) pageArgs(now time.Time, limit, offset int) db.ListUserIDsMat
 		Attention: f.state == stateAttention, Lim: int64(limit), Off: int64(offset)}
 }
 
+// sortedArgs are ListUserIDsMatchingSorted's arguments: f at now, with its chosen sort.
+func (f userFilter) sortedArgs(now time.Time, limit, offset int, sortBy, sortDir string) db.ListUserIDsMatchingSortedParams {
+	a := f.matchArgs(now)
+	return db.ListUserIDsMatchingSortedParams{Now: a.Now, ExpiringWithin: a.ExpiringWithin, Q: a.Q,
+		SearchName: a.SearchName, SearchAdminFields: a.SearchAdminFields,
+		AnyFolder: a.AnyFolder, FolderID: a.FolderID, AnyGroup: a.AnyGroup, GroupID: a.GroupID,
+		Source: a.Source, Hidden: a.Hidden, States: a.States,
+		Attention: f.state == stateAttention, SortBy: sortBy, SortDir: sortDir,
+		Lim: int64(limit), Off: int64(offset)}
+}
+
+// defaultUserSort reports whether sort/order match the primary-key scan order (created desc).
+func defaultUserSort(sortBy, sortDir string) bool {
+	return (sortBy == "" || sortBy == "created") && (sortDir == "" || sortDir == "desc")
+}
+
 // matchingIDs are the ids of the users f matches now, up to limit of them: the users the
 // list shows for it.
 func (h *handlers) matchingIDs(ctx context.Context, f userFilter, limit int) ([]int64, error) {
@@ -313,14 +331,28 @@ func (h *handlers) listUsers(ctx context.Context, in *listUsersInput) (*listUser
 	if err != nil {
 		return nil, err
 	}
+	sortBy, sortDir := cmp.Or(in.Sort, "created"), cmp.Or(in.Order, "desc")
 	if opens, ok := v3auth.ListFilterOf(ctx); ok {
+		// An addon pages by the id: another order would come back as this one, unsaid.
+		if !defaultUserSort(sortBy, sortDir) {
+			return nil, fieldErr("query.sort", "sort_not_for_addons")
+		}
 		return h.listOpenUsers(ctx, in, f, opens)
 	}
 	if err := adminPage(in.Cursor); err != nil {
 		return nil, err
 	}
+	// An operator who may not see the subscribers does not learn their names by their order.
+	if sortBy == "name" && hidesPeople(ctx) {
+		sortBy = "created"
+	}
 	now := h.d.Now()
-	ids, err := h.d.Store.Q.ListUserIDsMatching(ctx, f.pageArgs(now, in.Limit, in.Offset))
+	var ids []int64
+	if defaultUserSort(sortBy, sortDir) {
+		ids, err = h.d.Store.Q.ListUserIDsMatching(ctx, f.pageArgs(now, in.Limit, in.Offset))
+	} else {
+		ids, err = h.d.Store.Q.ListUserIDsMatchingSorted(ctx, f.sortedArgs(now, in.Limit, in.Offset, sortBy, sortDir))
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -73,6 +73,10 @@ export function userIdOf(args: unknown): number | undefined {
 export function touchedByUser(key: readonly unknown[], id: number, views: ReadonlySet<string>, cardTold: boolean): boolean {
   const [, view, at] = key;
   if (view === "list") return true;
-  if (view === "pages") return key[4] === "head";
+  if (view === "pages") {
+    if (key[4] === "head") return true;
+    const sort = at && typeof at === "object" && "sort" in at ? (at as { sort?: unknown }).sort : undefined;
+    return key[4] === "more" && (sort === "traffic" || sort === "expiry" || sort === "name");
+  }
   return typeof view === "string" && views.has(view) && at === id && !(cardTold && view === "one");
 }

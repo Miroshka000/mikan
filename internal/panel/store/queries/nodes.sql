@@ -67,3 +67,7 @@ UPDATE nodes SET self_steal_port = $1 WHERE id = $2 AND self_steal_port = 0 RETU
 -- What the node said of its IPv6 last, written only when it changed.
 -- name: SetNodeIPv6Seen :exec
 UPDATE nodes SET ipv6_detected = $1, ipv6_ok = $2 WHERE id = $3 AND (ipv6_detected <> $1 OR ipv6_ok <> $2);
+
+-- name: SetNodesEnabled :many
+UPDATE nodes SET enabled = sqlc.arg(enabled), updated_at = sqlc.arg(updated_at) WHERE id = ANY(sqlc.arg(ids)::bigint[])
+RETURNING id;

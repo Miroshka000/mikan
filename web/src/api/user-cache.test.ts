@@ -343,10 +343,14 @@ describe("the pages after the first page of the users page", () => {
 describe("what a change of one user reads again", () => {
   const touched = (key: readonly unknown[], views = USER_VIEWS, cardTold = false) => touchedByUser(key, 7, views, cardTold);
 
-  it("is the first page of every list, not the pages loaded after it", () => {
+  it("is the first page of every list, not the pages loaded after it unless sorted by a mutable field", () => {
     expect(touched(qk.usersHead(filter, 500))).toBe(true);
     expect(touched([...qk.users, "list", filter, 5])).toBe(true);
     expect(touched(qk.usersMore(filter, 500))).toBe(false);
+    expect(touched(qk.usersMore({ ...filter, sort: "created" }, 500))).toBe(false);
+    expect(touched(qk.usersMore({ ...filter, sort: "name" }, 500))).toBe(true);
+    expect(touched(qk.usersMore({ ...filter, sort: "traffic" }, 500))).toBe(true);
+    expect(touched(qk.usersMore({ ...filter, sort: "expiry" }, 500))).toBe(true);
   });
 
   it("is the user's own views, the card left out when the answer gave it", () => {

@@ -38,6 +38,7 @@ type Patch struct {
 	ClearBillingDay     bool
 	Inbounds            *[]int64 // empty slice = all inbounds
 	TariffID            *int64   // applies the tariff's limits and restarts the term from now
+	ClearTariff         bool     // detaches the tariff, keeping current limits and expiry
 	// Hidden takes the user off the admin's list (or back on it). It changes nothing else:
 	// the subscription, the billing and the nodes see the same user.
 	Hidden *bool
@@ -166,7 +167,9 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 	par := UserParams(u, now)
 	mode := u.DeviceMode
 	var switchedTariff *db.Tariff
-	if p.TariffID != nil {
+	if p.ClearTariff {
+		par.TariffID = sql.NullInt64{}
+	} else if p.TariffID != nil {
 		t, err := patchTariff(ctx, q, u, *p.TariffID, now, &par)
 		if err != nil {
 			return db.User{}, err

@@ -26,6 +26,8 @@ import { SpeedDrawer } from "./node-speed";
 import { NodeTrafficDrawer } from "./node-traffic";
 import { WarpDrawer } from "./node-warp";
 import { BalanceGroups } from "./nodes-balance";
+import { NodesBulkBar } from "./nodes/bulk-bar";
+import { MAX_BULK_NODES, toggleNodeSelection } from "./nodes/bulk-model";
 import { NodeCard, updatable, updating, type NodeAction } from "./nodes/card";
 import { AddNodeDrawer, EditNodeDrawer, KeyDrawer, type Joined } from "./nodes/drawers";
 import { NodeOrderPanel } from "./nodes/order-panel";
@@ -85,11 +87,13 @@ export function NodesPage() {
   // The ticks belong to the list on screen: another view or the nodes' order takes them away.
   const startOrder = () => {
     list.clear();
+    list.clearNodes();
     if (order === "nodes") setOrdering(true);
     else setServersOpen(true);
   };
   const switchView = (v: NodesView) => {
     list.clear();
+    list.clearNodes();
     address.setView(v);
   };
   const topology = address.view === "topology" && !ordering;
@@ -98,6 +102,7 @@ export function NodesPage() {
   // switching to the list or to the order must not throw it away.
   const [topologyOpened, setTopologyOpened] = useState(false);
   if (topology && !topologyOpened) setTopologyOpened(true);
+  const showBars = !(topology || routing || ordering);
   return (
     <>
       <PageHeader
@@ -142,7 +147,14 @@ export function NodesPage() {
       <ProtocolDrawers open={protocol} onClose={() => setProtocol(null)} />
       <ServerOrderDrawer open={serversOpen} onClose={() => setServersOpen(false)} />
       <NodeProfilesDrawer open={profilesOpen} onClose={() => setProfilesOpen(false)} />
-      <ExitBar chosen={topology || routing || ordering ? [] : list.chosen} nodes={nodes.data ?? []} clear={list.clear} />
+      <ExitBar chosen={showBars ? list.chosen : []} nodes={nodes.data ?? []} clear={list.clear} />
+      <NodesBulkBar
+        chosen={showBars ? list.chosenNodes : []}
+        allCount={list.shown.nodes.length}
+        onSelectAll={list.selectAllNodes}
+        clear={list.clearNodes}
+        clearIds={list.clearNodeIds}
+      />
     </>
   );
 }
@@ -212,6 +224,7 @@ type ListState = ReturnType<typeof useListState>;
 function useListState(nodeList: Node[] | undefined, inboundList: Inbound[] | undefined, ordering: boolean) {
   const [tag, setTag] = useState("");
   const [selected, setSelected] = useState<ReadonlySet<number>>(() => new Set());
+  const [selectedNodes, setSelectedNodes] = useState<ReadonlySet<number>>(() => new Set());
   const byNode = useMemo(() => groupByNode(inboundList ?? NONE), [inboundList]);
   // The tags of the nodes and of the protocols: either shows the node.
   const items = useMemo(() => [...(nodeList ?? []), ...(inboundList ?? [])], [nodeList, inboundList]);
@@ -219,13 +232,34 @@ function useListState(nodeList: Node[] | undefined, inboundList: Inbound[] | und
   const shown = useMemo(() => tagView(nodeList ?? [], byNode, filter), [nodeList, byNode, filter]);
   // Only what is on screen counts: a protocol gone from the list or from the filter leaves the bulk exit.
   const chosen = useMemo(() => shownRows(shown).filter((i) => selected.has(i.id)), [shown, selected]);
+  const chosenNodes = useMemo(() => shown.nodes.filter((n) => selectedNodes.has(n.id)), [shown.nodes, selectedNodes]);
   const clear = useCallback(() => setSelected(new Set()), []);
-  const pick = useCallback((id: number) => setSelected((s) => toggled(s, id)), []);
+  const clearNodes = useCallback(() => setSelectedNodes(new Set()), []);
+  const clearNodeIds = useCallback((ids: readonly number[]) => {
+    setSelectedNodes((s) => {
+      const next = new Set(s);
+      for (const id of ids) next.delete(id);
+      return next;
+    });
+  }, []);
+  const pick = useCallback((id: number) => {
+    setSelectedNodes(new Set());
+    setSelected((s) => toggled(s, id));
+  }, []);
+  const pickNode = useCallback((id: number) => {
+    setSelected(new Set());
+    setSelectedNodes((s) => toggleNodeSelection(s, id));
+  }, []);
+  const selectAllNodes = useCallback(() => {
+    setSelected(new Set());
+    setSelectedNodes(new Set(shown.nodes.slice(0, MAX_BULK_NODES).map((n) => n.id)));
+  }, [shown.nodes]);
   const filterBy = (v: string) => {
     setTag(v);
     clear();
+    clearNodes();
   };
-  return { byNode, items, filter, shown, chosen, selected, pick, clear, filterBy };
+  return { byNode, items, filter, shown, chosen, chosenNodes, selected, selectedNodes, pick, pickNode, selectAllNodes, clear, clearNodes, clearNodeIds, filterBy };
 }
 
 function PageActions({
@@ -373,7 +407,7 @@ function NodeCards({
           </div>
         ) : null}
         {list.shown.nodes.map((n, idx) => (
-          <NodeCard key={n.id} n={n} idx={idx} updating={asked === n.id} busy={update.mutation.isPending} onUpdate={() => update.ask(n)} onOpen={(a) => onOpen({ ...a, node: n })}>
+          <NodeCard key={n.id} n={n} idx={idx} selected={list.selectedNodes.has(n.id)} onToggle={() => list.pickNode(n.id)} updating={asked === n.id} busy={update.mutation.isPending} onUpdate={() => update.ask(n)} onOpen={(a) => onOpen({ ...a, node: n })}>
             <NodeProtocols node={n} nodes={all} rows={inbounds.data ? (list.shown.rows.get(n.id) ?? NONE) : undefined} total={list.byNode.get(n.id)?.length ?? 0} tag={list.filter} failed={inbounds.isError} selected={list.selected} onPick={list.pick} actions={actions} />
           </NodeCard>
         ))}

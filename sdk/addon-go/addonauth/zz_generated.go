@@ -733,6 +733,11 @@ var operations = map[string]operationRule{
 		lists:     "users",
 		addonOnly: true,
 	},
+	"bulk-nodes": {
+		method: "POST",
+		path:   "/api/v1/nodes/bulk",
+		never:  "server",
+	},
 	"bulk-users": {
 		method: "POST",
 		path:   "/api/v1/users/bulk",
@@ -3230,6 +3235,7 @@ var neverOperations = map[string]string{
 	"apply-node-profile":                 "node_keys",
 	"apply-security-preset":              "server",
 	"apply-tariff":                       "server",
+	"bulk-nodes":                         "server",
 	"bulk-users":                         "server",
 	"bulk-users-preview":                 "server",
 	"call-addon-page":                    "platform",

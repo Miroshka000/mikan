@@ -1,6 +1,7 @@
 package telegrambot
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/api"
@@ -8,6 +9,20 @@ import (
 
 func trialAt(prices ...api.OfferPrice) []api.Offer {
 	return []api.Offer{{ID: "trial", Kind: offerTrial, Title: "Trial", Summary: "3 дн. · 5 ГБ · устройств: 1", Prices: prices}}
+}
+
+// An account the admin tests the trial with has its button beside the subscriptions it has.
+func TestMenuHasTheTrialOfATester(t *testing.T) {
+	s := newStage(t)
+	s.panel.set(func() { s.panel.offers[offerTrial] = trialAt() })
+	s.menu()
+	from := s.tg.Count()
+	s.say("hello")
+	sent := s.done(from, "sendMessage", 1)[0]
+	s.settle()
+	if got := buttons(t, sent); !strings.Contains(got, "> "+cmdTrial) {
+		t.Errorf("the buttons are\n%s", got)
+	}
 }
 
 func TestTrialAsBefore(t *testing.T) {

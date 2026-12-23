@@ -11,6 +11,7 @@ apply-tariff	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 archive-package	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 archive-tariff	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 ban-device	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+bulk-nodes	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 bulk-users	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 bulk-users-preview	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 call-addon-page	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok

@@ -54,6 +54,52 @@ ORDER BY CASE WHEN sqlc.arg(attention)::boolean THEN CASE s.state WHEN 'limited'
   users.id DESC
 LIMIT sqlc.arg(lim)::bigint OFFSET sqlc.arg(off)::bigint;
 
+-- name: ListUserIDsMatchingSorted :many
+-- Same filter as ListUserIDsMatching, with a caller-chosen sort column (created, traffic,
+-- expiry, name) and direction (asc, desc). Kept separate so the default list page still reads
+-- straight off users_pkey backwards without a Sort node.
+SELECT users.id
+FROM users
+LEFT JOIN user_group_members m ON m.user_id = users.id
+LEFT JOIN user_group_tariffs gt ON gt.tariff_id = users.tariff_id
+LEFT JOIN (SELECT DISTINCT user_id FROM traffic_grants
+           WHERE pool_id IS NULL AND remaining > 0 AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::bigint)) g
+  ON g.user_id = users.id
+LEFT JOIN (SELECT DISTINCT user_id FROM user_field_values
+           WHERE sqlc.arg(search_admin_fields)::boolean AND sqlc.arg(q)::bytea <> ''
+             AND position(sqlc.arg(q)::bytea IN convert_to(lower(value COLLATE pg_c_utf8), 'UTF8')) > 0) fv
+  ON fv.user_id = users.id
+CROSS JOIN LATERAL (SELECT CASE
+    WHEN users.status = 'disabled' THEN 'disabled'
+    WHEN users.expires_at <= sqlc.arg(now)::bigint THEN 'expired'
+    WHEN users.traffic_limit <= users.used_up + users.used_down AND g.user_id IS NULL THEN 'limited'
+    WHEN users.expires_at <= sqlc.arg(now)::bigint + sqlc.arg(expiring_within)::bigint THEN 'expiring'
+    ELSE 'active' END AS state) s
+WHERE (sqlc.arg(any_folder)::boolean OR users.folder_id = sqlc.narg(folder_id)::bigint
+       OR (sqlc.narg(folder_id)::bigint IS NULL AND users.folder_id IS NULL))
+  AND (sqlc.arg(any_group)::boolean OR COALESCE(m.group_id, gt.group_id) = sqlc.narg(group_id)::bigint
+       OR (sqlc.narg(group_id)::bigint IS NULL AND COALESCE(m.group_id, gt.group_id) IS NULL))
+  AND (sqlc.narg(source)::text IS NULL OR users.source = sqlc.narg(source)::text)
+  AND (sqlc.narg(hidden)::boolean IS NULL OR (users.hidden <> 0) = sqlc.narg(hidden)::boolean)
+  AND (COALESCE(cardinality(sqlc.arg(states)::text[]), 0) = 0 OR s.state = ANY(sqlc.arg(states)::text[]))
+  AND (sqlc.arg(q)::bytea = '' OR fv.user_id IS NOT NULL
+       OR position(sqlc.arg(q)::bytea IN convert_to(lower((CASE
+            WHEN sqlc.arg(search_admin_fields)::boolean THEN users.name || ' ' || users.contact || ' ' || users.note || ' ' || users.tags
+            WHEN sqlc.arg(search_name)::boolean THEN users.name || ' ' || users.tags
+            ELSE users.tags END) COLLATE pg_c_utf8), 'UTF8')) > 0)
+ORDER BY CASE WHEN sqlc.arg(attention)::boolean THEN CASE s.state WHEN 'limited' THEN 0 WHEN 'expiring' THEN 1 ELSE 2 END END,
+  CASE WHEN sqlc.arg(sort_by)::text = 'created' AND sqlc.arg(sort_dir)::text = 'asc' THEN users.id END ASC,
+  CASE WHEN sqlc.arg(sort_by)::text = 'created' AND sqlc.arg(sort_dir)::text = 'desc' THEN users.id END DESC,
+  CASE WHEN sqlc.arg(sort_by)::text = 'traffic' AND sqlc.arg(sort_dir)::text = 'asc' THEN users.used_up + users.used_down END ASC,
+  CASE WHEN sqlc.arg(sort_by)::text = 'traffic' AND sqlc.arg(sort_dir)::text = 'desc' THEN users.used_up + users.used_down END DESC,
+  CASE WHEN sqlc.arg(sort_by)::text = 'expiry' AND sqlc.arg(sort_dir)::text = 'asc' THEN users.expires_at END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_by)::text = 'expiry' AND sqlc.arg(sort_dir)::text = 'desc' THEN users.expires_at END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_by)::text = 'name' AND sqlc.arg(sort_dir)::text = 'asc' THEN lower(users.name COLLATE pg_c_utf8) END ASC,
+  CASE WHEN sqlc.arg(sort_by)::text = 'name' AND sqlc.arg(sort_dir)::text = 'desc' THEN lower(users.name COLLATE pg_c_utf8) END DESC,
+  CASE WHEN sqlc.arg(sort_dir)::text = 'asc' AND sqlc.arg(sort_by)::text <> 'expiry' THEN users.id END ASC,
+  users.id DESC
+LIMIT sqlc.arg(lim)::bigint OFFSET sqlc.arg(off)::bigint;
+
 -- name: CountUsersMatching :one
 -- How many users the filter of ListUserIDsMatching matches.
 SELECT count(*)
