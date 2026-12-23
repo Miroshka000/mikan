@@ -88,8 +88,10 @@ func (h *handlers) creditAccountBalance(ctx context.Context, in *creditBalanceIn
 	if err != nil {
 		return nil, localized(account.Refused(err), in.lang)
 	}
+	// Under note, as adjust-balance has it: the words may name a person, and an operator who may not
+	// see the subscribers does not read a note (people_mask.go).
 	h.audit(ctx, sessionOf(ctx).AdminID, "balance.credit", "tg", strconv.FormatInt(tgID, 10),
-		map[string]any{"amount": amount.Minor, "currency": amount.Currency, "reason": reason})
+		map[string]any{"amount": amount.Minor, "currency": amount.Currency, "note": reason})
 	return nil, nil
 }
 

@@ -79,7 +79,7 @@ func TestAddonCreditsBalance(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM balance_ops WHERE tg_id = $1 AND amount = 300 AND kind = 'topup' AND note = $2`, creditTgID, v3Ref); n != 1 {
 		t.Errorf("%d lines of the history with the addon's name, want 1", n)
 	}
-	if n := w.count(`SELECT count(*) FROM audit_log WHERE action = 'balance.credit' AND addon_iid = $1 AND target_id = $2 AND details::JSONB->>'reason' = 'Bonus for a review'`,
+	if n := w.count(`SELECT count(*) FROM audit_log WHERE action = 'balance.credit' AND addon_iid = $1 AND target_id = $2 AND details::JSONB->>'note' = 'Bonus for a review'`,
 		v3IID, strconv.Itoa(creditTgID)); n != 1 {
 		t.Errorf("%d lines of the journal, want 1", n)
 	}
