@@ -17,8 +17,9 @@ type Bot struct {
 	// lang is the language of the last setup read: for what is said while the panel does not answer.
 	lang string
 	// chats is what the chats are set up with; setting: a setup is on its way; retryAt is when one
-	// that failed may be tried again.
+	// that failed may be tried again; round counts the calls of Forget.
 	chats   chatSetup
+	round   int
 	setting bool
 	retryAt time.Time
 	faulty  map[string]bool // the admin's words the panel refused, as the card tells
@@ -44,6 +45,7 @@ func (b *Bot) config(ctx context.Context) (BotConfig, error) {
 	b.mu.Lock()
 	b.lang = cfg.Lang
 	b.mu.Unlock()
+	b.mended(cfg.hasNo)
 	b.follow(ctx, cfg)
 	return cfg, nil
 }

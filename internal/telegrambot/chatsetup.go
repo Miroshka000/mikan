@@ -22,18 +22,28 @@ type chatSetup struct {
 	done    bool
 	lang    string
 	miniApp bool
+	round   int // Bot.round
 }
 
-func setupOf(cfg BotConfig) chatSetup {
-	return chatSetup{done: true, lang: cfg.Lang, miniApp: cfg.MiniApp}
+// setupOf is what cfg asks for now; b.mu is held.
+func (b *Bot) setupOf(cfg BotConfig) chatSetup {
+	return chatSetup{done: true, lang: cfg.Lang, miniApp: cfg.MiniApp, round: b.round}
+}
+
+// Forget has the chats set up anew by the next SetUp or update: another holder of the bot may have changed
+// them since, or the panel, which clears them when the bot leaves its holder.
+func (b *Bot) Forget() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.round++
 }
 
 // SetUp sets what every chat shows: the command menu and the Mini App's button beside the input
 // field, in the bot's language. It does nothing when they are so already. An error means that some
 // of it is not set: the caller tries again.
 func (b *Bot) SetUp(ctx context.Context, cfg BotConfig) error {
-	want := setupOf(cfg)
 	b.mu.Lock()
+	want := b.setupOf(cfg)
 	if b.setting || b.chats == want {
 		b.mu.Unlock()
 		return nil
@@ -61,7 +71,7 @@ func (b *Bot) SetUp(ctx context.Context, cfg BotConfig) error {
 // follow sets the chats up anew when cfg asks for something else than they have.
 func (b *Bot) follow(ctx context.Context, cfg BotConfig) {
 	b.mu.Lock()
-	due := !b.setting && b.chats != setupOf(cfg) && !b.d.Now().Before(b.retryAt)
+	due := !b.setting && b.chats != b.setupOf(cfg) && !b.d.Now().Before(b.retryAt)
 	b.mu.Unlock()
 	if !due {
 		return

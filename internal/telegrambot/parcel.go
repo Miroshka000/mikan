@@ -38,7 +38,7 @@ func (p *parcel) deliver(ctx context.Context, c *tgapi.Client) error {
 		err := p.put(ctx, c, p.turn, *p.screen)
 		if err == nil {
 			if !p.failed {
-				p.b.mended(p.turn)
+				p.b.mended(p.turn.has)
 			}
 			return nil
 		}

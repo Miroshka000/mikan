@@ -295,4 +295,7 @@ func refusal(code int, description string) telegram.Refusal {
 	return telegram.Refusal{Code: code, Description: description}
 }
 
-var linkDenied = refusal(http.StatusForbidden, "link_host_denied: text: evil.dev is not on the list of the links this message may have")
+var (
+	linkDenied         = refusal(http.StatusForbidden, "link_host_denied: text: evil.dev is not on the list of the links this message may have")
+	linkDeniedInButton = refusal(http.StatusForbidden, "link_host_denied: reply_markup.inline_keyboard[0][0].url: evil.dev is not on the list of the links this message may have")
+)

@@ -79,13 +79,22 @@ func builtin(w *bottext.WordTable, name TextName) string {
 		Traffic90: w.Traffic90, TrafficEnd: w.TrafficEnd, Channel: w.Channel}.pick(name))
 }
 
+// own is the text name the admin wrote himself, "" while the bot has its built-in one.
+func (c *BotConfig) own(name TextName) string {
+	text := c.Texts.pick(name)
+	if text == builtin(bottext.Words(c.Lang), name) {
+		return ""
+	}
+	return text
+}
+
 // Text is a text of the admin's as HTML, vars in place of its {variables} and the panel's
 // placeholder in place of {link}, the link of the subscription user (0: the text is about none).
 // On a turn without the admin's words it is the built-in one.
 func (t *Turn) Text(name TextName, user int64, vars map[string]string) string {
-	own, text := t.Cfg.Texts.pick(name), builtin(t.W, name)
-	if !t.bare && own != "" && own != text {
-		t.uses(string(name))
+	text := builtin(t.W, name)
+	if own := t.Cfg.own(name); own != "" && !t.bare {
+		t.uses(string(name), own)
 		text = own
 	}
 	return t.render(text, user, vars)
@@ -96,7 +105,7 @@ func (t *Turn) Page(b MenuButton, user int64, vars map[string]string) string {
 	if t.bare {
 		return ""
 	}
-	t.uses(wordsPage + "." + b.ID)
+	t.uses(wordsPage+"."+b.ID, b.Page)
 	return t.render(b.Page, user, vars)
 }
 
@@ -115,12 +124,18 @@ func (t *Turn) Words(name, words string) string {
 	if t.bare || words == "" {
 		return ""
 	}
-	t.uses(name)
+	t.uses(name, words)
 	return html.EscapeString(noPlaceholder(words))
 }
 
-// uses remembers that the screen has the admin's words name.
-func (t *Turn) uses(name string) { t.used[name] = true }
+// uses remembers that the screen has the admin's words name, as he wrote them.
+func (t *Turn) uses(name, words string) { t.used[name] = words }
+
+// has tells whether the screen has the admin's words name.
+func (t *Turn) has(name string) bool {
+	_, used := t.used[name]
+	return used
+}
 
 // Vars are the {variables} of the texts about subscription s.
 func (t *Turn) Vars(s *api.AccountSubscription) map[string]string {

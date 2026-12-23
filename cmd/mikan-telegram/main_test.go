@@ -121,6 +121,30 @@ func TestHolderTakenAwayAndBack(t *testing.T) {
 	p.end()
 }
 
+// The panel clears what the chats show when it takes the bot away. Given back to the same process, the bot
+// sets it anew.
+func TestChatsSetUpAfterTheGrant(t *testing.T) {
+	w := newWorld(t)
+	setUp := func(n int) {
+		t.Helper()
+		calls, ok := w.tg.Until(0, patience, func(calls []telegram.Call) bool {
+			made := map[string]int{}
+			for _, c := range calls {
+				made[c.Method]++
+			}
+			return made["setMyCommands"] >= n && made["setChatMenuButton"] >= n
+		})
+		if !ok {
+			t.Fatalf("the chats are not set up %d times: %v", n, calls)
+		}
+	}
+	p := w.start(nil)
+	setUp(1)
+	w.panel.Grant(scopes...)
+	setUp(2)
+	p.end()
+}
+
 // The buffer has taps of before the update: the yes to a transfer the bot of 2.x asked about, and a
 // button of a menu this bot cannot edit.
 func TestButtonsOfTheBotBefore(t *testing.T) {
