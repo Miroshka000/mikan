@@ -31,6 +31,7 @@ const (
 	whyUnknown  = "the panel has no such placeholder"
 	whyField    = "it is not allowed in this field"
 	whyApart    = "it must stand apart: between spaces, on a line of its own or alone in a code"
+	whyGlued    = "what is right behind the code it is alone in would go on with its address: put a space there"
 	whyAddress  = "it must stand in the text, not in an address"
 	whyWhole    = "it must be the whole value of the field"
 	whyChat     = "it works only in the private chat of its subscriber"

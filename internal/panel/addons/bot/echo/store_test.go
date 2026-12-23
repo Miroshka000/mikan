@@ -2,6 +2,7 @@ package echo_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,21 +41,54 @@ func TestWithTheDatabase(t *testing.T) {
 
 	media := echo.NewMedia(st.Q, func() time.Time { return time.Unix(1, 0) })
 	photo := `{"message_id":5,"photo":[{"file_id":"small","file_unique_id":"u1"},{"file_id":"large","file_unique_id":"u2"}]}`
+	sending := func() int64 {
+		t.Helper()
+		sent, err := media.Sending(ctx, 7, 1042)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sent
+	}
+	lost := sending()
+	r := echo.New(echo.Deps{Secrets: st.Q, Ledger: noLedger{}, LinkCode: func(string) bool { return false }})
+	pressed := `{"callback_query":{"message":{"chat":{"id":7},"date":2,"from":{"is_bot":true},"photo":[{"file_id":"small","file_unique_id":"u1"}]}}}`
+	press := func(what, want string) {
+		t.Helper()
+		if got, err := r.Updates(ctx, "iid", [][]byte{[]byte(pressed)}); err != nil || string(got[0]) != want {
+			t.Errorf("%s: %s (%v)\nwant %s", what, got, err, want)
+		}
+	}
+	marked := strings.Replace(pressed, `"file_id":"small","file_unique_id":"u1"`, `"mikan_media":"sub_qr"`, 1)
+	press("no answer yet", marked)
+	if err := media.Remember(ctx, lost, []byte(`{"text":"a","reply_to_message":`+photo+`}`)); err == nil {
+		t.Error("a message without a picture is remembered")
+	}
+	press("an answer without the picture", marked)
+	if err := media.NotSent(ctx, lost); err != nil {
+		t.Fatal(err)
+	}
+	press("not sent", pressed)
 	for range 2 { // Telegram gives the same unique ids when the picture is sent again
-		if err := media.Remember(ctx, 1042, []byte(photo)); err != nil {
+		if err := media.Remember(ctx, sending(), []byte(photo)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := media.Remember(ctx, 1042, []byte(`{"text":"a","reply_to_message":`+photo+`}`)); err == nil {
-		t.Error("a message without a picture is remembered")
+	press("remembered", marked)
+	var notes int
+	if err := st.DB.QueryRowContext(ctx, "SELECT count(*) FROM addon_panel_media_sent").Scan(&notes); err != nil || notes != 0 {
+		t.Errorf("%d notes are left of pictures with an answer (%v)", notes, err)
 	}
-	r := echo.New(echo.Deps{Secrets: st.Q, Ledger: noLedger{}, LinkCode: func(string) bool { return false }})
 	got, err := r.Answer(ctx, "iid", nil, []byte(`{"result":{"caption":"https://a.example/x/`+token+` https://b.example/sub/ivan","photo":[{"file_id":"other","file_unique_id":"u2"}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := `{"result":{"caption":"{{mikan:sub_link}} {{mikan:sub_link}}","photo":[{"mikan_media":"sub_qr"}]}}`; string(got) != want {
 		t.Errorf("got %s\nwant %s", got, want)
+	}
+	// "%00" is no text for PostgreSQL: it neither fails the batch nor takes the one beside it along.
+	batch := [][]byte{[]byte(`{"text":"https://a.example/%00 a.example/%2500 a.example/%FF"}`), []byte(`{"text":"https://a.example/x/` + token + `x"}`)}
+	if out, err := r.Updates(ctx, "iid", batch); err != nil || string(out[0]) != string(batch[0]) || string(out[1]) != `{"text":"{{mikan:sub_link}}"}` {
+		t.Errorf("%s (%v)", out, err)
 	}
 	known := func(fileID string) bool {
 		t.Helper()

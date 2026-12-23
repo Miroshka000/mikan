@@ -68,7 +68,7 @@ denied_params:
 #   anchor  можно назвать якорь страницы: {{mikan:mini_app#<якорь>}}, RE2
 #   phase   фаза, с которой плейсхолдер работает; раньше — 403 placeholder_denied
 placeholders:
-  boundary: "Плейсхолдер — отдельное слово: с обеих сторон пробел, край строки или край сущности code или pre, которая накрывает ровно его"
+  boundary: "Плейсхолдер — отдельное слово: с обеих сторон пробел, край строки или край сущности code или pre, которая накрывает ровно его. Сразу за такой code или pre не бывает букв, цифр, других знаков адреса и второго плейсхолдера, иначе 403 placeholder_denied; знаки конца фразы (.,;:!?) перед пробелом или концом текста проходят"
   unknown: "Начало {{mikan: без плейсхолдера из списка — 403 placeholder_denied, а не текст"
   items:
     sub_link: {user: true, ru: "ссылка подписки"}
@@ -806,8 +806,8 @@ never:
 # Что панель делает с ответами Telegram и апдейтами, прежде чем отдать их держателю (§8.2, §8.3).
 redaction:
   echo:
-    ru: "подставленные значения и адреса и токены всех подписок (по шаблону) заменяются исходным плейсхолдером, коды привязки — на /start, сущности пересчитываются обратно"
-    values: [substituted_placeholders, subscription_urls, subscription_tokens, link_codes]
+    ru: "подставленные значения и адреса и токены всех подписок (по шаблону) заменяются исходным плейсхолдером, коды привязки — на /start, сущности пересчитываются обратно. Адрес Mini App панели во всех ответах и апдейтах заменяется на {{mikan:mini_app}}, с якорем, если он был; любой другой адрес с путём подписок панели — на плейсхолдер ссылки, если путь не короче 8 знаков"
+    values: [substituted_placeholders, subscription_urls, subscription_tokens, mini_app_urls, link_codes]
     paths:
       - text
       - caption
@@ -821,7 +821,7 @@ redaction:
       - web_app_data
       - getChat.result
   panel_media:
-    ru: "медиа, нарисованные панелью (QR), приходят без file_id и file_unique_id, с маркером; send*, editMessageMedia и getFile с ними — 403"
+    ru: "медиа, нарисованные панелью (QR), приходят без file_id и file_unique_id, с маркером; send*, editMessageMedia и getFile с ними — 403. Если ответ Telegram на отправку QR потерялся, так же приходят все фото и файлы бота, которые попали в этот чат за сутки до и после отправки: панель не знает, какое из них QR"
     strip: [file_id, file_unique_id]
     marker: mikan_media
   reply_context:

@@ -3,9 +3,11 @@ package echo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 
 	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/settings"
@@ -37,7 +39,8 @@ func New(d Deps) *Redactor { return &Redactor{d: d} }
 
 // Answer is Telegram's answer to a call of the installation iid, as its addon may see it: known
 // are the values the call carried. An answer with a picture the panel drew goes through
-// Media.Remember first.
+// Media.Remember first. The address of the Mini App and the path of the subscriptions are known
+// without that, in updates as well.
 func (r *Redactor) Answer(ctx context.Context, iid string, known []Known, body []byte) ([]byte, error) {
 	out, err := r.clean(ctx, iid, known, [][]byte{body}, true)
 	if err != nil {
@@ -75,7 +78,7 @@ func (r *Redactor) clean(ctx context.Context, iid string, known []Known, raw [][
 		return nil, err
 	}
 	w := &walk{find: finder{known: byLength(known)}}
-	asked := &candidates{words: map[string]struct{}{}, files: map[string]struct{}{}}
+	asked := &candidates{words: map[string]struct{}{}, files: map[string]struct{}{}, chats: map[int64]struct{}{}}
 	for _, doc := range docs {
 		asked.taken = 0
 		w.ask(doc, asked)
@@ -84,7 +87,7 @@ func (r *Redactor) clean(ctx context.Context, iid string, known []Known, raw [][
 	if err != nil {
 		return nil, err
 	}
-	w.find.judge, w.media = secrets, secrets.media
+	w.find.judge, w.media, w.lost = secrets, secrets.media, secrets.lost
 	out := make([][]byte, len(raw))
 	for i, b := range raw {
 		doc := docs[i]
@@ -96,8 +99,9 @@ func (r *Redactor) clean(ctx context.Context, iid string, known []Known, raw [][
 	return out, nil
 }
 
-// settingKeys are the settings the links of an old panel are known by (panelimport.LoadLegacy).
-var settingKeys = []string{settings.KeyLegacySubPath, settings.KeyLegacySubKind, settings.KeyLegacySubSecret}
+// settingKeys are the settings the links of the panel are known by, and those of an old one
+// (panelimport.LoadLegacy).
+var settingKeys = []string{settings.KeySubPath, settings.KeyLegacySubPath, settings.KeyLegacySubKind, settings.KeyLegacySubSecret}
 
 // Where a row of EchoSecrets comes from, its source.
 const (
@@ -105,23 +109,32 @@ const (
 	fromUsers    = "users"
 	fromLegacy   = "legacy_sub_tokens"
 	fromMedia    = "addon_panel_media"
+	fromSent     = "addon_panel_media_sent"
 )
 
 // secrets asks the database which of the candidates are secrets.
 func (r *Redactor) secrets(ctx context.Context, asked *candidates) (*confirmed, error) {
 	rows, err := r.d.Secrets.EchoSecrets(ctx, db.EchoSecretsParams{
 		SettingKeys: settingKeys, Words: slices.Collect(maps.Keys(asked.words)), Files: slices.Collect(maps.Keys(asked.files)),
+		Chats: slices.Collect(maps.Keys(asked.chats)),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("echo: read the panel's secrets: %w", err)
 	}
-	c := &confirmed{code: r.d.LinkCode, asked: asked.words, tokens: map[string]bool{}, media: map[string]bool{}}
+	c := &confirmed{code: r.d.LinkCode, asked: asked.words, tokens: map[string]bool{}, media: map[string]bool{}, lost: map[int64][]int64{}}
 	for _, row := range rows {
 		switch row.Source {
 		case fromUsers, fromLegacy:
 			c.tokens[row.Value] = true
 		case fromMedia:
 			c.media[row.Value] = true
+		case fromSent:
+			chat, errChat := strconv.ParseInt(row.Name, 10, 64)
+			at, errAt := strconv.ParseInt(row.Value, 10, 64)
+			if err := errors.Join(errChat, errAt); err != nil {
+				return nil, fmt.Errorf("echo: read a picture on its way: %w", err)
+			}
+			c.lost[chat] = append(c.lost[chat], at)
 		case fromSettings:
 			if err := c.setting(row.Name, row.Value); err != nil {
 				return nil, err
@@ -141,6 +154,8 @@ func (c *confirmed) setting(key, raw string) error {
 		return fmt.Errorf("echo: setting %s holds no string", key)
 	}
 	switch key {
+	case settings.KeySubPath:
+		c.subPath = v
 	case settings.KeyLegacySubPath:
 		c.oldPath = v
 	case settings.KeyLegacySubKind:
