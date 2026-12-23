@@ -122,6 +122,7 @@ var en = WordTable{
 	NewLinkFailed:  "⚠️ The new link was not issued. Please try again a little later.",
 	NewLinkWait:    "🔄 New link: available again in %s",
 	NewLinkLater:   "🔄 A new link cannot be issued yet: the limit is reached. Please try again later.",
+	TryAgain:       "⚠️ That did not work. Please try again a little later.",
 	OnlineLimit:    "up to %s at once",
 	OnlineNote:     "The limit counts only the devices connected at once: you can add as many as you like.",
 }

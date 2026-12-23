@@ -59,6 +59,8 @@ type WordTable struct {
 	// is the line over the subscription screen once the limit is reached; NewLinkLater says the
 	// same when the panel does not say when the limit ends.
 	NewLink, NewLinkConfirm, NewLinkYes, NewLinkDone, NewLinkOff, NewLinkFailed, NewLinkWait, NewLinkLater string
+	// TryAgain is the screen of the bot of 3.x while the panel does not answer it.
+	TryAgain string
 	// OnlineLimit replaces "N of M" for a user whose limit counts devices online at once;
 	// OnlineNote tells the same on the devices screen.
 	OnlineLimit, OnlineNote string

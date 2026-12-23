@@ -312,7 +312,8 @@ func (u *Update) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Button is an inline keyboard button: one of callback data, a link or the Mini App.
+// Button is an inline keyboard button: one of callback data, a link, the Mini App or a text
+// to copy.
 type Button struct {
 	Text string `json:"text"`
 	// IconCustomEmojiID is a premium emoji before the text (Bot API 9.4): it shows for a bot
@@ -322,6 +323,12 @@ type Button struct {
 	CallbackData      string  `json:"callback_data,omitempty"`
 	URL               string  `json:"url,omitempty"`
 	WebApp            *WebApp `json:"web_app,omitempty"`
+	// CopyText goes to the clipboard at a tap.
+	CopyText *CopyText `json:"copy_text,omitempty"`
+}
+
+type CopyText struct {
+	Text string `json:"text"`
 }
 
 type WebApp struct {
