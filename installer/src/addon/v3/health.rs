@@ -265,8 +265,9 @@ mod tests {
         a["lift"] = stand.marks()["crm"].as_str().into();
         stand.want(&[("crm", &a)]);
         stand.applied();
+        checked(&stand, 4);
         crash(&stand, 4);
-        assert_eq!(checked(&stand, 4).installs["crm"], of(Status::Running, 4, 0, 1));
+        assert_eq!(checked(&stand, 5).installs["crm"], of(Status::Running, 4, 0, 1));
         assert!(!stand.docker.calls().contains(&"restart=no crm".to_owned()));
     }
 
@@ -287,6 +288,40 @@ mod tests {
         assert!(stand.marks().is_empty());
         stand.docker.change("crm", |container| container.running = true);
         assert_eq!(checked(&stand, 4).installs["crm"].status, Status::Crashloop, "nobody waits any more");
+    }
+
+    // Once a build has shaken hands, what it did before that is over, whether a check has seen it or not:
+    // the first try crashed and the second came up, or a container got there by itself.
+    #[test]
+    fn the_crashes_of_a_start_do_not_stop_what_came_up() {
+        for (name, shakes_at, checked_at) in [("second", 70, Some(30)), ("itself", 40, Some(30)), ("unseen", 40, None)] {
+            let stand = with_crm(&format!("health-{name}"));
+            stand.want(&[("crm", &stand.wanted("b", 2))]);
+            let docker = stand.docker.clone();
+            stand.time.after(20, move || docker.change("crm", |container| container.restarts += 9));
+            if let Some(at) = checked_at {
+                let (root, lock, docker, mut kernel) = (stand.root.clone(), stand.lock(), stand.docker.clone(), stand.kernel.clone());
+                stand.time.after(at, move || {
+                    let mut guard = Guard::new(&docker, &|| Ok(()));
+                    check(&mut guard, &mut Marks::of(&root, &lock, &mut kernel), &docker, T0 + MINUTE, &mut |_| {}).unwrap();
+                    assert_eq!(last(&root).unwrap().unwrap().installs["crm"].restarts_10m, 9);
+                });
+            }
+            let root = stand.root.clone();
+            stand.time.after(shakes_at, move || {
+                let state: serde_json::Value = serde_json::from_slice(&fs::read(root.join("addons/state.json")).unwrap()).unwrap();
+                let crm = &state["installs"]["crm"];
+                let word = serde_json::json!({"format": 1, "epoch": crm["epoch"], "digest": crm["digest"],
+                    "manifest_sha256": crm["manifest_sha256"], "at": 5});
+                file(&root, "data/panel/addons/v3/handshakes/crm.json", &word.to_string());
+            });
+            stand.applied();
+            let crm = checked(&stand, 2).installs["crm"].clone();
+            assert_eq!((crm.status, crm.restarts_10m, stand.marks().len()), (Status::Running, 0, 0), "{name}");
+            // those of after it count
+            crash(&stand, CRASHLOOP_RESTARTS);
+            assert_eq!(checked(&stand, 3).installs["crm"].status, Status::Crashloop, "{name}");
+        }
     }
 
     #[test]
