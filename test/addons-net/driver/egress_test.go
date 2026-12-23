@@ -140,7 +140,7 @@ func TestTunnelsOfOneInstallation(t *testing.T) {
 	w.end(t)
 }
 
-// Addons that ask for downloads and stop reading fill the kernel's buffers, which are memory of the
+// Addons that ask for downloads, read a while and stop fill the kernel's buffers, which are memory of the
 // proxy's container: as many tunnels as the proxy takes leave it room to live. There are fewer here, so
 // it is the share of one that is held to.
 func TestStalledDownloads(t *testing.T) {
@@ -148,8 +148,10 @@ func TestStalledDownloads(t *testing.T) {
 	egressAt := run(t, "docker", "ps", "-q", "--filter", "label=com.docker.compose.service=egress")
 	allowed := inZone("allowed") + ":443"
 	stalled := []string{alpha, beta}
+	// Where nothing bounds a buffer, the kernel lets it grow by what is read out of it.
+	const readFirst = 256 << 10
 	for _, iid := range stalled {
-		w := begin(t, addonAt(iid), "connect", "-proxy", here.proxy(), "-op", "D:"+strconv.Itoa(budgetOf), "-stall",
+		w := begin(t, addonAt(iid), "connect", "-proxy", here.proxy(), "-op", "D:"+strconv.Itoa(budgetOf), "-stall", strconv.Itoa(readFirst),
 			"-conns", strconv.Itoa(egress.InstallConns), "-hold", "2m", allowed)
 		defer w.stop()
 		r, ok := w.next(t)

@@ -48,7 +48,8 @@ type plan struct {
 	sni                   string
 	hello                 string
 	records, segments     int
-	early, stall          bool
+	early                 bool
+	stall                 int64
 	op                    operation
 }
 
@@ -86,7 +87,7 @@ func parsePlan(args []string) (p plan, conns int, hold time.Duration, err error)
 	fs.IntVar(&p.segments, "segments", 0, "send the first bytes in TCP segments of so many")
 	fs.BoolVar(&p.early, "early", false, "send the first bytes along with the CONNECT, before its answer")
 	op := fs.String("op", "", "what to ask of test/e2e/target then: N (its name), W (who it sees), D:BYTES (down), U:BYTES (up), S:RATE (down until -for is over)")
-	fs.BoolVar(&p.stall, "stall", false, "read nothing of what the operation D or S sends: with -conns and -hold too")
+	fs.Int64Var(&p.stall, "stall", 0, "read so many bytes of what the operation D or S sends and then nothing: with -conns and -hold too")
 	fs.DurationVar(&p.timeout, "timeout", 15*time.Second, "how long to wait for the opening of the tunnel, and then for every byte")
 	fs.DurationVar(&p.lasting, "for", 0, "how long the operation S goes on (until the tunnel ends)")
 	fs.DurationVar(&p.every, "every", 60*time.Millisecond, "the pause between two connections")
@@ -138,11 +139,13 @@ func (p *plan) check(conns int, hold time.Duration) error {
 		return errors.New("-hello clear sends an -op and has no ClientHello")
 	case p.early && p.segments > 0:
 		return errors.New("-early sends everything in one segment")
-	case p.stall && p.op.kind != 'D' && p.op.kind != 'S':
+	case p.stall < 0:
+		return errors.New("-stall is a number of bytes")
+	case p.stall > 0 && p.op.kind != 'D' && p.op.kind != 'S':
 		return errors.New("-stall is for -op D and -op S")
-	case p.stall && p.lasting > 0:
+	case p.stall > 0 && p.lasting > 0:
 		return errors.New("-stall goes on for as long as -hold")
-	case asks && !p.stall && (conns > 1 || hold > 0):
+	case asks && p.stall == 0 && (conns > 1 || hold > 0):
 		return errors.New("the target ends a connection after its operation: no -op with -conns or -hold")
 	case p.lasting > 0 && p.op.kind != 'S':
 		return errors.New("-for is for -op S")
@@ -396,10 +399,11 @@ func (o operation) run(conn net.Conn, p *plan, tunnel *report.Tunnel) error {
 	if _, err := conn.Write(binary.BigEndian.AppendUint64([]byte{o.kind}, uint64(o.n))); err != nil {
 		return err
 	}
-	if p.stall {
-		return nil
-	}
 	var err error
+	if p.stall > 0 {
+		tunnel.Down, err = drain(conn, p.stall, p.timeout, time.Time{})
+		return err
+	}
 	switch o.kind {
 	case 'D':
 		tunnel.Down, err = drain(conn, o.n, p.timeout, time.Time{})
