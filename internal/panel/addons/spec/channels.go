@@ -103,8 +103,9 @@ var scopeFlows = map[string]scopeFlow{
 	"users:moderate": flowReadChange, "catalog:write": flowReadChange, "promo:write": flowReadChange,
 	"campaigns:write": flowReadChange, "inbounds:write": flowReadChange, "traffic-control:write": flowReadChange,
 	"pages:write": flowReadChange, "org:write": flowReadChange,
-	// The bot's messages; the holder also gets private messages and presses (§8.2).
-	"bot:send": flowMessages, "bot:chats": flowMessages, "bot:broadcast": flowMessages,
+	// The bot's messages; the holder also gets private messages and presses (§8.2), and bot:chats reads
+	// the names of the chats granted to the addon (§8.9).
+	"bot:send": flowMessages, "bot:chats": {reads: true, out: ChannelMessages}, "bot:broadcast": flowMessages,
 	holderScope: {reads: true, out: ChannelMessages},
 	// Data with no channel of its own: the bot's notices (§7.5), the subscription links in the
 	// texts notify.channel delivers (§8.8), the subscription a format renders, the results of

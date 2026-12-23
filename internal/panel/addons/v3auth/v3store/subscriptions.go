@@ -69,11 +69,3 @@ func orEmpty[T any](list []T) []T {
 	}
 	return list
 }
-
-// ClosedChats is the chats of bot:chats until their table comes with the bot's step (§8.9): no
-// chat is given, so the selector granted opens nothing rather than everything.
-type ClosedChats struct{}
-
-var _ v3auth.ChatGrantStore = ClosedChats{}
-
-func (ClosedChats) ChatGranted(context.Context, string, int64) (bool, error) { return false, nil }

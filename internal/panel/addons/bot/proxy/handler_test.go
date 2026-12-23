@@ -70,6 +70,9 @@ func TestChats(t *testing.T) {
 	id := w.done("sendMessage", `{"chat_id":%d,"text":"hi","message_thread_id":5}`, topic).message(t)
 	w.done("editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, id)
 	w.denied("the chat itself", addonauth.CodeChatDenied, "getChat", `{"chat_id":%d}`, whole)
+	w.denied("a pin", addonauth.CodeChatDenied, "pinChatMessage", `{"chat_id":%d,"message_id":%d}`, topic, id)
+	delete(w.grants.topics, topic)
+	w.denied("its own message in a chat taken back", addonauth.CodeChatDenied, "editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, id)
 	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"bot:holder": {}}' WHERE iid = 'subs'`)
 	w.denied("without bot:chats", addonauth.CodeChatDenied, "sendMessage", text, whole)
 }

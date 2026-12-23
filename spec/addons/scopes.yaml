@@ -43,6 +43,15 @@ combos:
     # Без хостов секрет только сверяет подписи (/verify) и уровня не поднимает.
     when: {secret: {delivery_any: [ref], with_hosts: true}}
     then: {danger_min: sens}
+  K7:
+    # Выданный чат с публичным именем читает кто угодно: ПДн уходят туда одним сообщением (§8.9).
+    # Такого условия нет в манифесте: оно появляется, когда админ выдаёт чат.
+    when:
+      all_of:
+        - {permission: {scope: bot:chats}}
+        - {granted_chat: {public: true}}
+        - {permission: {fields_any: [pii]}}
+    then: {danger: crit}
 
 scopes:
   # ── Подписчики ──────────────────────────────────────────────────────────────
@@ -576,7 +585,7 @@ scopes:
       en: "Post to chats and channels you grant to the add-on on its page: up to {messages_per_day} messages a day"
     objects: {allowed: [granted], default: granted}
     fields: {base: public}
-    danger: {base: sens}
+    danger: {base: sens, combos: [K7]}
     tiers: [core, official, verified, community, local]
     requires_in_phase_1: [bot:holder]
     limits:

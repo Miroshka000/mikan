@@ -2315,6 +2315,17 @@ openapi.AddonConfirmation:
   user: public
   expires_at: public
 
+# Чаты, которые админ выдал установке (§8.9): группы и каналы, личных чатов среди них нет.
+openapi.AddonBotChatsOutputBody:
+  items: public             # openapi.AddonBotChat
+
+openapi.AddonBotChat:
+  id: public
+  type: public
+  title: public
+  thread_id: public
+  granted_at: public
+
 # Сервис: то, что подписчик и так видит на странице и в боте.
 openapi.AddonServiceView:
   brand: public

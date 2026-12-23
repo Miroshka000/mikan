@@ -21,6 +21,7 @@ import (
 	"mikan/internal/panel/action"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/bot/ask"
+	"mikan/internal/panel/addons/bot/chats"
 	"mikan/internal/panel/addons/once"
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3alerts"
@@ -89,7 +90,9 @@ type Deps struct {
 	AddonAlerts *v3alerts.Service
 	// AddonQuestions asks the owner of a subscription what an addon v3 wants done with it (spec §8.5).
 	AddonQuestions *ask.Questions
-	Now            func() time.Time
+	// AddonChats grants addons v3 the chats they post to as the bot's holder (spec §8.9).
+	AddonChats *chats.Service
+	Now        func() time.Time
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
@@ -577,6 +580,7 @@ func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Cont
 	h.registerAddonMarketV3()
 	h.registerAddonLocal()
 	h.registerAddonAlerts()
+	h.registerAddonChats()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()

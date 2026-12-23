@@ -21,6 +21,7 @@ import (
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/addons/bot/ask"
+	"mikan/internal/panel/addons/bot/chats"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
@@ -95,6 +96,7 @@ type v3World struct {
 	outbox   atomic.Pointer[tgapi.Outbox] // of the bot of the service; nil: it is off
 	noPage   atomic.Bool                  // Telegram opens no Mini App: the panel has no trusted certificate
 	alerts   *v3alerts.Service
+	bot      atomic.Pointer[tgapi.Client] // asks Telegram of the chats; nil: it is off
 }
 
 // newV3World is newBareV3World with the installation of install and its session.
@@ -148,7 +150,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.host = v3store.NewHostTable()
 	feed := v3store.NewFeed(st)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
-		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: feed, Chats: v3store.ClosedChats{}, Handles: v3store.NewHandles(st.Q)}, w.now)
+		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: feed, Chats: v3store.NewChats(st.Q), Handles: v3store.NewHandles(st.Q)}, w.now)
 	grantees := &inbox.TokenGrantees{}
 	w.inbox = inbox.New(inbox.SystemClock{}, grantees, map[string]inbox.LaneSource{"events": inbox.NewEventLane(feed, objects, inbox.SystemClock{}, log)})
 	w.t.Cleanup(w.inbox.Close)
@@ -193,6 +195,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		AddonAlerts:   w.alerts,
 		AddonQuestions: ask.New(ask.Deps{Store: st, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
 			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: w.users, Now: w.now})}),
+		AddonChats: w.chatsOf(chats.Deps{Store: st, Settings: set, Grants: w.grants}),
 		AddonIndex: w.shelf.index(st.Q), AddonInstaller: w.installer(),
 	})
 	if err != nil {

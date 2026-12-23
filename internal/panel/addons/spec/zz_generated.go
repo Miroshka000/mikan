@@ -88,6 +88,7 @@ const (
 	ConditionPermission ConditionOn = iota + 1
 	ConditionSecret
 	ConditionSettingsField
+	ConditionPublicChat // a chat with a public name granted for bot:chats (§8.9)
 )
 
 // Combo is a danger rule over a combination (§4.2). Every condition must hold.
@@ -424,7 +425,7 @@ var Scopes = map[string]Scope{
 		Consent:    Text{Ru: "Запускать рассылку панелью {objects}; получателей аддон не видит: до {recipients_per_day} получателей в сутки", En: "Run panel broadcasts to {objects}; the add-on never sees recipients: up to {recipients_per_day} recipients a day"}},
 	"bot:chats": {Name: "bot:chats", Phase: "1", Resource: "chat", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorGranted}, DefaultObjects: SelectorGranted, BaseFields: FieldPublic, OptionalFields: nil,
-		Danger: ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
+		Danger: ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: []string{"K7"}},
 		Limits: []ScopeLimit{
 			{Name: "messages_per_day", Default: Amount{N: 1000, Set: true}, Max: Amount{N: 100000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
@@ -866,6 +867,13 @@ var Combos = []Combo{
 			{On: ConditionSecret, DeliveryAny: []string{"ref"}, WithHosts: true}},
 		SelfWritable: nil,
 		Then:         ComboEffect{DangerAtLeast: DangerSens}},
+	{ID: "K7",
+		When: []Condition{
+			{On: ConditionPermission, Scope: "bot:chats", ObjectsAny: nil, FieldsAny: nil, PredicateUsesSelfWritable: false},
+			{On: ConditionPublicChat},
+			{On: ConditionPermission, Scope: "", ObjectsAny: nil, FieldsAny: []FieldClass{FieldPii}, PredicateUsesSelfWritable: false}},
+		SelfWritable: nil,
+		Then:         ComboEffect{DangerAtLeast: DangerCrit}},
 }
 
 // Budgets are the budgets of §4.6 by name.
@@ -1416,6 +1424,16 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"id":       FieldPublic,
 		"required": FieldPublic,
 		"url":      FieldPublic,
+	},
+	"openapi.AddonBotChat": {
+		"granted_at": FieldPublic,
+		"id":         FieldPublic,
+		"thread_id":  FieldPublic,
+		"title":      FieldPublic,
+		"type":       FieldPublic,
+	},
+	"openapi.AddonBotChatsOutputBody": {
+		"items": FieldPublic,
 	},
 	"openapi.AddonBotConfig": {
 		"channel":      FieldPublic,
