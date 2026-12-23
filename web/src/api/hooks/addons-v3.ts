@@ -10,8 +10,9 @@ import { qk } from "./keys";
 const UNREAD_MS = 10_000;
 
 /** What the catalog, the registry and the sources offer; with `ref` one addon, with its publisher and versions. Only for a panel with the addons v3. */
-export function useAddonCatalog(ref?: string) {
+export function useAddonCatalog(ref?: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: qk.addonCatalogOf(ref),
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/addon-catalog", { params: { query: { ref } }, signal })),
     refetchInterval: (q) => (q.state.data?.places.some((p) => p.state === "unread" && !p.error) ? UNREAD_MS : false),
@@ -82,9 +83,9 @@ function approve(target: ConsentTarget, body: Approval): Promise<Schemas["AddonI
   return unwrap(api.POST("/api/v1/marketplace/{ns}/{name}/install", { params: { path: pathOf(ref) }, body: { ...body, version, iid, from, source_id } }));
 }
 
-/** Reads again what an installation of v3 shows in: the catalog, the installations, the menu of the addons' pages and who holds the bot. */
+/** Reads again what an installation of v3 shows in: the catalog, the installations, the menu of the addons' pages, who holds the bot and the payment methods. */
 function addonInstallsChanged(qc: QueryClient) {
-  for (const queryKey of [qk.addonCatalog, qk.addonInstalls, qk.addonMenu, qk.botSlot]) void qc.invalidateQueries({ queryKey });
+  for (const queryKey of [qk.addonCatalog, qk.addonInstalls, qk.addonMenu, qk.botSlot, qk.paymentMethods]) void qc.invalidateQueries({ queryKey });
 }
 
 /**

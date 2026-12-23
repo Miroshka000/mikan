@@ -21,6 +21,7 @@ import { UpdateCard, VersionButtons } from "./addon-install-update";
 import { BackToAddons } from "./addon-row";
 import { AddonSettingsCard } from "./addon-settings-v3";
 import { ADDON_ID_RE } from "./market-common";
+import { PaymentMethodSettings } from "./payment-method-v3";
 
 type Tab = (typeof ADDON_INSTALL_TABS)[number];
 
@@ -90,10 +91,15 @@ function InstallTabs({ view, name }: { view: AddonInstall; name: string }) {
         value={tab}
         onChange={go}
       >
-        {tab === "rights" ? <RightsCard view={view} name={name} readOnly={readOnly} /> : tab === "settings" ? <AddonSettingsCard iid={view.iid} /> : <Overview view={view} name={name} readOnly={readOnly} />}
+        {tab === "rights" ? <RightsCard view={view} name={name} readOnly={readOnly} /> : tab === "settings" ? <InstallSettings view={view} /> : <Overview view={view} name={name} readOnly={readOnly} />}
       </Tabs>
     </>
   );
+}
+
+/** The form of the settings; a payment adapter has its method over it. */
+function InstallSettings({ view }: { view: AddonInstall }) {
+  return view.payment ? <PaymentMethodSettings iid={view.iid} /> : <AddonSettingsCard iid={view.iid} />;
 }
 
 function Overview({ view, name, readOnly }: { view: AddonInstall; name: string; readOnly: boolean }) {

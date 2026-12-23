@@ -112,7 +112,7 @@ function Question({ action, view, name, open, sending, reauth, errors, setReauth
       onConfirm={onConfirm}
     >
       {halts && view.holder ? <p className="banner warn mt-4">{t("addonInstall.warn.holder")}</p> : null}
-      {halts && view.payment ? <p className="banner warn mt-4">{t("addonInstall.warn.payment")}</p> : null}
+      {halts && view.payment ? <p className="banner warn mt-4">{t(action === "remove" ? "addonInstall.warn.paymentRemoved" : "addonInstall.warn.payment")}</p> : null}
       {withPassword ? (
         <div className="mt-4 text-[13px]">
           <p className="mb-3">{t("addonInstall.warn.reauth")}</p>
