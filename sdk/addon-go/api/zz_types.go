@@ -1794,7 +1794,7 @@ type ReissueResult struct {
 	// Known values: none, month_start, period.
 	ResetStrategy string     `json:"reset_strategy"`
 	ResetsAt      *time.Time `json:"resets_at"`
-	// Known values: admin, bot, web, trial, free, import.
+	// Known values: admin, bot, web, trial, free, addon, import.
 	Source          string         `json:"source"`
 	SpeedLimit      *int64         `json:"speed_limit"`
 	SpeedState      SpeedStateView `json:"speed_state"`
@@ -2723,7 +2723,7 @@ type UserView struct {
 	// Known values: none, month_start, period.
 	ResetStrategy string     `json:"reset_strategy"`
 	ResetsAt      *time.Time `json:"resets_at"`
-	// Known values: admin, bot, web, trial, free, import.
+	// Known values: admin, bot, web, trial, free, addon, import.
 	Source          string         `json:"source"`
 	SpeedLimit      *int64         `json:"speed_limit"`
 	SpeedState      SpeedStateView `json:"speed_state"`

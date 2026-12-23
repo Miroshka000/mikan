@@ -621,6 +621,10 @@ CREATE TABLE addon_found_credentials (
 CREATE INDEX addon_found_credentials_key ON addon_found_credentials (api_key_id) WHERE api_key_id IS NOT NULL;
 CREATE INDEX addon_found_credentials_admin ON addon_found_credentials (decided_by) WHERE decided_by IS NOT NULL;
 
+-- Where a subscription comes from (users.source): an addon may make one too.
+ALTER TABLE users DROP CONSTRAINT users_source_check;
+ALTER TABLE users ADD CONSTRAINT users_source_check CHECK (source IN ('admin', 'bot', 'trial', 'import', 'free', 'web', 'addon'));
+
 -- What a source of addons (migration 0029) is to protocol 3 (§2.4). format is 3 once the panel
 -- has verified its index of protocol 3 and pinned key_v3, the key that signs it, in the form of
 -- the documents (§2.3), which want.json hands to the host as it is; 2 until then. seq is that
@@ -695,6 +699,9 @@ DROP TABLE IF EXISTS addon_idempotency;
 DROP TABLE IF EXISTS addon_event_deliveries;
 DROP TABLE IF EXISTS addon_event_cursors;
 DROP TABLE IF EXISTS addon_feed_state;
+UPDATE users SET source = 'admin' WHERE source = 'addon';
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_source_check;
+ALTER TABLE users ADD CONSTRAINT users_source_check CHECK (source IN ('admin', 'bot', 'trial', 'import', 'free', 'web'));
 ALTER TABLE addon_events DROP COLUMN IF EXISTS subject_state;
 DROP TABLE IF EXISTS addon_account_refs;
 DROP TABLE IF EXISTS addon_contacts;

@@ -187,6 +187,7 @@ func (w *wiring) inbounds() {
 		dryRun = p.Nodes
 	}
 	deps.Inbounds = domain.NewInbounds(w.st, dryRun, o.Now)
+	deps.Inbounds.SetEvents(w.hub)
 	deps.Inbounds.SetLocalNodeOff(o.LocalNodeOff)
 	if p.Nodes != nil {
 		// A relay made for a new exit keeps off the ports other programs hold on its server.

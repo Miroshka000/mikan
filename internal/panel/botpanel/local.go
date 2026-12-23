@@ -14,6 +14,7 @@ import (
 	"mikan/internal/bottext"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/settings"
@@ -202,7 +203,7 @@ func (l *Local) Link(ctx context.Context, tgID, userID int64) (tgbot.Linked, err
 		return domain.LinkTg(ctx, q, tgID, userID, model.MaxLinks, l.Now(), func(p int64) bool {
 			owner = p
 			return l.reachable(ctx, p)
-		})
+		}, events.LinkedByLink)
 	})
 	switch {
 	case errors.Is(err, domain.ErrLinkLimit):
@@ -212,6 +213,7 @@ func (l *Local) Link(ctx context.Context, tgID, userID int64) (tgbot.Linked, err
 	case err != nil:
 		return tgbot.Linked{}, err
 	}
+	l.Users.Told()
 	_ = l.SetCurrent(ctx, tgID, userID)
 	return tgbot.Linked{Status: tgbot.LinkDone, User: u}, nil
 }
@@ -230,7 +232,7 @@ func (l *Local) Owner(ctx context.Context, userID int64) (int64, error) {
 func (l *Local) Transfer(ctx context.Context, userID, to int64) error {
 	// The owner asked for it: whoever owned it lets it go (keep nil).
 	err := l.Store.TxRC(ctx, func(q *db.Queries) error {
-		return domain.LinkTg(ctx, q, to, userID, model.MaxLinks, l.Now(), nil)
+		return domain.LinkTg(ctx, q, to, userID, model.MaxLinks, l.Now(), nil, events.LinkedByTransfer)
 	})
 	if errors.Is(err, domain.ErrLinkLimit) {
 		return model.ErrLinkLimit
@@ -238,6 +240,7 @@ func (l *Local) Transfer(ctx context.Context, userID, to int64) error {
 	if err != nil {
 		return err
 	}
+	l.Users.Told()
 	_ = l.SetCurrent(ctx, to, userID)
 	return nil
 }
