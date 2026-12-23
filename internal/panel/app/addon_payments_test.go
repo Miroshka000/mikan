@@ -5,7 +5,9 @@ import (
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,9 +61,9 @@ func TestPaymentOfV3EndToEnd(t *testing.T) {
 	}
 	w.provider.paid(p.ExternalID.String)
 	var sent sync.WaitGroup
-	for range 3 {
+	for i := range 3 { // from addresses of the provider's own: one has two places a second
 		sent.Go(func() {
-			if got := w.notify(p.ExternalID.String, providerIP, nil); got.Code != http.StatusOK {
+			if got := w.notify(p.ExternalID.String, fmt.Sprintf("185.71.76.%d", 10+i), nil); got.Code != http.StatusOK {
 				t.Errorf("a notification: %d %s", got.Code, got.Body)
 			}
 		})
@@ -90,6 +92,14 @@ func TestNotificationsOfV3AreChecked(t *testing.T) {
 		ip     string
 		header map[string]string
 	}
+	// told is the answer to n of the invoice ext, sent again when the adapter had its fill of them.
+	told := func(ext string, n notice) (got *httptest.ResponseRecorder) {
+		w.until("the answer to a notification", func() bool {
+			got = w.notify(ext, n.ip, n.header)
+			return got.Code != http.StatusServiceUnavailable
+		})
+		return got
+	}
 	bySignature := func(header string) func(ext string) (own, forged notice) {
 		return func(ext string) (own, forged notice) {
 			return notice{senderIP, signedNotice(header, ext, shopKey)}, notice{senderIP, signedNotice(header, ext, "another key")}
@@ -111,14 +121,14 @@ func TestNotificationsOfV3AreChecked(t *testing.T) {
 		w.provider.paid(p.ExternalID.String)
 		own, forged := c.sent(p.ExternalID.String)
 		for range 2 {
-			if got := w.notify(p.ExternalID.String, forged.ip, forged.header); got.Code != http.StatusForbidden {
+			if got := told(p.ExternalID.String, forged); got.Code != http.StatusForbidden {
 				t.Errorf("%s, forged: %d %s", c.name, got.Code, got.Body)
 			}
 		}
 		if n := w.count(`SELECT count(*) FROM payments WHERE id = $1 AND status = $2`, p.ID, billing.PaymentPending); n != 1 {
 			t.Errorf("%s: a forged notification changed the payment", c.name)
 		}
-		if got := w.notify(p.ExternalID.String, own.ip, own.header); got.Code != http.StatusOK {
+		if got := told(p.ExternalID.String, own); got.Code != http.StatusOK {
 			t.Errorf("%s: %d %s", c.name, got.Code, got.Body)
 		}
 		w.sold(p)

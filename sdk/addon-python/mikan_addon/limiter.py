@@ -10,6 +10,9 @@ from dataclasses import dataclass
 # any of them, however the clocks differ.
 _WINDOW = 1.0
 
+# How many calls of the protocol go in a row while one of the author's waits.
+_IN_A_ROW = 4
+
 
 @dataclass(frozen=True, slots=True)
 class Limits:
@@ -31,7 +34,8 @@ class _Waiter:
 class Limiter:
     """Holds a request back until the rate has room for it, so that the panel has nothing to refuse.
     The calls of the protocol go before those of the author: a poll that waits behind a hundred reads
-    leaves the addon silent, and the panel shows it as unavailable."""
+    leaves the addon silent, and the panel shows it as unavailable. After _IN_A_ROW of them one of the
+    author's goes: a flood of items, each with its poll and its answer, stops no handler halfway."""
 
     def __init__(self) -> None:
         self._limits = Limits()
@@ -39,6 +43,7 @@ class Limiter:
         self._mutations: deque[float] = deque()
         self._protocol: list[_Waiter] = []
         self._ordinary: list[_Waiter] = []
+        self._in_a_row = 0  # calls of the protocol since the last of the author's
         self._timer: asyncio.TimerHandle | None = None
 
     async def wait(self, limits: Limits, *, protocol: bool, mutates: bool) -> None:
@@ -73,10 +78,14 @@ class Limiter:
         if self._full(self._all, self._limits.rps):
             return None
         full = self._full(self._mutations, self._limits.mutations)
-        for queue in (self._protocol, self._ordinary):
+        queues = [self._protocol, self._ordinary]
+        if self._in_a_row >= _IN_A_ROW:
+            queues.reverse()
+        for queue in queues:
             for waiter in queue:
                 if not (waiter.mutates and full):
                     queue.remove(waiter)
+                    self._in_a_row = self._in_a_row + 1 if queue is self._protocol else 0
                     return waiter
         return None
 

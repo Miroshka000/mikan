@@ -39,8 +39,12 @@ func TestMatchesTheContract(t *testing.T) {
 	hook := point.Webhook
 	kib := func(n int) string { return strconv.Itoa(n>>10) + "KiB" }
 	if hook.BodyMax != kib(WebhookBodyMax) || hook.Headers.TotalMax != kib(webhookHeaderMax) || hook.Headers.NamesMax != webhookNamesMax ||
-		time.Duration(hook.RetryAfterS)*time.Second != WebhookRetryAfter {
+		time.Duration(hook.RetryAfterS)*time.Second != WebhookRetryAfter || hook.InHandMax != WebhooksMax || hook.PerSecondMax != WebhooksPerSecond {
 		t.Errorf("the contract's bounds of a webhook: %+v", hook)
+	}
+	if one := (addonspec.PaymentWebhookAddress{InHandMax: WebhooksMaxOfAddress, PerSecondMax: WebhooksPerSecondOfAddress,
+		RefusedPerSecondMax: WebhooksPerSecondOfRefused, RefusedForS: int(WebhookRefusedFor / time.Second)}); hook.PerAddress != one {
+		t.Errorf("the contract's part of one address: %+v, the panel's %+v", hook.PerAddress, one)
 	}
 	if names, prefixes := lower(hook.Headers.Dropped), lower(hook.Headers.DroppedPrefixes); !slices.Equal(names, droppedHeaders) || !slices.Equal(prefixes, droppedPrefixes) {
 		t.Errorf("the contract drops %q and %q", names, prefixes)

@@ -202,8 +202,18 @@ func TestPaymentWebhookAndErrors(t *testing.T) {
 	c := load(t)
 	p := paymentProvider(t, c)
 	w := p.Webhook
-	if size(t, w.BodyMax) != 64<<10 || size(t, w.Headers.TotalMax) != 16<<10 || w.Headers.NamesMax != 64 || w.RetryAfterS != 30 {
+	if size(t, w.BodyMax) != 64<<10 || size(t, w.Headers.TotalMax) != 16<<10 || w.Headers.NamesMax != 64 || w.RetryAfterS != 30 ||
+		w.InHandMax < 1 || w.InHandMax >= c.Inbox.Lanes.Items[p.Lane].InFlight {
 		t.Errorf("webhook %+v", w)
+	}
+	// A forged notification takes a poll, an answer and a check of its signature.
+	const requests = 3
+	if rps, ok := c.Budgets.Budgets.Items["rps"].Default.(int); !ok || w.PerSecondMax < 1 || w.PerSecondMax*requests >= rps {
+		t.Errorf("webhook: per_second_max %d leaves none of the %d requests of a second", w.PerSecondMax, rps)
+	}
+	if one := w.PerAddress; one.InHandMax < 1 || one.InHandMax >= w.InHandMax || one.PerSecondMax >= w.PerSecondMax ||
+		one.RefusedPerSecondMax < 1 || one.RefusedPerSecondMax >= one.PerSecondMax || one.RefusedForS < 1 {
+		t.Errorf("webhook: one address leaves none of the places to others, or has none: %+v", one)
 	}
 	for _, name := range []string{"Cookie", "Authorization", "Forwarded", "X-Real-Ip"} {
 		if !slices.Contains(w.Headers.Dropped, name) {

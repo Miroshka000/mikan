@@ -883,9 +883,22 @@ points:
       adapter_bad_answer: {by: panel, retry: true, ru: "Результат не по форме result_fields", en: "The result is not of the form of result_fields"}
       checkout_host_denied: {by: panel, retry: false, ru: "pay_url ведёт не на checkout_hosts: счёт не создан", en: "pay_url leads outside checkout_hosts: no invoice is made"}
     # A provider's notification on its way into payment.webhook. A larger body gets 413, more
-    # headers 400; the headers are counted without the dropped ones, their names in any case.
+    # headers 400; the headers are counted without the dropped ones, their names in any case. One
+    # over in_hand_max of the installation, each in hand until the status of its invoice is known, or
+    # over per_second_max gets 503 with Retry-After: the rest of the lane, and of the requests the
+    # adapter may make in a second, stays for the invoices and the refunds. One address, an IPv6 one
+    # with its /64, takes per_address of these, less for refused_for_s after the adapter refused a
+    # notification from it: a flood of forged ones leaves the provider's their places. Addresses that
+    # are not of the internet, a proxy's or a NAT's, tell no sender and have no part of their own.
     webhook:
       body_max: 64KiB
+      in_hand_max: 8
+      per_second_max: 5
+      per_address:
+        in_hand_max: 4
+        per_second_max: 2
+        refused_per_second_max: 1
+        refused_for_s: 60
       headers:
         names_max: 64
         total_max: 16KiB

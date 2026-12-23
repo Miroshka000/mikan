@@ -98,6 +98,7 @@ type Service struct {
 	tg           Telegram
 	buyers       keyedLock // by Telegram account: one invoice opened at a time
 	trialRefunds keyedLock // by payment: one refund of a trial that may not be given at a time
+	notices      notices
 }
 
 func New(d Deps) *Service {

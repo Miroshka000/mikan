@@ -18,9 +18,14 @@ type Limits struct {
 // never passes the count of any of them, however the clocks differ.
 const rateWindow = time.Second
 
+// protocolInARow is how many calls of the protocol go in a row while one of the author's waits.
+const protocolInARow = 4
+
 // limiter holds a request back until the rate has room for it, so that the panel has nothing to
 // refuse. The calls of the protocol go before those of the author: a poll that waits behind a
-// hundred reads leaves the addon silent, and the panel shows it as unavailable.
+// hundred reads leaves the addon silent, and the panel shows it as unavailable. After protocolInARow of
+// them one of the author's goes: a flood of items, each with its poll and its answer, stops no handler
+// halfway.
 type limiter struct {
 	mu        sync.Mutex
 	limits    Limits
@@ -28,6 +33,7 @@ type limiter struct {
 	mutations []time.Time
 	protocol  []*waiter
 	ordinary  []*waiter
+	inARow    int // calls of the protocol since the last of the author's
 	timer     *time.Timer
 }
 
@@ -94,13 +100,22 @@ func (l *limiter) pick() (*waiter, time.Time) {
 		return nil, l.all[len(l.all)-l.limits.RPS].Add(rateWindow)
 	}
 	full := l.limits.Mutations > 0 && len(l.mutations) >= l.limits.Mutations
-	for _, queue := range []*[]*waiter{&l.protocol, &l.ordinary} {
-		for i, w := range *queue {
-			if !w.mutates || !full {
-				*queue = slices.Delete(*queue, i, i+1)
-				return w, time.Time{}
-			}
+	queues := []*[]*waiter{&l.protocol, &l.ordinary}
+	if l.inARow >= protocolInARow {
+		slices.Reverse(queues)
+	}
+	for _, queue := range queues {
+		i := slices.IndexFunc(*queue, func(w *waiter) bool { return !w.mutates || !full })
+		if i < 0 {
+			continue
 		}
+		l.inARow++
+		if queue == &l.ordinary {
+			l.inARow = 0
+		}
+		w := (*queue)[i]
+		*queue = slices.Delete(*queue, i, i+1)
+		return w, time.Time{}
 	}
 	return nil, l.mutations[len(l.mutations)-l.limits.Mutations].Add(rateWindow)
 }

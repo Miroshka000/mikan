@@ -153,6 +153,27 @@ func TestProtocolGoesFirst(t *testing.T) {
 	})
 }
 
+// A flood of items, each with its poll and its answer, stops no call of the author's.
+func TestFloodOfTheProtocolStopsNoCall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tr := New(respond(func(*http.Request) {}), fixedSession{Limits{RPS: 10}})
+		began := time.Now()
+		for range 60 {
+			go func() {
+				_, _ = tr.Do(t.Context(), &Call{Method: http.MethodPost, Path: "/", Rate: RateProtocol})
+			}()
+		}
+		synctest.Wait()
+		if _, err := tr.Do(t.Context(), &Call{Method: http.MethodGet, Path: "/"}); err != nil {
+			t.Fatal(err)
+		}
+		if waited := time.Since(began); waited > time.Second {
+			t.Errorf("the call waited %v", waited)
+		}
+		time.Sleep(time.Minute)
+	})
+}
+
 func TestNetFetchesAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var now, most atomic.Int64

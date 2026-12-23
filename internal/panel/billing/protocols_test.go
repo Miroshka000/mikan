@@ -149,6 +149,8 @@ type tillV3 struct {
 	gave   []adapterRefund
 	// answers stand in the adapter's place, by the kind of the item.
 	answers map[string]inbox.Answer
+	// silent are the kinds of item it takes and never answers.
+	silent map[string]bool
 }
 
 // installV3 puts k into the database with its form and its key, switched on.
@@ -162,7 +164,7 @@ func (e *env) installV3(k kassa) {
 func runV3(e *env, in *inbox.Dispatcher, k kassa) *tillV3 {
 	e.t.Helper()
 	e.installV3(k)
-	a := &tillV3{e: e, k: k, status: map[string]adapterStatus{}, answers: map[string]inbox.Answer{}}
+	a := &tillV3{e: e, k: k, status: map[string]adapterStatus{}, answers: map[string]inbox.Answer{}, silent: map[string]bool{}}
 	a.Adapter = v3paytest.Run(e.t, in, k.id, a.reply)
 	return a
 }
@@ -193,6 +195,9 @@ func (a *tillV3) reply(kind string, raw json.RawMessage) (inbox.Answer, bool) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.silent[kind] {
+		return inbox.Answer{}, false
+	}
 	if answer, ok := a.answers[kind]; ok {
 		return answer, true
 	}
@@ -238,6 +243,13 @@ func (a *tillV3) answer(kind string, answer inbox.Answer) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.answers[kind] = answer
+}
+
+// silence has it leave the items of kind unanswered, or answer them again.
+func (a *tillV3) silence(kind string, on bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.silent[kind] = on
 }
 
 // got is how many items of kind came to it.
@@ -302,6 +314,7 @@ func (e *env) promoCode(code string) string {
 // less money or another currency is not taken, the buyer's fee on top is, and it applies once.
 func TestPaymentOverBothProtocols(t *testing.T) {
 	overBoth(t, yookassa, func(t *testing.T, e *env, a till) {
+		e.unhurried()
 		p := e.invoice(555, 0, "addon:yookassa")
 		if again := e.invoice(555, 0, "addon:yookassa"); again.ID != p.ID {
 			t.Fatal("a second invoice for the same purchase")
@@ -365,6 +378,7 @@ func TestClosedPaymentsOverBothProtocols(t *testing.T) {
 	const late = "paid_after_close"
 	type word struct{ says, status, error string }
 	overBoth(t, yookassa, func(t *testing.T, e *env, a till) {
+		e.unhurried()
 		for i, c := range []struct {
 			name  string
 			words []word
