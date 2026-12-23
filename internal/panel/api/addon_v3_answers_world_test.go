@@ -387,7 +387,7 @@ func (w *answersWorld) addAdminsLists() {
 	w.pool = w.create("/api/v1/pools", map[string]any{"name": "Fast"})
 	w.create("/api/v1/packages", map[string]any{"name": "10 GiB", "bytes": 10 << 30, "lifetime": "used"})
 	w.create("/api/v1/campaigns", map[string]any{"name": "Spring"})
-	w.create("/api/v1/custom-fields", map[string]any{"key": "city", "label": "City", "kind": "text", "scope": "user"})
+	w.create("/api/v1/custom-fields", map[string]any{"key": "city", "label": "City", "kind": "text", "scope": "user", "class": "public"})
 }
 
 // addAdminsTexts makes the texts of the admin's that no addon reads: the note of a template of

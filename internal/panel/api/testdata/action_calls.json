@@ -27,7 +27,7 @@
   {"op": "create-sub-template", "body": {"core": "mihomo", "name": "Own", "body": "mode: rule", "default": true}, "status": 201},
   {"op": "create-tariff", "body": {"name": "Month", "duration_days": 30, "reset_strategy": "none", "traffic_limit": 107374182400, "price_rub": 20000, "on_sale": true}, "status": 201},
   {"op": "create-user", "body": {"name": "Anna", "tariff_id": "$tariff", "folder_id": "$folder", "tags": ["family"]}, "status": 201},
-  {"op": "create-user", "case": "with own fields", "body": {"name": "Boris", "tariff_id": "$tariff", "custom_fields": {"city": "Kazan"}}, "status": 201, "transactions": 2, "why": "the values of the own fields are written after the user"},
+  {"op": "create-user", "case": "with own fields", "body": {"name": "Boris", "tariff_id": "$tariff", "custom_fields": {"city": "Kazan"}}, "status": 201},
   {"op": "create-user-template", "body": {"name": "Friends", "tariff_id": "$tariff"}, "status": 201},
   {"op": "create-users-batch", "body": {"count": 3, "name_pattern": "$name_pattern", "tariff_id": "$tariff"}, "status": 201},
   {"op": "credit-account-balance", "addon": true, "path": {"account": "$account"}, "body": {"amount": {"minor": 300, "currency": "RUB", "exp": 2}, "reason": "Bonus for a review"}, "status": 204},
@@ -130,7 +130,7 @@
   {"op": "update-tariff", "path": {"id": "$tariff"}, "body": {"name": "Quarter", "duration_days": 90, "reset_strategy": "period", "traffic_limit": 107374182400}, "status": 200},
   {"op": "update-torrent", "body": {"enabled": true, "ban_minutes": 60, "exempt": ["$user"]}, "status": 200},
   {"op": "update-user", "path": {"id": "$user"}, "body": {"name": "Anna K.", "tags": ["family"], "folder_id": "$folder"}, "status": 200},
-  {"op": "update-user", "case": "with own fields", "path": {"id": "$user"}, "body": {"note": "moved", "custom_fields": {"city": "Kazan"}}, "status": 200, "transactions": 2, "why": "the values of the own fields are written after the user"},
+  {"op": "update-user", "case": "with own fields", "path": {"id": "$user"}, "body": {"note": "moved", "custom_fields": {"city": "Kazan"}}, "status": 200},
   {"op": "update-user", "case": "the own fields alone", "path": {"id": "$user"}, "body": {"custom_fields": {"city": "Kazan"}}, "status": 200},
   {"op": "update-user-template", "path": {"id": "$user_template"}, "body": {"name": "Colleagues", "tariff_id": "$tariff"}, "status": 200}
 ]

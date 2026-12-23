@@ -1,10 +1,10 @@
 -- name: ListAddonEgressGrants :many
 -- What the policy of egress is made of (egresspolicy), of those of iids that may go out by their
 -- state: every slot of their grants, as which of them the host runs is its own to say, with the
--- settings the admin saved. The state running covers degraded, which is never stored. body is the
+-- settings the admin saved and the day's limit he set. The state running covers degraded, which is never stored. body is the
 -- manifest of the slot, empty for one the caller has among known: a manifest does not change under
 -- its sha256.
-SELECT i.iid, i.tier, g.slot, g.state AS grant_state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until,
+SELECT i.iid, i.tier, i.egress_mib_per_day, g.slot, g.state AS grant_state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until,
   COALESCE(s.values::TEXT, '{}')::TEXT AS saved_values,
   (CASE WHEN m.sha256 = ANY(sqlc.arg(known)::TEXT[]) THEN ''::BYTEA ELSE m.body END)::BYTEA AS body
 FROM addon_installs i

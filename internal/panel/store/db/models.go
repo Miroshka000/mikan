@@ -240,26 +240,27 @@ type AddonIdempotency struct {
 }
 
 type AddonInstall struct {
-	Iid            string
-	Ref            string
-	PublisherFp    string
-	Tier           string
-	Protocol       int16
-	Version        string
-	Digest         string
-	ManifestSha256 sql.NullString
-	SourceKind     string
-	SourceID       sql.NullInt64
-	RepoID         sql.NullInt64
-	OwnerID        sql.NullInt64
-	State          string
-	StateReason    string
-	HandleKey      []byte
-	AlertsOut      bool
-	FormerFps      []string
-	CreatedAt      int64
-	UpdatedAt      int64
-	RemovedAt      sql.NullInt64
+	Iid             string
+	Ref             string
+	PublisherFp     string
+	Tier            string
+	Protocol        int16
+	Version         string
+	Digest          string
+	ManifestSha256  sql.NullString
+	SourceKind      string
+	SourceID        sql.NullInt64
+	RepoID          sql.NullInt64
+	OwnerID         sql.NullInt64
+	State           string
+	StateReason     string
+	HandleKey       []byte
+	AlertsOut       bool
+	EgressMibPerDay sql.NullInt32
+	FormerFps       []string
+	CreatedAt       int64
+	UpdatedAt       int64
+	RemovedAt       sql.NullInt64
 }
 
 type AddonInteraction struct {
@@ -595,6 +596,7 @@ type CustomField struct {
 	Kind      string
 	Sort      int64
 	CreatedAt int64
+	Class     string
 }
 
 type Device struct {

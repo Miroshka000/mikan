@@ -31,6 +31,9 @@ func (s *Service) compensate(ctx context.Context, w written, by int64, refused e
 	if !undone {
 		return nil
 	}
+	if w.bot != nil {
+		s.d.Grants.AfterChange() // the holder before has the bot again
+	}
 	// The host may have got the request late.
 	if err := s.d.Host.Retract(ctx, w.iid); err != nil {
 		s.d.Log.Warn("the host is not told that an approval of an addon was undone", "addon", w.iid, "err", err)
@@ -41,9 +44,26 @@ func (s *Service) compensate(ctx context.Context, w written, by int64, refused e
 	return fmt.Errorf("%w: %w", ErrHostFailed, refused)
 }
 
+// botMoved ends what the holder before still does as the bot, once the approval w that took the bot from it
+// commits. That its commands stay in the bot is no failure of the approval.
+func (s *Service) botMoved(ctx context.Context, w written) {
+	if w.bot == nil || w.bot.From() == "" || w.bot.From() == w.iid {
+		return
+	}
+	if err := s.d.Bot.Moved(ctx, w.bot.From()); err != nil {
+		s.d.Log.Warn("the commands or the menu button of the bot's holder before are left", "addon", w.bot.From(), "err", err)
+	}
+	s.d.Grants.AfterChange()
+}
+
 // undo takes w back in q, false when the installation has moved on since: the slot is another
 // approval's or was suspended, or the build made its handshake.
 func (s *Service) undo(ctx context.Context, q *db.Queries, w written, by int64) (bool, error) {
+	if w.bot != nil {
+		if err := q.LockAddonInstalling(ctx); err != nil {
+			return false, fmt.Errorf("v3install: the lock of the installations: %w", err)
+		}
+	}
 	inst, held, err := lockWritten(ctx, q, w)
 	if err != nil || held == nil {
 		return false, err
@@ -62,6 +82,9 @@ func (s *Service) undo(ctx context.Context, q *db.Queries, w written, by int64) 
 		err = s.dropNext(ctx, q, w, *held)
 	default:
 		err = s.putBackCurrent(ctx, q, w)
+	}
+	if err == nil && w.bot != nil {
+		err = s.d.Bot.Undo(ctx, q, s.d.Grants, w.iid, w.bot, by)
 	}
 	if err != nil {
 		return false, fmt.Errorf("v3install: undo the approval of %q: %w", w.iid, err)

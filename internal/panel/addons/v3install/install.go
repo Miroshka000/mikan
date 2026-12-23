@@ -12,6 +12,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -45,8 +46,10 @@ type Deps struct {
 	// it opens are in the window, with those a version comes to open by it. A nil Settings is a panel
 	// that keeps no such form.
 	Settings func(ctx context.Context, q *db.Queries, iid string) (map[string]any, error)
-	Log      *slog.Logger
-	Now      func() time.Time
+	// Bot turns the bot to an installation whose grant holds it.
+	Bot *holder.Holder
+	Log *slog.Logger
+	Now func() time.Time
 }
 
 // Service installs, updates and rolls back.
@@ -77,6 +80,9 @@ type Order struct {
 	Ack           bool
 	// Kept is what he decides on the data his addon left when it was removed (kept.go).
 	Kept KeptData
+	// TakeHolder: an addon that asks to hold the bot takes it from the one that holds it. Without it such
+	// an addon is refused with holder_taken.
+	TakeHolder bool
 	// Confirm asks what the level of the approval wants, his password for crit (Р10). Its error is
 	// the refusal.
 	Confirm func(ctx context.Context, danger spec.Danger) error
@@ -143,6 +149,7 @@ func (s *Service) Install(ctx context.Context, o Order) (Done, error) {
 		return Done{}, err
 	}
 	done := Done{IID: w.iid, Slot: w.slot}
+	s.botMoved(ctx, w)
 	if w.apply == nil { // it stays stopped until the admin starts it
 		return done, nil
 	}

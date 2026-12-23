@@ -1,6 +1,6 @@
 // The addons of protocol v3 as the admin installs them: what the signed indexes offer, the window of
 // consent of a version, and its approval.
-import { mutationOptions, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { mutationOptions, queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getLocale } from "../../i18n";
 import { localized } from "../../lib/localized";
 import { api, unwrap, type Schemas } from "../client";
@@ -181,5 +181,41 @@ export function useEditAddonGrant(iid: string) {
     mutationFn: (body: Schemas["AddonGrantEditInputBody"]) => unwrap(api.PATCH("/api/v1/addon-installs/{iid}/grant", { params: { path: { iid } }, body })),
     onSuccess: (view) => qc.setQueryData(qk.addonInstall(iid), view),
     onSettled: () => addonInstallsChanged(qc),
+  });
+}
+
+/** The panel writes its counts of what the addons do once a minute. */
+const COUNTED_MS = 60_000;
+
+type ActivityDays = 1 | 7 | 30;
+
+/** What an installation did in the last days. */
+export function useAddonActivity(iid: string, days: ActivityDays) {
+  return useQuery({
+    queryKey: qk.addonActivity(iid, days),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/addon-installs/{iid}/activity", { params: { path: { iid }, query: { days } }, signal })),
+    refetchInterval: COUNTED_MS,
+  });
+}
+
+/** Its changes before the one `from`, a page at a time; nothing is asked without it. */
+export function useAddonChanges(iid: string, days: ActivityDays, from: number | undefined) {
+  return useInfiniteQuery({
+    queryKey: qk.addonChanges(iid, days, from ?? 0),
+    enabled: from !== undefined,
+    initialPageParam: from ?? 0,
+    queryFn: async ({ pageParam, signal }) =>
+      (await unwrap(api.GET("/api/v1/addon-installs/{iid}/activity", { params: { path: { iid }, query: { days, before: pageParam } }, signal }))).changes,
+    getNextPageParam: (last) => last.next || undefined,
+  });
+}
+
+/** Sets how much an installation may send outside a day. The caller's reset() drops the password, as with an approval. */
+export function useSetAddonEgressLimit(iid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (body: Schemas["AddonEgressLimitInputBody"]) => unwrap(api.PATCH("/api/v1/addon-installs/{iid}/egress-limit", { params: { path: { iid } }, body })),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.addonInstall(iid) }),
   });
 }

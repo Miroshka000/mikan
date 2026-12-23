@@ -44,9 +44,11 @@ type addonAction struct {
 	// byEvent: the event the key names is all that opens the object to the addon (§4.1, И5), so the
 	// answer tells nothing of the object.
 	byEvent bool
+	// silent: a success is told without a body, by an event and under scopes of no objects alike.
+	silent bool
 	// line is the call as the journal has it when the handler says nothing.
 	line audit.Entry
-	// prepaid is what the call spent before the action, a unit of each counter of its scope.
+	// prepaid is what the call spent before the action, a unit of each counter of its scopes.
 	prepaid []v3auth.BudgetSpend
 	ledger  *action.Ledger
 	// outside: the work of the call went outside the panel (markOutsideWork).
@@ -71,10 +73,16 @@ type addonAction struct {
 
 var _ store.Companion = (*addonAction)(nil)
 
-// newAddonAction is the change call of p by the operation of ctx.
-func newAddonAction(ctx huma.Context, gate *AddonGate, p v3auth.Principal, mark addonauth.Mark, call keyedCall, now time.Time) *addonAction {
+// newAddonAction is the change call the admission in lets through by the operation of ctx.
+func newAddonAction(ctx huma.Context, gate *AddonGate, in admission, mark addonauth.Mark, call keyedCall, now time.Time) *addonAction {
 	kind, id := addonTarget(ctx, mark)
-	return &addonAction{gate: gate, p: p, mark: mark, call: call, at: now, ledger: new(action.Ledger), prepaid: addonSpends(p, mark.Scope, now),
+	p := in.p
+	var prepaid []v3auth.BudgetSpend
+	for _, scope := range in.scopes {
+		prepaid = append(prepaid, addonSpends(p, scope, now)...)
+	}
+	return &addonAction{gate: gate, p: p, mark: mark, call: call, at: now, ledger: new(action.Ledger), prepaid: prepaid,
+		byEvent: in.byEvent, silent: in.byEvent || in.silent,
 		line: audit.Entry{Action: addonCallLine, TargetType: kind, TargetID: id, IP: clientOf(ctx.Context()).IP,
 			Details: withAuditActor(map[string]any{"operation": ctx.Operation().OperationID, "idempotency_key": call.key}, addonAuditActor(p))}}
 }

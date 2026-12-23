@@ -35,3 +35,11 @@ them in `sdk/addon-go/scenario_test.go`.
   handler), and `do` says what it does with the store, the secrets, the settings and the grant.
 - `updates` go through the holder's means one after the other, to the handler `update`.
 - The JSON of a value or a body may be spaced otherwise than here.
+
+The cases of `relay/` are of `mikan-addon relay` alone, which is written in Go: the players of the other
+SDKs do not read them. Go plays them in `sdk/addon-go/internal/relay/scenario_test.go`.
+
+- `http` of a handler is the request the application behind the relay gets and what it answers; the
+  handlers go by the kind of the item, one entry a request, and none repeats.
+- `calls` go to the relay without a credential and with the `Mikan-Item` of that request; `key` is an
+  `Idempotency-Key` of the application itself.

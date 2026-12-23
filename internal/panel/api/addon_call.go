@@ -30,9 +30,9 @@ const idempotencyKeyMax = 255
 // addonCall decides an authenticated installation's call by the operation's mark: never
 // and an unmarked route answer scope_never, a key the panel cannot keep idempotency_required;
 // then the interaction, the object and addonauth.Decide, before the body and again after one that
-// came late; a list gets what the grant opens of it for its handler (withListFilter); a mutation goes on
-// through its idempotency key and budget (addonIdempotent), and the answer goes out cut down to the
-// grant's field classes.
+// came late, and under the scopes of the fields the body sets (addonByBody); a list gets what the
+// grant opens of it for its handler (withListFilter); a mutation goes on through its idempotency key
+// and budget (addonIdempotent), and the answer goes out cut down to the grant's field classes.
 func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth.Principal) {
 	mark, marked := ctx.Operation().Metadata[addonMarkKey].(addonauth.Mark)
 	if refusal := upfrontRefusal(ctx, mark, marked); refusal != nil {
@@ -51,12 +51,14 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 	if ctx, in, ok = h.addonAsOfNow(ctx, in, mark); !ok {
 		return
 	}
+	if in, ok = h.addonByBody(ctx, in, mark, body.raw); !ok {
+		return
+	}
 	ctx, err := h.withListFilter(ctx, in.p, mark)
 	if err != nil {
 		h.addonFail(ctx, "addon list filter", err)
 		return
 	}
-	in.p.Scope = mark.Scope
 	ctx = huma.WithContext(ctx, asAddon(ctx.Context(), in.p, nil))
 	if mark.Idempotency {
 		h.addonIdempotent(ctx, next, in, mark, body)
@@ -66,16 +68,19 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 }
 
 // admission is a call its grant lets through: the installation with the interaction the call stands for,
-// and whether the event it is of opened its object.
+// the scopes it was decided under and whether the event it is of opened its object. silent: no scope of
+// them has objects, so the grant does not say whose object this is and the answer tells nothing of it.
 type admission struct {
 	p       v3auth.Principal
+	scopes  []string
 	byEvent bool
+	silent  bool
 }
 
 // addonAdmitted lets a call of p through by its grant; false: the request is answered. It reads nothing
-// of the body.
+// of the body: a call its body decides goes on to addonByBody.
 func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark) (admission, bool) {
-	op, none := ctx.Operation(), admission{}
+	none := admission{}
 	if mark.Interaction {
 		itx, err := h.addonInteraction(ctx, p)
 		if err != nil {
@@ -84,8 +89,10 @@ func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addo
 		}
 		p.Interaction = itx
 	}
-	req := addonauth.Request{Operation: op.OperationID, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant,
-		HasInteraction: p.Interaction != nil, HasIdempotencyKey: ctx.Header(idempotencyHeader) != ""}
+	if decidedByBody(p, mark) {
+		return admission{p: p}, true
+	}
+	req := addonRequest(ctx, p, mark.Scope)
 	if err := h.addonObject(ctx, p, mark, &req); err != nil {
 		h.addonFail(ctx, "addon object", err)
 		return none, false
@@ -96,12 +103,18 @@ func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addo
 	}
 	// What a call of a body budget spends (days, bytes, money) only its handler knows: one that does not
 	// tell it is closed rather than free (addonReckons).
-	if mark.Idempotency && len(mark.Budget) > 0 && !reckonedOps[op.OperationID] {
+	if mark.Idempotency && len(mark.Budget) > 0 && !reckonedOps[ctx.Operation().OperationID] {
 		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: mark.Scope}, addonLang(ctx)), 0)
 		return none, false
 	}
-	p.Selector = readSelector(p, mark, req.Object)
-	return admission{p: p, byEvent: decidedByEvent(req.Object)}, true
+	p.Scope, p.Selector = mark.Scope, readSelector(p, mark, req.Object)
+	return admission{p: p, scopes: []string{mark.Scope}, byEvent: decidedByEvent(req.Object)}, true
+}
+
+// addonRequest is the call of p to decide under scope, its object not looked up yet.
+func addonRequest(ctx huma.Context, p v3auth.Principal, scope string) addonauth.Request {
+	return addonauth.Request{Operation: ctx.Operation().OperationID, Scope: scope, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant,
+		HasInteraction: p.Interaction != nil, HasIdempotencyKey: ctx.Header(idempotencyHeader) != ""}
 }
 
 // readSelector is the selector the reads of a call let through are counted under: a call within an
@@ -277,21 +290,21 @@ func (h *handlers) addonInteraction(ctx huma.Context, p v3auth.Principal) (*v3au
 	return &itx, nil
 }
 
-// addonObject fills req.Object with the selectors the mark's object belongs to. It is
+// addonObject fills req.Object with the selectors of req.Scope the mark's object belongs to. It is
 // looked up only when the grant has the scope at all: Decide refuses the call otherwise, and
 // the lookup would be a query for nothing. A missing id leaves Object nil: 404.
 func (h *handlers) addonObject(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark, req *addonauth.Request) error {
 	if mark.Object == nil {
 		return nil
 	}
-	if _, granted := p.Grant[mark.Scope]; !granted {
+	if _, granted := p.Grant[req.Scope]; !granted {
 		return nil
 	}
 	id := objectID(ctx, *mark.Object)
 	if id == "" {
 		return nil
 	}
-	q := v3auth.ObjectQuery{Scope: mark.Scope, Ref: *mark.Object, ID: id}
+	q := v3auth.ObjectQuery{Scope: req.Scope, Ref: *mark.Object, ID: id}
 	if key := ctx.Header(idempotencyHeader); strings.HasPrefix(key, v3auth.EventKeyPrefix) {
 		q.EventKey = key
 	}

@@ -1,6 +1,7 @@
 package egresspolicy
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -17,9 +18,10 @@ import (
 )
 
 // list is what a slot of a grant with the settings saved opens to an installation. It is made once for
-// the three it hangs on: to match the patterns of a form takes tens of milliseconds at worst.
+// the four it hangs on: to match the patterns of a form takes tens of milliseconds at worst.
 type list struct {
 	manifest, tier, values string
+	left                   sql.NullInt32 // of the budget, by the admin
 
 	limit int64 // of a day, in bytes
 	// asked are the rules of the manifest, entered those of the settings.
@@ -29,7 +31,7 @@ type list struct {
 
 // listOf is the list of the slot of row, by its manifest m, nil for one this panel does not read.
 func listOf(row db.ListAddonEgressGrantsRow, m *manifest.Manifest) list {
-	l := list{manifest: row.ManifestSha256, tier: row.Tier, values: row.SavedValues, faults: faults{}}
+	l := list{manifest: row.ManifestSha256, tier: row.Tier, values: row.SavedValues, left: row.EgressMibPerDay, faults: faults{}}
 	about := "the list of " + row.Iid
 	if m == nil {
 		l.faults[about] = "this panel does not read the manifest: nothing is open"
@@ -40,7 +42,7 @@ func listOf(row db.ListAddonEgressGrantsRow, m *manifest.Manifest) list {
 		l.faults[about] = "this panel does not take the manifest any more, nothing is open: " + refused.Error()
 		return l
 	}
-	l.limit = egresslog.Limit(checked.Grant, spec.Tier(row.Tier))
+	l.limit = egresslog.Limit(checked.Grant, spec.Tier(row.Tier), row.EgressMibPerDay)
 	for _, r := range checked.Grant.Egress {
 		l.asked = append(l.asked, egress.Rule{Host: r.Host, Ports: r.Ports})
 	}

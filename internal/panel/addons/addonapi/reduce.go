@@ -104,7 +104,20 @@ func (f Filter) answersOf(op object, id string) (view, bool) {
 		return projected(optionalClasses), true
 	}
 	classes, granted := f.Scopes[scope]
-	return projected(classes), granted
+	return projected(classes), granted || f.opensBody(op)
+}
+
+// opensBody: a scope of f opens a field of the body of op, so op is called without its own scope and
+// answers with public fields alone.
+func (f Filter) opensBody(op object) bool {
+	fields, _ := op[extBodyScopes].(object)
+	for _, scope := range fields {
+		name, _ := scope.(string)
+		if _, granted := f.Scopes[name]; granted {
+			return true
+		}
+	}
+	return false
 }
 
 func reduceOperation(op object, id string, answers view, c *components) (object, error) {

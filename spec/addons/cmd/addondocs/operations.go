@@ -18,6 +18,7 @@ var areaTitles = map[string]string{
 
 	"addon_alerts":    "Аддоны v3: алерты админу",
 	"addon_chats":     "Аддоны v3: чаты держателя бота",
+	"addon_holder":    "Аддоны v3: держатель бота",
 	"addon_devmode":   "Аддоны v3: режим разработчика и просьбы прав",
 	"addon_pages":     "Аддоны v3: страницы в админке",
 	"addon_settings":  "Аддоны v3: настройки",

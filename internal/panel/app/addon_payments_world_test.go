@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -32,6 +31,7 @@ import (
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/tgate"
 )
 
 const (
@@ -44,6 +44,9 @@ const (
 	providerHost, strangerHost = "api.example.com", "other.example.com"
 	// providerIP is an address the provider sends its notifications from, senderIP any other.
 	providerIP, senderIP = "185.71.76.9", "198.51.100.7"
+
+	// checkoutPage is where the pages of the invoices are.
+	checkoutPage = "https://yoomoney.ru/checkout/"
 
 	shopListener = "172.30.0.1:9311"
 	shopPeer     = "172.30.0.5"
@@ -64,18 +67,41 @@ type payWorld struct {
 // adapter's form.
 func newPayWorld(t *testing.T) *payWorld {
 	t.Helper()
+	w := newUnsoldWorld(t)
+	w.sell()
+	return w
+}
+
+// newTill is a panel with the token of its bot and the adapter polling: nothing is on sale, selling is
+// off and the adapter's form empty.
+func newTill(t *testing.T, with ...func(*Options)) (*payWorld, *payAdapter) {
+	t.Helper()
+	w := newUnsoldWorld(t, with...)
+	if err := settings.Set(context.Background(), w.p.Settings, tgate.KeyToken, tgToken); err != nil {
+		t.Fatal(err)
+	}
+	return w, w.newAdapter().start()
+}
+
+// newUnsoldWorld is newPayWorld with nothing on sale: the admin is signed in, and the panel has its
+// address and its first plans.
+func newUnsoldWorld(t *testing.T, with ...func(*Options)) *payWorld {
+	t.Helper()
 	w := &payWorld{provider: newPayProvider(t), stop: func() {}}
 	w.harness = newHarness(t, func(o *Options) {
 		// The addon's requests are counted by the second, so the clock goes.
 		o.Now, o.TelegramAPI, o.Log = time.Now, "http://127.0.0.1:1", w.log.newLogger()
 		o.AddonsV3, o.AddonKeys, o.EgressPolicy, o.AddonsSubnet = true, addonKeys(t, "0a"), t.TempDir(), netip.MustParsePrefix("172.30.0.0/24")
 		o.fetchAllowed, o.fetchRoots = netip.Addr.IsLoopback, w.provider.roots
+		for _, f := range with {
+			f(o)
+		}
 		w.options = *o
 	})
 	t.Cleanup(func() { w.stop() })
 	w.install()
 	w.run()
-	w.sell()
+	w.open()
 	return w
 }
 
@@ -90,6 +116,8 @@ func (w *payWorld) install() {
 	}
 	manifest["version"] = "3.0.1" // a version has one manifest, and 3.0.0 is there
 	manifest["egress"] = []any{map[string]any{"host": providerHost, "ports": []int{w.provider.port}}}
+	// The adapter of the test gives no money back, so it does not say it can.
+	manifest["contributes"].(map[string]any)["payment"].(map[string]any)["capabilities"] = []string{"webhook", "receipt_email"}
 	body, err := json.Marshal(manifest)
 	if err != nil {
 		w.t.Fatal(err)
@@ -136,8 +164,8 @@ func (w *payWorld) restart(digits string) {
 	w.run()
 }
 
-// sell signs the admin in, who has the panel sell one plan.
-func (w *payWorld) sell() {
+// open gives the panel its first plans and its address, and signs the admin in.
+func (w *payWorld) open() {
 	w.t.Helper()
 	ctx := context.Background()
 	if err := domain.Seed(ctx, w.st, time.Now()); err != nil {
@@ -148,6 +176,22 @@ func (w *payWorld) sell() {
 			w.t.Fatal(err)
 		}
 	}
+	if resp, _ := w.login(password, ""); resp.StatusCode != http.StatusOK {
+		w.t.Fatal("login")
+	}
+}
+
+// sell has the panel sell one plan.
+func (w *payWorld) sell() {
+	w.t.Helper()
+	w.putOnSale()
+	w.admin(http.MethodPatch, "/payments/settings", map[string]any{"enabled": true})
+}
+
+// putOnSale prices a plan; selling stays as it is.
+func (w *payWorld) putOnSale() {
+	w.t.Helper()
+	ctx := context.Background()
 	plans, err := w.st.Q.ListTariffs(ctx)
 	if err != nil {
 		w.t.Fatal(err)
@@ -157,10 +201,6 @@ func (w *payWorld) sell() {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if resp, _ := w.login(password, ""); resp.StatusCode != http.StatusOK {
-		w.t.Fatal("login")
-	}
-	w.admin(http.MethodPatch, "/payments/settings", map[string]any{"enabled": true})
 }
 
 // enable saves the shop with its key in the adapter's form and switches the method on.
@@ -210,7 +250,7 @@ func (w *payWorld) buy(tg int64) db.Payment {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if want := "https://yoomoney.ru/pay/" + p.ExternalID.String; p.Status != billing.PaymentPending || p.PayUrl != want {
+	if want := checkoutPage + p.ExternalID.String; p.Status != billing.PaymentPending || p.PayUrl != want {
 		w.t.Fatalf("the invoice %+v, want one to be paid at %s", p, want)
 	}
 	return p
@@ -307,15 +347,25 @@ type payProvider struct {
 	keyed    atomic.Int32 // requests that came with the key
 	arrived  chan struct{}
 	release  func() // lets /slow answer
+	// failInvoice has the next invoice asked for fail, once.
+	failInvoice atomic.Bool
 
-	mu     sync.Mutex
-	status map[string]string // of the invoices
+	mu       sync.Mutex
+	invoices map[string]providerInvoice
+}
+
+// providerInvoice is an invoice as the provider has it, its amount in hundredths.
+type providerInvoice struct {
+	ID       string `json:"id"`
+	Status   string `json:"status"`
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
 }
 
 func newPayProvider(t *testing.T) *payProvider {
 	t.Helper()
 	open := make(chan struct{})
-	p := &payProvider{roots: x509.NewCertPool(), arrived: make(chan struct{}, 1), release: sync.OnceFunc(func() { close(open) }), status: map[string]string{}}
+	p := &payProvider{roots: x509.NewCertPool(), arrived: make(chan struct{}, 1), release: sync.OnceFunc(func() { close(open) }), invoices: map[string]providerInvoice{}}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if name, _, _ := strings.Cut(r.Host, ":"); name != providerHost {
 			p.stranger.Add(1)
@@ -356,19 +406,37 @@ func (p *payProvider) serve(rw http.ResponseWriter, r *http.Request) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	id := strings.TrimPrefix(r.URL.Path, "/payments/")
+	in := p.invoices[strings.TrimPrefix(r.URL.Path, "/payments/")]
 	if r.Method == http.MethodPost {
-		body, _ := io.ReadAll(r.Body)
-		id = "yk-" + string(body)
-		p.status[id] = "pending"
+		if p.failInvoice.Swap(false) {
+			rw.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			rw.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		in.Status = "pending"
+		p.invoices[in.ID] = in
 	}
-	_ = json.NewEncoder(rw).Encode(map[string]string{"id": id, "status": p.status[id], "key": shopKey})
+	_ = json.NewEncoder(rw).Encode(struct {
+		providerInvoice
+		Key string `json:"key"`
+	}{in, shopKey})
 }
 
 func (p *payProvider) paid(ext string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.status[ext] = "paid"
+	in := p.invoices[ext]
+	in.Status = "paid"
+	p.invoices[ext] = in
+}
+
+func (p *payProvider) invoice(ext string) providerInvoice {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.invoices[ext]
 }
 
 func shopBootstrap() string {
@@ -386,8 +454,17 @@ type payAdapter struct {
 	kill context.CancelFunc
 	done sync.WaitGroup
 
-	mu   sync.Mutex
-	read bytes.Buffer // every byte the panel gave it
+	mu     sync.Mutex
+	read   bytes.Buffer // every byte the panel gave it
+	orders []payOrder   // the invoices it was asked for, those that failed too
+}
+
+// payOrder is what the adapter is told of an invoice to open.
+type payOrder struct {
+	Key          string `json:"idempotency_key"`
+	ReturnURL    string `json:"return_url"`
+	WebhookURL   string `json:"webhook_url"`
+	ReceiptEmail string `json:"receipt_email"`
 }
 
 // newAdapter is an adapter with its session, which does not poll yet.
@@ -419,6 +496,11 @@ func (a *payAdapter) live() bool { return a.w.p.AddonInbox.Live(shopIID, shopLan
 type payItem struct {
 	ID, Lease, Kind string
 	Body            struct {
+		payOrder
+		Amount struct {
+			Minor    int64  `json:"minor"`
+			Currency string `json:"currency"`
+		} `json:"amount"`
 		PaymentID     int64               `json:"payment_id"`
 		ExternalID    string              `json:"external_id"`
 		RemoteIP      string              `json:"remote_ip"`
@@ -454,31 +536,37 @@ func (a *payAdapter) answer(item payItem) map[string]any {
 		return map[string]any{"ok": false, "error": map[string]any{"code": code, "retry": retry}}
 	}
 	ok := func(result map[string]any) map[string]any { return map[string]any{"ok": true, "result": result} }
-	// ask is the provider's word for the status of what is at path; answered: it took the key.
-	ask := func(method, path, body string) (status string, answered bool) {
+	// ask is the provider's word on the invoice at path; answered: it took the key.
+	ask := func(method, path, body string) (said providerInvoice, answered bool) {
 		got, _ := a.fetch(method, providerHost, path, body, item.ID, true)
-		var said struct{ Status string }
 		answered = got.Status == http.StatusOK && json.Unmarshal([]byte(got.Body), &said) == nil
-		return said.Status, answered
+		return said, answered
 	}
 	switch item.Kind {
 	case "payment.check":
 		if _, taken := ask(http.MethodGet, "/me", ""); !taken {
-			return fail("bad_credentials", false)
+			return ok(map[string]any{"ok": false, "problems": []any{map[string]any{"field": "secret_key", "code": "bad_credentials"}}})
 		}
 		return ok(map[string]any{"ok": true})
 	case "payment.invoice":
-		id := strconv.FormatInt(item.Body.PaymentID, 10)
-		if _, made := ask(http.MethodPost, "/payments", id); !made {
-			return fail("provider_unavailable", true)
+		a.mu.Lock()
+		a.orders = append(a.orders, item.Body.payOrder)
+		a.mu.Unlock()
+		order, err := json.Marshal(providerInvoice{ID: "yk-" + strconv.FormatInt(item.Body.PaymentID, 10), Amount: item.Body.Amount.Minor, Currency: item.Body.Amount.Currency})
+		if err != nil {
+			panic(err)
 		}
-		return ok(map[string]any{"external_id": "yk-" + id, "pay_url": "https://yoomoney.ru/pay/yk-" + id})
-	case "payment.status":
-		status, answered := ask(http.MethodGet, "/payments/"+item.Body.ExternalID, "")
+		made, answered := ask(http.MethodPost, "/payments", string(order))
 		if !answered {
 			return fail("provider_unavailable", true)
 		}
-		return ok(map[string]any{"status": status, "amount": map[string]any{"minor": 19900, "currency": "RUB", "exp": 2}})
+		return ok(map[string]any{"external_id": made.ID, "pay_url": checkoutPage + made.ID})
+	case "payment.status":
+		in, answered := ask(http.MethodGet, "/payments/"+item.Body.ExternalID, "")
+		if !answered {
+			return fail("provider_unavailable", true)
+		}
+		return ok(map[string]any{"status": in.Status, "amount": map[string]any{"minor": in.Amount, "currency": in.Currency, "exp": 2}})
 	case "payment.webhook":
 		if !a.genuine(item) {
 			return fail("bad_request", false)
@@ -559,6 +647,13 @@ func (a *payAdapter) send(ctx context.Context, path, authorization, item string,
 	_ = got.Header().Write(&a.read)
 	a.read.Write(got.Body.Bytes())
 	return got.Code, got.Body.Bytes()
+}
+
+// asked are the invoices the adapter was asked for so far, in their order.
+func (a *payAdapter) asked() []payOrder {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.orders)
 }
 
 // seen is every byte the panel gave the adapter.

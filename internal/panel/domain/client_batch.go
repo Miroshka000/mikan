@@ -26,7 +26,7 @@ const maxTakenShown = 5
 // ClientSpec is what a client made by a template gets: a tariff, and over it the limits and
 // the term (nil: the tariff's own; 0: none, unlimited or never ending), whether the term
 // waits for the first connection (nil: as the tariff says), the folder and the group (nil:
-// none of its own, the tariff's group), the labels and the note.
+// none of its own, the tariff's group), the labels, the note and the admin's own fields.
 type ClientSpec struct {
 	TariffID        int64
 	TrafficLimit    *int64 // bytes a period
@@ -39,6 +39,7 @@ type ClientSpec struct {
 	GroupID         *int64
 	Tags            []string
 	Note            string
+	CustomFields    []FieldChange // values of the admin's own fields, checked by the caller
 }
 
 // overTariff is t with the limits of s over it: what the rows of its clients are written of.
@@ -210,6 +211,11 @@ func (s *Users) createClients(ctx context.Context, q *db.Queries, names []string
 	}
 	if err := s.place(ctx, q, out, spec); err != nil {
 		return nil, err
+	}
+	for _, u := range out {
+		if err := setUserFields(ctx, q, u.ID, spec.CustomFields); err != nil {
+			return nil, err
+		}
 	}
 	// Told once they are in their folder and group, which the events keep of them.
 	for _, u := range out {

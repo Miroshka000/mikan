@@ -844,7 +844,7 @@ var Combos = []Combo{
 	{ID: "K2",
 		When: []Condition{
 			{On: ConditionPermission, Scope: "", ObjectsAny: []Selector{SelectorSegment}, FieldsAny: nil, PredicateUsesSelfWritable: true}},
-		SelfWritable: map[string][]string{"org:write": {"group"}, "users:annotate": {"x.<ns>.*"}, "users:grant": {"tariff", "state"}, "users:write": {"tags", "folder"}},
+		SelfWritable: map[string][]string{"org:write": {"group"}, "users:annotate": {"x.<ns>.*"}, "users:grant": {"tariff", "state"}, "users:moderate": {"state"}, "users:write": {"tags", "folder"}},
 		Then:         ComboEffect{TreatObjectsAs: SelectorAll}},
 	{ID: "K3",
 		When: []Condition{
@@ -1026,7 +1026,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Админ или панель приостановили права аддона ({reason}). Работа продолжится после решения админа", En: "The admin or the panel suspended the addon's grant ({reason}). Work resumes after the admin decides"}},
 	"holder_taken": {Code: "holder_taken", Status: 409, Value: "iid", Values: nil,
 		Text: Text{Ru: "Держатель бота уже есть", En: "The bot already has a holder"},
-		Hint: Text{Ru: "Держатель бота у панели один, и это уже установка {iid}. Снимите bot:holder с неё или удалите её", En: "A panel has one bot holder, and it is installation {iid} already. Take bot:holder from it or remove it"}},
+		Hint: Text{Ru: "Держатель бота у панели один, и это уже {iid}. Чтобы забрать у него бота, повторите установку с take_holder: true или сделайте держателем уже установленный аддон на его странице", En: "A panel has one bot holder, and it is {iid} already. To take the bot from it, repeat the installation with take_holder: true, or make an installed add-on the holder on its page"}},
 	"host_outdated": {Code: "host_outdated", Status: 409, Value: "feature", Values: nil,
 		Text: Text{Ru: "Хост не умеет нужного", En: "The host lacks a required feature"},
 		Hint: Text{Ru: "Хосту нужна возможность {feature}: обновите mikan командой mikan update", En: "The host needs the {feature} feature: update mikan with mikan update"}},
@@ -1884,6 +1884,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"users": FieldPublic,
 	},
 	"openapi.CustomFieldView": {
+		"class":  FieldPublic,
 		"id":     FieldPublic,
 		"key":    FieldPublic,
 		"kind":   FieldPublic,
@@ -2782,7 +2783,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"bound_devices":      FieldPublic,
 		"contact":            FieldAdmin,
 		"created_at":         FieldPublic,
-		"custom_fields":      FieldAdmin,
+		"custom_fields":      FieldPublic,
 		"device_limit":       FieldPublic,
 		"device_mode":        FieldPublic,
 		"effective_group_id": FieldPublic,
@@ -3427,7 +3428,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"bound_devices":      FieldPublic,
 		"contact":            FieldAdmin,
 		"created_at":         FieldPublic,
-		"custom_fields":      FieldAdmin,
+		"custom_fields":      FieldPublic,
 		"device_limit":       FieldPublic,
 		"device_mode":        FieldPublic,
 		"effective_group_id": FieldPublic,

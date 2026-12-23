@@ -51,7 +51,7 @@ type Action struct {
 	Status   string    `json:"status"`
 	// From is the version lifecycle.migrate has to name.
 	From string `json:"from"`
-	// HTTP is what the application behind the pages answers.
+	// HTTP is what the application behind the pages, or behind the relay, answers.
 	HTTP *HTTP `json:"http"`
 }
 
@@ -157,7 +157,7 @@ type APICall struct {
 		Event       bool   `json:"event"`
 	} `json:"op"`
 	Body  any    `json:"body"`
-	Key   string `json:"key"`   // the name of the key, WithKey
+	Key   string `json:"key"`   // the name of the key, WithKey; behind the relay the whole key
 	Times int    `json:"times"` // 1 when absent
 	// Error is the code of the refusal expected, or scope, unsupported and key for a call that is
 	// not sent.

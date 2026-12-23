@@ -431,6 +431,9 @@ func (h *handlers) pageViews(ctx context.Context, ids []int64) ([]UserView, erro
 	if err := h.groupsOf(ctx, &env, ids); err != nil {
 		return nil, err
 	}
+	if env.fields, err = h.fieldsOfPage(ctx, ids); err != nil {
+		return nil, err
+	}
 	if env.accounts, err = h.accountsOfUsers(ctx, ids); err != nil {
 		return nil, err
 	}

@@ -92,7 +92,7 @@ openapi.UserView:
   fup: public
   boost: public
   torrent_ban: public
-  custom_fields: admin      # класс каждого ключа задаёт админ (users.fields:read, §4.3); без области — admin
+  custom_fields: public     # значения — только в чтениях и с users.fields:read, класс каждого ключа задаёт админ (§4.3); иначе {}
   telegram: pii
   legacy: credential        # legacy.url — старая ссылка подписки целиком
   sub_url: credential
@@ -138,7 +138,7 @@ openapi.ReissueResult:
   fup: public
   boost: public
   torrent_ban: public
-  custom_fields: admin      # класс каждого ключа задаёт админ (users.fields:read, §4.3); без области — admin
+  custom_fields: public     # значения — только в чтениях и с users.fields:read, класс каждого ключа задаёт админ (§4.3); иначе {}
   telegram: pii
   legacy: credential        # legacy.url — старая ссылка подписки целиком
   sub_url: credential
@@ -361,6 +361,7 @@ openapi.CustomFieldView:
   kind: public
   scope: public
   values: admin             # у скольких подписок поле заполнено: считает и те, что грант не открывает
+  class: public             # класс поля: public или pii, поля admin аддону не называются
 
 # ---------------------------------------------------------------- трафик (traffic:read, traffic.detail:read)
 

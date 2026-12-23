@@ -637,6 +637,81 @@
         ],
         "type": "object"
       },
+      "AddonActivityView": {
+        "additionalProperties": false,
+        "properties": {
+          "budgets": {
+            "description": "Бюджеты прав с окном от часа и их расход сейчас",
+            "items": {
+              "$ref": "#/components/schemas/AddonBudgetView"
+            },
+            "type": "array"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/AddonChangesView"
+          },
+          "egress": {
+            "$ref": "#/components/schemas/AddonEgressLimitView"
+          },
+          "hosts": {
+            "description": "До 200 хостов: сначала с большим объёмом, потом с большим числом отказов",
+            "items": {
+              "$ref": "#/components/schemas/AddonHostView"
+            },
+            "type": "array"
+          },
+          "hosts_all": {
+            "description": "Сколько хостов всего",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hours": {
+            "description": "Часы, в которые аддон что-то делал, по порядку",
+            "items": {
+              "$ref": "#/components/schemas/AddonHourView"
+            },
+            "type": "array"
+          },
+          "messages": {
+            "description": "Что аддон делал от имени бота",
+            "items": {
+              "$ref": "#/components/schemas/AddonBotUseView"
+            },
+            "type": "array"
+          },
+          "reads": {
+            "description": "Чтения персональных данных; отстают до минуты",
+            "items": {
+              "$ref": "#/components/schemas/AddonReadView"
+            },
+            "type": "array"
+          },
+          "refusals": {
+            "description": "В чём панель аддону отказала",
+            "items": {
+              "$ref": "#/components/schemas/AddonRefusedCallView"
+            },
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "changes",
+          "hours",
+          "reads",
+          "refusals",
+          "messages",
+          "hosts",
+          "hosts_all",
+          "budgets",
+          "egress"
+        ],
+        "type": "object"
+      },
       "AddonAgainst": {
         "additionalProperties": false,
         "properties": {
@@ -845,6 +920,10 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "take_holder": {
+            "description": "Забрать бота у нынешнего держателя, если аддон просит bot:holder. Без этого при другом держателе — 409 holder_taken",
+            "type": "boolean"
           },
           "totp": {
             "description": "Код из приложения вместе с паролем, если включена 2FA",
@@ -1174,6 +1253,60 @@
         ],
         "type": "object"
       },
+      "AddonBotUseView": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "sent, edited, deleted или refused:\u003cкод или статус Telegram\u003e",
+            "type": "string"
+          },
+          "n": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "n"
+        ],
+        "type": "object"
+      },
+      "AddonBudgetView": {
+        "additionalProperties": false,
+        "properties": {
+          "ends": {
+            "description": "Когда бюджет снова полон",
+            "format": "date-time",
+            "type": "string"
+          },
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "used": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "name",
+          "used",
+          "limit",
+          "unit",
+          "ends"
+        ],
+        "type": "object"
+      },
       "AddonBuildsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1353,6 +1486,28 @@
           "now",
           "places",
           "addons"
+        ],
+        "type": "object"
+      },
+      "AddonChangesView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "От новых к старым",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "Передайте как before за следующей страницей; 0 — это всё",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next"
         ],
         "type": "object"
       },
@@ -1782,6 +1937,70 @@
         },
         "required": [
           "until"
+        ],
+        "type": "object"
+      },
+      "AddonEgressLimitInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "mib_per_day": {
+            "description": "МиБ в сутки, не больше предела уровня; 0 закрывает выход, null возвращает предел уровня",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "password": {
+            "description": "Пароль админа, если предел поднимается, а уровень прав аддона — crit",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mib_per_day"
+        ],
+        "type": "object"
+      },
+      "AddonEgressLimitView": {
+        "additionalProperties": false,
+        "properties": {
+          "lowered_to": {
+            "description": "Предел, который поставил админ; нет — действует предел уровня",
+            "format": "int32",
+            "type": "integer"
+          },
+          "mib_per_day": {
+            "description": "Сколько МиБ в сутки действует; 0 — наружу нельзя",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requires_reauth": {
+            "description": "Поднять предел — с паролем и кодом 2FA, если она включена",
+            "type": "boolean"
+          },
+          "tier_mib_per_day": {
+            "description": "Предел уровня: больше не дать. 0 — у аддона нет хостов",
+            "format": "int64",
+            "type": "integer"
+          },
+          "used_bytes": {
+            "description": "Израсходовано за сутки UTC",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mib_per_day",
+          "tier_mib_per_day",
+          "used_bytes",
+          "requires_reauth"
         ],
         "type": "object"
       },
@@ -2453,6 +2672,97 @@
         "required": [
           "danger",
           "requires_reauth"
+        ],
+        "type": "object"
+      },
+      "AddonHostView": {
+        "additionalProperties": false,
+        "properties": {
+          "conns": {
+            "description": "Состоявшихся соединений и запросов",
+            "format": "int64",
+            "type": "integer"
+          },
+          "down": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Отказов и сбоев",
+            "format": "int64",
+            "type": "integer"
+          },
+          "failures": {
+            "description": "Их коды из справочника egress",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "host": {
+            "description": "Имя от аддона или маска из манифеста; other — имена сверх предела часа",
+            "type": "string"
+          },
+          "port": {
+            "description": "0 — разные порты",
+            "format": "int32",
+            "type": "integer"
+          },
+          "up": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "with_secret": {
+            "description": "Запросов с секретом аддона",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "conns",
+          "failed",
+          "failures",
+          "up",
+          "down",
+          "with_secret"
+        ],
+        "type": "object"
+      },
+      "AddonHourView": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "Трафик наружу в обе стороны",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hour": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "messages": {
+            "description": "Отправлено сообщений",
+            "format": "int64",
+            "type": "integer"
+          },
+          "objects": {
+            "description": "Прочитано объектов с персональными данными",
+            "format": "int64",
+            "type": "integer"
+          },
+          "refused": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hour",
+          "objects",
+          "refused",
+          "messages",
+          "bytes"
         ],
         "type": "object"
       },
@@ -3199,6 +3509,10 @@
             "maxLength": 256,
             "type": "string"
           },
+          "take_holder": {
+            "description": "Забрать бота у нынешнего держателя, если аддон просит bot:holder. Без этого при другом держателе — 409 holder_taken",
+            "type": "boolean"
+          },
           "totp": {
             "description": "Код из приложения вместе с паролем, если включена 2FA",
             "maxLength": 16,
@@ -3837,6 +4151,34 @@
         ],
         "type": "object"
       },
+      "AddonReadView": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "Ответов и пачек событий",
+            "format": "int64",
+            "type": "integer"
+          },
+          "objects": {
+            "description": "Объектов с персональными данными в них",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "selector": {
+            "description": "Селектор, который открыл объекты; нет — у области селекторов нет",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "calls",
+          "objects"
+        ],
+        "type": "object"
+      },
       "AddonRefusalView": {
         "additionalProperties": false,
         "properties": {
@@ -3855,6 +4197,29 @@
           "code",
           "text",
           "at"
+        ],
+        "type": "object"
+      },
+      "AddonRefusedCallView": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "code": {
+            "description": "Код отказа или статус, например 422",
+            "type": "string"
+          },
+          "operation": {
+            "description": "operationId; other — не из контракта",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "operation",
+          "calls"
         ],
         "type": "object"
       },
@@ -6650,6 +7015,185 @@
         },
         "type": "object"
       },
+      "BotHolderAddon": {
+        "additionalProperties": false,
+        "properties": {
+          "iid": {
+            "description": "Установка; у аддона протокола 2 — его id",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название из манифеста, слова автора; пусто, если его не узнать"
+          },
+          "ref": {
+            "description": "Издатель и имя; нет — аддон протокола 2 или уже удалён",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "iid",
+          "name"
+        ],
+        "type": "object"
+      },
+      "BotHolderOffer": {
+        "additionalProperties": false,
+        "properties": {
+          "consent_sha256": {
+            "description": "Хэш показанного вместе с нынешним держателем: с ним идёт смена. Нет — см. refused",
+            "type": "string"
+          },
+          "gives": {
+            "description": "Что аддон сможет делать с ботом, строка на право, как в окне согласия",
+            "items": {
+              "$ref": "#/components/schemas/AddonWords"
+            },
+            "type": "array"
+          },
+          "iid": {
+            "description": "Установка; у аддона протокола 2 — его id",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AddonWords",
+            "description": "Название из манифеста, слова автора; пусто, если его не узнать"
+          },
+          "ref": {
+            "description": "Издатель и имя; нет — аддон протокола 2 или уже удалён",
+            "type": "string"
+          },
+          "refused": {
+            "description": "Почему отдать бота сейчас нельзя: addon_state — аддон не работает, update_waiting, dev_mode_off, grant_suspended, tier_denied и другие коды прав",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending_consent",
+              "installing",
+              "running",
+              "suspended",
+              "stopped",
+              "crashloop",
+              "revoked",
+              "outdated"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "gives",
+          "iid",
+          "name"
+        ],
+        "type": "object"
+      },
+      "BotHolderTakeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "consent_sha256": {
+            "description": "Из offers. Держатель, права аддона или его версия с тех пор другие — 409 permissions_changed",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "password": {
+            "description": "Пароль админа",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "totp": {
+            "description": "Код из приложения вместе с паролем, если включена 2FA",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "consent_sha256"
+        ],
+        "type": "object"
+      },
+      "BotHolderTaken": {
+        "additionalProperties": false,
+        "properties": {
+          "holder": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Нет — бота не держит никто: обновления сутки ждут официального бота"
+          },
+          "offers": {
+            "description": "Другие установки, которые просят bot:holder",
+            "items": {
+              "$ref": "#/components/schemas/BotHolderOffer"
+            },
+            "type": "array"
+          },
+          "official_returns": {
+            "description": "Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота",
+            "type": "boolean"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Кто держал бота до него"
+          },
+          "warnings": {
+            "description": "bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: они останутся, пока новый не поставит свои",
+            "items": {
+              "enum": [
+                "bot_face_kept"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "warnings",
+          "official_returns",
+          "offers"
+        ],
+        "type": "object"
+      },
+      "BotHolderView": {
+        "additionalProperties": false,
+        "properties": {
+          "holder": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Нет — бота не держит никто: обновления сутки ждут официального бота"
+          },
+          "offers": {
+            "description": "Другие установки, которые просят bot:holder",
+            "items": {
+              "$ref": "#/components/schemas/BotHolderOffer"
+            },
+            "type": "array"
+          },
+          "official_returns": {
+            "description": "Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота",
+            "type": "boolean"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/BotHolderAddon",
+            "description": "Кто держал бота до него"
+          }
+        },
+        "required": [
+          "official_returns",
+          "offers"
+        ],
+        "type": "object"
+      },
       "BotPreview": {
         "additionalProperties": false,
         "properties": {
@@ -9112,6 +9656,15 @@
       "CreateCustomFieldInputBody": {
         "additionalProperties": false,
         "properties": {
+          "class": {
+            "description": "Что видят аддоны; без поля — admin. Открыть поле аддонам может только сессия админа",
+            "enum": [
+              "public",
+              "pii",
+              "admin"
+            ],
+            "type": "string"
+          },
           "key": {
             "description": "Латиница в нижнем регистре, цифры и _, с буквы; потом не меняется",
             "pattern": "^[a-z][a-z0-9_]{0,31}$",
@@ -9935,6 +10488,15 @@
       "CustomFieldView": {
         "additionalProperties": false,
         "properties": {
+          "class": {
+            "description": "Что видят аддоны: public — значения открывает право на свои поля, pii — ещё и право на персональные данные, admin — поле закрыто для всех аддонов. Поля нод аддонам не видны при любом классе",
+            "enum": [
+              "public",
+              "pii",
+              "admin"
+            ],
+            "type": "string"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -9978,6 +10540,7 @@
           "key",
           "label",
           "kind",
+          "class",
           "values"
         ],
         "type": "object"
@@ -17123,6 +17686,15 @@
       "PatchCustomFieldInputBody": {
         "additionalProperties": false,
         "properties": {
+          "class": {
+            "description": "Что видят аддоны; без поля остаётся прежним. Открыть поле аддонам может только сессия админа",
+            "enum": [
+              "public",
+              "pii",
+              "admin"
+            ],
+            "type": "string"
+          },
           "label": {
             "maxLength": 64,
             "minLength": 1,
@@ -28489,7 +29061,7 @@
         "x-session-only": true
       },
       "post": {
-        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.",
+        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Аддон с `bot:holder` при другом держателе — 409 `holder_taken`, с `take_holder` он забирает бота. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.",
         "operationId": "install-local-addon",
         "requestBody": {
           "content": {
@@ -28664,6 +29236,81 @@
           }
         },
         "summary": "Карточка установки аддона v3",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/activity": {
+      "get": {
+        "description": "Изменения, чтения персональных данных, отказы, сообщения бота и хосты за период, расход бюджетов сейчас. Тел запросов и значений секретов здесь нет. Имена хостов и подробности изменений приходят от аддона: показывайте их простым текстом, без ссылок. Удалённая установка — 404.",
+        "operationId": "get-addon-activity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "За сколько суток, считая до этого часа",
+            "explode": false,
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "default": 7,
+              "description": "За сколько суток, считая до этого часа",
+              "enum": [
+                1,
+                7,
+                30
+              ],
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Изменения до этого номера (changes.next). Тогда в ответе только они, остальное пусто; 0 — всё, с самых новых изменений",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "default": 0,
+              "description": "Изменения до этого номера (changes.next). Тогда в ответе только они, остальное пусто; 0 — всё, с самых новых изменений",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonActivityView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Что делал аддон",
         "tags": [
           "addons-v3"
         ],
@@ -29060,6 +29707,61 @@
         "x-session-only": true
       }
     },
+    "/api/v1/addon-installs/{iid}/egress-limit": {
+      "patch": {
+        "description": "Действует со следующего соединения, и для прокси, и для `net/fetch`. Снизить можно всегда. Выше предела уровня — 422 `egress_above_tier`. Поднять сниженный предел или вернуть предел уровня у аддона с правами `crit` — с паролем и кодом 2FA. Предел тем временем изменили — 409 `permissions_changed`.",
+        "operationId": "set-addon-egress-limit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonEgressLimitInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonEgressLimitView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Предел трафика аддона наружу",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
     "/api/v1/addon-installs/{iid}/grant": {
       "patch": {
         "description": "Действует со следующего запроса аддона; о новых правах ему говорит элемент `grant.changed`. Забрать область, снизить бюджет, сузить селектор, список или границы можно без пароля: это сужает и права одобренного обновления. Расширить права можно до того, что просит манифест: тарифы — из тех, что есть в панели, цены — в её валютах. Если уровень того, что даётся, — `crit`, нужен пароль и код 2FA. Пока одобренное обновление не заработало, права не расширяются: 409 `update_waiting`; обновление, которое отозвали, не мешает. Аддон, у которого забрали `bot:holder`, сервер перезапускает без токена бота. Держателя бота так не сменить: 409 `scope_exclusive`; право, которое без него ничего не даёт, как `bot:notices`, — 409 `scope_needs_another`. Выбор, которого манифест не допускает, — 422 у поля: `choice_not_offered`, `choice_invalid`, `segment_required`. Отвечает карточкой установки.",
@@ -29205,6 +29907,61 @@
           }
         },
         "summary": "Ответить на просьбу аддона о праве",
+        "tags": [
+          "addons-v3"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/addon-installs/{iid}/holder": {
+      "post": {
+        "description": "Всегда с паролем и кодом 2FA. Прежний держатель теряет `bot:holder`, `bot:notices`, `bot:chats` и выданные чаты, его взаимодействия и вопросы подписчикам закрываются; остальные права целы, и он работает дальше, а если без бота он не может — ждёт согласия в `pending_consent`. Новый получает эти права, какие просит его манифест, и только новые обновления. Права меняются разом: отказ не меняет ничего. Приостановленному или остановленному аддону бота не отдать — 409 `addon_state`; ждёт одобренное обновление — 409 `update_waiting`.",
+        "operationId": "take-bot-holder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotHolderTakeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotHolderTaken"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Сделать аддон держателем бота",
         "tags": [
           "addons-v3"
         ],
@@ -33534,7 +34291,7 @@
             "description": "Error"
           }
         },
-        "summary": "Переименовать своё поле",
+        "summary": "Переименовать своё поле или сменить его класс для аддонов",
         "tags": [
           "users"
         ],
@@ -36239,7 +36996,7 @@
     },
     "/api/v1/marketplace/{ns}/{name}/install": {
       "post": {
-        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.",
+        "description": "Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`, а с `take_holder` бота получает этот аддон. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.",
         "operationId": "install-addon-version",
         "parameters": [
           {
@@ -44292,6 +45049,40 @@
         "summary": "Разослать сообщение всем в боте",
         "tags": [
           "telegram"
+        ],
+        "x-mikan-never": "platform",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/telegram/holder": {
+      "get": {
+        "description": "Кто отвечает в боте сервиса, кто держал его раньше и каким ещё установкам его можно отдать.",
+        "operationId": "get-bot-holder",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotHolderView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Кто держит бота",
+        "tags": [
+          "addons-v3"
         ],
         "x-mikan-never": "platform",
         "x-session-only": true

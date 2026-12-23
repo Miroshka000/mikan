@@ -719,6 +719,7 @@
       "limit_required": "Set how much space an addon gets, or turn on \"No limit\".",
       "addon_no_bot": "This addon has no permission to run the bot.",
       "host_outdated": "mikan on the server is too old for addons: update the server with mikan update.",
+      "egress_above_tier": "The addon's tier gives no more than {value} MiB a day.",
       "permissions_changed": "The addon's permissions have changed since. Check the list and confirm again.",
       "addon_not_installed": "The addon is not installed or not running.",
       "addon_setting_invalid": "Check the value.",
@@ -6503,6 +6504,7 @@
       "label": "Sections of the addon",
       "overview": "State",
       "rights": "Permissions",
+      "activity": "Activity",
       "settings": "Settings"
     },
     "state": {
@@ -6765,6 +6767,118 @@
       "checkout_host_denied": "The addon tried to send a buyer to {host}, which is not among its checkout pages; no invoice was created",
       "bad_credentials": "The provider did not accept the keys",
       "provider_unavailable": "The provider does not respond"
+    }
+  },
+  "addonActivity": {
+    "title": "What the addon did",
+    "ownerOnly": "Only the panel's owner sees what the addon did.",
+    "count": "Count",
+    "empty": "The addon did nothing in this time",
+    "emptyText": "What it read, sent and connected to shows here. The counts are up to a minute behind.",
+    "period": {
+      "label": "Period",
+      "1": "Day",
+      "7": "7 days",
+      "30": "30 days"
+    },
+    "days": {
+      "title": "By day",
+      "sub": "By your device's clock",
+      "date": "Day",
+      "objects": "Records with personal data read",
+      "messages": "Messages",
+      "traffic": "Traffic outside",
+      "refused": "Refusals"
+    },
+    "changes": {
+      "title": "Changes",
+      "sub": "What the addon changed in the panel, the latest first",
+      "none": "The addon changed nothing.",
+      "failed": "Could not load more. Try again."
+    },
+    "people": {
+      "title": "Personal data and messages",
+      "sub": "Reads of names, Telegram and other personal data",
+      "scope": "Permission",
+      "selector": "Whose",
+      "calls": "Times",
+      "objects": "Records",
+      "noReads": "The addon read no personal data."
+    },
+    "messages": {
+      "title": "Bot",
+      "none": "The addon did nothing as the bot.",
+      "sent": "Sent",
+      "edited": "Edited",
+      "deleted": "Deleted",
+      "refused": "Refused: {code}"
+    },
+    "refusals": {
+      "title": "Refusals",
+      "sub": "What the addon asked and the panel did not give",
+      "none": "There were no refusals.",
+      "why": "Why",
+      "operation": "Operation"
+    },
+    "hosts": {
+      "title": "Where it connected",
+      "sub": "The names of the servers come from the addon",
+      "none": "The addon connected to nothing outside.",
+      "host": "Server",
+      "up": "Sent",
+      "down": "Received",
+      "conns": "Connections",
+      "secrets": "With a secret",
+      "failed": "Failed",
+      "other": "the rest",
+      "more": "{n} more servers. Those with the most traffic and refusals are shown."
+    },
+    "failure": {
+      "method": "wrong method",
+      "source": "unknown address",
+      "limit": "too many connections",
+      "budget": "traffic used up",
+      "host": "not on the list",
+      "port": "port not allowed",
+      "telegram": "Telegram is closed",
+      "panel": "address of the panel or a node",
+      "address": "closed address",
+      "sni_missing": "no name in TLS",
+      "sni_mismatch": "another name in TLS",
+      "ech": "hidden name in TLS",
+      "not_tls": "not TLS",
+      "hello_invalid": "broken TLS",
+      "hello_timeout": "TLS did not start",
+      "hello_too_large": "TLS start too large",
+      "dns": "name not found",
+      "connect": "no connection",
+      "timeout": "no answer in time",
+      "tls": "certificate refused",
+      "too_large": "answer too large",
+      "encoding": "unknown compression",
+      "scheme": "not https"
+    },
+    "limit": {
+      "title": "Traffic outside",
+      "sub": "For a UTC day, both ways",
+      "noHosts": "This addon has nowhere to connect: its list has no servers.",
+      "closed": "The way outside is closed.",
+      "used": "Today: {used} of {limit}.",
+      "lowered": "You lowered the limit; the addon's tier gives {max} MiB.",
+      "label": "Limit, MiB a day",
+      "hint": "From 0 to {max}. 0 closes the way outside. Works from the next connection.",
+      "range": "A whole number from 0 to {max}.",
+      "save": "Save the limit",
+      "restore": "Restore the tier's limit",
+      "saved": "{name}: the traffic limit is changed",
+      "reauth": "You raise the limit of an addon with critical permissions: confirm with your password.",
+      "changed": "The limit was changed meanwhile. Check it and save again."
+    },
+    "budgets": {
+      "title": "Budgets now",
+      "sub": "How much of what is allowed is spent",
+      "used": "{used} of {limit}",
+      "ends": "Renews {when}"
     }
   },
   "addonSettings": {
@@ -8127,9 +8241,13 @@
         "grant_raised_in_dev_mode": "Permissions of an addon widened in developer mode",
         "session": "An addon signed in to the panel",
         "status": "An addon reported its state",
+        "egress_limit": "Limit of an addon's traffic outside changed",
         "alerts_out": "Sending of an addon's alerts to the admin's channels changed",
         "chat_granted": "Chat granted to an addon",
         "chat_revoked": "Chat taken back from an addon",
+        "holder_lost": "Addon no longer holds the bot",
+        "holder_returned": "Bot returned to an addon: the new holder did not start",
+        "bot_taken": "Addon became the holder of the bot",
         "grant_requested": "An addon asked for one more permission",
         "grant_request_answered": "Answer to an addon's request for a permission",
         "page_call": "A support operator called an addon from its page",
@@ -8224,6 +8342,15 @@
     "labelPlaceholder": "Order number",
     "key": "API key",
     "keyHint": "Latin letters, digits and _, starting with a letter; cannot be changed later",
+    "classLabel": "Addon access",
+    "classOf": "Addon access to “{name}”",
+    "classHint": "Only an addon with the permission for custom fields sees and changes an open field. Personal data also takes the permission for it.",
+    "class": {
+      "admin": "Closed",
+      "pii": "Personal data",
+      "public": "Open"
+    },
+    "classSaved": "Addon access changed",
     "add": "Add field",
     "created": "Field “{label}” added",
     "renameTitle": "Rename field",

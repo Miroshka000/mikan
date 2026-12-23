@@ -60,6 +60,8 @@ type Patch struct {
 	// Extend adds a term to the expiry the transaction reads, so a payment that lands
 	// meanwhile is not overwritten by an absolute date worked out before it.
 	Extend *Extension
+	// CustomFields are values of the admin's own fields, checked by the caller.
+	CustomFields *[]FieldChange
 	// StartsOnConnect true makes the term wait for the first connection (starts.go): only
 	// a subscription that never connected and whose term is still ahead; false starts a
 	// waiting term now. An end given by hand (ExpiresAt, ClearExpiry) ends a wait too and
@@ -195,6 +197,11 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 	// statements, and the row returned follows.
 	if out, err = placeUser(ctx, q, id, out, p, now); err != nil {
 		return out, err
+	}
+	if p.CustomFields != nil {
+		if err := setUserFields(ctx, q, id, *p.CustomFields); err != nil {
+			return out, err
+		}
 	}
 	return s.waitOn(ctx, q, out, p)
 }

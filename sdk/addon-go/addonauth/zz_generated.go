@@ -1333,6 +1333,11 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"get-addon-activity": {
+		method: "GET",
+		path:   "/api/v1/addon-installs/{iid}/activity",
+		never:  "platform",
+	},
 	"get-addon-consent": {
 		method: "GET",
 		path:   "/api/v1/marketplace/{ns}/{name}/consent",
@@ -1415,6 +1420,11 @@ var operations = map[string]operationRule{
 		scope:     "bot:holder",
 		lists:     "none",
 		addonOnly: true,
+	},
+	"get-bot-holder": {
+		method: "GET",
+		path:   "/api/v1/telegram/holder",
+		never:  "platform",
 	},
 	"get-exit-dns": {
 		method: "GET",
@@ -2572,6 +2582,11 @@ var operations = map[string]operationRule{
 		interaction: true,
 		addonOnly:   true,
 	},
+	"set-addon-egress-limit": {
+		method: "PATCH",
+		path:   "/api/v1/addon-installs/{iid}/egress-limit",
+		never:  "platform",
+	},
 	"set-addon-install-alerts-out": {
 		method: "PUT",
 		path:   "/api/v1/addon-installs/{iid}/alerts/out",
@@ -2732,6 +2747,11 @@ var operations = map[string]operationRule{
 		idempotency: true,
 		interaction: true,
 		addonOnly:   true,
+	},
+	"take-bot-holder": {
+		method: "POST",
+		path:   "/api/v1/addon-installs/{iid}/holder",
+		never:  "platform",
 	},
 	"telegram-broadcast": {
 		method: "POST",
@@ -3243,6 +3263,7 @@ var neverOperations = map[string]string{
 	"doctor-node":                        "server",
 	"doctor-server":                      "server",
 	"enable-addon-dev-mode":              "platform",
+	"get-addon-activity":                 "platform",
 	"get-addon-consent":                  "platform",
 	"get-addon-install":                  "platform",
 	"get-addon-install-settings":         "platform",
@@ -3251,6 +3272,7 @@ var neverOperations = map[string]string{
 	"get-addon-storage":                  "platform",
 	"get-app-report-settings":            "server",
 	"get-bot-addon":                      "platform",
+	"get-bot-holder":                     "platform",
 	"get-legacy-links":                   "data_dump",
 	"get-logs":                           "data_dump",
 	"get-node-warp":                      "node_keys",
@@ -3348,6 +3370,7 @@ var neverOperations = map[string]string{
 	"scan-targets":                       "egress_bypass",
 	"seed-node-defaults":                 "node_keys",
 	"send-telegram-backup":               "data_dump",
+	"set-addon-egress-limit":             "platform",
 	"set-addon-install-alerts-out":       "platform",
 	"set-addon-storage":                  "platform",
 	"set-bot-addon":                      "platform",
@@ -3361,6 +3384,7 @@ var neverOperations = map[string]string{
 	"support-leave":                      "support",
 	"support-whoami":                     "support",
 	"suspend-addon-install":              "platform",
+	"take-bot-holder":                    "platform",
 	"telegram-broadcast":                 "platform",
 	"telegram-infrastructure-connect":    "platform",
 	"telegram-infrastructure-disconnect": "platform",

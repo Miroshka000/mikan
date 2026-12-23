@@ -1,5 +1,5 @@
 // The card of an installed addon of protocol v3: how it does and what may be done about it, what it may
-// do, its settings.
+// do, what it did, its settings.
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Blocks } from "lucide-react";
 import { ApiError } from "../../api/client";
@@ -12,6 +12,7 @@ import { Button, EmptyState, PageHeader, Pill, Skeleton } from "../../components
 import { t } from "../../i18n";
 import { localized } from "../../lib/localized";
 import { ADDON_INSTALL_TABS, type AddonInstallSearch } from "../search";
+import { ActivityTab } from "./addon-activity";
 import { InstallActions } from "./addon-install-actions";
 import { FactsCard } from "./addon-install-facts";
 import { RightsCard } from "./addon-install-grant";
@@ -91,7 +92,15 @@ function InstallTabs({ view, name }: { view: AddonInstall; name: string }) {
         value={tab}
         onChange={go}
       >
-        {tab === "rights" ? <RightsCard view={view} name={name} readOnly={readOnly} /> : tab === "settings" ? <InstallSettings view={view} /> : <Overview view={view} name={name} readOnly={readOnly} />}
+        {tab === "rights" ? (
+          <RightsCard view={view} name={name} readOnly={readOnly} />
+        ) : tab === "activity" ? (
+          <ActivityTab view={view} name={name} />
+        ) : tab === "settings" ? (
+          <InstallSettings view={view} />
+        ) : (
+          <Overview view={view} name={name} readOnly={readOnly} />
+        )}
       </Tabs>
     </>
   );
