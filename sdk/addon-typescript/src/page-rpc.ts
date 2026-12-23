@@ -1,7 +1,7 @@
 import type { Ctx, PageCaller } from "./context.ts";
 import { Failure, isCode, passes } from "./error.ts";
 import { ANSWER_BODY_MAX } from "./gen/contract.ts";
-import { parseObject, readUpTo } from "./http.ts";
+import { NOWHERE, parseObject, readUpTo } from "./http.ts";
 import { RawJson, type Body, type Item } from "./inbox.ts";
 
 /**
@@ -19,8 +19,6 @@ const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const PATH_MAX = 1024;
 /** The first segment of the relay's own paths. */
 const RESERVED = "mikan";
-/** Request takes whole addresses alone; nobody goes to this one. */
-const ORIGIN = "http://addon.invalid";
 
 const badRequest = (why: string): Failure => new Failure("bad_request", { cause: new Error(why) });
 
@@ -52,10 +50,10 @@ export function requestOf(item: Pick<Item, "ctx" | "body">, signal?: AbortSignal
     if (value !== "") headers.set(header, value);
   }
   const init: RequestInit = { method, headers, ...(signal && { signal }) };
-  if (body === undefined || (body === null && (method === "GET" || method === "HEAD"))) return new Request(ORIGIN + path, init);
+  if (body === undefined || (body === null && (method === "GET" || method === "HEAD"))) return new Request(NOWHERE + path, init);
   if (method === "GET" || method === "HEAD") throw badRequest(`a ${method} has no body`);
   headers.set("content-type", "application/json");
-  return new Request(ORIGIN + path, { ...init, body: JSON.stringify(body) });
+  return new Request(NOWHERE + path, { ...init, body: JSON.stringify(body) });
 }
 
 /**

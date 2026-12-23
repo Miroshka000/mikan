@@ -1,6 +1,7 @@
 import type { Client, ClientCall, Work } from "./client.ts";
 import { operation } from "./client.ts";
 import { ApiError } from "./error.ts";
+import { rawElements, rawFields } from "./raw-json.ts";
 
 /** How many keys one page of all asks for. */
 const PAGE_KEYS = 1000;
@@ -117,9 +118,9 @@ export class Store {
   async *all(prefix = ""): AsyncGenerator<Entry, void, undefined> {
     let cursor: string | undefined;
     do {
-      const page = await this.#client.json(this.#work, { op: operation("list-addon-kv"), query: { prefix, limit: PAGE_KEYS, cursor } });
-      for (const item of page["items"] as WirePageItem[]) yield new Entry(item.key, bytesOf(item), item.version, item.expires_at ?? undefined);
-      cursor = (page["next_cursor"] as string | null | undefined) || undefined;
+      const text = await this.#client.jsonText(this.#work, { op: operation("list-addon-kv"), query: { prefix, limit: PAGE_KEYS, cursor } });
+      for (const item of itemsOf<WirePageItem>(text, "items")) yield new Entry(item.key, bytesOf(item), item.version, item.expires_at ?? undefined);
+      cursor = (JSON.parse(text) as { next_cursor?: string | null }).next_cursor || undefined;
     } while (cursor !== undefined);
   }
 
@@ -133,10 +134,10 @@ export class Store {
    */
   async batch(ops: readonly BatchOp[]): Promise<BatchResult[]> {
     if (ops.length === 0) return [];
-    const { results } = await this.#client.json(this.#work, { op: operation("batch-addon-kv"), body: { ops: ops.map(wireOf) } });
-    if (!Array.isArray(results) || results.length !== ops.length) throw new Error("the panel answered another number of operations than it got");
+    const results = itemsOf<WireResult>(await this.#client.jsonText(this.#work, { op: operation("batch-addon-kv"), body: { ops: ops.map(wireOf) } }), "results");
+    if (results.length !== ops.length) throw new Error("the panel answered another number of operations than it got");
     const out: BatchResult[] = [];
-    for (const [i, result] of (results as WireResult[]).entries()) {
+    for (const [i, result] of results.entries()) {
       const op = ops[i]!;
       if (result.code === "kv_answer_full" && !ops.slice(i + 1).some((later) => later.op !== "get" && later.key === op.key)) {
         out.push(await this.#readAlone(op.key));
@@ -168,9 +169,9 @@ export class Store {
 /** A conflict is no refusal of the panel: an event whose handler met one is worth another try. */
 const reasonOf = (key: string, refusal: ApiError): Error => (refusal.code === "kv_version_mismatch" ? new ConflictError(key) : refusal);
 
-/** A value in a JSON answer: as it is when it is JSON itself, or else in base64. */
+/** A value in a JSON answer: its own text when it is JSON itself, or else in base64. */
 interface WireValue {
-  readonly value?: unknown;
+  readonly value?: string;
   readonly value_base64?: string;
 }
 
@@ -187,7 +188,12 @@ interface WireResult extends WireValue {
 }
 
 const bytesOf = ({ value, value_base64 }: WireValue): Uint8Array =>
-  value === undefined ? Buffer.from(value_base64 ?? "", "base64") : new TextEncoder().encode(JSON.stringify(value));
+  value === undefined ? Buffer.from(value_base64 ?? "", "base64") : new TextEncoder().encode(value);
+
+/** The objects of the list field in the JSON text of an answer, the value of each as it is written there. */
+function itemsOf<T extends WireValue>(text: string, field: string): T[] {
+  return rawElements(rawFields(text).get(field) ?? "[]").map((item) => ({ ...(JSON.parse(item) as T), value: rawFields(item).get("value") }));
+}
 
 function resultOf(op: BatchOp, result: WireResult): BatchResult {
   const { key } = op;

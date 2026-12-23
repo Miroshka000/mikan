@@ -255,3 +255,45 @@ test("the bot's address and token", (t) => {
   assert.equal(addon.botApi()?.base, "http://10.7.0.18:1");
   return assert.rejects(addon.fromUpdate({ update_id: 1 }), /does not run yet/);
 });
+
+test("a secret that is the whole address, and answers fetch itself would not take", async () => {
+  const fetched = (url: string, body: object): Step => step("POST", "/api/v1/addon/net/fetch", { method: "POST", url, secrets: ["webhook"] }, { body });
+  const steps = [
+    fetched("", { status: 204, headers: {} }),
+    fetched("?wait=true", { status: 200, headers: { "Content-Disposition": ["отчёт.csv"], "Foo Bar": ["1"] }, body: "ok" }),
+    fetched("https://hooks.acme.dev/", { status: 999, body: "{}" }),
+  ];
+  await run({ name: "", steps }, {
+    background: {
+      once: async ({ secrets }) => {
+        const post = { method: "POST", secrets: ["webhook"] };
+        assert.equal((await secrets.fetch("", post)).status, 204);
+        const named = await secrets.fetch("?wait=true", post);
+        assert.equal(Buffer.from(named.headers.get("content-disposition")!, "latin1").toString(), "отчёт.csv");
+        assert.equal(await named.text(), "ok");
+        const unusual = await secrets.fetch("https://hooks.acme.dev", post);
+        assert.deepEqual([unusual.status, unusual.ok, await unusual.json()], [999, false, {}]);
+      },
+    },
+  });
+});
+
+test("all and batch give the values as they were written", async () => {
+  const values = ["1234567890123456789", "1.10", '{"2":[1.0,"a\\\\\\"]},"],"1":{}}', "null", '""', "[]"];
+  const written = (list: string, more: string): Reply => ({
+    headers: { "content-type": "application/json" },
+    body: `{"${list}": [${values.map((value, i) => `{"key":"k${i}","status":200,"version":1,"value": ${value}}`).join(", ")}]${more}}`,
+  });
+  const steps = [step("GET", "/api/v1/addon/kv?limit=1000", undefined, written("items", ',"next_cursor":null')), step("POST", "/api/v1/addon/kv-batch", undefined, written("results", ""))];
+  await run({ name: "", steps }, {
+    background: {
+      once: async ({ kv }) => {
+        const all: string[] = [];
+        for await (const entry of kv.all()) all.push(entry.text());
+        assert.deepEqual(all, values);
+        const got = await kv.batch(values.map((_, i) => ({ op: "get", key: `k${i}` })));
+        assert.deepEqual(got.map(({ entry }) => entry?.text()), values);
+      },
+    },
+  });
+});

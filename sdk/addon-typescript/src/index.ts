@@ -12,7 +12,7 @@ export type { Item } from "./inbox.ts";
 export { ConflictError, type BatchOp, type BatchResult, type Entry, type Lifetime, type Store, type WriteConditions } from "./kv.ts";
 export type { LogFields, Logger } from "./log.ts";
 export type { Manifest } from "./manifest.ts";
-export { nodeHandler } from "./node-handler.ts";
+export { fromRequest, nodeHandler } from "./node-handler.ts";
 export type { PageHandler } from "./page-rpc.ts";
 export type { Secret } from "./secret.ts";
 export type { Algorithm, SecretFetchInit, Secrets } from "./secrets.ts";

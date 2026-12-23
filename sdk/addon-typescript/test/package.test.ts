@@ -10,7 +10,7 @@ const TSC = createRequire(import.meta.url).resolve("typescript/bin/tsc");
 
 /** A program of an author, against the types of the package as they are published. */
 const PROGRAM = `
-import { defineAddon, Failure, nodeHandler, OPERATIONS, type Ctx, type Event } from "@getmikan/addon-sdk";
+import { defineAddon, Failure, fromRequest, nodeHandler, OPERATIONS, type Ctx, type Event } from "@getmikan/addon-sdk";
 const manifest = { manifest: 3, ref: "acme/a", version: "1.0.0", contributes: { events: { subscribe: ["payment.paid"] } } };
 async function paid(event: Event<"payment.paid">, ctx: Ctx<{ bonus_days: number }>): Promise<void> {
   const days: number = ctx.settings.bonus_days ?? 7;
@@ -19,7 +19,7 @@ async function paid(event: Event<"payment.paid">, ctx: Ctx<{ bonus_days: number 
   await ctx.kv.put("last", event.at, { ttl: 60, ifAbsent: true });
 }
 export const addon = defineAddon<{ bonus_days: number }>(manifest, { events: { "payment.paid": paid } });
-console.log(typeof addon.run, typeof nodeHandler, OPERATIONS["get-addon-openapi"].id);
+console.log(typeof addon.run, typeof nodeHandler, typeof fromRequest, OPERATIONS["get-addon-openapi"].id);
 `;
 
 test("the package: what is in it, and a program that uses it", (t) => {
@@ -48,5 +48,5 @@ test("the package: what is in it, and a program that uses it", (t) => {
   writeFileSync(join(dir, "package.json"), '{"type":"module"}');
   writeFileSync(join(dir, "program.ts"), PROGRAM);
   node([TSC, "--strict", "--exactOptionalPropertyTypes", "--target", "es2023", "--module", "nodenext", "--types", "node", "program.ts"], dir);
-  assert.equal(node(["program.js"], dir), "function function get-addon-openapi\n");
+  assert.equal(node(["program.js"], dir), "function function function get-addon-openapi\n");
 });
