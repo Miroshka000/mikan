@@ -56,6 +56,24 @@ func areasOf(c *Client) Areas {
 // AccountsArea calls the operations of the tag accounts.
 type AccountsArea struct{ c *Client }
 
+// CancelAccountTopup is cancel-account-topup, DELETE /api/v1/accounts/{account}/topups/{id}. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) CancelAccountTopup(ctx context.Context, account string, id int64) error {
+	return a.c.Do(ctx, operations["cancel-account-topup"], Request{Path: []string{account, strconv.FormatInt(id, 10)}}, nil)
+}
+
+// CreateAccountInvoice is create-account-invoice, POST /api/v1/accounts/{account}/invoices. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) CreateAccountInvoice(ctx context.Context, account string, body AddonInvoiceInputBody) (*AccountInvoice, error) {
+	return pointerTo[AccountInvoice](ctx, a.c, "create-account-invoice", Request{Path: []string{account}, Body: body})
+}
+
+// CreateAccountTopup is create-account-topup, POST /api/v1/accounts/{account}/topups. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) CreateAccountTopup(ctx context.Context, account string, body AddonTopupInputBody) (*AccountTopup, error) {
+	return pointerTo[AccountTopup](ctx, a.c, "create-account-topup", Request{Path: []string{account}, Body: body})
+}
+
 // CreditAccountBalance is credit-account-balance, POST /api/v1/balances/{account}/credits. Scope
 // balance:credit.
 func (a AccountsArea) CreditAccountBalance(ctx context.Context, account string, body CreditBalanceInputBody) error {
@@ -206,10 +224,28 @@ func (a AccountsArea) SetAccountMenu(ctx context.Context, account string, body A
 	return a.c.Do(ctx, operations["set-account-menu"], Request{Path: []string{account}, Body: body}, nil)
 }
 
+// StartAccountTrial is start-account-trial, POST /api/v1/accounts/{account}/trial. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) StartAccountTrial(ctx context.Context, account string) (*AccountGiven, error) {
+	return pointerTo[AccountGiven](ctx, a.c, "start-account-trial", Request{Path: []string{account}})
+}
+
+// SubmitAccountTopup is submit-account-topup, POST /api/v1/accounts/{account}/topups/{id}/submit.
+// Scope billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) SubmitAccountTopup(ctx context.Context, account string, id int64, body AddonTopupPictureInputBody) (*AccountTopup, error) {
+	return pointerTo[AccountTopup](ctx, a.c, "submit-account-topup", Request{Path: []string{account, strconv.FormatInt(id, 10)}, Body: body})
+}
+
 // TagAccountCampaign is tag-account-campaign, POST /api/v1/accounts/{account}/campaign. Scope
 // accounts:act. Only in an interaction of the subscriber.
 func (a AccountsArea) TagAccountCampaign(ctx context.Context, account string, body AddonCampaignInputBody) (*AddonCampaignOutputBody, error) {
 	return pointerTo[AddonCampaignOutputBody](ctx, a.c, "tag-account-campaign", Request{Path: []string{account}, Body: body})
+}
+
+// TakeAccountFreePlan is take-account-free-plan, POST /api/v1/accounts/{account}/free-plan. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) TakeAccountFreePlan(ctx context.Context, account string) (*AccountGiven, error) {
+	return pointerTo[AccountGiven](ctx, a.c, "take-account-free-plan", Request{Path: []string{account}})
 }
 
 // UnbindAccountDevice is unbind-account-device, POST
@@ -217,6 +253,12 @@ func (a AccountsArea) TagAccountCampaign(ctx context.Context, account string, bo
 // interaction of the subscriber.
 func (a AccountsArea) UnbindAccountDevice(ctx context.Context, account string, id int64, device int64) (*AddonAccountUnbindOutputBody, error) {
 	return pointerTo[AddonAccountUnbindOutputBody](ctx, a.c, "unbind-account-device", Request{Path: []string{account, strconv.FormatInt(id, 10), strconv.FormatInt(device, 10)}})
+}
+
+// UpdateAccountTopup is update-account-topup, PATCH /api/v1/accounts/{account}/topups/{id}. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) UpdateAccountTopup(ctx context.Context, account string, id int64, body AddonTopupAmountInputBody) (*AccountTopup, error) {
+	return pointerTo[AccountTopup](ctx, a.c, "update-account-topup", Request{Path: []string{account, strconv.FormatInt(id, 10)}, Body: body})
 }
 
 // CampaignsArea calls the operations of the tag campaigns.

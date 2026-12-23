@@ -43,7 +43,7 @@ func (h *handlers) registerAddonInvoices() {
 			"у остальных подписчика спрашивает панель, ответ — 202 `confirmation_pending`, вопрос ждёт час, итог — уведомление `payment.paid`. "+
 			"Оффера нет или подписка чужая — 404 `object_denied`, отказ подписчику — 409 `account_refused`, касса не ответила — 503 `payment_unavailable`.")
 	invoice.DefaultStatus = http.StatusCreated
-	// One type for both answers: a method of the SDKs' clients has one.
+	// One schema for both answers: a method of the SDKs' clients has one, and the projection goes by it.
 	schema := h.api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[account.AccountInvoice](), true, "")
 	invoice.Responses = map[string]*huma.Response{strconv.Itoa(http.StatusAccepted): {Description: "Панель спросила подписчика, счёта ещё нет",
 		Content: map[string]*huma.MediaType{"application/json": {Schema: schema}}}}

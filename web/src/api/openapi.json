@@ -28079,6 +28079,13 @@
             "description": "Created"
           },
           "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountInvoice"
+                }
+              }
+            },
             "description": "Панель спросила подписчика, счёта ещё нет"
           }
         },

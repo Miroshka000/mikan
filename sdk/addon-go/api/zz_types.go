@@ -42,6 +42,21 @@ type AccountDevice struct {
 	Traffic   int64   `json:"traffic"`
 }
 
+type AccountGiven struct {
+	Summary string `json:"summary"`
+	User    int64  `json:"user"`
+}
+
+type AccountInvoice struct {
+	Amount    Money      `json:"amount"`
+	ExpiresAt *time.Time `json:"expires_at,omitzero"`
+	PayURL    *string    `json:"pay_url,omitzero"`
+	Payment   *int64     `json:"payment,omitzero"`
+	// Known values: pending, paid, confirmation_pending.
+	Status string `json:"status"`
+	Title  string `json:"title"`
+}
+
 type AccountPool struct {
 	Exhausted bool   `json:"exhausted"`
 	Limit     int64  `json:"limit"`
@@ -136,6 +151,14 @@ type AddonCurrentInputBody struct {
 	User int64 `json:"user"`
 }
 
+type AddonInvoiceInputBody struct {
+	// Known values: new, renew, package, device, trial.
+	Kind   string `json:"kind"`
+	Method string `json:"method"`
+	Offer  string `json:"offer"`
+	User   *int64 `json:"user,omitzero"`
+}
+
 type AddonMenuInputBody struct {
 	MessageID int64 `json:"message_id"`
 }
@@ -148,8 +171,20 @@ type AddonPromocodesOutputBody struct {
 	Accepts bool `json:"accepts"`
 }
 
+type AddonTopupAmountInputBody struct {
+	Amount BalanceAmount `json:"amount"`
+}
+
 type AddonTopupDraftOutputBody struct {
 	Draft *AccountTopup `json:"draft,omitzero"`
+}
+
+type AddonTopupInputBody struct {
+	Amount *BalanceAmount `json:"amount,omitzero"`
+}
+
+type AddonTopupPictureInputBody struct {
+	MessageID int64 `json:"message_id"`
 }
 
 type AppCatalog struct {
@@ -263,6 +298,12 @@ type AutoWhyReports struct {
 	OK        int64 `json:"ok"`
 	// Only where the grant has pii in fields.
 	Top []AutoWhyNetwork `json:"top,omitzero"`
+}
+
+type BalanceAmount struct {
+	Currency string `json:"currency"`
+	Exp      int64  `json:"exp"`
+	Minor    int64  `json:"minor"`
 }
 
 type BalanceEntry struct {
@@ -558,15 +599,9 @@ type CreateUsersBatchOutputBody struct {
 	Users []BatchUser `json:"users"`
 }
 
-type CreditAmount struct {
-	Currency string `json:"currency"`
-	Exp      int64  `json:"exp"`
-	Minor    int64  `json:"minor"`
-}
-
 type CreditBalanceInputBody struct {
-	Amount CreditAmount `json:"amount"`
-	Reason string       `json:"reason"`
+	Amount BalanceAmount `json:"amount"`
+	Reason string        `json:"reason"`
 }
 
 type CustomFieldView struct {

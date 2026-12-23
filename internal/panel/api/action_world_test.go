@@ -29,6 +29,7 @@ import (
 	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/ipgeo"
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/reach"
 	"mikan/internal/panel/settings"
@@ -102,11 +103,16 @@ func (w *actionWorld) install(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
 	installAddon(func(query string, args ...any) { t.Helper(); w.exec(t, query, args...) })
-	w.exec(t, `UPDATE addon_grants_v3 SET permissions = '{"accounts:link": {}}'`)
+	w.exec(t, `UPDATE addon_grants_v3 SET permissions = '{"accounts:link": {}, "billing:invoice": {}}'`)
 	if err := w.st.DB.QueryRowContext(ctx, `SELECT manifest_sha256 FROM addon_installs`).Scan(&w.manifest); err != nil {
 		t.Fatal(err)
 	}
 	cfg := billing.Config{Enabled: true, Balance: billing.BalanceConfig{Enabled: true, Currency: "RUB", Details: "card"}}
+	for _, id := range []*int64{&cfg.TrialTariffID, &cfg.FreeTariffID} {
+		if err := w.st.DB.QueryRowContext(ctx, `INSERT INTO tariffs (name, duration_days, created_at) VALUES ('for nothing', 3, 1) RETURNING id`).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := settings.Set(ctx, settings.New(w.st.Q), billing.KeyConfig, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -131,11 +137,12 @@ func (w *actionWorld) api(t *testing.T, st *store.Store, sessions *auth.Sessions
 	log := slog.New(slog.DiscardHandler)
 	set, users, outbox := settings.New(st.Q), domain.NewUsers(st, pool, noChanges{}, w.now), (&newLinkBot{}).outbox(t)
 	subBase := func(context.Context) string { return "https://203.0.113.10:21355/s" }
+	shop := billing.New(billing.Deps{Store: st, Settings: set, Users: users, Log: log, Now: w.now, MaxLinks: model.MaxLinks})
 	handler, _, err := newAPI(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
-		AddonGate: &AddonGate{}, Billing: billing.New(billing.Deps{Store: st, Settings: set, Users: users, Log: log, Now: w.now}),
+		AddonGate: &AddonGate{}, Billing: shop,
 		AddonAlerts: v3alerts.New(v3alerts.Options{Store: st, Tell: func(context.Context, v3alerts.Notice) {}, Log: log, Now: w.now}),
-		AddonQuestions: ask.New(ask.Deps{Store: st, Bot: newWaitingBot(w.now), Told: func() {}, Log: log, Now: w.now,
+		AddonQuestions: ask.New(ask.Deps{Store: st, Billing: shop, Bot: newWaitingBot(w.now), Told: func() {}, Log: log, Now: w.now,
 			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: users, Now: w.now})}),
 		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return false }, Now: w.now},
 			Outbox: func() *tgapi.Outbox { return outbox }, Log: log, Now: w.now}),
@@ -388,6 +395,27 @@ func (f *actionFixtures) value(name string) any {
 		f.get("account")
 		f.must(q.LinkTg(ctx, db.LinkTgParams{UserID: f.id("user"), TgID: f.w.interaction.TgID, CreatedAt: 1}))
 		return f.id("user")
+	case "balance_offer":
+		f.w.exec(f.t, `UPDATE tariffs SET on_sale = 1, price_rub = 19900 WHERE id = $1`, f.id("tariff"))
+		f.w.exec(f.t, `INSERT INTO balances (tg_id, amount, updated_at) VALUES ($1, 100000, 1)`, f.w.interaction.TgID)
+		return billing.OfferID(billing.KindRenew, f.id("tariff"), 30, 0)
+	case "topup", "topup_with_amount":
+		f.get("account")
+		amount := 0
+		if name == "topup_with_amount" {
+			amount = 50000
+		}
+		var id int64
+		f.must(f.w.st.DB.QueryRowContext(ctx, `INSERT INTO topups (tg_id, amount, currency, status, created_at) VALUES ($1, $2, 'RUB', 'draft', 1) RETURNING id`,
+			f.w.interaction.TgID, amount).Scan(&id))
+		return id
+	case "picture":
+		f.get("account")
+		f.w.named++
+		id := int64(f.w.named)
+		f.w.exec(f.t, `INSERT INTO addon_bot_messages (iid, chat_id, message_id, kind, file_id, file_unique_id, at) VALUES ($1, $2, $3, 'incoming', 'file', $4, $5)`,
+			v3IID, f.w.interaction.TgID, id, f.name("shot"), f.w.now().Unix())
+		return id
 	case "linked_user":
 		f.must(q.LinkTg(ctx, db.LinkTgParams{UserID: f.id("user"), TgID: f.telegram(), CreatedAt: 1}))
 		return f.id("user")
