@@ -77,6 +77,14 @@ export class UnsupportedError extends Error {
 }
 
 /**
+ * The call names its key, its scope is granted with the selector event and an event is handled: the
+ * panel opens the object of an event to the key without a name alone. The call is not sent.
+ */
+export class KeyError extends Error {
+  override readonly name = "KeyError";
+}
+
+/**
  * A request without a whole answer: no connection, a cut one, a timeout. The panel may have acted
  * on it, unless it was unsent. It does not name the address of the panel.
  */
@@ -133,7 +141,7 @@ const CAUSES_MAX = 4;
 /** err for the journal: where an error of the author's code comes from, and of the SDK's own what it says. */
 export function describe(err: unknown, depth = 0): string {
   if (!(err instanceof Error)) return String(err);
-  const own = err instanceof ApiError || err instanceof ScopeError || err instanceof UnsupportedError || err instanceof NoAnswerError || err instanceof FatalError;
+  const own = err instanceof ApiError || err instanceof ScopeError || err instanceof UnsupportedError || err instanceof KeyError || err instanceof NoAnswerError || err instanceof FatalError;
   const text = own || err instanceof Failure || isAbort(err) ? err.message : (err.stack ?? err.message);
   return err.cause === undefined || depth === CAUSES_MAX ? text : `${text}: ${describe(err.cause, depth + 1)}`;
 }

@@ -1,6 +1,6 @@
 export { defineAddon, type Addon, type AddonOptions } from "./addon.ts";
 export type { Ctx, Link, PageCaller, Subject } from "./context.ts";
-export { ApiError, Failure, NoAnswerError, ScopeError, UnsupportedError, type ErrorDetail, type FailureOptions } from "./error.ts";
+export { ApiError, Failure, KeyError, NoAnswerError, ScopeError, UnsupportedError, type ErrorDetail, type FailureOptions } from "./error.ts";
 export { OPERATIONS } from "./gen/api.ts";
 export type * from "./gen/api.ts";
 export type * from "./gen/events.ts";

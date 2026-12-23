@@ -86,7 +86,8 @@ export class Runner {
   readonly #tasks = new Set<Promise<unknown>>();
   /** What the run is to look at: a session, a stop, the failure of a loop. */
   readonly #turn = new Pulse();
-  #asked = false;
+  /** The item stop the panel has asked the addon to stop with. */
+  #asked: Delivery | undefined;
   #failure: { readonly error: unknown } | undefined;
 
   constructor(session: Session, transport: Transport, handlers: ReadonlyMap<string, Handler>, options: RunnerOptions) {
@@ -150,17 +151,27 @@ export class Runner {
     const served = new Map<ServedLane, Service>();
     for (const loop of this.#options.loops ?? []) this.#track(this.#loop(loop, intake));
     try {
-      while (!stop.aborted && !this.#asked && this.#failure === undefined) {
+      while (!stop.aborted && this.#asked === undefined && this.#failure === undefined) {
         this.#serveLanes(intake, served, this.session.state!.lanes);
         await this.#turn.wait(intake.signal).catch(() => undefined);
       }
     } finally {
       intake.abort();
     }
+    if (this.#failure === undefined && this.#asked !== undefined) return this.#agreeToStop(this.#asked, stop);
     await this.#drain(this.session.fatal === undefined ? STOP_GRACE_MS : 0);
     if (this.#failure !== undefined) throw this.#failure.error;
-    // The process of a container stays up until its SIGTERM.
-    if (this.#asked && this.#options.contained) await sleep(KILL_WAIT_MS, stop).catch(() => undefined);
+  }
+
+  /**
+   * Answers the item stop once the handlers are done, or as late as its deadline lets: with the
+   * answer the panel ends the tokens, and no ack or answer of theirs would get through. The process
+   * of a container stays up until its SIGTERM then.
+   */
+  async #agreeToStop(item: Delivery, stop: AbortSignal): Promise<void> {
+    await this.#drain(Math.min(STOP_GRACE_MS, item.deadline - now() - STOP_REST_MS - ANSWER_TIME_MS));
+    await this.inbox.answer(item, { result: {} });
+    if (this.#options.contained) await sleep(KILL_WAIT_MS, stop).catch(() => undefined);
   }
 
   async #loop(loop: (scope: Scope) => Promise<void>, intake: Scope): Promise<void> {
@@ -200,8 +211,9 @@ export class Runner {
     if (lane === "events") {
       await new EventsLane(this).run(scope);
     } else if (lane === "control") {
-      if (await serveControl(this, scope)) {
-        this.#asked = true;
+      const asked = await serveControl(this, scope);
+      if (asked !== undefined) {
+        this.#asked = asked;
         this.#turn.fire();
       }
     } else {
@@ -239,7 +251,7 @@ export class Runner {
     const over = this.handle(scope, item);
     const late = ended(scope.signal).then((): Outcome => ({ error: scope.signal.reason }));
     const answered = Promise.race([over, late]).then((outcome) => this.inbox.answer(item, outcome));
-    void over.then(() => scope.release());
+    void over.then(() => scope.abort()); // and not release: late listens to the signal until it is aborted
     return { answered, over };
   }
 
@@ -247,15 +259,21 @@ export class Runner {
     return this.#handlers.has(kind);
   }
 
-  /** Has the author's handler take item, or answers for a kind without one. It never rejects. */
-  async handle(scope: Scope, item: Item): Promise<Outcome> {
+  /**
+   * Has the author's handler take item, or answers for a kind without one. It never rejects. What
+   * the handler has begun and not waited for ends with it.
+   */
+  async handle(bounds: Scope, item: Item): Promise<Outcome> {
     const handler = this.#handlers.get(item.kind);
     if (handler === undefined) return unhandled(item.kind);
     const keys = item.lane === "events" ? Keys.event(item.seq, interactionOf(item)) : Keys.of(item.id, interactionOf(item));
+    const scope = new Scope([bounds]);
     try {
       return { result: await handler({ scope, keys }, item) };
     } catch (error) {
       return { error };
+    } finally {
+      scope.abort(new DOMException("the handler has ended", "AbortError"));
     }
   }
 

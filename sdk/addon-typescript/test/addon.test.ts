@@ -8,7 +8,7 @@ import manifest from "../../../testdata/addons-v3/manifests/valid/referrals.json
 import { App } from "../src/addon.ts";
 import { defineAddon, type Addon, type Handlers, type Manifest } from "../src/index.ts";
 import { redacting } from "../src/log.ts";
-import { sleep } from "../src/time.ts";
+import { Pulse, sleep } from "../src/time.ts";
 import { play, type World } from "./play.ts";
 import type { Case, Reply, Step } from "./scenario.ts";
 
@@ -49,7 +49,6 @@ test("events: the keys, a value of a later panel, a field the grant hides, a bod
   const steps = [
     poll("events", event(80, "payment.paid", 5), event(81, "payment.paid", paid), event(82, "user.of_3_9", null)),
     keyed(3, "evt:81:0"),
-    keyed(1, "evt:81:bonus"),
     step("POST", "/api/v1/addon/inbox/ack", { upto: 82 }, { body: { upto: 82 } }),
   ];
   const seen: unknown[] = [];
@@ -59,7 +58,7 @@ test("events: the keys, a value of a later panel, a field the grant hides, a bod
       events: {
         "payment.paid": async (e, ctx) => {
           const user = await ctx.api.users.extendUser(e.subject.user!, { days: 3 });
-          await ctx.api.users.extendUser(e.subject.user!, { days: 1 }, { key: "bonus" });
+          await assert.rejects(ctx.api.users.extendUser(e.subject.user!, { days: 1 }, { key: "bonus" }), { name: "KeyError" });
           seen.push(e.data.kind, user.name, user.state);
         },
       },
@@ -67,6 +66,38 @@ test("events: the keys, a value of a later panel, a field the grant hides, a bod
   );
   assert.equal(failure, undefined);
   assert.deepEqual(seen, ["of_3_9", undefined, "of_3_9"]);
+});
+
+test("outside of an item a name is the whole key, and a call without one has its own", async () => {
+  const session = { grant: { rev: 7, scopes: [{ scope: "users:grant", objects: "event" }] } };
+  const extended = (key: string): Step => ({ expect: { method: "POST", path: "/api/v1/users/7/extend", headers: { "Idempotency-Key": key } }, reply: { body: {} } });
+  const steps = [extended("run:daily_2026_12_23"), extended("run:daily_2026_12_23"), extended("run:*")];
+  await run({ name: "", session, steps }, {
+    background: {
+      once: async ({ api }) => {
+        for (const options of [{ key: "daily_2026_12_23" }, { key: "daily_2026_12_23" }, {}]) await api.users.extendUser(7, { days: 1 }, options);
+      },
+    },
+  });
+});
+
+test("what a handler has begun ends with it, and nothing of a handled item is kept", async (t) => {
+  const COUNT = 20;
+  const signals: AbortSignal[] = [];
+  const listening = new Set<object>();
+  const on = Pulse.prototype.on;
+  t.mock.method(Pulse.prototype, "on", function (this: Pulse, listener: () => void) {
+    const off = on.call(this, listener);
+    listening.add(off);
+    return () => {
+      listening.delete(off);
+      off();
+    };
+  });
+  const steps = Array.from({ length: COUNT }, (_, i) => [poll("interactive", { ...control("check"), id: `it_${i}`, lease: `l_${i}` }), answer(`l_${i}`, { ok: true })]).flat();
+  await run({ name: "", session: lanes("interactive"), steps }, { check: (ctx) => void signals.push(ctx.signal) });
+  assert.deepEqual(signals.map((signal) => signal.aborted), Array.from({ length: COUNT }, () => true));
+  assert.equal(listening.size, 0);
 });
 
 test("a field of the body with a scope of its own takes that scope alone", async () => {

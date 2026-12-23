@@ -95,11 +95,13 @@ export class EventsLane {
     // The addon stops: the event is for its next start.
     if (this.#runner.handling.aborted || this.#runner.session.fatal !== undefined) return { pauseMs: 0 };
     const { error } = outcome;
+    const isOverBudget = error instanceof ApiError && error.code === BUDGET;
     if (!comesAgain(error)) {
       log.error("the event is refused for good and passed over", { ...about, reason: error });
+      if (isOverBudget) status.report(SKIPPED, MESSAGES[SKIPPED]); // the admin alone changes it
       return "done";
     }
-    if (error instanceof ApiError && error.status === 429 && error.code === BUDGET) {
+    if (isOverBudget && error.status === 429 && error.retryAfterMs > 0) {
       log.warn("the event waits for a spent budget", { ...about, reason: error });
       status.report(BUDGET, MESSAGES[BUDGET]);
       return { pauseMs: Math.min(error.retryAfterMs, BUDGET_PAUSE_MAX_MS) };
