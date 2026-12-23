@@ -39,6 +39,14 @@ LEFT JOIN user_group_tariffs t ON t.tariff_id = u.tariff_id
 WHERE COALESCE(m.group_id, t.group_id) IS NOT NULL
 GROUP BY 1;
 
+-- name: ListGroupUserIDs :many
+-- The clients of a group: with it as their own, or of a tariff of its when they have none.
+SELECT u.id FROM users u
+LEFT JOIN user_group_members m ON m.user_id = u.id
+LEFT JOIN user_group_tariffs t ON t.tariff_id = u.tariff_id
+WHERE COALESCE(m.group_id, t.group_id) = sqlc.arg(group_id)::bigint
+ORDER BY u.id;
+
 -- name: CountGroupTariffs :many
 -- How many tariffs, archived ones aside, put their clients into each group.
 SELECT g.group_id, count(*) AS n FROM user_group_tariffs g JOIN tariffs t ON t.id = g.tariff_id

@@ -16,6 +16,7 @@ use crate::config::Kind;
 use crate::ops::Install;
 use crate::{DIR, release, system};
 
+mod old;
 mod runner;
 mod scripts;
 
@@ -73,6 +74,8 @@ pub struct Plan {
     pub firewall: bool,
     /// The panel runs alone here, and so it does there (--panel-only).
     pub alone: bool,
+    /// Addons v3 run here. They come over with the backup, whose restore switches them on there.
+    pub addons_v3: bool,
     /// The ufw rules to open on the new server beside the install's own.
     pub rules: Vec<String>,
     pub force: bool,
@@ -116,7 +119,8 @@ impl Plan {
         install.require_panel()?;
         let panel_port = install.panel_port().context("PANEL_PORT is not set in /opt/mikan/config.json")?;
         let rules = if install.ufw() { crate::doctor::moved_rules(&install) } else { Vec::new() };
-        Self::new(a, panel_port, install.version(), install.ufw(), install.kind() == Kind::PanelAlone, rules)
+        let plan = Self::new(a, panel_port, install.version(), install.ufw(), install.kind() == Kind::PanelAlone, rules)?;
+        Ok(Self { addons_v3: crate::addon::v3::enabled(&install.config), ..plan })
     }
 
     pub fn new(a: &MoveArgs, panel_port: u16, version: String, firewall: bool, alone: bool, rules: Vec<String>) -> Result<Self> {
@@ -127,7 +131,18 @@ impl Plan {
         if let Some(bad) = rules.iter().find(|r| !crate::host::valid_rule(r)) {
             bail!("{bad:?} is not a firewall rule like 8443/tcp");
         }
-        Ok(Self { target, ssh_port: a.ssh_port, panel_port, version, firewall, alone, rules, force: a.force, stop_old: a.stop_old })
+        Ok(Self {
+            target,
+            ssh_port: a.ssh_port,
+            panel_port,
+            version,
+            firewall,
+            alone,
+            addons_v3: false,
+            rules,
+            force: a.force,
+            stop_old: a.stop_old,
+        })
     }
 
     pub fn steps(&self) -> Vec<Step> {
@@ -182,8 +197,9 @@ impl Plan {
             "  2. The nodes reach the new panel by themselves. Those with \"API only from the panel\" let it in within 15 minutes.".into(),
         ];
         if self.stop_old {
+            let addons = if self.addons_v3 { ", and mikan addon v3 on its addons" } else { "" };
             l.push(format!(
-                "  3. The panel here is stopped and its daily update is off, so nothing starts it again. mikan uninstall removes it for good (the data stay in {DIR}); systemctl enable --now {UPDATE_TIMER} and mikan restart bring it back."
+                "  3. The panel here is stopped and its daily update is off, so nothing starts it again. mikan uninstall removes it for good (the data stay in {DIR}); systemctl enable --now {UPDATE_TIMER} and mikan restart bring it back{addons}."
             ));
         } else {
             l.push("  3. The panel here still runs: what changes in it from now on does not come over. Once the new one works, stop it: mikan uninstall (the data stay in /opt/mikan).".into());
@@ -743,6 +759,17 @@ mod tests {
         assert!(f.said("The move is done, but the panel here did not stop"), "{:?}", f.said);
         assert!(!f.said("runs as before") && !f.said("needs --force"));
         assert!(f.said("compose.yml down") && f.said("--project-directory /opt/mikan stop") && f.said("disable --now mikan-update.timer"));
+        assert!(!f.said("addon v3"), "none run here: {:?}", f.said);
+    }
+
+    // The switch goes first: with the panel up it is undone whole, and nothing starts the addons again.
+    #[test]
+    fn the_addons_of_the_old_panel_end_with_it() {
+        let plan = Plan { addons_v3: true, ..plan(&["root@new", "--stop-old"]) };
+        assert_eq!(plan.by_hand(Step::StopOld, None, false, true)[0], "mikan addon v3 off");
+        let mut f = Fake::default();
+        execute(&plan, &mut f).unwrap();
+        assert!(f.said("mikan addon v3 on its addons"), "{:?}", f.said);
     }
 
     #[test]

@@ -163,6 +163,92 @@ func RoutingRefsToNode(ctx context.Context, q *db.Queries, nodeID int64) ([]Rout
 	return routingRefs(ctx, q, TargetNode, nodeID)
 }
 
+// DropRoutingNode takes node id out of the server's routing on the transaction that deletes
+// it, when the admin asks for it rather than for the refusal RoutingRefsToNode names: the
+// groups lose it from their members, and its rules get reject for their target, on or off as
+// they were. Nothing it took goes another way: a rule of the node blocks it, and a group it was
+// the last member of is left with none, which a node leaves out, so that its rules fail closed
+// (nodeapi.SkipTargetMissing). What it changed is what RoutingRefsToNode names.
+func DropRoutingNode(ctx context.Context, q *db.Queries, id, at int64) ([]RoutingRef, error) {
+	refs, err := dropGroupMember(ctx, q, member{kind: TargetNode, id: id}.String(), at)
+	if err != nil {
+		return nil, err
+	}
+	rules, err := blockNodeRules(ctx, q, id, at)
+	if err != nil {
+		return nil, err
+	}
+	return append(refs, rules...), nil
+}
+
+// dropGroupMember takes member gone out of every group that has it and returns the groups it
+// changed.
+func dropGroupMember(ctx context.Context, q *db.Queries, gone string, at int64) ([]RoutingRef, error) {
+	groups, err := q.ListEgressGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	refs := []RoutingRef{}
+	for _, row := range groups {
+		g, err := groupView(row)
+		if err != nil {
+			return nil, err
+		}
+		kept := slices.DeleteFunc(slices.Clone(g.Members), func(m string) bool { return m == gone })
+		if len(kept) == len(g.Members) {
+			continue
+		}
+		if _, err := q.UpdateEgressGroup(ctx, db.UpdateEgressGroupParams{ID: row.ID, Name: row.Name, Strategy: row.Strategy,
+			MembersJson: mustJSON(kept), TestUrl: row.TestUrl, IntervalSec: row.IntervalSec, ToleranceMs: row.ToleranceMs,
+			LbStrategy: row.LbStrategy, Enabled: row.Enabled, At: at}); err != nil {
+			return nil, err
+		}
+		refs = append(refs, RoutingRef{Kind: refGroup, ID: row.ID, Name: row.Name})
+	}
+	return refs, nil
+}
+
+// blockNodeRules gives the rules whose way out is node id reject for it, each on or off as it
+// was, and returns them.
+func blockNodeRules(ctx context.Context, q *db.Queries, id, at int64) ([]RoutingRef, error) {
+	profiles, err := q.ListRoutingProfiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[int64]string, len(profiles))
+	for _, p := range profiles {
+		names[p.ID] = p.Name
+	}
+	rules, err := q.ListRoutingRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	refs := []RoutingRef{}
+	for _, r := range rules {
+		if r.TargetKind != TargetNode || r.TargetID.Int64 != id {
+			continue
+		}
+		if _, err := q.UpdateRoutingRule(ctx, db.UpdateRoutingRuleParams{ID: r.ID, ProfileID: r.ProfileID, Enabled: r.Enabled,
+			Name: r.Name, MatchJson: r.MatchJson, TargetKind: TargetReject, Note: r.Note, At: at}); err != nil {
+			return nil, err
+		}
+		if err := q.TouchRoutingProfile(ctx, db.TouchRoutingProfileParams{ID: r.ProfileID, At: at}); err != nil {
+			return nil, err
+		}
+		refs = append(refs, ruleRef(r.ID, names[r.ProfileID], r.Name, r.Sort))
+	}
+	return refs, nil
+}
+
+// ruleRef is a rule as a RoutingRef names it: its profile's name and its own, or its number
+// when it has none.
+func ruleRef(id int64, profile, name string, sort int64) RoutingRef {
+	if name == "" {
+		name = "#" + strconv.FormatInt(sort, 10)
+	}
+	return RoutingRef{Kind: refRule, ID: id, Name: profile + " / " + name}
+}
+
 // routingRefs are the rules whose target is kind id and, for a node or an external proxy, the
 // groups it is a member of.
 func routingRefs(ctx context.Context, q *db.Queries, kind string, id int64) ([]RoutingRef, error) {
@@ -172,11 +258,7 @@ func routingRefs(ctx context.Context, q *db.Queries, kind string, id int64) ([]R
 	}
 	refs := []RoutingRef{}
 	for _, rule := range rules {
-		name := rule.Name
-		if name == "" {
-			name = "#" + strconv.FormatInt(rule.Sort, 10)
-		}
-		refs = append(refs, RoutingRef{Kind: refRule, ID: rule.ID, Name: rule.ProfileName + " / " + name})
+		refs = append(refs, ruleRef(rule.ID, rule.ProfileName, rule.Name, rule.Sort))
 	}
 	if kind == TargetGroup {
 		return refs, nil

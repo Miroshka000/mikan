@@ -3,7 +3,7 @@ title: Custom fields
 description: The admin's own fields on clients and nodes (an order number, a phone, the hoster's account), on the card, in the search and in the API.
 ---
 
-Since 0.5.3.0. Custom fields are notes the admin keeps on a client or a node, each with a name and a type: an order number, a phone, a link to the server in the hoster's account, a payment date from a contract. They do not affect access: no term, traffic or subscription depends on them. Clients do not see them.
+Custom fields (since 0.5.3.0) keep what you know about a client or a node in the panel instead of a separate spreadsheet: an order number, a phone, a link to the server in the hoster's account, a payment date from a contract. Each field has a name and a type. They do not affect access: no term, traffic or subscription depends on them. Clients do not see them.
 
 ## Adding a field
 
@@ -28,6 +28,16 @@ In the list of fields:
 
 Clients and nodes can have up to 30 fields each. A key is unique among the clients' fields and, separately, among the nodes' fields.
 
+## Addon access
+
+A clients' field has **Addon access**, for the addons you gave the permission for custom fields:
+
+- **Closed**: addons see neither the field nor its values. Every new field starts like this, and so do the fields added before.
+- **Personal data**: an addon sees and changes the values if it may also use the personal data of custom fields.
+- **Open**: the permission for custom fields is enough.
+
+You can change the access at any time; it applies from the addon's next request. Addons never see the nodes' fields.
+
 ## Filling them in
 
 - **On a client:** in the **Custom fields** section of the card, under the note. Save the changes with **Save**.
@@ -45,8 +55,8 @@ A support operator who may not see the subscribers does not see the clients' fie
 
 These endpoints work with the fields themselves:
 - `GET /api/v1/custom-fields` lists the fields.
-- `POST /api/v1/custom-fields` adds one (`scope`, `key`, `label`, `kind`).
-- `PATCH /api/v1/custom-fields/{id}` renames one.
+- `POST /api/v1/custom-fields` adds one (`scope`, `key`, `label`, `kind`, `class`).
+- `PATCH /api/v1/custom-fields/{id}` renames one (`label`) or changes its addon access (`class`: `admin`, `pii`, `public`). A field is opened from the panel only, not with an API key.
 - `PUT /api/v1/custom-fields/order` sets the order.
 - `DELETE /api/v1/custom-fields/{id}` deletes one with its values.
 

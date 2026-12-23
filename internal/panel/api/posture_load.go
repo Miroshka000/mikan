@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"mikan/internal/frontpage"
 	"mikan/internal/panel/domain"
@@ -61,20 +60,62 @@ func (h *handlers) posture(ctx context.Context, probe bool) (posture, error) {
 	p.fragment = domain.TLSFragment(fragment)
 	p.panelPort = targets.PanelPort(ctx, h.d.Settings)
 	deps := h.targetDeps(0)
-	for _, key := range []string{settings.KeyDomain, settings.KeySubDomain} {
-		name, err := h.d.Settings.String(ctx, key)
-		if err != nil {
-			return p, err
-		}
-		if name = strings.ToLower(strings.TrimSuffix(name, ".")); name == "" || slices.Contains(p.own, name) {
-			continue
-		}
+	names, err := h.panelNames(ctx)
+	if err != nil {
+		return p, err
+	}
+	for _, name := range names.sites {
 		if probe && !deps.Own(ctx, name).OK {
 			continue
 		}
 		p.own = append(p.own, name)
 	}
+	p.addons = names.addons
 	return p, nil
+}
+
+// panelNames are the panel's own domains as saved, each once, lower-case without the final
+// dot.
+type panelNames struct {
+	// sites are its domain and the subscriptions': one the panel's HTTPS answers may be the
+	// site of a REALITY protocol of the panel's own node (posture). Such a protocol keeps its
+	// site when the name changes: the name left behind keeps its certificate (a former name),
+	// and the self-steal sites follow the panel's domain.
+	sites []string
+	// addons is the addons' domain when it is neither, "" none. Nothing follows it when it
+	// changes, so it is no site a preset gives a protocol.
+	addons string
+}
+
+// all are every one of the names: each goes in the clear in the connections to the server
+// (exposure).
+func (n panelNames) all() []string {
+	if n.addons == "" {
+		return n.sites
+	}
+	return append(slices.Clone(n.sites), n.addons)
+}
+
+// panelNames reads the panel's own domains (panelNames).
+func (h *handlers) panelNames(ctx context.Context) (panelNames, error) {
+	var n panelNames
+	for _, key := range []string{settings.KeyDomain, settings.KeySubDomain} {
+		name, err := h.d.Settings.String(ctx, key)
+		if err != nil {
+			return n, err
+		}
+		if name = settings.FormerName(name); name != "" && !slices.Contains(n.sites, name) {
+			n.sites = append(n.sites, name)
+		}
+	}
+	addons, err := h.d.Settings.String(ctx, settings.KeyAddonsDomain)
+	if err != nil {
+		return n, err
+	}
+	if addons = settings.FormerName(addons); !slices.Contains(n.sites, addons) {
+		n.addons = addons
+	}
+	return n, nil
 }
 
 // ownSiteUp says whether remote node id said at its last check that its own site listens on

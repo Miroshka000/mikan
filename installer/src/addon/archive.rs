@@ -125,7 +125,7 @@ fn tar_member(tar: &Path, name: &str) -> Result<Vec<u8>> {
 }
 
 /// This server's platform as images name it.
-fn arch() -> &'static str {
+pub(super) fn arch() -> &'static str {
     match std::env::consts::ARCH {
         "x86_64" => "amd64",
         "aarch64" => "arm64",

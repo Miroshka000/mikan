@@ -2,134 +2,98 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
-	"sync"
+	"strconv"
 	"time"
+	"unicode/utf8"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go"
+	"github.com/Miroshka000/mikan/sdk/addon-go/settings"
 )
 
 const (
-	settingsPath      = "/api/v1/addon/settings"
-	maxWelcomeRunes   = 1000
-	statusCheckBudget = 8 * time.Second
-	defaultWelcome    = "Здравствуйте! Это бот сервиса."
+	welcomeMax     = 1000
+	statusTimeout  = 8 * time.Second
+	defaultWelcome = "Здравствуйте! Это бот сервиса."
 )
 
-// botSettings mirrors the settings schema of mikan.addon.json. The panel draws
-// the form and stores the values; the addon only reads and validates them.
-type botSettings struct {
+// form is the form of the settings in mikan.addon.json.
+type form struct {
 	Welcome    string `json:"welcome"`
-	StaffPosts *bool  `json:"staff_posts"`
+	StaffPosts bool   `json:"staff_posts"`
 	StatusURL  string `json:"status_url"`
 }
 
-func (s botSettings) staffPosts() bool { return s.StaffPosts == nil || *s.StaffPosts }
-
-func (s botSettings) withDefaults() botSettings {
-	if s.Welcome == "" {
-		s.Welcome = defaultWelcome
+// formOf is what the admin saved. A field he left empty has no value: the defaults are the addon's.
+func formOf(c *addon.Ctx) form {
+	f := form{Welcome: defaultWelcome, StaffPosts: true, StatusURL: c.Settings.String("status_url")}
+	if c.Settings.Has("welcome") {
+		f.Welcome = c.Settings.String("welcome")
 	}
-	return s
-}
-
-// settingsStore is read by the update loop and written by the control loop.
-type settingsStore struct {
-	mu  sync.RWMutex
-	cur botSettings
-}
-
-func (s *settingsStore) get() botSettings {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.cur.withDefaults()
-}
-
-func (s *settingsStore) set(v botSettings) {
-	s.mu.Lock()
-	s.cur = v
-	s.mu.Unlock()
-}
-
-// settingsReply is a draft shape of GET /api/v1/addon/settings (the addons-v3/runtime docs).
-type settingsReply struct {
-	Values botSettings `json:"values"`
-}
-
-func (b *bot) reloadSettings(ctx context.Context) error {
-	var reply settingsReply
-	if err := b.panel.do(ctx, panelRequest{method: http.MethodGet, path: settingsPath}, &reply); err != nil {
-		return fmt.Errorf("read settings: %w", err)
+	if c.Settings.Has("staff_posts") {
+		f.StaffPosts = c.Settings.Bool("staff_posts")
 	}
-	b.settings.set(reply.Values)
-	return nil
+	return f
 }
 
-// problem is one field error shown next to the form field (the addons-v3/runtime docs).
-type problem struct {
-	Field   string            `json:"field,omitempty"`
-	Code    string            `json:"code"`
-	Message map[string]string `json:"message"`
-}
-
-func validateSettings(s botSettings) []problem {
-	var problems []problem
-	if n := len([]rune(s.Welcome)); n > maxWelcomeRunes {
-		problems = append(problems, problem{Field: "welcome", Code: "too_long",
-			Message: map[string]string{"ru": fmt.Sprintf("Не длиннее %d символов", maxWelcomeRunes)}})
+// checkForm looks at what the admin is about to save, after the panel has checked it by the manifest.
+func checkForm(_ *addon.Ctx, f form) []settings.Problem {
+	var problems []settings.Problem
+	if utf8.RuneCountInString(f.Welcome) > welcomeMax {
+		limit := strconv.Itoa(welcomeMax)
+		problems = append(problems, settings.Problem{Field: "welcome", Code: "too_long",
+			Message: map[string]string{"ru": "Не длиннее " + limit + " знаков", "en": "At most " + limit + " characters"}})
 	}
-	if s.StatusURL != "" {
-		if u, err := url.Parse(s.StatusURL); err != nil || u.Scheme != "https" || u.Host == "" {
-			// Egress requires TLS (the addons-v3/proxy docs), so a plain http page could never be checked.
-			problems = append(problems, problem{Field: "status_url", Code: "not_https",
-				Message: map[string]string{"ru": "Нужен адрес https://"}})
-		}
+	if u, err := url.Parse(f.StatusURL); f.StatusURL != "" && (err != nil || u.Scheme != "https") {
+		problems = append(problems, settings.Problem{Field: "status_url", Code: "not_https",
+			Message: map[string]string{"ru": "Нужен адрес https://", "en": "An https:// address is needed"}})
 	}
 	return problems
 }
 
-type configureBody struct {
-	Settings   botSettings `json:"settings"`
-	SecretsSet []string    `json:"secrets_set"`
-}
-
-type configureResult struct {
-	OK       bool      `json:"ok"`
-	Problems []problem `json:"problems,omitempty"`
-}
-
-// configure validates the values the admin is saving. Accepted values are
-// applied at once, so the bot does not wait for a restart.
-func (b *bot) configure(body json.RawMessage) (configureResult, error) {
-	var in configureBody
-	if err := json.Unmarshal(body, &in); err != nil {
-		return configureResult{}, fmt.Errorf("configure body: %w", err)
+// check answers the button Check: the status page opens, and there is a chat to post to.
+func (h *holder) check(c *addon.Ctx) settings.Status {
+	f := formOf(c)
+	var problems []settings.Problem
+	if f.StatusURL != "" {
+		if err := opens(c, c.Net, f.StatusURL); err != nil {
+			c.Log.Warn("the status page does not open", "reason", err)
+			problems = append(problems, settings.Problem{Field: "status_url", Code: "unreachable",
+				Message: map[string]string{"ru": "Страница статуса не открылась", "en": "The status page does not open"}})
+		}
 	}
-	if problems := validateSettings(in.Settings); len(problems) > 0 {
-		return configureResult{OK: false, Problems: problems}, nil
+	if f.StaffPosts && c.Can(scopeChats) {
+		chats, err := c.API.Bot.ListBotChats(c)
+		if err != nil {
+			c.Log.Warn("the granted chats are not known", "reason", err)
+		} else if len(chats.Items) == 0 {
+			problems = append(problems, settings.Problem{Field: "staff_posts", Code: "no_chat",
+				Message: map[string]string{"ru": "Выдайте аддону чат персонала на его странице", "en": "Grant the addon a staff chat on its page"}})
+		}
 	}
-	b.settings.set(in.Settings)
-	return configureResult{OK: true}, nil
+	if len(problems) > 0 {
+		return settings.Status{State: settings.Warn, Problems: problems} // the bot works all the same
+	}
+	return settings.Status{}
 }
 
-type checkResult struct {
-	Status   string    `json:"status"` // ok, warn, fail
-	Problems []problem `json:"problems,omitempty"`
-}
-
-// check backs the «Проверить» button: it opens the status page through the
-// egress proxy, the same path any outgoing request of the addon takes.
-func (b *bot) check(ctx context.Context) checkResult {
-	s := b.settings.get()
-	if s.StatusURL == "" {
-		return checkResult{Status: "ok"}
-	}
-	ctx, cancel := context.WithTimeout(ctx, statusCheckBudget)
+// opens asks for a page by Ctx.Net, which goes through the proxy of the container.
+func opens(ctx context.Context, network *http.Client, page string) error {
+	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	if err := probe(ctx, b.egress, s.StatusURL); err != nil {
-		return checkResult{Status: "warn", Problems: []problem{{Field: "status_url", Code: "unreachable",
-			Message: map[string]string{"ru": "Страница статуса не открылась: " + err.Error()}}}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, page, nil)
+	if err != nil {
+		return err
 	}
-	return checkResult{Status: "ok"}
+	resp, err := network.Do(req)
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode >= http.StatusBadRequest {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return nil
 }

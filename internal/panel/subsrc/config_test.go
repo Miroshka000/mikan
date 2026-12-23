@@ -220,6 +220,38 @@ func TestLoadConfigLogos(t *testing.T) {
 	}
 }
 
+// The addresses the subscriptions moved to are the links' base there: the port of the links
+// unless the address names one, and the secret path. Without an address of the links, or with a
+// saved address that is no longer one, there is none.
+func TestLoadConfigMoveBases(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	set := settings.New(st.Q)
+	for _, c := range []struct {
+		name, base, move, spare string
+		wantMove, wantSpare     string
+	}{
+		{"both", "https://vpn.example.com:8443/sub", "new.example.net", "203.0.113.10:2053", "https://new.example.net:8443/sub", "https://203.0.113.10:2053/sub"},
+		{"none", "https://vpn.example.com/sub", "", "", "", ""},
+		{"no address of the links", "", "new.example.net", "spare.example.org", "", ""},
+		{"no longer an address", "https://vpn.example.com/sub", "localhost", "spare.example.org:443", "", "https://spare.example.org/sub"},
+	} {
+		for k, v := range map[string]string{settings.KeySubMoveHost: c.move, settings.KeySubFallbackHost: c.spare} {
+			if err := settings.Set(ctx, set, k, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cfg, err := LoadConfig(ctx, ConfigDeps{Settings: set, Q: st.Q, Pages: subpage.NewService(st.Q), Now: time.Now,
+			SubBase: func(context.Context) string { return c.base }})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if cfg.MoveBase != c.wantMove || cfg.FallbackBase != c.wantSpare {
+			t.Errorf("%s: %q, %q; want %q, %q", c.name, cfg.MoveBase, cfg.FallbackBase, c.wantMove, c.wantSpare)
+		}
+	}
+}
+
 // The inbound of the payment access is served while its node lets a payment through: the
 // panel's own node always, another only while its last health check finds it up and able to.
 // An inbound that is gone leaves the config without one, and the config is still made.
@@ -342,6 +374,8 @@ func TestLoadConfigStopsAtAFailedRead(t *testing.T) {
 		table("server_sections"),
 		setting(settings.DeviceBinding.Key, "on"),
 		setting(settings.RequireHWID.Key, "on"),
+		setting(settings.KeySubMoveHost, 1),
+		setting(settings.KeySubFallbackHost, 1),
 		setting(settings.KeyLegacySubKind, 1),
 		setting(settings.KeyLegacySubSecret, 1),
 		setting(settings.AppBranding.Key, "on"),

@@ -309,11 +309,11 @@ func TestWaitingTermGetsNoNotices(t *testing.T) {
 	}
 	listed := func() bool {
 		t.Helper()
-		rows, err := st.Q.ListNoticeSubscriptions(ctx, now.Unix())
+		rows, err := st.Q.ListDueTermNotices(ctx, db.ListDueTermNoticesParams{Now: now.Unix(), InADay: now.Unix() + 86400, InThreeDays: now.Unix() + 3*86400, Lim: 10})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(rows) == 1 && rows[0].User.ID == u.ID && rows[0].TgID == 555
+		return len(rows) == 1 && rows[0].ID == u.ID
 	}
 	if listed() {
 		t.Fatal("a waiting term is told about")

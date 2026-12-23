@@ -48,10 +48,10 @@ description: "Все области прав аддонов v3: что даёт 
 | Область | Что даёт | Опасность | Охват | Поля | Кому | Бюджеты | Фаза | Было в v2 |
 |---|---|---|---|---|---|---|---|---|
 | `users:read` | Подписки: чтение | `low`; `sens` с охватом `contacts`, `segment`, `all`; `sens` с полями `pii` | `subject` (по умолчанию), `contacts`, `own`, `segment`, `all` | `public`; по запросу `pii` | все | — | 1 | `users:read`, `users:all` |
-| `users:annotate` | Подписки: свои пометки | `low` | `subject` (по умолчанию), `contacts`, `own`, `segment`, `all` | `public` | все | — | 1 | — |
+| `users:annotate` | Подписки: свои пометки | `low` | `subject` (по умолчанию), `contacts`, `own`, `segment`, `all` | `public` | все | `changes_per_day` (5000, до 50000) | 1 | — |
 | `users:write` | Подписки: имя, теги, папка | `sens` | `subject` (по умолчанию), `own`, `segment`, `all` | `public` | все | `changes_per_day` (0, до 1000) | 1 | — |
 | `users.fields:read` | Поля админа: чтение | `low`; `sens` с полями `pii` | `subject` (по умолчанию), `contacts`, `own`, `segment`, `all` | `public`; по запросу `pii` | все | — | 1 | — |
-| `users.fields:write` | Поля админа: запись | `low`; `sens` с полями `pii` | `subject` (по умолчанию), `contacts`, `own`, `segment`, `all` | `public`; по запросу `pii` | все | — | 1 | — |
+| `users.fields:write` | Поля админа: запись | `low`; `sens` с полями `pii` | `subject` (по умолчанию), `contacts`, `own`, `segment`, `all` | `public`; по запросу `pii` | все | `changes_per_day` (5000, до 50000) | 1 | — |
 | `users:create` | Подписки: создание | `crit` | — | `public` | все | `users_per_day` (0, до 1000); `tariffs` (пустой список, до —) | 1 | — |
 | `users:grant` | Подписки: начисление | `crit` | `subject` (по умолчанию), `contacts`, `own`, `segment`, `all`, `event` | `public` | все | `days_per_day` (30, до 3650); `bytes_per_day` (0, до 100TiB); `switches_per_day` (0, до 1000) | 1 | `users:grant` |
 | `users:moderate` | Подписки: модерация | `crit` | `subject` (по умолчанию), `contacts`, `own`, `segment`, `all` | `public` | все | `actions_per_day` (50, до 10000) | 1 | — |
@@ -75,7 +75,7 @@ description: "Все области прав аддонов v3: что даёт 
 | `promo:read` | Промокоды: чтение | `low`; `sens` с полями `pii` | `own` (по умолчанию), `all` | `public`; по запросу `pii` | все | — | 1 | — |
 | `promo:write` | Промокоды: изменение | `crit` | `own` (по умолчанию), `all` | `public` | все | `discount_pct_max` (0, до 100); `codes_per_day` (0, до 10000); `uses_per_code_max` (0, до 100000) | 1 | — |
 | `campaigns:read` | Кампании: чтение | `low` | `own` (по умолчанию), `all` | `public` | все | — | 1 | — |
-| `campaigns:write` | Кампании: изменение | `sens` | `own` (по умолчанию), `all` | `public` | все | — | 1 | — |
+| `campaigns:write` | Кампании: изменение | `sens` | `own` (по умолчанию), `all` | `public` | все | `changes_per_day` (100, до 1000) | 1 | — |
 | `balance:credit` | Начисление на баланс | `crit` | `subject` (по умолчанию), `contacts`, `segment`, `event` | `public` | все | `credit_minor_per_day` (0, до 10000000) | 1 | — |
 | `bot:send` | Сообщения от бота | `sens` | `subject` (по умолчанию), `contacts` | `public` | все | `messages_per_day` (1000, до 100000) | 2 | — |
 | `bot:chats` | Публикация в выданные чаты; в фазе 1 нужна `bot:holder` | `sens` | `granted` (по умолчанию) | `public` | все | `messages_per_day` (1000, до 100000) | 1 | — |
@@ -86,12 +86,12 @@ description: "Все области прав аддонов v3: что даёт 
 | `inbounds:read` | Инбаунды: чтение | `low` | — | `public` | все | — | 1 | `inbounds:read` |
 | `inbounds:write` | Инбаунды: изменение | `crit` | — | `public` | все | `changes_per_day` (0, до 1000) | 1 | `inbounds:write` |
 | `traffic-control:write` | Управление трафиком | `crit` | — | `public` | официальные и проверенные, локальные в режиме разработчика | `changes_per_day` (0, до 1000) | 1 | — |
-| `pages:write` | Страницы на доменах панели | `crit` | — | `public` | официальные и проверенные, локальные в режиме разработчика | — | 1 | — |
+| `pages:write` | Страницы на доменах панели | `crit` | — | `public` | официальные и проверенные, локальные в режиме разработчика | `changes_per_day` (100, до 1000) | 1 | — |
 | `nodes.check:run` | Проверка нод | `low` | — | `public` | все | `checks_per_day` (24, до 288) | 1 | — |
 | `org:write` | Папки, группы, шаблоны подписок | `crit` | — | `public` | все | `changes_per_day` (0, до 1000) | 1 | — |
 | `lifecycle:read` | Жизненный цикл | `low` | — | `public` | все | — | 1 | — |
 | `stats:read` | Статистика | `low` | — | `public` | все | — | 1 | — |
-| `alerts:send` | Алерты админу | `low` | — | `public` | все | — | 1 | `bot` |
+| `alerts:send` | Алерты админу | `low` | — | `public` | все | `alerts_per_day` (100, до 10000) | 1 | `bot` |
 | `storage:series` | Ряды данных | `low` | — | `public` | все | — | 2 | — |
 | `events.payments:read` | События оплат | `sens` | `contacts`, `own` (по умолчанию), `segment`, `all` | `public`; по запросу `pii` | все | — | 1 | `events` |
 | `events.users:read` | События подписок | `sens` | `contacts`, `own` (по умолчанию), `segment`, `all` | `public`; по запросу `pii` | все | — | 1 | `events` |
@@ -122,10 +122,10 @@ description: "Все области прав аддонов v3: что даёт 
 | Область | Текст |
 |---|---|
 | `users:read` | Видеть {objects}: состояние, тариф, срок и трафик{pii:, имя и Telegram} |
-| `users:annotate` | Ставить свои пометки на {objects} и выбирать подписки по ним |
+| `users:annotate` | Ставить свои пометки на {objects} и выбирать подписки по ним: до {changes_per_day} правок в сутки |
 | `users:write` | Менять имя, теги и папку {objects}: до {changes_per_day} правок в сутки |
 | `users.fields:read` | Видеть поля, которые завёл админ, и их значения у {objects}{pii:, включая персональные} |
-| `users.fields:write` | Менять значения полей админа у {objects}{pii:, включая персональные} |
+| `users.fields:write` | Менять значения полей админа у {objects}{pii:, включая персональные}: до {changes_per_day} правок в сутки |
 | `users:create` | Создавать подписки только по тарифам {tariffs}: до {users_per_day} в сутки |
 | `users:grant` | Начислять дни и трафик {objects} и менять тариф: до {days_per_day} дн., {bytes_per_day} и {switches_per_day} смен тарифа в сутки |
 | `users:moderate` | Выключать и включать {objects}, сбрасывать соединения, перевыпускать ссылку и отвязывать устройства: до {actions_per_day} действий в сутки |
@@ -146,10 +146,10 @@ description: "Все области прав аддонов v3: что даёт 
 | `billing.payments:read` | Видеть платежи {objects}: сумму, способ, оффер и подписку{pii:, Telegram ID плательщика} |
 | `billing.topups:read` | Видеть пополнения баланса {objects} для учёта{pii:, с Telegram ID} |
 | `balance:read` | Видеть балансы {objects} для учёта{pii:, с Telegram ID} |
-| `promo:read` | Видеть промокоды ({objects}) и их погашения{pii:, с Telegram ID} |
+| `promo:read` | Видеть промокоды ({objects}) без самих кодов и их погашения{pii:, с Telegram ID} |
 | `promo:write` | Создавать и менять промокоды ({objects}): только скидка в процентах, до {discount_pct_max}%, до {codes_per_day} кодов в сутки, до {uses_per_code_max} активаций на код |
 | `campaigns:read` | Видеть рекламные кампании ({objects}), их ссылки и статистику |
-| `campaigns:write` | Создавать и менять рекламные кампании ({objects}) и их ссылки /start |
+| `campaigns:write` | Создавать и менять рекламные кампании ({objects}) и их ссылки /start: до {changes_per_day} правок в сутки |
 | `balance:credit` | Начислять деньги на баланс {objects}: до {credit_minor_per_day} в сутки |
 | `bot:send` | Писать от бота сервиса {objects}: до {messages_per_day} сообщений в сутки |
 | `bot:chats` | Публиковать в чаты и каналы, которые вы выдадите аддону на его странице: до {messages_per_day} сообщений в сутки |
@@ -160,18 +160,18 @@ description: "Все области прав аддонов v3: что даёт 
 | `inbounds:read` | Видеть инбаунды без ключей |
 | `inbounds:write` | Включать и выключать инбаунды, менять порт и SNI: до {changes_per_day} правок в сутки |
 | `traffic-control:write` | Менять маршрутизацию, outbounds, маршрутизацию нод, шаблоны и сниппеты, правила и приложения выдачи, DNS выхода, хосты инбаундов и фильтры: до {changes_per_day} правок в сутки |
-| `pages:write` | Менять страницы на доменах панели: сайт, страницу подписки, документацию и страницы групп |
+| `pages:write` | Менять страницы на доменах панели — сайт, страницу подписки, документацию и страницы групп: до {changes_per_day} правок в сутки |
 | `nodes.check:run` | Запускать проверку нод панелью, в том числе из России, без адресов в итоге: до {checks_per_day} проверок в сутки |
 | `org:write` | Менять папки, группы и шаблоны подписок: до {changes_per_day} правок в сутки |
 | `lifecycle:read` | Видеть настройки жизненного цикла и неактивные подписки |
 | `stats:read` | Видеть агрегаты дашборда |
-| `alerts:send` | Присылать вам уведомления в панели и в ваши каналы алертов с подписью аддона |
+| `alerts:send` | Присылать вам уведомления в панели и в ваши каналы алертов с подписью аддона: до {alerts_per_day} в сутки |
 | `storage:series` | Хранить ряды данных до 90 дней |
 | `events.payments:read` | Получать события оплат и пополнений {objects}: сумма, способ, оффер, подписка{pii:, Telegram ID} |
 | `events.users:read` | Получать события подписок {objects}: состояние, тариф, сроки, трафик{pii:, имя и Telegram ID} |
 | `events.devices:read` | Получать привязки и отвязки устройств {objects}: платформа{pii:, название устройства} |
 | `events.nodes:read` | Получать события нод и инбаундов без адресов |
-| `events.promo:read` | Получать погашения промокодов {objects}: код, скидка, подписка |
+| `events.promo:read` | Получать погашения промокодов {objects}: код (кто его видит, может применить), скидка, подписка |
 | `events.x:read` | Получать события аддонов {refs}{pii:, с персональными данными} |
 | `transform:policy` | Менять порядок, имена и видимость серверов в подписках без смены адресов и ключей |
 | `transform:servers` | Добавлять свои серверы в подписки; разницу вы увидите и одобрите |

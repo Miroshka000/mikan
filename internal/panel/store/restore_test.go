@@ -10,10 +10,10 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-func tableExists(t *testing.T, s *Store, name string) bool {
+func tableExists(ctx context.Context, t *testing.T, s *Store, name string) bool {
 	t.Helper()
 	var exists bool
-	if err := s.DB.QueryRowContext(context.Background(), "SELECT to_regclass($1) IS NOT NULL", name).Scan(&exists); err != nil {
+	if err := s.DB.QueryRowContext(ctx, "SELECT to_regclass($1) IS NOT NULL", name).Scan(&exists); err != nil {
 		t.Fatal(err)
 	}
 	return exists
@@ -37,7 +37,7 @@ func TestInterruptedRestoreComesBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	dsn := fixtureDSN(t, s)
+	dsn := fixtureDSN(ctx, t, s)
 	if err := s.Q.SetSetting(ctx, db.SetSettingParams{Key: "before", Value: "keep"}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestInterruptedRestoreComesBack(t *testing.T) {
 	if v, err := s.Q.GetSetting(ctx, "before"); err != nil || v != "keep" {
 		t.Fatal("previous data did not come back", v, err)
 	}
-	if tableExists(t, s, "partial") || schemaExists(t, s, aside) {
+	if tableExists(ctx, t, s, "partial") || schemaExists(t, s, aside) {
 		t.Fatal("the unfinished restore was not discarded")
 	}
 }
@@ -87,7 +87,7 @@ func TestFinishedRestoreSurvivesAFailedDrop(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	dsn := fixtureDSN(t, s)
+	dsn := fixtureDSN(ctx, t, s)
 	if err := s.Q.SetSetting(ctx, db.SetSettingParams{Key: "previous", Value: "old"}); err != nil {
 		t.Fatal(err)
 	}

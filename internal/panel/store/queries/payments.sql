@@ -50,10 +50,11 @@ ORDER BY id DESC LIMIT 1;
 
 -- name: FindOpenPayments :many
 -- The open invoices of the purchase, and its balance payments of just now: a second tap or
--- a retry of the screen gets the payment made, not a second charge.
+-- a retry of the screen gets the payment made, not a second charge. The payment for a new
+-- subscription has the one it made once it is applied.
 SELECT * FROM payments
 WHERE tg_id = sqlc.arg(tg_id) AND tariff_id = sqlc.arg(tariff_id) AND provider = sqlc.arg(provider) AND kind = sqlc.arg(kind)
-  AND user_id IS NOT DISTINCT FROM NULLIF(CAST(sqlc.arg(user_id) AS BIGINT), 0)
+  AND (user_id IS NOT DISTINCT FROM NULLIF(CAST(sqlc.arg(user_id) AS BIGINT), 0) OR kind = 'new' AND status = 'applied')
   AND (status = 'pending' AND pay_url <> '' AND created_at > sqlc.arg(since)
     OR provider = 'balance' AND status IN ('paid', 'applied') AND created_at > sqlc.arg(repeat_since))
 ORDER BY id DESC;
@@ -67,10 +68,18 @@ SELECT * FROM payments WHERE status = 'paid' ORDER BY id;
 -- name: CountRecentInvoices :one
 SELECT count(*) FROM payments WHERE tg_id = $1 AND status IN ('pending', 'paid') AND created_at > $2;
 
--- name: ExpirePayments :execrows
--- Incomplete web invoices are expired under their checkout lock (web_checkout.sql).
-UPDATE payments SET status = 'expired' WHERE status = 'pending' AND created_at < $1
-AND (external_id IS NOT NULL OR pay_url <> '' OR NOT starts_with(payload, 'web_'));
+-- name: ExpirePayments :many
+-- The next lim invoices nobody paid, expired, each given once: the one that expires it. A row
+-- being changed now (paid at this very moment) is left to the next pass. Incomplete web
+-- invoices are expired under their checkout lock (web_checkout.sql).
+WITH due AS MATERIALIZED (
+  SELECT p.id FROM payments p
+  WHERE p.status = 'pending' AND p.created_at < sqlc.arg(before)
+    AND (p.external_id IS NOT NULL OR p.pay_url <> '' OR NOT starts_with(p.payload, 'web_'))
+  ORDER BY p.created_at LIMIT sqlc.arg(lim)::INT
+  FOR UPDATE SKIP LOCKED)
+UPDATE payments SET status = 'expired' FROM due WHERE payments.id = due.id
+RETURNING payments.*;
 
 -- name: ListPayments :many
 SELECT sqlc.embed(payments), CAST(COALESCE(users.name, '') AS TEXT) AS user_name, CAST(COALESCE(tg_chats.username, '') AS TEXT) AS tg_username

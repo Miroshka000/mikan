@@ -12,11 +12,10 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
-func answer(iid, key, request string, at time.Time) v3auth.IdempotencyRecord {
-	return v3auth.IdempotencyRecord{
-		IID: iid, Key: key, RequestSHA256: hashOf(request), Status: 201, Body: []byte(`{"id":7}`),
-		CreatedAt: at, ExpiresAt: at.Add(v3auth.IdempotencyTTL),
-	}
+var keysAt = time.Unix(1_800_000_000, 0)
+
+func keyed(iid, key, request string, at time.Time) v3auth.IdempotencyRecord {
+	return v3auth.IdempotencyRecord{IID: iid, Key: key, RequestSHA256: hashOf(request), CreatedAt: at}
 }
 
 // inTx runs fn in one transaction of st and fails the test on its error.
@@ -27,88 +26,171 @@ func inTx(ctx context.Context, t *testing.T, st *store.Store, fn func(q *db.Quer
 	}
 }
 
-func TestIdempotencyReplaysTheFirstAnswer(t *testing.T) {
+// keyWorld is the store of keys with the installations subs and other.
+type keyWorld struct {
+	t    *testing.T
+	st   *store.Store
+	keys *Idempotency
+}
+
+func newKeyWorld(t *testing.T) *keyWorld {
+	t.Helper()
 	st := openStore(t)
 	addInstall(t, st, "subs", 3)
 	addInstall(t, st, "other", 3)
-	ctx := context.Background()
-	at := time.Unix(1_800_000_000, 0)
-	var keys Idempotency
-	inTx(ctx, t, st, func(q *db.Queries) error { return keys.Save(ctx, q, answer("subs", "evt:9:1", "body-a", at)) })
+	return &keyWorld{t: t, st: st, keys: NewIdempotency(st.Q)}
+}
 
-	inTx(ctx, t, st, func(q *db.Queries) error {
-		rec, ok, err := keys.Stored(ctx, q, "subs", "evt:9:1", at.Add(time.Hour))
-		if err != nil || !ok {
-			t.Fatalf("stored = %v, %v", ok, err)
-		}
-		if rec.Status != 201 || !bytes.Equal(rec.Body, []byte(`{"id":7}`)) || rec.RequestSHA256 != hashOf("body-a") {
-			t.Fatalf("record = %+v", rec)
-		}
-		// The same key with another body cannot replace the answer: the caller sees the
-		// hash it must compare, and a save over it is refused.
-		if err := keys.Save(ctx, q, answer("subs", "evt:9:1", "body-b", at.Add(time.Hour))); !errors.Is(err, ErrKeyTaken) {
-			t.Fatalf("save over a live answer: err = %v, want ErrKeyTaken", err)
-		}
-		_, ok, err = keys.Stored(ctx, q, "other", "evt:9:1", at)
-		if err != nil || ok {
-			t.Fatalf("another installation sees the answer: %v, %v", ok, err)
-		}
-		return nil
+func (w *keyWorld) reserve(rec v3auth.IdempotencyRecord) (taken bool) {
+	w.t.Helper()
+	inTx(context.Background(), w.t, w.st, func(q *db.Queries) error {
+		var err error
+		taken, err = w.keys.Reserve(context.Background(), q, rec)
+		return err
+	})
+	return taken
+}
+
+func (w *keyWorld) finish(iid, key string, status int, body string) error {
+	return w.st.Tx(context.Background(), func(q *db.Queries) error {
+		return w.keys.Finish(context.Background(), q, iid, key, status, []byte(body))
 	})
 }
 
-func TestIdempotencyKeyIsFreeAfterExpiry(t *testing.T) {
-	st := openStore(t)
-	addInstall(t, st, "subs", 3)
-	ctx := context.Background()
-	at := time.Unix(1_800_000_000, 0)
-	later := at.Add(v3auth.IdempotencyTTL)
-	var keys Idempotency
-	inTx(ctx, t, st, func(q *db.Queries) error { return keys.Save(ctx, q, answer("subs", "k", "body-a", at)) })
-	inTx(ctx, t, st, func(q *db.Queries) error {
-		if _, ok, err := keys.Stored(ctx, q, "subs", "k", later); err != nil || ok {
-			t.Fatalf("expired answer: %v, %v", ok, err)
-		}
-		return keys.Save(ctx, q, answer("subs", "k", "body-b", later))
+func (w *keyWorld) stored(iid, key string, now time.Time) (rec v3auth.IdempotencyRecord, ok bool) {
+	w.t.Helper()
+	inTx(context.Background(), w.t, w.st, func(q *db.Queries) error {
+		var err error
+		rec, ok, err = w.keys.Stored(context.Background(), q, iid, key, now)
+		return err
 	})
-	inTx(ctx, t, st, func(q *db.Queries) error {
-		rec, ok, err := keys.Stored(ctx, q, "subs", "k", later)
-		if err != nil || !ok || rec.RequestSHA256 != hashOf("body-b") {
-			t.Fatalf("new answer = %+v, %v, %v", rec, ok, err)
-		}
-		return nil
-	})
+	return rec, ok
 }
 
-// Only the answer of an action that happened is kept: a refusal is no answer of the key.
-func TestIdempotencyKeepsSuccessesOnly(t *testing.T) {
-	st := openStore(t)
-	addInstall(t, st, "subs", 3)
-	ctx := context.Background()
-	at := time.Unix(1_800_000_000, 0)
-	var keys Idempotency
-	refusal := answer("subs", "k", "body", at)
-	refusal.Status = 422
-	err := st.Tx(ctx, func(q *db.Queries) error { return keys.Save(ctx, q, refusal) })
-	if err == nil {
+// The key is taken with the action and says that its answer is lost until it is kept; then it
+// gives that answer, and nothing takes the key or replaces the answer while it lives.
+func TestIdempotencyKeepsTheFirstAnswer(t *testing.T) {
+	w := newKeyWorld(t)
+	if !w.reserve(keyed("subs", "k", "body-a", keysAt)) {
+		t.Fatal("a free key is not taken")
+	}
+	if rec, ok := w.stored("subs", "k", keysAt); !ok || rec.Status != v3auth.AnswerLost || rec.RequestSHA256 != hashOf("body-a") {
+		t.Fatalf("before the answer: %+v, %v", rec, ok)
+	}
+	if err := w.finish("subs", "k", 422, "{}"); err == nil {
 		t.Fatal("a 422 was kept")
 	}
-	inTx(ctx, t, st, func(q *db.Queries) error {
-		if _, ok, err := keys.Stored(ctx, q, "subs", "k", at); err != nil || ok {
-			t.Fatalf("answer of a refusal: %v, %v", ok, err)
-		}
-		return nil
-	})
+	if err := w.finish("subs", "k", 201, `{"id":7}`); err != nil {
+		t.Fatal(err)
+	}
+	if w.reserve(keyed("subs", "k", "body-b", keysAt.Add(time.Hour))) {
+		t.Error("a live key is taken again")
+	}
+	if err := w.finish("subs", "k", 200, "another"); !errors.Is(err, errKeyGone) {
+		t.Errorf("a second answer: %v", err)
+	}
+	rec, ok := w.stored("subs", "k", keysAt.Add(time.Hour))
+	if !ok || rec.Status != 201 || !bytes.Equal(rec.Body, []byte(`{"id":7}`)) || rec.RequestSHA256 != hashOf("body-a") {
+		t.Errorf("the answer: %+v, %v", rec, ok)
+	}
+	if _, ok := w.stored("other", "k", keysAt); ok {
+		t.Error("another installation sees the answer")
+	}
 }
 
-// The answer is kept if and only if the action is.
+// A key past its term is free though the sweep has not come yet, the answer it had gone.
+func TestIdempotencyKeyIsFreeAfterItsTerm(t *testing.T) {
+	w := newKeyWorld(t)
+	w.reserve(keyed("subs", "k", "body-a", keysAt))
+	if err := w.finish("subs", "k", 200, "old"); err != nil {
+		t.Fatal(err)
+	}
+	later := keysAt.Add(v3auth.IdempotencyTTL)
+	if _, ok := w.stored("subs", "k", later); ok {
+		t.Fatal("the answer outlives its term")
+	}
+	if !w.reserve(keyed("subs", "k", "body-b", later)) {
+		t.Fatal("a key past its term is not taken")
+	}
+	if rec, ok := w.stored("subs", "k", later); !ok || rec.Status != v3auth.AnswerLost || len(rec.Body) != 0 || rec.RequestSHA256 != hashOf("body-b") {
+		t.Errorf("taken again: %+v, %v", rec, ok)
+	}
+}
+
+// evt:<event id>:<n> lives eight days when the installation got that event, a day otherwise: a
+// key of a made-up event keeps nothing longer (§6.7). One of before its cursor
+// began anew opens nothing any more, so its key is as any other.
+func TestIdempotencyTermOfAnEventsKey(t *testing.T) {
+	w := newKeyWorld(t)
+	exec(t, w.st, `INSERT INTO addon_event_cursors (iid, floor_id, acked_id, delivered_id, updated_at) VALUES ('subs', 10, 15, 20, 1), ('other', 0, 0, 0, 1)`)
+	for _, c := range []struct {
+		iid, key string
+		want     time.Duration
+	}{
+		{"subs", "evt:20:0", v3auth.EventIdempotencyTTL},
+		{"subs", "evt:11:3", v3auth.EventIdempotencyTTL},
+		{"subs", "evt:10:0", v3auth.IdempotencyTTL}, // before the installation's first, or before its cursor began anew
+		{"subs", "evt:21:0", v3auth.IdempotencyTTL}, // yet to come
+		{"subs", "evt:abc:0", v3auth.IdempotencyTTL},
+		{"subs", "evt:020:0", v3auth.IdempotencyTTL}, // no id as the panel gives it
+		{"subs", "evt:20", v3auth.IdempotencyTTL},
+		{"subs", "evt:20:", v3auth.IdempotencyTTL},
+		{"subs", "evt:20:bonus", v3auth.EventIdempotencyTTL}, // api.WithKey
+		{"subs", "evt:20:bonus:2", v3auth.EventIdempotencyTTL},
+		{"subs", "evt:21:bonus", v3auth.IdempotencyTTL},
+		{"subs", "job:20:0", v3auth.IdempotencyTTL},
+		{"other", "evt:20:0", v3auth.IdempotencyTTL}, // another's event
+	} {
+		w.reserve(keyed(c.iid, c.key, "body", keysAt))
+		if rec, ok := w.stored(c.iid, c.key, keysAt); !ok || rec.ExpiresAt.Sub(keysAt) != c.want {
+			t.Errorf("%s of %s: lives %v, want %v", c.key, c.iid, rec.ExpiresAt.Sub(keysAt), c.want)
+		}
+	}
+}
+
+// An action taken back frees its key; one whose answer is kept stands.
+func TestIdempotencyRelease(t *testing.T) {
+	w := newKeyWorld(t)
+	for _, key := range []string{"undone", "answered"} {
+		w.reserve(keyed("subs", key, "body", keysAt))
+	}
+	if err := w.finish("subs", "answered", 204, ""); err != nil {
+		t.Fatal(err)
+	}
+	inTx(context.Background(), t, w.st, func(q *db.Queries) error {
+		return errors.Join(w.keys.Release(context.Background(), q, "subs", "undone"), w.keys.Release(context.Background(), q, "subs", "answered"))
+	})
+	if _, ok := w.stored("subs", "undone", keysAt); ok {
+		t.Error("the key of an action taken back is not free")
+	}
+	if rec, ok := w.stored("subs", "answered", keysAt); !ok || rec.Status != 204 {
+		t.Errorf("the key of an answered action: %+v, %v", rec, ok)
+	}
+}
+
+func TestIdempotencyKeptBytes(t *testing.T) {
+	w := newKeyWorld(t)
+	for iid, body := range map[string]string{"subs": "12345", "other": "123"} {
+		for _, key := range []string{"a", "b"} {
+			w.reserve(keyed(iid, key, "body", keysAt))
+			if err := w.finish(iid, key, 200, body); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for iid, want := range map[string]int64{"subs": 10, "other": 6, "nobody": 0} {
+		if n, err := w.keys.KeptBytes(context.Background(), iid); err != nil || n != want {
+			t.Errorf("%s: %d bytes, %v, want %d", iid, n, err, want)
+		}
+	}
+}
+
+// The key is taken if and only if the action happens.
 func TestIdempotencyRollsBackWithTheAction(t *testing.T) {
-	st := openStore(t)
-	addInstall(t, st, "subs", 3)
+	w := newKeyWorld(t)
 	ctx := context.Background()
-	var keys Idempotency
-	err := st.Tx(ctx, func(q *db.Queries) error {
-		if err := keys.Save(ctx, q, answer("subs", "k", "body", time.Unix(1_800_000_000, 0))); err != nil {
+	err := w.st.Tx(ctx, func(q *db.Queries) error {
+		if _, err := w.keys.Reserve(ctx, q, keyed("subs", "k", "body", keysAt)); err != nil {
 			return err
 		}
 		return context.Canceled
@@ -116,10 +198,7 @@ func TestIdempotencyRollsBackWithTheAction(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
-	inTx(ctx, t, st, func(q *db.Queries) error {
-		if _, ok, err := keys.Stored(ctx, q, "subs", "k", time.Unix(1_800_000_000, 0)); err != nil || ok {
-			t.Fatalf("answer of a rolled back action: %v, %v", ok, err)
-		}
-		return nil
-	})
+	if _, ok := w.stored("subs", "k", keysAt); ok {
+		t.Fatal("the key of an action rolled back is taken")
+	}
 }

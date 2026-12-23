@@ -12,6 +12,7 @@ import (
 
 	"mikan/internal/panel/autotune"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/presets"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -57,6 +58,10 @@ type InboundView struct {
 	ClientSNI   bool           `json:"client_sni" doc:"Можно ли задать клиентам свой SNI: у REALITY имя задаёт сайт маскировки"`
 	ClientHost  bool           `json:"client_host" doc:"Можно ли задать клиентам свой HTTP Host: VLESS и Trojan по WebSocket и XHTTP"`
 	CDNPossible bool           `json:"cdn_possible" doc:"Можно ли поставить подключение за CDN: VLESS или Trojan на сертификате ноды по XHTTP, WebSocket или gRPC"`
+	// FingerprintMLKEM: a REALITY server that lets in only the clients that offer the
+	// post-quantum key exchange; Xray and sing-box dial it with chrome in place of another of
+	// the list (proto.RealityFingerprint).
+	FingerprintMLKEM bool `json:"fingerprint_mlkem,omitempty" doc:"REALITY пускает только клиентов с постквантовым обменом ключей (require-x25519mlkem768): Xray и sing-box получают chrome вместо другого отпечатка из списка"`
 	// SNI443: behind the node's SNI router, clients reach it on 443.
 	SNI443         bool `json:"sni443" doc:"Подключение делит порт 443 ноды с другими по имени TLS (SNI-роутер ноды); клиенты подключаются на 443"`
 	SNI443Possible bool `json:"sni443_possible" doc:"Можно ли поставить за SNI-роутер: VLESS, Trojan или AnyTLS по TCP с TLS или REALITY"`
@@ -238,7 +243,7 @@ func (h *handlers) viewInbound(ctx context.Context, in db.Inbound, last map[int6
 		config = proto.Redact(config)
 	}
 	v := InboundView{ID: in.ID, NodeID: in.NodeID, Name: in.Name, Preset: in.Preset, Title: info.Title, Port: in.Port, Enabled: in.Enabled != 0,
-		DisplayName: in.DisplayName, SubName: domain.ProxyName(in), Config: config, Status: "unknown", UpdatedAt: store.Time(in.UpdatedAt), Tags: domain.DecodeTags(in.Tags),
+		DisplayName: in.DisplayName, SubName: domain.ProxyName(in), Config: config, Status: "unknown", UpdatedAt: store.Time(in.UpdatedAt), Tags: model.DecodeTags(in.Tags),
 		AutoPort: in.AutoPort != 0, AutoSNI: in.AutoSni != 0, Outbound: in.Outbound, Listen: in.Listen, InAuto: in.NoAuto == 0}
 	if in.PoolID.Valid {
 		id := in.PoolID.Int64
@@ -308,6 +313,9 @@ func viewTemplate(ctx context.Context, v *InboundView, in db.Inbound, t proto.Te
 	if proto.UsesFingerprint(t) {
 		fp := c.Fingerprint
 		v.Fingerprint = &fp
+		if r, ok := proto.RealityOf(t); ok {
+			v.FingerprintMLKEM = r.RequireMLKEM
+		}
 	}
 	if t.Type() == "hysteria2" {
 		obfs := proto.Obfs(t)
@@ -492,7 +500,7 @@ func (h *handlers) inboundUpdated(ctx context.Context, in *patchInboundInput, p 
 		h.audit(ctx, admin, "inbound.pool", "inbound", row.Name, map[string]any{"pool_id": row.PoolID.Int64})
 	}
 	if b.Tags != nil {
-		h.audit(ctx, admin, "inbound.tags", "inbound", row.Name, map[string]any{"tags": domain.DecodeTags(row.Tags)})
+		h.audit(ctx, admin, "inbound.tags", "inbound", row.Name, map[string]any{"tags": model.DecodeTags(row.Tags)})
 	}
 	if b.Outbound != nil {
 		h.audit(ctx, admin, "inbound.outbound", "inbound", row.Name, map[string]any{"outbound": *b.Outbound, "exit_node_id": row.ExitNodeID.Int64})

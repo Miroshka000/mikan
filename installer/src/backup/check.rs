@@ -3,13 +3,14 @@
 //! on the disk.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use super::TOP;
+use super::{ADDONS_MOMENT, TOP};
 use crate::config;
 use crate::scratch::Scratch;
 
@@ -109,8 +110,19 @@ pub(super) fn verify_tree(dir: &Path, depth: usize) -> Result<()> {
     Ok(())
 }
 
-/// The leftovers of secrets' writes an older archive brought along do not go back.
+/// What an archive has and mikan leaves out of its own does not go back: the leftovers of secrets'
+/// writes, and what was of the moment (ADDONS_MOMENT). An emergency stop, or a handshake that never
+/// was, may come from somebody else's archive.
 pub(super) fn drop_leftovers(stage: &Path) -> Result<()> {
+    for rel in ADDONS_MOMENT {
+        let path = stage.join(rel);
+        let gone = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+        if let Err(e) = gone
+            && !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+        {
+            return Err(e).with_context(|| format!("remove {}", path.display()));
+        }
+    }
     let Ok(dir) = fs::read_dir(stage.join(config::SECRETS)) else { return Ok(()) };
     for entry in dir.flatten() {
         if entry.file_name().to_str().is_some_and(secret_leftover) {
@@ -145,6 +157,7 @@ mod tests {
             "secrets/postgres_password",
             "secrets/database_url",
             "secrets/node_join",
+            "secrets/addon_master_key",
             "secrets/.node_join.4242.1761523200123456789.tmp",
         ] {
             assert!(with(n, if n.ends_with('/') { "d" } else { "-" }).is_ok(), "{n}");
@@ -155,6 +168,7 @@ mod tests {
             ("data/../../etc/cron.d/x", "a way out inside"),
             ("etc/passwd", "somewhere else"),
             ("data/unknown/state.json", "unknown data"),
+            ("addons/v3/epochs.json", "what this server has given its addons, which is root's alone"),
             ("data/panel/../../x", "nested dots"),
             ("evil", "a stranger"),
             ("secrets/evil", "a file no secret is kept in"),

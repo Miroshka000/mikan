@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
 	"mikan/internal/tgapi"
@@ -14,7 +15,7 @@ import (
 // The screens run as the bot addon and the panel tells them what the buyer and the
 // subscriber must hear through its feed of events: the payment messages (events.PaymentPaid,
 // PaymentRefunded and TrialNotGiven, written by billing in the transaction of the change) and
-// the term and traffic notices (botpanel.Panel.Notify). HandleEvent is the addon's side: it
+// the term and traffic notices (package notices). HandleEvent is the addon's side: it
 // takes the subscription over the Panel API, as any addon would.
 
 // EventTypes are the events HandleEvent acts on.
@@ -77,14 +78,24 @@ func (b *Bot) HandleEvent(ctx context.Context, e events.Event) error {
 		var n events.Notice
 		_ = json.Unmarshal(e.Data, &n)
 		kind := noticeKind(e.Type, n.Days)
-		u, err := b.d.Backend.User(ctx, e.UserID)
+		// The default setup would send what the admin switched off.
+		cfg, _, err := b.chatSetup(ctx)
 		if err != nil {
 			return err
 		}
-		cfg := b.config(ctx)
+		if !noticeOn(cfg.Notify, kind) {
+			return nil
+		}
+		u, err := b.d.Backend.User(ctx, e.UserID)
+		if gone(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		now := b.d.Now()
-		text, kb := b.noticeMessage(ctx, cfg, wordsFor(cfg.Lang), u, kind, now)
-		silent, chat := cfg.QuietNight && night(now), e.TgID
+		text, kb := b.noticeMessage(ctx, cfg, bottext.Words(cfg.Lang), u, kind, now)
+		silent, chat := cfg.QuietNight && bottext.Night(now), e.TgID
 		b.d.Outbox.Notice(chat, func(ctx context.Context, c *tgapi.Client) error {
 			_, err := c.Send(ctx, chat, text, kb, silent)
 			return err

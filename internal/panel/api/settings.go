@@ -25,6 +25,9 @@ type SettingsView struct {
 	Announce     string `json:"sub_announce" doc:"Объявление над профилем в приложениях (заголовок announce): Happ и v2RayTun показывают его под названием подписки; пусто — нет. Те же переменные, что в sub_title"`
 	AnnounceURL  string `json:"sub_announce_url" doc:"Куда ведёт нажатие на объявление"`
 	AppBranding  bool   `json:"app_branding" doc:"Брендинг в приложениях, читающих операторские заголовки (ClashFest, SlothClash): название, логотип, цвет, ссылки"`
+	// Where the subscriptions moved (settings.KeySubMoveHost, KeySubFallbackHost).
+	SubMoveHost     string `json:"sub_move_host" doc:"Новый адрес подписок: домен или публичный IP, через двоеточие порт, если не порт ссылок. Mikan, Kabosu и ClashFest получают ссылку пользователя на нём (заголовок X-Subscription-Url) и переходят на неё, когда она отдаёт подписку; пусто — нет"`
+	SubFallbackHost string `json:"sub_fallback_host" doc:"Запасной адрес подписок, в той же форме: эти приложения запоминают ссылку на нём (X-Subscription-Fallback-Url) и переходят на неё, когда их адрес перестал отвечать, например его заблокировали; пусто — нет"`
 
 	PaymentAccess domain.PaymentAccess `json:"sub_payment_access"`
 
@@ -43,6 +46,12 @@ type SettingsView struct {
 	SubDomain      string `json:"sub_domain" doc:"Свой домен для ссылок подписки; пусто — адрес панели"`
 	// FormerDomains are the names the panel answered at before (acme.Formers).
 	FormerDomains []acme.FormerStatus `json:"former_domains" doc:"Прежние домены панели и подписок (и адрес панели, у которой не было домена): старые ссылки, вебхуки и ключи нод работают через них, пока имя ведёт на сервер"`
+	// AddonsDomain is the name the addons' pages are served from (settings.KeyAddonsDomain).
+	AddonsDomain string `json:"addons_domain" doc:"Домен страниц аддонов: отдельный от доменов панели и подписки, чтобы код аддона не работал на адресе админки; пусто — страницы открываются на адресе панели"`
+	// AddonsDomainReady: the addons' pages open on the addons' domain now (Deps.AddonsDomainReady).
+	AddonsDomainReady bool `json:"addons_domain_ready" doc:"Страницы аддонов открываются с домена аддонов: браузеры доверяют его сертификату (или сертификату панели, если тот подходит и этому домену), и у панели есть свой домен. false — страницы открываются на адресе панели"`
+	// AddonsCertificate is the addons' domain's own certificate; absent in development.
+	AddonsCertificate *acme.Status `json:"addons_certificate,omitempty" doc:"Сертификат домена аддонов: kind off — домен не задан. Открываются ли страницы с домена — addons_domain_ready"`
 	// SubCertificate is the subscription domain's own certificate; absent in development.
 	SubCertificate  *acme.Status   `json:"sub_certificate,omitempty" doc:"Сертификат домена подписки: kind off — домен не задан"`
 	PanelPort       int            `json:"panel_port"`
@@ -114,6 +123,9 @@ type patchSettingsBody = struct {
 	AnnounceURL  *string `json:"sub_announce_url,omitempty" maxLength:"200" doc:"https://… или tg://…"`
 	AppBranding  *bool   `json:"app_branding,omitempty"`
 
+	SubMoveHost     *string `json:"sub_move_host,omitempty" maxLength:"260" doc:"Домен или публичный IP, через двоеточие порт: sub.example.com, sub.example.com:8443; пусто — убрать"`
+	SubFallbackHost *string `json:"sub_fallback_host,omitempty" maxLength:"260" doc:"Как sub_move_host, другой адрес; пусто — убрать"`
+
 	PaymentAccess *domain.PaymentAccess `json:"sub_payment_access,omitempty"`
 
 	InactiveServer  *bool                `json:"sub_inactive_server,omitempty"`
@@ -131,6 +143,7 @@ type patchSettingsBody = struct {
 	Domain          *string              `json:"domain,omitempty" maxLength:"253"`
 	SubExternal     *bool                `json:"sub_external,omitempty"`
 	SubDomain       *string              `json:"sub_domain,omitempty" maxLength:"253" doc:"Домен для ссылок подписки, отдельный от домена панели; пусто — убрать. Старые ссылки продолжают работать"`
+	AddonsDomain    *string              `json:"addons_domain,omitempty" maxLength:"253" doc:"Домен страниц аддонов, например addons.<домен панели>: ведёт на этот сервер, не домен панели, не её адрес (у панели без домена), не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели. Панель без аддонов v3 (MIKAN_ADDONS_LISTEN) новый домен не принимает (409 addons_v3_off), убрать прежний можно"`
 	ForceDomain     *bool                `json:"force_domain,omitempty" doc:"Сохранить новый домен или адрес, не дожидаясь сертификата на него (обычно панель сначала получает сертификат, а старое имя работает дальше)"`
 	QuietHourUTC    *int                 `json:"quiet_hour_utc,omitempty" minimum:"0" maximum:"23"`
 	SubGroupMain    *string              `json:"sub_group_main,omitempty" maxLength:"200"`
@@ -230,16 +243,20 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 	if err := mayPatchSettings(ctx, b); err != nil {
 		return nil, err
 	}
-	details, err := h.checkSettings(ctx, b)
-	if err != nil {
+	if err := h.mayGiveAddonsDomain(b); err != nil {
 		return nil, err
 	}
-	// The address before the change: the names it leaves behind keep working (former names).
-	address := b.SubPort != nil || b.SubExternal != nil || b.SubDomain != nil || b.PublicHost != nil || b.Domain != nil
+	// The address before the change: the names it leaves behind keep working (former names),
+	// the names it brings are checked against it.
 	prev, err := h.d.Settings.Address(ctx)
 	if err != nil {
 		return nil, err
 	}
+	details, err := h.checkSettings(ctx, prev, b)
+	if err != nil {
+		return nil, err
+	}
+	address := b.SubPort != nil || b.SubExternal != nil || b.SubDomain != nil || b.AddonsDomain != nil || b.PublicHost != nil || b.Domain != nil
 	// A new name gets its certificate before a link points at it, the old one serves
 	// meanwhile; the admin may save without waiting.
 	if address && len(details) == 0 && (b.ForceDomain == nil || !*b.ForceDomain) {
@@ -370,6 +387,9 @@ func settingsAudit(b *patchSettingsBody, prev settings.Address) map[string]any {
 	}
 	if b.SubDomain != nil {
 		details["sub_domain"] = strings.TrimSpace(*b.SubDomain)
+	}
+	if b.AddonsDomain != nil && !strings.EqualFold(prev.AddonsDomain, settings.FormerName(*b.AddonsDomain)) {
+		details["addons_domain"] = map[string]string{"from": prev.AddonsDomain, "to": settings.FormerName(*b.AddonsDomain)}
 	}
 	if b.Domain != nil && !strings.EqualFold(prev.Domain, strings.TrimSpace(*b.Domain)) {
 		details["domain"] = map[string]string{"from": prev.Domain, "to": strings.TrimSpace(*b.Domain)}

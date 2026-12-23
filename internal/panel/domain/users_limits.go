@@ -15,6 +15,8 @@ import (
 type tariffTake struct {
 	base time.Time // where the new term starts
 	days int64     // the term on the tariff (termDays)
+	// atMost bounds the term in days, as those an addon spent on it: by the billing day it may come to more.
+	atMost sql.NullInt64
 	// keepExtra: places bought on top stay with the term (a renewal of the same tariff that
 	// pays for them again, billing.renewalExtra).
 	keepExtra bool
@@ -52,7 +54,7 @@ func takeTariff(ctx context.Context, q *db.Queries, u db.User, t db.Tariff, take
 	par.TariffID = sql.NullInt64{Int64: t.ID, Valid: true}
 	par.TrafficLimit, par.DeviceLimit, par.SpeedLimit, par.ResetStrategy = t.TrafficLimit, devices, t.SpeedLimit, t.ResetStrategy
 	par.IpLimit, par.Fup, par.Boost = ipLimit, sql.NullString{}, sql.NullString{}
-	par.ExpiresAt, par.BillingDay = tariffExpiry(take.base, durationTariff{take.days, billingDay}), billingDay
+	par.ExpiresAt, par.BillingDay = take.expiry(billingDay), billingDay
 	u, err = q.UpdateUser(ctx, par)
 	if err != nil {
 		return u, err
@@ -61,6 +63,17 @@ func takeTariff(ctx context.Context, q *db.Queries, u db.User, t db.Tariff, take
 		return u, err
 	}
 	return u, ApplyTariffPools(ctx, q, u.ID, t.ID)
+}
+
+// expiry is when the term ends, on billingDay when there is one; invalid: never.
+func (take tariffTake) expiry(billingDay sql.NullInt64) sql.NullInt64 {
+	ends := tariffExpiry(take.base, durationTariff{take.days, billingDay})
+	if take.atMost.Valid {
+		if most := expiry(take.base.Unix(), take.atMost.Int64); !ends.Valid || most.Int64 < ends.Int64 {
+			return most
+		}
+	}
+	return ends
 }
 
 // ErrBadBillingDay: a billing day is 1–31.

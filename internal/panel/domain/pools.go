@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/store/db"
 )
@@ -135,6 +136,10 @@ func (s *Users) ApplyTariffToAll(ctx context.Context, tariffID int64, parts Tari
 			return err
 		}
 		n = len(locked)
+		before, err := LookAtUsers(ctx, q, s.now(), locked)
+		if err != nil {
+			return err
+		}
 		if parts.Traffic || parts.Devices || parts.Speed {
 			if err := q.ApplyTariffLimits(ctx, db.ApplyTariffLimitsParams{Traffic: parts.Traffic, Devices: parts.Devices, Speed: parts.Speed,
 				Now: s.now().Unix(), TariffID: tariffID}); err != nil {
@@ -146,12 +151,14 @@ func (s *Users) ApplyTariffToAll(ctx context.Context, tariffID int64, parts Tari
 				return err
 			}
 			// What they bought for a group the tariff now has otherwise goes to their main traffic.
-			return q.MoveTariffGroupGrantsToMain(ctx, sql.NullInt64{Int64: tariffID, Valid: true})
+			if err := q.MoveTariffGroupGrantsToMain(ctx, sql.NullInt64{Int64: tariffID, Valid: true}); err != nil {
+				return err
+			}
 		}
-		return nil
+		return before.Tell(ctx, q, action.By(ctx))
 	})
 	if err == nil && n > 0 {
-		s.changes.PoliciesChanged() // the nodes hold the users to the tariff's values
+		s.Changed() // the nodes hold the users to the tariff's values
 	}
 	return n, err
 }

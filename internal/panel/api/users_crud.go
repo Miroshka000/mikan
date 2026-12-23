@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store"
@@ -110,20 +111,20 @@ func (h *handlers) createUser(ctx context.Context, in *createUserInput) (*userOu
 	if err := addonTariffAllowed(ctx, in.Body.TariffID); err != nil {
 		return nil, err
 	}
-	fields, err := checkFieldValues(ctx, h.d.Store.Q, "user", in.Body.CustomFields)
-	if err != nil {
+	if err := addonShownName(ctx, "name", in.Body.Name, ""); err != nil {
 		return nil, err
 	}
-	u, err := h.d.Users.CreateClient(ctx, in.Body.Name, in.Body.Contact, in.Body.spec())
+	spec := in.Body.spec()
+	var err error
+	if spec.CustomFields, err = h.checkUserFields(ctx, in.Body.CustomFields); err != nil {
+		return nil, err
+	}
+	u, err := h.d.Users.CreateClient(ctx, in.Body.Name, in.Body.Contact, spec)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, fieldErr("body.tariff_id", "tariff_not_found")
 	}
 	if err == nil {
 		h.audit(ctx, sessionOf(ctx).AdminID, "user.create", "user", strconv.FormatInt(u.ID, 10), byTemplate(map[string]any{"tariff_id": in.Body.TariffID}, in.Body.TemplateID))
-		// The user is there already: a field deleted since the check is skipped (liveChanges).
-		if len(fields) > 0 {
-			err = h.d.Store.Tx(ctx, func(q *db.Queries) error { return setUserFields(ctx, q, u.ID, fields) })
-		}
 	}
 	return h.userResult(ctx, u, err)
 }
@@ -162,23 +163,26 @@ func (h *handlers) updateUser(ctx context.Context, in *patchUserInput) (*userOut
 			return nil, err
 		}
 		before = old.Name
+		if err := addonShownName(ctx, "name", *b.Name, before); err != nil {
+			return nil, err
+		}
 	}
-	fields, err := checkFieldValues(ctx, h.d.Store.Q, "user", b.CustomFields)
+	fields, err := h.checkUserFields(ctx, b.CustomFields)
 	if err != nil {
 		return nil, err
 	}
 	var u db.User
 	// Only the own fields: nothing of the user's access changes, so nothing is told to the nodes.
 	if p == (domain.Patch{}) && b.CustomFields != nil {
-		u, err = h.d.Users.Get(ctx, in.ID)
+		u, err = h.d.Users.SetFields(ctx, in.ID, fields)
 	} else {
+		if len(fields) > 0 {
+			p.CustomFields = &fields
+		}
 		u, err = h.d.Users.Update(ctx, in.ID, p)
 	}
 	if err == nil {
-		h.audit(ctx, sessionOf(ctx).AdminID, "user.update", "user", strconv.FormatInt(in.ID, 10), userUpdateAudit(in, u, before))
-		if len(fields) > 0 {
-			err = h.d.Store.Tx(ctx, func(q *db.Queries) error { return setUserFields(ctx, q, u.ID, fields) })
-		}
+		h.audit(ctx, sessionOf(ctx).AdminID, "user.update", "user", strconv.FormatInt(in.ID, 10), addonUserAudit(ctx, in, userUpdateAudit(in, u, before)))
 	}
 	return h.userResult(ctx, u, err)
 }
@@ -241,6 +245,35 @@ func userUpdateAudit(in *patchUserInput, u db.User, before string) any {
 	return details
 }
 
+// addonUserAudit adds to details what an addon has set by the change in: the fields, and what decides the
+// access of the subscription as it is now.
+func addonUserAudit(ctx context.Context, in *patchUserInput, details any) any {
+	if _, ok := v3auth.PrincipalOf(ctx); !ok {
+		return details
+	}
+	told, _ := details.(map[string]any)
+	if told == nil {
+		told = map[string]any{}
+	}
+	b, fields := in.Body, []string{}
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{{"disabled", b.Disabled != nil}, {"folder_id", b.FolderID != nil}, {"group_id", b.GroupID != nil}, {"name", b.Name != nil}, {"tags", b.Tags != nil}} {
+		if f.set {
+			fields = append(fields, f.name)
+		}
+	}
+	told["fields"] = fields
+	if b.Disabled != nil {
+		told["disabled"] = *b.Disabled
+	}
+	if b.GroupID != nil {
+		told["group_id"] = *b.GroupID
+	}
+	return told
+}
+
 func (h *handlers) deleteUser(ctx context.Context, in *userIDInput) (*struct{}, error) {
 	if err := h.d.Users.Delete(ctx, in.ID); err != nil {
 		return nil, mapDomainErr(err)
@@ -278,8 +311,10 @@ func (h *handlers) resetUserTraffic(ctx context.Context, in *userIDInput) (*user
 func (h *handlers) reissueUser(ctx context.Context, in *reissueUserInput) (*reissueOutput, error) {
 	notify := in.Body != nil && in.Body.NotifyTelegram
 	// The message goes to the subscriber's Telegram account, which an operator who may not see
-	// the subscribers is not shown: whether it went would tell it whether there is one.
-	if notify && hidesPeople(ctx) {
+	// the subscribers is not shown: whether it went would tell it whether there is one. An addon
+	// knows of the account by its handle, and without the message the subscriber would be left
+	// with no link: the addon does not get it.
+	if _, addon := v3auth.PrincipalOf(ctx); notify && !addon && hidesPeople(ctx) {
 		return nil, peopleDenied(ctx)
 	}
 	u, err := h.d.Users.Reissue(ctx, in.ID)

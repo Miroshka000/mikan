@@ -1,0 +1,97 @@
+{
+  "manifest": 3,
+  "ref": "getmikan/platega",
+  "version": "3.0.0",
+  "name": {
+    "ru": "Platega",
+    "en": "Platega"
+  },
+  "description": {
+    "ru": "СБП, карты, Sberpay, криптовалюта через Platega",
+    "en": "SBP, cards, Sberpay and crypto through Platega"
+  },
+  "homepage": "https://github.com/getmikan/marketplace/tree/main/addons/payments/platega",
+  "source": {
+    "repo": "github.com/getmikan/marketplace",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "publisher": {
+    "ns": "getmikan",
+    "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
+  },
+  "engines": {
+    "addon-api": ">=3.0 <4"
+  },
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/getmikan/adapter-platega",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "mem_mb": 64,
+    "cpus": 0.25
+  },
+  "secrets": {
+    "secret": {
+      "title": {
+        "ru": "Секретный ключ",
+        "en": "Secret key"
+      },
+      "hosts": [
+        "app.platega.io"
+      ],
+      "inject": {
+        "header": "X-Secret"
+      }
+    }
+  },
+  "settings": {
+    "type": "object",
+    "properties": {
+      "merchant_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+        "title": {
+          "ru": "ID мерчанта",
+          "en": "Merchant ID"
+        }
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "2",
+          "3",
+          "11",
+          "12",
+          "13",
+          "14"
+        ],
+        "title": {
+          "ru": "Способ оплаты (пусто: выбирает плательщик)",
+          "en": "Payment method (empty: the payer picks)"
+        }
+      }
+    },
+    "required": [
+      "merchant_id"
+    ]
+  },
+  "contributes": {
+    "payment": {
+      "currencies": [
+        "RUB"
+      ],
+      "capabilities": [
+        "webhook"
+      ],
+      "api_hosts": [
+        "app.platega.io"
+      ],
+      "checkout_hosts": [
+        "pay.platega.io"
+      ],
+      "help": {
+        "ru": "ID мерчанта и секретный ключ — в личном кабинете Platega → Настройки. Там же в «Callback URLs» укажите адрес уведомлений из панели. Способ оплаты: 2 СБП, 3 ЕРИП, 11 карты, 12 международная, 13 криптовалюта, 14 Sberpay; пусто — плательщик выберет сам.",
+        "en": "The merchant ID and the secret key are in the Platega dashboard → Settings. Enter the panel's notification URL under Callback URLs there. Payment method: 2 SBP, 3 ERIP, 11 cards, 12 international, 13 crypto, 14 Sberpay; empty lets the payer choose."
+      }
+    }
+  }
+}

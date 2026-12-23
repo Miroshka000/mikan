@@ -6,13 +6,13 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"mikan/internal/panel/addons/panelapi"
+	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/settings"
 )
 
-// How much one addon may keep in its own store (the panel's API for addons, /kv). 256 MiB
-// by default; the admin may set another bound, or none at all past a warning: an addon
-// that writes without end then fills the server's disk, and a big store bloats every
+// How much one addon may keep in its own store (addonkv: /kv of Panel API v2, /api/v1/addon/kv
+// of v3). 256 MiB by default; the admin may set another bound, or none at all past a warning:
+// an addon that writes without end then fills the server's disk, and a big store bloats every
 // backup (a backup to Telegram goes up to 50 MB). Only a session may change it.
 
 type AddonStorageView struct {
@@ -39,11 +39,11 @@ func (h *handlers) registerAddonStorage() {
 }
 
 func (h *handlers) addonStorage(ctx context.Context) (AddonStorageView, error) {
-	mib, unlimited, err := panelapi.KVLimitMiB(ctx, h.d.Settings)
+	mib, unlimited, err := addonkv.LimitMiB(ctx, h.d.Settings)
 	if unlimited {
-		mib = panelapi.DefaultKVMiB // what the field offers when the bound is put back
+		mib = addonkv.DefaultMiB // what the field offers when the bound is put back
 	}
-	return AddonStorageView{Unlimited: unlimited, LimitMiB: mib, DefaultMiB: panelapi.DefaultKVMiB}, err
+	return AddonStorageView{Unlimited: unlimited, LimitMiB: mib, DefaultMiB: addonkv.DefaultMiB}, err
 }
 
 func (h *handlers) getAddonStorage(ctx context.Context, _ *struct{}) (*addonStorageOutput, error) {
@@ -62,9 +62,9 @@ func (h *handlers) setAddonStorage(ctx context.Context, in *addonStorageInput) (
 	case mib < 1:
 		return nil, fieldErr("body.limit_mib", "limit_required")
 	}
-	if err := settings.Set(ctx, h.d.Settings, panelapi.KVLimitKey, mib); err != nil {
+	if err := settings.Set(ctx, h.d.Settings, addonkv.LimitKey, mib); err != nil {
 		return nil, err
 	}
-	h.audit(ctx, sessionOf(ctx).AdminID, "addon.storage", "settings", panelapi.KVLimitKey, map[string]any{"limit_mib": mib, "unlimited": in.Body.Unlimited})
+	h.audit(ctx, sessionOf(ctx).AdminID, "addon.storage", "settings", addonkv.LimitKey, map[string]any{"limit_mib": mib, "unlimited": in.Body.Unlimited})
 	return h.getAddonStorage(ctx, nil)
 }

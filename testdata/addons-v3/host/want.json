@@ -1,0 +1,126 @@
+{
+  "format": 1,
+  "gen": 1797930900123,
+  "installs": {
+    "telegram": {
+      "ref": "getmikan/telegram",
+      "version": "3.0.2",
+      "tier": "official",
+      "source_kind": "catalog",
+      "digest": "sha256:a846c3d8d96c1100ed7260babfa5092dd396b3b8d45a2281e75ef9f59066ad69",
+      "manifest_sha256": "d0566a546edd5d0cdb36c107c373630c0699940f2c85f1f24da18e87d10cf7a9",
+      "rev": 4,
+      "holder": true,
+      "run": true,
+      "lift": "079fde27aa558c15c32abe1987df4206",
+      "docs": [
+        {
+          "doc": "catalog_index",
+          "sha256": "eb3788af5d7043dadd2719ff2358b32b0613c3c60e8ac374f080d387dd848441",
+          "sig": "jqK5RLUuJ+pckfx44UQzi4pqLR913YeQrJRJAzcW2R9TiDyIvwqetYGdvzHGE+XKBieBVWkEyC1Hs7W730hC5A=="
+        },
+        {
+          "doc": "catalog_timestamp",
+          "sha256": "5fb2303bc587eb4f7108c16cb22bef76c4aefd7fe0be7f73e60ca0cdedf3a3c2",
+          "sig": "ViQU6JS1mpuYN/C0dSoyvj89esRoTSNYIY07zABsVx/JY+FlPESbMJ+petRTHIketen0aFIAipyzKNA8qjEn1A=="
+        },
+        {
+          "doc": "addon_doc",
+          "sha256": "038642b208da902b7b0ccedb3b97f2ab6f43e7c3242cfd02f3074b1263556c35"
+        },
+        {
+          "doc": "publisher_doc",
+          "sha256": "3c92fee6bf585a4d6e520531b7f9cc8a3a038fa5ea9b5b1067aab0e0a394ce50"
+        }
+      ]
+    },
+    "referrals": {
+      "ref": "acme/referrals",
+      "version": "1.5.0",
+      "tier": "community",
+      "source_kind": "registry",
+      "digest": "sha256:4b8a08ed3a526b4a152ab40e2e8fe0425e80a0e63652a2d558e9fb09d3a13a20",
+      "manifest_sha256": "113911449d0ebf574e674092382c3d56170cd1c090c00ee482677d1cb2fe32ab",
+      "rev": 8,
+      "holder": false,
+      "run": true,
+      "fallback": {
+        "digest": "sha256:783ff09e048ad8e94ffcbe10482f7b19ddb7e2a9b095a2c9572b21e3777d7aa8",
+        "manifest_sha256": "769a6ba753b0f272b2d7ec8263fcfd80e26b21bc7eaab965044045fe02cce7f9"
+      },
+      "docs": [
+        {
+          "doc": "community_index",
+          "sha256": "c4dac2ccb5c5b9c5321c674e49c57aa94b079e315b96de604c08b409b5db38aa",
+          "sig": "8tkvfw9APezxX6ViTwEvAc6YPzIRBslBglM2IOEanEktouQTidXL2nkFvhsuky6UfxAnM/EMRh5mlmbpgxuddQ=="
+        },
+        {
+          "doc": "addon_doc",
+          "sha256": "4ec45b86a0d64db01684e0165589b7e456b589f4406630fe3e3f28682b42e658"
+        }
+      ]
+    },
+    "crm": {
+      "ref": "globex/crm",
+      "version": "2.1.0",
+      "tier": "verified",
+      "source_kind": "registry",
+      "digest": "sha256:79764024493849ea4138e653e864c62df643adce3bce3caf4e992e6600ad2acd",
+      "manifest_sha256": "9fd47766337a55fa72f205435f771304286f02fa9c7710f2ec3815f11177ee52",
+      "rev": 2,
+      "holder": false,
+      "run": false,
+      "docs": [
+        {
+          "doc": "community_index",
+          "sha256": "c4dac2ccb5c5b9c5321c674e49c57aa94b079e315b96de604c08b409b5db38aa",
+          "sig": "8tkvfw9APezxX6ViTwEvAc6YPzIRBslBglM2IOEanEktouQTidXL2nkFvhsuky6UfxAnM/EMRh5mlmbpgxuddQ=="
+        },
+        {
+          "doc": "addon_doc",
+          "sha256": "dcac042c841f8e034647995b54f310779ff20c41fe588427bd7ec851f83fab70"
+        }
+      ]
+    },
+    "mailer": {
+      "ref": "initech/mailer",
+      "version": "0.9.1",
+      "tier": "community",
+      "source_kind": "source",
+      "source": {
+        "url": "https://addons.initech.example/index.v3.json",
+        "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
+      },
+      "digest": "sha256:682050a2e25ef4e8e5ad204b8d3d983dcf1c063f34798fc74e5d56eb081d38a3",
+      "manifest_sha256": "5dc2d14d594c77fbea64713aad498bf4891264a768e19c25d157f8796c41ce25",
+      "rev": 1,
+      "holder": false,
+      "run": true,
+      "docs": [
+        {
+          "doc": "source_index",
+          "sha256": "69a75d56364ed5f754094dd508de6fc580be11a90c4090d26773a2fafdefef21",
+          "sig": "duIPUfSj7HLoPMacHf0mI8+BoqlId8Gb2fUyCDYsxuE/H/OLWUhTHFLpOdOXFAYhzVnDxduKnj+5LR+tns+zrw=="
+        },
+        {
+          "doc": "addon_doc",
+          "sha256": "e893381aeede07b56d8a89d040fa47e2448e013443bd79761aed770e87af9363"
+        }
+      ]
+    },
+    "own-bot": {
+      "ref": "local/own-bot",
+      "version": "0.3.0",
+      "tier": "local",
+      "source_kind": "local",
+      "digest": "sha256:e00bf40896149da1a1f3e2723f2412da0e75fea71a8dee7d7f4c536a2b01bf77",
+      "manifest_sha256": "e00bf40896149da1a1f3e2723f2412da0e75fea71a8dee7d7f4c536a2b01bf77",
+      "rev": 3,
+      "holder": false,
+      "run": true
+    }
+  },
+  "removed": [
+    "notes"
+  ]
+}

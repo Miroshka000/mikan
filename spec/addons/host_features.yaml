@@ -80,7 +80,7 @@ features:
       ru: "Отдельный рабочий процесс для модулей WASM: без сети и секретов, свой UID, новый экземпляр на вызов"
       en: "A separate worker for WASM modules: no network or secrets, own UID, a fresh instance per call"
     requires: [addons-v3, uid]
-    needed_for: [runtime.wasm, transform.formats]
+    needed_for: [runtime.wasm, contributes.transform.formats]
     spec: ["§11.2"]
 
   node-addons:

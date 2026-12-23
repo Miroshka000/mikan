@@ -298,7 +298,7 @@ func (h *handlers) putSubImage(ctx context.Context, in *putSubImageInput) (*subI
 	if err != nil {
 		return nil, err
 	}
-	if err := putSubAsset(ctx, h.d.Store.Q, a, data); err != nil {
+	if err := h.d.Store.TxRC(ctx, func(q *db.Queries) error { return putSubAsset(ctx, q, a, data) }); err != nil {
 		return nil, err
 	}
 	// The apps' logo comes from the subscription config, built again on the next fetch.
@@ -308,12 +308,8 @@ func (h *handlers) putSubImage(ctx context.Context, in *putSubImageInput) (*subI
 }
 
 func (h *handlers) deleteSubImage(ctx context.Context, in *subImageInput) (*struct{}, error) {
-	n, err := h.d.Store.Q.DeleteSubAsset(ctx, in.Name)
-	if err != nil {
+	if err := h.changeRow(ctx, func(q *db.Queries) (int64, error) { return q.DeleteSubAsset(ctx, in.Name) }); err != nil {
 		return nil, err
-	}
-	if n == 0 {
-		return nil, huma.Error404NotFound("not_found")
 	}
 	settings.Touch()
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_page.image_delete", "sub_page_image", in.Name, nil)
@@ -393,10 +389,14 @@ func (h *handlers) updateSubDoc(ctx context.Context, in *updateSubDocInput) (*su
 	}
 	// A body without i18n, a script's that knows nothing of them, keeps the translations.
 	given := in.Body.I18n != nil
-	row, err := h.d.Store.Q.UpdateSubDoc(ctx, db.UpdateSubDocParams{
-		ID: in.ID, Title: d.Title, Emoji: d.Emoji, Body: d.Body, Platform: d.Platform, Published: domain.Flag(in.Body.Published), UpdatedAt: h.d.Now().Unix(),
-		Translations:     sql.NullString{String: translations.all, Valid: given},
-		TranslatedTitles: sql.NullString{String: translations.titles, Valid: given},
+	var row db.SubDoc
+	err = h.d.Store.TxRC(ctx, func(q *db.Queries) (err error) {
+		row, err = q.UpdateSubDoc(ctx, db.UpdateSubDocParams{
+			ID: in.ID, Title: d.Title, Emoji: d.Emoji, Body: d.Body, Platform: d.Platform, Published: domain.Flag(in.Body.Published), UpdatedAt: h.d.Now().Unix(),
+			Translations:     sql.NullString{String: translations.all, Valid: given},
+			TranslatedTitles: sql.NullString{String: translations.titles, Valid: given},
+		})
+		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error404NotFound("not_found")
@@ -409,12 +409,8 @@ func (h *handlers) updateSubDoc(ctx context.Context, in *updateSubDocInput) (*su
 }
 
 func (h *handlers) deleteSubDoc(ctx context.Context, in *subDocIDInput) (*struct{}, error) {
-	n, err := h.d.Store.Q.DeleteSubDoc(ctx, in.ID)
-	if err != nil {
+	if err := h.changeRow(ctx, func(q *db.Queries) (int64, error) { return q.DeleteSubDoc(ctx, in.ID) }); err != nil {
 		return nil, err
-	}
-	if n == 0 {
-		return nil, huma.Error404NotFound("not_found")
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_doc.delete", "sub_doc", strconv.FormatInt(in.ID, 10), nil)
 	return nil, nil

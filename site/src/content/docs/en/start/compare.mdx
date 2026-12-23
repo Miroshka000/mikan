@@ -3,7 +3,9 @@ title: mikan and other panels
 description: How mikan differs from Remnawave, Marzban, PasarGuard and 3x-ui in the core, the nodes, subscriptions, sales and administration.
 ---
 
-This comparison is built from each project's own README, code and releases on GitHub as of 17 November 2026. Panels change fast. If something here is out of date or wrong, correct this page with a PR.
+If you are choosing a panel or thinking of moving, this page sums up how mikan differs from Remnawave, Marzban, PasarGuard and 3x-ui, including what mikan does not have yet.
+
+This comparison is built from each project's own README, code and releases on GitHub as of 17 November 2026. Panels change fast: if something here is out of date or wrong, correct this page with a PR.
 
 A "—" in the table means we did not find it in the project's README and code. That does not always mean the feature is missing entirely.
 
@@ -40,7 +42,7 @@ The other panels are all built around Xray. mikan's nodes run on [Citrus](/mikan
 
 This applies to protocols where every user has a key of their own. Sudoku, Snell and Shadowsocks-2022 with ChaCha20 use one key for everyone and have no accounting or limits; see [the protocol list](/mikan/en/protocols/presets/#list).
 
-The protocols differ too. Besides VLESS REALITY, Trojan and Shadowsocks there are Hysteria2, TUIC, AnyTLS, TrustTunnel, Mieru and others from the [presets](/mikan/en/protocols/presets/). Citrus's protocols are tested against Xray and mihomo clients. The case [REALITY and mihomo clients](/mikan/en/start/reality-mihomo/) shows what that means for REALITY in the Clash apps. Which app gets which protocol depends on the protocol: VLESS, Trojan, Hysteria2 and others reach both Xray-based apps (Happ, v2RayTun) and Clash apps, while TrustTunnel, Mieru and a few more reach Clash apps only (Mieru, ShadowQUIC and Gecko reach SMProxy too). See [Who gets what](/mikan/en/protocols/presets/#who-gets-what).
+There are more protocols too: besides VLESS REALITY, Trojan and Shadowsocks there are Hysteria2, TUIC, AnyTLS, TrustTunnel, Mieru and others from the [presets](/mikan/en/protocols/presets/). Citrus's autotests check them against real Xray and mihomo clients (see [Compatibility](https://getmikan.github.io/Citrus/en/compatibility/)); the case [REALITY and mihomo clients](/mikan/en/start/reality-mihomo/) shows what that means for REALITY in the Clash apps. For which app gets which protocol, see [Who gets what](/mikan/en/protocols/presets/#who-gets-what).
 
 ### Sales out of the box
 

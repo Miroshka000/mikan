@@ -1,0 +1,681 @@
+{
+  "about": "The trial, free and at a price",
+  "steps": [
+    {
+      "name": "offered to a stranger",
+      "given": {
+        "billing": {"trial_tariff_id": 1}
+      },
+      "in": {"from": "guest", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "This is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Try it for free"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the panel fails",
+      "given": {
+        "refuse": {"Shop.Trial": "error"}
+      },
+      "in": {"from": "guest", "press": "tr"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Could not give the trial. Try later or message support.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back to the welcome",
+      "in": {"from": "guest", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "This is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Try it for free"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "given",
+      "in": {"from": "guest", "press": "tr"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "🎁 Your trial subscription is ready: 3 days · 5 GB · devices: 1.\n\nThe link and instructions are in the menu.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "📱 Open the subscription"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the subscription opens",
+      "in": {"from": "guest", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Mikan VPN · @guest\n\n⏳ Ends soon\n📅 until January 18, 2027 — 3 days left\n📦 0 B of 5 GB\n📱 Devices: 0 of 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "given once",
+      "in": {"from": "guest", "press": "tr", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "The trial is given once, and only to people who have not had a subscription.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "off",
+      "given": {
+        "billing": {}
+      },
+      "in": {"from": "guest", "press": "tr", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "The trial is not available now.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "at a price",
+      "given": {
+        "billing": {"trial_tariff_id": 1, "trial_stars": 5, "trial_rub": 1050}
+      },
+      "in": {"from": "nameless", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "nameless", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "This is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Try it for 10.50 ₽"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the ways to pay",
+      "in": {"from": "nameless", "press": "tr"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "<b>🎁 Trial</b>\n3 days · 5 GB · devices: 1\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "tp:s", "text": "⭐ Telegram Stars — ⭐ 5"}
+            ],
+            [
+              {"callback_data": "tp:y", "text": "💳 Card or SBP — 10.50 ₽"}
+            ],
+            [
+              {"callback_data": "tp:c", "text": "🪙 Crypto — 10.50 ₽"}
+            ],
+            [
+              {"callback_data": "tp:a-platega", "text": "💳 Platega — 10.50 ₽"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice by card",
+      "in": {"from": "nameless", "press": "tp:y"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "Invoice: “🎁 Trial · Trial” — 10.50 ₽.\n\nPay with the button below: the subscription is ready as soon as it is paid, and the bot will message you.",
+          "keyboard": [
+            [
+              {
+                "text": "Pay 10.50 ₽",
+                "url": "{{pay_url:yookassa}}"
+              }
+            ],
+            [
+              {"callback_data": "tr", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back to the ways to pay",
+      "in": {"from": "nameless", "press": "tr"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "<b>🎁 Trial</b>\n3 days · 5 GB · devices: 1\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "tp:s", "text": "⭐ Telegram Stars — ⭐ 5"}
+            ],
+            [
+              {"callback_data": "tp:y", "text": "💳 Card or SBP — 10.50 ₽"}
+            ],
+            [
+              {"callback_data": "tp:c", "text": "🪙 Crypto — 10.50 ₽"}
+            ],
+            [
+              {"callback_data": "tp:a-platega", "text": "💳 Platega — 10.50 ₽"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an invoice in Stars",
+      "in": {"from": "nameless", "press": "tp:s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "createInvoiceLink",
+          "other": {
+            "currency": "XTR",
+            "description": "3 days · 5 GB · devices: 1",
+            "prices": [
+              {"amount": 5, "label": "Trial"}
+            ],
+            "title": "Trial"
+          }
+        },
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "Invoice: “🎁 Trial · Trial” — ⭐ 5.\n\nPay with the button below: the subscription is ready as soon as it is paid, and the bot will message you.",
+          "keyboard": [
+            [
+              {
+                "text": "Pay ⭐ 5",
+                "url": "{{pay_url:stars}}"
+              }
+            ],
+            [
+              {"callback_data": "tr", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a way to pay that never was",
+      "in": {"from": "nameless", "press": "tp:zz", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "Payment is not available right now. Try later or message support.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the invoice again",
+      "in": {"from": "nameless", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "Invoice: “🎁 Trial · Trial” — ⭐ 5.\n\nPay with the button below: the subscription is ready as soon as it is paid, and the bot will message you.",
+          "keyboard": [
+            [
+              {
+                "text": "Pay ⭐ 5",
+                "url": "{{pay_url:stars}}"
+              }
+            ],
+            [
+              {"callback_data": "tr", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid",
+      "in": {"from": "nameless", "pay": true},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {
+          "method": "answerPreCheckoutQuery",
+          "other": {"ok": true}
+        },
+        {"method": "deleteMessage", "chat": "nameless", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "Mikan VPN · No &lt;name&gt;\n\n⏳ Ends soon\n📅 until January 18, 2027 — 3 days left\n📦 0 B of 5 GB\n📱 Devices: 0 of 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "✅ Payment received — subscription “No &lt;name&gt;” is ready (plan “Trial”).\n\nAdd the link to your app:\n<code>{{mikan:sub_link:15}}</code>"
+        }
+      ]
+    },
+    {
+      "name": "sold once: the ways to pay",
+      "in": {"from": "nameless", "press": "tr", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "The trial is given once, and only to people who have not had a subscription.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sold once: an invoice",
+      "in": {"from": "nameless", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "nameless",
+          "message": "pressed",
+          "text": "The trial is given once, and only to people who have not had a subscription.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "nobody takes the price: the welcome",
+      "given": {
+        "billing": {"trial_tariff_id": 6, "trial_stars": 5, "enabled": false}
+      },
+      "in": {"from": "quiet", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "quiet", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "This is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "nobody takes the price",
+      "in": {"from": "quiet", "press": "tr", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "Payment is not available right now. Try later or message support.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "at a price, off",
+      "given": {
+        "billing": {"trial_stars": 5}
+      },
+      "in": {"from": "quiet", "press": "tr", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "The trial is not available now.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "at a price, off: an invoice",
+      "in": {"from": "quiet", "press": "tp:s", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "The trial is not available now.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "with the balance",
+      "given": {
+        "billing": {
+          "trial_tariff_id": 1,
+          "trial_rub": 1000,
+          "balance": {"enabled": true}
+        },
+        "balance": {"quiet": 1000}
+      },
+      "in": {"from": "quiet", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "This is the Mikan VPN bot.\n\nTo manage your subscription, open its page and tap “Open in Telegram”, or send the subscription link here.",
+          "keyboard": [
+            [
+              {"callback_data": "tr", "text": "🎁 Try it for 10 ₽"}
+            ],
+            [
+              {"callback_data": "b", "text": "🛒 Buy a subscription"}
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Balance: 10 ₽"}
+            ],
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the balance among the ways to pay",
+      "in": {"from": "quiet", "press": "tr"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "<b>🎁 Trial</b>\n3 days · 5 GB · devices: 1\n\nHow would you like to pay?",
+          "keyboard": [
+            [
+              {"callback_data": "tp:b", "text": "💰 From the balance · 10 ₽"}
+            ],
+            [
+              {"callback_data": "tp:y", "text": "💳 Card or SBP — 10 ₽"}
+            ],
+            [
+              {"callback_data": "tp:c", "text": "🪙 Crypto — 10 ₽"}
+            ],
+            [
+              {"callback_data": "tp:a-platega", "text": "💳 Platega — 10 ₽"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid from the balance",
+      "in": {"from": "quiet", "press": "tp:b"},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {"method": "deleteMessage", "chat": "quiet", "message": "pressed"},
+        {
+          "method": "editMessageText",
+          "chat": "quiet",
+          "message": "pressed",
+          "text": "✅ Paid from the balance: 10 ₽. A message about the purchase comes next.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "Mikan VPN · tg 602\n\n⏳ Ends soon\n📅 until January 18, 2027 — 3 days left\n📦 0 B of 5 GB\n📱 Devices: 0 of 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Balance: 0 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "quiet",
+          "text": "✅ Payment received — subscription “tg 602” is ready (plan “Trial”).\n\nAdd the link to your app:\n<code>{{mikan:sub_link:16}}</code>"
+        }
+      ]
+    },
+    {
+      "name": "a trial paid twice, the money comes back by hand",
+      "in": {
+        "event": {
+          "type": "trial.not_given",
+          "tg_id": 601,
+          "data": {"payment_id": 7, "provider": "addon:platega", "amount": 1050, "currency": "RUB", "tariff_id": 1, "reason": "trial_used", "refund": "manual"}
+        }
+      },
+      "events": [
+        "trial.not_given"
+      ],
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "nameless",
+          "text": "🎁 You have had the trial already, so the payment of 10.50 ₽ is not counted and no subscription is given. The money comes back: message support.",
+          "keyboard": [
+            [
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -20,7 +20,7 @@ function flag(v: unknown): true | undefined {
 }
 
 export const USER_STATES = ["all", "active", "expiring", "limited", "expired", "disabled"] as const;
-export const USER_SOURCES = ["all", "admin", "bot", "web", "trial", "free", "import"] as const;
+export const USER_SOURCES = ["all", "admin", "bot", "web", "trial", "free", "addon", "import"] as const;
 /** Hidden users: left off the list, listed with the rest, or the only ones listed. */
 export const USER_HIDDEN = ["hide", "show", "only"] as const;
 /**
@@ -84,6 +84,16 @@ export const ADDON_TABS = ["installed", "catalog", "community"] as const;
 export const ADDON_KINDS = ["bot", "payment", "ui"] as const;
 export type AddonKind = (typeof ADDON_KINDS)[number];
 export type AddonsSearch = { tab?: (typeof ADDON_TABS)[number]; q?: string; kind?: AddonKind };
+
+/** The pages of one addon: which of them is open, the first one without. A page of protocol v2 is one, and has none. */
+export type AddonAppSearch = { page?: string };
+
+/** The card of an installed addon v3: how it does, what it may do, what it did, the chats it publishes in, what it warns of, its settings. */
+export const ADDON_INSTALL_TABS = ["overview", "rights", "activity", "chats", "alerts", "settings"] as const;
+export type AddonInstallSearch = { tab?: (typeof ADDON_INSTALL_TABS)[number] };
+
+/** The form of a bot of the admin's own; `iid` once it is installed, for the command of its credentials. */
+export type OwnBotSearch = { iid?: string };
 
 /** Diagnostics: the logs, the server check with the restart, and (for support) the terminal. */
 export const DIAG_TABS = ["logs", "check", "reach", "geo", "terminal"] as const;
@@ -163,6 +173,20 @@ export function addonsSearch(s: Record<string, unknown>): AddonsSearch {
     q: typeof s.q === "string" && s.q.trim() ? s.q.slice(0, 100) : undefined,
     kind: ADDON_KINDS.includes(s.kind as (typeof ADDON_KINDS)[number]) ? (s.kind as AddonsSearch["kind"]) : undefined,
   };
+}
+
+export function addonAppSearch(s: Record<string, unknown>): AddonAppSearch {
+  // The form of a page's id in the manifest; whether the addon has such a page its own list says.
+  return { page: typeof s.page === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(s.page) ? s.page : undefined };
+}
+
+export function addonInstallSearch(s: Record<string, unknown>): AddonInstallSearch {
+  return { tab: ADDON_INSTALL_TABS.includes(s.tab as (typeof ADDON_INSTALL_TABS)[number]) && s.tab !== "overview" ? (s.tab as AddonInstallSearch["tab"]) : undefined };
+}
+
+export function ownBotSearch(s: Record<string, unknown>): OwnBotSearch {
+  // The form of an installation's id: it goes into a command the admin runs as root.
+  return { iid: typeof s.iid === "string" && /^[a-z0-9][a-z0-9-]{0,31}$/.test(s.iid) ? s.iid : undefined };
 }
 
 export function telegramSearch(s: Record<string, unknown>): TelegramSearch {

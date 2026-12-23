@@ -9,7 +9,7 @@ import { LangSwitch } from "../components/lang";
 import { t, useLocale, type Locale } from "../i18n";
 import { subDicts } from "../i18n/sub";
 import { appLink, type IconSource } from "./apps";
-import { hashParams, json, request, subRoot, tgMode, webShopMode } from "./net";
+import { hashParams, initData, json, request, subRoot, tgMode, webShopMode } from "./net";
 import { applyCSS, applyLook, PLATFORMS, readPage, titleOf, type DocView, type PagePublic } from "./page";
 import { BrowserShop } from "./browser-shop";
 import { PromoSection } from "./promo";
@@ -119,7 +119,11 @@ function noSubscriptionScreen(sub: Subscription, newAccount: (() => ReactNode) |
   if (sub.tg.state === "failed") {
     return (
       <Shell>
-        <Notice title={t("sub.loadFailed")} text={t("sub.tgFailed")} onRetry={() => void sub.session()} />
+        {initData ? (
+          <Notice title={t("sub.loadFailed")} text={t("sub.tgFailed")} onRetry={() => void sub.session()} />
+        ) : (
+          <Notice title={t("sub.loadFailed")} text={t("sub.tgOpenFromBot")} />
+        )}
       </Shell>
     );
   }

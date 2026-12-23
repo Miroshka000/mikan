@@ -9,22 +9,24 @@ import (
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/proto"
 )
 
 // An inbound's hosts: the addresses and names clients get it under, besides its default one.
 
 // HostView is one place clients reach an inbound at. The default host (default: true) is
-// the client endpoint of the inbound (InboundView.client and fingerprint): subscriptions
-// use it, and changing one changes the other. Every other host is one more proxy of the
-// inbound in the subscriptions, in their order.
+// the client endpoint of the inbound (InboundView.client): subscriptions use it, and
+// changing one changes the other. Every other host is one more proxy of the inbound in the
+// subscriptions, in their order. A host has no TLS fingerprint of its own: clients send the
+// inbound's (InboundView.fingerprint) at every one of them.
 type HostView struct {
 	ID          int64  `json:"id"`
-	Default     bool   `json:"default" doc:"Адрес по умолчанию: тот же, что client и fingerprint подключения; удаляется только с подключением"`
+	Default     bool   `json:"default" doc:"Адрес по умолчанию: тот же, что client подключения; удаляется только с подключением"`
 	Address     string `json:"address" doc:"Адрес для клиентов; пусто — адрес ноды"`
 	Port        int    `json:"port" doc:"Порт для клиентов; 0 — порт подключения"`
 	SNI         string `json:"sni" doc:"SNI для клиентов; пусто — как обычно"`
 	Host        string `json:"host" doc:"HTTP Host у клиентов (WebSocket, XHTTP); пусто — как на сервере"`
-	Fingerprint string `json:"fingerprint" doc:"Отпечаток TLS (uTLS); пусто — общий из настроек"`
+	Fingerprint string `json:"fingerprint" deprecated:"true" doc:"Устарело: своего отпечатка у адреса нет. Здесь отпечаток подключения (fingerprint подключения), одинаковый у всех его адресов; пусто — общий из настроек"`
 	// The host's own fields: the default host has them too, and they are not the template's.
 	ALPN      []string `json:"alpn" doc:"ALPN, который предлагают клиенты, по порядку: h3, h2, http/1.1; пусто — как в приложении"`
 	IPVersion string   `json:"ip_version" doc:"Как клиенты доходят до адреса: ipv4, ipv6, ipv4-prefer, ipv6-prefer; пусто — как в приложении"`
@@ -56,7 +58,7 @@ type HostInput struct {
 	Port        int      `json:"port" minimum:"0" maximum:"65535" doc:"Порт для клиентов; 0 — порт подключения"`
 	SNI         string   `json:"sni" maxLength:"253" doc:"SNI для клиентов; пусто — как обычно. Не у REALITY: там имя задаёт сайт маскировки"`
 	Host        string   `json:"host" maxLength:"253" doc:"HTTP Host у клиентов: VLESS и Trojan по WebSocket и XHTTP; пусто — как на сервере"`
-	Fingerprint string   `json:"fingerprint" maxLength:"32" doc:"Отпечаток TLS у клиентов, как fingerprint подключения; пусто — общий из настроек"`
+	Fingerprint string   `json:"fingerprint,omitempty" maxLength:"32" deprecated:"true" doc:"Устарело и не используется: своего отпечатка у адреса нет, клиенты получают отпечаток подключения (fingerprint подключения), а без него общий из настроек"`
 	ALPN        []string `json:"alpn,omitempty" maxItems:"3" doc:"ALPN у клиентов, по порядку: h3, h2, http/1.1. Только с TLS: на сертификате ноды и у QUIC-протоколов; пусто — как в приложении"`
 	IPVersion   string   `json:"ip_version,omitempty" maxLength:"16" doc:"Как клиенты доходят до адреса: ipv4, ipv6, ipv4-prefer, ipv6-prefer; пусто — как в приложении"`
 	Mux         HostMux  `json:"mux,omitempty" doc:"Мультиплексирование соединений (sing-mux): VLESS, Trojan и Shadowsocks, не XHTTP и не Vision; выключенное не хранит протокол и padding"`
@@ -75,7 +77,7 @@ type HostInput struct {
 }
 
 func (b HostInput) host() domain.Host {
-	return domain.Host{Address: b.Address, Port: b.Port, SNI: b.SNI, Host: b.Host, Fingerprint: b.Fingerprint,
+	return domain.Host{Address: b.Address, Port: b.Port, SNI: b.SNI, Host: b.Host,
 		ALPN: b.ALPN, IPVersion: b.IPVersion, Mux: b.Mux.Enabled, MuxProtocol: b.Mux.Protocol, MuxPadding: b.Mux.Padding, CDN: b.CDN, Fragment: b.Fragment, Name: b.Name, Addresses: b.Addresses, SNIs: b.SNIs, States: b.States, Trial: b.Trial,
 		GroupMode: b.GroupMode, Groups: b.Groups, Section: b.SectionID}
 }
@@ -115,12 +117,13 @@ func strsOrEmpty(list []string) []string {
 	return list
 }
 
-func viewHost(r db.InboundHost) HostView {
+// viewHost is host r of an inbound whose own fingerprint is fp.
+func viewHost(r db.InboundHost, fp string) HostView {
 	alpn := r.Alpn
 	if alpn == nil {
 		alpn = []string{}
 	}
-	return HostView{Addresses: strsOrEmpty(r.Addresses), SNIs: strsOrEmpty(r.Snis), ID: r.ID, Default: r.Position == 0, Address: r.Address, Port: int(r.Port), SNI: r.Sni, Host: r.Host, Fingerprint: r.Fingerprint,
+	return HostView{Addresses: strsOrEmpty(r.Addresses), SNIs: strsOrEmpty(r.Snis), ID: r.ID, Default: r.Position == 0, Address: r.Address, Port: int(r.Port), SNI: r.Sni, Host: r.Host, Fingerprint: fp,
 		ALPN: alpn, IPVersion: r.IpVersion, Mux: HostMux{Enabled: r.Mux, Protocol: r.MuxProtocol, Padding: r.MuxPadding}, CDN: r.Cdn, Fragment: r.Fragment, Name: r.Name, States: strsOrEmpty(r.States), Trial: r.Trial,
 		GroupMode: r.GroupMode, Groups: int64sOrEmpty(r.Groups), SectionID: r.SectionID.Int64}
 }
@@ -130,11 +133,26 @@ func (h *handlers) listInboundHosts(ctx context.Context, in *userIDInput) (*host
 	if err != nil {
 		return nil, hostError(err)
 	}
+	fp := h.inboundFingerprint(ctx, in.ID)
 	out := &hostsOutput{Body: make([]HostView, 0, len(rows))}
 	for _, r := range rows {
-		out.Body = append(out.Body, viewHost(r))
+		out.Body = append(out.Body, viewHost(r, fp))
 	}
 	return out, nil
+}
+
+// inboundFingerprint is the fingerprint inbound id's template sets for its clients, "" for
+// none (the panel's) or for a template that does not parse.
+func (h *handlers) inboundFingerprint(ctx context.Context, id int64) string {
+	in, err := h.d.Store.Q.GetInbound(ctx, id)
+	if err != nil {
+		return ""
+	}
+	t, err := proto.Parse(in.Config)
+	if err != nil {
+		return ""
+	}
+	return t.Ext().Client.Fingerprint
 }
 
 func (h *handlers) addInboundHost(ctx context.Context, in *addHostInput) (*hostOutput, error) {
@@ -152,7 +170,7 @@ func (h *handlers) addInboundHost(ctx context.Context, in *addHostInput) (*hostO
 	// (nodesync.serverNames): a new one reaches it before a client asks with it.
 	h.d.Changes.SlotsChanged()
 	h.auditHost(ctx, "inbound.host_add", in.ID, row)
-	return &hostOutput{Body: viewHost(row)}, nil
+	return &hostOutput{Body: viewHost(row, h.inboundFingerprint(ctx, in.ID))}, nil
 }
 
 func (h *handlers) updateInboundHost(ctx context.Context, in *updateHostInput) (*hostOutput, error) {
@@ -170,7 +188,7 @@ func (h *handlers) updateInboundHost(ctx context.Context, in *updateHostInput) (
 	// its certificate to (nodesync.serverNames): clients get the change with their next update.
 	h.d.Changes.SlotsChanged()
 	h.auditHost(ctx, "inbound.host_update", in.ID, row)
-	return &hostOutput{Body: viewHost(row)}, nil
+	return &hostOutput{Body: viewHost(row, h.inboundFingerprint(ctx, in.ID))}, nil
 }
 
 // checkHostName holds a host's name to the rules of an inbound's: the variables are filled
@@ -204,7 +222,7 @@ func (h *handlers) auditHost(ctx context.Context, action string, inboundID int64
 		name = in.Name
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, action, "inbound", name, map[string]any{"host_id": r.ID, "default": r.Position == 0,
-		"address": r.Address, "port": r.Port, "sni": r.Sni, "host": r.Host, "fingerprint": r.Fingerprint,
+		"address": r.Address, "port": r.Port, "sni": r.Sni, "host": r.Host,
 		"alpn": r.Alpn, "ip_version": r.IpVersion, "mux": r.Mux, "mux_protocol": r.MuxProtocol, "mux_padding": r.MuxPadding, "cdn": r.Cdn, "fragment": r.Fragment,
 		"group_mode": r.GroupMode, "groups": r.Groups, "section_id": r.SectionID.Int64})
 }

@@ -1,0 +1,1015 @@
+{
+  "about": "The balance and its top-ups by hand",
+  "steps": [
+    {
+      "name": "off: the menu",
+      "in": {"from": "guest", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "off: a picture is a message like any other",
+      "in": {"from": "guest", "photo": true},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "off: an old button",
+      "in": {"from": "guest", "press": "bl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Баланс сейчас недоступен.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "off: an old top-up",
+      "in": {"from": "guest", "press": "bt", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Баланс сейчас недоступен.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "a stranger has it too",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true}
+        }
+      },
+      "in": {"from": "guest", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 0 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a picture before a top-up",
+      "in": {"from": "guest", "photo": true},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Скриншот не принят: сначала нажмите «➕ Пополнить» и укажите сумму, затем пришлите скриншот перевода.\n\n<b>💰 На балансе 0 ₽</b>\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a top-up asks for the amount",
+      "in": {"from": "guest", "press": "bt"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 100 ₽ до 5000 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "less than the least",
+      "in": {"from": "guest", "text": "50"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Такую сумму не принять: проверьте границы.\n\n<b>💰 На балансе 0 ₽</b>\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back to the amount",
+      "in": {"from": "guest", "press": "bt"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 100 ₽ до 5000 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a message that is no amount",
+      "in": {"from": "guest", "text": "how do I pay?"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 0 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the amount once more",
+      "in": {"from": "guest", "press": "bt", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 100 ₽ до 5000 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the amount in a message",
+      "in": {"from": "guest", "text": "750,5"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "<b>Переведите 750,50 ₽</b>\n\nCard 0000 0000 0000 0000 &lt;Example Bank&gt;\n\nЗатем пришлите сюда скриншот перевода одной картинкой.",
+          "keyboard": [
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a message instead of the picture",
+      "in": {"from": "guest", "text": "done"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Это бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 0 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the picture",
+      "in": {"from": "guest", "photo": true},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "📨 Заявка на 750,50 ₽ отправлена. Мы проверим перевод и пополним баланс, об этом придёт сообщение.\n\n<b>💰 На балансе 0 ₽</b>\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the admin takes it",
+      "in": {
+        "from": "guest",
+        "decide": {"approve": true}
+      },
+      "events": [
+        "balance.topup"
+      ],
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "✅ Баланс пополнен на 750,50 ₽. Теперь на нём 750,50 ₽.\n\nЭто бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 750,50 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the history",
+      "in": {"from": "guest", "press": "bl"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 750,50 ₽</b>\n\n+750,50 ₽ · пополнение\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "another top-up",
+      "in": {"from": "guest", "press": "bt"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 100 ₽ до 5000 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the amount by a button",
+      "in": {"from": "guest", "press": "ba:30000"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Переведите 300 ₽</b>\n\nCard 0000 0000 0000 0000 &lt;Example Bank&gt;\n\nЗатем пришлите сюда скриншот перевода одной картинкой.",
+          "keyboard": [
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dropped",
+      "in": {"from": "guest", "press": "bx"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Пополнение отменено.\n\n<b>💰 На балансе 750,50 ₽</b>\n\n+750,50 ₽ · пополнение\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an amount without a top-up starts one",
+      "in": {"from": "guest", "press": "ba:50000", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Переведите 500 ₽</b>\n\nCard 0000 0000 0000 0000 &lt;Example Bank&gt;\n\nЗатем пришлите сюда скриншот перевода одной картинкой.",
+          "keyboard": [
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its picture",
+      "in": {"from": "guest", "photo": true},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "📨 Заявка на 500 ₽ отправлена. Мы проверим перевод и пополним баланс, об этом придёт сообщение.\n\n<b>💰 На балансе 750,50 ₽</b>\n\n+750,50 ₽ · пополнение\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the admin turns it down",
+      "in": {
+        "from": "guest",
+        "decide": {"approve": false, "reason": "The picture is of another transfer <again>"}
+      },
+      "events": [
+        "balance.topup"
+      ],
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "❌ Пополнение на 500 ₽ отклонено.\nThe picture is of another transfer &lt;again&gt;\n\nЭто бот Mikan VPN.\n\nЧтобы управлять подпиской, откройте её страницу и нажмите «Открыть в Telegram» — или пришлите сюда ссылку на подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "b", "text": "🛒 Купить подписку"}
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 750,50 ₽"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an amount over the most",
+      "in": {"from": "guest", "press": "ba:900000", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Такую сумму не принять: проверьте границы.\n\n<b>💰 На балансе 750,50 ₽</b>\n\n+750,50 ₽ · пополнение\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "one waits",
+      "in": {"from": "guest", "press": "ba:10000", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Переведите 100 ₽</b>\n\nCard 0000 0000 0000 0000 &lt;Example Bank&gt;\n\nЗатем пришлите сюда скриншот перевода одной картинкой.",
+          "keyboard": [
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "one waits: its picture",
+      "in": {"from": "guest", "photo": true},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "📨 Заявка на 100 ₽ отправлена. Мы проверим перевод и пополним баланс, об этом придёт сообщение.\n\n<b>💰 На балансе 750,50 ₽</b>\n\n+750,50 ₽ · пополнение\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "two wait",
+      "in": {"from": "guest", "press": "ba:20000", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Переведите 200 ₽</b>\n\nCard 0000 0000 0000 0000 &lt;Example Bank&gt;\n\nЗатем пришлите сюда скриншот перевода одной картинкой.",
+          "keyboard": [
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "two wait: its picture",
+      "in": {"from": "guest", "photo": true},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "📨 Заявка на 200 ₽ отправлена. Мы проверим перевод и пополним баланс, об этом придёт сообщение.\n\n<b>💰 На балансе 750,50 ₽</b>\n\n+750,50 ₽ · пополнение\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "three wait",
+      "in": {"from": "guest", "press": "ba:30000", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Переведите 300 ₽</b>\n\nCard 0000 0000 0000 0000 &lt;Example Bank&gt;\n\nЗатем пришлите сюда скриншот перевода одной картинкой.",
+          "keyboard": [
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "three wait: its picture",
+      "in": {"from": "guest", "photo": true},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "📨 Заявка на 300 ₽ отправлена. Мы проверим перевод и пополним баланс, об этом придёт сообщение.\n\n<b>💰 На балансе 750,50 ₽</b>\n\n+750,50 ₽ · пополнение\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no fourth",
+      "in": {"from": "guest", "press": "bt"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Уже есть заявки на проверке. Дождитесь ответа.\n\n<b>💰 На балансе 750,50 ₽</b>\n\n+750,50 ₽ · пополнение\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the admin's hand in the history",
+      "given": {
+        "balance": {"guest": -1000}
+      },
+      "in": {"from": "guest", "press": "bl", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 740,50 ₽</b>\n\n−10 ₽ · изменено администратором · by &lt;hand&gt;\n+750,50 ₽ · пополнение\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a subscription from the balance: the ways to pay",
+      "in": {"from": "guest", "press": "tn:2.30", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>Standard</b>\n30 дн. · 150 ГБ · устройств: 3\n   Premium &amp; fast: не входит\n   WL: 50 ГБ отдельно\n   В подарок: 20 ГБ · WL · до конца периода\nFor the phone &amp; the laptop &lt;3\nTwo lines of the admin&#39;s words\n\nКак оплатить?",
+          "keyboard": [
+            [
+              {"callback_data": "pn:2.30:s", "text": "⭐ Telegram Stars — ⭐ 150"}
+            ],
+            [
+              {"callback_data": "pn:2.30:b", "text": "💰 С баланса · 199 ₽"}
+            ],
+            [
+              {"callback_data": "pn:2.30:y", "text": "💳 Картой или СБП — 199 ₽"}
+            ],
+            [
+              {"callback_data": "pn:2.30:c", "text": "🪙 Криптовалютой — 199 ₽"}
+            ],
+            [
+              {"callback_data": "pn:2.30:a-platega", "text": "💳 Платега — 199 ₽"}
+            ],
+            [
+              {"callback_data": "tn:2", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paid",
+      "in": {"from": "guest", "press": "pn:2.30:b"},
+      "events": [
+        "payment.paid"
+      ],
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {"method": "deleteMessage", "chat": "guest", "message": "pressed"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "✅ Оплачено с баланса: 199 ₽. Сейчас придёт сообщение о покупке.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Mikan VPN · @guest\n\n✅ Работает\n📅 до 14 февраля 2027 — осталось 30 дней\n📦 0 Б из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 541,50 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "✅ Оплата получена — подписка «@guest» готова (тариф «Standard»).\n\nДобавьте ссылку в приложение:\n<code>{{mikan:sub_link:14}}</code>"
+        }
+      ]
+    },
+    {
+      "name": "given back",
+      "in": {"from": "guest", "refund": "admin"},
+      "events": [
+        "payment.refunded"
+      ],
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Mikan VPN · @guest\n\n⏸ Доступ приостановлен\n📅 до 15 января 2027 — осталось 0 дней\n📦 0 Б из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 740,50 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        },
+        {"method": "sendMessage", "chat": "guest", "text": "↩️ Платёж за тариф «Standard» возвращён. Подписка «@guest» отключена."}
+      ]
+    },
+    {
+      "name": "all of it in the history",
+      "in": {"from": "guest", "press": "bl"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 740,50 ₽</b>\n\n+199 ₽ · возврат · Standard\n−199 ₽ · оплата · Standard\n−10 ₽ · изменено администратором · by &lt;hand&gt;\n+750,50 ₽ · пополнение\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no most: the menu",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "max": 0}
+        }
+      },
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "bl", "text": "💰 Баланс: 0 ₽"}
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no most: the balance",
+      "in": {"from": "anna", "press": "bl"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>💰 На балансе 0 ₽</b>\n\nБаланс пополняется переводом: нажмите «Пополнить», укажите сумму и пришлите скриншот перевода. После проверки деньги появятся на балансе, ими можно оплатить подписку, продление и докупки.",
+          "keyboard": [
+            [
+              {"callback_data": "bt", "text": "➕ Пополнить"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no most",
+      "in": {"from": "anna", "press": "bt"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 100 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no least",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "min": 0}
+        }
+      },
+      "in": {"from": "anna", "press": "bt", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма до 5000 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no bounds",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "min": 0, "max": 0}
+        }
+      },
+      "in": {"from": "anna", "press": "bt", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.",
+          "keyboard": [
+            [
+              {"callback_data": "ba:10000", "text": "100 ₽"},
+              {"callback_data": "ba:30000", "text": "300 ₽"},
+              {"callback_data": "ba:50000", "text": "500 ₽"},
+              {"callback_data": "ba:100000", "text": "1000 ₽"}
+            ],
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no button fits the bounds",
+      "given": {
+        "billing": {
+          "balance": {"enabled": true, "min": 200000, "max": 250000}
+        }
+      },
+      "in": {"from": "anna", "press": "bt", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Пополнение баланса</b>\n\nВыберите сумму или напишите её сообщением, например 750.\nСумма от 2000 ₽ до 2500 ₽.",
+          "keyboard": [
+            [
+              {"callback_data": "bx", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

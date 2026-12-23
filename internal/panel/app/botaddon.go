@@ -50,6 +50,11 @@ func (b *botAddon) check(ctx context.Context) {
 	if err != nil || !on || p.AddonsAPI.Slot(ctx) != "" {
 		return
 	}
+	if p.BotHolder != nil {
+		if _, held := p.BotHolder.Current(ctx); held { // by an installation of protocol 3
+			return
+		}
+	}
 	if auto, ok, err := settings.Get[bool](ctx, p.Settings, panelapi.AutoBotKey); err != nil || ok && !auto {
 		return // the admin removed the bot addon: theirs to bring back
 	}
@@ -90,6 +95,13 @@ func (b *botAddon) check(ctx context.Context) {
 	// whatever a catalog says.
 	if !addons.Covers(officialBotPermissions, e.Permissions) {
 		p.log.Warn("bot addon: the catalog asks for more than the official bot may have", "permissions", e.Permissions)
+		return
+	}
+	// The official bot of v3 has the id: the two would share the KV and the settings.
+	if taken, err := p.st.Q.AddonIIDInstalled(ctx, e.ID); err != nil || taken {
+		if err != nil {
+			p.log.Error("bot addon: whether an addon of v3 has its id", "err", err)
+		}
 		return
 	}
 	if err := p.st.Q.UpsertAddonGrant(ctx, db.UpsertAddonGrantParams{AddonID: e.ID, Version: e.Version,

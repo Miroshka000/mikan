@@ -3,7 +3,6 @@ package addons
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"mikan/internal/panel/store/db"
@@ -59,7 +58,7 @@ func (m *Manager) ForgetSource(id int64) {
 // failed one for a minute and twice as long after each failure in a row.
 func sourceTTL(rawURL string, st SourceState) time.Duration {
 	fresh := sourceFresh
-	if strings.HasPrefix(rawURL, "github.com/") {
+	if IsRepository(rawURL) {
 		fresh = githubFresh
 	}
 	if st.Err == nil {
@@ -158,8 +157,11 @@ func (m *Manager) fetchAndRecord(ctx context.Context, q SourceStore, s db.AddonS
 	if err != nil {
 		code = SourceCode(err)
 	}
-	if err := q.SetAddonSourceFetch(ctx, db.SetAddonSourceFetchParams{ID: s.ID, FetchedAt: st.At.Unix(), Error: code}); err != nil {
-		m.log.Warn("addons: record source fetch", "id", s.ID, "err", err)
+	// Of a source with an index of protocol 3 the row tells how that one was read (v3index).
+	if s.Format != FormatV3 {
+		if err := q.SetAddonSourceFetch(ctx, db.SetAddonSourceFetchParams{ID: s.ID, FetchedAt: st.At.Unix(), Error: code}); err != nil {
+			m.log.Warn("addons: record source fetch", "id", s.ID, "err", err)
+		}
 	}
 	if st.Err == nil && st.Doc.Key != s.Key {
 		if err := q.SetAddonSourceKey(ctx, db.SetAddonSourceKeyParams{ID: s.ID, Key: st.Doc.Key}); err != nil {

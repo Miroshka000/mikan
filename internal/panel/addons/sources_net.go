@@ -117,6 +117,8 @@ func (n *sourceNet) get(ctx context.Context, rawURL string, limit int64, accept 
 // ghRepo is a source written as github.com/<owner>/<repo>.
 type ghRepo struct{ owner, repo string }
 
+func (r ghRepo) title() string { return r.owner + "/" + r.repo }
+
 var (
 	ghOwner = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
 	ghName  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
@@ -244,6 +246,46 @@ func (n *sourceNet) githubFiles(ctx context.Context, r ghRepo) (file, sig string
 		}
 	}
 	return "", "", ErrSourceNotFound
+}
+
+// SourceGet reads a file of a source, or of the catalog and the registry of protocol 3 (v3index),
+// by the panel's way out to servers it does not trust: from a public address alone, at most
+// limit bytes and SourceTimeout long. A 404 is no error: the status says so.
+func (m *Manager) SourceGet(ctx context.Context, rawURL string, limit int64) (body []byte, status int, err error) {
+	return m.srcNet().get(ctx, rawURL, limit, "")
+}
+
+// SourceFile is the address of a file of a source by the address the source is kept under: next
+// to the file that names, or among the assets of the latest release of its repository.
+func (m *Manager) SourceFile(address, file string) (string, error) {
+	n := m.srcNet()
+	canonical, gh, err := n.parseURL(address)
+	if err != nil {
+		return "", err
+	}
+	if gh != nil {
+		return fmt.Sprintf("%s/%s/%s/releases/latest/download/%s", n.ghWeb, gh.owner, gh.repo, file), nil
+	}
+	return canonical[:strings.LastIndexByte(canonical, '/')+1] + file, nil
+}
+
+// repositoryPrefix begins the address of a source that is a repository: any other is kept with
+// its scheme.
+const repositoryPrefix = "github.com/"
+
+// IsRepository says whether the address a source is kept under is a repository on GitHub.
+func IsRepository(address string) bool { return strings.HasPrefix(address, repositoryPrefix) }
+
+// SourceTitle is the name of a source whose documents give none: its repository or its host.
+func (m *Manager) SourceTitle(address string) string {
+	canonical, gh, err := m.srcNet().parseURL(address)
+	switch {
+	case err != nil:
+		return address
+	case gh != nil:
+		return gh.title()
+	}
+	return hostTitle(canonical)
 }
 
 // CanonicalSourceURL is the address a source is kept under, or ErrSourceURL.

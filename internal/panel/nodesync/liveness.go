@@ -12,6 +12,7 @@ import (
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/hysteresis"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
 
@@ -100,9 +101,10 @@ func (s *Syncer) observe(ctx context.Context, view *HealthView) {
 }
 
 // tell writes the change and its event on one transaction, so what is told and what is kept
-// agree; the node's name is read there too. A node removed meanwhile is told of to no one.
+// agree; the node's name is read there too. A node removed meanwhile is told of to no one. The
+// change is the node's, not the action of the call that had it checked (store.Companion).
 func (s *Syncer) tell(ctx context.Context, key, typ, next string, data events.Node, dedupe string) bool {
-	err := s.m.st.Tx(ctx, func(q *db.Queries) error {
+	err := s.m.st.Tx(store.WithoutCompanion(ctx), func(q *db.Queries) error {
 		n, err := q.GetNode(ctx, s.id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

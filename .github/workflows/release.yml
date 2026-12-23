@@ -2,7 +2,8 @@ name: release
 
 # A tag vX.Y.Z.R on main publishes a release (legacy vX.Y.Z is accepted):
 #   - the image to GitHub Packages (ghcr.io/<owner>/mikan), amd64 and arm64;
-#   - the installer for x86_64 and aarch64;
+#   - the installer for x86_64 and aarch64, and the licenses of what it is built from
+#     (THIRD-PARTY-NOTICES-installer.txt; the image carries its own in /usr/share/licenses);
 #   - manifest.json signed with the release key (RELEASE_SIGNING_KEY), which the panel's
 #     update check and the installer trust, and install.sh for the one-line install;
 #   - the release's entry in the signed release index (index.json on the "updates"
@@ -27,11 +28,12 @@ name: release
 # cache another run wrote could put its files into what the release signs and publishes.
 #
 # RELEASE_SIGNING_KEY is a secret of the GitHub environment "release", and only the jobs that
-# sign name it (publish here, index in goals.yml): the environment takes runs of v* tags and
-# of main alone, each once the maintainer approves it, so a run from another branch, or one
-# nobody approved, never gets the key. The environment, its rules and the secret live in the
-# repository's settings and come before a workflow names them: an environment that does not
-# exist would be made on the fly, with no rule.
+# sign name it (publish here, index in goals.yml, publish in addon-spec.yml): the environment
+# takes runs of v* tags and of main alone, and of addon-spec-* tags once the ruleset "release
+# tags" covers them as it covers v* (addon-spec.yml), each once the maintainer approves it, so
+# a run from another branch, or one nobody approved, never gets the key. The environment, its
+# rules and the secret live in the repository's settings and come before a workflow names
+# them: an environment that does not exist would be made on the fly, with no rule.
 #
 # What stays open: a pre-release tag on dev runs dev's own release.yml, cmd/mikan-release and
 # internal/release, and the key that signs a beta signs the index every channel reads too:
@@ -127,6 +129,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client-18
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      # Every test has a database of its own (internal/panel/store/testdb), and none has to outlive
+      # the job: PostgreSQL does not wait for the disk.
+      - name: PostgreSQL that waits for no disk
+        run: |
+          psql "$MIKAN_TEST_DATABASE_URL" -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET synchronous_commit = off' \
+            -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()'
       # The same pinned xray-core as ci.yml, so the release checks the xray JSON configs too.
       - name: xray-core for the xray JSON checks
         run: |
@@ -240,7 +248,14 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      # What only root can do is tested by root: the owners of the credentials' files and directories.
+      - run: |
+          bin=$(cargo test --locked --no-run --message-format=json | jq -r 'select(.profile.test == true) | .executable')
+          sudo "$bin" addon::v3::creds:: panelfs::
       - run: cargo build --locked
+      # Addons v3 on a stand-in Docker, nftables and systemd (installer/test-lib/fakes.sh). Before the
+      # updater's, which leaves units of mikan's in the runner's own systemd.
+      - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-addons.sh
       # The updater takes its lock in /run, as on a server: the stand runs as root.
       - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh
       # The one-line install against a stand-in GitHub: the release index and its fallback.
@@ -286,8 +301,86 @@ jobs:
           name: mikan-${{ matrix.arch }}
           path: dist/mikan-${{ matrix.arch }}
 
-  publish:
+  # The licenses of what the installer is built from (installer/notices.py), one file for both
+  # targets, published next to the installers. A job of its own, so that cargo-about never
+  # runs beside the build of what the release signs; the Rust and the Zig of the build, whose
+  # standard library, musl and runtime go into the installer.
+  installer-notices:
+    needs: [test, installer-test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: installer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner's rustup installs the Rust named here: dtolnay/rust-toolchain rebuilds
+      # its branches, so a pinned commit leaves the repository's history (zizmor
+      # impostor-commit).
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          use-cache: false
+      - run: cargo install --locked --version 0.9.3 --features cli cargo-about
+      - run: python3 notices.py "$GITHUB_WORKSPACE/THIRD-PARTY-NOTICES-installer.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mikan-notices
+          path: THIRD-PARTY-NOTICES-installer.txt
+          if-no-files-found: error
+
+  # The addons' network (test/addons-net) with what is to be published: the image by its digest and
+  # the installer of this run. The passes are ci.yml's.
+  addons-net:
     needs: [image, installer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mikan-x86_64
+          path: dist
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: The programs of the stand
+        id: stand
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          sh test/addons-net/run.sh --build "$RUNNER_TEMP/netstand"
+          cp dist/mikan-x86_64 "$RUNNER_TEMP/netstand/mikan"
+          sudo apt-get update && sudo apt-get install -y nftables ufw jq
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mikan@$DIGEST"
+          docker pull "$image"
+          docker tag "$image" mikan:release
+      # Each pass tells of its own: one that fails does not keep the others from being seen.
+      - name: The network of the addons
+        run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release
+      - name: The same under ufw that lets nothing in
+        if: ${{ !cancelled() && steps.stand.outcome == 'success' }}
+        run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release --ufw
+      - name: The same with the panel itself
+        if: ${{ !cancelled() && steps.stand.outcome == 'success' }}
+        run: sudo sh test/addons-net/run.sh --mode host --programs "$RUNNER_TEMP/netstand" --image mikan:release --panel
+
+  publish:
+    needs: [image, installer, installer-notices, addons-net]
     runs-on: ubuntu-24.04
     # The job that signs: the release key is the environment's secret (see the top).
     environment: release
@@ -363,7 +456,8 @@ jobs:
           pre=""
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" $pre --verify-tag --title "mikan ${GITHUB_REF_NAME#v}" --notes-file dist/notes.md \
-            dist/install.sh dist/mikan-x86_64 dist/mikan-aarch64 dist/manifest.json dist/manifest.json.sig
+            dist/install.sh dist/mikan-x86_64 dist/mikan-aarch64 dist/manifest.json dist/manifest.json.sig \
+            dist/THIRD-PARTY-NOTICES-installer.txt
       - name: index upload
         env:
           GH_TOKEN: ${{ github.token }}

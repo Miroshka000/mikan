@@ -251,29 +251,39 @@ func customEmojiID(id string) bool {
 	return true
 }
 
+// FileUniqueID, of a photo and of a document, stays the same in a forward and for other bots, while
+// a file has many ids.
 type PhotoSize struct {
-	FileID   string `json:"file_id"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
-	FileSize int64  `json:"file_size,omitempty"`
+	FileID       string `json:"file_id"`
+	FileUniqueID string `json:"file_unique_id,omitempty"`
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
+	FileSize     int64  `json:"file_size,omitempty"`
 }
 
 type Document struct {
-	FileID   string `json:"file_id"`
-	MimeType string `json:"mime_type,omitempty"`
-	FileSize int64  `json:"file_size,omitempty"`
+	FileID       string `json:"file_id"`
+	FileUniqueID string `json:"file_unique_id,omitempty"`
+	MimeType     string `json:"mime_type,omitempty"`
+	FileSize     int64  `json:"file_size,omitempty"`
 }
 
 // Picture is the file id of the picture a message carries: its largest photo, or a document
 // that is an image; "" for none.
 func (m *Message) Picture() string {
+	id, _ := m.PictureFile()
+	return id
+}
+
+// PictureFile is Picture with the id the file keeps when it is forwarded or sent again.
+func (m *Message) PictureFile() (id, unique string) {
 	if n := len(m.Photo); n > 0 {
-		return m.Photo[n-1].FileID
+		return m.Photo[n-1].FileID, m.Photo[n-1].FileUniqueID
 	}
 	if d := m.Document; d != nil && strings.HasPrefix(d.MimeType, "image/") {
-		return d.FileID
+		return d.FileID, d.FileUniqueID
 	}
-	return ""
+	return "", ""
 }
 
 type CallbackQuery struct {
@@ -302,7 +312,8 @@ func (u *Update) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Button is an inline keyboard button: one of callback data, a link or the Mini App.
+// Button is an inline keyboard button: one of callback data, a link, the Mini App or a text
+// to copy.
 type Button struct {
 	Text string `json:"text"`
 	// IconCustomEmojiID is a premium emoji before the text (Bot API 9.4): it shows for a bot
@@ -312,6 +323,12 @@ type Button struct {
 	CallbackData      string  `json:"callback_data,omitempty"`
 	URL               string  `json:"url,omitempty"`
 	WebApp            *WebApp `json:"web_app,omitempty"`
+	// CopyText goes to the clipboard at a tap.
+	CopyText *CopyText `json:"copy_text,omitempty"`
+}
+
+type CopyText struct {
+	Text string `json:"text"`
 }
 
 type WebApp struct {
@@ -359,6 +376,10 @@ type ChatMember struct {
 	Status string `json:"status"`
 	// IsMember: a restricted account is still in the chat.
 	IsMember bool `json:"is_member"`
+	// CanPostMessages is an administrator's right to post in a channel, CanSendMessages a restricted
+	// account's to write in a group.
+	CanPostMessages bool `json:"can_post_messages"`
+	CanSendMessages bool `json:"can_send_messages"`
 }
 
 // In: the account is in the chat, whatever its rights there.
@@ -388,6 +409,12 @@ func (c *Client) Updates(ctx context.Context, offset int64) ([]Update, error) {
 	err := c.call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": int(pollTimeout / time.Second),
 		"allowed_updates": []string{"message", "callback_query", "pre_checkout_query"}}, &ups)
 	return ups, err
+}
+
+// Confirm tells that the updates below offset are done with, as the next Updates would: for a bot that
+// stops and asks for no more. Those behind them stay for its next start.
+func (c *Client) Confirm(ctx context.Context, offset int64) error {
+	return c.call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 0, "limit": 1}, nil)
 }
 
 // Send posts an HTML message; kb may be nil. A silent one arrives without a sound.
@@ -435,7 +462,7 @@ func emojiRefused(err error) bool {
 	return errors.As(err, &ae) && ae.Code == 400 && !strings.Contains(ae.Description, "message is not modified")
 }
 
-// tgEmoji is a premium emoji of the HTML text (tgbot/markdown.go), with its plain emoji.
+// tgEmoji is a premium emoji of the HTML text (bottext/markdown.go), with its plain emoji.
 var tgEmoji = regexp.MustCompile(`<tg-emoji emoji-id="[0-9]+">([^<]*)</tg-emoji>`)
 
 // withoutCustomEmoji takes the premium emoji out of a request: each of the text's gives way
@@ -560,6 +587,21 @@ func (c *Client) SetCommands(ctx context.Context, desc string) error {
 	return c.call(ctx, "setMyCommands", map[string]any{"commands": []map[string]string{{"command": "start", "description": desc}}}, nil)
 }
 
+// DeleteCommands takes the command menu off for the users of the language lang, or with "" for those of
+// every language without a menu of its own.
+func (c *Client) DeleteCommands(ctx context.Context, lang string) error {
+	in := map[string]any{}
+	if lang != "" {
+		in["language_code"] = lang
+	}
+	return c.call(ctx, "deleteMyCommands", in, nil)
+}
+
+// ResetMenuButton puts Telegram's own button next to the input field of every private chat again.
+func (c *Client) ResetMenuButton(ctx context.Context) error {
+	return c.call(ctx, "setChatMenuButton", map[string]any{"menu_button": map[string]any{"type": "default"}}, nil)
+}
+
 // SetMenuButton puts the Mini App next to the input field of every private chat (url
 // empty: back to the command list).
 func (c *Client) SetMenuButton(ctx context.Context, text, url string) error {
@@ -647,16 +689,24 @@ func (c *Client) RefundStars(ctx context.Context, user int64, chargeID string) e
 // fails is an error; a refusal comes back in the answer, and as an *APIError when it is a
 // 429, so the outbox waits it out. The token never leaves this client.
 func (c *Client) Forward(parent context.Context, method, contentType string, body []byte) (int, []byte, error) {
+	return c.ForwardFrom(parent, method, contentType, func() io.Reader { return bytes.NewReader(body) }, int64(len(body)))
+}
+
+// ForwardFrom is Forward of a body of size bytes that is not held in memory: open reads it from its
+// beginning, once more when the connection turns out to be closed before the call went.
+func (c *Client) ForwardFrom(parent context.Context, method, contentType string, open func() io.Reader, size int64) (int, []byte, error) {
 	timeout := c.callTimeout
 	if strings.HasPrefix(contentType, "multipart/") {
 		timeout = documentTimeout
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/bot"+c.token+"/"+method, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/bot"+c.token+"/"+method, open())
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, unreachable(parent, err)
 	}
+	req.ContentLength = size
+	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(open()), nil }
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -704,19 +754,31 @@ func (c *Client) File(parent context.Context, fileID string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(parent, documentTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/file/bot"+c.token+"/"+f.FilePath, nil)
+	body, _, err := c.Download(ctx, f.FilePath)
 	if err != nil {
 		return nil, err
 	}
+	defer body.Close()
+	return io.ReadAll(io.LimitReader(body, MaxPhoto+1))
+}
+
+// Download opens the file at path, which getFile gave; the caller closes it, and ctx bounds the reading
+// too. size is -1 when Telegram does not tell it. An *APIError is Telegram's refusal.
+func (c *Client) Download(ctx context.Context, path string) (body io.ReadCloser, size int64, err error) {
+	escaped := (&url.URL{Path: "/" + path}).EscapedPath()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/file/bot"+c.token+escaped, nil)
+	if err != nil {
+		return nil, 0, unreachable(ctx, err)
+	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return nil, unreachable(parent, err)
+		return nil, 0, unreachable(ctx, err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, &APIError{Code: resp.StatusCode, Description: "the file is not served"}
+		_ = resp.Body.Close()
+		return nil, 0, &APIError{Code: resp.StatusCode, Description: "the file is not served"}
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, MaxPhoto+1))
+	return resp.Body, resp.ContentLength, nil
 }
 
 // SendPhoto sends a picture the bot already has (its file_id) with an HTML caption.

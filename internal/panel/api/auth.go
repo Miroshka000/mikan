@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/store"
@@ -27,6 +28,8 @@ type AdminView struct {
 type MeBody struct {
 	Admin     AdminView `json:"admin"`
 	CSRFToken string    `json:"csrf_token"`
+	// AddonDevModeUntil is his alone: the grants of the mode are his (spec §2.8).
+	AddonDevModeUntil *time.Time `json:"addon_dev_mode_until,omitempty" doc:"До какого времени включён режим разработчика аддонов v3 (PUT /api/v1/addon-dev-mode): всё это время в админке висит предупреждение. Нет поля — режим выключен"`
 	PanelSetup
 }
 
@@ -34,17 +37,30 @@ type MeBody struct {
 // both carry: the UI reads it before any page.
 type PanelSetup struct {
 	LocalNode bool `json:"local_node" doc:"На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node"`
+	AddonsV3  bool `json:"addons_v3" doc:"Панель работает с аддонами v3: их слушатель включён (MIKAN_ADDONS_LISTEN). false: настроек и разделов v3 нет, домен аддонов не принимается (409 addons_v3_off)"`
 }
 
 // panelSetup is the panel's PanelSetup.
 func (h *handlers) panelSetup() PanelSetup {
-	return PanelSetup{LocalNode: !h.d.LocalNodeOff}
+	return PanelSetup{LocalNode: !h.d.LocalNodeOff, AddonsV3: h.d.AddonsV3}
 }
 
 // meBody is what a signed-in admin is told of themselves and of the panel: by me and by
 // each way of signing in.
-func (h *handlers) meBody(admin db.Admin, csrf string) MeBody {
-	return MeBody{Admin: viewAdmin(admin), CSRFToken: csrf, PanelSetup: h.panelSetup()}
+func (h *handlers) meBody(ctx context.Context, admin db.Admin, csrf string) (MeBody, error) {
+	me := MeBody{Admin: viewAdmin(admin), CSRFToken: csrf, PanelSetup: h.panelSetup()}
+	if !h.d.AddonsV3 || h.d.AddonGrants == nil {
+		return me, nil
+	}
+	until, err := h.d.AddonGrants.DevModeUntil(ctx, h.d.Store.Q, admin.ID)
+	if err != nil {
+		return MeBody{}, err
+	}
+	if !until.IsZero() {
+		until = until.UTC()
+		me.AddonDevModeUntil = &until
+	}
+	return me, nil
 }
 
 func viewAdmin(a db.Admin) AdminView {
@@ -171,13 +187,22 @@ func tooManyAttempts(wait time.Duration) error {
 // verifyPassword runs the password hash. Each run takes 64 MiB: only a few at a time, so
 // a burst of logins queues instead of exhausting the server's memory.
 func (h *handlers) verifyPassword(ctx context.Context, password, hash string) (bool, error) {
-	select {
-	case h.hashSem <- struct{}{}:
-	case <-ctx.Done():
-		return false, ctx.Err()
+	release, err := takeSlot(ctx, h.hashSem)
+	if err != nil {
+		return false, err
 	}
-	defer func() { <-h.hashSem }()
+	defer release()
 	return auth.VerifyPassword(password, hash)
+}
+
+// takeSlot waits for one of the slots of heavy work while ctx lasts; release gives it back.
+func takeSlot(ctx context.Context, slots chan struct{}) (release func(), err error) {
+	select {
+	case slots <- struct{}{}:
+		return func() { <-slots }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (h *handlers) login(ctx context.Context, in *loginInput) (*loginOutput, error) {
@@ -244,7 +269,17 @@ func (h *handlers) login(ctx context.Context, in *loginInput) (*loginOutput, err
 		return nil, err
 	}
 	h.audit(ctx, admin.ID, "auth.login", "admin", admin.Username, nil)
-	return &loginOutput{SetCookie: sessionCookie(token, auth.MaxTTL), Body: h.meBody(admin, sess.CsrfToken)}, nil
+	return h.signedIn(ctx, admin, token, sess)
+}
+
+// signedIn is the answer of a sign-in, whichever way it came: the session's cookie and what me
+// tells of it.
+func (h *handlers) signedIn(ctx context.Context, admin db.Admin, token string, sess db.Session) (*loginOutput, error) {
+	me, err := h.meBody(ctx, admin, sess.CsrfToken)
+	if err != nil {
+		return nil, err
+	}
+	return &loginOutput{SetCookie: sessionCookie(token, auth.MaxTTL), Body: me}, nil
 }
 
 // LoginLock is a sign-in locked after failed attempts (#374): the address they came from,
@@ -355,7 +390,11 @@ func (h *handlers) me(ctx context.Context, _ *struct{}) (*meOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &meOutput{Body: h.meBody(admin, sess.CsrfToken)}, nil
+	me, err := h.meBody(ctx, admin, sess.CsrfToken)
+	if err != nil {
+		return nil, err
+	}
+	return &meOutput{Body: me}, nil
 }
 
 func (h *handlers) changePassword(ctx context.Context, in *passwordInput) (*struct{}, error) {
@@ -488,10 +527,23 @@ func (h *handlers) totpDisable(ctx context.Context, in *totpDisableInput) (*stru
 	}); err != nil {
 		return nil, err
 	}
-	if err := h.d.Store.Q.SetAdminTOTP(ctx, db.SetAdminTOTPParams{ID: admin.ID}); err != nil {
+	// The developer mode takes 2FA, so it goes with it, and the grants approved in it (spec §2.8).
+	var ended []v3store.EndedDevGrant
+	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		if err := q.SetAdminTOTP(ctx, db.SetAdminTOTPParams{ID: admin.ID}); err != nil {
+			return err
+		}
+		off := devModeChange(ctx, admin)
+		off.TOTPOff = true
+		var err error
+		ended, err = h.d.AddonGrants.TurnOffDevMode(ctx, q, off)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	h.audit(ctx, admin.ID, "auth.totp_disabled", "", "", nil)
+	h.afterDevModeEnd(ctx, ended)
 	return nil, nil
 }
 

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowUpCircle, LogOut, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { ArrowUpCircle, LayoutPanelTop, LogOut, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError, errorText, unwrap } from "../api/client";
 import { meQuery, useLocalNode, useNode, useNodes, useOverview, useUpdates } from "../api/hooks";
@@ -13,7 +13,8 @@ import { Avatar, Bar, Pill } from "../components/ui";
 import { t, useLocale } from "../i18n";
 import { num, uptime } from "../lib/format";
 import { nodesHealth } from "../lib/local-node";
-import { useNav } from "./use-nav";
+import { DevModeBar } from "./dev-mode-bar";
+import { useAddonLinks, useNav, useUnreadAlerts, type NavItem } from "./use-nav";
 import { CommandPalette, paletteKeyLabel, usePaletteKey } from "./palette";
 import { SupportBar } from "./support-bar";
 
@@ -32,6 +33,7 @@ export function Shell() {
   const nav = useNav();
   useLocale(); // the sidebar and the bar read their texts at render time
   const overview = useOverview({ poll: false });
+  const alerts = useUnreadAlerts()?.total ?? 0;
   const [folded, setFolded] = useState(readFolded);
   const fold = () =>
     setFolded((f) => {
@@ -50,6 +52,7 @@ export function Shell() {
   return (
     <>
       <SupportBar />
+      <DevModeBar />
       <div className="app" data-folded={folded || undefined}>
         <aside className="sidebar glass" aria-label={t("shell.sidebar")}>
           <div className="brand">
@@ -66,12 +69,14 @@ export function Shell() {
               <kbd className="nav-count">{paletteKeyLabel().text}</kbd>
             </button>
             {nav.map((n) => (
-              <Link key={n.to} to={n.to} className="nav-item" activeProps={{ className: "active", "aria-current": "page" }} activeOptions={{ exact: n.to === "/" }} title={t(`nav.${n.key}`)}>
+              <Link key={n.to} to={n.to} className="nav-item" activeProps={{ className: "active", "aria-current": "page" }} activeOptions={{ exact: n.to === "/" }} title={navTitle(n, alerts)}>
                 <n.icon size={18} aria-hidden />
                 <span className="nav-label">{t(`nav.${n.key}`)}</span>
                 {n.to === "/users" && overview.data ? <span className="nav-count num">{num(overview.data.users_total)}</span> : null}
+                {n.to === "/addons" ? <AlertsCount n={alerts} /> : null}
               </Link>
             ))}
+            <AddonLinks />
           </nav>
           <div className="side-foot">
             <UpdateChip />
@@ -90,6 +95,36 @@ export function Shell() {
   );
 }
 
+/** A section by its name; the folded sidebar has no room for the count of alerts, so the name says it too. */
+const navTitle = (n: NavItem, alerts: number): string => (n.to === "/addons" && alerts > 0 ? `${t(`nav.${n.key}`)}: ${t("addonAlerts.unread", { n: alerts })}` : t(`nav.${n.key}`));
+
+/** How many alerts of addons are unread, beside their section; nothing when all are read. */
+function AlertsCount({ n }: { n: number }) {
+  if (n === 0) return null;
+  return (
+    <span className="nav-count num">
+      <span aria-hidden>{num(n)}</span>
+      <span className="sr-only">{t("addonAlerts.unread", { n })}</span>
+    </span>
+  );
+}
+
+/** The pages of addons, under the panel's own sections and apart from them. */
+function AddonLinks() {
+  const links = useAddonLinks();
+  if (!links.length) return null;
+  return (
+    <div role="group" aria-label={t("shell.addonPages")} className="mt-1 flex flex-col gap-1 border-t border-[var(--hairline)] pt-2">
+      {links.map((l) => (
+        <Link key={`${l.iid}/${l.page}`} to="/addons/app/$id" params={{ id: l.iid }} search={{ page: l.page }} className="nav-item" activeProps={{ className: "active", "aria-current": "page" }} title={l.label}>
+          <LayoutPanelTop size={18} className="shrink-0" aria-hidden />
+          <span className="nav-label truncate">{l.label}</span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 // The phone's bottom bar has room for four sections; the rest sit under "More".
 const MOBILE_MAIN = 4;
 
@@ -100,6 +135,8 @@ function MobileNav({ onSearch }: { onSearch: () => void }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
   const nav = useNav();
+  const links = useAddonLinks();
+  const alerts = useUnreadAlerts()?.total ?? 0;
   const more = nav.slice(MOBILE_MAIN);
   const inMore = more.some((n) => isIn(path, n.to));
   return (
@@ -122,6 +159,13 @@ function MobileNav({ onSearch }: { onSearch: () => void }) {
             {more.map((n) => (
               <Menu.Item key={n.to} className="menu-item" onSelect={() => void navigate({ to: n.to })} aria-current={isIn(path, n.to) ? "page" : undefined}>
                 <n.icon size={16} aria-hidden /> {t(`nav.${n.key}`)}
+                {n.to === "/addons" ? <AlertsCount n={alerts} /> : null}
+              </Menu.Item>
+            ))}
+            {links.length ? <Menu.Separator className="menu-sep" /> : null}
+            {links.map((l) => (
+              <Menu.Item key={`${l.iid}/${l.page}`} className="menu-item" onSelect={() => void navigate({ to: "/addons/app/$id", params: { id: l.iid }, search: { page: l.page } })}>
+                <LayoutPanelTop size={16} className="shrink-0" aria-hidden /> <span className="truncate">{l.label}</span>
               </Menu.Item>
             ))}
             <Menu.Separator className="menu-sep" />
