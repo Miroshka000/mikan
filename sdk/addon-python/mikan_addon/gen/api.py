@@ -11011,6 +11011,13 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="balance:read",
         since="3.0",
     ),
+    "get-bot-config": Operation(
+        id="get-bot-config",
+        method="GET",
+        path="/api/v1/bot/config",
+        scope="bot:holder",
+        since="3.0",
+    ),
     "get-exit-dns": Operation(
         id="get-exit-dns",
         method="GET",
@@ -11065,6 +11072,13 @@ OPERATIONS: Mapping[str, Operation] = {
         method="GET",
         path="/api/v1/sub-templates/ready/{id}",
         scope="traffic-control:write",
+        since="3.0",
+    ),
+    "get-service": Operation(
+        id="get-service",
+        method="GET",
+        path="/api/v1/service",
+        scope="service:read",
         since="3.0",
     ),
     "get-site-page": Operation(
@@ -11706,6 +11720,14 @@ OPERATIONS: Mapping[str, Operation] = {
         method="POST",
         path="/api/v1/nodes/{id}/speedtest",
         scope="nodes.check:run",
+        since="3.0",
+        idempotency=True,
+    ),
+    "send-subscription-link": Operation(
+        id="send-subscription-link",
+        method="POST",
+        path="/api/v1/bot/subscription-link",
+        scope="bot:holder",
         since="3.0",
         idempotency=True,
     ),

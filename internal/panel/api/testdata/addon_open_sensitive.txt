@@ -41,8 +41,11 @@ UserTemplateView.ip_limit: how many addresses at once
 UserView.ip_limit: how many addresses at once
 
 # What the scope is for (§4.3).
+AddonBotButton.url: the address of a button of the bot, which every subscriber sees
+AddonBotChannel.url: the public link by which subscribers join the channel
 AddonFetchAnswer.body: the answer of the host the addon asked for, with its secrets redacted
 AddonFetchAnswer.body_base64: the same answer when it is no text
+AddonServiceView.support_url: the public address of the support, on the subscription page and in the bot
 AddonSessionOutputBody.token: the installation's own session token, which the handshake is asked for
 CampaignView.link: the link of the bot with the campaign's mark, which the admin publishes
 InboundView.dest: the site REALITY borrows, or the server's own one on its loopback; inbounds:write moves it with the SNI

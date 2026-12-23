@@ -601,9 +601,11 @@ func BrandOf(ctx context.Context, be Backend) string {
 	return "VPN"
 }
 
-// supportURL is the panel's support link when Telegram can open it.
-func (b *Bot) supportURL(ctx context.Context) string {
-	s := b.d.Backend.SupportURL(ctx)
+func (b *Bot) supportURL(ctx context.Context) string { return SupportURLOf(ctx, b.d.Backend) }
+
+// SupportURLOf is the panel's support link when Telegram can open it.
+func SupportURLOf(ctx context.Context, be Backend) string {
+	s := be.SupportURL(ctx)
 	if tgapi.SafeURL(s) {
 		return s
 	}

@@ -30,6 +30,7 @@ import (
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/billing"
+	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
@@ -37,6 +38,7 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/support"
+	"mikan/internal/tgapi"
 )
 
 // The panel as it serves addons v3: the real API over PostgreSQL with the gate of
@@ -47,7 +49,9 @@ const (
 	v3Digest = "sha256:build"
 	v3Peer   = "172.30.0.5:40000"
 	v3Other  = "172.30.0.9:40000"
-	v3Node   = 1 // the node every slot of w.online is reported by
+	// v3SubBase is the address of the subscriptions with its secret path.
+	v3SubBase = "https://203.0.113.10:21355/s"
+	v3Node    = 1 // the node every slot of w.online is reported by
 	// v3PublisherFP is the fingerprint of the publisher's key, in the one form of §2.3.
 	v3PublisherFP = "SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ"
 )
@@ -77,9 +81,11 @@ type v3World struct {
 	log      logged // what the panel logged
 	runtimes *v3store.Runtimes
 	support  *support.Service
-	reviewer *settingsReviewer // the addon as its settings ask it
-	outside  *addonOutside     // what follows the admin's changes outside the database
-	shelf    *addonShelf       // what the catalog, the registry and the sources publish
+	reviewer *settingsReviewer            // the addon as its settings ask it
+	outside  *addonOutside                // what follows the admin's changes outside the database
+	shelf    *addonShelf                  // what the catalog, the registry and the sources publish
+	outbox   atomic.Pointer[tgapi.Outbox] // of the bot of the service; nil: it is off
+	noPage   atomic.Bool                  // Telegram opens no Mini App: the panel has no trusted certificate
 }
 
 // newV3World is newBareV3World with the installation of install and its session.
@@ -156,13 +162,16 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
 	w.gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
 	w.support = support.New(st, w.now, log)
+	subBase := func(context.Context) string { return v3SubBase }
 	handler, _, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
+		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return !w.noPage.Load() }, Now: w.now},
+			Outbox: w.outbox.Load, Log: log, Now: w.now}),
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
 		Users: w.users, Pool: pool, Changes: noChanges{}, Packages: domain.NewPackages(st, w.now),
 		Campaigns:  domain.NewCampaigns(st, w.now),
 		Billing:    billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now}),
-		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
+		SubBase:    subBase,
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
 		AddonGate:  w.gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now),

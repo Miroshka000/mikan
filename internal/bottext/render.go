@@ -50,15 +50,16 @@ func (c Config) Reissued() string {
 	return text
 }
 
-// The night, by the hours of the panel's zone.
+// The night, by the hours of the panel's zone (textutil.Zone), which NightZone names for others.
 const (
-	nightFrom = 22
-	nightTo   = 9
+	NightFrom = 22
+	NightTo   = 9
+	NightZone = "Europe/Moscow"
 )
 
 // Night: automatic notices then come without a sound. Most users live on Moscow time;
 // a notice at 3 a.m. with a ring is how a bot gets reported as spam.
 func Night(t time.Time) bool {
 	h := t.In(textutil.Zone).Hour()
-	return h >= nightFrom || h < nightTo
+	return h >= NightFrom || h < NightTo
 }
