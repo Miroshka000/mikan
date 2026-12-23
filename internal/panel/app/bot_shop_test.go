@@ -46,7 +46,7 @@ func TestBotShopHasNoLinkOfAnAddon(t *testing.T) {
 		_, err := p.p.AddonGrants.Approve(p.ctx, q, v3auth.Approval{IID: communityBot, Slot: v3auth.SlotCurrent, Grant: v3auth.GrantRecord{
 			Digest: helper.build(), ManifestSHA256: secure.SHA256Hex(string(helper.manifest)), ConsentSHA256: strings.Repeat("d", 64), ContactsWindowDays: 30,
 			Permissions: addonauth.Grant{"catalog:write": {Objects: []addonauth.Selector{addonauth.SelectorAll}, Limits: map[string]int64{"changes_per_day": 100}}},
-			Ranges: map[string]map[string]v3auth.PriceRanges{"catalog:write": {"price_per_30d_bounds": {"RUB": {Min: 10000, Max: 50000}}}}}})
+			Ranges:      map[string]map[string]v3auth.PriceRanges{"catalog:write": {"price_per_30d_bounds": {"RUB": {Min: 10000, Max: 50000}}}}}})
 		return err
 	}))
 	helper.key = "job:tariff"
