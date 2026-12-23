@@ -2,6 +2,7 @@ package links
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -49,13 +50,16 @@ func (c Chat) recipient() int64 {
 // Denied: the policy does not let the address in (link_host_denied).
 type Denied struct {
 	// Host is the host of the address, or its scheme with "://" for one of an app; "" when it has
-	// neither. The rest of an address may have a secret in it and is not told.
+	// neither, or is too long to be read. The rest of an address may have a secret in it and is not told.
 	Host string
 }
 
 func (e *Denied) Error() string { return fmt.Sprintf("links: %q is not allowed", e.Host) }
 
 func denied(raw string) error {
+	if len(raw) > maxAddress {
+		return &Denied{}
+	}
 	host := ""
 	if a, ok := parse(raw); ok {
 		host = a.host
@@ -82,6 +86,11 @@ type Policy struct {
 	// are left add theirs in turn, once an address is found in none before.
 	exact map[string]string
 	more  []func(ctx context.Context) ([]string, error)
+
+	// outer is the last Link.Outer looked for among those, and outerErr why it is not there: a text
+	// may have thousands of links in one address.
+	outer    string
+	outerErr error
 }
 
 // Check gives the address to send in place of raw, *Denied when raw may not be sent for use, and
@@ -118,6 +127,28 @@ func (p *Policy) Check(ctx context.Context, raw string, use Use) (string, error)
 		}
 	}
 	return p.whole(ctx, raw, use)
+}
+
+// CheckLink is Check of a link a text has, for UseLink. What is a part of an address matched as a whole
+// goes with it: the admin wrote the @name of a video channel in it too. By itself that name is
+// nobody's he knows, and Links of his text do not let it in (linksIn).
+func (p *Policy) CheckLink(ctx context.Context, l tgtext.Link) (string, error) {
+	sent, err := p.Check(ctx, l.URL, UseLink)
+	var refusal *Denied
+	if l.Outer == "" || !errors.As(err, &refusal) {
+		return sent, err
+	}
+	if l.Outer != p.outer {
+		p.outer = l.Outer
+		_, p.outerErr = p.whole(ctx, l.Outer, UseLink)
+	}
+	switch {
+	case p.outerErr == nil:
+		return l.URL, nil
+	case !errors.As(p.outerErr, &refusal):
+		return "", p.outerErr
+	}
+	return "", err
 }
 
 // verdict is what the rules make of an address.
@@ -165,6 +196,9 @@ func telegramAddress(a address) string { return a.at(schemeHTTPS + "://" + a.hos
 
 // whole looks for raw among the addresses matched as a whole.
 func (p *Policy) whole(ctx context.Context, raw string, use Use) (string, error) {
+	if len(raw) > maxAddress {
+		return "", denied(raw)
+	}
 	key, ok := keyOf(raw)
 	if !ok || !fits(key, use) {
 		return "", denied(raw)
