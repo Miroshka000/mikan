@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -70,6 +71,12 @@ func runPublish(ctx context.Context, a *App, args []string) error {
 		return err
 	}
 	b.sayReview(review)
+	// gh reads the files itself, and the author may have saved another manifest while it was asked.
+	if now, err := openPublication(a, *dir); err != nil {
+		return err
+	} else if !bytes.Equal(now.p.raw, b.p.raw) || !bytes.Equal(now.rotationRaw, b.rotationRaw) {
+		return fmt.Errorf("%s has changed meanwhile: run publish again", manifestFile)
+	}
 	if err := b.create(ctx, tag); err != nil {
 		return err
 	}

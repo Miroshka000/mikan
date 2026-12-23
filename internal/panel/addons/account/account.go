@@ -89,6 +89,7 @@ func (s *Service) Account(ctx context.Context, tgID int64, expand []string) (Acc
 		if out.Subscriptions, err = s.subscriptions(ctx, links, out.Lang, with(SectionDevices), with(SectionPools)); err != nil {
 			return Account{}, err
 		}
+		out.Current = currentAmong(out.Subscriptions, chat.Current)
 	}
 	if with(SectionOffers) {
 		c := sale{s: s, tgID: tgID, lang: out.Lang, links: len(links), users: links}
@@ -120,6 +121,15 @@ func currentOf(links []db.User, chosen int64) *int64 {
 		return &chosen
 	}
 	return &links[0].ID
+}
+
+// currentAmong is currentOf by the subscriptions told: one deleted a moment ago is not among them.
+func currentAmong(told []AccountSubscription, chosen int64) *int64 {
+	links := make([]db.User, len(told))
+	for i, s := range told {
+		links[i].ID = s.User
+	}
+	return currentOf(links, chosen)
 }
 
 // subscriptions are links in their order as the account shows them; one deleted a moment ago is left

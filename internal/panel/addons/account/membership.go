@@ -50,7 +50,7 @@ func (s *Service) Member(ctx context.Context, tgID int64, fresh bool) Membership
 		out.Member = &in
 		return out
 	}
-	out.Member = s.d.Rechecks.ask(ctx, tgID, s.d.Now(), func(ctx context.Context) *bool {
+	out.Member = s.d.Rechecks.ask(ctx, membership{ch.Chat, tgID}, s.d.Now(), func(ctx context.Context) *bool {
 		ctx, cancel := context.WithTimeout(ctx, memberTimeout)
 		defer cancel()
 		in, err := s.d.Channel.Member(ctx, ch.Chat, tgID, true)

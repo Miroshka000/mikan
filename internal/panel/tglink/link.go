@@ -75,8 +75,11 @@ func (s *Service) Link(ctx context.Context, tgID, userID int64, via string) (Lin
 			can, asking = Reachable(ctx, q, prev)
 			return can || asking != nil
 		}, via)
-		if err := errors.Join(asking, linking); err != nil {
-			return err
+		if asking != nil { // before linking, which takes it for an owner who can be asked
+			return asking
+		}
+		if linking != nil {
+			return linking
 		}
 		return q.SetTgCurrent(ctx, db.SetTgCurrentParams{Current: userID, TgID: tgID})
 	})

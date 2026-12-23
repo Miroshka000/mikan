@@ -90,16 +90,24 @@ func (a *application) awaitStart(ctx context.Context, log *slog.Logger) {
 	}
 }
 
+// ready waits until the application listens; it is a *runner.Unseen that it does not.
+func (a *application) ready(ctx context.Context) error {
+	select {
+	case <-a.up:
+		return nil
+	case <-a.gone:
+		return unseen(errGone)
+	case <-ctx.Done():
+		return unseen(ctx.Err())
+	}
+}
+
 // send makes one request to the application once it listens, and gives up to a byte more of its
 // answer than the panel takes. The errors leave out the address: a page may have put anything into
 // its query. An application the request did not get to is a *runner.Unseen.
 func (a *application) send(ctx context.Context, req *http.Request) (*transport.Response, error) {
-	select {
-	case <-a.up:
-	case <-a.gone:
-		return nil, unseen(errGone)
-	case <-ctx.Done():
-		return nil, unseen(ctx.Err())
+	if err := a.ready(ctx); err != nil {
+		return nil, err
 	}
 	req.URL.Scheme, req.URL.Host = a.base.Scheme, a.base.Host
 	resp, err := a.client.RoundTrip(req)

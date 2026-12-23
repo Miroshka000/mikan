@@ -58,6 +58,9 @@ func (in *incoming) handlers() map[string]runner.Handler {
 }
 
 func (in *incoming) take(ctx context.Context, it *runner.Item) (any, error) {
+	if err := in.app.ready(ctx); err != nil { // before the time left is told
+		return nil, err
+	}
 	left := time.Until(it.Deadline)
 	if ends, ok := ctx.Deadline(); ok {
 		left = time.Until(ends)

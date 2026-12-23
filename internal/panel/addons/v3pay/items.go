@@ -196,6 +196,9 @@ func ask[T any](ctx context.Context, s *Service, iid string, x item, read func(r
 
 func call[T any](ctx context.Context, s *Service, iid string, x item, read func(result json.RawMessage) (T, error)) (T, error) {
 	var none T
+	if err := ctx.Err(); err != nil {
+		return none, err // whoever asks waits no more: it says nothing of the adapter
+	}
 	body, err := json.Marshal(x.body)
 	if err != nil {
 		return none, fmt.Errorf("v3pay: %s for %q: %w", x.kind, iid, err)

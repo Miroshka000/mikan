@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
@@ -26,12 +27,12 @@ const (
 
 // rotateDoc is mikan.publisher.rotate.json (spec/addons/trust/publisher_rotate.schema.json).
 type rotateDoc struct {
-	Format int    `json:"format"`
-	NS     string `json:"ns"`
-	OldFP  string `json:"old_fp"`
-	NewKey string `json:"new_key"`
-	Seq    int64  `json:"seq"`
-	At     string `json:"at"`
+	Format int    `json:"format" strict:"required"`
+	NS     string `json:"ns" strict:"required"`
+	OldFP  string `json:"old_fp" strict:"required"`
+	NewKey string `json:"new_key" strict:"required"`
+	Seq    int64  `json:"seq" strict:"required"`
+	At     string `json:"at" strict:"required"`
 }
 
 // rotation is a run of rotate. The order of its steps loses no key wherever it stops: the new key
@@ -107,9 +108,15 @@ func openRotation(a *App, dir, newKeyFile string) (*rotation, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w; delete the file if no release has it", rotateFile, err)
 	}
+	if err := checkLineEnds(rotateFile, raw); err != nil {
+		return nil, err
+	}
 	r.doc, r.docRaw = doc, raw
 	return r, nil
 }
+
+// fingerprints is the form of addontrust.Fingerprint.
+var fingerprints = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
 
 func readRotateDoc(raw []byte, ns string) (*rotateDoc, error) {
 	var doc rotateDoc
@@ -118,6 +125,12 @@ func readRotateDoc(raw []byte, ns string) (*rotateDoc, error) {
 	}
 	if doc.Format != rotateFormat || doc.NS != ns || doc.Seq < 1 || doc.Seq > seqMax {
 		return nil, fmt.Errorf("not a rotation of %s of format %d", ns, rotateFormat)
+	}
+	if !fingerprints.MatchString(doc.OldFP) {
+		return nil, fmt.Errorf("old_fp %q is no fingerprint of a key", doc.OldFP)
+	}
+	if at, err := time.Parse(time.RFC3339, doc.At); err != nil || at.UTC().Format(time.RFC3339) != doc.At {
+		return nil, fmt.Errorf("at %q is no time in UTC to the second", doc.At)
 	}
 	if _, err := addontrust.ParsePublisherKey(doc.NewKey); err != nil {
 		return nil, err

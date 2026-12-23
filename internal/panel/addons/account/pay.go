@@ -74,6 +74,13 @@ func (s *Service) Invoice(ctx context.Context, tgID int64, o billing.Order, meth
 	if err != nil {
 		return AccountInvoice{}, err
 	}
+	if p.Status == billing.PaymentRefunded {
+		// What it was for could not be given any more, and the balance has its money again.
+		if o.Kind == billing.KindTrial {
+			return AccountInvoice{}, billing.ErrTrialUsed
+		}
+		return AccountInvoice{}, billing.ErrNotForSale
+	}
 	out := AccountInvoice{Payment: p.ID, Status: invoicePaid, Title: p.TariffName, Amount: MoneyOf(p.Amount, p.Currency)}
 	if p.Status == billing.PaymentPending {
 		ends := billing.InvoiceEnds(p).UTC()

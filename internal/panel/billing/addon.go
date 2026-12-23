@@ -141,7 +141,7 @@ func (s *Service) addonWebhook(ctx context.Context, w http.ResponseWriter, r *ht
 	)
 	a, err := s.adapter(ctx, id)
 	if _, laned := a.(adapterV3); laned {
-		done, ok := s.notices.take(id, s.clientIP(r), s.d.Now())
+		done, ok := s.notices.take(id, s.clientIP(r), s.d.Now)
 		if !ok {
 			sendAgain(w)
 			return

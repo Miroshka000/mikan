@@ -29,7 +29,7 @@ func fromEnv() (key ed25519.PrivateKey, set bool, err error) {
 // Environ is os.Environ without EnvKey, for the processes the CLI starts: none of them needs the
 // key.
 func Environ() []string {
-	var env []string
+	env := []string{} // nil would give a process the environment as it is
 	for _, entry := range os.Environ() {
 		// Windows takes a name in any case of its letters.
 		if name, _, _ := strings.Cut(entry, "="); !strings.EqualFold(name, EnvKey) {

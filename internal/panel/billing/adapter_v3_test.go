@@ -214,7 +214,7 @@ func TestNotificationsOfASecond(t *testing.T) {
 	} {
 		taken := 0
 		for range c.sent {
-			if done, ok := n.take(c.id, proxy, began.Add(c.after)); ok {
+			if done, ok := n.take(c.id, proxy, at(began.Add(c.after))); ok {
 				taken++
 				done(true)
 			}
@@ -248,7 +248,7 @@ func TestNotificationsOfOneAddress(t *testing.T) {
 	} {
 		var held []func(bool)
 		for range v3pay.WebhooksPerSecond {
-			if done, ok := n.take("yookassa", c.ip, began.Add(c.after)); ok {
+			if done, ok := n.take("yookassa", c.ip, at(began.Add(c.after))); ok {
 				held = append(held, done)
 			}
 		}
@@ -265,7 +265,7 @@ func TestNotificationsOfOneAddress(t *testing.T) {
 	inHand := map[string]int{}
 	for i := range 2 * v3pay.WebhooksMax {
 		for _, ip := range []string{stranger, provider} {
-			if _, ok := n.take("yookassa", ip, began.Add(time.Duration(i)*time.Second)); ok {
+			if _, ok := n.take("yookassa", ip, at(began.Add(time.Duration(i)*time.Second))); ok {
 				inHand[ip]++
 			}
 		}
@@ -317,5 +317,25 @@ func TestNotificationsLeaveRoomForBuyers(t *testing.T) {
 				t.Fatalf("after them: %d", code)
 			}
 		})
+	}
+}
+
+func at(now time.Time) func() time.Time { return func() time.Time { return now } }
+
+// The minute a refused sender has less begins as the adapter refuses it, however long that took.
+func TestRefusalCountsFromTheAnswer(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	var n notices
+	done, ok := n.take("yookassa", "203.0.113.7", func() time.Time { return now })
+	if !ok {
+		t.Fatal("the first has no place")
+	}
+	now = now.Add(30 * time.Second)
+	done(true)
+	now = now.Add(v3pay.WebhookRefusedFor - time.Second)
+	for i, want := range []bool{true, false} {
+		if _, ok := n.take("yookassa", "203.0.113.7", func() time.Time { return now }); ok != want {
+			t.Errorf("notification %d after it: %t", i+1, ok)
+		}
 	}
 }

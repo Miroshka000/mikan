@@ -35,9 +35,9 @@ type noticeTaken struct {
 
 // take gives a place to a notification of the adapter id from the address ip until done, which is told
 // whether the adapter refused it; false: as many as v3pay allows are in hand, or were taken within the
-// second before now, of all senders or of this one.
-func (n *notices) take(id, ip string, now time.Time) (done func(refused bool), ok bool) {
-	from := noticeSender(ip)
+// last second, of all senders or of this one.
+func (n *notices) take(id, ip string, clock func() time.Time) (done func(refused bool), ok bool) {
+	from, now := noticeSender(ip), clock()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	of := n.of[id]
@@ -60,7 +60,7 @@ func (n *notices) take(id, ip string, now time.Time) (done func(refused bool), o
 		i := slices.Index(of.inHand, from)
 		of.inHand = slices.Delete(of.inHand, i, i+1)
 		if refused && from != "" {
-			of.refused[from] = now
+			of.refused[from] = clock()
 		}
 	}, true
 }

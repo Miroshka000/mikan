@@ -68,6 +68,26 @@ func TestRotateToAFormerKey(t *testing.T) {
 	a.refused("before", append([]string{"rotate", "--again", "--dir", a.dir}, files...)...)
 }
 
+// A document the panel would not take is refused before anything is signed by it.
+func TestRotateRefusesWhatNoPanelTakes(t *testing.T) {
+	for want, spoil := range map[string]func(doc string) string{
+		"CRLF":           func(doc string) string { return strings.ReplaceAll(doc, "\n", "\r\n") },
+		"at":             func(doc string) string { return strings.Replace(doc, `"at"`, `"at_all"`, 1) },
+		"is no time":     func(doc string) string { return strings.Replace(doc, "T10:00:00Z", " 10:00", 1) },
+		"no fingerprint": func(doc string) string { return strings.Replace(doc, `"SHA256:`, `"MD5:`, 1) },
+	} {
+		a := newAuthor(t)
+		a.mustRun("rotate", "--dir", a.dir)
+		doc := a.read(rotateFile)
+		broken := spoil(doc)
+		if broken == doc {
+			t.Fatalf("%s: the document is as it was: %s", want, doc)
+		}
+		a.write(rotateFile, broken)
+		a.refused(want, "rotate", "--again", "--dir", a.dir)
+	}
+}
+
 func TestRotate(t *testing.T) {
 	a := newAuthor(t)
 	a.mustRun("rotate", "--dir", a.dir)
