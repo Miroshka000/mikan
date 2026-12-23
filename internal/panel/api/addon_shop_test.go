@@ -62,7 +62,7 @@ func TestAccountShopRefusals(t *testing.T) {
 		{"another account", "/api/v1/accounts/acc_AAAAAAAAAAAAAAAAAAAA/offers", itx, http.StatusNotFound, "object_denied"},
 		{"another's subscription", base + "/offers?user=" + strconv.FormatInt(theirs, 10), itx, http.StatusNotFound, "object_denied"},
 		{"no such subscription", base + "/offers?user=99999999", itx, http.StatusNotFound, "object_denied"},
-		{"an unknown kind", base + "/offers?kind=gift", itx, http.StatusUnprocessableEntity, ""},
+		{"an unknown kind", base + "/offers?kind=gift", itx, http.StatusUnprocessableEntity, "validation failed"},
 		{"one's own subscription", base + "/offers?user=" + strconv.FormatInt(mine, 10), itx, http.StatusOK, ""},
 		{"promo codes", base + "/promocodes", itx, http.StatusOK, ""},
 	} {
@@ -110,7 +110,7 @@ func TestShopOffersTheBalanceToOfficialAlone(t *testing.T) {
 	if shop, of := methods("/api/v1/shop"), methods(offers); len(shop) != 0 || len(of) != 0 {
 		t.Errorf("a community addon is offered %v and %v", shop, of)
 	}
-	w.exec(`UPDATE addon_installs SET tier = 'official' WHERE iid = $1`, v3IID)
+	w.exec(`UPDATE addon_installs SET ref = 'getmikan/subs', tier = 'official', source_kind = 'catalog' WHERE iid = $1`, v3IID)
 	for _, path := range []string{"/api/v1/shop", offers} {
 		if got := strings.Join(methods(path), ","); got != billing.Balance {
 			t.Errorf("%s offers mikan's addon %q", path, got)
