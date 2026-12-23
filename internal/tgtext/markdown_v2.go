@@ -32,7 +32,9 @@ func parseMarkdownV2(src string) (string, []Entity, error) {
 		switch c := p.at(0); {
 		case c == '\\' && escapable(p.at(1)):
 			p.i++
+			feed := p.at(0) == '\n'
 			p.plain(1)
+			p.fresh = p.fresh || feed
 		case !p.reserved(c):
 			p.plain(character(src[p.i:]))
 		case c == '\n' && p.quoted && p.at(1) != '>':
@@ -60,11 +62,12 @@ func parseMarkdownV2(src string) (string, []Entity, error) {
 // escapable: a "\" makes text of any character of ASCII behind it but the last one.
 func escapable(c byte) bool { return c > 0 && c <= 126 }
 
-// plain takes the next n bytes, a character, as text.
+// plain takes the next n bytes, a character, as text. A carriage return leaves a line as fresh as it was.
 func (p *markdownV2Reader) plain(n int) {
-	p.write(p.src[p.i : p.i+n])
+	taken := p.src[p.i : p.i+n]
+	p.write(taken)
 	p.i += n
-	p.fresh = false
+	p.fresh = p.fresh && taken == "\r"
 }
 
 func (p *markdownV2Reader) reserved(c byte) bool {

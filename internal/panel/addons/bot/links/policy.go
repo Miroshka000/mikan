@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/net/idna"
+
 	"mikan/internal/panel/addons/bot/rules"
 	"mikan/internal/panel/settings"
 	"mikan/internal/tgtext"
@@ -226,7 +228,7 @@ func (p *Policy) whole(ctx context.Context, raw string, use Use) (string, error)
 func (p *Policy) add(addresses ...string) {
 	for _, raw := range addresses {
 		key, ok := keyOf(raw)
-		if !ok || slices.Contains(p.closed, hostOf(key)) {
+		if !ok || p.isClosed(hostOf(key)) {
 			continue
 		}
 		if _, ok := p.exact[key]; ok {
@@ -237,6 +239,15 @@ func (p *Policy) add(addresses ...string) {
 		}
 		p.exact[key] = raw
 	}
+}
+
+// isClosed: host, as an address writes it, is a closed name. Those are kept in ASCII, and an address may have
+// an international one in its own letters.
+func (p *Policy) isClosed(host string) bool {
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		host = ascii
+	}
+	return slices.Contains(p.closed, host)
 }
 
 // keyOf is what two writings of one address have in common: an @name in small letters, or the

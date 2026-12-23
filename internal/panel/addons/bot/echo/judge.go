@@ -38,7 +38,9 @@ type candidates struct {
 	words map[string]struct{}
 	files map[string]struct{} // unique ids of files
 	chats map[int64]struct{}  // those with a picture of a bot's
-	taken int                 // of the document at hand
+	// forwarded: one of the pictures was forwarded, and the chat it went to first may be any.
+	forwarded bool
+	taken     int // of the document at hand
 }
 
 func (c *candidates) token(word string) bool {

@@ -53,13 +53,26 @@ func TestWithTheDatabase(t *testing.T) {
 	lost := sending()
 	r := echo.New(echo.Deps{Secrets: st.Q, Ledger: noLedger{}, LinkCode: func(string) bool { return false }})
 	pressed := `{"callback_query":{"message":{"chat":{"id":7},"date":2,"from":{"is_bot":true},"photo":[{"file_id":"small","file_unique_id":"u1"}]}}}`
+	// The same picture, forwarded from the bot's chat into another one.
+	passedOn := `{"message":{"chat":{"id":8},"date":3,"forward_origin":{"type":"user","sender_user":{"id":1,"is_bot":true},"date":2},"photo":[{"file_id":"small","file_unique_id":"u1"}]}}`
+	mark := func(update string) string {
+		return strings.Replace(update, `"file_id":"small","file_unique_id":"u1"`, `"mikan_media":"sub_qr"`, 1)
+	}
 	press := func(what, want string) {
 		t.Helper()
-		if got, err := r.Updates(ctx, "iid", [][]byte{[]byte(pressed)}); err != nil || string(got[0]) != want {
-			t.Errorf("%s: %s (%v)\nwant %s", what, got, err, want)
+		alsoWant := passedOn
+		if want != pressed {
+			alsoWant = mark(passedOn)
+		}
+		got, err := r.Updates(ctx, "iid", [][]byte{[]byte(pressed), []byte(passedOn)})
+		if err != nil || string(got[0]) != want || string(got[1]) != alsoWant {
+			t.Errorf("%s: %s (%v)\nwant %s and %s", what, got, err, want, alsoWant)
+		}
+		if got, err := r.Updates(ctx, "iid", [][]byte{[]byte(passedOn)}); err != nil || string(got[0]) != alsoWant {
+			t.Errorf("%s, forwarded alone: %s (%v)\nwant %s", what, got, err, alsoWant)
 		}
 	}
-	marked := strings.Replace(pressed, `"file_id":"small","file_unique_id":"u1"`, `"mikan_media":"sub_qr"`, 1)
+	marked := mark(pressed)
 	press("no answer yet", marked)
 	if err := media.Remember(ctx, lost, []byte(`{"text":"a","reply_to_message":`+photo+`}`)); err == nil {
 		t.Error("a message without a picture is remembered")

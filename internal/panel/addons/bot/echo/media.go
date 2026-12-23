@@ -94,7 +94,10 @@ func collectFiles(n *node, files map[string]string) {
 }
 
 // picture is a picture in a message of a bot's: the chat, and between which times it got there.
-type picture struct{ chat, since, until int64 }
+type picture struct {
+	chat, since, until int64
+	forwarded          bool
+}
 
 // lostSpan is how far, in seconds, the time of a note may be from that of its message: the call
 // waits for its turn, and the clock of the panel is not Telegram's. Outside it other pictures of the
@@ -115,6 +118,7 @@ func pictureOf(message *node) (p picture, ok bool) {
 	if !forwarded && !sentByBot(message) {
 		return picture{}, false
 	}
+	p.forwarded = forwarded
 	p.chat, ok = message.get("chat").get("id").integer()
 	p.until = timeOf(message, "date", math.MaxInt64)
 	if forwarded {

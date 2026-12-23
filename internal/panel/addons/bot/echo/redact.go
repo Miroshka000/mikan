@@ -116,7 +116,7 @@ const (
 func (r *Redactor) secrets(ctx context.Context, asked *candidates) (*confirmed, error) {
 	rows, err := r.d.Secrets.EchoSecrets(ctx, db.EchoSecretsParams{
 		SettingKeys: settingKeys, Words: slices.Collect(maps.Keys(asked.words)), Files: slices.Collect(maps.Keys(asked.files)),
-		Chats: slices.Collect(maps.Keys(asked.chats)),
+		Chats: slices.Collect(maps.Keys(asked.chats)), AnyChat: asked.forwarded,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("echo: read the panel's secrets: %w", err)
