@@ -167,20 +167,16 @@ func TestSetAddonEgressLimit(t *testing.T) {
 // addon gets to them.
 func TestAddonActivityIsTheOwnersAlone(t *testing.T) {
 	w := newActivityWorld(t)
-	callers := map[string]caller{"key read": w.apiKey("read"), "key full": w.apiKey("full")}
-	for _, level := range []string{support.LevelView, support.LevelChange} { // the terminal's is in TestAccessDecisionsSnapshot
-		callers["operator "+level] = w.operator(support.CreateInput{Level: level, Extended: level != support.LevelView, ShowPeople: true})
-	}
-	callers["addon"] = func(method, path, body string) addonAnswer { return w.addon(method, path, body) }
-	for name, by := range callers {
-		code := "support_denied"
-		switch {
-		case strings.HasPrefix(name, "key"):
-			code = "session_only"
-		case name == "addon":
-			code = "scope_never"
-		}
+	refused := func(name string, by caller, code string) {
+		t.Helper()
 		expect(t, name+" reads", by(http.MethodGet, v3ActivityPath, ""), http.StatusForbidden, code)
 		expect(t, name+" sets", by(http.MethodPatch, v3EgressLimitPath, `{"mib_per_day": 0}`), http.StatusForbidden, code)
+	}
+	refused("a key that reads", w.apiKey("read"), "session_only")
+	refused("a full key", w.apiKey("full"), "session_only")
+	refused("the addon", func(method, path, body string) addonAnswer { return w.addon(method, path, body) }, "scope_never")
+	// One at a time: a new grant ends the one before it. The terminal's level is in TestAccessDecisionsSnapshot.
+	for _, level := range []string{support.LevelView, support.LevelChange} {
+		refused("an operator of "+level, w.operator(support.CreateInput{Level: level, Extended: level != support.LevelView, ShowPeople: true}), "support_denied")
 	}
 }
