@@ -212,8 +212,10 @@ pub fn compose_text(config: &Config) -> Result<String> {
 /// The proxy is a door to the internet for programs nobody here wrote, so it has nothing of the
 /// server but these: no secret, no socket, no data, no capability, and a user of its own, by which
 /// the kernel's rules hold it (addon/v3/nft). The panel does not wait for it: the policy without
-/// which the proxy is not healthy comes from the panel. Its memory limit is above GOMEMLIMIT, so
-/// that Go frees memory before the kernel kills.
+/// which the proxy is not healthy comes from the panel. Its memory limit holds two things, and
+/// GOMEMLIMIT is of the first alone: Go's memory, which Go frees before it gets there, and the
+/// buffers of the sockets, which the proxy bounds itself, 160 MiB for all the tunnels it takes
+/// (internal/egress/proxy/buffers.go). Change one of the three with the others.
 ///
 /// The directories are on tmpfs, never on the disk or in a backup: after a boot nothing goes out
 /// until the panel has written its policy. Each lets in its writer, and the other by the group.
@@ -246,7 +248,7 @@ fn addons_compose(template: &str, config: &Config) -> Result<String> {
     environment:
       MIKAN_EGRESS_LISTEN: "{gateway}:{egress_port}"
       MIKAN_ADDONS_SUBNET: "{subnet}"
-      GOMEMLIMIT: 192MiB
+      GOMEMLIMIT: 80MiB
     volumes: ["egress-policy:/run/mikan-egress/policy:ro", "egress-spool:/run/mikan-egress/spool"]
     cpus: 0.5
     mem_limit: 256m
@@ -894,6 +896,7 @@ services:
                 "MIKAN_ADDONS_SUBNET: \"10.9.8.0/24\"\n",
                 "volumes: [\"egress-policy:/run/mikan-egress/policy:ro\", \"egress-spool:/run/mikan-egress/spool\"]\n",
                 "cpus: 0.5\n",
+                "GOMEMLIMIT: 80MiB\n",
                 "mem_limit: 256m\n",
                 "pids_limit: 128\n",
                 "test: [\"CMD\", \"/usr/local/bin/mikan-egress\", \"health\"]\n",

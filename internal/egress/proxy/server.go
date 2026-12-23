@@ -144,6 +144,7 @@ func (s *Server) accept(ctx context.Context, ln net.Listener, clients *sync.Wait
 			pace.Sleep(ctx, acceptPause)
 			continue
 		}
+		boundBuffers(conn, clientBuffer, clientBuffer)
 		c := &client{conn: conn, addr: addrOf(conn.RemoteAddr())}
 		var ok bool
 		if c.pass, ok = s.gate.enter(c.addr); !ok {

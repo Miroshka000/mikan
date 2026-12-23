@@ -218,6 +218,55 @@ func TestHalfClosedTunnel(t *testing.T) {
 	}
 }
 
+// A client that stops reading costs the proxy its buffers and no more: the kernel does not let them
+// grow, however much the host has to send. Of its memory the kernel tells Go nothing.
+func TestStalledTunnelHoldsLittle(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	cert, sent := identity(t), make(chan int64, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		boundBuffers(conn, clientBuffer, clientBuffer)
+		counted := &tapped{Conn: conn}
+		far := tls.Server(counted, &tls.Config{Certificates: []tls.Certificate{cert}})
+		if err := far.Handshake(); err != nil {
+			t.Error(err)
+		}
+		piece := make([]byte, chunk)
+		for err == nil {
+			_ = conn.SetWriteDeadline(time.Now().Add(time.Second)) // the way is full by then
+			_, err = far.Write(piece)
+		}
+		sent <- counted.sent.Load()
+	}()
+	port := portOf(t, ln.Addr().String())
+	dnstest.Resolve(t, map[string]string{"api.acme.dev": "127.0.0.1"})
+	proxy, _, _ := startOnSockets(t, egress.Rule{Host: "api.acme.dev", Ports: []int{port}})
+
+	conn := dialProxy(t, proxy)
+	boundBuffers(conn, clientBuffer, clientBuffer)
+	if _, err := io.WriteString(conn, "CONNECT api.acme.dev:"+strconv.Itoa(port)+" HTTP/1.1\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(conn, make([]byte, len(established))); err != nil {
+		t.Fatal(err)
+	}
+	if err := tls.Client(conn, &tls.Config{ServerName: "api.acme.dev", InsecureSkipVerify: true}).Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	// The buffers of both ends are the test's own, and no larger than the proxy's.
+	if n := <-sent; n > 2*tunnelMemory {
+		t.Errorf("the host got rid of %d bytes nobody reads", n)
+	}
+}
+
 func dialProxy(t *testing.T, proxy string) *net.TCPConn {
 	t.Helper()
 	conn, err := net.Dial("tcp", proxy)

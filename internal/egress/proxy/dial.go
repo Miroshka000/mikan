@@ -31,6 +31,7 @@ func (s *Server) reach(ctx context.Context, t *tunnel, in *stream) (net.Conn, eg
 		s.o.Log.Debug("egress: no way to a host", "iid", t.iid, "host", t.to.Host, "port", t.port, "code", string(code), "err", err)
 		return nil, code
 	}
+	boundBuffers(host, hostReadBuffer, hostWriteBuffer)
 	s.mu.Lock()
 	t.remote = addrOf(host.RemoteAddr())
 	s.mu.Unlock()
