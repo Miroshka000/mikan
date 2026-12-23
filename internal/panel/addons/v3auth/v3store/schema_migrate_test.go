@@ -36,6 +36,7 @@ var goesWithRemoval = map[string]string{
 // addon again may find them.
 var staysAfterRemoval = map[string]string{
 	"addon_account_refs": "the handles of the accounts the KV names, 30 days with it (§9.4)",
+	"addon_activity":     "what it read and was refused is asked after it is gone, as what it sent out is",
 	"addon_bot_use":      "what it did as the bot is asked after it is gone, as what it sent out is",
 	"addon_egress_log":   "what the addon sent out is asked after it is gone, 30 days (§6.9)",
 	"addon_ui_bundles":   "the sweep drops a bundle no slot of a grant names",

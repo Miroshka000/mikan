@@ -556,6 +556,25 @@ CREATE TABLE addon_bot_use (
 );
 CREATE INDEX addon_bot_use_hour ON addon_bot_use (hour);
 
+-- What addons read of personal data, and what the panel refused them (§6.9): a row an hour. A read is
+-- of a scope (what) by a selector (detail, '' of a scope without them): calls is how many answers and
+-- batches of events held personal data or a subscription's link, objects how many objects in them did.
+-- A refusal is a code of errors.yaml or a status (what) of an operation (detail). All of them come from
+-- the contract and none from the addon, so an hour of an installation has a bounded number of rows. The
+-- panel counts in memory and writes once a minute (activity.Recorder). A row lives as one of
+-- addon_bot_use does.
+CREATE TABLE addon_activity (
+  iid     TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  hour    BIGINT NOT NULL CHECK (hour % 3600 = 0),
+  kind    TEXT   NOT NULL CHECK (kind IN ('read', 'refused')),
+  what    TEXT   NOT NULL CHECK (what <> ''),
+  detail  TEXT   NOT NULL,
+  calls   BIGINT NOT NULL CHECK (calls > 0),
+  objects BIGINT NOT NULL CHECK (objects >= 0),
+  PRIMARY KEY (iid, hour, kind, what, detail)
+);
+CREATE INDEX addon_activity_hour ON addon_activity (hour);
+
 -- What addons sent out, and what of it was refused (§6.9, §10.4): a row an hour for each host,
 -- port and result (ok, or why it did not go through) of an installation, by its way out: the
 -- egress proxy or net/fetch (kind). conns counts the connections, up and down their bytes from
@@ -768,6 +787,7 @@ DROP TABLE IF EXISTS addon_alerts;
 DROP INDEX IF EXISTS audit_log_addon;
 ALTER TABLE audit_log DROP COLUMN IF EXISTS addon_iid;
 DROP TABLE IF EXISTS tg_link_uses;
+DROP TABLE IF EXISTS addon_activity;
 DROP TABLE IF EXISTS addon_bot_use;
 DROP TABLE IF EXISTS addon_bot_messages;
 ALTER TABLE addon_updates DROP COLUMN IF EXISTS holder_iid, DROP COLUMN IF EXISTS tg_id, DROP COLUMN IF EXISTS kind,

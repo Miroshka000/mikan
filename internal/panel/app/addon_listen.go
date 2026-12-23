@@ -37,6 +37,8 @@ type addonServer struct {
 	externals func() int
 	// closePolls ends the polls of the addons (Panel.closeAddonPolls).
 	closePolls func()
+	// over is called once the last request is over.
+	over       func()
 	log        *slog.Logger
 	listen     func(ctx context.Context, addr netip.AddrPort) (net.Listener, error)
 	again      time.Duration
@@ -44,7 +46,7 @@ type addonServer struct {
 
 // addonServer is the panel's addon listener at addrs (config.Config.AddonListeners).
 func (p *Panel) addonServer(addrs []netip.AddrPort) *addonServer {
-	return &addonServer{addrs: addrs, api: p.addonRoutes(), externals: p.AddonHost.Externals, closePolls: p.closeAddonPolls, log: p.log,
+	return &addonServer{addrs: addrs, api: p.addonRoutes(), externals: p.AddonHost.Externals, closePolls: p.closeAddonPolls, over: p.addonActivity.Flush, log: p.log,
 		listen: listenTCP, again: addonListenAgain}
 }
 
@@ -67,6 +69,7 @@ func (s *addonServer) run(ctx context.Context) error {
 	defer cancel()
 	err := srv.Shutdown(sctx)
 	serving.Wait()
+	s.over()
 	return err
 }
 

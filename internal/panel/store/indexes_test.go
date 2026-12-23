@@ -90,6 +90,7 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"SELECT iid, scope, used FROM addon_budget_use WHERE iid = ANY(ARRAY['a', 'b']) AND scope = ANY(ARRAY['egress', 'net/fetch']) AND budget = 'egress_mib_per_day' AND window_start = 1", "addon_budget_use", "addon_budget_use_pkey"},
 		{"DELETE FROM addon_egress_log WHERE hour < 1 AND (iid, hour, host, port, kind, result) IN (SELECT l.iid, l.hour, l.host, l.port, l.kind, l.result FROM addon_egress_log l WHERE l.hour < 1 LIMIT 1000)", "addon_egress_log", "addon_egress_log_hour"},
 		{"DELETE FROM addon_bot_use WHERE hour < 1 AND (iid, hour, kind) IN (SELECT b.iid, b.hour, b.kind FROM addon_bot_use b WHERE b.hour < 1 LIMIT 1000)", "addon_bot_use", "addon_bot_use_hour"},
+		{"DELETE FROM addon_activity WHERE hour < 1 AND (iid, hour, kind, what, detail) IN (SELECT a.iid, a.hour, a.kind, a.what, a.detail FROM addon_activity a WHERE a.hour < 1 LIMIT 1000)", "addon_activity", "addon_activity_hour"},
 		{"DELETE FROM addon_egress_files WHERE at < 1 AND name IN (SELECT f.name FROM addon_egress_files f WHERE f.at < 1 LIMIT 1000)", "addon_egress_files", "addon_egress_files_at"},
 		// The same sweep takes what a removed installation keeps 30 days, then the unsigned
 		// manifests nothing refers to, which their partial index lists apart from the signed

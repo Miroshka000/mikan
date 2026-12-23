@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -35,6 +36,10 @@ func (w *wiring) addonsV3() {
 		Access: access, Subscriptions: v3store.NewSubscriptions(st.Q, now),
 		Events: feed, Chats: v3store.ClosedChats{}, Handles: v3store.NewHandles(st.Q),
 	}, now)
+	w.p.addonActivity = activity.NewRecorder(st.Q, w.o.Log, now)
+	if w.o.AddonsV3 {
+		w.p.addonV3Workers = append(w.p.addonV3Workers, w.p.addonActivity.Run)
+	}
 	grantees := w.addonInbox(feed, objects, runtimes)
 	w.botHolder()
 	w.botNotices(feed)
@@ -58,7 +63,7 @@ func (w *wiring) addonsV3() {
 	w.deps.AddonGate = &api.AddonGate{
 		Peers: w.p.AddonHost, Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
 		Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Exhausted: w.p.addonCallExhausted, Tx: st.Tx,
-		Access: access, Journal: audit.Journal{}, Handles: v3store.NewHandles(st.Q),
+		Access: access, Journal: audit.Journal{}, Activity: w.p.addonActivity, Handles: v3store.NewHandles(st.Q),
 		Inbox: w.p.AddonInbox, Runtimes: runtimes, NetFetch: w.p.addonFetches,
 		Secrets: v3secrets.NewUses(w.p.AddonSecrets, w.deps.AddonSettings, w.p.AddonInbox, now, w.p.tellAdminOfFailedChecks),
 	}

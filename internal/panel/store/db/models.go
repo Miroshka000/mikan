@@ -15,6 +15,16 @@ type AddonAccountRef struct {
 	TgID int64
 }
 
+type AddonActivity struct {
+	Iid     string
+	Hour    int64
+	Kind    string
+	What    string
+	Detail  string
+	Calls   int64
+	Objects int64
+}
+
 type AddonAlert struct {
 	ID      int64
 	Iid     string

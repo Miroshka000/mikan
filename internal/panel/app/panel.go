@@ -18,6 +18,7 @@ import (
 	"mikan/internal/pace"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/bot/proxy"
 	"mikan/internal/panel/addons/egresspolicy"
@@ -122,6 +123,8 @@ type Panel struct {
 	AddonSecrets *v3secrets.Service
 	// AddonPayments are the payment adapters of protocol v3 as payment methods (spec §8.14).
 	AddonPayments *v3pay.Service
+	// addonActivity counts what the addons read of personal data and are refused (§6.9).
+	addonActivity *activity.Recorder
 	// addonV3Workers are what addons v3 do in the background: Run runs them, none where they are off.
 	addonV3Workers []func(context.Context)
 	// addonUI keeps the bundles of the addons' pages: the housekeeping sweeps their files; nil

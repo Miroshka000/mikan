@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
 	"strconv"
@@ -294,18 +293,16 @@ func (h *handlers) auditTold(ctx context.Context, a *addonAction) {
 // auditEventRefusal tells the admin's journal why a change by an event was refused: the addon is
 // told nothing of it (writeUndone). A refusal repeated is one line a day.
 func (h *handlers) auditEventRefusal(ctx context.Context, a *addonAction, answer []byte) {
-	var refused struct {
-		Detail string `json:"detail"`
+	code := refusalCode(answer)
+	if code == "" {
+		h.d.Log.Debug("addon action by an event: the refusal is no problem")
 	}
-	if err := json.Unmarshal(answer, &refused); err != nil {
-		h.d.Log.Debug("addon action by an event: the refusal is no problem", "err", err)
-	}
-	if !a.gate.eventRefusals.first(a.p.IID, a.call.key+" "+refused.Detail, a.at) {
+	if !a.gate.eventRefusals.first(a.p.IID, a.call.key+" "+code, a.at) {
 		return
 	}
 	e := a.line
 	details := callDetails(a.line)
-	details["refused"] = refused.Detail
+	details["refused"] = code
 	e.Details = details
 	h.auditLine(ctx, e)
 }
