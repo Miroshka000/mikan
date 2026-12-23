@@ -20,7 +20,7 @@ const testDoc = `{
     "parameters": [{"name": "sort", "in": "query", "schema": {"type": "string", "enum": ["a", "b"]}}],
     "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Card"}}}},
      "default": {"description": "Error", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}},
-   "put": {"operationId": "put-card", "x-mikan-scope": "cards:write",
+   "put": {"operationId": "put-card", "x-mikan-scope": "cards:write", "x-mikan-body-scopes": {"note": "cards.notes:write"},
     "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Card"}}}},
     "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Card"}}}}}}},
    "delete": {"operationId": "drop-card", "x-mikan-never": "platform",
@@ -152,6 +152,17 @@ func TestReduceToAGrant(t *testing.T) {
 }
 
 // A part another scope opens has its fields in every answer it stands in, and opens nothing under it.
+// A scope that opens a field of the body opens the operation, and its answer with the scope's classes.
+func TestReduceByTheBody(t *testing.T) {
+	doc, schemas := reduced(t, Filter{Scopes: map[string][]string{"cards.notes:write": {"pii"}}})
+	if got := fieldsOf(schemas["Card"]); at(doc, "paths", "/cards/{id}", "put") == nil || !slices.Contains(got, "name") || slices.Contains(got, "link") {
+		t.Errorf("put-card answers %v", got)
+	}
+	if got := at(doc, "paths", "/cards/{id}", "get"); got != nil {
+		t.Errorf("get-card is open: %v", got)
+	}
+}
+
 func TestReduceWithParts(t *testing.T) {
 	_, schemas := reduced(t, Filter{Scopes: map[string][]string{"cards:read": nil}, Parts: map[string][]string{"Card": {"pii", "admin"}}})
 	if got := fieldsOf(schemas["Card"]); !slices.Contains(got, "name") || slices.Contains(got, "note") || slices.Contains(got, "link") {

@@ -276,7 +276,10 @@ func (h *handlers) auditAction(ctx context.Context, e audit.Entry) bool {
 		return waits
 	}
 	e.Details = withAuditActor(e.Details, callDetails(a.line))
-	if err := a.gate.Journal.Fill(context.WithoutCancel(ctx), h.d.Store.Q, id, e); err != nil {
+	// The line is filled though the addon has gone, but its answer does not wait for long.
+	fill, cancel := context.WithTimeout(context.WithoutCancel(ctx), afterActionTimeout)
+	defer cancel()
+	if err := a.gate.Journal.Fill(fill, h.d.Store.Q, id, e); err != nil {
 		h.d.Log.Warn("audit write failed", "action", e.Action, "err", err)
 	}
 	return true

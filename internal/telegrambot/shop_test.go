@@ -351,7 +351,7 @@ func TestPayButtonsFit(t *testing.T) {
 	turn, _ := tap(t, b, "b")
 	adapter := strings.Repeat("a", 32)
 	ways := []api.OfferPrice{{Method: adapter}, {Method: adapter + "/too-long"}, {Method: methodStars}}
-	rows := payRows(turn.W, "py:"+id+".3650:", ways)
+	rows := payRows(turn.W, "py:"+id+".3650:", "", ways)
 	if len(rows) != 2 || rows[0][0].CallbackData != "py:"+id+".3650:s" || rows[1][0].CallbackData != "py:"+id+".3650:a-"+adapter {
 		t.Errorf("the buttons are %v", rows)
 	}
@@ -403,13 +403,60 @@ func TestTariffDescription(t *testing.T) {
 	}
 }
 
-// A notice's button shows the packages of its subscription, and of no other account's.
-func TestPackagesOfNotice(t *testing.T) {
+// With several subscriptions a button to pay is of the one its message shows, whichever is shown by the
+// time it is pressed. One that names none asks again, and one of a subscription that is gone pays for none.
+func TestPayForTheOneOnTheButton(t *testing.T) {
+	b, p := newShop(t)
+	for _, o := range worldOffers(false) {
+		if o.Kind == offerRenew {
+			o.User = new(int64(2))
+			p.account.Offers = append(p.account.Offers, o)
+		}
+	}
+	p.account.Subscriptions = append(p.account.Subscriptions, api.AccountSubscription{User: 2, Name: new("The other one")})
+	for _, c := range []struct {
+		screens []string // each leads to the next
+		last    string   // the button of the last one that pays
+		bare    string   // the same of a message that names no subscription
+		kind    string
+	}{
+		{[]string{"r", "t:3:1"}, "py:3:y:1", "py:3:y", offerRenew},
+		{[]string{"r", "t:2:1", "t:2.90:1"}, "py:2.90:s:1", "py:2.90:s", offerRenew},
+		{[]string{"x", "xk:1:1"}, "xp:1:y:1", "xp:1:y", offerPackage},
+		{[]string{"e"}, "ep:s:1", "ep:s", offerDevice},
+	} {
+		p.asked, p.account.Current = nil, new(int64(1))
+		for i, data := range c.screens {
+			next := c.last
+			if i+1 < len(c.screens) {
+				next = c.screens[i+1]
+			}
+			if _, got := tap(t, b, data); !strings.Contains(keys(t, got)+"\n", "> "+next+"\n") {
+				t.Errorf("%s has no button %s:\n%s", data, next, keys(t, got))
+			}
+		}
+		p.account.Current = new(int64(2)) // another message showed the other one
+		tap(t, b, c.last)
+		if len(p.asked) != 1 || p.asked[0].User != 1 || p.asked[0].Kind != c.kind {
+			t.Errorf("%s asks for %+v", c.last, p.asked)
+		}
+		p.asked = nil
+		if _, got := tap(t, b, c.bare); len(p.asked) != 0 || !strings.Contains(keys(t, got)+"\n", c.bare+":2\n") {
+			t.Errorf("%s asks for %+v and shows\n%s", c.bare, p.asked, keys(t, got))
+		}
+		if turn, got := tap(t, b, strings.TrimSuffix(c.last, "1")+"3"); len(p.asked) != 0 || !strings.Contains(got.HTML, turn.NameOf(turn.Current())) {
+			t.Errorf("one that is gone asks for %+v: %s", p.asked, got.HTML)
+		}
+	}
+}
+
+// A notice's button shows the packages or the renewal of its subscription, and of no other account's.
+func TestScreensOfNotice(t *testing.T) {
 	b, p := newShop(t)
 	for data, want := range map[string]struct {
 		next    string
 		current int64
-	}{"xu:1": {"x", 1}, "xu:2": {cmdMenu, 0}, "xu:": {cmdMenu, 0}} {
+	}{"xu:1": {"x", 1}, "xu:2": {cmdMenu, 0}, "xu:": {cmdMenu, 0}, "ru:1": {"r", 1}, "ru:2": {cmdMenu, 0}} {
 		p.current = 0
 		r, arg := b.routeOf(data)
 		next, notice, _ := b.act(t.Context(), asker{acc: testAcc, chat: anna.ID}, r, arg)

@@ -33,3 +33,18 @@ func switchSubscription(ctx context.Context, b *Bot, t *Turn, arg string) (next,
 	}
 	return cmdMenu, "", b.d.API.SetCurrent(ctx, t.Acc, s.User)
 }
+
+// showing is the action of a notice's button, "<command>:<user>": that subscription becomes the one
+// shown, and its screen next comes. One the account has no longer leads to the menu.
+func showing(next string) action {
+	return func(ctx context.Context, b *Bot, t *Turn, arg string) (string, string, error) {
+		s := t.owned(arg)
+		if s == nil {
+			return cmdMenu, "", nil
+		}
+		if err := b.d.API.SetCurrent(ctx, t.Acc, s.User); err != nil {
+			return cmdMenu, "", err
+		}
+		return next, "", nil
+	}
+}

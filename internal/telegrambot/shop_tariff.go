@@ -24,12 +24,16 @@ func buyTariffScreen(ctx context.Context, b *Bot, t *Turn, arg string) (Screen, 
 	if !t.CanBuyNew() {
 		return b.noNew(ctx, t)
 	}
-	return t.tariffScreen(buying, arg), nil
+	return t.tariffScreen(buying, arg, 0), nil
 }
 
 // renewTariffScreen is "t:<tariff>": its terms or the ways to pay for a renewal.
-func renewTariffScreen(_ context.Context, _ *Bot, t *Turn, arg string) (Screen, error) {
-	return t.tariffScreen(renewing, arg), nil
+func renewTariffScreen(ctx context.Context, b *Bot, t *Turn, arg string) (Screen, error) {
+	tariff, s, _ := t.chosen(arg)
+	if s == nil {
+		return b.Home(ctx, t)
+	}
+	return t.tariffScreen(renewing, tariff, s.User), nil
 }
 
 // tariffRef is a tariff as the data of a button names it, "<id>" or "<id>.<days>". Without days it
@@ -75,19 +79,20 @@ func (r tariffRef) term(terms []api.Offer) (api.Offer, bool) {
 
 func isFirstTerm(o api.Offer) bool { return o.FirstTerm != nil && *o.FirstTerm }
 
-// tariffScreen is one tariff with a button a way to pay, or a button a term when it has several.
-func (t *Turn) tariffScreen(c counter, arg string) Screen {
-	ref := parseTariffRef(arg)
+// tariffScreen is one tariff with a button a way to pay, or a button a term when it has several: for
+// subscription user, 0 for a new one.
+func (t *Turn) tariffScreen(c counter, tariff string, user int64) Screen {
+	ref := parseTariffRef(tariff)
 	back := c.list
 	if ref.days != nil {
-		back = c.tariff + ":" + strconv.FormatInt(ref.id, 10)
+		back = c.tariff + ":" + strconv.FormatInt(ref.id, 10) + t.named(user)
 	}
-	terms := t.termsOf(c.kind, ref.id)
+	terms := t.termsOf(c.kind, ref.id, user)
 	switch {
 	case len(terms) == 0:
 		return t.said(t.W.NotForSale, back)
 	case ref.days == nil && len(terms) > 1:
-		return t.termsScreen(c, terms, back)
+		return t.termsScreen(c, terms, user, back)
 	case ref.days == nil && !isFirstTerm(terms[0]):
 		// Nobody takes the price of the first term now. The buttons name the one that is sold: an
 		// invoice without days is for the first.
@@ -102,13 +107,13 @@ func (t *Turn) tariffScreen(c counter, arg string) Screen {
 	if o.ChangesTariff != nil && *o.ChangesTariff {
 		ask += "\n<i>" + safe(t.W.CarryOver) + "</i>"
 	}
-	rows := payRows(t.W, c.pay+":"+ref.String()+":", o.Prices)
+	rows := payRows(t.W, c.pay+":"+ref.String()+":", t.named(user), o.Prices)
 	return Screen{HTML: t.tariffText(o, o.Summary, ask), Keyboard: &tgapi.Keyboard{InlineKeyboard: append(rows, t.backRow(back))}}
 }
 
-// termsOf are the terms of tariff id on sale as kind.
-func (t *Turn) termsOf(kind string, id int64) []api.Offer {
-	for _, o := range t.tariffs(kind) {
+// termsOf are the terms of tariff id on sale as kind, for subscription user or a new one.
+func (t *Turn) termsOf(kind string, id, user int64) []api.Offer {
+	for _, o := range t.tariffs(kind, user) {
 		if o.id == id {
 			return o.terms
 		}
@@ -117,12 +122,12 @@ func (t *Turn) termsOf(kind string, id int64) []api.Offer {
 }
 
 // termsScreen is a tariff sold for several terms, a button each.
-func (t *Turn) termsScreen(c counter, terms []api.Offer, back string) Screen {
+func (t *Turn) termsScreen(c counter, terms []api.Offer, user int64, back string) Screen {
 	rows := make([][]tgapi.Button, 0, len(terms)+1)
 	for _, o := range terms {
 		days := daysOf(o)
 		term, _ := splitSummary(o)
-		data := c.tariff + ":" + tariffRef{id: *o.TariffID, days: &days}.String()
+		data := c.tariff + ":" + tariffRef{id: *o.TariffID, days: &days}.String() + t.named(user)
 		rows = append(rows, []tgapi.Button{{Text: t.priced(term, []api.Offer{o}), CallbackData: data}})
 	}
 	_, limits := splitSummary(terms[0])

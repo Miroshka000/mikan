@@ -80,14 +80,15 @@ func table() map[string]route {
 		"tn": {draw: buyTariffScreen, expand: expandOffer, shop: true},                 // :<tariff>
 		"pn": {draw: buyInvoiceScreen, expand: expandOffer, shop: true, ungated: true}, // :<tariff>:<method>
 		"r":  {draw: renewScreen, expand: expandOffer, sub: true, ungated: true},
-		"t":  {draw: renewTariffScreen, expand: expandOffer, sub: true, ungated: true},  // :<tariff>
-		"py": {draw: renewInvoiceScreen, expand: expandOffer, sub: true, ungated: true}, // :<tariff>:<method>
+		"t":  {draw: renewTariffScreen, expand: expandOffer, sub: true, ungated: true},  // :<tariff>[:<user>]
+		"py": {draw: renewInvoiceScreen, expand: expandOffer, sub: true, ungated: true}, // :<tariff>:<method>[:<user>]
+		"ru": {act: showing("r"), expand: sectionSubscriptions},                         // :<user>, of a notice
 		"x":  {draw: packagesScreen, expand: sectionSubscriptions, sub: true, ungated: true},
-		"xk": {draw: packageScreen, expand: sectionSubscriptions, sub: true, ungated: true},        // :<package>
-		"xp": {draw: packageInvoiceScreen, expand: sectionSubscriptions, sub: true, ungated: true}, // :<package>:<method>
-		"xu": {act: packagesOf, expand: sectionSubscriptions},                                      // :<user>, of a notice
+		"xk": {draw: packageScreen, expand: sectionSubscriptions, sub: true, ungated: true},        // :<package>[:<user>]
+		"xp": {draw: packageInvoiceScreen, expand: sectionSubscriptions, sub: true, ungated: true}, // :<package>:<method>[:<user>]
+		"xu": {act: showing("x"), expand: sectionSubscriptions},                                    // :<user>, of a notice
 		"e":  {draw: deviceScreen, expand: sectionSubscriptions, sub: true, ungated: true},
-		"ep": {draw: deviceInvoiceScreen, expand: sectionSubscriptions, sub: true, ungated: true}, // :<method>
+		"ep": {draw: deviceInvoiceScreen, expand: sectionSubscriptions, sub: true, ungated: true}, // :<method>[:<user>]
 
 		// The balance, the trial, the free plan and the channel.
 		"bl": {draw: balanceScreen, expand: expandMoney, ungated: true},

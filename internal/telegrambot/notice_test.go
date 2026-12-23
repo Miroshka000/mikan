@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -122,6 +123,10 @@ func TestNoticesAsBefore(t *testing.T) {
 			text, keyboard := goldenNotice(t, c.file, c.step, c.begins)
 			if got := sent[0].Str("text"); got != text {
 				t.Errorf("the text is\n%s\nwant\n%s", got, text)
+			}
+			// The bot of 2.x renewed the subscription shown, whichever the notice was of.
+			if of := parseNotice(t, "{"+c.body+"}").User; of != nil {
+				keyboard = regexp.MustCompile(`> r\b`).ReplaceAllString(keyboard, "> ru:"+strconv.FormatInt(*of, 10))
 			}
 			if got := buttons(t, sent[0]); got != keyboard {
 				t.Errorf("the buttons are\n%s\nwant\n%s", got, keyboard)

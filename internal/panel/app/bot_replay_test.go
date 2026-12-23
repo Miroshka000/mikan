@@ -349,11 +349,11 @@ func (p *play) do(in *goldenInput, labels map[int64]string) (ofBot bool) {
 		return true
 	}
 	data := in.Press
-	message, found := p.withButton(who.ID, data)
-	if !found {
+	message, its := p.withButton(who.ID, data)
+	if message == 0 {
 		message = p.menuOf(who.ID)
-	} else if panelAnswer(data) != "" {
-		data = p.panelPress(who.ID, message, data)
+	} else {
+		data = its
 	}
 	_, err := p.tg.Press(who, message, data)
 	p.must(err)
@@ -429,36 +429,35 @@ func (p *play) starsInvoice(chat int64) string {
 	return ""
 }
 
-// withButton is the newest message of a chat with a button of data.
-func (p *play) withButton(chat int64, data string) (message int64, found bool) {
+// withButton is the newest message of a chat with the button the bot of protocol 2 gave data to, 0 without
+// one, and what the button carries now.
+func (p *play) withButton(chat int64, data string) (message int64, its string) {
 	for _, m := range slices.Backward(p.tg.Messages(chat)) {
 		for _, row := range keyboardOf(m) {
 			for _, b := range row {
 				has, _ := b["callback_data"].(string)
-				if has == data || panelAnswer(data) != "" && panelAnswer(has) == panelAnswer(data) {
-					return m["message_id"].(int64), true
+				if asBefore(has) == data || panelAnswer(data) != "" && panelAnswer(has) == panelAnswer(data) {
+					return m["message_id"].(int64), has
 				}
 			}
 		}
 	}
-	return 0, false
+	return 0, ""
 }
 
-// panelPress is the data of the button of the panel's question under message that answers as data did.
-func (p *play) panelPress(chat, message int64, data string) string {
-	for _, m := range p.tg.Messages(chat) {
-		if m["message_id"] != message {
-			continue
-		}
-		for _, row := range keyboardOf(m) {
-			for _, b := range row {
-				if has, _ := b["callback_data"].(string); panelAnswer(has) == panelAnswer(data) {
-					return has
-				}
-			}
-		}
+// namesOne is the data of a button of the shop that names the subscription it is for: one of an account
+// with several, and that of a notice, which the bot of protocol 2 renewed the one shown by.
+var namesOne = regexp.MustCompile(`^(?:ru|(?:t|xk|ep):[^:]+|(?:py|xp):[^:]+:[^:]+):\d+$`)
+
+// asBefore is the data of a button as the bot of protocol 2 had it.
+func asBefore(data string) string {
+	switch {
+	case !namesOne.MatchString(data):
+		return data
+	case strings.HasPrefix(data, "ru:"):
+		return "r"
 	}
-	return data
+	return data[:strings.LastIndex(data, ":")]
 }
 
 // panelAnswer is the answer a button gives to a question about a subscription that the bot of protocol 2
@@ -610,7 +609,7 @@ func sameHTML(t *testing.T, html string) string {
 func (p *play) hidden(v any) any {
 	switch v := v.(type) {
 	case string:
-		return cmp.Or(panelAnswer(v), p.hide(v))
+		return cmp.Or(panelAnswer(v), p.hide(asBefore(v)))
 	case map[string]any:
 		out := map[string]any{}
 		for k, inner := range v {

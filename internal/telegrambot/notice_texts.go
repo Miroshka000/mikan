@@ -84,7 +84,7 @@ func trialNotGivenNotice(t *Turn, n *bot.Notice) Screen {
 // reminderOf is the admin's text name about the subscription, with the way to renew it.
 func reminderOf(name TextName) func(*Turn, *bot.Notice) Screen {
 	return func(t *Turn, n *bot.Notice) Screen {
-		return Screen{HTML: t.reminder(name, n), Keyboard: &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{t.remindRow()}}}
+		return Screen{HTML: t.reminder(name, n), Keyboard: &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{t.remindRow(n)}}}
 	}
 }
 
@@ -97,7 +97,7 @@ func trafficNotice(name TextName) func(*Turn, *bot.Notice) Screen {
 			rows = append(rows, []tgapi.Button{{Text: t.W.BuyTraffic, CallbackData: "xu:" + strconv.FormatInt(*n.User, 10)}})
 		}
 		if n.Type == noticeTraffic100 {
-			rows = append(rows, t.remindRow())
+			rows = append(rows, t.remindRow(n))
 		}
 		s := Screen{HTML: t.reminder(name, n)}
 		if rows != nil {
@@ -120,9 +120,13 @@ func (t *Turn) reminder(name TextName, n *bot.Notice) string {
 	return t.Text(name, user, vars)
 }
 
-// remindRow is the button of the menu that renews, as the admin named it.
-func (t *Turn) remindRow() []tgapi.Button {
+// remindRow is the button of the menu that renews, as the admin named it, for the subscription the
+// notice tells of: another one of the account may be the one shown.
+func (t *Turn) remindRow(n *bot.Notice) []tgapi.Button {
 	btn := tgapi.Button{Text: "💳", CallbackData: "r"}
+	if n.User != nil {
+		btn.CallbackData = "ru:" + strconv.FormatInt(*n.User, 10)
+	}
 	if mb, there := t.Cfg.button("renew"); there {
 		btn.Text, btn.IconCustomEmojiID = plain(mb.Text), mb.Icon
 	}

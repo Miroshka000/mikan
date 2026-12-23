@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 
@@ -67,16 +68,38 @@ func methodOf(code string) (method string, ok bool) {
 	return id, ok && id != ""
 }
 
+// named ends the data of a button of the shop with subscription user it is for. With several of them
+// another one may be the one shown by the time it is pressed: somebody would pay for that one. An
+// account with a single one has nothing to take for it, and a new one (0) has no id yet.
+func (t *Turn) named(user int64) string {
+	if user == 0 || len(t.Account.Subscriptions) < 2 {
+		return ""
+	}
+	return ":" + strconv.FormatInt(user, 10)
+}
+
+// chosen parts what is chosen by a button of the shop from the subscription it is for (named), nil
+// when the account has that one no longer. A button that names none, of a message sent while there was
+// a single one or by the bot of 2.x, is for the one shown; sure tells that it can be for no other, as
+// it must be to pay.
+func (t *Turn) chosen(arg string) (what string, s *api.AccountSubscription, sure bool) {
+	what, user, named := strings.Cut(arg, ":")
+	if named {
+		return what, t.owned(user), true
+	}
+	return what, t.Current(), len(t.Account.Subscriptions) == 1
+}
+
 // payRows are the buttons of the ways to pay prices, one a row; data is what stands before the code
-// of the way in a button ("py:3.90:").
-func payRows(w *bottext.WordTable, data string, prices []api.OfferPrice) [][]tgapi.Button {
+// of the way in a button ("py:3.90:"), of what stands behind it (named).
+func payRows(w *bottext.WordTable, data, of string, prices []api.OfferPrice) [][]tgapi.Button {
 	prices = slices.Clone(prices)
 	slices.SortStableFunc(prices, func(a, b api.OfferPrice) int {
 		return cmp.Or(methodRank(a.Method)-methodRank(b.Method), strings.Compare(a.Method, b.Method))
 	})
 	rows := make([][]tgapi.Button, 0, len(prices)+1)
 	for _, p := range prices {
-		btn := tgapi.Button{Text: payLabel(w, p), CallbackData: data + codeOf(p.Method)}
+		btn := tgapi.Button{Text: payLabel(w, p), CallbackData: data + codeOf(p.Method) + of}
 		if len(btn.CallbackData) <= maxCallbackData {
 			rows = append(rows, []tgapi.Button{btn})
 		}

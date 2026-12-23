@@ -24,7 +24,7 @@ func trialScreen(ctx context.Context, b *Bot, t *Turn, _ string) (Screen, error)
 		return t.said(t.W.TrialUsed, cmdMenu), nil
 	}
 	text := strings.Join([]string{bold(t.W.TrialTitle), safe(offer.Summary), "", safe(t.W.PayHow)}, "\n")
-	return Screen{HTML: text, Keyboard: &tgapi.Keyboard{InlineKeyboard: append(payRows(t.W, "tp:", offer.Prices), t.backRow(cmdMenu))}}, nil
+	return Screen{HTML: text, Keyboard: &tgapi.Keyboard{InlineKeyboard: append(payRows(t.W, "tp:", "", offer.Prices), t.backRow(cmdMenu))}}, nil
 }
 
 // takeTrial takes the trial for nothing. The panel is asked where the shop has no trial too: it

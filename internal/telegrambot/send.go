@@ -111,7 +111,7 @@ func (m *menuPlace) put(ctx context.Context, c *tgapi.Client, t *Turn, s Screen)
 		err := c.Edit(ctx, m.chat, m.message, s.HTML, s.Keyboard)
 		if err == nil {
 			if !m.aside && (t == nil || t.menuMessage() != m.message) {
-				m.remember(ctx, m.message)
+				m.become(ctx, c, t, m.message)
 			}
 			return nil
 		}
@@ -125,17 +125,18 @@ func (m *menuPlace) put(ctx context.Context, c *tgapi.Client, t *Turn, s Screen)
 	if err != nil || m.aside {
 		return err
 	}
-	if t != nil {
-		if old := t.menuMessage(); old != 0 && old != sent.MessageID {
-			_ = c.Delete(ctx, m.chat, old) // it may be gone or too old
-		}
-	}
-	m.remember(ctx, sent.MessageID)
+	m.become(ctx, c, t, sent.MessageID)
 	return nil
 }
 
-// remember tells the panel which message is the chat's menu, for the next one to remove it.
-func (m *menuPlace) remember(ctx context.Context, message int64) {
+// become makes message the chat's menu: the one before it goes, and the panel is told which it is, for
+// the next one to remove it. A notice whose button was pressed becomes one too.
+func (m *menuPlace) become(ctx context.Context, c *tgapi.Client, t *Turn, message int64) {
+	if t != nil {
+		if old := t.menuMessage(); old != 0 && old != message {
+			_ = c.Delete(ctx, m.chat, old) // it may be gone or too old
+		}
+	}
 	if err := m.b.d.API.SetMenu(ctx, m.acc, message); err != nil {
 		m.b.d.Log.Warn("the menu message is not remembered", "err", err)
 	}

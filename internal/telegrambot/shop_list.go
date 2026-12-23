@@ -21,7 +21,7 @@ func buyScreen(ctx context.Context, b *Bot, t *Turn, _ string) (Screen, error) {
 	if !t.CanBuyNew() {
 		return b.noNew(ctx, t)
 	}
-	return t.tariffList(t.W.BuyTitle, "tn", t.tariffs(offerNew), [][]tgapi.Button{t.backRow(cmdMenu)}), nil
+	return t.tariffList(t.W.BuyTitle, "tn", t.tariffs(offerNew, 0), [][]tgapi.Button{t.backRow(cmdMenu)}), nil
 }
 
 // noNew is what a button of a new subscription leads to when none is sold to the account.
@@ -41,7 +41,7 @@ func renewScreen(_ context.Context, _ *Bot, t *Turn, _ string) (Screen, error) {
 		below = append(below, []tgapi.Button{btn})
 	}
 	below = append(below, t.backRow(cmdMenu))
-	sold := t.tariffs(offerRenew)
+	sold := t.tariffs(offerRenew, s.User)
 	if len(sold) == 0 {
 		return Screen{HTML: t.WithNotice(t.Text(TextRenew, s.User, t.Vars(s))), Keyboard: &tgapi.Keyboard{InlineKeyboard: below}}, nil
 	}
@@ -52,23 +52,23 @@ func renewScreen(_ context.Context, _ *Bot, t *Turn, _ string) (Screen, error) {
 // one at least.
 type tariffOffer struct {
 	id    int64
+	user  int64 // the subscription they renew, 0 for a new one
 	terms []api.Offer
 }
 
-// tariffs are the tariffs sold as kind: for a new subscription, or to renew the one shown.
-func (t *Turn) tariffs(kind string) []tariffOffer {
+// tariffs are the tariffs sold as kind: for a new subscription (user 0), or to renew subscription user.
+func (t *Turn) tariffs(kind string, user int64) []tariffOffer {
 	var out []tariffOffer
-	s := t.Current()
 	for _, o := range t.Account.Offers {
 		if o.Kind != kind || o.TariffID == nil {
 			continue
 		}
-		if kind == offerRenew && (s == nil || o.User == nil || *o.User != s.User) {
+		if kind == offerRenew && (o.User == nil || *o.User != user) {
 			continue
 		}
 		i := slices.IndexFunc(out, func(have tariffOffer) bool { return have.id == *o.TariffID })
 		if i < 0 {
-			i, out = len(out), append(out, tariffOffer{id: *o.TariffID})
+			i, out = len(out), append(out, tariffOffer{id: *o.TariffID, user: user})
 		}
 		out[i].terms = append(out[i].terms, o)
 	}
@@ -81,7 +81,7 @@ func (t *Turn) tariffs(kind string) []tariffOffer {
 func (t *Turn) tariffList(title, cmd string, sold []tariffOffer, below [][]tgapi.Button) Screen {
 	rows := make([][]tgapi.Button, 0, len(sold)+len(below))
 	for _, o := range sold {
-		rows = append(rows, []tgapi.Button{{Text: t.priced(o.terms[0].Title, o.terms), CallbackData: cmd + ":" + strconv.FormatInt(o.id, 10)}})
+		rows = append(rows, []tgapi.Button{{Text: t.priced(o.terms[0].Title, o.terms), CallbackData: cmd + ":" + strconv.FormatInt(o.id, 10) + t.named(o.user)}})
 	}
 	list := func(more func(o api.Offer) string) []string {
 		lines := make([]string, 0, len(sold))

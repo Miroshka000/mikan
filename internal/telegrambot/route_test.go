@@ -9,7 +9,7 @@ import (
 
 // The grammar of the buttons is that of the bot of 2.x: a button under an old message has a route.
 func TestRoutes(t *testing.T) {
-	const commands = "m s d dc du c r p w u xu rm rd rl rn gc fp b tn pn t py tr tp x xk xp e ep bl bt ba bx ta tx"
+	const commands = "m s d dc du c r p w u xu rm rd rl rn gc fp b tn pn t py tr tp x xk xp e ep bl bt ba bx ta tx" + " ru"
 	b := New(Deps{})
 	want := strings.Fields(commands)
 	slices.Sort(want)

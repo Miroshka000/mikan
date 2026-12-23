@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -104,20 +105,22 @@ func (f Filter) answersOf(op object, id string) (view, bool) {
 		return projected(optionalClasses), true
 	}
 	classes, granted := f.Scopes[scope]
-	return projected(classes), granted || f.opensBody(op)
+	byBody, opened := f.opensBody(op)
+	return projected(slices.Concat(classes, byBody)), granted || opened
 }
 
-// opensBody: a scope of f opens a field of the body of op, so op is called without its own scope and
-// answers with public fields alone.
-func (f Filter) opensBody(op object) bool {
+// opensBody: a scope of f opens a field of the body of op, so op is called without its own scope too.
+// The answer goes by the scopes the body needs, so classes are what any of them opens: a call with
+// other fields may get less.
+func (f Filter) opensBody(op object) (classes []string, opened bool) {
 	fields, _ := op[extBodyScopes].(object)
 	for _, scope := range fields {
 		name, _ := scope.(string)
-		if _, granted := f.Scopes[name]; granted {
-			return true
+		if open, granted := f.Scopes[name]; granted {
+			classes, opened = append(classes, open...), true
 		}
 	}
-	return false
+	return classes, opened
 }
 
 func reduceOperation(op object, id string, answers view, c *components) (object, error) {

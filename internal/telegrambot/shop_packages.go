@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/api"
@@ -34,7 +33,7 @@ func packagesScreen(ctx context.Context, b *Bot, t *Turn, _ string) (Screen, err
 			continue
 		}
 		lines = append(lines, "• <b>"+safe(o.Title)+"</b> — "+safe(o.Summary))
-		rows = append(rows, []tgapi.Button{{Text: t.priced(o.Title, []api.Offer{o}), CallbackData: "xk:" + id}})
+		rows = append(rows, []tgapi.Button{{Text: t.priced(o.Title, []api.Offer{o}), CallbackData: "xk:" + id + t.named(s.User)}})
 	}
 	if len(lines) == 0 {
 		lines = []string{safe(t.W.PayUnavailable)}
@@ -44,29 +43,40 @@ func packagesScreen(ctx context.Context, b *Bot, t *Turn, _ string) (Screen, err
 }
 
 // packageScreen is "xk:<package>": the ways to pay for it.
-func packageScreen(ctx context.Context, b *Bot, t *Turn, id string) (Screen, error) {
-	o, why := b.packageOf(ctx, t, id)
+func packageScreen(ctx context.Context, b *Bot, t *Turn, arg string) (Screen, error) {
+	id, s, _ := t.chosen(arg)
+	if s == nil {
+		return b.Home(ctx, t)
+	}
+	o, why := b.packageOf(ctx, t, id, s.User)
 	if o == nil {
 		return t.said(why, "x"), nil
 	}
 	return Screen{HTML: "<b>" + safe(o.Title) + "</b>\n" + safe(o.Summary) + "\n\n" + t.W.PayHow,
-		Keyboard: &tgapi.Keyboard{InlineKeyboard: append(payRows(t.W, "xp:"+id+":", o.Prices), t.backRow("x"))}}, nil
+		Keyboard: &tgapi.Keyboard{InlineKeyboard: append(payRows(t.W, "xp:"+id+":", t.named(s.User), o.Prices), t.backRow("x"))}}, nil
 }
 
 // packageInvoiceScreen is "xp:<package>:<method>": its invoice.
 func packageInvoiceScreen(ctx context.Context, b *Bot, t *Turn, arg string) (Screen, error) {
-	id, code, _ := strings.Cut(arg, ":")
-	back := "xk:" + id
-	o, why := b.packageOf(ctx, t, id)
+	id, way, _ := strings.Cut(arg, ":")
+	code, s, sure := t.chosen(way)
+	switch {
+	case s == nil:
+		return b.Home(ctx, t)
+	case !sure:
+		return packageScreen(ctx, b, t, id)
+	}
+	back := "xk:" + id + t.named(s.User)
+	o, why := b.packageOf(ctx, t, id, s.User)
 	if o == nil {
 		return t.said(why, back), nil
 	}
-	return b.pay(ctx, t, purchase{offer: *o, user: t.Current().User, title: o.Title, done: t.W.PayPackage, gone: t.W.PackageGone, code: code, back: back}), nil
+	return b.pay(ctx, t, purchase{offer: *o, user: s.User, title: o.Title, done: t.W.PayPackage, gone: t.W.PackageGone, code: code, back: back}), nil
 }
 
-// packageOf is the offer of package id for the subscription shown, nil with what to say instead.
-func (b *Bot) packageOf(ctx context.Context, t *Turn, id string) (o *api.Offer, why string) {
-	offers, err := b.offersFor(ctx, t, offerPackage, t.Current().User)
+// packageOf is the offer of package id for subscription user, nil with what to say instead.
+func (b *Bot) packageOf(ctx context.Context, t *Turn, id string, user int64) (o *api.Offer, why string) {
+	offers, err := b.offersFor(ctx, t, offerPackage, user)
 	if err != nil {
 		b.d.Log.Warn("the traffic packages", "err", err)
 		return nil, t.W.PayUnavailable
@@ -81,17 +91,4 @@ func (b *Bot) packageOf(ctx context.Context, t *Turn, id string) (o *api.Offer, 
 // offersFor are the offers of kind for subscription user of the account.
 func (b *Bot) offersFor(ctx context.Context, t *Turn, kind string, user int64) ([]api.Offer, error) {
 	return b.d.API.Offers(ctx, t.Acc, api.ListAccountOffersQuery{Kind: kind, User: &user})
-}
-
-// packagesOf is "xu:<user>", a button of a notice: the packages for that subscription, which
-// becomes the one shown. One the account has no longer leads to the menu.
-func packagesOf(ctx context.Context, b *Bot, t *Turn, arg string) (next, notice string, err error) {
-	user, _ := strconv.ParseInt(arg, 10, 64) // 0 is no subscription
-	if t.Subscription(user) == nil {
-		return cmdMenu, "", nil
-	}
-	if err := b.d.API.SetCurrent(ctx, t.Acc, user); err != nil {
-		return cmdMenu, "", err
-	}
-	return "x", "", nil
 }

@@ -61,6 +61,10 @@ func (c *Credits) give(iid, itx string, source v3auth.InteractionSource, s Seed,
 	if old := c.byHash[hash]; old != nil {
 		if ends.After(old.ends) {
 			old.ends = ends
+			// A call to the chat drops from there what has ended.
+			if old.live(now) && !slices.Contains(c.byChat[old.chat], old) {
+				c.byChat[old.chat] = append(c.byChat[old.chat], old)
+			}
 		}
 		return
 	}
