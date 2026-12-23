@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 
 	"mikan/internal/panel/addons/activity"
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/uiserve"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -70,6 +72,7 @@ func (w *wiring) addonsV3() {
 	}
 	if w.p.BotHolder != nil {
 		w.deps.AddonGate.Given = w.p.BotHolder.Credits()
+		w.deps.AddonGate.Holding = func(ctx context.Context) (string, error) { return holder.Slot(ctx, w.set) }
 	}
 	w.addonEgressLog()
 	if w.o.DataDir != "" {

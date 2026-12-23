@@ -256,6 +256,37 @@ func TestAddonHandshakeIsCountedBeforeTheDatabase(t *testing.T) {
 	}
 }
 
+// The rate of the bot's holder is his alone: another installation has the usual one on the Bot API too.
+func TestBotCallerRateIsTheHolders(t *testing.T) {
+	for _, tt := range []struct {
+		iid, peer, holder string
+		most              int
+	}{
+		{"runs", peerRuns, "runs", v3auth.HolderRPS()},
+		{"runs", peerRuns, "other", v3auth.CallRates().RPS},
+		{"runs", peerRuns, "", v3auth.CallRates().RPS},
+		{"local", peerLocal, "local", v3auth.HolderRPS()},
+		{"local", peerLocal, "runs", v3auth.CallRates().RPS},
+	} {
+		w := newPeerWorld(t)
+		w.gate.Holding = func(context.Context) (string, error) { return tt.holder, nil }
+		token := "7" + v3auth.BotTokenMarker + strings.Repeat(tt.iid[:1], v3auth.TokenChars-1) + "A"
+		w.stores.SetBotToken(token, tt.iid, 1)
+		w.stores.Update(tt.iid, func(inst *v3auth.Install) { inst.Grant.Permissions["bot:holder"] = addonauth.Permission{} })
+		for n := 0; ; n++ {
+			_, wait, err := w.gate.BotCaller(context.Background(), tt.peer, token, v3Start)
+			if err == nil {
+				continue
+			}
+			var refused *v3auth.Problem
+			if !errors.As(err, &refused) || refused.Detail != "rate_limited" || wait <= 0 || n != tt.most {
+				t.Errorf("%s while %q holds the bot: %v after %d calls, want rate_limited after %d", tt.iid, tt.holder, err, n, tt.most)
+			}
+			break
+		}
+	}
+}
+
 // The bot's token goes the same way (§8.2): an address nobody has and a call past the rate cost no read
 // of the database, and one of an installation the host holds stopped is told why its grant does not hold.
 func TestBotCallerIsCountedBeforeTheDatabase(t *testing.T) {
@@ -293,6 +324,7 @@ func TestBotCallerIsCountedBeforeTheDatabase(t *testing.T) {
 		t.Errorf("the reason is not told: %s", p.FilledHint())
 	}
 	for iid, peer := range map[string]string{"runs": peerRuns, "local": peerLocal} {
+		w.gate.Holding, w.gate.held.read = func(context.Context) (string, error) { return iid, nil }, time.Time{}
 		for {
 			p, _, limited := call(peer, iid)
 			if limited == nil && p.IID == iid && p.Via == v3auth.CredentialBot {
