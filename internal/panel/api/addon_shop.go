@@ -61,7 +61,12 @@ const accountsTag = "accounts"
 // accountOperation is a read of the addon listener alone, with the installation's token mat_, which
 // no scheme of the admin's API describes.
 func accountOperation(id, path, summary, description string) huma.Operation {
-	op := kvOperation(id, http.MethodGet, path, summary, description)
+	return accountAct(id, http.MethodGet, path, summary, description)
+}
+
+// accountAct is accountOperation of any method.
+func accountAct(id, method, path, summary, description string) huma.Operation {
+	op := kvOperation(id, method, path, summary, description)
 	op.Tags = []string{accountsTag}
 	return op
 }

@@ -572,6 +572,7 @@ func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Cont
 	h.registerAddonShop()
 	h.registerAddonAccount()
 	h.registerAddonBalance()
+	h.registerAddonAccountActs()
 	h.registerAddonUIBundle()
 	h.registerAddonDevMode()
 	h.registerAddonGrantRequests()

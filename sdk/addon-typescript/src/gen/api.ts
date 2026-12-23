@@ -154,9 +154,36 @@ export interface ActiveBoostView {
   volume_bytes: number | null;
 }
 
+export interface AddonAccountReissueOutputBody {
+  reissued: boolean;
+  user: number;
+}
+
+export interface AddonAccountUnbindOutputBody {
+  device: number;
+  unbound: boolean;
+  user: number;
+}
+
 export interface AddonBalanceHistoryOutputBody {
   items: BalanceEntry[];
   next_cursor: string | null;
+}
+
+export interface AddonCampaignInputBody {
+  campaign: string;
+}
+
+export interface AddonCampaignOutputBody {
+  tagged: boolean;
+}
+
+export interface AddonCurrentInputBody {
+  user: number;
+}
+
+export interface AddonMenuInputBody {
+  message_id: number;
 }
 
 export interface AddonOffersOutputBody {
@@ -3072,6 +3099,7 @@ export const OPERATIONS = {
   "put-sub-rules": { id: "put-sub-rules", method: "PUT", path: "/api/v1/sub-rules", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "put-traffic-detail": { id: "put-traffic-detail", method: "PUT", path: "/api/v1/traffic-detail", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "redistribute-balance": { id: "redistribute-balance", method: "POST", path: "/api/v1/balance/{group}/redistribute", scope: "traffic-control:write", since: "3.0", idempotency: true },
+  "reissue-account-user": { id: "reissue-account-user", method: "POST", path: "/api/v1/accounts/{account}/users/{id}/reissue", scope: "accounts:act", since: "3.0", idempotency: true, interaction: true },
   "reissue-user": { id: "reissue-user", method: "POST", path: "/api/v1/users/{id}/reissue", scope: "users:moderate", since: "3.0", idempotency: true },
   "rename-device": { id: "rename-device", method: "PATCH", path: "/api/v1/users/{id}/bound-devices/{device}", scope: "users:write", since: "3.0", idempotency: true },
   "rename-pool": { id: "rename-pool", method: "PATCH", path: "/api/v1/pools/{id}", scope: "traffic-control:write", since: "3.0", idempotency: true },
@@ -3085,6 +3113,8 @@ export const OPERATIONS = {
   "run-node-speedtest": { id: "run-node-speedtest", method: "POST", path: "/api/v1/nodes/{id}/speedtest", scope: "nodes.check:run", since: "3.0", idempotency: true },
   "send-addon-alert": { id: "send-addon-alert", method: "POST", path: "/api/v1/addon/alerts", scope: "alerts:send", since: "3.0", idempotency: true },
   "send-subscription-link": { id: "send-subscription-link", method: "POST", path: "/api/v1/bot/subscription-link", scope: "bot:holder", since: "3.0", idempotency: true },
+  "set-account-current": { id: "set-account-current", method: "PUT", path: "/api/v1/accounts/{account}/current", scope: "accounts:act", since: "3.0", rate: "read", interaction: true },
+  "set-account-menu": { id: "set-account-menu", method: "PUT", path: "/api/v1/accounts/{account}/menu", scope: "accounts:act", since: "3.0", rate: "read", interaction: true },
   "set-inbound-exits": { id: "set-inbound-exits", method: "POST", path: "/api/v1/inbounds/exit", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "set-next-tariff": { id: "set-next-tariff", method: "PUT", path: "/api/v1/users/{id}/next-tariff", scope: "users:grant", since: "3.0", idempotency: true, event: true },
   "set-node-balance": { id: "set-node-balance", method: "PUT", path: "/api/v1/nodes/{id}/balance", scope: "traffic-control:write", since: "3.0", idempotency: true },
@@ -3095,10 +3125,12 @@ export const OPERATIONS = {
   "stats-nodes": { id: "stats-nodes", method: "GET", path: "/api/v1/stats/nodes", scope: "stats:read", since: "3.0" },
   "stats-overview": { id: "stats-overview", method: "GET", path: "/api/v1/stats/overview", scope: "stats:read", since: "3.0" },
   "stats-traffic": { id: "stats-traffic", method: "GET", path: "/api/v1/stats/traffic", scope: "stats:read", since: "3.0" },
+  "tag-account-campaign": { id: "tag-account-campaign", method: "POST", path: "/api/v1/accounts/{account}/campaign", scope: "accounts:act", since: "3.0", idempotency: true, interaction: true },
   "telegram-preview": { id: "telegram-preview", method: "POST", path: "/api/v1/telegram/preview", scope: "service:read", since: "3.0" },
   "test-sub-rules": { id: "test-sub-rules", method: "POST", path: "/api/v1/sub-rules/test", scope: "traffic-control:write", since: "3.0" },
   "transfer-user": { id: "transfer-user", method: "POST", path: "/api/v1/users/{id}/transfer", scope: "accounts:link", since: "3.0", idempotency: true, interaction: true },
   "unban-device": { id: "unban-device", method: "DELETE", path: "/api/v1/users/{id}/device-bans/{ban}", scope: "users:moderate", since: "3.0", idempotency: true },
+  "unbind-account-device": { id: "unbind-account-device", method: "POST", path: "/api/v1/accounts/{account}/users/{id}/devices/{device}/unbind", scope: "accounts:act", since: "3.0", idempotency: true, interaction: true },
   "unbind-device": { id: "unbind-device", method: "DELETE", path: "/api/v1/users/{id}/bound-devices/{device}", scope: "users:moderate", since: "3.0", idempotency: true },
   "unlink-user": { id: "unlink-user", method: "POST", path: "/api/v1/users/{id}/unlink", scope: "accounts:link", since: "3.0", idempotency: true, interaction: true },
   "update-campaign": { id: "update-campaign", method: "PATCH", path: "/api/v1/campaigns/{id}", scope: "campaigns:write", since: "3.0", idempotency: true },
@@ -3262,6 +3294,47 @@ export class AccountsArea {
    */
   listAccountPromocodes(account: string, options?: CallOptions): Promise<AddonPromocodesOutputBody> {
     return this.#caller.json({ ...options, op: OPERATIONS["list-account-promocodes"], path: [account] });
+  }
+
+  /**
+   * reissueAccountUser is reissue-account-user, POST /api/v1/accounts/{account}/users/{id}/reissue.
+   * Scope accounts:act. Only in an interaction of the subscriber.
+   */
+  reissueAccountUser(account: string, id: number, options?: WriteOptions): Promise<AddonAccountReissueOutputBody> {
+    return this.#caller.json({ ...options, op: OPERATIONS["reissue-account-user"], path: [account, String(id)] });
+  }
+
+  /**
+   * setAccountCurrent is set-account-current, PUT /api/v1/accounts/{account}/current. Scope
+   * accounts:act. Only in an interaction of the subscriber.
+   */
+  setAccountCurrent(account: string, body: AddonCurrentInputBody, options?: CallOptions): Promise<void> {
+    return this.#caller.send({ ...options, op: OPERATIONS["set-account-current"], path: [account], body });
+  }
+
+  /**
+   * setAccountMenu is set-account-menu, PUT /api/v1/accounts/{account}/menu. Scope accounts:act.
+   * Only in an interaction of the subscriber.
+   */
+  setAccountMenu(account: string, body: AddonMenuInputBody, options?: CallOptions): Promise<void> {
+    return this.#caller.send({ ...options, op: OPERATIONS["set-account-menu"], path: [account], body });
+  }
+
+  /**
+   * tagAccountCampaign is tag-account-campaign, POST /api/v1/accounts/{account}/campaign. Scope
+   * accounts:act. Only in an interaction of the subscriber.
+   */
+  tagAccountCampaign(account: string, body: AddonCampaignInputBody, options?: WriteOptions): Promise<AddonCampaignOutputBody> {
+    return this.#caller.json({ ...options, op: OPERATIONS["tag-account-campaign"], path: [account], body });
+  }
+
+  /**
+   * unbindAccountDevice is unbind-account-device, POST
+   * /api/v1/accounts/{account}/users/{id}/devices/{device}/unbind. Scope accounts:act. Only in an
+   * interaction of the subscriber.
+   */
+  unbindAccountDevice(account: string, id: number, device: number, options?: WriteOptions): Promise<AddonAccountUnbindOutputBody> {
+    return this.#caller.json({ ...options, op: OPERATIONS["unbind-account-device"], path: [account, String(id), String(device)] });
   }
 }
 
