@@ -81,6 +81,9 @@ func (p *play) differs(sc *goldenScenario, st *goldenStep) []goldenCall {
 		told := sc.Steps[at].Calls[0]
 		told.Silent = false
 		calls = append(calls, told)
+	case "no address of the support, renewing":
+		// The button is a notice's: it becomes the menu, and the one there was goes.
+		calls = append(calls, goldenCall{Method: "deleteMessage", Chat: "anna", Message: "menu"})
 	case "without the Mini App":
 		// The button of the chats goes at once, not at the next start of the bot.
 		calls = append(calls,
