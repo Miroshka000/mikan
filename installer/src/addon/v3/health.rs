@@ -48,7 +48,7 @@ fn check(guard: &mut Guard, marks: &mut Marks, engine: &dyn Engine, now: u64, sa
     let mut health = Health { format: FILE_FORMAT, at: now, net, installs: BTreeMap::new() };
     let found = faults.take(containers(engine)).zip(faults.take(entries(root)));
     let Some((containers, entries)) = found else {
-        faults.take(write(root, &health));
+        faults.take(tell(root, health));
         return faults.settle();
     };
     let mut restarts = Restarts::load(root);
@@ -68,7 +68,7 @@ fn check(guard: &mut Guard, marks: &mut Marks, engine: &dyn Engine, now: u64, sa
         health.installs.insert(iid.clone(), HealthInstall { status, restarts_10m, oom_10m, started_at });
     }
     // Before Docker is asked for anything: it may take longer than systemd gives this.
-    faults.take(write(root, &health));
+    faults.take(tell(root, health));
     faults.take(restarts.save(root));
     if !crashing.is_empty() {
         faults.take(stop_crashing(marks, engine, &crashing, say));
@@ -137,6 +137,15 @@ pub fn note_lost(root: &Path, why: &str) -> Result<()> {
     }
     let net = HealthNet { ok: false, error: one_line(why) };
     write(root, &Health { format: FILE_FORMAT, at: clock::unix_ms(SystemTime::now()), net, installs })
+}
+
+/// Writes what a check has found. That the isolation is lost by the word of the watch, which came while
+/// Docker was asked, stays: the watch does not say it again.
+fn tell(root: &Path, mut health: Health) -> Result<()> {
+    if let Some(there) = last(root).ok().flatten().filter(|there| there.at > health.at && !there.net.ok) {
+        health.net = there.net;
+    }
+    write(root, &health)
 }
 
 fn write(root: &Path, health: &Health) -> Result<()> {
@@ -269,6 +278,19 @@ mod tests {
         crash(&stand, 4);
         assert_eq!(checked(&stand, 5).installs["crm"], of(Status::Running, 4, 0, 1));
         assert!(!stand.docker.calls().contains(&"restart=no crm".to_owned()));
+    }
+
+    // The watch says that the isolation is lost while a check still asks Docker. The check has seen the tables
+    // before that, and does not take it back; the next one tells what there is by then.
+    #[test]
+    fn a_loss_that_is_told_during_a_check_stays() {
+        let stand = with_crm("health-late");
+        let lost = HealthNet { ok: false, error: "no table inet mikan_addons".into() };
+        write(&stand.root, &Health { format: FILE_FORMAT, at: T0 + 2 * MINUTE, net: lost.clone(), installs: BTreeMap::new() }).unwrap();
+        check_at(&stand, 1).unwrap();
+        let health = last(&stand.root).unwrap().unwrap();
+        assert_eq!((health.at, health.net, health.installs["crm"].status), (T0 + MINUTE, lost, Status::Running));
+        assert!(checked(&stand, 3).net.ok);
     }
 
     // The build an apply waits for may crash as it likes: it has the way back to the one before.

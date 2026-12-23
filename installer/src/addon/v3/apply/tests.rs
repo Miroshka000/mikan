@@ -122,6 +122,25 @@ fn a_build_without_a_handshake_makes_way_for_the_one_before() {
     assert_eq!((stand.is("crm"), stand.docker.calls(), stand.entry("crm").unwrap().last), ("running 4 a".into(), vec![], None));
 }
 
+// The start of the build before may have come to nothing as well, with a server that was out of something.
+// The panel asks for the update still, or for the build before by now: that one is brought up.
+#[test]
+fn the_build_before_is_brought_up_when_it_is_down() {
+    let (stand, a) = with_crm("fallback-down");
+    let b = stand.wanted("b", 8);
+    stand.want(&[("crm", &update(&b, &a))]);
+    stand.applied();
+    assert_eq!(stand.is("crm"), "running 4 a");
+    stand.docker.change("crm", |container| container.running = false);
+    stand.docker.calls();
+    stand.said();
+    stand.want(&[("crm", &update(&b, &a))]);
+    stand.applied();
+    assert_eq!((stand.is("crm"), stand.docker.containers()), ("running 5 a".into(), vec!["crm 5 up".to_owned()]));
+    assert_eq!(stand.said(), ["crm is brought up again, with the build it went back to"]);
+    assert_eq!(outcome(&stand, "crm"), (Outcome::Failed, "no_handshake".into(), 8, 'b'), "the update is over all the same");
+}
+
 #[test]
 fn a_first_build_without_a_handshake_is_left_stopped() {
     let stand = Stand::new("nothing-before");

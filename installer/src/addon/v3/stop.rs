@@ -162,6 +162,7 @@ impl<'r, 'm> Run<'r, 'm> {
                 self.faults.take(found.fault.map_or(Ok(()), |fault| Err(anyhow!(fault))));
                 let asked = !found.asked.is_empty();
                 self.cut_off(found.asked);
+                self.faults.take(requests::done(root, &found.aside));
                 while !late
                     && at_work.len() < DOCKERS
                     && let Some(halt) = self.waiting.pop_front()
