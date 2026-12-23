@@ -44,7 +44,7 @@ func TestCommandsAndMenu(t *testing.T) {
 	}
 	w.denied("a scope of its own", addonauth.CodeBotMethodDenied, "setMyCommands", `{"commands":[],"scope":{"type":"chat","chat_id":1}}`)
 
-	w.denied("a menu button with an address", addonauth.CodePlaceholderDenied, "setChatMenuButton",
+	w.denied("a menu button with an address", addonauth.CodeBotMethodDenied, "setChatMenuButton",
 		`{"menu_button":{"type":"web_app","text":"x","web_app":{"url":"https://vpn.example:2096/"}}}`)
 	face("", "ru")
 	w.done("setChatMenuButton", `{"menu_button":{"type":"commands"}}`)

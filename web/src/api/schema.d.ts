@@ -7436,7 +7436,12 @@ export interface components {
             mutations: number;
             /**
              * Format: int64
-             * @description Запросов в секунду
+             * @description Только у держателя бота: сколько вызовов API и прокси даёт один апдейт или уведомление. Они не тратят обычную частоту, остальные идут по ней
+             */
+            per_interaction?: number;
+            /**
+             * Format: int64
+             * @description Запросов в секунду. У держателя бота — потолок вместе с прокси Bot API
              */
             rps: number;
         };
