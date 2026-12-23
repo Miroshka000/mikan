@@ -405,7 +405,7 @@ func TestAddonCatalog(t *testing.T) {
 		}
 		told += "; "
 	}
-	if told != "1.9.0 unsafe; 2.0.0-rc.2 revoked; 2.0.0; " {
+	if told != "2.0.0; 2.0.0-rc.2 revoked; 1.9.0 unsafe; " {
 		t.Errorf("versions: %s", told)
 	}
 	w.clock.Add(int64((30 * 24 * time.Hour).Seconds()))

@@ -68,7 +68,7 @@ type AddonVersions struct {
 	PublisherFP    string             `json:"publisher_fp" doc:"Отпечаток нынешнего ключа издателя"`
 	Repo           string             `json:"repo,omitempty"`
 	MinSafeVersion string             `json:"min_safe_version,omitempty" doc:"Версии ниже ставить нельзя"`
-	Versions       []AddonVersionView `json:"versions" doc:"В порядке документа"`
+	Versions       []AddonVersionView `json:"versions" doc:"От новых к старым"`
 }
 
 // AddonVersionView is a version of an addon.
@@ -171,7 +171,7 @@ func catalogItem(e v3index.Entry, own []AddonOwnBrief) AddonCatalogItem {
 	}
 	item.Details = &AddonVersions{PublisherFP: addontrust.Fingerprint(e.Doc.Key), Repo: e.Doc.Repo, MinSafeVersion: e.Doc.MinSafeVersion,
 		Versions: make([]AddonVersionView, 0, len(e.Doc.Versions))}
-	for _, v := range e.Doc.Versions {
+	for _, v := range e.Doc.NewestFirst() {
 		revoked, is := e.Doc.Revoked[v.Version]
 		item.Details.Versions = append(item.Details.Versions, AddonVersionView{Version: v.Version, PublishedAt: v.PublishedAt.UTC(), Revoked: is,
 			Reason: revoked.Reason, Unsafe: e.Doc.Unsafe(v.Version)})
