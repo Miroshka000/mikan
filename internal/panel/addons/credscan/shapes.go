@@ -94,27 +94,30 @@ const (
 func botTokens(text string, binary bool) iter.Seq[span] {
 	return func(yield func(span) bool) {
 		for colon := range occurrences(text, ":") {
-			id := 0
-			for id <= maxBotID && id < colon.from && digits[text[colon.from-id-1]] {
-				id++
-			}
-			secret := base64url.lead(text[colon.to:], maxBotSecret+1)
-			if id < minBotID || secret < minBotSecret {
-				continue
-			}
-			if binary {
-				id, secret = min(id, maxBotID), min(secret, mintedBotSecret)
-				if hexDigits.lead(text[colon.to:], secret) == secret {
-					continue
-				}
-			} else if before := colon.from - id; id > maxBotID || secret > maxBotSecret || before > 0 && base64url[text[before-1]] {
-				continue
-			}
-			if !yield(span{colon.from - id, colon.to + secret}) {
+			if token, ok := botTokenAt(text, colon, binary); ok && !yield(token) {
 				return
 			}
 		}
 	}
+}
+
+// botTokenAt is the token of a Telegram bot around colon.
+func botTokenAt(text string, colon span, binary bool) (token span, ok bool) {
+	id := 0
+	for id <= maxBotID && id < colon.from && digits[text[colon.from-id-1]] {
+		id++
+	}
+	secret := base64url.lead(text[colon.to:], maxBotSecret+1)
+	if id < minBotID || secret < minBotSecret {
+		return span{}, false
+	}
+	if binary {
+		id, secret = min(id, maxBotID), min(secret, mintedBotSecret)
+		return span{colon.from - id, colon.to + secret}, hexDigits.lead(text[colon.to:], secret) < secret
+	}
+	before := colon.from - id
+	alone := id <= maxBotID && secret <= maxBotSecret && (before == 0 || !base64url[text[before-1]])
+	return span{before, colon.to + secret}, alone
 }
 
 // shapesIn are the credentials text holds by their shape, one shape's after another's.
