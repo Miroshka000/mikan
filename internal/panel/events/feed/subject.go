@@ -80,7 +80,8 @@ func (s *Subject) keep(rows []db.ListEventSubjectsRow, now time.Time) {
 func SubscriptionState(r db.ListEventSubjectsRow, now time.Time) events.SubscriptionState {
 	u := model.User{Status: r.Status, ExpiresAt: r.ExpiresAt, TrafficLimit: r.TrafficLimit, UsedUp: r.UsedUp, UsedDown: r.UsedDown}
 	state := events.SubscriptionState{ID: r.ID, Name: r.Name, State: model.State(u, r.GrantsLeft, now), Tariff: r.TariffID, Group: r.GroupID,
-		Folder: r.FolderID, Tags: withoutNUL(model.DecodeTags(r.Tags)), ExpiresAt: r.ExpiresAt.Int64}
+		Folder: r.FolderID, Tags: withoutNUL(model.DecodeTags(r.Tags)), ExpiresAt: r.ExpiresAt.Int64,
+		Annotations: r.Annotations}
 	if r.TrafficLimit.Valid {
 		state.TrafficLimit = &r.TrafficLimit.Int64
 	}

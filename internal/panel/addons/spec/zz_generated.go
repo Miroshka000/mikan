@@ -1415,6 +1415,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 	"openapi.AddonAckOutputBody": {
 		"upto": FieldPublic,
 	},
+	"openapi.AddonAnnotations": {
+		"annotations": FieldPublic,
+	},
 	"openapi.AddonBalanceHistoryOutputBody": {
 		"items":       FieldPublic,
 		"next_cursor": FieldPublic,

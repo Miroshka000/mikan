@@ -29,8 +29,8 @@ const expiredKeep = time.Hour
 // the window afresh.
 var budgetUseKeep = slices.Max(slices.Collect(maps.Values(v3auth.BudgetWindows))) + 24*time.Hour
 
-// RemovedKeep is how long a removed installation keeps its row, the key of its handles and its
-// KV (§9.4): the same publisher's key installing the same ref meanwhile takes them back. Past
+// RemovedKeep is how long a removed installation keeps its row, the key of its handles, its
+// annotations of subscriptions and its KV (§9.4): the same publisher's key installing the same ref meanwhile takes them back. Past
 // it the sweep deletes them, the KV a batch at a time and the row last, passing over a row a
 // transaction holds. So an installation takes the pair's removed row back only under a lock
 // on it (FOR UPDATE) and by the clock read after the lock, while removed_at is later than

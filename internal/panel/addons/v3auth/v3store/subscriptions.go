@@ -37,12 +37,11 @@ func (s *Subscriptions) OwnerOf(ctx context.Context, userID int64) (int64, error
 	return link.TgID, nil
 }
 
-// InSegment checks a segment with annotations by its other lists only: the resolver never
-// asks for one (segmentCheckable), as the panel has no annotations yet.
+// InSegment holds for a segment that narrows nothing too: the resolver never asks for one.
 func (s *Subscriptions) InSegment(ctx context.Context, kind string, id int64, seg v3auth.Segment) (bool, error) {
 	in, err := s.q.AddonObjectInSegment(ctx, db.AddonObjectInSegmentParams{
 		Kind: kind, ID: id, Tariffs: orEmpty(seg.Tariffs), Groups: orEmpty(seg.Groups), Folders: orEmpty(seg.Folders),
-		Tags: orEmpty(seg.Tags), States: orEmpty(seg.States),
+		Tags: orEmpty(seg.Tags), States: orEmpty(seg.States), Annotations: carriedOf(seg),
 		Now: s.now().Unix(), ExpiringWithin: int64(model.ExpiringWindow / time.Second),
 	})
 	if err != nil {

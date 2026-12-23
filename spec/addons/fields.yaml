@@ -761,6 +761,10 @@ openapi.GrantsLeft:
   main: public
   pools: public             # openapi.PoolLeft
 
+# Свои пометки аддона на подписке (users:annotate): только то, что записал он сам.
+openapi.AddonAnnotations:
+  annotations: public
+
 openapi.PoolLeft:
   name: public
   left: public

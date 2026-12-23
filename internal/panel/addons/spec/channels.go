@@ -91,7 +91,7 @@ var scopeFlows = map[string]scopeFlow{
 	// Changes seen outside the panel (§4.2) whose operations answer the addon nothing, or that
 	// have no operation yet. An operation of one that answers data (an object, an image, a
 	// text) fails TestAddonAnswersReadByTheirScope (api) until the scope moves to the reads below.
-	"users:annotate": flowChange, "users.fields:write": flowChange, "users:delete": flowChange,
+	"users.fields:write": flowChange, "users:delete": flowChange,
 	"accounts:identity": flowChange,
 	"billing:invoice":   flowChange, "balance:credit": flowChange,
 	"transform:policy": flowChange, "transform:servers": flowChange, "node:protocol": flowChange, "node.data:write": flowChange,
@@ -99,8 +99,9 @@ var scopeFlows = map[string]scopeFlow{
 	// fields under any scope (v3auth.Projector). update-user answers with the subscription,
 	// create-group with the group; traffic-control:write and pages:write also read what they
 	// change by their GETs. Of an account accounts:act and accounts:link answer little: which
-	// subscription or device it was, and whether a campaign counted.
-	"users:write": flowReadChange, "users:create": flowReadChange, "users:grant": flowReadChange,
+	// subscription or device it was, and whether a campaign counted. users:annotate reads back what
+	// the addon put itself.
+	"users:annotate": flowReadChange, "users:write": flowReadChange, "users:create": flowReadChange, "users:grant": flowReadChange,
 	"users:moderate": flowReadChange, "catalog:write": flowReadChange, "promo:write": flowReadChange,
 	"campaigns:write": flowReadChange, "inbounds:write": flowReadChange, "traffic-control:write": flowReadChange,
 	"pages:write": flowReadChange, "org:write": flowReadChange, "accounts:act": flowReadChange, "accounts:link": flowReadChange,

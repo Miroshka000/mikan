@@ -117,6 +117,12 @@ func (a AccountsArea) GetShop(ctx context.Context) (*Shop, error) {
 	return pointerTo[Shop](ctx, a.c, "get-shop", Request{})
 }
 
+// GetUserAnnotations is get-user-annotations, GET /api/v1/users/{id}/annotations. Scope
+// users:annotate.
+func (a AccountsArea) GetUserAnnotations(ctx context.Context, id int64) (*AddonAnnotations, error) {
+	return pointerTo[AddonAnnotations](ctx, a.c, "get-user-annotations", Request{Path: []string{strconv.FormatInt(id, 10)}})
+}
+
 // GetUserGrantsLeft is get-user-grants-left, GET /api/v1/users/{id}/grants-left. Scope users:read.
 func (a AccountsArea) GetUserGrantsLeft(ctx context.Context, id int64) (*GrantsLeft, error) {
 	return pointerTo[GrantsLeft](ctx, a.c, "get-user-grants-left", Request{Path: []string{strconv.FormatInt(id, 10)}})
@@ -186,6 +192,12 @@ func (a AccountsArea) ListAccountOffers(ctx context.Context, account string, que
 // Scope accounts:read. Only in an interaction of the subscriber.
 func (a AccountsArea) ListAccountPromocodes(ctx context.Context, account string) (*AddonPromocodesOutputBody, error) {
 	return pointerTo[AddonPromocodesOutputBody](ctx, a.c, "list-account-promocodes", Request{Path: []string{account}})
+}
+
+// PutUserAnnotations is put-user-annotations, PUT /api/v1/users/{id}/annotations. Scope
+// users:annotate.
+func (a AccountsArea) PutUserAnnotations(ctx context.Context, id int64, body PutAnnotationsInputBody) error {
+	return a.c.Do(ctx, operations["put-user-annotations"], Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body}, nil)
 }
 
 // ReissueAccountUser is reissue-account-user, POST /api/v1/accounts/{account}/users/{id}/reissue.

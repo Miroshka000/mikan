@@ -880,6 +880,22 @@
         ],
         "type": "object"
       },
+      "AddonAnnotations": {
+        "additionalProperties": false,
+        "properties": {
+          "annotations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Свои пометки аддона: ключ и текст",
+            "type": "object"
+          }
+        },
+        "required": [
+          "annotations"
+        ],
+        "type": "object"
+      },
       "AddonApproveInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -20190,6 +20206,22 @@
           "network",
           "default_port",
           "fields"
+        ],
+        "type": "object"
+      },
+      "PutAnnotationsInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "annotations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Весь набор: до 20 ключей из a-z, 0-9 и _ длиной до 32 знаков, значение — до 256 байт",
+            "type": "object"
+          }
+        },
+        "required": [
+          "annotations"
         ],
         "type": "object"
       },
@@ -46483,6 +46515,120 @@
           "resource": "user"
         },
         "x-mikan-scope": "users:write"
+      }
+    },
+    "/api/v1/users/{id}/annotations": {
+      "get": {
+        "description": "Только на слушателе аддонов. Пометок других аддонов в ответе нет.",
+        "operationId": "get-user-annotations",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonAnnotations"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Свои пометки аддона на подписке",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:annotate"
+      },
+      "put": {
+        "description": "Только на слушателе аддонов. Ключ, которого нет в теле, удаляется. В сегменте ключ `tier` — это `x.\u003cns\u003e.tier`.",
+        "operationId": "put-user-annotations",
+        "parameters": [
+          {
+            "description": "id подписки",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "id подписки",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutAnnotationsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Заменить свои пометки на подписке",
+        "tags": [
+          "accounts"
+        ],
+        "x-mikan-addon-only": true,
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:annotate"
       }
     },
     "/api/v1/users/{id}/app-reports": {
