@@ -38,6 +38,9 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 type packing struct {
 	*App
 	p *project
+	// image says that pack builds one. An addon of one's own server gets its image there, by mikan
+	// addon build.
+	image bool
 	// archive is the new bundle, nil for an addon without pages; before is the file it replaces,
 	// nil for none.
 	archive, before []byte
@@ -55,31 +58,10 @@ func runPack(ctx context.Context, a *App, args []string) error {
 	if err != nil {
 		return err
 	}
-	k := &packing{App: a, p: p}
-	// An addon of one's own server gets its image there, by mikan addon build.
-	image := p.manifest.Runtime.Type == manifest.RuntimeContainer && !p.local()
-	if image {
-		if err := checkLineEnds(manifestFile, p.raw); err != nil {
-			return err
-		}
-		if err := refuseKeys(p.dir); err != nil {
-			return err
-		}
-	}
-	raw, err := k.withPages(*ui)
+	k := &packing{App: a, p: p, image: p.manifest.Runtime.Type == manifest.RuntimeContainer && !p.local()}
+	raw, err := k.prepare(ctx, *ui)
 	if err != nil {
 		return err
-	}
-	if raw, err = k.withAPI(raw); err != nil {
-		return err
-	}
-	if image {
-		if raw, err = k.withSource(ctx, raw); err != nil {
-			return err
-		}
-	}
-	if _, err := manifest.Parse(raw); err != nil {
-		return fmt.Errorf("%s as pack would write it: %w", manifestFile, err)
 	}
 	if err := k.write(raw); err != nil {
 		return err
@@ -87,11 +69,39 @@ func runPack(ctx context.Context, a *App, args []string) error {
 	if needs := contractCatalog().hostNeeds(p.manifest); len(needs) > 0 {
 		k.say("The host needs: %s.", strings.Join(needs, ", "))
 	}
-	if !image {
+	if !k.image {
 		k.say("%s %s is packed, without an image.", p.manifest.Ref, p.manifest.Version)
 		return nil
 	}
 	return k.buildImage(ctx, raw, *platform)
+}
+
+// prepare gives the manifest as the image gets it and writes nothing.
+func (k *packing) prepare(ctx context.Context, ui string) ([]byte, error) {
+	if k.image {
+		if err := checkLineEnds(manifestFile, k.p.raw); err != nil {
+			return nil, err
+		}
+		if err := refuseKeys(k.p.dir); err != nil {
+			return nil, err
+		}
+	}
+	raw, err := k.withPages(ui)
+	if err != nil {
+		return nil, err
+	}
+	if raw, err = k.withAPI(raw); err != nil {
+		return nil, err
+	}
+	if k.image {
+		if raw, err = k.withSource(ctx, raw); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := manifest.Parse(raw); err != nil {
+		return nil, fmt.Errorf("%s as pack would write it: %w", manifestFile, err)
+	}
+	return raw, nil
 }
 
 // warn prints what the author should know and the command goes on with.

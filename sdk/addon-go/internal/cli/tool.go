@@ -46,7 +46,8 @@ func runTool(ctx context.Context, dir string, progress io.Writer, name string, a
 	if progress != nil {
 		cmd.Stderr = progress
 	}
-	if err := cmd.Run(); err != nil {
+	// ErrWaitDelay is of a program that has done its work and left a child with the pipe.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
