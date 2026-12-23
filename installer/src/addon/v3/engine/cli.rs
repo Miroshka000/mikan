@@ -517,7 +517,7 @@ esac"#
     #[test]
     fn a_stopped_pull_is_waited_for_until_the_disk_is_as_it_was() {
         const GIB: u64 = 1 << 30;
-        let waited = |free: &[u64], limit| {
+        let waited = |free: &[u64], limit: Duration| {
             let mut answers = free.iter();
             let mut ask = |left: Duration| {
                 assert!(left <= limit.max(TICK), "{left:?} of {limit:?}");
