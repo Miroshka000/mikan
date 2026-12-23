@@ -9,10 +9,10 @@ import (
 )
 
 // execAll runs queries on s, each on its own.
-func execAll(t *testing.T, s *Store, queries ...string) {
+func execAll(ctx context.Context, t *testing.T, s *Store, queries ...string) {
 	t.Helper()
 	for _, q := range queries {
-		if _, err := s.DB.ExecContext(context.Background(), q); err != nil {
+		if _, err := s.DB.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
@@ -196,7 +196,7 @@ func TestSubConnUsersCountTheClientsChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	execAll(t, s,
+	execAll(ctx, t, s,
 		"INSERT INTO tariffs(id,name,duration_days,created_at) VALUES(9,'t',30,1)",
 		"INSERT INTO user_groups(id,name,created_at) VALUES(6,'friends',1),(7,'family',1)",
 		"INSERT INTO traffic_pools(id,name,created_at) VALUES(4,'video',1)",
@@ -246,7 +246,7 @@ func TestSubConnUsersCountTheClientsChanges(t *testing.T) {
 		{"UPDATE users SET status = 'disabled' WHERE id IN (5, 6)", 1, 1},
 		{"UPDATE users SET inbounds = '[2]' WHERE id = 6", 0, 1},
 	} {
-		execAll(t, s, c.sql)
+		execAll(ctx, t, s, c.sql)
 		na, nb := connCount(t, s, "tok-a"), connCount(t, s, "tok-b")
 		if na-a != c.ta || nb-b != c.tb {
 			t.Errorf("%s: the counts grew by %d and %d, want %d and %d", c.sql, na-a, nb-b, c.ta, c.tb)
@@ -271,7 +271,7 @@ func TestSubConnUsersTakeNoLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() }) // after the transactions' own cleanups: a failed step leaves them open
-	execAll(t, s,
+	execAll(ctx, t, s,
 		"INSERT INTO user_groups(id,name,created_at) VALUES(6,'friends',1)",
 		"INSERT INTO traffic_pools(id,name,created_at) VALUES(4,'video',1)",
 		"INSERT INTO users(id,name,period_start,sub_token,created_at,updated_at) VALUES(5,'a',1,'tok-a',1,1),(6,'b',1,'tok-b',1,1)",
@@ -333,7 +333,7 @@ func TestCompactSubConnUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	execAll(t, s,
+	execAll(ctx, t, s,
 		"INSERT INTO users(id,name,period_start,sub_token,created_at,updated_at) VALUES(5,'a',1,'tok-a',1,1),(6,'b',1,'tok-b',1,1)",
 		"INSERT INTO sub_conn_users(user_id,n) VALUES(5,1),(5,1),(5,2),(6,1),(999,1),(999,1)")
 	rows := func() map[int64]int {
@@ -368,7 +368,7 @@ func TestCompactSubConnUsers(t *testing.T) {
 			t.Fatalf("counts %d and %d, want 4 and 1", a, b)
 		}
 	}
-	execAll(t, s, "UPDATE users SET status = 'disabled' WHERE id = 5")
+	execAll(ctx, t, s, "UPDATE users SET status = 'disabled' WHERE id = 5")
 	if a := connCount(t, s, "tok-a"); a != 5 {
 		t.Fatalf("a change after the housekeeping: %d, want 5", a)
 	}
@@ -390,7 +390,7 @@ func TestSubConnVersionMovesWithARestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(5 * time.Millisecond) // a restore takes more than a millisecond
-	execAll(t, s, "UPDATE sub_conn_version SET version = 5 WHERE id = 1",
+	execAll(ctx, t, s, "UPDATE sub_conn_version SET version = 5 WHERE id = 1",
 		"DROP FUNCTION sub_conn_bump() CASCADE", "DROP FUNCTION sub_conn_user_bump() CASCADE",
 		"DROP FUNCTION sub_conn_term(bigint) CASCADE", "DROP FUNCTION sub_conn_move()")
 	if err := migrateUp(ctx, s.DB, postgresFS); err != nil {

@@ -1,0 +1,229 @@
+{
+  "ref": "acme/referrals",
+  "version": "1.4.0",
+  "name": "Рефералы",
+  "description": "Дни за приглашённых друзей",
+  "homepage": "https://github.com/acme/referrals",
+  "tier": "community",
+  "publisher": {
+    "ns": "acme",
+    "fp": "SHA256:OfcT0KZEJT8EUpQhufUbmwiXnQgpWVnE85kO5hf1E58"
+  },
+  "source": {
+    "repo": "github.com/acme/referrals",
+    "commit": "9f2c4e1d7a3b5c6d7e8f9a0b1c2d3e4f5a6b7c8d"
+  },
+  "digest": "sha256:4b1d2c3e5f60718293a4b5c6d7e8f9000112233445566778899aabbccddeeff0",
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/acme/referrals",
+    "mem_mb": 128,
+    "cpus": 0.25
+  },
+  "danger": "crit",
+  "requires_reauth": true,
+  "requires_ack": true,
+  "ready": true,
+  "scopes": [
+    {
+      "scope": "users:read",
+      "title": "Подписки: чтение",
+      "text": "Видеть собеседника: состояние, тариф, срок и трафик",
+      "why": "Показать другу срок его подписки",
+      "danger": "low",
+      "optional": false,
+      "given": true,
+      "objects": "subject"
+    },
+    {
+      "scope": "users:grant",
+      "title": "Подписки: начисление",
+      "text": "Начислять дни и трафик контактам аддона и менять тариф: до 300 дн., 0 Б и 0 смен тарифа в сутки",
+      "why": "Начислить дни пригласившему",
+      "danger": "crit",
+      "optional": false,
+      "given": true,
+      "objects": "contacts",
+      "limits": [
+        {
+          "name": "days_per_day",
+          "title": "Дней в сутки",
+          "value": 300,
+          "max": 300,
+          "unit": "days",
+          "window": "1d"
+        },
+        {
+          "name": "bytes_per_day",
+          "title": "Трафика в сутки",
+          "value": 0,
+          "max": 0,
+          "unit": "bytes",
+          "window": "1d"
+        },
+        {
+          "name": "switches_per_day",
+          "title": "Смен тарифа в сутки",
+          "value": 0,
+          "max": 0,
+          "unit": "tariff_switches",
+          "window": "1d"
+        }
+      ]
+    },
+    {
+      "scope": "billing.payments:read",
+      "title": "Платежи",
+      "text": "Видеть платежи контактов аддона: сумму, способ, оффер и подписку",
+      "why": "Статистика оплат приглашённых",
+      "danger": "sens",
+      "optional": true,
+      "given": true,
+      "objects": "contacts"
+    },
+    {
+      "scope": "events.payments:read",
+      "title": "События оплат",
+      "text": "Получать события оплат и пополнений контактов аддона: сумма, способ, оффер, подписка",
+      "why": "Узнать, что приглашённый оплатил",
+      "danger": "sens",
+      "optional": false,
+      "given": true,
+      "objects": "contacts"
+    }
+  ],
+  "contacts": {
+    "window_days": 365,
+    "max_days": 365,
+    "why": "Бонус приходит, когда друг оплатит, иногда через месяцы"
+  },
+  "pairs": [
+    {
+      "reads": "Подписки: чтение (собеседник)",
+      "to": [
+        "api.acme.dev",
+        "страницы аддона в админке",
+        "Подписки: начисление (изменения)"
+      ]
+    },
+    {
+      "reads": "Подписки: начисление (контакты аддона)",
+      "to": [
+        "api.acme.dev",
+        "страницы аддона в админке"
+      ]
+    },
+    {
+      "reads": "Платежи (контакты аддона)",
+      "to": [
+        "api.acme.dev",
+        "страницы аддона в админке",
+        "Подписки: начисление (изменения)"
+      ]
+    },
+    {
+      "reads": "События оплат (контакты аддона)",
+      "to": [
+        "api.acme.dev",
+        "страницы аддона в админке",
+        "Подписки: начисление (изменения)"
+      ]
+    }
+  ],
+  "contributions": [
+    {
+      "point": "bot.links",
+      "text": "Ссылки в сообщениях бота",
+      "danger": "low"
+    },
+    {
+      "point": "events.subscribe",
+      "text": "События (events.subscribe)",
+      "items": [
+        "payment.paid"
+      ]
+    },
+    {
+      "point": "ui.bundle",
+      "text": "Страницы админки (ui.bundle)"
+    },
+    {
+      "point": "ui.pages",
+      "text": "Страницы админки",
+      "items": [
+        "Рефералы"
+      ]
+    }
+  ],
+  "inactive": [
+    {
+      "point": "bot.commands",
+      "title": "Команды бота",
+      "reason": "phase",
+      "note": "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия"
+    },
+    {
+      "point": "bot.deeplinks",
+      "title": "Ссылки /start",
+      "reason": "phase",
+      "note": "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия"
+    },
+    {
+      "point": "events.publish",
+      "title": "События (events.publish)",
+      "reason": "phase",
+      "note": "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия"
+    },
+    {
+      "point": "jobs",
+      "title": "Задачи по расписанию",
+      "reason": "phase",
+      "note": "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия"
+    },
+    {
+      "point": "routes",
+      "title": "Публичные маршруты",
+      "reason": "phase",
+      "note": "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия"
+    },
+    {
+      "point": "ui.slots",
+      "title": "Слоты админки",
+      "reason": "phase",
+      "note": "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия"
+    },
+    {
+      "scope": "bot:send",
+      "title": "Сообщения от бота",
+      "reason": "phase",
+      "note": "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия"
+    }
+  ],
+  "egress": [
+    "Подключаться к api.acme.dev: порт 443"
+  ],
+  "links": [
+    "подписчикам будут приходить ссылки на acme.dev"
+  ],
+  "secrets": [
+    {
+      "name": "partner_token",
+      "title": "Токен партнёрского API",
+      "text": "Делать любые запросы к api.acme.dev от вашего имени с секретом partner_token",
+      "hosts": [
+        "api.acme.dev"
+      ],
+      "delivery": "ref"
+    }
+  ],
+  "kv_limit_mib": 256,
+  "diff": {
+    "widens": false,
+    "added": [],
+    "widened": [],
+    "removed": [],
+    "narrowed": [],
+    "withheld": []
+  },
+  "consent_sha256": "430ad4352ea813ab4c8c192c875d1ef5ddd666f500fbdc5edc3949a36ae8e48d"
+}

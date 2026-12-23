@@ -16,14 +16,15 @@
 //	probe fork    [-max N]
 //	probe system
 //	probe stat    PATH…
-//	probe listen  [-tcp ADDR]… [-udp ADDR]… [-group IP]…
+//	probe listen  [-tcp ADDR]… [-udp ADDR]… [-group IP]… [-stubborn]
 //
 // With -device a socket is bound to the interface and goes that way where no route leads: on the
 // addons' network, which has none out, it is the way to the server's other addresses. So what is to
 // be closed is tried both ways. The resolvers of dns take no device, only the questions by hand.
 //
 // probe CHECK -h names a check's flags. What a check prints and the status it ends with are
-// package report's; listen runs until SIGTERM, the rest until they have their answer.
+// package report's; listen runs until SIGTERM, with -stubborn until it is killed, and the rest until
+// they have their answer.
 //
 // The addon's image holds nothing but this binary, so it is linked statically, and with the C
 // library in it: one of the ways of dns is getaddrinfo.

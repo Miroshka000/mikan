@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addontrust"
+
 	"mikan/internal/panel/addons/v3auth"
 )
 
@@ -57,6 +59,9 @@ var rootKinds = map[v3auth.SourceKind]kind{
 
 func (o Origin) kind() kind { return rootKinds[o.Kind] }
 
+// Document is the name of the root of o in trust.yaml, such as catalog_index.
+func (o Origin) Document() string { return o.kind().name }
+
 // VerifyRoot reads the root of o from b, its bytes, and sig, the .sig file next to it (§2.3,
 // §2.4). It is refused unless o.Key signed it as this very kind of document, it is no older than
 // seen nor below o.SeqFloor, and it ends no further ahead than its kind may. A root past its end
@@ -66,21 +71,22 @@ func VerifyRoot(o Origin, b, sig []byte, seen Seen, now time.Time) (*Root, error
 	if !known {
 		return nil, fmt.Errorf("v3trust: %q has no root", o.Kind)
 	}
-	if err := k.verify(b, sig, o.Key); err != nil {
+	signer, err := k.verify(b, sig, o.Key)
+	if err != nil {
 		return nil, err
 	}
 	var form rootForm
 	if err := k.decode(b, &form); err != nil {
 		return nil, err
 	}
-	if err := k.malformed(form.check(o.Kind)); err != nil {
+	if err := k.malformed(firstFlaw(form.check(o.Kind), form.checkOwnKey(o.Key))); err != nil {
 		return nil, err
 	}
 	root := form.root(o, hexSHA256(b))
 	if root.Seq < o.SeqFloor {
-		return nil, k.fault(ErrRolledBack, "seq %d, and this build knows of %d", root.Seq, o.SeqFloor)
+		return nil, k.fault(ErrRolledBack, "seq %d, and %d is the lowest this panel takes", root.Seq, o.SeqFloor)
 	}
-	if err := seen.check(k, root.Seq, root.SHA256); err != nil {
+	if err := seen.check(k, signer, root.Seq, root.SHA256); err != nil {
 		return nil, err
 	}
 	if err := k.checkTerm(root.Expires, now); err != nil {
@@ -89,8 +95,29 @@ func VerifyRoot(o Origin, b, sig []byte, seen Seen, now time.Time) (*Root, error
 	return root, nil
 }
 
+// SourceKey is the key the index of a source, b, names as the one it is signed with, nil when it
+// names none: a panel that has the address of the source alone verifies the index by it and shows
+// the admin its fingerprint. Nothing vouches for the key but the source itself: it is pinned when
+// the admin adds the source, and another one later is taken by his word alone.
+func SourceKey(b []byte) (ed25519.PublicKey, error) {
+	k := kindSourceIndex
+	var form rootForm
+	if err := k.decode(b, &form); err != nil {
+		return nil, err
+	}
+	if err := k.malformed(form.check(v3auth.SourceThirdParty)); err != nil {
+		return nil, err
+	}
+	if form.Key == nil {
+		return nil, nil
+	}
+	return keyOf(*form.Key), nil
+}
+
 // Seen is what the panel remembers of the root, for the next one to be no older.
-func (r *Root) Seen() Seen { return Seen{Seq: r.Seq, SHA256: r.SHA256} }
+func (r *Root) Seen() Seen {
+	return Seen{Key: addontrust.Fingerprint(r.Origin.Key), Seq: r.Seq, SHA256: r.SHA256}
+}
 
 // Entry is the entry of ref.
 func (r *Root) Entry(ref string) (Entry, bool) {

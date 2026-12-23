@@ -154,6 +154,43 @@ func TestPackedOtherwise(t *testing.T) {
 	}
 }
 
+// The addon learns to a byte what a request took of its budget. A host that packs its page though the
+// panel asked it not to costs what the page is unpacked, and one that does not unpack the most there is:
+// the length on the wire would tell what the secret on the page has in common with the addon's text.
+func TestPackedLengthStaysHidden(t *testing.T) {
+	page := strings.Repeat("k="+token+" ", 200)
+	stored := "\x00" + "\x00\x00\xff\xff" // an empty block of deflate, which unpacks to nothing
+	sized := func(length string) func(string) string {
+		return func(string) string {
+			return "HTTP/1.1 200 x\r\nContent-Encoding: gzip\r\nContent-Length: " + length + "\r\n\r\n"
+		}
+	}
+	for name, tt := range map[string]struct {
+		method        string
+		short, longer func(string) string
+		code          egress.Code
+		answer        int
+	}{
+		"unpacked": {"GET", answering(200, "Content-Encoding: deflate", packed(t, "", []byte(page))),
+			answering(200, "Content-Encoding: deflate", strings.Repeat(stored, 500)+packed(t, "", []byte(page))), "", len(page)},
+		"packed otherwise": {"GET", answering(200, "Content-Encoding: br", "x"), answering(200, "Content-Encoding: br", page), egress.CodeEncoding, egress.FetchResponseMaxBytes},
+		"broken":           {"GET", answering(200, "Content-Encoding: gzip", "x"), answering(200, "Content-Encoding: gzip", page), egress.CodeEncoding, egress.FetchResponseMaxBytes},
+		"HEAD":             {"HEAD", sized("999"), sized("1000"), "", 0},
+	} {
+		down := func(answer func(string) string) int64 {
+			h := newHost(t, answer)
+			_, traffic, err := h.fetch(t, &Request{Method: tt.method, URL: h.at(apiHost, "/"), Secrets: []string{"s"}}, vault{"s": ref(token, bearer)})
+			if resultOf(err) != tt.code || tt.code == "" && err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			return traffic.Down
+		}
+		if short, longer := down(tt.short), down(tt.longer); short != longer || short <= int64(tt.answer) || short > int64(tt.answer)+8<<10 {
+			t.Errorf("%s: %d and %d bytes for an answer of %d", name, short, longer, tt.answer)
+		}
+	}
+}
+
 // 1 MiB is an answer and a byte more is none, counted once unpacked; a packed stream without an
 // end comes to nothing.
 func TestAnswerLimit(t *testing.T) {

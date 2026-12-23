@@ -35,13 +35,11 @@ const (
 // runs the action again.
 const keptAnswerMax = 1 << 20
 
-// budgetExhausted aborts the transaction of the spending: the budget and when its window ends.
-type budgetExhausted struct {
-	budget string
-	end    time.Time
-}
+// budgetExhausted aborts the transaction of the spending: what did not fit. A Limit of 0 is a budget
+// the admin gave none of, which no window opens.
+type budgetExhausted struct{ spend v3auth.BudgetSpend }
 
-func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.budget }
+func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.spend.Budget }
 
 // addonIdempotent runs a mutation once per Idempotency-Key (§6.7) and spends its budgets
 // (§4.6). The handlers open their own transactions (Store.Tx in 65 places of the package and
@@ -51,7 +49,7 @@ func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.budge
 // may have acted. Only a 2xx is kept, so the retry of a refusal or a 5xx runs and spends again. A budget is never
 // passed: the spending is the conditional UPDATE of BudgetStore. The key is one addonCall
 // let through (keepableKey).
-func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p v3auth.Principal, mark addonauth.Mark, body []byte) {
+func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p v3auth.Principal, mark addonauth.Mark, body readBody) {
 	key := ctx.Header(idempotencyHeader)
 	gate := h.d.AddonGate
 	if !gate.claim(p.IID, key) {
@@ -59,15 +57,15 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 		return
 	}
 	defer gate.release(p.IID, key)
-	sum := sha256.Sum256(body)
+	sum := sha256.Sum256(body.raw)
 	call := keyedCall{iid: p.IID, key: key, sha: hex.EncodeToString(sum[:])}
 	spent, done := h.addonBeforeAction(ctx, p, mark.Scope, call)
 	if done {
 		return
 	}
 	outside := new(atomic.Bool)
-	rec := &answerRecorder{humaContext: huma.WithValue(ctx, keyOutsideWork, outside), body: bytes.NewReader(body)}
-	next(rec)
+	rec := &answerRecorder{humaContext: huma.WithValue(ctx, keyOutsideWork, outside)}
+	next(body.to(rec))
 	h.addonKeep(ctx, call, rec)
 	if !outside.Load() {
 		h.addonRefundRefusal(ctx, rec.Status(), spent)
@@ -144,9 +142,15 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope
 	})
 	var exhausted *budgetExhausted
 	switch {
+	case errors.As(err, &exhausted) && exhausted.spend.Limit <= 0:
+		d := addonauth.Decision{Code: addonauth.CodeBudgetExhausted, Status: http.StatusForbidden, Value: exhausted.spend.Budget}
+		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
 	case errors.As(err, &exhausted):
-		d := addonauth.Decision{Code: addonauth.CodeBudgetExhausted, Status: http.StatusTooManyRequests, Value: exhausted.budget}
-		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), exhausted.end.Sub(now))
+		d := addonauth.Decision{Code: addonauth.CodeBudgetExhausted, Status: http.StatusTooManyRequests, Value: exhausted.spend.Budget}
+		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), exhausted.spend.WindowEnd().Sub(now))
+		if gate.Exhausted != nil {
+			gate.Exhausted(ctx.Context(), exhausted.spend)
+		}
 	case err != nil:
 		h.addonFail(ctx, "addon idempotency", err)
 	case found && kept.RequestSHA256 != call.sha:
@@ -161,12 +165,15 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope
 
 func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries, spends []v3auth.BudgetSpend) error {
 	for _, s := range spends {
+		if s.Limit <= 0 { // no window opens it, so there is nothing to wait for (addonauth.Decide)
+			return &budgetExhausted{spend: s}
+		}
 		ok, err := budgets.Spend(ctx, q, s)
 		if err != nil {
 			return fmt.Errorf("spend %s of %s: %w", s.Budget, s.Scope, err)
 		}
 		if !ok {
-			return &budgetExhausted{budget: s.Budget, end: s.WindowStart.Add(v3auth.BudgetWindows[spec.Budgets[s.Budget].Window])}
+			return &budgetExhausted{spend: s}
 		}
 	}
 	return nil
@@ -178,7 +185,7 @@ func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries
 // closes until their handlers reckon them: one unit a call would let a call give a month
 // or a whole volume for one day or one byte.
 var callUnits = []string{"actions", "changes", "subscriptions", "node_checks", "promocodes",
-	"transfer_requests", "identity_links", "messages", "events", "intents", "job_runs"}
+	"transfer_requests", "identity_links", "messages", "alerts", "events", "intents", "job_runs"}
 
 // addonSpends are the windowed counters of scope that bind p's tier, one unit a call. The
 // limit is the grant's for scope, and so is the counter: a budget it leaves at zero is
@@ -232,17 +239,13 @@ func (h *handlers) addonKeep(ctx huma.Context, call keyedCall, rec *answerRecord
 	}
 }
 
-// answerRecorder gives the handler the body read for the key's hash and copies what it
-// answers, for the key.
+// answerRecorder copies what the handler answers, for the key.
 type answerRecorder struct {
 	humaContext
-	body     io.Reader
 	status   int
 	answer   bytes.Buffer
 	overflow bool
 }
-
-func (r *answerRecorder) BodyReader() io.Reader { return r.body }
 
 func (r *answerRecorder) SetStatus(code int) {
 	r.status = code

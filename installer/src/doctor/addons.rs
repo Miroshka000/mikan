@@ -18,17 +18,13 @@ use crate::addon::v3::bridge::{self, Attached, Found};
 use crate::addon::v3::engine::container_name;
 use crate::addon::v3::nft::TABLES;
 use crate::addon::v3::{self, Net, health, state, support};
-use crate::docker::{ASK_LIMIT, Service};
+use crate::docker::{self, ASK_LIMIT, Service};
 use crate::host::addon_units::{self, ENABLED};
 use crate::ops::Install;
 use crate::{DIR, clock, system};
 
 /// What a command printed, or why it did not.
 type Answer = Result<String, String>;
-
-/// The egress proxy: its service in the panel's compose project, and its program.
-const EGRESS_SERVICE: &str = "egress";
-const EGRESS_PROGRAM: &str = "mikan-egress";
 
 /// Puts what is made for addons v3 back in place, and what is made of the settings with it.
 const SWITCH_ON: &str = "mikan addon v3 on";
@@ -189,6 +185,20 @@ fn nft_items(net: &Net, ruleset: Answer) -> Vec<Item> {
     items
 }
 
+/// Fails, with the command that lets them in, where rules of this server's own keep addons from the
+/// panel and the proxy: asked before addons v3 are switched on, when the bridge is not there yet. ufw:
+/// its doors are opened with them, so what it refuses now is no obstacle.
+pub fn shut_out(net: &Net, ufw: bool) -> anyhow::Result<()> {
+    let text = system::ask(&["nft", "-s", "-t", "list", "ruleset"], ASK_LIMIT)?;
+    shut_out_by(&Ruleset::parse(&text), net, ufw)
+}
+
+fn shut_out_by(ruleset: &Ruleset, net: &Net, ufw: bool) -> anyhow::Result<()> {
+    let refusals = ruleset.refusals(net);
+    let Some(refusal) = refusals.iter().find(|refusal| refusal.sure && !(ufw && refusal.by_ufw)) else { return Ok(()) };
+    anyhow::bail!("rules of this server would keep addons from the panel: {}; let them in first: {}", refusal.by, way_in(net, refusal))
+}
+
 /// Rules of the server's own that shut the bridge out of the two ports of its gateway.
 fn refusal_item(net: &Net, refusal: &Refusal) -> Item {
     const LABEL: &str = "Addons firewall";
@@ -244,7 +254,7 @@ fn listener_item(net: &Net, sockets: &Answer) -> Item {
 /// has an item of its own in the report. user tells the user of a container by its id.
 fn egress_item(net: &Net, services: &[Service], sockets: &Answer, user: impl Fn(&str) -> Answer) -> Option<Item> {
     const LABEL: &str = "Addons egress";
-    let Some(service) = services.iter().find(|service| service.name == EGRESS_SERVICE) else {
+    let Some(service) = services.iter().find(|service| service.name == docker::EGRESS_SERVICE) else {
         return Some(Item::error(LABEL, "there is no egress proxy: addons reach nothing outside", SWITCH_ON));
     };
     if service.state != "running" {
@@ -260,7 +270,7 @@ fn egress_item(net: &Net, services: &[Service], sockets: &Answer, user: impl Fn(
         }
         Ok(_) => {
             let at = SocketAddrV4::new(net.gateway, net.egress_port);
-            match listens(sockets, at, EGRESS_PROGRAM) {
+            match listens(sockets, at, docker::EGRESS_PROGRAM) {
                 Ok(()) => Item::ok(LABEL, format!("runs as the user {own} and answers addons at {at}")),
                 Err(why) => Item::error(LABEL, format!("{why}: addons reach nothing outside"), "mikan logs egress; mikan restart"),
             }
@@ -272,14 +282,7 @@ fn egress_item(net: &Net, services: &[Service], sockets: &Answer, user: impl Fn(
 /// error says what is so instead. No connection is tried: the tables let in none but the bridge's.
 fn listens(sockets: &Answer, at: SocketAddrV4, program: &str) -> Result<(), String> {
     let text = sockets.as_ref().map_err(|e| format!("cannot tell what listens at {at}: {e}"))?;
-    let at = at.to_string();
-    let Some(socket) = text.lines().find(|line| line.split_whitespace().nth(3) == Some(at.as_str())) else {
-        return Err(format!("nothing listens at {at}"));
-    };
-    match system::process_name(socket) {
-        Some(other) if other != program => Err(format!("{other} listens at {at}")),
-        _ => Ok(()),
-    }
+    system::listens(text, at, program)
 }
 
 /// What `systemctl show` is asked of a unit.
@@ -431,7 +434,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
 
     fn services(state: &str) -> Vec<Service> {
         let service = |name: &str| Service { name: name.into(), id: format!("{name}-id"), state: state.into(), ..Default::default() };
-        vec![service("panel"), service(EGRESS_SERVICE)]
+        vec![service("panel"), service(docker::EGRESS_SERVICE)]
     }
 
     fn egress(services: &[Service], sockets: &str, user: &str) -> Option<Item> {
@@ -615,6 +618,24 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
         let doubt =
             told(format!("{RULESET}{}", own("table inet filter", "input").replace("drop;\n", "drop;\n\t\tip saddr @friends accept\n")));
         assert_eq!(doubt.level, Level::Warn);
+    }
+
+    // Before the switch goes on there are neither doors nor a bridge: what ufw refuses then its doors
+    // open, and nothing opens the rest.
+    #[test]
+    fn a_firewall_that_would_shut_the_bridge_out_stops_the_switch() {
+        let of = |ruleset: &str, ufw| shut_out_by(&Ruleset::parse(ruleset), &net(), ufw).map_err(|e| e.to_string());
+        let door = |line: &&str| !(line.contains("iifname \"mikan-addons-v3\"") && line.ends_with("counter accept"));
+        let no_doors: Vec<&str> = RULESET.lines().filter(door).collect();
+        let deny = "\tchain ufw-user-input {\n";
+        let denied = format!("{}\n", no_doors.join("\n")).replace(deny, &format!("{deny}\t\tcounter drop\n"));
+        assert_eq!(of(&denied, true), Ok(()));
+        assert!(of(&denied, false).unwrap_err().contains("let them in first: ufw "), "ufw is not mikan's to change");
+        let own = "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n";
+        let refused = of(own, true).unwrap_err();
+        assert!(refused.contains("inet filter input: policy drop; let them in first: nft insert rule"), "{refused}");
+        let doubt = own.replace("drop;\n", "drop;\n\t\tip saddr @friends accept\n");
+        assert_eq!(of(&doubt, true), Ok(()), "doctor tells of what is not sure");
     }
 
     #[test]

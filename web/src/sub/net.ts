@@ -9,18 +9,30 @@ export const webShopMode = /\/shop$/.test(pageURL);
 export const checkoutRoot = pageURL.slice(0, pageURL.lastIndexOf("/")) + "/shop";
 export const tgMode = /\/tg$/.test(pageURL);
 export const subRoot = pageURL.replace(/\/tg$/, "");
-// What follows the #. Telegram puts its launch data there; an address with its own anchor
-// (the bot's "Promo codes" opens #promocodes) gets the data after a "?" instead, the way
-// telegram-web-app.js reads it: #promocodes?tgWebAppData=…
-const hash = location.hash.slice(1);
-const query = hash.indexOf("?");
-const head = query >= 0 ? hash.slice(0, query) : (hash.split("&")[0] ?? "");
-/** The anchor the page was opened at, without Telegram's data: "promocodes". */
-export const hashAnchor = head.includes("=") ? "" : decodeAnchor(head);
-/** The key=value pairs after the #. */
-export const hashParams = new URLSearchParams(query >= 0 ? hash.slice(query + 1) : hash);
-// Telegram's launch data: the Mini App's sign-in.
-export const initData = hashParams.get("tgWebAppData") ?? "";
+
+const LAUNCH_DATA = "tgWebAppData";
+
+/**
+ * What follows the # of the page's address: the anchor it was opened at, without Telegram's data
+ * ("promocodes"), the key=value pairs, and Telegram's launch data, the Mini App's sign-in.
+ * Telegram puts the data there itself; an address with its own anchor (the bot's "Promo codes"
+ * opens #promocodes) gets it after a "?" instead, the way telegram-web-app.js reads it:
+ * #promocodes?tgWebAppData=…
+ *
+ * Telegram adds its data at the end of whatever address a button holds. An address that has some
+ * already is someone else's sign-in slipped into the button, and the visitor would pay for a
+ * stranger's subscription: with more than one there is no sign-in at all.
+ */
+export function readHash(hash: string): { anchor: string; params: URLSearchParams; initData: string } {
+  const query = hash.indexOf("?");
+  const head = query >= 0 ? hash.slice(0, query) : (hash.split("&")[0] ?? "");
+  const params = new URLSearchParams(query >= 0 ? hash.slice(query + 1) : hash);
+  // Counted on both sides of the "?", wherever the slipped one stands.
+  const signIns = new URLSearchParams(hash.replaceAll("?", "&")).getAll(LAUNCH_DATA).length;
+  return { anchor: head.includes("=") ? "" : decodeAnchor(head), params, initData: signIns > 1 ? "" : (params.get(LAUNCH_DATA) ?? "") };
+}
+
+export const { anchor: hashAnchor, params: hashParams, initData } = readHash(location.hash.slice(1));
 
 function decodeAnchor(s: string) {
   try {

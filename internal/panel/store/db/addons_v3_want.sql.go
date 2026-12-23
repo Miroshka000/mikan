@@ -46,8 +46,8 @@ func (q *Queries) GetAddonManifestBodies(ctx context.Context, manifests []string
 }
 
 const listAddonsWanted = `-- name: ListAddonsWanted :many
-SELECT i.iid, i.ref, i.tier, i.source_kind, i.state, COALESCE(r.host_stop_seen, '')::TEXT AS host_stop_seen,
-  g.slot, g.rev, g.state AS grant_state, g.digest, g.manifest_sha256, m.version,
+SELECT i.iid, i.ref, i.tier, i.source_kind, COALESCE(i.source_id, 0)::BIGINT AS source_id, i.state, COALESCE(r.host_stop_seen, '')::TEXT AS host_stop_seen,
+  g.slot, COALESCE(g.asked_rev, g.rev, 0)::BIGINT AS asked_rev, g.state AS grant_state, g.digest, g.manifest_sha256, m.version,
   (g.permissions -> 'bot:holder' IS NOT NULL)::BOOLEAN AS holder
 FROM addon_installs i
 LEFT JOIN addon_runtime r ON r.iid = i.iid
@@ -62,10 +62,11 @@ type ListAddonsWantedRow struct {
 	Ref            string
 	Tier           string
 	SourceKind     string
+	SourceID       int64
 	State          string
 	HostStopSeen   string
 	Slot           sql.NullString
-	Rev            sql.NullInt64
+	AskedRev       int64
 	GrantState     sql.NullString
 	Digest         sql.NullString
 	ManifestSha256 sql.NullString
@@ -78,7 +79,7 @@ type ListAddonsWantedRow struct {
 // without a slot when it has no grant, as a removed one. One statement sees them all at one moment:
 // the host never gets one installation from before a change and another from after it. holder: the
 // slot gives bot:holder, so its build gets the bot token. host_stop_seen is the mark of a stop the
-// states already tell of (addon_runtime).
+// states already tell of (addon_runtime). source_id: the source it came from, 0 for none.
 func (q *Queries) ListAddonsWanted(ctx context.Context) ([]ListAddonsWantedRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAddonsWanted)
 	if err != nil {
@@ -93,10 +94,11 @@ func (q *Queries) ListAddonsWanted(ctx context.Context) ([]ListAddonsWantedRow, 
 			&i.Ref,
 			&i.Tier,
 			&i.SourceKind,
+			&i.SourceID,
 			&i.State,
 			&i.HostStopSeen,
 			&i.Slot,
-			&i.Rev,
+			&i.AskedRev,
 			&i.GrantState,
 			&i.Digest,
 			&i.ManifestSha256,

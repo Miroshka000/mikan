@@ -1,0 +1,751 @@
+{
+  "about": "The devices of a subscription and unbinding them under every rule of the admin's",
+  "steps": [
+    {
+      "name": "the menu",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 3 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "three devices",
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Устройства</b> · 3 из 3\n\n1. Pixel 9 — Android 15 · Happ 3.4.1 · 12,5 ГБ · только что\n2. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n3. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Можно отвязать ещё 1 из 1 за сутки. Отвязанное устройство не сможет подключиться снова 1 день, поэтому сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:1", "text": "❌ Pixel 9"}
+            ],
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Приложения без ID устройства"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unbinding asks",
+      "in": {"from": "anna", "press": "dc:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Отвязать «Work &lt;laptop&gt;»? Оно сразу отключится.\n\nПодключиться снова оно сможет только через 1 день: сначала закройте на нём приложение, иначе оно сразу попробует вернуться.",
+          "keyboard": [
+            [
+              {"callback_data": "du:2", "text": "✅ Да, отвязать"},
+              {"callback_data": "d", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "and may be cancelled",
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Устройства</b> · 3 из 3\n\n1. Pixel 9 — Android 15 · Happ 3.4.1 · 12,5 ГБ · только что\n2. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n3. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Можно отвязать ещё 1 из 1 за сутки. Отвязанное устройство не сможет подключиться снова 1 день, поэтому сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:1", "text": "❌ Pixel 9"}
+            ],
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Приложения без ID устройства"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a place shared by the apps without an id",
+      "in": {"from": "anna", "press": "dc:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Отвязать «Приложения без ID устройства»? Оно сразу отключится.",
+          "keyboard": [
+            [
+              {"callback_data": "du:3", "text": "✅ Да, отвязать"},
+              {"callback_data": "d", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the panel fails to unbind",
+      "given": {
+        "refuse": {"Unbind": "error"}
+      },
+      "in": {"from": "anna", "press": "du:3"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "⚠️ Не получилось отвязать устройство. Попробуйте ещё раз чуть позже.\n\n<b>Устройства</b> · 3 из 3\n\n1. Pixel 9 — Android 15 · Happ 3.4.1 · 12,5 ГБ · только что\n2. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n3. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Можно отвязать ещё 1 из 1 за сутки. Отвязанное устройство не сможет подключиться снова 1 день, поэтому сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:1", "text": "❌ Pixel 9"}
+            ],
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Приложения без ID устройства"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the phone is asked about",
+      "in": {"from": "anna", "press": "dc:1"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Отвязать «Pixel 9»? Оно сразу отключится.\n\nПодключиться снова оно сможет только через 1 день: сначала закройте на нём приложение, иначе оно сразу попробует вернуться.",
+          "keyboard": [
+            [
+              {"callback_data": "du:1", "text": "✅ Да, отвязать"},
+              {"callback_data": "d", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the phone is unbound",
+      "in": {"from": "anna", "press": "du:1"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "✅ «Pixel 9» отвязано.\n\n<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Отвязанное устройство не сможет подключиться снова 1 день, поэтому сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a confirmation past the limit",
+      "in": {"from": "anna", "press": "dc:2", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>⏳ Следующее устройство можно отвязать 16 января 08:00 UTC.</b>\n\n<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Отвязанное устройство не сможет подключиться снова 1 день, поэтому сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an unbind past the limit",
+      "in": {"from": "anna", "press": "du:2", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "⏳ Следующее устройство можно отвязать 16 января 08:00 UTC.\n\n<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Отвязанное устройство не сможет подключиться снова 1 день, поэтому сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the list past the limit",
+      "in": {"from": "anna", "press": "d", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>⏳ Следующее устройство можно отвязать 16 января 08:00 UTC.</b>\n\n<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Отвязанное устройство не сможет подключиться снова 1 день, поэтому сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a device that is not there",
+      "in": {"from": "anna", "press": "du:99", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>⏳ Следующее устройство можно отвязать 16 января 08:00 UTC.</b>\n\n<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Отвязанное устройство не сможет подключиться снова 1 день, поэтому сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    },
+    {
+      "name": "a week's limit, no return without the admin",
+      "given": {
+        "settings": {
+          "device_unbind": {"limit": 3, "days": 7, "return_hours": -1}
+        }
+      },
+      "in": {"from": "anna", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 2 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its list",
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Можно отвязать ещё 2 из 3 за неделю. Отвязанное устройство подключится снова, только если разрешит администратор.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Приложения без ID устройства"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its question",
+      "in": {"from": "anna", "press": "dc:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Отвязать «Work &lt;laptop&gt;»? Оно сразу отключится.\n\nПодключиться снова оно сможет, только если разрешит администратор: сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "du:2", "text": "✅ Да, отвязать"},
+              {"callback_data": "d", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a month's limit, five hours to return",
+      "given": {
+        "settings": {
+          "device_unbind": {"limit": 5, "days": 30, "return_hours": 5}
+        }
+      },
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Можно отвязать ещё 4 из 5 за месяц. Отвязанное устройство не сможет подключиться снова 5 ч, поэтому сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Приложения без ID устройства"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its question then",
+      "in": {"from": "anna", "press": "dc:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Отвязать «Work &lt;laptop&gt;»? Оно сразу отключится.\n\nПодключиться снова оно сможет только через 5 ч: сначала закройте на нём приложение, иначе оно сразу попробует вернуться.",
+          "keyboard": [
+            [
+              {"callback_data": "du:2", "text": "✅ Да, отвязать"},
+              {"callback_data": "d", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ten days' limit, a return at once",
+      "given": {
+        "settings": {
+          "device_unbind": {"limit": 5, "days": 10, "return_hours": 0}
+        }
+      },
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Можно отвязать ещё 4 из 5 за 10 дней.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Приложения без ID устройства"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its question at last",
+      "in": {"from": "anna", "press": "dc:2"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Отвязать «Work &lt;laptop&gt;»? Оно сразу отключится.",
+          "keyboard": [
+            [
+              {"callback_data": "du:2", "text": "✅ Да, отвязать"},
+              {"callback_data": "d", "text": "↩️ Отмена"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no limit",
+      "given": {
+        "settings": {
+          "device_unbind": {"limit": 0, "days": 1, "return_hours": 24}
+        }
+      },
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Отвязанное устройство не сможет подключиться снова 1 день, поэтому сначала закройте на нём приложение.",
+          "keyboard": [
+            [
+              {"callback_data": "dc:2", "text": "❌ Work <laptop>"}
+            ],
+            [
+              {"callback_data": "dc:3", "text": "❌ Приложения без ID устройства"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "only the admin unbinds",
+      "given": {
+        "settings": {
+          "device_unbind": {"off": true, "limit": 1, "days": 1}
+        }
+      },
+      "in": {"from": "anna", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Mikan VPN · Anna\n\n✅ Работает\n📅 до 4 февраля 2027 — осталось 20 дней\n📦 32 ГБ из 150 ГБ\n📱 Устройства: 2 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "its list has no buttons",
+      "in": {"from": "anna", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Отвязать устройство может только администратор: напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a tap that is late",
+      "in": {"from": "anna", "press": "du:2", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Отвязать устройство может только администратор: напишите в поддержку.\n\n<b>Устройства</b> · 2 из 3\n\n1. Work &lt;laptop&gt; — ThinkPad · Windows 11 · Koala 1.2 · 25 мин назад\n2. Приложения без ID устройства — 512 МБ · 5 ч назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Отвязать устройство может только администратор: напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the limit counts the devices online: the menu",
+      "in": {"from": "zoya", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "zoya", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "zoya",
+          "text": "Mikan VPN · Zoya\n\n✅ Работает\n📅 бессрочно\n📦 5 ГБ, без лимита\n📱 Устройства: до 5 одновременно",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the limit counts the devices online",
+      "in": {"from": "zoya", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "zoya",
+          "message": "pressed",
+          "text": "<b>Устройства</b> · до 5 одновременно\n\n1. iOS 18.2 — Streisand · вчера\n2. Устройство — 10 дней назад\n\nОтвязанное устройство сразу отключается, а место освобождается. Лимит считает только устройства, подключённые одновременно: добавить можно сколько угодно. Отвязать устройство может только администратор: напишите в поддержку.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no devices yet: the menu",
+      "in": {"from": "boris", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "boris", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "boris",
+          "text": "Mikan VPN · Boris &lt;b&gt;&amp;amp; Co\n\n⏳ Скоро закончится\n📅 до 17 января 2027 — осталось 2 дня\n📦 1,2 ГБ из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no devices yet",
+      "in": {"from": "boris", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "boris",
+          "message": "pressed",
+          "text": "<b>Устройства</b> · 0 из 3\n\nУстройства появятся здесь, когда приложение загрузит подписку.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "devices are not bound",
+      "given": {
+        "settings": {"device_binding": false}
+      },
+      "in": {"from": "boris", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "boris",
+          "message": "pressed",
+          "text": "Mikan VPN · Boris &lt;b&gt;&amp;amp; Co\n\n⏳ Скоро закончится\n📅 до 17 января 2027 — осталось 2 дня\n📦 1,2 ГБ из 150 ГБ\n📱 Устройства: 0 из 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Подписки (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the limit is of addresses",
+      "in": {"from": "boris", "press": "d"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "boris",
+          "message": "pressed",
+          "text": "<b>Устройства</b> · 0 из 3\n\nПривязка устройств выключена: одновременно можно подключаться не больше чем с 3 адресов.",
+          "keyboard": [
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

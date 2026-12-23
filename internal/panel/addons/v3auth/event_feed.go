@@ -41,7 +41,8 @@ type EventFilter struct {
 	// Contacts are those of the accounts that wrote to the addon since ContactsSince.
 	Contacts      []string
 	ContactsSince time.Time
-	// Own are those of the subjects the installation made.
+	// Own are those of the subscriptions and the accounts the installation made, whatever the event is
+	// about: a payment of its own for a stranger's subscription is none of them.
 	Own []string
 	// Segments are those of subjects in the admin's predicate as the event was written.
 	Segments []EventSegment
@@ -106,7 +107,9 @@ type FeedEvent struct {
 	UserID, TgID int64
 	// Account is the installation's handle of TgID (AccountHandle); "" without one.
 	Account string
-	Data    json.RawMessage
+	// FromAccount is its handle of the account the data of events.AccountLinked name; "" for none.
+	FromAccount string
+	Data        json.RawMessage
 	// Subject is what its subscriber looked like as it was written, an events.SubjectState; nil:
 	// the feed kept nothing.
 	Subject json.RawMessage

@@ -55,7 +55,11 @@ func (c *Campaigns) Create(ctx context.Context, name, code string) (db.Campaign,
 	if !campaignCode.MatchString(code) {
 		return db.Campaign{}, ErrCampaignCode
 	}
-	row, err := c.st.Q.CreateCampaign(ctx, db.CreateCampaignParams{Code: code, Name: strings.TrimSpace(name), CreatedAt: c.now().Unix()})
+	var row db.Campaign
+	err := c.st.TxRC(ctx, func(q *db.Queries) (err error) {
+		row, err = q.CreateCampaign(ctx, db.CreateCampaignParams{Code: code, Name: strings.TrimSpace(name), CreatedAt: c.now().Unix()})
+		return err
+	})
 	if store.IsUnique(err) {
 		return row, ErrCampaignTaken
 	}

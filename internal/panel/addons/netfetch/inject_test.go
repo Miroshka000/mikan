@@ -205,7 +205,11 @@ func TestInjectOnTheWire(t *testing.T) {
 			head, body, _ := strings.Cut(h.request(t), "\r\n\r\n")
 			lines := strings.Split(head, "\r\n")
 			want := append([]string{"Host: " + apiHost + ":" + strconv.Itoa(int(h.port)), "Connection: close"}, tt.headers...)
-			for _, line := range []string{"User-Agent: mikan-test", "Accept-Encoding: gzip, deflate"} {
+			encodings := "Accept-Encoding: gzip, deflate"
+			if len(tt.secrets) > 0 {
+				encodings = "Accept-Encoding: identity"
+			}
+			for _, line := range []string{"User-Agent: mikan-test", encodings} {
 				name, _, _ := strings.Cut(line, ":")
 				if !slices.ContainsFunc(want, func(s string) bool { return strings.HasPrefix(s, name) }) {
 					want = append(want, line)
@@ -251,6 +255,9 @@ func TestPrepareRefuses(t *testing.T) {
 		"user": ref("https://me:pass@"+apiHost+"/hook", manifest.Inject{URL: true}), "plain": ref("http://"+apiHost+"/hook/s3cr3t", manifest.Inject{URL: true}),
 		"gateway": ref("https://"+apiHost+"/send.php?login=shop&psw=40719385", manifest.Inject{URL: true}), "part": ref("bytes=100-", header("Range")),
 		"pin": ref("https://"+apiHost+"/open?pin=4071", manifest.Inject{URL: true}), "scheme": ref("Bearer 40719385", manifest.Inject{Header: "Authorization"}),
+		"repeats": ref(strings.Repeat("s3cr3tHook", 10), header("X-Key")),
+		"blank":   ref("\t"+strings.Repeat("s", 80), manifest.Inject{Query: "key"}),
+		"padded":  ref(value, manifest.Inject{Header: "X-Key", Format: "k " + strings.Repeat(`\n`, 30) + "{}"}),
 		"cookies": ref("a=s3cr3tHook"+manyCookies(partsMax), header("Cookie")),
 		"parts":   ref("https://"+apiHost+strings.Repeat("/s3cr3tHook", partsMax+1), manifest.Inject{URL: true}),
 		"words":   ref("not an address", manifest.Inject{URL: true}), "away": ref("https://away.example.com/hook", manifest.Inject{URL: true}),
@@ -291,6 +298,9 @@ func TestPrepareRefuses(t *testing.T) {
 		"digits behind a scheme":         {Request{URL: base, Secrets: []string{"scheme"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a header of many parts":         {Request{URL: base, Secrets: []string{"cookies"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a range beside another":         {Request{URL: base, Secrets: []string{"header", "part"}}, addonauth.CodeInjectInvalid, "/secrets/1", ""},
+		"a value that repeats itself":    {Request{URL: base, Secrets: []string{"repeats"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
+		"one after a blank":              {Request{URL: base, Secrets: []string{"blank"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
+		"a format that repeats itself":   {Request{URL: base, Secrets: []string{"padded"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a short value":                  {Request{URL: base, Secrets: []string{"short"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"a long value":                   {Request{URL: base, Secrets: []string{"long"}}, addonauth.CodeInjectInvalid, "/secrets/0", ""},
 		"no object for the member":       {Request{URL: base, Body: `{"b":{}}`, Secrets: []string{"body"}}, addonauth.CodeInjectInvalid, "/body", ""},

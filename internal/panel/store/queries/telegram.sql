@@ -28,7 +28,7 @@ ON CONFLICT (tg_id) DO NOTHING;
 -- Whether the account ever had a subscription linked, now or before.
 SELECT EXISTS (SELECT 1 FROM tg_clients WHERE tg_id = $1);
 
--- name: UnlinkTg :exec
+-- name: UnlinkTg :execrows
 DELETE FROM tg_links WHERE user_id = $1;
 
 -- name: GetTgLink :one

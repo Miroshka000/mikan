@@ -178,7 +178,8 @@
       "currencies": ["RUB", "USDT"],
       "capabilities": ["webhook", "refund"],
       "api_hosts": ["api.acme.dev"],
-      "checkout_hosts": ["pay.acme.dev"]
+      "checkout_hosts": ["pay.acme.dev"],
+      "help": {"ru": "Ключ — в кабинете", "en": "The key is in the dashboard"}
     }
   }
 }

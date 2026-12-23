@@ -33,16 +33,15 @@ func (o *owner) lookup(context.Context, string) ([]netip.Addr, error) {
 
 // probed is a Names whose connections go nowhere, and the addresses they were let through to.
 func probed(o *owner, closed func(ClosedName)) (*Names, *[]string) {
-	n := NewNames(NamesOptions{Lookup: o.lookup, Closed: closed})
 	var reached []string
-	n.dial = func(_ context.Context, policy safefetch.Policy, address string) (net.Conn, error) {
+	n := NewNames(NamesOptions{Lookup: o.lookup, Closed: closed, Dial: func(_ context.Context, policy safefetch.Policy, address string) (net.Conn, error) {
 		to := netip.MustParseAddrPort(address)
 		if err := policy(to.Addr()); err != nil {
 			return nil, err
 		}
 		reached = append(reached, to.Addr().String())
 		return nil, errors.New("nobody listens")
-	}
+	}})
 	return n, &reached
 }
 

@@ -38,6 +38,9 @@ var errNameClosed = closedBecause("the name led to hidden addresses too often to
 type NamesOptions struct {
 	// Lookup resolves a name; nil: the system's resolver.
 	Lookup func(ctx context.Context, name string) ([]netip.Addr, error)
+	// Dial connects to address, an address and a port, which policy judges first; nil:
+	// safefetch.Dialer's.
+	Dial func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error)
 	// Closed takes a name the first time in a day it leads there, for the admin to hear of; nil:
 	// nobody does. It is called from Dial and must not wait.
 	Closed func(ClosedName)
@@ -56,8 +59,7 @@ type NamesOptions struct {
 // A question to DNS goes on when the client that asked it hangs up: the answer may have cost a lot of
 // the processor, and it is to be there for the next.
 type Names struct {
-	o    NamesOptions
-	dial func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error)
+	o NamesOptions
 
 	mu       sync.Mutex
 	installs map[string]*installNames
@@ -96,10 +98,12 @@ func NewNames(o NamesOptions) *Names {
 	if o.Closed == nil {
 		o.Closed = func(ClosedName) {}
 	}
-	return &Names{o: o, installs: map[string]*installNames{},
-		dial: func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error) {
+	if o.Dial == nil {
+		o.Dial = func(ctx context.Context, policy safefetch.Policy, address string) (net.Conn, error) {
 			return safefetch.Dialer(policy, DialTimeout).DialContext(ctx, "tcp", address)
-		}}
+		}
+	}
+	return &Names{o: o, installs: map[string]*installNames{}}
 }
 
 // Dial connects the installation iid within DialTimeout to a host that Policy.Allow let through as
@@ -145,7 +149,7 @@ func (n *Names) dialOne(ctx context.Context, policy safefetch.Policy, address st
 		ctx, cancel = context.WithTimeout(ctx, max(time.Until(end)/time.Duration(left), addrDialMin))
 		defer cancel()
 	}
-	return n.dial(ctx, policy, address)
+	return n.o.Dial(ctx, policy, address)
 }
 
 // lookup gives the answer that is kept for host, or waits for DNS's.

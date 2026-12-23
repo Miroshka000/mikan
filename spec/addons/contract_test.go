@@ -3,6 +3,8 @@ package addonspec
 import (
 	"encoding/json"
 	"io/fs"
+	"maps"
+	"net/http"
 	"os"
 	"path"
 	"regexp"
@@ -11,7 +13,12 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"go.yaml.in/yaml/v3"
 )
+
+// openAPIPath is the panel's published OpenAPI document.
+const openAPIPath = "../../web/src/api/openapi.json"
 
 // Vocabularies of the spec. Points.yaml repeats tiers and danger levels; the rest are fixed
 // by the spec's text, so a new value has to be added here on purpose.
@@ -227,7 +234,7 @@ func TestRequiredScopesStandByThemselves(t *testing.T) {
 // which never.yaml's tag rules refer to.
 func openAPITags(t *testing.T) map[string][]string {
 	t.Helper()
-	b, err := os.ReadFile("../../web/src/api/openapi.json")
+	b, err := os.ReadFile(openAPIPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,9 +339,67 @@ func TestOperationsHaveScopeOrNever(t *testing.T) {
 	}
 }
 
-// lookingPosts are the operations of another method than GET that change nothing: previews and a try of
-// rules.
-var lookingPosts = []string{"preview-sub-template", "routes-preview", "telegram-preview", "test-sub-rules", "user-sub-preview"}
+// The fields body_scopes gives to other scopes are fields of the operation's body: a field renamed in
+// the panel would otherwise come to an addon under the operation's own scope.
+func TestBodyScopesNameFieldsOfTheBody(t *testing.T) {
+	bodies := openAPIBodyFields(t)
+	checked := 0
+	for _, op := range load(t).AllOperations() {
+		for field := range op.BodyScopes {
+			checked++
+			if !slices.Contains(bodies[op.Op], field) {
+				t.Errorf("%s: body_scopes names %s, the body has %v", op.Op, field, bodies[op.Op])
+			}
+		}
+	}
+	if checked == 0 {
+		t.Error("no operation has body_scopes: the rule was held to nothing")
+	}
+}
+
+// openAPIBodyFields are the fields of each operation's JSON body in the panel's OpenAPI document.
+func openAPIBodyFields(t *testing.T) map[string][]string {
+	t.Helper()
+	raw, err := os.ReadFile(openAPIPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type schema struct {
+		Ref        string                     `json:"$ref"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			OperationID string `json:"operationId"`
+			RequestBody struct {
+				Content map[string]struct {
+					Schema schema `json:"schema"`
+				} `json:"content"`
+			} `json:"requestBody"`
+		} `json:"paths"`
+		Components struct {
+			Schemas map[string]schema `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for _, item := range doc.Paths {
+		for _, op := range item {
+			body := op.RequestBody.Content["application/json"].Schema
+			if name, ok := strings.CutPrefix(body.Ref, "#/components/schemas/"); ok {
+				body = doc.Components.Schemas[name]
+			}
+			out[op.OperationID] = slices.Sorted(maps.Keys(body.Properties))
+		}
+	}
+	return out
+}
+
+// lookingPosts are the operations of another method than GET that change nothing: previews, a try of
+// rules, a read by a list of ids and the state of the bot's own screen (rate: read).
+var lookingPosts = []string{"batch-get-users", "preview-sub-template", "routes-preview", "set-account-current", "set-account-menu", "telegram-preview", "test-sub-rules", "user-sub-preview"}
 
 // What changes something takes an Idempotency-Key (§6.7), and the panel tells a scope that changes
 // something by it (spec.ScopeMutates): an operation of another method than GET without a key is
@@ -455,6 +520,12 @@ func TestVocabularies(t *testing.T) {
 		}
 		checkItemFields(t, w+" invoice_fields", p.InvoiceFields)
 		checkItemFields(t, w+" item_common_fields", p.ItemCommonFields)
+		for _, kind := range p.BodyFields.Keys {
+			checkItemFields(t, w+" body_fields "+kind, p.BodyFields.Items[kind])
+		}
+		for _, kind := range p.ResultFields.Keys {
+			checkItemFields(t, w+" result_fields "+kind, p.ResultFields.Items[kind])
+		}
 	}
 	for _, name := range c.Events.Groups.Keys {
 		g, w := c.Events.Groups.Items[name], "events.yaml group "+name
@@ -529,6 +600,54 @@ func checkEventData(t *testing.T, c *Contract, where string, d EventData) {
 			t.Errorf("%s.%s: type %q", where, k, f.Type)
 		}
 	}
+}
+
+// Events carry no address of a subscriber or a server: the panel cuts an IP to /24 or /48 in the
+// answers of the REST API alone (§9.4), and the feed has no such cut.
+func TestEventsCarryNoAddress(t *testing.T) {
+	raw, err := fs.ReadFile(files, "events.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		src  string
+		want []string
+	}{
+		"events.yaml":        {string(raw), nil},
+		"a field":            {"data: {last_ip: {type: string}}", []string{"last_ip"}},
+		"a type of a field":  {"data: {from: {type: address}}", []string{"address"}},
+		"the form of a type": {"types: {peer: {json: string, format: ipv4}}", []string{"ipv4"}},
+		"a list of a type":   {"data: {seen: {type: list<ip>}}", []string{"list<ip>"}},
+	} {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(tc.src), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if got := addressesIn(&doc); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: addresses %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// addressName is what a field or a type with an address is named like.
+var addressName = regexp.MustCompile(`^(list<)?(.+_)?(ips?|ipv[46]|cidr|addr|address(es)?|host(name)?s?)>?$`)
+
+// addressesIn are the keys of n named as an address, and the types and formats that are one.
+func addressesIn(n *yaml.Node) []string {
+	var out []string
+	for i, child := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 1 {
+			key := n.Content[i-1].Value
+			if addressName.MatchString(key) {
+				out = append(out, key)
+			}
+			if (key == "type" || key == "format") && addressName.MatchString(child.Value) {
+				out = append(out, child.Value)
+			}
+		}
+		out = append(out, addressesIn(child)...)
+	}
+	return out
 }
 
 // A budget is counted in one of the known ways. meter counts what has passed already, so it may
@@ -704,26 +823,29 @@ func TestBotMethodChats(t *testing.T) {
 		if slices.Contains(m.Chats, "granted") && !writes {
 			t.Errorf("%s: granted on a method that neither sends nor edits nor deletes messages", w)
 		}
-		for _, g := range m.Groups {
-			if _, ok := bm.ParamGroups.Get(g); !ok {
-				t.Errorf("%s: param group %q", w, g)
-			}
+		params, err := bm.ParamsOf(m)
+		if err != nil {
+			t.Errorf("%s: %v", w, err)
 		}
-		for _, p := range m.Params.Keys {
-			if _, ok := bm.Rules.Get(m.Params.Items[p]); !ok {
-				t.Errorf("%s.%s: rule %q is not in rules", w, p, m.Params.Items[p])
+		for p, rule := range params {
+			if _, ok := bm.Rules.Get(rule); !ok {
+				t.Errorf("%s.%s: rule %q is not in rules", w, p, rule)
 			}
 			if _, denied := bm.DeniedParams.Get(p); denied {
 				t.Errorf("%s.%s: the parameter is in denied_params", w, p)
 			}
 		}
 	}
-	for _, g := range bm.ParamGroups.Keys {
-		params := bm.ParamGroups.Items[g]
-		for _, p := range params.Keys {
-			if _, ok := bm.Rules.Get(params.Items[p]); !ok {
-				t.Errorf("bot_methods.yaml param_groups.%s.%s: rule %q", g, p, params.Items[p])
-			}
+}
+
+// An attribute of a rule written without a value would read as one that is not there, and granted
+// that is not there leaves everything open.
+func TestBotRuleRefusesEmptyAttributes(t *testing.T) {
+	for _, empty := range []string{"[]", "{}", "", "~"} {
+		var r BotRule
+		err := yaml.Unmarshal([]byte("kind: object\ntype: object\nfields: {text: plain}\ngranted: "+empty+"\n"), &r)
+		if err == nil || !strings.Contains(err.Error(), "granted has no value") {
+			t.Errorf("granted: %s: got %v", empty, err)
 		}
 	}
 }
@@ -794,8 +916,13 @@ func TestOperationIDsUnique(t *testing.T) {
 	}
 }
 
+// noJSONAnswer are the operations whose answer the contract cannot show: the bytes of a value as they
+// were written, and the OpenAPI document of the grant.
+var noJSONAnswer = []string{"get-addon-kv", "get-addon-openapi"}
+
 // Addon-only operations: ids and paths unique and apart from the panel's table, account
-// operations always tied to an interaction, mutating ones always idempotent or inbox-bound.
+// operations always tied to an interaction, mutating ones always idempotent or inbox-bound, each
+// with an example of its answer.
 func TestAddonAPIOperations(t *testing.T) {
 	c := load(t)
 	seen := map[string]bool{}
@@ -826,13 +953,17 @@ func TestAddonAPIOperations(t *testing.T) {
 				t.Errorf("%s: no ru text", where)
 			}
 			checkRatedOperation(t, where, op)
+			if op.Response.Kind == 0 && op.Status != http.StatusNoContent && !slices.Contains(noJSONAnswer, op.Op) {
+				t.Errorf("%s: no example of the answer", where)
+			}
 		}
 	}
 }
 
-// checkRatedOperation: rate is empty, protocol or read. A call of either is the addon's own (no
-// scope, no interaction, no key) and the contract shows what it answers, as an SDK is written
-// against that answer alone; a call for an inbox item reads and changes nothing.
+// checkRatedOperation: rate is empty, protocol or read. A call of either takes no key, one of the
+// protocol is the addon's own (no scope, no interaction), and the contract shows what it answers,
+// as an SDK is written against that answer alone; a call for an inbox item reads and changes
+// nothing.
 func checkRatedOperation(t *testing.T, where string, op AddonAPIOperation) {
 	t.Helper()
 	if !slices.Contains([]string{"", RateProtocol, RateRead}, op.Rate) {
@@ -844,13 +975,13 @@ func checkRatedOperation(t *testing.T, where string, op AddonAPIOperation) {
 	if op.Rate == "" {
 		return
 	}
-	if op.Scope != "" || op.Interaction != "" || op.Idempotency != "" {
-		t.Errorf("%s: a %s call with a scope, an interaction or a key", where, op.Rate)
+	if op.Idempotency != "" || op.Rate == RateProtocol && (op.Scope != "" || op.Interaction != "") {
+		t.Errorf("%s: a %s call with a key, or one of the protocol with a scope or an interaction", where, op.Rate)
 	}
 	if op.Response.Kind == 0 && op.Status == 0 {
 		t.Errorf("%s: a %s call without a response or a status", where, op.Rate)
 	}
-	if op.Rate == RateRead && (op.Response.Kind == 0 || op.Method != "GET" && op.Request.Kind == 0) {
+	if op.Rate == RateRead && (op.Response.Kind == 0 && op.Status != http.StatusNoContent || op.Method != "GET" && op.Request.Kind == 0) {
 		t.Errorf("%s: a read shows its request and its response", where)
 	}
 }
@@ -870,7 +1001,7 @@ func TestRatedOperations(t *testing.T) {
 	}
 	for rate, want := range map[string][]string{
 		RateProtocol: {"create-addon-session", "poll-addon-inbox", "answer-addon-inbox", "extend-addon-inbox", "ack-addon-inbox", "get-addon-settings", "report-addon-status"},
-		RateRead:     {"fetch-addon-net", "verify-addon-secret", "hmac-addon-secret", "get-addon-secret"},
+		RateRead:     {"set-account-menu", "set-account-current", "batch-get-users", "fetch-addon-net", "verify-addon-secret", "hmac-addon-secret", "get-addon-secret"},
 	} {
 		if !slices.Equal(rated[rate], want) {
 			t.Errorf("%s calls %v, want %v", rate, rated[rate], want)

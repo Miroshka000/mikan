@@ -164,6 +164,20 @@ fn restart_watch(dir: &Path, systemctl: Systemctl) -> Result<()> {
     systemctl(&["try-restart", addon_units::WATCH])
 }
 
+/// Has the installations of addons v3 brought up again when that can be: with their unit down, the
+/// health check of every minute starts it (HEALTH_TEXT), and it fails until the tables are in place.
+pub fn bring_addons_up_later() -> Result<()> {
+    bring_up_later(Path::new(UNIT_DIR), &mut systemctl)
+}
+
+fn bring_up_later(dir: &Path, systemctl: Systemctl) -> Result<()> {
+    if !dir.join(addon_units::NET).exists() {
+        return Ok(());
+    }
+    // It has no process to end but a start on its way, which waits for the lock or fails as this did.
+    systemctl(&["stop", "--no-block", addon_units::NET])
+}
+
 fn replace_at(bin: &Path, data: &[u8], release: Option<&str>) -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -509,7 +523,7 @@ pub fn install_units(panel: bool) -> Result<()> {
     install_in(Path::new(UNIT_DIR), Server::read(Path::new(crate::DIR), panel), &mut systemctl)
 }
 
-fn need_systemd() -> Result<()> {
+pub fn need_systemd() -> Result<()> {
     if !Path::new("/run/systemd/system").exists() {
         bail!("no systemd");
     }
@@ -587,7 +601,6 @@ fn write_files(dir: &Path, units: Vec<(&'static str, String)>) -> Result<usize> 
 
 /// Installs the units of addons v3 and touches no other: an update that switches them on may still
 /// go back, and the rest is then as the version before left it.
-#[expect(dead_code, reason = "a later part of step 6 (§19) switches addons v3 on")]
 pub fn install_v3_units() -> Result<()> {
     need_systemd()?;
     install_v3_in(Path::new(UNIT_DIR), &mut systemctl)
@@ -598,10 +611,9 @@ fn install_v3_in(dir: &Path, systemctl: Systemctl) -> Result<()> {
     start_units(&addon_units::ENABLED, systemctl)
 }
 
-/// Takes the units of addons v3 away and touches no other. It comes before the tables and the
-/// bridge are taken away, as the watch and the health check put them back. After an error the units
-/// are still there, for another try; where there are none it does nothing.
-#[expect(dead_code, reason = "a later part of step 6 (§19) switches addons v3 off")]
+/// Takes the units of addons v3 away and touches no other. It comes after the containers, whose tables
+/// they look after, and before the tables and the bridge are taken away, as they put them back. After an
+/// error the files are still there, for another try; where there are none it does nothing.
 pub fn remove_v3_units() -> Result<()> {
     remove_v3_in(Path::new(UNIT_DIR), &mut systemctl)
 }
@@ -1173,6 +1185,20 @@ mod tests {
         write_units(&d, WITH_ADDONS).unwrap();
         restart_watch(&d, &mut noting(&mut calls)).unwrap();
         assert_eq!(calls, ["try-restart mikan-addons-watch.service"], "one that is stopped stays so");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The health check wants the unit, so all it takes is that the unit is not active.
+    #[test]
+    fn the_addons_come_up_again_with_their_unit() {
+        let d = tmpdir("up-later");
+        let mut calls = Vec::new();
+        bring_up_later(&d, &mut noting(&mut calls)).unwrap();
+        write_units(&d, WITH_ADDONS).unwrap();
+        bring_up_later(&d, &mut noting(&mut calls)).unwrap();
+        assert_eq!(calls, ["stop --no-block mikan-addons-net.service"]);
+        let health = fs::read_to_string(d.join("mikan-addon-health.service")).unwrap();
+        assert!(health.lines().any(|line| line.starts_with("Wants=") && line.contains(addon_units::NET)));
         fs::remove_dir_all(&d).unwrap();
     }
 }

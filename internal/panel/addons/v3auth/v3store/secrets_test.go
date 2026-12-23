@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
+
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -194,6 +197,86 @@ func TestARemovalWaitsForSecrets(t *testing.T) {
 	}
 }
 
+// The terms a value is kept with follow the window of consent: what an update changes in a secret of the
+// build in force the window tells, and a secret the build before had not is new in it. So a value entered
+// for one use is not there for another that came by way of a version without the secret, or in place of
+// an update that never ran, and a way back finds it (§9.3).
+func TestTermsOfASecretFollowTheConsent(t *testing.T) {
+	const hosts, in = `"hosts": ["api.acme.dev"]`, `, "inject": {"header": "X-Key"}`
+	const none, ref, value, elsewhere = ``, `{"title": {"en": "Key"}, ` + hosts + in + `}`, `{"title": {"en": "Key"}, "delivery": "value"}`,
+		`{"title": {"en": "Key"}, "hosts": ["api.acme.dev", "evil.example.com"]` + in + `}`
+	for name, c := range map[string]struct {
+		builds  []string // how each version declares the secret, the first the one it is entered for
+		waiting int      // the one of builds that does not come to run, 0 for none
+		keeps   bool
+	}{
+		"an update that lets the addon see it": {[]string{ref, value}, 0, true},
+		"the same by way of a version without": {[]string{ref, none, value}, 0, false},
+		"another host by the same way":         {[]string{ref, none, elsewhere}, 0, false},
+		"the way back":                         {[]string{ref, none, ref}, 0, true},
+		"the way back over an update that did": {[]string{ref, none, value, ref}, 0, true},
+		"an update in place of one":            {[]string{ref, none, value, ref}, 2, true},
+		"entered for an update that never ran": {[]string{none, ref, elsewhere}, 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newGrantWorld(t)
+			enter := func(secret string) {
+				terms, err := spec.SecretTerms(declaredKey(t, secret))
+				if err != nil {
+					t.Fatal(err)
+				}
+				sealed := sealedAs("api_key", 1)
+				sealed.Terms = terms
+				if err := putSecrets(w.st, NewSecrets(w.st.Q, w.clock), worldIID, 0, sealed); err != nil {
+					t.Fatal(err)
+				}
+			}
+			entered := false
+			for i, secret := range c.builds {
+				version := fmt.Sprintf("2.%d.0", i)
+				w.approve(v3auth.SlotNext, "sha256:"+version, storeManifest(t, w.st, keyManifest(version, secret), worldRef, version, publisherFP), readAll())
+				if c.waiting == 0 || i != c.waiting {
+					w.run(i+2, "sha256:"+version)
+					w.session(i + 2)
+				}
+				if !entered && secret != none {
+					enter(secret)
+					entered = true
+				}
+			}
+			kept, err := NewSecrets(w.st.Q, w.clock).Sealed(t.Context(), worldIID, []string{"api_key"})
+			if err != nil || len(kept) != 1 {
+				t.Fatalf("%+v, %v", kept, err)
+			}
+			if keeps, err := spec.SecretKeeps(kept[0].Terms, declaredKey(t, c.builds[len(c.builds)-1])); err != nil || keeps != c.keeps {
+				t.Errorf("the last version has the value: %t, %v, by the terms %s", keeps, err, kept[0].Terms)
+			}
+		})
+	}
+}
+
+// keyManifest is a whole manifest of the world's addon at version that declares secret as api_key, none
+// for "".
+func keyManifest(version, secret string) []byte {
+	if secret != "" {
+		secret = `, "secrets": {"api_key": ` + secret + `}`
+	}
+	return []byte(`{"manifest": 3, "ref": "` + worldRef + `", "version": "` + version + `", "name": {"en": "Subs"}, "description": {"en": "Subs"},
+		"publisher": {"ns": "acme", "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="},
+		"engines": {"addon-api": ">=3.0 <4"}, "runtime": {"type": "container", "image": "ghcr.io/acme/subs", "digest": "sha256:` + strings.Repeat("ab", 32) + `"},
+		"egress": [{"host": "api.acme.dev"}, {"host": "evil.example.com"}]` + secret + `}`)
+}
+
+// declaredKey is api_key as keyManifest reads with secret.
+func declaredKey(t *testing.T, secret string) manifest.Secret {
+	t.Helper()
+	m, err := manifest.Parse(keyManifest("1.0.0", secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.Secrets["api_key"]
+}
+
 // secretsManifest is the manifest of ref at version that declares secrets by names, with an
 // escaped NUL in its text, which JSON takes and PostgreSQL's does not.
 func secretsManifest(ref, version string, names ...string) []byte {
@@ -274,11 +357,17 @@ func TestSweepSecretsNoManifestDeclares(t *testing.T) {
 		addSecretsManifest(t, st, "gone", "2.0.0", "api_key"))
 	addSecretRow(t, st, "gone", "api_key", "0123456789abcdef", old)
 
+	addInstall(t, st, "later", 3) // of OAuth 2, which waits for its phase: the admin was not asked about it
+	addSlot(t, st, "later", v3auth.SlotCurrent, storeManifest(t, st, []byte(`{"secrets": {"usable": {"title": {"en": "a"}},
+		"api_key": {"title": {"en": "a"}, "oauth2": {"authorize_url": "https://acme.dev/a", "token_url": "https://acme.dev/t"}}}}`), "acme/later", "1.1.0", publisherFP))
+	addSecretRow(t, st, "later", "api_key", "0123456789abcdef", old)
+	addSecretRow(t, st, "later", "usable", "0123456789abcdef", old)
+
 	err := Sweep(context.Background(), st.Q, now)
 	if err == nil || !strings.Contains(err.Error(), `"broken"`) || strings.Contains(err.Error(), `"subs"`) {
 		t.Errorf("the sweep over a manifest that does not read: %v", err)
 	}
-	want := []string{"broken/api_key", "subs/both", "subs/current", "subs/just_entered", "subs/next", "waits/asked"}
+	want := []string{"broken/api_key", "later/usable", "subs/both", "subs/current", "subs/just_entered", "subs/next", "waits/asked"}
 	if got := secretNames(t, st); !slices.Equal(got, want) {
 		t.Errorf("after the sweep %q, want %q", got, want)
 	}

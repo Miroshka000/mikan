@@ -47,8 +47,14 @@ func (w *feedWorld) start() {
 // emit writes an event and gives its id.
 func (w *feedWorld) emit(typ string, userID, tgID int64) int64 {
 	w.t.Helper()
+	return w.emitData(typ, userID, tgID, map[string]int64{"n": userID})
+}
+
+// emitData is emit of an event with the data its emitter writes.
+func (w *feedWorld) emitData(typ string, userID, tgID int64, data any) int64 {
+	w.t.Helper()
 	if err := w.st.Tx(context.Background(), func(q *db.Queries) error {
-		return feed.Emit(context.Background(), q, w.now, typ, userID, tgID, map[string]int64{"n": userID}, "")
+		return feed.Emit(context.Background(), q, w.now, typ, userID, tgID, data, "")
 	}); err != nil {
 		w.t.Fatal(err)
 	}

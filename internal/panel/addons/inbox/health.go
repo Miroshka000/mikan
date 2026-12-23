@@ -28,6 +28,14 @@ const (
 	DegradedReported DegradedReason = "reported"
 	// DegradedCheck: its last check failed (Health.Check).
 	DegradedCheck DegradedReason = "check_failed"
+	// DegradedRestarts: its container was started over twice or more within ten minutes. At five the
+	// host stops it (crashloop).
+	DegradedRestarts DegradedReason = "restarts"
+	// DegradedMemory: its container ran out of memory within ten minutes.
+	DegradedMemory DegradedReason = "out_of_memory"
+	// DegradedIsolation: the host has stopped its container, as the firewall tables that hold the
+	// addons apart are gone and cannot be put back. It starts again once they are.
+	DegradedIsolation DegradedReason = "not_isolated"
 )
 
 // Health is how an installation does (§12.4): what the panel knows of its process, and what of
@@ -56,8 +64,9 @@ func (h Health) Shown(state v3auth.InstallState) v3auth.InstallState {
 	return state
 }
 
-// HostHealth is what the host finds wrong with the container of an installation that runs, such
-// as restarts one after another (§12.4); none for one it finds well or knows nothing of.
+// HostHealth is what the host finds wrong with the container of an installation that runs,
+// DegradedRestarts, DegradedMemory and DegradedIsolation (§12.4: v3host.Reader.Degraded); none for one
+// it finds well or knows nothing of.
 type HostHealth func(iid string) []DegradedReason
 
 // HealthStore is what the health of installations takes from the panel's database
@@ -76,8 +85,7 @@ type Healths struct {
 	clock Clock
 }
 
-// NewHealths goes by the polls of d, by what store keeps and by host, which is nil until the host
-// of addons v3 reports the health of its containers.
+// NewHealths goes by the polls of d, by what store keeps and by host, nil for none.
 func NewHealths(d *Dispatcher, store HealthStore, host HostHealth, clock Clock) *Healths {
 	return &Healths{inbox: d, store: store, host: host, clock: clock}
 }

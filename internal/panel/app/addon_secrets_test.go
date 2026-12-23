@@ -149,7 +149,7 @@ func (h *secretsHarness) enter(keys *v3secrets.Keyring, iid string, names ...str
 		values[name] = secretValue
 	}
 	s := v3secrets.NewService(keys, v3store.NewSecrets(h.st.Q, h.clock))
-	err := h.st.Tx(context.Background(), func(q *db.Queries) error { return s.Put(context.Background(), q, iid, values, 0) })
+	err := h.st.Tx(context.Background(), func(q *db.Queries) error { return s.Put(context.Background(), q, iid, values, nil, 0) })
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestStartTellsOnceOfSecretsToEnterAgain(t *testing.T) {
 func TestStartTellsOnceOfNoMasterKey(t *testing.T) {
 	h := newSecretsHarness(t, nil)
 	err := h.st.Tx(context.Background(), func(q *db.Queries) error {
-		return h.p.AddonSecrets.Put(context.Background(), q, "crm", map[string]string{"api_key": secretValue}, 0)
+		return h.p.AddonSecrets.Put(context.Background(), q, "crm", map[string]string{"api_key": secretValue}, nil, 0)
 	})
 	if !errors.Is(err, v3secrets.ErrUnavailable) {
 		t.Errorf("a save without a key: %v", err)

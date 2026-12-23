@@ -111,6 +111,16 @@ TimeoutStartSec=2min
 ExecStart=/usr/local/bin/mikan addon health --requested
 ";
 
+/// The mikan command every ExecStart and ExecReload of them runs, without the program: the switch
+/// goes on only where this mikan has them all, or the watch would fail once a second.
+pub fn commands() -> Vec<String> {
+    let of_unit = |text: &str| -> Vec<String> {
+        let runs = text.lines().filter(|line| line.starts_with("Exec"));
+        runs.filter_map(|line| line.split_once("=/usr/local/bin/mikan ")).map(|(_, command)| command.to_owned()).collect()
+    };
+    units().iter().flat_map(|(_, text)| of_unit(text)).collect()
+}
+
 pub fn units() -> Vec<(&'static str, String)> {
     vec![
         (NET, NET_TEXT.into()),

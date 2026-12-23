@@ -18,11 +18,14 @@ import (
 	"mikan/internal/nodeapi"
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/acme"
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/once"
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/addons/v3index"
+	"mikan/internal/panel/addons/v3install"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
@@ -207,6 +210,12 @@ type Deps struct {
 	NodeUpdates *nodeupdate.Service
 	// Addons are the marketplace's payment adapters; nil in tests.
 	Addons *addons.Manager
+	// AddonIndex is what the catalog, the registry and the sources publish for addons v3; nil where
+	// they are off (AddonsV3).
+	AddonIndex *v3index.Index
+	// AddonInstaller installs, updates and rolls back the addons of v3 (spec §4.8, §11.5); nil where
+	// they are off (AddonsV3).
+	AddonInstaller *v3install.Service
 	// Pages are the addons' own pages in the admin panel; nil: none.
 	Pages *pages.Pages
 	// AddonPages are the pages of the addons of protocol v3 (spec §8.6); nil: none.
@@ -344,10 +353,13 @@ type handlers struct {
 	terms terminalHub
 }
 
+var plainArraysOnce sync.Once
+
 // Config builds the huma config shared by the server and the `mikan openapi` command.
 func Config(version string) huma.Config {
-	// Handlers always return non-nil slices; nullable arrays would force null checks in the UI.
-	huma.DefaultArrayNullable = false
+	// Handlers always return non-nil slices; nullable arrays would force null checks in the UI. Set
+	// once: an API being built at the same time reads it for each of its schemas.
+	plainArraysOnce.Do(func() { huma.DefaultArrayNullable = false })
 	cfg := huma.DefaultConfig("mikan", version)
 	// No docs UI, no spec endpoint and no $schema links at runtime: the spec is
 	// exported by the CLI at build time for the TypeScript client.
@@ -382,6 +394,31 @@ func Config(version string) huma.Config {
 	return cfg
 }
 
+// secretBody is of an operation whose body has values that never come back: huma quotes a body it
+// refuses, or the part of it, in the details of the refusal.
+var secretBody = map[string]any{"secretBody": true}
+
+func hasSecretBody(ctx huma.Context) bool {
+	if ctx == nil || ctx.Operation() == nil {
+		return false
+	}
+	secret, _ := ctx.Operation().Metadata["secretBody"].(bool)
+	return secret
+}
+
+// withoutValues are errs of a refusal of huma's without what they quote of the request.
+func withoutValues(errs []error) []error {
+	out := make([]error, len(errs))
+	for i, err := range errs {
+		out[i] = err
+		var d *huma.ErrorDetail
+		if errors.As(err, &d) {
+			out[i] = &huma.ErrorDetail{Location: d.Location, Message: d.Message}
+		}
+	}
+	return out
+}
+
 var hideInternalOnce sync.Once
 
 // hideInternal keeps the text of unexpected errors (SQL constraints, file paths) out of
@@ -396,6 +433,12 @@ func hideInternal(log *slog.Logger) {
 				return base(status, msg)
 			}
 			return base(status, msg, boundedDetails(errs)...)
+		}
+		huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
+			if hasSecretBody(ctx) {
+				errs = withoutValues(errs)
+			}
+			return huma.NewError(status, msg, errs...)
 		}
 	})
 }
@@ -418,7 +461,13 @@ func logFailure(ctx context.Context, log *slog.Logger, what string, err error, a
 	log.Log(ctx, level, what, append(args, "err", err)...)
 }
 
-func New(d Deps) (http.Handler, huma.API, error) {
+func New(d Deps) (http.Handler, huma.API, error) { return newAPI(d, (*handlers).middleware) }
+
+// newAPI is New with the gate every request passes before its handler; a test lets one in past
+// the credentials.
+//
+//nolint:funlen // a call for each part of the API, one after another
+func newAPI(d Deps, gate func(h *handlers, ctx huma.Context, next func(huma.Context))) (http.Handler, huma.API, error) {
 	hideInternal(d.Log)
 	mux := http.NewServeMux()
 	api := newMarkedAPI(mux, Config(d.Version))
@@ -430,7 +479,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 		pageCalls: v3auth.NewLimiter(), pageScans: make(chan struct{}, pageCallScans),
 		passkeyAdd: map[int64]passkeyCeremony{}, passkeyLogins: map[string]passkeyCeremony{},
 		githubStates: map[string]githubState{}, identityTickets: map[string]identityTicket{}, telegramLinks: map[int64]time.Time{}, telegramUsed: map[string]time.Time{}}
-	api.UseMiddleware(h.middleware)
+	api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) { gate(h, ctx, next) })
 	h.registerAuth()
 	h.registerPasskeys()
 	h.registerIdentities()
@@ -498,12 +547,16 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonSession()
 	h.registerAddonInbox()
 	h.registerAddonStatus()
+	h.registerAddonNetFetch()
+	h.registerAddonOpenAPI()
 	h.registerAddonKV()
 	h.registerAddonUIBundle()
 	h.registerAddonDevMode()
 	h.registerAddonGrantRequests()
 	h.registerAddonSettings()
 	h.registerAddonInstalls()
+	h.registerAddonMarketV3()
+	h.registerAddonLocal()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()
@@ -548,6 +601,8 @@ func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
 		next(ctx)
 		return
 	}
+	// Whoever gets in below, with a session, an API key or a support grant, acts for the admin.
+	ctx = huma.WithContext(ctx, action.With(ctx.Context(), action.Call{Actor: action.Admin}))
 	if ctx.Header("Authorization") != "" {
 		h.bearer(ctx, next, mutating)
 		return

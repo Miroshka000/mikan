@@ -1,0 +1,273 @@
+{
+  "about": "Every text an admin may write, with its variables, in its place",
+  "steps": [
+    {
+      "name": "channel",
+      "given": {
+        "bot": {
+          "channel": {"chat": "@mikan_news", "required": true},
+          "texts": {
+            "channel": "Admin's channel: **{brand}** _{name}_ {until} {days} {used} {left} {limit} {devices} {reset} {link} \u0026 \u003cb\u003e",
+            "expired": "Admin's expired: **{brand}** _{name}_ {until} {days} {used} {left} {limit} {devices} {reset} {link} \u0026 \u003cb\u003e",
+            "expiring": "Admin's expiring: **{brand}** _{name}_ {until} {days} {used} {left} {limit} {devices} {reset} {link} \u0026 \u003cb\u003e",
+            "free_button": "Admin's free button",
+            "main": "Admin's main: **{brand}** _{name}_ {until} {days} {used} {left} {limit} {devices} {reset} {link} \u0026 \u003cb\u003e",
+            "reissued": "Admin's reissued: **{brand}** _{name}_ {until} {days} {used} {left} {limit} {devices} {reset} {link} \u0026 \u003cb\u003e",
+            "renew": "Admin's renew: **{brand}** _{name}_ {until} {days} {used} {left} {limit} {devices} {reset} {link} \u0026 \u003cb\u003e",
+            "traffic_90": "Admin's traffic 90: **{brand}** _{name}_ {until} {days} {used} {left} {limit} {devices} {reset} {link} \u0026 \u003cb\u003e",
+            "traffic_end": "Admin's traffic end: **{brand}** _{name}_ {until} {days} {used} {left} {limit} {devices} {reset} {link} \u0026 \u003cb\u003e",
+            "welcome": "Admin's welcome: **{brand}** _{name}_ {until} {days} {used} {left} {limit} {devices} {reset} {link} \u0026 \u003cb\u003e"
+          }
+        },
+        "billing": {"enabled": false, "free_tariff_id": 5}
+      },
+      "in": {"from": "guest", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "guest", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "guest",
+          "text": "Admin&#39;s channel: <b>Mikan VPN</b> <i>{name}</i> {until} {days} {used} {left} {limit} {devices} {reset} {link} &amp; &lt;b&gt;",
+          "keyboard": [
+            [
+              {"text": "📢 Подписаться на канал", "url": "https://t.me/mikan_news"}
+            ],
+            [
+              {"callback_data": "gc", "text": "✅ Проверить"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "welcome and free_button",
+      "given": {
+        "channel": {"anna": "member", "guest": "member", "lev": "member"}
+      },
+      "in": {"from": "guest", "press": "gc"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "guest",
+          "message": "pressed",
+          "text": "Admin&#39;s welcome: <b>Mikan VPN</b> <i>{name}</i> {until} {days} {used} {left} {limit} {devices} {reset} {link} &amp; &lt;b&gt;",
+          "keyboard": [
+            [
+              {"callback_data": "fp", "text": "Admin's free button"}
+            ],
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "main",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Admin&#39;s main: <b>Mikan VPN</b> <i>Anna</i> 4 февраля 2027 20 дней 32 ГБ 118 ГБ 150 ГБ 3 из 3 14 февраля {{mikan:sub_link:1}} &amp; &lt;b&gt;",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {"callback_data": "fp", "text": "Admin's free button"}
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "renew",
+      "in": {"from": "anna", "press": "r"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Admin&#39;s renew: <b>Mikan VPN</b> <i>Anna</i> 4 февраля 2027 20 дней 32 ГБ 118 ГБ 150 ГБ 3 из 3 14 февраля {{mikan:sub_link:1}} &amp; &lt;b&gt;",
+          "keyboard": [
+            [
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Назад"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "expiring, expired, traffic_90 and traffic_end",
+      "in": {"notify": true},
+      "events": [
+        "user.expiring",
+        "user.expiring",
+        "user.expired",
+        "traffic.90",
+        "traffic.100"
+      ],
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "boris",
+          "text": "Admin&#39;s expiring: <b>Mikan VPN</b> <i>Boris &lt;b&gt;&amp;amp; Co</i> 17 января 2027 2 дня 1,2 ГБ 149 ГБ 150 ГБ 0 из 3 14 февраля {{mikan:sub_link:2}} &amp; &lt;b&gt;",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "💳 Продлить"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "dina",
+          "text": "Admin&#39;s traffic 90: <b>Mikan VPN</b> <i>Dina</i> 4 февраля 2027 20 дней 140 ГБ 10 ГБ 150 ГБ 0 из 3 14 февраля {{mikan:sub_link:5}} &amp; &lt;b&gt;"
+        },
+        {
+          "method": "sendMessage",
+          "chat": "egor",
+          "text": "Admin&#39;s traffic end: <b>Mikan VPN</b> <i>Egor</i> 4 февраля 2027 20 дней 150 ГБ 0 Б 150 ГБ 0 из 3 14 февраля {{mikan:sub_link:6}} &amp; &lt;b&gt;",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "💳 Продлить"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "gleb",
+          "text": "Admin&#39;s expired: <b>Mikan VPN</b> <i>Gleb</i> 14 января 2027 0 дней 3 ГБ 147 ГБ 150 ГБ 0 из 3 14 февраля {{mikan:sub_link:4}} &amp; &lt;b&gt;",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "💳 Продлить"}
+            ]
+          ]
+        },
+        {
+          "method": "sendMessage",
+          "chat": "vera",
+          "text": "Admin&#39;s expiring: <b>Mikan VPN</b> <i>Vera</i> 16 января 2027 1 день 700 ГБ без лимита без лимита до 5 одновременно  {{mikan:sub_link:3}} &amp; &lt;b&gt;",
+          "keyboard": [
+            [
+              {"callback_data": "r", "text": "💳 Продлить"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reissued",
+      "in": {"reissued": 1},
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Admin&#39;s reissued: <b>Mikan VPN</b> <i>Anna</i> 4 февраля 2027 20 дней 32 ГБ 118 ГБ 150 ГБ 0 из 3 14 февраля {{mikan:sub_link:1}} &amp; &lt;b&gt;",
+          "keyboard": [
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reissued without the link in it",
+      "given": {
+        "bot": {
+          "texts": {
+            "reissued": "No link in these words, {name}",
+            "main": "{link}"
+          }
+        }
+      },
+      "in": {"reissued": 1},
+      "calls": [
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "No link in these words, Anna\n\n<code>{{mikan:sub_link:1}}</code>",
+          "keyboard": [
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the link alone",
+      "in": {"from": "anna", "text": "menu"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {"method": "deleteMessage", "chat": "anna", "message": "menu"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "{{mikan:sub_link:1}}",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Подписка"},
+              {"callback_data": "d", "text": "📱 Устройства"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Подключить устройство"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Продлить"},
+              {"text": "💬 Поддержка", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Открыть страницу подписки",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {"callback_data": "fp", "text": "🎁 Бесплатный тариф"}
+            ],
+            [
+              {
+                "text": "🎟 Промокоды",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

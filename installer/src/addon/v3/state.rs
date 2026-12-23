@@ -22,7 +22,7 @@ use serde_json::{Map, Value};
 use super::alloc::Floor;
 use super::sound::{one_line, sound_v3};
 use super::{Net, Subnet, enabled};
-use crate::addon::r#gen::{EXTERNAL_ADDR, StateInstall, StateV3};
+use crate::addon::r#gen::{EXTERNAL_ADDR, RuntimeType, StateInstall, StateV3};
 use crate::addon::validate::valid_id;
 use crate::addon::{ROOT_STATE, load_from, save_in};
 use crate::config::{ADDONS_V3, Config};
@@ -39,6 +39,15 @@ pub struct FileKeys {
     bridge: Value,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     want_gen: Value,
+}
+
+impl FileKeys {
+    /// The external processes that have an owner, each with that.
+    pub(super) fn owners(&self) -> impl Iterator<Item = (String, String)> {
+        let owner = |entry: &Value| entry.get("owner")?.as_str().filter(|owner| !owner.is_empty()).map(str::to_owned);
+        let installs = self.installs.as_object().into_iter().flatten().filter(|(iid, _)| valid_id(iid));
+        installs.filter(|(_, entry)| is_external(entry)).filter_map(move |(iid, entry)| Some((iid.clone(), owner(entry)?)))
+    }
 }
 
 /// The state at hand: load gives it, alloc and its holder change it, save writes it.
@@ -140,6 +149,9 @@ impl HostState {
                 bail!("the state of the addon {iid:?} is not written: another one has its address, {}", entry.addr);
             }
             self.floor.raise(iid, entry.epoch);
+            if entry.runtime == Some(RuntimeType::Container) {
+                self.floor.forget_owner(iid);
+            }
             self.unsound.remove(iid);
         }
         Ok(())
@@ -173,26 +185,44 @@ impl HostState {
     }
 }
 
-/// The addresses the state in the file gives to containers, by iid, for a stop: it has to cut off
-/// whatever may run there. So an entry counts that is not sound, and one of an address two have;
-/// the bridge is the one these addresses were given on, whatever the settings say since; and
-/// neither the settings nor the epochs nor the rest of the state have to read.
-pub(super) fn addresses(root: &Path) -> Result<BTreeMap<String, Ipv4Addr>> {
+/// The state in the file, null when there is none, for a stop: neither the settings nor the epochs
+/// have to read for it, and of the state no more than what it looks at.
+pub(super) fn raw(root: &Path) -> Result<Value> {
     let path = root.join(ROOT_STATE);
     let text = match fs::read(&path) {
         Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Value::Null),
         Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
     };
-    let file: Value = serde_json::from_slice(&text).with_context(|| format!("{} is malformed", path.display()))?;
+    serde_json::from_slice(&text).with_context(|| format!("{} is malformed", path.display()))
+}
+
+/// The addresses the state in the file gives to containers, by iid, for a stop: it has to cut off
+/// whatever may run there. So an entry counts that is not sound, and one of an address two have;
+/// and the bridge is the one these addresses were given on, whatever the settings say since.
+pub(super) fn addresses(root: &Path) -> Result<BTreeMap<String, Ipv4Addr>> {
+    let file = raw(root)?;
     let Some(bridge) = file.pointer("/bridge/subnet").and_then(Value::as_str) else { return Ok(BTreeMap::new()) };
-    let subnet = Subnet::parse(bridge).with_context(|| format!("the bridge in {}", path.display()))?;
+    let subnet = Subnet::parse(bridge).with_context(|| format!("the bridge in {}", root.join(ROOT_STATE).display()))?;
     let of_container = |entry: &Value| {
         let addr: Ipv4Addr = address_in(entry)?.parse().ok()?;
         subnet.number(addr).filter(|number| subnet.containers().contains(number)).map(|_| addr)
     };
-    let installs = file.get("installs").and_then(Value::as_object).into_iter().flatten();
-    Ok(installs.filter_map(|(iid, entry)| Some((iid.clone(), of_container(entry)?))).collect())
+    Ok(installs_in(&file).filter_map(|(iid, entry)| Some((iid.clone(), of_container(entry)?))).collect())
+}
+
+/// The installations that are processes of the admin's by the state in the file, for a stop: it has
+/// no container of theirs to end.
+pub(super) fn externals(root: &Path) -> Result<BTreeSet<String>> {
+    Ok(installs_in(&raw(root)?).filter(|(_, entry)| is_external(entry)).map(|(iid, _)| iid.clone()).collect())
+}
+
+fn is_external(entry: &Value) -> bool {
+    entry.get("runtime").and_then(|runtime| RuntimeType::deserialize(runtime).ok()) == Some(RuntimeType::External)
+}
+
+fn installs_in(file: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    file.get("installs").and_then(Value::as_object).into_iter().flatten()
 }
 
 fn address_in(entry: &Value) -> Option<&str> {
@@ -455,6 +485,26 @@ mod tests {
             file(&root, ROOT_STATE, text);
             assert_eq!(all().ok().map(|found| found.len()), installs, "{text:?}");
         }
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    // A stop leaves alone the process of an admin's, and that only: whatever else there may be, or
+    // cannot be told, is Docker's to stop.
+    #[test]
+    fn externals_are_those_the_state_calls_so() {
+        let (root, _) = server("externals", "172.30.0.0/24");
+        let all = || externals(&root);
+        assert!(all().unwrap().is_empty(), "no state is no process either");
+        let mut state = example();
+        state["installs"]["second"] = json!({"runtime": "external", "nap": 1.5});
+        state["installs"]["future"] = json!({"runtime": "unikernel"});
+        state["installs"]["silent"] = json!({"addr": "127.0.0.1"});
+        state["installs"]["no-entry"] = json!([1]);
+        state["bridge"] = json!("this part does not read");
+        file(&root, ROOT_STATE, &state.to_string());
+        assert_eq!(all().unwrap(), ["own-bot", "second"].map(str::to_owned).into());
+        file(&root, ROOT_STATE, "{");
+        assert!(all().unwrap_err().to_string().ends_with("addons/state.json is malformed"));
         fs::remove_dir_all(&root).unwrap();
     }
 

@@ -98,6 +98,12 @@ func markExtensions(m addonauth.Mark) map[string]any {
 	if m.Object != nil {
 		ext["x-mikan-object"] = map[string]string{"from": m.Object.From, "name": m.Object.Name, "resource": m.Object.Resource}
 	}
+	if m.Lists != "" {
+		ext["x-mikan-lists"] = string(m.Lists)
+	}
+	if len(m.BodyScopes) > 0 {
+		ext["x-mikan-body-scopes"] = m.BodyScopes
+	}
 	if m.Idempotency {
 		ext["x-mikan-idempotency"] = "required"
 	}

@@ -11,7 +11,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 Первая часть страницы — операции, которые появляются в v3 только для аддонов: аккаунт собеседника, бот, сессия, очередь, настройки, KV, алерты, запросы наружу и секреты. Вторая — операции панели, которые есть и у админки, с областью или причиной закрытия. Полную схему запросов и ответов по гранту своей установки отдаёт `GET /api/v1/addon/openapi.json`.
 
-Колонка «Считается» — в какие пределы частоты входит вызов: `rps` — все запросы установки, `mutations` — изменяющие. Вызовы самого протокола (рукопожатие, очередь, настройки, отчёт о здоровье) и вызовы, которые ничего в панели не меняют (`net/fetch` и секреты), входят только в `rps`. Пределы — в [справочнике бюджетов](/mikan/addons-v3/reference/budgets/).
+Колонка «Считается» — в какие пределы частоты входит вызов: `rps` — все запросы установки, `mutations` — изменяющие. Вызовы самого протокола (рукопожатие, очередь, настройки, отчёт о здоровье) и вызовы, которые панель изменением не считает (`net/fetch`, секреты, сообщение меню и текущая подписка бота), входят только в `rps`. Пределы — в [справочнике бюджетов](/mikan/addons-v3/reference/budgets/).
 
 ## Аккаунт собеседника
 
@@ -19,45 +19,61 @@ description: "Каждая операция /api/v1 панели для аддо
 
 | Метод и путь | Область | Mikan-Interaction | Ключ | Считается | Что делает |
 |---|---|---|---|---|---|
-| `GET /api/v1/accounts/{account}` | `accounts:read` | да | — | `rps` | экран бота одним запросом. expand — через запятую: subscriptions, offers, balance, membership, devices, pools |
-| `GET /api/v1/accounts/{account}/membership` | `accounts:read` | да | — | `rps` | членство в обязательном канале |
-| `GET /api/v1/accounts/{account}/promocodes` | `accounts:read` | да | — | `rps` | промокоды, которые подписчик может применить |
-| `GET /api/v1/accounts/{account}/offers` | `accounts:read` | да | — | `rps` | офферы по виду: kind=package, device, trial или free; без kind — продление и новые подписки |
-| `GET /api/v1/accounts/{account}/balance` | `accounts:read` | да | — | `rps` | баланс подписчика |
-| `GET /api/v1/accounts/{account}/balance/history` | `accounts:read` | да | — | `rps` | история баланса, курсором |
-| `GET /api/v1/accounts/{account}/topups/draft` | `accounts:read` | да | — | `rps` | незаконченное пополнение переводом, если есть |
-| `PUT /api/v1/accounts/{account}/menu` | `accounts:act` | да | да | `rps`, `mutations` | запомнить сообщение меню; состояние экрана, без строки аудита |
-| `PUT /api/v1/accounts/{account}/current` | `accounts:act` | да | да | `rps`, `mutations` | сделать подписку текущей; состояние экрана, без строки аудита |
-| `POST /api/v1/accounts/{account}/campaign` | `accounts:act` | да | да | `rps`, `mutations` | метка кампании из /start c_… |
-| `POST /api/v1/accounts/{account}/invoices` | `billing:invoice` | да | да | `rps`, `mutations` | счёт по офферу. Ответ содержит pay_url своего счёта, кнопка с ним проходит проверку ссылок. Оплату с баланса, которую начал неофициальный аддон, подписчик подтверждает кнопкой панели: тогда ответ — 202 confirmation_pending |
-| `POST /api/v1/accounts/{account}/trial` | `billing:invoice` | да | да | `rps`, `mutations` | выдать пробную подписку, если она доступна |
-| `POST /api/v1/accounts/{account}/free-plan` | `billing:invoice` | да | да | `rps`, `mutations` | выдать бесплатный тариф, если он доступен |
-| `POST /api/v1/accounts/{account}/topups` | `billing:invoice` | да | да | `rps`, `mutations` | начать пополнение переводом |
-| `PATCH /api/v1/accounts/{account}/topups/{id}` | `billing:invoice` | да | да | `rps`, `mutations` | задать сумму пополнения |
-| `DELETE /api/v1/accounts/{account}/topups/{id}` | `billing:invoice` | да | да | `rps`, `mutations` | отменить пополнение |
-| `POST /api/v1/accounts/{account}/topups/{id}/submit` | `billing:invoice` | да | да | `rps`, `mutations` | отправить пополнение админу на проверку |
-| `POST /api/v1/users/{id}/transfer` | `accounts:link` | да | да | `rps`, `mutations` | перенос подписки на аккаунт собеседника. Панель спрашивает нынешнего владельца сама, итог приходит уведомлением account.transfer.confirmed или declined |
-| `POST /api/v1/users/{id}/unlink` | `accounts:link` | да | да | `rps`, `mutations` | отвязка подписки от аккаунта, тоже с подтверждением владельца |
-| `POST /api/v1/accounts/{account}/users/{id}/reissue` | `accounts:act` | да | да | `rps`, `mutations` | перевыпуск ссылки подписки по просьбе подписчика в его лимитах. Подписка должна принадлежать аккаунту из пути. Новую ссылку панель шлёт владельцу сама, аддон её не видит. Отдельно от reissue-user админского API: у операции одна область |
-| `POST /api/v1/accounts/{account}/users/{id}/devices/{device}/unbind` | `accounts:act` | да | да | `rps`, `mutations` | отвязка устройства по просьбе подписчика в его лимитах. Подписка должна принадлежать аккаунту из пути, устройство — подписке |
-| `GET /api/v1/users/{id}/grants-left` | `users:read` | — | — | `rps` | сколько пакетов и устройств подписка ещё может получить по тарифу |
-| `GET /api/v1/users/{id}/unbind-state` | `users:read` | — | — | `rps` | сколько отвязок устройств осталось подписчику и когда откроется следующая |
-| `GET /api/v1/users/{id}/reissue-state` | `users:read` | — | — | `rps` | сколько перевыпусков ссылки осталось подписчику и когда откроется следующий |
+| `GET /api/v1/accounts/{account}` | `accounts:read` | да | — | `rps` | экран бота одним запросом. expand — через запятую: subscriptions, offers, balance, membership, devices, pools; devices и pools лежат внутри своей подписки. menu_message_id — сообщение меню из PUT …/menu, null — его нет. vars — переменные текстов, тот же набор «подписка», что в уведомлениях, без name. Срок и трафик машиной читайте из expires_at и traffic (байты, limit null — без лимита, packages — остаток пакетов, он входит и в left). device_mode — bound (места занимают привязанные устройства) или online (сколько подключено разом), device_limit null — без предела. У устройства shared — общее место приложений без своего id. name подписки приходит с правом users:read и полями pii, name, model, os, os_version и app устройства — с правом devices:read. Незнакомое слово в expand — 422 |
+| `GET /api/v1/accounts/{account}/membership` | `accounts:read` | да | — | `rps` | членство в обязательном канале: required — нужно ли оно, url — ссылка, по которой вступают, member null — Telegram не ответил. fresh=true спрашивает Telegram мимо кэша, для кнопки «Я подписался», не чаще раза в 3 секунды на аккаунт |
+| `GET /api/v1/accounts/{account}/promocodes` | `accounts:read` | да | — | `rps` | принимает ли Mini App промокоды у этого подписчика: показывать ли кнопку «Промокоды». Списка кодов в ответе нет: он раскрыл бы закрытые акции |
+| `GET /api/v1/accounts/{account}/offers` | `accounts:read` | да | — | `rps` | что аккаунт может купить сейчас: kind=package, device, trial или free; без kind — продление и новые подписки. id оффера постоянный: t_&lt;тариф&gt;_&lt;дней&gt;, p_&lt;пакет&gt;, d, trial, free. У renew, package и device есть user — чья подписка. prices — цена у каждого способа своя, в его валюте, надбавка за докупленные устройства уже внутри; пусто — платить не нужно (пробник, бесплатный тариф). description — текст админа, summary и contents — пределы и состав словами на языке бота. first_term — первый срок тарифа, changes_tariff — покупка сменит тариф. У device поле device: предел сейчас, сколько мест куплено и сколько можно купить; kept — место остаётся при продлении, иначе до until |
+| `GET /api/v1/accounts/{account}/balance` | `accounts:read` | да | — | `rps` | баланс подписчика и границы одного пополнения, null — границы нет. Админ не включил баланс — {"enabled": false} без других полей |
+| `GET /api/v1/accounts/{account}/balance/history` | `accounts:read` | да | — | `rps` | история баланса, новое сверху, курсором: cursor, limit от 1 до 100. kind — topup, spend, refund или adjust (правка админа); amount у списания меньше нуля; note — пометка для подписчика |
+| `GET /api/v1/accounts/{account}/topups/draft` | `accounts:read` | да | — | `rps` | незаконченное пополнение переводом; нет его — draft null. details — реквизиты словами админа, они есть только у пополнения |
+| `PUT /api/v1/accounts/{account}/menu` | `accounts:act` | да | — | `rps` | запомнить сообщение меню; состояние экрана, без строки аудита и без Idempotency-Key. message_id — своё сообщение этой установки, иначе 404 |
+| `PUT /api/v1/accounts/{account}/current` | `accounts:act` | да | — | `rps` | сделать подписку текущей; состояние экрана, без строки аудита и без Idempotency-Key |
+| `POST /api/v1/accounts/{account}/campaign` | `accounts:act` | да | да | `rps`, `mutations` | метка кампании из /start c_…. Остаётся первая метка и только у аккаунта без подписок: tagged false — метка не записана |
+| `POST /api/v1/accounts/{account}/invoices` | `billing:invoice` | да | да | `rps`, `mutations` | счёт по офферу: kind, offer и user — из оффера, method — из его prices. status — pending (ждёт оплаты) или paid: баланс списан сразу, pay_url нет. title — что куплено. Кнопка с pay_url своего счёта проходит проверку ссылок. Оплату с баланса, которую начал неофициальный аддон, подписчик подтверждает кнопкой панели: тогда ответ — 202 confirmation_pending. Отказы: 409 account_refused с причиной, 503 payment_unavailable, если касса не ответила |
+| `POST /api/v1/accounts/{account}/trial` | `billing:invoice` | да | да | `rps`, `mutations` | выдать пробную подписку, если она доступна и бесплатна; платный пробник покупают счётом с kind trial. summary — что выдано, одной строкой. Отказ — 409 account_refused с причиной |
+| `POST /api/v1/accounts/{account}/free-plan` | `billing:invoice` | да | да | `rps`, `mutations` | выдать бесплатный тариф, если он доступен. summary — что выдано, одной строкой. Отказ — 409 account_refused с причиной |
+| `POST /api/v1/accounts/{account}/topups` | `billing:invoice` | да | да | `rps`, `mutations` | начать пополнение переводом: сумма в валюте баланса, в границах из GET …/balance. Черновик у аккаунта один, новый заменяет прежний. details — реквизиты словами админа |
+| `PATCH /api/v1/accounts/{account}/topups/{id}` | `billing:invoice` | да | да | `rps`, `mutations` | сменить сумму черновика |
+| `DELETE /api/v1/accounts/{account}/topups/{id}` | `billing:invoice` | да | да | `rps`, `mutations` | отменить черновик пополнения |
+| `POST /api/v1/accounts/{account}/topups/{id}/submit` | `billing:invoice` | да | да | `rps`, `mutations` | отправить пополнение админу на проверку. message_id — входящее сообщение подписчика с картинкой перевода не старше 48 часов: картинку панель находит сама, file_id операция не принимает. Один снимок — одна заявка: уже поданный — 409 account_refused с причиной photo_used |
+| `POST /api/v1/users/{id}/transfer` | `accounts:link` | да | да | `rps`, `mutations` | перенос подписки на аккаунт собеседника: to — только ручка аккаунта из взаимодействия. Панель спрашивает нынешнего владельца сама, итог приходит уведомлением account.transfer.confirmed или declined. Подписка, которой нет, без владельца или с владельцем, которому бот написать не может, — один и тот же 404 с кодом object_denied, бюджет он тратит. Владельца уже спрашивают о другом или он недавно отказал — 409 account_refused |
+| `POST /api/v1/users/{id}/unlink` | `accounts:link` | да | да | `rps`, `mutations` | отвязка своей подписки от аккаунта собеседника, тоже с подтверждением владельца кнопкой панели. Чужая подписка — 404 с кодом object_denied |
+| `POST /api/v1/accounts/{account}/users/{id}/reissue` | `accounts:act` | да | да | `rps`, `mutations` | перевыпуск ссылки подписки по просьбе подписчика в его лимитах. Подписка должна принадлежать аккаунту из пути. Новую ссылку панель шлёт владельцу сама, аддон её не видит. Отдельно от reissue-user админского API: у операции одна область. Предел исчерпан или перевыпуск выключен — 409 account_refused |
+| `POST /api/v1/accounts/{account}/users/{id}/devices/{device}/unbind` | `accounts:act` | да | да | `rps`, `mutations` | отвязка устройства по просьбе подписчика в его лимитах. Подписка должна принадлежать аккаунту из пути, устройство — подписке. Предел исчерпан или отвязка выключена — 409 account_refused |
+| `GET /api/v1/users/{id}/grants-left` | `users:read` | — | — | `rps` | остаток купленных пакетов трафика в байтах: main — основной трафик, pools — группы серверов со своим лимитом |
+| `GET /api/v1/users/{id}/unbind-state` | `users:read` | — | — | `rps` | может ли подписчик сам отвязать устройство: enabled false — отвязывает только админ. limit — сколько отвязок за days суток, left — сколько осталось, оба null — без предела. next_at — когда откроется следующая, null — можно сейчас. returns — вернётся ли отвязанное устройство само: at_once — сразу, later — через return_hours часов, by_admin — только когда разрешит админ |
+| `GET /api/v1/users/{id}/reissue-state` | `users:read` | — | — | `rps` | может ли подписчик сам перевыпустить ссылку: enabled false — только админ. limit — сколько перевыпусков за days суток, left — сколько осталось, оба null — без предела. next_at — когда откроется следующий, null — можно сейчас |
 
-### `GET /api/v1/accounts/{account}?expand=subscriptions,offers,balance,membership`
+### `GET /api/v1/accounts/{account}?expand=subscriptions,offers,balance,membership,devices,pools`
 
 Ответ 200:
 
 ```json
-{"account": "acc_Q5TZ2M4K7W3C9R1B6N0D", "lang": "ru", "current": 1042, "subscriptions": [{"user": 1042, "name": "Телефон", "tariff_id": 3, "tariff": "Месяц", "state": "active", "expires_at": "2027-01-16T19:40:07Z", "until": "16.01.2027"}], "offers": [{"id": "t_month", "kind": "renew", "user": 1042, "title": "Месяц", "price": {"minor": 19900, "currency": "RUB", "exp": 2}, "methods": ["yookassa", "stars", "balance"]}], "balance": {"minor": 50000, "currency": "RUB", "exp": 2}, "membership": {"required": true, "member": true}}
+{"account": "acc_Q5TZ2M4K7W3C9R1B6N0D", "lang": "ru", "current": 1042, "menu_message_id": 991, "subscriptions": [{"user": 1042, "name": "Телефон", "tariff_id": 3, "tariff": "Месяц", "state": "active", "expires_at": "2027-01-16T19:40:07Z", "traffic": {"used": 12884901888, "limit": 107374182400, "left": 99857989632, "packages": 5368709120, "resets_at": "2027-01-01T00:00:00Z"}, "device_mode": "bound", "device_limit": 3, "device_count": 2, "vars": {"tariff": "Месяц", "until": "16 января 2027", "days": "31 день", "term": "до 16 января 2027 — осталось 31 день", "state": "✅ Работает", "used": "12 ГБ", "limit": "100 ГБ", "left": "93 ГБ", "traffic": "12 ГБ из 100 ГБ + пакеты 5 ГБ", "reset": "1 января", "devices": "2 из 3"}, "devices": [{"id": 7, "name": "Мой телефон", "model": "iPhone 15", "os": "iOS", "os_version": "18.1", "app": "Happ", "shared": false, "traffic": 5368709120, "last_seen_at": "2026-12-16T18:02:11Z"}], "pools": [{"name": "Белые списки", "used": 53687091200, "limit": 53687091200, "packages": 0, "exhausted": true}]}], "offers": [{"id": "t_3_30", "kind": "renew", "user": 1042, "tariff_id": 3, "term_days": 30, "first_term": true, "changes_tariff": false, "title": "Месяц", "description": "С белыми списками", "summary": "30 дней · 100 ГБ · 3 устройства", "contents": ["Белые списки: 50 ГБ отдельно"], "prices": [{"method": "stars", "title": "Telegram Stars", "amount": {"minor": 150, "currency": "XTR", "exp": 0}}, {"method": "yookassa", "title": "ЮKassa", "amount": {"minor": 19900, "currency": "RUB", "exp": 2}}, {"method": "balance", "title": "С баланса", "amount": {"minor": 19900, "currency": "RUB", "exp": 2}}]}], "balance": {"enabled": true, "amount": {"minor": 50000, "currency": "RUB", "exp": 2}, "topup_min": {"minor": 10000, "currency": "RUB", "exp": 2}, "topup_max": null}, "membership": {"required": true, "member": true, "url": "https://t.me/acme_news"}}
 ```
 
-### `GET /api/v1/accounts/{account}/offers?kind=package`
+### `GET /api/v1/accounts/{account}/membership?fresh=true`
 
 Ответ 200:
 
 ```json
-{"items": [{"id": "p_50g", "kind": "package", "user": 1042, "title": "50 ГБ", "price": {"minor": 15000, "currency": "RUB", "exp": 2}, "methods": ["yookassa", "balance"]}]}
+{"required": true, "member": false, "url": "https://t.me/acme_news"}
+```
+
+### `GET /api/v1/accounts/{account}/promocodes`
+
+Ответ 200:
+
+```json
+{"accepts": true}
+```
+
+### `GET /api/v1/accounts/{account}/offers?user=1042&kind=device`
+
+Ответ 200:
+
+```json
+{"items": [{"id": "d", "kind": "device", "user": 1042, "title": "+1 устройство", "summary": "Ещё одно устройство к подписке: всего 4, до конца срока.", "device": {"limit": 3, "bought": 1, "max": 5, "kept": false, "until": "2027-01-16T19:40:07Z"}, "prices": [{"method": "stars", "title": "Telegram Stars", "amount": {"minor": 40, "currency": "XTR", "exp": 0}}, {"method": "yookassa", "title": "ЮKassa", "amount": {"minor": 4900, "currency": "RUB", "exp": 2}}]}]}
 ```
 
 ### `GET /api/v1/accounts/{account}/balance`
@@ -65,7 +81,23 @@ description: "Каждая операция /api/v1 панели для аддо
 Ответ 200:
 
 ```json
-{"balance": {"minor": 50000, "currency": "RUB", "exp": 2}}
+{"enabled": true, "amount": {"minor": 50000, "currency": "RUB", "exp": 2}, "topup_min": {"minor": 10000, "currency": "RUB", "exp": 2}, "topup_max": null}
+```
+
+### `GET /api/v1/accounts/{account}/balance/history?limit=20`
+
+Ответ 200:
+
+```json
+{"items": [{"id": 312, "kind": "spend", "amount": {"minor": -19900, "currency": "RUB", "exp": 2}, "note": "Месяц", "at": "2026-12-16T19:40:07Z"}], "next_cursor": null}
+```
+
+### `GET /api/v1/accounts/{account}/topups/draft`
+
+Ответ 200:
+
+```json
+{"draft": {"topup": 58, "status": "draft", "amount": {"minor": 50000, "currency": "RUB", "exp": 2}, "details": "Карта 2200 0000 0000 0000"}}
 ```
 
 ### `PUT /api/v1/accounts/{account}/menu`
@@ -76,7 +108,7 @@ description: "Каждая операция /api/v1 панели для аддо
 {"message_id": 991}
 ```
 
-Ответ: 200 без тела.
+Ответ: 204 без тела.
 
 ### `PUT /api/v1/accounts/{account}/current`
 
@@ -86,7 +118,7 @@ description: "Каждая операция /api/v1 панели для аддо
 {"user": 1042}
 ```
 
-Ответ: 200 без тела.
+Ответ: 204 без тела.
 
 ### `POST /api/v1/accounts/{account}/campaign`
 
@@ -96,20 +128,30 @@ description: "Каждая операция /api/v1 панели для аддо
 {"campaign": "c_spring"}
 ```
 
-Ответ: 200 без тела.
+Ответ 200:
+
+```json
+{"tagged": true}
+```
 
 ### `POST /api/v1/accounts/{account}/invoices`
 
 Тело запроса:
 
 ```json
-{"kind": "renew", "offer": "t_month", "user": 1042, "method": "yookassa"}
+{"kind": "renew", "offer": "t_3_30", "user": 1042, "method": "yookassa"}
 ```
 
 Ответ 201:
 
 ```json
-{"payment": 88123, "pay_url": "https://yoomoney.ru/checkout/payments/v2/contract?orderId=2f1c", "amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "expires_at": "2026-12-16T20:40:07Z"}
+{"payment": 88123, "status": "pending", "title": "Месяц", "amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "pay_url": "https://yoomoney.ru/checkout/payments/v2/contract?orderId=2f1c", "expires_at": "2026-12-16T20:40:07Z"}
+```
+
+Ответ 202, если действие ждёт подтверждения подписчика:
+
+```json
+{"status": "confirmation_pending", "title": "Месяц", "amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "expires_at": "2026-12-16T20:40:07Z"}
 ```
 
 ### `POST /api/v1/accounts/{account}/trial`
@@ -117,7 +159,7 @@ description: "Каждая операция /api/v1 панели для аддо
 Ответ 200:
 
 ```json
-{"user": 1043}
+{"user": 1043, "summary": "3 дня · 5 ГБ · 1 устройство"}
 ```
 
 ### `POST /api/v1/accounts/{account}/free-plan`
@@ -125,7 +167,53 @@ description: "Каждая операция /api/v1 панели для аддо
 Ответ 200:
 
 ```json
-{"user": 1044}
+{"user": 1044, "summary": "30 дней · 10 ГБ · 1 устройство"}
+```
+
+### `POST /api/v1/accounts/{account}/topups`
+
+Тело запроса:
+
+```json
+{"amount": {"minor": 50000, "currency": "RUB", "exp": 2}}
+```
+
+Ответ 201:
+
+```json
+{"topup": 58, "status": "draft", "amount": {"minor": 50000, "currency": "RUB", "exp": 2}, "details": "Карта 2200 0000 0000 0000"}
+```
+
+### `PATCH /api/v1/accounts/{account}/topups/{id}`
+
+Тело запроса:
+
+```json
+{"amount": {"minor": 100000, "currency": "RUB", "exp": 2}}
+```
+
+Ответ 200:
+
+```json
+{"topup": 58, "status": "draft", "amount": {"minor": 100000, "currency": "RUB", "exp": 2}, "details": "Карта 2200 0000 0000 0000"}
+```
+
+### `DELETE /api/v1/accounts/{account}/topups/{id}`
+
+Ответ: 204 без тела.
+
+### `POST /api/v1/accounts/{account}/topups/{id}/submit`
+
+Тело запроса:
+
+```json
+{"message_id": 1207}
+```
+
+Ответ 200:
+
+```json
+{"topup": 58, "status": "pending", "amount": {"minor": 100000, "currency": "RUB", "exp": 2}}
 ```
 
 ### `POST /api/v1/users/{id}/transfer`
@@ -136,11 +224,19 @@ description: "Каждая операция /api/v1 панели для аддо
 {"to": "acc_Q5TZ2M4K7W3C9R1B6N0D"}
 ```
 
-Ответ: 202 `confirmation_pending`, действие ждёт подтверждения подписчика.
+Ответ 202:
+
+```json
+{"status": "confirmation_pending", "user": 1042, "expires_at": "2026-12-16T20:40:07Z"}
+```
 
 ### `POST /api/v1/users/{id}/unlink`
 
-Ответ: 202 `confirmation_pending`, действие ждёт подтверждения подписчика.
+Ответ 202:
+
+```json
+{"status": "confirmation_pending", "user": 1042, "expires_at": "2026-12-16T20:40:07Z"}
+```
 
 ### `POST /api/v1/accounts/{account}/users/{id}/reissue`
 
@@ -158,12 +254,20 @@ description: "Каждая операция /api/v1 панели для аддо
 {"user": 1042, "device": 7, "unbound": true}
 ```
 
+### `GET /api/v1/users/{id}/grants-left`
+
+Ответ 200:
+
+```json
+{"main": 5368709120, "pools": [{"name": "Белые списки", "left": 0}]}
+```
+
 ### `GET /api/v1/users/{id}/unbind-state`
 
 Ответ 200:
 
 ```json
-{"left": 1, "next_at": "2026-12-17T10:00:00Z"}
+{"enabled": true, "limit": 3, "days": 30, "left": 1, "next_at": null, "returns": "later", "return_hours": 24}
 ```
 
 ### `GET /api/v1/users/{id}/reissue-state`
@@ -171,8 +275,61 @@ description: "Каждая операция /api/v1 панели для аддо
 Ответ 200:
 
 ```json
-{"left": 0, "next_at": "2026-12-20T10:00:00Z"}
+{"enabled": true, "limit": 1, "days": 7, "left": 0, "next_at": "2026-12-20T10:00:00Z"}
 ```
+
+## Подписки, пометки и баланс
+
+Чтение подписок пачкой, свои пометки аддона на подписках и начисление на баланс. Взаимодействие этим операциям не нужно: подписки и аккаунты открывает селектор права.
+
+| Метод и путь | Область | Mikan-Interaction | Ключ | Считается | Что делает |
+|---|---|---|---|---|---|
+| `POST /api/v1/users/batch-get` | `users:read` | — | — | `rps` | подписки по id, до 100 за раз: items — те же карточки, что в GET /api/v1/users, по порядку id. Подписки вне селектора права и те, которых нет, в ответ не попадают; кого из них нет, а кто закрыт, ответ не говорит. Больше 100 id — 422 |
+| `GET /api/v1/users/{id}/annotations` | `users:annotate` | — | — | `rps` | свои пометки аддона на подписке. Пометок других аддонов в ответе нет; своих нет — пустой объект |
+| `PUT /api/v1/users/{id}/annotations` | `users:annotate` | — | да | `rps`, `mutations` | заменить весь набор своих пометок: ключ, которого нет в теле, удаляется. До 20 ключей из a-z, 0-9 и _ длиной до 32 знаков, значение — строка до 256 байт, иначе 422. В сегменте ключ tier — это x.&lt;ns&gt;.tier |
+| `POST /api/v1/balances/{account}/credits` | `balance:credit` | — | да | `rps`, `mutations` | начислить деньги на баланс. account — ручка acc_ этой установки: чужая ручка, tg_id и число — 404 с кодом object_denied. Сумма больше нуля и в валюте баланса, иначе 422; она тратит бюджет credit_minor_per_day. Баланс выключен — 409. Нового остатка в ответе нет: его чтение — отдельное право. Подписчик видит в истории имя аддона, reason — только админ в журнале |
+
+### `POST /api/v1/users/batch-get`
+
+Тело запроса:
+
+```json
+{"ids": [1042, 1043]}
+```
+
+Ответ 200:
+
+```json
+{"items": [{"id": 1042, "name": "Телефон", "tags": ["vip"], "state": "active", "tariff_id": 3, "folder_id": null, "expires_at": "2027-01-16T19:40:07Z", "traffic_limit": 107374182400, "used_down": 12079595520, "used_up": 805306368}]}
+```
+
+### `GET /api/v1/users/{id}/annotations`
+
+Ответ 200:
+
+```json
+{"annotations": {"tier": "gold", "ref_code": "a7f3"}}
+```
+
+### `PUT /api/v1/users/{id}/annotations`
+
+Тело запроса:
+
+```json
+{"annotations": {"tier": "gold", "ref_code": "a7f3"}}
+```
+
+Ответ: 204 без тела.
+
+### `POST /api/v1/balances/{account}/credits`
+
+Тело запроса:
+
+```json
+{"amount": {"minor": 5000, "currency": "RUB", "exp": 2}, "reason": "Бонус за отзыв"}
+```
+
+Ответ: 204 без тела.
 
 ## Бот сервиса и держатель
 
@@ -180,18 +337,18 @@ description: "Каждая операция /api/v1 панели для аддо
 
 | Метод и путь | Область | Mikan-Interaction | Ключ | Считается | Что делает |
 |---|---|---|---|---|---|
-| `GET /api/v1/bot/config` | `bot:holder` | — | — | `rps` | настройки бота со страницы «Telegram»: меню, тексты, уведомления, обязательный канал, «чистый чат», тихая ночь; без токенов |
+| `GET /api/v1/bot/config` | `bot:holder` | — | — | `rps` | настройки бота со страницы «Telegram», без токенов. menu — кнопки по порядку: action — sub, devices, connect, renew, support, app, url (адрес в url) или page (текст в page), row — в одном ряду с предыдущей, on — включена ли, icon — id премиум-эмодзи. texts и page — HTML Telegram с {переменными}, вместо пустого текста админа стоит встроенный; надпись free_button — простой текст. mini_app и promo_button — работают ли они сейчас, а не только включены. quiet_night — часы без звука в поясе tz, null — выключена. channel — обязательный канал, null — канал не задан; id null — канал задан именем, а не числом |
 | `GET /api/v1/bot/chats` | `bot:chats` | — | — | `rps` | чаты и каналы, которые админ выдал установке |
-| `POST /api/v1/bot/subscription-link` | `bot:holder` | — | да | `rps`, `mutations` | панель сама отправляет владельцу сообщение со ссылкой подписки; аддон ссылку не видит |
-| `GET /api/v1/service` | `service:read` | — | — | `rps` | бренд, адрес поддержки, правило привязки устройств, языки |
-| `GET /api/v1/shop` | `catalog:read` | — | — | `rps` | настройки магазина: способы оплаты, пробник, бесплатный тариф |
+| `POST /api/v1/bot/subscription-link` | `bot:holder` | — | да | `rps`, `mutations` | панель сама отправляет владельцу сообщение со ссылкой подписки; аддон ссылку не видит. Не чаще раза в минуту на подписку. Подписки нет, она без владельца или бот не может ему написать — один и тот же 404 с кодом object_denied |
+| `GET /api/v1/service` | `service:read` | — | — | `rps` | бренд, адрес поддержки (null — не задан), device_binding — привязывает ли панель устройства, языки, subscriptions_max — сколько подписок может быть у одного аккаунта |
+| `GET /api/v1/shop` | `catalog:read` | — | — | `rps` | настройки магазина. selling — продаёт ли панель сейчас, new_subscriptions — новые подписки или только продление, methods — способы оплаты, которые сейчас работают. trial и free_plan — null, если их нет; needs_channel — бесплатному тарифу нужна подписка на канал. Тарифы, сроки и цены — в офферах аккаунта: цена продления зависит от подписки |
 
 ### `GET /api/v1/bot/config`
 
 Ответ 200:
 
 ```json
-{"menu": [{"text": "Купить", "action": "shop"}, {"text": "Поддержка", "url": "https://t.me/acme_support"}], "channel": {"id": -1001234567890, "url": "https://t.me/acme_news"}, "clean_chat": true, "quiet_night": {"from": "23:00", "to": "08:00"}}
+{"lang": "ru", "menu": [{"id": "sub", "action": "sub", "text": "📊 Подписка", "on": true, "row": false}, {"id": "renew", "action": "renew", "text": "Продлить", "on": true, "row": true, "icon": "5368324170671202286"}, {"id": "c3", "action": "url", "text": "Сайт", "on": true, "row": false, "url": "https://acme.dev/"}, {"id": "c4", "action": "page", "text": "Правила", "on": true, "row": false, "page": "<b>Правила</b>\nНе передавайте ссылку другим."}], "texts": {"welcome": "Здравствуйте! Это бот <b>{brand}</b>.", "main": "<b>{name}</b>\n{state}\n{term}", "renew": "Выберите тариф", "expiring": "Подписка «{name}» закончится {until}.", "expired": "Подписка «{name}» закончилась.", "traffic_90": "Осталось {left} трафика.", "traffic_end": "Трафик закончился. Обновится: {reset}", "channel": "Чтобы пользоваться ботом {brand}, подпишитесь на канал.", "free_button": "Бесплатный тариф"}, "notify": {"expire_3d": true, "expire_1d": true, "expired": true, "traffic_90": true, "traffic_100": true}, "mini_app": true, "promo_button": true, "clean_chat": true, "quiet_night": {"from": 22, "to": 9, "tz": "Europe/Moscow"}, "channel": {"required": true, "id": -1001234567890, "url": "https://t.me/acme_news"}}
 ```
 
 ### `GET /api/v1/bot/chats`
@@ -210,19 +367,27 @@ description: "Каждая операция /api/v1 панели для аддо
 {"user": 1042}
 ```
 
-Ответ: 200 без тела.
+Ответ: 204 без тела.
 
 ### `GET /api/v1/service`
 
 Ответ 200:
 
 ```json
-{"brand": "Acme VPN", "support_url": "https://t.me/acme_support", "device_binding": "hwid", "langs": ["ru", "en"]}
+{"brand": "Acme VPN", "support_url": "https://t.me/acme_support", "device_binding": true, "langs": ["ru", "en"], "subscriptions_max": 5}
+```
+
+### `GET /api/v1/shop`
+
+Ответ 200:
+
+```json
+{"selling": true, "new_subscriptions": true, "methods": [{"method": "stars", "title": "Telegram Stars"}, {"method": "yookassa", "title": "ЮKassa"}, {"method": "balance", "title": "С баланса"}], "trial": {"tariff_id": 7, "paid": false}, "free_plan": {"tariff_id": 8, "needs_channel": true}}
 ```
 
 ## Сессия, очередь, настройки, KV и алерты
 
-Сессия, очередь, настройки, отчёт о здоровье, бандл страниц и KV есть у каждой установки и области не требуют. Алерты требуют области alerts:send. Операции самого протокола (сессия, очередь, настройки, отчёт о здоровье) считаются в частоте запросов rps, но не в mutations: опрос и ответ на элемент не тратят предел изменений аддона.
+Сессия, очередь, настройки, отчёт о здоровье, бандл страниц и KV есть у каждой установки и области не требуют. Алерты требуют области alerts:send. Операции самого протокола (сессия, очередь, настройки, отчёт о здоровье) считаются в частоте запросов rps, но не в mutations: опрос и ответ на элемент не тратят предел изменений аддона. Тело рукопожатия, опроса, extend, ack и отчёта о здоровье — до 16 КиБ, больше — 413 body_too_large.
 
 | Метод и путь | Область | Mikan-Interaction | Ключ | Считается | Что делает |
 |---|---|---|---|---|---|
@@ -242,7 +407,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `DELETE /api/v1/addon/kv/{key}` | — | — | — | `rps`, `mutations` | удалить ключ, с If-Match — только эту версию (иначе 412 kv_version_mismatch); ответ 204. Следующая запись ключа начинает версии с 1 |
 | `POST /api/v1/addon/kv-incr` | — | — | — | `rps`, `mutations` | прибавить by к целому числу под ключом и вернуть итог; ключа нет — счёт с 0. by — целое, можно меньше нуля, без него 1. ttl — секунды до 366 суток, срок итога. Без ttl срок прежнего значения остаётся. Под ключом не целое число или итог не помещается в 64 бита — 422, квота занята — 507 kv_quota_exceeded. Тело — до 16 КиБ |
 | `POST /api/v1/addon/kv-batch` | — | — | — | `rps`, `mutations` | до 100 операций get, put и delete одним запросом с теми же условиями, что у одиночных: у put есть ttl, if_absent и if_match с версией. Операции идут по порядку, следующая видит, что сделала прошлая. У каждой свой статус и код в ответе, отказ одной не отменяет другие. Неверная операция (ключ, op, put без value, ttl вне 1–31622400) — 422 всего пакета, и ни одна не выполняется. put пишет value как JSON и хранит его текст; произвольные байты пишет PUT. get отдаёт значение так же, как список: в value или value_base64. Тело запроса — до 1 МиБ, больше — 413 body_too_large. Ответ несёт около 1 МиБ значений, хотя бы одно: get сверх этого получает 413 kv_answer_full, такие ключи прочтите отдельными GET |
-| `POST /api/v1/addon/alerts` | `alerts:send` | — | да | `rps`, `mutations` | уведомление админу в панели и в его каналах алертов |
+| `POST /api/v1/addon/alerts` | `alerts:send` | — | да | `rps`, `mutations` | уведомление админу в панели и в его каналах алертов: level — info, warn или error, text — простой текст до 1000 знаков, ссылок панель из него не делает. Тратит alerts_per_day; в каналы уходит не чаще раза в минуту на установку, остальное склеивается |
 
 ### `POST /api/v1/addon/session`
 
@@ -269,7 +434,7 @@ description: "Каждая операция /api/v1 панели для аддо
 Ответ 200:
 
 ```json
-{"items": [{"id": "upd_77812", "lease": "l_9a3f…", "lane": "interactive", "kind": "ui.rpc", "deadline_ms": 10000, "ctx": {"page": "settings", "caller": {"admin_ref": "adm_…", "role": "owner", "lang": "ru"}}, "body": {"method": "summary", "params": {}}}, {"id": 81234, "lease": "l_c41e…", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 81234, "type": "payment.paid", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "acc_Q5TZ2M4K7W3C9R1B6N0D"}, "data": {"amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "method": "yookassa", "offer": "t_month"}}}]}
+{"items": [{"id": "upd_77812", "lease": "l_9a3f…", "lane": "interactive", "kind": "ui.rpc", "deadline_ms": 10000, "ctx": {"page": "settings", "caller": {"admin_ref": "adm_…", "role": "owner", "lang": "ru"}}, "body": {"method": "summary", "params": {}}}, {"id": 81234, "lease": "l_c41e…", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 81234, "type": "payment.paid", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "acc_Q5TZ2M4K7W3C9R1B6N0D"}, "data": {"amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "method": "yookassa", "offer": "t_3_30"}}}]}
 ```
 
 ### `POST /api/v1/addon/inbox/{lease}`
@@ -402,7 +567,7 @@ description: "Каждая операция /api/v1 панели для аддо
 {"level": "warn", "text": "Касса не отвечает 5 минут"}
 ```
 
-Ответ: 200 без тела.
+Ответ: 204 без тела.
 
 ## Запросы наружу и секреты
 
@@ -471,12 +636,12 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 374. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 184. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 381. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 191. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
-- **Область** — что нужно в манифесте; [справочник областей](/mikan/addons-v3/reference/scopes/).
-- **Объект** — откуда панель берёт объект операции. Его она сверяет с охватом права: чужая подписка вне охвата даёт 404, как несуществующая.
+- **Область** — что нужно в манифесте; [справочник областей](/mikan/addons-v3/reference/scopes/). Поле тела с пометкой «поле» открывает своя область вместо общей.
+- **Объект** — откуда панель берёт объект операции. Его она сверяет с охватом права: чужая подписка вне охвата даёт 404, как несуществующая. Из списка остаются только объекты в охвате; при `subject` и `event` списки закрыты, а операция «только при `all`» закрыта при любом другом охвате: 403 `object_denied`.
 - **Поля** — класс полей сверх базового, без которого эти поля в ответе не придут или запрос не пройдёт.
 - **Бюджет** — поля запроса, которые панель сверяет с бюджетом области, например с границами цены.
 - **Ключ** — обязателен заголовок `Idempotency-Key`; без него 428 `idempotency_required`.
@@ -503,10 +668,27 @@ description: "Каждая операция /api/v1 панели для аддо
 | `start-addon-install` | `POST /api/v1/addon-installs/{iid}/start` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `remove-addon-install` | `POST /api/v1/addon-installs/{iid}/remove` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 
+## Аддоны v3: установка своего аддона
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `preview-local-addon` | `POST /api/v1/addon-installs/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `install-local-addon` | `POST /api/v1/addon-installs` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
+## Аддоны v3: каталог, окно согласия и установка
+
+| Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
+|---|---|---|---|---|---|---|
+| `list-addon-catalog` | `GET /api/v1/addon-catalog` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `get-addon-consent` | `GET /api/v1/marketplace/{ns}/{name}/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `preview-addon-consent` | `POST /api/v1/marketplace/{ns}/{name}/consent` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+| `install-addon-version` | `POST /api/v1/marketplace/{ns}/{name}/install` | никогда: аддоны, бот и вебхуки | — | — | — | — |
+
 ## Аддоны v3: страницы в админке
 
 | Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
 |---|---|---|---|---|---|---|
+| `list-addon-menu` | `GET /api/v1/addon-menu` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `get-addon-pages` | `GET /api/v1/addon-installs/{iid}/pages` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `call-addon-page-rpc` | `POST /api/v1/addon-installs/{iid}/pages/{page}/rpc` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `report-addon-page-left` | `POST /api/v1/addon-installs/{iid}/pages/{page}/left` | никогда: аддоны, бот и вебхуки | — | — | — | — |
@@ -541,7 +723,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `install-external-addon` | `POST /api/v1/marketplace/external` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `install-marketplace` | `POST /api/v1/marketplace/{id}/install` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `remove-marketplace` | `POST /api/v1/marketplace/{id}/remove` | никогда: аддоны, бот и вебхуки | — | — | — | — |
-| `list-payments` | `GET /api/v1/payments` | `billing.payments:read` | — | `pii` | — | — |
+| `list-payments` | `GET /api/v1/payments` | `billing.payments:read` | список: только открытые платежи | `pii` | — | — |
 | `get-payment-settings` | `GET /api/v1/payments/settings` | никогда: деньги | — | — | — | — |
 | `update-payment-settings` | `PATCH /api/v1/payments/settings` | никогда: деньги | — | — | — | — |
 | `refund-payment` | `POST /api/v1/payments/{id}/refund` | никогда: деньги | — | — | — | — |
@@ -557,7 +739,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `telegram-infrastructure-disconnect` | `DELETE /api/v1/telegram/infrastructure/connect` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `telegram-infrastructure-connect` | `POST /api/v1/telegram/infrastructure/connect` | никогда: аддоны, бот и вебхуки | — | — | — | — |
 | `telegram-preview` | `POST /api/v1/telegram/preview` | `service:read` | — | — | — | — |
-| `list-topups` | `GET /api/v1/topups` | `billing.topups:read` | — | `pii` | — | — |
+| `list-topups` | `GET /api/v1/topups` | `billing.topups:read` | список: только открытые пополнения | `pii` | — | — |
 | `decide-topup` | `POST /api/v1/topups/{id}/decide` | никогда: деньги | — | — | — | — |
 | `get-topup-photo` | `GET /api/v1/topups/{id}/photo` | никогда: деньги | — | — | — | — |
 | `unlink-telegram` | `DELETE /api/v1/users/{id}/telegram` | никогда: аддоны, бот и вебхуки | — | — | — | — |
@@ -574,7 +756,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 | Операция | Метод и путь | Область | Объект | Поля | Бюджет | Ключ |
 |---|---|---|---|---|---|---|
-| `list-campaigns` | `GET /api/v1/campaigns` | `campaigns:read` | — | — | — | — |
+| `list-campaigns` | `GET /api/v1/campaigns` | `campaigns:read` | список: только открытые кампании | — | — | — |
 | `create-campaign` | `POST /api/v1/campaigns` | `campaigns:write` | — | — | — | да |
 | `delete-campaign` | `DELETE /api/v1/campaigns/{id}` | `campaigns:write` | `id` из пути: кампания | — | — | да |
 | `update-campaign` | `PATCH /api/v1/campaigns/{id}` | `campaigns:write` | `id` из пути: кампания | — | — | да |
@@ -582,10 +764,10 @@ description: "Каждая операция /api/v1 панели для аддо
 | `create-package` | `POST /api/v1/packages` | `catalog:write` | — | — | `price_rub`, `price_stars` | да |
 | `archive-package` | `DELETE /api/v1/packages/{id}` | `catalog:write` | `id` из пути: пакет | — | — | да |
 | `update-package` | `PUT /api/v1/packages/{id}` | `catalog:write` | `id` из пути: пакет | — | `price_rub`, `price_stars` | да |
-| `list-promocodes` | `GET /api/v1/promocodes` | `promo:read` | — | — | — | — |
+| `list-promocodes` | `GET /api/v1/promocodes` | `promo:read` | список: только открытые промокоды | — | — | — |
 | `create-promocode` | `POST /api/v1/promocodes` | `promo:write` | — | — | `value`, `max_uses` | да |
-| `list-promocode-redemptions` | `GET /api/v1/promocodes/redemptions` | `promo:read` | — | `pii` | — | — |
-| `promocode-stats` | `GET /api/v1/promocodes/stats` | `promo:read` | — | — | — | — |
+| `list-promocode-redemptions` | `GET /api/v1/promocodes/redemptions` | `promo:read` | список: только открытые промокоды | `pii` | — | — |
+| `promocode-stats` | `GET /api/v1/promocodes/stats` | `promo:read` | список: только открытые промокоды | — | — | — |
 | `delete-promocode` | `DELETE /api/v1/promocodes/{id}` | `promo:write` | `id` из пути: промокод | — | — | да |
 | `update-promocode` | `PUT /api/v1/promocodes/{id}` | `promo:write` | `id` из пути: промокод | — | `value`, `max_uses` | да |
 | `enable-promocode` | `POST /api/v1/promocodes/{id}/enabled` | `promo:write` | `id` из пути: промокод | — | — | да |
@@ -623,7 +805,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `update-sub-template` | `PATCH /api/v1/sub-templates/{id}` | `traffic-control:write` | — | — | — | да |
 | `list-tariffs` | `GET /api/v1/tariffs` | `catalog:read` | — | — | — | — |
 | `create-tariff` | `POST /api/v1/tariffs` | `catalog:write` | — | — | `price_rub`, `price_stars`, `terms`, `extra_devices` | да |
-| `order-tariffs` | `PUT /api/v1/tariffs/order` | `catalog:write` | — | — | — | да |
+| `order-tariffs` | `PUT /api/v1/tariffs/order` | `catalog:write` | всё сразу: только при `all` | — | — | да |
 | `archive-tariff` | `DELETE /api/v1/tariffs/{id}` | `catalog:write` | `id` из пути: тариф | — | — | да |
 | `update-tariff` | `PUT /api/v1/tariffs/{id}` | `catalog:write` | `id` из пути: тариф | — | `price_rub`, `price_stars`, `terms`, `extra_devices` | да |
 | `apply-tariff` | `POST /api/v1/tariffs/{id}/apply` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
@@ -727,9 +909,9 @@ description: "Каждая операция /api/v1 панели для аддо
 | `renew-node-certificate` | `POST /api/v1/nodes/{id}/certificate/renew` | никогда: ключи и сертификаты нод и панели | — | — | — | — |
 | `check-node` | `POST /api/v1/nodes/{id}/check` | `nodes.check:run` | `id` из пути: нода | — | — | да |
 | `check-node-russia` | `POST /api/v1/nodes/{id}/check-russia` | `nodes.check:run` | `id` из пути: нода | — | — | да |
-| `node-clients` | `GET /api/v1/nodes/{id}/clients` | `traffic.detail:read` | `id` из пути: нода | `pii` | — | — |
+| `node-clients` | `GET /api/v1/nodes/{id}/clients` | `traffic.detail:read` | список: только открытые подписки | `pii` | — | — |
 | `seed-node-defaults` | `POST /api/v1/nodes/{id}/defaults` | никогда: ключи и сертификаты нод и панели | — | — | — | — |
-| `node-device-reports` | `GET /api/v1/nodes/{id}/device-reports` | `traffic.detail:read` | `id` из пути: нода | — | — | — |
+| `node-device-reports` | `GET /api/v1/nodes/{id}/device-reports` | `traffic.detail:read` | всё сразу: только при `all` | — | — | — |
 | `doctor-node` | `POST /api/v1/nodes/{id}/doctor` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `check-node-geo` | `POST /api/v1/nodes/{id}/geo` | `nodes.check:run` | `id` из пути: нода | — | — | да |
 | `rekey-node` | `POST /api/v1/nodes/{id}/key` | никогда: ключи и сертификаты нод и панели | — | — | — | — |
@@ -737,7 +919,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `restart-node` | `POST /api/v1/nodes/{id}/restart` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `run-node-speedtest` | `POST /api/v1/nodes/{id}/speedtest` | `nodes.check:run` | `id` из пути: нода | — | — | да |
 | `list-node-speedtests` | `GET /api/v1/nodes/{id}/speedtests` | `nodes:read` | `id` из пути: нода | — | — | — |
-| `node-traffic` | `GET /api/v1/nodes/{id}/traffic` | `traffic:read` | `id` из пути: нода | — | — | — |
+| `node-traffic` | `GET /api/v1/nodes/{id}/traffic` | `traffic:read` | всё сразу: только при `all` | — | — | — |
 | `update-node-version` | `POST /api/v1/nodes/{id}/update` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `delete-node-warp` | `DELETE /api/v1/nodes/{id}/warp` | никогда: ключи и сертификаты нод и панели | — | — | — | — |
 | `get-node-warp` | `GET /api/v1/nodes/{id}/warp` | никогда: ключи и сертификаты нод и панели | — | — | — | — |
@@ -749,7 +931,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `stats-traffic` | `GET /api/v1/stats/traffic` | `stats:read` | — | — | — | — |
 | `get-torrent` | `GET /api/v1/torrent` | `traffic-control:write` | — | `pii` | — | — |
 | `update-torrent` | `PATCH /api/v1/torrent` | `traffic-control:write` | — | — | — | да |
-| `list-torrent-hits` | `GET /api/v1/torrent/hits` | `traffic.detail:read` | — | `pii` | — | — |
+| `list-torrent-hits` | `GET /api/v1/torrent/hits` | `traffic.detail:read` | список: только открытые подписки | `pii` | — | — |
 
 ## Настройки и система
 
@@ -845,12 +1027,12 @@ description: "Каждая операция /api/v1 панели для аддо
 | `order-custom-fields` | `PUT /api/v1/custom-fields/order` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `delete-custom-field` | `DELETE /api/v1/custom-fields/{id}` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `update-custom-field` | `PATCH /api/v1/custom-fields/{id}` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
-| `list-folders` | `GET /api/v1/folders` | `users:read` | — | — | — | — |
+| `list-folders` | `GET /api/v1/folders` | `users:read` | список: только открытые подписки | — | — | — |
 | `create-folder` | `POST /api/v1/folders` | `org:write` | — | — | — | да |
 | `order-folders` | `PUT /api/v1/folders/order` | `org:write` | — | — | — | да |
 | `delete-folder` | `DELETE /api/v1/folders/{id}` | `org:write` | — | — | — | да |
 | `update-folder` | `PATCH /api/v1/folders/{id}` | `org:write` | — | — | — | да |
-| `list-groups` | `GET /api/v1/groups` | `users:read` | — | — | — | — |
+| `list-groups` | `GET /api/v1/groups` | `users:read` | список: только открытые подписки | — | — | — |
 | `create-group` | `POST /api/v1/groups` | `org:write` | — | — | — | да |
 | `order-groups` | `PUT /api/v1/groups/order` | `org:write` | — | — | — | да |
 | `delete-group` | `DELETE /api/v1/groups/{id}` | `org:write` | — | — | — | да |
@@ -868,14 +1050,14 @@ description: "Каждая операция /api/v1 панели для аддо
 | `create-user-template` | `POST /api/v1/user-templates` | `org:write` | — | — | — | да |
 | `delete-user-template` | `DELETE /api/v1/user-templates/{id}` | `org:write` | — | — | — | да |
 | `update-user-template` | `PUT /api/v1/user-templates/{id}` | `org:write` | — | — | — | да |
-| `list-users` | `GET /api/v1/users` | `users:read` | — | `pii`, `credential` | — | — |
-| `create-user` | `POST /api/v1/users` | `users:create` | — | `pii`, `credential` | — | да |
+| `list-users` | `GET /api/v1/users` | `users:read` | список: только открытые подписки | `pii`, `credential` | — | — |
+| `create-user` | `POST /api/v1/users` | `users:create`; поле `custom_fields` — `users.fields:write` | — | `pii`, `credential` | — | да |
 | `create-users-batch` | `POST /api/v1/users/batch` | `users:create` | — | `credential` | `count` | да |
 | `bulk-users` | `POST /api/v1/users/bulk` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `bulk-users-preview` | `POST /api/v1/users/bulk/preview` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `delete-user` | `DELETE /api/v1/users/{id}` | `users:delete` | `id` из пути: подписка | — | — | да |
 | `get-user` | `GET /api/v1/users/{id}` | `users:read` | `id` из пути: подписка | `pii`, `credential` | — | — |
-| `update-user` | `PATCH /api/v1/users/{id}` | `users:write` | `id` из пути: подписка | `pii`, `credential` | — | да |
+| `update-user` | `PATCH /api/v1/users/{id}` | `users:write`; поле `custom_fields` — `users.fields:write`; поле `disabled` — `users:moderate`; поле `group_id` — `org:write` | `id` из пути: подписка | `pii`, `credential` | — | да |
 | `user-app-reports` | `GET /api/v1/users/{id}/app-reports` | `traffic.detail:read` | `id` из пути: подписка | `pii` | — | — |
 | `revoke-user-boost` | `DELETE /api/v1/users/{id}/boost` | `users:moderate` | `id` из пути: подписка | `pii`, `credential` | — | да |
 | `grant-user-boost` | `POST /api/v1/users/{id}/boost` | `users:grant` | `id` из пути: подписка | `pii`, `credential` | `volume_bytes` | да |

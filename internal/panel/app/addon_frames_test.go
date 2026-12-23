@@ -93,7 +93,7 @@ func (h *harness) addon(method, path, body, authorization string) *httptest.Resp
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", authorization)
 	w := httptest.NewRecorder()
-	addonListener(netip.MustParseAddrPort(addr), h.p.addonsAPI, slog.New(slog.DiscardHandler)).ServeHTTP(w, r)
+	addonListener([]netip.AddrPort{netip.MustParseAddrPort(addr)}, h.p.addonsAPI, slog.New(slog.DiscardHandler)).ServeHTTP(w, r)
 	return w
 }
 
@@ -302,7 +302,7 @@ func TestAdminPanelFramesTheAddonsDomain(t *testing.T) {
 		t.Errorf("without the domain: %s", csp)
 	}
 	names.addons = "addons.example.com"
-	if csp := policy(admin); !strings.Contains(csp, "; frame-src 'self' https://addons.example.com:*;") {
+	if csp := policy(admin); !strings.Contains(csp, "; frame-src 'self' https://addons.example.com:*/ui/;") {
 		t.Errorf("with the domain: %s", csp)
 	}
 	for _, path := range []string{"/", "/" + subPath + "/tg"} {

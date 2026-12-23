@@ -173,8 +173,40 @@ func (q *Queries) ListAddonSecretManifests(ctx context.Context, arg ListAddonSec
 	return items, nil
 }
 
+const listAddonSecretTerms = `-- name: ListAddonSecretTerms :many
+SELECT name, terms FROM addon_secrets WHERE iid = $1 ORDER BY name
+`
+
+type ListAddonSecretTermsRow struct {
+	Name  string
+	Terms string
+}
+
+func (q *Queries) ListAddonSecretTerms(ctx context.Context, iid string) ([]ListAddonSecretTermsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAddonSecretTerms, iid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAddonSecretTermsRow{}
+	for rows.Next() {
+		var i ListAddonSecretTermsRow
+		if err := rows.Scan(&i.Name, &i.Terms); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAddonSecrets = `-- name: ListAddonSecrets :many
-SELECT name, key_id, nonce, ciphertext, set_at FROM addon_secrets
+SELECT name, key_id, nonce, ciphertext, terms, set_at FROM addon_secrets
 WHERE iid = $1 AND name = ANY($2::TEXT[])
 `
 
@@ -188,6 +220,7 @@ type ListAddonSecretsRow struct {
 	KeyID      string
 	Nonce      []byte
 	Ciphertext []byte
+	Terms      string
 	SetAt      int64
 }
 
@@ -205,6 +238,7 @@ func (q *Queries) ListAddonSecrets(ctx context.Context, arg ListAddonSecretsPara
 			&i.KeyID,
 			&i.Nonce,
 			&i.Ciphertext,
+			&i.Terms,
 			&i.SetAt,
 		); err != nil {
 			return nil, err
@@ -223,15 +257,16 @@ func (q *Queries) ListAddonSecrets(ctx context.Context, arg ListAddonSecretsPara
 const putAddonSecrets = `-- name: PutAddonSecrets :execrows
 WITH install AS (
   UPDATE addon_installs SET updated_at = $1::BIGINT
-  WHERE iid = $7::TEXT AND protocol = 3 AND state <> 'removed'
+  WHERE iid = $8::TEXT AND protocol = 3 AND state <> 'removed'
   RETURNING iid)
-INSERT INTO addon_secrets (iid, name, key_id, nonce, ciphertext, set_at, set_by)
-SELECT install.iid, t.name, t.key_id, t.nonce, t.ciphertext, $1::BIGINT, $2::BIGINT
+INSERT INTO addon_secrets (iid, name, key_id, nonce, ciphertext, terms, set_at, set_by)
+SELECT install.iid, t.name, t.key_id, t.nonce, t.ciphertext, t.terms, $1::BIGINT, $2::BIGINT
 FROM install
 CROSS JOIN (SELECT unnest($3::TEXT[]) AS name, unnest($4::TEXT[]) AS key_id,
-                   unnest($5::BYTEA[]) AS nonce, unnest($6::BYTEA[]) AS ciphertext) AS t
+                   unnest($5::BYTEA[]) AS nonce, unnest($6::BYTEA[]) AS ciphertext,
+                   unnest($7::TEXT[]) AS terms) AS t
 ON CONFLICT (iid, name) DO UPDATE SET key_id = EXCLUDED.key_id, nonce = EXCLUDED.nonce, ciphertext = EXCLUDED.ciphertext,
-  set_at = EXCLUDED.set_at, set_by = EXCLUDED.set_by
+  terms = EXCLUDED.terms, set_at = EXCLUDED.set_at, set_by = EXCLUDED.set_by
 `
 
 type PutAddonSecretsParams struct {
@@ -241,6 +276,7 @@ type PutAddonSecretsParams struct {
 	KeyIds      []string
 	Nonces      [][]byte
 	Ciphertexts [][]byte
+	Terms       []string
 	Iid         string
 }
 
@@ -257,10 +293,29 @@ func (q *Queries) PutAddonSecrets(ctx context.Context, arg PutAddonSecretsParams
 		pq.Array(arg.KeyIds),
 		pq.Array(arg.Nonces),
 		pq.Array(arg.Ciphertexts),
+		pq.Array(arg.Terms),
 		arg.Iid,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setAddonSecretTerms = `-- name: SetAddonSecretTerms :exec
+UPDATE addon_secrets s SET terms = t.terms
+FROM (SELECT unnest($2::TEXT[]) AS name, unnest($3::TEXT[]) AS terms) AS t
+WHERE s.iid = $1 AND s.name = t.name
+`
+
+type SetAddonSecretTermsParams struct {
+	Iid   string
+	Names []string
+	Terms []string
+}
+
+// The terms the admin agreed to for values he entered before.
+func (q *Queries) SetAddonSecretTerms(ctx context.Context, arg SetAddonSecretTermsParams) error {
+	_, err := q.db.ExecContext(ctx, setAddonSecretTerms, arg.Iid, pq.Array(arg.Names), pq.Array(arg.Terms))
+	return err
 }

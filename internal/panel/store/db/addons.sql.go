@@ -67,10 +67,45 @@ func (q *Queries) AddAddonEvent(ctx context.Context, arg AddAddonEventParams) er
 	return err
 }
 
+const addAddonEvents = `-- name: AddAddonEvents :exec
+INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state)
+SELECT t.type, NULLIF(t.user_id, 0), NULLIF(t.tg_id, 0), t.data, NULLIF(t.dedupe_key, ''), $1::BIGINT, NULLIF(t.subject_state, '')::JSONB
+FROM (SELECT generate_series(1, cardinality($2::TEXT[])) AS n, unnest($2::TEXT[]) AS type,
+  unnest($3::BIGINT[]) AS user_id, unnest($4::BIGINT[]) AS tg_id, unnest($5::TEXT[]) AS data,
+  unnest($6::TEXT[]) AS dedupe_key, unnest($7::TEXT[]) AS subject_state) AS t
+ORDER BY t.n
+ON CONFLICT (dedupe_key) DO NOTHING
+`
+
+type AddAddonEventsParams struct {
+	CreatedAt     int64
+	Types         []string
+	UserIds       []int64
+	TgIds         []int64
+	Data          []string
+	DedupeKeys    []string
+	SubjectStates []string
+}
+
+// Several events in one statement, in the order of the arrays, which are of one length; 0 and an
+// empty text stand for NULL.
+func (q *Queries) AddAddonEvents(ctx context.Context, arg AddAddonEventsParams) error {
+	_, err := q.db.ExecContext(ctx, addAddonEvents,
+		arg.CreatedAt,
+		pq.Array(arg.Types),
+		pq.Array(arg.UserIds),
+		pq.Array(arg.TgIds),
+		pq.Array(arg.Data),
+		pq.Array(arg.DedupeKeys),
+		pq.Array(arg.SubjectStates),
+	)
+	return err
+}
+
 const addAddonSource = `-- name: AddAddonSource :one
 INSERT INTO addon_sources (url, key, title, added_by, added_at, fetched_at, error)
 VALUES ($1, $2, $3, $4, $5, $6, '')
-RETURNING id, url, key, title, added_by, added_at, fetched_at, error
+RETURNING id, url, key, title, added_by, added_at, fetched_at, error, format, key_v3, seq
 `
 
 type AddAddonSourceParams struct {
@@ -101,6 +136,9 @@ func (q *Queries) AddAddonSource(ctx context.Context, arg AddAddonSourceParams) 
 		&i.AddedAt,
 		&i.FetchedAt,
 		&i.Error,
+		&i.Format,
+		&i.KeyV3,
+		&i.Seq,
 	)
 	return i, err
 }
@@ -308,7 +346,7 @@ func (q *Queries) GetAddonGrantKey(ctx context.Context, arg GetAddonGrantKeyPara
 }
 
 const getAddonSource = `-- name: GetAddonSource :one
-SELECT id, url, key, title, added_by, added_at, fetched_at, error FROM addon_sources WHERE id = $1
+SELECT id, url, key, title, added_by, added_at, fetched_at, error, format, key_v3, seq FROM addon_sources WHERE id = $1
 `
 
 func (q *Queries) GetAddonSource(ctx context.Context, id int64) (AddonSource, error) {
@@ -323,6 +361,9 @@ func (q *Queries) GetAddonSource(ctx context.Context, id int64) (AddonSource, er
 		&i.AddedAt,
 		&i.FetchedAt,
 		&i.Error,
+		&i.Format,
+		&i.KeyV3,
+		&i.Seq,
 	)
 	return i, err
 }
@@ -504,7 +545,7 @@ func (q *Queries) ListAddonOrigins(ctx context.Context) ([]AddonOrigin, error) {
 }
 
 const listAddonSources = `-- name: ListAddonSources :many
-SELECT id, url, key, title, added_by, added_at, fetched_at, error FROM addon_sources ORDER BY id
+SELECT id, url, key, title, added_by, added_at, fetched_at, error, format, key_v3, seq FROM addon_sources ORDER BY id
 `
 
 func (q *Queries) ListAddonSources(ctx context.Context) ([]AddonSource, error) {
@@ -525,6 +566,9 @@ func (q *Queries) ListAddonSources(ctx context.Context) ([]AddonSource, error) {
 			&i.AddedAt,
 			&i.FetchedAt,
 			&i.Error,
+			&i.Format,
+			&i.KeyV3,
+			&i.Seq,
 		); err != nil {
 			return nil, err
 		}

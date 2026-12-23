@@ -378,8 +378,8 @@ type Manager struct {
 
 	// The signed documents (signeddoc.go): the catalog and the registry of community addons
 	// (community.go).
-	catalog   signedCache[Catalog]
-	community signedCache[Community]
+	catalog   SignedCache[Catalog]
+	community SignedCache[Community]
 
 	mu           sync.Mutex
 	communityURL string
@@ -414,11 +414,11 @@ func New(dataDir, catalogURL, panelVersion string, log *slog.Logger, now func() 
 		src: newSourceNet(false), sources: map[int64]SourceState{}, flights: map[int64]*sourceFlight{},
 		// The panel fetches what the addon names and nothing it points elsewhere to.
 		peer: &http.Client{Timeout: AdapterTimeout, Transport: peerTransport(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	m.catalog = signedCache[Catalog]{name: "catalog", updated: func(c Catalog) time.Time { return c.Updated }}
-	m.community = signedCache[Community]{name: "community", updated: func(c Community) time.Time { return c.Updated }}
 	if dataDir != "" {
 		m.dir = filepath.Join(dataDir, "addons")
 	}
+	m.catalog.Order = byDate("catalog", m.seenFile(), func(c Catalog) time.Time { return c.Updated })
+	m.community.Order = byDate("community", m.seenFile(), func(c Community) time.Time { return c.Updated })
 	return m
 }
 
@@ -442,7 +442,7 @@ func (m *Manager) SetKeys(catalog, community ed25519.PublicKey) {
 // Catalog is the signed catalog, fetched at most every ten minutes (signeddoc.go): the
 // copy at hand while GitHub fails, none older than one seen.
 func (m *Manager) Catalog(ctx context.Context) (Catalog, error) {
-	return m.catalog.get(ctx, m.now(), m.seenFile(), func(ctx context.Context) (Catalog, error) {
+	return m.catalog.Get(ctx, m.now(), func(ctx context.Context) (Catalog, error) {
 		var c Catalog
 		err := release.FetchSigned(ctx, m.get, m.catalogURL, release.SigSuffix, 1<<20, func(data []byte, sig string) (err error) {
 			c, err = ParseCatalog(data, sig, m.catalogKey, m.version)

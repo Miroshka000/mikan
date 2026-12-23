@@ -32,9 +32,12 @@ type Principal struct {
 	// and the mode is not over (GrantRecord.DevUntil, §2.8).
 	DevMode bool
 	// Digest is the running build's; a token is bound to it and the grant must name it.
-	Digest   string
-	GrantRev int64
-	Grant    addonauth.Grant
+	Digest string
+	// ManifestSHA256 is the hex sha256 of the manifest that build was approved by: the secrets of its
+	// requests are the ones it declares (§9.3).
+	ManifestSHA256 string
+	GrantRev       int64
+	Grant          addonauth.Grant
 	// Allowlists are the ids an allowlist budget of a scope lets through, by scope and budget
 	// (users:create: tariffs). A list the admin left empty, or none, lets nothing through.
 	Allowlists map[string]map[string][]int64

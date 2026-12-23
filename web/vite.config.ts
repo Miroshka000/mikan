@@ -157,6 +157,9 @@ export default defineConfig({
         target: "http://127.0.0.1:2053",
         rewrite: (p) => `/${devAdminPath}${p}`,
       },
+      // The frames of the addons' pages: the panel serves them on its origin, out of the admin path,
+      // and tells a frame by the Sec-Fetch headers, which go through as the browser sent them.
+      "/_a": { target: "http://127.0.0.1:2053" },
     },
   },
 });

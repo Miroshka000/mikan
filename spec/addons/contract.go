@@ -236,21 +236,40 @@ type OperationsFile struct {
 // Operation is one panel API operation with its scope or its never reason. RequiresFields
 // are the classes the permission must hold for the call to be taken at all: an object
 // addressed by a pii key such as tg_id tells who is a client by 200 or 404 alone.
-// ExcludedObjects are selectors of the scope that do not open the operation.
+// ExcludedObjects are selectors of the scope that do not open the operation. Lists says what an
+// operation that names no object reaches (ListKinds). BodyScopes are the fields of the body
+// another scope opens, field -> scope: each scope touched is decided on its own (§6.2).
 type Operation struct {
-	Op              string     `yaml:"op"`
-	Method          string     `yaml:"method"`
-	Path            string     `yaml:"path"`
-	Scope           string     `yaml:"scope"`
-	Never           string     `yaml:"never"`
-	Object          *ObjectRef `yaml:"object"`
-	Fields          []string   `yaml:"fields"`
-	RequiresFields  []string   `yaml:"requires_fields"`
-	ExcludedObjects []string   `yaml:"excluded_objects"`
-	Budget          []string   `yaml:"budget"`
-	Idempotency     string     `yaml:"idempotency"`
-	Note            string     `yaml:"note"`
+	Op              string            `yaml:"op"`
+	Method          string            `yaml:"method"`
+	Path            string            `yaml:"path"`
+	Scope           string            `yaml:"scope"`
+	Never           string            `yaml:"never"`
+	Object          *ObjectRef        `yaml:"object"`
+	Fields          []string          `yaml:"fields"`
+	RequiresFields  []string          `yaml:"requires_fields"`
+	ExcludedObjects []string          `yaml:"excluded_objects"`
+	Lists           string            `yaml:"lists"`
+	BodyScopes      map[string]string `yaml:"body_scopes"`
+	Budget          []string          `yaml:"budget"`
+	Idempotency     string            `yaml:"idempotency"`
+	Note            string            `yaml:"note"`
 }
+
+// The values of lists that are no kind of objects.
+const (
+	// ListsAll is a total over every object of the scope, or a body with all of them: no filter
+	// makes a part of it, so the operation is open to the selector all alone.
+	ListsAll = "all"
+	// ListsNone is an operation whose answer has no object of a subscriber and which changes none
+	// it does not name: a create, an object of the body the handler checks itself, a setting.
+	ListsNone = "none"
+)
+
+// ListKinds are the values of lists. Under a kind of objects the panel leaves in the answer only
+// those the grant's selectors open. An operation of a scope with selectors that names no object and
+// takes no interaction carries one: without it nobody has said what a narrow selector gets there.
+var ListKinds = []string{"users", "payments", "topups", "promocodes", "campaigns", ListsAll, ListsNone}
 
 // ObjectRef says where the operation's object comes from.
 type ObjectRef struct {
@@ -281,8 +300,9 @@ type AddonAPIArea struct {
 const (
 	// RateProtocol marks a call of the protocol itself: it counts in rps, never in mutations (§6.5).
 	RateProtocol = "protocol"
-	// RateRead marks a call that changes nothing in the panel though its method is no GET, such as
-	// net/fetch: it counts in rps, never in mutations, and takes no Idempotency-Key.
+	// RateRead marks a call that is no change of the panel's though its method is no GET, such as
+	// net/fetch or the state of the bot's own screen: it counts in rps, never in mutations, and
+	// takes no Idempotency-Key.
 	RateRead = "read"
 )
 
@@ -298,6 +318,8 @@ type AddonAPIOperation struct {
 	Path        string     `yaml:"path"`
 	Scope       string     `yaml:"scope"`
 	Object      *ObjectRef `yaml:"object"`
+	Lists       string     `yaml:"lists"`
+	Budget      []string   `yaml:"budget"`
 	Interaction string     `yaml:"interaction"`
 	Idempotency string     `yaml:"idempotency"`
 	Item        string     `yaml:"item"`
@@ -307,6 +329,8 @@ type AddonAPIOperation struct {
 	Request     yaml.Node  `yaml:"request"`
 	Status      int        `yaml:"status"`
 	Response    yaml.Node  `yaml:"response"`
+	// Pending is the body of 202 confirmation_pending of a call that answers it besides Status.
+	Pending yaml.Node `yaml:"pending"`
 }
 
 // ── budgets.yaml ─────────────────────────────────────────────────────────────
@@ -500,6 +524,13 @@ type Point struct {
 	ItemCommonFields Ordered[ItemField]  `yaml:"item_common_fields"`
 	Bundle           *BundleRules        `yaml:"bundle"`
 	Parts            Ordered[PointPart]  `yaml:"parts"`
+
+	// The rest of the contract of payment.provider: the types are in payment.go.
+	BodyFields   Ordered[Ordered[ItemField]] `yaml:"body_fields"`
+	ResultFields Ordered[Ordered[ItemField]] `yaml:"result_fields"`
+	Errors       Ordered[PaymentError]       `yaml:"errors"`
+	Webhook      *PaymentWebhook             `yaml:"webhook"`
+	Verify       *PaymentVerify              `yaml:"verify"`
 }
 
 // BundleRules are what PUT /api/v1/addon/ui/bundle takes (§8.6). Sizes are strings such as
@@ -644,9 +675,12 @@ type Hook struct {
 	Batch             bool     `yaml:"batch"`
 }
 
-// ItemField is a field of a point's item, such as payment.invoice.
+// ItemField is a field of a point's item, such as payment.invoice, or of the result of its answer.
+// Values are the values of an enum, Pattern the RE2 pattern of a string.
 type ItemField struct {
 	Type      string             `yaml:"type"`
+	Values    []string           `yaml:"values"`
+	Pattern   string             `yaml:"pattern"`
 	Class     string             `yaml:"class"`
 	Required  bool               `yaml:"required"`
 	Format    string             `yaml:"format"`
@@ -655,7 +689,7 @@ type ItemField struct {
 	Fields    Ordered[ItemField] `yaml:"fields"`
 }
 
-// ── host_features.yaml, bridge.yaml ──────────────────────────────────────────
+// ── host_features.yaml ───────────────────────────────────────────────────────
 
 // HostFeaturesFile is host_features.yaml.
 type HostFeaturesFile struct {
@@ -674,158 +708,9 @@ type HostFeature struct {
 	Requires  []string `yaml:"requires"`
 }
 
-// BridgeFile is bridge.yaml: the UI bridge and the Telegram WebApp methods in a Mini App.
-type BridgeFile struct {
-	Format         int            `yaml:"format"`
-	Bridge         Bridge         `yaml:"bridge"`
-	TelegramWebApp TelegramWebApp `yaml:"telegram_webapp"`
-}
-
-// Bridge is the UI bridge v3.
-type Bridge struct {
-	Version   int                    `yaml:"version"`
-	Transport string                 `yaml:"transport"`
-	Port      BridgePort             `yaml:"port"`
-	Shells    Ordered[BridgeShell]   `yaml:"shells"`
-	Messages  Ordered[BridgeMessage] `yaml:"messages"`
-	Never     []BridgeNever          `yaml:"never"`
-	NotListed string                 `yaml:"not_listed"`
-}
-
-// BridgePort is how the page gets its message port.
-type BridgePort struct {
-	Handed        string `yaml:"handed"`
-	After         string `yaml:"after"`
-	OnForeignLoad string `yaml:"on_foreign_load"`
-}
-
-// BridgeShell is a page shell of the bridge.
-type BridgeShell struct {
-	Phase int    `yaml:"phase"`
-	Point string `yaml:"point"`
-}
-
-// BridgeMessage is one bridge message.
-type BridgeMessage struct {
-	Direction      string              `yaml:"direction"`
-	Phase          int                 `yaml:"phase"`
-	Shells         []string            `yaml:"shells"`
-	Fields         []string            `yaml:"fields"`
-	Gesture        bool                `yaml:"gesture"`
-	Rules          []string            `yaml:"rules"`
-	Targets        []string            `yaml:"targets"`
-	Types          []string            `yaml:"types"`
-	Kinds          []string            `yaml:"kinds"`
-	KindsFrom      string              `yaml:"kinds_from"`
-	MethodsFrom    string              `yaml:"methods_from"`
-	Hosts          []string            `yaml:"hosts"`
-	DeliversAs     string              `yaml:"delivers_as"`
-	ContextByPanel map[string][]string `yaml:"context_by_panel"`
-	Note           string              `yaml:"note"`
-}
-
-// BridgeNever is what the bridge never offers.
-type BridgeNever struct {
-	What   string `yaml:"what"`
-	Reason string `yaml:"reason"`
-}
-
-// TelegramWebApp is the closed list of Telegram WebApp methods in a Mini App.
-type TelegramWebApp struct {
-	Phase      int                  `yaml:"phase"`
-	Allowed    Ordered[WebAppGroup] `yaml:"allowed"`
-	UseInstead map[string]string    `yaml:"use_instead"`
-	Never      []WebAppNever        `yaml:"never"`
-	NotListed  string               `yaml:"not_listed"`
-}
-
-// WebAppGroup is a group of allowed WebApp methods, events and read-only fields.
-type WebAppGroup struct {
-	Methods []string `yaml:"methods"`
-	Events  []string `yaml:"events"`
-	Read    []string `yaml:"read"`
-}
-
-// WebAppNever is a WebApp method a Mini App never gets.
-type WebAppNever struct {
-	Method string `yaml:"method"`
-	Reason string `yaml:"reason"`
-}
-
 // ── bot_methods.yaml ─────────────────────────────────────────────────────────
 
-// BotMethodsFile is bot_methods.yaml: the Bot API methods of the bot holder.
-type BotMethodsFile struct {
-	Format        int                      `yaml:"format"`
-	Since         string                   `yaml:"since"`
-	Scope         string                   `yaml:"scope"`
-	Endpoint      string                   `yaml:"endpoint"`
-	ErrorFormat   BotErrorFormat           `yaml:"error_format"`
-	Chats         Ordered[BotChatKind]     `yaml:"chats"`
-	Checks        []BotCheck               `yaml:"checks"`
-	Ledger        yaml.Node                `yaml:"ledger"`
-	DeniedParams  Ordered[string]          `yaml:"denied_params"`
-	Rules         Ordered[yaml.Node]       `yaml:"rules"`
-	ParamGroups   Ordered[Ordered[string]] `yaml:"param_groups"`
-	Methods       Ordered[BotMethod]       `yaml:"methods"`
-	Never         Ordered[BotNever]        `yaml:"never"`
-	GrantedDenied []string                 `yaml:"granted_denied"`
-	Limits        BotLimits                `yaml:"limits"`
-	Redaction     yaml.Node                `yaml:"redaction"`
-	Updates       yaml.Node                `yaml:"updates"`
-}
-
-// BotErrorFormat is how the proxy answers a refusal: in the Bot API's own shape, so a
-// Telegram framework raises it as a Telegram error instead of failing to parse it.
-type BotErrorFormat struct {
-	Ru      string    `yaml:"ru"`
-	En      string    `yaml:"en"`
-	Example yaml.Node `yaml:"example"`
-}
-
-// BotChatKind is a kind of chat a method may write to.
-type BotChatKind struct {
-	Ru        string   `yaml:"ru"`
-	ChatTypes []string `yaml:"chat_types"`
-	Scope     string   `yaml:"scope"`
-	Since     string   `yaml:"since"`
-	Error     string   `yaml:"error"`
-}
-
-// BotCheck is one step of the proxy's checks, in order.
-type BotCheck struct {
-	Step  string `yaml:"step"`
-	Ru    string `yaml:"ru"`
-	Error string `yaml:"error"`
-}
-
-// BotMethod is one allowed Bot API method. Params map a parameter to a rule name.
-type BotMethod struct {
-	Chats    []string        `yaml:"chats"`
-	Call     string          `yaml:"call"`
-	Message  bool            `yaml:"message"`
-	Groups   []string        `yaml:"groups"`
-	Params   Ordered[string] `yaml:"params"`
-	Response string          `yaml:"response"`
-	Ru       string          `yaml:"ru"`
-}
-
-// BotNever is a group of Bot API methods closed to the holder.
-type BotNever struct {
-	Methods []string `yaml:"methods"`
-	Reason  string   `yaml:"reason"`
-}
-
-// BotLimits are the holder's limits.
-type BotLimits struct {
-	CallsPerInteraction int    `yaml:"calls_per_interaction"`
-	InstallationRPS     int    `yaml:"installation_rps"`
-	MessagesPerDay      string `yaml:"messages_per_day"`
-	Outbox              string `yaml:"outbox"`
-	TextMax             int    `yaml:"text_max"`
-	CaptionMax          int    `yaml:"caption_max"`
-	CopyTextMax         int    `yaml:"copy_text_max"`
-}
+// The types of bot_methods.yaml are in botmethods.go.
 
 // ── official/telegram.yaml ───────────────────────────────────────────────────
 
@@ -953,8 +838,13 @@ func LoadFS(fsys fs.FS) (*Contract, error) {
 	if c.ManifestSchema, err = loadSchema(fsys, manifestSchemaFile); err != nil {
 		return nil, err
 	}
-	c.TrustSchemas, err = loadTrustSchemas(fsys)
-	return c, err
+	if c.TrustSchemas, err = loadTrustSchemas(fsys); err != nil {
+		return nil, err
+	}
+	if err := c.checkPaymentAlgs(); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 func loadOperations(fsys fs.FS) ([]OperationsFile, error) {

@@ -96,6 +96,16 @@ func (s *Installs) InstallByIID(ctx context.Context, iid string) (v3auth.Install
 	return inst, nil
 }
 
+// BootstrapOwner implements v3auth.InstallStore from the host's state alone.
+func (s *Installs) BootstrapOwner(sha256Hex string) (string, netip.Addr, bool) {
+	cred, ok := s.host.Bootstrap(sha256Hex)
+	if !ok {
+		return "", netip.Addr{}, false
+	}
+	rt, ok := s.host.Runtime(cred.IID)
+	return cred.IID, rt.Addr, ok
+}
+
 func (s *Installs) InstallByBootstrap(ctx context.Context, sha256Hex string) (v3auth.Install, error) {
 	return s.byCredential(ctx, s.host.Bootstrap, sha256Hex)
 }
@@ -168,6 +178,7 @@ func grantOf(row db.GetAddonInstallV3Row) (v3auth.GrantRecord, error) {
 	g := v3auth.GrantRecord{
 		Slot:               v3auth.GrantSlot(row.Slot.String),
 		Rev:                row.GrantRev.Int64,
+		AskedRev:           row.AskedRev,
 		State:              v3auth.GrantState(row.GrantState.String),
 		Reason:             v3auth.SuspendReason(row.SuspendReason.String),
 		SuspendedAt:        timeOf(row.SuspendedAt),

@@ -8,6 +8,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
+
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/store/db"
 )
@@ -30,6 +33,8 @@ type SealedSecret struct {
 	KeyID      string
 	Nonce      []byte
 	Ciphertext []byte
+	// Terms are what the admin entered the value for or agreed to since (spec.SecretTerms).
+	Terms string
 	// SetAt is when the value was entered last. Put takes the time of its own clock.
 	SetAt time.Time
 }
@@ -53,7 +58,7 @@ func (s *Secrets) Sealed(ctx context.Context, iid string, names []string) ([]Sea
 	}
 	sealed := make([]SealedSecret, len(rows))
 	for i, r := range rows {
-		sealed[i] = SealedSecret{Name: r.Name, KeyID: r.KeyID, Nonce: r.Nonce, Ciphertext: r.Ciphertext, SetAt: time.Unix(r.SetAt, 0)}
+		sealed[i] = SealedSecret{Name: r.Name, KeyID: r.KeyID, Nonce: r.Nonce, Ciphertext: r.Ciphertext, Terms: r.Terms, SetAt: time.Unix(r.SetAt, 0)}
 	}
 	return sealed, nil
 }
@@ -71,6 +76,7 @@ func (s *Secrets) Put(ctx context.Context, q *db.Queries, iid string, secrets []
 	for _, x := range secrets {
 		put.Names, put.KeyIds = append(put.Names, x.Name), append(put.KeyIds, x.KeyID)
 		put.Nonces, put.Ciphertexts = append(put.Nonces, x.Nonce), append(put.Ciphertexts, x.Ciphertext)
+		put.Terms = append(put.Terms, x.Terms)
 	}
 	written, err := q.PutAddonSecrets(ctx, put)
 	if err != nil {
@@ -94,6 +100,70 @@ func (s *Secrets) Clear(ctx context.Context, q *db.Queries, iid string, names []
 	}
 	slices.Sort(cleared)
 	return writeAudit(ctx, q, s.now(), by, "addon.secret_cleared", iid, map[string]any{"secrets": cleared})
+}
+
+// carrySecretTerms gives the secrets of iid that the builds of both manifests declare the terms of next,
+// which takes the place of was, nil for none: the window of consent told what it changes in them. One whose value was
+// not for the build before (spec.SecretKeeps), or that this build had not, keeps its terms: there it
+// told of a new secret.
+func carrySecretTerms(ctx context.Context, q *db.Queries, iid string, was *v3auth.GrantRecord, next string) error {
+	if was == nil || was.ManifestSHA256 == next {
+		return nil
+	}
+	kept, err := q.ListAddonSecretTerms(ctx, iid)
+	if err != nil {
+		return fmt.Errorf("v3store: the terms of the secrets of %q: %w", iid, err)
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	before, err := heldSecrets(ctx, q, was.ManifestSHA256)
+	if err != nil {
+		return err
+	}
+	now, err := heldSecrets(ctx, q, next)
+	if err != nil {
+		return err
+	}
+	carried := db.SetAddonSecretTermsParams{Iid: iid}
+	for _, row := range kept {
+		old, had := before[row.Name]
+		asked, has := now[row.Name]
+		if !had || !has {
+			continue
+		}
+		terms, err := carriedTerms(row.Terms, old, asked)
+		if err != nil {
+			return fmt.Errorf("v3store: the terms of the secret %q of %q: %w", row.Name, iid, err)
+		}
+		carried.Names, carried.Terms = append(carried.Names, row.Name), append(carried.Terms, terms)
+	}
+	if err := q.SetAddonSecretTerms(ctx, carried); err != nil {
+		return fmt.Errorf("v3store: the terms of the secrets of %q: %w", iid, err)
+	}
+	return nil
+}
+
+// carriedTerms are the terms of a value kept with terms once asked takes the place of old.
+func carriedTerms(terms string, old, asked manifest.Secret) (string, error) {
+	if inUse, err := spec.SecretKeeps(terms, old); err != nil || !inUse {
+		return terms, err
+	}
+	return spec.SecretTerms(asked)
+}
+
+// heldSecrets are the secrets of the manifest sha256, none for one this panel no longer takes: the
+// window of consent shows all of an update as new then.
+func heldSecrets(ctx context.Context, q *db.Queries, sha256 string) (map[string]manifest.Secret, error) {
+	body, err := q.GetAddonGrantManifest(ctx, sha256)
+	if err != nil {
+		return nil, fmt.Errorf("v3store: manifest %s: %w", sha256, err)
+	}
+	m, err := manifest.Parse(body)
+	if err != nil {
+		return nil, nil //nolint:nilerr // see above
+	}
+	return spec.UsableSecrets(m), nil
 }
 
 // OfOtherKeys counts by iid the secrets another key than keyID encrypted: all of them for "", a
@@ -162,18 +232,18 @@ func undeclaredSecrets(rows []db.ListAddonSecretManifestsRow) (gone db.DeleteUnd
 	return gone, installs, errors.Join(errs...)
 }
 
-// declaredSecrets are the secrets of a manifest by name, none for no manifest. The panel took the
+// declaredSecrets are the secrets of a manifest by name (spec.UsableSecrets), none for no manifest. The panel took the
 // body by manifest.Parse, so its keys are the contract's own, each once, and encoding/json reads
 // them as Parse did.
-func declaredSecrets(body []byte) (map[string]json.RawMessage, error) {
+func declaredSecrets(body []byte) (map[string]manifest.Secret, error) {
 	if body == nil {
 		return nil, nil
 	}
-	var m struct {
-		Secrets map[string]json.RawMessage `json:"secrets"`
+	var secrets struct {
+		Secrets map[string]manifest.Secret `json:"secrets"`
 	}
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := json.Unmarshal(body, &secrets); err != nil {
 		return nil, err
 	}
-	return m.Secrets, nil
+	return spec.UsableSecrets(&manifest.Manifest{Secrets: secrets.Secrets}), nil
 }

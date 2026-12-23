@@ -80,7 +80,8 @@ func (c wantedCase) buildOf(slot v3auth.GrantSlot) Build {
 }
 
 func (c wantedCase) want() Wanted {
-	w := Wanted{IID: c.iid, Ref: "acme/" + c.iid, Tier: "community", SourceKind: v3auth.SourceRegistry, Run: c.run, Build: c.buildOf(c.build)}
+	w := Wanted{IID: c.iid, Ref: "acme/" + c.iid, Tier: "community", SourceKind: v3auth.SourceRegistry, State: c.state, Run: c.run, Build: c.buildOf(c.build),
+		Update: c.build == v3auth.SlotNext}
 	if c.fallback {
 		current := c.buildOf(v3auth.SlotCurrent)
 		w.Fallback = &current
@@ -96,7 +97,7 @@ func (c wantedCase) want() Wanted {
 // not at all. It is one query, whatever the number of installations.
 func TestWantedGoesByStateAndSlots(t *testing.T) {
 	st := openStore(t)
-	want := map[string]Wanted{"gone": {IID: "gone", Ref: "acme/gone", Tier: "community", SourceKind: v3auth.SourceRegistry, Removed: true}}
+	want := map[string]Wanted{"gone": {IID: "gone", Ref: "acme/gone", Tier: "community", SourceKind: v3auth.SourceRegistry, State: v3auth.InstallRemoved, Removed: true}}
 	for _, c := range wantedCases {
 		c.add(t, st)
 		want[c.iid] = c.want()
@@ -146,6 +147,19 @@ func TestWantedTellsTheStopSeen(t *testing.T) {
 	exec(t, st, `INSERT INTO addon_runtime (iid, host_stop_seen) VALUES ($1, 'a1b2')`, c.iid)
 	got, err := NewInstalls(st.Q, NewHostTable()).Wanted(context.Background())
 	if err != nil || len(got) != 1 || got[0].StopSeen != "a1b2" {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}
+
+// The host is told by which source an installation came: that names the documents it checks a build by.
+func TestWantedTellsTheSource(t *testing.T) {
+	st := openStore(t)
+	c := wantedCases[0]
+	c.add(t, st)
+	source := addSource(t, st)
+	exec(t, st, `UPDATE addon_installs SET source_kind = 'source', source_id = $2 WHERE iid = $1`, c.iid, source)
+	got, err := NewInstalls(st.Q, NewHostTable()).Wanted(context.Background())
+	if err != nil || len(got) != 1 || got[0].SourceKind != v3auth.SourceThirdParty || got[0].SourceID != source {
 		t.Fatalf("%+v, %v", got, err)
 	}
 }

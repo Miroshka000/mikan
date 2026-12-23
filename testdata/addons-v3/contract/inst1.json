@@ -1,0 +1,24 @@
+{
+  "_comment": "The manifest of the addon the contract tests install (§13.6, TestAddonV3Contract), without what its release sets: ref, version, publisher and runtime. It asks what each point of the contract needs, and none of it more than once.",
+  "manifest": 3,
+  "name": {"ru": "Помощник", "en": "Assistant"},
+  "description": {"ru": "Аддон контрактных тестов", "en": "The addon of the contract tests"},
+  "engines": {"addon-api": ">=3.0 <4", "features": ["inbox.batch"]},
+  "permissions": [
+    {"scope": "users:read", "objects": "all", "why": {"ru": "Показать подписку", "en": "Show a subscription"}},
+    {"scope": "users:write", "objects": "all", "limits": {"changes_per_day": 50}, "why": {"ru": "Подписать имя", "en": "Name a subscription"}},
+    {"scope": "users:moderate", "objects": "all", "limits": {"actions_per_day": 20}, "why": {"ru": "Сбросить соединения", "en": "Reset the connections"}},
+    {"scope": "users:grant", "objects": "event", "why": {"ru": "Снять следующий тариф после оплаты", "en": "Clear the next tariff once paid"}},
+    {"scope": "events.payments:read", "objects": "all", "why": {"ru": "Узнать об оплате", "en": "Hear of a payment"}},
+    {"scope": "users:create", "optional": true, "limits": {"users_per_day": 5}, "why": {"ru": "Продать подписку", "en": "Sell a subscription"}},
+    {"scope": "catalog:write", "objects": "own", "optional": true, "limits": {"changes_per_day": 10}, "why": {"ru": "Завести тариф", "en": "Add a tariff"}},
+    {"scope": "catalog:read", "optional": true, "why": {"ru": "Показать тарифы", "en": "Show the tariffs"}}
+  ],
+  "contributes": {
+    "events": {"subscribe": ["payment.paid"]},
+    "ui": {
+      "bundle": "sha256:9a0c1d2e3f405162738495a6b7c8d9eaf0112233445566778899aabbccddeeff",
+      "pages": [{"id": "settings", "title": {"ru": "Помощник", "en": "Assistant"}, "nav": true}]
+    }
+  }
+}

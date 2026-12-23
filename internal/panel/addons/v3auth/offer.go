@@ -106,12 +106,16 @@ func HeldDanger(inst Install, m *manifest.Manifest) (spec.Danger, error) {
 	return held.Danger, nil
 }
 
-func offersOf(inst Install, m *manifest.Manifest, devUntil time.Time) (*ScopeOffers, error) {
-	// The build is installed, so neither the host nor the developer mode is asked of it anew: the
-	// mode is asked of the scope given (Of).
-	tier := spec.Tier(inst.Tier)
-	checked, refused := spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: true, PanelFeatures: spec.PanelFeatures(),
+// CheckInstalled is what the manifest m of an installed build asks by the rules of this panel for
+// tier. The build is installed, so neither the host nor the developer mode is asked of it anew.
+func CheckInstalled(m *manifest.Manifest, tier spec.Tier) (spec.Checked, *spec.InstallError) {
+	return spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: true, PanelFeatures: spec.PanelFeatures(),
 		HostFeatures: slices.Collect(maps.Keys(spec.HostFeatures))})
+}
+
+func offersOf(inst Install, m *manifest.Manifest, devUntil time.Time) (*ScopeOffers, error) {
+	tier := spec.Tier(inst.Tier)
+	checked, refused := CheckInstalled(m, tier) // the mode is asked of the scope given (Of)
 	if refused != nil {
 		return nil, refused
 	}

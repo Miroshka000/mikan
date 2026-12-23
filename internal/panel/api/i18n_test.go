@@ -75,13 +75,20 @@ var codesByText = []string{
 	"template_proxy_tag", "template_balancer_tag", "template_rule_to", "template_core",
 	// checkCA, as a detail's Message.
 	"email_invalid", "eab_kid_invalid", "eab_hmac_invalid", "zerossl_email_required", "google_eab_required",
+	// spec.InstallError, v3consent.ChoiceError and the verdict of the documents of trust: why a version of
+	// an addon of v3 is not installed (approvalErr).
+	"holder_taken", "catalog_stale", "manifest_signature", "panel_outdated", "publisher_mismatch", "ns_reserved", "scope_required",
+	"addon_revoked", "version_unsafe", "publisher_revoked", "tier_denied", "manifest_invalid",
+	// v3index.SourceCode: what is wrong with a source's index of protocol 3.
+	"source_rolled_back", "source_term_invalid", "source_stale",
 	// subpage.AppLinkProblem: what is wrong with an own app's link.
 	"app_link_invalid", "app_link_scheme", "app_link_url",
 	// settingsRefusal: setting_ and the code of what is wrong with a value of an addon's form
-	// (manifest.Problem, v3settings.Problem), as a detail's Message.
+	// (manifest.Problem, v3settings.Problem, v3secrets.Problem), as a detail's Message.
 	"setting_required", "setting_unknown", "setting_type", "setting_enum", "setting_too_small", "setting_too_big", "setting_too_short", "setting_too_long",
 	"setting_too_few", "setting_too_many", "setting_too_much", "setting_pattern", "setting_email", "setting_url", "setting_host", "setting_https", "setting_port",
 	"setting_unavailable", "setting_not_found", "setting_not_public", "setting_telegram", "setting_characters",
+	"setting_control_characters", "setting_host_denied", "setting_guessable",
 }
 
 // codesNotShown are sent but never shown by their text, so they need none.

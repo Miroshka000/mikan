@@ -23,24 +23,24 @@ const (
 // else of 0105 has run when it fails.
 func TestAddonsV3MigrationFailsWhole(t *testing.T) {
 	ctx := context.Background()
-	s := openAtVersion(t, addonsV3Version-1)
-	before := schemaSnapshot(t, s.DB)
+	s := openAtVersion(ctx, t, addonsV3Version-1)
+	before := schemaSnapshot(ctx, t, s.DB)
 
-	err := migrateUp(ctx, s.DB, withFailingLastStatement(t, addonsV3Migration))
+	err := migrateUp(ctx, s.DB, withLastStatement(t, addonsV3Migration, "SELECT 1 / 0;"))
 	if err == nil || !strings.Contains(err.Error(), "division by zero") {
 		t.Fatalf("migrate with a failing 0105: %v, want the failure of its last statement", err)
 	}
-	if v := schemaVersionOf(t, s.DB); v != addonsV3Version-1 {
+	if v := schemaVersionOf(ctx, t, s.DB); v != addonsV3Version-1 {
 		t.Fatalf("version after the failure: %d, want %d", v, addonsV3Version-1)
 	}
-	assertSameSchema(t, "after the failure", schemaSnapshot(t, s.DB), before)
+	assertSameSchema(t, "after the failure", schemaSnapshot(ctx, t, s.DB), before)
 }
 
 // 0105 goes down to the schema of 0104 exactly and up again to the same schema as before.
 func TestAddonsV3MigrationGoesDownAndUp(t *testing.T) {
 	ctx := context.Background()
-	s := openAtVersion(t, addonsV3Version-1)
-	previous := schemaSnapshot(t, s.DB)
+	s := openAtVersion(ctx, t, addonsV3Version-1)
+	previous := schemaSnapshot(ctx, t, s.DB)
 	p, err := postgresProvider(ctx, s.DB, postgresFS)
 	if err != nil {
 		t.Fatal(err)
@@ -48,25 +48,24 @@ func TestAddonsV3MigrationGoesDownAndUp(t *testing.T) {
 	if _, err := p.UpTo(ctx, addonsV3Version); err != nil {
 		t.Fatal(err)
 	}
-	migrated := schemaSnapshot(t, s.DB)
+	migrated := schemaSnapshot(ctx, t, s.DB)
 	if !slices.ContainsFunc(migrated, func(line string) bool { return strings.HasPrefix(line, "column addon_installs.") }) {
 		t.Fatal("0105 made no addon_installs")
 	}
 	if _, err := p.DownTo(ctx, addonsV3Version-1); err != nil {
 		t.Fatal(err)
 	}
-	assertSameSchema(t, "down", schemaSnapshot(t, s.DB), previous)
+	assertSameSchema(t, "down", schemaSnapshot(ctx, t, s.DB), previous)
 	if _, err := p.UpTo(ctx, addonsV3Version); err != nil {
 		t.Fatal(err)
 	}
-	assertSameSchema(t, "up again", schemaSnapshot(t, s.DB), migrated)
+	assertSameSchema(t, "up again", schemaSnapshot(ctx, t, s.DB), migrated)
 }
 
 // openAtVersion is a fresh schema migrated up to version alone: OpenTest's schema emptied and
 // migrated anew.
-func openAtVersion(t *testing.T, version int64) *Store {
+func openAtVersion(ctx context.Context, t *testing.T, version int64) *Store {
 	t.Helper()
-	ctx := context.Background()
 	s, err := OpenTest(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -89,37 +88,43 @@ func openAtVersion(t *testing.T, version int64) *Store {
 	return s
 }
 
-// withFailingLastStatement is the migrations with a statement that fails added at the end of
-// file's Up.
-func withFailingLastStatement(t *testing.T, file string) fs.FS {
+// withLastStatement is the migrations with statement added at the end of file's Up.
+func withLastStatement(t *testing.T, file, statement string) fs.FS {
 	t.Helper()
-	broken := fstest.MapFS{}
+	files := migrationFiles(t)
+	up, down, found := strings.Cut(string(files[file].Data), "-- +goose Down")
+	if !found {
+		t.Fatalf("%s has no Down", file)
+	}
+	files[file].Data = []byte(up + statement + "\n\n-- +goose Down" + down)
+	return files
+}
+
+// migrationFiles is a copy of the migrations in SQL for a test to change.
+func migrationFiles(t *testing.T) fstest.MapFS {
+	t.Helper()
+	files := fstest.MapFS{}
 	err := fs.WalkDir(postgresFS, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 		body, err := fs.ReadFile(postgresFS, path)
-		broken[path] = &fstest.MapFile{Data: body}
+		files[path] = &fstest.MapFile{Data: body}
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	up, down, found := strings.Cut(string(broken[file].Data), "-- +goose Down")
-	if !found {
-		t.Fatalf("%s has no Down", file)
-	}
-	broken[file].Data = []byte(up + "SELECT 1 / 0;\n\n-- +goose Down" + down)
-	return broken
+	return files
 }
 
-func schemaVersionOf(t *testing.T, conn *sql.DB) int64 {
+func schemaVersionOf(ctx context.Context, t *testing.T, conn *sql.DB) int64 {
 	t.Helper()
-	p, err := postgresProvider(context.Background(), conn, postgresFS)
+	p, err := postgresProvider(ctx, conn, postgresFS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := p.GetDBVersion(context.Background())
+	v, err := p.GetDBVersion(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,9 +133,9 @@ func schemaVersionOf(t *testing.T, conn *sql.DB) int64 {
 
 // schemaSnapshot is the current schema's columns, indexes and constraints, a line each, in
 // order.
-func schemaSnapshot(t *testing.T, conn *sql.DB) []string {
+func schemaSnapshot(ctx context.Context, t *testing.T, conn *sql.DB) []string {
 	t.Helper()
-	rows, err := conn.QueryContext(context.Background(), `
+	return queryLines(ctx, t, conn, `
 		SELECT 'column ' || table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '')
 		FROM information_schema.columns WHERE table_schema = current_schema()
 		UNION ALL
@@ -139,6 +144,12 @@ func schemaSnapshot(t *testing.T, conn *sql.DB) []string {
 		SELECT 'constraint ' || c.conrelid::regclass::text || '.' || c.conname || ' ' || pg_get_constraintdef(c.oid)
 		FROM pg_constraint c WHERE c.connamespace = current_schema()::regnamespace
 		ORDER BY 1`)
+}
+
+// queryLines is the one column of text query gives, a line a row.
+func queryLines(ctx context.Context, t *testing.T, conn *sql.DB, query string) []string {
+	t.Helper()
+	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +171,9 @@ func schemaSnapshot(t *testing.T, conn *sql.DB) []string {
 // assertSameSchema reports the lines of got that want does not have and the other way round.
 func assertSameSchema(t *testing.T, when string, got, want []string) {
 	t.Helper()
+	if slices.Equal(got, want) {
+		return
+	}
 	for _, line := range got {
 		if !slices.Contains(want, line) {
 			t.Errorf("%s: extra %s", when, line)

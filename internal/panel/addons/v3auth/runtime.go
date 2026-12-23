@@ -16,6 +16,9 @@ type Runtime struct {
 	Check     CheckOutcome
 	Refusal   HandshakeRefusal
 	Migration Migration
+	// Failure is the last build the host did not bring up (§11.5): an update it went back from, or the
+	// build an installation is stopped for.
+	Failure StartFailure
 	// UnreadSince is when the oldest event of the feed came that the installation has not read
 	// (§7.3): how far behind it is. Zero for one that has read them all or has no events lane.
 	UnreadSince time.Time
@@ -32,8 +35,8 @@ type RuntimeSession struct {
 	// Features are the capabilities both sides have, Lanes the lanes of the inbox the answer gave
 	// (inbox.lanes).
 	Features, Lanes []string
-	// GrantRev is the rev of the grant the answer told, so grant.changed for it is not due; of a
-	// session read back, the latest one the addon has seen.
+	// GrantRev is the rev of the grant the answer told: grant.changed for it is not due to the
+	// process that begins with it. Of a session read back, the latest one the addon has taken in.
 	GrantRev int64
 }
 

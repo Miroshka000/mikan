@@ -32,7 +32,8 @@ func (e *apiError) Error() string {
 }
 
 // Codes with retry: true in errors.yaml. Everything else needs a change by the
-// author or the admin, so repeating the request only burns the rate limit.
+// author or the admin, so repeating the request only burns the rate limit. A 403
+// never passes: budget_exhausted comes with it when the admin gave no budget.
 var retryableCodes = map[string]bool{
 	"token_expired":           true,
 	"idempotency_in_progress": true,
@@ -54,7 +55,7 @@ var fatalCodes = map[string]bool{
 }
 
 func (e *apiError) retryable() bool {
-	return retryableCodes[e.Code] || e.Status >= http.StatusInternalServerError
+	return (retryableCodes[e.Code] && e.Status != http.StatusForbidden) || e.Status >= http.StatusInternalServerError
 }
 
 func (e *apiError) fatal() bool { return fatalCodes[e.Code] }

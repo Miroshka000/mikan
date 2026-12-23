@@ -74,7 +74,7 @@ function AddForm({ full, limit, onAdded }: { full: boolean; limit: number | unde
           id={`${uid}-key`}
           className="input mono"
           value={key}
-          maxLength={64}
+          maxLength={128}
           autoComplete="off"
           spellCheck={false}
           aria-invalid={!!server.key}
@@ -112,6 +112,7 @@ function SkippedList({ items }: { items: unknown[] }) {
 
 function SourceCard({ s, index, onChanged }: { s: Source; index: number; onChanged: (v: Sources) => void }) {
   const toast = useToast();
+  const qc = useQueryClient();
   const [remove, setRemove] = useState(false);
   const [accept, setAccept] = useState(false);
   const refresh = useMutation({
@@ -121,7 +122,12 @@ function SourceCard({ s, index, onChanged }: { s: Source; index: number; onChang
       onChanged(v);
       setAccept(false);
     },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => {
+      setAccept(false);
+      toast.error(errorText(e));
+      // The read behind a key that was not taken has left its error in the source.
+      void qc.invalidateQueries({ queryKey: qk.addonSources });
+    },
   });
   const drop = useMutation({
     mutationFn: () => unwrap(api.DELETE("/api/v1/addon-sources/{id}", { params: { path: { id: s.id } } })),
@@ -136,7 +142,6 @@ function SourceCard({ s, index, onChanged }: { s: Source; index: number; onChang
     },
   });
   const inUse = s.installed.length > 0;
-  const keyChanged = s.error === "source_key_changed";
   const entries = s.entries;
   return (
     <li className="reveal flex min-w-0 flex-col gap-3 rounded-[12px] border border-[var(--hairline)] bg-[var(--surface-soft)] p-4" style={{ "--i": Math.min(index, 8) } as React.CSSProperties}>
@@ -160,14 +165,14 @@ function SourceCard({ s, index, onChanged }: { s: Source; index: number; onChang
         <div className="banner err flex-wrap items-start" role="alert">
           <span className="min-w-[min(100%,240px)] flex-1 break-words">
             {t("sources.lastError")}: {apiCodeText(s.error)}
-            {keyChanged && s.new_fingerprint ? (
+            {s.new_fingerprint ? (
               <>
                 {" "}
                 {t("sources.newKey")} <span className="mono break-all">{s.new_fingerprint}</span>
               </>
             ) : null}
           </span>
-          {keyChanged && s.new_fingerprint ? (
+          {s.new_fingerprint ? (
             <Button size="sm" onClick={() => setAccept(true)} disabled={refresh.isPending}>
               {t("sources.acceptKey")}
             </Button>

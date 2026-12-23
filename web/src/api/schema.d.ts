@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/addon-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Аддоны v3 в каталоге, реестре и источниках
+         * @description Список из подписанных индексов и их свежесть. Просроченный индекс виден, но ставить из него нельзя. На панели без аддонов v3 — 409 `addons_v3_off`.
+         */
+        get: operations["list-addon-catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon-dev-mode": {
         parameters: {
             query?: never;
@@ -41,7 +61,31 @@ export interface paths {
          */
         get: operations["list-addon-installs"];
         put?: never;
-        post?: never;
+        /**
+         * Одобрить свой аддон v3: установить, обновить или откатить
+         * @description Одобряет ровно то, что показало окно с этим `consent_sha256`: другой манифест — 409 `permissions_changed`. Всегда с `ack`, уровень `crit` — с паролем и кодом 2FA. Аддон без подписи не доказывает, что данные удалённой установки с тем же именем его: пока они хранятся, нужен `transfer_data` или `discard_data`, иначе 422 `addon_not_confirmed` у `body.transfer_data`, id установки — в `value`. Тот же образ с другим манифестом до доклада сервера — 409 `host_unknown` с `Retry-After`. Отвечает карточкой установки.
+         */
+        post: operations["install-local-addon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-installs/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Окно согласия на свой аддон v3
+         * @description Ничего не меняет: проверяет загруженный манифест и показывает, что он просит, а у установленного — что изменится. Без подписи — только `local/<имя>`, иначе 403 `manifest_signature`; занятое пространство имён — 403 `ns_reserved`; манифест не по правилам — 422 `manifest_invalid`; право не для своих аддонов — 403 `tier_denied`.
+         */
+        post: operations["preview-local-addon"];
         delete?: never;
         options?: never;
         head?: never;
@@ -237,13 +281,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Настройки аддона: форма и сохранённые значения
+         * Настройки аддона: форма, сохранённые значения и состояние секретов
          * @description Форма — работающей версии аддона. У аддона нет ни формы, ни секретов — 404 `addon_no_settings`.
          */
         get: operations["get-addon-install-settings"];
         /**
          * Сохранить настройки аддона
-         * @description Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`.
+         * @description Сначала значения проверяет панель: тип и пределы поля, объект панели, хост — 422 с кодом `setting_…` у поля. Ключ, токен или ссылка подписки в значении — 403 `admin_credential_refused`. Секрет проверяется так же, его отказ — у `body.secrets.<имя>`, самого значения ни в одном ответе нет; без мастер-ключа панели новое значение секрета — 503 `secrets_unavailable`, остальное сохраняется. Хост, которого у аддона ещё не было, открывается только после одобрения: без него 422 `host_not_approved` у поля, имя хоста — в `value`. Затем значения смотрит сам аддон, до 30 секунд; новый секрет он может проверить запросом, но не прочитать. Его проблемы — 422 `addon_problem` у полей, слова аддона в `value`: значения не сохранены, `force` сохраняет их всё равно. Аддон не ответил — значения сохраняются с `verified: unchecked`.
          */
         put: operations["update-addon-install-settings"];
         post?: never;
@@ -307,6 +351,26 @@ export interface paths {
          * @description Права, токены и взаимодействия аддона гаснут сразу, следующий его запрос получает 401. Сервер останавливает контейнер вне общей очереди; ответ ждёт его до 10 секунд, а если он не ответил, приходит предупреждение, а не отказ. Данные целы. Вернуть может только админ.
          */
         post: operations["suspend-addon-install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon-menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Страницы аддонов в меню админки
+         * @description Страницы с `nav` из манифестов работающих аддонов v3. Приостановленного и остановленного аддона здесь нет. Оператор поддержки видит только страницы, которые может открыть (`get-addon-pages`).
+         */
+        get: operations["list-addon-menu"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -566,6 +630,106 @@ export interface paths {
          * @description С `If-Match` — только эту версию, иначе 412 `kv_version_mismatch`. Ключа нет — тоже 204. Следующая запись ключа начинает версии с 1.
          */
         delete: operations["delete-addon-kv"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/net/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Запрос к хосту с секретами аддона
+         * @description Только на слушателе аддонов. Хост — из egress манифеста, секреты панель ставит на места из `inject`. Любой ответ хоста — 200 с его статусом внутри, редиректы не исполняются, значения секретов вымараны. Тело ответа — до 1 МиБ после распаковки.
+         */
+        post: operations["fetch-addon-net"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/openapi.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Описание API по гранту аддона
+         * @description Только на слушателе аддонов. OpenAPI 3.1 с операциями, которые открывает грант установки, и с теми полями ответов, которые она получит. Изменился грант — следующий ответ уже по новому. Документ большой: с `If-None-Match` неизменный не передаётся.
+         */
+        get: operations["get-addon-openapi"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Значение секрета аддона
+         * @description Только на слушателе аддонов. Только у секрета с `delivery: value`, у остальных — 403 `secret_ref_only`.
+         */
+        get: operations["get-addon-secret"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/secrets/{name}/hmac": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Подписать секретом аддона
+         * @description Только на слушателе аддонов. Только у секрета с `delivery: value`, у остальных — 403 `secret_ref_only`.
+         */
+        post: operations["hmac-addon-secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/secrets/{name}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Проверить подпись секретом аддона
+         * @description Только на слушателе аддонов. Подпись не сошлась — 200 с `valid: false`; после 10 таких ответов за час по одному секрету — 429 `rate_limited` со значением `verify_failures`.
+         */
+        post: operations["verify-addon-secret"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2116,6 +2280,50 @@ export interface paths {
         put?: never;
         /** Удалить аддон и отозвать его права: заявка серверу */
         post: operations["remove-marketplace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/{ns}/{name}/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Окно согласия на версию аддона v3
+         * @description Что просит версия, что она меняет в правах установленной и чем опасна. Права берутся из подписанного манифеста, а не из запроса. Отозванная версия — 409 `addon_revoked`, отозванный ключ издателя — 409 `publisher_revoked`, версия ниже безопасной — 409 `version_unsafe`, просроченный каталог — 503 `catalog_stale`.
+         */
+        get: operations["get-addon-consent"];
+        put?: never;
+        /**
+         * То же окно с выбором админа
+         * @description Ничего не меняет: показывает, какими станут права и хэш с этим выбором. Выбор только сужает: лишнее — 422 у поля в `body.choices`.
+         */
+        post: operations["preview-addon-consent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/{ns}/{name}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Одобрить версию аддона v3: установить, обновить или откатить
+         * @description Одобряет ровно то, что показало окно с этим `consent_sha256`. Обновление и откат начинают работать, когда новая сборка пройдёт рукопожатие, до этого работает прежняя. Код не от mikan — только с `ack`, иначе 422 `addon_not_confirmed`; уровень `crit` — с паролем и кодом 2FA. Держатель бота один: 409 `holder_taken`. Сервер не принял запрос — одобрение отменяется целиком. Отвечает карточкой установки.
+         */
+        post: operations["install-addon-version"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5290,9 +5498,9 @@ export interface components {
             volume_bytes: number | null;
         };
         AddSourceInputBody: {
-            /** @description Публичный ключ автора, ed25519 в base64, если админ знает его заранее: источник принимается, только если подписан им */
+            /** @description Публичный ключ источника, если админ знает его заранее: ed25519:… или ed25519 в base64. Источник принимается, только если подписан им */
             key?: string;
-            /** @description https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз) */
+            /** @description https://…/index.v3.json, https://…/mikan-addon.json, https://…/index.json или github.com/<владелец>/<репозиторий> (последний релиз). Панель с аддонами v3 сначала ищет index.v3.json рядом с этим файлом */
             url: string;
         };
         AddonAckInputBody: {
@@ -5320,6 +5528,41 @@ export interface components {
             /** @description host_not_stopped — сервер не подтвердил, что остановил аддон: права у него уже отобраны, но процесс может ещё работать; bot_holder — аддон держал бота, и бот молчит, пока он не работает; payment_adapter — аддон принимал оплату, и его способ оплаты пока недоступен */
             warnings: ("host_not_stopped" | "bot_holder" | "payment_adapter")[];
         };
+        AddonAgainst: {
+            /** @enum {string} */
+            by: "catalog" | "registry" | "source";
+            /** @enum {string} */
+            code: "addon_revoked" | "publisher_revoked" | "version_unsafe";
+            min_safe_version?: string;
+            /** @description Причина, как она записана в документе */
+            note?: string;
+        };
+        AddonApproveInputBody: {
+            /** @description Админ подтвердил, что код не проверен mikan (requires_ack) */
+            ack?: boolean;
+            /** @description Выбор, с которым окно дало этот хэш */
+            choices?: components["schemas"]["ConsentChoices"];
+            /** @description Хэш из окна, которое видел админ. Окно с тех пор другое — 409 permissions_changed */
+            consent_sha256: string;
+            /**
+             * @description Откуда взять версию. Нет — каталог, реестр, затем источники
+             * @enum {string}
+             */
+            from?: "catalog" | "registry" | "source";
+            /** @description Установка, которую обновить или откатить: версия берётся оттуда же, откуда установка. Нет — панель сама находит установку этого издателя, а если её нет, ставит новую */
+            iid?: string;
+            /** @description Пароль админа, если окно его просит (requires_reauth) */
+            password?: string;
+            /**
+             * Format: int64
+             * @description Источник, если from — source
+             */
+            source_id?: number;
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+            /** @description Версия; нет — последняя */
+            version?: string;
+        };
         AddonAskWords: {
             en?: string;
             ru?: string;
@@ -5341,6 +5584,37 @@ export interface components {
             update: boolean;
             version: string;
         };
+        AddonCatalogItem: {
+            /** @description Почему последнюю версию нельзя ставить */
+            against?: components["schemas"]["AddonAgainst"];
+            /** @description Слова автора */
+            description: components["schemas"]["AddonWords"];
+            /** @description Издатель и версии; нет — аддон ещё не открывали (ref) */
+            details?: components["schemas"]["AddonVersions"];
+            /** @description Установки этого аддона отсюда */
+            installed: components["schemas"]["AddonOwnBrief"][];
+            /** @enum {string} */
+            kind: "catalog" | "registry" | "source";
+            /** @description Слова автора */
+            name: components["schemas"]["AddonWords"];
+            ref: string;
+            /** Format: int64 */
+            source_id?: number;
+            /** @enum {string} */
+            tier: "official" | "verified" | "community";
+            /** @description Последняя версия */
+            version: string;
+        };
+        AddonCatalogView: {
+            addons: components["schemas"]["AddonCatalogItem"][];
+            /**
+             * Format: date-time
+             * @description Часы сервера: если они сбиты, хороший каталог выглядит просроченным
+             */
+            now: string;
+            /** @description Каталог, реестр, затем источники */
+            places: components["schemas"]["AddonPlaceView"][];
+        };
         AddonCheckOutputBody: {
             /**
              * Format: date-time
@@ -5360,6 +5634,24 @@ export interface components {
             problems: components["schemas"]["AddonProblemView"][];
             /** @enum {string} */
             status: "ok" | "warn" | "fail";
+        };
+        AddonConsentPreviewInputBody: {
+            /** @description Что выбрал админ */
+            choices?: components["schemas"]["ConsentChoices"];
+            /**
+             * @description Откуда взять версию. Нет — каталог, реестр, затем источники
+             * @enum {string}
+             */
+            from?: "catalog" | "registry" | "source";
+            /** @description Установка, которую обновить или откатить: версия берётся оттуда же, откуда установка. Нет — панель сама находит установку этого издателя, а если её нет, ставит новую */
+            iid?: string;
+            /**
+             * Format: int64
+             * @description Источник, если from — source
+             */
+            source_id?: number;
+            /** @description Версия; нет — последняя */
+            version?: string;
         };
         AddonContactsView: {
             /**
@@ -5407,6 +5699,42 @@ export interface components {
              * @description Сколько мс теперь осталось на ответ
              */
             deadline_ms: number;
+        };
+        AddonFetchAnswer: {
+            /** @description Тело, если оно в UTF-8 */
+            body?: string;
+            /** @description Любое другое тело */
+            body_base64?: string;
+            headers: {
+                [key: string]: string[];
+            };
+            /**
+             * Format: int64
+             * @description Статус ответа хоста
+             */
+            status: number;
+        };
+        AddonFetchInputBody: {
+            /** @description Тело текстом */
+            body?: string;
+            /** @description Тело байтами, вместо body */
+            body_base64?: string;
+            headers?: {
+                [key: string]: string;
+            };
+            /** @description GET, HEAD, POST, PUT, PATCH или DELETE */
+            method: string;
+            /** @description Имена секретов из манифеста, до 4 */
+            secrets?: string[];
+            /**
+             * Format: int64
+             * @description Сколько ждать хост, от 1 до 30000 мс; без поля 10000
+             */
+            timeout_ms?: number;
+            /** @description Адрес, только https. У секрета с inject url адрес даёт секрет, а здесь пусто или ?параметры */
+            url: string;
+        } & {
+            [key: string]: unknown;
         };
         AddonField: {
             /** @description Подсказка в пустом поле; панель его не сохраняет, адаптер применяет сам */
@@ -5892,6 +6220,47 @@ export interface components {
             chosen: number[];
             name: string;
         };
+        AddonLocalInstallInputBody: {
+            /** @description Админ подтвердил, что код не проверен mikan (requires_ack) */
+            ack?: boolean;
+            /** @description Выбор, с которым окно дало этот хэш */
+            choices?: components["schemas"]["ConsentChoices"];
+            /** @description Хэш из окна, которое видел админ. Окно с тех пор другое — 409 permissions_changed */
+            consent_sha256: string;
+            /** @description Удалить данные удалённой установки до первого запуска. Необратимо, даже если сервер затем не примет запрос */
+            discard_data?: boolean;
+            /** @description Установка, которую обновить или откатить; другого аддона — 404. Нет — панель сама находит установку этого ref и ключа, а если её нет, ставит новую */
+            iid?: string;
+            /** @description Файл mikan.addon.json как есть, до 64 КиБ: подпись и хэш считаются по его байтам */
+            manifest: string;
+            /** @description Пароль админа, если окно его просит (requires_reauth) */
+            password?: string;
+            /** @description Файл mikan.addon.json.sig как есть. Без подписи ставится только local/<имя> без publisher */
+            sig?: string;
+            /** @description Код из приложения вместе с паролем, если включена 2FA */
+            totp?: string;
+            /** @description id удалённой установки, данные которой передать аддону */
+            transfer_data?: string;
+        };
+        AddonLocalPreviewInputBody: {
+            /** @description Что выбрал админ */
+            choices?: components["schemas"]["ConsentChoices"];
+            /** @description Установка, которую обновить или откатить; другого аддона — 404. Нет — панель сама находит установку этого ref и ключа, а если её нет, ставит новую */
+            iid?: string;
+            /** @description Файл mikan.addon.json как есть, до 64 КиБ: подпись и хэш считаются по его байтам */
+            manifest: string;
+            /** @description Файл mikan.addon.json.sig как есть. Без подписи ставится только local/<имя> без publisher */
+            sig?: string;
+        };
+        AddonMenuPage: {
+            iid: string;
+            /** @description Название аддона из манифеста */
+            name: components["schemas"]["AddonWords"];
+            /** @description id страницы */
+            page: string;
+            /** @description Название страницы из манифеста */
+            title: components["schemas"]["AddonWords"];
+        };
         AddonMigrationView: {
             /** @description Код последнего сбоя: свой у аддона или addon_timeout */
             code?: string;
@@ -5925,6 +6294,10 @@ export interface components {
             text: components["schemas"]["AddonWords"];
             /** @description Версия этой сборки; нет — её прав у установки уже нет */
             version?: string;
+        };
+        AddonOwnBrief: {
+            iid: string;
+            version: string;
         };
         AddonPageAnswer: {
             error?: components["schemas"]["AddonPageFailure"];
@@ -6008,6 +6381,33 @@ export interface components {
              * @enum {string}
              */
             role: "owner" | "support";
+        };
+        AddonPlaceView: {
+            /** @description Что просрочено, если state — stale */
+            document?: string;
+            /** @description Почему не прочитан в последний раз; прежний действует до своего срока */
+            error?: string;
+            /** @enum {string} */
+            kind: "catalog" | "registry" | "source";
+            /**
+             * Format: date-time
+             * @description Когда читали в последний раз
+             */
+            read_at?: string;
+            /** Format: int64 */
+            source_id?: number;
+            /**
+             * @description stale — срок вышел: ставить и обновлять нельзя, установленное работает; absent — здесь ещё нет аддонов v3; unread — ещё не прочитан
+             * @enum {string}
+             */
+            state: "fresh" | "stale" | "absent" | "unread";
+            /** @description Название источника */
+            title?: string;
+            /**
+             * Format: date-time
+             * @description До какого времени действует
+             */
+            until?: string;
         };
         AddonPollInputBody: {
             /** @description Полосы, из которых взять элементы. Незнакомую полосу и не выданную установке опрос пропускает */
@@ -6196,14 +6596,71 @@ export interface components {
             /** @description Зачем право аддону, слова автора */
             why: components["schemas"]["AddonWords"];
         };
+        AddonSecretField: {
+            /** @description Аддон видит само значение (delivery: value), а не только называет секрет */
+            addon_reads: boolean;
+            description: components["schemas"]["AddonWords"];
+            /** @description Секрет нужен одобренному обновлению, у работающей версии его нет */
+            for_update: boolean;
+            /** @description Поля настроек, хост из которых открыт секрету так же */
+            host_fields: string[];
+            /** @description Хосты, на которые панель отправляет секрет по просьбе аддона */
+            hosts: string[];
+            /**
+             * Format: date-time
+             * @description Когда введено
+             */
+            set_at?: string;
+            /**
+             * @description set — значение есть, unset — не введено, reenter — есть, но панель не может его расшифровать: введите заново
+             * @enum {string}
+             */
+            state: "set" | "unset" | "reenter";
+            title: components["schemas"]["AddonWords"];
+        };
+        AddonSecretHMACInputBody: {
+            /** @description hmac-sha256, hmac-sha1 или hmac-sha512 */
+            alg: string;
+            /** @description Подписанный текст */
+            data?: string;
+            /** @description Подписанные байты, вместо data */
+            data_base64?: string;
+            /** @description hex, он же без поля, или base64 */
+            mac_encoding?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonSecretHMACOutputBody: {
+            mac: string;
+        };
         AddonSecretMark: {
-            /** @description Админ ввёл значение */
+            /** @description Админ ввёл значение, и панель может его расшифровать */
             set: boolean;
             /**
              * Format: date-time
-             * @description Когда ввёл
+             * @description Когда ввёл. Есть только при set: true
              */
             set_at?: string;
+        };
+        AddonSecretOutputBody: {
+            value: string;
+        };
+        AddonSecretVerifyInputBody: {
+            /** @description hmac-sha256, hmac-sha1, hmac-sha512 или equal: equal сравнивает data с самим значением */
+            alg: string;
+            /** @description Подписанный текст */
+            data?: string;
+            /** @description Подписанные байты, вместо data */
+            data_base64?: string;
+            /** @description Подпись. У equal её нет */
+            mac?: string;
+            /** @description hex, он же без поля, или base64 */
+            mac_encoding?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonSecretVerifyOutputBody: {
+            valid: boolean;
         };
         AddonSessionAddon: {
             /** Format: int64 */
@@ -6350,6 +6807,8 @@ export interface components {
         AddonSettingsSaveInputBody: {
             /** @description Новые хосты, которые админ одобряет: имена из ответа host_not_approved */
             approve_hosts?: string[];
+            /** @description builds из ответа GET: у аддона с тех пор другая сборка — 409 settings_changed, ведь её секреты могут уходить на другие хосты. Нет поля — сборка не сверяется */
+            builds?: string;
             /** @description Сохранить поверх проблем аддона. Проверки панели это не отменяет */
             force?: boolean;
             /** @description Новый хост при host_approval.requires_reauth: пароль админа */
@@ -6359,6 +6818,10 @@ export interface components {
              * @description rev из ответа GET: сохранили с тех пор ещё раз — 409 settings_changed
              */
             rev: number;
+            /** @description Только тронутые секреты по имени: текст — новое значение (пробелы по краям срезаются), null — стереть. Остальные остаются как есть. До 8192 байт, у секрета по ссылке с хостами — от 8 знаков */
+            secrets?: {
+                [key: string]: string | null;
+            };
             /** @description Там же: код из приложения, если включена 2FA */
             totp?: string;
             /** @description Все поля формы. Поле, которое админ оставил пустым, не передаётся */
@@ -6367,6 +6830,8 @@ export interface components {
             };
         };
         AddonSettingsView: {
+            /** @description Сборки, чья это форма: работающая и одобренное обновление. Верните строку как есть при сохранении */
+            builds: string;
             /** @description settings манифеста работающей версии: поля в порядке автора, подписи очищены. null — формы нет, есть только секреты. Значения enum и default даны как есть: показывайте их изолированно */
             form: unknown;
             /** @description Есть, если в форме есть поля, хост которых открывается аддону (x-mikan-egress) или ссылкам бота (x-mikan-links) */
@@ -6380,9 +6845,9 @@ export interface components {
             rev: number;
             /** Format: date-time */
             saved_at?: string;
-            /** @description Секреты манифеста по имени: только признак и время, значения нет */
+            /** @description Поля секретов по имени: работающей версии и одобренного обновления. Значения нет, только его состояние и время */
             secrets: {
-                [key: string]: components["schemas"]["AddonSecretMark"];
+                [key: string]: components["schemas"]["AddonSecretField"];
             };
             /** @description Сохранённые значения. Значения, которое не подходит под форму работающей версии, здесь нет: поле заполняют заново */
             values: {
@@ -6442,6 +6907,26 @@ export interface components {
             /** @enum {string} */
             state: "active" | "suspended";
             version: string;
+        };
+        AddonVersionView: {
+            /** Format: date-time */
+            published_at: string;
+            /** @description Почему отозвали */
+            reason?: string;
+            /** @description Версию отозвали */
+            revoked: boolean;
+            /** @description Версия ниже min_safe_version */
+            unsafe: boolean;
+            version: string;
+        };
+        AddonVersions: {
+            /** @description Версии ниже ставить нельзя */
+            min_safe_version?: string;
+            /** @description Отпечаток нынешнего ключа издателя */
+            publisher_fp: string;
+            repo?: string;
+            /** @description В порядке документа */
+            versions: components["schemas"]["AddonVersionView"][];
         };
         AddonView: {
             /** @description Принимает оплату прямо сейчас: включён, настроен, работает */
@@ -7589,6 +8074,263 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "node_too_old" | "node_unavailable";
+        };
+        ConsentChange: {
+            /** @description Что изменилось: scope, objects, fields, limit, contacts, egress, links, secret, contribution, runtime, publisher и их части */
+            axis: string;
+            item?: string;
+            scope?: string;
+            text: string;
+        };
+        ConsentChoices: {
+            /**
+             * Format: int64
+             * @description 0 — как предлагает окно
+             */
+            contacts_window_days?: number;
+            /** @description Все необязательные права, которые админ не даёт; нет поля — как предлагает окно */
+            denied?: string[];
+            /** @description Выбор по областям; чего нет, остаётся как в окне */
+            scopes?: {
+                [key: string]: components["schemas"]["ScopeChoice"];
+            };
+        };
+        ConsentContacts: {
+            /**
+             * Format: int64
+             * @description Сколько просит аддон: больше не дать
+             */
+            max_days: number;
+            /** @description Слова автора */
+            why?: string;
+            /** Format: int64 */
+            window_days: number;
+        };
+        ConsentContribution: {
+            /** @enum {string} */
+            danger?: "low" | "sens" | "crit";
+            /** @description Что именно: страницы, события, возможности платёжного адаптера */
+            items?: string[];
+            /** @description Путь в contributes манифеста */
+            point: string;
+            text: string;
+        };
+        ConsentCurrency: {
+            code: string;
+            /**
+             * Format: int64
+             * @description Сколько знаков после запятой: у RUB 2, у XTR 0
+             */
+            exp: number;
+        };
+        ConsentDiff: {
+            added: components["schemas"]["ConsentChange"][];
+            /** @description Манифест прежней версии эта панель уже не принимает: всё, кроме прав, показано как новое */
+            base_unknown?: boolean;
+            narrowed: components["schemas"]["ConsentChange"][];
+            removed: components["schemas"]["ConsentChange"][];
+            widened: components["schemas"]["ConsentChange"][];
+            /** @description Версия просит больше прежней или даёт аддону то, чего у него нет: обновление идёт через окно */
+            widens: boolean;
+            /** @description Чего версия просит сверх прежней, а админ не даёт: остаётся его выбор */
+            withheld: components["schemas"]["ConsentChange"][];
+        };
+        ConsentField: {
+            /** @enum {string} */
+            class: "pii" | "credential";
+            given: boolean;
+            title: string;
+        };
+        ConsentInactive: {
+            note: string;
+            point?: string;
+            /** @enum {string} */
+            reason: "phase" | "unsupported";
+            scope?: string;
+            title: string;
+        };
+        ConsentLimit: {
+            /**
+             * Format: int64
+             * @description Сколько просит аддон: больше не дать
+             */
+            max: number;
+            name: string;
+            title: string;
+            /** @description Единица из справочника бюджетов: bytes — байты, minor_currency — сотые валюты баланса */
+            unit: string;
+            /** Format: int64 */
+            value: number;
+            /**
+             * @description За какое время считается; нет — предел одного действия
+             * @enum {string}
+             */
+            window?: "1s" | "1m" | "1h" | "1d";
+        };
+        ConsentList: {
+            chosen: number[];
+            name: string;
+            options: components["schemas"]["ConsentOption"][];
+            title: string;
+        };
+        ConsentOption: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        ConsentPair: {
+            reads: string;
+            to: string[];
+        };
+        ConsentPublisher: {
+            /** @description Версию подписал прежний ключ издателя: с тех пор он его сменил */
+            former_key?: boolean;
+            /** @description Отпечаток ключа, которым подписана версия */
+            fp: string;
+            ns: string;
+        };
+        ConsentRange: {
+            /** @description Границы по валютам в минимальных единицах; валюты нет — цен в ней аддон не ставит */
+            chosen: {
+                [key: string]: components["schemas"]["PriceBounds"];
+            };
+            currencies: components["schemas"]["ConsentCurrency"][];
+            name: string;
+            title: string;
+        };
+        ConsentRuntime: {
+            /** Format: double */
+            cpus?: number;
+            image?: string;
+            /** Format: int64 */
+            mem_mb?: number;
+            /** @enum {string} */
+            type: "container" | "external" | "wasm";
+        };
+        ConsentScope: {
+            /** @description Как право считается на деле: сегмент по полю, которое аддон меняет сам, — это all */
+            counts_as?: string;
+            /** @enum {string} */
+            danger: "low" | "sens" | "crit";
+            /** @description Классы полей, которые просит аддон */
+            fields?: components["schemas"]["ConsentField"][];
+            /** @description false — админ не даёт право; text и danger тогда говорят, каким оно было бы */
+            given: boolean;
+            limits?: components["schemas"]["ConsentLimit"][];
+            lists?: components["schemas"]["ConsentList"][];
+            /** @description Чего не хватает праву: segment — без условий его не одобрить; имя списка или диапазона — без выбора не заработает; область — без неё право не выдаётся */
+            needs?: string[];
+            /** @description То же словами */
+            note?: string;
+            /** @description Чьи объекты открывает право; нет — у области объектов нет */
+            objects?: string;
+            /** @description Право можно не дать: аддон работает и без него */
+            optional: boolean;
+            ranges?: components["schemas"]["ConsentRange"][];
+            scope: string;
+            /** @description Условия сегмента */
+            segment?: components["schemas"]["Segment"];
+            /** @description Из чего выбирает админ, если есть выбор */
+            selectors?: components["schemas"]["ConsentSelector"][];
+            /** @description Что право даёт аддону при нынешнем выборе */
+            text: string;
+            title: string;
+            /** @description Зачем право аддону, слова автора */
+            why?: string;
+        };
+        ConsentSecret: {
+            /** @enum {string} */
+            delivery: "ref" | "value";
+            /** @description Хосты манифеста, на которые секрет уходит */
+            hosts: string[];
+            name: string;
+            /** @description Что аддон может с секретом */
+            text: string;
+            /** @description Слова автора */
+            title: string;
+        };
+        ConsentSelector: {
+            objects: string;
+            title: string;
+        };
+        ConsentSource: {
+            commit: string;
+            repo: string;
+        };
+        ConsentSuspension: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            reason: "admin" | "emergency_stop" | "revoked" | "key_revoked" | "outdated" | "dev_mode";
+        };
+        ConsentUnfilled: {
+            items: components["schemas"]["ConsentUnfilledItem"][];
+            note: string;
+        };
+        ConsentUnfilledItem: {
+            /** @enum {string} */
+            kind: "setting" | "secret";
+            name: string;
+            /** @description Слова автора */
+            title: string;
+        };
+        ConsentWindow: {
+            /** @description Хэш показанного вместе с выбором: с ним идёт одобрение, другой — 409 permissions_changed */
+            consent_sha256: string;
+            /** @description Окно контактов; нет — ни одно право к контактам не относится */
+            contacts?: components["schemas"]["ConsentContacts"];
+            /** @description Что аддон добавляет в панель */
+            contributions: components["schemas"]["ConsentContribution"][];
+            /** @enum {string} */
+            danger: "low" | "sens" | "crit";
+            /** @description Описание из манифеста, слова автора */
+            description?: string;
+            /**
+             * Format: date-time
+             * @description Среди прав есть права режима разработчика: до этого времени работает грант
+             */
+            dev_until?: string;
+            diff: components["schemas"]["ConsentDiff"];
+            digest: string;
+            /** @description Куда аддон подключается, строка на хост */
+            egress: string[];
+            homepage?: string;
+            /** @description Что есть в манифесте, но пока не работает */
+            inactive: components["schemas"]["ConsentInactive"][];
+            /** @description Версия, которая работает сейчас; нет — новая установка */
+            installed_version?: string;
+            /**
+             * Format: int64
+             * @description Сколько МиБ аддон может хранить в панели; 0 — без предела
+             */
+            kv_limit_mib: number;
+            /** @description Куда ведут ссылки, которые получат подписчики, строка на хост */
+            links: string[];
+            /** @description Название из манифеста, слова автора */
+            name: string;
+            /** @description Что аддон читает и куда может это отправить */
+            pairs: components["schemas"]["ConsentPair"][];
+            /** @description Нет — свой аддон без подписи */
+            publisher?: components["schemas"]["ConsentPublisher"];
+            /** @description false — одобрить нельзя: у права с сегментом не заданы условия (needs) */
+            ready: boolean;
+            ref: string;
+            /** @description Одобрение идёт с отметкой ack: код не проверен mikan */
+            requires_ack: boolean;
+            /** @description Одобрение идёт с паролем и кодом 2FA, если она включена */
+            requires_reauth: boolean;
+            runtime: components["schemas"]["ConsentRuntime"];
+            scopes: components["schemas"]["ConsentScope"][];
+            secrets: components["schemas"]["ConsentSecret"][];
+            /** @description Репозиторий и коммит, из которых собрана версия, по слову автора */
+            source?: components["schemas"]["ConsentSource"];
+            /** @description Установка приостановлена: одобрение снимет приостановку, и аддон снова заработает, если его не остановили */
+            suspended?: components["schemas"]["ConsentSuspension"];
+            /** @enum {string} */
+            tier: "official" | "verified" | "community" | "local";
+            /** @description Что новая версия платёжного адаптера просит заполнить */
+            unfilled?: components["schemas"]["ConsentUnfilled"];
+            version: string;
         };
         CopyInboundInputBody: {
             /** @description REALITY: другой сайт маскировки, host:port; пусто — тот же */
@@ -12157,6 +12899,26 @@ export interface components {
             required?: boolean;
             when?: components["schemas"]["FieldWhen"];
         };
+        ScopeChoice: {
+            /** @description Классы полей, которые админ даёт; пустой список — ни одного */
+            fields?: string[];
+            limits?: {
+                [key: string]: number;
+            };
+            lists?: {
+                [key: string]: number[];
+            };
+            /** @description Селектор из selectors */
+            objects?: string;
+            /** @description Границы цен по валютам в минимальных единицах */
+            ranges?: {
+                [key: string]: {
+                    [key: string]: components["schemas"]["PriceBounds"];
+                };
+            };
+            /** @description Условия сегмента, хотя бы одно; только с objects segment */
+            segment?: components["schemas"]["Segment"];
+        };
         SectionView: {
             /** Format: int64 */
             id: number;
@@ -12469,9 +13231,9 @@ export interface components {
             size: number;
         };
         SourceSkipView: {
-            /** @description Идентификатор записи, как его написал источник */
+            /** @description Идентификатор записи, как его написал источник; у записи протокола 3 — <ns>/<name> */
             id: string;
-            /** @description id_taken — идентификатор из подписанного каталога или другого источника; payment — платёжный адаптер из источника не ставится; invalid, image_invalid, digest_invalid, version_invalid, id_invalid — запись не по правилам; min_panel — нужна более новая панель; duplicate, too_many */
+            /** @description id_taken — идентификатор из подписанного каталога или другого источника; payment — платёжный адаптер из источника не ставится; invalid, image_invalid, digest_invalid, version_invalid, id_invalid — запись не по правилам; min_panel — нужна более новая панель; duplicate, too_many. У записей протокола 3: ns_reserved — ns занят mikan; publisher_mismatch — реестр сообщества закрепил ns за другим ключом; unchecked — ключ ns ещё не сверен с реестром */
             reason: string;
         };
         SourceView: {
@@ -12479,20 +13241,26 @@ export interface components {
             added_at: string;
             /**
              * Format: int64
-             * @description Сколько записей источник предлагает: сами записи в /marketplace
+             * @description Сколько записей источник предлагает, обоих протоколов вместе
              */
             entries: number;
-            /** @description Код ошибки последнего чтения: source_unreachable, source_key_changed, source_signature_invalid… */
+            /** @description Код ошибки последнего чтения: source_unreachable, source_key_changed, source_signature_invalid…; source_stale — срок index.v3.json истёк */
             error?: string;
             /** Format: date-time */
             fetched_at?: string;
-            /** @description Отпечаток закреплённого ключа, для сверки с автором */
+            /** @description Отпечаток закреплённого ключа, для сверки с автором: у format 3 — SHA256:…, у format 2 — группы hex */
             fingerprint?: string;
+            /**
+             * Format: int32
+             * @description 3 — у источника есть index.v3.json, и его ключ закреплён; 2 — только файл протокола 2
+             * @enum {integer}
+             */
+            format: 2 | 3;
             /** Format: int64 */
             id: number;
             /** @description Аддоны, поставленные из этого источника: пока они есть, источник не удалить */
             installed: string[];
-            /** @description Источник подписан уже другим ключом (error source_key_changed): отпечаток нового, который админ может принять */
+            /** @description Источник подписан уже другим ключом: отпечаток нового, который админ может принять. До этого по его индексу v3 ничего не ставится, а error — source_key_changed или код более позднего неудачного чтения */
             new_fingerprint?: string;
             /** @description Ключ источника закреплён: подпись с другим ключом или без подписи панель не принимает */
             signed: boolean;
@@ -14375,6 +15143,38 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "list-addon-catalog": {
+        parameters: {
+            query?: {
+                /** @description Один аддон: панель дочитает его версии и издателя. Без ref они есть только у тех, кого уже открывали */
+                ref?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonCatalogView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "enable-addon-dev-mode": {
         parameters: {
             query?: never;
@@ -14453,6 +15253,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonInstallsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "install-local-addon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonLocalInstallInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonInstallView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "preview-local-addon": {
+        parameters: {
+            query?: {
+                /** @description Язык текстов окна */
+                lang?: "ru" | "en";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonLocalPreviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentWindow"];
                 };
             };
             /** @description Error */
@@ -14957,6 +15826,35 @@ export interface operations {
             };
         };
     };
+    "list-addon-menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonMenuPage"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-addon-sources": {
         parameters: {
             query?: never;
@@ -15053,7 +15951,7 @@ export interface operations {
     "refresh-addon-source": {
         parameters: {
             query?: {
-                /** @description Отпечаток нового ключа, который админ сверил с автором (после source_key_changed) */
+                /** @description Отпечаток нового ключа, который админ сверил с автором (new_fingerprint источника). Если индекс v3 не прочитался, ключ не принят: ответ 502 с кодом ошибки чтения */
                 accept?: string;
             };
             header?: never;
@@ -15518,6 +16416,183 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "fetch-addon-net": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description id элемента configure: секреты и поля формы берутся те, что админ сейчас сохраняет */
+                "Mikan-Item"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonFetchInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonFetchAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-addon-openapi": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description ETag прошлого ответа: описание не изменилось — 304 без тела */
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Документ OpenAPI */
+            200: {
+                headers: {
+                    "Content-Type"?: string;
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Не изменился */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "get-addon-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Имя секрета из манифеста */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSecretOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "hmac-addon-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Имя секрета из манифеста */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonSecretHMACInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSecretHMACOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "verify-addon-secret": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description id элемента configure: проверяется секрет, который админ сейчас сохраняет */
+                "Mikan-Item"?: string;
+            };
+            path: {
+                /** @description Имя секрета из манифеста */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonSecretVerifyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSecretVerifyOutputBody"];
+                };
             };
             /** @description Error */
             default: {
@@ -19121,6 +20196,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MarketView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-addon-consent": {
+        parameters: {
+            query?: {
+                /** @description Версия; нет — последняя */
+                version?: string;
+                /** @description Установка, которую обновить или откатить: версия берётся оттуда же, откуда установка. Нет — панель сама находит установку этого издателя, а если её нет, ставит новую */
+                iid?: string;
+                /** @description Откуда взять версию. Нет — каталог, реестр, затем источники */
+                from?: "catalog" | "registry" | "source";
+                /** @description Источник, если from — source */
+                source_id?: number;
+                /** @description Язык текстов окна */
+                lang?: "ru" | "en";
+            };
+            header?: never;
+            path: {
+                /** @description Пространство имён издателя: первая часть ref */
+                ns: string;
+                /** @description Имя аддона: вторая часть ref */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentWindow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "preview-addon-consent": {
+        parameters: {
+            query?: {
+                /** @description Язык текстов окна */
+                lang?: "ru" | "en";
+            };
+            header?: never;
+            path: {
+                /** @description Пространство имён издателя: первая часть ref */
+                ns: string;
+                /** @description Имя аддона: вторая часть ref */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonConsentPreviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentWindow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "install-addon-version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Пространство имён издателя: первая часть ref */
+                ns: string;
+                /** @description Имя аддона: вторая часть ref */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonApproveInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonInstallView"];
                 };
             };
             /** @description Error */

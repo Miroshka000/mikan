@@ -1,0 +1,18 @@
+{"cases": [
+  {"name": "the cursor goes to resume",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"gap": [{}], "event": [{}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 80999, "lease": "l_a", "lane": "events", "kind": "gap", "deadline_ms": 60000, "body": {"after": 80000, "resume": 81000}}]}}},
+     {"id": "gone", "expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 80999}}, "reply": {"body": {"upto": 80999}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 81004, "lease": "l_b", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 81004, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}, "after": "gone"},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 81004}}, "reply": {"body": {"upto": 81004}}}],
+   "want": {"handled": {"gap": 1, "event": 1}}},
+  {"name": "without a handler too",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 80999, "lease": "l_a", "lane": "events", "kind": "gap", "deadline_ms": 60000, "body": {"after": 80000, "resume": 81000}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 80999}}, "reply": {"body": {"upto": 80999}}}],
+   "want": {"handled": {"event": 0}}}
+]}

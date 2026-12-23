@@ -124,7 +124,7 @@ types:
       source: {type: want_source, optional: true, doc: "the third-party source, with source_kind source alone"}
       digest: {type: digest, doc: "the build: the image's digest, or for an external process sha256: and manifest_sha256"}
       manifest_sha256: {type: sha256, doc: "the approved manifest, a file of v3/manifests"}
-      rev: {type: rev, doc: "rev of the grant's slot the build runs under. A build whose last outcome is failed or refused is not tried again under the same manifest_sha256 and rev, unless want.json asked in between not to run it"}
+      rev: {type: rev, doc: "rev the grant's slot was approved with: an edit of its scopes since asks for nothing new. A build whose last outcome is failed or refused is not tried again under the same manifest_sha256 and rev, unless want.json asked in between not to run it"}
       holder: {type: bool, doc: "the grant has bot:holder: the build gets the bot token and MIKAN_BOT_API"}
       run: {type: bool, doc: "false: stopped, the container and the data stay"}
       lift: {type: string, optional: true, doc: "id of the mark of a stop that the admin's Start or Resume takes off; a mark of another id stays"}
@@ -269,8 +269,8 @@ outcome_codes:
     ru: "Этот хост такой рантайм не запускает"
     en: "This host does not run this runtime"
   chain_unchecked:
-    ru: "Этот хост ещё не проверяет цепочку доверия и ставит только свои аддоны (local)"
-    en: "This host does not verify the chain of trust yet and runs the admin's own addons (local) only"
+    ru: "Цепочка доверия на хосте не сошлась: документа каталога, реестра или источника нет, или он не прошёл проверку"
+    en: "The chain of trust did not hold on the host: a document of the catalog, the registry or the source is missing or failed the check"
   source_key_changed:
     ru: "Источник подписан не тем ключом, который хост закрепил за ним при первой установке"
     en: "The source is signed with another key than the one the host pinned for it at the first installation"

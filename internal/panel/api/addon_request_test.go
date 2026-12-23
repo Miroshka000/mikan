@@ -21,6 +21,7 @@ import (
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/store/db"
 )
@@ -81,6 +82,10 @@ func (f *fakeLimits) Allow(string, int64, bool, time.Time) (string, time.Duratio
 		return "rps", 1500 * time.Millisecond
 	}
 	return "", 0
+}
+
+func (f *fakeLimits) AllowLocal(int, time.Time) (string, time.Duration) {
+	return f.Allow("", 0, false, time.Time{})
 }
 
 func (f *fakeLimits) AllowSession(string, time.Time) (string, time.Duration) { return "", 0 }
@@ -180,7 +185,9 @@ type okOutput struct {
 func newAddonWorld(t *testing.T) *addonWorld {
 	t.Helper()
 	w := &addonWorld{tokens: &fakeTokens{}, limits: &fakeLimits{}, objects: &fakeObjects{}, budgets: &fakeBudgets{used: map[string]int64{}}}
-	w.gate = &AddonGate{Tokens: w.tokens, Limits: w.limits, Objects: w.objects, Idempotency: &fakeIdempotency{kept: map[string]v3auth.IdempotencyRecord{}},
+	host := v3store.NewHostTable()
+	host.Run("inst1", v3store.HostRuntime{Epoch: 1, Addr: testPeer}, "", "")
+	w.gate = &AddonGate{Peers: host, Tokens: w.tokens, Limits: w.limits, Objects: w.objects, Idempotency: &fakeIdempotency{kept: map[string]v3auth.IdempotencyRecord{}},
 		Budgets: w.budgets, Tx: func(_ context.Context, fn func(q *db.Queries) error) error { return fn(nil) }}
 	mux := http.NewServeMux()
 	api := newMarkedAPI(mux, Config("test"))
@@ -411,8 +418,13 @@ func TestAddonIdempotencyAndBudget(t *testing.T) {
 	expect(t, "in flight", call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k2")...), http.StatusConflict, "idempotency_in_progress")
 	w.gate.release("inst1", "k2")
 	expect(t, "second", call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k2")...), http.StatusOK, "")
+	var exhausted []v3auth.BudgetSpend
+	w.gate.Exhausted = func(_ context.Context, s v3auth.BudgetSpend) { exhausted = append(exhausted, s) }
 	got := call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k3")...)
 	expect(t, "budget", got, http.StatusTooManyRequests, "budget_exhausted")
+	if len(exhausted) != 1 || exhausted[0].IID != "inst1" || exhausted[0].Scope != "users:write" || exhausted[0].Budget != "changes_per_day" {
+		t.Errorf("told of the used-up budgets %+v", exhausted)
+	}
 	if used := w.budgets.used["users:write changes_per_day"]; got.value != "changes_per_day" || got.retryAfter == "" || w.runs != 2 || used != 2 {
 		t.Errorf("budget: value %q, Retry-After %q, runs %d, used %d", got.value, got.retryAfter, w.runs, used)
 	}

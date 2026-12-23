@@ -84,7 +84,11 @@ func (h *handlers) getTrafficDetail(ctx context.Context, _ *struct{}) (*trafficD
 // clearTrafficDetail deletes the sites of every subscription. What the nodes counted since
 // their last batch still comes: the count goes on from there.
 func (h *handlers) clearTrafficDetail(ctx context.Context, _ *struct{}) (*trafficDetailOutput, error) {
-	n, err := h.d.Store.Q.ClearUserSites(ctx)
+	var n int64
+	err := h.d.Store.TxRC(ctx, func(q *db.Queries) (err error) {
+		n, err = q.ClearUserSites(ctx)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

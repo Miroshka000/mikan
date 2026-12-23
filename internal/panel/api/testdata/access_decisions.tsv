@@ -99,6 +99,7 @@ doctor-server	read_only_key	ok	ok	ok	ok	ok	ok	ok
 enable-addon-dev-mode	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 enable-promocode	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 extend-user	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+get-addon-consent	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-install	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-install-settings	session_only	session_only	ok	ok	ok	ok	ok	ok
 get-addon-page	session_only	session_only	ok	ok	ok	ok	ok	ok
@@ -154,12 +155,16 @@ import-preview	session_only	session_only	support_extended	support_read_only	supp
 import-run	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 import-status	session_only	session_only	ok	ok	ok	ok	ok	ok
 install-addon	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
+install-addon-version	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 install-external-addon	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
+install-local-addon	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 install-marketplace	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok
 lift-torrent-ban	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 link-telegram	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+list-addon-catalog	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-grant-requests	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-installs	session_only	session_only	ok	ok	ok	ok	ok	ok
+list-addon-menu	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addon-sources	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-addons	session_only	session_only	ok	ok	ok	ok	ok	ok
 list-api-keys	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
@@ -231,6 +236,8 @@ passkey-begin	session_only	session_only	support_denied	support_denied	support_de
 passkey-login	ok	ok	ok	ok	ok	ok	ok	ok
 passkey-login-begin	ok	ok	ok	ok	ok	ok	ok	ok
 plan-security-preset	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
+preview-addon-consent	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
+preview-local-addon	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 preview-sub-template	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 probe-node-routing	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 promocode-stats	ok	ok	ok	ok	ok	ok	ok	ok

@@ -7,12 +7,12 @@ operations:
     method: GET
     path: /api/v1/addon-installs/{iid}/settings
     never: platform
-    note: форма и сохранённые значения для админа; сам аддон читает свои через GET /api/v1/addon/settings (addon_api.yaml)
+    note: форма, сохранённые значения и состояние секретов (state, set_at) для админа, значений секретов нет; сам аддон читает свои через GET /api/v1/addon/settings (addon_api.yaml)
   - op: update-addon-install-settings
     method: PUT
     path: /api/v1/addon-installs/{iid}/settings
     never: platform
-    note: до сохранения аддон получает значения элементом configure (inbox.yaml)
+    note: до сохранения аддон получает значения элементом configure (inbox.yaml), а введённые секреты (secrets) — только именами; пользоваться ими он может по ссылке с Mikan-Item этого элемента
   - op: check-addon-install
     method: POST
     path: /api/v1/addon-installs/{iid}/check

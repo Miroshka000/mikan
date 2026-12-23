@@ -4,7 +4,7 @@ import "mikan/internal/textutil"
 
 // The gateway's own words, in the bot's language: to the admin about its chat and the
 // token, and the reason a Stars payment is refused before it is made. The bot's screens
-// have theirs in tgbot.
+// have theirs in bottext.
 type words struct {
 	adminLinked, adminLinkFailed string
 	// tokenConflict goes to the admin: another program takes this bot's updates.

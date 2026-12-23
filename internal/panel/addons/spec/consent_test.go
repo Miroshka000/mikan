@@ -43,7 +43,7 @@ func TestConsentTexts(t *testing.T) {
 			"Видеть промокоды (все) без самих кодов и их погашения"},
 		{"brackets added for a list of objects", Permission{Scope: "catalog:write",
 			Ranges: map[string][]PriceRange{"price_per_30d_bounds": {{Currency: "RUB", Min: 10000, Max: 50000}}}}, TierCommunity, LangRu,
-			"Менять тарифы, пакеты и офферы (созданные аддоном) в границах цен админа: за 30 дней RUB 10000–50000, за ГиБ не заданы; до 0 правок в сутки. Бессрочные тарифы, тарифы без лимита трафика, подарки, серверы и группы аддон не задаёт"},
+			"Менять тарифы, пакеты и офферы (созданные аддоном) в границах цен админа: за 30 дней RUB 100–500, за ГиБ не заданы; до 0 правок в сутки. Бессрочные тарифы, тарифы без лимита трафика, подарки, серверы и группы аддон не задаёт"},
 		{"allowlist", Permission{Scope: "users:create", Lists: map[string][]int64{"tariffs": {3, 5}},
 			Limits: map[string]int64{"users_per_day": 10}}, TierCommunity, LangEn,
 			"Create subscriptions only on tariffs 3, 5: up to 10 a day"},
@@ -56,7 +56,7 @@ func TestConsentTexts(t *testing.T) {
 		{"refs", Permission{Scope: "events.x:read", Refs: []string{"acme/referrals", "acme/cashback"}}, TierCommunity, LangEn,
 			"Receive events of add-ons acme/referrals, acme/cashback"},
 		{"dative", Permission{Scope: "balance:credit", Objects: SelectorEvent, Limits: map[string]int64{"credit_minor_per_day": 50000}}, TierCommunity, LangRu,
-			"Начислять деньги на баланс участника события: до 50000 в сутки"},
+			"Начислять деньги на баланс участника события: до 500 в сутки"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,6 +64,30 @@ func TestConsentTexts(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The panel counts Telegram Stars whole and any other currency in hundredths, and the window shows
+// money as the admin enters it: 100 rubles of a bound of 10000, never ten thousand of them.
+func TestConsentShowsMoneyInWholeUnits(t *testing.T) {
+	prices := func(currency string, lo, hi int64) Permission {
+		return Permission{Scope: "catalog:write", Ranges: map[string][]PriceRange{"price_per_30d_bounds": {{Currency: currency, Min: lo, Max: hi}}}}
+	}
+	cases := []struct {
+		p    Permission
+		want string
+	}{
+		{prices("RUB", 0, 19900), "per 30 days RUB 0–199,"},
+		{prices("RUB", 5, 10050), "per 30 days RUB 0.05–100.50,"},
+		{prices("USDT", 1, 100), "per 30 days USDT 0.01–1,"},
+		{prices("XTR", 1, 250), "per 30 days XTR 1–250,"},
+		{Permission{Scope: "balance:credit", Limits: map[string]int64{"credit_minor_per_day": 10000000}}, "up to 100000 a day"},
+		{Permission{Scope: "balance:credit", Limits: map[string]int64{"credit_minor_per_day": 150}}, "up to 1.50 a day"},
+	}
+	for _, tc := range cases {
+		if got := consentOf(t, Grant{Permissions: []Permission{tc.p}}, TierCommunity, LangEn); !strings.Contains(got, tc.want) {
+			t.Errorf("%+v: %q, want %q in it", tc.p, got, tc.want)
+		}
 	}
 }
 

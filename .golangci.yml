@@ -55,3 +55,7 @@ linters:
     rules:
       - path: _test\.go
         linters: [bodyclose, dupl, funlen, gocognit, gosec, nestif, noctx, unparam]
+      # A run of an addon has a context for each of its lives: what it polls with ends at a stop,
+      # what the handlers have a while later, and what the answers go with last of all.
+      - path: sdk/addon-go/internal/runner/
+        linters: [contextcheck]

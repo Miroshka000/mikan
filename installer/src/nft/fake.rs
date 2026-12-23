@@ -110,6 +110,11 @@ impl Firewall for Kernel {
     fn list_tables(&mut self) -> Result<BTreeSet<String>> {
         Ok(self.state().tables.keys().cloned().collect())
     }
+
+    fn has_rules(&mut self, table: &str) -> Result<bool> {
+        let table = self.table(table).context(GONE)?;
+        Ok(table.chains.values().flatten().any(|rule| !rule.starts_with("type ")))
+    }
 }
 
 /// Runs a script on tables, as nft does: an error leaves the caller's as they were.

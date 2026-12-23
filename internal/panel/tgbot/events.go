@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"mikan/internal/bottext"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/model"
 	"mikan/internal/tgapi"
@@ -83,8 +84,8 @@ func (b *Bot) HandleEvent(ctx context.Context, e events.Event) error {
 		}
 		cfg := b.config(ctx)
 		now := b.d.Now()
-		text, kb := b.noticeMessage(ctx, cfg, wordsFor(cfg.Lang), u, kind, now)
-		silent, chat := cfg.QuietNight && night(now), e.TgID
+		text, kb := b.noticeMessage(ctx, cfg, bottext.Words(cfg.Lang), u, kind, now)
+		silent, chat := cfg.QuietNight && bottext.Night(now), e.TgID
 		b.d.Outbox.Notice(chat, func(ctx context.Context, c *tgapi.Client) error {
 			_, err := c.Send(ctx, chat, text, kb, silent)
 			return err

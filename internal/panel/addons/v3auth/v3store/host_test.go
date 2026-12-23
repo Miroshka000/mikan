@@ -146,6 +146,9 @@ func TestHostTableByAddr(t *testing.T) {
 	if rt, ok := host.Runtime("own-crm"); !ok || rt.Addr != loopbackAddr || rt.Epoch != 5 {
 		t.Errorf("a process of the admin's: %+v %t", rt, ok)
 	}
+	if n := host.Externals(); n != 2 {
+		t.Errorf("%d processes of the admin's, want 2", n)
+	}
 	// The host knows of it and runs nothing of it: known, with no epoch and no address.
 	if rt, ok := host.Runtime("refused"); !ok || rt != (HostRuntime{}) {
 		t.Errorf("an installation the host refused: %+v %t", rt, ok)

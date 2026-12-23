@@ -90,15 +90,30 @@ func (s *server) reply(message []byte, limit int, proto string, to, from net.Add
 
 func complain(err error) { fmt.Fprintln(os.Stderr, "dnsauth:", err) }
 
-func (s *server) listen(ctx context.Context, addr string) error {
-	conn, err := new(net.ListenConfig).ListenPacket(ctx, "udp", addr)
-	if err != nil {
-		return err
-	}
-	// The same port for both, also when the kernel picked it.
-	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", conn.LocalAddr().String())
-	if err != nil {
+// bindTries is how many ports the kernel may pick for UDP that somebody has for TCP already.
+const bindTries = 10
+
+// bind takes the same port of addr for both, also when the kernel is to pick it.
+func bind(ctx context.Context, addr string) (net.PacketConn, net.Listener, error) {
+	for try := 1; ; try++ {
+		conn, err := new(net.ListenConfig).ListenPacket(ctx, "udp", addr)
+		if err != nil {
+			return nil, nil, err
+		}
+		ln, err := new(net.ListenConfig).Listen(ctx, "tcp", conn.LocalAddr().String())
+		if err == nil {
+			return conn, ln, nil
+		}
 		conn.Close()
+		if picked := conn.LocalAddr().String() != addr; !picked || !errors.Is(err, syscall.EADDRINUSE) || try == bindTries {
+			return nil, nil, err
+		}
+	}
+}
+
+func (s *server) listen(ctx context.Context, addr string) error {
+	conn, ln, err := bind(ctx, addr)
+	if err != nil {
 		return err
 	}
 	context.AfterFunc(ctx, func() {

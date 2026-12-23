@@ -52,6 +52,12 @@ func keeping(t *testing.T, e v3auth.FeedEvent, s events.SubscriptionState) v3aut
 	return e
 }
 
+// movedFrom is e with the installation's handle of the account its data name.
+func movedFrom(e v3auth.FeedEvent, account string) v3auth.FeedEvent {
+	e.FromAccount = account
+	return e
+}
+
 func projected(t *testing.T, p v3auth.Principal, e v3auth.FeedEvent) map[string]any {
 	t.Helper()
 	env, err := envelopeOf(p, e)
@@ -93,6 +99,19 @@ func TestEnvelope(t *testing.T) {
 			PackageID: 4, Disabled: true}),
 			`{"id": 81234, "type": "payment.refunded", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "` + testAccount + `"},
 			  "data": {"payment": 7, "kind": "package", "amount": {"minor": 100, "currency": "XTR", "exp": 0}, "method": "stars", "package": 4, "disabled": true}}`,
+			`{"subject": {"tg_id": 5550123}}`},
+		{"payment.created", feedEvent(t, events.PaymentCreated, events.Payment{PaymentID: 7, Kind: "renew", Provider: "stars", Amount: 100, Currency: "XTR",
+			TariffID: 2, TermDays: 30, Offer: "t_2_30", ExpiresAt: 1_797_500_000}),
+			`{"id": 81234, "type": "payment.created", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "` + testAccount + `"},
+			  "data": {"payment": 7, "kind": "renew", "amount": {"minor": 100, "currency": "XTR", "exp": 0}, "method": "stars", "offer": "t_2_30", "expires_at": "2026-12-17T09:33:20Z"}}`,
+			`{"subject": {"tg_id": 5550123}}`},
+		{"promo.redeemed of a discount", feedEvent(t, events.PromoRedeemed, events.Promo{PromoID: 9, Code: "SPRING", DiscountPct: 20, Discount: 3980, Currency: "RUB", PaymentID: 7}),
+			`{"id": 81234, "type": "promo.redeemed", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "` + testAccount + `"},
+			  "data": {"promo": 9, "code": "SPRING", "discount_pct": 20, "discount": {"minor": 3980, "currency": "RUB", "exp": 2}, "payment": 7}}`,
+			`{}`}, // scopes.yaml gives events.promo:read no pii
+		{"account.linked names the account before by its handle", movedFrom(feedEvent(t, events.AccountLinked, events.Linked{Via: "transfer", FromTgID: 987654321}), "acc_BEFORE"),
+			`{"id": 81234, "type": "account.linked", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "` + testAccount + `"},
+			  "data": {"via": "transfer", "from_account": "acc_BEFORE"}}`,
 			`{"subject": {"tg_id": 5550123}}`},
 		{"user.created with the state it was in", keeping(t, feedEvent(t, events.UserCreated, events.User{Source: "web", TariffID: 2}), subscription),
 			`{"id": 81234, "type": "user.created", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": {"user": 1042, "account": "` + testAccount + `"},
@@ -201,6 +220,13 @@ func misfit(c *addonspec.Contract, f addonspec.EventField, value any) string {
 	if len(f.Values) > 0 && !slices.ContainsFunc(f.Values, func(v any) bool { return fmt.Sprint(v) == fmt.Sprint(value) }) {
 		return fmt.Sprintf("not one of %v", f.Values)
 	}
+	if f.Type == "list<string>" {
+		list, ok := value.([]any)
+		if !ok || slices.ContainsFunc(list, func(v any) bool { _, text := v.(string); return !text }) {
+			return "not a list of strings"
+		}
+		return ""
+	}
 	typ := c.Events.Types.Items[f.Type]
 	switch typ.JSON {
 	case "integer":
@@ -251,8 +277,8 @@ func TestEnvelopeOfWhatDoesNotRead(t *testing.T) {
 	if got, err := envelopeOf(reader(), e); err == nil || got.Data["by"] != "admin" {
 		t.Errorf("a broken state: %+v, %v", got, err)
 	}
-	later := feedEvent(t, "user.updated", map[string]any{"by": "admin"})
-	if got, err := envelopeOf(reader(), later); err == nil || len(got.Data) != 0 || !strings.Contains(err.Error(), "user.updated") {
+	later := feedEvent(t, "user.later", map[string]any{"by": "admin"})
+	if got, err := dataOf(later); err == nil || len(got) != 0 || !strings.Contains(err.Error(), "user.later") {
 		t.Errorf("a type without a form: %+v, %v", got, err)
 	}
 }
@@ -265,7 +291,7 @@ func TestEnvelopeTellsNoAccount(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(raw), "5550123") {
+		if strings.Contains(string(raw), "5550123") || strings.Contains(string(raw), "987654321") {
 			t.Errorf("%s tells the Telegram id: %s", doc.Type, raw)
 		}
 	}

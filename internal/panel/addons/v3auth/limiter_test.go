@@ -38,6 +38,26 @@ func TestLimiterCountsByInstallationAndSecond(t *testing.T) {
 	}
 }
 
+// The calls from 127.0.0.1 are counted together before anybody knows whose each is: as many a second
+// as the processes there may make, and one's share while the host tells of none.
+func TestLimiterCountsTheLocalCallsTogether(t *testing.T) {
+	now := time.Unix(1_800_000_000, 250_000_000)
+	for externals, want := range map[int]int{0: 20, 1: 20, 3: 60} {
+		l := NewLimiter()
+		for i := range want {
+			if limit, _ := l.AllowLocal(externals, now); limit != "" {
+				t.Fatalf("%d externals: call %d refused by %s", externals, i, limit)
+			}
+		}
+		if limit, wait := l.AllowLocal(externals, now); limit != budgetRPS || wait != 750*time.Millisecond {
+			t.Errorf("%d externals: call %d: %q, wait %v", externals, want+1, limit, wait)
+		}
+		if limit, _ := l.AllowLocal(externals, now.Add(time.Second)); limit != "" {
+			t.Errorf("%d externals: the next second is still refused", externals)
+		}
+	}
+}
+
 func TestLimiterSessionsPerMinute(t *testing.T) {
 	l := NewLimiter()
 	now := time.Unix(1_800_000_030, 0)

@@ -33,7 +33,7 @@ func TestSecretOf(t *testing.T) {
 		"basic": {Delivered: true, Inject: &manifest.Inject{Basic: &manifest.Basic{User: constant("9007199254740993")}}},
 		"plain": {},
 	} {
-		if got, err := SecretOf(m, values, name); err != nil || !reflect.DeepEqual(got, want) {
+		if got, err := SecretOf(m, values, m.Settings.OpenedHosts(values), name); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, %v, want %+v", name, got, err, want)
 		}
 	}
@@ -41,17 +41,17 @@ func TestSecretOf(t *testing.T) {
 		t.Error("the manifest itself changed")
 	}
 	// Settings not saved yet: no host of theirs, and an empty place.
-	got, err := SecretOf(m, nil, "sign")
+	got, err := SecretOf(m, nil, nil, "sign")
 	if err != nil || !reflect.DeepEqual(got.Hosts, []string{"api.example.com"}) || got.Inject.SigV4.Region != constant("") {
 		t.Errorf("without values: %+v, %v", got, err)
 	}
 	// An addon without a form.
 	bare := &manifest.Manifest{Secrets: map[string]manifest.Secret{"key": {Hosts: []manifest.Value{constant("api.example.com")}, Inject: &manifest.Inject{Query: "k"}}}}
-	if got, err := SecretOf(bare, nil, "key"); err != nil || !reflect.DeepEqual(got, Secret{Hosts: []string{"api.example.com"}, Inject: &manifest.Inject{Query: "k"}}) {
+	if got, err := SecretOf(bare, nil, nil, "key"); err != nil || !reflect.DeepEqual(got, Secret{Hosts: []string{"api.example.com"}, Inject: &manifest.Inject{Query: "k"}}) {
 		t.Errorf("without a form: %+v, %v", got, err)
 	}
 	var e *Error
-	if _, err := SecretOf(m, values, "nothing"); !errors.As(err, &e) || e.Code != addonauth.CodeSecretUnknown || e.Value != "nothing" {
+	if _, err := SecretOf(m, values, nil, "nothing"); !errors.As(err, &e) || e.Code != addonauth.CodeSecretUnknown || e.Value != "nothing" {
 		t.Errorf("an unknown one: %v", err)
 	}
 }

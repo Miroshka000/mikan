@@ -394,6 +394,12 @@ func TestOperatorOnAnAddonWithTheAdminsSecret(t *testing.T) {
 			if got := w.operator(in)(http.MethodGet, v3PagesPath, ""); (got.status == http.StatusForbidden) != c.closed || !c.closed && got.status != http.StatusOK {
 				t.Errorf("%s, level %s: %d %s", name, in.Level, got.status, got.body)
 			}
+			if menu := w.menu(w.operator(in)); (len(menu) == 0) != c.closed {
+				t.Errorf("%s, level %s: %+v in the menu", name, in.Level, menu)
+			}
+		}
+		if menu := w.menu(w.operator(extended)); len(menu) != 1 {
+			t.Errorf("%s, extended: %+v in the menu", name, menu)
 		}
 		expect(t, name+", extended", w.operator(extended)(http.MethodGet, v3PagesPath, ""), http.StatusOK, "")
 	}

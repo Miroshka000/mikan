@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"runtime"
@@ -202,6 +203,113 @@ func TestEachIDOnce(t *testing.T) {
 		expect(t, path+", objects for ids", w.admin(http.MethodPost, path, body(objects)), http.StatusUnprocessableEntity, "validation failed")
 		if took := time.Since(started); took > time.Second {
 			t.Errorf("%s: %v for a malformed list", path, took)
+		}
+	}
+}
+
+// An installation decodes one large body at a time and the panel largeBodiesAtOnce, and one's bodies
+// do not stand in line before another's.
+func TestLargeBodiesTakeTurns(t *testing.T) {
+	var slots bodySlots
+	busy := func(iid string) bool {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		release, ok := slots.take(ctx, iid)
+		if ok {
+			release()
+		}
+		return !ok
+	}
+	first, ok := slots.take(context.Background(), "a")
+	if !ok || !busy("a") || busy("b") {
+		t.Fatal("one installation has one turn, and another its own")
+	}
+	second, ok := slots.take(context.Background(), "b")
+	if !ok || !busy("c") {
+		t.Fatalf("more than %d at once", largeBodiesAtOnce)
+	}
+	first()
+	first()
+	if busy("a") || busy("c") {
+		t.Error("the turn that ended is not given on")
+	}
+	third, ok := slots.take(context.Background(), "c")
+	if !ok || !busy("a") {
+		t.Error("a turn ended twice gave two back")
+	}
+	second()
+	third()
+}
+
+// A large body waits for its turn before huma decodes it and a small one does not; the turn is over
+// when the handler runs, and after a refusal.
+func TestAddonLargeBodyHoldsItsTurnWhileDecoded(t *testing.T) {
+	large := `{"name": "` + strings.Repeat("x", addonShortBodyMax) + `"}`
+	w := newAddonWorld(t)
+	free := func(ctx context.Context) bool {
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+		defer cancel()
+		release, ok := w.gate.bodies.take(ctx, "inst1")
+		if ok {
+			release()
+		}
+		return ok
+	}
+	w.updateUser = func(ctx context.Context) error {
+		if !free(ctx) {
+			t.Error("the handler runs with the turn of its body held")
+		}
+		return nil
+	}
+	patch := func(key, body string) addonAnswer {
+		return call(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), 200*time.Millisecond)
+			defer cancel()
+			w.addon.ServeHTTP(rw, r.WithContext(ctx))
+		}), http.MethodPatch, "/api/v1/users/7", body, "Authorization", bearerAccess+testAccess, idempotencyHeader, key)
+	}
+	expect(t, "a large body", patch("k1", large), http.StatusOK, "")
+	if got := patch("k2", `{"name": 1, "pad": `+large+`}`); got.status != http.StatusUnprocessableEntity || !free(context.Background()) {
+		t.Errorf("a refused body: %d, or it keeps its turn", got.status)
+	}
+	release, _ := w.gate.bodies.take(context.Background(), "inst1")
+	defer release()
+	got := patch("k3", large)
+	expect(t, "a second large body", got, http.StatusTooManyRequests, "rate_limited")
+	if got.value != largeBodiesLimit || got.retryAfter != "1" {
+		t.Errorf("value %q, Retry-After %q", got.value, got.retryAfter)
+	}
+	w.updateUser = nil
+	expect(t, "a small body meanwhile", patch("k4", `{"name": "x"}`), http.StatusOK, "")
+	if w.budgets.used["users:write changes_per_day"] != 2 {
+		t.Errorf("a call refused for its turn spent the budget: %v", w.budgets.used)
+	}
+}
+
+// A handshake is one of the calls of its second before its body is read (§6.5), whatever its bootstrap
+// and body are; one whose bootstrap has not the form of any is refused unread too.
+func TestAddonHandshakeIsCountedBeforeItsBody(t *testing.T) {
+	for _, peer := range []string{peerRuns, peerLocal} {
+		w := newPeerWorld(t)
+		api := w.handshakes(t)
+		knock := func(bootstrap string) addonAnswer {
+			return send(api(peer), http.MethodPost, sessionPath, failingReader{t}, "Content-Type", "application/json", "Authorization", v3auth.BootstrapScheme+bootstrap)
+		}
+		bad := `{"sdk": "x", "addon_api": ` + zeros(100) + `}`
+		for i := range v3auth.CallRates().RPS {
+			if i%2 == 0 {
+				expect(t, peer+": no bootstrap", knock("x"), http.StatusUnauthorized, "bootstrap_invalid")
+				continue
+			}
+			if got := call(api(peer), http.MethodPost, sessionPath, bad, "Authorization", v3auth.BootstrapScheme+peerBootstrap("runs")); got.status != http.StatusUnprocessableEntity {
+				t.Fatalf("%s: a body past the schema: %d %s", peer, got.status, got.body)
+			}
+		}
+		got := knock(peerBootstrap("runs"))
+		expect(t, peer+": past the rate", got, http.StatusTooManyRequests, "rate_limited")
+		if got.value != "rps" || got.retryAfter == "" {
+			t.Errorf("%s: value %q, Retry-After %q", peer, got.value, got.retryAfter)
 		}
 	}
 }

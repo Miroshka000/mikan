@@ -1,0 +1,145 @@
+package v3install
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/store/db"
+)
+
+// undoTimeout bounds the undoing of an approval, which goes on without the admin's request.
+const undoTimeout = 10 * time.Second
+
+// compensate takes back the approval w by the admin by, which the host refused with refused, and gives
+// what he is told: nil when it went through all the same, as by a handshake that came meanwhile.
+func (s *Service) compensate(ctx context.Context, w written, by int64, refused error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
+	defer cancel()
+	var undone bool
+	err := s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		var err error
+		undone, err = s.undo(ctx, q, w, by)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("%w: %w; the approval of %q stands: %w", ErrHostFailed, refused, w.iid, err)
+	}
+	if !undone {
+		return nil
+	}
+	// The host may have got the request late.
+	if err := s.d.Host.Retract(ctx, w.iid); err != nil {
+		s.d.Log.Warn("the host is not told that an approval of an addon was undone", "addon", w.iid, "err", err)
+	}
+	if errors.Is(refused, v3auth.ErrHostOutdated) {
+		return refused
+	}
+	return fmt.Errorf("%w: %w", ErrHostFailed, refused)
+}
+
+// undo takes w back in q, false when the installation has moved on since: the slot is another
+// approval's or was suspended, or the build made its handshake.
+func (s *Service) undo(ctx context.Context, q *db.Queries, w written, by int64) (bool, error) {
+	inst, held, err := lockWritten(ctx, q, w)
+	if err != nil || held == nil {
+		return false, err
+	}
+	state := v3auth.InstallState(inst.State)
+	started := w.isNew() || w.was.State == v3auth.InstallSuspended // the approval put it to installing
+	if w.slot == v3auth.SlotCurrent && (held.State != string(v3auth.GrantActive) || started && state != v3auth.InstallInstalling) {
+		return false, nil
+	}
+	action := "addon.version_undone"
+	switch {
+	case w.isNew():
+		action = "addon.install_undone"
+		err = dropNew(ctx, q, w)
+	case w.slot == v3auth.SlotNext:
+		err = s.dropNext(ctx, q, w, *held)
+	default:
+		err = s.putBackCurrent(ctx, q, w)
+	}
+	if err != nil {
+		return false, fmt.Errorf("v3install: undo the approval of %q: %w", w.iid, err)
+	}
+	return true, s.audit(ctx, q, by, action, w.iid, map[string]any{"slot": w.slot, "rev": w.rev, "manifest_sha256": w.manifest})
+}
+
+// lockWritten locks the installation and gives it with the slot the approval wrote, nil when it is that
+// approval's no more.
+func lockWritten(ctx context.Context, q *db.Queries, w written) (inst db.AddonInstall, held *db.AddonGrantsV3, err error) {
+	_, err = q.LockAddonInstallV3(ctx, w.iid)
+	if err == nil {
+		inst, err = q.GetAddonInstallRow(ctx, w.iid)
+	}
+	var slot db.AddonGrantsV3
+	if err == nil {
+		slot, err = q.GetAddonGrantSlot(ctx, db.GetAddonGrantSlotParams{Iid: w.iid, Slot: string(w.slot)})
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return inst, nil, nil
+	case err != nil:
+		return inst, nil, fmt.Errorf("v3install: %q as it is now: %w", w.iid, err)
+	case slot.Rev != w.rev || slot.ManifestSha256 != w.manifest:
+		return inst, nil, nil
+	}
+	return inst, &slot, nil
+}
+
+// dropNew takes a new installation away, or returns one taken back to its 30 days with its KV.
+func dropNew(ctx context.Context, q *db.Queries, w written) error {
+	if w.added {
+		return q.DropAddonInstalling(ctx, w.iid)
+	}
+	if err := q.DeleteAddonInstallData(ctx, w.iid); err != nil {
+		return err
+	}
+	r := w.removed
+	return q.ReturnAddonRemoved(ctx, db.ReturnAddonRemovedParams{Iid: r.Iid, Tier: r.Tier, Protocol: r.Protocol, Version: r.Version, Digest: r.Digest,
+		ManifestSha256: r.ManifestSha256, SourceKind: r.SourceKind, StateReason: r.StateReason, UpdatedAt: r.UpdatedAt, RemovedAt: r.RemovedAt, SourceID: r.SourceID})
+}
+
+// dropNext takes the update held away and puts back the one it took the place of. When the update was
+// suspended meanwhile, by the admin or by a verdict, nothing is put back: the one before was active and
+// would run in spite of it.
+func (s *Service) dropNext(ctx context.Context, q *db.Queries, w written, held db.AddonGrantsV3) error {
+	if err := q.DeleteAddonGrantSlot(ctx, db.DeleteAddonGrantSlotParams{Iid: w.iid, Slot: string(w.slot)}); err != nil {
+		return err
+	}
+	if w.before != nil && held.State == string(v3auth.GrantActive) {
+		if err := putBack(ctx, q, *w.before, w.rev+1); err != nil {
+			return err
+		}
+	}
+	m := w.migration
+	return q.PutBackAddonMigration(ctx, db.PutBackAddonMigrationParams{Iid: w.iid, MigrateFrom: m.MigrateFrom, MigrateFailures: m.MigrateFailures, MigrateCode: m.MigrateCode})
+}
+
+// putBackCurrent gives the build in force the grant it had before it was approved again, and a suspended
+// installation its state, which that approval alone changed (undo). Any other state is not the approval's:
+// the admin may have stopped the addon meanwhile, the host given it up or its handshake come.
+func (s *Service) putBackCurrent(ctx context.Context, q *db.Queries, w written) error {
+	if w.before == nil {
+		return q.DeleteAddonGrantSlot(ctx, db.DeleteAddonGrantSlotParams{Iid: w.iid, Slot: string(w.slot)})
+	}
+	if err := putBack(ctx, q, *w.before, w.rev+1); err != nil {
+		return err
+	}
+	if w.was.State != v3auth.InstallSuspended {
+		return nil
+	}
+	return q.SetAddonInstallState(ctx, db.SetAddonInstallStateParams{Iid: w.iid, State: string(w.was.State), StateReason: w.was.StateReason, UpdatedAt: s.d.Now().Unix()})
+}
+
+func putBack(ctx context.Context, q *db.Queries, g db.AddonGrantsV3, rev int64) error {
+	return q.PutBackAddonGrantSlot(ctx, db.PutBackAddonGrantSlotParams{Iid: g.Iid, Slot: g.Slot, Rev: rev, State: g.State, SuspendReason: g.SuspendReason,
+		SuspendedAt: g.SuspendedAt, SuspendedBy: g.SuspendedBy, Digest: g.Digest, ManifestSha256: g.ManifestSha256, ConsentSha256: g.ConsentSha256,
+		ContactsWindowDays: g.ContactsWindowDays, DeniedOptional: g.DeniedOptional, Events: g.Events, UiBundle: g.UiBundle, PaymentProvider: g.PaymentProvider,
+		ApprovedBy: g.ApprovedBy, ApprovedAt: g.ApprovedAt, ApprovedEpoch: g.ApprovedEpoch, DevUntil: g.DevUntil,
+		Permissions: string(g.Permissions), Segments: string(g.Segments), Inactive: string(g.Inactive)})
+}

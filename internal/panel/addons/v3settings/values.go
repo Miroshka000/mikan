@@ -1,6 +1,7 @@
 package v3settings
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"mikan/internal/panel/addons/credscan"
 	"mikan/internal/panel/addons/spec"
+	"mikan/internal/panel/addons/v3secrets"
 )
 
 // The codes of what the panel itself does not take of a value, beside those of the form
@@ -31,7 +33,9 @@ type Problem struct {
 	// Path is where among the values, as credscan writes one: "menu_hosts[2]"; "" is the form as a
 	// whole.
 	Path string
-	Code string
+	// Secret names the secret the problem is of, "" for one of the values.
+	Secret string
+	Code   string
 	// Host is the one ProblemNotPublic and ProblemTelegram are about, "" with another code.
 	Host string
 }
@@ -43,13 +47,16 @@ type ProblemsError struct {
 }
 
 func (e *ProblemsError) Error() string {
-	return fmt.Sprintf("v3settings: %d problems, the first %s at %q", len(e.Problems), e.Problems[0].Code, e.Problems[0].Path)
+	first := e.Problems[0]
+	return fmt.Sprintf("v3settings: %d problems, the first %s at %q", len(e.Problems), first.Code, cmp.Or(first.Secret, first.Path))
 }
 
 // CredentialError: a value holds a credential no addon gets (§10.5). It says what kind and where,
 // never what.
 type CredentialError struct {
 	Found credscan.Finding
+	// InSecrets: Found.Path is the name of a secret, not a place among the values.
+	InSecrets bool
 }
 
 func (e *CredentialError) Error() string {
@@ -58,8 +65,9 @@ func (e *CredentialError) Error() string {
 
 // checkCredentials refuses values that hold a credential of the panel's, by its value, or one of
 // anyone's, by its shape. The values are the admin's own, so they are held to the secrets he chose
-// as well (credscan.PanelSecrets.Unguessable).
-func (s *Service) checkCredentials(ctx context.Context, values map[string]any) error {
+// as well (credscan.PanelSecrets.Unguessable). So are the secrets he entered, though for an addon that
+// takes payments by their values alone (v3secrets.Changes.Credential).
+func (s *Service) checkCredentials(ctx context.Context, values map[string]any, entered v3secrets.Changes, payments bool) error {
 	secrets, err := credscan.LoadSecrets(ctx, s.store.Q, values)
 	if err != nil {
 		return err
@@ -67,12 +75,20 @@ func (s *Service) checkCredentials(ctx context.Context, values map[string]any) e
 	if found := credscan.Scan(values, secrets); found != nil {
 		return &CredentialError{Found: *found}
 	}
+	found, err := entered.Credential(ctx, s.store.Q, payments)
+	if err != nil {
+		return err
+	}
+	if found != nil {
+		return &CredentialError{Found: *found, InSecrets: true}
+	}
 	return nil
 }
 
 // checkValues refuses values the form does not take, by what it made of them (checked), or that the
 // panel does not: an object there is not, a host that may not be opened, a text it cannot keep.
-func (s *Service) checkValues(ctx context.Context, checked manifest.Checked, values map[string]any) error {
+// ofSecrets are the problems of the secrets entered beside them, to be told at once.
+func (s *Service) checkValues(ctx context.Context, checked manifest.Checked, values map[string]any, ofSecrets []v3secrets.Problem) error {
 	var problems []Problem
 	for _, p := range checked.Problems {
 		problems = append(problems, Problem{Path: pathOf(p.Pointer), Code: p.Code})
@@ -88,6 +104,9 @@ func (s *Service) checkValues(ctx context.Context, checked manifest.Checked, val
 		return err
 	}
 	problems = append(problems, missing...)
+	for _, p := range ofSecrets {
+		problems = append(problems, Problem{Secret: p.Name, Code: p.Code})
+	}
 	if len(problems) == 0 {
 		return nil
 	}

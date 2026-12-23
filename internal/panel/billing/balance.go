@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 
+	"mikan/internal/panel/action"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/model"
@@ -166,11 +167,14 @@ func (s *Service) StartTopup(ctx context.Context, tgID, amount int64) (db.Topup,
 		} else if n >= maxPendingTopups {
 			return ErrTopupMany
 		}
-		if err := q.DropDraftTopups(ctx, tgID); err != nil {
+		if _, err := q.DropDraftTopups(ctx, tgID); err != nil {
 			return err
 		}
 		var err error
 		t, err = q.CreateTopup(ctx, db.CreateTopupParams{TgID: tgID, Amount: amount, Currency: c.Currency, CreatedAt: s.d.Now().Unix()})
+		if err == nil {
+			action.Created(ctx, objectTopup, t.ID)
+		}
 		return err
 	})
 	return t, err
@@ -185,21 +189,30 @@ func (s *Service) SetTopupAmount(ctx context.Context, tgID, amount int64) (db.To
 	if !c.topupAmountOK(amount) {
 		return db.Topup{}, ErrTopupAmount
 	}
-	q := s.d.Store.Q
-	t, err := q.DraftTopupOf(ctx, tgID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return db.Topup{}, ErrTopupNone
-	}
+	var t db.Topup
+	err := s.d.Store.TxRC(ctx, func(q *db.Queries) error {
+		var err error
+		if t, err = q.DraftTopupOf(ctx, tgID); errors.Is(err, sql.ErrNoRows) {
+			return ErrTopupNone
+		} else if err != nil {
+			return err
+		}
+		return topupFound(q.SetTopupAmount(ctx, db.SetTopupAmountParams{Amount: amount, ID: t.ID}))
+	})
 	if err != nil {
 		return db.Topup{}, err
 	}
-	if n, err := q.SetTopupAmount(ctx, db.SetTopupAmountParams{Amount: amount, ID: t.ID}); err != nil {
-		return db.Topup{}, err
-	} else if n == 0 {
-		return db.Topup{}, ErrTopupNone
-	}
 	t.Amount = amount
 	return t, nil
+}
+
+// topupFound is ErrTopupNone for a change of a draft that found none: its transaction rolls
+// back, so that the call is not taken for one that changed something (store.Companion).
+func topupFound(changed int64, err error) error {
+	if err == nil && changed == 0 {
+		return ErrTopupNone
+	}
+	return err
 }
 
 // TopupDraft is the account's top-up waiting for its amount or its screenshot, if any.
@@ -208,32 +221,40 @@ func (s *Service) TopupDraft(ctx context.Context, tgID int64) (db.Topup, bool) {
 	return t, err == nil
 }
 
-// CancelTopup drops the account's draft.
+// CancelTopup drops the account's draft; ErrTopupNone without one.
 func (s *Service) CancelTopup(ctx context.Context, tgID int64) error {
-	return s.d.Store.Q.DropDraftTopups(ctx, tgID)
+	return s.d.Store.TxRC(ctx, func(q *db.Queries) error { return topupFound(q.DropDraftTopups(ctx, tgID)) })
 }
 
 // SubmitTopup gives the account's draft its screenshot (a Telegram file id): it waits for
-// the admin now.
+// the admin now, which the events tell as a payment made (events.PaymentCreated, kind topup).
 func (s *Service) SubmitTopup(ctx context.Context, tgID int64, photo string) (db.Topup, error) {
 	if photo == "" || len(photo) > 256 {
 		return db.Topup{}, ErrTopupNone
 	}
-	q := s.d.Store.Q
-	t, err := q.DraftTopupOf(ctx, tgID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return db.Topup{}, ErrTopupNone
-	}
+	var t db.Topup
+	err := s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		var err error
+		if t, err = q.DraftTopupOf(ctx, tgID); errors.Is(err, sql.ErrNoRows) {
+			return ErrTopupNone
+		} else if err != nil {
+			return err
+		}
+		now := s.d.Now()
+		n, err := q.SubmitTopup(ctx, db.SubmitTopupParams{Photo: photo, CreatedAt: now.Unix(), ID: t.ID})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrTopupNone
+		}
+		action.Created(ctx, objectTopup, t.ID)
+		return emitTopupSent(ctx, q, now, t)
+	})
 	if err != nil {
 		return db.Topup{}, err
 	}
-	n, err := q.SubmitTopup(ctx, db.SubmitTopupParams{Photo: photo, CreatedAt: s.d.Now().Unix(), ID: t.ID})
-	if err != nil {
-		return db.Topup{}, err
-	}
-	if n == 0 {
-		return db.Topup{}, ErrTopupNone
-	}
+	s.d.Events.Kick()
 	t.Photo, t.Status = photo, TopupPending
 	if n := s.d.TopupWaiting; n != nil {
 		n(context.WithoutCancel(ctx), t)

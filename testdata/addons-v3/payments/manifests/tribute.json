@@ -1,0 +1,83 @@
+{
+  "manifest": 3,
+  "ref": "getmikan/tribute",
+  "version": "3.0.0",
+  "name": {
+    "ru": "Tribute",
+    "en": "Tribute"
+  },
+  "description": {
+    "ru": "Карты, СБП, Wallet и звёзды через Tribute в Telegram",
+    "en": "Cards, SBP, Wallet and Stars through Tribute in Telegram"
+  },
+  "homepage": "https://github.com/getmikan/marketplace/tree/main/addons/payments/tribute",
+  "source": {
+    "repo": "github.com/getmikan/marketplace",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "publisher": {
+    "ns": "getmikan",
+    "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
+  },
+  "engines": {
+    "addon-api": ">=3.0 <4"
+  },
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/getmikan/adapter-tribute",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "mem_mb": 64,
+    "cpus": 0.25
+  },
+  "secrets": {
+    "api_key": {
+      "title": {
+        "ru": "Ключ API",
+        "en": "API key"
+      },
+      "hosts": [
+        "tribute.tg"
+      ],
+      "inject": {
+        "header": "Api-Key"
+      }
+    }
+  },
+  "settings": {
+    "type": "object",
+    "properties": {
+      "products": {
+        "type": "string",
+        "pattern": "^[0-9]{1,18}( *, *[0-9]{1,18})*$",
+        "title": {
+          "ru": "ID товаров через запятую (пусто: любые подходящие по цене)",
+          "en": "Product IDs, comma-separated (empty: any of the price)"
+        }
+      }
+    }
+  },
+  "contributes": {
+    "payment": {
+      "currencies": [
+        "RUB",
+        "USD",
+        "EUR"
+      ],
+      "capabilities": [
+        "webhook",
+        "telegram_buyer"
+      ],
+      "api_hosts": [
+        "tribute.tg"
+      ],
+      "checkout_hosts": [
+        "t.me",
+        "web.tribute.tg"
+      ],
+      "help": {
+        "ru": "Ключ API — в Tribute: кабинет автора → «⋯» → Настройки → API-ключи → «Сгенерировать ключ». Там же укажите адрес для вебхуков из панели. Tribute не выставляет счёт на сумму: создайте цифровой товар на каждую цену, которую продаёт панель (тарифы и сроки, продление с устройствами, пакеты, устройства), покупатель оплатит его в Tribute, и панель засчитает оплату по его Telegram. Способ работает в боте и Mini App, на сайте его нет; цену со скидкой по промокоду через Tribute не оплатить.",
+        "en": "The API key is in Tribute: the author dashboard → ⋯ → Settings → API keys → Generate key. Enter the panel's notification URL there too. Tribute makes no invoices for a sum: create a digital product for every price the panel sells at (plans and terms, renewals with devices, packages, devices); the buyer pays for it in Tribute, and the panel counts the payment by their Telegram account. It works in the bot and the Mini App, not on the website; a price with a promo code's discount cannot be paid through Tribute."
+      }
+    }
+  }
+}

@@ -16,6 +16,7 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/support"
@@ -24,13 +25,14 @@ import (
 // addonRequest is the addon listener's branch of the middleware (spec §5.2, §5.3): only a
 // session token mat_ gets in; the admin's credentials answer admin_credential_refused, and
 // the admin's cookie is never looked up. The client is the socket's address alone, as
-// X-Forwarded-For from the bridge is whatever the addon wrote in it.
+// X-Forwarded-For from the bridge is whatever the addon wrote in it. An address the host knows
+// nobody at gets no further, whatever it brings: nothing reads the database for it.
 func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
-	peer := socketAddr(ctx.RemoteAddr())
+	addr := socketAddr(ctx.RemoteAddr())
 	ctx = huma.WithContext(ctx, store.ForAddon(ctx.Context()))
-	ctx = huma.WithValue(ctx, keyClient, client{IP: peer.String(), UserAgent: ctx.Header("User-Agent")})
+	ctx = huma.WithValue(ctx, keyClient, client{IP: addr.String(), UserAgent: ctx.Header("User-Agent")})
 	if takesBootstrap(ctx) {
-		h.addonHandshake(ctx, next)
+		h.addonHandshake(ctx, next, addr)
 		return
 	}
 	token, refused := addonCredential(ctx)
@@ -38,18 +40,14 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 		h.addonRefuse(ctx, v3auth.NewProblem(refused, addonLang(ctx)), 0)
 		return
 	}
-	if h.d.AddonGate == nil {
+	from, known := h.d.AddonGate.peer(addr)
+	if !known || from.Stopped {
 		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeUnauthorized, addonLang(ctx)), 0)
 		return
 	}
-	caller := addonCaller{credential: inbox.Credential{Token: token, Peer: peer}, readAt: h.d.AddonGate.readTime()}
-	p, err := h.d.AddonGate.Tokens.Authenticate(ctx.Context(), token, peer)
-	if err != nil {
-		h.addonFail(ctx, "addon token", err)
-		return
-	}
-	if limit, wait := h.d.AddonGate.Limits.Allow(p.IID, p.Epoch, addonMutates(ctx.Operation()), h.d.Now()); limit != "" {
-		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
+	caller := addonCaller{credential: inbox.Credential{Token: token, Peer: addr}, readAt: h.d.AddonGate.readTime()}
+	p, ok := h.addonPrincipal(ctx, caller.credential, from)
+	if !ok {
 		return
 	}
 	if !addonWaitingOps[ctx.Operation().OperationID] {
@@ -63,16 +61,53 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 	h.addonCall(huma.WithValue(ctx, keyAddonCaller, caller), next, p)
 }
 
-// addonHandshake lets a handshake through to its handler, which looks its bootstrap up. What is no
-// bootstrap at all is refused before anything of the body is read.
-func (h *handlers) addonHandshake(ctx huma.Context, next func(huma.Context)) {
-	if !v3auth.IsBootstrap(strings.TrimPrefix(ctx.Header("Authorization"), v3auth.BootstrapScheme)) {
+// addonHandshake lets a handshake through to its handler, which checks the bootstrap and counts the
+// session; from an address the host knows nobody at the bootstrap is none. It is counted among the
+// calls (rate: protocol), and what is no bootstrap at all is refused, before anything of the body is
+// read. A stopped installation goes on: the handshake is what tells it why (§15).
+func (h *handlers) addonHandshake(ctx huma.Context, next func(huma.Context), addr netip.Addr) {
+	gate := h.d.AddonGate
+	from, known := gate.peer(addr)
+	if known {
+		if limit, wait := gate.count(from, false, h.d.Now()); limit != "" {
+			h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
+			return
+		}
+	}
+	if !known || !v3auth.IsBootstrap(strings.TrimPrefix(ctx.Header("Authorization"), v3auth.BootstrapScheme)) {
 		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeBootstrapInvalid, addonLang(ctx)), 0)
 		return
 	}
-	if body, ok := h.addonBody(ctx, addonauth.Mark{}); ok {
-		next(withBody(ctx, body))
+	body, ok := h.addonBody(ctx, from.IID, addonauth.Mark{})
+	if !ok {
+		return
 	}
+	defer body.done()
+	next(body.to(ctx))
+}
+
+// addonPrincipal is the installation cred is of, which came from from; false: the request is answered.
+// The call is counted before its token is looked up, so a token made up costs its sender a call and
+// the panel no read past the rate.
+func (h *handlers) addonPrincipal(ctx huma.Context, cred inbox.Credential, from v3store.HostPeer) (v3auth.Principal, bool) {
+	gate, mutating, now := h.d.AddonGate, addonMutates(ctx.Operation()), h.d.Now()
+	if limit, wait := gate.count(from, mutating, now); limit != "" {
+		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
+		return v3auth.Principal{}, false
+	}
+	p, err := gate.Tokens.Authenticate(ctx.Context(), cred.Token, cred.Peer)
+	if err != nil {
+		h.addonFail(ctx, "addon token", err)
+		return v3auth.Principal{}, false
+	}
+	if from.IID != "" {
+		return p, true
+	}
+	if limit, wait := gate.Limits.Allow(p.IID, p.Epoch, mutating, now); limit != "" {
+		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
+		return v3auth.Principal{}, false
+	}
+	return p, true
 }
 
 // addonCaller is the credential of an addon's request and when the panel last began to read it: a

@@ -1,0 +1,97 @@
+{
+  "manifest": 3,
+  "ref": "getmikan/rollypay",
+  "version": "3.0.0",
+  "name": {
+    "ru": "RollyPay",
+    "en": "RollyPay"
+  },
+  "description": {
+    "ru": "СБП, карты и криптовалюта через RollyPay",
+    "en": "SBP, cards and crypto through RollyPay"
+  },
+  "homepage": "https://github.com/getmikan/marketplace/tree/main/addons/payments/rollypay",
+  "source": {
+    "repo": "github.com/getmikan/marketplace",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "publisher": {
+    "ns": "getmikan",
+    "key": "ed25519:MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
+  },
+  "engines": {
+    "addon-api": ">=3.0 <4"
+  },
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/getmikan/adapter-rollypay",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "mem_mb": 64,
+    "cpus": 0.25
+  },
+  "secrets": {
+    "api_key": {
+      "title": {
+        "ru": "API-ключ кассы",
+        "en": "Terminal API key"
+      },
+      "hosts": [
+        "rollypay.io"
+      ],
+      "inject": {
+        "header": "X-API-Key"
+      }
+    },
+    "signing_secret": {
+      "title": {
+        "ru": "Секрет подписи вебхуков",
+        "en": "Webhook signing secret"
+      }
+    }
+  },
+  "settings": {
+    "type": "object",
+    "properties": {
+      "method": {
+        "type": "string",
+        "enum": [
+          "sbp",
+          "card",
+          "intl_card",
+          "crypto"
+        ],
+        "title": {
+          "ru": "Способ оплаты (пусто: выбирает плательщик)",
+          "en": "Payment method (empty: the payer picks)"
+        }
+      },
+      "test": {
+        "type": "boolean",
+        "title": {
+          "ru": "Тестовый режим",
+          "en": "Sandbox"
+        }
+      }
+    }
+  },
+  "contributes": {
+    "payment": {
+      "currencies": [
+        "RUB"
+      ],
+      "capabilities": [
+        "webhook"
+      ],
+      "api_hosts": [
+        "rollypay.io"
+      ],
+      "checkout_hosts": [
+        "pay.rollypay.io"
+      ],
+      "help": {
+        "ru": "API-ключ и секрет подписи — в личном кабинете RollyPay → Настройки кассы. Там же задайте адрес вебхуков (callback_url) из панели. Способ оплаты: sbp, card, intl_card, crypto; пусто — плательщик выберет сам. «Тестовый режим» создаёт платежи в песочнице без реальных денег.",
+        "en": "The API key and the signing secret are in the RollyPay dashboard → terminal settings. Set the panel's notification URL there as callback_url. Payment method: sbp, card, intl_card, crypto; empty lets the payer choose. Sandbox creates payments without real money."
+      }
+    }
+  }
+}

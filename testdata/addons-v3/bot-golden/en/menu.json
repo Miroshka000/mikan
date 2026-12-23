@@ -1,0 +1,1117 @@
+{
+  "about": "The main menu and the subscription's screen in every state a subscription has, the list of subscriptions and how to connect",
+  "steps": [
+    {
+      "name": "active: the menu",
+      "in": {"from": "anna", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "anna", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "anna",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "active: the subscription",
+      "in": {"from": "anna", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Subscription “Anna”</b>\n✅ Working\n\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB\n📦 WL: 12.5 GB of 50 GB\n🔄 Renews: Feb 14\n📱 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Buy more traffic"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Buy one more device"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "active: back to the menu",
+      "in": {"from": "anna", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "Mikan VPN · Anna\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 32 GB of 150 GB\n📱 Devices: 3 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ends in two days: the menu",
+      "in": {"from": "boris", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "boris", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "boris",
+          "text": "Mikan VPN · Boris &lt;b&gt;&amp;amp; Co\n\n⏳ Ends soon\n📅 until January 17, 2027 — 2 days left\n📦 1.2 GB of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ends in two days: the subscription",
+      "in": {"from": "boris", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "boris",
+          "message": "pressed",
+          "text": "<b>Subscription “Boris &lt;b&gt;&amp;amp; Co”</b>\n⏳ Ends soon\n\n📅 until January 17, 2027 — 2 days left\n📦 1.2 GB of 150 GB\n📦 WL: 0 B of 50 GB\n🔄 Renews: Feb 14\n📱 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Buy more traffic"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Buy one more device"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ends in two days: back to the menu",
+      "in": {"from": "boris", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "boris",
+          "message": "pressed",
+          "text": "Mikan VPN · Boris &lt;b&gt;&amp;amp; Co\n\n⏳ Ends soon\n📅 until January 17, 2027 — 2 days left\n📦 1.2 GB of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ends today, no traffic limit: the menu",
+      "in": {"from": "vera", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "vera", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "vera",
+          "text": "Mikan VPN · Vera\n\n⏳ Ends soon\n📅 until January 16, 2027 — 1 day left\n📦 700 GB, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ends today, no traffic limit: the subscription",
+      "in": {"from": "vera", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "vera",
+          "message": "pressed",
+          "text": "<b>Subscription “Vera”</b>\n⏳ Ends soon\n\n📅 until January 16, 2027 — 1 day left\n📦 700 GB, unlimited\n📱 up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "e", "text": "📱 Buy one more device"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ends today, no traffic limit: back to the menu",
+      "in": {"from": "vera", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "vera",
+          "message": "pressed",
+          "text": "Mikan VPN · Vera\n\n⏳ Ends soon\n📅 until January 16, 2027 — 1 day left\n📦 700 GB, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ended: the menu",
+      "in": {"from": "gleb", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "gleb", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "gleb",
+          "text": "Mikan VPN · Gleb\n\n⛔️ The subscription has ended\n📅 until January 14, 2027 — 0 days left\n📦 3 GB of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ended: the subscription",
+      "in": {"from": "gleb", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "gleb",
+          "message": "pressed",
+          "text": "<b>Subscription “Gleb”</b>\n⛔️ The subscription has ended\n\n📅 until January 14, 2027 — 0 days left\n📦 3 GB of 150 GB\n📦 WL: 0 B of 50 GB\n🔄 Renews: Feb 14\n📱 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ended: back to the menu",
+      "in": {"from": "gleb", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "gleb",
+          "message": "pressed",
+          "text": "Mikan VPN · Gleb\n\n⛔️ The subscription has ended\n📅 until January 14, 2027 — 0 days left\n📦 3 GB of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "90% of the traffic used: the menu",
+      "in": {"from": "dina", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "dina", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "dina",
+          "text": "Mikan VPN · Dina\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 140 GB of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "90% of the traffic used: the subscription",
+      "in": {"from": "dina", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "dina",
+          "message": "pressed",
+          "text": "<b>Subscription “Dina”</b>\n✅ Working\n\n📅 until February 4, 2027 — 20 days left\n📦 140 GB of 150 GB\n📦 WL: 0 B of 50 GB\n🔄 Renews: Feb 14\n📱 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Buy more traffic"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Buy one more device"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "90% of the traffic used: back to the menu",
+      "in": {"from": "dina", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "dina",
+          "message": "pressed",
+          "text": "Mikan VPN · Dina\n\n✅ Working\n📅 until February 4, 2027 — 20 days left\n📦 140 GB of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "out of traffic, its group too: the menu",
+      "in": {"from": "egor", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "egor", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "egor",
+          "text": "Mikan VPN · Egor\n\n📦 Traffic for this period is used up\n📅 until February 4, 2027 — 20 days left\n📦 150 GB of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "out of traffic, its group too: the subscription",
+      "in": {"from": "egor", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "egor",
+          "message": "pressed",
+          "text": "<b>Subscription “Egor”</b>\n📦 Traffic for this period is used up\n\n📅 until February 4, 2027 — 20 days left\n📦 150 GB of 150 GB\n📦 WL: 50 GB of 50 GB — used up until the reset\n🔄 Renews: Feb 14\n📱 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Buy more traffic"}
+            ],
+            [
+              {"callback_data": "e", "text": "📱 Buy one more device"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "out of traffic, its group too: back to the menu",
+      "in": {"from": "egor", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "egor",
+          "message": "pressed",
+          "text": "Mikan VPN · Egor\n\n📦 Traffic for this period is used up\n📅 until February 4, 2027 — 20 days left\n📦 150 GB of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no end, a limit of devices online: the menu",
+      "in": {"from": "zoya", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "zoya", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "zoya",
+          "text": "Mikan VPN · Zoya\n\n✅ Working\n📅 no end date\n📦 5 GB, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no end, a limit of devices online: the subscription",
+      "in": {"from": "zoya", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "zoya",
+          "message": "pressed",
+          "text": "<b>Subscription “Zoya”</b>\n✅ Working\n\n📅 no end date\n📦 5 GB, unlimited\n📱 up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "e", "text": "📱 Buy one more device"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no end, a limit of devices online: back to the menu",
+      "in": {"from": "zoya", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "zoya",
+          "message": "pressed",
+          "text": "Mikan VPN · Zoya\n\n✅ Working\n📅 no end date\n📦 5 GB, unlimited\n📱 Devices: up to 5 at once",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "switched off: the menu",
+      "in": {"from": "ivan", "text": "/start"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "ivan", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "ivan",
+          "text": "Mikan VPN · Ivan\n\n⏸ Access is paused\n📅 until February 4, 2027 — 20 days left\n📦 0 B of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "switched off: the subscription",
+      "in": {"from": "ivan", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "ivan",
+          "message": "pressed",
+          "text": "<b>Subscription “Ivan”</b>\n⏸ Access is paused\n\n📅 until February 4, 2027 — 20 days left\n📦 0 B of 150 GB\n📦 WL: 0 B of 50 GB\n🔄 Renews: Feb 14\n📱 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "switched off: back to the menu",
+      "in": {"from": "ivan", "press": "m"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "ivan",
+          "message": "pressed",
+          "text": "Mikan VPN · Ivan\n\n⏸ Access is paused\n📅 until February 4, 2027 — 20 days left\n📦 0 B of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (1)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "how to connect",
+      "in": {"from": "anna", "press": "c"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "anna",
+          "message": "pressed",
+          "text": "<b>Connect a device</b>\n\n1. Install an app: Happ (iPhone, Android), ClashFest (Android), Koala Clash (Windows), SlothClash (Windows, Mac, Linux) or another from the subscription page.\n2. Add this link to it:\n<code>{{mikan:sub_link:1}}</code>\n\nThe subscription page has “Add” buttons for every app.",
+          "keyboard": [
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "two subscriptions: the menu",
+      "in": {"from": "lev", "text": "menu"},
+      "calls": [
+        {"method": "deleteMessage", "chat": "lev", "message": "incoming"},
+        {
+          "method": "sendMessage",
+          "chat": "lev",
+          "text": "Mikan VPN · Lev at home\n\n✅ Working\n📅 until January 25, 2027 — 10 days left\n📦 0 B of 150 GB\n📱 Devices: 0 of 3",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (2)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "which one to show",
+      "in": {"from": "lev", "press": "w"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "Which subscription to show?",
+          "keyboard": [
+            [
+              {"callback_data": "u:10", "text": "✓ Lev at home"}
+            ],
+            [
+              {"callback_data": "u:11", "text": "Lev's *parents*"}
+            ],
+            [
+              {"callback_data": "b", "text": "➕ Another subscription"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the other one",
+      "in": {"from": "lev", "press": "u:11"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "Mikan VPN · Lev&#39;s *parents*\n\n✅ Working\n📅 until February 5, 2027 — 21 days left\n📦 0 B of 1.5 GB\n📱 Devices: 0 of 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (2)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the other one's screen",
+      "in": {"from": "lev", "press": "s"},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "<b>Subscription “Lev&#39;s *parents*”</b>\n✅ Working\n\n📅 until February 5, 2027 — 21 days left\n📦 0 B of 1.5 GB\n📱 0 of 1",
+          "keyboard": [
+            [
+              {"callback_data": "x", "text": "📦 Buy more traffic"}
+            ],
+            [
+              {"callback_data": "rl", "text": "🔄 New link"}
+            ],
+            [
+              {"callback_data": "rm", "text": "🗑 Remove from the bot"}
+            ],
+            [
+              {"callback_data": "m", "text": "⬅️ Back"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "somebody else's subscription",
+      "in": {"from": "lev", "press": "u:1", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "Mikan VPN · Lev&#39;s *parents*\n\n✅ Working\n📅 until February 5, 2027 — 21 days left\n📦 0 B of 1.5 GB\n📱 Devices: 0 of 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (2)"}
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a button this bot never had",
+      "in": {"from": "lev", "press": "zz:1", "stale": true},
+      "calls": [
+        {"method": "answerCallbackQuery"},
+        {
+          "method": "editMessageText",
+          "chat": "lev",
+          "message": "pressed",
+          "text": "Mikan VPN · Lev&#39;s *parents*\n\n✅ Working\n📅 until February 5, 2027 — 21 days left\n📦 0 B of 1.5 GB\n📱 Devices: 0 of 1",
+          "keyboard": [
+            [
+              {"callback_data": "s", "text": "📊 Subscription"},
+              {"callback_data": "d", "text": "📱 Devices"}
+            ],
+            [
+              {"callback_data": "c", "text": "🔌 Connect a device"}
+            ],
+            [
+              {"callback_data": "r", "text": "💳 Renew"},
+              {"text": "💬 Support", "url": "https://t.me/mikan_support"}
+            ],
+            [
+              {
+                "text": "🌐 Open the subscription page",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg"}
+              }
+            ],
+            [
+              {
+                "text": "🎟 Promo codes",
+                "web_app": {"url": "https://vpn.example.com:21355/sub/tg#promocodes"}
+              }
+            ],
+            [
+              {"callback_data": "w", "text": "🔁 Subscriptions (2)"}
+            ]
+          ],
+          "refused": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+        }
+      ]
+    }
+  ]
+}

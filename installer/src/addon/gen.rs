@@ -22,6 +22,8 @@ pub struct HostFeature {
     pub phase: u8,
     /// The protocol version that defined it.
     pub since: &'static str,
+    /// The names of those without which it means nothing.
+    pub requires: &'static [&'static str],
 }
 
 /// The bounds of a runtime limit in the manifest; `default` is what an unset field means.
@@ -36,28 +38,30 @@ pub struct Limit<T> {
 pub const PROTOCOL: u32 = 3;
 
 /// Addons v3 (§11.4, §16.5).
-pub const FEATURE_ADDONS_V3: HostFeature = HostFeature { name: "addons-v3", phase: 1, since: "3.0" };
+pub const FEATURE_ADDONS_V3: HostFeature =
+    HostFeature { name: "addons-v3", phase: 1, since: "3.0", requires: &["bridge-subnet", "nft", "stop", "uid", "egress"] };
 
 /// Bridge with a subnet (§10.1).
-pub const FEATURE_BRIDGE_SUBNET: HostFeature = HostFeature { name: "bridge-subnet", phase: 1, since: "3.0" };
+pub const FEATURE_BRIDGE_SUBNET: HostFeature = HostFeature { name: "bridge-subnet", phase: 1, since: "3.0", requires: &[] };
 
 /// nftables table (§10.2).
-pub const FEATURE_NFT: HostFeature = HostFeature { name: "nft", phase: 1, since: "3.0" };
+pub const FEATURE_NFT: HostFeature = HostFeature { name: "nft", phase: 1, since: "3.0", requires: &["bridge-subnet"] };
 
 /// Emergency stop (§11.5, §4.9).
-pub const FEATURE_STOP: HostFeature = HostFeature { name: "stop", phase: 1, since: "3.0" };
+pub const FEATURE_STOP: HostFeature = HostFeature { name: "stop", phase: 1, since: "3.0", requires: &["nft"] };
 
 /// UID per install (§10.1, §11.1).
-pub const FEATURE_UID: HostFeature = HostFeature { name: "uid", phase: 1, since: "3.0" };
+pub const FEATURE_UID: HostFeature = HostFeature { name: "uid", phase: 1, since: "3.0", requires: &[] };
 
 /// Egress proxy (§10.3, §10.4).
-pub const FEATURE_EGRESS: HostFeature = HostFeature { name: "egress", phase: 1, since: "3.0" };
+pub const FEATURE_EGRESS: HostFeature = HostFeature { name: "egress", phase: 1, since: "3.0", requires: &["bridge-subnet", "nft"] };
 
 /// WASM (§11.2).
-pub const FEATURE_WASM: HostFeature = HostFeature { name: "wasm", phase: 3, since: "3.0" };
+pub const FEATURE_WASM: HostFeature = HostFeature { name: "wasm", phase: 3, since: "3.0", requires: &["addons-v3", "uid"] };
 
 /// Addons on nodes (§8.11, §8.12).
-pub const FEATURE_NODE_ADDONS: HostFeature = HostFeature { name: "node-addons", phase: 3, since: "3.0" };
+pub const FEATURE_NODE_ADDONS: HostFeature =
+    HostFeature { name: "node-addons", phase: 3, since: "3.0", requires: &["addons-v3", "uid", "nft"] };
 
 /// Every host feature of the contract.
 pub const HOST_FEATURES: &[HostFeature] =
@@ -360,9 +364,9 @@ pub struct WantInstall {
     pub digest: String,
     /// the approved manifest, a file of v3/manifests
     pub manifest_sha256: String,
-    /// rev of the grant's slot the build runs under. A build whose last outcome is failed or
-    /// refused is not tried again under the same manifest_sha256 and rev, unless want.json asked in
-    /// between not to run it
+    /// rev the grant's slot was approved with: an edit of its scopes since asks for nothing new. A
+    /// build whose last outcome is failed or refused is not tried again under the same
+    /// manifest_sha256 and rev, unless want.json asked in between not to run it
     pub rev: u64,
     /// the grant has bot:holder: the build gets the bot token and MIKAN_BOT_API
     pub holder: bool,

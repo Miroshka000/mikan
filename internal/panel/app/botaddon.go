@@ -92,6 +92,13 @@ func (b *botAddon) check(ctx context.Context) {
 		p.log.Warn("bot addon: the catalog asks for more than the official bot may have", "permissions", e.Permissions)
 		return
 	}
+	// The official bot of v3 has the id: the two would share the KV and the settings.
+	if taken, err := p.st.Q.AddonIIDInstalled(ctx, e.ID); err != nil || taken {
+		if err != nil {
+			p.log.Error("bot addon: whether an addon of v3 has its id", "err", err)
+		}
+		return
+	}
 	if err := p.st.Q.UpsertAddonGrant(ctx, db.UpsertAddonGrantParams{AddonID: e.ID, Version: e.Version,
 		Permissions: addons.EncodePermissions(e.Permissions), ApprovedAt: p.now().Unix()}); err != nil {
 		p.log.Error("bot addon: grant", "err", err)

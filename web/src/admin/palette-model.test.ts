@@ -14,7 +14,7 @@ const own = { id: 2, name: "", local: true, public_name: "", server_host: "10.0.
 
 const search = (query: string, edit: Partial<PaletteSearch> = {}): PaletteSearch => ({ query, asked: query, hidesPeople: false, users: { isFetching: false, isError: false }, ...edit });
 const found = (...items: User[]): PaletteSearch["users"] => ({ data: { items }, isFetching: false, isError: false });
-const sources = (edit: Partial<PaletteSources> = {}): PaletteSources => ({ nodes: { data: [frankfurt, own] }, updates: {}, nav: NAV, access: admin, ...edit });
+const sources = (edit: Partial<PaletteSources> = {}): PaletteSources => ({ nodes: { data: [frankfurt, own] }, updates: {}, nav: NAV, links: [], access: admin, ...edit });
 
 /** An opener that writes down what the lines do: "close" for the palette, the router's options for a page. */
 function opener() {
@@ -109,6 +109,17 @@ describe("the palette's lines", () => {
     expect(nodeIds("10.0")).toEqual(["node-2"]);
     expect(nodeIds(t("nodes.localName"))).toEqual(["node-2"]);
     expect(nodeIds("berlin")).toEqual([]);
+  });
+
+  it("have the pages of addons after the sections, found by the addon's name or id", () => {
+    const { log, open } = opener();
+    const links = [{ iid: "tool", page: "settings", label: "Правила" }, { iid: "ref", page: "main", label: "Рефералы: Обзор" }];
+    const items = (query: string) => paletteItems(search(query), sources({ links, nodes: {} }), open).filter((it) => it.id.startsWith("addon-"));
+    expect(ids(linesOf(search(""), sources({ links }))).slice(-3)).toEqual([sections.at(-1), "addon-tool/settings", "addon-ref/main"]);
+    for (const query of ["прав", "TOOL"]) expect(ids(items(query)), query).toEqual(["addon-tool/settings"]);
+    expect(items("node")).toEqual([]);
+    items("рефер")[0]!.run();
+    expect(log).toEqual(["close", { to: "/addons/app/$id", params: { id: "ref" }, search: { page: "main" } }]);
   });
 
   it("name a node's domain under it, else its server", () => {

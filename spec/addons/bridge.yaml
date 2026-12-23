@@ -20,6 +20,150 @@ bridge:
     route_page: {phase: 2, point: routes}
   not_listed: deny
 
+  # Every message is an object {type, …} with the fields of its entry in messages. init comes to
+  # the frame's window with the port, the rest go through the port.
+  #
+  # A message with answer below carries id, and the panel answers it once, with the same id:
+  # {type: "<type>.result", id, ok: true, <fields of answer>} or {type: "<type>.result", id,
+  # ok: false, error}. One without answer carries no id. A message that is no object, of no
+  # known form of id where one is due, or of no type is dropped: there is nothing to answer.
+  #
+  # Entry of a field:
+  #   type         string | integer | boolean | enum | json (any JSON value) | bytes (ArrayBuffer) |
+  #                id (a string, or a whole number from 0) | theme (its block below) | object | list
+  #   required     a message to the panel is refused without it; to the frame it always comes
+  #   min, max     an integer's value; a string's or an id's length as JavaScript counts it; the
+  #                bytes of json as text in UTF-8; the number of bytes
+  #   pattern      of a string, RE2 and JavaScript with the flag u alike
+  #   values       of an enum; values_from: the map of the same message whose keys they are
+  #   default      what the panel takes when the field is not there
+  # A field that is not in the entry is not read, as 3.x adds fields (§14.2). A value outside the
+  # entry refuses the whole message with bad_message, one longer than its max with body_too_large.
+  envelope:
+    type:
+      type: string
+      required: true
+      note: {ru: "имя сообщения", en: "the name of the message"}
+    id:
+      type: id
+      max: 64
+      note:
+        ru: "номер или метка, которую выбирает страница: с ней же придёт ответ"
+        en: "a number or a mark of the page's choice: the answer comes with the same"
+
+  # error of an answer. The addon's own failure of rpc has no status: that is how it is told from
+  # a refusal of the panel.
+  error:
+    code:
+      type: string
+      required: true
+      note:
+        ru: "код из таблицы отказов ниже или из справочника ошибок; без status — код самого аддона"
+        en: "a code of errors below or of the errors reference; without status, the addon's own"
+    retry:
+      type: boolean
+      required: true
+      note: {ru: "то же сообщение позже может пройти", en: "the same message may pass later"}
+    status:
+      type: integer
+      note:
+        ru: "статус отказа панели, как у HTTP; 0 — панель не ответила. У ошибки самого аддона его нет"
+        en: "the status of the panel's refusal, as of HTTP; 0: the panel did not answer. The addon's own failure has none"
+    retry_after_s:
+      type: integer
+      note: {ru: "через сколько секунд повторить, если панель это знает", en: "in how many seconds to try again, when the panel knows"}
+
+  # The refusals the bridge makes itself. Those of the panel's API to rpc come through as they are
+  # (errors.yaml): addon_unavailable, addon_timeout, admin_credential_refused, support_denied.
+  errors:
+    bad_message:
+      status: 400
+      retry: false
+      note:
+        ru: "нет обязательного поля, или значение не из таблицы"
+        en: "a required field is missing, or a value is out of the table"
+    no_gesture:
+      status: 403
+      retry: false
+      note:
+        ru: "сообщение по жесту пришло без нажатия: шлите его сразу из обработчика клика"
+        en: "a message that takes a gesture came without a click: send it right from the click's handler"
+    target_denied:
+      status: 403
+      retry: false
+      note: {ru: "navigate на страницу, которой у аддона нет", en: "navigate to a page the addon has not"}
+    link_host_denied:
+      status: 403
+      retry: false
+      note:
+        ru: "хоста ссылки нет в contributes.bot.links, или адрес не https"
+        en: "the link's host is not in contributes.bot.links, or the address is not https"
+    busy:
+      status: 409
+      retry: true
+      note: {ru: "открыт другой диалог этой страницы", en: "another dialog of this page is open"}
+    body_too_large:
+      status: 413
+      retry: false
+      note: {ru: "текст, параметры вызова или файл длиннее предела", en: "a text, the params of a call or a file over the limit"}
+    rate_limited:
+      status: 429
+      retry: true
+      note: {ru: "вызовов в работе уже столько, сколько можно, или за секунду их слишком много", en: "as many calls are on their way as may be, or too many came within a second"}
+    failed:
+      status: 500
+      retry: true
+      note:
+        ru: "не вышло: браузер не дал скопировать то, на что админ согласился, или панель не справилась с вызовом (status тогда её)"
+        en: "it did not work out: the browser did not let what the admin agreed to be copied, or the panel failed at the call (status is its own then)"
+    unsupported:
+      status: 501
+      retry: false
+      note: {ru: "этого сообщения нет в caps", en: "the message is not in caps"}
+    network:
+      status: 0
+      retry: true
+      note: {ru: "панель не ответила на вызов", en: "the panel did not answer the call"}
+
+  # What bounds a page beyond the fields of its messages. A page over messages_per_second is
+  # closed with its frame: it would hang the admin panel. A toast over the limit is not shown.
+  limits:
+    rpc_in_flight: 8
+    dialogs: 1
+    toasts: 3
+    toasts_window_ms: 5000
+    messages_per_second: 300
+
+  # theme of init and update: the scheme and the colours of the admin's theme, each a CSS colour.
+  # The list is closed; the page passes over a token it does not know.
+  theme:
+    schemes: [light, dark]
+    tokens:
+      bg: {ru: "фон админки", en: "the admin panel's background"}
+      surface: {ru: "карточка", en: "a card"}
+      surface_soft: {ru: "подложка полей и строк", en: "the bed of fields and rows"}
+      hover: {ru: "строка под курсором", en: "a row under the pointer"}
+      border: {ru: "тонкая линия", en: "a thin line"}
+      text: {ru: "основной текст", en: "the text"}
+      text_soft: {ru: "второстепенный текст", en: "the lesser text"}
+      text_muted: {ru: "подписи", en: "captions"}
+      accent: {ru: "акцент темы: полосы и отметки", en: "the theme's accent: bars and marks"}
+      accent_soft: {ru: "светлый фон акцента", en: "the accent's soft background"}
+      accent_text: {ru: "ссылки и текст цвета акцента", en: "links and text in the accent"}
+      fill: {ru: "главная кнопка", en: "the main button"}
+      on_fill: {ru: "текст главной кнопки", en: "the main button's text"}
+      ok: {ru: "успех", en: "success"}
+      ok_soft: {ru: "фон успеха", en: "the background of success"}
+      warn: {ru: "предупреждение", en: "a warning"}
+      warn_soft: {ru: "фон предупреждения", en: "the background of a warning"}
+      danger: {ru: "ошибка и опасная кнопка", en: "an error and a dangerous button"}
+      danger_soft: {ru: "фон ошибки", en: "the background of an error"}
+      on_danger: {ru: "текст опасной кнопки", en: "the dangerous button's text"}
+      info: {ru: "справка", en: "a note"}
+      info_soft: {ru: "фон справки", en: "the background of a note"}
+      code_bg: {ru: "фон кода", en: "the background of code"}
+      code_text: {ru: "код", en: "code"}
+
   # Messages. direction: to_frame (panel -> frame) or to_panel (frame -> panel).
   # gesture: true means the panel acts only inside a user gesture in the frame.
   messages:
@@ -27,14 +171,47 @@ bridge:
       direction: to_frame
       phase: 1
       shells: [admin_page, admin_slot, miniapp]
-      fields: [bridge, page, slot, context, lang, theme, role, caps]
-      note: "bridge = 3; page или slot; context кладёт панель"
+      fields:
+        bridge: {type: integer, required: true, note: {ru: "версия моста, 3", en: "the bridge's version, 3"}}
+        page: {type: string, note: {ru: "id открытой страницы из contributes.ui.pages", en: "the id of the page that is open, from contributes.ui.pages"}}
+        slot: {type: string, note: {ru: "id слота вместо page; слоты придут позже", en: "the id of a slot instead of page; slots come later"}}
+        context:
+          type: object
+          required: true
+          note:
+            ru: "что показывает экран вокруг; у страницы админки пустой, объект карточки придёт вместе со слотами"
+            en: "what the screen around shows; empty for an admin page, a card's object comes with the slots"
+        lang: {type: enum, required: true, values: [ru, en], note: {ru: "язык админки", en: "the admin panel's language"}}
+        theme: {type: theme, required: true, note: {ru: "{scheme, tokens}: светлая или тёмная схема и цвета темы", en: "{scheme, tokens}: a light or a dark scheme and the theme's colours"}}
+        role: {type: enum, values: [owner, support], note: {ru: "кто открыл страницу: админ или оператор поддержки", en: "who opened the page: the admin or a support operator"}}
+        caps: {type: list, required: true, note: {ru: "имена сообщений, которые эта оболочка принимает", en: "the names of the messages this shell takes"}}
+      note:
+        ru: "Приходит один раз, событием message окна, с портом в ports[0]"
+        en: "Comes once, as the window's message event, with the port in ports[0]"
+    update:
+      direction: to_frame
+      phase: 1
+      shells: [admin_page, admin_slot, miniapp]
+      fields:
+        lang: {type: enum, required: true, values: [ru, en], note: {ru: "язык админки", en: "the admin panel's language"}}
+        theme: {type: theme, required: true, note: {ru: "как в init", en: "as in init"}}
+      note:
+        ru: "Приходит, когда админ сменил тему или язык, пока страница открыта"
+        en: "Comes when the admin changes the theme or the language while the page is open"
     rpc:
       direction: to_panel
       phase: 1
       gesture: false
       shells: [admin_page, admin_slot, miniapp]
       delivers_as: ui.rpc
+      # method and deadline_ms are those of ui.rpc in inbox.yaml. The panel's API takes a body up
+      # to 256 KiB, so params leave room for the rest of it.
+      fields:
+        method: {type: string, required: true, min: 1, max: 64, pattern: "^[A-Za-z0-9_.-]+$", note: {ru: "что вызвать; имя придумывает аддон", en: "what to call; the addon makes up the name"}}
+        params: {type: json, max: 260000, note: {ru: "любое значение JSON; без него аддон получит {}", en: "any JSON value; without it the addon gets {}"}}
+        deadline_ms: {type: integer, min: 300, max: 15000, default: 10000, note: {ru: "сколько ждать аддон", en: "how long to wait for the addon"}}
+      answer:
+        result: {type: json, note: {ru: "result из ответа аддона как есть", en: "result of the addon's answer as it is"}}
       # The panel, not the frame, fills the context, so the add-on knows its caller.
       context_by_panel:
         admin: [page, slot, object, caller.admin_ref, caller.role, caller.lang]
@@ -47,49 +224,106 @@ bridge:
       phase: 1
       gesture: false
       shells: [admin_page, admin_slot, miniapp]
+      fields:
+        height: {type: integer, required: true, min: 1, max: 10000, note: {ru: "высота содержимого в пикселях CSS", en: "the height of the content in CSS pixels"}}
+      rules: ["слишком низкий кадр панель держит на своей наименьшей высоте"]
     toast:
       direction: to_panel
       phase: 1
       gesture: false
       shells: [admin_page, admin_slot, miniapp]
+      fields:
+        text: {type: string, required: true, min: 1, max: 200, note: {ru: "простой текст в одну строку", en: "plain text of one line"}}
+        kind: {type: enum, values: [ok, error], default: ok, note: {ru: "удача или ошибка", en: "a success or an error"}}
       rules: ["рисует панель с именем аддона"]
     confirm:
       direction: to_panel
       phase: 1
       gesture: false
       shells: [admin_page, admin_slot, miniapp]
+      fields:
+        text: {type: string, required: true, min: 1, max: 1000, note: {ru: "вопрос простым текстом", en: "the question in plain text"}}
+        title: {type: string, min: 1, max: 100, note: {ru: "заголовок диалога", en: "the dialog's title"}}
+        action: {type: string, min: 1, max: 40, note: {ru: "подпись кнопки согласия", en: "the label of the button that agrees"}}
+        danger: {type: boolean, default: false, note: {ru: "кнопка согласия красная", en: "the button that agrees is red"}}
+      answer:
+        accepted: &accepted {type: boolean, required: true, note: {ru: "админ согласился; false — закрыл диалог панели", en: "the admin agreed; false: they closed the panel's dialog"}}
       rules: ["родной диалог панели с именем аддона"]
     navigate:
       direction: to_panel
       phase: 1
       gesture: true
       shells: [admin_page, admin_slot]
+      one_of: [page, screen]
+      fields:
+        page: {type: string, min: 1, max: 32, note: {ru: "id страницы того же аддона", en: "the id of a page of the same addon"}}
+        screen: {type: enum, values_from: screens, note: {ru: "экран панели", en: "a screen of the panel"}}
+      answer:
+        accepted: *accepted
       targets:
         - "страницы самого аддона"
         - "просмотровые экраны панели без параметров действия"
+      # The screens to look at. The settings are not among them: their switches act at one click.
+      screens:
+        overview: {ru: "обзор", en: "overview"}
+        users: {ru: "клиенты", en: "clients"}
+        tariffs: {ru: "тарифы", en: "plans"}
+        nodes: {ru: "серверы", en: "servers"}
+        payments: {ru: "платежи", en: "payments"}
+        addons: {ru: "аддоны", en: "addons"}
+        diagnostics: {ru: "диагностика", en: "diagnostics"}
+      rules: ["если нажатие могло быть не в кадре, панель спрашивает своим диалогом"]
     copy:
       direction: to_panel
       phase: 1
       gesture: true
       shells: [admin_page, admin_slot, miniapp]
-      rules: ["копируемый текст виден в родном диалоге панели"]
+      fields:
+        # A terminal runs what a control character in a pasted text tells it to.
+        text: {type: string, required: true, min: 1, max: 20000, pattern: "^[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*$", note: {ru: "что скопировать: без управляющих символов, кроме табуляции и перевода строки", en: "what to copy: no control characters but tabs and line breaks"}}
+      answer:
+        accepted: *accepted
+      rules: ["копируемый текст виден в родном диалоге панели, невидимые символы в нём — тоже"]
     download:
       direction: to_panel
       phase: 1
       gesture: true
       shells: [admin_page, admin_slot]
-      # §8.6 requires a closed list of types without naming them. Draft: data formats
-      # only; anything a browser renders as active content stays out (see never below).
-      types: [text/plain, text/csv, application/json, image/png]
+      one_of: [text, bytes]
+      fields:
+        name: {type: string, required: true, min: 1, max: 120, pattern: "^[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} ._()-]*$", note: {ru: "имя файла с расширением его типа", en: "the file's name with the extension of its type"}}
+        mime: {type: enum, required: true, values_from: types, note: {ru: "тип файла", en: "the file's type"}}
+        text: {type: string, max: 10000000, note: {ru: "содержимое текстового файла", en: "what a text file holds"}}
+        bytes: {type: bytes, min: 1, max: 10000000, note: {ru: "содержимое image/png", en: "what an image/png holds"}}
+      answer:
+        accepted: *accepted
+      # §8.6 requires a closed list of types without naming them. Data formats only; anything a
+      # browser renders as active content stays out (see never below). A file opens by the end of
+      # its name, so the name ends with the extension of the type.
+      types:
+        text/plain: txt
+        text/csv: csv
+        application/json: json
+        image/png: png
+      rules:
+        - "имя файла начинается с буквы или цифры и кончается расширением своего типа; кроме букв и цифр в нём бывают пробел, точка, дефис, подчёркивание и скобки"
+        - "текстовые типы — в text, image/png — в bytes"
+        - "сохраняет панель после нажатия в родном диалоге с именем и размером файла"
     open_external:
       direction: to_panel
       phase: 1
       gesture: true
       shells: [admin_page, admin_slot, miniapp, route_page]
-      hosts:
-        - "хосты из contributes.bot.links подписанного манифеста"
-        - "t.me"
-        - "{{mikan:shop[:<offer>]}} — страница заказа панели (billing:checkout)"
+      fields:
+        url: {type: string, required: true, min: 1, max: 2048, note: {ru: "адрес https без имени пользователя и пароля", en: "an https address without a user name or a password"}}
+      answer:
+        accepted: *accepted
+      # Where a link may lead for every add-on, beside the hosts of its own manifest.
+      hosts: [t.me]
+      rules:
+        - "хост — из contributes.bot.links подписанного манифеста, точным именем; порт любой"
+        - "{{mikan:shop[:<offer>]}} — страница заказа панели (billing:checkout); появится вместе с Mini App и маршрутами"
+        - "открывает панель в новой вкладке после нажатия в родном диалоге с адресом"
     intent:
       direction: to_panel
       phase: 2
@@ -105,7 +339,8 @@ bridge:
       phase: 2
       gesture: true
       shells: [miniapp]
-      fields: [payment]
+      fields:
+        payment: {type: integer, required: true, note: {ru: "id счёта", en: "the id of the invoice"}}
       rules:
         - "только счёт, который касса выдала этой установке"
         - "оболочка открывает pay_url или openInvoice для Stars"
@@ -114,8 +349,9 @@ bridge:
       phase: 2
       gesture: true
       shells: [miniapp]
-      fields: [kind, user]
-      kinds: [sub_link, happ_link, qr]
+      fields:
+        kind: {type: enum, required: true, values: [sub_link, happ_link, qr], note: {ru: "что показать", en: "what to show"}}
+        user: {type: integer, required: true, note: {ru: "id подписки", en: "the id of the subscription"}}
       rules:
         - "значение показывает, копирует или рисует QR слой оболочки поверх кадра; кадр значения не получает"
     telegram:

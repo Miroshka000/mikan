@@ -1,0 +1,46 @@
+[
+{"mode": "Markdown", "text": ""},
+{"mode": "Markdown", "text": "plain text: . , ! - + = | ~ { } ( ) ] > # & <b> \"a\""},
+{"mode": "Markdown", "text": "*bold text*", "plain": "bold text", "entities": ["bold 0 9"]},
+{"mode": "Markdown", "text": "_italic text_", "plain": "italic text", "entities": ["italic 0 11"]},
+{"mode": "Markdown", "text": "[inline URL](http://www.example.com/)", "plain": "inline URL", "entities": ["text_link 0 10 http://www.example.com/"]},
+{"mode": "Markdown", "text": "[inline mention of a user](tg://user?id=123456789)", "plain": "inline mention of a user", "entities": ["text_mention 0 24 123456789"]},
+{"mode": "Markdown", "text": "`inline fixed-width code`", "plain": "inline fixed-width code", "entities": ["code 0 23"]},
+{"mode": "Markdown", "text": "```\npre-formatted fixed-width code block\n```", "plain": "pre-formatted fixed-width code block\n", "entities": ["pre 0 37"]},
+{"mode": "Markdown", "text": "```python\npre-formatted fixed-width code block written in the Python programming language\n```", "plain": "pre-formatted fixed-width code block written in the Python programming language\n", "entities": ["pre 0 80 python"]},
+{"mode": "Markdown", "text": "_snake_\\__case_", "plain": "snake_case", "entities": ["italic 0 5", "italic 6 4"]},
+{"mode": "Markdown", "text": "*2*\\**2=4*", "plain": "2*2=4", "entities": ["bold 0 1", "bold 2 3"]},
+
+{"mode": "Markdown", "text": "\\_\\*\\`\\[ \\] \\\\ \\a \\", "plain": "_*`[ \\] \\\\ \\a \\", "note": "four marks may stand behind a backslash; before the rest it is text"},
+{"mode": "Markdown", "text": "*a\\*b", "plain": "a\\b", "entities": ["bold 0 2"], "note": "inside an entity nothing is escaped"},
+{"mode": "Markdown", "text": "*bold _not italic_ `not code`*", "plain": "bold _not italic_ `not code`", "entities": ["bold 0 28"], "note": "no entity holds another"},
+{"mode": "Markdown", "text": "**a**", "plain": "a"},
+{"mode": "Markdown", "text": "__a__b", "plain": "ab"},
+{"mode": "Markdown", "text": "*a**b*", "plain": "ab", "entities": ["bold 0 2"]},
+{"mode": "Markdown", "text": "*a\nb*", "plain": "a\nb", "entities": ["bold 0 3"]},
+{"mode": "Markdown", "text": "``a``", "plain": "a"},
+{"mode": "Markdown", "text": "``````a", "plain": "a"},
+
+{"mode": "Markdown", "text": "[1] first [example.com] [2](x)", "plain": "1 first example.com 2", "entities": ["text_link 8 11 http://example.com/"], "note": "brackets that hold no address go, and no link comes of them"},
+{"mode": "Markdown", "text": "[a_b*c`d](https://example.com/_e*f`g(h)i)", "plain": "a_b*c`di)", "entities": ["text_link 0 7 https://example.com/_e*f`g(h"]},
+{"mode": "Markdown", "text": "[a](http://a.example/", "plain": "a", "entities": ["text_link 0 1 http://a.example/"], "note": "the address may run to the end of the text"},
+{"mode": "Markdown", "text": "[](http://a.example/)[]b", "plain": "(http://a.example/)b", "note": "behind an empty text the address is text"},
+{"mode": "Markdown", "text": "[a](http://a.example/\\)b)", "plain": "ab)", "entities": ["text_link 0 1 http://a.example/\\"]},
+{"mode": "Markdown", "text": "[a] (http://a.example/)", "plain": "a (http://a.example/)"},
+{"mode": "Markdown", "text": "[a[b](http://a.example/)", "plain": "a[b", "entities": ["text_link 0 3 http://a.example/"]},
+{"mode": "Markdown", "text": "[a](happ://add/x) [b](tg://resolve?domain=durov)", "plain": "a b", "entities": ["text_link 2 1 tg://resolve?domain=durov"]},
+
+{"mode": "Markdown", "text": "```abacaba```", "plain": "abacaba", "entities": ["pre 0 7"]},
+{"mode": "Markdown", "text": "```a b```", "plain": " b", "entities": ["pre 0 2 a"]},
+{"mode": "Markdown", "text": "```\r\na`b\\`c```", "plain": "a`b\\`c", "entities": ["pre 0 6"]},
+
+{"mode": "Markdown", "text": "*👨‍👩‍👧‍👦*🇺🇦_x_", "plain": "👨‍👩‍👧‍👦🇺🇦x", "entities": ["bold 0 11", "italic 15 1"]},
+
+{"mode": "Markdown", "text": "snake_case", "error": "Bad Request: can't parse entities: Can't find end of the entity starting at byte offset 5"},
+{"mode": "Markdown", "text": "🏟 🏟*abacaba", "error": "Bad Request: can't parse entities: Can't find end of the entity starting at byte offset 9"},
+{"mode": "Markdown", "text": "a `b", "error": "Bad Request: can't parse entities: Can't find end of the entity starting at byte offset 2"},
+{"mode": "Markdown", "text": "a ```b``", "error": "Bad Request: can't parse entities: Can't find end of the entity starting at byte offset 2"},
+{"mode": "Markdown", "text": "```", "error": "Bad Request: can't parse entities: Can't find end of the entity starting at byte offset 0"},
+{"mode": "Markdown", "text": "[a](b [c", "plain": "a"},
+{"mode": "Markdown", "text": "[a", "error": "Bad Request: can't parse entities: Can't find end of the entity starting at byte offset 0"}
+]

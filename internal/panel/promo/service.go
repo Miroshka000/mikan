@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/events"
+	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -83,6 +86,7 @@ type Service struct {
 	Store   *store.Store
 	Now     func() time.Time
 	Changed func()
+	Events  *events.Hub // woken once a bonus is applied; nil: nobody waits
 }
 
 type Discount struct {
@@ -394,10 +398,17 @@ func (s *Service) RedeemBonus(ctx context.Context, tgID, userID int64, code stri
 			bytes = 0
 		}
 		r, err := q.CreatePromoRedemption(ctx, db.CreatePromoRedemptionParams{PromoID: p.ID, UserID: sql.NullInt64{Int64: userID, Valid: true}, TgID: tgID, Status: RedemptionApplied, RedeemedAt: now.Unix(), Days: days, Bytes: bytes, Note: p.Description})
+		if err != nil {
+			return err
+		}
 		out = r
-		return err
+		return emitRedeemed(ctx, q, now, p, r)
 	})
-	if err == nil && s.Changed != nil {
+	if err != nil {
+		return out, err
+	}
+	s.Events.Kick()
+	if s.Changed != nil {
 		s.Changed()
 	}
 	return out, err
@@ -515,5 +526,21 @@ func (s *Service) ApplyPayment(ctx context.Context, q *db.Queries, paymentID, us
 	if n != 1 {
 		return ErrAlreadyApplied
 	}
-	return nil
+	p, err := q.GetPromoCode(ctx, r.PromoID)
+	if err != nil {
+		return err
+	}
+	r.UserID = sql.NullInt64{Int64: userID, Valid: userID != 0}
+	return emitRedeemed(ctx, q, s.Now(), p, r)
+}
+
+// emitRedeemed tells, in the transaction that applies it, that code p was redeemed as r. The
+// percent is told while it is still the one r was counted by: the admin may have edited the code
+// since the invoice.
+func emitRedeemed(ctx context.Context, q *db.Queries, now time.Time, p db.PromoCode, r db.PromoRedemption) error {
+	data := events.Promo{PromoID: p.ID, Code: p.Code, Discount: r.DiscountAmount, Currency: r.Currency, PaymentID: r.PaymentID.Int64}
+	if p.Type == "percent" && discountAmount(p, r.OriginalAmount) == r.DiscountAmount {
+		data.DiscountPct = p.Value
+	}
+	return feed.Emit(ctx, q, now, events.PromoRedeemed, r.UserID.Int64, r.TgID, data, events.PromoRedeemed+":"+strconv.FormatInt(r.ID, 10))
 }

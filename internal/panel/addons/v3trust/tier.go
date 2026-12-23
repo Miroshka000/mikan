@@ -2,6 +2,8 @@ package v3trust
 
 import (
 	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/base64"
 	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -21,7 +23,8 @@ type Origin struct {
 	// Key signs the root.
 	Key ed25519.PublicKey
 	// SeqFloor is the lowest seq of a root the panel takes, whatever it has seen: the build's for
-	// the catalog (release.CatalogSeqFloor), 0 for the other two.
+	// the catalog (release.CatalogSeqFloor), and for a source the one its row keeps besides the
+	// files of the data directory (addon_sources.seq). 0 for the registry.
 	SeqFloor int64
 	// Publisher is the key of getmikan the build pins (§2.4): it, or a key it rotated to, signs
 	// the manifests of the catalog. nil: the build pins none, and no version of the catalog
@@ -43,6 +46,16 @@ func Registry() Origin {
 // Source is a source the admin added, by the key pinned then.
 func Source(id int64, key ed25519.PublicKey) Origin {
 	return Origin{Kind: v3auth.SourceThirdParty, SourceID: id, Key: key}
+}
+
+// KeyText is key as the documents, the pinned key of a source and want.json of the host write one:
+// ed25519: and the base64 of its SubjectPublicKeyInfo. ParsePublisherKey of addontrust reads it.
+func KeyText(key ed25519.PublicKey) string {
+	der, err := x509.MarshalPKIXPublicKey(key)
+	if err != nil {
+		panic(err) // of an Ed25519 key it never fails
+	}
+	return "ed25519:" + base64.StdEncoding.EncodeToString(der)
 }
 
 // pinnedPublisher reads a publisher's key of the build, nil for the empty one. It panics on a bad

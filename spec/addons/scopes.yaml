@@ -788,12 +788,14 @@ scopes:
     resource: alert
     title: {ru: "Алерты админу", en: "Admin alerts"}
     consent:
-      ru: "Присылать вам уведомления в панели и в ваши каналы алертов с подписью аддона"
-      en: "Send you notifications in the panel and to your alert channels, signed with the add-on's name"
+      ru: "Присылать вам уведомления в панели и в ваши каналы алертов с подписью аддона: до {alerts_per_day} в сутки"
+      en: "Send you notifications in the panel and to your alert channels, signed with the add-on's name: up to {alerts_per_day} a day"
     objects: {allowed: [], default: null}
     fields: {base: public}
     danger: {base: low}
     tiers: [core, official, verified, community, local]
+    limits:
+      alerts_per_day: {default: 100, max: 10000}
     review: {registry: auto}
     v2: [bot]
 

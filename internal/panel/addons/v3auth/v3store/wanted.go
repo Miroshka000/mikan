@@ -12,7 +12,7 @@ import (
 
 // Build is a build of an installation as a slot of its grant approves it (§11.5).
 type Build struct {
-	// Rev is the slot's.
+	// Rev is the one the host is asked for the build under (v3auth.GrantRecord.AskedRev).
 	Rev int64
 	// Version is that of the manifest.
 	Version        string
@@ -28,6 +28,10 @@ type Wanted struct {
 	Ref        string
 	Tier       addonauth.Tier
 	SourceKind v3auth.SourceKind
+	// SourceID is the source it came from, 0 for any other origin.
+	SourceID int64
+	// State is the installation's.
+	State v3auth.InstallState
 	// Removed: the admin removed it, and the host is to take away all it keeps of it. The rest is of
 	// an installation that stays.
 	Removed bool
@@ -35,6 +39,8 @@ type Wanted struct {
 	// a start would run.
 	Run   bool
 	Build Build
+	// Update: Build is the approved update's, not the build in force.
+	Update bool
 	// Fallback is the build in force, for the host to go back to when Build, the approved update, does
 	// not start. nil when Build is the build in force itself, and when that one is suspended: the
 	// update is what lifts the suspension then.
@@ -67,15 +73,12 @@ func (s *Installs) Wanted(ctx context.Context) ([]Wanted, error) {
 
 // wantedOf is what the host is to make of the installation of rows, a row a slot of its grant; false
 // for one that stays and has none. The slot to run is that of Resume and Start (grantSlots.toRun),
-// while its approval holds: a suspended build does not run, nor does any of an installation that is
-// stopped (v3auth.InstallState.Halted). An update approved over a suspension runs whatever the state
-// says yet, as its handshake is what lifts the suspension.
+// whether it runs or not (grantSlots.runs).
 func wantedOf(rows []db.ListAddonsWantedRow) (Wanted, bool) {
 	first := rows[0]
 	w := Wanted{IID: first.Iid, Ref: first.Ref, Tier: addonauth.Tier(first.Tier), SourceKind: v3auth.SourceKind(first.SourceKind),
-		StopSeen: first.HostStopSeen}
-	state := v3auth.InstallState(first.State)
-	if state == v3auth.InstallRemoved {
+		SourceID: first.SourceID, State: v3auth.InstallState(first.State), StopSeen: first.HostStopSeen}
+	if w.State == v3auth.InstallRemoved {
 		w.Removed = true
 		return w, true
 	}
@@ -90,16 +93,15 @@ func wantedOf(rows []db.ListAddonsWantedRow) (Wanted, bool) {
 		case v3auth.SlotNext:
 			slots.next = grant
 		}
-		builds[slot] = Build{Rev: row.Rev.Int64, Version: row.Version.String, Digest: row.Digest.String,
+		builds[slot] = Build{Rev: row.AskedRev, Version: row.Version.String, Digest: row.Digest.String,
 			ManifestSHA256: row.ManifestSha256.String, Holder: row.Holder}
 	}
 	toRun := slots.toRun()
 	if toRun == nil {
 		return Wanted{}, false
 	}
-	w.Build = builds[toRun.Slot]
-	w.Run = toRun.State == v3auth.GrantActive && !state.Halted()
-	if w.Run && toRun.Slot == v3auth.SlotNext && slots.current != nil && slots.current.State == v3auth.GrantActive {
+	w.Build, w.Update, w.Run = builds[toRun.Slot], toRun.Slot == v3auth.SlotNext, slots.runs(w.State)
+	if w.Run && w.Update && active(slots.current) {
 		inForce := builds[v3auth.SlotCurrent]
 		w.Fallback = &inForce
 	}

@@ -117,7 +117,7 @@ var CodeTexts = map[string]spec.Text{
 	CodeWantInvalid:        {Ru: "Запись установки в want.json не прошла проверку хоста: обновите mikan", En: "The installation's entry of want.json did not pass the host's checks: update mikan"},
 	CodeManifestMismatch:   {Ru: "Манифест не читается, или его байты не те, что одобрил админ", En: "The manifest cannot be read, or its bytes are not the ones the admin approved"},
 	CodeRuntimeUnsupported: {Ru: "Этот хост такой рантайм не запускает", En: "This host does not run this runtime"},
-	CodeChainUnchecked:     {Ru: "Этот хост ещё не проверяет цепочку доверия и ставит только свои аддоны (local)", En: "This host does not verify the chain of trust yet and runs the admin's own addons (local) only"},
+	CodeChainUnchecked:     {Ru: "Цепочка доверия на хосте не сошлась: документа каталога, реестра или источника нет, или он не прошёл проверку", En: "The chain of trust did not hold on the host: a document of the catalog, the registry or the source is missing or failed the check"},
 	CodeSourceKeyChanged:   {Ru: "Источник подписан не тем ключом, который хост закрепил за ним при первой установке", En: "The source is signed with another key than the one the host pinned for it at the first installation"},
 	CodeIIDTaken:           {Ru: "Под этим id на хосте уже работает аддон протокола 1 или 2", En: "An addon of protocol 1 or 2 already runs under this id on the host"},
 	CodeSubnetFull:         {Ru: "В подсети моста аддонов не осталось адресов", En: "The subnet of the addons' bridge has no address left"},
@@ -160,9 +160,9 @@ type WantInstall struct {
 	Digest string `json:"digest"`
 	// the approved manifest, a file of v3/manifests
 	ManifestSHA256 string `json:"manifest_sha256"`
-	// rev of the grant's slot the build runs under. A build whose last outcome is failed or refused is
-	// not tried again under the same manifest_sha256 and rev, unless want.json asked in between not to
-	// run it
+	// rev the grant's slot was approved with: an edit of its scopes since asks for nothing new. A build
+	// whose last outcome is failed or refused is not tried again under the same manifest_sha256 and
+	// rev, unless want.json asked in between not to run it
 	Rev int64 `json:"rev"`
 	// the grant has bot:holder: the build gets the bot token and MIKAN_BOT_API
 	Holder bool `json:"holder"`

@@ -148,7 +148,7 @@ func (q *Queries) ListAddonControlDue(ctx context.Context, arg ListAddonControlD
 }
 
 const listAddonRuntimes = `-- name: ListAddonRuntimes :many
-SELECT i.state, i.version, COALESCE(u.created_at, 0)::BIGINT AS unread_since, r.iid, r.grant_rev_seen, r.settings_rev_due, r.migrate_from, r.migrate_failures, r.migrate_code, r.last_session_at, r.session_epoch, r.sdk, r.features, r.lanes, r.reported_status, r.reported_code, r.reported_message, r.reported_at, r.noted_from, r.noted_changes, r.check_status, r.check_problems, r.check_at, r.refused_code, r.refused_at, r.host_stop_seen
+SELECT i.state, i.version, COALESCE(u.created_at, 0)::BIGINT AS unread_since, r.iid, r.grant_rev_seen, r.grant_rev_told, r.settings_rev_due, r.migrate_from, r.migrate_failures, r.migrate_code, r.last_session_at, r.session_epoch, r.sdk, r.features, r.lanes, r.reported_status, r.reported_code, r.reported_message, r.reported_at, r.noted_from, r.noted_changes, r.check_status, r.check_problems, r.check_at, r.refused_code, r.refused_at, r.host_stop_seen, r.failed_version, r.failed_code, r.failed_error, r.failed_at
 FROM addon_runtime r
 JOIN addon_installs i ON i.iid = r.iid
 LEFT JOIN addon_event_cursors c ON c.iid = r.iid AND 'events' = ANY(r.lanes)
@@ -183,6 +183,7 @@ func (q *Queries) ListAddonRuntimes(ctx context.Context, iids []string) ([]ListA
 			&i.UnreadSince,
 			&i.AddonRuntime.Iid,
 			&i.AddonRuntime.GrantRevSeen,
+			&i.AddonRuntime.GrantRevTold,
 			&i.AddonRuntime.SettingsRevDue,
 			&i.AddonRuntime.MigrateFrom,
 			&i.AddonRuntime.MigrateFailures,
@@ -204,6 +205,10 @@ func (q *Queries) ListAddonRuntimes(ctx context.Context, iids []string) ([]ListA
 			&i.AddonRuntime.RefusedCode,
 			&i.AddonRuntime.RefusedAt,
 			&i.AddonRuntime.HostStopSeen,
+			&i.AddonRuntime.FailedVersion,
+			&i.AddonRuntime.FailedCode,
+			&i.AddonRuntime.FailedError,
+			&i.AddonRuntime.FailedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -326,19 +331,22 @@ func (q *Queries) SaveAddonReport(ctx context.Context, arg SaveAddonReportParams
 }
 
 const saveAddonSession = `-- name: SaveAddonSession :one
-INSERT INTO addon_runtime (iid, grant_rev_seen, last_session_at, session_epoch, sdk, features, lanes)
-SELECT i.iid, $1, $2, $3, $4, $5::TEXT[], $6::TEXT[]
+INSERT INTO addon_runtime (iid, grant_rev_seen, grant_rev_told, last_session_at, session_epoch, sdk, features, lanes)
+SELECT i.iid, $1, $1, $2, $3, $4, $5::TEXT[], $6::TEXT[]
 FROM addon_installs i
 WHERE i.iid = $7 AND i.state <> 'removed'
 FOR SHARE OF i
-ON CONFLICT (iid) DO UPDATE SET grant_rev_seen = GREATEST(addon_runtime.grant_rev_seen, EXCLUDED.grant_rev_seen),
+ON CONFLICT (iid) DO UPDATE SET
+  grant_rev_seen = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.grant_rev_seen
+    ELSE GREATEST(addon_runtime.grant_rev_seen, EXCLUDED.grant_rev_seen) END,
+  grant_rev_told = GREATEST(addon_runtime.grant_rev_told, EXCLUDED.grant_rev_told),
   last_session_at = EXCLUDED.last_session_at, session_epoch = EXCLUDED.session_epoch, sdk = EXCLUDED.sdk,
   features = EXCLUDED.features, lanes = EXCLUDED.lanes,
   reported_status = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_status ELSE '' END,
   reported_code = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_code ELSE '' END,
   reported_message = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_message ELSE '{}' END,
   reported_at = CASE WHEN addon_runtime.session_epoch = EXCLUDED.session_epoch THEN addon_runtime.reported_at ELSE 0 END
-RETURNING COALESCE((SELECT was.session_epoch <> addon_runtime.session_epoch OR was.grant_rev_seen < addon_runtime.grant_rev_seen
+RETURNING COALESCE((SELECT was.session_epoch <> addon_runtime.session_epoch OR was.grant_rev_told < addon_runtime.grant_rev_told
   FROM addon_runtime was WHERE was.iid = addon_runtime.iid), true)::BOOL AS news
 `
 
@@ -353,11 +361,14 @@ type SaveAddonSessionParams struct {
 }
 
 // A handshake of iid (§12.2) and the rev of the grant its answer told. One of another epoch is
-// another process: what the one before reported of itself goes. The last check and the last
+// another process: it begins with that grant, and what the one before reported of itself goes. The
+// same process makes one on grant.changed itself and whenever its token runs out: the rev is seen
+// once it has taken that item in (SetAddonGrantSeen), or a failure of it would never come again,
+// and a renewal in between would take it away. The last check and the last
 // refusal stay for the admin's card. An installation removed since the handshake keeps none of
 // it (§9.4): installed anew, it counts the revs of its grant from the start. The lock of its row
-// waits for a removal under way. news: the handshake is the first of its epoch, or tells a grant
-// the addon has not seen; the row read there is the one before this statement.
+// waits for a removal under way. news: the handshake is the first of its epoch, or the first that
+// tells this grant; the row read there is the one before this statement.
 func (q *Queries) SaveAddonSession(ctx context.Context, arg SaveAddonSessionParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, saveAddonSession,
 		arg.GrantRev,
@@ -382,7 +393,7 @@ type SetAddonGrantSeenParams struct {
 	Iid string
 }
 
-// The addon knows its grant of rev. A later one it saw at a handshake meanwhile stays.
+// The addon has taken in grant.changed of rev. A later one another process began with meanwhile stays.
 func (q *Queries) SetAddonGrantSeen(ctx context.Context, arg SetAddonGrantSeenParams) error {
 	_, err := q.db.ExecContext(ctx, setAddonGrantSeen, arg.Rev, arg.Iid)
 	return err

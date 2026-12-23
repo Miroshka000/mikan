@@ -21,6 +21,7 @@ type AddonBudgetUse struct {
 	Budget      string
 	WindowStart int64
 	Used        int64
+	NotifiedAt  sql.NullInt64
 }
 
 type AddonCommunity struct {
@@ -46,6 +47,24 @@ type AddonDevMode struct {
 	AdminID   int64
 	EnabledAt int64
 	Until     int64
+}
+
+type AddonEgressFile struct {
+	Name string
+	At   int64
+}
+
+type AddonEgressLog struct {
+	Iid        string
+	Hour       int64
+	Host       string
+	Port       int32
+	Kind       string
+	Result     string
+	Conns      int64
+	Up         int64
+	Down       int64
+	WithSecret int64
 }
 
 type AddonEvent struct {
@@ -114,6 +133,7 @@ type AddonGrantsV3 struct {
 	Iid                string
 	Slot               string
 	Rev                int64
+	AskedRev           sql.NullInt64
 	State              string
 	SuspendReason      string
 	SuspendedAt        sql.NullInt64
@@ -164,6 +184,7 @@ type AddonInstall struct {
 	State          string
 	StateReason    string
 	HandleKey      []byte
+	FormerFps      []string
 	CreatedAt      int64
 	UpdatedAt      int64
 	RemovedAt      sql.NullInt64
@@ -211,9 +232,24 @@ type AddonOrigin struct {
 	SourceID int64
 }
 
+type AddonPanelMediaSent struct {
+	ID        int64
+	ChatID    int64
+	UserID    int64
+	CreatedAt int64
+}
+
+type AddonPanelMedium struct {
+	UniqueID   string
+	FileSha256 string
+	UserID     int64
+	CreatedAt  int64
+}
+
 type AddonRuntime struct {
 	Iid             string
 	GrantRevSeen    int64
+	GrantRevTold    int64
 	SettingsRevDue  int64
 	MigrateFrom     string
 	MigrateFailures int32
@@ -235,6 +271,10 @@ type AddonRuntime struct {
 	RefusedCode     string
 	RefusedAt       int64
 	HostStopSeen    string
+	FailedVersion   string
+	FailedCode      string
+	FailedError     string
+	FailedAt        int64
 }
 
 type AddonSecret struct {
@@ -243,6 +283,7 @@ type AddonSecret struct {
 	KeyID      string
 	Nonce      []byte
 	Ciphertext []byte
+	Terms      string
 	SetAt      int64
 	SetBy      sql.NullInt64
 }
@@ -267,6 +308,9 @@ type AddonSource struct {
 	AddedAt   int64
 	FetchedAt int64
 	Error     string
+	Format    int16
+	KeyV3     string
+	Seq       int64
 }
 
 type AddonToken struct {

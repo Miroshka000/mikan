@@ -21,7 +21,8 @@
 //	    manifest_sha256 → addon_manifests (NULL for protocol 1 and 2 alone), source_kind
 //	    'catalog'|'registry'|'source'|'local', source_id → addon_sources SET NULL (of a source
 //	    alone; a removed one lets it go), state (the nine of §11.4 the panel stores: not
-//	    degraded), state_reason, handle_key bytea NULL (32 bytes), created_at, updated_at,
+//	    degraded), state_reason, handle_key bytea NULL (32 bytes), former_fps text[] (the
+//	    keys it belonged to before, as its publisher changed them), created_at, updated_at,
 //	    removed_at (of a removed one alone), UNIQUE(ref, publisher_fp)). Protocol
 //	    3 takes its tier from source_kind (catalog official, registry community or verified,
 //	    source community, local local) and goes without a key as a local one of local/ alone.
@@ -56,14 +57,22 @@
 //	addon_idempotency(iid, key text (1-255 visible ASCII), request_sha256 text, status int
 //	    (a 2xx only), body bytea, created_at, expires_at, PK (iid, key)),
 //	    INDEX (expires_at) for the sweep                                                 §6.7
+//	addon_egress_log(iid → addon_installs ON DELETE CASCADE, hour (when it starts), host, port int
+//	    (0 for the row of many hosts), kind 'proxy'|'fetch', result, conns, up, down, with_secret,
+//	    PK (iid, hour, host, port, kind, result)), INDEX (hour) for the sweep 30 days on: what
+//	    addons sent out, written by egresslog.Store                                §6.9, §10.4
+//	addon_egress_files(name PK, at), INDEX (at) for the sweep a day on: the files of the egress
+//	    proxy taken in                                                                   §10.4
 //	addon_budget_use(iid, scope text, budget text, window_start bigint, used bigint,
 //	    PK (iid, scope, budget, window_start)), INDEX (window_start) for the sweep       §4.6
-//	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, settings_rev_due,
+//	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, grant_rev_told, settings_rev_due,
 //	    migrate_from, migrate_failures, migrate_code, last_session_at, session_epoch, sdk,
 //	    features text[], lanes text[], reported_status ('' | 'ok' | 'degraded'),
 //	    reported_code, reported_message jsonb, reported_at, check_status, check_problems
 //	    jsonb, check_at, refused_code, refused_at: v3store.Runtimes writes it;
-//	    host_stop_seen: the host's mark of a stop the states already tell of)  §4.9, §12.2–§12.5
+//	    host_stop_seen: the host's mark of a stop the states already tell of; failed_version,
+//	    failed_code, failed_error, failed_at: the last build the host did not bring up:
+//	    v3store.Grants writes these)                                    §4.9, §11.5, §12.2–§12.5
 //	addon_ui_bundles(iid → addon_installs ON DELETE CASCADE, bundle (sha256:<hex> of the body
 //	    uploaded), files int, bytes bigint, created_at, PK (iid, bundle))               §8.6
 //	addon_ui_files(iid, bundle → addon_ui_bundles ON DELETE CASCADE, path (the archive's
@@ -92,6 +101,9 @@
 // bundles lie on disk (data/panel/addons/v3/ui), each by the sha256 of its contents, a name of
 // the archive never on the file system: v3store.UIBundles writes them before the index and, by
 // app.maintain too, deletes those no bundle refers to an hour after their last write.
+//
+// egress_mib_per_day alone is no scope's: its limit is the installation's, and the egress proxy and
+// net/fetch count towards it in a row of addon_budget_use each (egresslog).
 //
 // Objects an installation created are rows of addon_object_access with source own rather than
 // a created_by_iid column on every table of objects (§4.7 names the column): one index serves
@@ -135,7 +147,9 @@
 // the inbox, the requests in flight and the host, is told after the commit (Hooks, through
 // Grants.AfterChange, AfterSuspend, AfterDevModeEnd and AfterStop), never inside it, and HostTable stays the
 // host's to change. A suspension of the build in force stops the installation, and one of the
-// approved update alone only has the host give the update up.
+// approved update alone only has the host give the update up. What the host has done by itself comes in
+// the same way (v3host.Reconciler): StartFailed for a build that did not come up, HostHalted for one it
+// holds stopped and HostStopped for the emergency stop on the server, with AfterHalt after the commit.
 //
 // The handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
 // the installation anew under the lock, makes an update's slot next current when the host
@@ -161,10 +175,13 @@
 //
 // MIKAN_ADDONS_LISTEN (config.Config.AddonsListen: with a port, the gateway of the addons'
 // bridge, inside MIKAN_ADDONS_SUBNET, or a loopback address; "" by default: off) starts an
-// http.Server of its own in app.Serve (app/addon_listener.go). It serves only /api/v1/ with the
-// very http.Handler api.New returns, refuses a request with Origin (403) or another Host (421),
-// and marks the request's context by WithAddonListener. Off, nothing changes for the admin, mk_
-// keys or support. The listeners of addons/panelapi (v2) go with v2 in step 12.
+// http.Server of its own in app.Serve (app/addon_listen.go), at the gateway and at 127.0.0.1 for the
+// addons that run on the server itself. An address that cannot be taken, as the gateway before the
+// host has made the bridge, is tried again and holds up nothing else. One address of a client gets
+// egress.GatewayConnsPerAddress connections at once. It serves only /api/v1/ with the very
+// http.Handler api.New returns, refuses a request with Origin (403) or a Host other than one of its
+// addresses (421), and marks the request's context by WithAddonListener. Off, nothing changes for the
+// admin, mk_ keys or support. The listeners of addons/panelapi (v2) go with v2 in step 12.
 //
 // An address of the bridge has none of the trust of a private network anywhere else in the
 // panel (addons/v3net, §10.5): the main listener reads no X-Forwarded-For from it, and no
@@ -184,9 +201,16 @@
 //     caller, the admin's session too. Nothing else changes: TestAccessDecisionsSnapshot keeps
 //     its rows, as addon-only operations are left out of it.
 //
-// After TokenService.Authenticate: RateLimiter (Limiter, in memory), which counts a call of the
-// protocol itself, such as a poll of the inbox, and one the contract has for a read in rps alone
-// (rate of addon_api.yaml), then Mikan-Interaction through TokenService.Interaction when the
+// Before anything reads the database the host's state in memory (v3store.HostTable) tells who calls:
+// an address of nobody's answers 401 (bootstrap_invalid to a handshake), and so does a mat_ from the
+// address of an installation the host holds stopped. RateLimiter (Limiter, in memory) counts the call
+// next, by the installation of the address; those from 127.0.0.1, which the admin's own processes
+// share, count together, and each by its installation once the token has told it. A handshake counts
+// by the installation of its bootstrap (InstallStore.BootstrapOwner). A call of the protocol itself,
+// such as a poll of the inbox, and one the contract has for a read count in rps alone (rate of
+// addon_api.yaml).
+//
+// After TokenService.Authenticate: Mikan-Interaction through TokenService.Interaction when the
 // mark wants it, then ObjectResolver.Match for the mark's object, then addonauth.Decide. A call
 // of many objects (a list, an order) under a grant without all is refused object_denied until the
 // handlers filter their SQL by ObjectResolver.ListFilter. The principal goes into the context

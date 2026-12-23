@@ -1,0 +1,46 @@
+{
+  "id": "tribute",
+  "protocol": 1,
+  "version": "1.0.1",
+  "name": {
+    "en": "Tribute",
+    "ru": "Tribute"
+  },
+  "currencies": [
+    "RUB",
+    "USD",
+    "EUR"
+  ],
+  "capabilities": [
+    "webhook",
+    "telegram_buyer"
+  ],
+  "settings": [
+    {
+      "key": "api_key",
+      "label": {
+        "en": "API key",
+        "ru": "Ключ API"
+      },
+      "type": "string",
+      "secret": true,
+      "required": true,
+      "pattern": "^[!-~]{1,200}$"
+    },
+    {
+      "key": "products",
+      "label": {
+        "en": "Product IDs, comma-separated (empty: any of the price)",
+        "ru": "ID товаров через запятую (пусто: любые подходящие по цене)"
+      },
+      "type": "string",
+      "secret": false,
+      "required": false,
+      "pattern": "^[0-9]{1,18}( *, *[0-9]{1,18})*$"
+    }
+  ],
+  "help": {
+    "en": "The API key is in Tribute: the author dashboard → ⋯ → Settings → API keys → Generate key. Enter the panel's notification URL there too. Tribute makes no invoices for a sum: create a digital product for every price the panel sells at (plans and terms, renewals with devices, packages, devices); the buyer pays for it in Tribute, and the panel counts the payment by their Telegram account. It works in the bot and the Mini App, not on the website; a price with a promo code's discount cannot be paid through Tribute.",
+    "ru": "Ключ API — в Tribute: кабинет автора → «⋯» → Настройки → API-ключи → «Сгенерировать ключ». Там же укажите адрес для вебхуков из панели. Tribute не выставляет счёт на сумму: создайте цифровой товар на каждую цену, которую продаёт панель (тарифы и сроки, продление с устройствами, пакеты, устройства), покупатель оплатит его в Tribute, и панель засчитает оплату по его Telegram. Способ работает в боте и Mini App, на сайте его нет; цену со скидкой по промокоду через Tribute не оплатить."
+  }
+}

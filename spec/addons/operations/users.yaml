@@ -23,7 +23,10 @@ operations:
     method: GET
     path: /api/v1/custom-fields
     scope: users.fields:read
-    note: в ответе и поля нод (scope=node); аддону отдаются только поля пользователей
+    lists: none
+    note: >-
+      в ответе и поля нод (scope=node); аддону отдаются только поля пользователей, без полей класса admin
+      и без числа подписок с полем: подписок в ответе нет, поэтому lists: none
   - op: create-custom-field
     method: POST
     path: /api/v1/custom-fields
@@ -50,7 +53,10 @@ operations:
     method: GET
     path: /api/v1/folders
     scope: users:read
-    note: области чтения папок нет; папки — поля public подписки (§9.1)
+    lists: users
+    note: >-
+      области чтения папок нет; папки — поля public подписки (§9.1). Фильтр — по подпискам: только папки,
+      где есть открытая, и счётчик по открытым
   - op: create-folder
     method: POST
     path: /api/v1/folders
@@ -75,8 +81,10 @@ operations:
     method: GET
     path: /api/v1/groups
     scope: users:read
+    lists: users
     note: >-
-      области чтения групп нет; группы — поля public подписки (§9.1). hosts[].address и
+      области чтения групп нет; группы — поля public подписки (§9.1). Фильтр, как у list-folders, — по
+      подпискам. hosts[].address и
       appearance (addresses, headers, announce_url, support_url) — адреса подключения и оформление
       выдачи: nodes:read адресов не даёт (§4.3), поэтому в fields.yaml им нужен класс admin,
       иначе users:read (low, все уровни) раскрыл бы адреса серверов
@@ -164,7 +172,9 @@ operations:
     path: /api/v1/user-templates
     scope: org:write
     idempotency: required
-    note: «шаблоны подписок» в org:write (§4.3) поняты как шаблоны клиентов; /sub-templates* — это traffic-control:write
+    note: >-
+      «шаблоны подписок» в org:write (§4.3) поняты как шаблоны клиентов; /sub-templates* — это
+      traffic-control:write. note (admin) аддону не принимается: 403
   - op: delete-user-template
     method: DELETE
     path: "/api/v1/user-templates/{id}"
@@ -175,10 +185,12 @@ operations:
     path: "/api/v1/user-templates/{id}"
     scope: org:write
     idempotency: required
+    note: note (admin) аддону не принимается (403), заметка админа остаётся прежней
   - op: list-users
     method: GET
     path: /api/v1/users
     scope: users:read
+    lists: users
     fields: [pii, credential]
     note: >-
       при subject — 403 object_denied, при остальных селекторах фильтр в SQL (§4.7). q для аддона ищет
@@ -190,12 +202,14 @@ operations:
     method: POST
     path: /api/v1/users
     scope: users:create
+    body_scopes: {custom_fields: "users.fields:write"}
     idempotency: required
     fields: [pii, credential]
     note: >-
       только тариф из разрешённых, имя, теги, папка; template_id — только для журнала. Поправки сверх
       тарифа (traffic_limit, term_days, starts_on_connect, device_limit, ip_limit, speed_limit, group_id)
-      и note, contact (admin) аддону не принимаются: 403. custom_fields — только с users.fields:write.
+      и note, contact (admin) аддону не принимаются: 403. custom_fields — только с users.fields:write
+      (body_scopes): созданная подписка для её селектора — own.
       tariff_id вне limits.tariffs — 403 budget_exhausted
   - op: create-users-batch
     method: POST
@@ -235,6 +249,7 @@ operations:
     method: PATCH
     path: "/api/v1/users/{id}"
     scope: users:write
+    body_scopes: {custom_fields: "users.fields:write", disabled: "users:moderate", group_id: "org:write"}
     object: {from: path, name: id, resource: user}
     idempotency: required
     fields: [pii, credential]
@@ -245,8 +260,9 @@ operations:
       device_limit/_unlimited, device_mode, ip_limit/_unlimited, speed_limit/_unlimited, reset_strategy,
       inbounds, fup, boost — это начисления абсолютным значением, которые бюджет users:grant не выражает
       (дни и трафик аддон начисляет через extend-user, grant-traffic, set-next-tariff); hidden прячет
-      подписку из списка админа; contact и note — класс admin. Middleware сверяет поля тела с грантом.
-      Нужна разметка областей по полям тела (§6.2)
+      подписку из списка админа; contact и note — класс admin. Каждую область полей тела (body_scopes)
+      панель решает отдельно: грант, объект и счётный бюджет, всё до первой записи. Область операции
+      нужна, только если в теле есть её поля
   - op: user-app-reports
     method: GET
     path: "/api/v1/users/{id}/app-reports"

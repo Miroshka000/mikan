@@ -2,14 +2,18 @@ package app
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"mikan/internal/pace"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3host"
+	"mikan/internal/panel/addons/v3install"
 	"mikan/internal/panel/api"
+	"mikan/internal/panel/store/db"
 )
 
 const (
@@ -36,17 +40,36 @@ func (w *wiring) addonHost(installs *v3store.Installs) {
 	}
 	p.AddonHost.OnMiss(p.addonReader.Refresh)
 	p.addonReader.Refresh()
-	p.addonV3Host = v3host.NewHost(v3host.HostOptions{Dir: dir, Grants: installs, Reader: p.addonReader, Wake: w.deps.Host.WakeAddons,
-		Log: w.o.Log, Now: w.o.Now})
+	p.addonV3Host = v3host.NewHost(v3host.HostOptions{Dir: dir, Grants: installs, Chains: p.addonIndex, Reader: p.addonReader,
+		Wake: w.deps.Host.WakeAddons, Log: w.o.Log, Now: w.o.Now})
 	p.addonV3Workers = append(p.addonV3Workers, p.readAddonHost, p.followAddonEpochs, p.addonV3Host.Run)
+}
+
+// addonOutcomes has what the host of addons v3 did by itself taken into the grants and the states
+// (v3host.Reconciler). The first look comes now, before the listener opens, so an addon somebody stopped
+// on the server while the panel was down gets the reason at its first knock. A worker takes in the rest.
+func (w *wiring) addonOutcomes() {
+	p := w.p
+	if p.addonV3Host == nil {
+		return
+	}
+	outcomes := v3host.NewReconciler(v3host.ReconcilerOptions{Host: p.addonV3Host, Grants: p.AddonGrants, Tx: w.st.Tx,
+		Notify: p.tellAdminOfAddonHost, Log: w.o.Log})
+	if err := outcomes.First(context.Background()); err != nil {
+		w.o.Log.Error("addons v3: what the host did before the panel started is not taken in yet", "err", err)
+	}
+	p.addonV3Workers = append(p.addonV3Workers, outcomes.Run)
 }
 
 // addonHooks are what follows a change of a grant outside the database, of the parts of addons v3 that
 // run here.
 func (p *Panel) addonHooks() v3auth.Hooks {
-	hooks := v3auth.Hooks{Inbox: p.AddonInbox}
+	hooks := v3auth.Hooks{Inbox: p.AddonInbox, Fetches: p.addonFetches}
 	if p.addonV3Host != nil {
-		hooks.Host = p.addonV3Host
+		hooks.Host = p.watchedHost()
+	}
+	if p.addonEgress != nil {
+		hooks.Egress = p.addonEgress
 	}
 	return hooks
 }
@@ -59,9 +82,38 @@ func (w *wiring) addonInstalls() api.AddonInstalls {
 		installs.Health, installs.Control = p.AddonHealths, p.AddonControl
 	}
 	if p.addonV3Host != nil {
-		installs.Host, installs.Last = p.addonV3Host, p.addonReader.Last
+		installs.Host, installs.Last = p.watchedHost(), p.addonReader.Last
 	}
 	return installs
+}
+
+// addonInstaller wires what installs, updates and rolls back the addons of v3 where they are on.
+func (w *wiring) addonInstaller() {
+	p := w.p
+	if !w.o.AddonsV3 {
+		return
+	}
+	w.deps.AddonInstaller = v3install.New(v3install.Deps{Store: w.st, Grants: p.AddonGrants, Host: w.deps.AddonInstalls.Host,
+		HostFeatures: p.addonReader.HostFeatures, HostIDs: p.oldAddonIDs, Settings: w.savedSettings, Resolve: w.deps.Resolve, Log: w.o.Log, Now: w.o.Now})
+}
+
+// savedSettings are the values the admin saved in the form of the installation iid, nil for none.
+func (w *wiring) savedSettings(ctx context.Context, q *db.Queries, iid string) (map[string]any, error) {
+	st, err := v3store.NewSettings(q, w.o.Now).State(ctx, iid)
+	return st.Saved.Values, err
+}
+
+// oldAddonIDs are the ids of v1 and v2 the host has or is asked to run.
+func (p *Panel) oldAddonIDs() ([]string, error) {
+	st, err := p.Addons.State()
+	if err != nil {
+		return nil, err
+	}
+	ids := slices.Collect(maps.Keys(st.Adapters))
+	for _, r := range p.Addons.Pending() {
+		ids = append(ids, r.ID)
+	}
+	return ids, nil
 }
 
 // readAddonHost looks at the host's files every addonHostEvery until ctx ends.

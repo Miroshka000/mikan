@@ -153,6 +153,7 @@ var defs = map[string]*rule{
 			"capabilities":   {items: &rule{values: []any{"webhook", "refund", "receipt_email", "browser_checkout", "telegram_buyer"}}, types: []string{"array"}, unique: true},
 			"checkout_hosts": {items: &rule{ref: "hostname"}, maxItems: 8, minItems: 1, types: []string{"array"}, unique: true},
 			"currencies":     {items: &rule{pattern: newPattern(`^[A-Z]{3,5}$`), types: []string{"string"}}, minItems: 1, types: []string{"array"}, unique: true},
+			"help":           {ref: "i18n"},
 		}, required: []string{"currencies", "api_hosts", "checkout_hosts"}, types: []string{"object"}},
 		"routes": {items: &rule{closed: true, fields: map[string]*rule{
 			"auth":     {values: []any{"telegram", "identity", "email"}},

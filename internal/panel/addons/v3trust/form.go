@@ -43,6 +43,7 @@ type rootForm struct {
 	Format        int              `json:"format" strict:"required"`
 	Seq           int64            `json:"seq" strict:"required"`
 	Expires       string           `json:"expires" strict:"required"`
+	Key           *string          `json:"key"`            // a source's alone
 	TimestampKeys []string         `json:"timestamp_keys"` // the catalog's alone
 	Addons        []entryForm      `json:"addons" strict:"required"`
 	RevokedKeys   []revokedKeyForm `json:"revoked_keys"`
@@ -233,6 +234,8 @@ func (f rootForm) check(origin v3auth.SourceKind) *flaw {
 	return firstFlaw(
 		checkSeq("/seq", f.Seq),
 		checkTime("/expires", f.Expires),
+		only(f.Key != nil, origin == v3auth.SourceThirdParty, "/key"),
+		need(f.Key == nil || checkKey("", orEmpty(f.Key)) == nil, "/key", "want ed25519: and the base64 of a key's SubjectPublicKeyInfo"),
 		only(f.TimestampKeys != nil, catalog, "/timestamp_keys"),
 		need(!catalog || len(f.TimestampKeys) >= 1 && len(f.TimestampKeys) <= freshKeysMax, "/timestamp_keys", "want 1 to 4 keys"),
 		checkEach("/timestamp_keys", f.TimestampKeys, func(key string) *flaw { return checkKey("", key) }),
@@ -247,6 +250,11 @@ func (f rootForm) check(origin v3auth.SourceKind) *flaw {
 			return firstFlaw(matches("/ref", r.Ref, formRef), checkRevocation(r.Reason, r.At))
 		}),
 	)
+}
+
+// checkOwnKey holds a root that names the key it is signed with to that key.
+func (f rootForm) checkOwnKey(signer ed25519.PublicKey) *flaw {
+	return need(f.Key == nil || keyOf(*f.Key).Equal(signer), "/key", "not the key that signed the document")
 }
 
 // repeats says whether two items have one key: no reader may pick one of the two.

@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	addonspec "mikan/spec/addons"
 )
@@ -18,6 +20,8 @@ var areaTitles = map[string]string{
 	"addon_pages":    "Аддоны v3: страницы в админке",
 	"addon_settings": "Аддоны v3: настройки",
 	"addon_installs": "Аддоны v3: установки, их права и состояния",
+	"addon_local":    "Аддоны v3: установка своего аддона",
+	"addon_market":   "Аддоны v3: каталог, окно согласия и установка",
 }
 
 //nolint:gosec // G101 reads the reason code admin_credentials as a secret; these are never.yaml codes and their titles.
@@ -44,6 +48,17 @@ var resourceNames = map[string]string{
 	"tariff":     "тариф",
 }
 
+// listTexts say what a narrow selector gets of an operation that names no object, by its lists.
+var listTexts = map[string]string{
+	"users":             "список: только открытые подписки",
+	"payments":          "список: только открытые платежи",
+	"topups":            "список: только открытые пополнения",
+	"promocodes":        "список: только открытые промокоды",
+	"campaigns":         "список: только открытые кампании",
+	addonspec.ListsAll:  "всё сразу: только при `all`",
+	addonspec.ListsNone: "—",
+}
+
 var objectSources = map[string]string{"path": "пути", "query": "запроса"}
 
 func operationsPage(c *addonspec.Contract) string {
@@ -57,12 +72,12 @@ func operationsPage(c *addonspec.Contract) string {
 		}
 	}
 	p.para("Первая часть страницы — операции, которые появляются в v3 только для аддонов: аккаунт собеседника, бот, сессия, очередь, настройки, KV, алерты, запросы наружу и секреты. Вторая — операции панели, которые есть и у админки, с областью или причиной закрытия. Полную схему запросов и ответов по гранту своей установки отдаёт `GET /api/v1/addon/openapi.json`.")
-	p.para("Колонка «Считается» — в какие пределы частоты входит вызов: `rps` — все запросы установки, `mutations` — изменяющие. Вызовы самого протокола (рукопожатие, очередь, настройки, отчёт о здоровье) и вызовы, которые ничего в панели не меняют (`net/fetch` и секреты), входят только в `rps`. Пределы — в [справочнике бюджетов](/mikan/addons-v3/reference/budgets/).")
+	p.para("Колонка «Считается» — в какие пределы частоты входит вызов: `rps` — все запросы установки, `mutations` — изменяющие. Вызовы самого протокола (рукопожатие, очередь, настройки, отчёт о здоровье) и вызовы, которые панель изменением не считает (`net/fetch`, секреты, сообщение меню и текущая подписка бота), входят только в `rps`. Пределы — в [справочнике бюджетов](/mikan/addons-v3/reference/budgets/).")
 	addonAPI(p, c.AddonAPI)
 	p.heading("Операции панели")
 	p.para(fmt.Sprintf("Всего операций: %d. Открыты по области: %d. Закрыты для любых аддонов, включая официальные: %d. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.", len(ops), len(ops)-never, never))
 	p.para("Колонки таблиц:")
-	p.para("- **Область** — что нужно в манифесте; [справочник областей](/mikan/addons-v3/reference/scopes/).\n- **Объект** — откуда панель берёт объект операции. Его она сверяет с охватом права: чужая подписка вне охвата даёт 404, как несуществующая.\n- **Поля** — класс полей сверх базового, без которого эти поля в ответе не придут или запрос не пройдёт.\n- **Бюджет** — поля запроса, которые панель сверяет с бюджетом области, например с границами цены.\n- **Ключ** — обязателен заголовок `Idempotency-Key`; без него 428 `idempotency_required`.")
+	p.para("- **Область** — что нужно в манифесте; [справочник областей](/mikan/addons-v3/reference/scopes/). Поле тела с пометкой «поле» открывает своя область вместо общей.\n- **Объект** — откуда панель берёт объект операции. Его она сверяет с охватом права: чужая подписка вне охвата даёт 404, как несуществующая. Из списка остаются только объекты в охвате; при `subject` и `event` списки закрыты, а операция «только при `all`» закрыта при любом другом охвате: 403 `object_denied`.\n- **Поля** — класс полей сверх базового, без которого эти поля в ответе не придут или запрос не пройдёт.\n- **Бюджет** — поля запроса, которые панель сверяет с бюджетом области, например с границами цены.\n- **Ключ** — обязателен заголовок `Idempotency-Key`; без него 428 `idempotency_required`.")
 	for _, f := range c.Operations {
 		title, ok := areaTitles[f.Area]
 		if !ok {
@@ -83,7 +98,10 @@ func operationRow(op addonspec.Operation) []string {
 	if op.Never != "" {
 		access = "никогда: " + text(neverReasons[op.Never])
 	}
-	object := "—"
+	for _, field := range slices.Sorted(maps.Keys(op.BodyScopes)) {
+		access += "; поле " + code(field) + " — " + code(op.BodyScopes[field])
+	}
+	object := orDash(listTexts[op.Lists])
 	if o := op.Object; o != nil {
 		object = fmt.Sprintf("%s из %s: %s", code(o.Name), objectSources[o.From], text(resourceNames[o.Resource]))
 	}
@@ -150,13 +168,13 @@ func addonAPIExample(p *page, op addonspec.AddonAPIOperation) {
 		status = 200
 	}
 	if op.Response.Kind == 0 {
-		if status == 202 {
-			p.para("Ответ: 202 `confirmation_pending`, действие ждёт подтверждения подписчика.")
-		} else {
-			p.para(fmt.Sprintf("Ответ: %d без тела.", status))
-		}
+		p.para(fmt.Sprintf("Ответ: %d без тела.", status))
 		return
 	}
 	p.para(fmt.Sprintf("Ответ %d:", status))
 	p.json(&op.Response)
+	if op.Pending.Kind != 0 {
+		p.para("Ответ 202, если действие ждёт подтверждения подписчика:")
+		p.json(&op.Pending)
+	}
 }

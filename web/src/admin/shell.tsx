@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowUpCircle, LogOut, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { ArrowUpCircle, LayoutPanelTop, LogOut, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError, errorText, unwrap } from "../api/client";
 import { meQuery, useLocalNode, useNode, useNodes, useOverview, useUpdates } from "../api/hooks";
@@ -13,7 +13,8 @@ import { Avatar, Bar, Pill } from "../components/ui";
 import { t, useLocale } from "../i18n";
 import { num, uptime } from "../lib/format";
 import { nodesHealth } from "../lib/local-node";
-import { useNav } from "./use-nav";
+import { DevModeBar } from "./dev-mode-bar";
+import { useAddonLinks, useNav } from "./use-nav";
 import { CommandPalette, paletteKeyLabel, usePaletteKey } from "./palette";
 import { SupportBar } from "./support-bar";
 
@@ -50,6 +51,7 @@ export function Shell() {
   return (
     <>
       <SupportBar />
+      <DevModeBar />
       <div className="app" data-folded={folded || undefined}>
         <aside className="sidebar glass" aria-label={t("shell.sidebar")}>
           <div className="brand">
@@ -72,6 +74,7 @@ export function Shell() {
                 {n.to === "/users" && overview.data ? <span className="nav-count num">{num(overview.data.users_total)}</span> : null}
               </Link>
             ))}
+            <AddonLinks />
           </nav>
           <div className="side-foot">
             <UpdateChip />
@@ -90,6 +93,22 @@ export function Shell() {
   );
 }
 
+/** The pages of addons, under the panel's own sections and apart from them. */
+function AddonLinks() {
+  const links = useAddonLinks();
+  if (!links.length) return null;
+  return (
+    <div role="group" aria-label={t("shell.addonPages")} className="mt-1 flex flex-col gap-1 border-t border-[var(--hairline)] pt-2">
+      {links.map((l) => (
+        <Link key={`${l.iid}/${l.page}`} to="/addons/app/$id" params={{ id: l.iid }} search={{ page: l.page }} className="nav-item" activeProps={{ className: "active", "aria-current": "page" }} title={l.label}>
+          <LayoutPanelTop size={18} className="shrink-0" aria-hidden />
+          <span className="nav-label truncate">{l.label}</span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 // The phone's bottom bar has room for four sections; the rest sit under "More".
 const MOBILE_MAIN = 4;
 
@@ -100,6 +119,7 @@ function MobileNav({ onSearch }: { onSearch: () => void }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
   const nav = useNav();
+  const links = useAddonLinks();
   const more = nav.slice(MOBILE_MAIN);
   const inMore = more.some((n) => isIn(path, n.to));
   return (
@@ -122,6 +142,12 @@ function MobileNav({ onSearch }: { onSearch: () => void }) {
             {more.map((n) => (
               <Menu.Item key={n.to} className="menu-item" onSelect={() => void navigate({ to: n.to })} aria-current={isIn(path, n.to) ? "page" : undefined}>
                 <n.icon size={16} aria-hidden /> {t(`nav.${n.key}`)}
+              </Menu.Item>
+            ))}
+            {links.length ? <Menu.Separator className="menu-sep" /> : null}
+            {links.map((l) => (
+              <Menu.Item key={`${l.iid}/${l.page}`} className="menu-item" onSelect={() => void navigate({ to: "/addons/app/$id", params: { id: l.iid }, search: { page: l.page } })}>
+                <LayoutPanelTop size={16} className="shrink-0" aria-hidden /> <span className="truncate">{l.label}</span>
               </Menu.Item>
             ))}
             <Menu.Separator className="menu-sep" />

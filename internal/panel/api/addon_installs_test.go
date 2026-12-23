@@ -16,6 +16,7 @@ import (
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3host"
+	"mikan/internal/panel/addons/v3trust/v3trusttest"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/support"
 )
@@ -133,6 +134,14 @@ func TestInstallsAreTheOwnersAlone(t *testing.T) {
 		"stop":   func(ctx context.Context) error { _, err := h.stopAddonInstall(ctx, &addonInstallInput{}); return err },
 		"start":  func(ctx context.Context) error { _, err := h.startAddonInstall(ctx, &addonInstallInput{}); return err },
 		"remove": func(ctx context.Context) error { _, err := h.removeAddonInstall(ctx, &addonInstallInput{}); return err },
+		"consent": func(ctx context.Context) error {
+			_, err := h.previewAddonConsent(ctx, &addonConsentPreviewInput{})
+			return err
+		},
+		"install": func(ctx context.Context) error {
+			_, err := h.installAddonVersion(ctx, &addonApproveInput{})
+			return err
+		},
 	}
 	w := newV3World(t)
 	for name, handler := range calls {
@@ -149,9 +158,13 @@ func TestInstallsAreTheOwnersAlone(t *testing.T) {
 		if name == "grant" {
 			method = http.MethodPatch
 		}
-		expect(t, name+" by the addon", w.addon(method, v3InstallPath+"/"+name, "{}"), http.StatusForbidden, "scope_never")
+		path := v3InstallPath + "/" + name
+		if name == "consent" || name == "install" {
+			path = marketPath(v3trusttest.Notes, name)
+		}
+		expect(t, name+" by the addon", w.addon(method, path, "{}"), http.StatusForbidden, "scope_never")
 	}
-	for _, path := range []string{addonInstallsPath, v3InstallPath} {
+	for _, path := range []string{addonInstallsPath, v3InstallPath, "/api/v1/addon-catalog", marketPath(v3trusttest.Notes, "consent")} {
 		expect(t, path+" by the addon", w.addon(http.MethodGet, path, ""), http.StatusForbidden, "scope_never")
 	}
 	if got := w.installState(); got != "running()" {

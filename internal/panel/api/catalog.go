@@ -478,12 +478,8 @@ func setTariffMode(ctx context.Context, q *db.Queries, t *db.Tariff, mode string
 }
 
 func (h *handlers) archiveTariff(ctx context.Context, in *userIDInput) (*struct{}, error) {
-	n, err := h.d.Store.Q.ArchiveTariff(ctx, in.ID)
-	if err != nil {
+	if err := h.changeRow(ctx, func(q *db.Queries) (int64, error) { return q.ArchiveTariff(ctx, in.ID) }); err != nil {
 		return nil, err
-	}
-	if n == 0 {
-		return nil, huma.Error404NotFound("not_found")
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "tariff.archive", "tariff", strconv.FormatInt(in.ID, 10), nil)
 	return nil, nil

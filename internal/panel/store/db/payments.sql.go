@@ -205,18 +205,68 @@ func (q *Queries) ExpireExtraDevices(ctx context.Context, now int64) ([]ExpireEx
 	return items, nil
 }
 
-const expirePayments = `-- name: ExpirePayments :execrows
-UPDATE payments SET status = 'expired' WHERE status = 'pending' AND created_at < $1
-AND (external_id IS NOT NULL OR pay_url <> '' OR NOT starts_with(payload, 'web_'))
+const expirePayments = `-- name: ExpirePayments :many
+WITH due AS MATERIALIZED (
+  SELECT p.id FROM payments p
+  WHERE p.status = 'pending' AND p.created_at < $1
+    AND (p.external_id IS NOT NULL OR p.pay_url <> '' OR NOT starts_with(p.payload, 'web_'))
+  ORDER BY p.created_at LIMIT $2::INT
+  FOR UPDATE SKIP LOCKED)
+UPDATE payments SET status = 'expired' FROM due WHERE payments.id = due.id
+RETURNING payments.id, payments.provider, payments.payload, payments.external_id, payments.tg_id, payments.kind, payments.user_id, payments.tariff_id, payments.package_id, payments.tariff_name, payments.amount, payments.currency, payments.status, payments.error, payments.pay_url, payments.created_at, payments.paid_at, payments.applied_at, payments.refunded_at, payments.term_days, payments.revert
 `
 
-// Incomplete web invoices are expired under their checkout lock (web_checkout.sql).
-func (q *Queries) ExpirePayments(ctx context.Context, createdAt int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, expirePayments, createdAt)
+type ExpirePaymentsParams struct {
+	Before int64
+	Lim    int32
+}
+
+// The next lim invoices nobody paid, expired, each given once: the one that expires it. A row
+// being changed now (paid at this very moment) is left to the next pass. Incomplete web
+// invoices are expired under their checkout lock (web_checkout.sql).
+func (q *Queries) ExpirePayments(ctx context.Context, arg ExpirePaymentsParams) ([]Payment, error) {
+	rows, err := q.db.QueryContext(ctx, expirePayments, arg.Before, arg.Lim)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []Payment{}
+	for rows.Next() {
+		var i Payment
+		if err := rows.Scan(
+			&i.ID,
+			&i.Provider,
+			&i.Payload,
+			&i.ExternalID,
+			&i.TgID,
+			&i.Kind,
+			&i.UserID,
+			&i.TariffID,
+			&i.PackageID,
+			&i.TariffName,
+			&i.Amount,
+			&i.Currency,
+			&i.Status,
+			&i.Error,
+			&i.PayUrl,
+			&i.CreatedAt,
+			&i.PaidAt,
+			&i.AppliedAt,
+			&i.RefundedAt,
+			&i.TermDays,
+			&i.Revert,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findOpenPayment = `-- name: FindOpenPayment :one

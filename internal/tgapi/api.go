@@ -435,7 +435,7 @@ func emojiRefused(err error) bool {
 	return errors.As(err, &ae) && ae.Code == 400 && !strings.Contains(ae.Description, "message is not modified")
 }
 
-// tgEmoji is a premium emoji of the HTML text (tgbot/markdown.go), with its plain emoji.
+// tgEmoji is a premium emoji of the HTML text (bottext/markdown.go), with its plain emoji.
 var tgEmoji = regexp.MustCompile(`<tg-emoji emoji-id="[0-9]+">([^<]*)</tg-emoji>`)
 
 // withoutCustomEmoji takes the premium emoji out of a request: each of the text's gives way

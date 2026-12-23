@@ -171,6 +171,7 @@
 # элементом ui.rpc
 - match:
     ops:
+      - list-addon-menu
       - get-addon-pages
       - call-addon-page-rpc
       - report-addon-page-left
@@ -196,6 +197,22 @@
       - stop-addon-install
       - start-addon-install
       - remove-addon-install
+  reason: platform
+
+# Аддоны v3: каталог, окно согласия, установка, обновление и откат (§4.8, §11.5)
+- match:
+    ops:
+      - list-addon-catalog
+      - get-addon-consent
+      - preview-addon-consent
+      - install-addon-version
+  reason: platform
+
+# Аддоны v3: свой аддон админа по загруженному манифесту (§2.5, §4.8)
+- match:
+    ops:
+      - preview-local-addon
+      - install-local-addon
   reason: platform
 
 # Запросы панели по адресу из ввода

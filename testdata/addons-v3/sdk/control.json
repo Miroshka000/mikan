@@ -1,0 +1,50 @@
+{"cases": [
+  {"name": "kinds without a handler",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_1", "lease": "l_1", "lane": "control", "kind": "configure", "deadline_ms": 30000, "body": {"settings": {"a": "sekret"}, "secrets_set": []}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"ok": true}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_2", "lease": "l_2", "lane": "control", "kind": "check", "deadline_ms": 30000, "body": {}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_2", "body": {"ok": true, "result": {"status": "ok"}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_3", "lease": "l_3", "lane": "control", "kind": "settings.changed", "deadline_ms": 30000, "body": {"rev": 4}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_3", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_4", "lease": "l_4", "lane": "control", "kind": "of.3.4", "deadline_ms": 30000, "body": {}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_4", "body": {"ok": false, "error": {"code": "unsupported_kind", "retry": false}}}, "reply": {"status": 204}}]},
+  {"name": "failures of the handlers",
+   "session": {"grant": {"rev": 7, "state": "active", "scopes": [{"scope": "alerts:send"}, {"scope": "users:read", "objects": "subject"}, {"scope": "users:grant", "objects": "event"}], "inactive": [{"scope": "bot:send", "reason": "phase"}]}},
+   "handlers": {"configure": [{"fail": true}, {"panic": true}, {"error": {"code": "Not A Code", "retry": false}}, {"sleep_ms": 60000}, {"calls": [{"op": {"id": "send-addon-alert", "method": "POST", "path": "/api/v1/addon/alerts", "scope": "", "idempotency": true}, "body": {"text": "sekret"}}]}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_1", "lease": "l_1", "lane": "control", "kind": "configure", "deadline_ms": 30000, "body": {}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": false, "error": {"code": "failed", "retry": true}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_2", "lease": "l_2", "lane": "control", "kind": "configure", "deadline_ms": 30000, "body": {}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_2", "body": {"ok": false, "error": {"code": "failed", "retry": true}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_3", "lease": "l_3", "lane": "control", "kind": "configure", "deadline_ms": 30000, "body": {}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_3", "body": {"ok": false, "error": {"code": "failed", "retry": false}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_4", "lease": "l_4", "lane": "control", "kind": "configure", "deadline_ms": 10000, "body": {}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_4", "body": {"ok": false, "error": {"code": "timeout", "retry": true}}}, "reply": {"status": 204}, "at_ms": [9500, 9500]},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_5", "lease": "l_5", "lane": "control", "kind": "configure", "deadline_ms": 30000, "body": {}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/alerts", "headers": {"Idempotency-Key": "item:ctl_l_5:0", "Mikan-Item": "ctl_l_5"}}, "reply": {"status": 403, "body": {"title": "t", "status": 403, "detail": "object_denied", "hint": ""}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_5", "body": {"ok": false, "error": {"code": "object_denied", "retry": false}}}, "reply": {"status": 204}}]},
+  {"name": "problems over the limits",
+   "handlers": {"configure": [{"result": {"ok": false, "problems": ["sekret"]}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_1", "lease": "l_1", "lane": "control", "kind": "configure", "deadline_ms": 30000, "body": {}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true}}, "reply": {"status": 422, "body": {"detail": "problems_invalid", "errors": [{"location": "/problems/0", "value": "sekret"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": false, "error": {"code": "problems_invalid", "retry": false}}}, "reply": {"status": 204}}]},
+  {"name": "an answer whose own answer is lost",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_1", "lease": "l_1", "lane": "control", "kind": "check", "deadline_ms": 30000, "body": {}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true}}, "reply": {"broken": true}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true}}, "reply": {"status": 404, "body": {"title": "t", "status": 404, "detail": "lease_unknown", "hint": ""}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": []}}, "after_ms": 25000}]},
+  {"name": "a migration of minutes",
+   "handlers": {"lifecycle.migrate": [{"sleep_ms": 100000}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_m", "lease": "l_m", "lane": "control", "kind": "lifecycle.migrate", "deadline_ms": 60000, "body": {"from": "1.3.2", "to": "1.4.0"}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_m/extend", "body": {"ms": 60000}}, "reply": {"body": {"deadline_ms": 60000}}, "times": 3},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_m", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}, "at_ms": [100000, 100000]}]},
+  {"name": "a grant the session has already",
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "ctl_l_1", "lease": "l_1", "lane": "control", "kind": "grant.changed", "deadline_ms": 30000, "body": {"rev": 7}}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}}],
+   "want": {"sessions": 1}}
+]}
