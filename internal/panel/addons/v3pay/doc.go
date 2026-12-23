@@ -26,7 +26,8 @@
 //
 // # Webhooks
 //
-// The panel takes a provider's notification and hands it to the adapter without the headers of the
+// The panel takes a provider's notification, WebhooksMax of a method at once so that the lane has room
+// for its buyers (billing counts them), and hands it to the adapter without the headers of the
 // connection and of proxies. A header that came with the very value of a secret is taken out, and the
 // adapter gets the secret's name in its place, in a field no sender can write to. What a webhook says is
 // no proof of a payment: billing asks Status. Known tells the address of a method that does not answer

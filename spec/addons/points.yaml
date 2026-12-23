@@ -883,9 +883,12 @@ points:
       adapter_bad_answer: {by: panel, retry: true, ru: "Результат не по форме result_fields", en: "The result is not of the form of result_fields"}
       checkout_host_denied: {by: panel, retry: false, ru: "pay_url ведёт не на checkout_hosts: счёт не создан", en: "pay_url leads outside checkout_hosts: no invoice is made"}
     # A provider's notification on its way into payment.webhook. A larger body gets 413, more
-    # headers 400; the headers are counted without the dropped ones, their names in any case.
+    # headers 400; the headers are counted without the dropped ones, their names in any case. One
+    # over in_hand_max of the installation, each in hand until the status of its invoice is known,
+    # gets 503 with Retry-After: the rest of the lane stays for the invoices and the refunds.
     webhook:
       body_max: 64KiB
+      in_hand_max: 8
       headers:
         names_max: 64
         total_max: 16KiB

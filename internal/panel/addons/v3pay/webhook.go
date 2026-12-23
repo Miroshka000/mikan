@@ -19,6 +19,10 @@ const (
 	WebhookBodyMax = 64 << 10
 	// WebhookRetryAfter is when a provider is told to send again what no adapter could take.
 	WebhookRetryAfter = 30 * time.Second
+	// WebhooksMax is how many notifications of one method are in hand at once, each until billing has
+	// asked for the status of its invoice. Whoever knows the address sends as many as they like, and the
+	// lane they share with the invoices, refunds and checks of the method takes 16 and as many in its queue.
+	WebhooksMax = 8
 
 	webhookNamesMax  = 64
 	webhookHeaderMax = 16 << 10

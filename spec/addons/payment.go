@@ -22,9 +22,11 @@ type PaymentError struct {
 }
 
 // PaymentWebhook bounds a provider's notification before it becomes payment.webhook. BodyMax is a
-// size such as 64KiB; RetryAfterS goes with the 503 of a method that does not answer.
+// size such as 64KiB; RetryAfterS goes with the 503 of a method that does not answer, or has InHandMax
+// notifications in hand.
 type PaymentWebhook struct {
 	BodyMax     string                `yaml:"body_max"`
+	InHandMax   int                   `yaml:"in_hand_max"`
 	Headers     PaymentWebhookHeaders `yaml:"headers"`
 	RetryAfterS int                   `yaml:"retry_after_s"`
 }

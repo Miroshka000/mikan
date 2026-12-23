@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/v3pay"
 	"mikan/internal/panel/addons/v3pay/v3paytest"
 	"mikan/internal/panel/settings"
 )
@@ -171,5 +174,49 @@ func TestWebhookWithTooManyHeaders(t *testing.T) {
 	}
 	if code := e.hook("yookassa", e.token, "203.0.113.9", []byte(`{}`), many); code != http.StatusBadRequest || a.got("payment.webhook") != 0 {
 		t.Fatalf("%d", code)
+	}
+}
+
+// However many notifications come at once, and whether the adapter is slow over them or over the
+// invoices they name, a buyer still gets an invoice; the provider sends the rest again.
+func TestNotificationsLeaveRoomForBuyers(t *testing.T) {
+	const sent, soon = 40, 10 * time.Second
+	for _, slow := range []string{"payment.webhook", "payment.status"} {
+		t.Run(slow, func(t *testing.T) {
+			e, _, in := protocolsEnv(t)
+			a := runV3(e, in, yookassa)
+			p := e.invoice(555, 0, "addon:yookassa")
+			a.silence(slow, true)
+			answers := make(chan *httptest.ResponseRecorder, sent)
+			for range sent {
+				go func() { answers <- e.notify("yookassa", e.token, "203.0.113.9", notice(p), signed) }()
+			}
+			late := time.After(soon)
+			for i := range sent - v3pay.WebhooksMax {
+				select {
+				case got := <-answers:
+					if got.Code != http.StatusServiceUnavailable || got.Header().Get("Retry-After") != "30" {
+						t.Fatalf("one too many: %d", got.Code)
+					}
+				case <-late:
+					t.Errorf("%d notifications wait for the adapter, want %d", sent-i, v3pay.WebhooksMax)
+				}
+				if t.Failed() {
+					break
+				}
+			}
+			e.invoice(556, 0, "addon:yookassa")
+
+			// Those that waited give their places back.
+			a.stop()
+			for range v3pay.WebhooksMax {
+				<-answers
+			}
+			a.silence(slow, false)
+			v3paytest.Run(t, in, "yookassa", a.reply)
+			if code := e.hook("yookassa", e.token, "203.0.113.9", notice(p), signed); code != http.StatusOK {
+				t.Fatalf("after them: %d", code)
+			}
+		})
 	}
 }

@@ -39,7 +39,7 @@ func TestMatchesTheContract(t *testing.T) {
 	hook := point.Webhook
 	kib := func(n int) string { return strconv.Itoa(n>>10) + "KiB" }
 	if hook.BodyMax != kib(WebhookBodyMax) || hook.Headers.TotalMax != kib(webhookHeaderMax) || hook.Headers.NamesMax != webhookNamesMax ||
-		time.Duration(hook.RetryAfterS)*time.Second != WebhookRetryAfter {
+		time.Duration(hook.RetryAfterS)*time.Second != WebhookRetryAfter || hook.InHandMax != WebhooksMax {
 		t.Errorf("the contract's bounds of a webhook: %+v", hook)
 	}
 	if names, prefixes := lower(hook.Headers.Dropped), lower(hook.Headers.DroppedPrefixes); !slices.Equal(names, droppedHeaders) || !slices.Equal(prefixes, droppedPrefixes) {

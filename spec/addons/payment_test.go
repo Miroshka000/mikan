@@ -202,7 +202,8 @@ func TestPaymentWebhookAndErrors(t *testing.T) {
 	c := load(t)
 	p := paymentProvider(t, c)
 	w := p.Webhook
-	if size(t, w.BodyMax) != 64<<10 || size(t, w.Headers.TotalMax) != 16<<10 || w.Headers.NamesMax != 64 || w.RetryAfterS != 30 {
+	if size(t, w.BodyMax) != 64<<10 || size(t, w.Headers.TotalMax) != 16<<10 || w.Headers.NamesMax != 64 || w.RetryAfterS != 30 ||
+		w.InHandMax < 1 || w.InHandMax >= c.Inbox.Lanes.Items[p.Lane].InFlight {
 		t.Errorf("webhook %+v", w)
 	}
 	for _, name := range []string{"Cookie", "Authorization", "Forwarded", "X-Real-Ip"} {
