@@ -55,8 +55,8 @@
 //	    DELETE CASCADE, scope, at, PK (iid, event_id)), INDEX (event_id) for the cascade
 //	                                                                                §4.1, §7.3
 //	addon_idempotency(iid, key text (1-255 visible ASCII), request_sha256 text, status int
-//	    (a 2xx only), body bytea, created_at, expires_at, PK (iid, key)),
-//	    INDEX (expires_at) for the sweep                                                 §6.7
+//	    (a 2xx, or 0 until the answer is kept), body bytea, created_at, expires_at,
+//	    PK (iid, key)), INDEX (expires_at) for the sweep                                 §6.7
 //	addon_egress_log(iid → addon_installs ON DELETE CASCADE, hour (when it starts), host, port int
 //	    (0 for the row of many hosts), kind 'proxy'|'fetch', result, conns, up, down, with_secret,
 //	    PK (iid, hour, host, port, kind, result)), INDEX (hour) for the sweep 30 days on: what
@@ -215,13 +215,33 @@
 // with WithPrincipal and the answer through Projector.Project, by ResponseSchema of the operation
 // and the status.
 //
+// # A change
+//
+// A change is made once by its Idempotency-Key (api.addonIdempotent). Its handler opens the
+// transaction itself and knows nothing of addons; the middleware goes with it as its companion
+// (store.Companion, api.addonAction). Before the action, in a transaction of its own, a unit of
+// each counter of the scope is spent (Principal.Scope). In the action's transaction go the key
+// with status 0 (IdempotencyStore.Reserve), what the action spends of the budgets of its body and
+// the objects it made, as the domain tells them (package action), and the line of the journal
+// addon.call. After it the answer goes to the key (Finish) and what the handler tells h.audit to
+// that line. So an action whose key is there has happened: the retry gets the answer, cut anew by
+// the grant of then, or 409 idempotency_answer_lost, and nothing runs twice. An action taken back
+// after its commit (action.Undone) frees the key and gives its units back.
+//
+// An operation of a body budget is closed until its handlers reckon it (api.addonReckons): one
+// that tells nothing of what it spends does not commit. A change that nothing but the event of its
+// key opens (selector event) answers 204 without a body, and every refusal of its handler the same
+// 404 object_denied: the addon learns nothing of the object, the admin's journal has the reason.
+//
 // # sessionOf, audit, the session operation
 //
 // An addon gets no db.Session: sessionOf(ctx) is the zero session, AdminID 0, as the principal
 // is the installation and not the admin who approved it (§6.1). Every operation a scope opens
 // must work with AdminID 0 (the 190 places of step 3). h.audit takes the principal like
 // apiKeyOf and supportActor: AdminID 0, Details["actor"] = Principal.Actor() ("addon:<iid>",
-// audit.AddonActor), with addon_ref and addon_version beside it (§6.9).
+// audit.AddonActor), with addon_ref and addon_version beside it (§6.9). audit.Write keeps the
+// installation of any line written in an addon's call in audit_log.addon_iid, the domain's own
+// lines among them (action.AddonIID).
 //
 // POST /api/v1/addon/session (create-addon-session of spec/addons/addon_api.yaml) is
 // registered in internal/panel/api like any operation, tag "addon". Its handler answers by

@@ -304,6 +304,7 @@ const (
 	keyClient ctxKey = iota
 	keySession
 	keyOutsideWork // *atomic.Bool of an addon's call: see markOutsideWork
+	keyAddonAction // *addonAction of an addon's change: see h.audit
 	keyAddonCaller // addonCaller of an addon's call
 )
 
@@ -633,6 +634,8 @@ func sessionOf(ctx context.Context) db.Session {
 	return s
 }
 
+// audit writes a line of the journal of what a handler did. The first line of an addon's change
+// goes to the one written in the change's own transaction (addonAction).
 func (h *handlers) audit(ctx context.Context, adminID int64, action, targetType, targetID string, details any) {
 	if who, admins := auditActorOf(ctx); who != nil {
 		if !admins {
@@ -640,17 +643,20 @@ func (h *handlers) audit(ctx context.Context, adminID int64, action, targetType,
 		}
 		details = withAuditActor(details, who)
 	}
-	err := audit.Write(ctx, h.d.Store.Q, h.d.Now(), audit.Entry{
-		AdminID: adminID, Action: action, TargetType: targetType, TargetID: targetID,
-		IP: clientOf(ctx).IP, Details: details,
-	})
-	if err != nil {
-		h.d.Log.Warn("audit write failed", "action", action, "err", err)
+	e := audit.Entry{AdminID: adminID, Action: action, TargetType: targetType, TargetID: targetID, IP: clientOf(ctx).IP, Details: details}
+	if !h.auditAction(ctx, e) {
+		h.auditLine(ctx, e)
 	}
 	// A failed sign-in that used up an allowance locked the sign-in, whichever way it came
 	// (a password, a code, a passkey, GitHub, Telegram): the admin is told.
 	if d, ok := details.(map[string]any); ok && action == "auth.login_failed" && d["blocked"] == true {
 		reason, _ := d["reason"].(string)
 		h.lockedOut(ctx, targetID, reason)
+	}
+}
+
+func (h *handlers) auditLine(ctx context.Context, e audit.Entry) {
+	if err := audit.Write(ctx, h.d.Store.Q, h.d.Now(), e); err != nil {
+		h.d.Log.Warn("audit write failed", "action", e.Action, "err", err)
 	}
 }

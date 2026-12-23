@@ -11,6 +11,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3secrets"
+	"mikan/internal/panel/audit"
 	"mikan/internal/panel/store/db"
 )
 
@@ -26,11 +27,15 @@ type AddonGate struct {
 	Objects     v3auth.ObjectResolver
 	Idempotency v3auth.IdempotencyStore
 	Budgets     v3auth.BudgetStore
+	// Access keeps the objects the addons' actions made (own, §4.7), Journal the lines of those
+	// actions (§6.9): both in the action's own transaction (addonAction).
+	Access  v3auth.ObjectAccessStore
+	Journal ActionJournal
 	// Exhausted is told of a call answered 429 budget_exhausted, of each one: it tells the admin once
 	// a window (§4.6). nil: nobody is told.
 	Exhausted func(ctx context.Context, s v3auth.BudgetSpend)
-	// Tx is the panel's store.Tx: the short transactions of the idempotency key and the
-	// budget before the action and of the kept answer after it.
+	// Tx is the panel's store.Tx: the short transactions of the budget before the action and of
+	// the kept answer after it.
 	Tx func(ctx context.Context, fn func(q *db.Queries) error) error
 	// UIBundles keeps the bundles of the addons' pages (§8.6); nil: the panel runs without a
 	// data directory and takes none.
@@ -58,6 +63,18 @@ type AddonGate struct {
 	// panel is one process, as the rate counters of §4.6 are.
 	inFlightMu sync.Mutex
 	inFlight   map[string]bool
+
+	// kept is how much the answers kept for the keys take.
+	kept keptAnswers
+	// eventRefusals are the refusals of the actions by events the journal was told of.
+	eventRefusals toldRefusals
+}
+
+// ActionJournal writes the line of an addon's action (audit.Journal): Open in its transaction, Fill
+// with what the handler says of it after.
+type ActionJournal interface {
+	Open(ctx context.Context, q *db.Queries, now time.Time, e audit.Entry) (int64, error)
+	Fill(ctx context.Context, q *db.Queries, id int64, e audit.Entry) error
 }
 
 // AddonPeers is the addresses of the addons as the host told them, in the panel's memory

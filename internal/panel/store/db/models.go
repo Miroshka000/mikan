@@ -466,6 +466,7 @@ type AuditLog struct {
 	TargetID   sql.NullString
 	Ip         sql.NullString
 	Details    sql.NullString
+	AddonIid   sql.NullString
 }
 
 type Balance struct {

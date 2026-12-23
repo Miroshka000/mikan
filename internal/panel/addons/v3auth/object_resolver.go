@@ -295,15 +295,35 @@ func belongsToEvent(ctx context.Context, l *objectLookup) (bool, error) {
 
 // eventOfKey is the event id of evt:<event id>:0; the id may hold colons itself.
 func eventOfKey(key string) (string, bool) {
+	id, n, ok := cutEventKey(key)
+	return id, ok && n == eventKeyAction
+}
+
+// cutEventKey is a key evt:<event id>:<n> in its two parts.
+func cutEventKey(key string) (id, n string, ok bool) {
 	rest, ok := strings.CutPrefix(key, EventKeyPrefix)
 	if !ok {
-		return "", false
+		return "", "", false
 	}
 	cut := strings.LastIndexByte(rest, ':')
-	if cut <= 0 || rest[cut+1:] != eventKeyAction {
-		return "", false
+	if cut <= 0 {
+		return "", "", false
 	}
-	return rest[:cut], true
+	return rest[:cut], rest[cut+1:], true
+}
+
+// EventIDOfKey is the id of the feed's event a key evt:<event id>:<n> names, n the number of the
+// action by it. false for a key of another form, an id the feed cannot have among them.
+func EventIDOfKey(key string) (int64, bool) {
+	eventID, n, ok := cutEventKey(key)
+	if !ok {
+		return 0, false
+	}
+	if _, err := strconv.ParseUint(n, 10, 31); err != nil {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(eventID, 10, 64)
+	return id, err == nil && id > 0 && strconv.FormatInt(id, 10) == eventID
 }
 
 // belongsToGranted: the admin gave this chat to the installation (bot:chats, §8.9).

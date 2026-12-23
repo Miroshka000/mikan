@@ -318,14 +318,16 @@ const (
 type ObjectAccessStore interface {
 	// Sources are the live sources by which iid reaches the object of kind.
 	Sources(ctx context.Context, iid, kind, objectID string, now time.Time) ([]AccessSource, error)
-	// RecordOwn notes, in the transaction that creates the object, that iid created it.
-	RecordOwn(ctx context.Context, q *db.Queries, iid, kind, objectID string) error
+	// RecordOwn notes, in the transaction that creates the objects, that iid created them. An
+	// object told of again, as an invoice given to its buyer a second time, stays as it is.
+	RecordOwn(ctx context.Context, q *db.Queries, iid string, objects []ObjectKey) error
 	// IsContact: the account wrote to iid's addon at or after since.
 	IsContact(ctx context.Context, iid string, tgID int64, since time.Time) (bool, error)
 }
 
-// Idempotency keys live a day, and those of events (evt:<event id>:<n>) eight days, longer
-// than the seven the event feed keeps (§6.7).
+// Idempotency keys live a day, and those of events (evt:<event id>:<n>) the installation got
+// eight days, longer than the seven the event feed keeps (§6.7). A key that names an event it did
+// not get is as any other: a made-up one keeps nothing longer.
 const (
 	IdempotencyTTL      = 24 * time.Hour
 	EventIdempotencyTTL = 8 * 24 * time.Hour
@@ -339,8 +341,13 @@ func KeptAnswer(status int) bool {
 	return status >= http.StatusOK && status < http.StatusMultipleChoices
 }
 
+// AnswerLost is the status of a key whose action happened and whose answer the panel does not
+// have: it is not there yet, was too large, or was lost with a stop of the panel in between. The
+// action must not run again.
+const AnswerLost = 0
+
 // IdempotencyRecord is a row of addon_idempotency: the answer of the action a key ran, one
-// KeptAnswer takes.
+// KeptAnswer takes, or AnswerLost.
 type IdempotencyRecord struct {
 	IID           string
 	Key           string
@@ -351,14 +358,24 @@ type IdempotencyRecord struct {
 	ExpiresAt     time.Time
 }
 
-// IdempotencyStore keeps the answers of Idempotency-Key (§6.7) through the transactions the
-// addon middleware opens around the action: a key in flight is the middleware's to hold
-// (AddonGate in internal/panel/api), as the panel is one process.
+// IdempotencyStore keeps the keys of the actions that happened with their answers (§6.7): the
+// key in the action's own transaction, so it is there if and only if the action is, the answer
+// after it. A key in flight is the middleware's to hold (AddonGate in internal/panel/api), as the
+// panel is one process.
 type IdempotencyStore interface {
 	// Stored is the live answer of the key: replayed when the hash matches, 422
-	// idempotency_mismatch when it does not.
+	// idempotency_mismatch when it does not; AnswerLost is 409 idempotency_answer_lost.
 	Stored(ctx context.Context, q *db.Queries, iid, key string, now time.Time) (IdempotencyRecord, bool, error)
-	Save(ctx context.Context, q *db.Queries, rec IdempotencyRecord) error
+	// Reserve takes the key of rec for the action whose transaction q is, as AnswerLost, for the
+	// key's term from rec.CreatedAt. false: the key is taken and alive, and the caller rolls the
+	// action back.
+	Reserve(ctx context.Context, q *db.Queries, rec IdempotencyRecord) (bool, error)
+	// Finish keeps the answer, one KeptAnswer takes, of the action that took the key.
+	Finish(ctx context.Context, q *db.Queries, iid, key string, status int, body []byte) error
+	// Release frees the key of an action that was taken back.
+	Release(ctx context.Context, q *db.Queries, iid, key string) error
+	// KeptBytes is how much the answers kept for iid take.
+	KeptBytes(ctx context.Context, iid string) (int64, error)
 }
 
 // BudgetWindows are the windows of budgets.yaml the panel counts in addon_budget_use; 1s

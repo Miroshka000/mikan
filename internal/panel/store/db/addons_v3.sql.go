@@ -12,23 +12,6 @@ import (
 	"github.com/lib/pq"
 )
 
-const addAddonOwnObject = `-- name: AddAddonOwnObject :exec
-INSERT INTO addon_object_access (iid, kind, object_id, source, expires_at)
-VALUES ($1, $2, $3, 'own', NULL)
-ON CONFLICT DO NOTHING
-`
-
-type AddAddonOwnObjectParams struct {
-	Iid      string
-	Kind     string
-	ObjectID string
-}
-
-func (q *Queries) AddAddonOwnObject(ctx context.Context, arg AddAddonOwnObjectParams) error {
-	_, err := q.db.ExecContext(ctx, addAddonOwnObject, arg.Iid, arg.Kind, arg.ObjectID)
-	return err
-}
-
 const addonObjectInSegment = `-- name: AddonObjectInSegment :one
 SELECT EXISTS (
   SELECT 1 FROM users u
@@ -411,7 +394,7 @@ type PruneAddonIdempotencyParams struct {
 
 // One batch of the sweep (v3store.Sweep) by the table's index on the time, as the four after
 // it. The outer condition repeats the inner one: the outer scan goes by the index too, and a
-// row renewed meanwhile (a Save over an expired answer, a new end of an interaction or of
+// row renewed meanwhile (a key taken again past its term, a new end of an interaction or of
 // what it opened) is not deleted.
 func (q *Queries) PruneAddonIdempotency(ctx context.Context, arg PruneAddonIdempotencyParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneAddonIdempotency, arg.Now, arg.Batch)
@@ -590,43 +573,6 @@ func (q *Queries) RefundAddonBudget(ctx context.Context, arg RefundAddonBudgetPa
 		arg.WindowStart,
 	)
 	return err
-}
-
-const saveAddonIdempotency = `-- name: SaveAddonIdempotency :execrows
-INSERT INTO addon_idempotency (iid, key, request_sha256, status, body, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (iid, key) DO UPDATE SET request_sha256 = EXCLUDED.request_sha256,
-  status = EXCLUDED.status, body = EXCLUDED.body, created_at = EXCLUDED.created_at,
-  expires_at = EXCLUDED.expires_at
-WHERE addon_idempotency.expires_at <= EXCLUDED.created_at
-`
-
-type SaveAddonIdempotencyParams struct {
-	Iid           string
-	Key           string
-	RequestSha256 string
-	Status        int32
-	Body          []byte
-	CreatedAt     int64
-	ExpiresAt     int64
-}
-
-// Takes the place of an expired answer only: a live one is never overwritten, so a repeat of
-// the key with another request cannot change what the first one got.
-func (q *Queries) SaveAddonIdempotency(ctx context.Context, arg SaveAddonIdempotencyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, saveAddonIdempotency,
-		arg.Iid,
-		arg.Key,
-		arg.RequestSha256,
-		arg.Status,
-		arg.Body,
-		arg.CreatedAt,
-		arg.ExpiresAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const spendAddonBudget = `-- name: SpendAddonBudget :execrows

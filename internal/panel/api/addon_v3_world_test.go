@@ -27,6 +27,7 @@ import (
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
+	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/domain"
@@ -149,7 +150,8 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.runtimes = v3store.NewRuntimes(st.Q)
 	w.control = inbox.NewControl(w.inbox, w.runtimes, wokenClock{}, log)
 	w.outside.control = w.control
-	w.gate = &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+	w.gate = &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Tx: st.Tx,
+		Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{},
 		Inbox: w.inbox, Runtimes: w.runtimes}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
 	w.gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)

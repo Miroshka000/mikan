@@ -58,6 +58,9 @@ type Principal struct {
 	// whose developer mode DevMode is. It is never the request's session (sessionOf stays zero).
 	OwnerAdminID int64
 	Via          Credential
+	// Scope is the scope the call was decided under, its operation's: what the answer shows goes by
+	// the fields of that permission. "" for an operation of the addon's own (addon_api.yaml).
+	Scope string
 	// Interaction is the live Mikan-Interaction of the request; nil without one. The
 	// subscriber of an account operation is its, never the body's (§4.7).
 	Interaction *Interaction

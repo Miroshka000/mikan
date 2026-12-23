@@ -26,7 +26,8 @@ const idempotencyKeyMax = 255
 // addonCall decides an authenticated installation's call by the operation's mark: never
 // and an unmarked route answer scope_never, a key the panel cannot keep idempotency_required;
 // then the interaction, the object and addonauth.Decide; a mutation goes on through its
-// idempotency key and budget, and the answer goes out cut down to the grant's field classes.
+// idempotency key and budget (addonIdempotent), and the answer goes out cut down to the grant's
+// field classes.
 func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth.Principal) {
 	op := ctx.Operation()
 	mark, marked := op.Metadata[addonMarkKey].(addonauth.Mark)
@@ -56,14 +57,14 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeObjectDenied, Status: http.StatusForbidden}, addonLang(ctx)), 0)
 		return
 	}
-	ctx = huma.WithContext(ctx, v3auth.WithPrincipal(ctx.Context(), p))
-	next = h.addonProjected(next, p, mark.Scope)
+	p.Scope = mark.Scope
+	ctx = huma.WithContext(ctx, asAddon(ctx.Context(), p, nil))
 	if mark.Idempotency {
-		h.addonIdempotent(ctx, next, p, mark)
+		h.addonIdempotent(ctx, next, p, mark, decidedByEvent(req.Object))
 		return
 	}
 	if read, ok := h.addonBodyRead(ctx); ok {
-		next(read)
+		h.addonProjected(next, p)(read)
 	}
 }
 
@@ -153,10 +154,7 @@ func (h *handlers) addonObject(ctx huma.Context, p v3auth.Principal, mark addona
 	if _, granted := p.Grant[mark.Scope]; !granted {
 		return nil
 	}
-	id := ctx.Param(mark.Object.Name)
-	if mark.Object.From == "query" {
-		id = ctx.Query(mark.Object.Name)
-	}
+	id := objectID(ctx, *mark.Object)
 	if id == "" {
 		return nil
 	}

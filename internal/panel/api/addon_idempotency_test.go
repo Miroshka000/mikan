@@ -3,10 +3,12 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -17,6 +19,7 @@ import (
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/reach"
 )
 
@@ -118,5 +121,45 @@ func TestCheckTCPMarksOnlyWorkSent(t *testing.T) {
 	letGo()
 	if !<-sent {
 		t.Fatal("refused past a sent request: not marked")
+	}
+}
+
+// The answer kept for a key goes out by the grant of now: a class that is closed since is cut out
+// of it (§6.4, §6.7).
+func TestAddonV3ReplayIsCutAnew(t *testing.T) {
+	w := newV3World(t)
+	w.grant(writeUsers(10), nil)
+	path := fmt.Sprintf("/api/v1/users/%d", w.addUser("anna"))
+	key := []string{idempotencyHeader, "job:1:0"}
+	first := w.addon(http.MethodPatch, path, `{"name":"vera"}`, key...)
+	expect(t, "the first", first, http.StatusOK, "")
+	if again := w.addon(http.MethodPatch, path, `{"name":"vera"}`, key...); again.body != first.body {
+		t.Errorf("again: %s, want %s", again.body, first.body)
+	}
+	// As a wider grant would have kept it.
+	w.exec(`UPDATE addon_idempotency SET body = convert_to(jsonb_set(convert_from(body, 'UTF8')::JSONB, '{name}', '"vera"')::TEXT, 'UTF8')`)
+	again := w.addon(http.MethodPatch, path, `{"name":"vera"}`, key...)
+	if again.status != http.StatusOK || strings.Contains(again.body, "vera") || !strings.Contains(again.body, `"id"`) {
+		t.Errorf("again after the grant is narrowed: %d %s", again.status, again.body)
+	}
+}
+
+// An action over the real handlers: a campaign made while the panel loses its answer is one, its
+// key says so, and its line of the journal is the handler's.
+func TestAddonV3CampaignIsMadeOnce(t *testing.T) {
+	w := newV3World(t)
+	w.grant(map[string]v3store.StoredPermission{"campaigns:write": {Objects: []addonauth.Selector{addonauth.SelectorOwn}}}, nil)
+	w.gate.Idempotency = deafKeys{w.gate.Idempotency}
+	key := []string{idempotencyHeader, "itx:1:0"}
+	expect(t, "the first", w.addon(http.MethodPost, "/api/v1/campaigns", `{"name":"spring"}`, key...), http.StatusCreated, "")
+	expect(t, "again", w.addon(http.MethodPost, "/api/v1/campaigns", `{"name":"spring"}`, key...), http.StatusConflict, "idempotency_answer_lost")
+	if n := w.count(`SELECT count(*) FROM campaigns`); n != 1 {
+		t.Errorf("%d campaigns, want 1", n)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_log WHERE action = 'campaign.create' AND addon_iid = $1 AND details::JSONB->>'idempotency_key' = 'itx:1:0'`, v3IID); n != 1 {
+		t.Errorf("%d lines of the campaign, want 1", n)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_log WHERE action = $1`, addonCallLine); n != 0 {
+		t.Errorf("%d lines beside it", n)
 	}
 }

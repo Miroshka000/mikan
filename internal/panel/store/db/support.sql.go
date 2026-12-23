@@ -339,7 +339,7 @@ func (q *Queries) SeeSupportOperator(ctx context.Context, arg SeeSupportOperator
 }
 
 const supportAudit = `-- name: SupportAudit :many
-SELECT id, ts, admin_id, action, target_type, target_id, ip, details FROM audit_log
+SELECT id, ts, admin_id, action, target_type, target_id, ip, details, addon_iid FROM audit_log
 WHERE (target_type = 'support_grant' AND target_id = $1::text)
    OR details LIKE '%"actor":"support:' || $1::text || '"%'
 ORDER BY id DESC
@@ -371,6 +371,7 @@ func (q *Queries) SupportAudit(ctx context.Context, arg SupportAuditParams) ([]A
 			&i.TargetID,
 			&i.Ip,
 			&i.Details,
+			&i.AddonIid,
 		); err != nil {
 			return nil, err
 		}

@@ -234,9 +234,10 @@ func (q *Queries) GetSetting(ctx context.Context, key string) (string, error) {
 	return value, err
 }
 
-const insertAudit = `-- name: InsertAudit :exec
-INSERT INTO audit_log (ts, admin_id, action, target_type, target_id, ip, details)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+const insertAudit = `-- name: InsertAudit :one
+INSERT INTO audit_log (ts, admin_id, action, target_type, target_id, ip, details, addon_iid)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id
 `
 
 type InsertAuditParams struct {
@@ -247,10 +248,11 @@ type InsertAuditParams struct {
 	TargetID   sql.NullString
 	Ip         sql.NullString
 	Details    sql.NullString
+	AddonIid   sql.NullString
 }
 
-func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
-	_, err := q.db.ExecContext(ctx, insertAudit,
+func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertAudit,
 		arg.Ts,
 		arg.AdminID,
 		arg.Action,
@@ -258,8 +260,11 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 		arg.TargetID,
 		arg.Ip,
 		arg.Details,
+		arg.AddonIid,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listAdminSessions = `-- name: ListAdminSessions :many
@@ -338,7 +343,7 @@ func (q *Queries) ListAdmins(ctx context.Context) ([]Admin, error) {
 }
 
 const listAudit = `-- name: ListAudit :many
-SELECT id, ts, admin_id, action, target_type, target_id, ip, details FROM audit_log WHERE id < $1 ORDER BY id DESC LIMIT CAST($2 AS BIGINT)
+SELECT id, ts, admin_id, action, target_type, target_id, ip, details, addon_iid FROM audit_log WHERE id < $1 ORDER BY id DESC LIMIT CAST($2 AS BIGINT)
 `
 
 type ListAuditParams struct {
@@ -364,6 +369,7 @@ func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]AuditLo
 			&i.TargetID,
 			&i.Ip,
 			&i.Details,
+			&i.AddonIid,
 		); err != nil {
 			return nil, err
 		}
