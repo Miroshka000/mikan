@@ -3,7 +3,6 @@ package v3store
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"mikan/internal/panel/addons/v3auth"
@@ -49,7 +48,7 @@ func OpenInteractions(ctx context.Context, q *db.Queries, iid string, source v3a
 	}
 	out := make([]Opened, len(openings))
 	p := db.OpenAddonInteractionsParams{
-		Iid: iid, Source: string(source), TgIds: accounts, Writing: slices.Concat([]int64{}, writing), Until: until.Unix(), Now: now.Unix(),
+		Iid: iid, Source: string(source), TgIds: accounts, Writing: append([]int64{}, writing...), Until: until.Unix(), Now: now.Unix(),
 	}
 	for i, o := range openings {
 		out[i] = Opened{Account: handles[o.TgID], Interaction: v3auth.InteractionToken(key, source, o.ID, o.TgID)}

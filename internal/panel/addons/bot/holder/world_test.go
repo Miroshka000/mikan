@@ -78,13 +78,15 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(func() { st.Close() })
 	w := &world{t: t, ctx: ctx, st: st, set: settings.New(st.Q), before: &before{}, log: &buffer{}, now: time.Unix(1_800_000_000, 0)}
-	for iid, tier := range map[string]string{"subs": "community", "other": "community", "telegram": "official"} {
+	for iid, from := range map[string][3]string{"subs": {"acme/", "community", "registry"}, "other": {"acme/", "community", "registry"},
+		"telegram": {"getmikan/", "official", "catalog"}} {
+		ref := from[0] + iid
 		w.exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
 			SELECT encode(sha256(b), 'hex'), b, decode(repeat('00', 64), 'hex'), $1, '1.0.0', 'SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ', 1
-			FROM convert_to($1, 'UTF8') AS b`, "acme/"+iid)
+			FROM convert_to($1, 'UTF8') AS b`, ref)
 		w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, state, source_kind, manifest_sha256, created_at, updated_at)
-			SELECT $1, m.ref, m.publisher_fp, $3, 3, '1.0.0', $4, 'running', 'registry', m.sha256, 1, 1 FROM addon_manifests m WHERE m.ref = $2`,
-			iid, "acme/"+iid, tier, digest)
+			SELECT $1, m.ref, m.publisher_fp, $3, 3, '1.0.0', $4, 'running', $5, m.sha256, 1, 1 FROM addon_manifests m WHERE m.ref = $2`,
+			iid, ref, from[1], digest, from[2])
 		w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, permissions, segments, contacts_window_days, approved_at)
 			SELECT i.iid, 'current', 1, 'active', i.digest, i.manifest_sha256, repeat('c', 64), '{"bot:holder": {}}', '{}', 90, 1 FROM addon_installs i WHERE i.iid = $1`, iid)
 	}

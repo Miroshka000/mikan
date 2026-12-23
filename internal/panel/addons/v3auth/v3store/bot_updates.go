@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -136,7 +135,7 @@ func (b *BotUpdates) KeepLast(ctx context.Context, iid string, n int64) error {
 // List are up to limit of iid's updates from the id from on, oldest first, of kinds or, without
 // any, of all.
 func (b *BotUpdates) List(ctx context.Context, iid string, from int64, kinds []string, limit int32) ([]HeldUpdate, error) {
-	rows, err := b.q.ListHeldUpdates(ctx, db.ListHeldUpdatesParams{Iid: iid, FromID: from, Kinds: slices.Concat([]string{}, kinds), Lim: limit})
+	rows, err := b.q.ListHeldUpdates(ctx, db.ListHeldUpdatesParams{Iid: iid, FromID: from, Kinds: append([]string{}, kinds...), Lim: limit})
 	if err != nil {
 		return nil, fmt.Errorf("v3store: the updates of %q: %w", iid, err)
 	}
