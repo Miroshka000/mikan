@@ -360,6 +360,30 @@ func (w *v3World) startFails(iid, slot string) {
 	}
 }
 
+// crashes has the host tell that it stopped iid for the crashes of its container.
+func (w *v3World) crashes(iid string) {
+	w.t.Helper()
+	if err := w.st.Tx(w.t.Context(), func(q *db.Queries) error {
+		_, err := w.grants.HostHalted(w.t.Context(), q, iid, v3auth.HostHalt{State: v3auth.InstallCrashloop, Mark: "crashes"})
+		return err
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// revokes has the trust scanner revoke the build of the manifest of iid.
+func (w *v3World) revokes(iid, manifest string) {
+	w.t.Helper()
+	var done v3auth.Suspension
+	err := w.st.Tx(w.t.Context(), func(q *db.Queries) (err error) {
+		done, err = w.grants.SuspendBuilds(w.t.Context(), q, iid, v3auth.Verdict{Reason: v3auth.SuspendRevoked, Manifests: []string{manifest}})
+		return err
+	})
+	if err != nil || !done.Changed {
+		w.t.Fatalf("the revocation of %s: %+v, %v", iid, done, err)
+	}
+}
+
 // olderBuild makes the build in force of iid, of version, that of the version before.
 func (w *v3World) olderBuild(iid, version, before string) {
 	w.exec(`WITH m AS (INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
@@ -405,8 +429,8 @@ func TestOfficialBotReturnsLater(t *testing.T) {
 	w.wantHolder("started", "telegram")
 }
 
-// A holder without bot:holder, by the admin's edit or by an update that does not ask it, holds the bot no
-// more, and what it had of the bot goes.
+// A holder without bot:holder, by the admin's edit, by an update that does not ask it or by the end of the
+// update that alone had it, holds the bot no more, and what it had of the bot goes.
 func TestHolderWithoutTheScopeLosesTheBot(t *testing.T) {
 	for name, lose := range map[string]func(w *v3World){
 		"an edit": func(w *v3World) {
@@ -418,6 +442,19 @@ func TestHolderWithoutTheScopeLosesTheBot(t *testing.T) {
 				SELECT iid, 'next', rev + 1, 'active', 'sha256:next', manifest_sha256, consent_sha256, approved_at FROM addon_grants_v3 WHERE iid = 'notes'`)
 			w.host.Stop("telegram") // they have one address here
 			w.runs("notes", "next", 3)
+			w.settles()
+		},
+		"a revoked update": func(w *v3World) {
+			g, _ := w.grantSlot("notes", "current")
+			w.olderBuild("notes", notesNew, "0.0.9")
+			w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, permissions, approved_at)
+				SELECT iid, 'next', rev + 1, 'active', $1, $2, consent_sha256, permissions, approved_at FROM addon_grants_v3 WHERE iid = 'notes'`, g.Digest, g.ManifestSha256)
+			w.exec(`UPDATE addon_grants_v3 SET permissions = permissions - 'bot:holder' WHERE iid = 'notes' AND slot = 'current'`)
+			w.settles()
+			if slot := w.slot(); slot != "notes" {
+				w.t.Fatalf("the update is still to come up, and the updates go to %q", slot)
+			}
+			w.revokes("notes", g.ManifestSha256)
 			w.settles()
 		},
 	} {
@@ -433,14 +470,35 @@ func TestHolderWithoutTheScopeLosesTheBot(t *testing.T) {
 	}
 }
 
-// A build that took the bot and did not start gives it back with the scopes, the state and the chats of the
-// holder before, whether it is an update or a new installation.
+// A build that took the bot and will not run, failed or revoked, gives it back with the scopes, the state and
+// the chats of the holder before, whether it is an update or a new installation. The holder before that the
+// host stopped meanwhile, as one does not run without the bot, starts again; one the admin stopped does not.
 func TestFailedStartGivesTheBotBack(t *testing.T) {
-	for _, slot := range []string{"next", "current"} {
-		t.Run(slot, func(t *testing.T) {
+	fails := func(w *v3World, slot string) { w.startFails("tools", slot) }
+	revoked := func(w *v3World, slot string) {
+		g, _ := w.grantSlot("tools", slot)
+		w.revokes("tools", g.ManifestSha256)
+	}
+	for _, c := range []struct {
+		name, slot string
+		before     func(w *v3World) // what becomes of the holder before meanwhile
+		ends       func(w *v3World, slot string)
+		state      string // of the holder before
+	}{
+		{"an update", "next", nil, fails, "running"},
+		{"a new one", "current", nil, fails, "running"},
+		{"an update, revoked", "next", nil, revoked, "running"},
+		{"a new one, revoked", "current", nil, revoked, "running"},
+		{"the one before failed", "next", func(w *v3World) { w.startFails("notes", "current") }, fails, "installing"},
+		{"the one before crashed", "next", func(w *v3World) { w.crashes("notes") }, fails, "installing"},
+		{"the one before was stopped", "next", func(w *v3World) {
+			expect(w.t, "the stop", w.admin(http.MethodPost, addonInstallsPath+"/notes/stop", ""), http.StatusOK, "")
+		}, fails, "stopped"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			w, _ := newHandoverWorld(t)
 			w.useBot("notes")
-			if slot == "current" {
+			if c.slot == "current" {
 				w.exec(`DELETE FROM addon_installs WHERE iid = 'tools'`)
 			} else {
 				w.olderBuild("tools", "0.2.0", "0.1.0")
@@ -450,11 +508,15 @@ func TestFailedStartGivesTheBotBack(t *testing.T) {
 			expect(t, "the approval", w.approveHash(tools, "0.2.0", hash,
 				`, "ack": true, "take_holder": true, "choices": `+all+`, `+strings.Trim(w.credentials(""), "{}")), http.StatusOK, "")
 			w.settles()
+			if c.before != nil {
+				c.before(w)
+				w.settles()
+			}
 			w.wantHolder("not started yet", "tools")
-			w.startFails("tools", slot)
+			c.ends(w, c.slot)
 			w.settles()
 			w.wantHolder("not started", "notes")
-			if state := w.stateOf("notes"); state != "running" || w.count(`SELECT count(*) FROM addon_chat_grants WHERE iid = 'notes'`) != 1 {
+			if state := w.stateOf("notes"); state != c.state || w.count(`SELECT count(*) FROM addon_chat_grants WHERE iid = 'notes'`) != 1 {
 				t.Errorf("the holder is %s, or its chat is gone", state)
 			}
 			if former := w.botView().Previous; former != nil {

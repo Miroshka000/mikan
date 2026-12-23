@@ -173,8 +173,9 @@ func HolderTaken(held string) error {
 }
 
 // ReturnHolder gives back what DropHolder took, as the installation that got the bot for it does not run:
-// the scopes of each slot that is as DropHolder left it, the chats and the state. What it knew by the bot
-// is gone for good. false: the installation was removed or changed since, or yet another has the bot.
+// the scopes of each slot that is as DropHolder left it, the chats and the state. One the host has stopped
+// since is stopped still: to start it is the caller's. What it knew by the bot is gone for good. false: the
+// installation was removed or its grant changed since, or yet another has the bot.
 func (s *Grants) ReturnHolder(ctx context.Context, q *db.Queries, lost *LostHolder, by int64) (bool, error) {
 	if held, err := BotHolderBesides(ctx, q, lost.IID); err != nil || held != "" {
 		return false, err
@@ -224,20 +225,41 @@ func (s *Grants) lostDevMode(ctx context.Context, q *db.Queries, lost *LostHolde
 
 // giveBack gives the scopes back to each of slots that is as take left it, under rev. false: none is.
 func (l *LostHolder) giveBack(ctx context.Context, q *db.Queries, slots grantSlots, rev int64) (returned bool, err error) {
-	for _, before := range l.Before {
-		held := slots.current
-		if before.Slot == v3auth.SlotNext {
-			held = slots.next
+	for _, held := range slots.held() {
+		for _, before := range l.Before {
+			switch same, err := leftOf(before, *held); {
+			case err != nil:
+				return false, err
+			case !same:
+				continue
+			}
+			before.Slot = held.Slot // an update that came up since is the build in force
+			if err := setScopes(ctx, q, l.IID, before, rev, sql.NullInt64{}, sql.NullInt64{}); err != nil {
+				return false, err
+			}
+			returned = true
+			break
 		}
-		if held == nil || held.Rev != l.Rev || held.ManifestSHA256 != before.ManifestSHA256 {
-			continue
-		}
-		if err := setScopes(ctx, q, l.IID, before, rev, sql.NullInt64{}, sql.NullInt64{}); err != nil {
-			return false, err
-		}
-		returned = true
 	}
 	return returned, nil
+}
+
+// leftOf: held is what take left of before: the same consent to the same build, with all but the bot. Its
+// rev does not tell, as a build the host did not bring up takes a new one with the grant as it was
+// (StartFailed).
+func leftOf(before, held v3auth.GrantRecord) (bool, error) {
+	left := before.WithoutBot()
+	if held.ManifestSHA256 != left.ManifestSHA256 || held.ConsentSHA256 != left.ConsentSHA256 ||
+		contactsWindow(held.ContactsWindowDays) != contactsWindow(left.ContactsWindowDays) ||
+		!slices.Equal(held.DeniedOptional, left.DeniedOptional) || !slices.Equal(held.Events, left.Events) {
+		return false, nil
+	}
+	leftPerms, leftSegments, err := scopeDocs(left)
+	if err != nil {
+		return false, err
+	}
+	perms, segments, err := scopeDocs(held)
+	return perms == leftPerms && segments == leftSegments, err
 }
 
 func (l *LostHolder) giveBackChats(ctx context.Context, q *db.Queries) error {

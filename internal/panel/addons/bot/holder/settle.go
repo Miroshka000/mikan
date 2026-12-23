@@ -119,8 +119,8 @@ func (h *Holder) SettleIn(ctx context.Context, q *db.Queries, grants *v3store.Gr
 		if lost, err := h.lostScope(ctx, q, grants, slot); err != nil || !lost {
 			return "", undone, err
 		}
-		if _, err := q.TakeAddonChats(ctx, slot); err != nil { // they went with the scope
-			return "", false, fmt.Errorf("holder: the chats of %q: %w", slot, err)
+		if err := h.takeRights(ctx, q, grants, slot, by); err != nil {
+			return "", false, err
 		}
 		if err := h.Release(ctx, q, slot); err != nil {
 			return "", false, err
@@ -130,8 +130,9 @@ func (h *Holder) SettleIn(ctx context.Context, q *db.Queries, grants *v3store.Gr
 	return slot, undone || slot != "" || returned, err
 }
 
-// undoFailed gives back what was taken for an awaited build the host did not bring up. The addon of a new
-// installation has no other build, so it is left stopped without the bot.
+// undoFailed gives back what was taken for an awaited build that will not run: the host did not bring it up,
+// or it was revoked or its developer mode ended before it did. The addon of a new installation has no other
+// build, so it is left as it is without the bot.
 func (h *Holder) undoFailed(ctx context.Context, q *db.Queries, grants *v3store.Grants, by int64) (bool, error) {
 	set := settings.New(q)
 	kept, _, err := settings.Get[*awaited](ctx, set, awaitedKey)
@@ -146,21 +147,20 @@ func (h *Holder) undoFailed(ctx context.Context, q *db.Queries, grants *v3store.
 		return false, err
 	}
 	inst := card.Install
+	holds := inst.Grant.HoldsBot()
 	switch {
-	case inst.Next.HoldsBot(): // the host has not told of the update yet
+	case comesWithBot(inst): // the host has not told of the update yet
 		return false, nil
-	case !inst.Grant.HoldsBot(): // the update was given up
-	case !gaveUpByHost(inst):
-		if inst.State == v3auth.InstallRunning || inst.State == v3auth.InstallPendingConsent {
-			return false, forget(ctx, set)
-		}
+	case holds && (inst.State == v3auth.InstallRunning || inst.State == v3auth.InstallPendingConsent):
+		return false, forget(ctx, set)
+	case holds && inst.Grant.Waits() && !gaveUpByHost(inst.State, inst.StateReason):
 		return false, nil
-	default:
+	case holds || inst.Next.HoldsBot(): // without either the host gave the update up, and its slot is gone
 		if _, err := grants.DropHolder(ctx, q, kept.Taken.From(), by); err != nil {
 			return false, err
 		}
 	}
-	h.d.Log.Warn("addons v3: the build that took the bot did not start, and the bot goes back", "addon", kept.IID, "to", kept.Taken.From())
+	h.d.Log.Warn("addons v3: the build that took the bot does not run, and the bot goes back", "addon", kept.IID, "to", kept.Taken.From())
 	return true, h.Undo(ctx, q, grants, kept.IID, &kept.Taken, by)
 }
 
@@ -171,11 +171,28 @@ func (h *Holder) lostScope(ctx context.Context, q *db.Queries, grants *v3store.G
 	if errors.Is(err, v3auth.ErrNotFound) {
 		return false, nil
 	}
-	if err != nil || card.Install.Grant.HoldsBot() || card.Install.Next.HoldsBot() {
+	if err != nil || card.Install.Grant.HoldsBot() || comesWithBot(card.Install) {
 		return false, err
 	}
 	old, err := heldOld(ctx, q, slot)
 	return !old, err
+}
+
+// takeRights takes what is left of the bot from slot, whose build in force does not hold it: the scopes of an
+// update that will not take over, and the chats.
+func (h *Holder) takeRights(ctx context.Context, q *db.Queries, grants *v3store.Grants, slot string, by int64) error {
+	held, err := v3store.BotHolderBesides(ctx, q, "")
+	if err != nil {
+		return err
+	}
+	if held == slot {
+		_, err := grants.DropHolder(ctx, q, "", by) // the chats go too
+		return err
+	}
+	if _, err := q.TakeAddonChats(ctx, slot); err != nil {
+		return fmt.Errorf("holder: the chats of %q: %w", slot, err)
+	}
+	return nil
 }
 
 // bringBack gives the bot to the official one another addon took it from, whoever has it now, with no more
@@ -194,14 +211,7 @@ func (h *Holder) bringBack(ctx context.Context, q *db.Queries, grants *v3store.G
 	if err != nil || change == nil {
 		return false, err
 	}
-	// One the host stopped, as it may have for the want of the bot, starts again. The host hears of it as of
-	// any change of a grant (Grants.AfterChange).
-	var runs *v3auth.StateError
-	var suspended *v3auth.SuspendedError
-	switch _, err := grants.Start(ctx, q, official, by); {
-	case errors.As(err, &suspended):
-		return false, nil
-	case err != nil && !errors.As(err, &runs):
+	if runs, err := startAgain(ctx, q, grants, official, by); err != nil || !runs {
 		return false, err
 	}
 	change.By = by
@@ -209,9 +219,40 @@ func (h *Holder) bringBack(ctx context.Context, q *db.Queries, grants *v3store.G
 	return err == nil, err
 }
 
-// gaveUpByHost: the host did not bring the build of inst up, or gave it up for its crashes.
-func gaveUpByHost(inst v3auth.Install) bool {
-	reason := v3auth.StopReason(inst.StateReason)
-	return inst.State == v3auth.InstallCrashloop ||
-		inst.State == v3auth.InstallStopped && (reason == v3auth.StopStartFailed || reason == v3auth.StopHostRefused)
+// revive starts lost, which has the bot again, when the host has stopped it since it lost the bot.
+func (h *Holder) revive(ctx context.Context, q *db.Queries, grants *v3store.Grants, lost *v3store.LostHolder, by int64) error {
+	if gaveUpByHost(lost.State, lost.Reason) {
+		return nil // it did not run with the bot either
+	}
+	card, err := grants.Card(ctx, q, lost.IID)
+	if err != nil || !gaveUpByHost(card.Install.State, card.Install.StateReason) {
+		return err
+	}
+	_, err = startAgain(ctx, q, grants, lost.IID, by)
+	return err
+}
+
+// startAgain starts iid again if it is stopped, as the host may have stopped it for the want of the bot. The
+// host hears of it as of any change of a grant (Grants.AfterChange). false: iid is suspended.
+func startAgain(ctx context.Context, q *db.Queries, grants *v3store.Grants, iid string, by int64) (bool, error) {
+	var runs *v3auth.StateError
+	var suspended *v3auth.SuspendedError
+	switch _, err := grants.Start(ctx, q, iid, by); {
+	case errors.As(err, &suspended):
+		return false, nil
+	case err != nil && !errors.As(err, &runs):
+		return false, err
+	}
+	return true, nil
+}
+
+// comesWithBot: an update of inst that holds the bot is still to take over. One that was revoked, or whose
+// developer mode ended, is not (v3auth.GrantRecord.Waits).
+func comesWithBot(inst v3auth.Install) bool { return inst.Next.Waits() && inst.Next.HoldsBot() }
+
+// gaveUpByHost: an installation in state for reason is one whose build the host did not bring up, or gave
+// up for its crashes.
+func gaveUpByHost(state v3auth.InstallState, reason string) bool {
+	why := v3auth.StopReason(reason)
+	return state == v3auth.InstallCrashloop || state == v3auth.InstallStopped && (why == v3auth.StopStartFailed || why == v3auth.StopHostRefused)
 }

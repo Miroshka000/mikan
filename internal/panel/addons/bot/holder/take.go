@@ -257,6 +257,11 @@ func (h *Holder) Undo(ctx context.Context, q *db.Queries, grants *v3store.Grants
 		if !returned && e.Lost.Tier == addonauth.TierOfficial {
 			former.Official = &OfficialRights{IID: e.Lost.IID, Rights: e.Lost.Rights}
 		}
+		if returned {
+			if err := h.revive(ctx, q, grants, e.Lost, by); err != nil {
+				return err
+			}
+		}
 	}
 	if err := v3store.DropBotUse(ctx, q, iid); err != nil {
 		return err
@@ -333,7 +338,7 @@ func (h *Holder) officialReturn(ctx context.Context, q *db.Queries, grants *v3st
 		return nil, err
 	}
 	inst := card.Install
-	if inst.Tier != addonauth.TierOfficial || inst.Grant == nil || !MayHold(inst.State) && !gaveUpByHost(inst) || inst.Next.Waits() {
+	if inst.Tier != addonauth.TierOfficial || inst.Grant == nil || !MayHold(inst.State) && !gaveUpByHost(inst.State, inst.StateReason) || inst.Next.Waits() {
 		return nil, nil
 	}
 	terms, err := v3auth.TermsOf(inst, card.Current.Manifest, time.Time{})
@@ -357,7 +362,7 @@ func MayHold(state v3auth.InstallState) bool {
 // Reclaim gives the bot to iid, which starts again in q by the word of the admin by, when its grant holds
 // the bot and nobody has it.
 func (h *Holder) Reclaim(ctx context.Context, q *db.Queries, inst v3auth.Install, by int64) error {
-	if !inst.Grant.HoldsBot() && !inst.Next.HoldsBot() {
+	if !inst.Grant.HoldsBot() && !comesWithBot(inst) {
 		return nil
 	}
 	slot, err := Slot(ctx, settings.New(q))
