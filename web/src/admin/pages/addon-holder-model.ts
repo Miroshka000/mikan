@@ -10,6 +10,12 @@ export type HolderOffer = Schemas["BotHolderOffer"];
 /** An addon by its name; one of protocol v2, or a removed one, has its id alone. */
 export const holderName = (h: BotHolder): string => localized(h.name, h.ref ?? h.iid);
 
+/** Who answers in the bot once holder is stopped or removed: the official addon takes it from any other, and from itself nobody does. */
+export function afterHolder(holder: BotHolder, officialReturns: boolean): string {
+  if (holder.ref?.startsWith("getmikan/")) return t("botHolder.nobodyAfter");
+  return t(officialReturns ? "botHolder.officialReturns" : "botHolder.officialGone");
+}
+
 /** What the admin agrees to: who gets the bot and who loses it. */
 export function takeText(name: string, holder: BotHolder | undefined): string {
   return holder ? t("botHolder.takeFrom", { name, holder: holderName(holder) }) : t("botHolder.takeFree", { name });

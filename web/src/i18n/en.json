@@ -7039,6 +7039,7 @@
     "whoSub": "The addon that gets the subscribers' messages",
     "nobodyText": "Nobody: the subscribers' messages wait a day for a holder to take them.",
     "previous": "{name} answered before it",
+    "nobodyAfter": "If it is stopped or removed, nobody answers in the bot.",
     "officialReturns": "If it is stopped or removed, the official addon takes the bot back.",
     "officialGone": "The official bot is removed: if the holder is stopped, nobody will answer in the bot.",
     "offers": "The bot can be handed to"

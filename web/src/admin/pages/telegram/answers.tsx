@@ -6,7 +6,7 @@ import { QueryBoundary } from "../../../components/query";
 import { Pill, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
 import type { Schemas } from "../../../api/client";
-import { holderName, type BotHolder } from "../addon-holder-model";
+import { afterHolder, holderName, type BotHolder } from "../addon-holder-model";
 import { stateOf } from "../addon-install-model";
 import { rise } from "./shared";
 
@@ -39,7 +39,7 @@ function Answers({ v }: { v: Schemas["BotHolderView"] }) {
         <p>{t("botHolder.nobodyText")}</p>
       )}
       {previous ? <p className="muted">{t("botHolder.previous", { name: holderName(previous) })}</p> : null}
-      {holder ? <p className="muted">{t(v.official_returns ? "botHolder.officialReturns" : "botHolder.officialGone")}</p> : null}
+      {holder ? <p className="muted">{afterHolder(holder, v.official_returns)}</p> : null}
       {offers.length > 0 ? (
         <div>
           <p className="mb-1">{t("botHolder.offers")}:</p>
