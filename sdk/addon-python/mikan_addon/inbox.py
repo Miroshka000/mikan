@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import quote
 
 from . import jsontext
-from .errors import AddonError, ApiError, BadAnswer, Fail, found_in
+from .errors import AddonError, ApiError, BadAnswer, Chain, Fail, chains, first_of
 from .gen import contract
 from .keys import ItemCall
 from .log import Journal
@@ -115,8 +115,8 @@ class Inbox:
             return _refusal(code, retry)
         try:
             raw = jsontext.write({"ok": True, "result": {} if result is None else result})
-        except ValueError as err:
-            self._log.error("the result of the handler of %s %s: %s", item.kind, item.id, err)
+        except Exception as err:  # a list of the author's in place of Problem fails as it likes
+            self._log.error("the result of the handler of %s %s is no answer: %s", item.kind, item.id, err)
             return _refusal("bad_result")
         if len(raw) > contract.ANSWER_BODY_MAX:
             self._log.error("the result of the handler of %s %s is over the limit: %d bytes", item.kind, item.id, len(raw))
@@ -164,16 +164,19 @@ def _refusal(code: str, retry: bool = False) -> bytes:
 
 def _code_of(failure: Exception) -> tuple[str, bool]:
     """The code and retry of the answer to an item whose handler failed; the reason goes to the journal
-    alone."""
-    said = found_in(failure, Fail)
-    refused = found_in(failure, ApiError)
-    code, retry = FAILED, True
+    alone. Of several failures at once one that may pass goes first."""
+    _, code, retry = min((_said_by(chain) for chain in chains(failure)), key=lambda said: (not said[2], said[0]))
+    # The author may have given Fail a number, and nothing checks the types of his code.
+    return (code if isinstance(code, str) and CODES.fullmatch(code) else FAILED), retry
+
+
+def _said_by(chain: Chain) -> tuple[int, str, bool]:
+    """The code and retry of one failure after its rank: the lower says more of it."""
+    said, refused = first_of(chain, Fail), first_of(chain, ApiError)
     if said is not None:
-        code, retry = said.code, said.retry
-    elif refused is not None and refused.code:
-        code, retry = refused.code, refused.temporary
-    elif found_in(failure, TimeoutError) is not None:
-        code = "timeout"
-    return (code if CODES.fullmatch(code) else FAILED), retry
-
-
+        return 0, said.code, bool(said.retry)
+    if refused is not None and refused.code:
+        return 1, refused.code, refused.temporary
+    if first_of(chain, TimeoutError) is not None:
+        return 2, "timeout", True
+    return 3, FAILED, True

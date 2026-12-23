@@ -38,6 +38,10 @@ class State:
     def grants(self, scope: str) -> bool:
         return any(name == scope for name, _ in self.scopes)
 
+    def by_event(self, scope: str) -> bool:
+        """Whether the scope is approved with the selector event."""
+        return (scope, "event") in self.scopes
+
     def speaks(self, since: str) -> bool:
         """Whether the panel has what came with the minor since."""
         if not since:
