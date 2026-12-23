@@ -17,13 +17,13 @@ import (
 // of the hosts are resolved here a second time, as the proxy is another process.
 func (w *wiring) addonNetFetch() {
 	p := w.p
-	policy := func() *egress.Policy {
-		if p.addonEgress == nil {
-			return nil
-		}
-		return p.addonEgress.Policy()
+	policy := func(context.Context, string) *egress.Policy { return nil }
+	panelNames := func() []string { return nil }
+	if p.addonEgress != nil {
+		policy = p.addonEgress.For
+		panelNames = func() []string { return p.addonEgress.Policy().PanelNames() }
 	}
-	local := egress.NewLocal(egress.Options{Subnet: w.o.AddonsSubnet, Names: func() []string { return policy().PanelNames() }, Log: w.o.Log, Allowed: w.o.fetchAllowed})
+	local := egress.NewLocal(egress.Options{Subnet: w.o.AddonsSubnet, Names: panelNames, Log: w.o.Log, Allowed: w.o.fetchAllowed})
 	journal := egresslog.NewStore(w.st, w.o.Now)
 	journal.OnExhausted(p.addonEgressExhausted)
 	names := egress.NewNames(egress.NamesOptions{Closed: func(c egress.ClosedName) {

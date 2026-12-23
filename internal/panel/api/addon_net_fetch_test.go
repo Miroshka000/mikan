@@ -63,7 +63,7 @@ func newFetchWorld(t *testing.T, host http.HandlerFunc) *fetchWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := func() *egress.Policy {
+	policy := func(context.Context, string) *egress.Policy {
 		rules := []egress.Rule{{Host: fetchHost, Ports: []int{port}}, {Host: fetchOther, Ports: []int{port}}}
 		p, err := egress.NewPolicy(egress.Doc{Format: egress.PolicyFormat, Seq: 1,
 			Installs: []egress.Installation{{IID: v3IID, Rules: rules, Budget: egress.Budget{Limit: w.limit}}}}, netip.Prefix{})
