@@ -1,5 +1,9 @@
 //! Where on this server a bridge has room. Its subnet must be in no other network of Docker's and
-//! in no route: one of the two would lose its packets to the other.
+//! in no route: one of the two would lose its packets to the other. Nor may a name server of this
+//! server be in it, which may have no route but the one that leads everywhere.
+
+use std::collections::BTreeSet;
+use std::net::IpAddr;
 
 use super::network::Network;
 use crate::addon::r#gen::BRIDGE_NAME;
@@ -16,14 +20,14 @@ pub struct Taken {
 /// What the networks and the routes of this server have, but for the bridge and its own routes.
 /// routes is the text of `ip -4 route show table all`: a VPN keeps its routes in a table of its
 /// own, and the addresses of the server itself are in another.
-pub fn taken(networks: &[Network], routes: &str) -> Vec<Taken> {
+pub fn taken(networks: &[Network], routes: &str, name_servers: &BTreeSet<IpAddr>) -> Vec<Taken> {
     let others = networks.iter().filter(|network| network.name != BRIDGE_NAME);
     let by_docker = others.flat_map(|network| {
         let whose = |subnet: &str| format!("the Docker network {} ({subnet})", network.name);
         // A subnet of IPv6 has none of the bridge's addresses.
         network.subnets().filter_map(move |subnet| Some(Taken { by: whose(subnet), addresses: Addresses::parse(subnet)? }))
     });
-    by_docker.chain(routes.lines().filter_map(route)).collect()
+    by_docker.chain(routes.lines().filter_map(route)).chain(name_servers.iter().filter_map(name_server)).collect()
 }
 
 /// What a line of the routes has: `[type] <network> … dev <interface> …`. None for the bridge's own
@@ -43,6 +47,12 @@ fn route(line: &str) -> Option<Taken> {
     let addresses = Addresses::parse(to).filter(|addresses| !addresses.are_everywhere())?;
     let by = dev.map_or_else(|| format!("the route {to}"), |dev| format!("the route {to} dev {dev}"));
     Some(Taken { by, addresses })
+}
+
+/// A name server; one of IPv6 has none of the bridge's addresses.
+fn name_server(addr: &IpAddr) -> Option<Taken> {
+    let IpAddr::V4(addr) = addr else { return None };
+    Some(Taken { by: format!("the network of the name server {addr}"), addresses: Addresses::of(*addr) })
 }
 
 /// What has an address of subnet as well, the first of it.
@@ -69,14 +79,14 @@ mod tests {
     }
 
     fn by_routes(routes: &str) -> Vec<Taken> {
-        taken(&[], routes)
+        taken(&[], routes, &BTreeSet::new())
     }
 
     // The bridge is in Docker's list and in the routes too: it is not in its own way.
     #[test]
     fn what_a_server_has_is_read_without_the_bridge() {
         let networks = parse(&format!("{INSPECTED}\n{OTHERS}")).unwrap();
-        let found: Vec<String> = taken(&networks, ROUTES).into_iter().map(|t| t.by).collect();
+        let found: Vec<String> = taken(&networks, ROUTES, &BTreeSet::new()).into_iter().map(|t| t.by).collect();
         assert_eq!(
             found,
             [
@@ -130,8 +140,11 @@ mod tests {
             assert_eq!(in_the_way(usual, &by_routes(route)), None, "{route}");
         }
         let networks = parse(&OTHERS.replace("172.19.0.0/16", "172.30.0.0/16")).unwrap();
-        assert_eq!(in_the_way(usual, &taken(&networks, "")).unwrap().by, "the Docker network shop_default (172.30.0.0/16)");
-        assert_eq!(in_the_way(subnet("172.29.0.0/24"), &taken(&networks, "")), None);
+        assert_eq!(
+            in_the_way(usual, &taken(&networks, "", &BTreeSet::new())).unwrap().by,
+            "the Docker network shop_default (172.30.0.0/16)"
+        );
+        assert_eq!(in_the_way(subnet("172.29.0.0/24"), &taken(&networks, "", &BTreeSet::new())), None);
     }
 
     #[test]

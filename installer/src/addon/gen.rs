@@ -638,7 +638,7 @@ pub const BRIDGE_SUBNET: &str = "172.30.0.0/24";
 pub const BRIDGE_SUBNET_BITS: Limit<u8> = Limit { min: 24, max: 28, default: None };
 
 /// A container's UID and GID are this and the number of its address in the subnet.
-pub const CONTAINER_UID_BASE: u32 = 70000;
+pub const CONTAINER_UID_BASE: u32 = 60900;
 
 /// The UID of the egress proxy, its own for the kernel's rule by UID.
 pub const EGRESS_UID: u32 = 65533;

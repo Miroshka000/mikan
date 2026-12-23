@@ -14,8 +14,9 @@ import (
 )
 
 // The hosts of an inbound (#01) are the places its clients reach it at: an address, a port,
-// a TLS name, an HTTP Host and a fingerprint, each empty (port 0) for what clients get
-// without it. They go in the order of their position. Position 0 is the default host:
+// a TLS name and an HTTP Host, each empty (port 0) for what clients get without it. A host
+// has no TLS fingerprint of its own: clients send the inbound's (the template's) at each of
+// them, else the panel's (migration 106). They go in the order of their position. Position 0 is the default host:
 // subscriptions read it from the template's mikan.client, so that host is the template's,
 // written only through it. Every write of a template writes it too, in the same
 // transaction (syncDefaultHost); a change of the default host is a change of the template
@@ -34,11 +35,10 @@ var (
 
 // Host is a host as the admin sets it.
 type Host struct {
-	Address     string // "": the node's address
-	Port        int    // 0: the inbound's port
-	SNI         string // "": the usual TLS name
-	Host        string // "": the server's HTTP Host (WebSocket, XHTTP)
-	Fingerprint string // "": the panel's default uTLS profile
+	Address string // "": the node's address
+	Port    int    // 0: the inbound's port
+	SNI     string // "": the usual TLS name
+	Host    string // "": the server's HTTP Host (WebSocket, XHTTP)
 
 	// The host's own fields, each empty (false) for what clients get without it.
 	ALPN        []string // what clients offer in TLS: of HostALPN, in their order
@@ -174,7 +174,7 @@ func (s *Inbounds) AddHost(ctx context.Context, id int64, h Host) (db.InboundHos
 			return err
 		}
 		section := h.section()
-		row, err = q.AddInboundHost(ctx, db.AddInboundHostParams{InboundID: id, Address: h.Address, Port: int64(h.Port), Sni: h.SNI, Host: h.Host, Fingerprint: h.Fingerprint,
+		row, err = q.AddInboundHost(ctx, db.AddInboundHostParams{InboundID: id, Address: h.Address, Port: int64(h.Port), Sni: h.SNI, Host: h.Host,
 			Alpn: h.ALPN, IpVersion: h.IPVersion, Mux: h.Mux, MuxProtocol: h.MuxProtocol, MuxPadding: h.MuxPadding, Cdn: h.CDN, Name: h.Name, Addresses: h.Addresses, Snis: h.SNIs, States: h.States, Trial: h.Trial,
 			GroupMode: h.GroupMode, Groups: h.Groups, Fragment: h.Fragment, SectionID: sql.NullInt64{Int64: section, Valid: section != 0}})
 		return err
@@ -204,9 +204,6 @@ func (s *Inbounds) UpdateHost(ctx context.Context, id, hostID int64, h Host) (db
 			return db.InboundHost{}, err
 		}
 		p := InboundPatch{Client: &ClientEndpoint{Server: h.Address, Port: h.Port, SNI: h.SNI, Host: h.Host, CDN: cdn}, defaultHost: &defaultHost{id: hostID, h: h}}
-		if h.Fingerprint != cur.Fingerprint {
-			p.Fingerprint = &h.Fingerprint
-		}
 		if _, _, err := s.Update(ctx, id, p); err != nil {
 			return db.InboundHost{}, hostError(err)
 		}
@@ -227,7 +224,7 @@ func (s *Inbounds) UpdateHost(ctx context.Context, id, hostID int64, h Host) (db
 		if err := setHostSection(ctx, q, id, hostID, h); err != nil {
 			return err
 		}
-		row, err = q.UpdateInboundHost(ctx, db.UpdateInboundHostParams{ID: hostID, InboundID: id, Address: h.Address, Port: int64(h.Port), Sni: h.SNI, Host: h.Host, Fingerprint: h.Fingerprint,
+		row, err = q.UpdateInboundHost(ctx, db.UpdateInboundHostParams{ID: hostID, InboundID: id, Address: h.Address, Port: int64(h.Port), Sni: h.SNI, Host: h.Host,
 			Alpn: h.ALPN, IpVersion: h.IPVersion, Mux: h.Mux, MuxProtocol: h.MuxProtocol, MuxPadding: h.MuxPadding, Cdn: h.CDN, Name: h.Name, Addresses: h.Addresses, Snis: h.SNIs, States: h.States, Trial: h.Trial,
 			GroupMode: h.GroupMode, Groups: h.Groups, Fragment: h.Fragment})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -328,7 +325,7 @@ func (h Host) section() int64 {
 // trimmed is h as it is saved: each ALPN once, in the order given, and no protocol or
 // padding of a multiplexing that is off.
 func (h Host) trimmed() Host {
-	h.Address, h.SNI, h.Host, h.Fingerprint = strings.TrimSpace(h.Address), strings.TrimSpace(h.SNI), strings.TrimSpace(h.Host), strings.TrimSpace(h.Fingerprint)
+	h.Address, h.SNI, h.Host = strings.TrimSpace(h.Address), strings.TrimSpace(h.SNI), strings.TrimSpace(h.Host)
 	h.Name = strings.TrimSpace(h.Name)
 	h.Addresses, h.SNIs = choices(h.Addresses, h.Address), choices(h.SNIs, h.SNI)
 	h.IPVersion, h.MuxProtocol, h.Fragment = strings.TrimSpace(h.IPVersion), strings.TrimSpace(h.MuxProtocol), strings.TrimSpace(h.Fragment)
@@ -385,13 +382,6 @@ func checkHost(config string, h Host) error {
 		return err
 	}
 	err = proto.SetClientEndpoint(t, h.Address, h.Port, h.SNI, h.Host)
-	if err == nil && h.Fingerprint != "" {
-		if !proto.UsesFingerprint(t) {
-			err = &proto.Error{Code: "fingerprint_no_tls", Field: "mikan.client.fingerprint"}
-		} else {
-			err = proto.SetFingerprint(t, h.Fingerprint)
-		}
-	}
 	var pe *proto.Error
 	if errors.As(err, &pe) {
 		return &EditError{Field: hostField(pe.Field), Err: pe}
@@ -580,7 +570,7 @@ func hostRefusal(field, code string) error {
 // hostError names a refusal of the template's client endpoint by the host's field.
 func hostError(err error) error {
 	var e *EditError
-	if errors.As(err, &e) && (e.Field == "client" || e.Field == "fingerprint") {
+	if errors.As(err, &e) && e.Field == "client" {
 		return &EditError{Field: hostField(e.Err.Field), Err: e.Err}
 	}
 	return err
@@ -589,7 +579,7 @@ func hostError(err error) error {
 // hostField is the host's field for a key of mikan.client.
 func hostField(key string) string {
 	switch k := strings.TrimPrefix(key, "mikan.client."); k {
-	case "port", "sni", "host", "fingerprint":
+	case "port", "sni", "host":
 		return k
 	}
 	return "address"

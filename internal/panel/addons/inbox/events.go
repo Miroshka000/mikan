@@ -44,7 +44,8 @@ func NewEventLane(feed v3auth.EventCursors, filters ListFilters, clock Clock, lo
 
 // Take implements LaneSource.
 func (l *EventLane) Take(ctx context.Context, g Grantee, room int) ([]Item, error) {
-	filter, err := eventFilter(ctx, l.filters, g.Principal)
+	p := g.Principal
+	filter, err := eventFilter(ctx, l.filters, p)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +54,10 @@ func (l *EventLane) Take(ctx context.Context, g Grantee, room int) ([]Item, erro
 	}
 	lease, now := newLease(), l.clock.Now()
 	batch, err := l.feed.Take(ctx, v3auth.EventLook{
-		IID: g.Principal.IID, Filter: filter, Room: min(room, spec.Lanes[laneEvents].InFlight), Deliveries: actsOnEvents(g.Principal.Grant),
+		IID: p.IID, Filter: filter, Room: min(room, spec.Lanes[laneEvents].InFlight), Deliveries: actsOnEvents(p.Grant),
+		Earlier: func(earlier []v3auth.EventRights) (v3auth.EventFilter, error) {
+			return eventFilter(ctx, l.filters, p.BoundBy(earlier))
+		},
 		LeaseSHA256: secure.SHA256Hex(lease), LeaseFor: millis(spec.Lanes[laneEvents].LeaseMS), Now: now,
 	})
 	if err != nil {
@@ -62,11 +66,11 @@ func (l *EventLane) Take(ctx context.Context, g Grantee, room int) ([]Item, erro
 	if batch.More {
 		return nil, ErrLookAgain
 	}
-	return l.items(g.Principal, batch, lease, timeLeft(batch.Until, now))
+	return l.items(p.BoundBy(batch.Earlier), batch, lease, timeLeft(batch.Until, now))
 }
 
-// items are the items of batch under lease, which ends in left: the gap first, as it comes before
-// every event the feed still has.
+// items are the items of batch for p under lease, which ends in left: the gap first, as it comes
+// before every event the feed still has.
 func (l *EventLane) items(p v3auth.Principal, batch v3auth.EventBatch, lease string, left time.Duration) ([]Item, error) {
 	items := make([]Item, 0, len(batch.Events)+1)
 	add := func(id int64, kind string, body any) error {

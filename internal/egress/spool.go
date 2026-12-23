@@ -57,6 +57,9 @@ func SpoolFiles(dir string) ([]string, error) {
 type Batch struct {
 	Rows     []Row
 	Readings []Reading
+	// Closed are the names that led to an address no addon may know (Names), none twice: the admin
+	// hears of them.
+	Closed []ClosedName
 	// Lost is how many records the proxy had no room for since the file before.
 	Lost int64
 	// Bad is how many lines were none of the journal's.
@@ -141,6 +144,10 @@ func (b *batcher) add(l spoolLine) {
 		}
 		b.readings[k] = len(b.Readings)
 		b.Readings = append(b.Readings, *l.Meter)
+	case l.Closed != nil:
+		if !slices.Contains(b.Closed, *l.Closed) {
+			b.Closed = append(b.Closed, *l.Closed)
+		}
 	default:
 		b.Lost = capped(b.Lost, l.Lost)
 	}
@@ -156,9 +163,11 @@ func parseSpoolLine(raw []byte, now time.Time) (spoolLine, error) {
 	var ok bool
 	switch {
 	case l.Log != nil:
-		ok = l.Meter == nil && l.Lost == 0 && l.Log.valid(now)
+		ok = l.Meter == nil && l.Closed == nil && l.Lost == 0 && l.Log.valid(now)
 	case l.Meter != nil:
-		ok = l.Lost == 0 && l.Meter.valid(now)
+		ok = l.Closed == nil && l.Lost == 0 && l.Meter.valid(now)
+	case l.Closed != nil:
+		ok = l.Lost == 0 && l.Closed.valid()
 	default:
 		ok = l.Lost > 0 && l.Lost <= maxBytes
 	}
@@ -177,6 +186,10 @@ func (r Row) valid(now time.Time) bool {
 	return validIID.MatchString(r.IID) && startsWithin(r.Hour, hourSeconds, now) && r.Port >= 0 && r.Port <= 65535 &&
 		(r.Host == JournalOther || normalized(strings.TrimPrefix(r.Host, MaskPrefix))) &&
 		(r.Mask == "" || strings.HasPrefix(r.Mask, MaskPrefix) && normalized(r.Mask[len(MaskPrefix):])) && journaled(r.Result)
+}
+
+func (c ClosedName) valid() bool {
+	return validIID.MatchString(c.IID) && normalized(strings.TrimPrefix(c.Host, MaskPrefix))
 }
 
 func (r Reading) valid(now time.Time) bool {

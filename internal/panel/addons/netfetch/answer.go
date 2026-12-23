@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"compress/zlib"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -46,23 +47,31 @@ func acceptEncoding(request http.Header) string {
 	return strings.Join(egress.FetchUnpacks, ", ")
 }
 
-// read reads the host's answer and cuts out of it what hidden looks for, nil for nothing.
-func read(resp *http.Response, hidden *redactor) (*Answer, error) {
+// read reads the host's answer to the installation iid and cuts the texts of hidden out of it. ctx
+// ends the wait for a place among searches.
+func read(ctx context.Context, iid string, resp *http.Response, hidden []string) (*Answer, error) {
 	if resp.StatusCode == http.StatusSwitchingProtocols {
 		return nil, errNoAnswer // nothing asked for it, and what follows has no end
 	}
-	body, unpacked, err := readBody(resp, hidden != nil)
+	body, unpacked, err := readBody(resp, len(hidden) > 0)
 	if err != nil {
 		return nil, err
 	}
 	headers := resp.Header
-	if unpacked {
+	// Without a body these two are of the one a GET would have. The length of a packed page with a
+	// secret and a text of the addon's on it tells how much the two have in common.
+	if unpacked || len(hidden) > 0 && len(body) == 0 {
 		headers.Del("Content-Encoding")
 		headers.Del("Content-Length")
 	}
-	if hidden != nil {
+	if len(hidden) > 0 {
+		leave, err := searches.enter(ctx, iid)
+		if err != nil {
+			return nil, err
+		}
+		defer leave()
 		whole := len(body)
-		if headers, body, err = hidden.clean(headers, body); err != nil {
+		if headers, body, err = newRedactor(hidden).clean(headers, body); err != nil {
 			return nil, err
 		}
 		if len(body) != whole {

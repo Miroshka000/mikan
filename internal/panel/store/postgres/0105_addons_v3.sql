@@ -236,12 +236,16 @@ INSERT INTO addon_feed_state (id, pruned_upto) SELECT 1, COALESCE(min(id) - 1, 0
 -- given or passed over events, and an ack goes no further. A batch is out under one lease, kept
 -- by its hex sha256: an ack up to lease_upto, the id of the batch's last item, ends it, and
 -- leased_at, when it went out, bounds its extensions. A batch whose lease ran out comes again,
--- from acked_id.
+-- from acked_id. earlier is what the grant gave of the feed each time it came to give more, for
+-- the events the installation had not read by then: [{"upto": the end of the feed as the grant
+-- changed, "rights": v3auth.EventRights}], oldest first. An event up to upto goes by these rights
+-- as well as by those of now, so what the admin gives opens nothing written before he gave it.
 CREATE TABLE addon_event_cursors (
   iid              TEXT   PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
   floor_id         BIGINT NOT NULL CHECK (floor_id >= 0),
   acked_id         BIGINT NOT NULL,
   delivered_id     BIGINT NOT NULL,
+  earlier          JSONB  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(earlier) = 'array'),
   lease            TEXT   CHECK (lease ~ '^[0-9a-f]{64}$'),
   lease_upto       BIGINT,
   leased_at        BIGINT,

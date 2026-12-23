@@ -281,7 +281,7 @@ mod tests {
     const GOLDEN: &str = include_str!("../../../testdata/compose-v3.json");
 
     fn place(last: u8) -> Place {
-        Place { addr: Ipv4Addr::new(172, 30, 0, last), uid: 70000 + u32::from(last) }
+        Place { addr: Ipv4Addr::new(172, 30, 0, last), uid: 60900 + u32::from(last) }
     }
 
     fn volumes(paths: &[&str]) -> Vec<VolumePath> {
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn the_addresses_are_those_of_the_bridge() {
         let net = Net { listen_port: 2000, egress_port: 2001, ..net("10.7.0.16/28") };
-        let at = Place { addr: Ipv4Addr::new(10, 7, 0, 18), uid: 70002 };
+        let at = Place { addr: Ipv4Addr::new(10, 7, 0, 18), uid: 60902 };
         let file: Value = serde_json::from_str(&compose_json(&net, &[ContainerSpec { place: at, ..telegram() }]).unwrap()).unwrap();
         let service = &file["services"]["telegram"];
         assert_eq!(service["environment"]["MIKAN_API"], "http://10.7.0.17:2000");
@@ -399,8 +399,8 @@ mod tests {
             file["services"]["crm"]["tmpfs"],
             serde_json::json!([
                 "/tmp:size=16m,mode=1777",
-                "/tmp/cache:size=16m,mode=0700,uid=70002,gid=70002",
-                "/run:size=16m,mode=0700,uid=70002,gid=70002"
+                "/tmp/cache:size=16m,mode=0700,uid=60902,gid=60902",
+                "/run:size=16m,mode=0700,uid=60902,gid=60902"
             ])
         );
         assert_eq!(file["services"]["crm"]["volumes"][0]["target"], "/run/mikan");

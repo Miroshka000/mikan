@@ -736,6 +736,34 @@ func TestApproveRefusesWhatAVerdictHoldsFor(t *testing.T) {
 	}
 }
 
+// The key of getmikan is stolen and revoked: a release of mikan pins another, and the update that key
+// signed brings the official addon back with its iid, its data and its history (§2.4). One the
+// revoked key signed as well does not, nor the build in force approved again.
+func TestAnOfficialAddonOutlivesItsRevokedKey(t *testing.T) {
+	const official = "getmikan/subs"
+	w := newGrantWorld(t)
+	exec(t, w.st, `UPDATE addon_installs SET ref = $2, tier = 'official', source_kind = 'catalog' WHERE iid = $1`, worldIID, official)
+	exec(t, w.st, `UPDATE addon_manifests SET ref = $1`, official)
+	stolen, renewed := addManifest(t, w.st, official, "1.5.0"), addManifestOf(t, w.st, official, "1.5.1", otherFP)
+	w.judge(v3auth.Verdict{Reason: v3auth.SuspendKeyRevoked, Keys: []string{publisherFP}})
+	if state, reason := w.state(); state != v3auth.InstallRevoked || reason != string(v3auth.SuspendKeyRevoked) {
+		t.Fatalf("installation %s (%s)", state, reason)
+	}
+	wantSuspendedError(t, w.tryApprove(v3auth.SlotNext, "sha256:next", stolen, otherFP), v3auth.SuspendKeyRevoked)
+	wantSuspendedError(t, w.tryApprove(v3auth.SlotCurrent, "sha256:renewed", renewed, otherFP), v3auth.SuspendKeyRevoked)
+	if err := w.tryApprove(v3auth.SlotNext, "sha256:renewed", renewed, otherFP); err != nil {
+		t.Fatalf("the update of the new key: %v", err)
+	}
+	w.run(2, "sha256:renewed")
+	w.session(2)
+	if state, reason := w.state(); state != v3auth.InstallRunning || reason != "" {
+		t.Fatalf("installation %s (%s) after the handshake", state, reason)
+	}
+	if slots := w.slots(); len(slots) != 1 || slots[v3auth.SlotCurrent].State != "active" || slots[v3auth.SlotCurrent].Digest != "sha256:renewed" {
+		t.Fatalf("slots %+v", slots)
+	}
+}
+
 // A new approval in developer mode brings back a grant the end of the mode suspended (§2.8):
 // the installation installs, and the host starts the build anew.
 func TestApproveLiftsDevMode(t *testing.T) {

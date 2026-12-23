@@ -229,3 +229,64 @@ func TestSettingsTextsRefusals(t *testing.T) {
 		t.Fatalf("a provider that cannot be read: %q %v", got, err)
 	}
 }
+
+// The addresses the subscriptions move to: a domain or a public IP, ":port" after it, and the
+// spare one another than the new one, the body's or the saved one, which is read only then.
+func TestMoveHostsRefusals(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	h, _, _ := lifecycleEnv(t, &now)
+	ctx := context.Background()
+	check := func(ctx context.Context, b *patchSettingsBody) ([]string, error) {
+		t.Helper()
+		details, err := h.checkSettingsTexts(ctx, b)
+		return refusedFields(t, details), err
+	}
+	invalid := func(field string) []string { return []string{"body." + field + " move_host_invalid <nil>"} }
+	same := []string{"body.sub_fallback_host move_host_same <nil>"}
+	for name, c := range map[string]struct {
+		b    *patchSettingsBody
+		want []string
+	}{
+		"both fine":        {&patchSettingsBody{SubMoveHost: ptrTo(" New.Example.net "), SubFallbackHost: ptrTo("203.0.113.10:8443")}, nil},
+		"both cleared":     {&patchSettingsBody{SubMoveHost: ptrTo(""), SubFallbackHost: ptrTo("  ")}, nil},
+		"a link":           {&patchSettingsBody{SubMoveHost: ptrTo("https://new.example.net/sub")}, invalid("sub_move_host")},
+		"a private IP":     {&patchSettingsBody{SubFallbackHost: ptrTo("10.0.0.5")}, invalid("sub_fallback_host")},
+		"a port too big":   {&patchSettingsBody{SubMoveHost: ptrTo("new.example.net:65536")}, invalid("sub_move_host")},
+		"a reserved name":  {&patchSettingsBody{SubFallbackHost: ptrTo("spare.test")}, invalid("sub_fallback_host")},
+		"the same address": {&patchSettingsBody{SubMoveHost: ptrTo("new.example.net"), SubFallbackHost: ptrTo(" NEW.example.net")}, same},
+		"both wrong":       {&patchSettingsBody{SubMoveHost: ptrTo("new example"), SubFallbackHost: ptrTo("new example")}, append(invalid("sub_move_host"), invalid("sub_fallback_host")...)},
+	} {
+		if got, err := check(ctx, c.b); err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q %v, want %q", name, got, err, c.want)
+		}
+	}
+	if err := settings.Set(ctx, h.d.Settings, settings.KeySubMoveHost, "new.example.net"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := check(ctx, &patchSettingsBody{SubFallbackHost: ptrTo("new.example.net")}); err != nil || !slices.Equal(got, same) {
+		t.Errorf("a spare that is the saved new address: %q %v", got, err)
+	}
+	if got, err := check(ctx, &patchSettingsBody{SubMoveHost: ptrTo(""), SubFallbackHost: ptrTo("new.example.net")}); err != nil || got != nil {
+		t.Errorf("the new address cleared with it: %q %v", got, err)
+	}
+	// An address without a port has the links' own, so it is one with the address that names it.
+	for base, c := range map[string]struct {
+		move, spare string
+		want        []string
+	}{
+		"https://vpn.example.com/sub":      {"new.example.net", "new.example.net:443", same},
+		"https://vpn.example.com:8443/sub": {"new.example.net:8443", "new.example.net", same},
+		"https://vpn.example.com:2053/sub": {"new.example.net", "new.example.net:443", nil},
+	} {
+		h.d.SubBase = func(context.Context) string { return base }
+		if got, err := check(ctx, &patchSettingsBody{SubMoveHost: ptrTo(c.move), SubFallbackHost: ptrTo(c.spare)}); err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s, %s at %s: %q %v, want %q", c.move, c.spare, base, got, err, c.want)
+		}
+	}
+	h.d.SubBase = nil
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := check(gone, &patchSettingsBody{SubFallbackHost: ptrTo("spare.example.org")}); err == nil {
+		t.Error("the saved new address was not read, and nothing failed")
+	}
+}

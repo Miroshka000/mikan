@@ -41,13 +41,14 @@ func TestWhatFollowsTheClientHello(t *testing.T) {
 		sent   []byte // the part of rest that went out
 		code   egress.Code
 	}{
-		"early data before the answer": {nil, join(ccs, early, early), join(ccs, early, early), ""},
-		"an alert before the answer":   {nil, giveUp, giveUp, ""},
+		// The server hung up without one, and gets nothing more.
+		"early data before the answer": {nil, join(ccs, early, early), nil, ""},
+		"an alert before the answer":   {nil, giveUp, nil, ""},
 		"another ClientHello before the answer": {
 			nil, bad.record(), nil, egress.CodeHelloInvalid,
 		},
 		"even the same ClientHello before the answer": {
-			nil, join(early, good.record()), early, egress.CodeHelloInvalid,
+			nil, good.record(), nil, egress.CodeHelloInvalid,
 		},
 		"plain text before the answer": {
 			nil, []byte("GET / HTTP/1.1\r\n\r\n"), nil, egress.CodeHelloInvalid,
@@ -122,9 +123,9 @@ func TestTheClientHangsUp(t *testing.T) {
 		sent         int
 		err          error
 	}{
-		"between records":             {nil, record(alert, []byte{1, 0}), 7, nil},
+		"between records":             {retry, record(alert, []byte{1, 0}), 7, nil},
 		"in a header":                 {nil, []byte{applicationData, 3}, 0, io.ErrUnexpectedEOF},
-		"in early data":               {nil, record(applicationData, make([]byte, 9))[:8], 8, io.ErrUnexpectedEOF},
+		"in early data":               {retry, record(applicationData, make([]byte, 9))[:8], 8, io.ErrUnexpectedEOF},
 		"in the second ClientHello":   {retry, second[:len(second)-1], 0, io.ErrUnexpectedEOF},
 		"in the header of the second": {retry, second[:3], 0, io.ErrUnexpectedEOF},
 		"before the second":           {retry, nil, 0, nil},

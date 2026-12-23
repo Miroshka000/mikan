@@ -2,6 +2,8 @@ package v3auth
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -138,19 +140,40 @@ func (e *StateError) Error() string { return "v3auth: the installation is " + st
 
 // SuspendedError: the grant is suspended for a reason the transition does not lift (§4.9):
 // the admin resumes admin and emergency_stop alone, a revoked or outdated version passes only
-// with an update, a revoked key only with removal.
+// with an update, a revoked key only with removal, or of an official addon with an update
+// another key signed.
 type SuspendedError struct {
 	Reason SuspendReason
 }
 
 func (e *SuspendedError) Error() string { return "v3auth: the grant is suspended: " + string(e.Reason) }
 
-// Check refuses an approval of no slot or with an empty segment before anything is written.
+// Check refuses an approval of no slot, of a scope without the one it needs or with an empty
+// segment before anything is written.
 func (a Approval) Check() error {
 	if a.Slot != SlotCurrent && a.Slot != SlotNext {
 		return ErrSlot
 	}
+	if err := a.Grant.checkNeeds(); err != nil {
+		return err
+	}
 	return checkSegments(a.Grant.Segments)
+}
+
+// checkNeeds refuses a grant with a scope that does nothing without another one g does not hold
+// (spec.MissingScope): the admin gives the two together.
+func (g GrantRecord) checkNeeds() error {
+	for _, scope := range slices.Sorted(maps.Keys(g.Permissions)) {
+		if needed := spec.MissingScope(scope, g.holds); needed != "" {
+			return fmt.Errorf("%w: %s without %s", ErrNeedsScope, scope, needed)
+		}
+	}
+	return nil
+}
+
+func (g GrantRecord) holds(scope string) bool {
+	_, held := g.Permissions[scope]
+	return held
 }
 
 // checkSegments refuses an empty predicate, which the migration's check refuses as well: a
@@ -225,13 +248,27 @@ func (r SuspendReason) Replaces() []SuspendReason {
 // ApprovalLifts: a new approval of a build in slot lifts a suspension for r (§4.9). An
 // update in next lifts all but a revoked key, which removal alone lifts; the build approved
 // again in current lifts what the admin or the end of developer mode suspended, but not a
-// version revoked or outdated, which an update to a safe one lifts.
+// version revoked or outdated, which an update to a safe one lifts. Of an official addon an
+// update lifts a revoked key too (Install.ApprovalLifts).
 func (r SuspendReason) ApprovalLifts(slot GrantSlot) bool {
 	lift, ok := liftedBy[r]
 	if slot == SlotNext {
 		return ok && lift <= liftedByUpdate
 	}
 	return ok && lift <= liftedByApproval
+}
+
+// ApprovalLifts: a new approval of a build of inst in slot lifts a suspension for r. Under a new key
+// any other addon is a new installation (T9), so a revoked key ends the one it signed. An official
+// addon is getmikan's whatever the key (§2.4): when the key is stolen, a release of mikan pins
+// another, and the update it signed brings the installation back with its iid and its data. An
+// update the revoked key signed as well brings nothing back: the verdict holds for it too
+// (v3store.Grants.Approve).
+func (inst Install) ApprovalLifts(r SuspendReason, slot GrantSlot) bool {
+	if r == SuspendKeyRevoked && slot == SlotNext && OfficialRef(inst.Ref, inst.SourceKind) {
+		return true
+	}
+	return r.ApprovalLifts(slot)
 }
 
 // InstallState is the state a suspension for r puts the installation in (§11.4): revoked by the

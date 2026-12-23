@@ -33,7 +33,7 @@ func TestDefaultHostIsTheTemplates(t *testing.T) {
 			t.Fatalf("%s: hosts %+v %v", when, hosts, err)
 		}
 		w := store.DefaultHost(id, in.Config)
-		got := db.SetDefaultInboundHostParams{InboundID: hosts[0].InboundID, Address: hosts[0].Address, Port: hosts[0].Port, Sni: hosts[0].Sni, Host: hosts[0].Host, Fingerprint: hosts[0].Fingerprint}
+		got := db.SetDefaultInboundHostParams{InboundID: hosts[0].InboundID, Address: hosts[0].Address, Port: hosts[0].Port, Sni: hosts[0].Sni, Host: hosts[0].Host}
 		if got != w {
 			t.Fatalf("%s: default host %+v, template %+v", when, got, w)
 		}
@@ -66,9 +66,7 @@ func TestDefaultHostIsTheTemplates(t *testing.T) {
 	if _, _, err := s.Update(ctx, in.ID, InboundPatch{Fingerprint: &fp}); err != nil {
 		t.Fatal(err)
 	}
-	if h := same("the form's fingerprint", in.ID); h.Fingerprint != "firefox" {
-		t.Fatalf("after the fingerprint: %+v", h)
-	}
+	same("the form's fingerprint", in.ID)
 	cur, _ := st.Q.GetInbound(ctx, in.ID)
 	yaml := strings.Replace(cur.Config, "proxy.example.com", "yaml.example.com", 1)
 	if yaml == cur.Config {
@@ -83,19 +81,19 @@ func TestDefaultHostIsTheTemplates(t *testing.T) {
 	}
 
 	// The default host changed through the hosts goes into the template, and the proxy is
-	// made of it.
-	if _, err := s.UpdateHost(ctx, in.ID, def.ID, Host{Address: " edge.example.com ", Port: 2053, SNI: "edge.example.com", Fingerprint: "safari"}); err != nil {
+	// made of it. The fingerprint is the inbound's, which a host's write leaves as it is.
+	if _, err := s.UpdateHost(ctx, in.ID, def.ID, Host{Address: " edge.example.com ", Port: 2053, SNI: "edge.example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	def = same("the default host", in.ID)
-	if def.Address != "edge.example.com" || def.Port != 2053 || def.Host != "" || def.Fingerprint != "safari" {
+	if def.Address != "edge.example.com" || def.Port != 2053 || def.Host != "" {
 		t.Fatalf("after the default host: %+v", def)
 	}
 	cur, _ = st.Q.GetInbound(ctx, in.ID)
 	ps := build.Proxies(build.Profile{Keys: proto.Slot{Name: "u", UUID: "00000000-0000-0000-0000-000000000001", Secret: "s"},
 		Inbounds: []model.Inbound{{ID: cur.ID, Node: 1, Name: "ws", Port: 443, PortSpec: cur.Port, Config: cur.Config}},
 		Nodes:    []model.Node{{ID: 1, Name: "n", Endpoint: model.Endpoint{Host: "198.51.100.1"}}}})
-	if len(ps) != 1 || ps[0].Server != "edge.example.com" || ps[0].Port != 2053 || ps[0].TLS == nil || ps[0].TLS.SNI != "edge.example.com" || ps[0].TLS.Fingerprint != "safari" {
+	if len(ps) != 1 || ps[0].Server != "edge.example.com" || ps[0].Port != 2053 || ps[0].TLS == nil || ps[0].TLS.SNI != "edge.example.com" || ps[0].TLS.Fingerprint != "firefox" {
 		t.Fatalf("the proxy of the default host: %+v", ps)
 	}
 
@@ -126,7 +124,7 @@ func TestOtherHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.AddHost(ctx, in.ID, Host{Address: "b.example.com", Port: 8443, Fingerprint: "ios"})
+	b, err := s.AddHost(ctx, in.ID, Host{Address: "b.example.com", Port: 8443})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +140,6 @@ func TestOtherHosts(t *testing.T) {
 		{Host{Host: "x.example.com"}, "host"},
 		{Host{Address: "bad host"}, "address"},
 		{Host{Port: 70000}, "port"},
-		{Host{Fingerprint: "Not One"}, "fingerprint"},
 	} {
 		if _, err := s.AddHost(ctx, in.ID, c.h); !errors.As(err, &edit) || edit.Field != c.field {
 			t.Errorf("%+v: %v, want a refusal of %s", c.h, err, c.field)
@@ -163,7 +160,7 @@ func TestOtherHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	hosts, err := s.Hosts(ctx, copied.ID)
-	if err != nil || len(hosts) != 3 || hosts[1].Address != "a2.example.com" || hosts[2].Address != "b.example.com" || hosts[2].Fingerprint != "ios" {
+	if err != nil || len(hosts) != 3 || hosts[1].Address != "a2.example.com" || hosts[2].Address != "b.example.com" || hosts[2].Port != 8443 {
 		t.Fatalf("the copy's hosts: %+v %v", hosts, err)
 	}
 
@@ -298,7 +295,7 @@ func TestHostOwnFields(t *testing.T) {
 		t.Fatalf("a split hello of Vision on the node's certificate: %v", err)
 	}
 
-	// The default host: its own fields through the hosts, beside the template's five.
+	// The default host: its own fields through the hosts, beside the template's four.
 	hosts, err := s.Hosts(ctx, ws.ID)
 	if err != nil {
 		t.Fatal(err)

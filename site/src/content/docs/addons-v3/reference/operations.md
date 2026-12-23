@@ -636,7 +636,7 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Операции панели
 
-Всего операций: 372. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 182. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
+Всего операций: 374. Открыты по области: 190. Закрыты для любых аддонов, включая официальные: 184. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.
 
 Колонки таблиц:
 
@@ -964,6 +964,8 @@ description: "Каждая операция /api/v1 панели для аддо
 | `plan-security-preset` | `POST /api/v1/security/presets/{preset}/plan` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `get-settings` | `GET /api/v1/settings` | никогда: пути и домены админки | — | — | — | — |
 | `update-settings` | `PATCH /api/v1/settings` | никогда: пути и домены админки | — | — | — | — |
+| `get-outdated-fingerprints` | `GET /api/v1/settings/fingerprints` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
+| `replace-outdated-fingerprints` | `POST /api/v1/settings/fingerprints/replace` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `get-app-report-settings` | `GET /api/v1/settings/app-reports` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `put-app-report-settings` | `PUT /api/v1/settings/app-reports` | никогда: обслуживание сервера и настройки админа | — | — | — | — |
 | `clear-certificate` | `DELETE /api/v1/settings/certificate` | никогда: ключи и сертификаты нод и панели | — | — | — | — |

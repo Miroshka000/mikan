@@ -10,7 +10,7 @@
 //  1. they are the change of what is saved now (v3auth.ErrSettingsChanged);
 //  2. they hold no credential of the panel's, of the admin's or of anyone's shape (credscan, §10.5):
 //     an addon gets every value it is offered, so this comes before the addon does;
-//  3. the form takes them (manifest.Settings.ValidateValues), an object of the panel they name is
+//  3. the form takes them (manifest.Settings.Check), an object of the panel they name is
 //     there (x-mikan-ref), and a host they open is a public name and, for egress, none of
 //     Telegram's: a *ProblemsError with all that is wrong;
 //  4. a host they open that the installation had not is one the admin approved by its name, a

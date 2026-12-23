@@ -32,7 +32,7 @@ func TestDefaultHostIsTheTemplate(t *testing.T) {
 	}
 	// A default host that drifted from the template (it never should) changes nothing.
 	for _, hosts := range [][]model.Host{
-		{{Address: "cdn.example.com", Port: 8443, SNI: "cdn.example.com", Fingerprint: "firefox"}},
+		{{Address: "cdn.example.com", Port: 8443, SNI: "cdn.example.com"}},
 		{{Address: "other.example.com"}},
 	} {
 		in.Hosts = hosts
@@ -45,13 +45,13 @@ func TestDefaultHostIsTheTemplate(t *testing.T) {
 
 // Every other host is one more proxy right after the default one, named as the inbound
 // with a number. Its fields are whole: one left empty is what the apps get without any,
-// the node's address and certificate name, the inbound's port, the panel's fingerprint,
-// not the template's mikan.client.
+// the node's address and certificate name, the inbound's port, not the template's
+// mikan.client. QUIC sends no uTLS fingerprint at any of them.
 func TestEveryHostIsAProxy(t *testing.T) {
 	ins := []model.Inbound{
 		{ID: 1, Node: 1, Name: "Fast", Named: true, Port: 443, PortSpec: "443", Config: tuicBehindCDN(), Hosts: []model.Host{
-			{Address: "cdn.example.com", Port: 8443, SNI: "cdn.example.com", Fingerprint: "firefox"},
-			{Address: "direct.example.com", Port: 2053, SNI: "direct.example.com", Fingerprint: "safari"},
+			{Address: "cdn.example.com", Port: 8443, SNI: "cdn.example.com"},
+			{Address: "direct.example.com", Port: 2053, SNI: "direct.example.com"},
 			{},
 		}},
 		{ID: 2, Node: 1, Name: "Fast", Named: true, Port: 8443, PortSpec: "8443", Config: tuicBehindCDN()},
@@ -77,8 +77,8 @@ func TestEveryHostIsAProxy(t *testing.T) {
 }
 
 // A host of a REALITY inbound with no TLS name of its own keeps the inbound's first server
-// name, and one with no fingerprint gets the panel's, not the template's mikan.client; a
-// WebSocket host with no HTTP Host sends none, as the server's own.
+// name; a WebSocket host with no HTTP Host sends none, as the server's own. A host has no
+// fingerprint of its own: every one sends the template's, and without it the panel's.
 func TestHostOverTLSFallsBack(t *testing.T) {
 	k, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
@@ -88,9 +88,11 @@ func TestHostOverTLSFallsBack(t *testing.T) {
 	reality := "type: vless\nreality-config: {dest: www.microsoft.com:443, private-key: " + priv +
 		", short-id: [ab], server-names: [www.microsoft.com, www.bing.com]}\nmikan: {client: {sni: www.bing.com, fingerprint: ios}}\n"
 	ws := "type: vless\nws-path: /w\nmikan: {tls: node, client: {host: cdn.example.com, fingerprint: ios}}\n"
+	plain := "type: vless\nws-path: /p\nmikan: {tls: node}\n"
 	ins := []model.Inbound{
-		{ID: 1, Node: 1, Name: "R", Named: true, Port: 443, PortSpec: "443", Config: reality, Hosts: []model.Host{{SNI: "www.bing.com", Fingerprint: "ios"}, {Address: "r.example.com"}}},
-		{ID: 2, Node: 1, Name: "W", Named: true, Port: 443, PortSpec: "443", Config: ws, Hosts: []model.Host{{Host: "cdn.example.com", Fingerprint: "ios"}, {SNI: "w.example.com"}}},
+		{ID: 1, Node: 1, Name: "R", Named: true, Port: 443, PortSpec: "443", Config: reality, Hosts: []model.Host{{SNI: "www.bing.com"}, {Address: "r.example.com"}}},
+		{ID: 2, Node: 1, Name: "W", Named: true, Port: 443, PortSpec: "443", Config: ws, Hosts: []model.Host{{Host: "cdn.example.com"}, {SNI: "w.example.com"}}},
+		{ID: 3, Node: 1, Name: "P", Named: true, Port: 443, PortSpec: "443", Config: plain, Hosts: []model.Host{{}, {Address: "p.example.com"}}},
 	}
 	type seen struct{ Name, Server, SNI, Print, HTTPHost string }
 	var got []seen
@@ -103,9 +105,11 @@ func TestHostOverTLSFallsBack(t *testing.T) {
 	}
 	want := []seen{
 		{"R", "nl.example.com", "www.bing.com", "ios", ""},
-		{"R 2", "r.example.com", "www.microsoft.com", "edge", ""},
+		{"R 2", "r.example.com", "www.microsoft.com", "ios", ""},
 		{"W", "nl.example.com", "nl.example.com", "ios", "cdn.example.com"},
-		{"W 2", "nl.example.com", "w.example.com", "edge", ""},
+		{"W 2", "nl.example.com", "w.example.com", "ios", ""},
+		{"P", "nl.example.com", "nl.example.com", "edge", ""},
+		{"P 2", "p.example.com", "nl.example.com", "edge", ""},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("proxies:\n%+v\nwant\n%+v", got, want)

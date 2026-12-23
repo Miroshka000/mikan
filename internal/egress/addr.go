@@ -11,8 +11,12 @@ import (
 )
 
 // ErrAddress is a connection AddrPolicy did not let through (CodeAddress). The error of a dial
-// through safefetch.Dialer wraps it.
+// through Names or safefetch.Dialer wraps it.
 var ErrAddress = errors.New("egress: a closed address")
+
+// errHidden is an ErrAddress an addon must not learn of by trying: the address is a node's, the
+// panel's or this server's (Names). That the rest is closed everybody knows.
+var errHidden = fmt.Errorf("%w", ErrAddress)
 
 var (
 	sixToFour = netip.MustParsePrefix("2002::/16")
@@ -32,10 +36,10 @@ func plain(a netip.Addr) netip.Addr {
 	return netip.AddrFrom4([4]byte(b[2:6]))
 }
 
-// AddrPolicy judges the addresses a name of p leads to as they are dialled (safefetch.Dialer,
-// safefetch.Transport). It lets an address on the internet through, and none that is this
-// server's by l, closed by p or Telegram's: ErrAddress for the rest, and for every address
-// without a policy, when nobody knows the nodes.
+// AddrPolicy judges the addresses a name of p leads to as they are dialled (Names.Dial). It lets
+// an address on the internet through, and none that is this server's by l, closed by p or
+// Telegram's: ErrAddress for the rest, and for every address without a policy, when nobody knows
+// the nodes.
 func AddrPolicy(p *Policy, l *Local) safefetch.Policy {
 	return func(a netip.Addr) error {
 		if p == nil {
@@ -51,7 +55,7 @@ func AddrPolicy(p *Policy, l *Local) safefetch.Policy {
 		case !global(a):
 			return closedBecause("it is not on the internet")
 		case p.closed.addrs[a]:
-			return closedBecause("it is a node's or the panel's")
+			return hiddenBecause("it is a node's or the panel's")
 		case telegramAddr(a):
 			return closedBecause("it is Telegram's")
 		}
@@ -60,6 +64,8 @@ func AddrPolicy(p *Policy, l *Local) safefetch.Policy {
 }
 
 func closedBecause(why string) error { return fmt.Errorf("%w: %s", ErrAddress, why) }
+
+func hiddenBecause(why string) error { return fmt.Errorf("%w: %s", errHidden, why) }
 
 // global: a, in its plain form, is an address of a host on the internet and no cloud's metadata.
 func global(a netip.Addr) bool {

@@ -199,6 +199,37 @@ func TestReferencedScopesExist(t *testing.T) {
 	}
 }
 
+// A scope another one does nothing without needs none itself: taken away, it takes those that need
+// it along and no more. It opens no later than the other and is of each tier of the other, which
+// could not be had without it.
+func TestRequiredScopesStandByThemselves(t *testing.T) {
+	c := load(t)
+	needing := 0
+	for _, name := range c.Scopes.Scopes.Keys {
+		s := c.Scopes.Scopes.Items[name]
+		for _, needed := range slices.Concat(s.Requires, s.RequiresInPhase1) {
+			needing++
+			n := c.Scopes.Scopes.Items[needed]
+			if len(n.Requires)+len(n.RequiresInPhase1) > 0 {
+				t.Errorf("%s requires %s, which requires another", name, needed)
+			}
+			opens, err := versionParts(s.Phase)
+			neededOpens, neededErr := versionParts(n.Phase)
+			if err != nil || neededErr != nil || slices.Compare(neededOpens, opens) > 0 {
+				t.Errorf("%s of phase %s requires %s of phase %s", name, s.Phase, needed, n.Phase)
+			}
+			for _, tier := range s.Tiers {
+				if !slices.Contains(n.Tiers, tier) {
+					t.Errorf("%s requires %s, which is not for the tier %s", name, needed, tier)
+				}
+			}
+		}
+	}
+	if needing == 0 {
+		t.Error("no scope requires another: bot:notices is the holder's (§7.5)")
+	}
+}
+
 // openAPITags maps operationId to its tags in the panel's published OpenAPI document,
 // which never.yaml's tag rules refer to.
 func openAPITags(t *testing.T) map[string][]string {

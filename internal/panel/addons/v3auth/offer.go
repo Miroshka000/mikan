@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"time"
 
@@ -35,11 +36,33 @@ type ScopeOffer struct {
 	// Text is what the scope lets the addon do, as the window of consent says it, and Why what
 	// the author says of it in the manifest, both by language.
 	Text, Why manifest.Text
+	// Widened are the scopes the grant holds already that this one makes more of, by the rules of
+	// combinations (К2) or by the developer mode: he gives that along with it.
+	Widened []WidenedScope
+	// Pairs are what the grant reads with every way out of it (И6), of the reads the scope adds or
+	// gives another way out or other objects.
+	Pairs []OfferedPair
 	// Refused is why the admin cannot give it by a yes now, nil when he can: ErrDevModeOff for one
-	// that takes his developer mode, ErrSegmentWanted or ErrExclusive.
+	// that takes his developer mode, ErrSegmentWanted, ErrExclusive or ErrNeedsScope.
 	Refused error
 	// Change is the raise of the grant in force that gives the scope (v3store.Grants.Raise).
 	Change Change
+}
+
+// WidenedScope is a scope the grant holds as it is once the admin gives the one offered: whose
+// objects it counts as, its level and what it lets the addon do then, by language.
+type WidenedScope struct {
+	Scope   string
+	Objects spec.Selector
+	Danger  spec.Danger
+	Text    manifest.Text
+}
+
+// OfferedPair is what the addon reads and where it can send it, as the window of consent says it,
+// by language.
+type OfferedPair struct {
+	Reads manifest.Text
+	To    []manifest.Text
 }
 
 // OffersOf reads what the manifest body, the one of the build in force, asks for inst, whose Grant
@@ -117,6 +140,8 @@ func (o *ScopeOffers) Of(scope string) (ScopeOffer, error) {
 	switch {
 	case spec.Scopes[scope].Exclusive:
 		offer.Refused = ErrExclusive
+	case spec.MissingScope(scope, o.grant.holds) != "":
+		offer.Refused = ErrNeedsScope
 	case asked.Objects == spec.SelectorSegment:
 		offer.Refused = ErrSegmentWanted
 	case inMode && o.devUntil.IsZero():
@@ -232,15 +257,63 @@ func (o *ScopeOffers) assess(before, after spec.Grant, asked spec.Permission, in
 	if inMode {
 		offer.Change.DevUntil = o.devUntil
 	}
+	if err := offer.describe(was, now); err != nil {
+		return ScopeOffer{}, fmt.Errorf("v3auth: the text of %s: %w", asked.Scope, err)
+	}
+	return offer, nil
+}
+
+// describe says in both languages what the admin gives by the raise of the grant assessed as was to
+// now, whose last permission is the one offered: the scope itself, and what it makes of the rest.
+func (offer *ScopeOffer) describe(was, now spec.Assessment) error {
+	last := len(now.Permissions) - 1
+	offer.Objects = now.Permissions[last].Objects
+	var widened []int // by their place in the grant, the same in was
+	for i, before := range was.Permissions {
+		after := now.Permissions[i]
+		if after.Objects != before.Objects || after.Danger != before.Danger {
+			widened = append(widened, i)
+			offer.Widened = append(offer.Widened, WidenedScope{Scope: after.Scope, Objects: after.Objects, Danger: after.Danger, Text: manifest.Text{}})
+		}
+	}
+	pairs := newPairs(was, now)
+	for _, p := range pairs {
+		pair := OfferedPair{Reads: manifest.Text{}, To: make([]manifest.Text, len(p.To))}
+		for i := range pair.To {
+			pair.To[i] = manifest.Text{}
+		}
+		offer.Pairs = append(offer.Pairs, pair)
+	}
 	for _, lang := range []spec.Lang{spec.LangRu, spec.LangEn} {
 		lines, err := spec.Consent(now, lang)
 		if err != nil {
-			return ScopeOffer{}, fmt.Errorf("v3auth: the text of %s: %w", asked.Scope, err)
+			return err
 		}
-		line := lines[len(lines)-1] // in the grant's order: asked is the last
-		offer.Text[string(lang)], offer.Objects = line.Text, line.Objects
+		offer.Text[string(lang)] = lines[last].Text
+		for i, at := range widened {
+			offer.Widened[i].Text[string(lang)] = lines[at].Text
+		}
+		told, err := spec.PairLines(pairs, lang)
+		if err != nil {
+			return err
+		}
+		for i, line := range told {
+			offer.Pairs[i].Reads[string(lang)] = line.Reads
+			for j, to := range line.To {
+				offer.Pairs[i].To[j][string(lang)] = to
+			}
+		}
 	}
-	return offer, nil
+	return nil
+}
+
+// newPairs are the pairs of now that was has not in the same form. The hosts of the settings go by
+// the field they are entered in: the admin entered them himself.
+func newPairs(was, now spec.Assessment) []spec.Pair {
+	before := spec.Pairs(was, nil)
+	return slices.DeleteFunc(spec.Pairs(now, nil), func(p spec.Pair) bool {
+		return slices.ContainsFunc(before, func(b spec.Pair) bool { return reflect.DeepEqual(b, p) })
+	})
 }
 
 // change is the raise of the grant in force by asked, with the events of the subscription asked

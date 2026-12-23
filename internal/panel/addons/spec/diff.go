@@ -294,9 +294,9 @@ func hostExtensions(exts []string) []string {
 	return slices.DeleteFunc(slices.Clone(exts), func(e string) bool { return e != ExtensionEgress && e != ExtensionLinks })
 }
 
-// settingsItems are the fields of the form whose hosts open: field:port for each port of egress,
-// field:links for links. A field that opens more takes the host the admin has entered along, so
-// each of them widens on its own.
+// settingsItems are the fields of the form whose hosts open (Grant.SettingsPorts): field:port for
+// each port of egress, field:links for links. A field that opens more takes the host the admin has
+// entered along, so each of them widens on its own.
 func settingsItems(g Grant) []string {
 	var out []string
 	for _, field := range slices.Sorted(maps.Keys(g.SettingsPorts)) {

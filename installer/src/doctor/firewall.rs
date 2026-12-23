@@ -585,7 +585,10 @@ tcp LISTEN 0 4096 0.0.0.0:21355 0.0.0.0:* users:(("mikan",pid=901,fd=10))
         assert_eq!(addons_item(&open, "172.18.0.1:21355").unwrap().level, Level::Ok);
         let closed = addons_item("Status: active\n\n22/tcp ALLOW Anywhere\n", "172.18.0.1:21355").unwrap();
         assert_eq!(closed.level, Level::Warn);
-        assert_eq!(closed.fix.as_deref(), Some("ufw allow in on mikan-addons to 172.18.0.1 port 21355 proto tcp comment mikan-addons"));
+        assert_eq!(
+            closed.fix.as_deref(),
+            Some("ufw prepend allow in on mikan-addons to 172.18.0.1 port 21355 proto tcp comment mikan-addons")
+        );
         // the rule of the gateway before it moved does not open the new one
         assert_eq!(addons_item(&open, "172.19.0.1:21355").unwrap().level, Level::Warn);
     }
@@ -601,13 +604,16 @@ tcp LISTEN 0 4096 0.0.0.0:21355 0.0.0.0:* users:(("mikan",pid=901,fd=10))
         let half = item(&[panel]);
         assert_eq!(half.level, Level::Error);
         assert_eq!(half.detail, "no rule lets addons reach the egress proxy at 172.30.0.1:41991: they do not work");
-        assert_eq!(half.fix.as_deref(), Some("ufw allow in on mikan-addons-v3 to 172.30.0.1 port 41991 proto tcp comment mikan-addons-v3"));
+        assert_eq!(
+            half.fix.as_deref(),
+            Some("ufw prepend allow in on mikan-addons-v3 to 172.30.0.1 port 41991 proto tcp comment mikan-addons-v3")
+        );
         // the door of custom addons, on their bridge, is none of these
         let none = item(&["172.30.0.1 41990/tcp on mikan-addons ALLOW       Anywhere"]);
         assert_eq!(
             none.detail,
             "no rule lets addons reach the panel at 172.30.0.1:41990 and the egress proxy at 172.30.0.1:41991: they do not work"
         );
-        assert_eq!(none.fix.as_deref().unwrap().matches("ufw allow in on mikan-addons-v3 ").count(), 2);
+        assert_eq!(none.fix.as_deref().unwrap().matches("ufw prepend allow in on mikan-addons-v3 ").count(), 2);
     }
 }

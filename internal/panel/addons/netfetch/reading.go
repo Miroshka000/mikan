@@ -1,6 +1,7 @@
 package netfetch
 
 import (
+	"bytes"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -24,6 +25,9 @@ const (
 	maxReading = 3 * 6 * 6
 )
 
+// fourSlashes are a backslash in a text of JSON inside of another one.
+var fourSlashes = []byte(`\\\\`)
+
 // readings adds to out every way to read text at i, which is not its end.
 func readings(text []byte, i int, out []reading) []reading {
 	out = append(out, reading{next: i + 1, n: 1, bytes: [utf8.UTFMax]byte{text[i]}})
@@ -31,6 +35,12 @@ func readings(text []byte, i int, out []reading) []reading {
 		return out
 	}
 	if text[i] == '\\' {
+		if bytes.HasPrefix(text[i:], fourSlashes) {
+			// The usual ways come to this, and a text of nothing else would have each byte of it
+			// read in all of them.
+			slash := [utf8.UTFMax]byte{'\\'}
+			return append(out, reading{next: i + 2, n: 1, bytes: slash}, reading{next: i + 4, n: 1, bytes: slash})
+		}
 		if r, ok := unescape(plainChar, text, i); ok {
 			out = append(out, r)
 		}
@@ -124,9 +134,12 @@ func hexRune(read charAt, text []byte, i int) (r rune, next int, ok bool) {
 // unpercent reads a %XX at i, any character of it escaped as JSON does or not.
 func unpercent(text []byte, i int) (reading, bool) {
 	c, i := nestedChar(text, i)
+	if c != '%' {
+		return reading{}, false
+	}
 	high, i := nestedChar(text, i)
 	low, i := nestedChar(text, i)
-	if c != '%' || hexDigits[high] == noSymbol || hexDigits[low] == noSymbol {
+	if hexDigits[high] == noSymbol || hexDigits[low] == noSymbol {
 		return reading{}, false
 	}
 	return reading{next: i, n: 1, bytes: [utf8.UTFMax]byte{hexDigits[high]<<4 | hexDigits[low]}}, true

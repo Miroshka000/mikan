@@ -8,12 +8,12 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/manifest"
 
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/once"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -53,8 +53,7 @@ type Service struct {
 	addon    Addon
 
 	// fits are what each addon reads of its settings, by iid (fit).
-	fitsMu sync.Mutex
-	fits   map[string]fitted
+	fits once.Latest[map[string]any]
 }
 
 // New keeps the settings in st and raises the grants through grants. addon is nil while the panel
@@ -63,7 +62,7 @@ func New(st *store.Store, grants *v3store.Grants, addon Addon, now func() time.T
 	if addon == nil {
 		addon = nobody{}
 	}
-	return &Service{store: st, settings: v3store.NewSettings(st.Q, now), grants: grants, addon: addon, fits: map[string]fitted{}}
+	return &Service{store: st, settings: v3store.NewSettings(st.Q, now), grants: grants, addon: addon}
 }
 
 // ErrNoSettings: the manifest of the installation asks its admin for nothing, neither a form nor a
@@ -129,7 +128,7 @@ func (s *Service) Read(ctx context.Context, iid string) (View, error) {
 	if view.Form, err = spec.FormOf(builds[0].manifest.Settings); err != nil {
 		return View{}, fmt.Errorf("v3settings: the form of %q: %w", iid, err)
 	}
-	view.HostDanger, err = hostDanger(builds, func(b build) bool { return hasHosts(b.manifest.Settings) })
+	view.HostDanger, err = hostDanger(slices.DeleteFunc(builds, func(b build) bool { return !hasHosts(b.manifest.Settings) }))
 	var refused *spec.InstallError
 	if errors.As(err, &refused) {
 		view.HostDanger, err = spec.DangerCrit, nil
@@ -148,27 +147,16 @@ func (s *Service) Running(ctx context.Context, iid string) (v3auth.SavedSettings
 	return v3auth.SavedSettings{Rev: running.Rev, Verified: running.Verified, Values: values}, err
 }
 
-// fitsMax bounds the installations whose values are remembered (Service.fits): one that is removed
-// leaves its own behind, and past the bound all are worked out anew.
-const fitsMax = 64
-
-// fitted is what an addon reads of values under the form of a manifest.
-type fitted struct {
-	manifest string         // the hex sha256
-	saved    string         // the values as the database has them
-	values   map[string]any // those the form takes; read alone, as many answers may hold it at once
+// fit is what the addon of iid reads of running, to be read alone. It is worked out once for a save
+// and a build, by whoever asks first: to match the texts of the admin with the patterns of the
+// manifest may take most of a second, and the addon may ask twenty times in one.
+func (s *Service) fit(ctx context.Context, iid string, running v3store.RunningSettings) (map[string]any, error) {
+	return s.fits.Get(ctx, iid, running.ManifestSHA256+running.Values, func(ctx context.Context) (map[string]any, error) {
+		return s.fitAnew(ctx, iid, running)
+	})
 }
 
-// fit is what the addon of iid reads of running. It is worked out once for a save and a build: to
-// read a manifest and match the patterns of its author takes tens of milliseconds at worst, and the
-// addon may ask twenty times a second.
-func (s *Service) fit(ctx context.Context, iid string, running v3store.RunningSettings) (map[string]any, error) {
-	s.fitsMu.Lock()
-	was, ok := s.fits[iid]
-	s.fitsMu.Unlock()
-	if ok && was.manifest == running.ManifestSHA256 && was.saved == running.Values {
-		return was.values, nil
-	}
+func (s *Service) fitAnew(ctx context.Context, iid string, running v3store.RunningSettings) (map[string]any, error) {
 	values, err := v3store.FormValues([]byte(running.Values))
 	if err != nil {
 		return nil, fmt.Errorf("v3settings: the values of %q: %w", iid, err)
@@ -182,12 +170,6 @@ func (s *Service) fit(ctx context.Context, iid string, running v3store.RunningSe
 	if m, err := manifest.Parse(body); err == nil {
 		values = m.Settings.Fitting(values)
 	}
-	s.fitsMu.Lock()
-	defer s.fitsMu.Unlock()
-	if len(s.fits) >= fitsMax {
-		clear(s.fits)
-	}
-	s.fits[iid] = fitted{manifest: running.ManifestSHA256, saved: running.Values, values: values}
 	return values, nil
 }
 
@@ -233,15 +215,16 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 	if err := s.checkCredentials(ctx, values); err != nil {
 		return nil, err
 	}
-	if err := s.checkValues(ctx, builds[0].manifest.Settings, values); err != nil {
+	checked := builds[0].manifest.Settings.Check(values)
+	if err := s.checkValues(ctx, checked, values); err != nil {
 		return nil, err
 	}
-	opened := newHosts(builds, state.Saved.Values, values)
+	opening, opened := openingBuilds(builds, state.Saved.Values, values, checked)
 	if waiting := unapproved(opened, p.ApprovedHosts); len(waiting) > 0 {
 		return nil, &HostsError{Hosts: waiting}
 	}
 	c := &Change{state: state, form: builds[0].manifest.Settings, values: values, opens: hostNames(opened)}
-	c.Danger, err = hostDanger(builds, func(b build) bool { return len(newHosts([]build{b}, state.Saved.Values, values)) > 0 })
+	c.Danger, err = hostDanger(opening)
 	return c, err
 }
 

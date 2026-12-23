@@ -115,9 +115,10 @@ func (q *Queries) DeleteUndeclaredAddonSecrets(ctx context.Context, arg DeleteUn
 
 const listAddonSecretManifests = `-- name: ListAddonSecretManifests :many
 SELECT s.iid, s.names, COALESCE(m.sha256, '')::TEXT AS sha256, m.body
-FROM (SELECT iid, array_agg(name)::TEXT[] AS names FROM addon_secrets
-      WHERE iid > $1::TEXT AND set_at <= $2::BIGINT
-      GROUP BY iid ORDER BY iid LIMIT $3::INT) AS s
+FROM (SELECT x.iid, array_agg(x.name)::TEXT[] AS names FROM addon_secrets x
+      JOIN addon_installs c ON c.iid = x.iid AND (c.state = 'removed' OR c.updated_at <= $1::BIGINT)
+      WHERE x.iid > $2::TEXT AND x.set_at <= $1::BIGINT
+      GROUP BY x.iid ORDER BY x.iid LIMIT $3::INT) AS s
 LEFT JOIN LATERAL (
   SELECT i.manifest_sha256 AS sha256 FROM addon_installs i WHERE i.iid = s.iid AND i.state <> 'removed'
   UNION
@@ -127,8 +128,8 @@ ORDER BY s.iid
 `
 
 type ListAddonSecretManifestsParams struct {
-	After  string
 	Before int64
+	After  string
 	Lim    int32
 }
 
@@ -139,12 +140,13 @@ type ListAddonSecretManifestsRow struct {
 	Body   []byte
 }
 
-// A page of the sweep of secrets (v3store.Sweep): the installations past the iid after with a
-// secret last written before, lim of them, the names of those secrets and the manifests that
-// may declare them, a row each: of both slots of the grant, and the installation's own, which an
-// installation without a grant has alone. A removed one has none, and its row no body.
+// A page of the sweep of secrets (v3store.Sweep): the installations past the iid after that did
+// not change since before (a removed one may have) and have a secret last written before, lim of
+// them, the names of those secrets and the manifests that may declare them, a row each: of both
+// slots of the grant, and the installation's own, which an installation without a grant has alone.
+// A removed one has none, and its row no body.
 func (q *Queries) ListAddonSecretManifests(ctx context.Context, arg ListAddonSecretManifestsParams) ([]ListAddonSecretManifestsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAddonSecretManifests, arg.After, arg.Before, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, listAddonSecretManifests, arg.Before, arg.After, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

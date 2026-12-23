@@ -22,15 +22,27 @@ ORDER BY u.id;
 -- The cursor of an installation at the end of the feed: what came before its grant never
 -- reaches it (§7.3). The end is past the newest event pruned as well, or an empty feed would
 -- start it at 0 and tell it of a gap at once. restart moves a cursor that is there to the end,
--- its lease dropped, for a grant that begins to give events; without it one that is there stays.
+-- its lease dropped and the rights of before with it, for a grant that begins to give events;
+-- without it one that is there stays.
 INSERT INTO addon_event_cursors (iid, floor_id, acked_id, delivered_id, updated_at)
 SELECT i.iid, n.id, n.id, n.id, sqlc.arg(now)
 FROM addon_installs i
 CROSS JOIN (SELECT GREATEST((SELECT max(e.id) FROM addon_events e), (SELECT f.pruned_upto FROM addon_feed_state f), 0)::BIGINT AS id) n
 WHERE i.iid = sqlc.arg(iid) AND i.state <> 'removed'
 ON CONFLICT (iid) DO UPDATE SET floor_id = EXCLUDED.floor_id, acked_id = EXCLUDED.acked_id, delivered_id = EXCLUDED.delivered_id,
-  lease = NULL, lease_upto = NULL, leased_at = NULL, lease_expires_at = NULL, updated_at = EXCLUDED.updated_at
+  earlier = '[]', lease = NULL, lease_upto = NULL, leased_at = NULL, lease_expires_at = NULL, updated_at = EXCLUDED.updated_at
 WHERE sqlc.arg(restart)::BOOLEAN;
+
+-- name: BoundAddonEvents :exec
+-- The grant of an installation comes to give more of the feed than rights, the ones it gave
+-- until now: what the feed has by now and the installation did not read stays bound by them. The
+-- bounds its cursor is past are over. A cursor at the end of the feed has nothing to bound.
+UPDATE addon_event_cursors c SET updated_at = sqlc.arg(now),
+  earlier = COALESCE((SELECT jsonb_agg(b.v ORDER BY b.n) FROM jsonb_array_elements(c.earlier) WITH ORDINALITY AS b(v, n)
+      WHERE (b.v->>'upto')::BIGINT > c.acked_id), '[]')
+    || jsonb_build_array(jsonb_build_object('upto', n.id, 'rights', sqlc.arg(rights)::TEXT::JSONB))
+FROM (SELECT GREATEST((SELECT max(e.id) FROM addon_events e), (SELECT f.pruned_upto FROM addon_feed_state f), 0)::BIGINT AS id) n
+WHERE c.iid = sqlc.arg(iid) AND c.acked_id < n.id;
 
 -- name: LookAtAddonEvents :one
 -- Where an installation stands in the feed and where the feed ends, without a lock: most looks
@@ -47,7 +59,7 @@ WHERE i.iid = $1 AND i.state <> 'removed';
 -- The same under a lock of the cursor until the look ends, so two polls never lease one batch.
 -- The installation's row is held first, as a change of its grant holds it before it touches the
 -- cursor: neither waits for the other in a circle.
-SELECT c.acked_id, c.lease_expires_at, i.handle_key,
+SELECT c.acked_id, c.earlier, c.lease_expires_at, i.handle_key,
   COALESCE((SELECT max(e.id) FROM addon_events e), 0)::BIGINT AS end_id,
   COALESCE((SELECT f.pruned_upto FROM addon_feed_state f), 0)::BIGINT AS pruned_upto
 FROM addon_installs i

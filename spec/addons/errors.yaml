@@ -182,8 +182,8 @@ errors:
         ru: "Каталог или реестр отозвал эту версию или весь аддон. Поможет обновление на неотозванную версию не ниже min_safe_version"
         en: "The catalog or the registry revoked this version or the whole addon. An update to a version that is not revoked and not below min_safe_version helps"
       key_revoked:
-        ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием"
-        en: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent"
+        ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием. Официальный аддон возвращает обновление, подписанное новым ключом getmikan"
+        en: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent. An official addon comes back with an update signed by the new key of getmikan"
       outdated:
         ru: "Версия ниже min_safe_version каталога или реестра. Поможет обновление на версию не ниже неё"
         en: "The version is below min_safe_version of the catalog or the registry. An update to a version not below it helps"
@@ -630,8 +630,8 @@ errors:
     retry: false
     text: {ru: "Запрос не подходит под inject", en: "The request does not fit inject"}
     hint:
-      ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель"
-      en: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself"
+      ru: "{pointer} запроса net/fetch не подходит: аддон не заполняет место, куда inject манифеста подставляет секрет, и не ставит заголовки, которые ставит сама панель, а рядом с секретом по ссылке — и Range"
+      en: "{pointer} of the net/fetch request does not fit: the addon does not fill the place inject of the manifest puts the secret in, nor sets the headers the panel sets itself, nor Range next to a secret by reference"
     note:
       ru: "Значение — JSON-указатель в теле запроса, например /headers/Authorization, если аддон сам поставил заголовок секрета, /url, если путь начинается не с текста inject.path, или /body, если тело не того вида. Заголовки, которые ставит панель: Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive и Proxy-*"
       en: "The value is a JSON pointer into the request's body, such as /headers/Authorization when the addon set the secret's header itself, /url when the path does not start with the text of inject.path, or /body when the body is of another kind. The headers the panel sets: Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive and Proxy-*"
@@ -787,11 +787,11 @@ errors:
     retry: true
     text: {ru: "Каталог устарел", en: "Catalog is stale"}
     hint:
-      ru: "Срок свежести каталога или корня реестра либо источника истёк: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера"
-      en: "The freshness of the catalog or the root of the registry or source has expired: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock"
+      ru: "Срок свежести каталога или корня реестра либо источника истёк, или документ не удалось прочитать: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера и его доступ к сети"
+      en: "The freshness of the catalog or the root of the registry or source has expired, or the document could not be read: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock and its network access"
     note:
-      ru: "Значение — документ доверия, срок которого истёк: catalog_timestamp, catalog_index, community_index или source_index"
-      en: "The value names the trust document that expired: catalog_timestamp, catalog_index, community_index or source_index"
+      ru: "Значение — документ доверия, срок которого истёк или который не прочитан: catalog_timestamp, catalog_index, community_index или source_index"
+      en: "The value names the trust document that expired or was not read: catalog_timestamp, catalog_index, community_index or source_index"
     refs: ["§2.4"]
   ns_reserved:
     status: 403

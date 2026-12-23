@@ -3,7 +3,6 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
 import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { qk } from "../../../api/hooks";
-import { FingerprintSelect } from "../../../components/fingerprint-select";
 import { Confirm } from "../../../components/overlay";
 import { Refusals } from "../../../components/refusals";
 import { Select } from "../../../components/select";
@@ -11,7 +10,6 @@ import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, Field } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { fingerprintLabel } from "../../../lib/fingerprints";
 import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { TITLE_VARS, unknownVars } from "../../../lib/title-vars";
 import { typedPort } from "../../../lib/validate";
@@ -43,7 +41,7 @@ type OwnForm = HostGroups & {
 };
 
 /** A host as its inputs hold it; id 0 is one not saved yet. */
-type HostForm = OwnForm & { id: number; address: string; port: string; sni: string; host: string; fingerprint: string };
+type HostForm = OwnForm & { id: number; address: string; port: string; sni: string; host: string };
 
 const formOf = (h: Host): HostForm => ({
   id: h.id,
@@ -51,7 +49,6 @@ const formOf = (h: Host): HostForm => ({
   port: h.port ? String(h.port) : "",
   sni: h.sni,
   host: h.host,
-  fingerprint: h.fingerprint,
   name: h.name,
   addresses: h.addresses.join("\n"),
   snis: h.snis.join("\n"),
@@ -73,7 +70,6 @@ const emptyForm: HostForm = {
   port: "",
   sni: "",
   host: "",
-  fingerprint: "",
   name: "",
   addresses: "",
   snis: "",
@@ -203,7 +199,7 @@ function useOwnSave<T extends OwnForm>(inbound: number, { send, setF, setErrors,
  * inbound's own address for clients (the proxy block above), shown here and changed there;
  * each other one is one more server in the subscriptions, in their order.
  */
-export function HostsSettings({ inbound, defaultFingerprint }: { inbound: Inbound; defaultFingerprint: string }) {
+export function HostsSettings({ inbound }: { inbound: Inbound }) {
   const hosts = useQuery({
     queryKey: hostsKey(inbound.id),
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/inbounds/{id}/hosts", { params: { path: { id: inbound.id } }, signal })),
@@ -220,9 +216,9 @@ export function HostsSettings({ inbound, defaultFingerprint }: { inbound: Inboun
       {list
         .filter((h) => !h.default)
         .map((h) => (
-          <HostRow key={h.id} inbound={inbound} initial={formOf(h)} section={h.section_id} defaultFingerprint={defaultFingerprint} />
+          <HostRow key={h.id} inbound={inbound} initial={formOf(h)} section={h.section_id} />
         ))}
-      {adding ? <HostRow inbound={inbound} initial={emptyForm} section={0} defaultFingerprint={defaultFingerprint} onDone={() => setAdding(false)} /> : null}
+      {adding ? <HostRow inbound={inbound} initial={emptyForm} section={0} onDone={() => setAdding(false)} /> : null}
       {!adding ? (
         <Button type="button" size="sm" onClick={() => setAdding(true)} disabled={!hosts.data}>
           <Plus size={14} aria-hidden /> {t("inbounds.hosts.add")}
@@ -237,13 +233,12 @@ function describe(h: Host, inbound: Inbound): string {
   const parts = [`${h.address || t("inbounds.hosts.nodeAddress")}:${h.port || inbound.port}`];
   if (h.sni) parts.push(`SNI ${h.sni}`);
   if (h.host) parts.push(`Host ${h.host}`);
-  if (h.fingerprint) parts.push(fingerprintLabel(h.fingerprint));
   return parts.join(" · ");
 }
 
 /**
  * The default host: its address and the rest are the inbound's own for clients, changed in
- * the proxy block above; its own fields are changed here. A save sends the five others as
+ * the proxy block above; its own fields are changed here. A save sends the four others as
  * the list has them now, so that a change made above in the meantime stays.
  */
 function DefaultHostRow({ inbound, host }: { inbound: Inbound; host: Host }) {
@@ -257,7 +252,7 @@ function DefaultHostRow({ inbound, host }: { inbound: Inbound; host: Host }) {
     setErrors,
     saved: () => void qc.invalidateQueries({ queryKey: qk.inbounds }),
   });
-  const submit = () => save.mutate({ address: host.address, port: host.port, sni: host.sni, host: host.host, fingerprint: host.fingerprint, ...ownBody(f, can) });
+  const submit = () => save.mutate({ address: host.address, port: host.port, sni: host.sni, host: host.host, ...ownBody(f, can) });
   return (
     <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => !save.isPending && submit())}>
       <div className="text-sm">
@@ -435,12 +430,11 @@ function OwnFields({
 }
 
 /** One host other than the default one, saved (initial.id) or new; onDone closes a new one. section is its section as the list has it. */
-function HostRow({ inbound, initial, section, defaultFingerprint, onDone }: { inbound: Inbound; initial: HostForm; section: number; defaultFingerprint: string; onDone?: () => void }) {
+function HostRow({ inbound, initial, section, onDone }: { inbound: Inbound; initial: HostForm; section: number; onDone?: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [fpOK, setFpOK] = useState(true);
   const [confirming, setConfirming] = useState(false);
   const set = (patch: Partial<HostForm>) => {
     setF((v) => ({ ...v, ...patch }));
@@ -474,7 +468,7 @@ function HostRow({ inbound, initial, section, defaultFingerprint, onDone }: { in
   });
   const can = ownFieldsOf(inbound);
   // The address fields of the row, and its own fields.
-  const shown = ["address", "port", ...(inbound.client_sni ? ["sni"] : []), ...(inbound.client_host ? ["host"] : []), ...(inbound.fingerprint !== undefined ? ["fingerprint"] : []), ...ownErrorPaths(can)];
+  const shown = ["address", "port", ...(inbound.client_sni ? ["sni"] : []), ...(inbound.client_host ? ["host"] : []), ...ownErrorPaths(can)];
   const submit = () => {
     const port = typedPort(f.port, 0);
     if (port === null) {
@@ -486,12 +480,11 @@ function HostRow({ inbound, initial, section, defaultFingerprint, onDone }: { in
       port,
       sni: inbound.client_sni ? f.sni.trim() : "",
       host: inbound.client_host ? f.host.trim() : "",
-      fingerprint: inbound.fingerprint !== undefined ? f.fingerprint.trim() : "",
       ...ownBody(f, can),
     });
   };
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => fpOK && !save.isPending && submit())}>
+    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => !save.isPending && submit())}>
       <Refusals list={looseErrors(errors, shown)} className="" />
       <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
         <Field label={t("inbounds.clientServer")} htmlFor={`${uid}-address`} error={errors.address}>
@@ -547,21 +540,9 @@ function HostRow({ inbound, initial, section, defaultFingerprint, onDone }: { in
           />
         </Field>
       ) : null}
-      {inbound.fingerprint !== undefined ? (
-        <Field label={t("inbounds.fingerprint")} htmlFor={`${uid}-fp`} error={errors.fingerprint}>
-          <FingerprintSelect
-            id={`${uid}-fp`}
-            value={f.fingerprint}
-            onChange={(fingerprint) => set({ fingerprint })}
-            defaultLabel={t("inbounds.fingerprintDefault", { fp: fingerprintLabel(defaultFingerprint) })}
-            invalid={!!errors.fingerprint}
-            onValid={setFpOK}
-          />
-        </Field>
-      ) : null}
       <OwnFields uid={uid} f={f} set={set} can={can} errors={errors} inbound={inbound} section={section} />
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant="primary" loading={save.isPending} disabled={!fpOK} onClick={submit}>
+        <Button type="button" size="sm" variant="primary" loading={save.isPending} onClick={submit}>
           {t("common.save")}
         </Button>
         {f.id ? (

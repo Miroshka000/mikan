@@ -777,7 +777,7 @@ type HostInput struct {
 	Addresses   []string `json:"addresses,omitzero"`
 	Alpn        []string `json:"alpn,omitzero"`
 	Cdn         *bool    `json:"cdn,omitzero"`
-	Fingerprint string   `json:"fingerprint"`
+	Fingerprint *string  `json:"fingerprint,omitzero"`
 	Fragment    *string  `json:"fragment,omitzero"`
 	GroupMode   *string  `json:"group_mode,omitzero"`
 	Groups      []int64  `json:"groups,omitzero"`
@@ -863,27 +863,28 @@ type InboundReports struct {
 }
 
 type InboundView struct {
-	Apps          []string `json:"apps"`
-	AutoPort      bool     `json:"auto_port"`
-	AutoSNI       bool     `json:"auto_sni"`
-	CdnPossible   bool     `json:"cdn_possible"`
-	ClientHost    bool     `json:"client_host"`
-	ClientSNI     bool     `json:"client_sni"`
-	Dest          *string  `json:"dest,omitzero"`
-	DisplayName   string   `json:"display_name"`
-	Enabled       bool     `json:"enabled"`
-	ExitNodeID    *int64   `json:"exit_node_id,omitzero"`
-	Fingerprint   *string  `json:"fingerprint,omitzero"`
-	HasCustomCert *bool    `json:"has_custom_cert,omitzero"`
-	HostAlpn      []string `json:"host_alpn"`
-	HostFragment  bool     `json:"host_fragment"`
-	ID            int64    `json:"id"`
-	InAuto        bool     `json:"in_auto"`
-	Name          string   `json:"name"`
-	Network       string   `json:"network"`
-	NodeCert      *bool    `json:"node_cert,omitzero"`
-	NodeID        int64    `json:"node_id"`
-	Obfs          *string  `json:"obfs,omitzero"`
+	Apps             []string `json:"apps"`
+	AutoPort         bool     `json:"auto_port"`
+	AutoSNI          bool     `json:"auto_sni"`
+	CdnPossible      bool     `json:"cdn_possible"`
+	ClientHost       bool     `json:"client_host"`
+	ClientSNI        bool     `json:"client_sni"`
+	Dest             *string  `json:"dest,omitzero"`
+	DisplayName      string   `json:"display_name"`
+	Enabled          bool     `json:"enabled"`
+	ExitNodeID       *int64   `json:"exit_node_id,omitzero"`
+	Fingerprint      *string  `json:"fingerprint,omitzero"`
+	FingerprintMlkem *bool    `json:"fingerprint_mlkem,omitzero"`
+	HasCustomCert    *bool    `json:"has_custom_cert,omitzero"`
+	HostAlpn         []string `json:"host_alpn"`
+	HostFragment     bool     `json:"host_fragment"`
+	ID               int64    `json:"id"`
+	InAuto           bool     `json:"in_auto"`
+	Name             string   `json:"name"`
+	Network          string   `json:"network"`
+	NodeCert         *bool    `json:"node_cert,omitzero"`
+	NodeID           int64    `json:"node_id"`
+	Obfs             *string  `json:"obfs,omitzero"`
 	// Known values: direct, warp, node.
 	Outbound       string   `json:"outbound"`
 	PoolID         *int64   `json:"pool_id,omitzero"`

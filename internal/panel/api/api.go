@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"mikan/internal/hostchan"
 	"mikan/internal/logbuf"
@@ -19,6 +20,7 @@ import (
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/action"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/once"
 	"mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -328,6 +330,10 @@ type handlers struct {
 
 	metricsCache metricsCache
 
+	// pageManifests are the manifests the pages of the addons are opened by, by iid
+	// (addonManifest).
+	pageManifests once.Latest[readManifest]
+
 	// speedCooldown spaces the speed tests of a node.
 	speedCooldown speedCooldown
 
@@ -443,6 +449,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerBackups()
 	h.registerImport()
 	h.registerSettings()
+	h.registerFingerprints()
 	h.registerSubPage()
 	h.registerSubPageApps()
 	h.registerSubRules()
@@ -521,7 +528,8 @@ func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
 	if h.addonOnMainListener(ctx) {
 		return
 	}
-	ctx = huma.WithValue(ctx, keyClient, client{IP: server.ClientIP(http.Header{"X-Forwarded-For": {ctx.Header("X-Forwarded-For")}}, ctx.RemoteAddr(), h.d.TrustProxy), UserAgent: ctx.Header("User-Agent")})
+	r, _ := humago.Unwrap(ctx) // ctx.Header gives the first line of a header alone
+	ctx = huma.WithValue(ctx, keyClient, client{IP: server.ClientIP(r.Header, r.RemoteAddr, h.d.TrustProxy), UserAgent: r.UserAgent()})
 	op := ctx.Operation()
 	mutating := mutates(op.Method)
 	if mutating && !sameOrigin(ctx) {

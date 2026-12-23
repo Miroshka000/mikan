@@ -89,7 +89,7 @@ mod tests {
             "Pid": 719, "ExitCode": 0, "Error": "", "StartedAt": "2026-12-22T10:52:57.543988952Z", "FinishedAt": "0001-01-01T00:00:00Z"},
         "Name": "/mikan-addon-crm",
         "RestartCount": 0,
-        "Config": {"User": "70002:70002", "Labels": {"com.docker.compose.project": "mikan-addons-v3", "mikan.epoch": "7", "mikan.iid": "crm"}}
+        "Config": {"User": "60902:60902", "Labels": {"com.docker.compose.project": "mikan-addons-v3", "mikan.epoch": "7", "mikan.iid": "crm"}}
     },
     {
         "Id": "e54c50514fcf3f71c063333e6ba2a64e2840e4ce6871405fe5c39964efcf2a09",

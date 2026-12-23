@@ -39,8 +39,12 @@ const stateTone: Record<UserState, "ok" | "warn" | "bad" | "off"> = {
   disabled: "off",
 };
 
-export function Pill({ tone, children }: { tone: "ok" | "warn" | "bad" | "off"; children: ReactNode }) {
-  return <span className={clsx("pill", tone)}>{children}</span>;
+export function Pill({ tone, title, children }: { tone: "ok" | "warn" | "bad" | "off"; title?: string; children: ReactNode }) {
+  return (
+    <span className={clsx("pill", tone)} title={title}>
+      {children}
+    </span>
+  );
 }
 
 export function StatePill({ state }: { state: UserState }) {

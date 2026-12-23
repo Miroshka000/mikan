@@ -14,9 +14,23 @@ hosts:
   # Hosts of egress in one manifest; a tier that is not here has the schema's limit alone.
   max: {community: 16, local: 16}
   default_port: 443
+  # Ports of services that read lines of text and go on after one they do not know. Such a server
+  # takes a ClientHello with text in it for commands, and none of these speaks TLS from the first
+  # byte on its port. A manifest names none of them, in ports or in x-mikan-egress-ports.
+  closed_ports: [21, 23, 25, 110, 119, 143, 514, 587, 2003, 2525, 6379, 6667, 9100, 11211]
   note:
     ru: "Маска `*.example.com` — ровно одна метка на месте звёздочки: `a.example.com` подходит, `example.com` и `a.b.example.com` — нет, их объявляют отдельно. То, что стоит после `*.`, не может быть публичным суффиксом вроде `co.uk` или `github.io`. Запреты сильнее списка: закрытое имя не открывает ни точный хост, ни маска"
     en: "The mask `*.example.com` is exactly one label in place of the star: `a.example.com` fits, `example.com` and `a.b.example.com` do not and are declared on their own. What follows `*.` cannot be a public suffix such as `co.uk` or `github.io`. What is closed stays closed: neither an exact host nor a mask opens it"
+
+# How the name of a host is asked for, by the proxy and by net/fetch. The owner of a host answers
+# for it in DNS, and a refusal says that an address is closed: asked for each connection anew, he
+# would find the addresses of the nodes by trying one after another.
+dns:
+  addrs_max: 8         # of an answer, IPv4 and IPv6 together; the rest is not looked at
+  hold_ms: 300000      # how long an answer stands, whatever its TTL
+  # An answer that led to this server, the panel or a node is the name's last: it stands until the UTC
+  # day ends, and the admin gets a notice of the first one.
+  refusals_max: 3      # answers of one installation in a UTC day that led to this server, the panel or a node; from then on the names they were for are closed until the day ends
 
 # Telegram is closed to every addon (§10.4): with the bot's own token and a way out an addon would
 # pass by the panel's proxy of the Bot API and its rules. By name wherever a host is named, and by
@@ -156,8 +170,8 @@ failures:
     ru: "Ответ больше предела"
     en: "The answer is over the limit"
   encoding:
-    ru: "В запросе был секрет, а ответ сжат тем, чего панель не распаковывает: вымарать секрет в нём нельзя"
-    en: "The request had a secret and the answer is packed in a way the panel does not unpack, so the secret cannot be cut out of it"
+    ru: "В запросе был секрет, а ответ сжат тем, чего панель не распаковывает, написан в кодировке, которую она не читает, или так длинен для многих искомых значений, что поиск занял бы слишком много: вымарать секрет в нём нельзя"
+    en: "The request had a secret and the answer is packed in a way the panel does not unpack, written in a charset it does not read or, for many values to look for, so long that the search would take too much, so the secret cannot be cut out of it"
 
 # POST /api/v1/addon/net/fetch (§9.3). The host and the port go by the same list and the same
 # refusals as the proxy's.
@@ -177,41 +191,63 @@ fetch:
   # the request on the wire or speak to a proxy. Names are compared in lower case.
   denied_headers: [Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive]
   denied_header_prefixes: [Proxy-]
-  # Left out of the addon's request without a refusal: the panel unpacks the answer itself. No
-  # inject.header of a manifest names one either.
-  dropped_headers: [Accept-Encoding]
+  # Left out of the addon's request without a refusal: the panel unpacks the answer itself, and a
+  # secret is looked for in it in UTF-8. So is a charset parameter of Accept, of the addon's and of an
+  # inject.header, and what of the header does not read. No inject.header names one of these either.
+  dropped_headers: [Accept-Encoding, Accept-Charset]
+  # Refused with inject_invalid next to a secret by reference, but for one of sigv4, which sends no
+  # value: with them an answer that has the value would be read a part at a time. No inject.header of
+  # a manifest names one: next to another secret it would do the same.
+  range_headers: [Range, Request-Range]
   note:
-    ru: "Редиректы панель не исполняет никогда: ответ 3xx возвращается аддону. Без секрета `Location` приходит как есть, с секретом его значение вымарано"
-    en: "The panel never follows a redirect: a 3xx answer comes back to the addon. Without a secret `Location` comes as it is, with one the secret's value is cut out of it"
+    ru: "Редиректы панель не исполняет никогда: ответ 3xx возвращается аддону. Без секрета `Location` приходит как есть, с секретом его значение вымарано. Параметр `charset` в `Accept` панель убирает, как и части этого заголовка, которые не разбираются. На `HEAD` с секретом `Content-Length` и `Content-Encoding` аддону не приходят: длина сжатой страницы выдавала бы секрет, который на ней есть"
+    en: "The panel never follows a redirect: a 3xx answer comes back to the addon. Without a secret `Location` comes as it is, with one the secret's value is cut out of it. The `charset` parameter in `Accept` is left out, and so are the parts of the header that do not parse. The answer to a `HEAD` with a secret comes without `Content-Length` and `Content-Encoding`: the length of a packed page would give away a secret that is on it"
 
 # The value of a secret (§9.3).
 secret_value:
   max: 8192            # bytes
-  min_with_hosts: 8    # characters of a secret by reference that goes out to hosts: a shorter one would be cut out of answers it is not in
+  # Characters of a secret by reference that goes out to hosts, the blanks around it left out. A
+  # shorter one would be cut out of answers it is not in, and an addon would find it by the gap in
+  # an answer that lists all there are; of digits alone, or of hex digits, there are fewer. The same
+  # holds for a value in the query of a url secret, once it is long enough to be cut out on its own; a
+  # shorter one of digits alone, or of hex digits, needs a key beside it in the address. In a header
+  # with a scheme or with parameters it holds for the key in it.
+  min_with_hosts: 8
+  min_digits: 12
+  min_hex: 10
 
 # Every form of the value that went out which the panel cuts out of the answer's headers and body.
 # A value goes out as inject wrote it: the whole header after format, Basic in base64 and so on.
 redaction:
-  part_min: 8          # characters of a part of a url secret worth cutting out
+  part_min: 8          # characters of a part of a url secret or of a header worth cutting out
   forms:
     verbatim:
-      ru: "значение секрета и то, что ушло в сеть: заголовок целиком после `format`, `Basic` в base64"
-      en: "the secret's value and what went out: the whole header after `format`, `Basic` in base64"
+      ru: "значение секрета и то, что ушло в сеть, в любом регистре: заголовок целиком после `format`, `Basic` в base64"
+      en: "the secret's value and what went out, in any case: the whole header after `format`, `Basic` in base64"
     url_parts:
-      ru: "у `inject: url` — ещё каждый сегмент пути и каждое значение query длиной от 8 знаков: сервер часто возвращает токен из адреса отдельным полем"
-      en: "with `inject: url` also each segment of the path and each value of the query of 8 characters and more: a server often gives the token of the address back as a field of its own"
+      ru: "у `inject: url` — ещё путь, параметры, путь вместе с параметрами, путь с любого его сегмента, каждый сегмент и каждое значение query длиной от 8 знаков: сервер часто возвращает строку запроса или токен из адреса отдельно"
+      en: "with `inject: url` also the path, the query, both together, the path from any of its segments on, each segment and each value of the query of 8 characters and more: a server often gives the request line or the token of the address back on its own"
+    header_parts:
+      ru: "у `inject: header` — ещё части заголовка от 8 знаков: ключ после схемы (`Bearer`, `Token`), значения параметров и cookie, части вокруг двоеточия, имя и пароль из `Basic`. Часть, которую легко подобрать, отдельно не ищется"
+      en: "with `inject: header` also the parts of the header of 8 characters and more: the key behind the scheme (`Bearer`, `Token`), the values of parameters and cookies, what stands around a colon, the user and the password of `Basic`. A part that is easy to guess is not looked for on its own"
+    uuid:
+      ru: "UUID с дефисами и без, как бы его ни ввели"
+      en: "a UUID with its dashes and without, however it was entered"
     base64:
-      ru: "base64 и base64url с любым сдвигом, с `=` в конце и без"
-      en: "base64 and base64url at any offset, with `=` at the end and without"
+      ru: "base64 и base64url с любым сдвигом, с `=` в конце и без, в том числе разбитый на строки"
+      en: "base64 and base64url at any offset, with `=` at the end and without, broken into lines or not"
     hex:
-      ru: "hex в любом регистре"
-      en: "hex in any case"
+      ru: "hex в любом регистре, в том числе разбитый на строки"
+      en: "hex in any case, broken into lines or not"
     percent:
       ru: "URL-кодировка `%XX` в любом регистре"
       en: "URL encoding `%XX` in any case"
     json:
       ru: "экранирование JSON: `\\u`, `\\/`"
       en: "JSON escapes: `\\u`, `\\/`"
+    wide:
+      ru: "UTF-16 и UTF-32: ответ в них панель переводит в UTF-8 и меняет `charset` в `Content-Type`"
+      en: "UTF-16 and UTF-32: the panel writes an answer in them in UTF-8 and changes the `charset` in `Content-Type`"
 
 # POST /api/v1/addon/secrets/{name}/verify and /hmac (§9.3). The comparison takes the same time
 # whatever the answer.

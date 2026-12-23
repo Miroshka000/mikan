@@ -178,3 +178,23 @@ func TestCheckManifestByTier(t *testing.T) {
 func runtimeImage(image string) string {
 	return `"runtime": {"type": "container", "image": "` + image + `", "digest": "sha256:` + strings.Repeat("ab", 32) + `"}`
 }
+
+// What the admin gives of a manifest of the developer mode ends with the mode by a scope or by a
+// contribution of it (§2.8), and outlives it without either.
+func TestNeedsDevMode(t *testing.T) {
+	link := Grant{Permissions: []Permission{{Scope: "users:read"}, {Scope: "users.link:read"}}}
+	for name, c := range map[string]struct {
+		checked Checked
+		given   Grant
+		want    bool
+	}{
+		"a scope of the mode":           {Checked{DevMode: true}, link, true},
+		"a contribution of the mode":    {Checked{DevMode: true}, Grant{Contributes: []string{"transform.servers"}}, true},
+		"neither":                       {Checked{DevMode: true}, Grant{Permissions: link.Permissions[:1], Contributes: []string{"events.subscribe"}}, false},
+		"a manifest that asks for none": {Checked{}, link, false},
+	} {
+		if got := c.checked.NeedsDevMode(c.given, TierLocal); got != c.want {
+			t.Errorf("%s: %t", name, got)
+		}
+	}
+}

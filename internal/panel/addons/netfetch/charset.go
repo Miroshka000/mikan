@@ -1,0 +1,211 @@
+package netfetch
+
+import (
+	"bytes"
+	"encoding/binary"
+	"net/http"
+	"regexp"
+	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"mikan/internal/egress"
+)
+
+// charsetLabel finds the charsets a Content-Type names, one that does not parse among them: a
+// client may read it all the same.
+var charsetLabel = regexp.MustCompile(`(?i)(charset\s*=\s*)("[^"]*"|[^\s;,"]+)`)
+
+// asciiCharsets start the names of the charsets whose ASCII is ASCII: a value is found in a text of
+// theirs as it is. In any other, EBCDIC or UTF-7, it is not, so what is not here is refused.
+var asciiCharsets = []string{"utf8", "usascii", "ascii", "ansix34", "iso8859", "latin", "windows125", "cp125", "windows874", "koi8", "cp866", "ibm866",
+	"gb2312", "gbk", "gb18030", "big5", "shiftjis", "sjis", "windows31j", "eucjp", "euckr", "euctw", "iso2022jp", "tis620", "mac", "binary"}
+
+// wideText is how a text in UTF-16 or UTF-32 is written.
+type wideText struct {
+	unit  int // the bytes of a unit: 2 or 4
+	order binary.ByteOrder
+}
+
+// byteOrderMarks are what a text may start with to say how it is written, UTF-32's before the one of
+// UTF-16 it starts with.
+var byteOrderMarks = []struct {
+	mark string
+	text wideText
+}{
+	{"\xff\xfe\x00\x00", wideText{4, binary.LittleEndian}},
+	{"\x00\x00\xfe\xff", wideText{4, binary.BigEndian}},
+	{"\xff\xfe", wideText{2, binary.LittleEndian}},
+	{"\xfe\xff", wideText{2, binary.BigEndian}},
+}
+
+// bodyText is a body as its text is read: in UTF-8 when it was in UTF-16 or UTF-32, which wide says
+// how, nil for any other.
+// others are the readings it was not given: the addon could make each of them out of the text, so a
+// value in one of them is a value in the answer.
+type bodyText struct {
+	text   []byte
+	wide   *wideText
+	others [][]byte
+}
+
+// inUTF8 reads a body as its headers or its first bytes say that it is written. One that is not in
+// UTF-16 or UTF-32 comes as it is, or errEncoding for a charset no value is found in.
+func inUTF8(h http.Header, body []byte) (bodyText, error) {
+	unit, order := 0, binary.ByteOrder(nil)
+	for _, contentType := range h.Values(headerContentType) {
+		for _, found := range charsetLabel.FindAllStringSubmatch(contentType, -1) {
+			named, ok := charsetOf(found[2])
+			if !ok {
+				return bodyText{}, errEncoding
+			}
+			if named.unit != 0 {
+				unit, order = named.unit, named.order
+			}
+		}
+	}
+	asItIs := bodyText{text: body}
+	for _, bom := range byteOrderMarks {
+		if (unit == 0 || unit == bom.text.unit) && bytes.HasPrefix(body, []byte(bom.mark)) {
+			text, sound := bom.text.decode(body[len(bom.mark):])
+			if unit == 0 && !sound { // bytes that only start like a text, or a text with a broken character
+				asItIs.others = append(asItIs.others, text, bom.text.swapped(body))
+				continue
+			}
+			return bom.text.read(text, body)
+		}
+	}
+	if unit == 0 {
+		return asItIs, nil
+	}
+	if order == nil {
+		order = likelyOrder(body, unit)
+	}
+	wide := wideText{unit, order}
+	text, _ := wide.decode(body)
+	if bytes.IndexByte(body, 0) < 0 && utf8.Valid(body) { // the name is wrong
+		asItIs.others = [][]byte{text, wide.swapped(body)}
+		return asItIs, nil
+	}
+	return wide.read(text, body)
+}
+
+// read is a body with the text it gave, which may be longer than what it was written as.
+func (w wideText) read(text, body []byte) (bodyText, error) {
+	if len(text) > egress.FetchResponseMaxBytes {
+		return bodyText{}, errTooLarge
+	}
+	return bodyText{text: text, wide: &w, others: [][]byte{w.swapped(body)}}, nil
+}
+
+// swapped is a body read in the other order of bytes.
+func (w wideText) swapped(body []byte) []byte {
+	other := wideText{w.unit, binary.BigEndian}
+	if w.order == other.order {
+		other.order = binary.LittleEndian
+	}
+	text, _ := other.decode(body)
+	return text
+}
+
+// charsetOf reads the name of a charset: a wide one, without an order when the name has none, or the
+// zero wideText for one of asciiCharsets. ok is false for any other.
+func charsetOf(label string) (wideText, bool) {
+	name := strings.NewReplacer("-", "", "_", "", ".", "", ":", "").Replace(strings.ToLower(strings.Trim(label, "\" \t")))
+	bare := strings.TrimSuffix(strings.TrimPrefix(name, "x"), "bom")
+	switch bare {
+	case "":
+		return wideText{}, true
+	case "utf16", "unicode", "ucs2", "iso10646ucs2", "csunicode":
+		return wideText{unit: 2}, true
+	case "utf16le":
+		return wideText{2, binary.LittleEndian}, true
+	case "utf16be", "unicodefffe": // Microsoft's name, by the mark read in the other order
+		return wideText{2, binary.BigEndian}, true
+	case "utf32", "ucs4", "iso10646ucs4":
+		return wideText{unit: 4}, true
+	case "utf32le":
+		return wideText{4, binary.LittleEndian}, true
+	case "utf32be":
+		return wideText{4, binary.BigEndian}, true
+	}
+	for _, start := range asciiCharsets {
+		if strings.HasPrefix(bare, start) {
+			return wideText{}, true
+		}
+	}
+	return wideText{}, false
+}
+
+// likelyOrder is the order of bytes of a wide text that does not say it: the zeros of its ASCII
+// stand in the high bytes. An addon with a text of its own in the answer can turn it round, so a
+// value is looked for in the other order as well.
+func likelyOrder(body []byte, unit int) binary.ByteOrder {
+	first, last := 0, 0
+	for i := 0; i+unit <= len(body); i += unit {
+		if body[i] == 0 {
+			first++
+		}
+		if body[i+unit-1] == 0 {
+			last++
+		}
+	}
+	if last > first {
+		return binary.LittleEndian
+	}
+	return binary.BigEndian
+}
+
+// decode writes a text in UTF-8, U+FFFD for what is no character; sound when there was none such.
+func (w wideText) decode(body []byte) (text []byte, sound bool) {
+	sound = len(body)%w.unit == 0
+	text = make([]byte, 0, min(len(body)*3/2, egress.FetchResponseMaxBytes+utf8.UTFMax))
+	for len(body) >= w.unit {
+		r := rune(utf8.RuneError)
+		if w.unit == 4 {
+			if c := w.order.Uint32(body); c <= utf8.MaxRune {
+				r = rune(c)
+			}
+		} else {
+			r = rune(w.order.Uint16(body))
+			if utf16.IsSurrogate(r) && len(body) >= 4 {
+				if pair := utf16.DecodeRune(r, rune(w.order.Uint16(body[2:]))); pair != utf8.RuneError {
+					r, body = pair, body[2:]
+				}
+			}
+		}
+		body = body[w.unit:]
+		sound = sound && utf8.ValidRune(r) && r != utf8.RuneError
+		text = utf8.AppendRune(text, r)
+	}
+	return text, sound
+}
+
+// encode writes a text in UTF-8 back as it was: so an addon gets the bytes of the body again.
+func (w wideText) encode(text []byte) []byte {
+	out := make([]byte, 0, len(text)*w.unit)
+	unit := func(u uint32) {
+		out = append(out, make([]byte, w.unit)...)
+		if last := out[len(out)-w.unit:]; w.unit == 4 {
+			w.order.PutUint32(last, u)
+		} else {
+			w.order.PutUint16(last, uint16(u))
+		}
+	}
+	for _, r := range string(text) {
+		if high, low := utf16.EncodeRune(r); w.unit == 2 && high != utf8.RuneError {
+			unit(uint32(high))
+			unit(uint32(low))
+		} else {
+			unit(uint32(r))
+		}
+	}
+	return out
+}
+
+// nameUTF8 puts UTF-8 in place of the charsets a Content-Type names.
+func nameUTF8(h http.Header) {
+	for i, contentType := range h[headerContentType] {
+		h[headerContentType][i] = charsetLabel.ReplaceAllString(contentType, "${1}UTF-8")
+	}
+}

@@ -90,55 +90,70 @@ func TestLinkLocalRefuses(t *testing.T) {
 	}
 }
 
+// extraRef is an addon in a namespace of the registry that the registry does not list, and
+// extraVersion the one version of it a source has.
+const extraRef, extraVersion = "acme/extra", "9.0.0"
+
+// withExtra is the source r with extraRef too: signed by signer, its publisher with the keys of
+// keyNames.
+func withExtra(r v3trusttest.Release, signer string, keyNames ...string) v3trusttest.Release {
+	a := v3trusttest.Addon{Ref: extraRef, Versions: []v3trusttest.Version{{Version: extraVersion, Signer: v3trusttest.Key(signer)}}}
+	for _, name := range keyNames {
+		a.Keys = append(a.Keys, v3trusttest.Key(name))
+	}
+	r.Addons = append(r.Addons, a)
+	return r
+}
+
+// extra is the version withExtra lists, verified.
+func extra(t *testing.T, r v3trusttest.Release, signer string, keyNames ...string) v3trust.Verified {
+	t.Helper()
+	v, err := link(withExtra(r, signer, keyNames...), extraRef, extraVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 // A source does not take a namespace the registry gave to another key (§2.1, В7): by the key
 // that signed the version, whatever the source's own doc says of its publisher.
 func TestCheckPin(t *testing.T) {
-	registry := v3trusttest.Registry(now).Index(t, now)
-	source := func(version string, signer string, keyNames ...string) v3trust.Verified {
-		t.Helper()
-		r := v3trusttest.Source(now)
-		a := v3trusttest.Addon{Ref: "acme/extra", Versions: []v3trusttest.Version{{Version: version, Signer: v3trusttest.Key(signer)}}}
-		for _, name := range keyNames {
-			a.Keys = append(a.Keys, v3trusttest.Key(name))
-		}
-		r.Addons = append(r.Addons, a)
-		v, err := link(r, a.Ref, version)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
+	registry, catalog := v3trusttest.Registry(now).Index(t, now), v3trusttest.Catalog(now).Index(t, now)
 	for name, v := range map[string]v3trust.Verified{
-		"the registry's key":                       source("1.0.0", "acme 3", "acme 3"),
-		"a former key of the registry's chain":     source("1.0.0", "acme 2", "acme 2"),
-		"the first key of the registry's chain":    source("1.0.0", "acme", "acme"),
-		"a rotation the registry has not seen yet": source("1.0.0", "acme 4", "acme 3", "acme 4"),
+		"the registry's key":                       extra(t, v3trusttest.Source(now), "acme 3", "acme 3"),
+		"a former key of the registry's chain":     extra(t, v3trusttest.Source(now), "acme 2", "acme 2"),
+		"the first key of the registry's chain":    extra(t, v3trusttest.Source(now), "acme", "acme"),
+		"a rotation the registry has not seen yet": extra(t, v3trusttest.Source(now), "acme 4", "acme 3", "acme 4"),
 	} {
-		if err := v3trust.CheckPin(v, registry); err != nil {
+		if err := v3trust.CheckPin(v, registry, catalog); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	for name, v := range map[string]v3trust.Verified{
-		"another key":                                 source("1.0.0", "evil", "evil"),
-		"another key put before the registry's":       source("1.0.0", "evil", "evil", "acme 3"),
-		"another key that names the registry's first": source("1.0.0", "evil", "evil", "acme"),
+		"another key":                                 extra(t, v3trusttest.Source(now), "evil", "evil"),
+		"another key put before the registry's":       extra(t, v3trusttest.Source(now), "evil", "evil", "acme 3"),
+		"another key that names the registry's first": extra(t, v3trusttest.Source(now), "evil", "evil", "acme"),
 	} {
-		t.Run(name, func(t *testing.T) { wantRefusal(t, v3trust.CheckPin(v, registry), "publisher_mismatch", "") })
+		t.Run(name, func(t *testing.T) {
+			wantRefusal(t, v3trust.CheckPin(v, registry, catalog), "publisher_mismatch", "")
+		})
 	}
 
 	// Nobody pinned it: no registry yet, or none of its addons in the namespace.
-	foreign := source("1.0.0", "evil", "evil")
-	if err := v3trust.CheckPin(foreign, nil); err != nil {
+	foreign := extra(t, v3trusttest.Source(now), "evil", "evil")
+	if err := v3trust.CheckPin(foreign, nil, catalog); err != nil {
 		t.Errorf("no registry: %v", err)
 	}
+	// One that could not be read may have given the namespace to another.
+	wantRefusal(t, v3trust.CheckPin(foreign, v3trust.Unread(v3trusttest.Registry(now).Origin()), catalog), "catalog_stale", "community_index")
 	r := v3trusttest.Registry(now)
 	r.Addons = r.Addons[1:]
-	if err := v3trust.CheckPin(foreign, r.Index(t, now)); err != nil {
+	if err := v3trust.CheckPin(foreign, r.Index(t, now), nil); err != nil {
 		t.Errorf("a namespace the registry has not: %v", err)
 	}
 	// The registry has the namespace, and its doc is not at hand: that is no yes.
 	bare := &v3trust.Index{Root: registry.Root}
-	if err := v3trust.CheckPin(foreign, bare); !errors.Is(err, v3trust.ErrIncomplete) {
+	if err := v3trust.CheckPin(foreign, bare, nil); !errors.Is(err, v3trust.ErrIncomplete) {
 		t.Errorf("without the registry's doc: %v", err)
 	}
 	// Nor is a doc without its publisher's: the signer may be a former key of the registry's.
@@ -150,15 +165,81 @@ func TestCheckPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	bare.Docs = map[string]*v3trust.Document{v3trusttest.Referrals: unread}
-	if err := v3trust.CheckPin(source("1.0.0", "acme 2", "acme 2"), bare); !errors.Is(err, v3trust.ErrIncomplete) {
+	if err := v3trust.CheckPin(extra(t, v3trusttest.Source(now), "acme 2", "acme 2"), bare, nil); !errors.Is(err, v3trust.ErrIncomplete) {
 		t.Errorf("without the registry's doc of the publisher: %v", err)
+	}
+	// Nor is the source's doc without its publisher's: the chain there may lead to the signer.
+	r = withExtra(v3trusttest.Source(now), "acme 4", "acme 3", "acme 4")
+	files = r.Files()
+	root, err := verifyRoot(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, _ = root.Entry(extraRef)
+	if unread, err = v3trust.VerifyDocument(root, extraRef, files[entry.Doc]); err != nil {
+		t.Fatal(err)
+	}
+	v, err := v3trust.Link(unread, extraVersion, files[v3trust.ManifestFile(unread.Versions[0].ManifestSHA256)])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v3trust.CheckPin(v, registry, catalog); !errors.Is(err, v3trust.ErrIncomplete) {
+		t.Errorf("without the source's doc of the publisher: %v", err)
 	}
 	// What did not come from a source has nothing to do with the pin.
 	own, err := link(v3trusttest.Registry(now), v3trusttest.Referrals, "1.4.0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := v3trust.CheckPin(own, bare); err != nil {
+	if err := v3trust.CheckPin(own, bare, nil); err != nil {
 		t.Errorf("the registry's own: %v", err)
 	}
+}
+
+// outOfDate is r when nobody has signed it anew for days.
+func outOfDate(r v3trusttest.Release) v3trusttest.Release {
+	r.Expires = now.AddDate(0, 0, -2)
+	r.Timestamp.Expires = r.Expires
+	return r
+}
+
+// A key that is revoked hands the namespace the registry gave it to no other (§2.6): its thief signs
+// a rotation to his own key and lists it in a source, where the registry does not look. Whoever has
+// a say on what comes from a source revokes it there: the registry that pins the key, the catalog
+// and the source itself. The root need not be in force: a registry out of date pins the key as well.
+func TestCheckPinOfARevokedKey(t *testing.T) {
+	registry, catalog, source := v3trusttest.Registry(now), v3trusttest.Catalog(now), v3trusttest.Source(now)
+	for name, c := range map[string]struct {
+		registry, catalog, source v3trusttest.Release
+		keys                      []string // of the publisher in the source
+		ok                        bool
+	}{
+		"by the registry":             {revoke(registry, "acme 3"), catalog, source, []string{"acme 3", "thief"}, false},
+		"by a registry out of date":   {outOfDate(revoke(registry, "acme 3")), catalog, source, []string{"acme 3", "thief"}, false},
+		"by the catalog":              {registry, revoke(catalog, "acme 3"), source, []string{"acme 3", "thief"}, false},
+		"by a catalog out of date":    {registry, outOfDate(revoke(catalog, "acme 3")), source, []string{"acme 3", "thief"}, false},
+		"by the source":               {registry, catalog, revoke(source, "acme 3"), []string{"acme 3", "thief"}, false},
+		"a key further on":            {registry, revoke(catalog, "acme 4"), source, []string{"acme 3", "acme 4", "thief"}, false},
+		"a key before the registry's": {revoke(registry, "acme 2"), catalog, source, []string{"acme 2", "acme 3", "thief"}, true},
+		"nobody has revoked it yet":   {registry, catalog, source, []string{"acme 3", "thief"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := extra(t, c.source, "thief", c.keys...)
+			err := v3trust.CheckPin(v, c.registry.Index(t, now), c.catalog.Index(t, now))
+			if c.ok {
+				if err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			wantRefusal(t, err, "publisher_revoked", "")
+		})
+	}
+	for name, r := range map[string]v3trusttest.Release{"registry": outOfDate(registry), "catalog": outOfDate(catalog)} {
+		if err := r.Index(t, now).CheckFresh(now); err == nil {
+			t.Errorf("the %s is in force, the test proves nothing of one out of date", name)
+		}
+	}
+	// A panel that has never had the catalog goes by the others.
+	wantRefusal(t, v3trust.CheckPin(extra(t, source, "thief", "acme 3", "thief"), revoke(registry, "acme 3").Index(t, now), nil), "publisher_revoked", "")
 }

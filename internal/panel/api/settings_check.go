@@ -157,7 +157,52 @@ func (h *handlers) checkSettingsTexts(ctx context.Context, b *patchSettingsBody)
 	if b.BrandLogoURL != nil && *b.BrandLogoURL != "" && !textutil.ValidLink(strings.TrimSpace(*b.BrandLogoURL), serve.LogoLinks) {
 		details = append(details, fieldDetail("body.brand_logo_url", "url_invalid", nil))
 	}
+	details, err := h.checkMoveHosts(ctx, b, details)
+	if err != nil {
+		return nil, err
+	}
 	return h.checkHapp(ctx, b, details)
+}
+
+// checkMoveHosts checks the addresses the subscriptions move to (serve.MoveAddress), and that
+// the spare one is another address than the new one, the body's or the saved one: the apps
+// would keep as their spare the address they just moved to. Two addresses are one when their
+// links are, an address without a port having the links' own.
+func (h *handlers) checkMoveHosts(ctx context.Context, b *patchSettingsBody, details []error) ([]error, error) {
+	if b.SubMoveHost == nil && b.SubFallbackHost == nil {
+		return details, nil
+	}
+	hosts := map[string]string{}
+	for _, f := range []struct {
+		name, key string
+		v         *string
+	}{{"sub_move_host", settings.KeySubMoveHost, b.SubMoveHost}, {"sub_fallback_host", settings.KeySubFallbackHost, b.SubFallbackHost}} {
+		if f.v == nil {
+			v, err := h.d.Settings.String(ctx, f.key)
+			if err != nil {
+				return nil, err
+			}
+			hosts[f.name] = v
+			continue
+		}
+		v := strings.ToLower(strings.TrimSpace(*f.v))
+		if _, _, ok := serve.MoveAddress(v); v != "" && !ok {
+			details = append(details, fieldDetail("body."+f.name, "move_host_invalid", nil))
+			continue
+		}
+		hosts[f.name] = v
+	}
+	move, spare := hosts["sub_move_host"], hosts["sub_fallback_host"]
+	same := move != "" && move == spare
+	if !same && move != "" && spare != "" && h.d.SubBase != nil {
+		base := h.d.SubBase(ctx)
+		link := serve.MoveBase(base, move)
+		same = link != "" && link == serve.MoveBase(base, spare)
+	}
+	if same {
+		details = append(details, fieldDetail("body.sub_fallback_host", "move_host_same", nil))
+	}
+	return details, nil
 }
 
 // checkHapp checks Happ's own settings and adds what it refuses to details: the routing, the

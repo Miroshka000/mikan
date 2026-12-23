@@ -5,6 +5,7 @@ package addonspec
 type EgressFile struct {
 	Format      int                 `yaml:"format"`
 	Hosts       EgressHosts         `yaml:"hosts"`
+	DNS         EgressDNS           `yaml:"dns"`
 	Telegram    EgressTelegram      `yaml:"telegram"`
 	Gateway     EgressGateway       `yaml:"gateway"`
 	Proxy       EgressProxy         `yaml:"proxy"`
@@ -16,13 +17,24 @@ type EgressFile struct {
 	Journal     EgressJournal       `yaml:"journal"`
 }
 
-// EgressHosts are the rules of the hosts a manifest names. Max bounds the hosts of egress by tier.
+// EgressHosts are the rules of the hosts a manifest names. Max bounds the hosts of egress by tier;
+// ClosedPorts are ports no host is open on.
 type EgressHosts struct {
 	Mask        EgressMask     `yaml:"mask"`
 	MaskTiers   []string       `yaml:"mask_tiers"`
 	Max         map[string]int `yaml:"max"`
 	DefaultPort int            `yaml:"default_port"`
+	ClosedPorts []int          `yaml:"closed_ports"`
 	Note        Text           `yaml:"note"`
+}
+
+// EgressDNS bounds what the owner of a host's name learns by its answers: AddrsMax addresses of
+// each count, and one stands for HoldMS, or until the UTC day ends once it has led to an address
+// addons may not know. After RefusalsMax such of an installation in a day their names are closed.
+type EgressDNS struct {
+	AddrsMax    int `yaml:"addrs_max"`
+	HoldMS      int `yaml:"hold_ms"`
+	RefusalsMax int `yaml:"refusals_max"`
 }
 
 // EgressMask is a host with a mask: Prefix and a base; it stands for a name of Labels more labels
@@ -82,8 +94,8 @@ type EgressCode struct {
 // EgressFetch is POST /api/v1/addon/net/fetch. SchemeRefusal is the value of egress_denied for a
 // URL that is not https; its other values are refusals of the proxy. DeniedHeaders and
 // DeniedHeaderPrefixes are headers neither the addon nor an inject.header sets; DroppedHeaders are
-// left out of the addon's request without a refusal, and no inject.header names one. LimitName is
-// the value of rate_limited for a request over Concurrent.
+// left out of the addon's request without a refusal; RangeHeaders are refused next to a secret by
+// reference that is not of sigv4. No inject.header names one of either. LimitName is the value of rate_limited for a request over Concurrent.
 type EgressFetch struct {
 	SchemeRefusal        string           `yaml:"scheme_refusal"`
 	Methods              []string         `yaml:"methods"`
@@ -97,6 +109,7 @@ type EgressFetch struct {
 	DeniedHeaders        []string         `yaml:"denied_headers"`
 	DeniedHeaderPrefixes []string         `yaml:"denied_header_prefixes"`
 	DroppedHeaders       []string         `yaml:"dropped_headers"`
+	RangeHeaders         []string         `yaml:"range_headers"`
 	Note                 Text             `yaml:"note"`
 }
 
@@ -107,10 +120,12 @@ type EgressConcurrent struct {
 }
 
 // SecretValue bounds the value of a secret: Max in bytes, MinWithHosts in characters for one by
-// reference that goes out to hosts.
+// reference that goes out to hosts, MinDigits and MinHex for one of digits or hex digits alone.
 type SecretValue struct {
 	Max          int `yaml:"max"`
 	MinWithHosts int `yaml:"min_with_hosts"`
+	MinDigits    int `yaml:"min_digits"`
+	MinHex       int `yaml:"min_hex"`
 }
 
 // Redaction are the forms of a secret's value the panel cuts out of an answer. PartMin is the

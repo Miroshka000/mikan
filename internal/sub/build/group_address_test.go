@@ -11,7 +11,7 @@ import (
 // so another host of the inbound takes the inbound's name, without a number.
 func TestGroupAddressOverTheDefaultHost(t *testing.T) {
 	in := model.Inbound{ID: 1, Node: 1, Name: "TUIC", Port: 443, PortSpec: "443", Config: tuicBehindCDN(), Hosts: []model.Host{
-		{Address: "cdn.example.com", Port: 8443, SNI: "cdn.example.com", Fingerprint: "firefox"},
+		{Address: "cdn.example.com", Port: 8443, SNI: "cdn.example.com"},
 		{Address: "direct.example.com", Port: 2053, SNI: "direct.example.com"},
 	}}
 	proxies := func() []model.Proxy {

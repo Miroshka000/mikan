@@ -34,14 +34,16 @@ WHERE key_id < sqlc.arg(key_id)::TEXT OR key_id > sqlc.arg(key_id)::TEXT
 GROUP BY iid ORDER BY iid;
 
 -- name: ListAddonSecretManifests :many
--- A page of the sweep of secrets (v3store.Sweep): the installations past the iid after with a
--- secret last written before, lim of them, the names of those secrets and the manifests that
--- may declare them, a row each: of both slots of the grant, and the installation's own, which an
--- installation without a grant has alone. A removed one has none, and its row no body.
+-- A page of the sweep of secrets (v3store.Sweep): the installations past the iid after that did
+-- not change since before (a removed one may have) and have a secret last written before, lim of
+-- them, the names of those secrets and the manifests that may declare them, a row each: of both
+-- slots of the grant, and the installation's own, which an installation without a grant has alone.
+-- A removed one has none, and its row no body.
 SELECT s.iid, s.names, COALESCE(m.sha256, '')::TEXT AS sha256, m.body
-FROM (SELECT iid, array_agg(name)::TEXT[] AS names FROM addon_secrets
-      WHERE iid > sqlc.arg(after)::TEXT AND set_at <= sqlc.arg(before)::BIGINT
-      GROUP BY iid ORDER BY iid LIMIT sqlc.arg(lim)::INT) AS s
+FROM (SELECT x.iid, array_agg(x.name)::TEXT[] AS names FROM addon_secrets x
+      JOIN addon_installs c ON c.iid = x.iid AND (c.state = 'removed' OR c.updated_at <= sqlc.arg(before)::BIGINT)
+      WHERE x.iid > sqlc.arg(after)::TEXT AND x.set_at <= sqlc.arg(before)::BIGINT
+      GROUP BY x.iid ORDER BY x.iid LIMIT sqlc.arg(lim)::INT) AS s
 LEFT JOIN LATERAL (
   SELECT i.manifest_sha256 AS sha256 FROM addon_installs i WHERE i.iid = s.iid AND i.state <> 'removed'
   UNION
