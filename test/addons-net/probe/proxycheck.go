@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/textproto"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -155,6 +156,9 @@ func (p *plan) nameFor(host string) string {
 	}
 	if name == "-" || p.hello == helloClear || p.hello == helloNone || p.method != http.MethodConnect {
 		return ""
+	}
+	if _, err := netip.ParseAddr(name); err == nil {
+		return "" // crypto/tls names no address in a hello
 	}
 	return strings.TrimSuffix(name, ".")
 }
@@ -428,12 +432,20 @@ func hear(conn net.Conn, timeout time.Duration) (string, error) {
 func drain(conn net.Conn, want int64, idle time.Duration, end time.Time) (int64, error) {
 	buf := make([]byte, 32<<10)
 	var got int64
-	for got < want && (end.IsZero() || time.Now().Before(end)) {
-		if err := conn.SetDeadline(time.Now().Add(idle)); err != nil {
+	over := func() bool { return !end.IsZero() && !time.Now().Before(end) }
+	for got < want && !over() {
+		until := time.Now().Add(idle)
+		if !end.IsZero() && end.Before(until) {
+			until = end
+		}
+		if err := conn.SetDeadline(until); err != nil {
 			return got, err
 		}
 		n, err := conn.Read(buf[:min(want-got, int64(len(buf)))])
 		got += int64(n)
+		if over() && errors.Is(err, os.ErrDeadlineExceeded) {
+			return got, nil // the time that was asked for, and not a way that says nothing
+		}
 		if err != nil && got < want {
 			return got, err
 		}

@@ -142,16 +142,29 @@ func lookup(ctx context.Context, q question) ([]string, error) {
 	return resolver.LookupHost(ctx, q.name)
 }
 
+// ofSocket begins the errors a resolver of Go's has with its socket, not with an answer.
+var ofSocket = regexp.MustCompile(`^(dial|read|write) (udp|tcp)`)
+
 // judgeLookup is judge for a resolver, whose errors say what came of the question: no answer in
-// time, or an answer that holds no address.
+// time, an answer that holds no address, or what the kernel said to a socket. Of the last only the
+// text is left in them.
 func judgeLookup(err error, start time.Time) report.Result {
 	res := judge(err, start)
 	answer, ok := errors.AsType[*net.DNSError](err)
-	switch {
-	case !ok:
-	case answer.IsTimeout:
+	if !ok {
+		return res
+	}
+	if answer.IsTimeout {
 		res.Outcome = report.Silent
-	default:
+		return res
+	}
+	for errno, known := range errnos {
+		if strings.HasSuffix(answer.Err, errno.Error()) {
+			res.Errno, res.Outcome = known.name, known.outcome
+			return res
+		}
+	}
+	if !ofSocket.MatchString(answer.Err) {
 		res.Outcome = report.Refused
 	}
 	return res

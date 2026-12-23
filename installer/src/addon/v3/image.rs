@@ -14,7 +14,7 @@ use std::fmt;
 
 use anyhow::{Result, bail};
 
-use super::engine::Engine;
+use super::engine::{Engine, taken};
 use super::sound::one_line;
 use crate::addon::r#gen::{CONTAINER_VOLUMES_MAX, CREDENTIALS_DIR, IMAGE_DISK_FACTOR, IMAGE_DISK_SPARE_MIB, IMAGE_MAX_MIB};
 use crate::addon::validate::{valid_digest, valid_reference};
@@ -152,15 +152,20 @@ pub fn disk_needed(bytes: u64) -> u64 {
     bytes.saturating_mul(IMAGE_DISK_FACTOR.into()).saturating_add(u64::from(IMAGE_DISK_SPARE_MIB) * MIB)
 }
 
-/// The free disk, which has the room for a pull of so many bytes.
-pub fn room(engine: &dyn Engine, bytes: u64) -> Result<u64, ImageFault> {
-    let free = engine.disk_free().map_err(|e| ImageFault::Engine(format!("{e:#}")))?;
-    let needed = disk_needed(bytes);
-    if free < needed {
-        let (needed, free) = (needed.div_ceil(MIB), free / MIB);
-        return Err(ImageFault::Size(format!("a pull of the image needs {needed} MiB of free disk, and {free} are free")));
+/// What is free on the disks, each of which has the room for a pull of so many bytes.
+pub fn room(engine: &dyn Engine, bytes: u64) -> Result<Vec<u64>, ImageFault> {
+    let free = engine.disks_free().map_err(|e| ImageFault::Engine(format!("{e:#}")))?;
+    let (needed, least) = (disk_needed(bytes), least(&free));
+    if least < needed {
+        let (needed, least) = (needed.div_ceil(MIB), least / MIB);
+        return Err(ImageFault::Size(format!("a pull of the image needs {needed} MiB of free disk, and {least} are free")));
     }
     Ok(free)
+}
+
+/// What is free on the fullest of the disks.
+fn least(free: &[u64]) -> u64 {
+    free.iter().copied().min().unwrap_or_default()
 }
 
 /// The paths of the image's VOLUMEs, for the compose file to put a tmpfs at each.
@@ -190,19 +195,19 @@ pub fn ready(engine: &dyn Engine, image: &RunRef, say: &mut dyn FnMut(&str)) -> 
     volumes(engine, image)
 }
 
-/// The disk a pull may take, in bytes: free is what there was before it, most is what an image of the
-/// size its registry told needs.
+/// The disk a pull may take, in bytes: free is what there was on each disk before it, most is what an
+/// image of the size its registry told needs.
 struct Budget {
-    free: u64,
+    free: Vec<u64>,
     most: u64,
 }
 
 impl Budget {
-    /// What is wrong with a disk that has so many bytes free by now, if anything.
-    fn overrun(&self, free: u64) -> Option<String> {
-        let taken = self.free.saturating_sub(free);
-        if free < DISK_FLOOR_MIB * MIB {
-            return Some(format!("at {} MiB of free disk", free / MIB));
+    /// What is wrong with disks that have so many bytes free by now, if anything.
+    fn overrun(&self, free: &[u64]) -> Option<String> {
+        let (taken, least) = (taken(&self.free, free), least(free));
+        if least < DISK_FLOOR_MIB * MIB {
+            return Some(format!("at {} MiB of free disk", least / MIB));
         }
         (taken > self.most).then(|| format!("after {} MiB of disk, with {} counted for it", taken / MIB, self.most.div_ceil(MIB)))
     }
@@ -212,19 +217,25 @@ impl Budget {
 /// author wrote, Docker's older image store takes a layer of any size for them, and nobody has said
 /// what a layer unpacks to: so the disk is watched, and not only asked before.
 fn pull(engine: &dyn Engine, image: &RunRef, budget: &Budget) -> Result<(), ImageFault> {
-    let mut overrun = None;
+    let mut fault = None;
     let pulled = engine.pull(image, &mut || {
-        overrun = engine.disk_free().ok().and_then(|free| budget.overrun(free));
-        overrun.is_none()
+        fault = match engine.disks_free() {
+            Ok(free) => budget.overrun(&free).map(|when| {
+                ImageFault::Size(format!(
+                    "the pull was stopped {when}: the image is larger than its registry says, or something else fills the disk"
+                ))
+            }),
+            // Nobody would see the disk fill up.
+            Err(e) => Some(ImageFault::Engine(format!("the pull was stopped: {e:#}"))),
+        };
+        fault.is_none()
     });
-    match (overrun, pulled) {
-        (Some(when), pulled) => {
-            let more = pulled.err().map(|e| format!(" ({e:#})")).unwrap_or_default();
-            Err(ImageFault::Size(format!(
-                "the pull was stopped {when}: the image is larger than its registry says, or something else fills the disk{more}"
-            )))
-        }
-        (None, pulled) => pulled.map_err(|e| ImageFault::Unavailable(format!("{e:#}"))),
+    let more = pulled.as_ref().err().map(|e| format!(" ({e:#})")).unwrap_or_default();
+    match fault {
+        Some(ImageFault::Size(why)) => Err(ImageFault::Size(why + &more)),
+        Some(ImageFault::Engine(why)) => Err(ImageFault::Engine(why + &more)),
+        Some(fault) => Err(fault),
+        None => pulled.map_err(|e| ImageFault::Unavailable(format!("{e:#}"))),
     }
 }
 
@@ -317,7 +328,7 @@ mod tests {
     fn an_image_the_disk_has_no_room_for_is_not_pulled() {
         assert_eq!((disk_needed(0), disk_needed(100 * MIB), disk_needed(u64::MAX)), (GIB, 300 * MIB + GIB, u64::MAX));
         let need = 300 * MIB + GIB;
-        assert_eq!(room(&engine(0, &[]).with_disk(&[need]), 100 * MIB).unwrap(), need);
+        assert_eq!(room(&engine(0, &[]).with_disk(&[need]), 100 * MIB).unwrap(), [need]);
         let engine = engine(100 * MIB, &[]).with_disk(&[need - 1]);
         let fault = ready_paths(&engine).unwrap_err();
         assert_eq!(
@@ -355,6 +366,15 @@ mod tests {
                 )
             );
         }
+    }
+
+    // Docker's disk is as it was, and containerd's, which has more free, takes the image.
+    #[test]
+    fn a_pull_is_counted_on_the_disk_it_fills() {
+        let budget = Budget { free: vec![10 * GIB, 100 * GIB], most: 5 * GIB };
+        assert_eq!(budget.overrun(&[10 * GIB, 95 * GIB]), None);
+        assert_eq!(budget.overrun(&[10 * GIB, 80 * GIB]).unwrap(), "after 20480 MiB of disk, with 5120 counted for it");
+        assert_eq!(budget.overrun(&[10 * GIB, 100 * MIB]).unwrap(), "at 100 MiB of free disk");
     }
 
     #[test]
