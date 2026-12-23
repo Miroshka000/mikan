@@ -197,8 +197,8 @@ function readRanges(s: ConsentScope, texts: Record<string, Record<string, PriceT
 /** What becomes of the data a removed addon of the same name left. */
 export type KeptChoice = "transfer" | "discard";
 
-/** What the admin says besides his choices. `left` is the removed installation whose data are kept. */
-export type Answers = { ack: boolean; password: string; totp: string; left?: string; kept?: KeptChoice };
+/** What the admin says besides his choices. `left` is the removed installation whose data are kept, `holder` the addon that has the bot. */
+export type Answers = { ack: boolean; password: string; totp: string; left?: string; kept?: KeptChoice; holder?: string; takeHolder?: boolean };
 
 export const NO_ANSWERS: Answers = { ack: false, password: "", totp: "" };
 
@@ -212,12 +212,13 @@ export function approvalOf(w: ConsentWindow, choices: ConsentChoices, a: Answers
     totp: a.totp || undefined,
     transfer_data: a.left && a.kept === "transfer" ? a.left : undefined,
     discard_data: a.left && a.kept === "discard" ? true : undefined,
+    take_holder: a.holder && a.takeHolder ? true : undefined,
   };
 }
 
 /** Whether the admin has said all the panel asks him for. The password is asked too where a refusal wanted it. */
 export function isAnswered(w: ConsentWindow, a: Answers, withPassword: boolean): boolean {
-  return w.ready && (!w.requires_ack || a.ack) && (!withPassword || a.password !== "") && (!a.left || a.kept !== undefined);
+  return w.ready && (!w.requires_ack || a.ack) && (!withPassword || a.password !== "") && (!a.left || a.kept !== undefined) && (!a.holder || a.takeHolder === true);
 }
 
 /** What a refusal of a window or of its approval says. */
@@ -228,6 +229,8 @@ export type ConsentRefusal = {
   ack?: string;
   /** The removed installation whose data wait for a decision. */
   left?: string;
+  /** The addon that holds the bot, which this one asks for. */
+  holder?: string;
   /** The version, the grant in force or the settings are no longer those of the window. */
   changed: boolean;
   /** What stands over the button: a refusal of none of the above. */
@@ -253,6 +256,7 @@ export function consentRefusalOf(e: unknown): ConsentRefusal {
     else if (field === "password" || field === "totp") out.reauth[field] = text;
     else if (field === "ack") out.ack = text;
     else if (field === "transfer_data" && code === "addon_not_confirmed" && typeof value === "string") out.left = value;
+    else if (code === "holder_taken" && typeof value === "string") out.holder = value;
     else loose.push(text);
     if (ABOUT.includes(field) && typeof value === "string") out.about = value;
   }

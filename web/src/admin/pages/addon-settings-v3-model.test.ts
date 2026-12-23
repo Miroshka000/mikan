@@ -67,6 +67,12 @@ describe("the manifest with every kind of field", () => {
   });
 });
 
+it("a chat is picked by its id, a negative number", () => {
+  const f: SettingField = { type: "integer", "x-mikan-ref": "chat" };
+  expect(kindOf(f)).toBe("pick");
+  expect(read(f, "-1001234567890")).toEqual({ value: -1001234567890, errors: {} });
+});
+
 describe("the defaults of a form saved before", () => {
   const form: SettingFields = {
     properties: {
