@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"mikan/internal/panel/store"
+	"mikan/internal/panel/store/testschema"
 )
 
 // Open gives each fixture its own PostgreSQL schema, dropped when the store closes.
@@ -50,12 +51,11 @@ func newSchemaName() string {
 // openSchema opens schema in dsn's database, creating it first; it is dropped when the
 // store closes.
 func openSchema(ctx context.Context, dsn, schema string) (*store.Store, error) {
-	quoted := pgx.Identifier{schema}.Sanitize()
-	if err := exec(ctx, dsn, "CREATE SCHEMA IF NOT EXISTS "+quoted); err != nil {
+	if err := exec(ctx, dsn, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{schema}.Sanitize()); err != nil {
 		return nil, err
 	}
 	return store.OpenMigrated(ctx, withSearchPath(dsn, schema), func() error {
-		return exec(context.Background(), dsn, "DROP SCHEMA IF EXISTS "+quoted+" CASCADE")
+		return testschema.Drop(context.Background(), dsn, schema)
 	})
 }
 
