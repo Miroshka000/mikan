@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store"
 )
 
 // faceKey is the setting with the Face.
@@ -104,8 +105,10 @@ func (h *Holder) ChangeFace(ctx context.Context) (done func(), err error) {
 	return func() { <-h.changing }, nil
 }
 
-// NoteFace keeps a change of the face.
+// NoteFace keeps a change of the face, by the panel's connections: Moved waits for the note of a holder's
+// call, and that one must not wait for what other addons ask of the database.
 func (h *Holder) NoteFace(ctx context.Context, change func(*Face)) error {
+	ctx = store.ForPanel(ctx)
 	h.facing.Lock()
 	defer h.facing.Unlock()
 	was, err := h.Face(ctx)
