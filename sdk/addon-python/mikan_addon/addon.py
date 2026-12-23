@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import os
 import signal
 import sys
+import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, TypeVar
 
@@ -224,17 +226,29 @@ class Addon:
         author can lift, or the failure of a background handler, it writes why to stderr, where the admin
         finds it, and exits with 1."""
         write_to_stderr(self._log)
+        leaving = _Leaving()
         try:
-            asyncio.run(self._run_with_signals())
+            code = asyncio.run(self._run_to_the_end(leaving))
+        finally:
+            leaving.cancel()
+        if code:
+            sys.exit(code)
+
+    async def _run_to_the_end(self, leaving: _Leaving) -> int:
+        """Gives the code to exit with once the reason is on stderr: the end of the loop, which waits for the
+        threads of asyncio.to_thread, may never come."""
+        code = 1
+        try:
+            await self._run_with_signals()
+            code = 0
         except AddonError as err:
             reason = redact(str(err))
             print(reason if reason.startswith("mikan: ") else f"mikan: {reason}", file=sys.stderr)
         except Exception as err:
             self._log.error("the addon failed", exc_info=err)
             print(f"mikan: {redact(str(err)) or type(err).__name__}", file=sys.stderr)
-        else:
-            return
-        sys.exit(1)
+        leaving.start(code)
+        return code
 
     async def _run_with_signals(self) -> None:
         run = self._assemble()
@@ -300,6 +314,32 @@ class Addon:
         ]
         if faults:
             raise ManifestError("; ".join(faults))
+
+
+class _Leaving:
+    """The end of the process though a thread of asyncio.to_thread goes on: the handlers had their time,
+    and the host stops the container soon after it."""
+
+    _AFTER = 0.5
+
+    def __init__(self) -> None:
+        self._timer: threading.Timer | None = None
+
+    def start(self, code: int) -> None:
+        self._timer = threading.Timer(self._AFTER, self._leave, (code,))
+        self._timer.daemon = True
+        self._timer.start()
+
+    def cancel(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+
+    @staticmethod
+    def _leave(code: int) -> None:
+        logging.shutdown()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
 
 
 def _told(handler: Callable[[Ctx], Awaitable[Any]]) -> _Handler:

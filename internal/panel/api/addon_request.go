@@ -139,11 +139,15 @@ func (g *AddonGate) BotCaller(ctx context.Context, remote, token string, now tim
 	if !known {
 		return p, 0, v3auth.NewProblem(addonauth.CodeUnauthorized, spec.LangEn)
 	}
+	refused := v3auth.Principal{IID: from.IID}
 	if limit, wait := g.count(from, false, from.IID == "" || g.holds(ctx, from.IID), now); limit != "" {
-		return p, wait, v3auth.RateLimitedProblem(limit, spec.LangEn)
+		return refused, wait, v3auth.RateLimitedProblem(limit, spec.LangEn)
 	}
-	if p, err = g.Tokens.AuthenticateBot(ctx, token, addr); err != nil || from.IID != "" {
-		return p, 0, err
+	if p, err = g.Tokens.AuthenticateBot(ctx, token, addr); err != nil {
+		return refused, 0, err
+	}
+	if from.IID != "" {
+		return p, 0, nil
 	}
 	if limit, wait := g.count(v3store.HostPeer{IID: p.IID, Epoch: p.Epoch}, false, g.holds(ctx, p.IID), now); limit != "" {
 		return p, wait, v3auth.RateLimitedProblem(limit, spec.LangEn)

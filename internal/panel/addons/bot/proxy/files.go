@@ -41,7 +41,7 @@ func (h *Handler) serveFile(conn *http.ResponseController, w http.ResponseWriter
 	token, path, _ := strings.Cut(rest, "/")
 	p, wait, err := h.d.Callers.BotCaller(r.Context(), r.RemoteAddr, token, h.d.Now())
 	if err != nil {
-		h.answer(r.Context(), conn, w, answer{}, h.refusal(r.Context(), methodFile, wait, err))
+		h.refuseCaller(r.Context(), conn, w, p.IID, methodFile, wait, err)
 		return
 	}
 	ctx, done := h.d.Holder.Track(r.Context(), p.IID)

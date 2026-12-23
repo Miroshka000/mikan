@@ -120,7 +120,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p, wait, err := h.d.Callers.BotCaller(r.Context(), r.RemoteAddr, token, h.d.Now())
 	if err != nil {
-		h.answer(r.Context(), conn, w, answer{}, h.refusal(r.Context(), method, wait, err))
+		h.refuseCaller(r.Context(), conn, w, p.IID, method, wait, err)
 		return
 	}
 	ctx, done := h.d.Holder.Track(r.Context(), p.IID)
@@ -135,6 +135,16 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		refused = h.refusal(ctx, method, 0, context.Cause(ctx))
 	}
 	h.answer(ctx, conn, w, a, refused)
+}
+
+// refuseCaller answers a call BotCaller has refused with err. It counts among the refusals of iid, whose the
+// address of the call is; "": the panel does not know whose.
+func (h *Handler) refuseCaller(ctx context.Context, conn *http.ResponseController, w http.ResponseWriter, iid, method string, wait time.Duration, err error) {
+	refused := h.refusal(ctx, method, wait, err)
+	if iid != "" {
+		h.count(iid, Target{Method: method}, 0, refused, err)
+	}
+	h.answer(ctx, conn, w, answer{}, refused)
 }
 
 // answer writes a, or the refusal when there is one.

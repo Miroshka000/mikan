@@ -274,7 +274,10 @@ func TestBotCallerRateIsTheHolders(t *testing.T) {
 		w.stores.SetBotToken(token, tt.iid, 1)
 		w.stores.Update(tt.iid, func(inst *v3auth.Install) { inst.Grant.Permissions["bot:holder"] = addonauth.Permission{} })
 		for n := 0; ; n++ {
-			_, wait, err := w.gate.BotCaller(context.Background(), tt.peer, token, v3Start)
+			p, wait, err := w.gate.BotCaller(context.Background(), tt.peer, token, v3Start)
+			if p.IID != tt.iid { // refused too: the card of the addon counts it
+				t.Fatalf("%s while %q holds the bot: the call is of %q", tt.iid, tt.holder, p.IID)
+			}
 			if err == nil {
 				continue
 			}

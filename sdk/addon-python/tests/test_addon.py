@@ -14,6 +14,7 @@ import pickle
 import pkgutil
 import signal
 import tempfile
+import threading
 import traceback
 import unittest
 from collections.abc import Awaitable, Callable
@@ -26,6 +27,7 @@ import httpx2
 
 import mikan_addon
 from mikan_addon import Addon, AddonError, ApiError, BadAnswer, Ctx, Event, Fail, Gap, Item, ManifestError, Notice, ScopeError, Secret
+from mikan_addon.addon import _Leaving
 from mikan_addon.asgi import AsgiApp, Caller, call_app, request_of
 from mikan_addon.client import Calls
 from mikan_addon.client import Panel as Shared
@@ -209,6 +211,17 @@ class AddonTest(unittest.TestCase):
             with self.subTest(want), mock.patch("sys.stderr", io.StringIO()) as stderr, self.assertRaises(SystemExit) as end:
                 stand.addon.run()
             self.assertEqual((end.exception.code, stderr.getvalue()), (1, want))
+
+    def test_a_thread_that_goes_on_does_not_keep_the_process(self) -> None:
+        for cancelled in (False, True):
+            left = threading.Event()
+            with self.subTest(cancelled=cancelled), mock.patch("os._exit", side_effect=lambda code, left=left: left.set()) as leave, mock.patch.object(_Leaving, "_AFTER", 0.01):
+                leaving = _Leaving()
+                leaving.start(1)
+                if cancelled:
+                    leaving.cancel()
+                self.assertEqual(left.wait(0.2 if cancelled else 5), not cancelled)
+                self.assertEqual(leave.call_args_list, [] if cancelled else [mock.call(1)])
 
     def test_a_handler_that_blocks_is_told_of(self) -> None:
         stand = Stand(self.folder, [polled("events", BATCH[:1]), acked(81)], **LANES)

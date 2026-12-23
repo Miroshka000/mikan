@@ -42,7 +42,7 @@ The host gives the address of the panel and the credentials to the container. Ou
 
 ## Handlers
 
-Each is an `async def`. They share one event loop, so a call that blocks stops the panel's queue too: run it by `asyncio.to_thread`. The SDK writes a warning when the loop has stood still for 5 seconds.
+Each is an `async def`. They share one event loop, so a call that blocks stops the panel's queue too: run it by `asyncio.to_thread`, with a timeout of its own: nothing stops a thread, and the process does not wait for it when the addon stops. The SDK writes a warning when the loop has stood still for 5 seconds.
 
 | Decorator | Handler | When |
 | --- | --- | --- |

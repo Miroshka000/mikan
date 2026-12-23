@@ -11,7 +11,7 @@ import { ADDON_ERRORS } from "../../gen/addons";
 import { t } from "../../i18n";
 import { bytes, dateShort, dateTime, num } from "../../lib/format";
 import { localized } from "../../lib/localized";
-import { pagedItems } from "../../lib/paging";
+import { meets, pagedItems } from "../../lib/paging";
 import { EgressLimitCard } from "./addon-activity-limit";
 import { daysOf, failureText, hostsInOrder, hostText, isIdle, messageText, operationText, PERIODS, readTitle, type Activity, type Period } from "./addon-activity-model";
 import { amountText, budgetTitle, objectsTitle } from "./addon-install-model";
@@ -83,8 +83,10 @@ function DaysCard({ activity }: { activity: Activity }) {
 }
 
 function Changes({ iid, days, first }: { iid: string; days: Period; first: Activity["changes"] }) {
-  // The page the older ones go on from: the first one moves as new changes come.
-  const [start, setStart] = useState<Activity["changes"]>();
+  // The page the older ones go on from: the first one moves as new changes come. Once it has moved past that
+  // page whole, those between the two are not here, and the list begins anew.
+  const [kept, setStart] = useState<Activity["changes"]>();
+  const start = kept && meets(first, kept) ? kept : undefined;
   const more = useAddonChanges(iid, days, start?.next);
   const items = pagedItems([first, ...(start ? [start] : []), ...(more.data?.pages ?? [])]);
   const isMore = start ? more.hasNextPage || more.isError || more.isPending : first.next > 0;
