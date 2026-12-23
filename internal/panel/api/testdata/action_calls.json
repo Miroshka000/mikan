@@ -79,6 +79,7 @@
   {"op": "put-sub-page-image", "path": {"name": "logo"}, "body": {"data": "iVBORw0KGgoAAAAAAAAAAA=="}, "status": 200},
   {"op": "put-sub-rules", "body": {"builtin": true, "rules": []}, "status": 200},
   {"op": "put-traffic-detail", "body": {"enabled": true, "days": 7}, "status": 200},
+  {"op": "put-user-annotations", "addon": true, "path": {"id": "$user"}, "body": {"annotations": {"tier": "gold"}}, "status": 204},
   {"op": "redistribute-balance", "path": {"group": "$balance_group"}, "status": 200},
   {"op": "reissue-account-user", "addon": true, "path": {"account": "$account", "id": "$account_user"}, "status": 200},
   {"op": "reissue-user", "path": {"id": "$user"}, "status": 200},

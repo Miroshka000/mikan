@@ -240,6 +240,7 @@ func TestUnsignedLocalAddonGetsKeptDataByDecision(t *testing.T) {
 		expect(t, "remove", w.admin(http.MethodPost, addonInstallsPath+"/mine/remove", ""), http.StatusOK, "")
 	}
 	const data = `SELECT (SELECT count(*) FROM addon_kv WHERE addon_id = 'mine') + (SELECT count(*) FROM addon_account_refs WHERE iid = 'mine')
+	  + (SELECT count(*) FROM addon_annotations WHERE iid = 'mine')
 	  + (SELECT count(*) FROM addon_installs WHERE iid = 'mine' AND handle_key IS NOT NULL)`
 	refused := func(name string, more localBody, location, code string) {
 		t.Helper()
@@ -255,6 +256,7 @@ func TestUnsignedLocalAddonGetsKeptDataByDecision(t *testing.T) {
 	expect(t, "install", w.approveLocal(manifest, nil), http.StatusOK, "")
 	w.exec(`INSERT INTO addon_kv (addon_id, key, value, version, updated_at) VALUES ('mine', 'k', '"v"', 1, 1)`)
 	w.exec(`INSERT INTO addon_account_refs (iid, ref, tg_id) VALUES ('mine', 'acc_1', 7)`)
+	w.exec(`INSERT INTO addon_annotations (iid, user_id, key, value, updated_at) VALUES ('mine', $1, 'k', 'v', 1)`, w.addUser("anna"))
 	w.exec(`UPDATE addon_installs SET handle_key = decode(repeat('ab', 32), 'hex') WHERE iid = 'mine'`)
 	remove()
 
@@ -265,13 +267,13 @@ func TestUnsignedLocalAddonGetsKeptDataByDecision(t *testing.T) {
 	} {
 		refused(name, more, "body.transfer_data", "addon_not_confirmed")
 	}
-	if n := w.count(data + ` + (SELECT count(*) FROM addon_installs WHERE iid = 'mine' AND state = 'removed')`); n != 4 {
-		t.Fatalf("a refusal changed what is kept: %d of 4", n)
+	if n := w.count(data + ` + (SELECT count(*) FROM addon_installs WHERE iid = 'mine' AND state = 'removed')`); n != 5 {
+		t.Fatalf("a refusal changed what is kept: %d of 5", n)
 	}
 
 	expect(t, "transfer", w.approveLocal(manifest, localBody{"transfer_data": "mine"}), http.StatusOK, "")
-	if n := w.count(data); n != 3 {
-		t.Errorf("transferred %d of 3", n)
+	if n := w.count(data); n != 4 {
+		t.Errorf("transferred %d of 4", n)
 	}
 	remove()
 

@@ -335,4 +335,12 @@ func TestWindowCountsASelfWrittenSegmentAsAll(t *testing.T) {
 	if s.Objects != "segment" || s.CountsAs != "" {
 		t.Errorf("by tariff: objects %q, counts_as %q", s.Objects, s.CountsAs)
 	}
+
+	in = lookAt(t, v3auth.SourceRegistry, asking(t, `"scope": "users:read", "objects": "segment"`, "users:annotate"))
+	for name, want := range map[string]string{"x.acme.vip": "all", "x.other.vip": ""} {
+		s = scopeOf(t, build(t, choosing(t, in, `{"scopes": {"users:read": {"segment": {"annotations": {"`+name+`": "1"}}}}}`)), "users:read")
+		if s.Objects != "segment" || s.CountsAs != want {
+			t.Errorf("by %s: objects %q, counts_as %q, want %q", name, s.Objects, s.CountsAs, want)
+		}
+	}
 }

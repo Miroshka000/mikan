@@ -233,7 +233,15 @@ SELECT u.id, COALESCE(l.tg_id, 0)::BIGINT AS tg_id, u.name, u.status, COALESCE(u
   COALESCE(m.group_id, gt.group_id, 0)::BIGINT AS group_id, COALESCE(u.folder_id, 0)::BIGINT AS folder_id, u.tags,
   u.expires_at, u.traffic_limit, u.device_limit, u.used_up, u.used_down,
   COALESCE((SELECT SUM(g.remaining) FROM traffic_grants g WHERE g.user_id = u.id AND g.pool_id IS NULL AND g.remaining > 0
-    AND (g.expires_at IS NULL OR g.expires_at > $1::BIGINT)), 0)::BIGINT AS grants_left
+    AND (g.expires_at IS NULL OR g.expires_at > $1::BIGINT)), 0)::BIGINT AS grants_left,
+  ARRAY(
+    SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+    FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+    WHERE a.user_id = u.id AND i.state <> 'removed'
+      AND 'x.' || split_part(i.ref, '/', 1) || '.' || a.key IN (
+        SELECT jsonb_object_keys(s.value->'annotations') FROM addon_grants_v3 w CROSS JOIN jsonb_each(w.segments) s
+        WHERE jsonb_typeof(s.value->'annotations') = 'object')
+    ORDER BY 1)::TEXT[] AS annotations
 FROM users u
 LEFT JOIN tg_links l ON l.user_id = u.id
 LEFT JOIN user_group_members m ON m.user_id = u.id
@@ -266,13 +274,16 @@ type ListEventSubjectsRow struct {
 	UsedUp       int64
 	UsedDown     int64
 	GrantsLeft   int64
+	Annotations  []string
 }
 
 // What the subscribers of events are now, for the state an event keeps of its subject
 // (events.SubjectState): the subscriptions user_ids and all those of the accounts tg_ids, each
 // with the account it is linked to (0: none), its group, its own or its tariff's (0: none), and
 // what is left of its main grants, which its state goes by. device_limit is no part of that state:
-// user.updated tells when it changes (domain.UsersBefore).
+// user.updated tells when it changes (domain.UsersBefore). annotations are those AddonObjectInSegment
+// compares, x.<ns>.<key>=<value>, by the names some segment asks for alone: an addon may put kilobytes
+// on a subscription, and each of its events would keep them.
 func (q *Queries) ListEventSubjects(ctx context.Context, arg ListEventSubjectsParams) ([]ListEventSubjectsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listEventSubjects, arg.Now, pq.Array(arg.UserIds), pq.Array(arg.TgIds))
 	if err != nil {
@@ -297,6 +308,7 @@ func (q *Queries) ListEventSubjects(ctx context.Context, arg ListEventSubjectsPa
 			&i.UsedUp,
 			&i.UsedDown,
 			&i.GrantsLeft,
+			pq.Array(&i.Annotations),
 		); err != nil {
 			return nil, err
 		}
@@ -473,7 +485,8 @@ CROSS JOIN LATERAL (SELECT
           AND (g->'groups' = '[]' OR g->'groups' @> (s->'group'))
           AND (g->'folders' = '[]' OR g->'folders' @> (s->'folder'))
           AND (g->'tags' = '[]' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(g->'tags') t WHERE s->'tags' ? t))
-          AND (g->'states' = '[]' OR g->'states' @> (s->'state')))), false)::BOOLEAN AS given,
+          AND (g->'states' = '[]' OR g->'states' @> (s->'state'))
+          AND (g->'annotations' = '[]' OR s->'annotations' @> (g->'annotations')))), false)::BOOLEAN AS given,
   COALESCE(e.type = ANY($7::TEXT[]) AND (e.iid IS NULL OR e.iid = $3::TEXT)
     AND EXISTS (SELECT 1 FROM tg_chats h WHERE h.tg_id = e.tg_id AND h.blocked = 0), false)::BOOLEAN AS noticed) v
 WHERE e.id > $8::BIGINT AND e.id <= $9::BIGINT AND (v.given OR v.noticed)
@@ -511,7 +524,7 @@ type ScanAddonEventsRow struct {
 // type's permission opens subjects: all_types whatever the subject; contact_types when its
 // account wrote to the addon since contacts_since; own_types when the installation made what it
 // is about, a payment or a top-up of payment.* and balance.topup, a code of promo.*, the
-// subscription of the rest; and segments, [{types, tariffs, groups, folders, tags, states}], when a
+// subscription of the rest; and segments, [{types, tariffs, groups, folders, tags, states, annotations}], when a
 // subscription of its subject was in the predicate as it was written: every list that is not
 // empty must hold, as in AddonObjectInSegment (keep the two alike), and an event that kept no
 // state of its subject is in none. The account of an event of a subscription alone (device.*)

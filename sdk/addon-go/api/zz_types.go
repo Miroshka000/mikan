@@ -134,6 +134,10 @@ type AddonAccountUnbindOutputBody struct {
 	User    int64 `json:"user"`
 }
 
+type AddonAnnotations struct {
+	Annotations map[string]string `json:"annotations"`
+}
+
 type AddonBalanceHistoryOutputBody struct {
 	Items      []BalanceEntry `json:"items"`
 	NextCursor *string        `json:"next_cursor"`
@@ -1896,6 +1900,10 @@ type ProtocolSchema struct {
 	Shared      *bool         `json:"shared,omitzero"`
 	Title       string        `json:"title"`
 	Type        string        `json:"type"`
+}
+
+type PutAnnotationsInputBody struct {
+	Annotations map[string]string `json:"annotations"`
 }
 
 type PutAppIconInputBody struct {

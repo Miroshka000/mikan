@@ -179,6 +179,10 @@ export interface AddonAccountUnbindOutputBody {
   user: number;
 }
 
+export interface AddonAnnotations {
+  annotations: Record<string, string>;
+}
+
 export interface AddonBalanceHistoryOutputBody {
   items: BalanceEntry[];
   next_cursor: string | null;
@@ -1855,6 +1859,10 @@ export interface ProtocolSchema {
   type: string;
 }
 
+export interface PutAnnotationsInputBody {
+  annotations: Record<string, string>;
+}
+
 export interface PutAppIconInputBody {
   data: string;
 }
@@ -3069,6 +3077,7 @@ export const OPERATIONS = {
   "get-torrent": { id: "get-torrent", method: "GET", path: "/api/v1/torrent", scope: "traffic-control:write", since: "3.0" },
   "get-traffic-detail": { id: "get-traffic-detail", method: "GET", path: "/api/v1/traffic-detail", scope: "traffic.detail:read", since: "3.0" },
   "get-user": { id: "get-user", method: "GET", path: "/api/v1/users/{id}", scope: "users:read", since: "3.0" },
+  "get-user-annotations": { id: "get-user-annotations", method: "GET", path: "/api/v1/users/{id}/annotations", scope: "users:annotate", since: "3.0" },
   "get-user-grants-left": { id: "get-user-grants-left", method: "GET", path: "/api/v1/users/{id}/grants-left", scope: "users:read", since: "3.0" },
   "get-user-reissue-state": { id: "get-user-reissue-state", method: "GET", path: "/api/v1/users/{id}/reissue-state", scope: "users:read", since: "3.0" },
   "get-user-unbind-state": { id: "get-user-unbind-state", method: "GET", path: "/api/v1/users/{id}/unbind-state", scope: "users:read", since: "3.0" },
@@ -3141,6 +3150,7 @@ export const OPERATIONS = {
   "put-sub-page-image": { id: "put-sub-page-image", method: "PUT", path: "/api/v1/sub-page/images/{name}", scope: "pages:write", since: "3.0", idempotency: true },
   "put-sub-rules": { id: "put-sub-rules", method: "PUT", path: "/api/v1/sub-rules", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "put-traffic-detail": { id: "put-traffic-detail", method: "PUT", path: "/api/v1/traffic-detail", scope: "traffic-control:write", since: "3.0", idempotency: true },
+  "put-user-annotations": { id: "put-user-annotations", method: "PUT", path: "/api/v1/users/{id}/annotations", scope: "users:annotate", since: "3.0", idempotency: true },
   "redistribute-balance": { id: "redistribute-balance", method: "POST", path: "/api/v1/balance/{group}/redistribute", scope: "traffic-control:write", since: "3.0", idempotency: true },
   "reissue-account-user": { id: "reissue-account-user", method: "POST", path: "/api/v1/accounts/{account}/users/{id}/reissue", scope: "accounts:act", since: "3.0", idempotency: true, interaction: true },
   "reissue-user": { id: "reissue-user", method: "POST", path: "/api/v1/users/{id}/reissue", scope: "users:moderate", since: "3.0", idempotency: true },
@@ -3319,6 +3329,14 @@ export class AccountsArea {
   }
 
   /**
+   * getUserAnnotations is get-user-annotations, GET /api/v1/users/{id}/annotations. Scope
+   * users:annotate.
+   */
+  getUserAnnotations(id: number, options?: CallOptions): Promise<AddonAnnotations> {
+    return this.#caller.json({ ...options, op: OPERATIONS["get-user-annotations"], path: [String(id)] });
+  }
+
+  /**
    * getUserGrantsLeft is get-user-grants-left, GET /api/v1/users/{id}/grants-left. Scope
    * users:read.
    */
@@ -3365,6 +3383,14 @@ export class AccountsArea {
    */
   listAccountPromocodes(account: string, options?: CallOptions): Promise<AddonPromocodesOutputBody> {
     return this.#caller.json({ ...options, op: OPERATIONS["list-account-promocodes"], path: [account] });
+  }
+
+  /**
+   * putUserAnnotations is put-user-annotations, PUT /api/v1/users/{id}/annotations. Scope
+   * users:annotate.
+   */
+  putUserAnnotations(id: number, body: PutAnnotationsInputBody, options?: WriteOptions): Promise<void> {
+    return this.#caller.send({ ...options, op: OPERATIONS["put-user-annotations"], path: [String(id)], body });
   }
 
   /**

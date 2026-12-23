@@ -186,7 +186,7 @@ func (h *handlers) openNodeClients(ctx context.Context, in *nodeClientsInput, q 
 	o := v3store.OpenUsersOf(opens, h.d.Now())
 	found, err := h.d.Store.Q.ListOpenNodeClients(ctx, db.ListOpenNodeClientsParams{
 		AllUsers: o.All, OwnIid: o.OwnIID, ContactsIid: o.ContactsIID, ContactsSince: o.ContactsSince, BySegment: o.BySegment,
-		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
+		Tariffs: o.Tariffs, Groups: o.Groups, Folders: o.Folders, Tags: o.Tags, SegmentStates: o.States, Annotations: o.Annotations, Now: o.Now, ExpiringWithin: o.ExpiringWithinSeconds,
 		NodeID: in.ID, Q: q, Before: page.before, Lim: page.fetch(),
 	})
 	if err != nil {

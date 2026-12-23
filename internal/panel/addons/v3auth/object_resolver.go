@@ -136,7 +136,7 @@ func (r *StoreObjectResolver) ListFilter(_ context.Context, p Principal, scope s
 		f.ContactsIID = p.IID
 		f.ContactsSince = r.now().Add(-p.ContactsWindow)
 	}
-	if seg, ok := p.Segments[scope]; ok && slices.Contains(perm.Objects, addonauth.SelectorSegment) && segmentCheckable(seg) {
+	if seg, ok := p.Segments[scope]; ok && slices.Contains(perm.Objects, addonauth.SelectorSegment) && !seg.Empty() {
 		f.Segment = &seg
 	}
 	return f, nil
@@ -144,14 +144,6 @@ func (r *StoreObjectResolver) ListFilter(_ context.Context, p Principal, scope s
 
 func matchOf(s addonauth.Selector) addonauth.ObjectMatch {
 	return addonauth.ObjectMatch{Selectors: []addonauth.Selector{s}}
-}
-
-// segmentCheckable: the predicate narrows to something the panel can check. An empty one,
-// {} and {"tariffs": []} alike, would open every subscription, as a list left empty narrows
-// nothing (§4.1); and the panel has no x.<ns>.* annotations yet (users:annotate brings them), so
-// a predicate over them cannot be checked. Either opens nothing rather than everything.
-func segmentCheckable(seg Segment) bool {
-	return !seg.Empty() && len(seg.Annotations) == 0
 }
 
 // namedObject is a parsed object of a call: its resource and its id.
@@ -297,10 +289,11 @@ func belongsToContacts(ctx context.Context, l *objectLookup) (bool, error) {
 	return in, nil
 }
 
-// belongsToSegment: the predicate the admin chose for this scope holds, checked in SQL.
+// belongsToSegment: the predicate the admin chose for this scope holds, checked in SQL. An empty one
+// would open every subscription, as a list left empty narrows nothing (§4.1): it opens none.
 func belongsToSegment(ctx context.Context, l *objectLookup) (bool, error) {
 	seg, ok := l.p.Segments[l.q.Scope]
-	if !ok || !l.obj.ofSubscriber() || !segmentCheckable(seg) {
+	if !ok || !l.obj.ofSubscriber() || seg.Empty() {
 		return false, nil
 	}
 	in, err := l.stores.Subscriptions.InSegment(ctx, l.obj.kind, l.obj.id, seg)

@@ -69,6 +69,8 @@ func newOpenWorld(t *testing.T) *openWorld {
 
 	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
 		SELECT 'inst2', 'acme/inst2', publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, 'stopped', 1, 1 FROM addon_installs WHERE iid = $1`, v3IID)
+	w.exec(`INSERT INTO addon_annotations (iid, user_id, key, value, updated_at)
+		VALUES ($1, $2, 'vip', '1', 1), ($1, $2, 'tier', 'gold', 1), ($1, $3, 'vip', '2', 1), ('inst2', $4, 'vip', '1', 1)`, v3IID, w.ids["plain"], w.ids["own"], w.ids["other"])
 	w.exec(`UPDATE addon_installs SET tier = 'verified' WHERE iid = $1`, v3IID) // traffic.detail:read is not a community addon's
 	for tg, name := range map[int64]string{42: "contact", 43: "stale", 44: "foreign"} {
 		w.exec(`INSERT INTO tg_links (user_id, tg_id, created_at) VALUES ($1, $2, 1)`, w.ids[name], tg)
@@ -179,6 +181,10 @@ func TestAddonListIsWhatMatchOpens(t *testing.T) {
 		{"disabled and expired", []addonauth.Selector{segment}, v3auth.Segment{States: []string{"disabled", "expired"}}, []string{"disabled", "expired"}},
 		{"limited, not with a grant left", []addonauth.Selector{segment}, v3auth.Segment{States: []string{"limited"}}, []string{"limited"}},
 		{"expiring", []addonauth.Selector{segment}, v3auth.Segment{States: []string{"expiring"}}, []string{"expiring"}},
+		{"an annotation of the publisher's addons", []addonauth.Selector{segment}, v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1"}}, []string{"plain", "other"}},
+		{"every annotation and list holds", []addonauth.Selector{segment}, v3auth.Segment{Annotations: map[string]string{"x.acme.vip": "1", "x.acme.tier": "gold"},
+			Folders: []int64{w.closed}}, []string{"plain"}},
+		{"another publisher's annotation", []addonauth.Selector{segment}, v3auth.Segment{Annotations: map[string]string{"x.other.vip": "1"}}, nil},
 		{"every list of a segment holds", []addonauth.Selector{segment}, v3auth.Segment{Tags: []string{"vip"}, Tariffs: []int64{w.otherTariff}}, nil},
 	} {
 		w.give("users:read", c.segment, nil, c.selectors...)

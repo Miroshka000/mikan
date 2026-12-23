@@ -531,6 +531,26 @@ class AddonAccountUnbindOutputBody:
 
 
 @dataclass(slots=True, kw_only=True)
+class AddonAnnotations:
+    annotations: dict[str, str]
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonAnnotations:
+        found = codec.members("AddonAnnotations", value)
+        return cls(
+            annotations=found.get("annotations"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "annotations": self.annotations,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class AddonBalanceHistoryOutputBody:
     items: list[BalanceEntry]
     next_cursor: str | None
@@ -7250,6 +7270,26 @@ class ProtocolSchema:
 
 
 @dataclass(slots=True, kw_only=True)
+class PutAnnotationsInputBody:
+    annotations: dict[str, str]
+
+    @classmethod
+    def from_json(cls, value: Any) -> PutAnnotationsInputBody:
+        found = codec.members("PutAnnotationsInputBody", value)
+        return cls(
+            annotations=found.get("annotations"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "annotations": self.annotations,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class PutAppIconInputBody:
     data: str
 
@@ -12393,6 +12433,13 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:read",
         since="3.0",
     ),
+    "get-user-annotations": Operation(
+        id="get-user-annotations",
+        method="GET",
+        path="/api/v1/users/{id}/annotations",
+        scope="users:annotate",
+        since="3.0",
+    ),
     "get-user-grants-left": Operation(
         id="get-user-grants-left",
         method="GET",
@@ -12914,6 +12961,14 @@ OPERATIONS: Mapping[str, Operation] = {
         method="PUT",
         path="/api/v1/traffic-detail",
         scope="traffic-control:write",
+        since="3.0",
+        idempotency=True,
+    ),
+    "put-user-annotations": Operation(
+        id="put-user-annotations",
+        method="PUT",
+        path="/api/v1/users/{id}/annotations",
+        scope="users:annotate",
         since="3.0",
         idempotency=True,
     ),
@@ -13564,6 +13619,11 @@ class AccountsArea:
         """get_shop is get-shop, GET /api/v1/shop. Scope catalog:read."""
         return Shop.from_json(await self._caller.json(Call(op=OPERATIONS["get-shop"])))
 
+    async def get_user_annotations(self, id: int) -> AddonAnnotations:
+        """get_user_annotations is get-user-annotations, GET /api/v1/users/{id}/annotations. Scope
+        users:annotate."""
+        return AddonAnnotations.from_json(await self._caller.json(Call(op=OPERATIONS["get-user-annotations"], path=(codec.text(id),))))
+
     async def get_user_grants_left(self, id: int) -> GrantsLeft:
         """get_user_grants_left is get-user-grants-left, GET /api/v1/users/{id}/grants-left. Scope
         users:read."""
@@ -13595,6 +13655,11 @@ class AccountsArea:
         /api/v1/accounts/{account}/promocodes. Scope accounts:read. Only in an interaction of the
         subscriber."""
         return AddonPromocodesOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-account-promocodes"], path=(codec.text(account),))))
+
+    async def put_user_annotations(self, id: int, body: PutAnnotationsInputBody, *, key: str | None = None) -> None:
+        """put_user_annotations is put-user-annotations, PUT /api/v1/users/{id}/annotations. Scope
+        users:annotate."""
+        await self._caller.send(Call(op=OPERATIONS["put-user-annotations"], path=(codec.text(id),), body=codec.dump(body), key=key))
 
     async def reissue_account_user(self, account: str, id: int, *, key: str | None = None) -> AddonAccountReissueOutputBody:
         """reissue_account_user is reissue-account-user, POST

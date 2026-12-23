@@ -303,18 +303,20 @@ type eventSegment struct {
 	Folders []int64  `json:"folders"`
 	Tags    []string `json:"tags"`
 	States  []string `json:"states"`
+	// Annotations are x.<ns>.<key>=<value>, as events.SubscriptionState keeps them.
+	Annotations []string `json:"annotations"`
 }
 
-// storedSegments are the predicates the query checks. An empty one, or one with annotations,
-// which no event keeps, is left out: it takes nothing rather than everything (§4.1).
+// storedSegments are the predicates the query checks. An empty one is left out: it takes nothing
+// rather than everything (§4.1).
 func storedSegments(segments []v3auth.EventSegment) []eventSegment {
 	out := make([]eventSegment, 0, len(segments))
 	for _, s := range segments {
-		if s.Segment.Empty() || len(s.Segment.Annotations) > 0 {
+		if s.Segment.Empty() {
 			continue
 		}
 		out = append(out, eventSegment{Types: orEmpty(s.Types), Tariffs: orEmpty(s.Segment.Tariffs), Groups: orEmpty(s.Segment.Groups),
-			Folders: orEmpty(s.Segment.Folders), Tags: orEmpty(s.Segment.Tags), States: orEmpty(s.Segment.States)})
+			Folders: orEmpty(s.Segment.Folders), Tags: orEmpty(s.Segment.Tags), States: orEmpty(s.Segment.States), Annotations: carriedOf(s.Segment)})
 	}
 	return out
 }
