@@ -915,7 +915,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Нет общей версии addon_api: обновите панель или укажите в SDK диапазон ниже", En: "No common addon_api version: update the panel or lower the range in the SDK"}},
 	"body_too_large": {Code: "body_too_large", Status: 413, Value: "", Values: nil,
 		Text: Text{Ru: "Тело запроса больше предела", En: "Request body over the limit"},
-		Hint: Text{Ru: "Тело запроса — до 1 МиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл", En: "A request body is at most 1 MiB, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"}},
+		Hint: Text{Ru: "Тело запроса — до 1 МиБ, у коротких вызовов протокола — до 16 КиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл", En: "A request body is at most 1 MiB, 16 KiB for the short calls of the protocol, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"}},
 	"bootstrap_invalid": {Code: "bootstrap_invalid", Status: 401, Value: "", Values: nil,
 		Text: Text{Ru: "Bootstrap-токен не подходит", En: "Bootstrap token is not valid"},
 		Hint: Text{Ru: "Аддон запущен не той установкой или с чужим mab_: переустановите аддон из панели", En: "The addon runs with another installation's mab_ or a wrong one: reinstall it from the panel"}},

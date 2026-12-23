@@ -38,8 +38,8 @@ func (h *handlers) registerAddonStatus() {
 	huma.Register(h.api, huma.Operation{OperationID: "report-addon-status", Method: http.MethodPost, Path: addonStatusPath,
 		Summary: "Сообщить админу о состоянии аддона",
 		Description: "Только на слушателе аддонов. Админ видит отчёт на карточке аддона, пока не придёт следующий или не начнётся новая эпоха. " +
-			"Не чаще раза в 10 секунд, иначе 429 `rate_limited` со значением `status_reports`. Поле сверх пределов справочника очереди — 422 `problems_invalid` с указателем на него.",
-		Tags: []string{"addon"}, Security: []map[string][]string{{}}, DefaultStatus: http.StatusNoContent}, h.reportAddonStatus)
+			"Не чаще раза в 10 секунд, иначе 429 `rate_limited` со значением `status_reports`. Поле сверх пределов справочника очереди — 422 `problems_invalid` с указателем на него. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
+		Tags: []string{"addon"}, Security: []map[string][]string{{}}, DefaultStatus: http.StatusNoContent, MaxBodyBytes: addonShortBodyMax}, h.reportAddonStatus)
 }
 
 func (h *handlers) reportAddonStatus(ctx context.Context, in *addonStatusInput) (*struct{}, error) {

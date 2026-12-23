@@ -52,6 +52,18 @@ func (g *AddonGate) readTime() time.Time {
 	return g.Inbox.Now()
 }
 
+// stale: c was read too long ago to act by it.
+func (g *AddonGate) stale(c addonCaller) bool {
+	return c.readAt.IsZero() || g.readTime().Sub(c.readAt) >= inbox.FreshFor
+}
+
+// reread is the installation c's credential is of as it reads now, and c as read now.
+func (g *AddonGate) reread(ctx context.Context, c addonCaller) (addonCaller, v3auth.Principal, error) {
+	c.readAt = g.readTime()
+	p, err := g.Tokens.Authenticate(ctx, c.credential.Token, c.credential.Peer)
+	return c, p, err
+}
+
 // claim takes the key of iid for the request; false: a request with it runs now.
 func (g *AddonGate) claim(iid, key string) bool {
 	g.inFlightMu.Lock()

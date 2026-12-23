@@ -95,20 +95,22 @@ func (h *handlers) registerAddonInbox() {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: addonInboxPath + path, Summary: summary,
 			Description: "Только на слушателе аддонов. " + description, Tags: []string{"addon"}, Security: []map[string][]string{{}}, DefaultStatus: status}
 	}
-	huma.Register(h.api, op("poll-addon-inbox", "/poll", "Взять элементы из очереди",
+	short := func(id, path, summary, description string) huma.Operation {
+		o := op(id, path, summary, description+" Тело — до 16 КиБ, больше — 413 `body_too_large`.", http.StatusOK)
+		o.MaxBodyBytes = addonShortBodyMax
+		return o
+	}
+	huma.Register(h.api, short("poll-addon-inbox", "/poll", "Взять элементы из очереди",
 		"Длинный опрос: ответ приходит с первым элементом, а без элементов — через `wait_ms` пустым списком. Ожидающих опросов у установки не больше 8, "+
-			"девятый получает 429 `rate_limited` со значением `pending_polls`. Приостановка, остановка и удаление установки заканчивают её опросы отказом.",
-		http.StatusOK), h.pollAddonInbox)
+			"девятый получает 429 `rate_limited` со значением `pending_polls`. Приостановка, остановка и удаление установки заканчивают её опросы отказом."), h.pollAddonInbox)
 	huma.Register(h.api, op("answer-addon-inbox", "/{lease}", "Ответить на элемент",
 		"Аренда неизвестная, чужая или истёкшая — 404 `lease_unknown`: ответ не дошёл. Проблемы, код или сообщение сверх пределов справочника очереди — "+
 			"422 `problems_invalid` с указателем на поле: аренда жива до дедлайна, исправленный ответ можно отправить снова.",
 		http.StatusNoContent), h.answerAddonInbox)
-	huma.Register(h.api, op("extend-addon-inbox", "/{lease}/extend", "Продлить аренду элемента",
-		"Продлеваются аренды полосы `events` и элемента `lifecycle.migrate`, остальные — 409 `lease_not_extendable`. Аренды нет — 404 `lease_unknown`.",
-		http.StatusOK), h.extendAddonInbox)
-	huma.Register(h.api, op("ack-addon-inbox", "/ack", "Подтвердить события",
-		"Курсор полосы `events` идёт только вперёд и не дальше последнего выданного `id`.",
-		http.StatusOK), h.ackAddonInbox)
+	huma.Register(h.api, short("extend-addon-inbox", "/{lease}/extend", "Продлить аренду элемента",
+		"Продлеваются аренды полосы `events` и элемента `lifecycle.migrate`, остальные — 409 `lease_not_extendable`. Аренды нет — 404 `lease_unknown`."), h.extendAddonInbox)
+	huma.Register(h.api, short("ack-addon-inbox", "/ack", "Подтвердить события",
+		"Курсор полосы `events` идёт только вперёд и не дальше последнего выданного `id`."), h.ackAddonInbox)
 }
 
 func (h *handlers) pollAddonInbox(ctx context.Context, in *addonPollInput) (*addonPollOutput, error) {
@@ -116,7 +118,7 @@ func (h *handlers) pollAddonInbox(ctx context.Context, in *addonPollInput) (*add
 	if err != nil {
 		return nil, err
 	}
-	caller, _ := ctx.Value(keyAddonCaller).(addonCaller)
+	caller := addonCallerOf(ctx)
 	items, err := h.d.AddonGate.Inbox.Poll(ctx, inbox.PollRequest{Grantee: g, ReadAt: caller.readAt, Credential: caller.credential,
 		Lanes: in.Body.Lanes, Max: in.Body.Max, Wait: time.Duration(in.Body.WaitMS) * time.Millisecond})
 	if err != nil {

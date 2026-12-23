@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 )
 
@@ -25,20 +27,44 @@ const idempotencyKeyMax = 255
 
 // addonCall decides an authenticated installation's call by the operation's mark: never
 // and an unmarked route answer scope_never, a key the panel cannot keep idempotency_required;
-// then the interaction, the object and addonauth.Decide; a mutation goes on through its
-// idempotency key and budget, and the answer goes out cut down to the grant's field classes.
+// then the interaction, the object and addonauth.Decide, before the body and again after one that
+// came late; a mutation goes on through its idempotency key and budget, and the answer goes out cut
+// down to the grant's field classes.
 func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth.Principal) {
-	op := ctx.Operation()
-	mark, marked := op.Metadata[addonMarkKey].(addonauth.Mark)
+	mark, marked := ctx.Operation().Metadata[addonMarkKey].(addonauth.Mark)
 	if refusal := upfrontRefusal(ctx, mark, marked); refusal != nil {
 		h.addonRefuse(ctx, refusal, 0)
 		return
 	}
+	p, ok := h.addonAdmitted(ctx, p, mark)
+	if !ok {
+		return
+	}
+	body, ok := h.addonBody(ctx, mark)
+	if !ok {
+		return
+	}
+	if ctx, p, ok = h.addonAsOfNow(ctx, p, mark); !ok {
+		return
+	}
+	ctx = huma.WithContext(ctx, v3auth.WithPrincipal(ctx.Context(), p))
+	next = h.addonProjected(next, p, mark.Scope)
+	if mark.Idempotency {
+		h.addonIdempotent(ctx, next, p, mark, body)
+		return
+	}
+	next(withBody(ctx, body))
+}
+
+// addonAdmitted is p with the interaction the call stands for, once its grant lets the call through;
+// false: the request is answered. It reads nothing of the body.
+func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark) (v3auth.Principal, bool) {
+	op := ctx.Operation()
 	if mark.Interaction {
 		itx, err := h.addonInteraction(ctx, p)
 		if err != nil {
 			h.addonFail(ctx, "addon interaction", err)
-			return
+			return p, false
 		}
 		p.Interaction = itx
 	}
@@ -46,42 +72,75 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 		HasInteraction: p.Interaction != nil, HasIdempotencyKey: ctx.Header(idempotencyHeader) != ""}
 	if err := h.addonObject(ctx, p, mark, &req); err != nil {
 		h.addonFail(ctx, "addon object", err)
-		return
+		return p, false
 	}
 	if d := addonauth.Decide(req); !d.Allowed {
 		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
-		return
+		return p, false
 	}
 	if addonListUnfiltered(op, mark, p) {
 		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeObjectDenied, Status: http.StatusForbidden}, addonLang(ctx)), 0)
-		return
+		return p, false
 	}
-	ctx = huma.WithContext(ctx, v3auth.WithPrincipal(ctx.Context(), p))
-	next = h.addonProjected(next, p, mark.Scope)
-	if mark.Idempotency {
-		h.addonIdempotent(ctx, next, p, mark)
-		return
+	// What a call of a body budget spends (days, bytes, money) is the operation's own
+	// reckoning, which no handler gives yet: closed rather than free.
+	if mark.Idempotency && len(mark.Budget) > 0 {
+		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: mark.Scope}, addonLang(ctx)), 0)
+		return p, false
 	}
-	if read, ok := h.addonBodyRead(ctx); ok {
-		next(read)
-	}
+	return p, true
 }
 
-// addonBodyRead is ctx with its body read when huma decodes the operation's body (it sets
-// MaxBodyBytes then): one byte past the operation's limit is 413 body_too_large, as for a
-// mutation with a key (addonIdempotent), rather than huma's refusal, which carries no code of
-// errors.yaml. An operation that reads its body itself, to a limit and a refusal of its own
-// (put-addon-kv), goes as it is. false: the request is answered.
-func (h *handlers) addonBodyRead(ctx huma.Context) (huma.Context, bool) {
-	limit := ctx.Operation().MaxBodyBytes
+// addonAsOfNow is the installation as its credential reads now, with ctx to go on with, when the
+// request has waited past inbox.FreshFor since it was read: the addon sends its body as slowly as the
+// server lets it, and what the admin took away meanwhile, the grant or the installation, holds for
+// what the call has yet to do (§4.9). false: the request is answered.
+func (h *handlers) addonAsOfNow(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark) (huma.Context, v3auth.Principal, bool) {
+	gate := h.d.AddonGate
+	caller := addonCallerOf(ctx.Context())
+	if !gate.stale(caller) {
+		return ctx, p, true
+	}
+	caller, p, err := gate.reread(ctx.Context(), caller)
+	if err != nil {
+		h.addonFail(ctx, "addon token", err)
+		return ctx, p, false
+	}
+	p, ok := h.addonAdmitted(ctx, p, mark)
+	return huma.WithValue(ctx, keyAddonCaller, caller), p, ok
+}
+
+// addonStillIn is addonAsOfNow for a handler that has read its body itself, of an operation any
+// installation with a live token may call: nil, or the refusal of its credential as it reads now.
+func (h *handlers) addonStillIn(ctx context.Context, lang spec.Lang) error {
+	caller := addonCallerOf(ctx)
+	if !h.d.AddonGate.stale(caller) {
+		return nil
+	}
+	_, _, err := h.d.AddonGate.reread(ctx, caller)
+	return localized(err, lang)
+}
+
+// addonBody is the body of the call, nil for an operation that reads its own, to a limit and a
+// refusal of its own (put-addon-kv). One byte past the limit is 413 body_too_large rather than
+// huma's refusal, which carries no code of errors.yaml. false: the request is answered.
+func (h *handlers) addonBody(ctx huma.Context, mark addonauth.Mark) ([]byte, bool) {
+	limit := ctx.Operation().MaxBodyBytes // huma sets it where it decodes the body
+	if mark.Idempotency && (limit <= 0 || limit > addonBodyMax) {
+		limit = addonBodyMax
+	}
 	if limit <= 0 {
-		return ctx, true
+		return nil, true
 	}
-	body, ok := h.readAddonBody(ctx, limit)
-	if !ok {
-		return nil, false
+	return h.readAddonBody(ctx, limit)
+}
+
+// withBody is ctx with the body read before, ctx itself when body is nil.
+func withBody(ctx huma.Context, body []byte) huma.Context {
+	if body == nil {
+		return ctx
 	}
-	return &bufferedBody{humaContext: ctx, body: bytes.NewReader(body)}, true
+	return &bufferedBody{humaContext: ctx, body: bytes.NewReader(body)}
 }
 
 // bufferedBody is a request whose body the middleware has read already.

@@ -131,8 +131,8 @@ func (h *handlers) registerAddonSession() {
 		Description: "Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. " +
 			"Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. " +
 			"Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`. " +
-			"Код отказа самой установке админ видит на её карточке.",
-		Tags: []string{"addon"}, Security: []map[string][]string{{}}}, h.createAddonSession)
+			"Код отказа самой установке админ видит на её карточке. Тело — до 16 КиБ, больше — 413 `body_too_large`.",
+		Tags: []string{"addon"}, Security: []map[string][]string{{}}, MaxBodyBytes: addonShortBodyMax}, h.createAddonSession)
 }
 
 func (h *handlers) createAddonSession(ctx context.Context, in *addonSessionInput) (*addonSessionOutput, error) {

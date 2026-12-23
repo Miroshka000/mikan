@@ -161,10 +161,14 @@ type addonKVBatchOutput struct {
 }
 
 // addonKV serves the operations of the store.
-type addonKV struct{ store *addonkv.Store }
+type addonKV struct {
+	store *addonkv.Store
+	// stillIn is addonStillIn.
+	stillIn func(ctx context.Context, lang spec.Lang) error
+}
 
 func (h *handlers) registerAddonKV() {
-	kv := addonKV{store: addonkv.New(h.d.Store, h.d.Settings, h.d.Now)}
+	kv := addonKV{store: addonkv.New(h.d.Store, h.d.Settings, h.d.Now), stillIn: h.addonStillIn}
 	huma.Register(h.api, kvOperation("list-addon-kv", http.MethodGet, "/api/v1/addon/kv", "Ключи KV со значениями",
 		"Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8, приходит в `value` как JSON без незначащих пробелов, "+
 			"другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ "+
@@ -184,9 +188,12 @@ func (h *handlers) registerAddonKV() {
 		"С `If-Match` — только эту версию, иначе 412 `kv_version_mismatch`. Ключа нет — тоже 204. Следующая запись ключа начинает версии с 1.")
 	del.DefaultStatus = http.StatusNoContent
 	huma.Register(h.api, del, kv.delete)
-	huma.Register(h.api, kvOperation("incr-addon-kv", http.MethodPost, "/api/v1/addon/kv-incr", "Счётчик KV",
+	incr := kvOperation("incr-addon-kv", http.MethodPost, "/api/v1/addon/kv-incr", "Счётчик KV",
 		"Прибавляет `by` к целому числу под ключом и отдаёт итог; живого значения нет — счёт с 0. Без `ttl` срок прежнего значения остаётся. "+
-			"Значение не целое число или итог не помещается в 64 бита — 422, квота занята — 507 `kv_quota_exceeded`."), kv.incr)
+			"Значение не целое число или итог не помещается в 64 бита — 422, квота занята — 507 `kv_quota_exceeded`. "+
+			"Тело — до 16 КиБ, больше — 413 `body_too_large`.")
+	incr.MaxBodyBytes = addonShortBodyMax
+	huma.Register(h.api, incr, kv.incr)
 	huma.Register(h.api, kvOperation("batch-addon-kv", http.MethodPost, "/api/v1/addon/kv-batch", "До 100 операций KV разом",
 		"Операции get, put и delete идут по порядку с теми же условиями, что отдельно: следующая видит, что сделала прошлая. "+
 			"У каждой свой статус и код; отказ одной не отменяет другие. Неверная операция — 422 всего пакета, и ни одна не выполняется. "+
@@ -227,6 +234,10 @@ func (kv addonKV) put(ctx context.Context, in *addonKVPutInput) (*addonKVPutOutp
 	want, err := addonkv.IfMatch(in.IfMatch)
 	if err != nil {
 		return nil, fieldErr("header.If-Match", err.Error())
+	}
+	// The value has come since the token was read (Resolve).
+	if err := kv.stillIn(ctx, in.lang); err != nil {
+		return nil, err
 	}
 	e, err := kv.store.Do(ctx, ns, addonkv.Op{Kind: addonkv.OpPut, Key: in.Key, Value: in.value, TTL: in.TTL, IfAbsent: in.IfAbsent, IfMatch: want})
 	if err != nil {

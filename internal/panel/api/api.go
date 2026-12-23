@@ -381,7 +381,8 @@ func Config(version string) huma.Config {
 var hideInternalOnce sync.Once
 
 // hideInternal keeps the text of unexpected errors (SQL constraints, file paths) out of
-// responses: huma would put it into the 500 body. It is logged instead.
+// responses: huma would put it into the 500 body. It is logged instead. What a refusal says of the
+// request is bounded (boundedDetails).
 func hideInternal(log *slog.Logger) {
 	hideInternalOnce.Do(func() {
 		base := huma.NewError
@@ -390,7 +391,7 @@ func hideInternal(log *slog.Logger) {
 				logInternal(log, status, errors.Join(errs...))
 				return base(status, msg)
 			}
-			return base(status, msg, errs...)
+			return base(status, msg, boundedDetails(errs)...)
 		}
 	})
 }

@@ -636,8 +636,8 @@ errors:
     retry: false
     text: {ru: "Тело запроса больше предела", en: "Request body over the limit"}
     hint:
-      ru: "Тело запроса — до 1 МиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл"
-      en: "A request body is at most 1 MiB, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"
+      ru: "Тело запроса — до 1 МиБ, у коротких вызовов протокола — до 16 КиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл"
+      en: "A request body is at most 1 MiB, 16 KiB for the short calls of the protocol, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"
     refs: ["§6.5", "§8.6"]
 
   # --- manifest, trust chain and install ---
