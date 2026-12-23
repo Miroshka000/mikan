@@ -55,7 +55,10 @@ type Denied struct {
 
 func (e *Denied) Error() string { return fmt.Sprintf("links: %q is not allowed", e.Host) }
 
-func denied(raw string) error {
+func denied(raw string) error { return &Denied{Host: HostOf(raw)} }
+
+// HostOf is what a refusal tells of the address raw (Denied.Host).
+func HostOf(raw string) string {
 	host := ""
 	if a, ok := parse(raw); ok {
 		host = a.host
@@ -64,7 +67,7 @@ func denied(raw string) error {
 	} else if scheme, _, found := strings.Cut(raw, "://"); found {
 		host = scheme + "://"
 	}
-	return &Denied{Host: strings.ToValidUTF8(host[:min(len(host), maxShownHost)], "")}
+	return strings.ToValidUTF8(host[:min(len(host), maxShownHost)], "")
 }
 
 // Policy says which addresses a message to one chat may have. It is made for one message
