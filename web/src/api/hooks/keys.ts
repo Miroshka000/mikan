@@ -39,6 +39,7 @@ export const qk = {
   apiKeys: ["api-keys"] as const,
   payments: ["payments"] as const,
   paymentSettings: ["payment-settings"] as const,
+  paymentMethods: ["payment-methods"] as const,
   addons: ["addons"] as const,
   marketplace: ["marketplace"] as const,
   addonSources: ["addon-sources"] as const,

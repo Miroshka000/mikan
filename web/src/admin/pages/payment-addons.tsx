@@ -1,5 +1,4 @@
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Copy } from "lucide-react";
 import { useId, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { qk } from "../../api/hooks";
@@ -8,10 +7,10 @@ import { useToast } from "../../components/toast";
 import { ManifestForm, manifestInitial, manifestPayload, type ManifestValues } from "../../components/manifest-form";
 import { SwitchRow } from "../../components/switch";
 import { t } from "../../i18n";
-import { useCopy } from "../../lib/copy";
 import { commit, useDraft } from "../../lib/draft";
 import { fieldErrors } from "../../lib/fields";
 import { localized } from "../../lib/localized";
+import { PaymentWebhook } from "./payment-webhook";
 
 // The payment methods of the marketplace (protocol 1 adapters): their data, their names and
 // the settings of one, opened from its row on the addons page.
@@ -115,25 +114,9 @@ function PaymentForm({ a, id }: { a: Addon; id: string }) {
         <>
           {localized(a.help, "") ? <p className="text-xs text-[var(--ink-500)]">{localized(a.help, "")}</p> : null}
           <ManifestForm idPrefix={`addon-${a.id}`} fields={a.settings} values={values} onChange={(key, v) => setValues((cur) => ({ ...cur, [key]: v }))} errors={errors} disabled={save.isPending} />
-          <Webhook url={a.webhook_url} />
+          <PaymentWebhook url={a.webhook_url} />
         </>
       ) : null}
     </form>
-  );
-}
-
-function Webhook({ url }: { url: string }) {
-  const copy = useCopy();
-  if (!url) return <p className="text-xs text-[var(--ink-500)]">{t("payments.webhookNoHost")}</p>;
-  return (
-    <div>
-      <div className="mb-1 text-xs text-[var(--ink-500)]">{t("addons.webhook")}</div>
-      <div className="link-field">
-        <span className="mono">{url}</span>
-        <button type="button" className="icon-btn" onClick={() => void copy(url, t("payments.webhookCopied"))} aria-label={t("payments.copyWebhook")}>
-          <Copy size={18} aria-hidden />
-        </button>
-      </div>
-    </div>
   );
 }

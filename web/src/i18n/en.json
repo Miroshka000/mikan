@@ -6629,6 +6629,7 @@
     "warn": {
       "holder": "The bot goes silent while the addon does not run.",
       "payment": "Buyers will not be able to use its payment method.",
+      "paymentRemoved": "Buyers will lose this payment method, the provider keys will be erased, and open invoices will no longer be checked.",
       "reauth": "The addon has critical permissions: confirm with your password."
     },
     "done": {
@@ -6694,6 +6695,45 @@
       "payment_api_hosts": "Host of the payment system",
       "payment_checkout_hosts": "Checkout page",
       "payment_capabilities": "Payment capability"
+    }
+  },
+  "paymentMethod": {
+    "title": "Payment method",
+    "offer": "Offer to buyers",
+    "offerSub": "Turns on only if the provider accepts the saved keys. A method that is off makes no new invoices; open ones can still be paid.",
+    "asking": "Asking the provider, this may take up to 40 seconds…",
+    "on": "{name}: payment method is on",
+    "offDone": "{name}: payment method is off",
+    "changed": "The settings or the addon itself changed while the provider was answering. Check them and turn the method on again",
+    "availableText": "Buyers see this method while sales are on.",
+    "missing": "Not filled in:",
+    "checkoutHosts": "Checkout pages",
+    "lastError": "Last failure",
+    "webhookHidden": "Only the panel administrator can see the notification address.",
+    "strict": "The provider did not accept these values, the previous keys are kept. While the method is on, only what it accepts can be saved.",
+    "setUp": "Set up",
+    "setUpLabel": "Set up payment method: {name}",
+    "state": {
+      "available": "available",
+      "hidden": "hidden from buyers",
+      "off": "off"
+    },
+    "reason": {
+      "off": "Buyers do not see this method: it is off.",
+      "incomplete": "Buyers do not see this method: some settings or keys are not filled in.",
+      "secrets_reenter": "Buyers do not see this method: the panel cannot decrypt the saved keys. Enter them again.",
+      "not_polling": "Buyers do not see this method: it is on, but the addon does not respond.",
+      "suspended": "Buyers do not see this method: the addon's permissions are suspended.",
+      "stopped": "Buyers do not see this method: the addon is stopped.",
+      "no_rubles": "Buyers do not see this method: it does not accept roubles, and the panel sells only for them."
+    },
+    "failure": {
+      "addon_unavailable": "The addon was not taking requests: it was stopped or restarting",
+      "addon_timeout": "The addon did not answer in time",
+      "adapter_bad_answer": "The addon gave a malformed answer",
+      "checkout_host_denied": "The addon tried to send a buyer to {host}, which is not among its checkout pages; no invoice was created",
+      "bad_credentials": "The provider did not accept the keys",
+      "provider_unavailable": "The provider does not respond"
     }
   },
   "addonSettings": {

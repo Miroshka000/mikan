@@ -45,7 +45,8 @@ import {
 
 const NO_FIELDS: SettingFields = {};
 
-export function AddonSettingsCard({ iid }: { iid: string }) {
+/** `strict`: the panel saves only what the addon takes, as with the keys of a payment method the buyers are offered. */
+export function AddonSettingsCard({ iid, strict = false }: { iid: string; strict?: boolean }) {
   const settings = useAddonSettings(iid);
   const nothing = settings.error instanceof ApiError && settings.error.detail === "addon_no_settings";
   return (
@@ -54,14 +55,14 @@ export function AddonSettingsCard({ iid }: { iid: string }) {
         <p className="muted">{t("errors.api.addon_no_settings")}</p>
       ) : (
         <QueryBoundary query={settings} pending={<Skeleton style={{ height: 160 }} />}>
-          {(view) => <SettingsForm key={iid} iid={iid} view={view} />}
+          {(view) => <SettingsForm key={iid} iid={iid} view={view} strict={strict} />}
         </QueryBoundary>
       )}
     </Card>
   );
 }
 
-function SettingsForm({ iid, view }: { iid: string; view: AddonSettings }) {
+function SettingsForm({ iid, view, strict }: { iid: string; view: AddonSettings; strict: boolean }) {
   const id = useId();
   const readOnly = useSupportMode() !== undefined;
   const form = useSettingsForm(iid, view);
@@ -92,10 +93,12 @@ function SettingsForm({ iid, view }: { iid: string; view: AddonSettings }) {
         {hasFields ? null : <p className="muted">{t("addonSettings.noFields")}</p>}
         {form.refused ? (
           <div className="banner warn mb-4" role="alert">
-            <span className="min-w-0 flex-1">{t("addonSettings.refused")}</span>
-            <Button size="sm" loading={saving} onClick={form.force}>
-              {t("addonSettings.force")}
-            </Button>
+            <span className="min-w-0 flex-1">{t(strict ? "paymentMethod.strict" : "addonSettings.refused")}</span>
+            {strict ? null : (
+              <Button size="sm" loading={saving} onClick={form.force}>
+                {t("addonSettings.force")}
+              </Button>
+            )}
           </div>
         ) : null}
         {readOnly ? <p className="muted">{t("addonSettings.readOnly")}</p> : null}

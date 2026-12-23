@@ -25,6 +25,8 @@ export function savingAddonSettings(qc: QueryClient, iid: string) {
       // A new host raises the grant: what else is read of the installation is old.
       void qc.invalidateQueries({ queryKey: qk.addonInstall(iid) });
     },
+    // A payment method may be complete now, or its provider has just refused the keys.
+    onSettled: () => void qc.invalidateQueries({ queryKey: qk.paymentMethods }),
   });
 }
 
@@ -35,6 +37,8 @@ export function useCheckAddon(iid: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/addon-installs/{iid}/check", { params: { path: { iid } } })),
-    onSettled: () => void qc.invalidateQueries({ queryKey: qk.addonInstall(iid) }),
+    onSettled: () => {
+      for (const queryKey of [qk.addonInstall(iid), qk.paymentMethods]) void qc.invalidateQueries({ queryKey });
+    },
   });
 }
