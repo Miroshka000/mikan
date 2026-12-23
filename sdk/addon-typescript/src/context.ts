@@ -1,6 +1,6 @@
 import { Client, type Work } from "./client.ts";
 import { isCode } from "./error.ts";
-import { Areas } from "./gen/api.ts";
+import { Areas, type Call } from "./gen/api.ts";
 import { Store } from "./kv.ts";
 import type { Logger } from "./log.ts";
 import { Secrets } from "./secrets.ts";
@@ -57,11 +57,13 @@ export class Ctx<S extends object = Record<string, unknown>> {
   /** Aborted when the time of the handler is over: give it to whatever may take long. */
   readonly signal: AbortSignal;
   readonly #runtime: Runtime;
+  readonly #work: Work;
   readonly #saved: () => Saved;
 
   /** The SDK makes them. */
   constructor(runtime: Runtime, work: Work, log: Logger, saved: () => Saved, about: { readonly subject?: Subject | undefined; readonly caller?: PageCaller | undefined } = {}) {
     this.#runtime = runtime;
+    this.#work = work;
     this.#saved = saved;
     this.api = new Areas(runtime.client.caller(work));
     this.kv = new Store(runtime.client, work);
@@ -78,6 +80,14 @@ export class Ctx<S extends object = Record<string, unknown>> {
    */
   get settings(): Readonly<Partial<S>> {
     return this.#saved().values as Readonly<Partial<S>>;
+  }
+
+  /**
+   * Calls one operation that answers JSON, for those api leaves out:
+   * ctx.call({ op: OPERATIONS["get-addon-openapi"] }).
+   */
+  async call<T = unknown>(call: Call): Promise<T> {
+    return (await this.#runtime.client.json(this.#work, call)) as T;
   }
 
   /**
