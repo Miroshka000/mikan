@@ -18,10 +18,10 @@ import { EditDrawer } from "../inbound/edit";
 type Summary = Schemas["FingerprintsView"];
 
 /** Whether the summary names any place at all. */
-export const anyOutdated = (v: Summary) => v.default_outdated || v.inbounds.length > 0 || v.outbounds.length > 0;
+const anyOutdated = (v: Summary) => v.default_outdated || v.inbounds.length > 0 || v.outbounds.length > 0;
 
 /** What a failed replacement says: the place and why, one after another. */
-export function failedText(failed: Schemas["FingerprintFailure"][]): string {
+function failedText(failed: Schemas["FingerprintFailure"][]): string {
   return failed.map((f) => `${f.name} (${knownCodeText(f.code) ?? f.code})`).join(", ");
 }
 
