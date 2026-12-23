@@ -137,6 +137,73 @@ func TestHostChainOfWhatIsRevoked(t *testing.T) {
 	}
 }
 
+// The author writes the doc of the publisher: whatever is wrong with it, the host gets the doc of the addon,
+// which revokes the version, before the time is up and after it, from a panel that has just started too.
+func TestHostChainOfARevokedVersionWithoutThePublisher(t *testing.T) {
+	t.Parallel()
+	publisher := catalogAt + "publisher.getmikan.json"
+	for name, c := range map[string]struct {
+		read   bool // the panel has read the docs before
+		silent bool // the publisher's does not answer, else it is refused
+		late   bool // the time is up before the chains are asked for
+	}{
+		"refused":                                     {},
+		"refused, the time is up":                     {read: true, late: true},
+		"no answer until the time is up":              {silent: true},
+		"no answer, and the time is up after a start": {read: true, silent: true, late: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			catalog := v3trusttest.Catalog(w.now) // it revokes 3.0.0
+			w.publish(catalogAt, catalog)
+			w.files[publisher] = []byte("{}")
+			x := w.open()
+			x.round(t.Context())
+			if c.read {
+				if _, err := hostChain(t, x, inCatalog, v3trusttest.Telegram); err == nil {
+					t.Fatal("the publisher's doc was not refused")
+				}
+				x = w.open()
+				x.round(t.Context())
+			}
+			if c.silent {
+				x.net = heldNet{w, publisher, make(chan struct{}, 1), nil}
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			defer cancel()
+			if c.late {
+				cancel()
+			}
+			chains, err := x.HostChains(ctx, []Listing{{inCatalog, v3trusttest.Telegram}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := chains[0]
+			if h.Err == nil || len(h.Documents) != 3 || h.Documents[2].Name != v3trust.AddonDocument {
+				t.Fatalf("%d documents, %v", len(h.Documents), h.Err)
+			}
+			root, err := v3trust.VerifyRoot(catalog.Origin(), h.Documents[0].Body, []byte(h.Documents[0].Sig), v3trust.Seen{}, w.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stamp, err := v3trust.VerifyTimestamp(root, h.Documents[1].Body, []byte(h.Documents[1].Sig), v3trust.Seen{}, w.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc, err := v3trust.VerifyDocument(root, v3trusttest.Telegram, h.Documents[2].Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			build := v3trust.Build{Kind: v3auth.SourceCatalog, Ref: v3trusttest.Telegram, Version: "3.0.0"}
+			index := &v3trust.Index{Root: root, Timestamp: stamp, Docs: map[string]*v3trust.Document{v3trusttest.Telegram: doc}}
+			if d, err := v3trust.Verdict(build, w.now, index); err != nil || d.Reason != v3auth.SuspendRevoked {
+				t.Errorf("by the documents: %+v, %v", d, err)
+			}
+		})
+	}
+}
+
 // What came from a source that is no longer there is still under the catalog and the registry.
 func TestHostChainOfARemovedSource(t *testing.T) {
 	t.Parallel()

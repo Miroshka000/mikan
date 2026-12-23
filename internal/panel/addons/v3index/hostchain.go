@@ -2,9 +2,11 @@ package v3index
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3trust"
 )
 
 // HostChain is what the host of addons v3 checks a version by before it starts it.
@@ -63,7 +65,8 @@ func (x *Index) hostChain(ctx context.Context, places []*place, l Listing) HostC
 }
 
 // own are the documents of p, the place ref was installed from: its root and freshness, and the docs of ref
-// while the root lists it. The error is why some of them are missing.
+// while the root lists it, that of the addon without its publisher's when only the latter was not read. The
+// error is why some of them are missing.
 func (x *Index) own(ctx context.Context, p *place, ref string) ([]Document, error) {
 	x.recall(p)
 	c := p.atHand()
@@ -77,12 +80,22 @@ func (x *Index) own(ctx context.Context, p *place, ref string) ([]Document, erro
 	if _, listed := c.root.Entry(ref); !listed {
 		return roots, nil
 	}
-	doc, err := x.document(ctx, p, c, ref)
-	if err != nil {
-		return roots, err
+	doc, missing := x.document(ctx, p, c, ref)
+	docs, err := x.bodies(docsRead(doc, missing))
+	return append(roots, docs...), errors.Join(missing, err)
+}
+
+// docsRead are the documents of doc, nil for one that was not read, as Index.document gave it with err: an
+// error beside a doc is of its publisher's, and what the doc itself revokes holds without that.
+func docsRead(doc *v3trust.Document, err error) []Document {
+	if doc == nil {
+		return nil
 	}
-	docs, err := x.bodies(docsOf(doc))
-	return append(roots, docs...), err
+	docs := docsOf(doc)
+	if err != nil {
+		return docs[:1]
+	}
+	return docs
 }
 
 // saying are the documents by which p, the catalog or the registry, has a say on ref of another place: its
@@ -106,16 +119,10 @@ func (x *Index) saying(ctx context.Context, p *place, ref string) []Document {
 		}
 	}
 	for _, ref := range refs[:min(len(refs), pinTries)] {
-		doc, err := x.document(ctx, p, c, ref)
-		if doc == nil {
-			continue
+		if docs := docsRead(x.document(ctx, p, c, ref)); len(docs) > 0 {
+			documents = append(documents, docs...)
+			break
 		}
-		named := docsOf(doc)
-		if err != nil {
-			named = named[:1] // the publisher's was refused, and what this one revokes holds
-		}
-		documents = append(documents, named...)
-		break
 	}
 	whole, err := x.bodies(documents)
 	if err != nil {

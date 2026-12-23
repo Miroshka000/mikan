@@ -140,18 +140,14 @@ func (e *pausedError) Unwrap() error { return e.err }
 // document is the doc of ref under the root of c with its publisher's keys, read once for all who
 // ask at a time and kept while the root is this one. A doc comes with an error when its publisher's
 // was not read: what the author did wrong there takes back nothing the place revoked (readDocument).
+// Once ctx is done nobody waits for the network, and the doc is what the disk has of it, with the error
+// of ctx unless that is all.
 func (x *Index) document(ctx context.Context, p *place, c *chain, ref string) (*v3trust.Document, error) {
 	if doc, err := c.docs.known(ref, x.now()); doc != nil || err != nil {
 		return doc, err
 	}
 	if ctx.Err() != nil {
-		// Nobody waits for the network any more, and what the disk has takes no waiting.
-		doc, err := x.readDocument(p, c.root, ref, x.kept)
-		if err != nil {
-			return nil, ctx.Err()
-		}
-		c.docs.put(ref, doc, nil, x.now())
-		return doc, nil
+		return x.keptDocument(ctx, p, c, ref)
 	}
 	read := c.docs.flight.DoChan(ref, func() (any, error) {
 		// It is read for everybody who waits: that the one who came first leaves stops nothing.
@@ -166,8 +162,19 @@ func (x *Index) document(ctx context.Context, p *place, c *chain, ref string) (*
 		doc, _ := r.Val.(*v3trust.Document)
 		return doc, r.Err
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return x.keptDocument(ctx, p, c, ref)
 	}
+}
+
+// keptDocument is what the disk has of the doc of ref after ctx is done. Only a whole one is kept with c:
+// the rest is still to be read from the network.
+func (x *Index) keptDocument(ctx context.Context, p *place, c *chain, ref string) (*v3trust.Document, error) {
+	doc, err := x.readDocument(p, c.root, ref, x.kept)
+	if err != nil {
+		return doc, ctx.Err()
+	}
+	c.docs.put(ref, doc, nil, x.now())
+	return doc, nil
 }
 
 // documentsAtOnce is how many docs of one place are read at a time: each may be a mebibyte that takes
