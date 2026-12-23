@@ -2,8 +2,8 @@ package egresslog
 
 import (
 	"context"
-	"errors"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"

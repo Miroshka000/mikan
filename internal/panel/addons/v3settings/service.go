@@ -194,7 +194,7 @@ func (s *Service) Build(ctx context.Context, iid, manifestSHA256 string) (v3secr
 type fitted struct {
 	values  map[string]any // those the form takes
 	opened  []manifest.OpenedHost
-	secrets []string       // the names of the manifest's, in order
+	secrets []string // the names of the manifest's, in order
 	read    *manifest.Manifest
 }
 
