@@ -137,6 +137,65 @@ func TestSourceChangesItsKey(t *testing.T) {
 	}
 }
 
+// A source that has changed its key stays closed, with the new fingerprint on its page, whatever becomes of
+// the reads after and across a restart. An index by the pinned key opens it again.
+func TestChangedKeyIsNotForgotten(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.publishAll()
+	x := w.open()
+	x.round(t.Context())
+	next := v3trusttest.Source(w.now)
+	next.Key, next.Seq = v3trusttest.Key("source 2"), 1
+	w.publish(sourceAt, next)
+	x.round(t.Context())
+
+	closed := func(when string, x *Index) {
+		t.Helper()
+		if s := w.state(x); s.Code() != "source_key_changed" || s.NewKey != v3trusttest.KeyText(next.Key) || len(s.Entries) > 0 {
+			t.Errorf("%s: %+v", when, s)
+		}
+		if _, err := x.Lookup(t.Context(), v3trusttest.Tools, ""); !errors.Is(err, addons.ErrSourceKeyChanged) {
+			t.Errorf("%s: installed by what it published before: %v", when, err)
+		}
+		if list, _, err := x.List(t.Context()); err != nil || strings.Contains(refsOf(list), "source:") {
+			t.Errorf("%s: listed: %s, %v", when, refsOf(list), err)
+		}
+		if row := w.rows.get(v3trusttest.SourceID); row.Error != "source_key_changed" {
+			t.Errorf("%s: the row: %+v", when, row)
+		}
+	}
+	w.unreachable(sourceAt)
+	x.round(t.Context())
+	closed("a read that failed", x)
+	x = w.open()
+	closed("a restart", x)
+	row := w.rows.get(v3trusttest.SourceID)
+	if _, err := x.RefreshSource(t.Context(), row, v3trusttest.Fingerprint(next.Key)); err != nil || w.rows.get(v3trusttest.SourceID).KeyV3 != row.KeyV3 {
+		t.Errorf("a key is taken by an index that was not read: %v", err)
+	}
+
+	w.back()
+	was := v3trusttest.Source(w.now)
+	was.Seq++
+	w.publish(sourceAt, was)
+	x.round(t.Context())
+	for when, x := range map[string]*Index{"now": x, "after a restart": w.open()} {
+		if s := w.state(x); s.Code() != "" || s.NewKey != "" || len(s.Entries) != 2 {
+			t.Errorf("signed by the pinned key again, %s: %+v", when, s)
+		}
+	}
+	// One the admin has taken is not new after a restart either.
+	next.Seq = 2
+	w.publish(sourceAt, next)
+	if s, err := x.RefreshSource(t.Context(), row, v3trusttest.Fingerprint(next.Key)); err != nil || s.Code() != "" {
+		t.Errorf("taken: %+v, %v", s, err)
+	}
+	if s := w.state(w.open()); s.Code() != "" || s.NewKey != "" {
+		t.Errorf("taken, after a restart: %+v", s)
+	}
+}
+
 // A source nothing was pinned for is not trusted by its own word: the key its index names waits for
 // the admin, and an index that names none for the key itself.
 func TestUnsignedSourceStartsToSign(t *testing.T) {

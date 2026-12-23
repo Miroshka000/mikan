@@ -35,7 +35,8 @@ type PlaceFreshness struct {
 	// ReadAt is when it was read last, the zero time when it was not since the panel started.
 	ReadAt time.Time
 	// Err is why the last read failed, nil when it held: the index before it is in force until
-	// its own end all the same.
+	// its own end all the same. Of a source that has changed its key it is that, however the reads
+	// since have gone: nothing of it is installed until the admin takes the key.
 	Err error
 }
 
@@ -60,6 +61,9 @@ func (f Freshness) Of(at Place) PlaceFreshness {
 func (x *Index) freshness(p *place, now time.Time) PlaceFreshness {
 	f := PlaceFreshness{Place: p.Place, State: StateUnread}
 	f.ReadAt, f.Err = p.cache.Last()
+	if changed := p.keyChanged(); changed != nil {
+		f.Err = changed
+	}
 	c := p.atHand()
 	if c == nil {
 		if errors.Is(f.Err, ErrAbsent) {

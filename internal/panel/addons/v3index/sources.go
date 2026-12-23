@@ -159,6 +159,9 @@ func (x *Index) recordSource(ctx context.Context, p *place, c *chain, readErr er
 	if !p.isPinned() {
 		return // the row is still about its file of protocol 2
 	}
+	if changed := p.keyChanged(); changed != nil {
+		readErr = changed
+	}
 	if err := x.rows.SetAddonSourceFetch(ctx, db.SetAddonSourceFetchParams{ID: p.SourceID, FetchedAt: x.now().Unix(), Error: SourceCode(readErr)}); err != nil {
 		x.log.Warn("addons: record the read of a source", "id", p.SourceID, "err", err)
 	}

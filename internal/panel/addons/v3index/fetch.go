@@ -98,9 +98,16 @@ func (x *Index) load(p *place) func(context.Context) (*chain, error) {
 		if x.life.Err() != nil {
 			return nil, x.life.Err() // the panel stops: that is no fault of the place
 		}
-		if err == nil {
+		var changed *addons.KeyChangedError
+		switch {
+		case err == nil:
 			x.keep(p, c)
-		} else if !errors.Is(err, ErrAbsent) && p.record != "" { // of an address looked at once the admin is told (Probe)
+		case errors.As(err, &changed):
+			x.keepNewKey(p, changed.Key)
+		case errors.Is(err, ErrAbsent):
+			x.keepNewKey(p, "") // the index it was the key of is gone, and nothing was ever taken from there
+		}
+		if err != nil && !errors.Is(err, ErrAbsent) && p.record != "" { // of an address looked at once the admin is told (Probe)
 			x.log.Warn("addons: an index of protocol 3 was not read", "url", p.root, "err", err)
 		}
 		if p.isSource() {
