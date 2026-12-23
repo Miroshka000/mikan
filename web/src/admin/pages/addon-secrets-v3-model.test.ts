@@ -9,7 +9,7 @@ import { errorOf, errorsAfter, looseOf, refusalOf, secretPath, type AddonSetting
 const IID = "0b7c1a52";
 const SET_AT = "2026-12-20T10:00:00Z";
 const secret = (edit: Partial<SecretField> = {}): SecretField => ({ title: { en: "Key" }, description: {}, hosts: [], host_fields: [], addon_reads: false, for_update: false, state: "unset", ...edit });
-const viewOf = (secrets: Record<string, SecretField>, edit: Partial<AddonSettings> = {}): AddonSettings => ({ form: null, values: {}, secrets, rev: 1, verified: "ok", problems: [], ...edit });
+const viewOf = (secrets: Record<string, SecretField>, edit: Partial<AddonSettings> = {}): AddonSettings => ({ form: null, values: {}, secrets, rev: 1, builds: "", verified: "ok", problems: [], ...edit });
 
 afterEach(() => vi.restoreAllMocks());
 

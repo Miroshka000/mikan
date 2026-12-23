@@ -3472,6 +3472,11 @@
             },
             "type": "array"
           },
+          "builds": {
+            "description": "builds из ответа GET: у аддона с тех пор другая сборка — 409 settings_changed, ведь её секреты могут уходить на другие хосты. Нет поля — сборка не сверяется",
+            "maxLength": 200,
+            "type": "string"
+          },
           "force": {
             "description": "Сохранить поверх проблем аддона. Проверки панели это не отменяет",
             "type": "boolean"
@@ -3517,6 +3522,10 @@
       "AddonSettingsView": {
         "additionalProperties": false,
         "properties": {
+          "builds": {
+            "description": "Сборки, чья это форма: работающая и одобренное обновление. Верните строку как есть при сохранении",
+            "type": "string"
+          },
           "form": {
             "description": "settings манифеста работающей версии: поля в порядке автора, подписи очищены. null — формы нет, есть только секреты. Значения enum и default даны как есть: показывайте их изолированно"
           },
@@ -3564,6 +3573,7 @@
         },
         "required": [
           "form",
+          "builds",
           "values",
           "secrets",
           "rev",

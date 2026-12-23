@@ -51,8 +51,9 @@ func TestSecretIsWrittenAndNeverRead(t *testing.T) {
 	}
 
 	const secrets = `, "secrets": {"token": "` + secretValue + `"}`
+	expect(t, "the form of another build", quiet("another build", w.save(0, `{"days": 1}`, secrets+`, "builds": "0a1b"`)), http.StatusConflict, "settings_changed")
 	w.reviewer.verdict = inbox.Verdict{}
-	expect(t, "the addon's problems", quiet("problems", w.save(0, `{"days": 1}`, secrets)), http.StatusUnprocessableEntity, "validation")
+	expect(t, "the addon's problems", quiet("problems", w.save(0, `{"days": 1}`, secrets+`, "builds": "`+form.Builds+`"`)), http.StatusUnprocessableEntity, "validation")
 	for what, body := range map[string]string{
 		"no rev":                  `{"values": {}` + secrets + `}`,
 		"a member there is not":   `{"rev": 0, "values": {}, "more": 1` + secrets + `}`,

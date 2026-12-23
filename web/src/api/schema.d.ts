@@ -6721,6 +6721,8 @@ export interface components {
         AddonSettingsSaveInputBody: {
             /** @description Новые хосты, которые админ одобряет: имена из ответа host_not_approved */
             approve_hosts?: string[];
+            /** @description builds из ответа GET: у аддона с тех пор другая сборка — 409 settings_changed, ведь её секреты могут уходить на другие хосты. Нет поля — сборка не сверяется */
+            builds?: string;
             /** @description Сохранить поверх проблем аддона. Проверки панели это не отменяет */
             force?: boolean;
             /** @description Новый хост при host_approval.requires_reauth: пароль админа */
@@ -6742,6 +6744,8 @@ export interface components {
             };
         };
         AddonSettingsView: {
+            /** @description Сборки, чья это форма: работающая и одобренное обновление. Верните строку как есть при сохранении */
+            builds: string;
             /** @description settings манифеста работающей версии: поля в порядке автора, подписи очищены. null — формы нет, есть только секреты. Значения enum и default даны как есть: показывайте их изолированно */
             form: unknown;
             /** @description Есть, если в форме есть поля, хост которых открывается аддону (x-mikan-egress) или ссылкам бота (x-mikan-links) */
