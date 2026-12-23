@@ -121,7 +121,7 @@ func (s *Service) adapters(ctx context.Context, iid string) ([]*adapter, error) 
 	for _, row := range read.Adapters {
 		b := builds[row.Grant.ManifestSHA256]
 		if b == nil {
-			continue // read said why
+			continue // learn said why
 		}
 		a, err := s.adapterOf(row, b, missing[row.IID])
 		if err != nil {

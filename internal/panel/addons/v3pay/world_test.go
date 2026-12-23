@@ -136,7 +136,7 @@ func (w *world) tribute() {
 func (w *world) run(iid, result string) *v3paytest.Adapter {
 	w.t.Helper()
 	return v3paytest.Run(w.t, w.inbox, iid, func(string, json.RawMessage) (inbox.Answer, bool) {
-		return inbox.Answer{OK: true, Result: json.RawMessage(result)}, true
+		return v3paytest.OK(json.RawMessage(result)), true
 	})
 }
 
