@@ -19,6 +19,10 @@ func TestValuesStayText(t *testing.T) {
 		"address":                    {"https://evil.dev", "tg://user?id=1"},
 		"address of two values":      {"https:", "//evil.dev"},
 		"address of two values, cut": {"https:/", "/evil.dev"},
+		"address with a mark":        {"https:\u200b//evil.dev", "tg:\u2060\u200d//user?id=1"},
+		"address with a direction":   {"https:\u202e//evil.dev", ""},
+		"address with a return":      {"https:\r//evil.dev", ""},
+		"address, a mark at the end": {"https:\u200b", "//evil.dev"},
 		"tag":                        {"<b>", "</b><a href=\"https://evil.dev\">x</a>"},
 		"ampersand":                  {"&", "&lt;b&gt;"},
 		"emoji":                      {"👨‍👩‍👧 Анна", "🍊"},
@@ -33,7 +37,7 @@ func TestValuesStayText(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: %q: %v", way, html, err)
 				}
-				if got := unseen.Replace(text.Plain); got != values[0]+values[1] {
+				if got := unseen.Replace(text.Plain); got != unseen.Replace(tgtext.Clean(values[0]+values[1])) {
 					t.Errorf("%s: reads %q", way, got)
 				}
 				if len(text.Entities) > 0 || strings.Contains(text.Plain, "{{") {
