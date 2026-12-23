@@ -199,8 +199,8 @@ func TestBuiltAddonInDeveloperMode(t *testing.T) {
 		t.Errorf("dev_until %d, want the mode's end %d", got, until.Unix())
 	}
 	card := decoded[AddonInstallView](t, w.admin(http.MethodGet, addonInstallsPath+"/router", ""))
-	if len(card.Scopes) != 1 {
-		t.Errorf("the card of the installation shows %d scopes, want 1", len(card.Scopes))
+	if g := card.Grant; g == nil || g.Refused != "" || len(g.Scopes) != 1 || !g.Scopes[0].Given {
+		t.Errorf("the grant of the installation reads %+v", g)
 	}
 }
 

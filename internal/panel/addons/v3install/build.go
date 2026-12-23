@@ -31,8 +31,9 @@ func (s *Service) buildOf(v v3trust.Verified) *v3consent.ConsentBuild {
 	return &shown
 }
 
-// buildGone: the window is refused with err for the lack of the host's record of the image, which goes
-// by the image's name was there as the admin looked. He is to look anew, and that window tells him why.
+// buildGone: err refuses the window as the host has no record of an image that is named as one of its
+// builds. The window the admin approves showed the record, so what he saw is out of date: he looks anew,
+// and that window tells him why.
 func buildGone(in v3consent.WindowInput, err error) bool {
 	var refused *spec.InstallError
 	return errors.As(err, &refused) && refused.Code == spec.CodeTierDenied && in.Build == nil && !in.DevUntil.IsZero() &&
