@@ -65,18 +65,18 @@ func GoSDK() string {
 func readBootstrap(file string) (redact.Secret, error) {
 	f, err := os.Open(file)
 	if err != nil {
-		return "", fmt.Errorf("the bootstrap file %s: %w", file, reasonOf(err))
+		return redact.Secret{}, fmt.Errorf("the bootstrap file %s: %w", file, reasonOf(err))
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, bootstrapFileMax))
 	if err != nil {
-		return "", fmt.Errorf("the bootstrap file %s: %w", file, reasonOf(err))
+		return redact.Secret{}, fmt.Errorf("the bootstrap file %s: %w", file, reasonOf(err))
 	}
 	value := strings.TrimSpace(string(raw))
 	if !strings.HasPrefix(value, bootstrapPrefix) || strings.ContainsAny(value, " \t\r\n") {
-		return "", fmt.Errorf("the bootstrap file %s has no %s… in it", file, bootstrapPrefix)
+		return redact.Secret{}, fmt.Errorf("the bootstrap file %s has no %s… in it", file, bootstrapPrefix)
 	}
-	return redact.Secret(value), nil
+	return redact.NewSecret(value), nil
 }
 
 // reasonOf is err of os without the operation and the path it repeats.

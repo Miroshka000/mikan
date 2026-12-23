@@ -11,11 +11,17 @@ import (
 
 func TestSecretIsNeverPrinted(t *testing.T) {
 	const value = "mat_Qv8secret"
-	s := Secret(value)
+	s := NewSecret(value)
 	holder := struct{ Token Secret }{s}
+	type client struct{ token Secret }
+	hidden := struct {
+		inner client
+		outer *client
+	}{client{s}, &client{s}}
 	var out bytes.Buffer
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
 		fmt.Fprintf(&out, verb+" "+verb+"\n", s, holder)
+		fmt.Fprintf(&out, verb+" "+verb+" "+verb+"\n", &s, hidden, hidden.outer)
 	}
 	slog.New(slog.NewTextHandler(&out, nil)).Info("x", "token", s, "holder", holder)
 	slog.New(slog.NewJSONHandler(&out, nil)).Info("x", "token", s, "holder", holder)
@@ -24,6 +30,9 @@ func TestSecretIsNeverPrinted(t *testing.T) {
 	}
 	if got := out.String(); strings.Contains(got, "Qv8") || strings.Contains(got, fmt.Sprintf("%x", value)) {
 		t.Errorf("the secret is printed:\n%s", got)
+	}
+	if s.Reveal() != value || !s.Is(NewSecret(value)) || s.Is(Secret{}) || (Secret{}).Reveal() != "" {
+		t.Error("the value of a secret is lost")
 	}
 }
 

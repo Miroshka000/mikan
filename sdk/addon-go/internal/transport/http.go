@@ -85,7 +85,7 @@ func (h *HTTP) Send(ctx context.Context, c *Call, scheme string, credential reda
 		return nil, errors.New("the request is malformed: its method or path is not one of HTTP")
 	}
 	maps.Copy(req.Header, c.Header)
-	req.Header.Set("Authorization", scheme+string(credential))
+	req.Header.Set("Authorization", scheme+credential.Reveal())
 	req.Header.Set("Accept", "application/json")
 	if c.ContentType != "" {
 		req.Header.Set("Content-Type", c.ContentType)
