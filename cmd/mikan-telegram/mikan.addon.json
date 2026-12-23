@@ -1,0 +1,46 @@
+{
+  "manifest": 3,
+  "ref": "getmikan/telegram",
+  "version": "3.0.0",
+  "name": {"ru": "Бот Telegram", "en": "Telegram bot"},
+  "description": {
+    "ru": "Бот подписчиков: меню, подписка и устройства, магазин, баланс и уведомления",
+    "en": "The subscribers' bot: the menu, the subscription and its devices, the shop, the balance and the notices"
+  },
+  "homepage": "https://github.com/Miroshka000/mikan",
+  "source": {"repo": "github.com/Miroshka000/mikan", "commit": "0000000000000000000000000000000000000000"},
+  "publisher": {"ns": "getmikan", "key": "ed25519:MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/getmikan/tool-telegram",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "mem_mb": 128,
+    "cpus": 0.25
+  },
+  "permissions": [
+    {"scope": "bot:holder",
+     "why": {"ru": "Вести бота сервиса: меню, экраны и ответы подписчикам", "en": "Run the service's bot: the menu, the screens and the answers to subscribers"}},
+    {"scope": "bot:notices",
+     "why": {"ru": "Сообщать об оплате, сроке и трафике", "en": "Tell subscribers of payments, expiry and traffic"}},
+    {"scope": "accounts:read", "objects": "subject",
+     "why": {"ru": "Показать собеседнику его подписки, предложения и баланс", "en": "Show subscribers their own subscriptions, offers and balance"}},
+    {"scope": "accounts:act", "objects": "subject",
+     "why": {"ru": "Выбрать подписку, отвязать устройство и перевыпустить ссылку по кнопке подписчика", "en": "Pick a subscription, unbind a device and reissue the link when the subscriber asks"}},
+    {"scope": "accounts:link", "objects": "subject",
+     "why": {"ru": "Привязать или убрать подписку: панель переспросит владельца", "en": "Link or remove a subscription: the panel asks its owner first"}},
+    {"scope": "billing:invoice", "objects": "subject",
+     "why": {"ru": "Выставить счёт через кассу панели по кнопке подписчика", "en": "Make an invoice of the panel when the subscriber asks"}},
+    {"scope": "service:read",
+     "why": {"ru": "Подставить название сервиса и ссылку на поддержку", "en": "Show the service's name and the link to support"}},
+    {"scope": "catalog:read",
+     "why": {"ru": "Знать, что сейчас продаётся", "en": "Know what is on sale"}},
+    {"scope": "users:read", "objects": "subject", "fields": ["pii"],
+     "why": {"ru": "Показать подписчику имя его подписки", "en": "Show subscribers the name of their subscription"}},
+    {"scope": "devices:read", "objects": "subject", "fields": ["pii"],
+     "why": {"ru": "Показать подписчику его устройства", "en": "Show subscribers their devices"}}
+  ],
+  "contributes": {
+    "bot": {"holder": true}
+  }
+}
