@@ -464,6 +464,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerIdentities()
 	h.registerUsers()
 	h.registerUsersBatch()
+	h.registerUsersBatchGet()
 	h.registerUserTemplates()
 	h.registerFolders()
 	h.registerCustomFields()

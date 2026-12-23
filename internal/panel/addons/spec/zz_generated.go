@@ -1634,6 +1634,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"ops":      FieldPublic,
 		"tg_id":    FieldPii,
 	},
+	"openapi.BatchGetUsersOutputBody": {
+		"items": FieldPublic,
+	},
 	"openapi.BatchUser": {
 		"id":      FieldPublic,
 		"name":    FieldPii,
@@ -1769,7 +1772,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"kind":   FieldPublic,
 		"label":  FieldPublic,
 		"scope":  FieldPublic,
-		"values": FieldPublic,
+		"values": FieldAdmin,
 	},
 	"openapi.DeviceBanView": {
 		"admin":     FieldAdmin,
@@ -2104,6 +2107,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"group_counts":  FieldPublic,
 		"hidden_total":  FieldPublic,
 		"items":         FieldPublic,
+		"next_cursor":   FieldPublic,
 		"source_counts": FieldPublic,
 		"total":         FieldPublic,
 		"users_total":   FieldPublic,
@@ -2163,9 +2167,10 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"online_ips": FieldPii,
 	},
 	"openapi.NodeClientsOutputBody": {
-		"items":  FieldPublic,
-		"online": FieldPublic,
-		"total":  FieldPublic,
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+		"online":      FieldPublic,
+		"total":       FieldPublic,
 	},
 	"openapi.NodeDeviceReports": {
 		"inbounds": FieldPublic,

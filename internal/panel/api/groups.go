@@ -11,10 +11,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"mikan/internal/panel/filters"
-
 	"mikan/internal/panel/action"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/filters"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -203,6 +203,7 @@ func (e groupExtras) view(g db.UserGroup) GroupView {
 	return v
 }
 
+// listGroups gives an addon the groups its grant opens a subscription of, as listFolders does.
 func (h *handlers) listGroups(ctx context.Context, _ *struct{}) (*groupsOutput, error) {
 	gs, err := h.d.Store.Q.ListGroups(ctx)
 	if err != nil {
@@ -212,8 +213,18 @@ func (h *handlers) listGroups(ctx context.Context, _ *struct{}) (*groupsOutput, 
 	if err != nil {
 		return nil, err
 	}
+	opens, cut := v3auth.ListFilterOf(ctx)
+	cut = cut && !opens.All
+	if cut {
+		if _, e.users, err = h.openPlaces(ctx, opens); err != nil {
+			return nil, err
+		}
+	}
 	out := &groupsOutput{Body: make([]GroupView, 0, len(gs))}
 	for _, g := range gs {
+		if cut && e.users[g.ID].N == 0 {
+			continue
+		}
 		out.Body = append(out.Body, e.view(g))
 	}
 	return out, nil

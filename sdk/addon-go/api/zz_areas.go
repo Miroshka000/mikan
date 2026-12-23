@@ -338,6 +338,7 @@ type NodeClientsQuery struct {
 	Q      string
 	Limit  *int64
 	Offset *int64
+	Cursor string
 }
 
 func (q NodeClientsQuery) values() url.Values {
@@ -350,6 +351,9 @@ func (q NodeClientsQuery) values() url.Values {
 	}
 	if q.Offset != nil {
 		v.Set("offset", strconv.FormatInt(*q.Offset, 10))
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
 	}
 	return v
 }
@@ -1251,6 +1255,7 @@ type ListUsersQuery struct {
 	Hidden string
 	Limit  *int64
 	Offset *int64
+	Cursor string
 }
 
 func (q ListUsersQuery) values() url.Values {
@@ -1278,6 +1283,9 @@ func (q ListUsersQuery) values() url.Values {
 	}
 	if q.Offset != nil {
 		v.Set("offset", strconv.FormatInt(*q.Offset, 10))
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
 	}
 	return v
 }

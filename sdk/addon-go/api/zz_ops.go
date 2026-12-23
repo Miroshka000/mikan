@@ -11,6 +11,7 @@ var operations = map[string]*Operation{
 	"archive-tariff":             {ID: "archive-tariff", Method: "DELETE", Path: "/api/v1/tariffs/{id}", Scope: "catalog:write", Since: "3.0", Idempotency: true},
 	"ban-device":                 {ID: "ban-device", Method: "POST", Path: "/api/v1/users/{id}/bound-devices/{device}/ban", Scope: "users:moderate", Since: "3.0", Idempotency: true},
 	"batch-addon-kv":             {ID: "batch-addon-kv", Method: "POST", Path: "/api/v1/addon/kv-batch", Since: "3.0"},
+	"batch-get-users":            {ID: "batch-get-users", Method: "POST", Path: "/api/v1/users/batch-get", Scope: "users:read", Since: "3.0", Rate: "read"},
 	"check-node":                 {ID: "check-node", Method: "POST", Path: "/api/v1/nodes/{id}/check", Scope: "nodes.check:run", Since: "3.0", Idempotency: true},
 	"check-node-geo":             {ID: "check-node-geo", Method: "POST", Path: "/api/v1/nodes/{id}/geo", Scope: "nodes.check:run", Since: "3.0", Idempotency: true},
 	"check-node-regions":         {ID: "check-node-regions", Method: "POST", Path: "/api/v1/nodes/{id}/regions", Scope: "nodes.check:run", Since: "3.0", Idempotency: true},

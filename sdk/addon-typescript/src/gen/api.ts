@@ -461,7 +461,6 @@ export interface CustomFieldView {
   kind: "text" | "number" | "bool" | "date" | "url" | (string & {});
   label: string;
   scope: "user" | "node" | (string & {});
-  values: number;
 }
 
 export interface DNS {
@@ -962,6 +961,7 @@ export interface ListUsersOutputBody {
   group_counts: Record<string, number>;
   hidden_total: number;
   items: UserView[];
+  next_cursor?: string;
   source_counts: Record<string, number>;
   total: number;
   users_total: number;
@@ -1040,6 +1040,7 @@ export interface NodeClientOnline {
 
 export interface NodeClientsOutputBody {
   items: NodeClient[];
+  next_cursor?: string;
   online: number;
   total: number;
 }
@@ -2705,6 +2706,7 @@ export const OPERATIONS = {
   "archive-tariff": { id: "archive-tariff", method: "DELETE", path: "/api/v1/tariffs/{id}", scope: "catalog:write", since: "3.0", idempotency: true },
   "ban-device": { id: "ban-device", method: "POST", path: "/api/v1/users/{id}/bound-devices/{device}/ban", scope: "users:moderate", since: "3.0", idempotency: true },
   "batch-addon-kv": { id: "batch-addon-kv", method: "POST", path: "/api/v1/addon/kv-batch", since: "3.0" },
+  "batch-get-users": { id: "batch-get-users", method: "POST", path: "/api/v1/users/batch-get", scope: "users:read", since: "3.0", rate: "read" },
   "check-node": { id: "check-node", method: "POST", path: "/api/v1/nodes/{id}/check", scope: "nodes.check:run", since: "3.0", idempotency: true },
   "check-node-geo": { id: "check-node-geo", method: "POST", path: "/api/v1/nodes/{id}/geo", scope: "nodes.check:run", since: "3.0", idempotency: true },
   "check-node-regions": { id: "check-node-regions", method: "POST", path: "/api/v1/nodes/{id}/regions", scope: "nodes.check:run", since: "3.0", idempotency: true },
@@ -3162,6 +3164,7 @@ export type NodeClientsQuery = {
   q?: string;
   limit?: number;
   offset?: number;
+  cursor?: string;
 };
 
 /** The query of node-device-reports. */
@@ -4022,6 +4025,7 @@ export type ListUsersQuery = {
   hidden?: "hide" | "show" | "only" | (string & {});
   limit?: number;
   offset?: number;
+  cursor?: string;
 };
 
 /** The query of user-app-reports. */

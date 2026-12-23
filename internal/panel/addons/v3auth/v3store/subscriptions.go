@@ -51,6 +51,17 @@ func (s *Subscriptions) InSegment(ctx context.Context, kind string, id int64, se
 	return in, nil
 }
 
+func (s *Subscriptions) ReportUser(ctx context.Context, reportID int64) (int64, error) {
+	userID, err := s.q.GetAppReportUser(ctx, reportID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, v3auth.ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("v3store: subscription of report %d: %w", reportID, err)
+	}
+	return userID, nil
+}
+
 // orEmpty is list, or an empty one for nil: a NULL array has no cardinality 0.
 func orEmpty[T any](list []T) []T {
 	if list == nil {
