@@ -11,6 +11,7 @@ import (
 // Areas are the operations by their tag in the reference.
 type Areas struct {
 	Accounts     AccountsArea
+	Bot          BotArea
 	Campaigns    CampaignsArea
 	Filters      FiltersArea
 	Inbounds     InboundsArea
@@ -33,6 +34,7 @@ type Areas struct {
 func areasOf(c *Client) Areas {
 	return Areas{
 		Accounts:     AccountsArea{c: c},
+		Bot:          BotArea{c: c},
 		Campaigns:    CampaignsArea{c: c},
 		Filters:      FiltersArea{c: c},
 		Inbounds:     InboundsArea{c: c},
@@ -271,6 +273,25 @@ func (a AccountsArea) UnbindAccountDevice(ctx context.Context, account string, i
 // billing:invoice. Only in an interaction of the subscriber.
 func (a AccountsArea) UpdateAccountTopup(ctx context.Context, account string, id int64, body AddonTopupAmountInputBody) (*AccountTopup, error) {
 	return pointerTo[AccountTopup](ctx, a.c, "update-account-topup", Request{Path: []string{account, strconv.FormatInt(id, 10)}, Body: body})
+}
+
+// BotArea calls the operations of the tag bot.
+type BotArea struct{ c *Client }
+
+// GetBotConfig is get-bot-config, GET /api/v1/bot/config. Scope bot:holder.
+func (a BotArea) GetBotConfig(ctx context.Context) (*AddonBotConfig, error) {
+	return pointerTo[AddonBotConfig](ctx, a.c, "get-bot-config", Request{})
+}
+
+// ListBotChats is list-bot-chats, GET /api/v1/bot/chats. Scope bot:chats.
+func (a BotArea) ListBotChats(ctx context.Context) (*AddonBotChatsOutputBody, error) {
+	return pointerTo[AddonBotChatsOutputBody](ctx, a.c, "list-bot-chats", Request{})
+}
+
+// SendSubscriptionLink is send-subscription-link, POST /api/v1/bot/subscription-link. Scope
+// bot:holder.
+func (a BotArea) SendSubscriptionLink(ctx context.Context, body AddonSubscriptionLinkInputBody) error {
+	return a.c.Do(ctx, operations["send-subscription-link"], Request{Body: body}, nil)
 }
 
 // CampaignsArea calls the operations of the tag campaigns.

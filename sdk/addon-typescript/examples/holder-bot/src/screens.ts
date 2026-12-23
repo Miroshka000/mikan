@@ -1,113 +1,138 @@
-import type { AccountView, InlineKeyboard, LinkResult, Money, Notice, Offer, Subscription } from "./types.ts";
+import type { Account, AccountInvoice, Money, Notice, Offer } from "@getmikan/addon-sdk";
+import type { Button } from "./telegram.ts";
 
-// Texts and keyboards. Pure functions: no network, so --dry-run and tests see the same
-// screens the subscriber does. Messages go without parse_mode, so nothing needs escaping.
+// The texts and the buttons, without a network. No message has a parse_mode, so nothing is escaped.
 
-const CURRENCY_SIGNS: Record<string, string> = { RUB: "₽", USD: "$", EUR: "€", XTR: "⭐" };
-
-export const CALLBACK = {
-  menu: "menu",
-  buy: "buy:",
-  pay: "pay:",
-  link: "link:",
-} as const;
-
-export function formatMoney(m: Money): string {
-  const amount = (m.minor / 10 ** m.exp).toFixed(m.exp);
-  return `${amount} ${CURRENCY_SIGNS[m.currency] ?? m.currency}`;
+export interface Screen {
+  text: string;
+  reply_markup?: { inline_keyboard: Button[][] };
 }
 
-export function menuText(welcome: string, view: AccountView): string {
-  const subs = view.subscriptions ?? [];
-  const lines = [welcome, ""];
-  if (subs.length === 0) lines.push("Подписок пока нет.");
-  for (const sub of subs) lines.push(subscriptionLine(sub, sub.id === view.current));
-  if (view.balance) lines.push("", `Баланс: ${formatMoney(view.balance)}`);
-  return lines.join("\n");
+/** The most Telegram takes in callback_data. */
+const CALLBACK_BYTES = 64;
+
+/** A row with one button, or no row when Telegram would not take its data. Data never starts with ~: those are the panel's own buttons. */
+const row = (text: string, ...data: (string | number)[]): Button[][] => {
+  const callback_data = data.join(":");
+  return Buffer.byteLength(callback_data) <= CALLBACK_BYTES ? [[{ text, callback_data }]] : [];
+};
+
+/** Writes an amount out by its digits: a float would round a large one. */
+export function moneyText({ minor, currency, exp }: Money): string {
+  const digits = String(minor).padStart(exp + 1, "0");
+  return `${exp > 0 ? `${digits.slice(0, -exp)}.${digits.slice(-exp)}` : digits} ${currency}`;
 }
 
-function subscriptionLine(sub: Subscription, current: boolean): string {
-  const name = sub.name ?? `Подписка №${sub.id}`;
-  const until = sub.until ? `до ${sub.until}` : "бессрочно";
-  return `${current ? "▶" : "•"} ${name}: ${sub.tariff ?? "без тарифа"}, ${until}`;
-}
-
-export function menuKeyboard(view: AccountView): InlineKeyboard {
-  const rows: InlineKeyboard = (view.offers ?? []).map((o) => [
-    { text: `${o.title} — ${formatMoney(o.price)}`, callback_data: CALLBACK.buy + o.id },
-  ]);
-  if (view.current !== undefined) rows.push([{ text: "Моя ссылка", callback_data: CALLBACK.link + view.current }]);
-  rows.push([{ text: "Обновить", callback_data: CALLBACK.menu }]);
-  return rows;
-}
-
-export function methodsKeyboard(offer: Offer): InlineKeyboard {
-  return offer.methods.map((m) => [{ text: m.title, callback_data: `${CALLBACK.pay}${offer.id}:${m.id}` }]);
-}
-
-export function payKeyboard(payUrl: string): InlineKeyboard {
-  // the addons-v3/bot docs: the exact pay_url of an invoice issued to this installation passes the link check.
-  return [[{ text: "Оплатить", url: payUrl }], [{ text: "Меню", callback_data: CALLBACK.menu }]];
-}
-
-// the addons-v3/bot docs: the bot never sees the link. The panel puts it in place of the placeholder for the
-// owner of subscription `user` and echoes the placeholder back in its answer.
-export function subLinkMessage(user: number): { text: string; keyboard: InlineKeyboard } {
-  const placeholder = `{{mikan:sub_link:${user}}}`;
+export function menuScreen(welcome: string, { subscriptions = [], offers = [], balance }: Account): Screen {
+  // The name comes only with users:read and pii, which the example does not ask for.
+  const subs = subscriptions.map((sub) => ({ ...sub, title: sub.name ?? `№${sub.user}` }));
+  const lines = subs.map((sub) => `• ${sub.title}: ${sub.tariff}, до ${sub.vars["until"] ?? "—"}`);
+  if (lines.length === 0) lines.push("Подписок пока нет.");
+  if (balance?.enabled && balance.amount) lines.push(`Баланс: ${moneyText(balance.amount)}`);
   return {
-    text: `Ваша ссылка: ${placeholder}`,
-    keyboard: [[{ text: "Скопировать", copy_text: { text: placeholder } }], [{ text: "Меню", callback_data: CALLBACK.menu }]],
+    text: `${welcome}\n\n${lines.join("\n")}`,
+    reply_markup: {
+      inline_keyboard: [
+        ...subs.flatMap((sub) => row(`Ссылка: ${sub.title}`, "link", sub.user)),
+        ...offers.flatMap((offer) => row(offerTitle(offer), "buy", offer.user ?? 0, offer.id)),
+      ],
+    },
   };
 }
 
-const LINK_RESULT_TEXTS: Record<LinkResult, string> = {
+const offerTitle = ({ user, title, summary }: Offer): string => `${user === undefined ? "" : `Продлить №${user}: `}${title}, ${summary}`;
+
+export const methodsScreen = (offer: Offer): Screen => ({
+  text: `${offer.title}. Чем оплатить?`,
+  reply_markup: {
+    inline_keyboard: offer.prices.flatMap(({ title, amount, method }) => row(`${title}: ${moneyText(amount)}`, "pay", offer.user ?? 0, offer.id, method)),
+  },
+});
+
+export function invoiceScreen({ status, title, amount, pay_url }: AccountInvoice): Screen {
+  if (status === "confirmation_pending") return { text: "Подтвердите оплату с баланса: кнопка в сообщении рядом." };
+  if (status === "paid") return { text: "Оплачено с баланса." };
+  if (pay_url === undefined) return { text: `Счёт создан: ${title}` };
+  // The proxy passes exactly this address, as the invoice is this addon's.
+  return { text: `Счёт: ${title}`, reply_markup: { inline_keyboard: [[{ text: `Оплатить ${moneyText(amount)}`, url: pay_url }]] } };
+}
+
+/** Stands apart in a text, and is the whole address of a button. */
+const placeholder = (name: string, user: number): string => `{{mikan:${name}:${user}}}`;
+
+/** The link of a subscription, which the addon does not see: the panel puts it in place of the placeholder, and only for the owner of the subscription. */
+export function linkScreen(user: number): Screen {
+  const link = placeholder("sub_link", user);
+  return {
+    text: `Ваша ссылка подписки:\n${link}`,
+    reply_markup: { inline_keyboard: [[{ text: "Скопировать", copy_text: { text: link } }], [{ text: "Подключить в Happ", url: placeholder("import:happ", user) }]] },
+  };
+}
+
+const LINK_TEXTS: Readonly<Record<string, string>> = {
   linked: "Подписка привязана.",
   already: "Эта подписка уже ваша.",
-  expired: "Код устарел. Попросите новый у поддержки.",
-  invalid: "Код не подошёл.",
+  expired: "Код привязки истёк. Попросите новый.",
+  invalid: "Код привязки не подошёл.",
   limit: "К аккаунту привязано максимум подписок.",
-  asked: "Мы спросили владельца подписки. Ответ придёт сюда.",
+  asked: "У подписки есть владелец. Мы спросили его, ответ придёт сюда.",
+  busy: "Владельца уже спрашивают о другом аккаунте. Попробуйте через час.",
+  declined: "Владелец недавно отказал. Попробуйте завтра.",
 };
 
-export function linkResultText(result: LinkResult): string {
-  return LINK_RESULT_TEXTS[result] ?? "Привязка не прошла.";
-}
+export const linkText = (result: string): string => LINK_TEXTS[result] ?? "Привязать подписку не получилось.";
 
-// the addons-v3/bot docs: the panel computes the variables; the holder only words them. Unknown types
-// (a new 3.x minor may add some) get a neutral text instead of silence.
-const NOTICE_TEMPLATES: Record<string, string> = {
-  "payment.paid": "Оплата {amount} получена. Подписка «{name}» действует до {until}.",
+const FAILURE_TEXTS: Readonly<Record<string, string>> = {
+  interaction_expired: "Меню устарело. Откройте его заново: /menu",
+  interaction_required: "Меню устарело. Откройте его заново: /menu",
+  account_refused: "Сейчас это недоступно. Откройте меню: /menu",
+  rate_limited: "Слишком много запросов. Попробуйте через минуту.",
+  budget_exhausted: "Слишком много запросов. Попробуйте через минуту.",
+};
+
+/** By the code of the panel. */
+export const failureText = (code: string): string => FAILURE_TEXTS[code] ?? "Не получилось. Попробуйте чуть позже.";
+
+const NOTICE_TEXTS: Readonly<Record<string, string>> = {
+  "payment.paid": "Оплата {amount} прошла: {title}. Подписка «{name}» действует до {until}.",
   "payment.refunded": "Платёж {amount} возвращён.",
-  "trial.not_given": "Пробный период выдать не удалось. Оплату {amount} вернёт администратор, напишите в поддержку.",
-  "user.expiring": "Подписка «{name}» закончится {until}: осталось {days} дн.",
+  "trial.not_given": "Пробный период выдать не удалось. Деньги вернёт администратор, напишите в поддержку.",
+  "user.expiring": "Подписка «{name}» закончится {until}, осталось: {days}.",
   "user.expired": "Подписка «{name}» закончилась.",
-  "traffic.90": "Израсходовано 90% трафика «{name}»: осталось {left}.",
-  "traffic.100": "Трафик «{name}» закончился. Обновится {reset}.",
-  "balance.topup": "Пополнение {amount}: {status}. Баланс {balance}.",
-  "account.transfer.confirmed": "Подписка «{name}» перенесена.",
-  "account.transfer.declined": "Владелец отказался переносить подписку «{name}».",
+  "traffic.90": "Подписка «{name}»: израсходовано {used} из {limit}.",
+  "traffic.100": "Подписка «{name}»: трафик закончился. Обновится {reset}.",
+  "balance.topup": "Баланс пополнен на {amount}. Сейчас на нём {balance}.",
+  "account.transfer.confirmed": "Подписка «{name}» теперь ваша.",
+  "account.transfer.declined": "Владелец не отдал подписку «{name}».",
 };
 
-export function noticeText(n: Notice): string {
-  const template = NOTICE_TEMPLATES[n.type] ?? "Новости по вашей подписке. Откройте меню.";
-  return template.replace(/\{(\w+)\}/g, (_, name: string) => varText(n.vars[name]));
+/**
+ * What the subscriber reads, undefined for a type of a later panel. It goes by the fields where the
+ * text depends on what has happened: the variables are words for the text alone. The words of the
+ * admin are in ctx.api.bot.getBotConfig, for a bot that wants them.
+ */
+export function noticeScreen(notice: Notice): Screen | undefined {
+  const { type, vars, state, user, created, package_offers } = notice;
+  let template = NOTICE_TEXTS[type];
+  if (template === undefined) return undefined;
+  if (type === "balance.topup" && vars["status"] === "rejected") template = "Пополнение на {amount} отклонено. {reason}";
+  // The same two types answer the question about an unlinking. state is there when the subscription
+  // is the subscriber's after the answer.
+  if (type === "account.transfer.confirmed" && state === undefined) template = "Подписка «{name}» отвязана.";
+  if (type === "account.transfer.declined" && state !== undefined) template = "Подписка «{name}» осталась у вас.";
+  let text = fill(template, vars);
+  if (type === "payment.paid" && created && user !== undefined) text += `\n\nСсылка подписки:\n${placeholder("sub_link", user)}`;
+  return { text, reply_markup: { inline_keyboard: row(package_offers ? "Докупить трафик" : "Меню", "menu") } };
 }
 
-function varText(v: string | number | Money | undefined): string {
-  if (v === undefined) return "—";
-  return typeof v === "object" ? formatMoney(v) : String(v);
-}
+/** What the staff reads of a payment. Many people read a granted chat, so it has nothing of the subscriber. */
+export const staffText = ({ vars }: Notice): string => fill("Оплата {amount}: {title}.", vars);
 
-// Staff chat text: payment facts only. No tg_id and no per-subscriber placeholder:
-// a granted chat is read by many people, and the panel refuses such placeholders there.
-const PAYMENT_KINDS: Record<string, string> = {
-  new: "новая подписка",
-  renew: "продление",
-  package: "пакет трафика",
-  device: "устройство",
-};
-
-export function staffPaymentText(n: Notice): string {
-  const kind = PAYMENT_KINDS[String(n.vars.kind)] ?? varText(n.vars.kind);
-  return `Оплата ${varText(n.vars.amount)}: тариф «${varText(n.vars.tariff)}», ${kind}.`;
-}
+/** Puts the variables in place of {name}. One the notice does not have leaves nothing. */
+const fill = (template: string, vars: Notice["vars"]): string =>
+  template
+    .replace(/\{([a-z_]+)\}/g, (_, name: string) => {
+      const value = vars[name] ?? "";
+      return typeof value === "string" ? value : moneyText(value);
+    })
+    .trim();

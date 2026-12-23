@@ -110,7 +110,7 @@ type addonChatRevokeInput struct {
 func (h *handlers) registerAddonChats() {
 	huma.Register(h.api, huma.Operation{OperationID: "list-bot-chats", Method: http.MethodGet, Path: "/api/v1/bot/chats", Summary: "Чаты, выданные аддону",
 		Description: "Только на слушателе аддонов. Группы и каналы, которые админ выдал этой установке; о выдаче и отзыве говорит элемент `grant.changed`.",
-		Tags:        []string{"addon"}, Security: []map[string][]string{{}}}, h.listBotChats)
+		Tags:        []string{botTag}, Security: []map[string][]string{{}}}, h.listBotChats)
 	op := sessionOps(tagAddonsV3)
 	huma.Register(h.api, op("list-addon-install-chats", http.MethodGet, addonInstallChatsPath, "Чаты, выданные аддону", 0), h.listAddonChats)
 	check := op("check-addon-install-chat", http.MethodPost, addonInstallChatsPath+"/check", "Проверить чат перед выдачей", 0)

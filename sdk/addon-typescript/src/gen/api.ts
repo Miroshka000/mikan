@@ -188,6 +188,73 @@ export interface AddonBalanceHistoryOutputBody {
   next_cursor: string | null;
 }
 
+export interface AddonBotButton {
+  action: string;
+  icon?: string;
+  id: string;
+  on: boolean;
+  page?: string;
+  row: boolean;
+  text: string;
+  url?: string;
+}
+
+export interface AddonBotChannel {
+  id: number | null;
+  required: boolean;
+  url: string;
+}
+
+export interface AddonBotChat {
+  granted_at: string;
+  id: number;
+  thread_id?: number;
+  title: string;
+  type: "group" | "supergroup" | "channel" | (string & {});
+}
+
+export interface AddonBotChatsOutputBody {
+  items: AddonBotChat[];
+}
+
+export interface AddonBotConfig {
+  channel: AddonBotChannel;
+  clean_chat: boolean;
+  lang: string;
+  menu: AddonBotButton[];
+  mini_app: boolean;
+  notify: AddonBotNotify;
+  promo_button: boolean;
+  quiet_night: AddonBotNight;
+  texts: AddonBotTexts;
+}
+
+export interface AddonBotNight {
+  from: number;
+  to: number;
+  tz: string;
+}
+
+export interface AddonBotNotify {
+  expire_1d: boolean;
+  expire_3d: boolean;
+  expired: boolean;
+  traffic_100: boolean;
+  traffic_90: boolean;
+}
+
+export interface AddonBotTexts {
+  channel: string;
+  expired: string;
+  expiring: string;
+  free_button: string;
+  main: string;
+  renew: string;
+  traffic_90: string;
+  traffic_end: string;
+  welcome: string;
+}
+
 export interface AddonCampaignInputBody {
   campaign: string;
 }
@@ -217,6 +284,10 @@ export interface AddonOffersOutputBody {
 
 export interface AddonPromocodesOutputBody {
   accepts: boolean;
+}
+
+export interface AddonSubscriptionLinkInputBody {
+  user: number;
 }
 
 export interface AddonTopupAmountInputBody {
@@ -3467,6 +3538,33 @@ export class AccountsArea {
   }
 }
 
+/** The operations of the tag bot. */
+export class BotArea {
+  readonly #caller: Caller;
+
+  constructor(caller: Caller) {
+    this.#caller = caller;
+  }
+
+  /** getBotConfig is get-bot-config, GET /api/v1/bot/config. Scope bot:holder. */
+  getBotConfig(options?: CallOptions): Promise<AddonBotConfig> {
+    return this.#caller.json({ ...options, op: OPERATIONS["get-bot-config"] });
+  }
+
+  /** listBotChats is list-bot-chats, GET /api/v1/bot/chats. Scope bot:chats. */
+  listBotChats(options?: CallOptions): Promise<AddonBotChatsOutputBody> {
+    return this.#caller.json({ ...options, op: OPERATIONS["list-bot-chats"] });
+  }
+
+  /**
+   * sendSubscriptionLink is send-subscription-link, POST /api/v1/bot/subscription-link. Scope
+   * bot:holder.
+   */
+  sendSubscriptionLink(body: AddonSubscriptionLinkInputBody, options?: WriteOptions): Promise<void> {
+    return this.#caller.send({ ...options, op: OPERATIONS["send-subscription-link"], body });
+  }
+}
+
 /** The query of list-campaigns. */
 export type ListCampaignsQuery = {
   days?: number;
@@ -4966,6 +5064,7 @@ export class UsersArea {
 /** The operations by their tag in the reference. */
 export class Areas {
   readonly accounts: AccountsArea;
+  readonly bot: BotArea;
   readonly campaigns: CampaignsArea;
   readonly filters: FiltersArea;
   readonly inbounds: InboundsArea;
@@ -4986,6 +5085,7 @@ export class Areas {
 
   constructor(caller: Caller) {
     this.accounts = new AccountsArea(caller);
+    this.bot = new BotArea(caller);
     this.campaigns = new CampaignsArea(caller);
     this.filters = new FiltersArea(caller);
     this.inbounds = new InboundsArea(caller);

@@ -34410,7 +34410,7 @@
         ],
         "summary": "Чаты, выданные аддону",
         "tags": [
-          "addon"
+          "bot"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-lists": "none",
@@ -34448,7 +34448,7 @@
         ],
         "summary": "Настройки бота сервиса",
         "tags": [
-          "addon"
+          "bot"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-lists": "none",
@@ -34489,7 +34489,7 @@
         ],
         "summary": "Отправить владельцу ссылку подписки",
         "tags": [
-          "addon"
+          "bot"
         ],
         "x-mikan-addon-only": true,
         "x-mikan-idempotency": "required",
