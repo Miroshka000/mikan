@@ -66,6 +66,11 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), in
 		return
 	}
 	defer gate.release(in.p.IID, key)
+	var err error
+	if in.answers, err = h.addonAnswers(ctx, in.p, body.raw); err != nil {
+		h.addonFail(ctx, "addon answer", err)
+		return
+	}
 	sum := sha256.Sum256(body.raw)
 	a := newAddonAction(ctx, gate, in, mark, keyedCall{iid: in.p.IID, key: key, sha: hex.EncodeToString(sum[:])}, h.d.Now())
 	if h.addonBeforeAction(ctx, a, body.done) {

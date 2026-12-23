@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -95,6 +97,14 @@ type addonSubscriptionLinkInput struct {
 	}
 }
 
+const (
+	// subscriptionLinkOp is the operation that sends a subscriber a message.
+	subscriptionLinkOp = "send-subscription-link"
+	// messagesBudget is the budget of the messages the holder sends of its own idea (budgets.yaml,
+	// holder_counts: initiative_only).
+	messagesBudget = "messages_per_day"
+)
+
 // botTag groups the operations of the bot's holder, a method each in the clients of the SDKs.
 const botTag = "bot"
 
@@ -102,9 +112,10 @@ func (h *handlers) registerAddonBot() {
 	tags, security := []string{botTag}, []map[string][]string{{}}
 	huma.Register(h.api, huma.Operation{OperationID: "get-bot-config", Method: http.MethodGet, Path: "/api/v1/bot/config", Summary: "Настройки бота сервиса",
 		Description: "Только на слушателе аддонов. Настройки страницы «Telegram» без токенов, адреса Mini App и чата админа.", Tags: tags, Security: security}, h.addonBotConfig)
-	huma.Register(h.api, huma.Operation{OperationID: "send-subscription-link", Method: http.MethodPost, Path: "/api/v1/bot/subscription-link",
+	huma.Register(h.api, huma.Operation{OperationID: subscriptionLinkOp, Method: http.MethodPost, Path: "/api/v1/bot/subscription-link",
 		Summary: "Отправить владельцу ссылку подписки",
 		Description: "Только на слушателе аддонов. Сообщение отправляет панель, аддон ссылку не видит. Не чаще раза в минуту на подписку, иначе 429 `rate_limited` со значением `subscription_link`. " +
+			"Тратит `messages_per_day`, кроме ответа в рамках апдейта или уведомления: с `Mikan-Interaction` владельца подписки, пока не исчерпаны их 30 вызовов. " +
 			"Подписки нет, она без владельца или бот не может ему написать — один и тот же 404 `object_denied`. Бот выключен — 409 `bot_off`, Telegram не принял сообщение — 502 `tg_send_failed`.",
 		Tags: tags, Security: security, DefaultStatus: http.StatusNoContent}, h.sendSubscriptionLink)
 }
@@ -171,6 +182,33 @@ func (h *handlers) sendSubscriptionLink(ctx context.Context, in *addonSubscripti
 	}
 	h.d.Log.Warn("telegram: the link an addon asked for not sent", "user", user, "err", err)
 	return nil, huma.Error502BadGateway("tg_send_failed")
+}
+
+// addonAnswers: the call has the link of a subscription sent to its owner within an update of his or a
+// notice about him, as one of the calls that gave (holder.Credits): such a message costs nothing of
+// messages_per_day, as one of the proxy does not (§8.2). Any other call, with an interaction of somebody
+// else's too, is of the addon's own idea.
+func (h *handlers) addonAnswers(ctx huma.Context, p v3auth.Principal, body []byte) (bool, error) {
+	if ctx.Operation().OperationID != subscriptionLinkOp || !addonCallerOf(ctx.Context()).given {
+		return false, nil
+	}
+	var in addonSubscriptionLinkInput
+	if json.Unmarshal(body, &in.Body) != nil {
+		return false, nil // the schema refuses it
+	}
+	itx, err := h.d.AddonGate.Tokens.Interaction(ctx.Context(), p, addonInteractionToken(ctx))
+	var refused *v3auth.Problem
+	if errors.As(err, &refused) { // it has ended meanwhile
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	link, err := h.d.Store.Q.GetTgLink(ctx.Context(), in.Body.User)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && link.TgID == itx.TgID, err
 }
 
 // linkSends are the subscriptions whose link went within linkEvery, by when it did. The calls are
