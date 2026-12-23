@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/addons/bot/ask"
+	"mikan/internal/panel/addons/bot/chats"
 	"mikan/internal/panel/addons/inbox"
 	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
@@ -41,6 +43,7 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/support"
+	"mikan/internal/panel/tglink"
 	"mikan/internal/tgapi"
 )
 
@@ -93,6 +96,7 @@ type v3World struct {
 	outbox   atomic.Pointer[tgapi.Outbox] // of the bot of the service; nil: it is off
 	noPage   atomic.Bool                  // Telegram opens no Mini App: the panel has no trusted certificate
 	alerts   *v3alerts.Service
+	bot      atomic.Pointer[tgapi.Client] // asks Telegram of the chats; nil: it is off
 }
 
 // newV3World is newBareV3World with the installation of install and its session.
@@ -146,7 +150,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.host = v3store.NewHostTable()
 	feed := v3store.NewFeed(st)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
-		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: feed, Chats: v3store.ClosedChats{}, Handles: v3store.NewHandles(st.Q)}, w.now)
+		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: feed, Chats: v3store.NewChats(st.Q), Handles: v3store.NewHandles(st.Q)}, w.now)
 	grantees := &inbox.TokenGrantees{}
 	w.inbox = inbox.New(inbox.SystemClock{}, grantees, map[string]inbox.LaneSource{"events": inbox.NewEventLane(feed, objects, inbox.SystemClock{}, log)})
 	w.t.Cleanup(w.inbox.Close)
@@ -189,7 +193,10 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
 		AddonAlerts:   w.alerts,
-		AddonIndex:    w.shelf.index(st.Q), AddonInstaller: w.installer(),
+		AddonQuestions: ask.New(ask.Deps{Store: st, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
+			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: w.users, Now: w.now})}),
+		AddonChats: w.chatsOf(chats.Deps{Store: st, Settings: set, Grants: w.grants}),
+		AddonIndex: w.shelf.index(st.Q), AddonInstaller: w.installer(),
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -247,14 +254,19 @@ func v3Bootstrap(epoch int) string {
 // and runs it in epoch 1. It writes the rows itself, so that a test of one rule gives itself any
 // grant (grant); newContractWorld installs by the window of consent.
 func (w *v3World) install() {
-	w.exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
+	installAddon(w.exec)
+	w.run(1)
+}
+
+// installAddon writes the installation v3IID of v3Ref with a grant of nothing.
+func installAddon(exec func(query string, args ...any)) {
+	exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
 		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), decode(repeat('00', 64), 'hex'), $2, '1.4.0', $3, 1)`,
 		`{"ref": "`+v3Ref+`"}`, v3Ref, v3PublisherFP)
-	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+	exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
 		SELECT $1, ref, publisher_fp, 'community', 3, '1.4.0', $2, sha256, 'registry', 'running', 1, 1 FROM addon_manifests`, v3IID, v3Digest)
-	w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
+	exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
 		SELECT iid, 'current', 1, 'active', $2, manifest_sha256, repeat('c', 64), 1 FROM addon_installs WHERE iid = $1`, v3IID, v3Digest)
-	w.run(1)
 }
 
 // localManifest makes the installation the admin's own process local/tool of manifest; what its

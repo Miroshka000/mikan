@@ -108,9 +108,36 @@ type ActiveBoostView struct {
 	VolumeBytes *int64 `json:"volume_bytes"`
 }
 
+type AddonAccountReissueOutputBody struct {
+	Reissued bool  `json:"reissued"`
+	User     int64 `json:"user"`
+}
+
+type AddonAccountUnbindOutputBody struct {
+	Device  int64 `json:"device"`
+	Unbound bool  `json:"unbound"`
+	User    int64 `json:"user"`
+}
+
 type AddonBalanceHistoryOutputBody struct {
 	Items      []BalanceEntry `json:"items"`
 	NextCursor *string        `json:"next_cursor"`
+}
+
+type AddonCampaignInputBody struct {
+	Campaign string `json:"campaign"`
+}
+
+type AddonCampaignOutputBody struct {
+	Tagged bool `json:"tagged"`
+}
+
+type AddonCurrentInputBody struct {
+	User int64 `json:"user"`
+}
+
+type AddonMenuInputBody struct {
+	MessageID int64 `json:"message_id"`
 }
 
 type AddonOffersOutputBody struct {

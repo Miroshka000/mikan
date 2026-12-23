@@ -318,7 +318,7 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (*Change, error) {
 		}
 	}
 	checked := form.Check(values)
-	if err := s.checkValues(ctx, checked, values, ofSecrets); err != nil {
+	if err := s.checkValues(ctx, p.IID, checked, values, ofSecrets); err != nil {
 		return nil, err
 	}
 	opening, opened := openingBuilds(builds, state.Saved.Values, values, checked)

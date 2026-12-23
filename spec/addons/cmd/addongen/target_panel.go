@@ -374,6 +374,7 @@ type panelWhen struct {
 	Permission    *panelPermissionCond `yaml:"permission"`
 	Secret        *panelSecretCond     `yaml:"secret"`
 	SettingsField *panelSettingsCond   `yaml:"settings_field"`
+	GrantedChat   *panelChatCond       `yaml:"granted_chat"`
 	AllOf         []panelWhen          `yaml:"all_of"`
 }
 
@@ -392,6 +393,11 @@ type panelSecretCond struct {
 
 type panelSettingsCond struct {
 	ExtensionsAny []string `yaml:"extensions_any"`
+}
+
+// panelChatCond is over the chats the admin granted (§8.9): public is the one thing asked of them.
+type panelChatCond struct {
+	Public bool `yaml:"public"`
 }
 
 // panelThen is a combo's effect. danger and danger_min both lift the level: crit is the top
@@ -459,13 +465,13 @@ func (w *panelWriter) writeCombo(id string, combo addonspec.Combo) error {
 // comboConditions flattens when into a list of conditions that must all hold.
 func (w *panelWriter) comboConditions(when panelWhen) ([]string, error) {
 	set := 0
-	for _, isSet := range []bool{when.Permission != nil, when.Secret != nil, when.SettingsField != nil, when.AllOf != nil} {
+	for _, isSet := range []bool{when.Permission != nil, when.Secret != nil, when.SettingsField != nil, when.GrantedChat != nil, when.AllOf != nil} {
 		if isSet {
 			set++
 		}
 	}
 	if set != 1 {
-		return nil, fmt.Errorf("when wants exactly one of permission, secret, settings_field, all_of")
+		return nil, fmt.Errorf("when wants exactly one of permission, secret, settings_field, granted_chat, all_of")
 	}
 	switch {
 	case when.Secret != nil:
@@ -473,6 +479,11 @@ func (w *panelWriter) comboConditions(when panelWhen) ([]string, error) {
 			panelStrings(when.Secret.DeliveryAny), when.Secret.WithHosts)}, nil
 	case when.SettingsField != nil:
 		return []string{fmt.Sprintf("{On: ConditionSettingsField, ExtensionsAny: %s}", panelStrings(when.SettingsField.ExtensionsAny))}, nil
+	case when.GrantedChat != nil:
+		if !when.GrantedChat.Public {
+			return nil, fmt.Errorf("granted_chat wants public: true")
+		}
+		return []string{"{On: ConditionPublicChat}"}, nil
 	case when.Permission != nil:
 		cond, err := w.permissionCondition(*when.Permission)
 		return []string{cond}, err
@@ -738,6 +749,7 @@ const (
 	ConditionPermission ConditionOn = iota + 1
 	ConditionSecret
 	ConditionSettingsField
+	ConditionPublicChat // a chat with a public name granted for bot:chats (§8.9)
 )
 
 // Combo is a danger rule over a combination (§4.2). Every condition must hold.

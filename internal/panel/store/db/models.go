@@ -51,6 +51,20 @@ type AddonBudgetUse struct {
 	NotifiedAt  sql.NullInt64
 }
 
+type AddonChatGrant struct {
+	Iid          string
+	ChatID       int64
+	ThreadID     int64
+	Type         string
+	Title        string
+	Username     string
+	Members      sql.NullInt64
+	GrantedBy    sql.NullInt64
+	GrantedAt    int64
+	RevokedAt    sql.NullInt64
+	RevokeReason string
+}
+
 type AddonCommunity struct {
 	AddonID string
 	Repo    string
@@ -321,6 +335,26 @@ type AddonPanelMedium struct {
 	FileSha256 string
 	UserID     int64
 	CreatedAt  int64
+}
+
+type AddonQuestion struct {
+	ID          int64
+	NonceSha256 string
+	Kind        string
+	Iid         sql.NullString
+	UserID      sql.NullInt64
+	ChatID      int64
+	ToTgID      sql.NullInt64
+	MessageID   sql.NullInt64
+	Request     json.RawMessage
+	CreatedAt   int64
+	ExpiresAt   int64
+}
+
+type AddonRefusal struct {
+	UserID int64
+	TgID   int64
+	Until  int64
 }
 
 type AddonRuntime struct {

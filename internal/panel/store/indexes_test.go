@@ -133,6 +133,11 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM tg_link_uses WHERE until < 1", "tg_link_uses", "tg_link_uses_until"},
 		{"SELECT 1 FROM addon_panel_media_sent WHERE chat_id = 1", "addon_panel_media_sent", "addon_panel_media_sent_chat"},
 		{"DELETE FROM addon_panel_media_sent WHERE user_id = 1", "addon_panel_media_sent", "addon_panel_media_sent_user"},
+		// The questions of the panel to the subscribers: their sweep, and the end of what an
+		// installation asked.
+		{"DELETE FROM addon_questions WHERE expires_at <= 1", "addon_questions", "addon_questions_expires"},
+		{"DELETE FROM addon_questions WHERE iid = 'a'", "addon_questions", "addon_questions_iid"},
+		{"DELETE FROM addon_refusals WHERE until <= 1", "addon_refusals", "addon_refusals_until"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
 		// The alerts of addons: those that wait for the admin's channels, the count of the unread, and an
 		// installation's own, which each new one trims.

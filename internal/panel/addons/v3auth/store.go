@@ -118,6 +118,9 @@ type Install struct {
 	// Next is the slot next: the grant of an update's build the host has not started yet, nil
 	// without one. Once the host runs that build, Grant is Next.
 	Next *GrantRecord
+	// PublicChats: among the chats the admin granted it is one with a public name (§8.9), which counts
+	// in the level of its grant (K7).
+	PublicChats bool
 }
 
 // WithHostPart is inst with what the host said of it when read was found: how it runs, and the

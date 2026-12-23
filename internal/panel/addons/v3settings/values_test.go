@@ -28,13 +28,16 @@ const everyField = `"n": {"type": "integer", "minimum": 1, "maximum": 9, "title"
 	"segment": {"type": "string", "x-mikan-ref": "segment", "title": {"en": "Segment"}},
 	"chat": {"type": "integer", "x-mikan-ref": "chat", "title": {"en": "Chat"}}`
 
-// newFormWorld is newWorld with everyField, tariff 3, folder 5 and node 2 of the panel.
+// newFormWorld is newWorld with everyField, tariff 3, folder 5 and node 2 of the panel, and the chat
+// -200 granted to the addon; -100 the panel has taken back.
 func newFormWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t, everyField)
 	w.exec(`INSERT INTO tariffs (id, name, duration_days, created_at) VALUES (3, 'Month', 30, 1)`)
 	w.exec(`INSERT INTO user_folders (id, name, created_at) VALUES (5, 'Work', 1)`)
 	w.exec(`INSERT INTO nodes (id, name, created_at, updated_at) VALUES (2, 'Paris', 1, 1)`)
+	w.exec(`INSERT INTO addon_chat_grants (iid, chat_id, type, title, granted_at, revoked_at, revoke_reason)
+		VALUES ($1, -200, 'group', 'Staff', 1, NULL, ''), ($1, -100, 'group', 'Old', 1, 2, 'migrated')`, iid)
 	return w
 }
 
@@ -54,7 +57,7 @@ func TestValuesTheFormDoesNotTake(t *testing.T) {
 		`{"links": ["a.dev", "b.dev", "c.dev", "d.dev"]}`: {{Path: "links", Code: "too_many"}}, `{"links": ["a.dev", "b"]}`: {{Path: "links[1]", Code: "host"}},
 		`{"box": {}}`: {{Path: "box.in", Code: "required"}}, `{"box": {"in": "a", "out": 1}}`: {{Path: "box.out", Code: "unknown"}},
 		`{"none": 1, "a/b~c": 2}`: {{Path: "a/b~c", Code: "unknown"}, {Path: "none", Code: "unknown"}},
-		`{"segment": "7"}`:        {{Path: "segment", Code: "unavailable"}}, `{"chat": -100}`: {{Path: "chat", Code: "unavailable"}},
+		`{"segment": "7"}`:        {{Path: "segment", Code: "unavailable"}}, `{"chat": -100}`: {{Path: "chat", Code: ProblemNotFound}},
 
 		`{"tariff": 4}`: {{Path: "tariff", Code: ProblemNotFound}}, `{"servers": [2, 3, 2, 4]}`: {{Path: "servers[1]", Code: ProblemNotFound}, {Path: "servers[3]", Code: ProblemNotFound}},
 		`{"folder": "six"}`: {{Path: "folder", Code: ProblemNotFound}}, `{"folder": "05"}`: {{Path: "folder", Code: ProblemNotFound}},
@@ -88,8 +91,8 @@ func TestValuesTheFormTakes(t *testing.T) {
 	w := newFormWorld(t)
 	const values = `{"n": 7.0, "x": 1.50, "on": false, "s": "a\nb", "code": "abc", "mode": 2.0, "mail": "a@acme.dev", "site": "http://203.0.113.7:81/x",
 		"host": "203.0.113.7.nip.io", "api": "https://API.acme.dev:8443/v1", "smtp": "mail.acme.dev", "links": ["T.me", "acme.dev"], "box": {"in": ""},
-		"tariff": 3e0, "servers": [2, 2], "folder": "5"}`
-	const kept = `{"api":"https://API.acme.dev:8443/v1","box":{"in":""},"code":"abc","folder":"5","host":"203.0.113.7.nip.io","links":["T.me","acme.dev"],` +
+		"tariff": 3e0, "servers": [2, 2], "folder": "5", "chat": -200}`
+	const kept = `{"api":"https://API.acme.dev:8443/v1","box":{"in":""},"chat":-200,"code":"abc","folder":"5","host":"203.0.113.7.nip.io","links":["T.me","acme.dev"],` +
 		`"mail":"a@acme.dev","mode":2,"n":7,"on":false,"s":"a\nb","servers":[2,2],"site":"http://203.0.113.7:81/x","smtp":"mail.acme.dev","tariff":3,"x":1.50}`
 	w.mustSave(values, "api.acme.dev", "mail.acme.dev", "t.me", "acme.dev")
 	if len(w.addon.offered) != 1 || w.addon.offered[0] != kept {

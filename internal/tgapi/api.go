@@ -376,6 +376,10 @@ type ChatMember struct {
 	Status string `json:"status"`
 	// IsMember: a restricted account is still in the chat.
 	IsMember bool `json:"is_member"`
+	// CanPostMessages is an administrator's right to post in a channel, CanSendMessages a restricted
+	// account's to write in a group.
+	CanPostMessages bool `json:"can_post_messages"`
+	CanSendMessages bool `json:"can_send_messages"`
 }
 
 // In: the account is in the chat, whatever its rights there.

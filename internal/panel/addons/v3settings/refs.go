@@ -18,13 +18,13 @@ type panelObject struct {
 }
 
 // missingObjects are the problems of the values that name an object of the panel there is not, in the
-// order of refs. It asks the database once, whatever the number of refs.
-func (s *Service) missingObjects(ctx context.Context, refs []manifest.ObjectRef) ([]Problem, error) {
+// order of refs; a chat is one granted to iid. It asks the database once, whatever the number of refs.
+func (s *Service) missingObjects(ctx context.Context, iid string, refs []manifest.ObjectRef) ([]Problem, error) {
 	if len(refs) == 0 {
 		return nil, nil
 	}
 	named := make(map[panelObject]bool, len(refs)) // whether it is missing
-	var asked db.ListMissingPanelObjectsParams
+	asked := db.ListMissingPanelObjectsParams{Iid: iid}
 	for _, ref := range refs {
 		object, ok := objectOf(ref)
 		if _, met := named[object]; !ok || met {

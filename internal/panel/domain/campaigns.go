@@ -80,7 +80,11 @@ func (c *Campaigns) Tag(ctx context.Context, tgID int64, code string) (bool, err
 	if err != nil {
 		return false, err
 	}
-	n, err := c.st.Q.TagCampaign(ctx, db.TagCampaignParams{TgID: tgID, Now: c.now().Unix(), CampaignID: sql.NullInt64{Int64: camp.ID, Valid: true}})
+	var n int64
+	err = c.st.TxRC(ctx, func(q *db.Queries) (err error) {
+		n, err = q.TagCampaign(ctx, db.TagCampaignParams{TgID: tgID, Now: c.now().Unix(), CampaignID: sql.NullInt64{Int64: camp.ID, Valid: true}})
+		return err
+	})
 	return n > 0, err
 }
 

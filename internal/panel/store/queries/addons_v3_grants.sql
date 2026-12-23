@@ -110,7 +110,7 @@ RETURNING i.version;
 -- slots of the grant, the secrets, the kept answers, the budgets spent, the contacts, the
 -- objects opened, the requests for scopes, the settings, the alerts, the event cursor with the
 -- events delivered and those for it alone, the updates of the bot it held with the messages it knew,
--- and the runtime. The KV, the key of the handles and their refs stay with the row 30
+-- the chats granted to it and the runtime. The KV, the key of the handles and their refs stay with the row 30
 -- days, and so does the journal of what the addon sent out (addon_egress_log) and of what it did as the
 -- bot (addon_bot_use), until their rows' time is up.
 WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = sqlc.arg(iid)),
@@ -126,6 +126,7 @@ WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = sqlc.arg(iid)),
   settings AS (DELETE FROM addon_settings_v3 v WHERE v.iid = sqlc.arg(iid)),
   updates AS (DELETE FROM addon_updates u WHERE u.holder_iid = sqlc.arg(iid)),
   messages AS (DELETE FROM addon_bot_messages m WHERE m.iid = sqlc.arg(iid)),
+  chats AS (DELETE FROM addon_chat_grants h WHERE h.iid = sqlc.arg(iid)),
   alerts AS (DELETE FROM addon_alerts t WHERE t.iid = sqlc.arg(iid))
 DELETE FROM addon_runtime r WHERE r.iid = sqlc.arg(iid);
 

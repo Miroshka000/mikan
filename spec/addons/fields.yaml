@@ -742,6 +742,19 @@ openapi.AccountTopup:
   amount: public
   details: public           # реквизиты для перевода: их видит каждый, кто пополняет баланс
 
+# Действия аккаунта (accounts:act): новой ссылки в ответе нет, её шлёт панель.
+openapi.AddonCampaignOutputBody:
+  tagged: public
+
+openapi.AddonAccountReissueOutputBody:
+  user: public
+  reissued: public
+
+openapi.AddonAccountUnbindOutputBody:
+  user: public
+  device: public
+  unbound: public
+
 # Состояния подписки для бота (users:read).
 openapi.GrantsLeft:
   main: public
@@ -2308,6 +2321,23 @@ openapi.AddonBotChannel:
   required: public
   id: public
   url: public
+
+# Вопрос владельцу подписки: перенос и отвязка (§8.5). Кого спросили, ответ не говорит.
+openapi.AddonConfirmation:
+  status: public
+  user: public
+  expires_at: public
+
+# Чаты, которые админ выдал установке (§8.9): группы и каналы, личных чатов среди них нет.
+openapi.AddonBotChatsOutputBody:
+  items: public             # openapi.AddonBotChat
+
+openapi.AddonBotChat:
+  id: public
+  type: public
+  title: public
+  thread_id: public
+  granted_at: public
 
 # Сервис: то, что подписчик и так видит на странице и в боте.
 openapi.AddonServiceView:

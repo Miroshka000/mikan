@@ -82,7 +82,8 @@ func (s *Service) Send(ctx context.Context, iid string, level Level, text string
 	if text = cleanText(text); text == "" {
 		return ErrInvalid
 	}
-	if err := v3store.AddAlert(ctx, s.Store.Q, iid, string(level), text, s.Now()); err != nil {
+	err := s.Store.TxRC(ctx, func(q *db.Queries) error { return v3store.AddAlert(ctx, q, iid, string(level), text, s.Now()) })
+	if err != nil {
 		return err
 	}
 	select {

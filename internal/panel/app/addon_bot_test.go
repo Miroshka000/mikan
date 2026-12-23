@@ -35,7 +35,8 @@ func TestAddonListenerServesTheBot(t *testing.T) {
 		"addr": "127.0.0.1", "epoch": 1, "digest": "sha256:%s", "manifest_sha256": "%s", "bootstrap_sha256": "%s", "bot_token_sha256": "%s", "status": "running"}}}`,
 		a.build, a.build, secure.SHA256Hex(addonHostBootstrap(1)), secure.SHA256Hex(botToken)))
 	for _, q := range []string{
-		`UPDATE addon_grants_v3 SET permissions = '{"bot:holder": {"limits": {"messages_per_day": 10}}}'`,
+		`UPDATE addon_grants_v3 SET permissions = '{"bot:holder": {"limits": {"messages_per_day": 10}}, "bot:chats": {"limits": {"messages_per_day": 10}}}'`,
+		`INSERT INTO addon_chat_grants (iid, chat_id, type, title, granted_at) SELECT iid, -100, 'group', 'Staff', 1 FROM addon_installs WHERE protocol = 3`,
 		`INSERT INTO tg_chats (tg_id, created_at, updated_at) VALUES (500, 1, 1)`,
 		`INSERT INTO users (id, name, sub_token, period_start, created_at, updated_at) VALUES (7, 'a', 'Ab3dEf6hIj9kLm2nOp5qRs8t', 0, 0, 0)`,
 		`INSERT INTO tg_links (user_id, tg_id, created_at) VALUES (7, 500, 1)`,
@@ -74,6 +75,17 @@ func TestAddonListenerServesTheBot(t *testing.T) {
 	}
 	if sent := tg.Messages(account); len(sent) != 1 || !strings.HasPrefix(fmt.Sprint(sent[0]["text"]), "https://vpn.example/"+subPath+"/") {
 		t.Errorf("Telegram has %v", sent)
+	}
+	const post = `{"chat_id":-100,"text":"an order"}`
+	if got := call(listener, "/bot"+botToken+"/sendMessage", post); got.Code != http.StatusOK {
+		t.Errorf("a post to a granted chat: %d %s", got.Code, got.Body)
+	}
+	tg.Migrate(-100, -1009)
+	if got := call(listener, "/bot"+botToken+"/sendMessage", post); got.Code != http.StatusBadRequest {
+		t.Errorf("a post to a chat with another number: %d %s", got.Code, got.Body)
+	}
+	if got := call(listener, "/bot"+botToken+"/sendMessage", post); got.Code != http.StatusForbidden {
+		t.Errorf("a post to it after that: %d %s", got.Code, got.Body)
 	}
 	for name, path := range map[string]string{"a file": "/file/bot" + botToken + "/photos/1", "no such path": "/admin/"} {
 		if got := call(listener, path, ""); got.Code != http.StatusNotFound {

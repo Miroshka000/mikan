@@ -70,9 +70,11 @@ func (q *Queries) AddonObjectInSegment(ctx context.Context, arg AddonObjectInSeg
 }
 
 const deleteAddonInteractions = `-- name: DeleteAddonInteractions :execrows
-DELETE FROM addon_interactions WHERE iid = $1
+WITH questions AS (DELETE FROM addon_questions q WHERE q.iid = $1::TEXT)
+DELETE FROM addon_interactions i WHERE i.iid = $1
 `
 
+// What iid asked the subscribers goes with them: an answer to it counts no more.
 func (q *Queries) DeleteAddonInteractions(ctx context.Context, iid string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteAddonInteractions, iid)
 	if err != nil {
@@ -120,6 +122,7 @@ func (q *Queries) GetAddonIdempotency(ctx context.Context, arg GetAddonIdempoten
 
 const getAddonInstallV3 = `-- name: GetAddonInstallV3 :many
 SELECT i.iid, i.ref, i.version, i.tier, i.state, i.state_reason, i.source_kind, i.source_id, i.manifest_sha256,
+  EXISTS (SELECT 1 FROM addon_chat_grants h WHERE h.iid = i.iid AND h.revoked_at IS NULL AND h.username <> '') AS public_chats,
   g.slot, g.rev AS grant_rev, COALESCE(g.asked_rev, g.rev, 0)::BIGINT AS asked_rev, g.state AS grant_state, g.suspend_reason, g.suspended_at, g.digest AS grant_digest,
   g.manifest_sha256 AS grant_manifest_sha256, g.consent_sha256,
   COALESCE(g.permissions::TEXT, '{}')::TEXT AS permissions,
@@ -140,6 +143,7 @@ type GetAddonInstallV3Row struct {
 	SourceKind          string
 	SourceID            sql.NullInt64
 	ManifestSha256      sql.NullString
+	PublicChats         bool
 	Slot                sql.NullString
 	GrantRev            sql.NullInt64
 	AskedRev            int64
@@ -184,6 +188,7 @@ func (q *Queries) GetAddonInstallV3(ctx context.Context, iid string) ([]GetAddon
 			&i.SourceKind,
 			&i.SourceID,
 			&i.ManifestSha256,
+			&i.PublicChats,
 			&i.Slot,
 			&i.GrantRev,
 			&i.AskedRev,

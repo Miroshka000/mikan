@@ -29,7 +29,10 @@ var goesWithRemoval = map[string]string{
 		VALUES ($1, 1, '{}', 1, 'ok', true, 1)`,
 	"addon_updates":      `INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind) VALUES (1, '{}', 1, $1, 42, 'message')`,
 	"addon_bot_messages": `INSERT INTO addon_bot_messages (iid, chat_id, message_id, kind, at) VALUES ($1, 42, 1, 'own', 1)`,
-	"addon_alerts":       `INSERT INTO addon_alerts (iid, level, text, at, waiting) VALUES ($1, 'info', 'x', 1, TRUE)`,
+	"addon_questions": `WITH u AS (INSERT INTO users (id, name, sub_token, period_start, created_at, updated_at) VALUES (7, 'a', 'a', 0, 0, 0) RETURNING id)
+		INSERT INTO addon_questions (nonce_sha256, kind, iid, user_id, chat_id, created_at, expires_at) SELECT repeat('a', 64), 'unlink', $1, id, 42, 1, 2 FROM u`,
+	"addon_chat_grants": `INSERT INTO addon_chat_grants (iid, chat_id, type, title, granted_at) VALUES ($1, -100, 'group', 'g', 1)`,
+	"addon_alerts":      `INSERT INTO addon_alerts (iid, level, text, at, waiting) VALUES ($1, 'info', 'x', 1, TRUE)`,
 }
 
 // staysAfterRemoval are the tables whose rows a removal leaves, and why the pair that installs the

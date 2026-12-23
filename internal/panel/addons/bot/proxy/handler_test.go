@@ -70,6 +70,9 @@ func TestChats(t *testing.T) {
 	id := w.done("sendMessage", `{"chat_id":%d,"text":"hi","message_thread_id":5}`, topic).message(t)
 	w.done("editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, id)
 	w.denied("the chat itself", addonauth.CodeChatDenied, "getChat", `{"chat_id":%d}`, whole)
+	w.denied("a pin", addonauth.CodeChatDenied, "pinChatMessage", `{"chat_id":%d,"message_id":%d}`, topic, id)
+	delete(w.grants.topics, topic)
+	w.denied("its own message in a chat taken back", addonauth.CodeChatDenied, "editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, id)
 	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"bot:holder": {}}' WHERE iid = 'subs'`)
 	w.denied("without bot:chats", addonauth.CodeChatDenied, "sendMessage", text, whole)
 }
@@ -140,6 +143,24 @@ func TestWhatThePanelPutInIsNotTold(t *testing.T) {
 	}
 	if len(photo) == 0 {
 		t.Error("Telegram got no picture")
+	}
+	// A picture that may be with the subscriber though its answer is not known stays noted, and until it
+	// is told apart no picture of that chat keeps its ids (echo.Media).
+	for _, c := range []struct {
+		name    string
+		refusal telegram.Refusal
+		noted   int
+	}{
+		{"refused", telegram.Refusal{Code: http.StatusBadRequest, Description: "Bad Request: x"}, 0},
+		{"a failure of Telegram's own", telegram.Refusal{Code: http.StatusInternalServerError, Description: "Internal Server Error"}, 1},
+	} {
+		w.tg.Refuse("sendPhoto", c.refusal, 1)
+		w.calls("sendPhoto", `{"chat_id":%d,"photo":"{{mikan:sub_qr}}"}`, account)
+		var noted int
+		w.must(w.st.DB.QueryRowContext(w.ctx, `SELECT count(*) FROM addon_panel_media_sent WHERE chat_id = $1`, account).Scan(&noted))
+		if noted != c.noted {
+			t.Errorf("%s: %d pictures are noted as sent, want %d", c.name, noted, c.noted)
+		}
 	}
 }
 

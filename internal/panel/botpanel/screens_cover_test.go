@@ -37,6 +37,10 @@ var wordTables = map[string][]wordTable{
 	"en": {{"../../bottext/words_en.go", "en"}, {"../model/texts.go", "enTexts"}},
 }
 
+// otherWords are the words this bot does not say: the panel's own answers to its questions
+// (addons/bot/ask), and those of the bot of 3.x (internal/telegrambot).
+var otherWords = []string{"RemoveKept", "TryAgain"}
+
 func TestScreensCover(t *testing.T) {
 	commands := commandsOf(t, "../tgbot")
 	commands["m"] = true // the default of the switch
@@ -268,8 +272,8 @@ func coverWords(t *testing.T, lang string, steps []screenStep) {
 	}
 	for _, table := range wordTables[lang] {
 		for field, text := range wordsOf(t, table.file, table.name) {
-			if strings.TrimSpace(hole.ReplaceAllString(text, "")) == "" {
-				continue // no words of its own
+			if slices.Contains(otherWords, field) || strings.TrimSpace(hole.ReplaceAllString(text, "")) == "" {
+				continue // another's, or no words of its own
 			}
 			if !shownAs(text).MatchString(shown.String()) {
 				t.Errorf("no snapshot shows %s of %s: %q", field, table.file, text)

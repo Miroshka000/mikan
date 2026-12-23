@@ -422,6 +422,55 @@ class ActiveBoostView:
 
 
 @dataclass(slots=True, kw_only=True)
+class AddonAccountReissueOutputBody:
+    reissued: bool
+    user: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonAccountReissueOutputBody:
+        found = codec.members("AddonAccountReissueOutputBody", value)
+        return cls(
+            reissued=found.get("reissued"),
+            user=found.get("user"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "reissued": self.reissued,
+                "user": self.user,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonAccountUnbindOutputBody:
+    device: int
+    unbound: bool
+    user: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonAccountUnbindOutputBody:
+        found = codec.members("AddonAccountUnbindOutputBody", value)
+        return cls(
+            device=found.get("device"),
+            unbound=found.get("unbound"),
+            user=found.get("user"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "device": self.device,
+                "unbound": self.unbound,
+                "user": self.user,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
 class AddonBalanceHistoryOutputBody:
     items: list[BalanceEntry]
     next_cursor: str | None
@@ -439,6 +488,86 @@ class AddonBalanceHistoryOutputBody:
             {
                 "items": self.items,
                 "next_cursor": self.next_cursor,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonCampaignInputBody:
+    campaign: str
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonCampaignInputBody:
+        found = codec.members("AddonCampaignInputBody", value)
+        return cls(
+            campaign=found.get("campaign"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "campaign": self.campaign,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonCampaignOutputBody:
+    tagged: bool
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonCampaignOutputBody:
+        found = codec.members("AddonCampaignOutputBody", value)
+        return cls(
+            tagged=found.get("tagged"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "tagged": self.tagged,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonCurrentInputBody:
+    user: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonCurrentInputBody:
+        found = codec.members("AddonCurrentInputBody", value)
+        return cls(
+            user=found.get("user"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "user": self.user,
+            },
+            {},
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class AddonMenuInputBody:
+    message_id: int
+
+    @classmethod
+    def from_json(cls, value: Any) -> AddonMenuInputBody:
+        found = codec.members("AddonMenuInputBody", value)
+        return cls(
+            message_id=found.get("message_id"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return codec.fields(
+            {
+                "message_id": self.message_id,
             },
             {},
         )
@@ -12157,6 +12286,13 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="nodes:read",
         since="3.0",
     ),
+    "list-bot-chats": Operation(
+        id="list-bot-chats",
+        method="GET",
+        path="/api/v1/bot/chats",
+        scope="bot:chats",
+        since="3.0",
+    ),
     "list-campaigns": Operation(
         id="list-campaigns",
         method="GET",
@@ -12585,6 +12721,15 @@ OPERATIONS: Mapping[str, Operation] = {
         since="3.0",
         idempotency=True,
     ),
+    "reissue-account-user": Operation(
+        id="reissue-account-user",
+        method="POST",
+        path="/api/v1/accounts/{account}/users/{id}/reissue",
+        scope="accounts:act",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
     "reissue-user": Operation(
         id="reissue-user",
         method="POST",
@@ -12686,6 +12831,24 @@ OPERATIONS: Mapping[str, Operation] = {
         since="3.0",
         idempotency=True,
     ),
+    "set-account-current": Operation(
+        id="set-account-current",
+        method="PUT",
+        path="/api/v1/accounts/{account}/current",
+        scope="accounts:act",
+        since="3.0",
+        rate="read",
+        interaction=True,
+    ),
+    "set-account-menu": Operation(
+        id="set-account-menu",
+        method="PUT",
+        path="/api/v1/accounts/{account}/menu",
+        scope="accounts:act",
+        since="3.0",
+        rate="read",
+        interaction=True,
+    ),
     "set-inbound-exits": Operation(
         id="set-inbound-exits",
         method="POST",
@@ -12765,6 +12928,15 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="stats:read",
         since="3.0",
     ),
+    "tag-account-campaign": Operation(
+        id="tag-account-campaign",
+        method="POST",
+        path="/api/v1/accounts/{account}/campaign",
+        scope="accounts:act",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
     "telegram-preview": Operation(
         id="telegram-preview",
         method="POST",
@@ -12779,6 +12951,15 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="traffic-control:write",
         since="3.0",
     ),
+    "transfer-user": Operation(
+        id="transfer-user",
+        method="POST",
+        path="/api/v1/users/{id}/transfer",
+        scope="accounts:link",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
     "unban-device": Operation(
         id="unban-device",
         method="DELETE",
@@ -12787,6 +12968,15 @@ OPERATIONS: Mapping[str, Operation] = {
         since="3.0",
         idempotency=True,
     ),
+    "unbind-account-device": Operation(
+        id="unbind-account-device",
+        method="POST",
+        path="/api/v1/accounts/{account}/users/{id}/devices/{device}/unbind",
+        scope="accounts:act",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
+    ),
     "unbind-device": Operation(
         id="unbind-device",
         method="DELETE",
@@ -12794,6 +12984,15 @@ OPERATIONS: Mapping[str, Operation] = {
         scope="users:moderate",
         since="3.0",
         idempotency=True,
+    ),
+    "unlink-user": Operation(
+        id="unlink-user",
+        method="POST",
+        path="/api/v1/users/{id}/unlink",
+        scope="accounts:link",
+        since="3.0",
+        idempotency=True,
+        interaction=True,
     ),
     "update-campaign": Operation(
         id="update-campaign",
@@ -13141,6 +13340,33 @@ class AccountsArea:
         /api/v1/accounts/{account}/promocodes. Scope accounts:read. Only in an interaction of the
         subscriber."""
         return AddonPromocodesOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["list-account-promocodes"], path=(codec.text(account),))))
+
+    async def reissue_account_user(self, account: str, id: int, *, key: str | None = None) -> AddonAccountReissueOutputBody:
+        """reissue_account_user is reissue-account-user, POST
+        /api/v1/accounts/{account}/users/{id}/reissue. Scope accounts:act. Only in an interaction of
+        the subscriber."""
+        return AddonAccountReissueOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["reissue-account-user"], path=(codec.text(account), codec.text(id),), key=key)))
+
+    async def set_account_current(self, account: str, body: AddonCurrentInputBody) -> None:
+        """set_account_current is set-account-current, PUT /api/v1/accounts/{account}/current. Scope
+        accounts:act. Only in an interaction of the subscriber."""
+        await self._caller.send(Call(op=OPERATIONS["set-account-current"], path=(codec.text(account),), body=codec.dump(body)))
+
+    async def set_account_menu(self, account: str, body: AddonMenuInputBody) -> None:
+        """set_account_menu is set-account-menu, PUT /api/v1/accounts/{account}/menu. Scope
+        accounts:act. Only in an interaction of the subscriber."""
+        await self._caller.send(Call(op=OPERATIONS["set-account-menu"], path=(codec.text(account),), body=codec.dump(body)))
+
+    async def tag_account_campaign(self, account: str, body: AddonCampaignInputBody, *, key: str | None = None) -> AddonCampaignOutputBody:
+        """tag_account_campaign is tag-account-campaign, POST /api/v1/accounts/{account}/campaign.
+        Scope accounts:act. Only in an interaction of the subscriber."""
+        return AddonCampaignOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["tag-account-campaign"], path=(codec.text(account),), body=codec.dump(body), key=key)))
+
+    async def unbind_account_device(self, account: str, id: int, device: int, *, key: str | None = None) -> AddonAccountUnbindOutputBody:
+        """unbind_account_device is unbind-account-device, POST
+        /api/v1/accounts/{account}/users/{id}/devices/{device}/unbind. Scope accounts:act. Only in
+        an interaction of the subscriber."""
+        return AddonAccountUnbindOutputBody.from_json(await self._caller.json(Call(op=OPERATIONS["unbind-account-device"], path=(codec.text(account), codec.text(id), codec.text(device),), key=key)))
 
 
 class CampaignsArea:

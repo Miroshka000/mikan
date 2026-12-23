@@ -97,7 +97,7 @@ func (w *answersWorld) namelessRead(t *testing.T, c answerCase) {
 	if got.status != http.StatusOK {
 		t.Fatalf("the addon without pii: %d %s", got.status, got.body)
 	}
-	w.cutToGrant(t, "the answer to the addon without pii", w.nameless, mark.Scope, got.body)
+	w.cutToGrant(t, "the answer to the addon without pii", w.nameless, mark.Scope, withoutOpenedLogs(c.op, got.body))
 }
 
 // answers makes the call as the addon and as the admin, holds what an addon gets of either to
@@ -129,7 +129,7 @@ func (w *answersWorld) answers(t *testing.T, c answerCase) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		w.cutToGrant(t, "the admin's answer cut by the classes", grant, mark.Scope, string(cut))
+		w.cutToGrant(t, "the admin's answer cut by the classes", grant, mark.Scope, withoutOpenedLogs(c.op, string(cut)))
 	}
 	w.noteLists(schemas, schema, decodeAny(t, whole.body))
 	return whole.body

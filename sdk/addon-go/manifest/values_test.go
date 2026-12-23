@@ -101,9 +101,9 @@ func TestProblemCodes(t *testing.T) {
 		{`"type": "string", "format": "url"`, `"javascript:alert(1)"`, "url"},
 		{`"type": "string", "format": "url"`, `"tg://resolve?domain=x"`, "url"},
 		{`"type": "integer", "x-mikan-ref": "segment"`, `5`, "unavailable"},
-		{`"type": "integer", "x-mikan-ref": "chat"`, `"x"`, "unavailable"},
+		{`"type": "integer", "x-mikan-ref": "chat"`, `"x"`, "type"},
 		{`"type": "integer", "x-mikan-ref": "tariff"`, `5`, ""},
-		{`"type": "array", "items": {"type": "integer"}, "x-mikan-ref": "chat"`, `[-100123]`, "unavailable"},
+		{`"type": "array", "items": {"type": "integer"}, "x-mikan-ref": "chat"`, `[-100123]`, ""},
 	} {
 		s := form(t, oneField(tc.field))
 		if tc.want == "" {
@@ -252,6 +252,7 @@ func TestObjectRefs(t *testing.T) {
 		"plain": {"title": {"en": "P"}, "type": "integer"}}}`)
 	_, numbers := readValues(t, `{"gift": 3, "nodes": [1, "x", 2], "folders": [9], "chat": -100, "plain": 5}`)
 	want := []ObjectRef{
+		{Field: "chat", Pointer: "/chat", Kind: "chat", ID: number(-100)},
 		{Field: "folders", Pointer: "/folders/0", Kind: "folder", ID: number(9)},
 		{Field: "gift", Pointer: "/gift", Kind: "tariff", ID: number(3)},
 		{Field: "nodes", Pointer: "/nodes/0", Kind: "node", ID: number(1)},

@@ -49,6 +49,22 @@ func (p *Panel) SendReissued(ctx context.Context, userID int64) error {
 	return p.sendLink(ctx, userID, p.owner, reissuedMessage)
 }
 
+// QueueReissued is SendReissued for whoever does not wait for Telegram: a subscriber who asked for the
+// new link through an addon. A message that did not go is logged, unless the bot is off or the
+// subscriber cannot be written to.
+func (p *Panel) QueueReissued(ctx context.Context, userID int64) {
+	told := func(err error) {
+		if err != nil && !errors.Is(err, tgate.ErrOff) && !errors.Is(err, ErrNotLinked) && !errors.Is(err, ErrBlocked) {
+			p.d.Log.Warn("telegram: the new link not sent", "user", userID, "err", err)
+		}
+	}
+	out := p.d.Outbox()
+	if out == nil {
+		return
+	}
+	told(p.queueLink(ctx, out, userID, p.owner, reissuedMessage, func(err error) { told(sendError(err)) }))
+}
+
 // SendLink sends the owner of subscription userID the link it has now, with how to add it to an
 // app and the subscription page's button. An owner the bot cannot write to is ErrNotLinked, who
 // never wrote to it, or ErrBlocked. It waits for Telegram as SendReissued does.
@@ -96,24 +112,11 @@ func (p *Panel) sendLink(ctx context.Context, userID int64, to func(ctx context.
 	if out == nil {
 		return tgate.ErrOff
 	}
-	chat, err := to(ctx, userID)
-	if err != nil {
-		return err
-	}
-	u, err := p.d.Backend.User(ctx, userID)
-	if err != nil {
-		return fmt.Errorf("%w: the subscription: %w", ErrNotSent, err)
-	}
-	if p.d.Backend.SubURL(ctx, u) == "" {
-		return fmt.Errorf("%w: the panel has no public address", ErrNotSent)
-	}
-	text, kb, silent := words(ctx, p.d.Backend, p.d.Log, p.Config(ctx), u, p.d.Now())
 	// The outbox calls done once, also after the wait is over: the channel keeps that answer.
 	done := make(chan error, 1)
-	out.Notice(chat, func(ctx context.Context, c *tgapi.Client) error {
-		_, err := c.Send(ctx, chat, text, kb, silent)
+	if err := p.queueLink(ctx, out, userID, to, words, func(err error) { done <- err }); err != nil {
 		return err
-	}, func(err error) { done <- err })
+	}
 	wait := time.NewTimer(reissuedWait)
 	defer wait.Stop()
 	select {
@@ -132,6 +135,28 @@ func (p *Panel) sendLink(ctx context.Context, userID int64, to func(ctx context.
 	case <-wait.C:
 		return fmt.Errorf("%w: %w in %s", ErrNotSent, ErrLate, reissuedWait)
 	}
+}
+
+// queueLink gives out the message with the link of subscription userID for the account to names; done
+// is called with Telegram's answer, unless the bot stops before it.
+func (p *Panel) queueLink(ctx context.Context, out *tgapi.Outbox, userID int64, to func(ctx context.Context, userID int64) (int64, error), words linkWords, done func(error)) error {
+	chat, err := to(ctx, userID)
+	if err != nil {
+		return err
+	}
+	u, err := p.d.Backend.User(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("%w: the subscription: %w", ErrNotSent, err)
+	}
+	if p.d.Backend.SubURL(ctx, u) == "" {
+		return fmt.Errorf("%w: the panel has no public address", ErrNotSent)
+	}
+	text, kb, silent := words(ctx, p.d.Backend, p.d.Log, p.Config(ctx), u, p.d.Now())
+	out.Notice(chat, func(ctx context.Context, c *tgapi.Client) error {
+		_, err := c.Send(ctx, chat, text, kb, silent)
+		return err
+	}, done)
+	return nil
 }
 
 // reissuedMessage tells the owner of u that the admin issued u a new link: the admin's text
