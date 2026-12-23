@@ -51,6 +51,8 @@ type addonTrustWords struct {
 	addon, version string // the addon with its ref, and the version after it
 	// By the reason: the title, and what the admin can do about a build that ran.
 	titles, todo map[v3auth.SuspendReason]string
+	// newKey is todo for a revoked key of mikan's own, whose addons outlive it (Install.ApprovalLifts).
+	newKey string
 	// by is whose document revoked it, by its kind.
 	by            map[v3auth.SourceKind]string
 	note, minSafe string
@@ -79,6 +81,7 @@ var (
 			v3auth.SuspendKeyRevoked: "Вернуть его нельзя, только удалить. Под новым ключом издателя аддон ставится заново.",
 			v3auth.SuspendOutdated:   "Чтобы вернуть его, обновите аддон.",
 		},
+		newKey:       "Вернёт его обновление под новым ключом mikan: он придёт с новой версией панели.",
 		update:       "Это одобренное обновление, панель его отменила. Установленная версия осталась как была.",
 		rotatedTitle: "🔑 <b>Издатель аддона сменил ключ</b>",
 		rotated:      "Смена подписана прежним ключом, аддон работает дальше.\nНовый ключ: <code>%s</code>",
@@ -101,6 +104,7 @@ var (
 			v3auth.SuspendKeyRevoked: "It cannot be brought back, only removed. Under a new key of its publisher it is installed anew.",
 			v3auth.SuspendOutdated:   "Update the addon to bring it back.",
 		},
+		newKey:       "An update under the new key of mikan brings it back: the key comes with a new version of the panel.",
 		update:       "It is an approved update, and the panel gave it up. The installed version stays as it was.",
 		rotatedTitle: "🔑 <b>The publisher of an addon changed the key</b>",
 		rotated:      "The key before signed the change, and the addon runs on.\nThe new key: <code>%s</code>",
@@ -118,10 +122,13 @@ func addonSuspensionText(lang string, n addonSuspension) string {
 	if d.MinSafeVersion != "" {
 		lines = append(lines, fmt.Sprintf(w.minSafe, html.EscapeString(d.MinSafeVersion)))
 	}
-	if n.inForce {
-		lines = append(lines, w.cutOff, w.todo[d.Reason])
-	} else {
+	switch {
+	case !n.inForce:
 		lines = append(lines, w.update)
+	case d.Reason == v3auth.SuspendKeyRevoked && v3auth.OfficialNamespace(n.ref):
+		lines = append(lines, w.cutOff, w.newKey)
+	default:
+		lines = append(lines, w.cutOff, w.todo[d.Reason])
 	}
 	return strings.Join(lines, "\n")
 }

@@ -101,14 +101,18 @@ func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addo
 		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
 		return none, false
 	}
-	// What a call of a body budget spends (days, bytes, money) only its handler knows: one that does not
-	// tell it is closed rather than free (addonReckons).
-	if mark.Idempotency && len(mark.Budget) > 0 && !reckonedOps[ctx.Operation().OperationID] {
+	if !reckons(ctx.Operation(), mark) {
 		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: mark.Scope}, addonLang(ctx)), 0)
 		return none, false
 	}
 	p.Scope, p.Selector = mark.Scope, readSelector(p, mark, req.Object)
 	return admission{p: p, scopes: []string{mark.Scope}, byEvent: decidedByEvent(req.Object)}, true
+}
+
+// reckons: what a call of op spends is known. Of a body budget (days, bytes, money) only the handler knows
+// it, and an operation whose handler does not tell is closed rather than free (addonReckons).
+func reckons(op *huma.Operation, mark addonauth.Mark) bool {
+	return !mark.Idempotency || len(mark.Budget) == 0 || reckonedOps[op.OperationID]
 }
 
 // addonRequest is the call of p to decide under scope, its object not looked up yet.

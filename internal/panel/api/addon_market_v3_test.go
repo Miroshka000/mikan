@@ -114,6 +114,20 @@ func (w *v3World) left() int64 {
 	return w.count(`SELECT (SELECT count(*) FROM addon_installs WHERE iid <> $1) + (SELECT count(*) FROM addon_grants_v3 WHERE iid <> $1)`, v3IID)
 }
 
+// A refusal quotes no password, whatever is wrong with it.
+func TestARefusalQuotesNoPassword(t *testing.T) {
+	w := newMarketWorld(t)
+	password := strings.Repeat("hunter2-", 40) // longer than any may be
+	for what, got := range map[string]addonAnswer{
+		"an approval": w.approve(notes, notesNew, `, "ack": true, "password": "`+password+`"`),
+		"a login":     w.admin(http.MethodPost, "/api/v1/auth/login", `{"username": "owner", "password": "`+password+`"}`),
+	} {
+		if got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "body.password") || strings.Contains(got.body, "hunter2") {
+			t.Errorf("%s: %d %.300s", what, got.status, got.body)
+		}
+	}
+}
+
 // registryRepo are the numbers the registry's docs of the fixtures have of an author's repository and
 // its owner (v3trusttest), which repo gives of an installation, "-" for none.
 const registryRepo = "812345678 91234567"

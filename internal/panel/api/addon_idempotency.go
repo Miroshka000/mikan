@@ -68,7 +68,7 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), in
 	defer gate.release(in.p.IID, key)
 	sum := sha256.Sum256(body.raw)
 	a := newAddonAction(ctx, gate, in, mark, keyedCall{iid: in.p.IID, key: key, sha: hex.EncodeToString(sum[:])}, h.d.Now())
-	if h.addonBeforeAction(ctx, a) {
+	if h.addonBeforeAction(ctx, a, body.done) {
 		return
 	}
 	held := &heldAnswer{humaContext: huma.WithContext(ctx, a.context(ctx.Context()))}
@@ -105,8 +105,8 @@ func markOutsideWork(ctx context.Context) {
 }
 
 // addonBeforeAction answers a repeated key or spends the units of the call. true: the request is
-// answered.
-func (h *handlers) addonBeforeAction(ctx huma.Context, a *addonAction) bool {
+// answered. bodyDone ends the turn of a large body before an answer goes out: its reader may be slow.
+func (h *handlers) addonBeforeAction(ctx huma.Context, a *addonAction, bodyDone func()) bool {
 	gate := a.gate
 	var kept v3auth.IdempotencyRecord
 	var found bool
@@ -117,6 +117,9 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, a *addonAction) bool {
 		}
 		return spendBudgets(ctx.Context(), gate.Budgets, q, a.prepaid)
 	})
+	if err != nil || found {
+		bodyDone()
+	}
 	switch {
 	case err != nil:
 		h.refuseAction(ctx, err)

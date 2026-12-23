@@ -480,6 +480,10 @@ func TestAddonTrustTexts(t *testing.T) {
 		{"ru", of(v3trust.Decision{Reason: v3auth.SuspendOutdated, By: v3auth.SourceCatalog, MinSafeVersion: "2.1.0"}, true), "⚠️ <b>Версия аддона небезопасна</b>\n" +
 			"Аддон: notes (beta/notes), версия 2.0.0\nТак решил каталог mikan.\nРаботать могут версии не ниже 2.1.0.\n" +
 			"Панель забрала у аддона доступ и останавливает его. Данные целы.\nЧтобы вернуть его, обновите аддон."},
+		{"ru", addonSuspension{iid: "telegram", ref: "getmikan/telegram", inForce: true, build: judgedBuild{version: "3.0.2",
+			decision: v3trust.Decision{Reason: v3auth.SuspendKeyRevoked, By: v3auth.SourceCatalog}}}, "⛔ <b>Отозван ключ издателя аддона</b>\n" +
+			"Аддон: telegram (getmikan/telegram), версия 3.0.2\nТак решил каталог mikan.\n" +
+			"Панель забрала у аддона доступ и останавливает его. Данные целы.\nВернёт его обновление под новым ключом mikan: он придёт с новой версией панели."},
 	} {
 		if got := addonSuspensionText(c.lang, c.n); got != c.want {
 			t.Errorf("%s\nwant\n%s", got, c.want)
