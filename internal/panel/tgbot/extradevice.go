@@ -33,7 +33,7 @@ func (b *Bot) extraDevice(ctx context.Context, w *bottext.WordTable, chat int64,
 	if !ok {
 		return html.EscapeString(w.DeviceGone), &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{back}}
 	}
-	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.DeviceTitle, u.Name)) + "</b>", "",
+	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.DeviceTitle, nameOf(u))) + "</b>", "",
 		html.EscapeString(fmt.Sprintf(w.DeviceNow, o.Limit, o.Limit+1))}
 	switch {
 	case o.Keep:

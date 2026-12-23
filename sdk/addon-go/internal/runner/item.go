@@ -22,7 +22,8 @@ type Item struct {
 }
 
 // Handler takes an item of its kind. The result is the answer's; an event has none. A *Failure
-// says what to answer instead, any other error that the item may be tried again.
+// says what to answer instead, an *Unseen that nobody looked at the item, any other error that it may
+// be tried again.
 type Handler func(ctx context.Context, it *Item) (result any, err error)
 
 // Failure is an answer {ok: false}. An event refused without Retry is passed over.
@@ -40,6 +41,18 @@ func (f *Failure) Error() string {
 }
 
 func (f *Failure) Unwrap() error { return f.Err }
+
+// Unseen is an item its handler has not looked at, because of a trouble that is not the item's: an
+// event waits until it is over, however long, and no such delivery counts as a try. Any other item is
+// answered as after Err.
+type Unseen struct {
+	Message map[string]string // what the admin reads while the events wait, in ru and en
+	Err     error
+}
+
+func (u *Unseen) Error() string { return "the handler has not seen the item: " + u.Err.Error() }
+
+func (u *Unseen) Unwrap() error { return u.Err }
 
 // wireItem is an item as a poll gives it.
 type wireItem struct {

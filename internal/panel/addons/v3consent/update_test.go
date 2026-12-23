@@ -172,6 +172,26 @@ func TestUpdateNamesANestedSetting(t *testing.T) {
 	}
 }
 
+// The chats of the installation stay granted under the version it is updated to: with a public one
+// among them, a version that begins to read personal data takes the password (K7, §8.9).
+func TestUpdateBesideAPublicChat(t *testing.T) {
+	asks := func(fields ...string) doc {
+		d := tool(v3auth.SourceRegistry)
+		d["permissions"] = []doc{{"scope": "bot:holder", "optional": true, "why": doc{"en": "Hold"}}, {"scope": "bot:chats", "optional": true, "why": doc{"en": "Post"}},
+			{"scope": "users:read", "fields": append([]string{}, fields...), "why": doc{"en": "Count"}}}
+		return d
+	}
+	// Beside bot:holder, without which bot:chats does nothing, the whole grant is critical anyway.
+	for public, want := range map[bool]spec.Danger{false: spec.DangerSens, true: spec.DangerCrit} {
+		was := installed(t, v3auth.SourceRegistry, asks(), "")
+		was.PublicChats = public
+		w := build(t, update(t, v3auth.SourceRegistry, was, asks("pii")))
+		if danger := scopeOf(t, w, "bot:chats").Danger; danger != want.String() {
+			t.Errorf("a public chat %t: %s, want %s", public, danger, want)
+		}
+	}
+}
+
 // A class of fields the admin gives says nothing of another one he does not.
 func TestAMemberOfASetIsToldByItself(t *testing.T) {
 	c := changes{GrantDiff: spec.GrantDiff{Widened: []spec.DiffEntry{{Axis: spec.DiffFields, Scope: "users:read", New: "pii"},

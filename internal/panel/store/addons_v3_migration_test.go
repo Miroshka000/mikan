@@ -4,10 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"io/fs"
+	"math"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
+
+	"mikan/internal/panel/store/db"
 )
 
 // The whole schema of the addons v3 release is migration 0105 (§16.6): one file, so one
@@ -60,6 +64,80 @@ func TestAddonsV3MigrationGoesDownAndUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertSameSchema(t, "up again", schemaSnapshot(ctx, t, s.DB), migrated)
+}
+
+// What the panel had before 0105 is as it was after it, up and down again: the webhooks, the keys of the
+// API and the bot's updates that wait. The new columns say nothing of them: a key is good from any
+// address, and no webhook is off for a reason of the panel's.
+func TestAddonsV3MigrationKeepsTheData(t *testing.T) {
+	ctx := context.Background()
+	s := openAtVersion(ctx, t, addonsV3Version-1)
+	for _, q := range []string{
+		`INSERT INTO admins (id, username, password_hash, created_at) VALUES (1, 'owner', 'x', 1)`,
+		`INSERT INTO api_keys (admin_id, name, prefix, hash, scope, created_at, last_ip) VALUES (1, 'crm', 'mk_aaaa', 'a', 'full', 1, '127.0.0.1')`,
+		`INSERT INTO webhook_endpoints (name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at)
+			VALUES ('crm', 'https://crm.example.com/hook', 'x', '{user.created}', false, true, 7, 1, 1)`,
+		`INSERT INTO addon_updates (update_id, body, created_at) VALUES (5, '{"update_id": 5}', 1)`,
+	} {
+		if _, err := s.DB.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	const kept = `SELECT concat_ws('|', 'key', id, admin_id, name, prefix, hash, scope, created_at, last_ip) FROM api_keys
+		UNION ALL SELECT concat_ws('|', 'webhook', id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at) FROM webhook_endpoints
+		UNION ALL SELECT concat_ws('|', 'update', update_id, body, created_at) FROM addon_updates ORDER BY 1`
+	before := queryLines(ctx, t, s.DB, kept)
+	if len(before) != 3 {
+		t.Fatalf("the rows before 0105: %q", before)
+	}
+	p, err := postgresProvider(ctx, s.DB, postgresFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, addonsV3Version); err != nil {
+		t.Fatal(err)
+	}
+	if after := queryLines(ctx, t, s.DB, kept); !slices.Equal(after, before) {
+		t.Errorf("after 0105 %q, were %q", after, before)
+	}
+	added := queryLines(ctx, t, s.DB, `SELECT concat_ws('|', cardinality(k.allowed_cidrs), w.disabled_reason, w.disabled_iid) FROM api_keys k, webhook_endpoints w`)
+	if !slices.Equal(added, []string{"0||"}) {
+		t.Errorf("the new columns say %q", added)
+	}
+	// What an addon held meanwhile is nobody's below.
+	for _, q := range []string{
+		`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, source_kind, state, created_at, updated_at) VALUES ('held', 'acme/held', 'community', 2, '1.0.0', '', 'catalog', 'running', 1, 1)`,
+		`INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind) VALUES (6, '{"update_id": 6}', 1, 'held', 555, 'message')`,
+	} {
+		if _, err := s.DB.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := p.DownTo(ctx, addonsV3Version-1); err != nil {
+		t.Fatal(err)
+	}
+	if after := queryLines(ctx, t, s.DB, kept); !slices.Equal(after, before) {
+		t.Errorf("down again %q, were %q", after, before)
+	}
+}
+
+// A subscription an addon made is the admin's to a panel that knows no such source.
+func TestAddonsV3MigrationDownKeepsTheAddonsUsers(t *testing.T) {
+	ctx := context.Background()
+	s := openAtVersion(ctx, t, addonsV3Version)
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO users (name, sub_token, source, period_start, created_at, updated_at) VALUES ('a', 'a', 'addon', 1, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	p, err := postgresProvider(ctx, s.DB, postgresFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, addonsV3Version-1); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryLines(ctx, t, s.DB, `SELECT source FROM users`); !slices.Equal(got, []string{"admin"}) {
+		t.Errorf("the source is %q", got)
+	}
 }
 
 // openAtVersion is a fresh schema migrated up to version alone: OpenTest's schema emptied and
@@ -136,7 +214,7 @@ func schemaVersionOf(ctx context.Context, t *testing.T, conn *sql.DB) int64 {
 func schemaSnapshot(ctx context.Context, t *testing.T, conn *sql.DB) []string {
 	t.Helper()
 	return queryLines(ctx, t, conn, `
-		SELECT 'column ' || table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '')
+		SELECT 'column ' || table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '') || ' ' || coalesce(collation_name, '')
 		FROM information_schema.columns WHERE table_schema = current_schema()
 		UNION ALL
 		SELECT 'index ' || tablename || '.' || indexname || ' ' || indexdef FROM pg_indexes WHERE schemaname = current_schema()
@@ -183,5 +261,55 @@ func assertSameSchema(t *testing.T, when string, got, want []string) {
 		if !slices.Contains(got, line) {
 			t.Errorf("%s: missing %s", when, line)
 		}
+	}
+}
+
+// The first round of notices after the update tells no old news: what had come to subscriptions
+// without an account, of accounts that blocked the bot and of the kinds switched off is marked as
+// told. What the release before still had to tell, and what is yet to come, is left.
+func TestAddonsV3MigrationMarksOldNotices(t *testing.T) {
+	ctx := context.Background()
+	s := openAtVersion(ctx, t, addonsV3Version-1)
+	now := time.Now().Unix()
+	for _, stmt := range []string{
+		`INSERT INTO users (id, name, sub_token, expires_at, period_start, created_at, updated_at)
+			SELECT n, 'u' || n, 't' || n, $1::BIGINT - n * 60, 1, 1, 1 FROM generate_series(101, 10100) n`,
+		// 1 has no account; 2 and 3 have one, 4 one that blocked the bot and was told of the traffic
+		// before that; 5 waits for its first connection.
+		`INSERT INTO users (id, name, sub_token, expires_at, traffic_limit, used_up, period_start, created_at, updated_at)
+			SELECT n, 'u' || n, 't' || n, $1::BIGINT + CASE n WHEN 3 THEN 43200 ELSE 172800 END, 100, 100, 7, 1, 1 FROM generate_series(1, 5) n`,
+		`INSERT INTO user_starts (user_id, frozen_at) SELECT 5, 86400 WHERE $1::BIGINT > 0`,
+		`INSERT INTO tg_links (user_id, tg_id, created_at) SELECT n, 550 + n, $1::BIGINT FROM generate_series(2, 4) n`,
+		`INSERT INTO tg_chats (tg_id, blocked, created_at, updated_at) VALUES (554, 1, $1::BIGINT, 1)`,
+		`INSERT INTO tg_notices (user_id, kind, period, sent_at) VALUES (4, 'traffic_100', 7, $1::BIGINT)`,
+		`INSERT INTO settings (key, value) SELECT 'tg_config', '{"lang":"ru","notify":{"expire_3d":false,"expire_1d":true}}' WHERE $1::BIGINT > 0`,
+	} {
+		if _, err := s.DB.ExecContext(ctx, stmt, now); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := migrateUp(ctx, s.DB, postgresFS); err != nil {
+		t.Fatal(err)
+	}
+	left := queryLines(ctx, t, s.DB, `SELECT user_id || ' ' || kind || ' ' || period FROM tg_notices WHERE user_id < 100 ORDER BY 1`)
+	if want := []string{"1 expire_3d", "1 traffic_100 7", "2 expire_3d", "4 expire_3d", "4 traffic_100 7"}; len(left) != len(want) ||
+		slices.ContainsFunc(want, func(w string) bool {
+			return !slices.ContainsFunc(left, func(l string) bool { return strings.HasPrefix(l, w) })
+		}) {
+		t.Errorf("marked as told: %q", left)
+	}
+	terms, err := s.Q.ListDueTermNotices(ctx, db.ListDueTermNoticesParams{Now: now, InADay: now + 86400, InThreeDays: now + 3*86400, AfterPeriod: now - 3*86400, AfterID: math.MaxInt64, Lim: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(terms) != 1 || terms[0].ID != 3 || terms[0].Kind != "expire_1d" {
+		t.Errorf("terms due after the update: %d, %+v", len(terms), terms[:min(len(terms), 3)])
+	}
+	traffic, err := s.Q.ListDueTrafficNotices(ctx, db.ListDueTrafficNoticesParams{Now: now, Lim: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(traffic) != 2 || traffic[0].ID != 2 || traffic[1].ID != 3 {
+		t.Errorf("traffic due after the update: %+v", traffic)
 	}
 }

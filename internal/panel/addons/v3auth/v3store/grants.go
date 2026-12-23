@@ -1,11 +1,13 @@
 package v3store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -95,8 +97,7 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 			return v3auth.Approved{}, err
 		}
 	}
-	details := map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256}
-	if err := writeAudit(ctx, q, now, a.By, approvalAction("addon.approved", a.Grant.DevUntil, details), a.IID, details); err != nil {
+	if err := auditApproval(ctx, q, a, rev, now); err != nil {
 		return v3auth.Approved{}, err
 	}
 	apply, err := approvedRun(ctx, q, inst, a, now)
@@ -104,6 +105,21 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 		return v3auth.Approved{}, err
 	}
 	return v3auth.Approved{Rev: rev, Apply: apply}, nil
+}
+
+// approvalActions are the lines of the journal of the approvals no admin gives in a window.
+var approvalActions = map[v3auth.ApprovalKind]string{
+	v3auth.ApprovedAutoInstall: "addon.auto_installed", v3auth.ApprovedMigrated: "addon.migrated",
+}
+
+// auditApproval writes the line of the approval a of the slot's rev: what its caller tells of it, and
+// the build.
+func auditApproval(ctx context.Context, q *db.Queries, a v3auth.Approval, rev int64, now time.Time) error {
+	details := map[string]any{}
+	maps.Copy(details, a.Details)
+	maps.Copy(details, map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256})
+	action := cmp.Or(approvalActions[a.Kind], "addon.approved")
+	return writeAudit(ctx, q, now, a.By, approvalAction(action, a.Grant.DevUntil, details), a.IID, details)
 }
 
 // takesPayments: the build of manifest is a payment adapter for an installation of tier. One the
@@ -209,7 +225,26 @@ func (s *Grants) Narrow(ctx context.Context, q *db.Queries, iid string, c v3auth
 	if current.DevUntil.IsZero() && !slots.current.DevUntil.IsZero() {
 		details["left_dev_mode"] = true
 	}
+	if err := leaveChats(ctx, q, iid, slots.current, &current, details); err != nil {
+		return 0, err
+	}
 	return rev, writeAudit(ctx, q, now, c.By, "addon.grant_narrowed", iid, withTold(details, c.Told))
+}
+
+// leaveChats takes the chats granted to iid when its grant in force, was before, is now one without
+// bot:chats: given the scope again, it has none (§8.9). details are of the line of the journal.
+func leaveChats(ctx context.Context, q *db.Queries, iid string, was, now *v3auth.GrantRecord, details map[string]any) error {
+	if !was.HasChats() || now.HasChats() {
+		return nil
+	}
+	chats, err := q.TakeAddonChats(ctx, iid)
+	if err != nil {
+		return fmt.Errorf("v3store: take the chats of %q: %w", iid, err)
+	}
+	if len(chats) > 0 {
+		details["chats"] = len(chats)
+	}
+	return nil
 }
 
 // leaveDevMode takes the end of the developer mode off g, a slot of inst just narrowed or nil, once it
@@ -466,7 +501,8 @@ func slotParams(a v3auth.Approval, rev int64, now time.Time) (db.PutAddonGrantSl
 		Iid: a.IID, Slot: string(a.Slot), Rev: rev, Digest: g.Digest, ManifestSha256: g.ManifestSHA256, ChainFps: orEmpty(a.ChainFPs),
 		ConsentSha256: g.ConsentSHA256, Permissions: perms, Segments: segments, ContactsWindowDays: int32(contactsWindow(g.ContactsWindowDays)),
 		DeniedOptional: orEmpty(g.DeniedOptional), Inactive: string(inactive), Events: orEmpty(g.Events), UiBundle: g.UIBundle,
-		PaymentProvider: g.PaymentProvider, ApprovedBy: nullID(a.By), ApprovedAt: now.Unix(), DevUntil: nullTime(g.DevUntil),
+		PaymentProvider: g.PaymentProvider, Approval: string(cmp.Or(a.Kind, v3auth.ApprovedByAdmin)), ApprovedBy: nullID(a.By),
+		ApprovedAt: now.Unix(), DevUntil: nullTime(g.DevUntil),
 	}, nil
 }
 

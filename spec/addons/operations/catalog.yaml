@@ -268,7 +268,7 @@ operations:
     lists: none
     budget: [price_rub, price_stars, terms, extra_devices]
     idempotency: required
-    note: "цена сверяется с price_per_30d_bounds в пересчёте на 30 дней для каждого срока terms[] и duration_days; без заданного диапазона — 403 budget_exhausted. traffic_limit обязателен: без этого поля тариф безлимитный, а ноль схема не принимает. Тело без traffic_limit, duration_days=0, terms[].days=0 (бессрочно), gifts, group_id, servers и pools аддону не принимаются: 403 budget_exhausted. Цена 0 — только если админ задал min 0 явно. Ссылок в name, description и price_label от аддона не бывает: адрес, голый домен, @имя или схема приложения — 403 link_host_denied. Адреса из этих текстов держатель бота вправе слать подписчикам, и свой тариф с чужим адресом обошёл бы bot.links и согласие (К4)"
+    note: "цена сверяется с price_per_30d_bounds в пересчёте на 30 дней для каждого срока terms[] и duration_days; без заданного диапазона — 403 budget_exhausted. traffic_limit обязателен: без этого поля тариф безлимитный, а ноль схема не принимает. Больше 100 ТиБ (как у одного начисления трафика) — тоже 403 budget_exhausted: такой лимит ничего не ограничивает. Тело без traffic_limit, duration_days=0, terms[].days=0 (бессрочно), gifts, group_id, servers и pools аддону не принимаются: 403 budget_exhausted. Цена 0 — только если админ задал min 0 явно. Ссылок в name, description и price_label от аддона не бывает: адрес, голый домен, @имя или схема приложения — 403 link_host_denied. Адреса из этих текстов держатель бота вправе слать подписчикам, и свой тариф с чужим адресом обошёл бы bot.links и согласие (К4)"
   - op: order-tariffs
     method: PUT
     path: /api/v1/tariffs/order
@@ -289,7 +289,7 @@ operations:
     object: {from: path, name: id, resource: tariff}
     budget: [price_rub, price_stars, terms, extra_devices]
     idempotency: required
-    note: "как у create-tariff: цена в границах price_per_30d_bounds на 30 дней; бессрочно, тело без traffic_limit (тариф заменяется целиком, и лимит бы снялся), gifts, group_id, servers и pools — 403 budget_exhausted: серверы, группа и пулы тарифа действуют сразу на всех его клиентов, это шире «цен» из §4.3. terms: null оставляет прежние сроки со второго, их цены сверяются тоже. Ссылки в текстах — 403 link_host_denied, как у create-tariff; текст админа, который вернулся без правки, не проверяется"
+    note: "как у create-tariff: цена в границах price_per_30d_bounds на 30 дней; бессрочно, тело без traffic_limit (тариф заменяется целиком, и лимит бы снялся) или с лимитом больше 100 ТиБ, gifts, group_id, servers и pools — 403 budget_exhausted: серверы, группа и пулы тарифа действуют сразу на всех его клиентов, это шире «цен» из §4.3. terms: null оставляет прежние сроки со второго, их цены сверяются тоже. Ссылки в текстах — 403 link_host_denied, как у create-tariff; текст админа, который вернулся без правки, не проверяется"
   - op: apply-tariff
     method: POST
     path: "/api/v1/tariffs/{id}/apply"

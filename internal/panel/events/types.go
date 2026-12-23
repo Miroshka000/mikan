@@ -49,6 +49,20 @@ const (
 	PromoRedeemed = "promo.redeemed"
 )
 
+// What the owner of a subscription answered the panel (§8.5): the envelope's user_id is the
+// subscription, tg_id the account it was asked for, the data is Settled. They are not in Docs:
+// feed.EmitTo writes them for the installation that holds the bot alone, which gets them as notices.
+const (
+	TransferConfirmed = "account.transfer.confirmed"
+	TransferDeclined  = "account.transfer.declined"
+)
+
+// Settled is the data of TransferConfirmed and TransferDeclined. Unlink: the owner was asked to take
+// the subscription off their own account, not to give it to another.
+type Settled struct {
+	Unlink bool `json:"unlink,omitempty"`
+}
+
 // Payment is the data of payment.*: enough to thank, notify or count, nothing of the provider's
 // secrets, of its own words on a failure or of the page to pay at. The envelope's user_id is the
 // subscription the payment is for (0 before it makes one, and on a refund when it is gone), tg_id
@@ -90,12 +104,14 @@ type Notice struct {
 // (a bulk move from another panel has no one to welcome). The envelope's user_id is the new
 // subscription; tg_id is the Telegram account that bought or took it, when there is one.
 type User struct {
-	Source   string `json:"source"` // admin | bot | trial | free
+	Source   string `json:"source"` // admin | bot | web | trial | free | addon
 	TariffID int64  `json:"tariff_id,omitempty"`
 }
 
 // Granted is the data of UserGranted: an addon with users:grant gave a subscription days or
-// traffic. The envelope's user_id is the subscription, tg_id the account linked to it. The
+// traffic. Days are those of the next tariff too; Bytes also what the limits of server groups
+// grew by, a boost's volume and the traffic a reset gave back; PoolID is the server group when
+// it is one. The envelope's user_id is the subscription, tg_id the account linked to it. The
 // reason is the admin's to read in the journal, not every addon's.
 type Granted struct {
 	Days   int64  `json:"days,omitempty"`
@@ -157,8 +173,16 @@ type Reissued struct {
 // envelope's tg_id).
 type Linked struct {
 	Via      string `json:"via"`                  // code | link | transfer | admin
-	FromTgID int64  `json:"from_tg_id,omitempty"` // a transfer: the account it was linked to before
+	FromTgID int64  `json:"from_tg_id,omitempty"` // the account it was linked to before
 }
+
+// How a subscription came to be linked (Linked.Via).
+const (
+	LinkedByCode     = "code"     // a code the panel gave the subscriber
+	LinkedByLink     = "link"     // the subscription's address
+	LinkedByTransfer = "transfer" // its owner let it go to another account
+	LinkedByAdmin    = "admin"
+)
 
 // Trial is the data of TrialStarted: a subscription made as an account's trial (free, or
 // bought: a paid trial also has its PaymentPaid, kind trial). The envelope's user_id is the
@@ -274,7 +298,7 @@ var Docs = []Doc{
 	{UserCreated, "A subscription was made: by the admin, bought, taken as a trial or as the free plan; not by an import.",
 		User{Source: "bot", TariffID: 2}},
 	{UserGranted, "An addon with users:grant gave a subscription days or traffic.", Granted{Days: 7, Addon: "referrals"}},
-	{UserExpiring, "A subscription ends in 3 or 1 days (the admin's switches decide which are told).",
+	{UserExpiring, "A subscription ends in 3 or 1 days, linked to Telegram or not. The admin's reminder switches are the bot's to follow: the event comes whatever they say.",
 		Notice{Days: 3, ExpiresAt: 1_800_000_000}},
 	{UserExpired, "A subscription ended.", Notice{ExpiresAt: 1_800_000_000}},
 	{UserStarted, "A subscription whose term waited for its first connection started it: by that connection, or by the admin.",

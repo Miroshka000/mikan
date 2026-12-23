@@ -40,7 +40,8 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		secretManifests = "SELECT s.iid, s.names, m.sha256, m.body FROM (SELECT x.iid, array_agg(x.name) AS names FROM addon_secrets x JOIN addon_installs c ON c.iid = x.iid AND (c.state = 'removed' OR c.updated_at <= 1) WHERE x.iid > '' AND x.set_at <= 1 GROUP BY x.iid ORDER BY x.iid LIMIT 50) AS s LEFT JOIN LATERAL (SELECT i.manifest_sha256 AS sha256 FROM addon_installs i WHERE i.iid = s.iid AND i.state <> 'removed' UNION SELECT g.manifest_sha256 FROM addon_grants_v3 g WHERE g.iid = s.iid) AS d ON TRUE LEFT JOIN addon_manifests m ON m.sha256 = d.sha256 ORDER BY s.iid"
 		controlDue      = "SELECT i.iid FROM addon_runtime r JOIN addon_installs i ON i.iid = r.iid JOIN addon_grants_v3 g ON g.iid = i.iid AND g.slot = 'current' WHERE r.iid = ANY(ARRAY['subs']) AND i.protocol = 3 AND (g.rev > r.grant_rev_seen OR r.settings_rev_due > 0 OR r.migrate_from <> i.version AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 n WHERE n.iid = i.iid AND n.slot = 'next' AND n.state = 'active'))"
 		addonsWanted    = "SELECT i.iid, i.ref, i.tier, i.source_kind, i.state, COALESCE(r.host_stop_seen, '')::TEXT, g.slot, g.rev, g.state, g.digest, g.manifest_sha256, m.version, (g.permissions -> 'bot:holder' IS NOT NULL)::BOOLEAN FROM addon_installs i LEFT JOIN addon_runtime r ON r.iid = i.iid LEFT JOIN addon_grants_v3 g ON g.iid = i.iid LEFT JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 WHERE i.protocol = 3 ORDER BY i.iid, g.slot"
-		egressGrants    = "SELECT i.iid, i.tier, g.slot, g.state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until, COALESCE(s.values::TEXT, '{}')::TEXT, (CASE WHEN m.sha256 = ANY(ARRAY['a']) THEN ''::BYTEA ELSE m.body END)::BYTEA FROM addon_installs i JOIN addon_grants_v3 g ON g.iid = i.iid JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 LEFT JOIN addon_settings_v3 s ON s.iid = i.iid WHERE i.iid = ANY(ARRAY['a']) AND i.protocol = 3 AND i.state IN ('installing', 'running', 'pending_consent') ORDER BY i.iid, g.slot"
+		egressGrants    = "SELECT i.iid, i.tier, i.egress_mib_per_day, g.slot, g.state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until, COALESCE(s.values::TEXT, '{}')::TEXT, (CASE WHEN m.sha256 = ANY(ARRAY['a']) THEN ''::BYTEA ELSE m.body END)::BYTEA FROM addon_installs i JOIN addon_grants_v3 g ON g.iid = i.iid JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 LEFT JOIN addon_settings_v3 s ON s.iid = i.iid WHERE i.iid = ANY(ARRAY['a']) AND i.protocol = 3 AND i.state IN ('installing', 'running', 'pending_consent') ORDER BY i.iid, g.slot"
+		paymentAdapters = "SELECT i.iid, i.state, g.slot, g.state, g.digest, g.manifest_sha256, g.approved_epoch, g.dev_until, g.payment_provider, COALESCE(s.enabled, false), COALESCE(s.values::TEXT, '{}')::TEXT, (CASE WHEN m.sha256 = ANY(ARRAY['a']) THEN ''::BYTEA ELSE m.body END)::BYTEA FROM addon_installs i JOIN addon_grants_v3 g ON g.iid = i.iid JOIN addon_manifests m ON m.sha256 = g.manifest_sha256 LEFT JOIN addon_settings_v3 s ON s.iid = i.iid WHERE i.protocol = 3 AND i.source_kind = 'catalog' AND i.state <> 'removed' AND EXISTS (SELECT 1 FROM addon_grants_v3 p WHERE p.iid = i.iid AND p.payment_provider) ORDER BY i.iid, g.slot"
 	)
 	for _, c := range []struct{ sql, table, index string }{
 		{"DELETE FROM traffic_hourly WHERE hour < 1", "traffic_hourly", "traffic_hourly_hour"},
@@ -57,7 +58,9 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM inbound_reach WHERE inbound_id = 1", "inbound_reach", "inbound_reach_inbound"},
 		{"DELETE FROM sub_fetches WHERE fetched_at < 1", "sub_fetches", "sub_fetches_fetched"},
 		{"DELETE FROM inbound_events WHERE created_at < 1", "inbound_events", "inbound_events_created"},
-		{"DELETE FROM tg_notices WHERE sent_at < 1", "tg_notices", "tg_notices_sent"},
+		{"DELETE FROM tg_notices n WHERE n.sent_at < 1 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = n.user_id AND n.kind IN ('traffic_90', 'traffic_100') AND u.period_start = n.period)", "tg_notices", "tg_notices_sent"},
+		// The rounds of notices, every ten minutes: the terms by their end, the traffic by id.
+		{"SELECT u.id FROM users u WHERE (u.expires_at, u.id) > (1, 1) AND u.expires_at <= 9 AND u.status <> 'disabled' AND NOT EXISTS (SELECT 1 FROM tg_notices n WHERE n.user_id = u.id AND n.kind = 'expired' AND n.period = u.expires_at) ORDER BY u.expires_at, u.id LIMIT 500", "users", "users_expires"},
 		{"DELETE FROM user_pools WHERE pool_id = 1", "user_pools", "user_pools_pool"},
 		{"DELETE FROM tariff_pools WHERE pool_id = 1", "tariff_pools", "tariff_pools_pool"},
 		{"SELECT id FROM slots WHERE state = 'free' ORDER BY id LIMIT 1", "slots", "slots_free"},
@@ -74,6 +77,8 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// Migration 0105: the sweep of addons v3 (v3store.Sweep), a batch at a time. The
 		// interactions' index leads with iid: PostgreSQL 18 skips over the few installations.
 		{"DELETE FROM addon_idempotency WHERE expires_at <= 1 AND (iid, key) IN (SELECT d.iid, d.key FROM addon_idempotency d WHERE d.expires_at <= 1 LIMIT 1000)", "addon_idempotency", "addon_idempotency_expires"},
+		{"SELECT COALESCE(sum(octet_length(body)), 0) FROM addon_idempotency WHERE iid = 'a'", "addon_idempotency", "addon_idempotency_pkey"},
+		{"SELECT * FROM audit_log WHERE addon_iid = 'a' AND id < 100 ORDER BY id DESC LIMIT 50", "audit_log", "audit_log_addon"},
 		{"DELETE FROM addon_budget_use WHERE window_start <= 1 AND (iid, scope, budget, window_start) IN (SELECT u.iid, u.scope, u.budget, u.window_start FROM addon_budget_use u WHERE u.window_start <= 1 LIMIT 1000)", "addon_budget_use", "addon_budget_use_window"},
 		{"DELETE FROM addon_tokens WHERE expires_at <= 1 AND hash IN (SELECT t.hash FROM addon_tokens t WHERE t.expires_at <= 1 LIMIT 1000)", "addon_tokens", "addon_tokens_expires"},
 		{"DELETE FROM addon_interactions WHERE expires_at <= 1 AND hash IN (SELECT i.hash FROM addon_interactions i WHERE i.expires_at <= 1 LIMIT 1000)", "addon_interactions", "addon_interactions_iid"},
@@ -84,6 +89,13 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"SELECT iid FROM addon_installs WHERE iid = ANY(ARRAY['a', 'b']) ORDER BY iid FOR KEY SHARE", "addon_installs", "addon_installs_pkey"},
 		{"SELECT iid, scope, used FROM addon_budget_use WHERE iid = ANY(ARRAY['a', 'b']) AND scope = ANY(ARRAY['egress', 'net/fetch']) AND budget = 'egress_mib_per_day' AND window_start = 1", "addon_budget_use", "addon_budget_use_pkey"},
 		{"DELETE FROM addon_egress_log WHERE hour < 1 AND (iid, hour, host, port, kind, result) IN (SELECT l.iid, l.hour, l.host, l.port, l.kind, l.result FROM addon_egress_log l WHERE l.hour < 1 LIMIT 1000)", "addon_egress_log", "addon_egress_log_hour"},
+		{"DELETE FROM addon_bot_use WHERE hour < 1 AND (iid, hour, kind) IN (SELECT b.iid, b.hour, b.kind FROM addon_bot_use b WHERE b.hour < 1 LIMIT 1000)", "addon_bot_use", "addon_bot_use_hour"},
+		{"DELETE FROM addon_activity WHERE hour < 1 AND (iid, hour, kind, what, detail) IN (SELECT a.iid, a.hour, a.kind, a.what, a.detail FROM addon_activity a WHERE a.hour < 1 LIMIT 1000)", "addon_activity", "addon_activity_hour"},
+		// What an installation did in up to thirty days, for its admin: a range of its own rows.
+		{"SELECT what, detail, sum(calls), count(*) OVER () FROM addon_activity WHERE iid = 'a' AND hour >= 1 AND kind = 'refused' GROUP BY what, detail ORDER BY 3 DESC LIMIT 200", "addon_activity", "addon_activity_pkey"},
+		{"SELECT kind, sum(n) FROM addon_bot_use WHERE iid = 'a' AND hour >= 1 GROUP BY kind", "addon_bot_use", "addon_bot_use_pkey"},
+		{"SELECT host, port, sum(up), count(*) OVER () FROM addon_egress_log WHERE iid = 'a' AND hour >= 1 GROUP BY host, port ORDER BY sum(up) DESC LIMIT 200", "addon_egress_log", "addon_egress_log_pkey"},
+		{"SELECT scope, budget, window_start, used FROM addon_budget_use WHERE iid = 'a' AND window_start = ANY(ARRAY[0, 3600])", "addon_budget_use", "addon_budget_use_pkey"},
 		{"DELETE FROM addon_egress_files WHERE at < 1 AND name IN (SELECT f.name FROM addon_egress_files f WHERE f.at < 1 LIMIT 1000)", "addon_egress_files", "addon_egress_files_at"},
 		// The same sweep takes what a removed installation keeps 30 days, then the unsigned
 		// manifests nothing refers to, which their partial index lists apart from the signed
@@ -120,13 +132,38 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// The pictures the panel sent: by the id a call names, and as their subscription goes.
 		{"SELECT 1 FROM addon_panel_media WHERE file_sha256 = 'a'", "addon_panel_media", "addon_panel_media_file"},
 		{"DELETE FROM addon_panel_media WHERE user_id = 1", "addon_panel_media", "addon_panel_media_user"},
+		// The updates of the bot's holder, those nobody holds, and the sweep of the messages.
+		{"SELECT update_id FROM addon_updates WHERE holder_iid = 'a' AND update_id >= 1 ORDER BY update_id LIMIT 100", "addon_updates", "addon_updates_holder"},
+		{"SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL", "addon_updates", "addon_updates_holder"},
+		{"DELETE FROM addon_bot_messages WHERE kind = 'incoming' AND at <= 1", "addon_bot_messages", "addon_bot_messages_at"},
+		{"DELETE FROM tg_link_uses WHERE until < 1", "tg_link_uses", "tg_link_uses_until"},
 		{"SELECT 1 FROM addon_panel_media_sent WHERE chat_id = 1", "addon_panel_media_sent", "addon_panel_media_sent_chat"},
 		{"DELETE FROM addon_panel_media_sent WHERE user_id = 1", "addon_panel_media_sent", "addon_panel_media_sent_user"},
+		// The questions of the panel to the subscribers: their sweep, and the end of what an
+		// installation asked.
+		{"DELETE FROM addon_questions WHERE expires_at <= 1", "addon_questions", "addon_questions_expires"},
+		{"DELETE FROM addon_questions WHERE iid = 'a'", "addon_questions", "addon_questions_iid"},
+		{"SELECT 1 FROM addon_questions WHERE kind = 'balance_invoice' AND chat_id = 1", "addon_questions", "addon_questions_balance"},
+		{"DELETE FROM addon_refusals WHERE until <= 1", "addon_refusals", "addon_refusals_until"},
+		// Whether a picture of a transfer is of another top-up, a rejected one among them.
+		{"SELECT 1 FROM topups WHERE photo_unique_id <> '' AND photo_unique_id = 'a' AND (tg_id <> 1 OR status IN ('pending', 'approved'))", "topups", "topups_photo"},
 		{secretManifests, "addon_manifests", "addon_manifests_pkey"},
+		// The alerts of addons: those that wait for the admin's channels, the count of the unread, and an
+		// installation's own, which each new one trims.
+		{"UPDATE addon_alerts SET waiting = FALSE WHERE waiting AND NOT iid = ANY(ARRAY['a'])", "addon_alerts", "addon_alerts_waiting"},
+		{"SELECT iid, count(*) FROM addon_alerts WHERE seen_at IS NULL GROUP BY iid ORDER BY iid", "addon_alerts", "addon_alerts_unread"},
+		{"SELECT id FROM addon_alerts WHERE iid = 'a' ORDER BY id DESC OFFSET 199 LIMIT 1", "addon_alerts", "addon_alerts_iid"},
 		{"SELECT iid, count(*) FROM addon_secrets WHERE key_id < 'a' OR key_id > 'a' GROUP BY iid ORDER BY iid", "addon_secrets", "addon_secrets_key_id"},
+		// The payment methods, read for every buyer who is shown them (v3pay): the installations are
+		// few, and what each has goes by keys. So do its secrets.
+		{paymentAdapters, "addon_grants_v3", "addon_grants_v3_pkey"},
+		{paymentAdapters, "addon_manifests", "addon_manifests_pkey"},
+		{paymentAdapters, "addon_settings_v3", "addon_settings_v3_pkey"},
+		{"SELECT iid, name, key_id, nonce, ciphertext, set_at FROM addon_secrets WHERE iid = ANY(ARRAY['a', 'b'])", "addon_secrets", "addon_secrets_pkey"},
 		// The feed of events: the round that prunes it (feed.Prune), the deliveries each event takes
 		// along by its foreign key, and where the looks of the events lane find its end.
 		{prunedEvents, "addon_events", "addon_events_created"},
+		{"DELETE FROM addon_events WHERE iid = 'a'", "addon_events", "addon_events_iid"},
 		{"DELETE FROM addon_event_deliveries WHERE event_id = 1", "addon_event_deliveries", "addon_event_deliveries_event"},
 		{"SELECT max(id) FROM addon_events", "addon_events", "addon_events_pkey"},
 		// Whom an event is about, read with every event written (feed.SubjectOf).

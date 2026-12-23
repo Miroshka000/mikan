@@ -88,7 +88,11 @@ func (h *handlers) editGrant(ctx context.Context, card v3store.InstallCard, in *
 		}
 	}
 	edited.Change.By = sessionOf(ctx).AdminID
-	if err := h.writeEdit(ctx, inst.IID, edited); err != nil {
+	write := h.writeEdit
+	if inst.Grant.HoldsBot() {
+		write = h.writeHolderEdit
+	}
+	if err := write(ctx, inst.IID, edited); err != nil {
 		return err
 	}
 	h.grantChanged()
@@ -174,22 +178,50 @@ func (h *handlers) raisable(inst v3auth.Install) error {
 	return nil
 }
 
-// writeEdit writes the edit in one transaction. An update approved since the admin's look changes
-// nothing of the grant in force, so whether one waits is looked at anew.
+// writeEdit writes the edit in one transaction.
 func (h *handlers) writeEdit(ctx context.Context, iid string, edited v3auth.EditedGrant) error {
-	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		if !edited.Widens {
-			_, err := h.d.AddonGrants.Narrow(ctx, q, iid, edited.Change)
+	return h.d.Store.Tx(ctx, func(q *db.Queries) error { return h.applyEdit(ctx, q, iid, edited) })
+}
+
+// writeHolderEdit is writeEdit of an installation that holds the bot: one left without bot:holder loses the
+// bot in the same transaction.
+func (h *handlers) writeHolderEdit(ctx context.Context, iid string, edited v3auth.EditedGrant) error {
+	if h.d.BotHolder == nil {
+		return h.writeEdit(ctx, iid, edited)
+	}
+	var from string
+	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		if err := q.LockAddonInstalling(ctx); err != nil {
 			return err
 		}
-		now, err := h.d.AddonGrants.Card(ctx, q, iid)
-		if err == nil && now.Install.Next.Waits() {
-			err = v3auth.ErrUpdateWaits
-		}
-		if err != nil {
+		if err := h.applyEdit(ctx, q, iid, edited); err != nil {
 			return err
 		}
-		_, err = h.d.AddonGrants.Raise(ctx, q, iid, edited.Change)
+		var err error
+		from, _, err = h.d.BotHolder.SettleIn(ctx, q, h.d.AddonGrants, edited.Change.By)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	h.botMoved(context.WithoutCancel(ctx), from)
+	return nil
+}
+
+// applyEdit writes the edit in q. An update approved since the admin's look changes nothing of the grant in
+// force, so whether one waits is looked at anew.
+func (h *handlers) applyEdit(ctx context.Context, q *db.Queries, iid string, edited v3auth.EditedGrant) error {
+	if !edited.Widens {
+		_, err := h.d.AddonGrants.Narrow(ctx, q, iid, edited.Change)
+		return err
+	}
+	now, err := h.d.AddonGrants.Card(ctx, q, iid)
+	if err == nil && now.Install.Next.Waits() {
+		err = v3auth.ErrUpdateWaits
+	}
+	if err != nil {
+		return err
+	}
+	_, err = h.d.AddonGrants.Raise(ctx, q, iid, edited.Change)
+	return err
 }

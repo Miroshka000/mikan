@@ -28,7 +28,7 @@ func newMarkedAPI(mux *http.ServeMux, config huma.Config) huma.API {
 	// NewAPI itself and are no operations of /api/v1.
 	adapter.armed = true
 	oapi := api.OpenAPI()
-	oapi.OnAddOperation = append(oapi.OnAddOperation, markForAddons)
+	oapi.OnAddOperation = append(oapi.OnAddOperation, markForAddons, hidePasswords)
 	return api
 }
 
@@ -67,6 +67,18 @@ func markForAddons(_ *huma.OpenAPI, op *huma.Operation) {
 	// would land on every operation of that map.
 	op.Metadata = withEntries(op.Metadata, map[string]any{addonMarkKey: mark})
 	op.Extensions = withEntries(op.Extensions, markExtensions(mark))
+}
+
+// hidePasswords marks an operation that takes the password of the admin, or a code of his app: no refusal
+// quotes its body (secretBody).
+func hidePasswords(oapi *huma.OpenAPI, op *huma.Operation) {
+	body := jsonBodySchema(op)
+	if body != nil && body.Ref != "" {
+		body = oapi.Components.Schemas.SchemaFromRef(body.Ref)
+	}
+	if body != nil && (body.Properties["password"] != nil || body.Properties["totp"] != nil) {
+		op.Metadata = withEntries(op.Metadata, secretBody)
+	}
 }
 
 // decided: the contract says who may call the operation, a scope or never, or it is an

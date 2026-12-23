@@ -81,8 +81,11 @@ budgets:
     window: 1d
     counter: tx
     default: 0
-    max: 1000  # предложение
-    applies: [catalog:write, inbounds:write, traffic-control:write, users:write, org:write]
+    max: 50000  # предложение
+    applies: [catalog:write, inbounds:write, traffic-control:write, users:write, org:write, users:annotate, users.fields:write, campaigns:write, pages:write]
+    note:
+      ru: "умолчание и максимум у каждой области свои, они в таблице областей: пометки и поля аддон пишет по вызову на подписку, поэтому у них 5000 и 50000"
+      en: "each scope has a default and a maximum of its own, in the table of scopes: annotations and fields take a call per subscription, so theirs are 5000 and 50000"
 
   # «Границы цены» из §4.6: диапазон цен, который задаёт админ; в сутки не расходуется.
   # Цена сверяется в пересчёте на 30 дней, иначе дешёвый длинный срок обходил бы границу.

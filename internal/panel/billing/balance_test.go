@@ -35,18 +35,18 @@ func TestTopup(t *testing.T) {
 	if _, err := e.s.StartTopup(ctx, 555, 50); !errors.Is(err, ErrTopupAmount) {
 		t.Fatalf("under the minimum: %v", err)
 	}
-	if _, err := e.s.SubmitTopup(ctx, 555, "photo-1"); !errors.Is(err, ErrTopupNone) {
+	if _, err := e.s.SubmitTopup(ctx, 555, AnyDraft, Picture{FileID: "photo-1"}); !errors.Is(err, ErrTopupNone) {
 		t.Fatalf("a screenshot without a top-up: %v", err)
 	}
 	must(t, firstErr(e.s.StartTopup(ctx, 555, 0)))
-	if _, err := e.s.SubmitTopup(ctx, 555, "photo-1"); !errors.Is(err, ErrTopupNone) {
+	if _, err := e.s.SubmitTopup(ctx, 555, AnyDraft, Picture{FileID: "photo-1"}); !errors.Is(err, ErrTopupNone) {
 		t.Fatalf("a screenshot before the amount: %v", err)
 	}
-	if _, err := e.s.SetTopupAmount(ctx, 555, 20000); !errors.Is(err, ErrTopupAmount) {
+	if _, err := e.s.SetTopupAmount(ctx, 555, AnyDraft, 20000); !errors.Is(err, ErrTopupAmount) {
 		t.Fatalf("over the maximum: %v", err)
 	}
-	must(t, firstErr(e.s.SetTopupAmount(ctx, 555, 2500)))
-	sent, err := e.s.SubmitTopup(ctx, 555, "photo-1")
+	must(t, firstErr(e.s.SetTopupAmount(ctx, 555, AnyDraft, 2500)))
+	sent, err := e.s.SubmitTopup(ctx, 555, AnyDraft, Picture{FileID: "photo-1"})
 	if err != nil || sent.Status != TopupPending || len(told) != 1 || told[0].Amount != 2500 {
 		t.Fatalf("submitted: %+v %v, told %+v", sent, err, told)
 	}
@@ -64,7 +64,7 @@ func TestTopup(t *testing.T) {
 		t.Fatalf("balance: %d", n)
 	}
 	must(t, firstErr(e.s.StartTopup(ctx, 555, 1000)))
-	second, err := e.s.SubmitTopup(ctx, 555, "photo-2")
+	second, err := e.s.SubmitTopup(ctx, 555, AnyDraft, Picture{FileID: "photo-2"})
 	must(t, err)
 	if _, balance, err := e.s.DecideTopup(ctx, second.ID, false, 1, "no transfer"); err != nil || balance != 2500 {
 		t.Fatalf("reject: %d %v", balance, err)
@@ -91,8 +91,10 @@ func TestTopupDraftChangesWithItsCompanion(t *testing.T) {
 		change func(ctx context.Context, tgID int64) error
 		left   bool // the draft is there after it
 	}{
-		{"its amount", func(ctx context.Context, tgID int64) error { return firstErr(e.s.SetTopupAmount(ctx, tgID, 2500)) }, true},
-		{"cancelled", e.s.CancelTopup, false},
+		{"its amount", func(ctx context.Context, tgID int64) error {
+			return firstErr(e.s.SetTopupAmount(ctx, tgID, AnyDraft, 2500))
+		}, true},
+		{"cancelled", func(ctx context.Context, tgID int64) error { return e.s.CancelTopup(ctx, tgID, AnyDraft) }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx, tgID := context.Background(), int64(700+i)
@@ -129,7 +131,7 @@ func TestTopupDecisionReadsTheSettingsItDecidesBy(t *testing.T) {
 	e := balanceEnv(t)
 	ctx := context.Background()
 	must(t, firstErr(e.s.StartTopup(ctx, 555, 2500)))
-	sent, err := e.s.SubmitTopup(ctx, 555, "photo-1")
+	sent, err := e.s.SubmitTopup(ctx, 555, AnyDraft, Picture{FileID: "photo-1"})
 	must(t, err)
 	c := e.s.Config(ctx)
 	must(t, e.st.Q.SetSetting(ctx, db.SetSettingParams{Key: KeyConfig, Value: "{"}))

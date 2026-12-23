@@ -15,11 +15,11 @@ SELECT iid FROM addon_installs WHERE iid = $1 AND protocol = 3 FOR UPDATE;
 -- (v3store.Grants.putSlot).
 INSERT INTO addon_grants_v3 (iid, slot, rev, state, suspend_reason, suspended_at, suspended_by, digest, manifest_sha256,
   consent_sha256, permissions, segments, contacts_window_days, denied_optional, inactive, events, ui_bundle,
-  payment_provider, approved_by, approved_at, approved_epoch, dev_until)
+  payment_provider, approval, approved_by, approved_at, approved_epoch, dev_until)
 SELECT i.iid, sqlc.arg(slot), sqlc.arg(rev), 'active', '', NULL, NULL, sqlc.arg(digest), m.sha256,
   sqlc.arg(consent_sha256), sqlc.arg(permissions)::TEXT::JSONB, sqlc.arg(segments)::TEXT::JSONB, sqlc.arg(contacts_window_days),
   sqlc.arg(denied_optional)::TEXT[], sqlc.arg(inactive)::TEXT::JSONB, sqlc.arg(events)::TEXT[], sqlc.arg(ui_bundle),
-  sqlc.arg(payment_provider), sqlc.narg(approved_by), sqlc.arg(approved_at), sqlc.arg(approved_epoch), sqlc.narg(dev_until)
+  sqlc.arg(payment_provider), sqlc.arg(approval), sqlc.narg(approved_by), sqlc.arg(approved_at), sqlc.arg(approved_epoch), sqlc.narg(dev_until)
 FROM addon_installs i
 JOIN addon_manifests m ON m.sha256 = sqlc.arg(manifest_sha256) AND m.ref = i.ref
   AND (m.publisher_fp = i.publisher_fp OR m.publisher_fp = ANY(sqlc.arg(chain_fps)::TEXT[]))
@@ -29,14 +29,14 @@ ON CONFLICT (iid, slot) DO UPDATE SET rev = EXCLUDED.rev, asked_rev = NULL, stat
   consent_sha256 = EXCLUDED.consent_sha256, permissions = EXCLUDED.permissions, segments = EXCLUDED.segments,
   contacts_window_days = EXCLUDED.contacts_window_days, denied_optional = EXCLUDED.denied_optional,
   inactive = EXCLUDED.inactive, events = EXCLUDED.events, ui_bundle = EXCLUDED.ui_bundle,
-  payment_provider = EXCLUDED.payment_provider, approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch,
-  dev_until = EXCLUDED.dev_until;
+  payment_provider = EXCLUDED.payment_provider, approval = EXCLUDED.approval, approved_by = EXCLUDED.approved_by,
+  approved_at = EXCLUDED.approved_at, approved_epoch = EXCLUDED.approved_epoch, dev_until = EXCLUDED.dev_until;
 
 -- name: SetAddonGrantScopes :execrows
 -- A new form of a slot's scopes the admin approved (narrowed or raised): its state, build and
--- what the handshake tells of the manifest stay. A raise is an approval, so it names who and
--- when; a narrowing keeps them (NULL). The host is asked for the build under the rev it was before,
--- unless the build is to get the bot token now, or to lose it.
+-- what the handshake tells of the manifest stay. A raise is an admin's approval, so it names who and
+-- when; a narrowing keeps them (NULL) and how the grant came about. The host is asked for the build under
+-- the rev it was before, unless the build is to get the bot token now, or to lose it.
 UPDATE addon_grants_v3 SET rev = sqlc.arg(rev),
   asked_rev = CASE WHEN (permissions -> 'bot:holder' IS NULL) = (sqlc.arg(permissions)::TEXT::JSONB -> 'bot:holder' IS NULL)
     THEN COALESCE(asked_rev, rev) END,
@@ -44,7 +44,8 @@ UPDATE addon_grants_v3 SET rev = sqlc.arg(rev),
   permissions = sqlc.arg(permissions)::TEXT::JSONB, segments = sqlc.arg(segments)::TEXT::JSONB,
   contacts_window_days = sqlc.arg(contacts_window_days), denied_optional = sqlc.arg(denied_optional)::TEXT[],
   events = sqlc.arg(events)::TEXT[], dev_until = sqlc.narg(dev_until),
-  approved_by = COALESCE(sqlc.narg(approved_by), approved_by), approved_at = COALESCE(sqlc.narg(approved_at), approved_at)
+  approval = CASE WHEN sqlc.narg(approved_at)::BIGINT IS NULL THEN approval ELSE 'admin' END,
+  approved_by = COALESCE(sqlc.narg(approved_by), approved_by), approved_at = COALESCE(sqlc.narg(approved_at)::BIGINT, approved_at)
 WHERE iid = sqlc.arg(iid) AND slot = sqlc.arg(slot);
 
 -- name: SuspendAddonGrant :many
@@ -107,10 +108,12 @@ RETURNING i.version;
 -- name: DeleteAddonInstallData :exec
 -- What a removal deletes at once (§9.4) besides the tokens and the interactions: both
 -- slots of the grant, the secrets, the kept answers, the budgets spent, the contacts, the
--- objects opened, the requests for scopes, the settings, the event cursor with the events
--- delivered and the runtime. The KV, the key of the handles and their refs stay with the row 30
--- days, and so does the journal of what the addon sent out (addon_egress_log), until its rows'
--- time is up.
+-- objects opened, the requests for scopes, the settings, the alerts, the event cursor with the
+-- events delivered and those for it alone, the updates of the bot it held with the messages it knew,
+-- the chats granted to it and the runtime. The KV, its annotations of subscriptions, the key of the
+-- handles and their refs stay with the row 30 days, and so does the journal of what the addon sent out
+-- (addon_egress_log) and of what it did as the bot (addon_bot_use), read and was refused
+-- (addon_activity), until their rows' time is up.
 WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = sqlc.arg(iid)),
   secrets AS (DELETE FROM addon_secrets s WHERE s.iid = sqlc.arg(iid)),
   answers AS (DELETE FROM addon_idempotency a WHERE a.iid = sqlc.arg(iid)),
@@ -118,9 +121,14 @@ WITH grants AS (DELETE FROM addon_grants_v3 g WHERE g.iid = sqlc.arg(iid)),
   contacts AS (DELETE FROM addon_contacts c WHERE c.iid = sqlc.arg(iid)),
   cursors AS (DELETE FROM addon_event_cursors e WHERE e.iid = sqlc.arg(iid)),
   deliveries AS (DELETE FROM addon_event_deliveries d WHERE d.iid = sqlc.arg(iid)),
+  addressed AS (DELETE FROM addon_events v WHERE v.iid = sqlc.arg(iid)::TEXT),
   objects AS (DELETE FROM addon_object_access o WHERE o.iid = sqlc.arg(iid)),
   requests AS (DELETE FROM addon_grant_requests n WHERE n.iid = sqlc.arg(iid)),
-  settings AS (DELETE FROM addon_settings_v3 v WHERE v.iid = sqlc.arg(iid))
+  settings AS (DELETE FROM addon_settings_v3 v WHERE v.iid = sqlc.arg(iid)),
+  updates AS (DELETE FROM addon_updates u WHERE u.holder_iid = sqlc.arg(iid)),
+  messages AS (DELETE FROM addon_bot_messages m WHERE m.iid = sqlc.arg(iid)),
+  chats AS (DELETE FROM addon_chat_grants h WHERE h.iid = sqlc.arg(iid)),
+  alerts AS (DELETE FROM addon_alerts t WHERE t.iid = sqlc.arg(iid))
 DELETE FROM addon_runtime r WHERE r.iid = sqlc.arg(iid);
 
 -- name: RemoveAddonInstall :exec

@@ -13,6 +13,8 @@ type words struct {
 	// emojiCodes heads the answer to /emoji in the admin's chat; emojiNone is the answer to
 	// one that came without premium emoji.
 	emojiCodes, emojiNone string
+	// adminClosed answers the admin's chat instead of the bot, which does not get it.
+	adminClosed string
 }
 
 var ru = words{
@@ -22,6 +24,7 @@ var ru = words{
 	payStale:        "Счёт устарел. Откройте меню бота и оплатите заново.",
 	emojiCodes:      "Коды премиум-эмодзи. Код в скобках вставляется в текст бота, число — в поле «Премиум-эмодзи» кнопки меню. Видны, если у владельца бота есть Telegram Premium.",
 	emojiNone:       "Пришлите /emoji и премиум-эмодзи в одном сообщении: отвечу их кодами для текстов и кнопок бота.",
+	adminClosed:     "Бот здесь не отвечает: в этот чат приходят личные уведомления панели, поэтому аддон, который ведёт бота, сообщений отсюда не получает. Чтобы пользоваться ботом с этого аккаунта, отключите чат в панели: Telegram → Сбои серверов → Чат администратора.",
 }
 
 var en = words{
@@ -31,6 +34,7 @@ var en = words{
 	payStale:        "The invoice is out of date. Open the bot's menu and pay again.",
 	emojiCodes:      "Premium emoji codes. The code in brackets goes into a text of the bot, the number into a menu button's «Premium emoji» field. They show if the bot's owner has Telegram Premium.",
 	emojiNone:       "Send /emoji with premium emoji in one message: I will answer with their codes for the bot's texts and buttons.",
+	adminClosed:     "The bot does not answer here: this chat gets the panel's private alerts, so the addon that runs the bot does not receive messages from it. To use the bot from this account, disconnect the chat in the panel: Telegram → Server failures → Admin chat.",
 }
 
 // wordsFor is the words of lang (textutil.Lang: English for "en", Russian for anything else).

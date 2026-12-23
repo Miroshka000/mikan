@@ -160,43 +160,43 @@
       "point": "bot.commands",
       "title": "Bot commands",
       "reason": "phase",
-      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+      "note": "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first"
     },
     {
       "point": "bot.deeplinks",
       "title": "Start deeplinks",
       "reason": "phase",
-      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+      "note": "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first"
     },
     {
       "point": "events.publish",
       "title": "Events (events.publish)",
       "reason": "phase",
-      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+      "note": "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first"
     },
     {
       "point": "jobs",
       "title": "Scheduled jobs",
       "reason": "phase",
-      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+      "note": "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first"
     },
     {
       "point": "routes",
       "title": "Public routes",
       "reason": "phase",
-      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+      "note": "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first"
     },
     {
       "point": "ui.slots",
       "title": "Admin slots",
       "reason": "phase",
-      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+      "note": "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first"
     },
     {
       "scope": "bot:send",
       "title": "Bot messages",
       "reason": "phase",
-      "note": "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+      "note": "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first"
     }
   ],
   "egress": [

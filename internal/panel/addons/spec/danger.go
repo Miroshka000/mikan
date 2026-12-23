@@ -207,7 +207,7 @@ func (a *Assessment) applySelectorCombos(g Grant) {
 	}
 }
 
-// applyDangerCombos runs the rules that lift the grant's level (K1, K3–K6) and the levels of
+// applyDangerCombos runs the rules that lift the grant's level (K1, K3–K7) and the levels of
 // the permissions they are over.
 func (a *Assessment) applyDangerCombos(g Grant) {
 	for _, c := range Combos {
@@ -249,6 +249,8 @@ func (a *Assessment) holds(c Combo, g Grant) bool {
 			})
 		case ConditionSettingsField:
 			ok = anyIn(g.SettingsExtensions, cond.ExtensionsAny)
+		case ConditionPublicChat:
+			ok = g.PublicChats
 		}
 		if !ok {
 			return false

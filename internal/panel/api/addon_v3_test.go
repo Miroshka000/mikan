@@ -169,7 +169,7 @@ func TestAddonV3Budget(t *testing.T) {
 // a valid body runs the action and keeps that answer (§6.7).
 func TestAddonV3RefusalIsNotKept(t *testing.T) {
 	w := newV3World(t)
-	w.grant(map[string]v3store.StoredPermission{"campaigns:write": {Objects: []addonauth.Selector{addonauth.SelectorOwn}}}, nil)
+	w.grant(map[string]v3store.StoredPermission{"campaigns:write": over(addonauth.SelectorOwn, fiveChanges)}, nil)
 	key := []string{idempotencyHeader, "evt:not-an-event:0"}
 	huge := w.addon(http.MethodPost, "/api/v1/campaigns", `{"name":"`+strings.Repeat("x", 1_000_000)+`"}`, key...)
 	if huge.status != http.StatusUnprocessableEntity {
@@ -275,17 +275,6 @@ func TestAddonV3ProjectionOfTheAnswer(t *testing.T) {
 	}
 }
 
-// A list under a selector that opens only some objects is closed until handlers filter by
-// ListFilter; all opens it (§4.7).
-func TestAddonV3ListNeedsAll(t *testing.T) {
-	w := newV3World(t)
-	w.addUser("a")
-	w.grant(map[string]v3store.StoredPermission{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorOwn}}}, nil)
-	expect(t, "own", w.addon(http.MethodGet, "/api/v1/users", ""), http.StatusForbidden, "object_denied")
-	w.grant(readUsers(), nil)
-	expect(t, "all", w.addon(http.MethodGet, "/api/v1/users", ""), http.StatusOK, "")
-}
-
 // createUsers is users:create with users_per_day 10 and the tariffs listed; none: no list.
 func createUsers(tariffs ...int64) map[string]v3store.StoredPermission {
 	p := v3store.StoredPermission{Limits: map[string]int64{"users_per_day": 10}}
@@ -359,24 +348,6 @@ func TestAddonV3RefusalGivesTheBudgetBack(t *testing.T) {
 		http.StatusTooManyRequests, "budget_exhausted")
 	if used := w.count(`SELECT coalesce(sum(used), 0) FROM addon_budget_use WHERE scope = 'users:create'`); used != 1 {
 		t.Fatalf("users_per_day used = %d, want 1", used)
-	}
-}
-
-// A traffic reset gives back the whole volume used: until the panel spends bytes_per_day on
-// it, the operation is closed to an addon whatever its limits, and spends nothing (§4.6).
-func TestAddonV3ResetTrafficClosed(t *testing.T) {
-	w := newV3World(t)
-	id := w.addUser("a")
-	w.exec(`UPDATE users SET used_up = 1000, used_down = 2000 WHERE id = $1`, id)
-	w.grant(map[string]v3store.StoredPermission{"users:grant": {Objects: []addonauth.Selector{addonauth.SelectorAll},
-		Limits: map[string]int64{"days_per_day": 30, "bytes_per_day": 1 << 40, "switches_per_day": 5}}}, nil)
-	got := w.addon(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/reset-traffic", id), "")
-	expect(t, "reset", got, http.StatusForbidden, "scope_denied")
-	if used := w.count(`SELECT used_up + used_down FROM users WHERE id = $1`, id); used != 3000 {
-		t.Errorf("traffic after the refused reset: %d", used)
-	}
-	if n := w.count(`SELECT count(*) FROM addon_budget_use`); n != 0 {
-		t.Errorf("the refused reset spent %d budget rows", n)
 	}
 }
 

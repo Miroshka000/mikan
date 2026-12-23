@@ -325,7 +325,7 @@ func (q *Queries) FindOpenPayment(ctx context.Context, arg FindOpenPaymentParams
 const findOpenPayments = `-- name: FindOpenPayments :many
 SELECT id, provider, payload, external_id, tg_id, kind, user_id, tariff_id, package_id, tariff_name, amount, currency, status, error, pay_url, created_at, paid_at, applied_at, refunded_at, term_days, revert FROM payments
 WHERE tg_id = $1 AND tariff_id = $2 AND provider = $3 AND kind = $4
-  AND user_id IS NOT DISTINCT FROM NULLIF(CAST($5 AS BIGINT), 0)
+  AND (user_id IS NOT DISTINCT FROM NULLIF(CAST($5 AS BIGINT), 0) OR kind = 'new' AND status = 'applied')
   AND (status = 'pending' AND pay_url <> '' AND created_at > $6
     OR provider = 'balance' AND status IN ('paid', 'applied') AND created_at > $7)
 ORDER BY id DESC
@@ -342,7 +342,8 @@ type FindOpenPaymentsParams struct {
 }
 
 // The open invoices of the purchase, and its balance payments of just now: a second tap or
-// a retry of the screen gets the payment made, not a second charge.
+// a retry of the screen gets the payment made, not a second charge. The payment for a new
+// subscription has the one it made once it is applied.
 func (q *Queries) FindOpenPayments(ctx context.Context, arg FindOpenPaymentsParams) ([]Payment, error) {
 	rows, err := q.db.QueryContext(ctx, findOpenPayments,
 		arg.TgID,

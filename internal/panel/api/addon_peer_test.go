@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -44,6 +45,11 @@ func (s *countedStores) InstallByIID(ctx context.Context, iid string) (v3auth.In
 func (s *countedStores) InstallByBootstrap(ctx context.Context, hash string) (v3auth.Install, error) {
 	s.reads++
 	return s.Installs.InstallByBootstrap(ctx, hash)
+}
+
+func (s *countedStores) InstallByBotToken(ctx context.Context, hash string) (v3auth.Install, error) {
+	s.reads++
+	return s.Installs.InstallByBotToken(ctx, hash)
 }
 
 func (s *countedStores) AccessByHash(ctx context.Context, hash string) (v3auth.AccessRecord, error) {
@@ -247,5 +253,132 @@ func TestAddonHandshakeIsCountedBeforeTheDatabase(t *testing.T) {
 				t.Errorf("%s: value %q, Retry-After %q", c.iid, got.value, got.retryAfter)
 			}
 		})
+	}
+}
+
+// The rate of the bot's holder is his alone: another installation has the usual one on the Bot API too.
+func TestBotCallerRateIsTheHolders(t *testing.T) {
+	for _, tt := range []struct {
+		iid, peer, holder string
+		most              int
+	}{
+		{"runs", peerRuns, "runs", v3auth.HolderRPS()},
+		{"runs", peerRuns, "other", v3auth.CallRates().RPS},
+		{"runs", peerRuns, "", v3auth.CallRates().RPS},
+		{"local", peerLocal, "local", v3auth.HolderRPS()},
+		{"local", peerLocal, "runs", v3auth.CallRates().RPS},
+	} {
+		w := newPeerWorld(t)
+		w.gate.Holding = func(context.Context) (string, error) { return tt.holder, nil }
+		token := "7" + v3auth.BotTokenMarker + strings.Repeat(tt.iid[:1], v3auth.TokenChars-1) + "A"
+		w.stores.SetBotToken(token, tt.iid, 1)
+		w.stores.Update(tt.iid, func(inst *v3auth.Install) { inst.Grant.Permissions["bot:holder"] = addonauth.Permission{} })
+		for n := 0; ; n++ {
+			p, wait, err := w.gate.BotCaller(context.Background(), tt.peer, token, v3Start)
+			if tt.peer == peerRuns && p.IID != tt.iid { // refused too: the card of the addon counts it
+				t.Fatalf("%s while %q holds the bot: the call is of %q", tt.iid, tt.holder, p.IID)
+			}
+			if err == nil {
+				continue
+			}
+			var refused *v3auth.Problem
+			if !errors.As(err, &refused) || refused.Detail != "rate_limited" || wait <= 0 || n != tt.most {
+				t.Errorf("%s while %q holds the bot: %v after %d calls, want rate_limited after %d", tt.iid, tt.holder, err, n, tt.most)
+			}
+			break
+		}
+	}
+}
+
+// The bot's token goes the same way (§8.2): an address nobody has and a call past the rate cost no read
+// of the database, and one of an installation the host holds stopped is told why its grant does not hold.
+func TestBotCallerIsCountedBeforeTheDatabase(t *testing.T) {
+	w := newPeerWorld(t)
+	botToken := func(iid string) string {
+		return "7" + v3auth.BotTokenMarker + strings.Repeat(iid[:1], v3auth.TokenChars-1) + "A"
+	}
+	for _, iid := range []string{"runs", "stopped", "local"} {
+		w.stores.SetBotToken(botToken(iid), iid, 1)
+		w.stores.Update(iid, func(inst *v3auth.Install) { inst.Grant.Permissions["bot:holder"] = addonauth.Permission{} })
+	}
+	call := func(peer, iid string) (v3auth.Principal, time.Duration, *v3auth.Problem) {
+		p, wait, err := w.gate.BotCaller(context.Background(), peer, botToken(iid), v3Start)
+		var refused *v3auth.Problem
+		if err != nil && !errors.As(err, &refused) {
+			t.Fatal(err)
+		}
+		return p, wait, refused
+	}
+	refused := func(name, peer, iid, code string) *v3auth.Problem {
+		t.Helper()
+		_, _, p := call(peer, iid)
+		if p == nil || p.Detail != code {
+			t.Fatalf("%s: %+v, want %s", name, p, code)
+		}
+		return p
+	}
+	w.unread(t, "an address of nobody's", func() { _ = refused("an address of nobody's", peerNobody, "runs", "unauthorized") })
+	_ = refused("another installation's token", peerRuns, "local", "unauthorized")
+	_ = refused("stopped by the host, the grant in force", peerStopped, "stopped", "unauthorized")
+	w.stores.Update("stopped", func(inst *v3auth.Install) {
+		inst.Grant.State, inst.Grant.Reason = v3auth.GrantSuspended, v3auth.SuspendEmergencyStop
+	})
+	if p := refused("stopped by the host, suspended", peerStopped, "stopped", "grant_suspended"); !strings.Contains(p.FilledHint(), string(v3auth.SuspendEmergencyStop)) {
+		t.Errorf("the reason is not told: %s", p.FilledHint())
+	}
+	for iid, peer := range map[string]string{"runs": peerRuns, "local": peerLocal} {
+		w.gate.Holding, w.gate.held.read = func(context.Context) (string, error) { return iid, nil }, time.Time{}
+		for {
+			p, _, limited := call(peer, iid)
+			if limited == nil && p.IID == iid && p.Via == v3auth.CredentialBot {
+				continue
+			}
+			if limited == nil || limited.Detail != "rate_limited" {
+				t.Fatalf("%s: %+v %+v", iid, p, limited)
+			}
+			break
+		}
+		w.unread(t, iid, func() {
+			if _, wait, p := call(peer, iid); p == nil || p.Detail != "rate_limited" || wait <= 0 {
+				t.Errorf("%s past the rate: %+v, wait %v", iid, p, wait)
+			}
+		})
+	}
+}
+
+// givenCalls are the calls of one interaction of iid.
+type givenCalls struct {
+	iid, itx string
+	left     int
+}
+
+func (g *givenCalls) TakeByInteraction(iid, itx string) string {
+	if itx != g.itx || iid != "" && iid != g.iid || g.left == 0 {
+		return ""
+	}
+	g.left--
+	return g.iid
+}
+
+// A call an update gave the bot's holder goes past the rate, by the interaction it names, and no other
+// call does: not one past what was given, nor another installation's (§8.2).
+func TestGivenCallsGoPastTheRate(t *testing.T) {
+	for iid, peer := range map[string]string{"runs": peerRuns, "local": peerLocal} {
+		w := newPeerWorld(t)
+		w.gate.Given = &givenCalls{iid: iid, itx: "itx_given", left: 2}
+		token := w.session(t, iid, peer)
+		get := func(itx string) addonAnswer {
+			return call(w.from(peer), http.MethodGet, "/api/v1/users/7", "", "Authorization", bearerAccess+token, v3auth.InteractionHeader, itx)
+		}
+		for range v3auth.CallRates().RPS {
+			expect(t, iid+": within the rate", get(""), http.StatusOK, "")
+		}
+		expect(t, iid+": another interaction", get("itx_other"), http.StatusTooManyRequests, "rate_limited")
+		for range 2 {
+			expect(t, iid+": a given call", get("itx_given"), http.StatusOK, "")
+		}
+		expect(t, iid+": past what was given", get("itx_given"), http.StatusTooManyRequests, "rate_limited")
+		w.gate.Given = &givenCalls{iid: "stopped", itx: "itx_given", left: 2}
+		expect(t, iid+": another installation's", get("itx_given"), http.StatusTooManyRequests, "rate_limited")
 	}
 }

@@ -31,8 +31,9 @@ WHERE expires_at <= sqlc.arg(now)::BIGINT AND (addon_id, key) IN (
 SELECT pg_advisory_xact_lock(sqlc.arg(key)::BIGINT);
 
 -- name: AddAddonEvent :exec
-INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+-- iid is the one installation the event is for, NULL for every reader.
+INSERT INTO addon_events (type, user_id, tg_id, data, dedupe_key, created_at, subject_state, iid)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (dedupe_key) DO NOTHING;
 
 -- name: AddAddonEvents :exec
@@ -47,8 +48,10 @@ ORDER BY t.n
 ON CONFLICT (dedupe_key) DO NOTHING;
 
 -- name: ListAddonEvents :many
+-- The feed as the addons of protocol 2 and the webhooks read it: without what is for one
+-- installation of protocol 3 alone.
 SELECT * FROM addon_events
-WHERE id > sqlc.arg(after)::BIGINT
+WHERE id > sqlc.arg(after)::BIGINT AND iid IS NULL
   AND (COALESCE(cardinality(sqlc.arg(types)::TEXT[]), 0) = 0 OR type = ANY(sqlc.arg(types)::TEXT[]))
 ORDER BY id LIMIT sqlc.arg(lim)::INT;
 
@@ -74,16 +77,19 @@ INSERT INTO addon_updates (update_id, body, created_at) VALUES ($1, $2, $3)
 ON CONFLICT (update_id) DO NOTHING;
 
 -- name: CountAddonUpdates :one
-SELECT count(*) FROM addon_updates;
+-- The updates kept for an addon of protocol 2, as the three after it: those an installation of
+-- protocol 3 holds are its own (addons_v3_holder.sql).
+SELECT count(*) FROM addon_updates WHERE holder_iid IS NULL;
 
 -- name: ListAddonUpdates :many
-SELECT update_id, body FROM addon_updates WHERE update_id >= sqlc.arg(from_id)::BIGINT
+SELECT update_id, body FROM addon_updates WHERE holder_iid IS NULL AND update_id >= sqlc.arg(from_id)::BIGINT
 ORDER BY update_id LIMIT sqlc.arg(lim)::INT;
 
 -- name: AckAddonUpdates :exec
-DELETE FROM addon_updates WHERE update_id < sqlc.arg(below)::BIGINT;
+DELETE FROM addon_updates WHERE holder_iid IS NULL AND update_id < sqlc.arg(below)::BIGINT;
 
 -- name: PruneAddonUpdates :execrows
+-- Whoever holds them.
 DELETE FROM addon_updates WHERE created_at < sqlc.arg(before)::BIGINT;
 
 -- name: DeleteAddonData :exec

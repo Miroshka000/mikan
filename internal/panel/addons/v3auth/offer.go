@@ -20,10 +20,12 @@ import (
 type ScopeOffers struct {
 	grant   GrantRecord
 	tier    spec.Tier
-	runtime string
+	runtime manifest.Runtime
 	checked spec.Checked
 	// devUntil is the end of the developer mode of the admin who gives, zero while it is off.
 	devUntil time.Time
+	// publicChats is Install.PublicChats.
+	publicChats bool
 }
 
 // ScopeOffer is a scope as the admin gives it: what the manifest asks, the number of each budget
@@ -109,7 +111,7 @@ func HeldDanger(inst Install, m *manifest.Manifest) (spec.Danger, error) {
 // CheckInstalled is what the manifest m of an installed build asks by the rules of this panel for
 // tier. The build is installed, so neither the host nor the developer mode is asked of it anew.
 func CheckInstalled(m *manifest.Manifest, tier spec.Tier) (spec.Checked, *spec.InstallError) {
-	return spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: true, PanelFeatures: spec.PanelFeatures(),
+	return spec.CheckManifest(m, spec.CheckEnv{Tier: tier, DevMode: true, HostBuilt: spec.NamedHostBuilt(m.Runtime), PanelFeatures: spec.PanelFeatures(),
 		HostFeatures: slices.Collect(maps.Keys(spec.HostFeatures))})
 }
 
@@ -119,7 +121,7 @@ func offersOf(inst Install, m *manifest.Manifest, devUntil time.Time) (*ScopeOff
 	if refused != nil {
 		return nil, refused
 	}
-	return &ScopeOffers{grant: *inst.Grant, tier: tier, runtime: m.Runtime.Type, checked: checked, devUntil: devUntil}, nil
+	return &ScopeOffers{grant: *inst.Grant, tier: tier, runtime: m.Runtime, checked: checked, devUntil: devUntil, publicChats: inst.PublicChats}, nil
 }
 
 // Of is the offer of scope: ErrNotOffered when the grant holds it, the manifest does not ask it or
@@ -130,11 +132,11 @@ func (o *ScopeOffers) Of(scope string) (ScopeOffer, error) {
 		return ScopeOffer{}, ErrNotOffered
 	}
 	asked := *most
-	if err := spec.Eligible(asked, o.tier, true, o.runtime); err != nil {
+	if err := spec.Eligible(asked, o.tier, true, o.runtime.Type, spec.NamedHostBuilt(o.runtime)); err != nil {
 		return ScopeOffer{}, &spec.InstallError{Code: spec.CodeTierDenied, Value: scope, Reason: err.Error()}
 	}
 	// The mode is the whole grant's: one that holds a scope of it takes the mode for any other too.
-	inMode := !o.grant.DevUntil.IsZero() || spec.Eligible(asked, o.tier, false, o.runtime) != nil
+	inMode := !o.grant.DevUntil.IsZero() || spec.Eligible(asked, o.tier, false, o.runtime.Type, false) != nil
 	before := o.held()
 	after := o.grantOf(append(slices.Clone(before.Permissions), asked), before.ContactsWindowDays)
 	offer, err := o.assess(before, after, asked, inMode)
@@ -180,7 +182,7 @@ func (o *ScopeOffers) held() spec.Grant {
 // all else the manifest asks what works with them.
 func (o *ScopeOffers) grantOf(permissions []spec.Permission, days int) spec.Grant {
 	g := o.checked.Grant
-	g.Permissions, g.ContactsWindowDays = permissions, days
+	g.Permissions, g.ContactsWindowDays, g.PublicChats = permissions, days, o.publicChats
 	g.Contributes = slices.DeleteFunc(slices.Clone(g.Contributes), func(path string) bool { return !o.works(path, g) })
 	return g
 }

@@ -3,6 +3,7 @@ package v3store
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,23 @@ func TestSubscriptionInSegment(t *testing.T) {
 	st := openStore(t)
 	first, second, tariff, folder, group := addSubscriptions(t, st)
 	subs := NewSubscriptions(st.Q, func() time.Time { return segmentNow })
+	for _, iid := range []string{"one", "two", "gone"} {
+		addInstall(t, st, iid, 3)
+	}
+	exec(t, st, `UPDATE addon_installs SET state = 'removed', removed_at = 1 WHERE iid = 'gone'`)
+	exec(t, st, `INSERT INTO addon_annotations (iid, user_id, key, value, updated_at)
+		VALUES ('one', $1, 'vip', '1', 1), ('one', $1, 'level', '3', 1), ('two', $1, 'tier', 'gold', 1), ('gone', $1, 'old', '1', 1)`, first)
+	carrying := func(names ...string) v3auth.Segment {
+		seg := v3auth.Segment{Annotations: map[string]string{}}
+		for _, n := range names {
+			name, value, _ := strings.Cut(n, "=")
+			seg.Annotations[name] = value
+		}
+		return seg
+	}
+	if in, err := subs.InSegment(context.Background(), "gone", v3auth.ResourceUser, first, carrying("x.acme.old=1")); err != nil || in {
+		t.Errorf("an annotation of a removed addon, by its own segment: %v, %v", in, err)
+	}
 	cases := []struct {
 		name string
 		kind string
@@ -95,6 +113,12 @@ func TestSubscriptionInSegment(t *testing.T) {
 		{"not active", v3auth.ResourceUser, second, v3auth.Segment{States: []string{"active", "expiring"}}, false},
 		{"every list holds", v3auth.ResourceUser, first, v3auth.Segment{Tariffs: []int64{tariff}, Tags: []string{"eu"}, Folders: []int64{folder}}, true},
 		{"one list fails", v3auth.ResourceUser, first, v3auth.Segment{Tariffs: []int64{tariff}, Tags: []string{"us"}}, false},
+		{"its own annotations", v3auth.ResourceUser, first, carrying("x.acme.vip=1", "x.acme.level=3"), true},
+		{"an annotation of another addon of the publisher", v3auth.ResourceUser, first, carrying("x.acme.tier=gold"), false},
+		{"one annotation of the two", v3auth.ResourceUser, first, carrying("x.acme.vip=1", "x.acme.level=4"), false},
+		{"another publisher's annotation", v3auth.ResourceUser, first, carrying("x.other.vip=1"), false},
+		{"annotations of another subscription", v3auth.ResourceUser, second, carrying("x.acme.vip=1"), false},
+		{"account by an annotation", v3auth.ResourceAccount, 42, carrying("x.acme.vip=1"), true},
 		{"account by its subscription", v3auth.ResourceAccount, 42, v3auth.Segment{Tags: []string{"vip"}}, true},
 		{"account out of it", v3auth.ResourceAccount, 42, v3auth.Segment{States: []string{"disabled"}}, false},
 		{"account without subscriptions", v3auth.ResourceAccount, 43, v3auth.Segment{}, false},
@@ -102,7 +126,7 @@ func TestSubscriptionInSegment(t *testing.T) {
 		{"another kind", v3auth.ResourceNode, first, v3auth.Segment{}, false},
 	}
 	for _, c := range cases {
-		in, err := subs.InSegment(context.Background(), c.kind, c.id, c.seg)
+		in, err := subs.InSegment(context.Background(), "one", c.kind, c.id, c.seg)
 		if err != nil || in != c.want {
 			t.Errorf("%s: %v, %v; want %v", c.name, in, err, c.want)
 		}

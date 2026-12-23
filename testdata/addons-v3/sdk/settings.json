@@ -1,0 +1,32 @@
+{"cases": [
+  {"name": "the settings are read once, and after a change even without a handler of it", "manifest": {},
+   "handlers": {"check": [{"do": [{"settings": {"bonus_days": 7, "gift_tariff": null}}]}, {"do": [{"settings": {"bonus_days": 7}}]}, {"do": [{"settings": {"bonus_days": null, "gift_tariff": 3}}]}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"body": {"values": {"bonus_days": 7}, "secrets": {}, "rev": 3, "verified": "ok"}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"status": "ok"}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_2", "lease": "l_2", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_2", "body": {"ok": true, "result": {"status": "ok"}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_3", "lease": "l_3", "kind": "settings.changed", "deadline_ms": 30000, "body": {"rev": 4}, "lane": "control"}]}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"body": {"values": {"gift_tariff": 3}, "secrets": {}, "rev": 4, "verified": "ok"}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_3", "body": {"ok": true, "result": {}}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_4", "lease": "l_4", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_4", "body": {"ok": true, "result": {"status": "ok"}}}, "reply": {"status": 204}}]},
+  {"name": "an item waits for no settings: it fails and may come again", "manifest": {},
+   "handlers": {"check": [{}]},
+   "want": {"handled": {"check": 0}},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"status": 500}, "times": 5},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": false, "error": {"code": "failed", "retry": true}}}, "reply": {"status": 204}}]},
+  {"name": "an event nobody has looked at waits for the settings past the tries of one that fails", "manifest": {},
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"bot.notice": [{}]},
+   "want": {"handled": {"bot.notice": 1}},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 81, "lease": "l_e", "kind": "bot.notice", "deadline_ms": 60000, "body": {"type": "payment.paid", "tg_id": 5550123, "vars": {}}, "lane": "events"}]}}, "times": 12},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/settings"}, "reply": {"status": 403, "body": {"status": 403, "detail": "forbidden"}}, "times": 11},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "degraded", "code": "events_waiting"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 81}}, "reply": {"body": {"upto": 81}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "ok"}}, "reply": {"status": 204}}]}
+]}

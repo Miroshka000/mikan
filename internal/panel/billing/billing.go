@@ -73,8 +73,14 @@ type Deps struct {
 	// webhook came from (YooKassa's addresses).
 	TrustProxy bool
 	MaxLinks   int64 // subscriptions one Telegram account may hold (model.MaxLinks)
-	// Addons are the marketplace's payment adapters; nil: none.
+	// Addons are the marketplace's payment adapters, of protocol v1; nil: none.
 	Addons *addons.Manager
+	// Methods are the payment adapters of protocol v3 (*v3pay.Service); nil: the protocol is off,
+	// and nothing is asked by it.
+	Methods Methods
+	// Known tells a payment adapter that may take a provider's notification later, by whatever
+	// protocol, from an id that is nobody's; nil: every id is.
+	Known func(ctx context.Context, id string) (bool, error)
 	// SubBase is https://host:port/<sub path>, where the webhooks are; "" without an address.
 	SubBase func(ctx context.Context) string
 	// CheckoutBase is the public subscription address that buyers return to.
@@ -92,6 +98,7 @@ type Service struct {
 	tg           Telegram
 	buyers       keyedLock // by Telegram account: one invoice opened at a time
 	trialRefunds keyedLock // by payment: one refund of a trial that may not be given at a time
+	notices      notices
 }
 
 func New(d Deps) *Service {

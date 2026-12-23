@@ -4,11 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
@@ -248,6 +253,40 @@ func TestAddonInstallCardOfAnUpdate(t *testing.T) {
 	}
 }
 
+// The host forgets how a start went with the next want.json, so the card tells of a failure by what
+// the panel wrote down, while it explains why the addon is stopped or is not updated (§11.5).
+func TestAddonInstallCardOfAFailureTheHostForgot(t *testing.T) {
+	w := newInstallsWorld(t)
+	w.outside.last = map[string]v3host.Last{}
+	var approved int64
+	if err := w.st.DB.QueryRowContext(context.Background(), `SELECT approved_at FROM addon_grants_v3`).Scan(&approved); err != nil {
+		t.Fatal(err)
+	}
+	after, before := time.Unix(approved+1, 0), time.Unix(approved-1, 0)
+	for name, c := range map[string]struct {
+		state, reason, version string
+		at                     time.Time
+		want                   string
+	}{
+		"the build in force did not start":        {"stopped", "start_failed", "1.4.0", before, "failed"},
+		"the host refused the build in force":     {"stopped", "host_refused", "1.4.0", before, "refused"},
+		"an update it went back from":             {"running", "", "1.5.0", after, "failed"},
+		"an update before the one that runs":      {"running", "", "1.3.0", before, ""},
+		"the build that runs, started since":      {"running", "", "1.4.0", after, ""},
+		"a stop of the admin's after the failure": {"stopped", "admin", "1.4.0", after, ""},
+	} {
+		w.exec(`UPDATE addon_installs SET state = $1, state_reason = $2`, c.state, c.reason)
+		w.outside.healths = map[string]inbox.Health{v3IID: {Runtime: v3auth.Runtime{IID: v3IID,
+			Failure: v3auth.StartFailure{Version: c.version, Code: v3host.CodeNoHandshake, Error: "no\nword", At: c.at}}}}
+		switch o := w.card().Outcome; {
+		case c.want == "" && o != nil:
+			t.Errorf("%s: outcome %+v", name, o)
+		case c.want != "" && (o == nil || o.State != c.want || o.Version != c.version || o.Text.En == "" || o.Error != "no word"):
+			t.Errorf("%s: outcome %+v, want %s", name, o, c.want)
+		}
+	}
+}
+
 // sum is the hex sha256 of the manifest m.
 func (w *v3World) sum(m map[string]any) string {
 	w.t.Helper()
@@ -300,5 +339,31 @@ func TestMaskLeavesInstallsWhole(t *testing.T) {
 		if !reflect.DeepEqual(whole, masked) {
 			t.Errorf("%s: masked %v", path, masked)
 		}
+	}
+}
+
+// What makes an installation degraded is told by inbox's codes: huma reads them from the tag, which
+// takes no constant, and the admin has words for those of the tag.
+func TestDegradedReasonsAreToldToTheAdmin(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "../addons/inbox/health.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []string
+	ast.Inspect(file, func(n ast.Node) bool {
+		if v, ok := n.(*ast.ValueSpec); ok {
+			if typ, ok := v.Type.(*ast.Ident); ok && typ.Name == "DegradedReason" {
+				code, err := strconv.Unquote(v.Values[0].(*ast.BasicLit).Value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				codes = append(codes, code)
+			}
+		}
+		return true
+	})
+	told, _ := reflect.TypeFor[AddonInstallBrief]().FieldByName("Degraded")
+	if len(codes) == 0 || !slices.Equal(strings.Split(told.Tag.Get("enum"), ","), codes) {
+		t.Errorf("degraded is %s, inbox has %v", told.Tag.Get("enum"), codes)
 	}
 }

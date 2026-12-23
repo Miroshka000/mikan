@@ -60,7 +60,7 @@ func TestAddonOperationTableCoversRegisteredOps(t *testing.T) {
 
 // An operation that answers with JSON of a named schema hands the addon that object's public
 // fields under any scope (v3auth.Projector), and one that answers with an image, a file or a
-// text hands the body in full (writeProjected), so its scope reads: the consent window pairs
+// text hands the body in full (projected), so its scope reads: the consent window pairs
 // what the scope reads with every way out of the grant (§4.2, И6). A scope that changes data
 // and answers nothing, such as users:delete, stays a change alone.
 func TestAddonAnswersReadByTheirScope(t *testing.T) {
@@ -86,7 +86,7 @@ func TestAddonAnswersReadByTheirScope(t *testing.T) {
 }
 
 // The guard above sees every success that reaches the addon: a JSON object the projection
-// cuts down, and a body writeProjected passes as it is (an image, a text, a file). A JSON
+// cuts down, and a body projected passes as it is (an image, a text, a file). A JSON
 // answer of no named schema, or none at all, hands the addon nothing.
 func TestAnswersDataSeesEveryAnswerThatReachesAddon(t *testing.T) {
 	cases := []struct {
@@ -178,7 +178,7 @@ func TestAddonChangesAreOfScopesThatMutate(t *testing.T) {
 }
 
 // answersData is the first 2xx status op answers with a body the addon gets: JSON whose schema
-// leads to a named schema (the projection cuts it down) or a body writeProjected passes as it is.
+// leads to a named schema (the projection cuts it down) or a body projected passes as it is.
 func answersData(op *huma.Operation) (int, bool) {
 	for status := http.StatusOK; status < http.StatusMultipleChoices; status++ {
 		if v3auth.NamesSchema(v3auth.ResponseSchema(op, status)) || answersAsIs(op, status) {

@@ -100,6 +100,8 @@ func (d botRuleDocs) forms(names []string) string {
 func ruleBounds(r addonspec.BotRule) []string {
 	var out []string
 	switch {
+	case r.Kind == addonspec.BotKindRows:
+		out = append(out, fmt.Sprintf("до %d кнопок во всех рядах", r.Max))
 	case r.Type == "array" && r.Max != 0 && r.Min != 0:
 		out = append(out, fmt.Sprintf("от %d до %d элементов", r.Min, r.Max))
 	case r.Type == "array" && r.Max != 0:

@@ -124,6 +124,11 @@ impl Stand {
         self.wanted_as(letter, rev, &digest, &runtime)
     }
 
+    /// The same of the image with this ID that is of this server's own.
+    pub fn wanted_local(&self, id: &str, rev: u64) -> Value {
+        self.wanted_as("local", rev, id, &json!({"type": "container", "image": "mikan-local/x", "digest": id}))
+    }
+
     /// The same of a process of the admin's; the letter tells one manifest from another.
     pub fn wanted_external(&self, letter: &str, rev: u64) -> Value {
         let mut wanted = self.wanted_as(letter, rev, "", &json!({"type": "external"}));

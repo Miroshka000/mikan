@@ -15,13 +15,13 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
-	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/nodehello"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/devreport"
@@ -68,7 +68,6 @@ var realityKey = regexp.MustCompile(`private-key: "?([A-Za-z0-9_-]+)`)
 // subscriber with a device, traffic, reports and a history, the admin's lists and texts.
 type answersWorld struct {
 	*v3World
-	panel    huma.API
 	full     addonauth.Grant // every scope with every class it offers
 	nameless addonauth.Grant // full without the class pii
 	far      int64           // the remote node
@@ -139,7 +138,7 @@ func (w *answersWorld) wholePanel() {
 	globalping := httptest.NewServer(http.HandlerFunc(fakeGlobalping))
 	w.t.Cleanup(globalping.Close)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
-		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.NewFeed(st), Chats: v3store.ClosedChats{}}, w.now)
+		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.NewFeed(st), Chats: v3store.NewChats(st.Q), Handles: v3store.NewHandles(st.Q)}, w.now)
 	var err error
 	w.handler, w.panel, err = New(Deps{
 		Version: "0.5.4", Store: st, Settings: set, Sessions: auth.NewSessions(st.Q, w.now, nil), Now: w.now, Log: log,
@@ -154,8 +153,9 @@ func (w *answersWorld) wholePanel() {
 			return []nodesync.ConnReset{{Node: w.far, Closed: 2}}
 		},
 		HappLink: subs.HappLink, RoutesPreview: subs.Preview, CheckTemplate: subs.CheckTemplate, TemplatePreview: subs.PreviewTemplate, ServerNames: subs.ServerNames, SubPreview: subs.PreviewUser,
-		AddonGate: &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx},
-		AddonsV3:  true,
+		AddonGate: &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Tx: st.Tx,
+			Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{}, Handles: v3store.NewHandles(st.Q)},
+		AddonsV3: true,
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -387,7 +387,7 @@ func (w *answersWorld) addAdminsLists() {
 	w.pool = w.create("/api/v1/pools", map[string]any{"name": "Fast"})
 	w.create("/api/v1/packages", map[string]any{"name": "10 GiB", "bytes": 10 << 30, "lifetime": "used"})
 	w.create("/api/v1/campaigns", map[string]any{"name": "Spring"})
-	w.create("/api/v1/custom-fields", map[string]any{"key": "city", "label": "City", "kind": "text", "scope": "user"})
+	w.create("/api/v1/custom-fields", map[string]any{"key": "city", "label": "City", "kind": "text", "scope": "user", "class": "public"})
 }
 
 // addAdminsTexts makes the texts of the admin's that no addon reads: the note of a template of

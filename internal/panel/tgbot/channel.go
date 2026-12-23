@@ -79,7 +79,7 @@ func (b *Bot) takeFree(ctx context.Context, cfg bottext.Config, w *bottext.WordT
 		b.d.Log.Warn("telegram: free plan", "tg", chat, "err", err)
 		return html.EscapeString(w.FreeFail), home
 	}
-	what := u.Name
+	what := nameOf(u)
 	if t, err := b.d.Backend.Tariff(ctx, u.TariffID.Int64); err == nil {
 		what = model.Describe(t, t.DurationDays, cfg.Lang)
 	}

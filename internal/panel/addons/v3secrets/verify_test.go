@@ -29,7 +29,7 @@ func useWorld(t *testing.T) (w *world, uses *Uses, blocked *[]string) {
 	w.declared = form.Secrets
 	w.mustPut(s, "subs", map[string]string{"header": "headerheader", "webhook": "Jefe", "socket": "socketsocket"})
 	values := map[string]any{"crm": "crm.acme.dev"}
-	return w, NewUses(s, oneBuild{Manifest: form, Values: values, Opened: form.Settings.OpenedHosts(values)}, func() time.Time { return w.now },
+	return w, NewUses(s, oneBuild{Manifest: form, Values: values, Opened: form.Settings.OpenedHosts(values)}, inHand{}, func() time.Time { return w.now },
 		func(_ context.Context, iid, name string) { *blocked = append(*blocked, iid+"/"+name) }), blocked
 }
 

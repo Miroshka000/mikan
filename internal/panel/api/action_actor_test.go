@@ -11,9 +11,10 @@ import (
 )
 
 // Whoever the main listener lets in acts for the admin: his session, an API key, a support
-// operator he let in. An addon's call does not pass for one of theirs.
+// operator he let in. An addon acts for itself, and the events name it.
 func TestCallersActForTheAdmin(t *testing.T) {
 	var by action.Actor
+	var ref string
 	f := newHostFixture(t, false, func(d *Deps) {
 		d.Support = support.New(d.Store, d.Now, d.Log)
 		d.ServerNames = func(ctx context.Context) (map[int64]string, error) { by = action.By(ctx); return nil, nil }
@@ -37,10 +38,10 @@ func TestCallersActForTheAdmin(t *testing.T) {
 	}
 
 	w := newAddonWorld(t)
-	w.updateUser = func(ctx context.Context) error { by = action.By(ctx); return nil }
+	w.updateUser = func(ctx context.Context) error { by, ref = action.By(ctx), action.AddonRef(ctx); return nil }
 	got := call(w.addon, http.MethodPatch, "/api/v1/users/7", `{"name": "a"}`, "Authorization", bearerAccess+testAccess, idempotencyHeader, "k")
-	if got.status != http.StatusOK || by == action.Admin {
-		t.Errorf("an addon: %d %s, acts as %q", got.status, got.body, by)
+	if got.status != http.StatusOK || by != action.Addon || ref != testPrincipal().Ref {
+		t.Errorf("an addon: %d %s, acts as %q of %q", got.status, got.body, by, ref)
 	}
 }
 

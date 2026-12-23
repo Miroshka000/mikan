@@ -48,14 +48,16 @@ areas:
         interaction: required
         ru: >-
           экран бота одним запросом. expand — через запятую: subscriptions, offers, balance,
-          membership, devices, pools; devices и pools лежат внутри своей подписки. menu_message_id —
+          membership, devices, pools; devices и pools лежат внутри своей подписки и приносят
+          подписки с собой. menu_message_id —
           сообщение меню из PUT …/menu, null — его нет. vars — переменные текстов, тот же набор
           «подписка», что в уведомлениях, без name. Срок и трафик машиной читайте из expires_at и
           traffic (байты, limit null — без лимита, packages — остаток пакетов, он входит и в left).
           device_mode — bound (места занимают привязанные устройства) или online (сколько подключено
           разом), device_limit null — без предела. У устройства shared — общее место приложений без
           своего id. name подписки приходит с правом users:read и полями pii, name, model, os,
-          os_version и app устройства — с правом devices:read. Незнакомое слово в expand — 422
+          os_version и app устройства — с правом devices:read и полями pii, оба — с охватом subject
+          или all. Незнакомое слово в expand — 422
         query: "expand=subscriptions,offers,balance,membership,devices,pools"
         response:
           account: acc_Q5TZ2M4K7W3C9R1B6N0D
@@ -88,9 +90,9 @@ areas:
         scope: accounts:read
         interaction: required
         ru: >-
-          членство в обязательном канале: required — нужно ли оно, url — ссылка, по которой вступают,
-          member null — Telegram не ответил. fresh=true спрашивает Telegram мимо кэша, для кнопки «Я
-          подписался», не чаще раза в 3 секунды на аккаунт
+          членство в канале сервиса: required — нужно ли оно, url — ссылка, по которой вступают, null —
+          канала нет. member null — Telegram не ответил за 3 секунды или канала нет. fresh=true спрашивает Telegram мимо кэша, для кнопки «Я
+          подписался», не чаще раза в 3 секунды на аккаунт: раньше придёт ответ прошлой проверки
         query: "fresh=true"
         response: {required: true, member: false, url: "https://t.me/acme_news"}
       - op: list-account-promocodes
@@ -136,7 +138,8 @@ areas:
         interaction: required
         ru: >-
           история баланса, новое сверху, курсором: cursor, limit от 1 до 100. kind — topup, spend, refund
-          или adjust (правка админа); amount у списания меньше нуля; note — пометка для подписчика
+          или adjust (правка админа); amount у списания меньше нуля; note — пометка для подписчика.
+          Баланс выключен — список пуст
         query: "limit=20"
         response:
           items:
@@ -148,8 +151,8 @@ areas:
         scope: accounts:read
         interaction: required
         ru: >-
-          незаконченное пополнение переводом; нет его — draft null. details — реквизиты словами админа,
-          они есть только у пополнения
+          незаконченное пополнение переводом; нет его — draft null. amount null — сумму ещё не назвали.
+          details — реквизиты словами админа, они есть только у пополнения
         response: {draft: {topup: 58, status: draft, amount: {minor: 50000, currency: RUB, exp: 2}, details: "Карта 2200 0000 0000 0000"}}
       - op: set-account-menu
         method: PUT
@@ -191,8 +194,10 @@ areas:
         ru: >-
           счёт по офферу: kind, offer и user — из оффера, method — из его prices. status — pending (ждёт
           оплаты) или paid: баланс списан сразу, pay_url нет. title — что куплено. Кнопка с pay_url
-          своего счёта проходит проверку ссылок. Оплату с баланса, которую начал неофициальный аддон,
-          подписчик подтверждает кнопкой панели: тогда ответ — 202 confirmation_pending. Отказы: 409
+          своего счёта проходит проверку ссылок. Открытый счёт за ту же покупку приходит ещё раз.
+          Оплату с баланса, которую начал неофициальный аддон,
+          подписчик подтверждает кнопкой панели: тогда ответ — 202 confirmation_pending без payment.
+          Вопрос ждёт час, у аккаунта он один: новая покупка заменяет прежнюю. Отказы: 409
           account_refused с причиной, 503 payment_unavailable, если касса не ответила
         request: {kind: renew, offer: t_3_30, user: 1042, method: yookassa}
         status: 201
@@ -221,7 +226,8 @@ areas:
         interaction: required
         idempotency: required
         ru: >-
-          начать пополнение переводом: сумма в валюте баланса, в границах из GET …/balance. Черновик у
+          начать пополнение переводом: сумма в валюте баланса, в границах из GET …/balance. Без amount
+          черновик ждёт сумму. Черновик у
           аккаунта один, новый заменяет прежний. details — реквизиты словами админа
         request: {amount: {minor: 50000, currency: RUB, exp: 2}}
         status: 201
@@ -252,9 +258,10 @@ areas:
         ru: >-
           отправить пополнение админу на проверку. message_id — входящее сообщение подписчика с картинкой
           перевода не старше 48 часов: картинку панель находит сама, file_id операция не принимает.
-          Один снимок — одна заявка: уже поданный — 409 account_refused с причиной photo_used
+          Один снимок — одна заявка: уже поданный — 409 account_refused с причиной photo_used.
+          Отклонённый может подать снова только тот же аккаунт
         request: {message_id: 1207}
-        response: {topup: 58, status: pending, amount: {minor: 100000, currency: RUB, exp: 2}}
+        response: {topup: 58, status: pending, amount: {minor: 100000, currency: RUB, exp: 2}, details: ""}
       - op: transfer-user
         method: POST
         path: "/api/v1/users/{id}/transfer"
@@ -449,7 +456,8 @@ areas:
         idempotency: required
         ru: >-
           панель сама отправляет владельцу сообщение со ссылкой подписки; аддон ссылку не видит. Не чаще
-          раза в минуту на подписку. Подписки нет, она без владельца или бот не может ему написать — один
+          раза в минуту на подписку. В рамках апдейта или уведомления, с Mikan-Interaction владельца подписки,
+          бюджет messages_per_day не тратит. Подписки нет, она без владельца или бот не может ему написать — один
           и тот же 404 с кодом object_denied
         request: {user: 1042}
         status: 204

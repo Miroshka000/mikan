@@ -95,7 +95,7 @@ func (q *Queries) CountPendingTopups(ctx context.Context) (int64, error) {
 }
 
 const createTopup = `-- name: CreateTopup :one
-INSERT INTO topups (tg_id, amount, currency, status, created_at) VALUES ($1, $2, $3, 'draft', $4) RETURNING id, tg_id, amount, currency, photo, status, created_at, decided_at, admin_id, reason
+INSERT INTO topups (tg_id, amount, currency, status, created_at) VALUES ($1, $2, $3, 'draft', $4) RETURNING id, tg_id, amount, currency, photo, status, created_at, decided_at, admin_id, reason, photo_unique_id
 `
 
 type CreateTopupParams struct {
@@ -124,6 +124,7 @@ func (q *Queries) CreateTopup(ctx context.Context, arg CreateTopupParams) (Topup
 		&i.DecidedAt,
 		&i.AdminID,
 		&i.Reason,
+		&i.PhotoUniqueID,
 	)
 	return i, err
 }
@@ -193,7 +194,7 @@ func (q *Queries) DecideTopup(ctx context.Context, arg DecideTopupParams) (int64
 }
 
 const draftTopupOf = `-- name: DraftTopupOf :one
-SELECT id, tg_id, amount, currency, photo, status, created_at, decided_at, admin_id, reason FROM topups WHERE tg_id = $1 AND status = 'draft' ORDER BY id DESC LIMIT 1
+SELECT id, tg_id, amount, currency, photo, status, created_at, decided_at, admin_id, reason, photo_unique_id FROM topups WHERE tg_id = $1 AND status = 'draft' ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) DraftTopupOf(ctx context.Context, tgID int64) (Topup, error) {
@@ -210,20 +211,119 @@ func (q *Queries) DraftTopupOf(ctx context.Context, tgID int64) (Topup, error) {
 		&i.DecidedAt,
 		&i.AdminID,
 		&i.Reason,
+		&i.PhotoUniqueID,
 	)
 	return i, err
 }
 
 const dropDraftTopups = `-- name: DropDraftTopups :execrows
-DELETE FROM topups WHERE tg_id = $1 AND status = 'draft'
+DELETE FROM topups WHERE tg_id = $1 AND status = 'draft' AND ($2::BIGINT = 0 OR id = $2::BIGINT)
 `
 
-func (q *Queries) DropDraftTopups(ctx context.Context, tgID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, dropDraftTopups, tgID)
+type DropDraftTopupsParams struct {
+	TgID int64
+	ID   int64
+}
+
+func (q *Queries) DropDraftTopups(ctx context.Context, arg DropDraftTopupsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, dropDraftTopups, arg.TgID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const findBalancePayment = `-- name: FindBalancePayment :one
+SELECT id, provider, payload, external_id, tg_id, kind, user_id, tariff_id, package_id, tariff_name, amount, currency, status, error, pay_url, created_at, paid_at, applied_at, refunded_at, term_days, revert FROM payments
+WHERE tg_id = $1 AND provider = 'balance' AND kind = $2 AND created_at > $3
+  AND (kind IN ('new', 'trial') OR user_id IS NOT DISTINCT FROM $4::BIGINT)
+  AND tariff_id IS NOT DISTINCT FROM $5::BIGINT AND package_id IS NOT DISTINCT FROM $6::BIGINT
+  AND term_days IS NOT DISTINCT FROM $7::BIGINT
+  AND (status IN ('paid', 'applied') AND id > $8::BIGINT OR status = 'pending' AND amount = $9)
+ORDER BY (status = 'pending'), id DESC LIMIT 1
+`
+
+type FindBalancePaymentParams struct {
+	TgID      int64
+	Kind      string
+	Since     int64
+	UserID    sql.NullInt64
+	TariffID  sql.NullInt64
+	PackageID sql.NullInt64
+	TermDays  sql.NullInt64
+	After     int64
+	Amount    int64
+}
+
+// The payment from the balance for this very purchase made just now: a paid one, else one that waits for
+// its charge, which an invoice makes in a transaction of its own. The payment for a new subscription
+// has the one it made once it is applied. after: a paid one counts only when it is newer, as the buyer
+// was told of the price with those up to it made.
+func (q *Queries) FindBalancePayment(ctx context.Context, arg FindBalancePaymentParams) (Payment, error) {
+	row := q.db.QueryRowContext(ctx, findBalancePayment,
+		arg.TgID,
+		arg.Kind,
+		arg.Since,
+		arg.UserID,
+		arg.TariffID,
+		arg.PackageID,
+		arg.TermDays,
+		arg.After,
+		arg.Amount,
+	)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.Provider,
+		&i.Payload,
+		&i.ExternalID,
+		&i.TgID,
+		&i.Kind,
+		&i.UserID,
+		&i.TariffID,
+		&i.PackageID,
+		&i.TariffName,
+		&i.Amount,
+		&i.Currency,
+		&i.Status,
+		&i.Error,
+		&i.PayUrl,
+		&i.CreatedAt,
+		&i.PaidAt,
+		&i.AppliedAt,
+		&i.RefundedAt,
+		&i.TermDays,
+		&i.Revert,
+	)
+	return i, err
+}
+
+const getAccountTopup = `-- name: GetAccountTopup :one
+SELECT id, tg_id, amount, currency, photo, status, created_at, decided_at, admin_id, reason, photo_unique_id FROM topups WHERE id = $1 AND tg_id = $2
+`
+
+type GetAccountTopupParams struct {
+	ID   int64
+	TgID int64
+}
+
+func (q *Queries) GetAccountTopup(ctx context.Context, arg GetAccountTopupParams) (Topup, error) {
+	row := q.db.QueryRowContext(ctx, getAccountTopup, arg.ID, arg.TgID)
+	var i Topup
+	err := row.Scan(
+		&i.ID,
+		&i.TgID,
+		&i.Amount,
+		&i.Currency,
+		&i.Photo,
+		&i.Status,
+		&i.CreatedAt,
+		&i.DecidedAt,
+		&i.AdminID,
+		&i.Reason,
+		&i.PhotoUniqueID,
+	)
+	return i, err
 }
 
 const getBalance = `-- name: GetBalance :one
@@ -238,7 +338,7 @@ func (q *Queries) GetBalance(ctx context.Context, tgID int64) (int64, error) {
 }
 
 const getTopup = `-- name: GetTopup :one
-SELECT id, tg_id, amount, currency, photo, status, created_at, decided_at, admin_id, reason FROM topups WHERE id = $1
+SELECT id, tg_id, amount, currency, photo, status, created_at, decided_at, admin_id, reason, photo_unique_id FROM topups WHERE id = $1
 `
 
 func (q *Queries) GetTopup(ctx context.Context, id int64) (Topup, error) {
@@ -255,8 +355,39 @@ func (q *Queries) GetTopup(ctx context.Context, id int64) (Topup, error) {
 		&i.DecidedAt,
 		&i.AdminID,
 		&i.Reason,
+		&i.PhotoUniqueID,
 	)
 	return i, err
+}
+
+const isTopupPhotoUsed = `-- name: IsTopupPhotoUsed :one
+SELECT EXISTS (SELECT 1 FROM topups WHERE photo_unique_id <> '' AND photo_unique_id = $1::TEXT
+  AND (tg_id <> $2 OR status IN ('pending', 'approved')))
+`
+
+type IsTopupPhotoUsedParams struct {
+	PhotoUniqueID string
+	TgID          int64
+}
+
+// The picture is of another top-up: any of another account, one of tg_id's own unless it was rejected.
+func (q *Queries) IsTopupPhotoUsed(ctx context.Context, arg IsTopupPhotoUsedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isTopupPhotoUsed, arg.PhotoUniqueID, arg.TgID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const lastPaymentOf = `-- name: LastPaymentOf :one
+SELECT CAST(COALESCE(max(id), 0) AS BIGINT) AS id FROM payments WHERE tg_id = $1
+`
+
+// The newest payment of the account, 0 for none.
+func (q *Queries) LastPaymentOf(ctx context.Context, tgID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lastPaymentOf, tgID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listBalanceOps = `-- name: ListBalanceOps :many
@@ -302,7 +433,7 @@ func (q *Queries) ListBalanceOps(ctx context.Context, arg ListBalanceOpsParams) 
 }
 
 const listTopups = `-- name: ListTopups :many
-SELECT t.id, t.tg_id, t.amount, t.currency, t.photo, t.status, t.created_at, t.decided_at, t.admin_id, t.reason, CAST(COALESCE(c.username, '') AS TEXT) AS tg_username, CAST(COALESCE(b.amount, 0) AS BIGINT) AS balance
+SELECT t.id, t.tg_id, t.amount, t.currency, t.photo, t.status, t.created_at, t.decided_at, t.admin_id, t.reason, t.photo_unique_id, CAST(COALESCE(c.username, '') AS TEXT) AS tg_username, CAST(COALESCE(b.amount, 0) AS BIGINT) AS balance
 FROM topups t
 LEFT JOIN tg_chats c ON c.tg_id = t.tg_id
 LEFT JOIN balances b ON b.tg_id = t.tg_id
@@ -345,6 +476,7 @@ func (q *Queries) ListTopups(ctx context.Context, arg ListTopupsParams) ([]ListT
 			&i.Topup.DecidedAt,
 			&i.Topup.AdminID,
 			&i.Topup.Reason,
+			&i.Topup.PhotoUniqueID,
 			&i.TgUsername,
 			&i.Balance,
 		); err != nil {
@@ -359,6 +491,18 @@ func (q *Queries) ListTopups(ctx context.Context, arg ListTopupsParams) ([]ListT
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockBalance = `-- name: LockBalance :one
+SELECT amount FROM balances WHERE tg_id = $1 FOR UPDATE
+`
+
+// The balance, held until the transaction ends: what it covers now it covers when it is debited.
+func (q *Queries) LockBalance(ctx context.Context, tgID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lockBalance, tgID)
+	var amount int64
+	err := row.Scan(&amount)
+	return amount, err
 }
 
 const pendingTopupsOf = `-- name: PendingTopupsOf :one
@@ -390,17 +534,24 @@ func (q *Queries) SetTopupAmount(ctx context.Context, arg SetTopupAmountParams) 
 }
 
 const submitTopup = `-- name: SubmitTopup :execrows
-UPDATE topups SET photo = $1, status = 'pending', created_at = $2 WHERE id = $3 AND status = 'draft' AND amount > 0
+UPDATE topups SET photo = $1, photo_unique_id = $2, status = 'pending', created_at = $3
+WHERE id = $4 AND status = 'draft' AND amount > 0
 `
 
 type SubmitTopupParams struct {
-	Photo     string
-	CreatedAt int64
-	ID        int64
+	Photo         string
+	PhotoUniqueID string
+	CreatedAt     int64
+	ID            int64
 }
 
 func (q *Queries) SubmitTopup(ctx context.Context, arg SubmitTopupParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, submitTopup, arg.Photo, arg.CreatedAt, arg.ID)
+	result, err := q.db.ExecContext(ctx, submitTopup,
+		arg.Photo,
+		arg.PhotoUniqueID,
+		arg.CreatedAt,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}

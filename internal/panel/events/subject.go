@@ -25,6 +25,9 @@ type SubscriptionState struct {
 	Group  int64    `json:"group,omitempty"` // its own, or else its tariff's
 	Folder int64    `json:"folder,omitempty"`
 	Tags   []string `json:"tags"`
+	// Annotations are what addons put on it, <iid>:x.<ns>.<key>=<value>, by the names a segment of the
+	// grant of the same installation asked for then.
+	Annotations []string `json:"annotations,omitempty"`
 	// ExpiresAt is when its term ends, unix seconds; 0: never.
 	ExpiresAt int64 `json:"expires_at,omitempty"`
 	// TrafficLimit is its limit in bytes; nil: no limit.

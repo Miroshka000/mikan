@@ -14,11 +14,14 @@ type Lane struct {
 	ExtendMaxMS int
 }
 
-// Scope is a scope of the addon API: the minor that added it and how a registry reviews a manifest
-// that asks for it.
+// Scope is a scope of the addon API: the minor that added it, how a registry reviews a manifest
+// that asks for it, and what a permission has that does not say it: its Objects, empty for a scope
+// without objects, and its Limits, sizes in bytes. A limit without a default is not among them.
 type Scope struct {
-	Since  string
-	Review Review
+	Since   string
+	Review  Review
+	Objects string
+	Limits  map[string]int64
 }
 
 // Review is a registry's rule for a scope. Registry is auto, manual or never; under auto a

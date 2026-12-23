@@ -4,18 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
-	"mikan/internal/panel/addons"
 	"mikan/internal/panel/domain"
-	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
-	"mikan/internal/panel/tgate"
 )
 
 // A priced trial over HTTP: the admin sets its price, the Mini App offers it to an
@@ -23,39 +17,14 @@ import (
 // card payment gives the trial subscription, and the offer is gone after that. Turning the
 // trial off clears its price.
 func TestPaidTrialOverHTTP(t *testing.T) {
-	yk := &ykAdapter{pays: map[string]addons.Status{}}
-	srv := httptest.NewServer(yk)
-	t.Cleanup(srv.Close)
-	dir := t.TempDir()
-	state, _ := json.Marshal(addons.State{Adapters: map[string]addons.Installed{"yookassa": {Version: "1.0.1", Digest: "sha256:1", Status: "running",
-		Listen: strings.TrimPrefix(srv.URL, "http://"), Token: "yk-token"}}})
-	if err := os.MkdirAll(filepath.Join(dir, "addons"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "addons", "state.json"), state, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	h := newHarness(t, func(o *Options) { o.DataDir = dir })
+	w, _ := newTill(t)
+	h := w.harness
 	ctx := context.Background()
-	if err := domain.Seed(ctx, h.st, h.now); err != nil {
-		t.Fatal(err)
-	}
-	set := settings.New(h.st.Q)
-	for k, v := range map[string]any{settings.KeyPublicHost: "203.0.113.10", settings.KeyPanelPort: 21355, tgate.KeyToken: tgToken} {
-		if err := settings.Set(ctx, set, k, v); err != nil {
-			t.Fatal(err)
-		}
-	}
 	ts, _ := h.st.Q.ListTariffs(ctx)
 	trial := ts[0]
 	api := "/" + adminPath + "/api/v1"
-	if resp, _ := h.login(password, ""); resp.StatusCode != http.StatusOK {
-		t.Fatal("login")
-	}
 	csrf := map[string]string{"X-CSRF-Token": h.csrf}
-	if resp, body := h.do(http.MethodPatch, api+"/addons/yookassa", map[string]any{"enabled": true, "settings": map[string]any{"shop_id": ykShop, "secret_key": ykSecret}}, csrf); resp.StatusCode != http.StatusOK {
-		t.Fatalf("keys: %d %s", resp.StatusCode, body)
-	}
+	w.enable()
 	if resp, body := h.do(http.MethodPatch, api+"/payments/settings", map[string]any{"trial_rub": -1}, csrf); resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("a negative price: %d %s", resp.StatusCode, body)
 	}
@@ -96,7 +65,7 @@ func TestPaidTrialOverHTTP(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &inv) != nil || inv.URL != "https://yoomoney.ru/checkout/yk-1" {
 		t.Fatalf("trial invoice: %d %s", resp.StatusCode, body)
 	}
-	yk.paid("yk-1")
+	w.provider.paid("yk-1")
 	h.p.Billing.Reconcile(ctx)
 	resp, body = h.do(http.MethodGet, api+"/payments?status=applied", nil, nil)
 	var hist struct {
@@ -137,7 +106,7 @@ func TestPaidTrialOverHTTP(t *testing.T) {
 	if _, err := h.st.Q.TakeTrial(ctx, db.TakeTrialParams{TgID: 557, CreatedAt: h.now.Unix()}); err != nil {
 		t.Fatal(err)
 	}
-	yk.paid("yk-2")
+	w.provider.paid("yk-2")
 	h.p.Billing.Reconcile(ctx)
 	resp, body = h.do(http.MethodGet, api+"/payments?status=paid", nil, nil)
 	var waiting struct {

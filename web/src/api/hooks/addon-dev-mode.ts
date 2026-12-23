@@ -5,6 +5,7 @@ import { useNow } from "../../lib/now";
 import { api, unwrap, type Schemas } from "../client";
 import { useSupportMode } from "../support";
 import { devModeUntil } from "./addon-dev-mode-model";
+import { qk } from "./keys";
 import { meQuery } from "./me";
 
 /** How often the strip asks again: the mode may be turned on or off from another browser. */
@@ -28,6 +29,13 @@ function keepUntil(qc: QueryClient, until?: string) {
   qc.setQueryData(meQuery.queryKey, (me: Schemas["MeBody"] | undefined) => me && { ...me, addon_dev_mode_until: until });
 }
 
+/** Reads again what the mode decides: the admin's me, the installations, whose permissions it suspends, and the menu, where a suspended addon has no pages. */
+function readAgain(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: meQuery.queryKey });
+  void qc.invalidateQueries({ queryKey: qk.addonInstalls });
+  void qc.invalidateQueries({ queryKey: qk.addonMenu });
+}
+
 /** Turns the mode on for 7 days, or extends it to 7 days from now. */
 export function useTurnOnDevMode() {
   const qc = useQueryClient();
@@ -35,7 +43,7 @@ export function useTurnOnDevMode() {
     mutationFn: (body: { password: string; totp: string }) => unwrap(api.PUT("/api/v1/addon-dev-mode", { body })),
     onSuccess: (r) => keepUntil(qc, r.until),
     // A refusal is read again too: the 2FA may have been turned off elsewhere.
-    onSettled: () => void qc.invalidateQueries({ queryKey: meQuery.queryKey }),
+    onSettled: () => readAgain(qc),
   });
 }
 
@@ -45,6 +53,6 @@ export function useTurnOffDevMode() {
   return useMutation({
     mutationFn: () => unwrap(api.DELETE("/api/v1/addon-dev-mode")),
     onSuccess: () => keepUntil(qc),
-    onSettled: () => void qc.invalidateQueries({ queryKey: meQuery.queryKey }),
+    onSettled: () => readAgain(qc),
   });
 }

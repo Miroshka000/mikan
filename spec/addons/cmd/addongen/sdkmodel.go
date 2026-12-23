@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -40,6 +41,9 @@ type sdkOperation struct {
 	Group string // its tag in the document
 	Since string // the minor of the addon API that opened it to addons
 	Event bool   // its scope takes the selector event
+	// Quiet are the fields of the body whose scopes have no objects: by an answer to a change of them
+	// alone the panel would tell of an object the grant does not open, so there is none.
+	Quiet []string
 
 	PathParams []sdkField // in the order of the path
 	Query      []sdkField
@@ -189,7 +193,7 @@ func buildSDKModel(c *addonspec.Contract, doc []byte, released fs.FS) (*sdkModel
 				continue
 			}
 			out := sdkOperation{addonAuthOperation: mark, Since: since[op.ID],
-				Event: slices.Contains(c.Scopes.Scopes.Items[mark.Scope].Objects.Allowed, "event")}
+				Event: slices.Contains(c.Scopes.Scopes.Items[mark.Scope].Objects.Allowed, "event"), Quiet: quietFields(c, mark)}
 			if err := types.operation(&out, op); err != nil {
 				return nil, fmt.Errorf("%s: %w", op.ID, err)
 			}
@@ -204,6 +208,20 @@ func buildSDKModel(c *addonspec.Contract, doc []byte, released fs.FS) (*sdkModel
 		m.Types = append(m.Types, types.found[name])
 	}
 	return m, nil
+}
+
+// quietFields are the sdkOperation.Quiet of the operation of mark.
+func quietFields(c *addonspec.Contract, mark addonAuthOperation) []string {
+	if mark.Object == nil {
+		return nil
+	}
+	var out []string
+	for _, field := range slices.Sorted(maps.Keys(mark.BodyScopes)) {
+		if len(c.Scopes.Scopes.Items[mark.BodyScopes[field]].Objects.Allowed) == 0 {
+			out = append(out, field)
+		}
+	}
+	return out
 }
 
 // sdkClasses are the classes of the document's schemas, as addonapi.Rules has them.
@@ -249,14 +267,14 @@ func (t *sdkTypes) operation(out *sdkOperation, op sdkDocOperation) error {
 		if !strings.HasPrefix(status, "2") {
 			continue
 		}
-		if answered {
-			return errors.New("two successes: a method of a client has one type of answer, so give them one status or one schema and drop the other")
-		}
-		answered = true
-		var err error
-		if out.Answer, err = t.content(op.Responses[status]); err != nil {
+		answer, err := t.content(op.Responses[status])
+		if err != nil {
 			return fmt.Errorf("the answer %s: %w", status, err)
 		}
+		if answered && !reflect.DeepEqual(answer, out.Answer) {
+			return errors.New("two successes of two types: a method of a client has one type of answer, so give them one status or one schema")
+		}
+		out.Answer, answered = answer, true
 	}
 	if !answered {
 		return errors.New("no success among its answers")

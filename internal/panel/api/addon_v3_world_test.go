@@ -19,23 +19,36 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/addons/bot/ask"
+	"mikan/internal/panel/addons/bot/chats"
+	"mikan/internal/panel/addons/bot/holder"
 	"mikan/internal/panel/addons/inbox"
+	"mikan/internal/panel/addons/v3alerts"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/addons/v3consent"
+	"mikan/internal/panel/addons/v3pay"
+	"mikan/internal/panel/addons/v3pay/v3paytest"
 	"mikan/internal/panel/addons/v3secrets"
 	"mikan/internal/panel/addons/v3settings"
 	"mikan/internal/panel/addons/v3trust/v3trusttest"
+	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/billing"
+	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/model"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/support"
+	"mikan/internal/panel/tglink"
+	"mikan/internal/tgapi"
 )
 
 // The panel as it serves addons v3: the real API over PostgreSQL with the gate of
@@ -46,7 +59,9 @@ const (
 	v3Digest = "sha256:build"
 	v3Peer   = "172.30.0.5:40000"
 	v3Other  = "172.30.0.9:40000"
-	v3Node   = 1 // the node every slot of w.online is reported by
+	// v3SubBase is the address of the subscriptions with its secret path.
+	v3SubBase = "https://203.0.113.10:21355/s"
+	v3Node    = 1 // the node every slot of w.online is reported by
 	// v3PublisherFP is the fingerprint of the publisher's key, in the one form of §2.3.
 	v3PublisherFP = "SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ"
 )
@@ -57,10 +72,12 @@ type v3World struct {
 	t        *testing.T
 	st       *store.Store
 	handler  http.Handler
+	panel    huma.API
 	host     *v3store.HostTable
 	tokens   *v3auth.Tokens
 	grants   *v3store.Grants
 	users    *domain.Users
+	billing  *billing.Service
 	clock    atomic.Int64 // unix seconds: every request moves it on by one, past the rate's window
 	cookie   string       // the admin's session
 	csrf     string       // its CSRF token, for the admin's changes
@@ -77,8 +94,16 @@ type v3World struct {
 	runtimes *v3store.Runtimes
 	support  *support.Service
 	reviewer *settingsReviewer // the addon as its settings ask it
-	outside  *addonOutside     // what follows the admin's changes outside the database
-	shelf    *addonShelf       // what the catalog, the registry and the sources publish
+	settings *v3settings.Service
+	methods  *v3pay.Service
+	payInbox *inbox.Dispatcher            // the adapters of v3paytest poll this one, not inbox
+	outside  *addonOutside                // what follows the admin's changes outside the database
+	shelf    *addonShelf                  // what the catalog, the registry and the sources publish
+	outbox   atomic.Pointer[tgapi.Outbox] // of the bot of the service; nil: it is off
+	noPage   atomic.Bool                  // Telegram opens no Mini App: the panel has no trusted certificate
+	alerts   *v3alerts.Service
+	bot      atomic.Pointer[tgapi.Client] // asks Telegram of the chats and of its commands; nil: it is off
+	holder   *holder.Holder
 }
 
 // newV3World is newBareV3World with the installation of install and its session.
@@ -132,7 +157,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.host = v3store.NewHostTable()
 	feed := v3store.NewFeed(st)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
-		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: feed, Chats: v3store.ClosedChats{}}, w.now)
+		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: feed, Chats: v3store.NewChats(st.Q), Handles: v3store.NewHandles(st.Q)}, w.now)
 	grantees := &inbox.TokenGrantees{}
 	w.inbox = inbox.New(inbox.SystemClock{}, grantees, map[string]inbox.LaneSource{"events": inbox.NewEventLane(feed, objects, inbox.SystemClock{}, log)})
 	w.t.Cleanup(w.inbox.Close)
@@ -149,28 +174,44 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	w.runtimes = v3store.NewRuntimes(st.Q)
 	w.control = inbox.NewControl(w.inbox, w.runtimes, wokenClock{}, log)
 	w.outside.control = w.control
-	w.gate = &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+	w.holder = holder.New(holder.Deps{Store: st, Settings: set, LinkCode: func(string) bool { return false }, Client: w.bot.Load, Log: log, Now: w.now})
+	w.gate = &AddonGate{Peers: w.host, Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.NewIdempotency(st.Q), Budgets: v3store.Budgets{}, Tx: st.Tx,
+		Access: v3store.NewObjectAccess(st.Q), Journal: audit.Journal{}, Handles: v3store.NewHandles(st.Q),
 		Inbox: w.inbox, Runtimes: w.runtimes}
 	w.uiDir = filepath.Join(w.t.TempDir(), "ui")
 	w.gate.UIBundles = v3store.NewUIBundles(st, w.uiDir, w.now)
 	w.support = support.New(st, w.now, log)
-	handler, _, err := New(Deps{
+	subBase := func(context.Context) string { return v3SubBase }
+	w.alerts = v3alerts.New(v3alerts.Options{Store: st, Tell: func(context.Context, v3alerts.Notice) {}, Log: log, Now: w.now})
+	w.settings = v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now)
+	w.payInbox = v3paytest.NewInbox()
+	w.methods = v3pay.New(v3pay.Deps{Store: v3store.NewPayments(st.Q, w.host), Tx: st.Tx, Secrets: w.secrets, Inbox: w.payInbox, Log: log, Now: w.now})
+	w.billing = billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now, MaxLinks: model.MaxLinks})
+	handler, panel, err := New(Deps{
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
+		Telegram: botpanel.New(botpanel.Deps{Backend: &botpanel.Local{Store: st, Settings: set, SubBase: subBase, MiniApp: func() bool { return !w.noPage.Load() }, Now: w.now},
+			Outbox: w.outbox.Load, Log: log, Now: w.now}),
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
-		Users: w.users, Pool: pool, Changes: noChanges{}, Packages: domain.NewPackages(st, w.now),
+		Users: w.users, Devices: domain.NewDevices(st, pool, noChanges{}, w.now), Pool: pool, Changes: noChanges{}, Packages: domain.NewPackages(st, w.now),
 		Campaigns:  domain.NewCampaigns(st, w.now),
-		Billing:    billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now}),
-		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
+		Billing:    w.billing,
+		SubBase:    subBase,
 		Online:     w.liveOnline,
 		NodeOnline: w.nodeOnline,
-		AddonGate:  w.gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: v3settings.New(st, w.grants, w.secrets, w.reviewer, w.now),
+		AddonGate:  w.gate, AddonGrants: w.grants, AddonsV3: true, AddonSettings: w.settings, AddonPayments: w.methods,
 		AddonPages: w.addonPages(set, log), Support: w.support,
 		AddonInstalls: w.outside.installs(),
-		AddonIndex:    w.shelf.index(st.Q), AddonInstaller: w.installer(),
+		AddonAlerts:   w.alerts,
+		AddonQuestions: ask.New(ask.Deps{Store: st, Billing: w.billing, Bot: linksOutbox{w}, Told: w.users.Told, Log: log, Now: w.now,
+			Links: tglink.New(tglink.Deps{Store: st, Settings: set, Users: w.users, Now: w.now})}),
+		BotHolder:  w.holder,
+		AddonChats: w.chatsOf(chats.Deps{Store: st, Settings: set, Grants: w.grants, Log: log, Now: w.now}),
+		AddonIndex: w.shelf.index(st.Q), AddonInstaller: w.installer(),
 	})
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.panel = panel
 	return handler
 }
 
@@ -224,14 +265,19 @@ func v3Bootstrap(epoch int) string {
 // and runs it in epoch 1. It writes the rows itself, so that a test of one rule gives itself any
 // grant (grant); newContractWorld installs by the window of consent.
 func (w *v3World) install() {
-	w.exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
+	installAddon(w.exec)
+	w.run(1)
+}
+
+// installAddon writes the installation v3IID of v3Ref with a grant of nothing.
+func installAddon(exec func(query string, args ...any)) {
+	exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
 		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), decode(repeat('00', 64), 'hex'), $2, '1.4.0', $3, 1)`,
 		`{"ref": "`+v3Ref+`"}`, v3Ref, v3PublisherFP)
-	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+	exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
 		SELECT $1, ref, publisher_fp, 'community', 3, '1.4.0', $2, sha256, 'registry', 'running', 1, 1 FROM addon_manifests`, v3IID, v3Digest)
-	w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
+	exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)
 		SELECT iid, 'current', 1, 'active', $2, manifest_sha256, repeat('c', 64), 1 FROM addon_installs WHERE iid = $1`, v3IID, v3Digest)
-	w.run(1)
 }
 
 // localManifest makes the installation the admin's own process local/tool of manifest; what its
@@ -314,13 +360,17 @@ func (w *v3World) addon(method, path, body string, headers ...string) addonAnswe
 	if mutates(method) && !hasHeader(headers, idempotencyHeader) {
 		headers = append(headers, idempotencyHeader, "k-"+strconv.FormatInt(w.keyCount.Add(1), 10))
 	}
-	return call(w.via(v3Peer, true), method, path, body, headers...)
+	got := call(w.via(v3Peer, true), method, path, body, headers...)
+	wantLists(w.t, w.panel, method, path, got)
+	return got
 }
 
 // admin calls the API as the admin's session on the main listener.
 func (w *v3World) admin(method, path, body string, headers ...string) addonAnswer {
 	headers = append([]string{"Cookie", auth.CookieName + "=" + w.cookie, "X-CSRF-Token", w.csrf}, headers...)
-	return call(w.via(v3Peer, false), method, path, body, headers...)
+	got := call(w.via(v3Peer, false), method, path, body, headers...)
+	wantLists(w.t, w.panel, method, path, got)
+	return got
 }
 
 func hasHeader(headers []string, name string) bool {

@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"time"
@@ -110,8 +111,19 @@ func (s *Installs) InstallByBootstrap(ctx context.Context, sha256Hex string) (v3
 	return s.byCredential(ctx, s.host.Bootstrap, sha256Hex)
 }
 
+// InstallByBotToken implements v3auth.InstallStore. The token acts by the build of its epoch before
+// any handshake makes that build the installation's, so its version is read of the manifest then.
 func (s *Installs) InstallByBotToken(ctx context.Context, sha256Hex string) (v3auth.Install, error) {
-	return s.byCredential(ctx, s.host.BotToken, sha256Hex)
+	inst, err := s.byCredential(ctx, s.host.BotToken, sha256Hex)
+	if err != nil {
+		return v3auth.Install{}, err
+	}
+	if g := inst.HandshakeGrant(); g != nil && g.ManifestSHA256 != inst.ManifestSHA256 {
+		if inst.Version, err = s.q.GetAddonManifestVersion(ctx, g.ManifestSHA256); err != nil {
+			return v3auth.Install{}, fmt.Errorf("v3store: the version of the build %q acts by: %w", inst.IID, err)
+		}
+	}
+	return inst, nil
 }
 
 func (s *Installs) byCredential(ctx context.Context, find func(string) (HostCredential, bool), hash string) (v3auth.Install, error) {
@@ -152,6 +164,7 @@ func installOf(rows []db.GetAddonInstallV3Row) (v3auth.Install, grantSlots, erro
 		IID: first.Iid, Ref: first.Ref, Version: first.Version, Tier: addonauth.Tier(first.Tier),
 		State: v3auth.InstallState(first.State), StateReason: first.StateReason,
 		SourceKind: v3auth.SourceKind(first.SourceKind), SourceID: first.SourceID.Int64, ManifestSHA256: first.ManifestSha256.String,
+		PublicChats: first.PublicChats,
 	}
 	var slots grantSlots
 	for _, row := range rows {
@@ -226,6 +239,39 @@ func setPermissions(g *v3auth.GrantRecord, doc string) error {
 		}
 	}
 	return nil
+}
+
+// EgressLimit is the MiB a day the admin left iid of egress_mib_per_day, NULL while it has all its tier
+// gives; v3auth.ErrNotFound for an installation that is not there or is removed.
+func EgressLimit(ctx context.Context, q *db.Queries, iid string) (sql.NullInt32, error) {
+	left, err := q.GetAddonEgressLimit(ctx, iid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sql.NullInt32{}, v3auth.ErrNotFound
+	}
+	if err != nil {
+		return sql.NullInt32{}, fmt.Errorf("v3store: the egress limit of %q: %w", iid, err)
+	}
+	return left, nil
+}
+
+// SetEgressLimit changes the EgressLimit of iid from was to left, with a line of the journal; it is one
+// transaction's. v3auth.ErrStale: it is was no more, or the installation is removed.
+func SetEgressLimit(ctx context.Context, q *db.Queries, iid string, was, left sql.NullInt32, by int64, now time.Time) error {
+	n, err := q.SetAddonEgressLimit(ctx, db.SetAddonEgressLimitParams{Iid: iid, Was: was, MibPerDay: left})
+	if err != nil {
+		return fmt.Errorf("v3store: set the egress limit of %q: %w", iid, err)
+	}
+	if n == 0 {
+		return v3auth.ErrStale
+	}
+	return writeAudit(ctx, q, now, by, "addon.egress_limit", iid, map[string]any{"mib_per_day": int32OrNil(left), "was": int32OrNil(was)})
+}
+
+func int32OrNil(v sql.NullInt32) *int32 {
+	if !v.Valid {
+		return nil
+	}
+	return &v.Int32
 }
 
 // timeOf is a column of unix seconds; zero for NULL.

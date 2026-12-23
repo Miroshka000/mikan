@@ -74,6 +74,11 @@ files:
     type: health
     max_bytes: 1048576
     doc: "the containers' health, once a minute"
+  built:
+    path: "v3/builds/<sha256>.json"
+    writer: host
+    max_bytes: 65536   # trust.yaml documents.manifest
+    doc: "the manifest of an image mikan addon build made, by the image's ID without sha256: — the author's own, with the image and the digest of runtime the host's and no publisher. The admin installs it as an addon of his own (local)"
 
 # Closed lists. The type of runtime is manifest.schema.json's runtime.type.
 enums:
@@ -104,7 +109,7 @@ enums:
 #   digest     sha256: and 64 lower-case hex digits
 #   ipv4, cidr an IPv4 address, an IPv4 network
 #   runtime_type  runtime.type of manifest.schema.json
-#   a name of enums or of types; list<…> of one of these; map<…> by iid
+#   a name of enums or of types; list<…> of one of these; map<…> by iid, that of local_build by digest
 types:
   want:
     doc: "What the panel wants the host to run (v3/want.json). A stop needs an entry that says so: an installation missing here is stopped at most, its container and data stay. Only removed takes an installation away."
@@ -157,6 +162,16 @@ types:
       host_features: {type: list<string>, optional: true, doc: "names of host_features.yaml the host found to hold on this server; addons-v3 comes only with all it requires"}
       bridge: {type: bridge, optional: true, doc: "the bridge of addons v3"}
       want_gen: {type: unix_ms, optional: true, doc: "gen of the last want.json the host has applied"}
+      builds: {type: map<local_build>, optional: true, doc: "the images mikan addon build made on this server, by the image's ID, which is the digest of their installations (§2.8). An image that came by docker load or from a registry has no entry; a backup restored on another server has the entries without the images"}
+
+  local_build:
+    doc: "What an image mikan addon build made was made of (§2.8), for the admin to see before the consent. The lines are the Dockerfile's own, each on one line without control and bidirectional characters: a line too many may be here, one too few may not."
+    fields:
+      ref: {type: string, doc: "ref of the manifest in the directory: local/<name>"}
+      context_sha256: {type: sha256, doc: "sha256 of the tar docker build got, whole"}
+      from: {type: list<string>, doc: "the FROM lines"}
+      external: {type: list<string>, optional: true, doc: "the other lines that bring in what is not of the directory: COPY --from and RUN --mount of an image, ADD of an address, syntax, and ARG and ENV these lines and those of from refer to"}
+      built_at: {type: unix_ms, doc: "when it was built"}
 
   state_install:
     doc: "One installation of state.json. The host writes it before it starts the container, so the panel knows the epoch and the credentials by the first handshake. One the host refused before it gave it an address has none: status failed and last say why, and the other fields are absent."
@@ -337,6 +352,16 @@ container:
   # Every key a service of the compose file may have: a key that is not here is a mistake of the
   # host. So no network_mode, ports, cap_add, privileged, devices, volumes_from, pid or ipc.
   service_keys: [container_name, image, pull_policy, restart, user, cap_drop, security_opt, read_only, tmpfs, mem_limit, memswap_limit, cpus, pids_limit, ulimits, shm_size, oom_score_adj, sysctls, healthcheck, logging, labels, environment, dns, networks, volumes]
+
+# mikan addon build (§2.8): an image made on this server out of a directory of the admin's. A container
+# of an image under image_prefix is run by the image's ID, which is never pulled.
+local_build:
+  image_prefix: mikan-local/
+  kept: 32             # entries of builds; the oldest that no installation runs goes first
+  lines_max: 20        # of from, and as many of external: a Dockerfile with more is refused
+  line_max_bytes: 300
+  context_max_mib: 200
+  context_max_files: 20000
 
 # After a start the host waits for the handshake; without one it starts the build once more with a
 # new epoch, then goes back to fallback (§11.5).

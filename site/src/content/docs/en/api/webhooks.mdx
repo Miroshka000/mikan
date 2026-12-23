@@ -198,7 +198,7 @@ The choice of events in the panel takes this same list. A type that is not in th
 | `payment.refunded` | a payment was refunded and what it gave was taken back; `user_id` is 0 when the subscription is gone or the payment gave nothing | as in `payment.paid`, with `disabled` (the subscription was turned off) and `by_hand` (the admin returned the money outside the panel) instead of `created` |
 | `user.created` | an admin made a subscription, it was bought, taken as a trial or as the free plan; an import does not count | `source` (`admin`, `bot`, `trial`, `free`), `tariff_id` |
 | `user.granted` | an addon with the `users:grant` permission gave days or traffic | `days`, `bytes`, `pool_id`, `addon` |
-| `user.expiring` | a subscription ends in 3 or 1 days, which days is up to the admin's switches | `days`, `expires_at` |
+| `user.expiring` | a subscription ends in 3 or 1 days; it comes for every subscription, linked to Telegram or not, whatever the reminder switches in the "Telegram" section say | `days`, `expires_at` |
 | `user.expired` | a subscription ended | `expires_at` |
 | `user.started` | a subscription whose term waited for its first connection started it: by that connection or by the admin | `expires_at`, `by` (`connection`, `admin`) |
 | `user.switched` | the next plan set for a subscription took over as its term ended: a term from that end and a new traffic period | `tariff_id`, `from_tariff_id`, `expires_at`, `carried` |

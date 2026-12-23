@@ -69,18 +69,19 @@ func readSubjects(ctx context.Context, q *db.Queries, now time.Time, subjects []
 func (s *Subject) keep(rows []db.ListEventSubjectsRow, now time.Time) {
 	s.kept = &events.SubjectState{Subscriptions: make([]events.SubscriptionState, 0, len(rows))}
 	for _, r := range rows {
-		s.kept.Subscriptions = append(s.kept.Subscriptions, subscriptionState(r, now))
+		s.kept.Subscriptions = append(s.kept.Subscriptions, SubscriptionState(r, now))
 		if s.tgID == 0 {
 			s.kept.TgID = r.TgID
 		}
 	}
 }
 
-// subscriptionState is r as the state keeps it.
-func subscriptionState(r db.ListEventSubjectsRow, now time.Time) events.SubscriptionState {
+// SubscriptionState is r as the state keeps it.
+func SubscriptionState(r db.ListEventSubjectsRow, now time.Time) events.SubscriptionState {
 	u := model.User{Status: r.Status, ExpiresAt: r.ExpiresAt, TrafficLimit: r.TrafficLimit, UsedUp: r.UsedUp, UsedDown: r.UsedDown}
 	state := events.SubscriptionState{ID: r.ID, Name: r.Name, State: model.State(u, r.GrantsLeft, now), Tariff: r.TariffID, Group: r.GroupID,
-		Folder: r.FolderID, Tags: withoutNUL(model.DecodeTags(r.Tags)), ExpiresAt: r.ExpiresAt.Int64}
+		Folder: r.FolderID, Tags: withoutNUL(model.DecodeTags(r.Tags)), ExpiresAt: r.ExpiresAt.Int64,
+		Annotations: r.Annotations}
 	if r.TrafficLimit.Valid {
 		state.TrafficLimit = &r.TrafficLimit.Int64
 	}

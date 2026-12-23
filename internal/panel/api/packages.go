@@ -48,13 +48,13 @@ type PackageBody struct {
 	PriceStars *int64 `json:"price_stars,omitempty" minimum:"1" maximum:"10000"`
 	PriceRub   *int64 `json:"price_rub,omitempty" minimum:"100" maximum:"100000000" doc:"Цена в копейках: 7900 — 79 ₽"`
 	OnSale     bool   `json:"on_sale,omitempty" doc:"Продавать в боте и Mini App; нужна хотя бы одна цена"`
-	Sort       int64  `json:"sort,omitempty"`
+	Sort       int64  `json:"sort,omitempty" minimum:"-1000000000" maximum:"1000000000"`
 	// Tariffs: the tariffs the package is sold to.
 	Tariffs []int64 `json:"tariffs,omitempty" maxItems:"100" doc:"Тарифы, которым продаётся пакет; не переданы или пусто — всем, к квоте которых он подходит"`
 }
 
-func (b PackageBody) input() domain.PackageInput {
-	in := domain.PackageInput{Name: b.Name, Bytes: b.Bytes, Lifetime: b.Lifetime, Days: b.Days, PriceStars: domain.NullInt(b.PriceStars),
+func (b PackageBody) input(ctx context.Context) domain.PackageInput {
+	in := domain.PackageInput{Approve: addonPackageApproval(ctx), Name: b.Name, Bytes: b.Bytes, Lifetime: b.Lifetime, Days: b.Days, PriceStars: domain.NullInt(b.PriceStars),
 		PriceRub: domain.NullInt(b.PriceRub), OnSale: b.OnSale, Sort: b.Sort, Tariffs: b.Tariffs}
 	if b.PoolID != nil {
 		in.PoolID = *b.PoolID
@@ -127,7 +127,7 @@ func (h *handlers) listPackages(ctx context.Context, _ *struct{}) (*packagesOutp
 }
 
 func (h *handlers) createPackage(ctx context.Context, in *packageInput) (*packageOutput, error) {
-	p, err := h.d.Packages.Create(ctx, in.Body.input())
+	p, err := h.d.Packages.Create(ctx, in.Body.input(ctx))
 	if err != nil {
 		return nil, mapDomainErr(err)
 	}
@@ -136,7 +136,7 @@ func (h *handlers) createPackage(ctx context.Context, in *packageInput) (*packag
 }
 
 func (h *handlers) updatePackage(ctx context.Context, in *packageUpdateInput) (*packageOutput, error) {
-	p, err := h.d.Packages.Update(ctx, in.ID, in.Body.input())
+	p, err := h.d.Packages.Update(ctx, in.ID, in.Body.input(ctx))
 	if err != nil {
 		return nil, mapDomainErr(err)
 	}

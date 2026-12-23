@@ -118,7 +118,7 @@ func (c *manifestCheck) tier(g Grant, devMode bool) *InstallError {
 		return tierDenied(string(tier), errors.New("no addon installs at this tier"))
 	}
 	for _, p := range g.Permissions {
-		if err := Eligible(p, tier, devMode, c.m.Runtime.Type); err != nil {
+		if err := Eligible(p, tier, devMode, c.m.Runtime.Type, c.env.HostBuilt); err != nil {
 			return tierDenied(p.Scope, err)
 		}
 	}

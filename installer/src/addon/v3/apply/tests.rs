@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::addon::PANEL_DIR;
-use crate::addon::r#gen::{Outcome, Status};
+use crate::addon::r#gen::{LocalBuild, Outcome, Status};
 use crate::addon::v3::runner::stand::{Stand, stop};
 use crate::addon::v3::stops::{Marks, Request};
 use crate::testdir::file;
@@ -120,6 +120,25 @@ fn a_build_without_a_handshake_makes_way_for_the_one_before() {
     stand.want(&[("crm", &a)]);
     stand.applied();
     assert_eq!((stand.is("crm"), stand.docker.calls(), stand.entry("crm").unwrap().last), ("running 4 a".into(), vec![], None));
+}
+
+// The start of the build before may have come to nothing as well, with a server that was out of something.
+// The panel asks for the update still, or for the build before by now: that one is brought up.
+#[test]
+fn the_build_before_is_brought_up_when_it_is_down() {
+    let (stand, a) = with_crm("fallback-down");
+    let b = stand.wanted("b", 8);
+    stand.want(&[("crm", &update(&b, &a))]);
+    stand.applied();
+    assert_eq!(stand.is("crm"), "running 4 a");
+    stand.docker.change("crm", |container| container.running = false);
+    stand.docker.calls();
+    stand.said();
+    stand.want(&[("crm", &update(&b, &a))]);
+    stand.applied();
+    assert_eq!((stand.is("crm"), stand.docker.containers()), ("running 5 a".into(), vec!["crm 5 up".to_owned()]));
+    assert_eq!(stand.said(), ["crm is brought up again, with the build it went back to"]);
+    assert_eq!(outcome(&stand, "crm"), (Outcome::Failed, "no_handshake".into(), 8, 'b'), "the update is over all the same");
 }
 
 #[test]
@@ -491,6 +510,35 @@ fn a_build_that_is_refused_holds_up_no_other() {
     let left: Vec<String> = stand.state()["installs"].as_object().unwrap().keys().cloned().collect();
     assert_eq!(left, ["good", "large"]);
     assert_eq!((stand.is("large"), stand.entry("large").unwrap().last), ("stopped 1 f".into(), None));
+}
+
+// An image under the name of this server's own runs only if mikan built it: docker load gives any image
+// any name.
+#[test]
+fn a_local_image_runs_when_mikan_has_built_it() {
+    let stand = Stand::new("local-image");
+    let id = format!("sha256:{}", "e".repeat(64));
+    let wanted = stand.wanted_local(&id, 1);
+    stand.answers(&wanted);
+    stand.want(&[("crm", &wanted)]);
+    stand.applied();
+    let last = stand.last("crm");
+    assert_eq!((last.state, last.code.as_str(), stand.docker.calls()), (Outcome::Refused, "image_unavailable", vec![]));
+    assert!(last.error.contains("none that mikan addon build made"), "{}", last.error);
+    let build = LocalBuild {
+        r#ref: "local/crm".into(),
+        context_sha256: "a".repeat(64),
+        from: vec!["FROM a".into()],
+        external: Vec::new(),
+        built_at: 1,
+    };
+    stand.run(|runner, _| {
+        runner.host.v3.builds.insert(id.clone(), build);
+        runner.save().unwrap();
+    });
+    stand.want(&[("crm", &with(&wanted, "rev", json!(2)))]);
+    stand.applied();
+    assert_eq!((stand.last("crm").state, stand.docker.calls().last().map(String::as_str)), (Outcome::Done, Some("up crm 2")));
 }
 
 // An update that is refused costs the build that runs nothing.

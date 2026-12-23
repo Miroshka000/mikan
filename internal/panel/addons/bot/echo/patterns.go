@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"mikan/internal/panel/addons/credscan"
+	"mikan/internal/panel/tgate"
 )
 
 const (
@@ -18,10 +19,9 @@ const (
 	nativeToken = 24
 	// minToken and maxToken bound the words asked about anywhere in a text: the tokens of
 	// imported links are of 16 characters and up to 128 (panelimport).
-	minToken = 16
-	maxToken = 128
-	// linkCodeLen is the length of a code that links a subscription (tgate.LinkCode).
-	linkCodeLen = 38
+	minToken    = 16
+	maxToken    = 128
+	linkCodeLen = tgate.LinkCodeLen
 	// minBase64 is the shortest run read as base64: an address with a token is longer.
 	minBase64 = 32
 	// base64Starts is how many beginnings of a run are tried: "/" is a letter of base64 and
@@ -38,6 +38,8 @@ const (
 	placeholderHapp = "{{mikan:happ_link}}"
 	placeholderApp  = "{{mikan:mini_app}}"
 	startCommand    = "/start"
+	// maskedSecret stands for what no placeholder gives.
+	maskedSecret = "***"
 )
 
 const (

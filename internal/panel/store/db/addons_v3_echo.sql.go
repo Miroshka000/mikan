@@ -30,7 +30,8 @@ SELECT 'legacy_sub_tokens', '', l.token FROM legacy_sub_tokens l WHERE l.token =
 UNION ALL
 SELECT 'addon_panel_media', '', m.unique_id FROM addon_panel_media m WHERE m.unique_id = ANY($3::TEXT[])
 UNION ALL
-SELECT 'addon_panel_media_sent', s.chat_id::TEXT, s.created_at::TEXT FROM addon_panel_media_sent s WHERE s.chat_id = ANY($4::BIGINT[])
+SELECT 'addon_panel_media_sent', s.chat_id::TEXT, s.created_at::TEXT FROM addon_panel_media_sent s
+WHERE s.chat_id = ANY($4::BIGINT[]) OR $5::BOOLEAN
 `
 
 type EchoSecretsParams struct {
@@ -38,6 +39,7 @@ type EchoSecretsParams struct {
 	Words       []string
 	Files       []string
 	Chats       []int64
+	AnyChat     bool
 }
 
 type EchoSecretsRow struct {
@@ -49,14 +51,16 @@ type EchoSecretsRow struct {
 // What of Telegram's answers and updates the bot's holder may not see (addons/bot/echo), in one
 // round trip for a whole batch: which of their words are tokens of subscriptions, the panel's own
 // and those of imported links, which of their files are pictures the panel sent, when a picture went
-// to one of their chats and nothing is known of it since (its time), and the settings the links of
-// the panel and of an old one are known by (setting_keys). source names where a row comes from.
+// to one of their chats, or to any (any_chat), and nothing is known of it since (its time), and the
+// settings the links of the panel and of an old one are known by (setting_keys). source names where a
+// row comes from.
 func (q *Queries) EchoSecrets(ctx context.Context, arg EchoSecretsParams) ([]EchoSecretsRow, error) {
 	rows, err := q.db.QueryContext(ctx, echoSecrets,
 		pq.Array(arg.SettingKeys),
 		pq.Array(arg.Words),
 		pq.Array(arg.Files),
 		pq.Array(arg.Chats),
+		arg.AnyChat,
 	)
 	if err != nil {
 		return nil, err
@@ -80,11 +84,12 @@ func (q *Queries) EchoSecrets(ctx context.Context, arg EchoSecretsParams) ([]Ech
 }
 
 const isPanelMedia = `-- name: IsPanelMedia :one
-SELECT EXISTS (SELECT 1 FROM addon_panel_media WHERE file_sha256 = $1::TEXT)
+SELECT EXISTS (SELECT 1 FROM addon_panel_media WHERE file_sha256 = ANY($1::TEXT[]))
 `
 
-func (q *Queries) IsPanelMedia(ctx context.Context, fileSha256 string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isPanelMedia, fileSha256)
+// One of the files is a picture the panel sent.
+func (q *Queries) IsPanelMedia(ctx context.Context, fileSha256s []string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isPanelMedia, pq.Array(fileSha256s))
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

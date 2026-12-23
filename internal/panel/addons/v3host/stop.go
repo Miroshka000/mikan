@@ -60,8 +60,9 @@ func (h *Host) putStop(iid string, request StopRequest) error {
 }
 
 // stopDone: the host has done what request asks of iid. Its mark tells of the request, or of a later
-// one, and iid is cut off. Or the host has applied want, the want.json asked for with the request: of a
-// removed installation it takes the mark away with all the rest, maybe between two looks at it.
+// one, and iid is cut off. Or the host has applied want, the want.json asked for with the request, or a
+// later one when that could not be written: of a removed installation it takes the mark away with all the
+// rest, maybe between two looks at it.
 func (h *Host) stopDone(iid string, request StopRequest, want *writing) bool {
 	mark, marked := h.reader.Stops()[iid]
 	if marked && (mark.Req == request.ID || mark.ReqAt >= request.At) && h.cutOff(iid, mark) {
@@ -69,7 +70,8 @@ func (h *Host) stopDone(iid string, request StopRequest, want *writing) bool {
 	}
 	select {
 	case <-want.over:
-		return want.err == nil && h.reader.WantGen() >= want.gen
+		applied := h.reader.WantGen()
+		return want.err == nil && applied >= want.gen || applied > request.At
 	default:
 		return false
 	}

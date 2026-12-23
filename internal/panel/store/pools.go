@@ -17,6 +17,12 @@ func ForAddon(ctx context.Context) context.Context {
 	return context.WithValue(ctx, addonContextKey{}, true)
 }
 
+// ForPanel takes the mark of ForAddon off ctx: for what a request of an addon's does for everybody, under
+// a lock the panel's own requests wait for. It must be bounded some other way than by the addons' pool.
+func ForPanel(ctx context.Context) context.Context {
+	return context.WithValue(ctx, addonContextKey{}, false)
+}
+
 // pools are the panel's connections and the addons'; the context of a statement tells whose it is.
 type pools struct {
 	panel  *sql.DB
@@ -26,7 +32,7 @@ type pools struct {
 var _ db.DBTX = pools{}
 
 func (p pools) of(ctx context.Context) *sql.DB {
-	if p.addons != nil && ctx.Value(addonContextKey{}) != nil {
+	if marked, _ := ctx.Value(addonContextKey{}).(bool); marked && p.addons != nil {
 		return p.addons
 	}
 	return p.panel

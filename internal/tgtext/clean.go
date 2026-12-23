@@ -23,6 +23,10 @@ func clean(r rune) rune {
 	return r
 }
 
+// Unseen: a person does not see the character, and Links looks for an address as if it were not there:
+// "https:\u200b//acme.dev" is one.
+func Unseen(r rune) bool { return clean(r) < 0 || invisible(r) }
+
 // cleaning is what Clean changes in s, a text in UTF-8.
 func cleaning(s string) []Replacement {
 	var at []Replacement

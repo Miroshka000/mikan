@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -36,7 +37,7 @@ func Reduce(doc []byte, rules Rules, f Filter) ([]byte, error) {
 	if err := dec.Decode(&source); err != nil {
 		return nil, fmt.Errorf("addonapi: the document: %w", err)
 	}
-	c := newComponents(source.Components.Schemas, rules.Classes)
+	c := newComponents(source.Components.Schemas, rules.Classes, f.Parts)
 	paths, err := reducePaths(source.Paths, c, f)
 	if err != nil {
 		return nil, err
@@ -104,7 +105,22 @@ func (f Filter) answersOf(op object, id string) (view, bool) {
 		return projected(optionalClasses), true
 	}
 	classes, granted := f.Scopes[scope]
-	return projected(classes), granted
+	byBody, opened := f.opensBody(op)
+	return projected(slices.Concat(classes, byBody)), granted || opened
+}
+
+// opensBody: a scope of f opens a field of the body of op, so op is called without its own scope too.
+// The answer goes by the scopes the body needs, so classes are what any of them opens: a call with
+// other fields may get less.
+func (f Filter) opensBody(op object) (classes []string, opened bool) {
+	fields, _ := op[extBodyScopes].(object)
+	for _, scope := range fields {
+		name, _ := scope.(string)
+		if open, granted := f.Scopes[name]; granted {
+			classes, opened = append(classes, open...), true
+		}
+	}
+	return classes, opened
 }
 
 func reduceOperation(op object, id string, answers view, c *components) (object, error) {

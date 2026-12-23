@@ -63,6 +63,20 @@ func (s *Secrets) Sealed(ctx context.Context, iid string, names []string) ([]Sea
 	return sealed, nil
 }
 
+// SealedOf are the secrets of each of iids, by iid and in no order, in one query. An installation
+// without any is not there.
+func (s *Secrets) SealedOf(ctx context.Context, iids []string) (map[string][]SealedSecret, error) {
+	rows, err := s.q.ListAddonSecretsOfInstalls(ctx, orEmpty(iids))
+	if err != nil {
+		return nil, fmt.Errorf("v3store: secrets of %d installations: %w", len(iids), err)
+	}
+	sealed := map[string][]SealedSecret{}
+	for _, r := range rows {
+		sealed[r.Iid] = append(sealed[r.Iid], SealedSecret{Name: r.Name, KeyID: r.KeyID, Nonce: r.Nonce, Ciphertext: r.Ciphertext, Terms: r.Terms, SetAt: time.Unix(r.SetAt, 0)})
+	}
+	return sealed, nil
+}
+
 // Put writes secrets, each over the value iid had, in the caller's transaction q with their line
 // of the journal, which has the names alone (§6.9). by is the admin who entered them, 0 the
 // panel. v3auth.ErrNotFound: iid is no installation of protocol 3, or it is removed, and what its

@@ -88,6 +88,7 @@ const (
 	ConditionPermission ConditionOn = iota + 1
 	ConditionSecret
 	ConditionSettingsField
+	ConditionPublicChat // a chat with a public name granted for bot:chats (§8.9)
 )
 
 // Combo is a danger rule over a combination (§4.2). Every condition must hold.
@@ -424,7 +425,7 @@ var Scopes = map[string]Scope{
 		Consent:    Text{Ru: "Запускать рассылку панелью {objects}; получателей аддон не видит: до {recipients_per_day} получателей в сутки", En: "Run panel broadcasts to {objects}; the add-on never sees recipients: up to {recipients_per_day} recipients a day"}},
 	"bot:chats": {Name: "bot:chats", Phase: "1", Resource: "chat", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorGranted}, DefaultObjects: SelectorGranted, BaseFields: FieldPublic, OptionalFields: nil,
-		Danger: ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
+		Danger: ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: []string{"K7"}},
 		Limits: []ScopeLimit{
 			{Name: "messages_per_day", Default: Amount{N: 1000, Set: true}, Max: Amount{N: 100000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
@@ -464,11 +465,12 @@ var Scopes = map[string]Scope{
 		Consent:    Text{Ru: "Видеть рекламные кампании ({objects}), их ссылки и статистику", En: "See ad campaigns ({objects}), their links and statistics"}},
 	"campaigns:write": {Name: "campaigns:write", Phase: "1", Resource: "campaign", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorOwn, SelectorAll}, DefaultObjects: SelectorOwn, BaseFields: FieldPublic, OptionalFields: nil,
-		Danger:     ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
-		Limits:     nil,
+		Danger: ScopeDanger{Base: DangerSens, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
+		Limits: []ScopeLimit{
+			{Name: "changes_per_day", Default: Amount{N: 100, Set: true}, Max: Amount{N: 1000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
 		Title:      Text{Ru: "Кампании: изменение", En: "Campaigns: write"},
-		Consent:    Text{Ru: "Создавать и менять рекламные кампании ({objects}) и их ссылки /start", En: "Create and change ad campaigns ({objects}) and their /start links"}},
+		Consent:    Text{Ru: "Создавать и менять рекламные кампании ({objects}) и их ссылки /start: до {changes_per_day} правок в сутки", En: "Create and change ad campaigns ({objects}) and their /start links: up to {changes_per_day} changes a day"}},
 	"catalog:read": {Name: "catalog:read", Phase: "1", Resource: "catalog", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: nil, DefaultObjects: "", BaseFields: FieldPublic, OptionalFields: nil,
 		Danger:     ScopeDanger{Base: DangerLow, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
@@ -668,11 +670,12 @@ var Scopes = map[string]Scope{
 		Consent:    Text{Ru: "Менять папки, группы и шаблоны подписок: до {changes_per_day} правок в сутки", En: "Change folders, groups and subscription templates: up to {changes_per_day} changes a day"}},
 	"pages:write": {Name: "pages:write", Phase: "1", Resource: "page", Tiers: []Tier{TierCore, TierOfficial, TierVerified}, DevMode: true, Exclusive: false,
 		Objects: nil, DefaultObjects: "", BaseFields: FieldPublic, OptionalFields: nil,
-		Danger:     ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
-		Limits:     nil,
+		Danger: ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
+		Limits: []ScopeLimit{
+			{Name: "changes_per_day", Default: Amount{N: 100, Set: true}, Max: Amount{N: 1000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
 		Title:      Text{Ru: "Страницы на доменах панели", En: "Pages on panel domains"},
-		Consent:    Text{Ru: "Менять страницы на доменах панели: сайт, страницу подписки, документацию и страницы групп", En: "Change pages on panel domains: site, subscription page, docs and group pages"}},
+		Consent:    Text{Ru: "Менять страницы на доменах панели — сайт, страницу подписки, документацию и страницы групп: до {changes_per_day} правок в сутки", En: "Change pages on panel domains (site, subscription page, docs and group pages): up to {changes_per_day} changes a day"}},
 	"promo:read": {Name: "promo:read", Phase: "1", Resource: "promocode", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorOwn, SelectorAll}, DefaultObjects: SelectorOwn, BaseFields: FieldPublic, OptionalFields: []FieldClass{FieldPii},
 		Danger:     ScopeDanger{Base: DangerLow, Objects: nil, Fields: map[FieldClass]Danger{FieldPii: DangerSens}, Tiers: nil, Combos: nil},
@@ -763,11 +766,12 @@ var Scopes = map[string]Scope{
 		Consent:    Text{Ru: "Видеть поля, которые завёл админ, и их значения у {objects}{pii:, включая персональные}", En: "See admin-defined fields and their values for {objects}{pii:, including personal ones}"}},
 	"users.fields:write": {Name: "users.fields:write", Phase: "1", Resource: "user", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorSubject, SelectorContacts, SelectorOwn, SelectorSegment, SelectorAll}, DefaultObjects: SelectorSubject, BaseFields: FieldPublic, OptionalFields: []FieldClass{FieldPii},
-		Danger:     ScopeDanger{Base: DangerLow, Objects: nil, Fields: map[FieldClass]Danger{FieldPii: DangerSens}, Tiers: nil, Combos: []string{"K1"}},
-		Limits:     nil,
+		Danger: ScopeDanger{Base: DangerLow, Objects: nil, Fields: map[FieldClass]Danger{FieldPii: DangerSens}, Tiers: nil, Combos: []string{"K1"}},
+		Limits: []ScopeLimit{
+			{Name: "changes_per_day", Default: Amount{N: 5000, Set: true}, Max: Amount{N: 50000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
 		Title:      Text{Ru: "Поля админа: запись", En: "Admin fields: write"},
-		Consent:    Text{Ru: "Менять значения полей админа у {objects}{pii:, включая персональные}", En: "Change admin field values for {objects}{pii:, including personal ones}"}},
+		Consent:    Text{Ru: "Менять значения полей админа у {objects}{pii:, включая персональные}: до {changes_per_day} правок в сутки", En: "Change admin field values for {objects}{pii:, including personal ones}: up to {changes_per_day} changes a day"}},
 	"users.link:read": {Name: "users.link:read", Phase: "1", Resource: "user", Tiers: []Tier{TierCore, TierOfficial, TierVerified}, DevMode: true, Exclusive: false,
 		Objects: []Selector{SelectorSubject, SelectorOwn, SelectorSegment, SelectorAll}, DefaultObjects: SelectorSubject, BaseFields: FieldCredential, OptionalFields: nil,
 		Danger:     ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
@@ -777,11 +781,12 @@ var Scopes = map[string]Scope{
 		Consent:    Text{Ru: "Видеть ссылки подписок {objects}: с ними можно подключиться вместо подписчика", En: "See subscription links of {objects}: anyone holding them can connect as the subscriber"}},
 	"users:annotate": {Name: "users:annotate", Phase: "1", Resource: "user", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorSubject, SelectorContacts, SelectorOwn, SelectorSegment, SelectorAll}, DefaultObjects: SelectorSubject, BaseFields: FieldPublic, OptionalFields: nil,
-		Danger:     ScopeDanger{Base: DangerLow, Objects: nil, Fields: nil, Tiers: nil, Combos: []string{"K2"}},
-		Limits:     nil,
+		Danger: ScopeDanger{Base: DangerLow, Objects: nil, Fields: nil, Tiers: nil, Combos: []string{"K2"}},
+		Limits: []ScopeLimit{
+			{Name: "changes_per_day", Default: Amount{N: 5000, Set: true}, Max: Amount{N: 50000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
 		Title:      Text{Ru: "Подписки: свои пометки", En: "Subscriptions: own annotations"},
-		Consent:    Text{Ru: "Ставить свои пометки на {objects} и выбирать подписки по ним", En: "Put own annotations on {objects} and select subscriptions by them"}},
+		Consent:    Text{Ru: "Ставить свои пометки на {objects} и выбирать подписки по ним: до {changes_per_day} правок в сутки", En: "Put own annotations on {objects} and select subscriptions by them: up to {changes_per_day} changes a day"}},
 	"users:create": {Name: "users:create", Phase: "1", Resource: "user", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: nil, DefaultObjects: "", BaseFields: FieldPublic, OptionalFields: nil,
 		Danger: ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
@@ -843,7 +848,7 @@ var Combos = []Combo{
 	{ID: "K2",
 		When: []Condition{
 			{On: ConditionPermission, Scope: "", ObjectsAny: []Selector{SelectorSegment}, FieldsAny: nil, PredicateUsesSelfWritable: true}},
-		SelfWritable: map[string][]string{"org:write": {"group"}, "users:annotate": {"x.<ns>.*"}, "users:write": {"tags", "folder"}},
+		SelfWritable: map[string][]string{"org:write": {"group"}, "users:annotate": {"x.<ns>.*"}, "users:grant": {"tariff", "state", "group"}, "users:moderate": {"state"}, "users:write": {"tags", "folder"}},
 		Then:         ComboEffect{TreatObjectsAs: SelectorAll}},
 	{ID: "K3",
 		When: []Condition{
@@ -866,6 +871,13 @@ var Combos = []Combo{
 			{On: ConditionSecret, DeliveryAny: []string{"ref"}, WithHosts: true}},
 		SelfWritable: nil,
 		Then:         ComboEffect{DangerAtLeast: DangerSens}},
+	{ID: "K7",
+		When: []Condition{
+			{On: ConditionPermission, Scope: "bot:chats", ObjectsAny: nil, FieldsAny: nil, PredicateUsesSelfWritable: false},
+			{On: ConditionPublicChat},
+			{On: ConditionPermission, Scope: "", ObjectsAny: nil, FieldsAny: []FieldClass{FieldPii}, PredicateUsesSelfWritable: false}},
+		SelfWritable: nil,
+		Then:         ComboEffect{DangerAtLeast: DangerCrit}},
 }
 
 // Budgets are the budgets of §4.6 by name.
@@ -873,7 +885,7 @@ var Budgets = map[string]Budget{
 	"actions_per_day":              {Name: "actions_per_day", Unit: "actions", Window: "1d", Kind: "", Default: Amount{N: 50, Set: true}, DefaultByTier: nil, Max: Amount{N: 10000, Set: true}},
 	"alerts_per_day":               {Name: "alerts_per_day", Unit: "alerts", Window: "1d", Kind: "", Default: Amount{N: 100, Set: true}, DefaultByTier: nil, Max: Amount{N: 10000, Set: true}},
 	"bytes_per_day":                {Name: "bytes_per_day", Unit: "bytes", Window: "1d", Kind: "", Default: Amount{N: 0, Set: true}, DefaultByTier: nil, Max: Amount{N: 109951162777600, Set: true}},
-	"changes_per_day":              {Name: "changes_per_day", Unit: "changes", Window: "1d", Kind: "", Default: Amount{N: 0, Set: true}, DefaultByTier: nil, Max: Amount{N: 1000, Set: true}},
+	"changes_per_day":              {Name: "changes_per_day", Unit: "changes", Window: "1d", Kind: "", Default: Amount{N: 0, Set: true}, DefaultByTier: nil, Max: Amount{N: 50000, Set: true}},
 	"checks_per_day":               {Name: "checks_per_day", Unit: "node_checks", Window: "1d", Kind: "", Default: Amount{N: 24, Set: true}, DefaultByTier: nil, Max: Amount{N: 288, Set: true}},
 	"codes_per_day":                {Name: "codes_per_day", Unit: "promocodes", Window: "1d", Kind: "", Default: Amount{N: 0, Set: true}, DefaultByTier: nil, Max: Amount{N: 10000, Set: true}},
 	"credit_minor_per_day":         {Name: "credit_minor_per_day", Unit: "minor_currency", Window: "1d", Kind: "", Default: Amount{N: 0, Set: true}, DefaultByTier: nil, Max: Amount{N: 10000000, Set: true}},
@@ -1018,7 +1030,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Админ или панель приостановили права аддона ({reason}). Работа продолжится после решения админа", En: "The admin or the panel suspended the addon's grant ({reason}). Work resumes after the admin decides"}},
 	"holder_taken": {Code: "holder_taken", Status: 409, Value: "iid", Values: nil,
 		Text: Text{Ru: "Держатель бота уже есть", En: "The bot already has a holder"},
-		Hint: Text{Ru: "Держатель бота у панели один, и это уже установка {iid}. Снимите bot:holder с неё или удалите её", En: "A panel has one bot holder, and it is installation {iid} already. Take bot:holder from it or remove it"}},
+		Hint: Text{Ru: "Держатель бота у панели один, и это уже {iid}. Чтобы забрать у него бота, повторите установку с take_holder: true или сделайте держателем уже установленный аддон на его странице", En: "A panel has one bot holder, and it is {iid} already. To take the bot from it, repeat the installation with take_holder: true, or make an installed add-on the holder on its page"}},
 	"host_outdated": {Code: "host_outdated", Status: 409, Value: "feature", Values: nil,
 		Text: Text{Ru: "Хост не умеет нужного", En: "The host lacks a required feature"},
 		Hint: Text{Ru: "Хосту нужна возможность {feature}: обновите mikan командой mikan update", En: "The host needs the {feature} feature: update mikan with mikan update"}},
@@ -1032,8 +1044,8 @@ var Errors = map[string]ErrorCode{
 		Text: Text{Ru: "Запрос с этим ключом ещё выполняется", En: "A request with this key is still running"},
 		Hint: Text{Ru: "Повторите позже с тем же ключом: получите сохранённый ответ", En: "Retry later with the same key to get the stored answer"}},
 	"idempotency_mismatch": {Code: "idempotency_mismatch", Status: 422, Value: "", Values: nil,
-		Text: Text{Ru: "Тот же ключ с другим телом", En: "Same key, different body"},
-		Hint: Text{Ru: "Ключ уже использован с другим телом запроса. Для нового действия возьмите новый ключ", En: "The key was already used with another request body. Use a new key for a new action"}},
+		Text: Text{Ru: "Тот же ключ у другого запроса", En: "Same key, different request"},
+		Hint: Text{Ru: "Ключ уже использован с другим методом, адресом или телом запроса. Для нового действия возьмите новый ключ", En: "The key was already used with another method, address or body. Use a new key for a new action"}},
 	"idempotency_required": {Code: "idempotency_required", Status: 428, Value: "", Values: nil,
 		Text: Text{Ru: "Нужен Idempotency-Key", En: "Idempotency-Key required"},
 		Hint: Text{Ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, itx:, job:)", En: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, itx:, job:)"}},
@@ -1066,7 +1078,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Аренды нет, она чужая или уже истекла: элемент ушёл по дедлайну или вернулся в очередь. Ответ не дошёл; возьмите элемент следующим опросом", En: "The lease does not exist, belongs to another installation or has expired: the item ran out of its deadline or went back to the queue. The answer was not taken; get the item with the next poll"}},
 	"link_host_denied": {Code: "link_host_denied", Status: 403, Value: "host", Values: nil,
 		Text: Text{Ru: "Ссылка на неразрешённый хост", En: "Link to a host not allowed"},
-		Hint: Text{Ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога от аддона ссылок не бывает: поле — в errors[0].location", En: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog written by an add-on carry no links: the field is in errors[0].location"}},
+		Hint: Text{Ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога, в именах подписок и устройств от аддона ссылок не бывает: поле — в errors[0].location", En: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog and names of subscriptions and devices written by an add-on carry no links: the field is in errors[0].location"}},
 	"manifest_invalid": {Code: "manifest_invalid", Status: 422, Value: "pointer", Values: nil,
 		Text: Text{Ru: "Манифест не прошёл проверку", En: "The manifest failed the check"},
 		Hint: Text{Ru: "Манифест нарушает схему или правило панели в {pointer}; пустое значение — весь файл: до 64 КиБ, UTF-8 без BOM, без повторов ключей и текста после JSON. Исправьте манифест и опубликуйте новую версию", En: "The manifest breaks the schema or a panel rule at {pointer}; an empty value means the whole file: at most 64 KiB, UTF-8 without BOM, no repeated keys and no text after the JSON. Fix the manifest and publish a new version"}},
@@ -1314,6 +1326,80 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"UsedDown":          FieldPublic,
 		"UsedUp":            FieldPublic,
 	},
+	"openapi.Account": {
+		"account":         FieldPublic,
+		"balance":         FieldPublic,
+		"current":         FieldPublic,
+		"lang":            FieldPublic,
+		"membership":      FieldPublic,
+		"menu_message_id": FieldPublic,
+		"offers":          FieldPublic,
+		"subscriptions":   FieldPublic,
+	},
+	"openapi.AccountBalance": {
+		"amount":    FieldPublic,
+		"enabled":   FieldPublic,
+		"topup_max": FieldPublic,
+		"topup_min": FieldPublic,
+	},
+	"openapi.AccountDevice": {
+		"app":          FieldPii,
+		"id":           FieldPublic,
+		"last_seen_at": FieldPublic,
+		"model":        FieldPii,
+		"name":         FieldPii,
+		"os":           FieldPii,
+		"os_version":   FieldPii,
+		"shared":       FieldPublic,
+		"traffic":      FieldPublic,
+	},
+	"openapi.AccountGiven": {
+		"summary": FieldPublic,
+		"user":    FieldPublic,
+	},
+	"openapi.AccountInvoice": {
+		"amount":     FieldPublic,
+		"expires_at": FieldPublic,
+		"pay_url":    FieldPublic,
+		"payment":    FieldPublic,
+		"status":     FieldPublic,
+		"title":      FieldPublic,
+	},
+	"openapi.AccountPool": {
+		"exhausted": FieldPublic,
+		"limit":     FieldPublic,
+		"name":      FieldPublic,
+		"packages":  FieldPublic,
+		"used":      FieldPublic,
+	},
+	"openapi.AccountSubscription": {
+		"device_count": FieldPublic,
+		"device_limit": FieldPublic,
+		"device_mode":  FieldPublic,
+		"devices":      FieldPublic,
+		"expires_at":   FieldPublic,
+		"name":         FieldPii,
+		"pools":        FieldPublic,
+		"state":        FieldPublic,
+		"tariff":       FieldPublic,
+		"tariff_id":    FieldPublic,
+		"traffic":      FieldPublic,
+		"user":         FieldPublic,
+		"vars":         FieldPublic,
+	},
+	"openapi.AccountTopup": {
+		"amount":  FieldPublic,
+		"details": FieldPublic,
+		"status":  FieldPublic,
+		"topup":   FieldPublic,
+	},
+	"openapi.AccountTraffic": {
+		"left":      FieldPublic,
+		"limit":     FieldPublic,
+		"packages":  FieldPublic,
+		"resets_at": FieldPublic,
+		"used":      FieldPublic,
+	},
 	"openapi.Action": {
 		"format":    FieldPublic,
 		"headers":   FieldPublic,
@@ -1333,8 +1419,91 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"unlimited":       FieldPublic,
 		"volume_bytes":    FieldPublic,
 	},
+	"openapi.AddonAccountReissueOutputBody": {
+		"reissued": FieldPublic,
+		"user":     FieldPublic,
+	},
+	"openapi.AddonAccountUnbindOutputBody": {
+		"device":  FieldPublic,
+		"unbound": FieldPublic,
+		"user":    FieldPublic,
+	},
 	"openapi.AddonAckOutputBody": {
 		"upto": FieldPublic,
+	},
+	"openapi.AddonAnnotations": {
+		"annotations": FieldPublic,
+	},
+	"openapi.AddonBalanceHistoryOutputBody": {
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+	},
+	"openapi.AddonBotButton": {
+		"action": FieldPublic,
+		"icon":   FieldPublic,
+		"id":     FieldPublic,
+		"on":     FieldPublic,
+		"page":   FieldPublic,
+		"row":    FieldPublic,
+		"text":   FieldPublic,
+		"url":    FieldPublic,
+	},
+	"openapi.AddonBotChannel": {
+		"id":       FieldPublic,
+		"required": FieldPublic,
+		"url":      FieldPublic,
+	},
+	"openapi.AddonBotChat": {
+		"granted_at": FieldPublic,
+		"id":         FieldPublic,
+		"thread_id":  FieldPublic,
+		"title":      FieldPublic,
+		"type":       FieldPublic,
+	},
+	"openapi.AddonBotChatsOutputBody": {
+		"items": FieldPublic,
+	},
+	"openapi.AddonBotConfig": {
+		"channel":      FieldPublic,
+		"clean_chat":   FieldPublic,
+		"lang":         FieldPublic,
+		"menu":         FieldPublic,
+		"mini_app":     FieldPublic,
+		"notify":       FieldPublic,
+		"promo_button": FieldPublic,
+		"quiet_night":  FieldPublic,
+		"texts":        FieldPublic,
+	},
+	"openapi.AddonBotNight": {
+		"from": FieldPublic,
+		"to":   FieldPublic,
+		"tz":   FieldPublic,
+	},
+	"openapi.AddonBotNotify": {
+		"expire_1d":   FieldPublic,
+		"expire_3d":   FieldPublic,
+		"expired":     FieldPublic,
+		"traffic_100": FieldPublic,
+		"traffic_90":  FieldPublic,
+	},
+	"openapi.AddonBotTexts": {
+		"channel":     FieldPublic,
+		"expired":     FieldPublic,
+		"expiring":    FieldPublic,
+		"free_button": FieldPublic,
+		"main":        FieldPublic,
+		"renew":       FieldPublic,
+		"traffic_90":  FieldPublic,
+		"traffic_end": FieldPublic,
+		"welcome":     FieldPublic,
+	},
+	"openapi.AddonCampaignOutputBody": {
+		"tagged": FieldPublic,
+	},
+	"openapi.AddonConfirmation": {
+		"expires_at": FieldPublic,
+		"status":     FieldPublic,
+		"user":       FieldPublic,
 	},
 	"openapi.AddonExtendOutputBody": {
 		"deadline_ms": FieldPublic,
@@ -1387,8 +1556,14 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"value_base64": FieldPublic,
 		"version":      FieldPublic,
 	},
+	"openapi.AddonOffersOutputBody": {
+		"items": FieldPublic,
+	},
 	"openapi.AddonPollOutputBody": {
 		"items": FieldPublic,
+	},
+	"openapi.AddonPromocodesOutputBody": {
+		"accepts": FieldPublic,
 	},
 	"openapi.AddonSecretHMACOutputBody": {
 		"mac": FieldPublic,
@@ -1402,6 +1577,13 @@ var FieldClasses = map[string]map[string]FieldClass{
 	},
 	"openapi.AddonSecretVerifyOutputBody": {
 		"valid": FieldPublic,
+	},
+	"openapi.AddonServiceView": {
+		"brand":             FieldPublic,
+		"device_binding":    FieldPublic,
+		"langs":             FieldPublic,
+		"subscriptions_max": FieldPublic,
+		"support_url":       FieldPublic,
 	},
 	"openapi.AddonSessionAddon": {
 		"epoch":   FieldPublic,
@@ -1437,8 +1619,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"max_wait_ms": FieldPublic,
 	},
 	"openapi.AddonSessionLimits": {
-		"mutations": FieldPublic,
-		"rps":       FieldPublic,
+		"mutations":       FieldPublic,
+		"per_interaction": FieldPublic,
+		"rps":             FieldPublic,
 	},
 	"openapi.AddonSessionOutputBody": {
 		"addon":        FieldPublic,
@@ -1465,6 +1648,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"secrets":  FieldPublic,
 		"values":   FieldPublic,
 		"verified": FieldPublic,
+	},
+	"openapi.AddonTopupDraftOutputBody": {
+		"draft": FieldPublic,
 	},
 	"openapi.AppCatalog": {
 		"android": FieldPublic,
@@ -1552,6 +1738,13 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"ok":        FieldPublic,
 		"top":       FieldPii,
 	},
+	"openapi.BalanceEntry": {
+		"amount": FieldPublic,
+		"at":     FieldPublic,
+		"id":     FieldPublic,
+		"kind":   FieldPublic,
+		"note":   FieldPublic,
+	},
 	"openapi.BalanceGroupView": {
 		"group": FieldPublic,
 		"nodes": FieldPublic,
@@ -1577,6 +1770,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"ops":      FieldPublic,
 		"tg_id":    FieldPii,
 	},
+	"openapi.BatchGetUsersOutputBody": {
+		"items": FieldPublic,
+	},
 	"openapi.BatchUser": {
 		"id":      FieldPublic,
 		"name":    FieldPii,
@@ -1595,7 +1791,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 	"openapi.BoundDeviceView": {
 		"app":          FieldPublic,
 		"created_at":   FieldPublic,
-		"hwid":         FieldSecret,
+		"hwid":         FieldPublic,
 		"id":           FieldPublic,
 		"last_ip":      FieldPii,
 		"last_seen":    FieldPublic,
@@ -1707,18 +1903,19 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"users": FieldPublic,
 	},
 	"openapi.CustomFieldView": {
+		"class":  FieldPublic,
 		"id":     FieldPublic,
 		"key":    FieldPublic,
 		"kind":   FieldPublic,
 		"label":  FieldPublic,
 		"scope":  FieldPublic,
-		"values": FieldPublic,
+		"values": FieldAdmin,
 	},
 	"openapi.DeviceBanView": {
 		"admin":     FieldAdmin,
 		"banned_at": FieldPublic,
 		"forever":   FieldPublic,
-		"hwid":      FieldSecret,
+		"hwid":      FieldPublic,
 		"id":        FieldPublic,
 		"label":     FieldPii,
 		"until":     FieldPublic,
@@ -1851,6 +2048,10 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"pool_id":      FieldPublic,
 		"remaining":    FieldPublic,
 		"source":       FieldPublic,
+	},
+	"openapi.GrantsLeft": {
+		"main":  FieldPublic,
+		"pools": FieldPublic,
 	},
 	"openapi.Group": {
 		"conds":  FieldPublic,
@@ -2048,6 +2249,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"group_counts":  FieldPublic,
 		"hidden_total":  FieldPublic,
 		"items":         FieldPublic,
+		"next_cursor":   FieldPublic,
 		"source_counts": FieldPublic,
 		"total":         FieldPublic,
 		"users_total":   FieldPublic,
@@ -2057,6 +2259,16 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"error": FieldAdmin,
 		"name":  FieldPublic,
 		"ok":    FieldPublic,
+	},
+	"openapi.Membership": {
+		"member":   FieldPublic,
+		"required": FieldPublic,
+		"url":      FieldPublic,
+	},
+	"openapi.Money": {
+		"currency": FieldPublic,
+		"exp":      FieldPublic,
+		"minor":    FieldPublic,
 	},
 	"openapi.NetworkReports": {
 		"country":  FieldPii,
@@ -2102,9 +2314,10 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"online_ips": FieldPii,
 	},
 	"openapi.NodeClientsOutputBody": {
-		"items":  FieldPublic,
-		"online": FieldPublic,
-		"total":  FieldPublic,
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+		"online":      FieldPublic,
+		"total":       FieldPublic,
 	},
 	"openapi.NodeDeviceReports": {
 		"inbounds": FieldPublic,
@@ -2237,6 +2450,33 @@ var FieldClasses = map[string]map[string]FieldClass{
 	"openapi.NoteText": {
 		"note": FieldPublic,
 	},
+	"openapi.Offer": {
+		"changes_tariff": FieldPublic,
+		"contents":       FieldPublic,
+		"description":    FieldPublic,
+		"device":         FieldPublic,
+		"first_term":     FieldPublic,
+		"id":             FieldPublic,
+		"kind":           FieldPublic,
+		"prices":         FieldPublic,
+		"summary":        FieldPublic,
+		"tariff_id":      FieldPublic,
+		"term_days":      FieldPublic,
+		"title":          FieldPublic,
+		"user":           FieldPublic,
+	},
+	"openapi.OfferDevice": {
+		"bought": FieldPublic,
+		"kept":   FieldPublic,
+		"limit":  FieldPublic,
+		"max":    FieldPublic,
+		"until":  FieldPublic,
+	},
+	"openapi.OfferPrice": {
+		"amount": FieldPublic,
+		"method": FieldPublic,
+		"title":  FieldPublic,
+	},
 	"openapi.OverviewOutputBody": {
 		"expiring_7d":       FieldPublic,
 		"generated_at":      FieldPublic,
@@ -2347,12 +2587,17 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"image":       FieldPublic,
 		"title":       FieldPublic,
 	},
+	"openapi.PayMethod": {
+		"method": FieldPublic,
+		"title":  FieldPublic,
+	},
 	"openapi.PaymentTotal": {
 		"count":    FieldPublic,
 		"currency": FieldPublic,
 		"total":    FieldPublic,
 	},
 	"openapi.PaymentView": {
+		"account":     FieldPublic,
 		"amount":      FieldPublic,
 		"applied_at":  FieldPublic,
 		"created_at":  FieldPublic,
@@ -2373,12 +2618,17 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"user_name":   FieldPii,
 	},
 	"openapi.PaymentsOutputBody": {
-		"items":  FieldPublic,
-		"totals": FieldPublic,
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+		"totals":      FieldPublic,
 	},
 	"openapi.PlatformEdit": {
 		"doc":       FieldPublic,
 		"downloads": FieldPublic,
+	},
+	"openapi.PoolLeft": {
+		"left": FieldPublic,
+		"name": FieldPublic,
 	},
 	"openapi.PoolSetting": {
 		"mode":          FieldPublic,
@@ -2451,8 +2701,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"value":               FieldPublic,
 	},
 	"openapi.PromoListOutputBody": {
-		"items": FieldPublic,
-		"total": FieldPublic,
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+		"total":       FieldPublic,
 	},
 	"openapi.PromoRedemptionView": {
 		"bytes":           FieldPublic,
@@ -2472,8 +2723,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"user_id":         FieldPublic,
 	},
 	"openapi.PromoRedemptionsOutputBody": {
-		"items": FieldPublic,
-		"total": FieldPublic,
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+		"total":       FieldPublic,
 	},
 	"openapi.PromoStatsView": {
 		"active":                 FieldPublic,
@@ -2544,12 +2796,13 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"open":    FieldPublic,
 	},
 	"openapi.ReissueResult": {
+		"account":            FieldPublic,
 		"billing_day":        FieldPublic,
 		"boost":              FieldPublic,
 		"bound_devices":      FieldPublic,
 		"contact":            FieldAdmin,
 		"created_at":         FieldPublic,
-		"custom_fields":      FieldAdmin,
+		"custom_fields":      FieldPublic,
 		"device_limit":       FieldPublic,
 		"device_mode":        FieldPublic,
 		"effective_group_id": FieldPublic,
@@ -2588,6 +2841,13 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"traffic_limit":      FieldPublic,
 		"used_down":          FieldPublic,
 		"used_up":            FieldPublic,
+	},
+	"openapi.ReissueState": {
+		"days":    FieldPublic,
+		"enabled": FieldPublic,
+		"left":    FieldPublic,
+		"limit":   FieldPublic,
+		"next_at": FieldPublic,
 	},
 	"openapi.RemovalRules": {
 		"days": FieldPublic,
@@ -2736,6 +2996,21 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"ipv4":     FieldAdmin,
 		"ipv6":     FieldAdmin,
 		"services": FieldPublic,
+	},
+	"openapi.Shop": {
+		"free_plan":         FieldPublic,
+		"methods":           FieldPublic,
+		"new_subscriptions": FieldPublic,
+		"selling":           FieldPublic,
+		"trial":             FieldPublic,
+	},
+	"openapi.ShopFreePlan": {
+		"needs_channel": FieldPublic,
+		"tariff_id":     FieldPublic,
+	},
+	"openapi.ShopTrial": {
+		"paid":      FieldPublic,
+		"tariff_id": FieldPublic,
 	},
 	"openapi.SiteBytes": {
 		"down": FieldPublic,
@@ -3021,8 +3296,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"name":  FieldPii,
 	},
 	"openapi.TopupView": {
+		"account":     FieldPublic,
 		"amount":      FieldPublic,
-		"balance":     FieldPublic,
+		"balance":     FieldAdmin,
 		"created_at":  FieldPublic,
 		"currency":    FieldPublic,
 		"decided_at":  FieldPublic,
@@ -3034,8 +3310,9 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"tg_username": FieldPii,
 	},
 	"openapi.TopupsOutputBody": {
-		"items":   FieldPublic,
-		"pending": FieldPublic,
+		"items":       FieldPublic,
+		"next_cursor": FieldPublic,
+		"pending":     FieldPublic,
 	},
 	"openapi.TorrentHitView": {
 		"at":           FieldPublic,
@@ -3074,6 +3351,15 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"down": FieldPublic,
 		"t":    FieldPublic,
 		"up":   FieldPublic,
+	},
+	"openapi.UnbindState": {
+		"days":         FieldPublic,
+		"enabled":      FieldPublic,
+		"left":         FieldPublic,
+		"limit":        FieldPublic,
+		"next_at":      FieldPublic,
+		"return_hours": FieldPublic,
+		"returns":      FieldPublic,
 	},
 	"openapi.UpdateStatus": {
 		"at":      FieldPublic,
@@ -3155,12 +3441,13 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"updated_at":        FieldPublic,
 	},
 	"openapi.UserView": {
+		"account":            FieldPublic,
 		"billing_day":        FieldPublic,
 		"boost":              FieldPublic,
 		"bound_devices":      FieldPublic,
 		"contact":            FieldAdmin,
 		"created_at":         FieldPublic,
-		"custom_fields":      FieldAdmin,
+		"custom_fields":      FieldPublic,
 		"device_limit":       FieldPublic,
 		"device_mode":        FieldPublic,
 		"effective_group_id": FieldPublic,
@@ -3198,6 +3485,14 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"used_down":          FieldPublic,
 		"used_up":            FieldPublic,
 	},
+}
+
+// FieldParts name the scope whose classes open a schema besides those of the scope of the answer it
+// is in (§16.3): an account under accounts:read has the names of the subscriptions users:read opens.
+var FieldParts = map[string]string{
+	"openapi.AccountDevice":       "devices:read",
+	"openapi.AccountSubscription": "users:read",
+	"openapi.AppReportView":       "users.link:read",
 }
 
 // Points are the extension points of §8 by name (points.yaml).
@@ -3425,8 +3720,8 @@ const (
 
 // InactiveReasons say what each reason of the inactive list means, for the consent window.
 var InactiveReasons = map[string]Text{
-	"phase":       Text{Ru: "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия", En: "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"},
-	"unsupported": Text{Ru: "Панель не знает этот вклад или область: в манифесте у них optional: true, поэтому установка идёт без них", En: "The panel does not know this contribution or scope: the manifest marks it optional: true, so the install goes on without it"},
+	"phase":       Text{Ru: "Эта версия панели их ещё не поддерживает. Они заработают в одной из следующих, и панель сначала спросит согласие", En: "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first"},
+	"unsupported": Text{Ru: "Эта версия панели их не знает. Аддон работает и без них: автор отметил их как необязательные", En: "This version of the panel does not know them. The addon works without them: its author marked them as optional"},
 }
 
 // AddonAPI is the minor of the addon API this panel speaks (§14.1).

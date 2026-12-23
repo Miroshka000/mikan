@@ -3,6 +3,7 @@
 -- has no grant. Only protocol 3 runs: a stopped installation of v1 or v2 that step 10 kept is
 -- not found.
 SELECT i.iid, i.ref, i.version, i.tier, i.state, i.state_reason, i.source_kind, i.source_id, i.manifest_sha256,
+  EXISTS (SELECT 1 FROM addon_chat_grants h WHERE h.iid = i.iid AND h.revoked_at IS NULL AND h.username <> '') AS public_chats,
   g.slot, g.rev AS grant_rev, COALESCE(g.asked_rev, g.rev, 0)::BIGINT AS asked_rev, g.state AS grant_state, g.suspend_reason, g.suspended_at, g.digest AS grant_digest,
   g.manifest_sha256 AS grant_manifest_sha256, g.consent_sha256,
   COALESCE(g.permissions::TEXT, '{}')::TEXT AS permissions,
@@ -35,7 +36,9 @@ SELECT hash, iid, epoch, digest, addr, created_at, expires_at FROM addon_tokens 
 DELETE FROM addon_tokens WHERE iid = $1;
 
 -- name: DeleteAddonInteractions :execrows
-DELETE FROM addon_interactions WHERE iid = $1;
+-- What iid asked the subscribers goes with them: an answer to it counts no more.
+WITH questions AS (DELETE FROM addon_questions q WHERE q.iid = sqlc.arg(iid)::TEXT)
+DELETE FROM addon_interactions i WHERE i.iid = sqlc.arg(iid);
 
 -- name: GetAddonInteraction :one
 SELECT * FROM addon_interactions WHERE iid = $1 AND hash = $2;
@@ -46,11 +49,6 @@ WHERE iid = $1 AND kind = $2 AND object_id = $3
   AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT)
 ORDER BY source;
 
--- name: AddAddonOwnObject :exec
-INSERT INTO addon_object_access (iid, kind, object_id, source, expires_at)
-VALUES ($1, $2, $3, 'own', NULL)
-ON CONFLICT DO NOTHING;
-
 -- name: IsAddonContact :one
 SELECT EXISTS (
   SELECT 1 FROM addon_contacts WHERE iid = $1 AND tg_id = $2 AND last_at >= sqlc.arg(since)::BIGINT
@@ -59,20 +57,10 @@ SELECT EXISTS (
 -- name: GetAddonIdempotency :one
 SELECT * FROM addon_idempotency WHERE iid = $1 AND key = $2 AND expires_at > sqlc.arg(now)::BIGINT;
 
--- name: SaveAddonIdempotency :execrows
--- Takes the place of an expired answer only: a live one is never overwritten, so a repeat of
--- the key with another request cannot change what the first one got.
-INSERT INTO addon_idempotency (iid, key, request_sha256, status, body, created_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (iid, key) DO UPDATE SET request_sha256 = EXCLUDED.request_sha256,
-  status = EXCLUDED.status, body = EXCLUDED.body, created_at = EXCLUDED.created_at,
-  expires_at = EXCLUDED.expires_at
-WHERE addon_idempotency.expires_at <= EXCLUDED.created_at;
-
 -- name: PruneAddonIdempotency :execrows
 -- One batch of the sweep (v3store.Sweep) by the table's index on the time, as the four after
 -- it. The outer condition repeats the inner one: the outer scan goes by the index too, and a
--- row renewed meanwhile (a Save over an expired answer, a new end of an interaction or of
+-- row renewed meanwhile (a key taken again past its term, a new end of an interaction or of
 -- what it opened) is not deleted.
 DELETE FROM addon_idempotency
 WHERE expires_at <= sqlc.arg(now)::BIGINT AND (iid, key) IN (
@@ -171,7 +159,8 @@ WHERE iid = sqlc.arg(iid)::TEXT AND scope = sqlc.arg(scope)::TEXT AND budget = s
 -- Whether a subscription (kind user), or an account (kind account) with at least one
 -- subscription, is in the admin's segment (§4.1): every non-empty list must hold. The group
 -- is the subscription's own or its tariff's; the state is domain.State's as CountUserStates
--- works it out (keep the three alike).
+-- works it out (keep the three alike). annotations are <iid>:x.<ns>.<key>=<value>, of which the subscription
+-- must carry each, put by the installation iid, which is not removed: the segment's own (v3store.carriedOf).
 SELECT EXISTS (
   SELECT 1 FROM users u
   LEFT JOIN user_group_members m ON m.user_id = u.id
@@ -192,4 +181,8 @@ SELECT EXISTS (
           AND g.remaining > 0 AND (g.expires_at IS NULL OR g.expires_at > sqlc.arg(now)::BIGINT)), 0) <= 0 THEN 'limited'
       WHEN u.expires_at IS NOT NULL AND u.expires_at - sqlc.arg(now)::BIGINT <= sqlc.arg(expiring_within)::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY(sqlc.arg(states)::TEXT[]))
+    AND (cardinality(sqlc.arg(annotations)::TEXT[]) = 0 OR sqlc.arg(annotations)::TEXT[] <@ ARRAY(
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
+      WHERE a.user_id = u.id AND i.state <> 'removed'))
 ) AS in_segment;

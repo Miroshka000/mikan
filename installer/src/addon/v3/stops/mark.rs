@@ -69,14 +69,6 @@ pub(super) fn write(path: &Path, mark: &Stop) -> Result<()> {
     config::write_unsynced(path, &serde_json::to_vec_pretty(mark)?)
 }
 
-/// Removes the mark at path, whatever it says.
-pub(super) fn remove(path: &Path) -> Result<()> {
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(e).with_context(|| format!("remove {}", path.display())),
-        _ => Ok(()),
-    }
-}
-
 /// Removes the mark at path if it is still the one that was seen: false, and it stays, when a stop
 /// has written another over it. A stop may write at any moment, so the file is first moved aside,
 /// where nobody writes, and looked at there.
@@ -88,7 +80,10 @@ pub(super) fn take(path: &Path, seen: &Stop) -> Result<bool> {
     if !same {
         // Not over a mark that has come in its place since: that one is newer still.
         match fs::hard_link(&aside, path) {
-            Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e).with_context(|| step("put back")),
+            // On a filesystem without such links whichever of the two is there: one holds as the other.
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => {
+                return fs::rename(&aside, path).with_context(|| step("put back")).map(|()| false);
+            }
             _ => {}
         }
     }
@@ -125,8 +120,7 @@ mod tests {
         fs::write(dir.join("README"), "x").unwrap();
         fs::write(dir.join("NOT-AN-ID.json"), "x").unwrap();
         assert_eq!(read_all(&dir).unwrap(), [("crm".to_owned(), stop("a1", "b2"))].into());
-        remove(&path).unwrap();
-        remove(&path).unwrap();
+        assert!(take(&path, &stop("a1", "b2")).unwrap());
         assert_eq!(read(&path), None);
         fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }

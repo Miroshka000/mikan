@@ -52,6 +52,9 @@ func TestChoicesNarrowTheGrant(t *testing.T) {
 			return slices.Equal(g.Permissions["users:read"].Objects, []addonauth.Selector{"segment"}) &&
 				reflect.DeepEqual(g.Segments, map[string]v3auth.Segment{"users:read": {Tariffs: []int64{1, 5}, Tags: []string{"vip"}, States: []string{"active"}}})
 		}},
+		{"a segment of annotations", `{"scopes": {"users:read": {"objects": "segment", "segment": {"annotations": {"x.other.vip": "1"}}}}}`, func(g v3auth.GrantRecord) bool {
+			return reflect.DeepEqual(g.Segments, map[string]v3auth.Segment{"users:read": {Annotations: map[string]string{"x.other.vip": "1"}}})
+		}},
 		{"a field class dropped", `{"scopes": {"users:read": {"fields": []}}}`, func(g v3auth.GrantRecord) bool {
 			return len(g.Permissions["users:read"].Fields) == 0
 		}},
@@ -110,7 +113,7 @@ func TestChoicesNeverWiden(t *testing.T) {
 		{"conditions without a segment", `{"scopes": {"users:read": {"segment": {"tariffs": [1]}}}}`, "scopes.users:read.segment", CodeInvalid},
 		{"a state there is none of", `{"scopes": {"users:read": {"objects": "segment", "segment": {"states": ["off"]}}}}`, "scopes.users:read.segment", CodeInvalid},
 		{"a tariff no database gives", `{"scopes": {"users:read": {"objects": "segment", "segment": {"tariffs": [0]}}}}`, "scopes.users:read.segment", CodeInvalid},
-		{"annotations, which the panel does not keep yet", `{"scopes": {"users:read": {"objects": "segment", "segment": {"tariffs": [1], "annotations": {"x.acme.vip": "1"}}}}}`, "scopes.users:read.segment", CodeInvalid},
+		{"an annotation of no namespace", `{"scopes": {"users:read": {"objects": "segment", "segment": {"tariffs": [1], "annotations": {"vip": "1"}}}}}`, "scopes.users:read.segment", CodeInvalid},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

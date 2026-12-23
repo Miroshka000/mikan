@@ -113,7 +113,9 @@ impl Dock {
         assert!(["starting", "running"].contains(&entry["status"].as_str().unwrap()), "{entry}");
         assert_eq!(service["user"], format!("{0}:{0}", entry["uid"]));
         assert_eq!(service["networks"]["mikan-addons-v3"]["ipv4_address"], entry["addr"]);
-        assert!(service["image"].as_str().unwrap().ends_with(&format!("@{}", entry["digest"].as_str().unwrap())));
+        let digest = entry["digest"].as_str().unwrap();
+        // One built on this server goes by its ID alone.
+        assert!(service["image"].as_str().unwrap().split('@').next_back() == Some(digest), "{service}");
         let tokens = [("bootstrap", "bootstrap_sha256"), ("bot_token", "bot_token_sha256")];
         for (name, key) in tokens {
             let file = fs::read(self.root.join("run/mikan-addons").join(iid).join(name)).ok();

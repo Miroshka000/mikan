@@ -31,6 +31,8 @@ const (
 	gatherFor = 100 * time.Millisecond
 	// roundTimeout bounds the making of one, DNS included (lookupsTimeout).
 	roundTimeout = 20 * time.Second
+	// awaitMax is how long For waits for the policy to catch up.
+	awaitMax = 3 * time.Second
 )
 
 // Options are what a Keeper is built with.
@@ -61,6 +63,10 @@ type Keeper struct {
 	proxy proxyWatch
 
 	policy atomic.Pointer[egress.Policy] // nil until the first is made
+	// asked counts the calls of Wake, seen is the count at the start of the last round, and made is
+	// kicked at the end of each.
+	asked, seen atomic.Uint64
+	made        *events.Hub
 
 	mu sync.Mutex
 	// doc is the policy made last; before the first it is the one the panel before this one left in the
@@ -80,7 +86,7 @@ func New(o Options) *Keeper {
 	if o.Lookup == nil {
 		o.Lookup = lookupRooted
 	}
-	k := &Keeper{o: o, path: filepath.Join(o.Dir, egress.PolicyFile), wake: events.NewHub(), dropped: map[string]uint64{},
+	k := &Keeper{o: o, path: filepath.Join(o.Dir, egress.PolicyFile), wake: events.NewHub(), made: events.NewHub(), dropped: map[string]uint64{},
 		notes: notes{log: o.Log}, proxy: proxyWatch{spool: o.Spool},
 		build: builder{q: o.Store.Q, usage: egresslog.NewStore(o.Store, o.Now), subnet: o.Subnet, now: o.Now,
 			closer: closer{q: o.Store.Q, set: o.Settings, lookup: o.Lookup, now: o.Now}}}
@@ -94,12 +100,37 @@ func New(o Options) *Keeper {
 	return k
 }
 
-// Policy is what the installations may reach now, for net/fetch: a snapshot, to be asked for anew by
-// every request. Until the first is made it is nil, which lets nothing out.
+// Policy is what the installations may reach now: a snapshot, to be asked for anew by every request.
+// Until the first is made it is nil, which lets nothing out.
 func (k *Keeper) Policy() *egress.Policy { return k.policy.Load() }
 
+// For is the policy for a request of the installation iid, whose session is good. The policy follows a
+// start of the panel, an approval and a save of the settings by a moment, and a request within it would
+// be told that its host is closed, which an addon takes as final: it waits for the round that sees
+// what has changed. One the policy does not get to know in time goes by what there is.
+func (k *Keeper) For(ctx context.Context, iid string) *egress.Policy {
+	ctx, cancel := context.WithTimeout(ctx, awaitMax)
+	defer cancel()
+	asked := k.asked.Load()
+	for {
+		made := k.made.Wait() // before the look, so that none is lost
+		policy := k.Policy()
+		if k.seen.Load() >= asked && policy.Has(iid) {
+			return policy
+		}
+		select {
+		case <-ctx.Done():
+			return policy
+		case <-made:
+		}
+	}
+}
+
 // Wake has the policy made anew soon: something it is made of has changed.
-func (k *Keeper) Wake() { k.wake.Kick() }
+func (k *Keeper) Wake() {
+	k.asked.Add(1)
+	k.wake.Kick()
+}
 
 // Run makes the policy until ctx ends. It is run once.
 func (k *Keeper) Run(ctx context.Context) {
@@ -126,6 +157,10 @@ func (k *Keeper) Run(ctx context.Context) {
 func (k *Keeper) round(ctx context.Context) {
 	bounded, cancel := context.WithTimeout(ctx, roundTimeout)
 	defer cancel()
+	defer func(asked uint64) {
+		k.seen.Store(asked)
+		k.made.Kick()
+	}(k.asked.Load())
 	f, since := faults{}, k.dropCount()
 	doc, err := k.build.build(bounded, k.o.Host.Snapshot(), f)
 	if ctx.Err() != nil {

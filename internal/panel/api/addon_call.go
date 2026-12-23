@@ -12,13 +12,14 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/activity"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 )
 
 // accountParam is the path parameter of /api/v1/accounts/{account}/**: the account the
 // interaction must stand for (§4.7).
-const accountParam = "account"
+const accountParam = v3auth.AccountHandleParam
 
 // idempotencyHeader is the key of a mutation (§6.7).
 const idempotencyHeader = "Idempotency-Key"
@@ -29,15 +30,16 @@ const idempotencyKeyMax = 255
 // addonCall decides an authenticated installation's call by the operation's mark: never
 // and an unmarked route answer scope_never, a key the panel cannot keep idempotency_required;
 // then the interaction, the object and addonauth.Decide, before the body and again after one that
-// came late; a mutation goes on through its idempotency key and budget, and the answer goes out cut
-// down to the grant's field classes.
+// came late, and under the scopes of the fields the body sets (addonByBody); a list gets what the
+// grant opens of it for its handler (withListFilter); a mutation goes on through its idempotency key
+// and budget (addonIdempotent), and the answer goes out cut down to the grant's field classes.
 func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth.Principal) {
 	mark, marked := ctx.Operation().Metadata[addonMarkKey].(addonauth.Mark)
 	if refusal := upfrontRefusal(ctx, mark, marked); refusal != nil {
 		h.addonRefuse(ctx, refusal, 0)
 		return
 	}
-	p, ok := h.addonAdmitted(ctx, p, mark)
+	in, ok := h.addonAdmitted(ctx, p, mark, nil)
 	if !ok {
 		return
 	}
@@ -46,70 +48,109 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 		return
 	}
 	defer body.done()
-	if ctx, p, ok = h.addonAsOfNow(ctx, p, mark); !ok {
+	if ctx, in, ok = h.addonAsOfNow(ctx, in, mark, &body); !ok {
 		return
 	}
-	ctx = huma.WithContext(ctx, v3auth.WithPrincipal(ctx.Context(), p))
-	next = h.addonProjected(next, p, mark.Scope)
+	if in, ok = h.addonByBody(ctx, in, mark, &body); !ok {
+		return
+	}
+	ctx, err := h.withListFilter(ctx, in.p, mark)
+	if err != nil {
+		h.addonFail(ctx, "addon list filter", err)
+		return
+	}
+	ctx = huma.WithContext(ctx, asAddon(ctx.Context(), in.p, nil))
 	if mark.Idempotency {
-		h.addonIdempotent(ctx, next, p, mark, body)
+		h.addonIdempotent(ctx, next, in, mark, body)
 		return
 	}
-	next(body.to(ctx))
+	h.addonProjected(next, in.p)(body.to(ctx))
 }
 
-// addonAdmitted is p with the interaction the call stands for, once its grant lets the call through;
-// false: the request is answered. It reads nothing of the body.
-func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark) (v3auth.Principal, bool) {
-	op := ctx.Operation()
+// admission is a call its grant lets through: the installation with the interaction the call stands for,
+// the scopes it was decided under and whether the event it is of opened its object. silent: no scope of
+// them has objects, so the grant does not say whose object this is and the answer tells nothing of it.
+type admission struct {
+	p       v3auth.Principal
+	scopes  []string
+	byEvent bool
+	silent  bool
+	// answers: the call sends a subscriber what he has just asked for, so it costs no message
+	// (addonAnswers).
+	answers bool
+}
+
+// addonAdmitted lets a call of p through by its grant; false: the request is answered. It reads nothing
+// of the body: a call its body decides goes on to addonByBody. read is the body when it is read already.
+func (h *handlers) addonAdmitted(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark, read *readBody) (admission, bool) {
+	none := admission{}
 	if mark.Interaction {
 		itx, err := h.addonInteraction(ctx, p)
 		if err != nil {
 			h.addonFail(ctx, "addon interaction", err)
-			return p, false
+			return none, false
 		}
 		p.Interaction = itx
 	}
-	req := addonauth.Request{Operation: op.OperationID, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant,
-		HasInteraction: p.Interaction != nil, HasIdempotencyKey: ctx.Header(idempotencyHeader) != ""}
+	if decidedByBody(p, mark) {
+		return admission{p: p}, true
+	}
+	req := addonRequest(ctx, p, mark.Scope)
 	if err := h.addonObject(ctx, p, mark, &req); err != nil {
 		h.addonFail(ctx, "addon object", err)
-		return p, false
+		return none, false
 	}
 	if d := addonauth.Decide(req); !d.Allowed {
-		h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
-		return p, false
+		h.addonDenied(ctx, p, mark, d, read)
+		return none, false
 	}
-	if addonListUnfiltered(op, mark, p) {
-		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeObjectDenied, Status: http.StatusForbidden}, addonLang(ctx)), 0)
-		return p, false
-	}
-	// What a call of a body budget spends (days, bytes, money) is the operation's own
-	// reckoning, which no handler gives yet: closed rather than free.
-	if mark.Idempotency && len(mark.Budget) > 0 {
+	if !reckons(ctx.Operation(), mark) {
 		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: mark.Scope}, addonLang(ctx)), 0)
-		return p, false
+		return none, false
 	}
-	return p, true
+	p.Scope, p.Selector = mark.Scope, readSelector(p, mark, req.Object)
+	return admission{p: p, scopes: []string{mark.Scope}, byEvent: decidedByEvent(req.Object)}, true
 }
 
-// addonAsOfNow is the installation as its credential reads now, with ctx to go on with, when the
+// reckons: what a call of op spends is known. Of a body budget (days, bytes, money) only the handler knows
+// it, and an operation whose handler does not tell is closed rather than free (addonReckons).
+func reckons(op *huma.Operation, mark addonauth.Mark) bool {
+	return !mark.Idempotency || len(mark.Budget) == 0 || reckonedOps[op.OperationID]
+}
+
+// addonRequest is the call of p to decide under scope, its object not looked up yet.
+func addonRequest(ctx huma.Context, p v3auth.Principal, scope string) addonauth.Request {
+	return addonauth.Request{Operation: ctx.Operation().OperationID, Scope: scope, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant,
+		HasInteraction: p.Interaction != nil, HasIdempotencyKey: ctx.Header(idempotencyHeader) != ""}
+}
+
+// readSelector is the selector the reads of a call let through are counted under: a call within an
+// interaction names no object and reads its account.
+func readSelector(p v3auth.Principal, mark addonauth.Mark, object *addonauth.ObjectMatch) addonauth.Selector {
+	granted := p.Grant[mark.Scope].Objects
+	if mark.Interaction && object == nil && len(granted) > 0 {
+		return addonauth.SelectorSubject
+	}
+	return activity.SelectorOf(granted, object)
+}
+
+// addonAsOfNow is the call in admitted anew, with ctx to go on with, as its credential reads now, when the
 // request has waited past inbox.FreshFor since it was read: the addon sends its body as slowly as the
 // server lets it, and what the admin took away meanwhile, the grant or the installation, holds for
 // what the call has yet to do (§4.9). false: the request is answered.
-func (h *handlers) addonAsOfNow(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark) (huma.Context, v3auth.Principal, bool) {
+func (h *handlers) addonAsOfNow(ctx huma.Context, in admission, mark addonauth.Mark, body *readBody) (huma.Context, admission, bool) {
 	gate := h.d.AddonGate
 	caller := addonCallerOf(ctx.Context())
 	if !gate.stale(caller) {
-		return ctx, p, true
+		return ctx, in, true
 	}
 	caller, p, err := gate.reread(ctx.Context(), caller)
 	if err != nil {
 		h.addonFail(ctx, "addon token", err)
-		return ctx, p, false
+		return ctx, in, false
 	}
-	p, ok := h.addonAdmitted(ctx, p, mark)
-	return huma.WithValue(ctx, keyAddonCaller, caller), p, ok
+	in, ok := h.addonAdmitted(ctx, p, mark, body)
+	return huma.WithValue(ctx, keyAddonCaller, caller), in, ok
 }
 
 // addonStillIn is addonAsOfNow for a handler that has read its body itself, of an operation any
@@ -233,11 +274,16 @@ func keepableKey(key string) bool {
 	return true
 }
 
+// addonInteractionToken is the itx_ the request came with, "" without one.
+func addonInteractionToken(ctx huma.Context) string {
+	return strings.TrimSpace(ctx.Header(v3auth.InteractionHeader))
+}
+
 // addonInteraction is the live interaction of Mikan-Interaction, nil without the header
 // (Decide then answers interaction_required). The account of the path must be its subject:
 // another account answers 404 like one that does not exist.
 func (h *handlers) addonInteraction(ctx huma.Context, p v3auth.Principal) (*v3auth.Interaction, error) {
-	token := strings.TrimSpace(ctx.Header(v3auth.InteractionHeader))
+	token := addonInteractionToken(ctx)
 	if token == "" {
 		return nil, nil
 	}
@@ -251,24 +297,21 @@ func (h *handlers) addonInteraction(ctx huma.Context, p v3auth.Principal) (*v3au
 	return &itx, nil
 }
 
-// addonObject fills req.Object with the selectors the mark's object belongs to. It is
+// addonObject fills req.Object with the selectors of req.Scope the mark's object belongs to. It is
 // looked up only when the grant has the scope at all: Decide refuses the call otherwise, and
 // the lookup would be a query for nothing. A missing id leaves Object nil: 404.
 func (h *handlers) addonObject(ctx huma.Context, p v3auth.Principal, mark addonauth.Mark, req *addonauth.Request) error {
 	if mark.Object == nil {
 		return nil
 	}
-	if _, granted := p.Grant[mark.Scope]; !granted {
+	if _, granted := p.Grant[req.Scope]; !granted {
 		return nil
 	}
-	id := ctx.Param(mark.Object.Name)
-	if mark.Object.From == "query" {
-		id = ctx.Query(mark.Object.Name)
-	}
+	id := objectID(ctx, *mark.Object)
 	if id == "" {
 		return nil
 	}
-	q := v3auth.ObjectQuery{Scope: mark.Scope, Ref: *mark.Object, ID: id}
+	q := v3auth.ObjectQuery{Scope: req.Scope, Ref: *mark.Object, ID: id}
 	if key := ctx.Header(idempotencyHeader); strings.HasPrefix(key, v3auth.EventKeyPrefix) {
 		q.EventKey = key
 	}

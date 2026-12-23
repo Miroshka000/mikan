@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"time"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 )
 
 const (
@@ -71,12 +74,38 @@ func pauseBefore(ctx context.Context, c *Call, err error, attempt int, b *Backof
 	return pause, true
 }
 
+// The conditions of a write of the KV.
+const (
+	headerIfMatch = "If-Match"
+	queryIfAbsent = "if_absent"
+)
+
+// Harmless tells a call that may go again when nobody knows whether the panel did it (Call.Repeat):
+// a read, one with an Idempotency-Key the operation takes, one of the protocol, and a write that
+// sets the same value whatever was before. A counter would count twice, and a conditional write
+// would refuse what it wrote itself.
+func Harmless(method string, rate Rate, keyed bool, h http.Header, query url.Values) bool {
+	switch {
+	case keyed, rate == RateProtocol:
+		return true
+	case method == http.MethodGet, method == http.MethodHead:
+		return true
+	case method == http.MethodPut, method == http.MethodDelete:
+		return h.Get(headerIfMatch) == "" && !query.Has(queryIfAbsent)
+	}
+	return false
+}
+
 // mayRepeat tells a failure after which c may go again. What the panel refused by its rate it has
 // not done, so that goes for every call; after a break or a 5xx it may have acted, and only a
-// call harmless to repeat goes again.
+// call harmless to repeat goes again. A payment provider that did not answer the panel is not asked
+// again at once: each time would be one more payment of the panel and one more invoice of the provider.
 func mayRepeat(c *Call, err error) bool {
 	var p *Problem
 	if errors.As(err, &p) {
+		if p.Code == string(addonauth.CodePaymentUnavailable) {
+			return false
+		}
 		return p.Status == http.StatusTooManyRequests || (c.Repeat && Passes(p.Status, p.Code))
 	}
 	var b *Broken

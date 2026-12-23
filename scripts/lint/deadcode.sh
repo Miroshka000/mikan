@@ -7,12 +7,14 @@ set -eu
 
 base=${1:?usage: deadcode.sh <base commit>}
 deadcode=golang.org/x/tools/cmd/deadcode@v0.53.0
+# The checks of the addons' network are built under a tag of their own, and call what nothing else does.
+tags=addonsnet
 
 # dead adds to the report what a module of a tree has dead, by the files' paths from the tree's
 # root and without line numbers, which move.
 dead() { # tree module
 	[ -f "$1/$2/go.mod" ] || return 0
-	(cd "$1/$2" && go run "$deadcode" -test ./...) >"$work/dead"
+	(cd "$1/$2" && go run "$deadcode" -test -tags "$tags" ./...) >"$work/dead"
 	sed -E "s|^|$2/|; s|^\./||; s/:[0-9]+:[0-9]+:/:/" "$work/dead" >>"$work/report"
 }
 

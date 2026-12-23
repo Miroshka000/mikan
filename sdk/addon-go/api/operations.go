@@ -52,13 +52,15 @@ func scopesOf(op *Operation, body []byte) []string {
 	return slices.Sorted(maps.Keys(taken))
 }
 
-// pointerTo calls an operation that answers an object, or bytes.
+// pointerTo calls an operation that answers an object, or bytes. It gives nil for a success without
+// an answer.
 func pointerTo[T any](ctx context.Context, c *Client, id string, r Request) (*T, error) {
-	out, err := valueOf[T](ctx, c, id, r)
-	if err != nil {
+	out := new(T)
+	answered, err := c.do(ctx, operations[id], r, out)
+	if err != nil || !answered {
 		return nil, err
 	}
-	return &out, nil
+	return out, nil
 }
 
 // valueOf calls an operation that answers a list or a map.

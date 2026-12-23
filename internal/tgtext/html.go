@@ -301,7 +301,7 @@ func (p *htmlReader) reference() string {
 // number reads the digits of a reference that began at begin; "" for no character.
 func (p *htmlReader) number(begin int) string {
 	base, isDigit := 10, digit
-	if p.at(0) == 'x' {
+	if c := p.at(0); c == 'x' || c == 'X' {
 		p.i++
 		base, isDigit = 16, hexDigit
 	}

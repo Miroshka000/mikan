@@ -305,6 +305,15 @@ func TestList(t *testing.T) {
 	w.emit(events.PaymentPaid, 1)
 	w.emit(events.NodeDown, 0)
 	w.emit(events.PaymentPaid, 2)
+	// What is for one addon alone is no webhook's, and waits for none.
+	if _, err := w.st.DB.ExecContext(ctx, `INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
+		SELECT encode(sha256(b), 'hex'), b, decode(repeat('00', 64), 'hex'), 'acme/subs', '1.0.0', 'SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ', 1
+		FROM convert_to('subs', 'UTF8') AS b;
+		INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, state, source_kind, manifest_sha256, created_at, updated_at)
+		SELECT 'subs', m.ref, m.publisher_fp, 'community', 3, '1.0.0', 'sha256:build', 'running', 'registry', m.sha256, 1, 1 FROM addon_manifests m;
+		INSERT INTO addon_events (type, data, created_at, iid) VALUES ('account.transfer.confirmed', '{}', 1, 'subs')`); err != nil {
+		t.Fatal(err)
+	}
 
 	list, err := w.s.List(ctx)
 	if err != nil {

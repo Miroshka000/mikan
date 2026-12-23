@@ -2,6 +2,7 @@ package v3auth
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -21,6 +22,8 @@ type GrantTerms struct {
 	held    spec.Grant
 	// assessed is held's, empty when it cannot be told.
 	assessed spec.Assessment
+	// takesBot: the edit gives the bot to the installation (TakeHolder), which Edit alone refuses.
+	takesBot bool
 }
 
 // TermsOf reads the grant inst.Grant and the manifest body it was approved with. devUntil is the
@@ -33,7 +36,7 @@ func TermsOf(inst Install, body []byte, devUntil time.Time) (*GrantTerms, error)
 		if !errors.As(err, &t.refused) {
 			return nil, err
 		}
-		t.offers = &ScopeOffers{grant: *inst.Grant, tier: spec.Tier(inst.Tier), devUntil: devUntil}
+		t.offers = &ScopeOffers{grant: *inst.Grant, tier: spec.Tier(inst.Tier), devUntil: devUntil, publicChats: inst.PublicChats}
 	}
 	t.held = t.offers.held()
 	if t.assessed, err = spec.Assess(t.held, t.offers.tier, !inst.Grant.DevUntil.IsZero()); err != nil && t.refused == nil {
@@ -53,6 +56,32 @@ func (t *GrantTerms) Danger() spec.Danger {
 		return spec.DangerCrit
 	}
 	return max(t.assessed.Danger, spec.DangerLow) // one that holds nothing has no level
+}
+
+// Reads are the lines of the window of consent of all the addon reads (§4.8), by language: what it may
+// post to a chat granted to it. None when that is not known.
+func (t *GrantTerms) Reads() ([]manifest.Text, error) {
+	pairs := spec.Pairs(t.assessed, nil)
+	out := make([]manifest.Text, len(pairs))
+	for _, lang := range []spec.Lang{spec.LangRu, spec.LangEn} {
+		lines, err := spec.PairLines(pairs, lang)
+		if err != nil {
+			return nil, fmt.Errorf("v3auth: what the grant reads: %w", err)
+		}
+		for i, line := range lines {
+			if out[i] == nil {
+				out[i] = manifest.Text{}
+			}
+			out[i][string(lang)] = line.Reads
+		}
+	}
+	return out, nil
+}
+
+// EgressMiB is the budget egress_mib_per_day the tier gives the build, 0 for one that has no host to go
+// to and when that is not known.
+func (t *GrantTerms) EgressMiB() int64 {
+	return spec.InstallBudgets(t.held, t.offers.tier)[spec.BudgetEgress]
 }
 
 // Contributes says whether the build makes the contribution at path under the grant.

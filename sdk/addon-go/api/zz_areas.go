@@ -8,8 +8,11 @@ import (
 	"strconv"
 )
 
-// Areas are the operations by their tag in the reference.
+// Areas are the operations by their tag in the reference. A method gives nil for a success that has
+// no answer.
 type Areas struct {
+	Accounts     AccountsArea
+	Bot          BotArea
 	Campaigns    CampaignsArea
 	Filters      FiltersArea
 	Inbounds     InboundsArea
@@ -31,6 +34,8 @@ type Areas struct {
 
 func areasOf(c *Client) Areas {
 	return Areas{
+		Accounts:     AccountsArea{c: c},
+		Bot:          BotArea{c: c},
 		Campaigns:    CampaignsArea{c: c},
 		Filters:      FiltersArea{c: c},
 		Inbounds:     InboundsArea{c: c},
@@ -49,6 +54,245 @@ func areasOf(c *Client) Areas {
 		Torrent:      TorrentArea{c: c},
 		Users:        UsersArea{c: c},
 	}
+}
+
+// AccountsArea calls the operations of the tag accounts.
+type AccountsArea struct{ c *Client }
+
+// CancelAccountTopup is cancel-account-topup, DELETE /api/v1/accounts/{account}/topups/{id}. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) CancelAccountTopup(ctx context.Context, account string, id int64) error {
+	return a.c.Do(ctx, operations["cancel-account-topup"], Request{Path: []string{account, strconv.FormatInt(id, 10)}}, nil)
+}
+
+// CreateAccountInvoice is create-account-invoice, POST /api/v1/accounts/{account}/invoices. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) CreateAccountInvoice(ctx context.Context, account string, body AddonInvoiceInputBody) (*AccountInvoice, error) {
+	return pointerTo[AccountInvoice](ctx, a.c, "create-account-invoice", Request{Path: []string{account}, Body: body})
+}
+
+// CreateAccountTopup is create-account-topup, POST /api/v1/accounts/{account}/topups. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) CreateAccountTopup(ctx context.Context, account string, body AddonTopupInputBody) (*AccountTopup, error) {
+	return pointerTo[AccountTopup](ctx, a.c, "create-account-topup", Request{Path: []string{account}, Body: body})
+}
+
+// CreditAccountBalance is credit-account-balance, POST /api/v1/balances/{account}/credits. Scope
+// balance:credit.
+func (a AccountsArea) CreditAccountBalance(ctx context.Context, account string, body CreditBalanceInputBody) error {
+	return a.c.Do(ctx, operations["credit-account-balance"], Request{Path: []string{account}, Body: body}, nil)
+}
+
+// GetAccountQuery is the query of get-account; what is empty or nil is left to the panel.
+type GetAccountQuery struct {
+	Expand string
+}
+
+func (q GetAccountQuery) values() url.Values {
+	v := url.Values{}
+	if q.Expand != "" {
+		v.Set("expand", q.Expand)
+	}
+	return v
+}
+
+// GetAccount is get-account, GET /api/v1/accounts/{account}. Scope accounts:read. Only in an
+// interaction of the subscriber.
+func (a AccountsArea) GetAccount(ctx context.Context, account string, query GetAccountQuery) (*Account, error) {
+	return pointerTo[Account](ctx, a.c, "get-account", Request{Path: []string{account}, Query: query.values()})
+}
+
+// GetAccountBalance is get-account-balance, GET /api/v1/accounts/{account}/balance. Scope
+// accounts:read. Only in an interaction of the subscriber.
+func (a AccountsArea) GetAccountBalance(ctx context.Context, account string) (*AccountBalance, error) {
+	return pointerTo[AccountBalance](ctx, a.c, "get-account-balance", Request{Path: []string{account}})
+}
+
+// GetAccountMembershipQuery is the query of get-account-membership; what is empty or nil is left to the panel.
+type GetAccountMembershipQuery struct {
+	Fresh *bool
+}
+
+func (q GetAccountMembershipQuery) values() url.Values {
+	v := url.Values{}
+	if q.Fresh != nil {
+		v.Set("fresh", strconv.FormatBool(*q.Fresh))
+	}
+	return v
+}
+
+// GetAccountMembership is get-account-membership, GET /api/v1/accounts/{account}/membership. Scope
+// accounts:read. Only in an interaction of the subscriber.
+func (a AccountsArea) GetAccountMembership(ctx context.Context, account string, query GetAccountMembershipQuery) (*Membership, error) {
+	return pointerTo[Membership](ctx, a.c, "get-account-membership", Request{Path: []string{account}, Query: query.values()})
+}
+
+// GetAccountTopupDraft is get-account-topup-draft, GET /api/v1/accounts/{account}/topups/draft.
+// Scope accounts:read. Only in an interaction of the subscriber.
+func (a AccountsArea) GetAccountTopupDraft(ctx context.Context, account string) (*AddonTopupDraftOutputBody, error) {
+	return pointerTo[AddonTopupDraftOutputBody](ctx, a.c, "get-account-topup-draft", Request{Path: []string{account}})
+}
+
+// GetShop is get-shop, GET /api/v1/shop. Scope catalog:read.
+func (a AccountsArea) GetShop(ctx context.Context) (*Shop, error) {
+	return pointerTo[Shop](ctx, a.c, "get-shop", Request{})
+}
+
+// GetUserAnnotations is get-user-annotations, GET /api/v1/users/{id}/annotations. Scope
+// users:annotate.
+func (a AccountsArea) GetUserAnnotations(ctx context.Context, id int64) (*AddonAnnotations, error) {
+	return pointerTo[AddonAnnotations](ctx, a.c, "get-user-annotations", Request{Path: []string{strconv.FormatInt(id, 10)}})
+}
+
+// GetUserGrantsLeft is get-user-grants-left, GET /api/v1/users/{id}/grants-left. Scope users:read.
+func (a AccountsArea) GetUserGrantsLeft(ctx context.Context, id int64) (*GrantsLeft, error) {
+	return pointerTo[GrantsLeft](ctx, a.c, "get-user-grants-left", Request{Path: []string{strconv.FormatInt(id, 10)}})
+}
+
+// GetUserReissueState is get-user-reissue-state, GET /api/v1/users/{id}/reissue-state. Scope
+// users:read.
+func (a AccountsArea) GetUserReissueState(ctx context.Context, id int64) (*ReissueState, error) {
+	return pointerTo[ReissueState](ctx, a.c, "get-user-reissue-state", Request{Path: []string{strconv.FormatInt(id, 10)}})
+}
+
+// GetUserUnbindState is get-user-unbind-state, GET /api/v1/users/{id}/unbind-state. Scope
+// users:read.
+func (a AccountsArea) GetUserUnbindState(ctx context.Context, id int64) (*UnbindState, error) {
+	return pointerTo[UnbindState](ctx, a.c, "get-user-unbind-state", Request{Path: []string{strconv.FormatInt(id, 10)}})
+}
+
+// ListAccountBalanceHistoryQuery is the query of list-account-balance-history; what is empty or nil is left to the panel.
+type ListAccountBalanceHistoryQuery struct {
+	Cursor string
+	Limit  *int64
+}
+
+func (q ListAccountBalanceHistoryQuery) values() url.Values {
+	v := url.Values{}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
+	}
+	if q.Limit != nil {
+		v.Set("limit", strconv.FormatInt(*q.Limit, 10))
+	}
+	return v
+}
+
+// ListAccountBalanceHistory is list-account-balance-history, GET
+// /api/v1/accounts/{account}/balance/history. Scope accounts:read. Only in an interaction of the
+// subscriber.
+func (a AccountsArea) ListAccountBalanceHistory(ctx context.Context, account string, query ListAccountBalanceHistoryQuery) (*AddonBalanceHistoryOutputBody, error) {
+	return pointerTo[AddonBalanceHistoryOutputBody](ctx, a.c, "list-account-balance-history", Request{Path: []string{account}, Query: query.values()})
+}
+
+// ListAccountOffersQuery is the query of list-account-offers; what is empty or nil is left to the panel.
+type ListAccountOffersQuery struct {
+	User *int64
+	// Known values: package, device, trial, free.
+	Kind string
+}
+
+func (q ListAccountOffersQuery) values() url.Values {
+	v := url.Values{}
+	if q.User != nil {
+		v.Set("user", strconv.FormatInt(*q.User, 10))
+	}
+	if q.Kind != "" {
+		v.Set("kind", q.Kind)
+	}
+	return v
+}
+
+// ListAccountOffers is list-account-offers, GET /api/v1/accounts/{account}/offers. Scope
+// accounts:read. Only in an interaction of the subscriber.
+func (a AccountsArea) ListAccountOffers(ctx context.Context, account string, query ListAccountOffersQuery) (*AddonOffersOutputBody, error) {
+	return pointerTo[AddonOffersOutputBody](ctx, a.c, "list-account-offers", Request{Path: []string{account}, Query: query.values()})
+}
+
+// ListAccountPromocodes is list-account-promocodes, GET /api/v1/accounts/{account}/promocodes.
+// Scope accounts:read. Only in an interaction of the subscriber.
+func (a AccountsArea) ListAccountPromocodes(ctx context.Context, account string) (*AddonPromocodesOutputBody, error) {
+	return pointerTo[AddonPromocodesOutputBody](ctx, a.c, "list-account-promocodes", Request{Path: []string{account}})
+}
+
+// PutUserAnnotations is put-user-annotations, PUT /api/v1/users/{id}/annotations. Scope
+// users:annotate.
+func (a AccountsArea) PutUserAnnotations(ctx context.Context, id int64, body PutAnnotationsInputBody) error {
+	return a.c.Do(ctx, operations["put-user-annotations"], Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body}, nil)
+}
+
+// ReissueAccountUser is reissue-account-user, POST /api/v1/accounts/{account}/users/{id}/reissue.
+// Scope accounts:act. Only in an interaction of the subscriber.
+func (a AccountsArea) ReissueAccountUser(ctx context.Context, account string, id int64) (*AddonAccountReissueOutputBody, error) {
+	return pointerTo[AddonAccountReissueOutputBody](ctx, a.c, "reissue-account-user", Request{Path: []string{account, strconv.FormatInt(id, 10)}})
+}
+
+// SetAccountCurrent is set-account-current, PUT /api/v1/accounts/{account}/current. Scope
+// accounts:act. Only in an interaction of the subscriber.
+func (a AccountsArea) SetAccountCurrent(ctx context.Context, account string, body AddonCurrentInputBody) error {
+	return a.c.Do(ctx, operations["set-account-current"], Request{Path: []string{account}, Body: body}, nil)
+}
+
+// SetAccountMenu is set-account-menu, PUT /api/v1/accounts/{account}/menu. Scope accounts:act. Only
+// in an interaction of the subscriber.
+func (a AccountsArea) SetAccountMenu(ctx context.Context, account string, body AddonMenuInputBody) error {
+	return a.c.Do(ctx, operations["set-account-menu"], Request{Path: []string{account}, Body: body}, nil)
+}
+
+// StartAccountTrial is start-account-trial, POST /api/v1/accounts/{account}/trial. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) StartAccountTrial(ctx context.Context, account string) (*AccountGiven, error) {
+	return pointerTo[AccountGiven](ctx, a.c, "start-account-trial", Request{Path: []string{account}})
+}
+
+// SubmitAccountTopup is submit-account-topup, POST /api/v1/accounts/{account}/topups/{id}/submit.
+// Scope billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) SubmitAccountTopup(ctx context.Context, account string, id int64, body AddonTopupPictureInputBody) (*AccountTopup, error) {
+	return pointerTo[AccountTopup](ctx, a.c, "submit-account-topup", Request{Path: []string{account, strconv.FormatInt(id, 10)}, Body: body})
+}
+
+// TagAccountCampaign is tag-account-campaign, POST /api/v1/accounts/{account}/campaign. Scope
+// accounts:act. Only in an interaction of the subscriber.
+func (a AccountsArea) TagAccountCampaign(ctx context.Context, account string, body AddonCampaignInputBody) (*AddonCampaignOutputBody, error) {
+	return pointerTo[AddonCampaignOutputBody](ctx, a.c, "tag-account-campaign", Request{Path: []string{account}, Body: body})
+}
+
+// TakeAccountFreePlan is take-account-free-plan, POST /api/v1/accounts/{account}/free-plan. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) TakeAccountFreePlan(ctx context.Context, account string) (*AccountGiven, error) {
+	return pointerTo[AccountGiven](ctx, a.c, "take-account-free-plan", Request{Path: []string{account}})
+}
+
+// UnbindAccountDevice is unbind-account-device, POST
+// /api/v1/accounts/{account}/users/{id}/devices/{device}/unbind. Scope accounts:act. Only in an
+// interaction of the subscriber.
+func (a AccountsArea) UnbindAccountDevice(ctx context.Context, account string, id int64, device int64) (*AddonAccountUnbindOutputBody, error) {
+	return pointerTo[AddonAccountUnbindOutputBody](ctx, a.c, "unbind-account-device", Request{Path: []string{account, strconv.FormatInt(id, 10), strconv.FormatInt(device, 10)}})
+}
+
+// UpdateAccountTopup is update-account-topup, PATCH /api/v1/accounts/{account}/topups/{id}. Scope
+// billing:invoice. Only in an interaction of the subscriber.
+func (a AccountsArea) UpdateAccountTopup(ctx context.Context, account string, id int64, body AddonTopupAmountInputBody) (*AccountTopup, error) {
+	return pointerTo[AccountTopup](ctx, a.c, "update-account-topup", Request{Path: []string{account, strconv.FormatInt(id, 10)}, Body: body})
+}
+
+// BotArea calls the operations of the tag bot.
+type BotArea struct{ c *Client }
+
+// GetBotConfig is get-bot-config, GET /api/v1/bot/config. Scope bot:holder.
+func (a BotArea) GetBotConfig(ctx context.Context) (*AddonBotConfig, error) {
+	return pointerTo[AddonBotConfig](ctx, a.c, "get-bot-config", Request{})
+}
+
+// ListBotChats is list-bot-chats, GET /api/v1/bot/chats. Scope bot:chats.
+func (a BotArea) ListBotChats(ctx context.Context) (*AddonBotChatsOutputBody, error) {
+	return pointerTo[AddonBotChatsOutputBody](ctx, a.c, "list-bot-chats", Request{})
+}
+
+// SendSubscriptionLink is send-subscription-link, POST /api/v1/bot/subscription-link. Scope
+// bot:holder.
+func (a BotArea) SendSubscriptionLink(ctx context.Context, body AddonSubscriptionLinkInputBody) error {
+	return a.c.Do(ctx, operations["send-subscription-link"], Request{Body: body}, nil)
 }
 
 // CampaignsArea calls the operations of the tag campaigns.
@@ -83,7 +327,8 @@ func (a CampaignsArea) ListCampaigns(ctx context.Context, query ListCampaignsQue
 	return valueOf[[]CampaignView](ctx, a.c, "list-campaigns", Request{Query: query.values()})
 }
 
-// UpdateCampaign is update-campaign, PATCH /api/v1/campaigns/{id}. Scope campaigns:write.
+// UpdateCampaign is update-campaign, PATCH /api/v1/campaigns/{id}. Scope campaigns:write. A success
+// has no answer when the call comes again under its key and the grant no longer opens the object.
 func (a CampaignsArea) UpdateCampaign(ctx context.Context, id int64, body PatchCampaignInputBody) (*CampaignView, error) {
 	return pointerTo[CampaignView](ctx, a.c, "update-campaign", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -256,23 +501,28 @@ func (a InboundsArea) UpdateSection(ctx context.Context, id int64, body PatchSec
 // NodeArea calls the operations of the tag node.
 type NodeArea struct{ c *Client }
 
-// CheckNode is check-node, POST /api/v1/nodes/{id}/check. Scope nodes.check:run.
+// CheckNode is check-node, POST /api/v1/nodes/{id}/check. Scope nodes.check:run. A success has no
+// answer when the call comes again under its key and the grant no longer opens the object.
 func (a NodeArea) CheckNode(ctx context.Context, id int64) (*CheckView, error) {
 	return pointerTo[CheckView](ctx, a.c, "check-node", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// CheckNodeGeo is check-node-geo, POST /api/v1/nodes/{id}/geo. Scope nodes.check:run.
+// CheckNodeGeo is check-node-geo, POST /api/v1/nodes/{id}/geo. Scope nodes.check:run. A success has
+// no answer when the call comes again under its key and the grant no longer opens the object.
 func (a NodeArea) CheckNodeGeo(ctx context.Context, id int64) (*GeoCheck, error) {
 	return pointerTo[GeoCheck](ctx, a.c, "check-node-geo", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// CheckNodeRegions is check-node-regions, POST /api/v1/nodes/{id}/regions. Scope nodes.check:run.
+// CheckNodeRegions is check-node-regions, POST /api/v1/nodes/{id}/regions. Scope nodes.check:run. A
+// success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a NodeArea) CheckNodeRegions(ctx context.Context, id int64) (*ServiceRegions, error) {
 	return pointerTo[ServiceRegions](ctx, a.c, "check-node-regions", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
 // CheckNodeRussia is check-node-russia, POST /api/v1/nodes/{id}/check-russia. Scope
-// nodes.check:run.
+// nodes.check:run. A success has no answer when the call comes again under its key and the grant no
+// longer opens the object.
 func (a NodeArea) CheckNodeRussia(ctx context.Context, id int64) (*RussiaView, error) {
 	return pointerTo[RussiaView](ctx, a.c, "check-node-russia", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
@@ -338,6 +588,7 @@ type NodeClientsQuery struct {
 	Q      string
 	Limit  *int64
 	Offset *int64
+	Cursor string
 }
 
 func (q NodeClientsQuery) values() url.Values {
@@ -350,6 +601,9 @@ func (q NodeClientsQuery) values() url.Values {
 	}
 	if q.Offset != nil {
 		v.Set("offset", strconv.FormatInt(*q.Offset, 10))
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
 	}
 	return v
 }
@@ -425,11 +679,15 @@ func (a NodeArea) RedistributeBalance(ctx context.Context, group string) (*Redis
 }
 
 // RunNodeSpeedtest is run-node-speedtest, POST /api/v1/nodes/{id}/speedtest. Scope nodes.check:run.
+// A success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a NodeArea) RunNodeSpeedtest(ctx context.Context, id int64) (*SpeedTestView, error) {
 	return pointerTo[SpeedTestView](ctx, a.c, "run-node-speedtest", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
 // SetNodeBalance is set-node-balance, PUT /api/v1/nodes/{id}/balance. Scope traffic-control:write.
+// A success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a NodeArea) SetNodeBalance(ctx context.Context, id int64, body SetNodeBalanceInputBody) (*NodeInfo, error) {
 	return pointerTo[NodeInfo](ctx, a.c, "set-node-balance", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -463,6 +721,7 @@ type ListPaymentsQuery struct {
 	UserID   *int64
 	Before   *int64
 	Limit    *int64
+	Cursor   string
 }
 
 func (q ListPaymentsQuery) values() url.Values {
@@ -482,6 +741,9 @@ func (q ListPaymentsQuery) values() url.Values {
 	if q.Limit != nil {
 		v.Set("limit", strconv.FormatInt(*q.Limit, 10))
 	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
+	}
 	return v
 }
 
@@ -497,6 +759,7 @@ type ListTopupsQuery struct {
 	Status string
 	Before *int64
 	Limit  *int64
+	Cursor string
 }
 
 func (q ListTopupsQuery) values() url.Values {
@@ -509,6 +772,9 @@ func (q ListTopupsQuery) values() url.Values {
 	}
 	if q.Limit != nil {
 		v.Set("limit", strconv.FormatInt(*q.Limit, 10))
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
 	}
 	return v
 }
@@ -532,7 +798,9 @@ func (a PromocodesArea) DeletePromocode(ctx context.Context, id int64) error {
 	return a.c.Do(ctx, operations["delete-promocode"], Request{Path: []string{strconv.FormatInt(id, 10)}}, nil)
 }
 
-// EnablePromocode is enable-promocode, POST /api/v1/promocodes/{id}/enabled. Scope promo:write.
+// EnablePromocode is enable-promocode, POST /api/v1/promocodes/{id}/enabled. Scope promo:write. A
+// success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a PromocodesArea) EnablePromocode(ctx context.Context, id int64, body EnablePromocodeRequest) (*PromoCodeView, error) {
 	return pointerTo[PromoCodeView](ctx, a.c, "enable-promocode", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -541,6 +809,7 @@ func (a PromocodesArea) EnablePromocode(ctx context.Context, id int64, body Enab
 type ListPromocodeRedemptionsQuery struct {
 	Limit  *int64
 	Offset *int64
+	Cursor string
 	Q      string
 }
 
@@ -551,6 +820,9 @@ func (q ListPromocodeRedemptionsQuery) values() url.Values {
 	}
 	if q.Offset != nil {
 		v.Set("offset", strconv.FormatInt(*q.Offset, 10))
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
 	}
 	if q.Q != "" {
 		v.Set("q", q.Q)
@@ -568,6 +840,7 @@ func (a PromocodesArea) ListPromocodeRedemptions(ctx context.Context, query List
 type ListPromocodesQuery struct {
 	Limit  *int64
 	Offset *int64
+	Cursor string
 }
 
 func (q ListPromocodesQuery) values() url.Values {
@@ -577,6 +850,9 @@ func (q ListPromocodesQuery) values() url.Values {
 	}
 	if q.Offset != nil {
 		v.Set("offset", strconv.FormatInt(*q.Offset, 10))
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
 	}
 	return v
 }
@@ -593,7 +869,8 @@ func (a PromocodesArea) PromocodeStats(ctx context.Context) (*PromoStatsView, er
 	return pointerTo[PromoStatsView](ctx, a.c, "promocode-stats", Request{})
 }
 
-// UpdatePromocode is update-promocode, PUT /api/v1/promocodes/{id}. Scope promo:write.
+// UpdatePromocode is update-promocode, PUT /api/v1/promocodes/{id}. Scope promo:write. A success
+// has no answer when the call comes again under its key and the grant no longer opens the object.
 func (a PromocodesArea) UpdatePromocode(ctx context.Context, id int64, body PromoBody) (*PromoCodeView, error) {
 	return pointerTo[PromoCodeView](ctx, a.c, "update-promocode", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -679,6 +956,8 @@ func (a RoutingArea) OrderRoutingRules(ctx context.Context, id int64, body Routi
 }
 
 // PutNodeRouting is put-node-routing, PUT /api/v1/nodes/{id}/routing. Scope traffic-control:write.
+// A success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a RoutingArea) PutNodeRouting(ctx context.Context, id int64, body NodeRoutingPutInputBody) (*NodeRoutingView, error) {
 	return pointerTo[NodeRoutingView](ctx, a.c, "put-node-routing", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1017,12 +1296,14 @@ func (a TariffsArea) OrderTariffs(ctx context.Context, body OrderTariffsInputBod
 	return a.c.Do(ctx, operations["order-tariffs"], Request{Body: body}, nil)
 }
 
-// UpdatePackage is update-package, PUT /api/v1/packages/{id}. Scope catalog:write.
+// UpdatePackage is update-package, PUT /api/v1/packages/{id}. Scope catalog:write. A success has no
+// answer when the call comes again under its key and the grant no longer opens the object.
 func (a TariffsArea) UpdatePackage(ctx context.Context, id int64, body PackageBody) (*PackageView, error) {
 	return pointerTo[PackageView](ctx, a.c, "update-package", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
-// UpdateTariff is update-tariff, PUT /api/v1/tariffs/{id}. Scope catalog:write.
+// UpdateTariff is update-tariff, PUT /api/v1/tariffs/{id}. Scope catalog:write. A success has no
+// answer when the call comes again under its key and the grant no longer opens the object.
 func (a TariffsArea) UpdateTariff(ctx context.Context, id int64, body TariffBody) (*TariffView, error) {
 	return pointerTo[TariffView](ctx, a.c, "update-tariff", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1079,7 +1360,8 @@ func (a TorrentArea) UpdateTorrent(ctx context.Context, body PatchTorrentInputBo
 type UsersArea struct{ c *Client }
 
 // BanDevice is ban-device, POST /api/v1/users/{id}/bound-devices/{device}/ban. Scope
-// users:moderate.
+// users:moderate. A success has no answer when the call comes again under its key and the grant no
+// longer opens the object.
 func (a UsersArea) BanDevice(ctx context.Context, id int64, device int64) (*DeviceBanView, error) {
 	return pointerTo[DeviceBanView](ctx, a.c, "ban-device", Request{Path: []string{strconv.FormatInt(id, 10), strconv.FormatInt(device, 10)}})
 }
@@ -1151,7 +1433,9 @@ func (a UsersArea) DeviceBans(ctx context.Context, id int64) ([]DeviceBanView, e
 	return valueOf[[]DeviceBanView](ctx, a.c, "device-bans", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// ExtendUser is extend-user, POST /api/v1/users/{id}/extend. Scope users:grant.
+// ExtendUser is extend-user, POST /api/v1/users/{id}/extend. Scope users:grant. A success has no
+// answer when the grant opens the object by the event alone and when the call comes again under its
+// key and the grant no longer opens the object.
 func (a UsersArea) ExtendUser(ctx context.Context, id int64, body ExtendInputBody) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "extend-user", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1182,18 +1466,23 @@ func (a UsersArea) GetUser(ctx context.Context, id int64) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "get-user", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// GrantTraffic is grant-traffic, POST /api/v1/users/{id}/grants. Scope users:grant.
+// GrantTraffic is grant-traffic, POST /api/v1/users/{id}/grants. Scope users:grant. A success has
+// no answer when the grant opens the object by the event alone and when the call comes again under
+// its key and the grant no longer opens the object.
 func (a UsersArea) GrantTraffic(ctx context.Context, id int64, body GrantInputBody) (*GrantView, error) {
 	return pointerTo[GrantView](ctx, a.c, "grant-traffic", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
-// GrantUserBoost is grant-user-boost, POST /api/v1/users/{id}/boost. Scope users:grant.
+// GrantUserBoost is grant-user-boost, POST /api/v1/users/{id}/boost. Scope users:grant. A success
+// has no answer when the grant opens the object by the event alone and when the call comes again
+// under its key and the grant no longer opens the object.
 func (a UsersArea) GrantUserBoost(ctx context.Context, id int64, body GrantBoostInputBody) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "grant-user-boost", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
 // LiftTorrentBan is lift-torrent-ban, POST /api/v1/users/{id}/torrent-ban/lift. Scope
-// users:moderate.
+// users:moderate. A success has no answer when the call comes again under its key and the grant no
+// longer opens the object.
 func (a UsersArea) LiftTorrentBan(ctx context.Context, id int64) (*LiftTorrentOutputBody, error) {
 	return pointerTo[LiftTorrentOutputBody](ctx, a.c, "lift-torrent-ban", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
@@ -1245,12 +1534,13 @@ type ListUsersQuery struct {
 	Q      string
 	Folder string
 	Group  string
-	// Known values: all, admin, bot, web, trial, free, import.
+	// Known values: all, admin, bot, web, trial, free, addon, import.
 	Source string
 	// Known values: hide, show, only.
 	Hidden string
 	Limit  *int64
 	Offset *int64
+	Cursor string
 }
 
 func (q ListUsersQuery) values() url.Values {
@@ -1278,6 +1568,9 @@ func (q ListUsersQuery) values() url.Values {
 	}
 	if q.Offset != nil {
 		v.Set("offset", strconv.FormatInt(*q.Offset, 10))
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
 	}
 	return v
 }
@@ -1309,7 +1602,8 @@ func (a UsersArea) PutGroupPageImage(ctx context.Context, id int64, name string,
 	return pointerTo[PageAsset](ctx, a.c, "put-group-page-image", Request{Path: []string{strconv.FormatInt(id, 10), name}, Body: body})
 }
 
-// ReissueUser is reissue-user, POST /api/v1/users/{id}/reissue. Scope users:moderate.
+// ReissueUser is reissue-user, POST /api/v1/users/{id}/reissue. Scope users:moderate. A success has
+// no answer when the call comes again under its key and the grant no longer opens the object.
 func (a UsersArea) ReissueUser(ctx context.Context, id int64, body *ReissueUserInputBody) (*ReissueResult, error) {
 	r := Request{Path: []string{strconv.FormatInt(id, 10)}}
 	if body != nil {
@@ -1319,33 +1613,43 @@ func (a UsersArea) ReissueUser(ctx context.Context, id int64, body *ReissueUserI
 }
 
 // RenameDevice is rename-device, PATCH /api/v1/users/{id}/bound-devices/{device}. Scope
-// users:write.
+// users:write. A success has no answer when the call comes again under its key and the grant no
+// longer opens the object.
 func (a UsersArea) RenameDevice(ctx context.Context, id int64, device int64, body RenameDeviceInputBody) (*RenameDeviceOutputBody, error) {
 	return pointerTo[RenameDeviceOutputBody](ctx, a.c, "rename-device", Request{Path: []string{strconv.FormatInt(id, 10), strconv.FormatInt(device, 10)}, Body: body})
 }
 
 // ResetUserConnections is reset-user-connections, POST /api/v1/users/{id}/reset-connections. Scope
-// users:moderate.
+// users:moderate. A success has no answer when the call comes again under its key and the grant no
+// longer opens the object.
 func (a UsersArea) ResetUserConnections(ctx context.Context, id int64, body ResetConnectionsInputBody) (*ResetConnectionsOutputBody, error) {
 	return pointerTo[ResetConnectionsOutputBody](ctx, a.c, "reset-user-connections", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
 // ResetUserTraffic is reset-user-traffic, POST /api/v1/users/{id}/reset-traffic. Scope users:grant.
+// A success has no answer when the grant opens the object by the event alone and when the call
+// comes again under its key and the grant no longer opens the object.
 func (a UsersArea) ResetUserTraffic(ctx context.Context, id int64) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "reset-user-traffic", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// RevokeUserBoost is revoke-user-boost, DELETE /api/v1/users/{id}/boost. Scope users:moderate.
+// RevokeUserBoost is revoke-user-boost, DELETE /api/v1/users/{id}/boost. Scope users:moderate. A
+// success has no answer when the call comes again under its key and the grant no longer opens the
+// object.
 func (a UsersArea) RevokeUserBoost(ctx context.Context, id int64) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "revoke-user-boost", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// SetNextTariff is set-next-tariff, PUT /api/v1/users/{id}/next-tariff. Scope users:grant.
+// SetNextTariff is set-next-tariff, PUT /api/v1/users/{id}/next-tariff. Scope users:grant. A
+// success has no answer when the grant opens the object by the event alone and when the call comes
+// again under its key and the grant no longer opens the object.
 func (a UsersArea) SetNextTariff(ctx context.Context, id int64, body NextTariffInputBody) (*NextTariffOutputBody, error) {
 	return pointerTo[NextTariffOutputBody](ctx, a.c, "set-next-tariff", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
-// SetUserPools is set-user-pools, PUT /api/v1/users/{id}/pools. Scope users:grant.
+// SetUserPools is set-user-pools, PUT /api/v1/users/{id}/pools. Scope users:grant. A success has no
+// answer when the grant opens the object by the event alone and when the call comes again under its
+// key and the grant no longer opens the object.
 func (a UsersArea) SetUserPools(ctx context.Context, id int64, body UserPoolsInputBody) ([]UserPoolView, error) {
 	return valueOf[[]UserPoolView](ctx, a.c, "set-user-pools", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1373,7 +1677,8 @@ func (a UsersArea) UpdateGroup(ctx context.Context, id int64, body PatchGroupInp
 
 // UpdateUser is update-user, PATCH /api/v1/users/{id}. Scope users:write. The field custom_fields
 // takes the scope users.fields:write. The field disabled takes the scope users:moderate. The field
-// group_id takes the scope org:write.
+// group_id takes the scope org:write. A success has no answer when the body sets nothing but
+// group_id and when the call comes again under its key and the grant no longer opens the object.
 func (a UsersArea) UpdateUser(ctx context.Context, id int64, body PatchUserInputBody) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "update-user", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }

@@ -86,7 +86,7 @@ func writeRustHostFiles(b *bytes.Buffer, h addonspec.HostFile) error {
 		doc := fmt.Sprintf("Below addons/ of the panel's data directory: %s. The %s writes it.", f.Doc, f.Writer)
 		consts = append(consts, rustConst{doc, ident + where, "&str", lit})
 		if p.ext != "" {
-			consts = append(consts, rustConst{"What follows the installation's id in the name of such a file.", ident + "_EXT", "&str", fmt.Sprintf("%q", p.ext)})
+			consts = append(consts, rustConst{"What follows the installation's id or the hash in the name of such a file.", ident + "_EXT", "&str", fmt.Sprintf("%q", p.ext)})
 		}
 		consts = append(consts, rustConst{"A larger file is not read.", ident + "_MAX_BYTES", "u64", fmt.Sprint(f.MaxBytes)})
 	}
@@ -197,7 +197,7 @@ func rustHasDefault(h addonspec.HostFile, name string) (bool, error) {
 // writeRustHostLimits writes the bridge, the credentials' files, the container, the start of a
 // build and the health.
 func writeRustHostLimits(b *bytes.Buffer, h addonspec.HostFile) error {
-	k, n := h.Container, h.Network
+	k, n, l := h.Container, h.Network, h.LocalBuild
 	u32 := func(doc, name string, v int) rustConst { return rustConst{doc, name, "u32", fmt.Sprint(v)} }
 	str := func(doc, name, v string) rustConst { return rustConst{doc, name, "&str", fmt.Sprintf("%q", v)} }
 	writeRustConsts(b, []rustConst{
@@ -226,6 +226,12 @@ func writeRustHostLimits(b *bytes.Buffer, h addonspec.HostFile) error {
 		u32("The compressed layers of an image together, in MiB.", "IMAGE_MAX_MIB", k.ImageMaxMiB),
 		u32("Free disk a pull needs: the compressed layers times this and IMAGE_DISK_SPARE_MIB.", "IMAGE_DISK_FACTOR", k.DiskFactor),
 		u32("See IMAGE_DISK_FACTOR, in MiB.", "IMAGE_DISK_SPARE_MIB", k.DiskSpareMiB),
+		str("How the name of an image mikan addon build made begins (§2.8); it is run by its ID.", "LOCAL_IMAGE_PREFIX", l.ImagePrefix),
+		u32("The local builds on record; the oldest that no installation runs goes first.", "LOCAL_BUILDS_MAX", l.Kept),
+		u32("Lines of from of a local build, and as many of external.", "LOCAL_BUILD_LINES_MAX", l.LinesMax),
+		u32("One of these lines, in bytes.", "LOCAL_BUILD_LINE_MAX_BYTES", l.LineMaxBytes),
+		u32("The files of the directory a local build is made of, together, in MiB.", "BUILD_CONTEXT_MAX_MIB", l.ContextMaxMiB),
+		u32("The files, directories and links in it.", "BUILD_CONTEXT_MAX_FILES", l.ContextMaxFiles),
 		{"Seconds the host waits for the handshake of a build it started (§11.5).", "HANDSHAKE_WAIT_SECS", "u64", fmt.Sprint(h.Start.HandshakeS)},
 		u32("How many times a build is started, each with an epoch of its own, before it has failed.", "START_ATTEMPTS", h.Start.Attempts),
 		{"Seconds between two health.json (§12.4).", "HEALTH_PERIOD_SECS", "u64", fmt.Sprint(h.Health.PeriodS)},

@@ -107,6 +107,10 @@ func New(cfg Config) *Server {
 		answers: map[string]func(Call) (any, *Refusal){}}
 }
 
+// Download is the name Answer has for the downloads of files: f may hold or break one, and what it gives
+// is not read.
+const Download = "a download"
+
 // Refuse makes the next calls of method answer r: so many of them, 0 all until Allow.
 func (s *Server) Refuse(method string, r Refusal, times int) {
 	s.mu.Lock()
@@ -122,7 +126,7 @@ func (s *Server) Allow(method string) {
 }
 
 // Answer makes f answer method, one the fake does not know or knows otherwise. f runs outside
-// the fake's lock, so it may hold the call or ask the fake.
+// the fake's lock, so it may hold the call or ask the fake. A nil f ends it.
 func (s *Server) Answer(method string, f func(Call) (any, *Refusal)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -245,6 +249,11 @@ func respond(w http.ResponseWriter, result any, refused *Refusal) {
 func (s *Server) serveFile(w http.ResponseWriter, rest string) {
 	token, path, _ := strings.Cut(rest, "/")
 	s.mu.Lock()
+	if f := s.answers[Download]; f != nil {
+		s.mu.Unlock()
+		f(Call{Method: Download})
+		s.mu.Lock()
+	}
 	var found *file
 	for _, f := range s.files {
 		if f.path == path {

@@ -226,6 +226,16 @@ func TestHostContainer(t *testing.T) {
 	if slices.Contains(env, "HTTP_PROXY") || !slices.Contains(k.HolderEnv, "MIKAN_BOT_API") || len(slices.Compact(slices.Sorted(slices.Values(env)))) != len(env) {
 		t.Errorf("container: env %v, holder_env %v", k.Env, k.HolderEnv)
 	}
+	if b := h.LocalBuild; b != (HostLocalBuild{"mikan-local/", 32, 20, 300, 200, 20000}) {
+		t.Errorf("local_build %+v", b)
+	}
+	// The builds are of one file with the installations: the lines of all of them, escaped, leave these room.
+	if b, limit := h.LocalBuild, h.Files.Items["state"].MaxBytes; b.Kept*2*b.LinesMax*b.LineMaxBytes*2 > limit*3/4 {
+		t.Errorf("local_build %+v: the lines may take over three quarters of the state's %d bytes", b, limit)
+	}
+	if got, want := h.Files.Items["built"].MaxBytes, h.Files.Items["manifest"].MaxBytes; got != want {
+		t.Errorf("host.yaml files.built: max_bytes %d, a manifest has %d", got, want)
+	}
 	if h.Start.HandshakeS != 60 || h.Start.Attempts != 2 {
 		t.Errorf("start %+v: §16.5 waits 60 s and starts a build once more", h.Start)
 	}
@@ -337,9 +347,13 @@ func (k hostChecker) value(t *testing.T, at string, ref HostTypeRef, v any) {
 		if len(items) == 0 {
 			t.Errorf("%s: want a map of some, have %v", at, v)
 		}
-		for iid, item := range items {
-			k.scalar(t, at, HostIID, iid)
-			k.value(t, at+"/"+iid, *ref.Elem, item)
+		by := HostIID
+		if ref.Elem.Name == "local_build" {
+			by = HostDigest
+		}
+		for key, item := range items {
+			k.scalar(t, at, by, key)
+			k.value(t, at+"/"+key, *ref.Elem, item)
 		}
 	default:
 		k.scalar(t, at, ref.Name, v)

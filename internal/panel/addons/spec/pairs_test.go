@@ -42,6 +42,18 @@ func TestPairsOfAWriteScopesAnswer(t *testing.T) {
 	}
 }
 
+// By an event a change answers nothing of the object, so it reads nothing to pair (§4.1, И5); the
+// change is a way out of the other reads all the same.
+func TestAChangeByAnEventHasNoPair(t *testing.T) {
+	g := Grant{Permissions: []Permission{{Scope: "users:grant", Objects: SelectorEvent}, {Scope: "users:read", Objects: SelectorOwn}},
+		Egress: []EgressRule{{Host: "api.acme.dev"}}}
+	want := []Pair{{Scope: "users:read", Objects: SelectorOwn,
+		To: []Channel{{Kind: ChannelEgress, Target: "api.acme.dev"}, {Kind: ChannelWrites, Target: "users:grant"}}}}
+	if got := Pairs(assess(t, g, TierCommunity), nil); !slices.EqualFunc(got, want, equalPair) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
 // The §3.1 example as the release of v3 installs it: the reads go to the egress host, the
 // admin page's frame and the days the add-on grants; the grant answers with the subscription it
 // credited, which goes the same ways but its own change. Links of bot.links lead nowhere while
@@ -136,12 +148,12 @@ func TestPairsTakeTheSettingsHosts(t *testing.T) {
 	got := Pairs(a, hosts)
 	want := []Channel{{Kind: ChannelEgress, Target: "crm.example.com"}, {Kind: ChannelMessages, Target: "bot:chats"},
 		{Kind: ChannelLinks, Target: "shop.example.com"}}
-	if len(got) != 1 || !slices.Equal(got[0].To, want) {
+	if len(got) != 2 || !slices.Equal(got[0].To, want) { // bot:chats reads the chats' names
 		t.Errorf("pairs %+v", got)
 	}
 	unset := Pairs(a, nil)
 	wantUnset := []Channel{{Kind: ChannelSettingsEgress}, {Kind: ChannelMessages, Target: "bot:chats"}, {Kind: ChannelSettingsLinks}}
-	if len(unset) != 1 || !slices.Equal(unset[0].To, wantUnset) {
+	if len(unset) != 2 || !slices.Equal(unset[0].To, wantUnset) {
 		t.Errorf("pairs before the admin set hosts %+v", unset)
 	}
 }

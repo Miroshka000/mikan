@@ -27,6 +27,8 @@ type envelope struct {
 	At      string       `json:"at"`
 	Subject eventSubject `json:"subject"`
 	Data    eventData    `json:"data"`
+	// personal: the addon gets personal data in it (v3auth.IsPersonal).
+	personal bool
 }
 
 // eventSubject is whom an event is about; an event of no subscriber has it empty.
@@ -59,13 +61,14 @@ func envelopeOf(p v3auth.Principal, e v3auth.FeedEvent) (envelope, error) {
 	if slices.Contains(event.Subject, v3auth.ResourceAccount) {
 		out.Subject.Account = e.Account
 		if slices.Contains(open, spec.FieldPii) {
-			out.Subject.TgID = e.TgID
+			out.Subject.TgID, out.personal = e.TgID, e.TgID != 0
 		}
 	}
 	data, err := dataOf(e)
 	for name, value := range data {
 		if class, classed := event.Data[name]; classed && slices.Contains(open, class) {
 			out.Data[name] = value
+			out.personal = out.personal || v3auth.IsPersonal(class)
 		}
 	}
 	return out, err

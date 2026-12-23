@@ -41,12 +41,14 @@ pub struct Guard<'a> {
     /// Whether it puts in the tables anew when they are to be others than those it put in last.
     renews: bool,
     put: Option<Tables>,
+    /// Containers were stopped, and systemd has not heard that they are to come up again.
+    owed: bool,
 }
 
 impl<'a> Guard<'a> {
     /// One that only puts back what is gone.
     pub fn new(engine: &'a dyn Engine, bring_back: &'a dyn Fn() -> Result<()>) -> Self {
-        Self { engine, bring_back, renews: false, put: None }
+        Self { engine, bring_back, renews: false, put: None, owed: false }
     }
 
     /// One that also follows the settings and the name servers of this server. Its first look puts in
@@ -57,6 +59,9 @@ impl<'a> Guard<'a> {
 
     /// Looks at the tables and has them in place, or else no container running.
     pub fn look(&mut self, marks: &mut Marks) -> Isolation {
+        if self.owed {
+            self.owed = (self.bring_back)().is_err();
+        }
         let first = self.hold(marks);
         let held = if first.is_err() {
             thread::sleep(AGAIN);
@@ -102,7 +107,7 @@ impl<'a> Guard<'a> {
 
     /// Stops every container that runs. They keep their state, by which they are to run. Gives why,
     /// with all that failed.
-    fn stop_all(&self, why: Error) -> String {
+    fn stop_all(&mut self, why: Error) -> String {
         let mut faults = Faults::default();
         faults.take::<()>(Err(why));
         let containers = faults.take(self.engine.inspect()).unwrap_or_default();
@@ -113,7 +118,9 @@ impl<'a> Guard<'a> {
             faults.take::<()>(Err(e.context(format!("stop {iid}"))));
         }
         if !up.is_empty() {
-            faults.take((self.bring_back)().map_err(|e| anyhow!("nothing brings the addons up again but mikan addon net up: {e:#}")));
+            let told = (self.bring_back)();
+            self.owed = told.is_err();
+            faults.take(told.map_err(|e| anyhow!("nothing brings the addons up again but mikan addon net up: {e:#}")));
         }
         faults.settle().map_or_else(|e| one_line(&e.to_string()), |()| String::new())
     }
@@ -205,6 +212,28 @@ mod tests {
             stand.kernel.refuse(None);
             assert_eq!(look(&stand, &mut guard), Isolation::Restored(vec![table]));
         }
+    }
+
+    // systemd may not answer at the moment the containers are stopped. Nobody else would bring them up, so
+    // it is told at the next look, also when the tables are back by then.
+    #[test]
+    fn systemd_is_told_again_until_it_hears() {
+        let stand = with_two("guard-owed");
+        let (told, deaf) = (Cell::new(0), Cell::new(true));
+        let bring_back = || {
+            told.set(told.get() + 1);
+            if deaf.get() { Err(anyhow!("Failed to connect to bus")) } else { Ok(()) }
+        };
+        let mut guard = Guard::new(&stand.docker, &bring_back);
+        stand.kernel.flush();
+        stand.kernel.refuse(Some("ct count"));
+        let Isolation::Lost(why) = look(&stand, &mut guard) else { panic!("the tables are gone") };
+        assert!(why.contains("Failed to connect to bus") && told.get() == 1, "{why}");
+        assert!(matches!(look(&stand, &mut guard), Isolation::Lost(_)) && told.get() == 2);
+        deaf.set(false);
+        stand.kernel.refuse(None);
+        assert!(matches!(look(&stand, &mut guard), Isolation::Restored(_)) && told.get() == 3);
+        assert!(look(&stand, &mut guard) == Isolation::Sound && told.get() == 3, "once it has heard it knows");
     }
 
     // What fails while the tables are in place opens nothing, so it stops nobody.

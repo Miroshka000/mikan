@@ -15,6 +15,52 @@ type AddonAccountRef struct {
 	TgID int64
 }
 
+type AddonActivity struct {
+	Iid     string
+	Hour    int64
+	Kind    string
+	What    string
+	Detail  string
+	Calls   int64
+	Objects int64
+}
+
+type AddonAlert struct {
+	ID      int64
+	Iid     string
+	Level   string
+	Text    string
+	At      int64
+	Waiting bool
+	SeenAt  sql.NullInt64
+}
+
+type AddonAnnotation struct {
+	Iid       string
+	UserID    int64
+	Key       string
+	Value     string
+	UpdatedAt int64
+}
+
+type AddonBotMessage struct {
+	Iid          string
+	ChatID       int64
+	MessageID    int64
+	ThreadID     int64
+	Kind         string
+	FileID       sql.NullString
+	FileUniqueID sql.NullString
+	At           int64
+}
+
+type AddonBotUse struct {
+	Iid  string
+	Hour int64
+	Kind string
+	N    int64
+}
+
 type AddonBudgetUse struct {
 	Iid         string
 	Scope       string
@@ -22,6 +68,20 @@ type AddonBudgetUse struct {
 	WindowStart int64
 	Used        int64
 	NotifiedAt  sql.NullInt64
+}
+
+type AddonChatGrant struct {
+	Iid          string
+	ChatID       int64
+	ThreadID     int64
+	Type         string
+	Title        string
+	Username     string
+	Members      sql.NullInt64
+	GrantedBy    sql.NullInt64
+	GrantedAt    int64
+	RevokedAt    sql.NullInt64
+	RevokeReason string
 }
 
 type AddonCommunity struct {
@@ -76,6 +136,7 @@ type AddonEvent struct {
 	DedupeKey    sql.NullString
 	CreatedAt    int64
 	SubjectState sql.NullString
+	Iid          sql.NullString
 }
 
 type AddonEventCursor struct {
@@ -101,6 +162,22 @@ type AddonEventDelivery struct {
 type AddonFeedState struct {
 	ID         int16
 	PrunedUpto int64
+}
+
+type AddonFoundCredential struct {
+	ID        int64
+	Iid       string
+	Source    string
+	Kind      string
+	KeyPrefix string
+	KeyName   string
+	KeyScope  string
+	ApiKeyID  sql.NullInt64
+	Count     int32
+	Decision  string
+	DecidedBy sql.NullInt64
+	DecidedAt sql.NullInt64
+	FoundAt   int64
 }
 
 type AddonGrant struct {
@@ -149,6 +226,7 @@ type AddonGrantsV3 struct {
 	Events             []string
 	UiBundle           string
 	PaymentProvider    bool
+	Approval           string
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
 	ApprovedEpoch      int64
@@ -171,23 +249,27 @@ type AddonIdempotency struct {
 }
 
 type AddonInstall struct {
-	Iid            string
-	Ref            string
-	PublisherFp    string
-	Tier           string
-	Protocol       int16
-	Version        string
-	Digest         string
-	ManifestSha256 sql.NullString
-	SourceKind     string
-	SourceID       sql.NullInt64
-	State          string
-	StateReason    string
-	HandleKey      []byte
-	FormerFps      []string
-	CreatedAt      int64
-	UpdatedAt      int64
-	RemovedAt      sql.NullInt64
+	Iid             string
+	Ref             string
+	PublisherFp     string
+	Tier            string
+	Protocol        int16
+	Version         string
+	Digest          string
+	ManifestSha256  sql.NullString
+	SourceKind      string
+	SourceID        sql.NullInt64
+	RepoID          sql.NullInt64
+	OwnerID         sql.NullInt64
+	State           string
+	StateReason     string
+	HandleKey       []byte
+	AlertsOut       bool
+	EgressMibPerDay sql.NullInt32
+	FormerFps       []string
+	CreatedAt       int64
+	UpdatedAt       int64
+	RemovedAt       sql.NullInt64
 }
 
 type AddonInteraction struct {
@@ -219,6 +301,35 @@ type AddonManifest struct {
 	CreatedAt   int64
 }
 
+type AddonMigration struct {
+	Iid         string
+	RunID       string
+	Outcome     string
+	Code        string
+	Protocol    int16
+	Orphan      bool
+	FromVersion string
+	ToVersion   string
+	Warnings    json.RawMessage
+	Attempts    int32
+	KvScannedAt sql.NullInt64
+	At          int64
+}
+
+type AddonMigrationRun struct {
+	ID          string
+	Release     string
+	FromRelease string
+	Basis       string
+	Ack         string
+	Holder      string
+	Webhooks    json.RawMessage
+	StartedAt   int64
+	AdoptedAt   sql.NullInt64
+	FinishedAt  sql.NullInt64
+	DismissedAt sql.NullInt64
+}
+
 type AddonObjectAccess struct {
 	Iid       string
 	Kind      string
@@ -244,6 +355,26 @@ type AddonPanelMedium struct {
 	FileSha256 string
 	UserID     int64
 	CreatedAt  int64
+}
+
+type AddonQuestion struct {
+	ID          int64
+	NonceSha256 string
+	Kind        string
+	Iid         sql.NullString
+	UserID      sql.NullInt64
+	ChatID      int64
+	ToTgID      sql.NullInt64
+	MessageID   sql.NullInt64
+	Request     json.RawMessage
+	CreatedAt   int64
+	ExpiresAt   int64
+}
+
+type AddonRefusal struct {
+	UserID int64
+	TgID   int64
+	Until  int64
 }
 
 type AddonRuntime struct {
@@ -295,6 +426,7 @@ type AddonSettingsV3 struct {
 	GrantRev  int64
 	Verified  string
 	Problems  json.RawMessage
+	Enabled   bool
 	UpdatedBy sql.NullInt64
 	UpdatedAt int64
 }
@@ -341,9 +473,14 @@ type AddonUiFile struct {
 }
 
 type AddonUpdate struct {
-	UpdateID  int64
-	Body      string
-	CreatedAt int64
+	UpdateID    int64
+	Body        string
+	CreatedAt   int64
+	HolderIid   sql.NullString
+	TgID        sql.NullInt64
+	Kind        string
+	Link        sql.NullString
+	DeliveredAt sql.NullInt64
 }
 
 type Admin struct {
@@ -377,16 +514,17 @@ type AdminPasskey struct {
 }
 
 type ApiKey struct {
-	ID         int64
-	AdminID    int64
-	Name       string
-	Prefix     string
-	Hash       string
-	Scope      string
-	CreatedAt  int64
-	ExpiresAt  sql.NullInt64
-	LastUsedAt sql.NullInt64
-	LastIp     string
+	ID           int64
+	AdminID      int64
+	Name         string
+	Prefix       string
+	Hash         string
+	Scope        string
+	CreatedAt    int64
+	ExpiresAt    sql.NullInt64
+	LastUsedAt   sql.NullInt64
+	LastIp       string
+	AllowedCidrs []string
 }
 
 type AppReport struct {
@@ -415,6 +553,7 @@ type AuditLog struct {
 	TargetID   sql.NullString
 	Ip         sql.NullString
 	Details    sql.NullString
+	AddonIid   sql.NullString
 }
 
 type Balance struct {
@@ -466,6 +605,7 @@ type CustomField struct {
 	Kind      string
 	Sort      int64
 	CreatedAt int64
+	Class     string
 }
 
 type Device struct {
@@ -1175,6 +1315,12 @@ type TgLink struct {
 	CreatedAt int64
 }
 
+type TgLinkUse struct {
+	CodeSha256 string
+	TgID       int64
+	Until      int64
+}
+
 type TgNotice struct {
 	UserID int64
 	Kind   string
@@ -1183,16 +1329,17 @@ type TgNotice struct {
 }
 
 type Topup struct {
-	ID        int64
-	TgID      int64
-	Amount    int64
-	Currency  string
-	Photo     string
-	Status    string
-	CreatedAt int64
-	DecidedAt sql.NullInt64
-	AdminID   sql.NullInt64
-	Reason    string
+	ID            int64
+	TgID          int64
+	Amount        int64
+	Currency      string
+	Photo         string
+	Status        string
+	CreatedAt     int64
+	DecidedAt     sql.NullInt64
+	AdminID       sql.NullInt64
+	Reason        string
+	PhotoUniqueID string
 }
 
 type TorrentHit struct {
@@ -1391,10 +1538,11 @@ type UserGroupTariff struct {
 }
 
 type UserNextTariff struct {
-	UserID    int64
-	TariffID  int64
-	TermDays  sql.NullInt64
-	CreatedAt int64
+	UserID      int64
+	TariffID    int64
+	TermDays    sql.NullInt64
+	CreatedAt   int64
+	GrantedDays sql.NullInt64
 }
 
 type UserNodeTraffic struct {
@@ -1471,14 +1619,16 @@ type WebhookDelivery struct {
 }
 
 type WebhookEndpoint struct {
-	ID         int64
-	Name       string
-	Url        string
-	Secret     string
-	Events     []string
-	Enabled    bool
-	AllowLocal bool
-	LastID     int64
-	CreatedAt  int64
-	SecretAt   int64
+	ID             int64
+	Name           string
+	Url            string
+	Secret         string
+	Events         []string
+	Enabled        bool
+	AllowLocal     bool
+	LastID         int64
+	CreatedAt      int64
+	SecretAt       int64
+	DisabledReason string
+	DisabledIid    string
 }

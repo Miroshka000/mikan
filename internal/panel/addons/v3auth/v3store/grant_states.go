@@ -350,13 +350,17 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 		if err := carrySecretTerms(ctx, q, fresh.IID, slots.current, fresh.Next.ManifestSHA256); err != nil {
 			return v3auth.Install{}, err
 		}
-		return s.makeNextCurrent(ctx, q, fresh, slots.nextRev(), now)
+		if fresh, err = s.makeNextCurrent(ctx, q, fresh, slots.current, slots.nextRev(), now); err != nil {
+			return v3auth.Install{}, err
+		}
+		return upWithoutBot(ctx, q, fresh, now)
 	}
 	if fresh.State == v3auth.InstallInstalling {
 		if err := setState(ctx, q, fresh.IID, v3auth.InstallRunning, "", now); err != nil {
 			return v3auth.Install{}, err
 		}
 		fresh.State = v3auth.InstallRunning
+		return upWithoutBot(ctx, q, fresh, now)
 	}
 	return fresh, nil
 }
@@ -366,8 +370,8 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 // version of its manifest. The grant in force is another one, so it takes a rev the addon has
 // not seen: rev tells the addon of a change (grant.changed) and enters the hash of the window
 // of consent. The build before kept current until now; its tokens are of the epoch before
-// (epoch_stale).
-func (s *Grants) makeNextCurrent(ctx context.Context, q *db.Queries, inst v3auth.Install, rev int64, now time.Time) (v3auth.Install, error) {
+// (epoch_stale). before is the grant that was in force, nil for none.
+func (s *Grants) makeNextCurrent(ctx context.Context, q *db.Queries, inst v3auth.Install, before *v3auth.GrantRecord, rev int64, now time.Time) (v3auth.Install, error) {
 	if err := q.DeleteAddonGrantSlot(ctx, db.DeleteAddonGrantSlotParams{Iid: inst.IID, Slot: string(v3auth.SlotCurrent)}); err != nil {
 		return v3auth.Install{}, fmt.Errorf("v3store: the current grant of %q: %w", inst.IID, err)
 	}
@@ -381,6 +385,9 @@ func (s *Grants) makeNextCurrent(ctx context.Context, q *db.Queries, inst v3auth
 	current := *inst.Next
 	current.Slot, current.Rev = v3auth.SlotCurrent, rev
 	details := map[string]any{"from": inst.Version, "to": version, "digest": current.Digest, "rev": rev}
+	if err := leaveChats(ctx, q, inst.IID, before, &current, details); err != nil {
+		return v3auth.Install{}, err
+	}
 	inst.Grant, inst.Next, inst.Version, inst.ManifestSHA256 = &current, nil, version, current.ManifestSHA256
 	inst.State, inst.StateReason = v3auth.InstallRunning, ""
 	return inst, writeAudit(ctx, q, now, 0, "addon.updated", inst.IID, details)

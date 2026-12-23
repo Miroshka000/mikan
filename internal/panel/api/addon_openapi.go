@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -112,7 +113,7 @@ func addonDocRules() addonapi.Rules {
 }
 
 // addonDocFilter is what p's grant leaves of the document: the classes OpenClasses opens under
-// each scope, and the operations addonCall would let through.
+// each scope and PartClasses in the parts of another one, and the operations addonCall would let through.
 func addonDocFilter(api huma.API, p v3auth.Principal) (addonapi.Filter, error) {
 	scopes := make(map[string][]string, len(p.Grant))
 	for scope := range p.Grant {
@@ -127,6 +128,17 @@ func addonDocFilter(api huma.API, p v3auth.Principal) (addonapi.Filter, error) {
 			scopes[scope] = append(scopes[scope], string(class))
 		}
 	}
+	open, err := v3auth.PartClasses(p)
+	if err != nil {
+		return addonapi.Filter{}, err
+	}
+	parts := make(map[string][]string, len(open))
+	for key, classes := range open {
+		schema := strings.TrimPrefix(key, fieldClassPrefix)
+		for _, class := range classes {
+			parts[schema] = append(parts[schema], string(class))
+		}
+	}
 	callable := map[string]bool{}
 	for _, item := range api.OpenAPI().Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete} {
@@ -135,7 +147,7 @@ func addonDocFilter(api huma.API, p v3auth.Principal) (addonapi.Filter, error) {
 			}
 		}
 	}
-	return addonapi.Filter{Scopes: scopes, Allows: func(id string) bool { return callable[id] }}, nil
+	return addonapi.Filter{Scopes: scopes, Parts: parts, Allows: func(id string) bool { return callable[id] }}, nil
 }
 
 // addonMayCall: some call of op by p is let through, one that names an object within the grant and
@@ -143,14 +155,18 @@ func addonDocFilter(api huma.API, p v3auth.Principal) (addonapi.Filter, error) {
 // the admin left at zero, is refused each time.
 func addonMayCall(op *huma.Operation, p v3auth.Principal) bool {
 	mark, marked := op.Metadata[addonMarkKey].(addonauth.Mark)
-	if !marked || addonListUnfiltered(op, mark, p) {
+	if !marked || !reckons(op, mark) {
 		return false
 	}
-	req := addonauth.Request{Operation: op.OperationID, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant, HasInteraction: true, HasIdempotencyKey: true}
-	if mark.Object != nil {
-		req.Object = &addonauth.ObjectMatch{Selectors: p.Grant[mark.Scope].Objects}
+	opens := func(scope string) bool {
+		req := addonauth.Request{Operation: op.OperationID, Scope: scope, Tier: p.Tier, DevMode: p.DevMode, Grant: p.Grant, HasInteraction: true, HasIdempotencyKey: true}
+		if mark.Object != nil {
+			req.Object = &addonauth.ObjectMatch{Selectors: p.Grant[scope].Objects}
+		}
+		return addonauth.Decide(req).Allowed
 	}
-	return addonauth.Decide(req).Allowed
+	// A change of an object may set the fields of another scope alone (calledScopes).
+	return opens(mark.Scope) || mark.Object != nil && slices.ContainsFunc(slices.Collect(maps.Values(mark.BodyScopes)), opens)
 }
 
 type addonOpenAPIInput struct {

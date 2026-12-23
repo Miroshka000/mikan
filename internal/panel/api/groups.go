@@ -11,9 +11,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"mikan/internal/panel/filters"
-
+	"mikan/internal/panel/action"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/filters"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -202,6 +203,7 @@ func (e groupExtras) view(g db.UserGroup) GroupView {
 	return v
 }
 
+// listGroups gives an addon the groups its grant opens a subscription of, as listFolders does.
 func (h *handlers) listGroups(ctx context.Context, _ *struct{}) (*groupsOutput, error) {
 	gs, err := h.d.Store.Q.ListGroups(ctx)
 	if err != nil {
@@ -211,8 +213,18 @@ func (h *handlers) listGroups(ctx context.Context, _ *struct{}) (*groupsOutput, 
 	if err != nil {
 		return nil, err
 	}
+	opens, cut := v3auth.ListFilterOf(ctx)
+	cut = cut && !opens.All
+	if cut {
+		if _, e.users, err = h.openPlaces(ctx, opens); err != nil {
+			return nil, err
+		}
+	}
 	out := &groupsOutput{Body: make([]GroupView, 0, len(gs))}
 	for _, g := range gs {
+		if cut && e.users[g.ID].N == 0 {
+			continue
+		}
 		out.Body = append(out.Body, e.view(g))
 	}
 	return out, nil
@@ -407,6 +419,14 @@ func (h *handlers) deleteGroup(ctx context.Context, in *groupIDInput) (*struct{}
 				freed = r.N
 			}
 		}
+		ids, err := q.ListGroupUserIDs(ctx, in.ID)
+		if err != nil {
+			return err
+		}
+		before, err := domain.LookAtUsers(ctx, q, h.d.Now(), ids)
+		if err != nil {
+			return err
+		}
 		if hosts, err = q.RemoveGroupFromHosts(ctx, in.ID); err != nil {
 			return err
 		}
@@ -417,13 +437,16 @@ func (h *handlers) deleteGroup(ctx context.Context, in *groupIDInput) (*struct{}
 		if _, err := q.DeleteGroup(ctx, in.ID); err != nil {
 			return err
 		}
-		return filters.DropAudience(ctx, q, filters.AudienceGroups, []int64{in.ID})
+		if err := filters.DropAudience(ctx, q, filters.AudienceGroups, []int64{in.ID}); err != nil {
+			return err
+		}
+		return before.Tell(ctx, q, action.By(ctx))
 	})
 	if err != nil {
 		return nil, err
 	}
-	h.d.Changes.PoliciesChanged() // its clients are back on their tariffs' servers
-	settings.Touch()              // and on the panel's appearance
+	h.d.Users.Changed() // its clients are back on their tariffs' servers
+	settings.Touch()    // and on the panel's appearance
 	h.audit(ctx, sessionOf(ctx).AdminID, "group.delete", "group", strconv.FormatInt(in.ID, 10), map[string]any{"users": freed, "hosts": hosts})
 	return nil, nil
 }

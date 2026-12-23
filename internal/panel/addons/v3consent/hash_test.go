@@ -94,6 +94,8 @@ func TestConsentHashFollowsWhatIsApproved(t *testing.T) {
 			in.Version = verified(t, v3auth.SourceRegistry, wide(t).with(t, `"egress": [{"host": "api.acme.dev"}]`))
 			in.Version.ManifestSHA256 = sha
 		},
+		"a build of this server": func(_ *testing.T, in *WindowInput) { in.Build = &ConsentBuild{From: []string{"FROM scratch"}} },
+		"another build":          func(_ *testing.T, in *WindowInput) { in.Build = &ConsentBuild{From: []string{"FROM acme/base"}} },
 		"a contribution": func(t *testing.T, in *WindowInput) {
 			sha := in.Version.ManifestSHA256
 			in.Version = verified(t, v3auth.SourceRegistry, wide(t).with(t, `"contributes": {"bot": {"links": ["acme.dev"]}}`))

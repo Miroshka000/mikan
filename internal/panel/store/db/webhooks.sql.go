@@ -13,7 +13,7 @@ import (
 )
 
 const ackWebhook = `-- name: AckWebhook :one
-UPDATE webhook_endpoints SET last_id = GREATEST(last_id, $1::BIGINT) WHERE id = $2 RETURNING id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at
+UPDATE webhook_endpoints SET last_id = GREATEST(last_id, $1::BIGINT) WHERE id = $2 RETURNING id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at, disabled_reason, disabled_iid
 `
 
 type AckWebhookParams struct {
@@ -37,6 +37,8 @@ func (q *Queries) AckWebhook(ctx context.Context, arg AckWebhookParams) (Webhook
 		&i.LastID,
 		&i.CreatedAt,
 		&i.SecretAt,
+		&i.DisabledReason,
+		&i.DisabledIid,
 	)
 	return i, err
 }
@@ -55,7 +57,7 @@ func (q *Queries) CountWebhooks(ctx context.Context) (int64, error) {
 const createWebhook = `-- name: CreateWebhook :one
 INSERT INTO webhook_endpoints (name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at)
 VALUES ($1, $2, $3, $4, $5, $6, (SELECT COALESCE(max(id), 0) FROM addon_events), $7, $7)
-RETURNING id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at
+RETURNING id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at, disabled_reason, disabled_iid
 `
 
 type CreateWebhookParams struct {
@@ -92,6 +94,8 @@ func (q *Queries) CreateWebhook(ctx context.Context, arg CreateWebhookParams) (W
 		&i.LastID,
 		&i.CreatedAt,
 		&i.SecretAt,
+		&i.DisabledReason,
+		&i.DisabledIid,
 	)
 	return i, err
 }
@@ -144,7 +148,7 @@ func (q *Queries) FailWebhookRetriesOutside(ctx context.Context, arg FailWebhook
 }
 
 const getWebhook = `-- name: GetWebhook :one
-SELECT id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at FROM webhook_endpoints WHERE id = $1
+SELECT id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at, disabled_reason, disabled_iid FROM webhook_endpoints WHERE id = $1
 `
 
 func (q *Queries) GetWebhook(ctx context.Context, id int64) (WebhookEndpoint, error) {
@@ -161,6 +165,8 @@ func (q *Queries) GetWebhook(ctx context.Context, id int64) (WebhookEndpoint, er
 		&i.LastID,
 		&i.CreatedAt,
 		&i.SecretAt,
+		&i.DisabledReason,
+		&i.DisabledIid,
 	)
 	return i, err
 }
@@ -260,7 +266,7 @@ func (q *Queries) ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeli
 }
 
 const listWebhooks = `-- name: ListWebhooks :many
-SELECT id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at FROM webhook_endpoints ORDER BY id
+SELECT id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at, disabled_reason, disabled_iid FROM webhook_endpoints ORDER BY id
 `
 
 func (q *Queries) ListWebhooks(ctx context.Context) ([]WebhookEndpoint, error) {
@@ -283,6 +289,8 @@ func (q *Queries) ListWebhooks(ctx context.Context) ([]WebhookEndpoint, error) {
 			&i.LastID,
 			&i.CreatedAt,
 			&i.SecretAt,
+			&i.DisabledReason,
+			&i.DisabledIid,
 		); err != nil {
 			return nil, err
 		}
@@ -344,7 +352,7 @@ func (q *Queries) RecordWebhookAttempt(ctx context.Context, arg RecordWebhookAtt
 
 const setWebhookSecret = `-- name: SetWebhookSecret :one
 UPDATE webhook_endpoints SET secret = $2, secret_at = $3 WHERE id = $1
-RETURNING id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at
+RETURNING id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at, disabled_reason, disabled_iid
 `
 
 type SetWebhookSecretParams struct {
@@ -367,6 +375,8 @@ func (q *Queries) SetWebhookSecret(ctx context.Context, arg SetWebhookSecretPara
 		&i.LastID,
 		&i.CreatedAt,
 		&i.SecretAt,
+		&i.DisabledReason,
+		&i.DisabledIid,
 	)
 	return i, err
 }
@@ -375,7 +385,7 @@ const skipWebhookHistory = `-- name: SkipWebhookHistory :exec
 UPDATE webhook_endpoints SET last_id = GREATEST(last_id, (SELECT COALESCE(max(id), 0) FROM addon_events))
 WHERE webhook_endpoints.id = $1 AND NOT EXISTS (
   SELECT 1 FROM addon_events e
-  WHERE e.id > webhook_endpoints.last_id AND (cardinality(webhook_endpoints.events) = 0 OR e.type = ANY(webhook_endpoints.events))
+  WHERE e.id > webhook_endpoints.last_id AND e.iid IS NULL AND (cardinality(webhook_endpoints.events) = 0 OR e.type = ANY(webhook_endpoints.events))
 )
 `
 
@@ -391,7 +401,7 @@ const updateWebhook = `-- name: UpdateWebhook :one
 UPDATE webhook_endpoints
 SET name = $2, url = $3, events = $4, enabled = $5, allow_local = $6
 WHERE id = $1
-RETURNING id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at
+RETURNING id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at, disabled_reason, disabled_iid
 `
 
 type UpdateWebhookParams struct {
@@ -424,6 +434,8 @@ func (q *Queries) UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (W
 		&i.LastID,
 		&i.CreatedAt,
 		&i.SecretAt,
+		&i.DisabledReason,
+		&i.DisabledIid,
 	)
 	return i, err
 }
@@ -431,7 +443,7 @@ func (q *Queries) UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (W
 const webhookBacklog = `-- name: WebhookBacklog :many
 SELECT w.id AS endpoint_id, count(e.id)::BIGINT AS waiting
 FROM webhook_endpoints w
-LEFT JOIN addon_events e ON e.id > w.last_id AND (cardinality(w.events) = 0 OR e.type = ANY(w.events))
+LEFT JOIN addon_events e ON e.id > w.last_id AND e.iid IS NULL AND (cardinality(w.events) = 0 OR e.type = ANY(w.events))
 GROUP BY w.id
 `
 

@@ -24,7 +24,7 @@ export const ADDON_DANGER_LEVELS = ["low", "sens", "crit"] as const;
 export type AddonDangerLevel = (typeof ADDON_DANGER_LEVELS)[number];
 
 /** Danger rules over a combination of permissions (§4.2). */
-export const ADDON_DANGER_COMBOS = ["K1", "K2", "K3", "K4", "K5", "K6"] as const;
+export const ADDON_DANGER_COMBOS = ["K1", "K2", "K3", "K4", "K5", "K6", "K7"] as const;
 export type AddonDangerCombo = (typeof ADDON_DANGER_COMBOS)[number];
 
 /** Object selectors of the scopes, from the narrowest (§4.1). */
@@ -135,7 +135,7 @@ export const ADDON_SCOPES = {
   },
   "users:annotate": {
     title: { ru: "Подписки: свои пометки", en: "Subscriptions: own annotations" },
-    consent: { ru: "Ставить свои пометки на {objects} и выбирать подписки по ним", en: "Put own annotations on {objects} and select subscriptions by them" },
+    consent: { ru: "Ставить свои пометки на {objects} и выбирать подписки по ним: до {changes_per_day} правок в сутки", en: "Put own annotations on {objects} and select subscriptions by them: up to {changes_per_day} changes a day" },
     phase: "1",
     objects: { allowed: ["subject", "contacts", "own", "segment", "all"], default: "subject" },
     fields: { base: "public", optional: [] },
@@ -143,7 +143,7 @@ export const ADDON_SCOPES = {
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,
-    limits: {},
+    limits: { changes_per_day: { default: 5000, max: 50000, tiers: [] } },
   },
   "users:write": {
     title: { ru: "Подписки: имя, теги, папка", en: "Subscriptions: name, tags, folder" },
@@ -171,7 +171,7 @@ export const ADDON_SCOPES = {
   },
   "users.fields:write": {
     title: { ru: "Поля админа: запись", en: "Admin fields: write" },
-    consent: { ru: "Менять значения полей админа у {objects}{pii:, включая персональные}", en: "Change admin field values for {objects}{pii:, including personal ones}" },
+    consent: { ru: "Менять значения полей админа у {objects}{pii:, включая персональные}: до {changes_per_day} правок в сутки", en: "Change admin field values for {objects}{pii:, including personal ones}: up to {changes_per_day} changes a day" },
     phase: "1",
     objects: { allowed: ["subject", "contacts", "own", "segment", "all"], default: "subject" },
     fields: { base: "public", optional: ["pii"] },
@@ -179,7 +179,7 @@ export const ADDON_SCOPES = {
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,
-    limits: {},
+    limits: { changes_per_day: { default: 5000, max: 50000, tiers: [] } },
   },
   "users:create": {
     title: { ru: "Подписки: создание", en: "Subscriptions: create" },
@@ -459,7 +459,7 @@ export const ADDON_SCOPES = {
   },
   "campaigns:write": {
     title: { ru: "Кампании: изменение", en: "Campaigns: write" },
-    consent: { ru: "Создавать и менять рекламные кампании ({objects}) и их ссылки /start", en: "Create and change ad campaigns ({objects}) and their /start links" },
+    consent: { ru: "Создавать и менять рекламные кампании ({objects}) и их ссылки /start: до {changes_per_day} правок в сутки", en: "Create and change ad campaigns ({objects}) and their /start links: up to {changes_per_day} changes a day" },
     phase: "1",
     objects: { allowed: ["own", "all"], default: "own" },
     fields: { base: "public", optional: [] },
@@ -467,7 +467,7 @@ export const ADDON_SCOPES = {
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,
-    limits: {},
+    limits: { changes_per_day: { default: 100, max: 1000, tiers: [] } },
   },
   "balance:credit": {
     title: { ru: "Начисление на баланс", en: "Balance credit" },
@@ -499,7 +499,7 @@ export const ADDON_SCOPES = {
     phase: "1",
     objects: { allowed: ["granted"], default: "granted" },
     fields: { base: "public", optional: [] },
-    danger: { base: "sens", objects: {}, fields: {}, tiers: {}, combos: [] },
+    danger: { base: "sens", objects: {}, fields: {}, tiers: {}, combos: ["K7"] },
     tiers: ["core", "official", "verified", "community", "local"],
     devMode: false,
     exclusive: false,
@@ -591,7 +591,7 @@ export const ADDON_SCOPES = {
   },
   "pages:write": {
     title: { ru: "Страницы на доменах панели", en: "Pages on panel domains" },
-    consent: { ru: "Менять страницы на доменах панели: сайт, страницу подписки, документацию и страницы групп", en: "Change pages on panel domains: site, subscription page, docs and group pages" },
+    consent: { ru: "Менять страницы на доменах панели — сайт, страницу подписки, документацию и страницы групп: до {changes_per_day} правок в сутки", en: "Change pages on panel domains (site, subscription page, docs and group pages): up to {changes_per_day} changes a day" },
     phase: "1",
     objects: { allowed: [], default: null },
     fields: { base: "public", optional: [] },
@@ -599,7 +599,7 @@ export const ADDON_SCOPES = {
     tiers: ["core", "official", "verified"],
     devMode: true,
     exclusive: false,
-    limits: {},
+    limits: { changes_per_day: { default: 100, max: 1000, tiers: [] } },
   },
   "nodes.check:run": {
     title: { ru: "Проверка нод", en: "Node checks" },
@@ -1006,9 +1006,9 @@ export const ADDON_BUDGETS = {
     window: "1d",
     kind: null,
     default: 0,
-    max: 1000,
-    applies: ["catalog:write", "inbounds:write", "traffic-control:write", "users:write", "org:write"],
-    note: null,
+    max: 50000,
+    applies: ["catalog:write", "inbounds:write", "traffic-control:write", "users:write", "org:write", "users:annotate", "users.fields:write", "campaigns:write", "pages:write"],
+    note: { ru: "умолчание и максимум у каждой области свои, они в таблице областей: пометки и поля аддон пишет по вызову на подписку, поэтому у них 5000 и 50000", en: "each scope has a default and a maximum of its own, in the table of scopes: annotations and fields take a call per subscription, so theirs are 5000 and 50000" },
   },
   price_per_30d_bounds: {
     unit: "minor_currency",
@@ -1191,7 +1191,7 @@ export const ADDON_ERRORS = {
   account_refused: { status: 409, text: { ru: "Подписчику это сейчас недоступно", en: "Not available to the subscriber now" }, hint: { ru: "Причина в errors[0].value: {reason}. Скажите её подписчику своими словами; незнакомую причину показывайте как «сейчас недоступно»", en: "The reason is in errors[0].value: {reason}. Tell it to the subscriber in your own words; show a reason you do not know as “not available now”" }, value: "reason", values: { not_for_sale: { ru: "Это сейчас не продаётся", en: "This is not for sale now" }, new_off: { ru: "Новые подписки не продаются, можно только продлить", en: "New subscriptions are not sold, only renewals" }, too_many_subs: { ru: "У аккаунта уже предел подписок", en: "The account holds as many subscriptions as it may" }, too_many_invoices: { ru: "Слишком много счетов за последнее время", en: "Too many invoices lately" }, not_yours: { ru: "Подписка не этого аккаунта", en: "The subscription is not this account's" }, provider_off: { ru: "Ни один способ оплаты сейчас это не принимает", en: "No payment method takes this purchase now" }, promo_unavailable: { ru: "Промокод не действует", en: "The promo code does not work" }, trial_off: { ru: "Пробного периода нет", en: "There is no trial" }, trial_used: { ru: "Пробный период уже был", en: "The trial was taken already" }, trial_paid: { ru: "Пробный период платный: создайте счёт", en: "The trial has a price: create an invoice" }, free_off: { ru: "Бесплатного тарифа нет", en: "There is no free plan" }, free_active: { ru: "Бесплатный тариф ещё действует", en: "The free plan is still on" }, free_channel: { ru: "Бесплатному тарифу нужна подписка на канал", en: "The free plan asks to join the channel" }, devices_unlimited: { ru: "У подписки нет предела устройств", en: "The subscription has no device limit" }, devices_max: { ru: "Куплено столько мест, сколько разрешает тариф", en: "As many places are bought as the tariff allows" }, balance_off: { ru: "Баланс выключен", en: "The balance is off" }, balance_low: { ru: "На балансе не хватает денег", en: "Not enough on the balance" }, topup_amount: { ru: "Сумма пополнения вне границ", en: "The top-up amount is out of its bounds" }, topup_many: { ru: "Слишком много пополнений ждут проверки", en: "Too many top-ups are waiting for review" }, topup_none: { ru: "Нет пополнения, к которому приложить снимок", en: "There is no top-up to attach the screenshot to" }, topup_gone: { ru: "Пополнение уже решено или отменено", en: "The top-up is decided or cancelled already" }, topup_currency: { ru: "Валюта баланса с тех пор сменилась", en: "The currency of the balance has changed since" }, photo_used: { ru: "Этот снимок уже подан с другой заявкой", en: "This screenshot was submitted with another top-up" }, unbind_off: { ru: "Устройства отвязывает только админ", en: "Only the admin unbinds devices" }, unbind_cooldown: { ru: "Отвязки на этот срок исчерпаны", en: "The unbinds of this period are used up" }, reissue_off: { ru: "Ссылку перевыпускает только админ", en: "Only the admin reissues the link" }, reissue_cooldown: { ru: "Перевыпуски на этот срок исчерпаны", en: "The reissues of this period are used up" }, link_limit: { ru: "У аккаунта уже предел привязанных подписок", en: "The account has as many linked subscriptions as it may" }, busy: { ru: "Владельца уже спрашивают о другом аккаунте", en: "The owner is being asked about another account" }, declined: { ru: "Владелец отказал этому аккаунту меньше суток назад", en: "The owner refused this account less than a day ago" } } },
   payment_unavailable: { status: 503, text: { ru: "Касса не ответила", en: "The payment provider did not answer" }, hint: { ru: "Счёт не создан, ничего не списано. Повторите позже с тем же Idempotency-Key или предложите другой способ оплаты", en: "No invoice was made and nothing was charged. Try later with the same Idempotency-Key or offer another payment method" }, value: null, values: {} },
   idempotency_required: { status: 428, text: { ru: "Нужен Idempotency-Key", en: "Idempotency-Key required" }, hint: { ru: "Изменяющая операция требует заголовок Idempotency-Key; SDK ставит его сам (evt:, itx:, job:)", en: "A mutating operation needs the Idempotency-Key header; the SDK sets it (evt:, itx:, job:)" }, value: null, values: {} },
-  idempotency_mismatch: { status: 422, text: { ru: "Тот же ключ с другим телом", en: "Same key, different body" }, hint: { ru: "Ключ уже использован с другим телом запроса. Для нового действия возьмите новый ключ", en: "The key was already used with another request body. Use a new key for a new action" }, value: null, values: {} },
+  idempotency_mismatch: { status: 422, text: { ru: "Тот же ключ у другого запроса", en: "Same key, different request" }, hint: { ru: "Ключ уже использован с другим методом, адресом или телом запроса. Для нового действия возьмите новый ключ", en: "The key was already used with another method, address or body. Use a new key for a new action" }, value: null, values: {} },
   idempotency_in_progress: { status: 409, text: { ru: "Запрос с этим ключом ещё выполняется", en: "A request with this key is still running" }, hint: { ru: "Повторите позже с тем же ключом: получите сохранённый ответ", en: "Retry later with the same key to get the stored answer" }, value: null, values: {} },
   idempotency_answer_lost: { status: 409, text: { ru: "Действие выполнено, ответ не сохранён", en: "The action is done, its answer is not kept" }, hint: { ru: "Запрос с этим ключом уже выполнен, второй раз панель его не выполнит. Ответ был слишком большим или потерялся при сбое: прочитайте итог обычным запросом. Новый ключ повторит действие", en: "The request with this key is done, and the panel will not run it again. Its answer was too large or was lost in a failure: read the outcome with a usual request. A new key would repeat the action" }, value: null, values: {} },
   rate_limited: { status: 429, text: { ru: "Слишком часто", en: "Too many requests" }, hint: { ru: "Установка упёрлась в предел {limit}. Повторите после Retry-After", en: "The installation hit the limit {limit}. Retry after Retry-After" }, value: "limit", values: {} },
@@ -1200,7 +1200,7 @@ export const ADDON_ERRORS = {
   chat_denied: { status: 403, text: { ru: "Чат не разрешён", en: "Chat not allowed" }, hint: { ru: "Пишите только числовым chat_id: в личный чат подписчика, который писал боту, или в чат, выданный этой установке (bot:chats). @username не принимается; в выданном чате разрешены только отправка, правка и удаление своих сообщений", en: "Use a numeric chat_id only: a private chat of a subscriber who wrote to the bot, or a chat granted to this installation (bot:chats). @username is not accepted; in a granted chat only sending, editing and deleting your own messages is allowed" }, value: "chat_id", values: {} },
   chat_not_owned: { status: 400, text: { ru: "Чат нельзя выдать", en: "Chat cannot be granted" }, hint: { ru: "Бот сервиса должен состоять в чате с правом писать, а Telegram-аккаунт админа — быть его создателем или администратором", en: "The service bot must be a member of the chat allowed to post, and the admin's Telegram account its creator or an administrator" }, value: "reason", values: { no_admin_account: { ru: "У админа не привязан Telegram: панель не может проверить, что чат его", en: "The admin has no Telegram account linked: the panel cannot check that the chat is theirs" }, bot_not_member: { ru: "Бота сервиса нет в этом чате", en: "The service bot is not in the chat" }, bot_cannot_post: { ru: "Боту нельзя писать в этот чат", en: "The bot may not post to the chat" }, not_admin: { ru: "Telegram-аккаунт админа — не создатель и не администратор чата", en: "The admin's Telegram account is neither the creator nor an administrator of the chat" }, closed_chat: { ru: "Чат занят панелью: уведомления админа, алерты, статус или обязательный канал", en: "The panel uses the chat itself: the admin's notifications, alerts, the status or the required channel" }, private_chat: { ru: "Это личный чат: выдать можно группу, супергруппу или канал", en: "It is a private chat: only a group, a supergroup or a channel can be granted" } } },
   placeholder_denied: { status: 403, text: { ru: "Плейсхолдер не разрешён", en: "Placeholder not allowed" }, hint: { ru: "Плейсхолдер подписки подставляется только её владельцу, отдельным токеном и в разрешённом поле. В выданных чатах плейсхолдеры одного подписчика не подставляются", en: "A subscription placeholder expands only for its owner, as a separate token, in an allowed field. Single-subscriber placeholders do not expand in granted chats" }, value: "placeholder", values: {} },
-  link_host_denied: { status: 403, text: { ru: "Ссылка на неразрешённый хост", en: "Link to a host not allowed" }, hint: { ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога от аддона ссылок не бывает: поле — в errors[0].location", en: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog written by an add-on carry no links: the field is in errors[0].location" }, value: "host", values: {} },
+  link_host_denied: { status: 403, text: { ru: "Ссылка на неразрешённый хост", en: "Link to a host not allowed" }, hint: { ru: "Хост {host} не в списке: добавьте его в contributes.bot.links манифеста. Ссылки на приложения делайте плейсхолдером {{mikan:import:<app>}}. В названиях и описаниях каталога, в именах подписок и устройств от аддона ссылок не бывает: поле — в errors[0].location", en: "Host {host} is not on the list: add it to contributes.bot.links in the manifest. Make app links with the {{mikan:import:<app>}} placeholder. Names and descriptions of the catalog and names of subscriptions and devices written by an add-on carry no links: the field is in errors[0].location" }, value: "host", values: {} },
   message_too_long: { status: 400, text: { ru: "Текст длиннее предела Telegram", en: "Text exceeds the Telegram limit" }, hint: { ru: "После подстановки текст превышает предел: 4096 знаков для текста, 1024 для подписи, 256 для copy_text. Сократите шаблон", en: "After substitution the text exceeds the limit: 4096 characters for text, 1024 for a caption, 256 for copy_text. Shorten the template" }, value: null, values: {} },
   kv_version_mismatch: { status: 412, text: { ru: "Версия значения другая", en: "The value has another version" }, hint: { ru: "If-Match назвал не ту версию, или if_absent застал живое значение. Перечитайте ключ и решите заново", en: "If-Match named another version, or if_absent found a live value. Read the key again and decide anew" }, value: null, values: {} },
   kv_value_too_large: { status: 413, text: { ru: "Значение больше 64 КиБ", en: "The value exceeds 64 KiB" }, hint: { ru: "Значение KV — до 64 КиБ. Разбейте его на несколько ключей", en: "A KV value is at most 64 KiB. Split it over several keys" }, value: null, values: {} },
@@ -1228,7 +1228,7 @@ export const ADDON_ERRORS = {
   version_unsafe: { status: 409, text: { ru: "Версия ниже безопасной", en: "Version below the safe one" }, hint: { ru: "Версия ниже min_safe_version ({min_safe_version}) каталога или реестра: выберите версию не ниже неё", en: "The version is below min_safe_version ({min_safe_version}) of the catalog or the registry: pick a version not below it" }, value: "min_safe_version", values: {} },
   catalog_stale: { status: 503, text: { ru: "Каталог устарел", en: "Catalog is stale" }, hint: { ru: "Срок свежести каталога или корня реестра либо источника истёк, или документ не удалось прочитать: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера и его доступ к сети", en: "The freshness of the catalog or the root of the registry or source has expired, or the document could not be read: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock and its network access" }, value: "document", values: {} },
   ns_reserved: { status: 403, text: { ru: "Пространство имён зарезервировано", en: "Namespace reserved" }, hint: { ru: "Пространство {ns} зарезервировано: getmikan — только каталог, local — только неподписанные установки админа, mikan, core, legacy и x — никому. Возьмите своё", en: "The namespace {ns} is reserved: getmikan is the catalog's, local is for the admin's unsigned installs, mikan, core, legacy and x are nobody's. Take your own" }, value: "ns", values: {} },
-  holder_taken: { status: 409, text: { ru: "Держатель бота уже есть", en: "The bot already has a holder" }, hint: { ru: "Держатель бота у панели один, и это уже установка {iid}. Снимите bot:holder с неё или удалите её", en: "A panel has one bot holder, and it is installation {iid} already. Take bot:holder from it or remove it" }, value: "iid", values: {} },
+  holder_taken: { status: 409, text: { ru: "Держатель бота уже есть", en: "The bot already has a holder" }, hint: { ru: "Держатель бота у панели один, и это уже {iid}. Чтобы забрать у него бота, повторите установку с take_holder: true или сделайте держателем уже установленный аддон на его странице", en: "A panel has one bot holder, and it is {iid} already. To take the bot from it, repeat the installation with take_holder: true, or make an installed add-on the holder on its page" }, value: "iid", values: {} },
   lease_unknown: { status: 404, text: { ru: "Аренда неизвестна", en: "Unknown lease" }, hint: { ru: "Аренды нет, она чужая или уже истекла: элемент ушёл по дедлайну или вернулся в очередь. Ответ не дошёл; возьмите элемент следующим опросом", en: "The lease does not exist, belongs to another installation or has expired: the item ran out of its deadline or went back to the queue. The answer was not taken; get the item with the next poll" }, value: null, values: {} },
   lease_not_extendable: { status: 409, text: { ru: "Аренду нельзя продлить", en: "The lease cannot be extended" }, hint: { ru: "Продлеваются только аренды полос events и jobs и элемента lifecycle.migrate полосы control. Ответьте на элемент до его дедлайна", en: "Only the leases of the events and jobs lanes and of lifecycle.migrate in the control lane extend. Answer the item before its deadline" }, value: null, values: {} },
   problems_invalid: { status: 422, text: { ru: "Тексты для админа сверх пределов", en: "Texts for the admin over the limits" }, hint: { ru: "{pointer} нарушает пределы текстов для админа: проблем до 50, сообщение до 500 знаков на язык, код из a-z, 0-9, «_» и «.» до 64 знаков. Ответ не принят: исправьте и отправьте снова, аренда элемента жива до его дедлайна", en: "{pointer} breaks the limits of texts for the admin: up to 50 problems, a message of up to 500 characters a language, a code of a-z, 0-9, “_” and “.” up to 64 characters. It was not taken: fix it and send it again, the item's lease lives until its deadline" }, value: "pointer", values: {} },
@@ -1241,7 +1241,7 @@ export const ADDON_SUSPEND_REASONS = ["admin", "emergency_stop", "revoked", "key
 export type AddonSuspendReason = (typeof ADDON_SUSPEND_REASONS)[number];
 
 /** What each reason of the inactive list means (§3.4). */
-export const ADDON_INACTIVE_REASON_TEXTS: Readonly<Record<AddonInactiveReason, AddonText>> = { phase: { ru: "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия", en: "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent" }, unsupported: { ru: "Панель не знает этот вклад или область: в манифесте у них optional: true, поэтому установка идёт без них", en: "The panel does not know this contribution or scope: the manifest marks it optional: true, so the install goes on without it" } };
+export const ADDON_INACTIVE_REASON_TEXTS: Readonly<Record<AddonInactiveReason, AddonText>> = { phase: { ru: "Эта версия панели их ещё не поддерживает. Они заработают в одной из следующих, и панель сначала спросит согласие", en: "This version of the panel does not support them yet. They start working in a later one, and the panel asks for consent first" }, unsupported: { ru: "Эта версия панели их не знает. Аддон работает и без них: автор отметил их как необязательные", en: "This version of the panel does not know them. The addon works without them: its author marked them as optional" } };
 
 /** Extension points in the order of points.yaml (§8.0). */
 export const ADDON_POINTS = {

@@ -47,6 +47,12 @@ const (
 	// HealthFile is the containers' health, once a minute. The host writes it.
 	HealthFile     = "v3/health.json"
 	HealthMaxBytes = 1048576
+	// BuiltDir holds the manifest of an image mikan addon build made, by the image's ID without sha256:
+	// — the author's own, with the image and the digest of runtime the host's and no publisher. The
+	// admin installs it as an addon of his own (local). The host writes it.
+	BuiltDir      = "v3/builds"
+	BuiltExt      = ".json"
+	BuiltMaxBytes = 65536
 )
 
 // RuntimeType is runtime.type of the manifest (§11): state.json has container and external alone.
@@ -221,6 +227,28 @@ type StateV3 struct {
 	Bridge *Bridge `json:"bridge,omitempty"`
 	// gen of the last want.json the host has applied
 	WantGen int64 `json:"want_gen,omitempty"`
+	// the images mikan addon build made on this server, by the image's ID, which is the digest of their
+	// installations (§2.8). An image that came by docker load or from a registry has no entry; a
+	// backup restored on another server has the entries without the images, each a LocalBuild to be
+	// read on its own
+	Builds map[string]json.RawMessage `json:"builds,omitempty"`
+}
+
+// LocalBuild: what an image mikan addon build made was made of (§2.8), for the admin to see before
+// the consent. The lines are the Dockerfile's own, each on one line without control and
+// bidirectional characters: a line too many may be here, one too few may not.
+type LocalBuild struct {
+	// ref of the manifest in the directory: local/<name>
+	Ref string `json:"ref"`
+	// sha256 of the tar docker build got, whole
+	ContextSHA256 string `json:"context_sha256"`
+	// the FROM lines
+	From []string `json:"from"`
+	// the other lines that bring in what is not of the directory: COPY --from and RUN --mount of an
+	// image, ADD of an address, syntax, and ARG and ENV these lines and those of from refer to
+	External []string `json:"external,omitempty"`
+	// when it was built
+	BuiltAt int64 `json:"built_at"`
 }
 
 // StateInstall: one installation of state.json. The host writes it before it starts the container,
@@ -396,4 +424,14 @@ const (
 	HealthStale       = 3 * time.Minute
 	CrashloopRestarts = 5
 	DegradedRestarts  = 2
+)
+
+// What mikan addon build holds itself to (§2.8): the name of its images begins with LocalImagePrefix,
+// LocalBuildsMax of them are on record, and each has at most LocalBuildLinesMax lines in From and as
+// many in External, none over LocalBuildLineMaxBytes.
+const (
+	LocalImagePrefix       = "mikan-local/"
+	LocalBuildsMax         = 32
+	LocalBuildLinesMax     = 20
+	LocalBuildLineMaxBytes = 300
 )

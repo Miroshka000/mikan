@@ -16,8 +16,8 @@
 //!         config.json and compose.yaml, and the panel
 //!
 //! The subnet, the ports and the key stay in the settings, the marks of the stops where they are, and
-//! the users of the external processes on record (alloc::keep_owners): switched on again, the server is
-//! the one it was, with new tokens.
+//! the users of the external processes and the images made here on record (alloc::keep_while_off):
+//! switched on again, the server is the one it was, with new tokens.
 
 use std::path::Path;
 use std::time::Duration;

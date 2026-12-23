@@ -1,0 +1,29 @@
+{"cases": [
+  {"name": "values, conditions and counters", "manifest": {},
+   "handlers": {"check": [{"do": [{"kv": {"op": "put", "key": "order/1", "value": "sekret", "ttl_s": 60}}, {"kv": {"op": "get", "key": "order/1", "want": "sekret", "version": 3}}, {"kv": {"op": "put", "key": "order/1", "value": "b", "if_absent": true}, "error": "conflict"}, {"kv": {"op": "put", "key": "order/1", "value": "b", "if_version": 3}}, {"kv": {"op": "delete", "key": "order/1", "if_version": 2}, "error": "conflict"}, {"kv": {"op": "get", "key": "gone"}, "error": "not_found"}, {"kv": {"op": "incr", "key": "n", "by": -2, "version": 5}}, {"kv": {"op": "incr", "key": "n", "by": 1}, "error": "broken"}]}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "PUT", "path": "/api/v1/addon/kv/order%2F1?ttl=60", "headers": {"If-Match": null, "Idempotency-Key": null}, "body": "sekret"}, "reply": {"body": {"version": 3}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/kv/order%2F1"}, "reply": {"headers": {"ETag": "\"3\"", "Content-Type": "application/octet-stream"}, "body": "sekret"}},
+     {"expect": {"method": "PUT", "path": "/api/v1/addon/kv/order%2F1?if_absent=1", "body": "b"}, "reply": {"status": 412, "body": {"detail": "kv_version_mismatch"}}},
+     {"expect": {"method": "PUT", "path": "/api/v1/addon/kv/order%2F1", "headers": {"If-Match": "3"}, "body": "b"}, "reply": {"body": {"version": 4}}},
+     {"expect": {"method": "DELETE", "path": "/api/v1/addon/kv/order%2F1", "headers": {"If-Match": "2"}}, "reply": {"status": 412, "body": {"detail": "kv_version_mismatch"}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/kv/gone"}, "reply": {"status": 404, "body": {"detail": "not_found"}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/kv-incr", "body": {"key": "n", "by": -2}}, "reply": {"body": {"key": "n", "value": 5, "version": 2}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/kv-incr", "body": {"key": "n", "by": 1}}, "reply": {"broken": true}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"status": "ok"}}}, "reply": {"status": 204}}]},
+  {"name": "a list goes on to its last page", "manifest": {},
+   "handlers": {"check": [{"do": [{"kv": {"op": "list", "key": "order:", "want": "order:1={\"a\":1} order:2=raw order:3=null"}}]}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/kv?limit=1000&prefix=order%3A"}, "reply": {"body": {"items": [{"key": "order:1", "value": {"a": 1}, "version": 1, "expires_at": null}, {"key": "order:2", "value_base64": "cmF3", "version": 1, "expires_at": "2026-12-24T19:40:07Z"}], "next_cursor": "order:2"}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/kv?cursor=order%3A2&limit=1000&prefix=order%3A"}, "reply": {"body": {"items": [{"key": "order:3", "value": null, "version": 1, "expires_at": null}], "next_cursor": null}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"status": "ok"}}}, "reply": {"status": 204}}]},
+  {"name": "what does not fit the answer of a batch is read alone", "manifest": {},
+   "handlers": {"check": [{"do": [{"kv": {"op": "batch", "batch": [{"op": "get", "key": "a"}, {"op": "get", "key": "b/1"}, {"op": "get", "key": "c"}, {"op": "put", "key": "c", "value": "{\"n\":1}", "if_absent": true}], "want": "a={\"big\":true} b/1=raw c:kv_answer_full c:conflict"}}]}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["control"]}}, "reply": {"body": {"items": [{"id": "it_1", "lease": "l_1", "kind": "check", "deadline_ms": 30000, "body": {}, "lane": "control"}]}}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/kv-batch", "body": {"ops": [{"op": "get", "key": "a"}, {"op": "get", "key": "b/1"}, {"op": "get", "key": "c"}, {"op": "put", "key": "c", "value": {"n": 1}, "if_absent": true}]}}, "reply": {"body": {"results": [{"status": 200, "value": {"big": true}, "version": 1}, {"status": 413, "code": "kv_answer_full"}, {"status": 413, "code": "kv_answer_full"}, {"status": 412, "code": "kv_version_mismatch"}]}}},
+     {"expect": {"method": "GET", "path": "/api/v1/addon/kv/b%2F1"}, "reply": {"headers": {"ETag": "\"1\""}, "body": "raw"}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/l_1", "body": {"ok": true, "result": {"status": "ok"}}}, "reply": {"status": 204}}]}
+]}

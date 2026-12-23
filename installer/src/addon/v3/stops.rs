@@ -11,7 +11,9 @@
 //! The marks and the tables have a lock of their own, a narrow one (LOCK): it is held for
 //! milliseconds, and never around a docker command. A stop waits two seconds for it and then goes
 //! on without it. It may: each of its steps is whole by itself, the mark comes before its drop,
-//! and whoever takes a drop away looks at the marks once more afterwards.
+//! and whoever takes a drop away looks at the marks once more afterwards. What reads a mark and
+//! writes it anew holds one more lock for just that (hold_files), a stop too: written over by a
+//! note on the mark before it, a stop would be lost.
 //!
 //!   let mut nft = Nft;
 //!   let mut marks = Marks::here(&mut nft);
@@ -90,15 +92,20 @@ impl<'a> Marks<'a> {
         let _held = faults.take(acquire_narrow(self.lock, STOP_WAIT));
         let addresses = faults.take(state::addresses(self.root)).unwrap_or_default();
         let latest = request::latest(self.root);
+        // Whoever keeps the files, the stops are made.
+        let files = faults.take(self.hold_files());
         for request in requests {
             faults.take(self.change(request.iid(), |there| Some(request.mark(there, latest))));
         }
-        let asked: BTreeSet<Ipv4Addr> = requests.iter().filter_map(|request| addresses.get(request.iid())).copied().collect();
+        drop(files);
+        let of_request = |request: &Request| Some((request.iid().to_owned(), *addresses.get(request.iid())?));
+        let asked: BTreeMap<String, Ipv4Addr> = requests.iter().filter_map(of_request).collect();
         if !asked.is_empty() {
             // Those of the other marks as well: a flush may have taken them away with the table.
-            let drops = &asked | &faults.take(self.dropped(&addresses, None)).unwrap_or_default();
-            if faults.take(self.fw.apply(&nft::stop_table(&Drops::More(&drops)))).is_some() {
-                faults.take(self.note_drops(&addresses));
+            let mut drops = faults.take(self.dropped(&addresses, None)).unwrap_or_default();
+            drops.extend(asked);
+            if faults.take(self.fw.apply(&nft::stop_table(&Drops::More(&addresses_of(&drops))))).is_some() {
+                faults.take(self.note_drops(&drops));
             }
         }
         faults.settle()
@@ -119,8 +126,7 @@ impl<'a> Marks<'a> {
         let mut faults = Faults::default();
         let _held = faults.take(acquire_narrow(self.lock, STOP_WAIT));
         for request in requests {
-            let stopped = |there: Option<Stop>| there.map(|mark| Stop { container: mark.container || request.made(&mark), ..mark });
-            faults.take(self.change(request.iid(), stopped));
+            faults.take(self.note(request.iid(), |mark| Stop { container: mark.container || request.made(&mark), ..mark }));
         }
         faults.take(self.publish());
         faults.settle()
@@ -148,7 +154,7 @@ impl<'a> Marks<'a> {
         // The drop goes first: when nft does not take it away the mark is still there, and nothing
         // starts.
         self.redraw(Some(iid))?;
-        let taken = mark::take(&file, &there);
+        let taken = self.take(&file, &there);
         self.changed.insert(file);
         if !matches!(taken, Ok(true)) {
             self.redraw(None)?;
@@ -167,8 +173,11 @@ impl<'a> Marks<'a> {
             return Ok(());
         }
         let _held = self.hold()?;
-        self.redraw(Some(iid))?;
-        mark::remove(&file)?;
+        // Once more when a stop has come in between: its drop is to go with its mark.
+        while let Some(there) = mark::read(&file) {
+            self.redraw(Some(iid))?;
+            self.take(&file, &there)?;
+        }
         self.changed.insert(file);
         self.publish()
     }
@@ -198,19 +207,21 @@ impl<'a> Marks<'a> {
     /// reassert for who has the lock.
     pub(super) fn reassert_held(&mut self) -> Result<()> {
         let mut faults = Faults::default();
-        if let Some(addresses) = faults.take(self.redraw(None)) {
-            faults.take(self.note_drops(&addresses));
+        if let Some(drops) = faults.take(self.redraw(None)) {
+            faults.take(self.note_drops(&drops));
         }
         faults.take(self.publish());
         faults.settle()
     }
 
     /// Writes stops.json from the marks when it is not what they say. What the panel is told is on
-    /// the disk by then.
+    /// the disk by then, or the error says that it is not: such a stop holds until the power is cut.
     pub fn publish(&mut self) -> Result<()> {
         let mut faults = Faults::default();
         for file in std::mem::take(&mut self.changed) {
-            faults.take(config::sync_file(&file));
+            if faults.take(config::sync_file(&file)).is_none() {
+                self.changed.insert(file); // for the next one
+            }
         }
         faults.take(self.tell());
         faults.settle()
@@ -236,42 +247,62 @@ impl<'a> Marks<'a> {
         acquire_narrow(self.lock, WAIT)?.with_context(|| format!("another mikan command keeps {}", self.lock.display()))
     }
 
+    /// Holds the lock of the files of the marks, for the reading and the writing of one: a moment each
+    /// time, with no disk and no nft waited for.
+    fn hold_files(&self) -> Result<Narrow> {
+        let lock = self.lock.with_extension("marks");
+        acquire_narrow(&lock, STOP_WAIT)?.with_context(|| format!("another mikan command keeps {}", lock.display()))
+    }
+
+    /// Takes the mark there off its file, unless a stop has written another since.
+    fn take(&self, file: &Path, there: &Stop) -> Result<bool> {
+        let _files = self.hold_files()?;
+        mark::take(file, there)
+    }
+
     pub(super) fn firewall(&mut self) -> &mut dyn Firewall {
         self.fw
     }
 
     /// Leaves the drops of the marks and no others, without that of but, whose mark is about to go.
-    /// Gives the addresses it went by.
+    /// Gives what is dropped then.
     fn redraw(&mut self, but: Option<&str>) -> Result<BTreeMap<String, Ipv4Addr>> {
         let drops = self.dropped(&state::addresses(self.root)?, but)?;
-        self.fw.apply(&nft::stop_table(&Drops::Only(&drops)))?;
+        self.fw.apply(&nft::stop_table(&Drops::Only(&addresses_of(&drops))))?;
         // A stop that did not wait for the lock may have come after the marks were read, and its drop
         // have gone with this.
-        let now = state::addresses(self.root)?;
-        let late = &self.dropped(&now, but)? - &drops;
+        let now = self.dropped(&state::addresses(self.root)?, but)?;
+        let late = &addresses_of(&now) - &addresses_of(&drops);
         if !late.is_empty() {
             self.fw.apply(&nft::stop_table(&Drops::More(&late)))?;
         }
         Ok(now)
     }
 
-    /// The addresses of the installations that have a mark, without that of but.
-    fn dropped(&self, addresses: &BTreeMap<String, Ipv4Addr>, but: Option<&str>) -> Result<BTreeSet<Ipv4Addr>> {
-        let marks = self.all()?;
-        let held = marks.keys().filter(|iid| Some(iid.as_str()) != but);
-        Ok(held.filter_map(|iid| addresses.get(iid)).copied().collect())
+    /// The installations that have a mark and an address, without but, each with that.
+    fn dropped(&self, addresses: &BTreeMap<String, Ipv4Addr>, but: Option<&str>) -> Result<BTreeMap<String, Ipv4Addr>> {
+        let held = self.all()?.into_keys().filter(|iid| Some(iid.as_str()) != but);
+        Ok(held.filter_map(|iid| addresses.get(&iid).copied().map(|addr| (iid, addr))).collect())
     }
 
-    /// Notes in the marks that their drops are in place, once the kernel has taken them all: every
-    /// one that has an address.
-    fn note_drops(&mut self, addresses: &BTreeMap<String, Ipv4Addr>) -> Result<()> {
-        for iid in self.all()?.keys() {
-            self.change(iid, |there| there.map(|mark| Stop { nft: addresses.contains_key(iid), ..mark }))?;
+    /// Notes in the marks which drops are in place, once the kernel has taken those of drops. A mark that
+    /// has come since is left to the stop that makes it; one without an address has no drop.
+    fn note_drops(&mut self, drops: &BTreeMap<String, Ipv4Addr>) -> Result<()> {
+        let addresses = state::addresses(self.root)?;
+        for iid in self.all()?.keys().filter(|iid| drops.contains_key(*iid) || !addresses.contains_key(*iid)) {
+            self.note(iid, |mark| Stop { nft: drops.contains_key(iid), ..mark })?;
         }
         Ok(())
     }
 
-    /// Writes the mark of iid that change makes of the one there is, when it is another.
+    /// Notes something in the mark of iid, when it has one.
+    fn note(&mut self, iid: &str, note: impl FnOnce(Stop) -> Stop) -> Result<()> {
+        let _files = self.hold_files()?;
+        self.change(iid, |there| there.map(note))
+    }
+
+    /// Writes the mark of iid that change makes of the one there is, when it is another. The caller holds
+    /// the files.
     fn change(&mut self, iid: &str, change: impl FnOnce(Option<Stop>) -> Option<Stop>) -> Result<()> {
         let file = self.file(iid)?;
         let there = mark::read(&file);
@@ -294,6 +325,10 @@ impl<'a> Marks<'a> {
         let stops = Stops { format: FILE_FORMAT, stops: marks.clone() };
         report::write(self.root, STOPS_FILE, STOPS_MAX_BYTES, &serde_json::to_vec_pretty(&stops)?)
     }
+}
+
+fn addresses_of(drops: &BTreeMap<String, Ipv4Addr>) -> BTreeSet<Ipv4Addr> {
+    drops.values().copied().collect()
 }
 
 /// Whether there is the mark that was seen, with no other request to stop since.
@@ -683,6 +718,51 @@ mod tests {
         server.kernel.before(move || Marks::of(&root, &lock, &mut kernel).mark_all(&[asked("mailer", "r2", 1000)]).unwrap());
         assert!(server.marks(|marks| lift(marks, "crm", "r1", 1000)).unwrap());
         assert_eq!((server.stopped(), server.drops()), (own(&["mailer"]), own(&["172.30.0.5"])));
+    }
+
+    // The mark is read, and a stop comes before it is written with its note: the stop waits for the
+    // files alone, whoever has the lock.
+    #[test]
+    fn a_note_loses_no_stop_that_comes_meanwhile() {
+        let server = Server::new("note");
+        server.stop(&[asked("crm", "r1", 1000)]).unwrap();
+        thread::scope(|scope| {
+            let note = |mark| {
+                scope.spawn(|| server.stop(&[asked("crm", "r2", 2000)]).unwrap());
+                thread::sleep(Duration::from_millis(300));
+                Stop { container: true, ..mark }
+            };
+            server.marks(|marks| marks.note("crm", note)).unwrap();
+        });
+        let mark = &server.stops()["crm"];
+        assert_eq!((mark.req.as_str(), mark.req_at, mark.container), ("r2", 2000, true));
+    }
+
+    // Who frees an address leaves no drop on it: a stop that comes at that moment goes with its mark.
+    #[test]
+    fn a_stop_during_a_clear_leaves_no_drop() {
+        let server = Server::new("clear-late");
+        server.stop(&[asked("crm", "r1", 1000)]).unwrap();
+        let (root, lock, mut kernel) = (server.root.clone(), server.lock.clone(), server.kernel.clone());
+        server.kernel.after(move || Marks::of(&root, &lock, &mut kernel).mark_all(&[asked("crm", "r2", 2000)]).unwrap());
+        server.marks(|marks| marks.clear("crm")).unwrap();
+        assert!(server.stops().is_empty() && server.drops().is_empty(), "{:?} {:?}", server.stops(), server.drops());
+        assert_eq!(fs::read_dir(server.root.join(MARKS)).unwrap().count(), 0, "nothing else is left there");
+    }
+
+    // The panel is told of a cut network once it is cut, not of every mark there is.
+    #[test]
+    fn a_drop_is_noted_for_the_marks_it_is_of() {
+        let server = Server::new("noted-drops");
+        for (iid, id) in [("crm", "r1"), ("mailer", "r2")] {
+            let mark = asked(iid, id, 1000).mark(None, 1000);
+            mark::write(&server.root.join(MARKS).join(format!("{iid}.json")), &mark).unwrap();
+        }
+        server
+            .marks(|marks| marks.note_drops(&[("crm".to_owned(), Ipv4Addr::new(172, 30, 0, 4))].into()).and_then(|()| marks.publish()))
+            .unwrap();
+        let flags: Vec<bool> = server.stops().values().map(|mark| mark.nft).collect();
+        assert_eq!(flags, [true, false], "crm, mailer");
     }
 
     // Nor does a stop lose that of another one: neither of the two has the lock.

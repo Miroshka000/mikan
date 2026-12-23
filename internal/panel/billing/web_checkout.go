@@ -21,6 +21,9 @@ const (
 	webPayloadPrefix  = "web_"
 	webInvoiceTimeout = 30 * time.Second
 	webInvoiceLease   = time.Minute
+	// webInvoiceClose bounds what the panel writes of an order once the provider is through with it, or
+	// has taken all of webInvoiceTimeout.
+	webInvoiceClose = 5 * time.Second
 )
 
 var (
@@ -223,7 +226,7 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), webInvoiceTimeout)
 	defer cancel()
 	defer func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), webInvoiceClose)
 		defer cancel()
 		if err := q.ReleaseWebInvoice(cleanup, db.ReleaseWebInvoiceParams{PaymentID: p.ID, LeaseUntil: leaseUntil}); err != nil {
 			s.d.Log.Warn("billing: release web invoice lease", "payment", p.ID, "err", err)
@@ -259,6 +262,8 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 // before and fails again is not told again.
 func (s *Service) finishWebInvoice(ctx context.Context, p db.Payment, finish db.FinishWebInvoiceParams, invoiceErr error) (saved db.Payment, err error) {
 	told := invoiceErr != nil && p.Status == PaymentPending
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), webInvoiceClose)
+	defer cancel()
 	err = s.d.Store.TxRC(ctx, func(q *db.Queries) error {
 		var err error
 		if saved, err = q.FinishWebInvoice(ctx, finish); err != nil || !told {

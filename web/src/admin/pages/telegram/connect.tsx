@@ -3,7 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { ExternalLink, Globe, Link2, Network, Shield, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorText, type Schemas } from "../../../api/client";
-import { useNodes } from "../../../api/hooks";
+import { useAddonsV3, useNodes } from "../../../api/hooks";
+import { useSupportMode } from "../../../api/support";
 import { CardHead } from "../../../components/layout";
 import { Confirm } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
@@ -33,12 +34,7 @@ export function ConnectCard({ v }: { v: View }) {
           </Button>
         </div>
       )}
-      <p className="mt-4 text-xs text-[var(--ink-500)]">
-        {t("telegram.ownBot")}{" "}
-        <a className="link-btn inline-flex items-center gap-1" href={ownBotDocs()} target="_blank" rel="noopener noreferrer">
-          {t("telegram.ownBotDocs")} <ExternalLink size={12} aria-hidden />
-        </a>
-      </p>
+      <OwnBotNote />
       <Confirm
         open={c.removing}
         onOpenChange={c.setRemoving}
@@ -50,6 +46,32 @@ export function ConnectCard({ v }: { v: View }) {
         onConfirm={c.remove}
       />
     </section>
+  );
+}
+
+/** The way to a bot of the admin's own code: the form where the addons v3 are, the guide of v2 elsewhere. */
+function OwnBotNote() {
+  const hasV3 = useAddonsV3();
+  const isOperator = useSupportMode() !== undefined;
+  if (hasV3 && isOperator) return null; // the form is the admin's own
+  return (
+    <p className="mt-4 text-xs text-[var(--ink-500)]">
+      {hasV3 ? (
+        <>
+          {t("ownBot.hint")}{" "}
+          <Link to="/addons/own-bot" className="link-btn">
+            {t("ownBot.open")}
+          </Link>
+        </>
+      ) : (
+        <>
+          {t("telegram.ownBot")}{" "}
+          <a className="link-btn inline-flex items-center gap-1" href={ownBotDocs()} target="_blank" rel="noopener noreferrer">
+            {t("telegram.ownBotDocs")} <ExternalLink size={12} aria-hidden />
+          </a>
+        </>
+      )}
+    </p>
   );
 }
 

@@ -53,13 +53,17 @@ type toldHost interface {
 	v3auth.HandshakeObserver
 }
 
-// watchedHost is Panel.addonV3Host, which is there, with the policy of egress following when there is
-// one.
+// watchedHost is Panel.addonV3Host, which is there, with the policy of egress and the holder of the bot
+// following when there are those.
 func (p *Panel) watchedHost() toldHost {
-	if p.addonEgress == nil {
-		return p.addonV3Host
+	var host toldHost = p.addonV3Host
+	if p.addonEgress != nil {
+		host = egressWatch{Host: p.addonV3Host, egress: p.addonEgress}
 	}
-	return egressWatch{Host: p.addonV3Host, egress: p.addonEgress}
+	if p.BotHolder != nil {
+		host = botWatch{toldHost: host, holder: p.BotHolder}
+	}
+	return host
 }
 
 // settledAddon is the addon as the settings tell it of a save, with the policy of egress made anew: a

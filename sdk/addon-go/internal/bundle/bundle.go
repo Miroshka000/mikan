@@ -31,14 +31,17 @@ type Bundle struct {
 }
 
 // ReadManifest reads the manifest of the addon in dir, by the rules the panel reads it by.
-func ReadManifest(dir fs.FS) (*manifest.Manifest, error) {
-	raw, err := readFile(dir, ManifestFile, manifestMax)
+func ReadManifest(dir fs.FS) (*manifest.Manifest, error) { return ReadManifestFile(dir, ManifestFile) }
+
+// ReadManifestFile is ReadManifest of a file with a name of its own.
+func ReadManifestFile(dir fs.FS, name string) (*manifest.Manifest, error) {
+	raw, err := readFile(dir, name, manifestMax)
 	if err != nil {
 		return nil, err
 	}
 	m, err := manifest.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", ManifestFile, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return m, nil
 }

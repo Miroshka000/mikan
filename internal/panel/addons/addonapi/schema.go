@@ -52,13 +52,14 @@ type variant struct {
 type components struct {
 	source  map[string]object
 	classes map[string]map[string]string
+	parts   map[string][]string // Filter.Parts
 	reached map[variant]object
 	queue   []variant
 	names   map[variant]string // what a ref is written with
 }
 
-func newComponents(source map[string]object, classes map[string]map[string]string) *components {
-	return &components{source: source, classes: classes, reached: map[variant]object{}, names: map[variant]string{}}
+func newComponents(source map[string]object, classes map[string]map[string]string, parts map[string][]string) *components {
+	return &components{source: source, classes: classes, parts: parts, reached: map[variant]object{}, names: map[variant]string{}}
 }
 
 // ref is a $ref to a variant whose name is not known until every variant is.
@@ -217,7 +218,7 @@ func (c *components) answer(v variant) (object, error) {
 		return nil, fmt.Errorf("%s in an answer: the projection does not cut it", combinators[i])
 	}
 	fields, _ := source["properties"].(object)
-	classes, open := c.classes[v.schema], v.as.open()
+	classes, open := c.classes[v.schema], slices.Concat(v.as.open(), projected(c.parts[v.schema]).open())
 	kept := object{}
 	for name, field := range fields {
 		if !slices.Contains(open, classes[name]) {
