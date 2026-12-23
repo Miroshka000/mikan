@@ -84,6 +84,11 @@ func (h *handlers) callAddonPageRPC(ctx context.Context, in *addonPageCallInput)
 	if limit, wait := h.pageCalls.Allow(inst.IID, 0, false, h.d.Now()); limit != "" {
 		return nil, tooManyAttempts(wait)
 	}
+	// A poll of the addon that carried them deeper would fail each time, with all it brings. The page
+	// hears of it whether the addon is there or not, as of anything else wrong with its call.
+	if nestedPast(in.Body.Params, bodyDepthMax) {
+		return nil, fieldErr("body.params", "expected no more than "+strconv.Itoa(bodyDepthMax)+" levels of nesting")
+	}
 	addons := h.d.AddonGate.Inbox
 	if addons == nil || !inst.Live(h.d.Now()) || !addons.Live(inst.IID, pageCallLane) {
 		return nil, errAddonUnavailable()
@@ -120,10 +125,6 @@ func (h *handlers) callAddonPageRPC(ctx context.Context, in *addonPageCallInput)
 func (h *handlers) pageCallBody(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
 	if len(params) == 0 {
 		params = json.RawMessage("{}")
-	}
-	// A poll of the addon that carried them deeper would fail each time, with all it brings.
-	if nestedPast(params, bodyDepthMax) {
-		return nil, fieldErr("body.params", "expected no more than "+strconv.Itoa(bodyDepthMax)+" levels of nesting")
 	}
 	call := map[string]any{"method": method, "params": params}
 	release, err := takeSlot(ctx, h.pageScans)

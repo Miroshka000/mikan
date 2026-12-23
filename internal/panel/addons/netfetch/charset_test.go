@@ -2,6 +2,7 @@ package netfetch
 
 import (
 	"encoding/binary"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -163,6 +164,27 @@ func TestOrderOfBytesIsNotTheAddons(t *testing.T) {
 			t.Errorf("%s: %+v", name, *got.Body)
 		} else if refusal(t, err).Value != "encoding" {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// An old charset has a byte of its own for a letter beyond ASCII, and a value with one is not found by
+// its bytes in UTF-8: there is no answer rather than one that may have it.
+func TestAValueBeyondASCIIInAnOldCharset(t *testing.T) {
+	const ascii, beyond = "a-password-of-mine", "a-pässword-of-mine"
+	for _, tc := range []struct {
+		value, contentType string
+		refused            bool
+	}{
+		{beyond, "text/plain; charset=ISO-8859-1", true},
+		{beyond, "text/html; charset=windows-1251", true},
+		{beyond, "text/plain; charset=utf-8", false},
+		{beyond, "application/json", false},
+		{ascii, "text/plain; charset=ISO-8859-1", false},
+	} {
+		_, _, err := newRedactor([]string{tc.value}).clean(http.Header{"Content-Type": {tc.contentType}}, []byte("hello"))
+		if refused := errors.Is(err, errEncoding); refused != tc.refused || !refused && err != nil {
+			t.Errorf("%s in %s: %v", tc.value, tc.contentType, err)
 		}
 	}
 }

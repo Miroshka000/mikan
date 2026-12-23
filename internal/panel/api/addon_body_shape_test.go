@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -35,6 +36,13 @@ func shapeSchema() (huma.Registry, *huma.Schema) {
 func TestBodyShapeFault(t *testing.T) {
 	schemas, schema := shapeSchema()
 	long := strings.Repeat("k", bodyNameMax+1)
+	unknown := func(n int) string {
+		fields := make([]string, n)
+		for i := range fields {
+			fields[i] = fmt.Sprintf(`"u%d": 0`, i)
+		}
+		return strings.Join(fields, ",")
+	}
 	const heavy, names = "expected a body of no more than 50000 values", "expected names of fields of no more than 256 bytes"
 	for _, c := range []struct{ name, body, at, message string }{
 		{"in bounds", ` { "items" : [ {"a": 1, "b": -2.5e3} , {} ] , "list" : ["x\"]", "\\"], "names": {"k": {}}, "n": null } `, "", ""},
@@ -49,6 +57,9 @@ func TestBodyShapeFault(t *testing.T) {
 		{"as many values as it takes", `{"list": ` + zeros(bodyWeightMax-7) + `}`, "", ""}, // the body, its five fields and the list
 		{"one more", `{"list": ` + zeros(bodyWeightMax-6) + `}`, "body.list[49993]", heavy},
 		{"values where none belong", `{"list": {"x": ` + zeros(bodyWeightMax) + `}}`, "body.list.x[49992]", heavy},
+		{"as many unknown fields as a refusal names", `{"items": [{` + unknown(refusalDetailsMax) + `}]}`, "", ""},
+		{"one unknown field more", `{"items": [{` + unknown(refusalDetailsMax+1) + `}]}`, "body.items[0]", "expected no more than 50 unknown fields"},
+		{"unknown fields where any may be", `{` + unknown(refusalDetailsMax+1) + `}`, "", ""},
 		{"free", `{"free": {"` + long + `": [` + zeros(2*bodyWeightMax) + `, "]\""]}, "items": []}`, "", ""},
 		{"after what is free", `{"free": [[], "]\""], "items": [{},{},{},{}]}`, "body.items", "expected array length <= 3"},
 	} {

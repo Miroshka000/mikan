@@ -24,8 +24,8 @@ const (
 )
 
 // bodyShapeFault is what in body would cost the panel far more to refuse than to read, nil when
-// nothing does: an array or a map past its limit in schema, a name past bodyNameMax, a weight past
-// bodyWeightMax. It goes over the bytes once and keeps none of them. What the schema leaves free
+// nothing does: an array or a map past its limit in schema, a name past bodyNameMax, more fields the
+// schema does not know than a refusal names, a weight past bodyWeightMax. It goes over the bytes once and keeps none of them. What the schema leaves free
 // (json.RawMessage) is passed over, as huma finds no fault inside it. A body that is no JSON is
 // huma's to refuse.
 func bodyShapeFault(schemas huma.Registry, schema *huma.Schema, body []byte) *huma.ErrorDetail {
@@ -87,6 +87,7 @@ func (w *bodyWalk) object(s *huma.Schema) *shapeFault {
 		}
 	}
 	w.pos++ // {
+	unknown := 0
 	for n := 1; w.next() != '}'; n++ {
 		if s != nil && s.MaxProperties != nil && n > *s.MaxProperties {
 			return &shapeFault{message: fmt.Sprintf(validation.MsgExpectedMaxProperties, *s.MaxProperties)}
@@ -100,7 +101,13 @@ func (w *bodyWalk) object(s *huma.Schema) *shapeFault {
 		name := fieldName(quoted)
 		w.next()
 		w.pos++ // :
-		if f := w.value(fieldSchema(s, name)); f != nil {
+		field := fieldSchema(s, name)
+		if field == nil && s != nil && s.AdditionalProperties == false {
+			if unknown++; unknown > refusalDetailsMax {
+				return &shapeFault{message: "expected no more than " + strconv.Itoa(refusalDetailsMax) + " unknown fields"}
+			}
+		}
+		if f := w.value(field); f != nil {
 			return f.under("." + name)
 		}
 		if w.next() == ',' {

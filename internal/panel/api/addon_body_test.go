@@ -62,7 +62,7 @@ func TestRefusalOfABodyIsBounded(t *testing.T) {
 		{"lists of routes", "/api/v1/settings/routes/preview", `{"sub_routes": {"lists": ` + list(349_000, "{}") + `}}`, 16},
 		{"as many lists of routes as a body may have", "/api/v1/settings/routes/preview", `{"sub_routes": {"lists": ` + list(8000, "{}") + `}}`, 64},
 		{"a language with a long name", "/api/v1/sub-docs", doc(strings.Repeat("k", 100<<10), "{"+fields.String()[1:]+"}"), 16},
-		{"a language of unknown fields", "/api/v1/sub-docs", doc(strings.Repeat("k", bodyNameMax), "{"+fields.String()[1:]+"}"), 64},
+		{"a language of unknown fields", "/api/v1/sub-docs", doc(strings.Repeat("k", bodyNameMax), "{"+fields.String()[1:]+"}"), 16},
 	} {
 		var got addonAnswer
 		took := allocated(func() { got = w.addon(http.MethodPost, c.path, c.body, idempotencyHeader, "k") })
