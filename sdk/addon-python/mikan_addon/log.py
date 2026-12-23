@@ -49,9 +49,14 @@ class Journal(logging.LoggerAdapter):
 def journal(logger: logging.Logger | None) -> Journal:
     """The journal over logger, or over the logger mikan_addon."""
     logger = logger or logging.getLogger(NAME)
+    redact_records(logger)
+    return Journal(logger, {})
+
+
+def redact_records(logger: logging.Logger) -> None:
+    """Cuts the credentials of the addon out of what is written by logger itself."""
     if not any(isinstance(one, _Redacting) for one in logger.filters):
         logger.addFilter(_Redacting())
-    return Journal(logger, {})
 
 
 def write_to_stderr(journal: Journal) -> None:

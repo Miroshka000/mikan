@@ -178,7 +178,7 @@ class Http:
         finally:
             await answer.aclose()
         if not 200 <= answer.status_code < 300:
-            raise _refusal(answer.status_code, answer.headers, body)
+            raise _refusal(request.op, answer.status_code, answer.headers, body)
         return Response(answer.status_code, answer.headers, body)
 
 
@@ -201,7 +201,7 @@ def _broken(err: Exception) -> NoAnswer:
     return NoAnswer("the connection broke")
 
 
-def _refusal(status: int, headers: httpx2.Headers, body: bytes) -> ApiError:
+def _refusal(op: str, status: int, headers: httpx2.Headers, body: bytes) -> ApiError:
     """Reads a refusal, whether or not its body is a problem: something between the addon and the
     panel may have answered."""
     try:
@@ -213,6 +213,7 @@ def _refusal(status: int, headers: httpx2.Headers, body: bytes) -> ApiError:
         code = ""
     listed = said.get("errors")
     return ApiError(
+        op=op,
         status=status,
         code=code,
         title=jsontext.text(said.get("title")),
