@@ -76,7 +76,7 @@ const RUNS: readonly AddonBrief["state"][] = ["pending_consent", "installing", "
 const STANDS: readonly AddonBrief["state"][] = ["stopped", "crashloop"];
 
 /** Whether only the admin's start makes the addon run: an approval of another version does not. */
-export const isStanding = ({ state }: Pick<AddonBrief, "state">): boolean => STANDS.includes(state);
+const isStanding = ({ state }: Pick<AddonBrief, "state">): boolean => STANDS.includes(state);
 
 /** The states in which the version in force does not work while the update to it starts. */
 const NO_VERSION_WORKS: readonly AddonBrief["state"][] = ["suspended", "revoked", "outdated"];
