@@ -199,22 +199,7 @@ func (n *needles) find(text []byte) []span {
 	last := make([]int, len(n.list)) // the needle's last span, counted from 1
 	for i := 0; ; i++ {
 		here := n.ahead.at(i)
-		for k, reached := range here.heads {
-			switch {
-			case reached&n.ends[k] == 0:
-			case len(n.list[k].want) > headPlaces:
-				n.follow(here, k, runner{place: headPlaces, head: i})
-			default:
-				spans, last[k] = n.join(spans, last[k], text, i, i, k)
-			}
-		}
-		for _, k := range here.live {
-			for _, r := range here.runners[k] {
-				if r.place == len(n.list[k].want) {
-					spans, last[k] = n.join(spans, last[k], text, r.head, i, k)
-				}
-			}
-		}
+		spans = n.arrive(spans, last, text, here, i)
 		if i == len(text) || n.tired() {
 			here.reset()
 			return united(spans)
@@ -227,6 +212,28 @@ func (n *needles) find(text []byte) []span {
 		}
 		here.reset()
 	}
+}
+
+// arrive looks at what is reached at i, in here: it adds the needles that end there to spans, with
+// their numbers in last, and has a runner go on from the head of a needle that is longer than one.
+func (n *needles) arrive(spans []span, last []int, text []byte, here *set, i int) []span {
+	for k, reached := range here.heads {
+		switch {
+		case reached&n.ends[k] == 0:
+		case len(n.list[k].want) > headPlaces:
+			n.follow(here, k, runner{place: headPlaces, head: i})
+		default:
+			spans, last[k] = n.join(spans, last[k], text, i, i, k)
+		}
+	}
+	for _, k := range here.live {
+		for _, r := range here.runners[k] {
+			if r.place == len(n.list[k].want) {
+				spans, last[k] = n.join(spans, last[k], text, r.head, i, k)
+			}
+		}
+	}
+	return spans
 }
 
 // join adds the match of needle k that ends at end, its head at head, to spans: to the needle's last
@@ -345,20 +352,7 @@ func (n *needles) read(to, from *set, bytes []byte) {
 			next.reset()
 		}
 		n.readHeads(next.heads, from.heads, c, i == 0)
-		for _, k := range from.live {
-			p := &n.list[k]
-			for _, r := range from.runners[k] {
-				if r.place == len(p.want) {
-					continue
-				}
-				if lineBreak(c) && p.staysAt(r.place) {
-					n.follow(next, k, r)
-				}
-				if p.takesAt(r.place, c) {
-					n.follow(next, k, runner{r.place + 1, r.head})
-				}
-			}
-		}
+		n.readRunners(next, from, c)
 		from = next
 	}
 }
@@ -378,6 +372,25 @@ func (n *needles) readHeads(to, from []uint64, c byte, start bool) {
 	if lineBreak(c) {
 		for k, stays := range n.stays {
 			to[k] |= from[k] & stays
+		}
+	}
+}
+
+// readRunners moves the runners over c. How many there are tells of a value, so they are not counted
+// in work: follow bounds them.
+func (n *needles) readRunners(to, from *set, c byte) {
+	for _, k := range from.live {
+		p := &n.list[k]
+		for _, r := range from.runners[k] {
+			if r.place == len(p.want) {
+				continue
+			}
+			if lineBreak(c) && p.staysAt(r.place) {
+				n.follow(to, k, r)
+			}
+			if p.takesAt(r.place, c) {
+				n.follow(to, k, runner{r.place + 1, r.head})
+			}
 		}
 	}
 }
