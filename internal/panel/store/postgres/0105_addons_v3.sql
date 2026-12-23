@@ -232,8 +232,8 @@ CREATE TABLE addon_account_refs (
 );
 
 -- What an installation wrote of its own on subscriptions (users:annotate, §4.3), 20 keys on each at
--- most. In a segment the key is x.<ns>.<key>, ns the publisher's of its ref. The rows of a removed
--- installation wait its 30 days with the KV (§9.4), and no segment goes by them meanwhile.
+-- most. In a segment the key is x.<ns>.<key>, ns the publisher's of its ref, and a segment goes by the
+-- annotations of its own installation alone. The rows of a removed one wait its 30 days with the KV (§9.4).
 CREATE TABLE addon_annotations (
   iid        TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

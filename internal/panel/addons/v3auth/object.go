@@ -42,7 +42,9 @@ type ListFilter struct {
 	// since then.
 	ContactsIID   string
 	ContactsSince time.Time
-	Segment       *Segment
+	// Segment shows the subscriptions the predicate holds for, by the annotations SegmentIID put.
+	Segment    *Segment
+	SegmentIID string
 }
 
 // offeredFilter is the filter a list must be cut by, and whether its handler took it.
