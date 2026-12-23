@@ -18,7 +18,8 @@
 // The data directory has the documents by the sha256 of their bytes and for each place a record
 // of the chain it goes by: which root, which freshness, signed by which key (disk.go). The
 // record is also what the panel has seen: a document older than it is refused after a restart
-// too. A new key counts anew (v3trust.Seen). Of a source the database has the pinned key and
+// too. A new key counts anew (v3trust.Seen). That a source signs with a key the admin has not taken is
+// in the record as well: it stays closed whatever becomes of the reads after. Of a source the database has the pinned key and
 // the seq besides (addon_sources).
 //
 // # What it gives

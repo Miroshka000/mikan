@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3trust"
@@ -91,9 +90,7 @@ func (x *Index) lookIn(ctx context.Context, p *place, ref, version string) (Foun
 	if err == nil && p.isSource() {
 		// What the source publishes now is signed by a key nobody has taken: nothing is installed
 		// from it by what it published before.
-		if _, last := p.cache.Last(); errors.Is(last, addons.ErrSourceKeyChanged) {
-			err = last
-		}
+		err = p.keyChanged()
 	}
 	if err != nil {
 		return Found{}, unread(p, err)

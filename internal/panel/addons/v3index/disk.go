@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"mikan/internal/fsutil"
+	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/v3trust"
 )
 
@@ -35,6 +36,9 @@ type record struct {
 	Format    int             `json:"format"`
 	Root      signedDocument  `json:"root"`
 	Timestamp *signedDocument `json:"timestamp,omitempty"` // the catalog's alone
+	// NewKey is the key a source signs with now in place of the pinned one, as the documents write a key,
+	// "" for none: the source is closed until the admin takes it or an index by the pinned key is read.
+	NewKey string `json:"new_key,omitempty"`
 }
 
 // signedDocument is a document with a signature: whose key signed it, its seq, the hex sha256 of
@@ -201,8 +205,33 @@ func (x *Index) keep(p *place, c *chain) {
 	}
 }
 
+// keepNewKey keeps that p, a source, signs with another key than the pinned one, "" for that it does not:
+// neither a read that fails later nor a restart opens it again (keep does).
+func (x *Index) keepNewKey(p *place, key string) {
+	p.mu.Lock()
+	same := p.seen.NewKey == key
+	p.seen.NewKey = key
+	seen := p.seen
+	p.mu.Unlock()
+	if same || p.record == "" {
+		return
+	}
+	if err := x.disk.putRecord(p.record, seen); err != nil {
+		x.log.Warn("addons: the new key of a source is not kept", "place", p.record, "err", err)
+	}
+}
+
+// keyChanged is the *addons.KeyChangedError of a source that signs with a key the admin has not taken, nil
+// for any other place.
+func (p *place) keyChanged() error {
+	if key := p.recorded().NewKey; key != "" {
+		return &addons.KeyChangedError{Key: key}
+	}
+	return nil
+}
+
 func (r record) same(as record) bool {
-	return r.Root == as.Root && *r.Timestamp.orNone() == *as.Timestamp.orNone()
+	return r.NewKey == as.NewKey && r.Root == as.Root && *r.Timestamp.orNone() == *as.Timestamp.orNone()
 }
 
 func (d *signedDocument) orNone() *signedDocument {
@@ -225,12 +254,15 @@ func (x *Index) recall(p *place) {
 			x.log.Warn("addons: what was seen of protocol 3 is not read", "place", p.record, "err", err)
 			return
 		}
-		if r.Root.SHA256 == "" {
-			return
+		if r.NewKey == p.keyText() {
+			r.NewKey = "" // the admin has taken it since
 		}
 		p.mu.Lock()
 		p.seen = r
 		p.mu.Unlock()
+		if r.Root.SHA256 == "" {
+			return
+		}
 		c, err := x.recallChain(p, r)
 		if err != nil {
 			x.log.Info("addons: a kept index of protocol 3 no longer holds", "place", p.record, "err", err)

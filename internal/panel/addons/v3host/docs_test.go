@@ -47,12 +47,13 @@ func TestWantNamesTheChains(t *testing.T) {
 		index, doc := document("source_index", `{"format":3}`, "c2ln"), document("addon_doc", `{"format":3,"ref":"acme/mailer"}`, "")
 		chain := v3index.HostChain{URL: "https://addons.example/index.v3.json", Key: "ed25519:x", Documents: []v3index.Document{index, doc}}
 		a.host = v3host.NewHost(v3host.HostOptions{Dir: a.dir, Grants: a.grants, Reader: a.reader, Wake: a.wake.call, Log: discard, Now: time.Now,
-			Chains: chainsOf{"acme/mailer": chain, "acme/stopped": chain, "acme/own": chain}})
+			Chains: chainsOf{"acme/mailer": chain, "acme/stopped": chain, "acme/own": chain,
+				"acme/halved": {Documents: []v3index.Document{index}, Err: v3index.ErrNotKept}}})
 		a.run()
 		synctest.Wait() // the write of the start is over: one that asks for the chains as well takes its time
 		mailer, own := running("mailer", "1.0.0", 1), running("own", "1.0.0", 1)
 		mailer.SourceKind, mailer.SourceID, own.SourceKind = v3auth.SourceThirdParty, 7, v3auth.SourceLocal
-		a.says(mailer, own, running("slow", "1.0.0", 1), stopped(running("stopped", "1.0.0", 1)))
+		a.says(mailer, own, running("slow", "1.0.0", 1), running("halved", "1.0.0", 1), stopped(running("stopped", "1.0.0", 1)))
 		began := time.Now()
 		a.writeWant()
 		if took := time.Since(began); took > 2*time.Second {
@@ -62,6 +63,10 @@ func TestWantNamesTheChains(t *testing.T) {
 		if got := want.Installs["mailer"]; got.Source == nil || *got.Source != (v3host.WantSource{URL: chain.URL, Key: chain.Key}) ||
 			!slices.Equal(got.Docs, []v3host.WantDoc{{Doc: "source_index", SHA256: index.SHA256, Sig: "c2ln"}, {Doc: "addon_doc", SHA256: doc.SHA256}}) {
 			t.Errorf("mailer: %+v", got)
+		}
+		// The root of a place speaks without the doc that was not to be had.
+		if got := want.Installs["halved"]; !slices.Equal(got.Docs, []v3host.WantDoc{{Doc: "source_index", SHA256: index.SHA256, Sig: "c2ln"}}) {
+			t.Errorf("halved: %+v", got)
 		}
 		for _, iid := range []string{"own", "slow", "stopped"} {
 			if got, there := want.Installs[iid]; !there || got.Docs != nil || got.Source != nil {

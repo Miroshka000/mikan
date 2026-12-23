@@ -239,7 +239,17 @@ func TestAddonSourceV3(t *testing.T) {
 	if got := l.source(); got.Error != "source_key_changed" {
 		t.Errorf("the fingerprint of the old key took the new one: %+v", got)
 	}
-	l.call(http.MethodPost, id+"/refresh?accept="+strings.ReplaceAll(s.NewFingerprint, "+", "%2B"), nil, http.StatusOK)
+	// An index that is not read gives no key: the admin is told why, and the new one still waits for them.
+	overlong := next
+	overlong.Expires = l.h.now.AddDate(1, 0, 0)
+	l.at.publish("/source/", overlong)
+	accept := id + "/refresh?accept=" + strings.ReplaceAll(s.NewFingerprint, "+", "%2B")
+	l.call(http.MethodPost, accept, nil, http.StatusBadGateway, "source_term_invalid")
+	if got := l.source(); got.Error != "source_term_invalid" || got.NewFingerprint != s.NewFingerprint || got.Fingerprint != s.Fingerprint || got.Entries != 0 {
+		t.Errorf("after the new key was not taken: %+v", got)
+	}
+	l.at.publish("/source/", next)
+	l.call(http.MethodPost, accept, nil, http.StatusOK)
 	if got := l.source(); got.Error != "" || got.Fingerprint != s.NewFingerprint || got.Entries != 2 {
 		t.Errorf("after the admin took the new key: %+v", got)
 	}
