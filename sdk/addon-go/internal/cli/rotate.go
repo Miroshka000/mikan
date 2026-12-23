@@ -80,8 +80,8 @@ func runRotate(_ context.Context, a *App, args []string) error {
 		return fmt.Errorf("the key has been changed to %s, and %s says so: publish it with the next version; to change the key once more after that, pass --again",
 			addontrust.Fingerprint(r.current), rotateFile)
 	}
-	if followed, err := r.follow(); followed || err != nil {
-		return err
+	if r.doc != nil && r.doc.OldFP == addontrust.Fingerprint(r.current) {
+		return r.follow(*keyFile, next)
 	}
 	return r.rotate(*keyFile, next)
 }
@@ -147,39 +147,64 @@ func (r *rotation) pendingKey() (ed25519.PrivateKey, error) {
 	return key, err
 }
 
-// follow brings the project of another addon of the namespace after a rotation that is over: its
-// author has copied the document here, the old key has signed it, and the key store has the key it
-// leads to. Every addon of a namespace goes over by one document.
-func (r *rotation) follow() (bool, error) {
-	if r.doc == nil || r.newKeyFile != "" || r.doc.OldFP != addontrust.Fingerprint(r.current) {
-		return false, nil
+// follow takes the project over by the document it has, which leads from the key the manifest
+// names: the author has copied it from another addon of the namespace, or the last run has not come
+// to its end. Every addon of a namespace goes over by one document, byte for byte, so follow never
+// writes another one in its place and makes no key. next is what pendingKey has given.
+func (r *rotation) follow(keyFile string, next ed25519.PrivateKey) error {
+	pending := next != nil && r.docKey().Equal(keystore.PublicOf(next))
+	if !pending {
+		if err := r.checkFollowed(next); err != nil {
+			return err
+		}
 	}
-	key, err := r.Keys.Load(r.ns)
-	if errors.Is(err, keystore.ErrNotFound) || err == nil && !r.docKey().Equal(keystore.PublicOf(key)) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if err := r.p.checkSignature(addontrust.ContextPublisherRotate, r.current, rotateFile, r.docRaw); err != nil {
-		return false, err
+	err := r.p.checkSignature(addontrust.ContextPublisherRotate, r.current, rotateFile, r.docRaw)
+	switch {
+	case err == nil:
+	case pending && (r.newKeyFile == "" || errors.Is(err, fs.ErrNotExist)):
+		// The run that made the key next has stopped before the signature. Next to a key of a file, a
+		// signature that does not fit may as well be of a document somebody has changed.
+		if err := r.signDoc(keyFile); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("%w; copy %s and %s from one project, or delete the second if a run of rotate was cut short here",
+			err, rotateFile, rotateFile+signatureSuffix)
 	}
 	if err := r.nameKey(r.docKey()); err != nil {
-		return false, err
+		return err
+	}
+	if pending && r.newKeyFile == "" {
+		return r.finish(next)
 	}
 	r.sayDone(r.docKey())
-	return true, nil
+	return nil
+}
+
+// checkFollowed wants the author to have the key the document leads to, which is not next: else
+// the manifest would name a key he cannot sign by.
+func (r *rotation) checkFollowed(next ed25519.PrivateKey) error {
+	to := addontrust.Fingerprint(r.docKey())
+	if r.newKeyFile != "" {
+		return fmt.Errorf("the key from %s is %s, and %s leads to %s: every addon of %s goes over by one document, so pass the key it names; delete the file if no release has it",
+			r.newKeyFile, addontrust.Fingerprint(keystore.PublicOf(next)), rotateFile, to, r.ns)
+	}
+	key, err := r.Keys.Load(r.ns)
+	if err == nil && r.docKey().Equal(keystore.PublicOf(key)) {
+		return nil
+	}
+	if err != nil && !errors.Is(err, keystore.ErrNotFound) {
+		return err
+	}
+	return fmt.Errorf("%s leads to %s, which the key store does not have: pass the file of that key with --new-key-file, or store it with mikan-addon key import; delete %s if no release has it",
+		rotateFile, to, rotateFile)
 }
 
 // rotate signs the way from the key the manifest names to next, which it makes when it is nil.
 func (r *rotation) rotate(keyFile string, next ed25519.PrivateKey) error {
-	old, from, err := r.publisherKey(r.ns, keyFile)
+	old, err := r.oldKey(keyFile)
 	if err != nil {
 		return err
-	}
-	if err := matchKey(old, from, r.current); err != nil {
-		return fmt.Errorf("%w; if another addon of %s has changed the key already, copy its %s and %s here and run rotate again",
-			err, r.ns, rotateFile, rotateFile+signatureSuffix)
 	}
 	if next == nil {
 		if _, next, err = ed25519.GenerateKey(rand.Reader); err != nil {
@@ -203,6 +228,32 @@ func (r *rotation) rotate(keyFile string, next ed25519.PrivateKey) error {
 		return nil
 	}
 	return r.finish(next)
+}
+
+// oldKey is the private key the manifest still names, which signs the way to the new one.
+func (r *rotation) oldKey(keyFile string) (ed25519.PrivateKey, error) {
+	old, from, err := r.publisherKey(r.ns, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	if err := matchKey(old, from, r.current); err != nil {
+		return nil, fmt.Errorf("%w; if another addon of %s has changed the key already, copy its %s and %s here and run rotate again",
+			err, r.ns, rotateFile, rotateFile+signatureSuffix)
+	}
+	return old, nil
+}
+
+// signDoc signs the document the last run has written.
+func (r *rotation) signDoc(keyFile string) error {
+	old, err := r.oldKey(keyFile)
+	if err != nil {
+		return err
+	}
+	sig, err := signature(addontrust.ContextPublisherRotate, old, r.current, r.docRaw)
+	if err != nil {
+		return err
+	}
+	return writeFile(r.p.path(rotateFile+signatureSuffix), sig)
 }
 
 // writeDoc writes the document from old to next with its signature by old.
