@@ -14,8 +14,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+	"github.com/danielgtaylor/huma/v2"
+
 	"mikan/internal/frontpage"
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/action"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/ipgeo"
@@ -38,8 +43,9 @@ type actionWorld struct {
 	credentials map[string]string // the admin's session
 	users       *domain.Users
 	devices     *domain.Devices
-	clock       atomic.Int64 // unix seconds
-	named       int          // the fixtures made so far: their names differ
+	clock       atomic.Int64       // unix seconds
+	named       int                // the fixtures made so far: their names differ
+	interaction v3auth.Interaction // of the account an addon's call acts for ($account)
 }
 
 func (w *actionWorld) now() time.Time { return time.Unix(w.clock.Load(), 0) }
@@ -86,7 +92,7 @@ func (w *actionWorld) api(t *testing.T, st *store.Store, sessions *auth.Sessions
 	t.Helper()
 	pool := domain.NewPool(st, w.now)
 	log := slog.New(slog.DiscardHandler)
-	handler, _, err := New(Deps{
+	handler, _, err := newAPI(Deps{
 		Version: "test", Store: st, Settings: settings.New(st.Q), Sessions: sessions, Now: w.now, Log: log,
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
 		Users: domain.NewUsers(st, pool, noChanges{}, w.now), Pool: pool, Changes: noChanges{},
@@ -101,11 +107,29 @@ func (w *actionWorld) api(t *testing.T, st *store.Store, sessions *auth.Sessions
 		},
 		Geo:   ipgeo.New(&http.Client{Transport: everyBaseSaysGermany{}}, w.now),
 		Reach: reach.New(globalpingURL(t), nil, w.now),
-	})
+	}, w.gate)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return handler
+}
+
+// gate lets an addon's call (actionCall.Addon) in as the middleware does once it has decided it:
+// with the installation and its live interaction. The key and the budgets of the call are what
+// the test's companion stands for, so nothing here writes them. The admin's call goes through
+// the middleware itself.
+func (w *actionWorld) gate(h *handlers, ctx huma.Context, next func(huma.Context)) {
+	if !v3auth.OnAddonListener(ctx.Context()) {
+		h.middleware(ctx, next)
+		return
+	}
+	mark, _ := ctx.Operation().Metadata[addonMarkKey].(addonauth.Mark)
+	p := v3auth.Principal{IID: v3IID, Ref: v3Ref, Tier: addonauth.TierCommunity,
+		Grant: addonauth.Grant{mark.Scope: {Objects: []addonauth.Selector{addonauth.SelectorAll}}}}
+	if mark.Interaction {
+		p.Interaction = &w.interaction
+	}
+	next(huma.WithContext(ctx, action.With(v3auth.WithPrincipal(ctx.Context(), p), action.Call{Actor: action.Addon, AddonIID: p.IID, AddonRef: p.Ref})))
 }
 
 // answeringNodes are nodes that are all well and answer at once.
@@ -309,6 +333,10 @@ func (f *actionFixtures) value(name string) any {
 	f.t.Helper()
 	ctx, q := context.Background(), f.w.st.Q
 	switch name {
+	case "account":
+		account := f.name("acc")
+		f.w.interaction = v3auth.Interaction{IID: v3IID, Account: account, TgID: int64(f.w.named), Source: v3auth.InteractionBot}
+		return account
 	case "own_node":
 		return store.LocalNode
 	case "node":
