@@ -164,7 +164,9 @@ operations:
     path: /api/v1/user-templates
     scope: org:write
     idempotency: required
-    note: «шаблоны подписок» в org:write (§4.3) поняты как шаблоны клиентов; /sub-templates* — это traffic-control:write
+    note: >-
+      «шаблоны подписок» в org:write (§4.3) поняты как шаблоны клиентов; /sub-templates* — это
+      traffic-control:write. note (admin) аддону не принимается: 403
   - op: delete-user-template
     method: DELETE
     path: "/api/v1/user-templates/{id}"
@@ -175,6 +177,7 @@ operations:
     path: "/api/v1/user-templates/{id}"
     scope: org:write
     idempotency: required
+    note: note (admin) аддону не принимается (403), заметка админа остаётся прежней
   - op: list-users
     method: GET
     path: /api/v1/users

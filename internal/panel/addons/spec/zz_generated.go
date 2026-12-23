@@ -1878,7 +1878,7 @@ var FieldClasses = map[string]map[string]FieldClass{
 		"amount":      FieldPublic,
 		"created_at":  FieldPublic,
 		"currency":    FieldPublic,
-		"description": FieldPublic,
+		"description": FieldAdmin,
 		"kind":        FieldPublic,
 		"method":      FieldPublic,
 		"source":      FieldPublic,

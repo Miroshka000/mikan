@@ -707,7 +707,7 @@ openapi.ImportedPaymentView:
   method: public
   amount: public
   currency: public
-  description: public
+  description: admin        # текст прежнего бота как есть: в нём имена людей вне сегмента (приглашённые)
   created_at: public
 
 # Почта покупателя с сайта (billing:checkout, ф.2): из web_checkouts.receipt_email в поле email (§9.1).
