@@ -14,7 +14,7 @@ import { t, useLocale } from "../i18n";
 import { num, uptime } from "../lib/format";
 import { nodesHealth } from "../lib/local-node";
 import { DevModeBar } from "./dev-mode-bar";
-import { useAddonLinks, useNav } from "./use-nav";
+import { useAddonLinks, useNav, useUnreadAlerts, type NavItem } from "./use-nav";
 import { CommandPalette, paletteKeyLabel, usePaletteKey } from "./palette";
 import { SupportBar } from "./support-bar";
 
@@ -33,6 +33,7 @@ export function Shell() {
   const nav = useNav();
   useLocale(); // the sidebar and the bar read their texts at render time
   const overview = useOverview({ poll: false });
+  const alerts = useUnreadAlerts()?.total ?? 0;
   const [folded, setFolded] = useState(readFolded);
   const fold = () =>
     setFolded((f) => {
@@ -68,10 +69,11 @@ export function Shell() {
               <kbd className="nav-count">{paletteKeyLabel().text}</kbd>
             </button>
             {nav.map((n) => (
-              <Link key={n.to} to={n.to} className="nav-item" activeProps={{ className: "active", "aria-current": "page" }} activeOptions={{ exact: n.to === "/" }} title={t(`nav.${n.key}`)}>
+              <Link key={n.to} to={n.to} className="nav-item" activeProps={{ className: "active", "aria-current": "page" }} activeOptions={{ exact: n.to === "/" }} title={navTitle(n, alerts)}>
                 <n.icon size={18} aria-hidden />
                 <span className="nav-label">{t(`nav.${n.key}`)}</span>
                 {n.to === "/users" && overview.data ? <span className="nav-count num">{num(overview.data.users_total)}</span> : null}
+                {n.to === "/addons" ? <AlertsCount n={alerts} /> : null}
               </Link>
             ))}
             <AddonLinks />
@@ -90,6 +92,20 @@ export function Shell() {
       <MobileNav onSearch={openPalette} />
       <CommandPalette open={palette} onOpenChange={setPalette} />
     </>
+  );
+}
+
+/** A section by its name; the folded sidebar has no room for the count of alerts, so the name says it too. */
+const navTitle = (n: NavItem, alerts: number): string => (n.to === "/addons" && alerts > 0 ? `${t(`nav.${n.key}`)}: ${t("addonAlerts.unread", { n: alerts })}` : t(`nav.${n.key}`));
+
+/** How many alerts of addons are unread, beside their section; nothing when all are read. */
+function AlertsCount({ n }: { n: number }) {
+  if (n === 0) return null;
+  return (
+    <span className="nav-count num">
+      <span aria-hidden>{num(n)}</span>
+      <span className="sr-only">{t("addonAlerts.unread", { n })}</span>
+    </span>
   );
 }
 
@@ -120,6 +136,7 @@ function MobileNav({ onSearch }: { onSearch: () => void }) {
   const navigate = useNavigate();
   const nav = useNav();
   const links = useAddonLinks();
+  const alerts = useUnreadAlerts()?.total ?? 0;
   const more = nav.slice(MOBILE_MAIN);
   const inMore = more.some((n) => isIn(path, n.to));
   return (
@@ -142,6 +159,7 @@ function MobileNav({ onSearch }: { onSearch: () => void }) {
             {more.map((n) => (
               <Menu.Item key={n.to} className="menu-item" onSelect={() => void navigate({ to: n.to })} aria-current={isIn(path, n.to) ? "page" : undefined}>
                 <n.icon size={16} aria-hidden /> {t(`nav.${n.key}`)}
+                {n.to === "/addons" ? <AlertsCount n={alerts} /> : null}
               </Menu.Item>
             ))}
             {links.length ? <Menu.Separator className="menu-sep" /> : null}

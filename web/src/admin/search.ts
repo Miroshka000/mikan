@@ -88,8 +88,8 @@ export type AddonsSearch = { tab?: (typeof ADDON_TABS)[number]; q?: string; kind
 /** The pages of one addon: which of them is open, the first one without. A page of protocol v2 is one, and has none. */
 export type AddonAppSearch = { page?: string };
 
-/** The card of an installed addon v3: how it does, what it may do, what it did, its settings. */
-export const ADDON_INSTALL_TABS = ["overview", "rights", "activity", "settings"] as const;
+/** The card of an installed addon v3: how it does, what it may do, what it did, the chats it publishes in, what it warns of, its settings. */
+export const ADDON_INSTALL_TABS = ["overview", "rights", "activity", "chats", "alerts", "settings"] as const;
 export type AddonInstallSearch = { tab?: (typeof ADDON_INSTALL_TABS)[number] };
 
 /** Diagnostics: the logs, the server check with the restart, and (for support) the terminal. */

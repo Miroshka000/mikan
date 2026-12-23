@@ -43,9 +43,9 @@ export function formOf(view: AddonSettings): SettingFields | null {
 }
 
 /** The objects of the panel a field picks from. */
-export type RefKind = "tariff" | "group" | "folder" | "node" | "inbound";
-/** The kinds the panel has nothing to pick from yet: segments as objects and chats come later. */
-const UNAVAILABLE_REFS = ["segment", "chat"];
+export type RefKind = "tariff" | "group" | "folder" | "node" | "inbound" | "chat";
+/** The kinds the panel has nothing to pick from yet: segments as objects come later. */
+const UNAVAILABLE_REFS = ["segment"];
 
 /** The kind of a field's control. */
 type Kind = "unavailable" | "list" | "group" | "choice" | "flag" | "pick" | "number" | "text";

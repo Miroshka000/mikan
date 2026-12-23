@@ -6,6 +6,7 @@ import type { AddonAction, AddonBrief, AddonInstall, ListedAddon } from "../../a
 import { t, tMaybe } from "../../i18n";
 import { bytes, num } from "../../lib/format";
 import { localized } from "../../lib/localized";
+import { ADDON_INSTALL_TABS } from "../search";
 import type { State } from "./addon-row";
 import { errorPaths, isEmptySegment, isGiven, looseChoices, numberText, objectsOf, readChoices, scaleOf, SEGMENT, segmentOf, type ConsentDraft, type ConsentScope, type ScopeOffer } from "./addon-consent-model";
 import { isOpenPlace, targetOf, type CatalogV3, type CatalogV3Item } from "./addons-catalog-v3-model";
@@ -48,6 +49,22 @@ export function reasonsOf(i: Pick<AddonBrief, "state" | "state_reason" | "degrad
 
 /** What the installation came from, in the panel's words or by the name the admin gave the source. */
 export const sourceOf = (i: Pick<AddonBrief, "source_kind" | "source">): string => i.source || t(`addonInstall.from.${i.source_kind}`);
+
+// The sections of the card.
+
+type Tab = (typeof ADDON_INSTALL_TABS)[number];
+
+/** The scope a section is about: an addon that does not ask for it has nothing there. */
+const SCOPE_OF: Partial<Record<Tab, string>> = { chats: "bot:chats", alerts: "alerts:send" };
+
+/** The sections of the card. `alerts`: there are alerts to read, whatever the addon asks for now. */
+export function tabsOf({ grant, next_grant: next }: Pick<AddonInstall, "grant" | "next_grant">, alerts: boolean): Tab[] {
+  const asked = [grant, next].flatMap((g) => g?.scopes.map((s) => s.scope) ?? []);
+  return ADDON_INSTALL_TABS.filter((tab) => {
+    const scope = SCOPE_OF[tab];
+    return !scope || asked.includes(scope) || (tab === "alerts" && alerts);
+  });
+}
 
 // What the admin may do.
 
