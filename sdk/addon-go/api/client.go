@@ -34,38 +34,45 @@ func New(t *transport.Transport, s *session.Session, log *slog.Logger) *Client {
 }
 
 // Do calls op and reads its answer into out: a pointer JSON is decoded into, a *Raw for the
-// answer as it is, or nil when it does not matter. An error is an *Error when the panel refused
-// the call; ErrScope, ErrUnsupported and ErrKey when it was not made.
+// answer as it is, or nil when it does not matter. A Silent operation may succeed and leave out as
+// it was. An error is an *Error when the panel refused the call; ErrScope, ErrUnsupported and ErrKey
+// when it was not made.
 func (c *Client) Do(ctx context.Context, op *Operation, r Request, out any) error {
+	_, err := c.do(ctx, op, r, out)
+	return err
+}
+
+// do is Do, and tells whether there was an answer to read.
+func (c *Client) do(ctx context.Context, op *Operation, r Request, out any) (answered bool, err error) {
 	call, err := callOf(ctx, op, r)
 	if err != nil {
-		return fmt.Errorf("%s: %w", op.ID, err)
+		return false, fmt.Errorf("%s: %w", op.ID, err)
 	}
 	if _, err := c.session.Token(ctx); err != nil { // waits for the first session
-		return errorOf(op, err)
+		return false, errorOf(op, err)
 	}
 	state := c.session.State()
 	if !state.Speaks(op.Since) {
-		return fmt.Errorf("%s: %w: it takes addon-api %s", op.ID, ErrUnsupported, op.Since)
+		return false, fmt.Errorf("%s: %w: it takes addon-api %s", op.ID, ErrUnsupported, op.Since)
 	}
 	for _, scope := range scopesOf(op, call.Body) {
 		if !state.Grants(scope) {
-			return fmt.Errorf("%s: %w: %s", op.ID, ErrScope, scope)
+			return false, fmt.Errorf("%s: %w: %s", op.ID, ErrScope, scope)
 		}
 		if state.ByEvent(scope) && namesEvent(ctx, op) {
-			return fmt.Errorf("%s: %w: %s", op.ID, ErrKey, scope)
+			return false, fmt.Errorf("%s: %w: %s", op.ID, ErrKey, scope)
 		}
 	}
 	call.Header.Set(headerAPI, state.AddonAPI)
 	resp, err := c.transport.Do(ctx, call)
 	if err != nil {
-		return errorOf(op, err)
+		return false, errorOf(op, err)
 	}
 	c.noteDeprecated(op, resp.Header)
-	if err := read(resp, out); err != nil {
-		return fmt.Errorf("%s: %w", op.ID, err)
+	if answered, err = read(op, resp, out); err != nil {
+		return false, fmt.Errorf("%s: %w", op.ID, err)
 	}
-	return nil
+	return answered, nil
 }
 
 // noteDeprecated tells the author once that an operation he calls is going to go.
@@ -78,30 +85,33 @@ func (c *Client) noteDeprecated(op *Operation, h http.Header) {
 	}
 }
 
-// read decodes an answer into out. An answer that is not what the operation gives is an error and
-// never an empty value; the error does not quote it.
-func read(resp *transport.Response, out any) error {
+// read decodes an answer of op into out; false: op succeeded without one. An answer that is not what
+// the operation gives is an error and never an empty value; the error does not quote it.
+func read(op *Operation, resp *transport.Response, out any) (answered bool, err error) {
 	switch out := out.(type) {
 	case nil:
-		return nil
+		return true, nil
 	case *Raw:
 		out.Header, out.Body = resp.Header, resp.Body
-		return nil
+		return true, nil
 	}
 	if resp.Status == http.StatusNoContent {
-		return errors.New("the panel answered without a body")
+		if op.Silent {
+			return false, nil
+		}
+		return false, errors.New("the panel answered without a body")
 	}
 	kind, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil || (kind != "application/json" && !strings.HasSuffix(kind, "+json")) {
-		return errors.New("the panel's answer is not JSON")
+		return false, errors.New("the panel's answer is not JSON")
 	}
 	err = json.Unmarshal(resp.Body, out)
 	var field *json.UnmarshalTypeError
 	switch {
 	case err == nil:
-		return nil
+		return true, nil
 	case errors.As(err, &field):
-		return fmt.Errorf("the panel's answer has another type in the field %q", field.Field)
+		return false, fmt.Errorf("the panel's answer has another type in the field %q", field.Field)
 	}
-	return errors.New("the panel's answer is cut or is no JSON")
+	return false, errors.New("the panel's answer is cut or is no JSON")
 }

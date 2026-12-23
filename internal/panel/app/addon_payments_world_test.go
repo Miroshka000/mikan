@@ -59,15 +59,25 @@ type payWorld struct {
 	log      logLines
 	options  Options
 	provider *payProvider
-	stop     func() // ends the panel's worker
-	plan     db.Tariff
+	// can are the capabilities the adapter's manifest declares.
+	can  []string
+	stop func() // ends the panel's worker
+	plan db.Tariff
 }
 
 // newPayWorld has the adapter installed and run by the host, and a plan on sale. Nothing is saved in the
 // adapter's form.
-func newPayWorld(t *testing.T) *payWorld {
+func newPayWorld(t *testing.T, with ...func(*Options)) *payWorld {
 	t.Helper()
-	w := newUnsoldWorld(t)
+	w := newUnsoldWorld(t, with...)
+	w.sell()
+	return w
+}
+
+// newRefundWorld is newPayWorld with an adapter that gives money back, as the official one does.
+func newRefundWorld(t *testing.T) *payWorld {
+	t.Helper()
+	w := startPayWorld(t, []string{"webhook", "receipt_email", "refund"})
 	w.sell()
 	return w
 }
@@ -87,7 +97,13 @@ func newTill(t *testing.T, with ...func(*Options)) (*payWorld, *payAdapter) {
 // address and its first plans.
 func newUnsoldWorld(t *testing.T, with ...func(*Options)) *payWorld {
 	t.Helper()
-	w := &payWorld{provider: newPayProvider(t), stop: func() {}}
+	return startPayWorld(t, []string{"webhook", "receipt_email"}, with...)
+}
+
+// startPayWorld is newUnsoldWorld with an adapter whose capabilities are can.
+func startPayWorld(t *testing.T, can []string, with ...func(*Options)) *payWorld {
+	t.Helper()
+	w := &payWorld{provider: newPayProvider(t), can: can, stop: func() {}}
 	w.harness = newHarness(t, func(o *Options) {
 		// The addon's requests are counted by the second, so the clock goes.
 		o.Now, o.TelegramAPI, o.Log = time.Now, "http://127.0.0.1:1", w.log.newLogger()
@@ -116,8 +132,7 @@ func (w *payWorld) install() {
 	}
 	manifest["version"] = "3.0.1" // a version has one manifest, and 3.0.0 is there
 	manifest["egress"] = []any{map[string]any{"host": providerHost, "ports": []int{w.provider.port}}}
-	// The adapter of the test gives no money back, so it does not say it can.
-	manifest["contributes"].(map[string]any)["payment"].(map[string]any)["capabilities"] = []string{"webhook", "receipt_email"}
+	manifest["contributes"].(map[string]any)["payment"].(map[string]any)["capabilities"] = w.can
 	body, err := json.Marshal(manifest)
 	if err != nil {
 		w.t.Fatal(err)
@@ -145,6 +160,11 @@ func (w *payWorld) run() {
 		_, code := w.p.addonEgress.Policy().Allow(shopIID, providerHost, w.provider.port)
 		return code == egress.CodeOK
 	})
+	// The port of the test's provider is open by egress, which no official adapter has: theirs is this one,
+	// by payment.api_hosts.
+	if _, code := w.p.addonEgress.Policy().Allow(shopIID, providerHost, 443); code != egress.CodeOK {
+		w.t.Fatalf("the provider by the api_hosts of the manifest: %s", code)
+	}
 }
 
 // restart stops the panel and starts it anew on the same database, with the master key of digits.
@@ -258,7 +278,12 @@ func (w *payWorld) buy(tg int64) db.Payment {
 
 // notify is the provider's notification of the invoice ext, from the address ip.
 func (w *payWorld) notify(ext, ip string, header map[string]string) *httptest.ResponseRecorder {
-	at, err := url.Parse(w.webhookURL())
+	return w.notifyAt(w.webhookURL(), ext, ip, header)
+}
+
+// notifyAt is notify at another address of the panel's webhooks.
+func (w *payWorld) notifyAt(webhook, ext, ip string, header map[string]string) *httptest.ResponseRecorder {
+	at, err := url.Parse(webhook)
 	if err != nil {
 		w.t.Error(err)
 		return httptest.NewRecorder()
@@ -352,12 +377,21 @@ type payProvider struct {
 
 	mu       sync.Mutex
 	invoices map[string]providerInvoice
+	returns  []providerRefund // it was asked for, a repeat of one too
 }
 
 // providerInvoice is an invoice as the provider has it, its amount in hundredths.
 type providerInvoice struct {
 	ID       string `json:"id"`
 	Status   string `json:"status"`
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+}
+
+// providerRefund is money the provider was asked to give back.
+type providerRefund struct {
+	Key      string `json:"key"`
+	Invoice  string `json:"invoice"`
 	Amount   int64  `json:"amount"`
 	Currency string `json:"currency"`
 }
@@ -406,6 +440,16 @@ func (p *payProvider) serve(rw http.ResponseWriter, r *http.Request) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if r.URL.Path == "/refunds" {
+		var back providerRefund
+		if err := json.NewDecoder(r.Body).Decode(&back); err != nil {
+			rw.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		p.returns = append(p.returns, back)
+		_ = json.NewEncoder(rw).Encode(back)
+		return
+	}
 	in := p.invoices[strings.TrimPrefix(r.URL.Path, "/payments/")]
 	if r.Method == http.MethodPost {
 		if p.failInvoice.Swap(false) {
@@ -437,6 +481,13 @@ func (p *payProvider) invoice(ext string) providerInvoice {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.invoices[ext]
+}
+
+// refunds are those it was asked for so far.
+func (p *payProvider) refunds() []providerRefund {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.returns)
 }
 
 func shopBootstrap() string {
@@ -567,6 +618,15 @@ func (a *payAdapter) answer(item payItem) map[string]any {
 			return fail("provider_unavailable", true)
 		}
 		return ok(map[string]any{"status": in.Status, "amount": map[string]any{"minor": in.Amount, "currency": in.Currency, "exp": 2}})
+	case "payment.refund":
+		back, err := json.Marshal(providerRefund{Key: item.Body.Key, Invoice: item.Body.ExternalID, Amount: item.Body.Amount.Minor, Currency: item.Body.Amount.Currency})
+		if err != nil {
+			panic(err)
+		}
+		if _, answered := ask(http.MethodPost, "/refunds", string(back)); !answered {
+			return fail("provider_unavailable", true)
+		}
+		return ok(map[string]any{})
 	case "payment.webhook":
 		if !a.genuine(item) {
 			return fail("bad_request", false)

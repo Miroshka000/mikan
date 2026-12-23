@@ -183,6 +183,7 @@ rules:
   plain:
     kind: plain
     type: scalar
+    max_bytes: 4096
     ru: "число или строка без ссылок, передаётся как есть"
   integer:
     kind: integer
@@ -191,6 +192,7 @@ rules:
   effect:
     kind: plain
     type: string
+    max_bytes: 4096
     ru: "message_effect_id; Telegram принимает его только в личных чатах"
   custom_emoji:
     kind: string
@@ -263,6 +265,7 @@ rules:
     kind: rows
     type: array
     items: inline_button
+    max: 300
     ru: "ряды кнопок inline_keyboard"
   inline_button:
     kind: object
@@ -288,6 +291,7 @@ rules:
     kind: rows
     type: array
     items: reply_button
+    max: 300
     ru: "ряды кнопок keyboard; строка вместо кнопки — это её text"
   reply_button:
     kind: object
@@ -418,6 +422,7 @@ rules:
   callback_query:
     kind: callback_query
     type: string
+    max_bytes: 256
     ru: "id нажатия из апдейта, который панель отдала этому держателю; нажатия кнопок «~» панель не отдаёт"
   callback_url:
     kind: bot_link
@@ -456,7 +461,7 @@ rules:
   updates_offset:
     kind: integer
     type: integer
-    ru: "подтверждает все апдейты с меньшим update_id; отрицательный оставляет в буфере столько последних"
+    ru: "подтверждает все уже выданные апдейты с меньшим update_id: ещё не выданный приходит и ниже offset; отрицательный оставляет в буфере столько последних"
   updates_limit:
     kind: integer
     type: integer

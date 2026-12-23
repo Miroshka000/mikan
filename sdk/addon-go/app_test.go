@@ -41,7 +41,7 @@ func runCase(t *testing.T, c sdktest.Case, author func(*App)) error {
 		raw, _ := manifestOf(t, c)
 		a := newTestApp(panel, raw, WithBootstrapFile(bootstrap), WithLogger(slog.New(slog.DiscardHandler)))
 		author(a)
-		ctx, stop := context.WithCancel(t.Context())
+		ctx, stop := context.WithTimeout(t.Context(), caseLimit)
 		defer stop()
 		go func() {
 			if panel.Done(ctx) == nil && transport.Sleep(ctx, time.Second) == nil {
@@ -106,6 +106,62 @@ func TestEvents(t *testing.T) {
 	if err != nil || gap.Resume != 91 {
 		t.Errorf("Run gives %v, the gap is %+v", err, gap)
 	}
+}
+
+// By an event alone the panel makes the change and tells nothing of the object (manifest.mdx).
+func TestGrantByAnEvent(t *testing.T) {
+	c := sdktest.Case{
+		Session: map[string]any{"inbox": map[string]any{"lanes": []any{"events"}, "max_wait_ms": 25000},
+			"grant": map[string]any{"rev": 7, "scopes": []any{map[string]any{"scope": "users:grant", "objects": "event"}}}},
+		Steps: []sdktest.Step{
+			pollOf("events", eventItem(81)),
+			keyed(step("POST", "/api/v1/users/1042/extend", map[string]any{"days": 3.0}, nil), "evt:81:0"),
+			step("POST", "/api/v1/addon/inbox/ack", map[string]any{"upto": 81.0}, map[string]any{"upto": 81}),
+		},
+	}
+	c.Steps[1].Reply.Status = http.StatusNoContent
+	handled := 0
+	if err := runCase(t, c, func(a *App) {
+		On(a, events.PaymentPaid, func(c *Ctx, e events.Event[events.PaymentPaidData]) error {
+			handled++
+			user, err := c.API.Users.ExtendUser(c, e.Subject.User, api.ExtendInputBody{Days: new(int64(3))})
+			if user != nil {
+				t.Errorf("a subscription out of no answer: %+v", user)
+			}
+			return err
+		})
+	}); err != nil || handled != 1 {
+		t.Errorf("Run gives %v, the event is handled %d times", err, handled)
+	}
+}
+
+// An event nobody has looked at is not passed over, however long the panel does not give the settings.
+func TestEventsWaitForTheSettings(t *testing.T) {
+	const deliveries = 12 // over the tries of an event that fails
+	c := sdktest.Case{
+		Session: map[string]any{"inbox": map[string]any{"lanes": []any{"events"}, "max_wait_ms": 25000}},
+		Steps: []sdktest.Step{
+			pollOf("events", eventItem(81)),
+			step("GET", "/api/v1/addon/settings", nil, map[string]any{"status": 403, "detail": "forbidden"}),
+			step("POST", "/api/v1/addon/status", map[string]any{"status": "degraded", "code": "events_waiting"}, nil),
+			step("POST", "/api/v1/addon/inbox/ack", map[string]any{"upto": 81.0}, map[string]any{"upto": 81}),
+			step("POST", "/api/v1/addon/status", map[string]any{"status": "ok"}, nil),
+		},
+	}
+	c.Steps[0].Times, c.Steps[1].Times, c.Steps[1].Reply.Status = deliveries, deliveries-1, http.StatusForbidden
+	c.Steps[2].Reply.Status, c.Steps[4].Reply.Status = http.StatusNoContent, http.StatusNoContent
+	c.Steps[4].Times = 2 // the first report of a run, and this trouble over
+	handled := 0
+	if err := runCase(t, c, func(a *App) {
+		On(a, events.PaymentPaid, func(*Ctx, events.Event[events.PaymentPaidData]) error { handled++; return nil })
+	}); err != nil || handled != 1 {
+		t.Errorf("Run gives %v, the event is handled %d times", err, handled)
+	}
+}
+
+func eventItem(id int) map[string]any {
+	return map[string]any{"id": id, "lease": "l_e", "lane": "events", "kind": "event", "deadline_ms": 60000,
+		"body": map[string]any{"id": id, "type": "payment.paid", "v": 1, "at": "2026-12-13T19:40:07Z", "subject": map[string]any{"user": 1042}, "data": map[string]any{}}}
 }
 
 // A loop is told to stop with the intake, and what it has begun of an update it may finish.
@@ -305,7 +361,19 @@ func TestJournalHasNoCredentials(t *testing.T) {
 	if text := out.String(); strings.Contains(text, "mbt_") || !strings.Contains(text, "g.count=3") {
 		t.Errorf("the journal is %s", text)
 	}
+	out.Reset()
+	type bot struct{ Token string }
+	log = New(WithLogger(slog.New(slog.NewJSONHandler(&out, nil)))).options.log
+	log.Info("started", "pointer", struct{ Bot *bot }{&bot{token}}, "map", map[string]*bot{"a": {token}}, "list", []*bot{{token}},
+		"clean", struct{ Bot *bot }{&bot{"none"}}, "panics", panics{})
+	if text := out.String(); strings.Contains(text, "mbt_") || !strings.Contains(text, `"clean":{"Bot":{"Token":"none"}}`) {
+		t.Errorf("the journal in JSON is %s", text)
+	}
 }
+
+type panics struct{}
+
+func (panics) MarshalJSON() ([]byte, error) { panic("a field that is nil") }
 
 // The answer of a page's handler is bounded, and what announces it is not taken for it.
 func TestRecorder(t *testing.T) {

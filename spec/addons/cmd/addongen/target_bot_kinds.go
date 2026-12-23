@@ -50,7 +50,7 @@ type botKind struct {
 // its kind is about and one with an attribute its kind does not look at are refused.
 var botKinds = map[string]botKind{
 	addonspec.BotKindFlag:          {types: []string{"boolean"}},
-	addonspec.BotKindPlain:         {types: []string{"scalar", "string"}},
+	addonspec.BotKindPlain:         {must: []botAttr{botMaxBytes}, types: []string{"scalar", "string"}},
 	addonspec.BotKindInteger:       {may: []botAttr{botMin, botMax}, types: []string{"integer"}},
 	addonspec.BotKindString:        {may: []botAttr{botMax, botMaxBytes, botEnum, botPattern, botDenyPrefix}, types: []string{"string"}},
 	addonspec.BotKindText:          {must: []botAttr{botMax, botLinks, botPlaceholders}, types: []string{"string"}},
@@ -59,7 +59,7 @@ var botKinds = map[string]botKind{
 	addonspec.BotKindVariant:       {must: []botAttr{botTypes}, types: []string{"object"}},
 	addonspec.BotKindMarkup:        {must: []botAttr{botTypes, botGranted}, types: []string{"object"}},
 	addonspec.BotKindArray:         {must: []botAttr{botItems}, may: []botAttr{botMin, botMax}, types: []string{"array"}},
-	addonspec.BotKindRows:          {must: []botAttr{botItems}, types: []string{"array"}},
+	addonspec.BotKindRows:          {must: []botAttr{botItems, botMax}, types: []string{"array"}},
 	addonspec.BotKindChat:          {types: []string{"integer"}},
 	addonspec.BotKindThread:        {types: []string{"integer"}},
 	addonspec.BotKindMessage:       {must: []botAttr{botLedger}, types: []string{"integer"}},
@@ -69,7 +69,7 @@ var botKinds = map[string]botKind{
 	addonspec.BotKindMedia:         {must: []botAttr{botAccepts}, may: []botAttr{botWhole}, types: []string{"input_file"}},
 	addonspec.BotKindFileID:        {types: []string{"string"}},
 	addonspec.BotKindRecipient:     {types: []string{"object"}},
-	addonspec.BotKindCallbackQuery: {types: []string{"string"}},
+	addonspec.BotKindCallbackQuery: {must: []botAttr{botMaxBytes}, types: []string{"string"}},
 }
 
 // checkBotRule holds a rule written out to its kind.

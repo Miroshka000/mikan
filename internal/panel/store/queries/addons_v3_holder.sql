@@ -44,7 +44,15 @@ WHERE update_id = sqlc.arg(update_id) AND holder_iid IS NULL;
 DELETE FROM addon_updates WHERE update_id = $1 AND holder_iid IS NULL;
 
 -- name: AckHeldUpdates :exec
-DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT AND update_id < sqlc.arg(below)::BIGINT;
+-- Those iid has got; with another bot, or after a week without updates, the numbers begin anew below
+-- its offset, and what it has not got stays. Those of types other than kinds, which it does not ask
+-- for, go as well; no kinds are all of them.
+DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT AND update_id < sqlc.arg(below)::BIGINT
+  AND (delivered_at IS NOT NULL
+    OR cardinality(sqlc.arg(kinds)::TEXT[]) > 0 AND NOT kind = ANY(sqlc.arg(kinds)::TEXT[]));
+
+-- name: DropHeldUpdates :exec
+DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT;
 
 -- name: KeepLastHeldUpdates :exec
 -- All but the last keep of them go; fewer than keep all stay.
@@ -53,10 +61,10 @@ DELETE FROM addon_updates WHERE holder_iid = sqlc.arg(iid)::TEXT AND update_id <
   ORDER BY u.update_id DESC LIMIT 1 OFFSET sqlc.arg(keep)::INT - 1);
 
 -- name: ListHeldUpdates :many
--- No kinds are all of them.
+-- Those from from_id on, and those below it that iid has not got yet. No kinds are all of them.
 SELECT update_id, body, tg_id::BIGINT AS tg_id, COALESCE(link::TEXT, '')::TEXT AS link, COALESCE(delivered_at, 0)::BIGINT AS delivered_at
 FROM addon_updates
-WHERE holder_iid = sqlc.arg(iid)::TEXT AND update_id >= sqlc.arg(from_id)::BIGINT
+WHERE holder_iid = sqlc.arg(iid)::TEXT AND (update_id >= sqlc.arg(from_id)::BIGINT OR delivered_at IS NULL)
   AND (cardinality(sqlc.arg(kinds)::TEXT[]) = 0 OR kind = ANY(sqlc.arg(kinds)::TEXT[]))
 ORDER BY update_id LIMIT sqlc.arg(lim)::INT;
 
@@ -93,9 +101,9 @@ ON CONFLICT (hash) DO UPDATE SET expires_at = GREATEST(addon_interactions.expire
 WHERE addon_interactions.iid = EXCLUDED.iid;
 
 -- name: AddAddonOwnMessages :exec
--- One that is known already counts from now again.
-INSERT INTO addon_bot_messages (iid, chat_id, message_id, kind, at)
-SELECT DISTINCT sqlc.arg(iid)::TEXT, sqlc.arg(chat_id)::BIGINT, m.id, 'own', sqlc.arg(at)::BIGINT
+-- One that is known already counts from now again, in the topic it is in.
+INSERT INTO addon_bot_messages (iid, chat_id, message_id, thread_id, kind, at)
+SELECT DISTINCT sqlc.arg(iid)::TEXT, sqlc.arg(chat_id)::BIGINT, m.id, sqlc.arg(thread_id)::BIGINT, 'own', sqlc.arg(at)::BIGINT
 FROM unnest(sqlc.arg(message_ids)::BIGINT[]) AS m(id)
 ON CONFLICT (iid, chat_id, message_id) DO UPDATE SET at = GREATEST(addon_bot_messages.at, EXCLUDED.at)
 WHERE addon_bot_messages.kind = 'own';
@@ -122,11 +130,11 @@ WHERE iid = sqlc.arg(iid) AND chat_id = sqlc.arg(chat_id) AND message_id = sqlc.
 -- Which of the messages, a chat and a number each, iid may name and whose they are. The message of
 -- a chat's menu is the holder's own whoever sent it. An incoming one counts after since.
 WITH asked AS (SELECT unnest(sqlc.arg(chat_ids)::BIGINT[]) AS chat_id, unnest(sqlc.arg(message_ids)::BIGINT[]) AS message_id)
-SELECT m.chat_id, m.message_id, m.kind FROM asked a
+SELECT m.chat_id, m.message_id, m.thread_id, m.kind FROM asked a
 JOIN addon_bot_messages m ON m.iid = sqlc.arg(iid)::TEXT AND m.chat_id = a.chat_id AND m.message_id = a.message_id
 WHERE m.kind = 'own' OR m.at > sqlc.arg(since)::BIGINT
 UNION
-SELECT c.tg_id, c.menu_msg_id, 'own' FROM asked a
+SELECT c.tg_id, c.menu_msg_id, 0, 'own' FROM asked a
 JOIN tg_chats c ON c.tg_id = a.chat_id AND c.menu_msg_id = a.message_id
 WHERE a.message_id > 0;
 

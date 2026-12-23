@@ -114,6 +114,13 @@ impl Dir {
         &self.path
     }
 
+    /// This very directory, opened once more, whatever is at its path by now.
+    pub fn again(&self) -> Result<Dir> {
+        let fd = rustix::fs::openat(&self.fd, ".", DIR_FLAGS, Mode::empty())
+            .map_err(|e| errno(e, || format!("open {} once more", self.path.display())))?;
+        Ok(Dir { fd, path: self.path.clone() })
+    }
+
     /// A directory below this one, opened without following a link; None when it is not
     /// there.
     pub fn sub(&self, name: &str) -> Result<Option<Dir>> {

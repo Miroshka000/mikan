@@ -15,6 +15,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::Subnet;
 use super::sound::{NUMBER, is_user};
@@ -99,20 +100,27 @@ pub(super) struct Floor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_addr: Option<Ipv4Addr>,
     /// The users who had the credentials of external processes when addons v3 were switched off: the
-    /// state loses them then (keep_owners).
+    /// state loses them then (keep_while_off).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     owners: BTreeMap<String, String>,
+    /// The images mikan addon build had made by then, as the state had them. They stay on the server, and
+    /// each stays here until the state gives it up (state::save).
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub(super) builds: Map<String, Value>,
 }
 
-/// Puts on record whom the state gives the credentials of external processes to, before its keys of v3
-/// go: the admin chose these users, and want.json knows nothing of them.
-pub fn keep_owners(root: &Path, state: &FileKeys) -> Result<()> {
+/// Puts on record what want.json knows nothing of, before the state loses its keys of v3: whom it gives
+/// the credentials of external processes to, as the admin chose these users, and the images made on this
+/// server, which no addon runs by without their record.
+pub fn keep_while_off(root: &Path, state: &FileKeys) -> Result<()> {
     let owners: BTreeMap<String, String> = state.owners().filter(|(_, owner)| is_user(owner)).collect();
-    if owners.is_empty() {
+    let builds = state.builds();
+    if owners.is_empty() && builds.is_empty() {
         return Ok(());
     }
     let mut floor = Floor::load(root)?;
     floor.owners.extend(owners);
+    floor.builds.extend(builds);
     floor.save(root)
 }
 

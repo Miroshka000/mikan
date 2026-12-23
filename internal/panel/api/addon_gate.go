@@ -26,6 +26,9 @@ type AddonGate struct {
 	Peers  AddonPeers
 	Tokens v3auth.TokenService
 	Limits v3auth.RateLimiter
+	// Holding is the installation that holds the bot, "" for none: its calls of the Bot API have the
+	// holder's rate, and those of others the usual one. nil: nobody holds it.
+	Holding func(ctx context.Context) (iid string, err error)
 	// Given are the calls the updates and the notices give the bot's holder; nil: none do.
 	Given       GivenCalls
 	Objects     v3auth.ObjectResolver
@@ -72,6 +75,8 @@ type AddonGate struct {
 
 	// docs are the descriptions of the API made for the installations' grants (get-addon-openapi).
 	docs addonDocs
+	// held is what Holding said last.
+	held heldBot
 	// calls are the requests at work now (addonCallsAtOnce).
 	calls callSlots
 	// bodies are the turns of the large bodies huma decodes (addonBody).
@@ -138,6 +143,40 @@ func (g *AddonGate) count(from v3store.HostPeer, mutating, holder bool, now time
 		return g.Limits.AllowHolder(from.IID, from.Epoch, now)
 	}
 	return g.Limits.Allow(from.IID, from.Epoch, mutating, now)
+}
+
+// heldFor is how long an answer of Holding is good for: a call asks it before the rate is counted, so a
+// flood of them must cost no reads of its own. The holder after this one has the usual rate till then.
+const heldFor = 200 * time.Millisecond
+
+// heldRead bounds a read of Holding.
+const heldRead = 2 * time.Second
+
+// heldBot remembers who holds the bot.
+type heldBot struct {
+	mu   sync.Mutex
+	iid  string
+	read time.Time
+}
+
+// holds: iid has the bot.
+func (g *AddonGate) holds(ctx context.Context, iid string) bool {
+	if g.Holding == nil || iid == "" {
+		return false
+	}
+	g.held.mu.Lock()
+	defer g.held.mu.Unlock()
+	if time.Since(g.held.read) >= heldFor {
+		// One that is not read leaves the last: the call itself fails where the database does. A caller
+		// that breaks off does not end a read the next ones go by.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), heldRead)
+		defer cancel()
+		if now, err := g.Holding(ctx); err == nil {
+			g.held.iid = now
+		}
+		g.held.read = time.Now()
+	}
+	return g.held.iid == iid
 }
 
 // given takes the call of from that came with the interaction itx from those an update or a notice gave,

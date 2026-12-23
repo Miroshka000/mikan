@@ -15,6 +15,7 @@ import (
 	"mikan/internal/panel/addons/bot/rules"
 	"mikan/internal/panel/addons/bot/values"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/store"
 	"mikan/internal/tgapi"
 )
 
@@ -78,11 +79,19 @@ type Handler struct {
 	core      []any
 	files     *paths
 	downloads *slots
+	// works are the calls that work with the database (working).
+	works *slots
+	// directs are the calls that went to Telegram past the outbox (direct).
+	directs *slots
+	// queue are the calls in the outbox.
+	queue *queue
 }
 
 // New makes a Handler.
 func New(d Deps) *Handler {
-	return &Handler{d: d, blocks: Blocks{Contacts: d.Contacts, Grants: d.Grants}, turn: maxTurn, core: coreCommands, files: newPaths(), downloads: newSlots()}
+	return &Handler{d: d, blocks: Blocks{Contacts: d.Contacts, Grants: d.Grants}, turn: maxTurn, core: coreCommands, files: newPaths(),
+		downloads: newSlots(maxUploads, maxUploadsEach), works: newSlots(maxWorks, maxWorks),
+		directs: newSlots(maxDirects, maxDirects), queue: newQueue()}
 }
 
 // answer is Telegram's answer, or the panel's own to a call it answers itself, as the addon gets it.
@@ -91,8 +100,10 @@ type answer struct {
 	body   []byte
 }
 
-// ServeHTTP implements http.Handler. The path holds the token: nothing of it is told or logged.
+// ServeHTTP implements http.Handler. The path holds the token: nothing of it is told or logged. What the
+// call asks of the database, the look at its token too, goes by the connections of the addons.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r = r.WithContext(store.ForAddon(r.Context()))
 	conn := http.NewResponseController(w)
 	_ = conn.SetWriteDeadline(time.Time{}) // a recorder of a test has no deadlines
 	if rest, ok := strings.CutPrefix(r.URL.Path, FilePrefix); ok {
@@ -143,13 +154,13 @@ func (h *Handler) serve(ctx context.Context, conn *http.ResponseController, r *h
 	// After Track: a suspension from now on ends ctx, and one before is seen here. getUpdates looks by
 	// itself.
 	if target.Method != methodUpdates {
-		if err := h.d.Holder.Admit(ctx, p); err != nil {
+		if err := h.admit(ctx, p); err != nil {
 			return answer{}, err
 		}
 	}
 	call, err := h.read(ctx, conn, r, p.IID, target.Method)
 	if err != nil {
-		return answer{}, err
+		return answer{}, h.misread(p, *target, err)
 	}
 	defer func() {
 		if err := call.Close(); err != nil {
@@ -164,41 +175,80 @@ func (h *Handler) serve(ctx context.Context, conn *http.ResponseController, r *h
 	if call.method.Call == rules.CallLocal {
 		return h.local(ctx, p, call)
 	}
-	if err := h.allowed(ctx, p, call); err != nil {
-		return answer{}, err
-	}
 	face := faceOf(call)
-	h.withCore(call)
-	out, err := call.Check(ctx, Checks{Values: h.d.Values, Links: func(ctx context.Context, chat links.Chat) (Policy, error) {
-		return h.d.Links(ctx, p, chat)
-	}})
-	if err != nil {
+	var out *Outgoing
+	if err := h.workingApart(ctx, p.IID, func(at *place) (err error) {
+		if err = h.allowed(ctx, p, call); err != nil {
+			return err
+		}
+		h.withCore(call)
+		out, err = call.Check(ctx, Checks{Values: at.apartFrom(h.d.Values), Links: func(ctx context.Context, chat links.Chat) (Policy, error) {
+			return h.d.Links(ctx, p, chat)
+		}})
+		return err
+	}); err != nil {
 		return answer{}, err
 	}
-	a, err := h.send(ctx, p, pass, call.method.Call, out)
+	a, err := h.send(ctx, p, pass, call.method.Call, face, out)
 	if err == nil && a.status == http.StatusOK {
-		h.remember(ctx, p.IID, call.Method, face, a)
+		h.remember(p.IID, call.Method, a)
 	}
 	return a, err
 }
 
-// remember keeps of a call that did what it asked what the panel needs later: the path of a file, that the
-// holder read of a subscriber, and what it changed of the bot's face.
-func (h *Handler) remember(ctx context.Context, iid string, method string, face func(*holder.Face), a answer) {
+// remember keeps of a call that did what it asked what the panel needs later: the path of a file, and that
+// the holder read of a subscriber.
+func (h *Handler) remember(iid, method string, a answer) {
 	switch method {
 	case methodGetFile:
 		h.files.keep(iid, pathOf(a.body), h.d.Now())
 	case methodGetChat:
 		h.d.Holder.CountRead(iid, 1)
 	}
-	if face == nil {
-		return
+}
+
+// misread is the answer to a call that was not read for err. One that breaks the rules of the Bot API
+// counts in the rate as any other does: reading it is what costs the panel most.
+func (h *Handler) misread(p v3auth.Principal, target Target, err error) error {
+	var refused *Refusal
+	if !errors.As(err, &refused) || refused.Status == http.StatusTooManyRequests {
+		return err
 	}
+	if _, limited := h.d.Usage.Count(p, target); limited != nil {
+		return limited
+	}
+	return err
+}
+
+// admit is Holder.Admit as work with the database.
+func (h *Handler) admit(ctx context.Context, p v3auth.Principal) error {
+	return h.working(ctx, p.IID, func() error { return h.d.Holder.Admit(ctx, p) })
+}
+
+// working has do work with the database for iid, as one of maxWorks.
+func (h *Handler) working(ctx context.Context, iid string, do func() error) error {
+	return h.workingApart(ctx, iid, func(*place) error { return do() })
+}
+
+// workingApart is working for work that waits for the network in between, away from its place.
+func (h *Handler) workingApart(ctx context.Context, iid string, do func(at *place) error) error {
+	at := &place{take: func() (func(), error) { return h.works.within(ctx, iid, worksLimit) }}
+	if err := at.enter(); err != nil {
+		return err
+	}
+	defer at.leave()
+	return do(at)
+}
+
+// noting is the context to note in what came of a call, whether or not the addon is still there. It is
+// work with the database too, and is not refused: past its time each statement fails by itself.
+func (h *Handler) noting(ctx context.Context, iid string) (noting context.Context, done func()) {
 	noting, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTime)
-	defer cancel()
-	if err := h.d.Holder.NoteFace(noting, face); err != nil {
-		h.d.Log.Warn("addons v3: what the bot's holder changed of the bot's face is not noted", "method", method, "err", err)
+	release, err := h.works.take(noting, iid)
+	if err != nil {
+		release = func() {}
 	}
+	return noting, func() { release(); cancel() }
 }
 
 // read parses the call. The body is read for as long as its kind takes, and no longer than ctx lasts.
@@ -220,7 +270,9 @@ func (h *Handler) local(ctx context.Context, p v3auth.Principal, call *Call) (an
 	var result any = true
 	switch call.Method {
 	case methodUpdates:
-		updates, err := h.d.Holder.Poll(ctx, p, pollOf(call.Params))
+		q := pollOf(call.Params)
+		call.Forget() // it waits for minutes
+		updates, err := h.d.Holder.Poll(ctx, p, q)
 		if err != nil {
 			return answer{}, err
 		}
@@ -228,7 +280,7 @@ func (h *Handler) local(ctx context.Context, p v3auth.Principal, call *Call) (an
 	case "deleteWebhook":
 		// Frameworks drop a webhook before they poll: there is none, and the buffer is the holder's.
 		if drop, _ := call.Params["drop_pending_updates"].(bool); drop {
-			if err := h.d.Holder.Drop(ctx, p); err != nil {
+			if err := h.working(ctx, p.IID, func() error { return h.d.Holder.Drop(ctx, p) }); err != nil {
 				return answer{}, err
 			}
 		}

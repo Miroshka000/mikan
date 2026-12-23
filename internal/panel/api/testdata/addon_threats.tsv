@@ -10,7 +10,7 @@ threat	check	file	test
 Ссылки подписок и ключи клиентов	эхо вымарано: sendMessage, edit*, callback_query.message, reply_to_message, quote, forward_origin, getChat, description	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoSecrets
 Ссылки подписок и ключи клиентов	код привязки: держатель видит /start, ответ на сообщение и t.me/…?start= кода не отдают, второй аккаунт — expired	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoLinkCode
 Ссылки подписок и ключи клиентов	строка буфера, записанная до v3: код вымаран, community-держателю она не приходит	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoLinkCode
-Токен бота	токена бота нет в ответах и апдейтах прокси	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoSecrets
+Токен бота	токена бота нет в ответах и апдейтах прокси: ошибка Telegram с адресом вызова, обрыв вызова и скачивания файла	internal/panel/app/addon_bot_attacks_test.go	TestHolderReadsNoSecrets
 Токен бота	setWebhook, logOut и другие методы вне списка — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
 Учётные данные админа: `mk_`, `ms_`, cookie	кнопка login_url — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
 Деньги	allow_paid_broadcast, счета, подарки и возврат Stars через прокси — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
@@ -23,6 +23,8 @@ threat	check	file	test
 Аудитория бота	ссылка, кнопка и картинка с чужого хоста — 403 link_host_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
 Аудитория бота	страница своего бандла на домене аддонов — 403 link_host_denied, даже если адрес вписал админ	internal/panel/app/addon_bot_attacks_test.go	TestHolderSendsNoForeignLinks
 Аудитория бота	правка и ответ по чужому message_id — 403 bot_method_denied	internal/panel/app/addon_bot_attacks_test.go	TestHolderKeepsToItsChatsAndMethods
+Аудитория бота	вопрос панели в reply_to_message, external_reply, quote и pinned_message держателю не приходит	internal/panel/app/addon_bot_attacks_test.go	TestSubscriptionLeavesByItsOwnersPressAlone
+Аудитория бота	ответ на сообщение прежнего держателя приходит новому без reply_to_message	internal/panel/app/addon_bot_attacks_test.go	TestNewHolderGetsNothingOfTheOneBefore
 Аудитория бота	держатель с catalog:write не вписывает адрес в тариф и не рассылает его	internal/panel/app/addon_bot_attacks_test.go	TestHolderOpensNoLinkByTheCatalog
 Выданные чаты (`bot:chats`)	чат не выдан, выдан другой установке, отозван, назван @именем, группа переехала — 403 chat_denied	internal/panel/app/addon_bot_attacks_test.go	TestGrantedChatsAreTheAdminsWord
 Выданные чаты (`bot:chats`)	ссылка подписки, QR и ссылка импорта в выданном чате — 403 placeholder_denied	internal/panel/app/addon_bot_attacks_test.go	TestGrantedChatsAreTheAdminsWord

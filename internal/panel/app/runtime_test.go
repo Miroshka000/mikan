@@ -13,6 +13,8 @@ import (
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/server"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store"
+	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/subsrc"
 	"mikan/internal/sub/serve"
 )
@@ -127,6 +129,31 @@ func TestConfigCacheFollowsTheConnectionsVersion(t *testing.T) {
 	c.version = func(context.Context) (int64, error) { return 0, fail }
 	if _, err := c.get(context.Background(), build); !errors.Is(err, fail) {
 		t.Fatalf("a version that cannot be read: %v", err)
+	}
+}
+
+// The config a call of an addon's finds stale is built for every subscriber: by the panel's connections, though
+// the addons hold all of theirs, and to the end, though the addon has gone meanwhile.
+func TestConfigCacheIsBuiltApartFromTheAddon(t *testing.T) {
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	storetest.HoldAddons(t, st)
+	c := &configCache{now: time.Now, gen: func() uint64 { return 0 }}
+	addon, gone := context.WithTimeout(store.ForAddon(ctx), 5*time.Second)
+	defer gone()
+	cfg, err := c.get(addon, func(ctx context.Context) (subsrc.Config, error) {
+		if _, err := st.Q.GetSubConnVersion(ctx); err != nil {
+			return subsrc.Config{}, err
+		}
+		gone()
+		return subsrc.Config{Config: serve.Config{Brand: "built"}}, ctx.Err()
+	})
+	if err != nil || cfg.Brand != "built" {
+		t.Fatalf("%q, %v", cfg.Brand, err)
 	}
 }
 

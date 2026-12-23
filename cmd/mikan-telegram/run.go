@@ -30,12 +30,19 @@ const (
 	idleLook = 20 * time.Millisecond
 
 	dialTimeout = 10 * time.Second
+
+	// screensAtOnce is how many chats have a screen drawn at once: some of them wait for a payment addon.
+	screensAtOnce = 16
+	// answersAtOnce is how many presses are answered at once beside the screens, as many as the panel has
+	// under way for an addon.
+	answersAtOnce = 32
+	// connsToPanel are the connections for them and getUpdates. A burst of presses waits for one of these:
+	// the panel closes a connection past its limit for an address, and the answer would be lost with it.
+	connsToPanel = screensAtOnce + answersAtOnce + 1
 )
 
 // pauses are between calls that fail in a row.
 var pauses = pace.Backoff{Base: time.Second, Max: time.Minute}
-
-var errNoBot = errors.New("the addon is not given the bot")
 
 // holder is the bot's screens on the SDK: it takes the updates and the notices and lets a stop wait for
 // what they began.
@@ -45,7 +52,7 @@ type holder struct {
 	out    *tgapi.Outbox
 	api    telegrambot.API
 	bot    *telegrambot.Bot
-	ready  chan struct{} // closed once the three above are there
+	ready  chan struct{} // closed once the three above are there, never without the bot
 
 	work   work
 	grants bell // rings at a change of the grant
@@ -53,14 +60,16 @@ type holder struct {
 	rest func(ctx context.Context, d time.Duration, wake <-chan struct{})
 }
 
-func newHolder(app *addon.App) (*holder, error) {
-	base, token := app.BotAPI()
-	if token == "" {
-		return nil, errNoBot // BotAPI has written what is missing
+// newHolder sets app up. Without the bot, which the admin gave to another addon or to none yet, the addon
+// works on with nothing to do: one that exits would be stopped by the host as a build that does not start,
+// and the panel gives the bot back to an addon that runs. The host starts it anew with the token then.
+func newHolder(app *addon.App) *holder {
+	h := &holder{app: app, ready: make(chan struct{}), rest: rest}
+	if base, token := app.BotAPI(); token != "" { // BotAPI has written what is missing
+		h.client = tgapi.NewClient(base, token, toPanel())
+		app.Go("updates", h.updates)
+		app.Go("chats", h.chats)
 	}
-	h := &holder{app: app, client: tgapi.NewClient(base, token, toPanel()), ready: make(chan struct{}), rest: rest}
-	app.Go("updates", h.updates)
-	app.Go("chats", h.chats)
 	app.Handle(kindNotice, h.notice)
 	app.GrantChanged(func(*addon.Ctx) error {
 		h.grants.ring()
@@ -68,7 +77,7 @@ func newHolder(app *addon.App) (*holder, error) {
 	})
 	// The bot keeps nothing in the KV: there is nothing to bring to a new version.
 	app.OnMigrate(func(*addon.Ctx, string) error { return nil })
-	return h, nil
+	return h
 }
 
 // toPanel is the way to the proxy of the Bot API. It goes past HTTPS_PROXY of the container, which is
@@ -76,7 +85,8 @@ func newHolder(app *addon.App) (*holder, error) {
 func toPanel() http.RoundTripper {
 	return &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: dialTimeout}).DialContext,
-		MaxIdleConnsPerHost: tgapi.DefaultLimits.Workers + 1, // and getUpdates
+		MaxConnsPerHost:     connsToPanel,
+		MaxIdleConnsPerHost: connsToPanel,
 		IdleConnTimeout:     time.Minute,
 	}
 }
@@ -87,7 +97,9 @@ func (h *holder) updates(c *addon.Ctx) error {
 	life, end := outlive(c, finishTime)
 	defer end()
 	h.api = telegrambot.NewAPI(c.API)
-	h.out = tgapi.NewOutbox(h.client, tgapi.DefaultLimits, time.Now, nil, func(err error) { c.Log.Warn("a message is not sent", "err", err) })
+	limits := tgapi.DefaultLimits
+	limits.Workers = screensAtOnce
+	h.out = tgapi.NewOutbox(h.client, limits, time.Now, nil, func(err error) { c.Log.Warn("a message is not sent", "err", err) })
 	h.bot = telegrambot.New(telegrambot.Deps{API: h.api, Client: h.client, Outbox: h.out, Status: c, Go: h.work.run, Log: c.Log, Now: time.Now})
 	close(h.ready)
 	sent := make(chan struct{})
@@ -179,6 +191,8 @@ func (h *holder) chats(c *addon.Ctx) error {
 	}
 	for fails := 0; c.Err() == nil; {
 		news := h.grants.next()
+		// The bot may have been somebody else's in between, and what the chats show with it.
+		h.bot.Forget()
 		err := h.setUp(c)
 		switch {
 		case err == nil:

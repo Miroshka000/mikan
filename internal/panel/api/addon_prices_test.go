@@ -13,6 +13,7 @@ import (
 
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/domain"
 )
 
 // A price is compared with the bounds without dividing, so what does not come out even in months
@@ -124,6 +125,7 @@ func TestAddonV3TariffWithinTheBounds(t *testing.T) {
 		over     map[string]any
 	}{
 		{"no traffic limit", "body.traffic_limit", map[string]any{"traffic_limit": nil}},
+		{"100 TiB and a byte", "body.traffic_limit", map[string]any{"traffic_limit": int64(domain.MaxGrantBytes) + 1}},
 		{"endless", "body.duration_days", map[string]any{"duration_days": 0}},
 		{"an endless term", "body.terms[1].days", map[string]any{"terms": []any{term(30, 20000), term(0, 50000)}}},
 		{"gifts", "body.gifts", map[string]any{"gifts": []int64{}}},

@@ -131,15 +131,27 @@ func (s *Service) openAddonInvoice(ctx context.Context, p db.Payment, descriptio
 
 // addonWebhook hands the provider's notification to its adapter, then checks the invoice
 // itself. A 200 goes back only once the payment is recorded: until then the provider is told to
-// send it again (sendAgain), also when the adapter is there but does not take it now. 404 is for
-// an id that is nobody's.
+// send it again (sendAgain), also when the adapter is there but does not take it now, or has its fill
+// of them (notices). 404 is for an id that is nobody's.
 func (s *Service) addonWebhook(ctx context.Context, w http.ResponseWriter, r *http.Request, id string, body []byte) {
-	var ext string
+	var (
+		ext     string
+		refusal *adapterError
+		refused bool
+	)
 	a, err := s.adapter(ctx, id)
+	if _, laned := a.(adapterV3); laned {
+		done, ok := s.notices.take(id, s.clientIP(r), s.d.Now())
+		if !ok {
+			sendAgain(w)
+			return
+		}
+		defer func() { done(refused) }()
+	}
 	if err == nil {
 		ext, err = a.webhook(ctx, adapterNotice{RemoteIP: s.clientIP(r), Header: r.Header, Body: body})
 	}
-	refusal, refused := adapterRefusal(err)
+	refusal, refused = adapterRefusal(err)
 	switch {
 	case errors.Is(err, errAddonOff) && !s.knownAddon(ctx, id):
 		http.NotFound(w, r)

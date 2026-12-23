@@ -87,3 +87,26 @@ func TestTakeHolderWhileAnotherHolds(t *testing.T) {
 		t.Errorf("taken with %v", err)
 	}
 }
+
+// What was held by a developer mode the admin has ended since comes back with no return of the bot.
+func TestReturnHolderAfterTheDevMode(t *testing.T) {
+	w := newDevWorld(t)
+	w.devMode(1)
+	w.approveInDevMode()
+	exec(t, w.st, `UPDATE addon_grants_v3 SET permissions = permissions || '{"bot:holder": {}}'`)
+	var lost *LostHolder
+	if err := w.tx(func(q *db.Queries) (err error) {
+		lost, err = w.grants.DropHolder(context.Background(), q, "another", 1)
+		return err
+	}); err != nil || lost == nil {
+		t.Fatalf("lost %+v, %v", lost, err)
+	}
+	w.turnOff(1)
+	var returned bool
+	if err := w.tx(func(q *db.Queries) (err error) {
+		returned, err = w.grants.ReturnHolder(context.Background(), q, lost, 1)
+		return err
+	}); err != nil || returned {
+		t.Errorf("returned %v, %v", returned, err)
+	}
+}

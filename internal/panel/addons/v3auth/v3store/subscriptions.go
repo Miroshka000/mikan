@@ -38,10 +38,10 @@ func (s *Subscriptions) OwnerOf(ctx context.Context, userID int64) (int64, error
 }
 
 // InSegment holds for a segment that narrows nothing too: the resolver never asks for one.
-func (s *Subscriptions) InSegment(ctx context.Context, kind string, id int64, seg v3auth.Segment) (bool, error) {
+func (s *Subscriptions) InSegment(ctx context.Context, iid, kind string, id int64, seg v3auth.Segment) (bool, error) {
 	in, err := s.q.AddonObjectInSegment(ctx, db.AddonObjectInSegmentParams{
 		Kind: kind, ID: id, Tariffs: orEmpty(seg.Tariffs), Groups: orEmpty(seg.Groups), Folders: orEmpty(seg.Folders),
-		Tags: orEmpty(seg.Tags), States: orEmpty(seg.States), Annotations: carriedOf(seg),
+		Tags: orEmpty(seg.Tags), States: orEmpty(seg.States), Annotations: carriedOf(iid, seg),
 		Now: s.now().Unix(), ExpiringWithin: int64(model.ExpiringWindow / time.Second),
 	})
 	if err != nil {

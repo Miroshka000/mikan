@@ -17,16 +17,20 @@ type Bot struct {
 	// lang is the language of the last setup read: for what is said while the panel does not answer.
 	lang string
 	// chats is what the chats are set up with; setting: a setup is on its way; retryAt is when one
-	// that failed may be tried again.
+	// that failed may be tried again; round counts the calls of Forget.
 	chats   chatSetup
+	round   int
 	setting bool
 	retryAt time.Time
 	faulty  map[string]bool // the admin's words the panel refused, as the card tells
 
-	told toldNotices
+	told  toldNotices
+	kassa chan struct{} // the places of the invoices that wait for a payment addon
 }
 
-func New(d Deps) *Bot { return &Bot{d: d, routes: table(), faulty: map[string]bool{}} }
+func New(d Deps) *Bot {
+	return &Bot{d: d, routes: table(), faulty: map[string]bool{}, kassa: make(chan struct{}, kassaCalls)}
+}
 
 // words are the bot's words in the language it had last.
 func (b *Bot) words() *bottext.WordTable {
@@ -44,6 +48,7 @@ func (b *Bot) config(ctx context.Context) (BotConfig, error) {
 	b.mu.Lock()
 	b.lang = cfg.Lang
 	b.mu.Unlock()
+	b.mended(cfg.hasNo)
 	b.follow(ctx, cfg)
 	return cfg, nil
 }

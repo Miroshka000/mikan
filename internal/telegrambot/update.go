@@ -76,31 +76,40 @@ func (b *Bot) onMessage(ctx context.Context, acc string, m *tgapi.Message, link 
 	o := order{asker: asker{acc: acc, chat: m.Chat.ID}, data: cmdMenu, link: link}
 	t, err := b.open(ctx, o.asker, nil)
 	if err != nil {
-		b.d.Log.Warn("the setup of the bot", "err", err)
-		b.show(ctx, o) // it asks again, and tells when that fails too
-		return
+		b.d.Log.Warn("the setup of the bot", "err", err) // the screen asks again, and tells when that fails too
 	}
 	o.from = t
-	if t.Cfg.CleanChat {
+	if t != nil && t.Cfg.CleanChat {
 		b.d.Outbox.Reply(o.chat, "", 1, func(ctx context.Context, c *tgapi.Client) error { return c.Delete(ctx, m.Chat.ID, m.MessageID) })
 	}
 	if link == nil {
-		code, started := startCode(m.Text)
-		switch {
-		case started && strings.HasPrefix(code, campaignPrefix):
-			// An ad's link: the account counts to the campaign, the menu greets it as usual.
-			if err := b.d.API.TagCampaign(ctx, acc, code); err != nil {
-				b.d.Log.Warn("campaign", "err", err)
-			}
-		case started:
-			// The panel takes the codes of its own out of the message: this one is nobody's.
-			o.notice = t.W.LinkInvalid
-		case topupWants(m):
-			next, notice, err := topupMessage(ctx, b, t, m)
-			o.data, o.notice = b.outcome(next, notice, err)
-		}
+		o.data, o.notice = b.takeMessage(ctx, acc, t, m)
 	}
 	b.show(ctx, o)
+}
+
+// takeMessage does what a message that linked nothing asks for, and tells which screen comes after it
+// with which line on top. t is nil when the panel did not give the setup.
+func (b *Bot) takeMessage(ctx context.Context, acc string, t *Turn, m *tgapi.Message) (next, notice string) {
+	code, started := startCode(m.Text)
+	switch {
+	case started && strings.HasPrefix(code, campaignPrefix):
+		// An ad's link: the account counts to the campaign, the menu greets it as usual.
+		if err := b.d.API.TagCampaign(ctx, acc, code); err != nil {
+			b.d.Log.Warn("campaign", "err", err)
+		}
+	case started:
+		// The panel takes the codes of its own out of the message: this one is nobody's.
+		return cmdMenu, b.words().LinkInvalid
+	case !topupWants(m):
+	case t == nil:
+		// Nobody has looked at it: a menu as ever would pass for a transfer that is taken.
+		return cmdMenu, b.words().TryAgain
+	default:
+		next, notice, err := topupMessage(ctx, b, t, m)
+		return b.outcome(next, notice, err)
+	}
+	return cmdMenu, ""
 }
 
 // startCode is what the link that brought the message has after start=, false for any other message.

@@ -4,12 +4,18 @@
 import { ApiError, codeText, type Schemas } from "../../api/client";
 import type { Approval } from "../../api/hooks/addons-v3";
 import { t } from "../../i18n";
+import { same } from "../../lib/draft";
 import { GiB } from "../../lib/format";
 
 export type ConsentWindow = Schemas["ConsentWindow"];
 export type ConsentScope = Schemas["ConsentScope"];
+/**
+ * A scope to choose of. `textsOf`: its text, level and counts_as are of the grant as it stands or as the
+ * addon asks it, and do not follow the choice the way those of a window do.
+ */
+export type OfferedScope = ConsentScope & { textsOf?: "given" | "asked" };
 /** What of a window the admin chooses from; the card of an installation offers the same. */
-export type ScopeOffer = Pick<ConsentWindow, "scopes" | "contacts">;
+export type ScopeOffer = Pick<ConsentWindow, "contacts"> & { scopes: OfferedScope[] };
 export type ConsentLimit = Schemas["ConsentLimit"];
 type ConsentChoices = Schemas["ConsentChoices"];
 type ScopeChoice = Schemas["ScopeChoice"];
@@ -103,6 +109,21 @@ export const pricesOf = (r: Schemas["ConsentRange"], d: ScopeDraft): Record<stri
       return bounds ? [[c.code, { min: numberText(bounds.min, { decimals: c.exp }), max: numberText(bounds.max, { decimals: c.exp }) }]] : [];
     }),
   );
+
+/** Whether the draft of a scope chooses other than what the scope came with. */
+export function isRechosen(s: ConsentScope, d: ScopeDraft): boolean {
+  return (
+    objectsOf(s, d) !== s.objects ||
+    (objectsOf(s, d) === SEGMENT && !same(segmentOf(s, d), segmentOf(s, {}))) ||
+    !same(fieldsGiven(s, d), fieldsGiven(s, {})) ||
+    (s.limits ?? []).some((l) => {
+      const was = numberText(l.value, scaleOf(l));
+      return (d.limits?.[l.name] ?? was) !== was;
+    }) ||
+    (s.lists ?? []).some((l) => !same(d.lists?.[l.name] ?? l.chosen, l.chosen)) ||
+    (s.ranges ?? []).some((r) => !same(pricesOf(r, d), pricesOf(r, {})))
+  );
+}
 
 export const isEmptySegment = (s: Segment): boolean => ![s.tariffs, s.groups, s.folders, s.tags, s.states, Object.keys(s.annotations ?? {})].some((list) => list?.length);
 
@@ -202,6 +223,12 @@ export type Answers = { ack: boolean; password: string; totp: string; left?: str
 
 export const NO_ANSWERS: Answers = { ack: false, password: "", totp: "" };
 
+const HOLDER = "bot:holder";
+
+/** What of the answers counts by the draft: whose bot it is matters only while the admin gives this addon the bot. */
+export const answersFor = (w: ScopeOffer, draft: ConsentDraft, a: Answers): Answers =>
+  w.scopes.some((s) => s.scope === HOLDER && isGiven(s, draft)) ? a : { ...a, holder: undefined, takeHolder: undefined };
+
 /** The body that approves the window as it was shown, with the choices it was shown for. */
 export function approvalOf(w: ConsentWindow, choices: ConsentChoices, a: Answers): Approval {
   return {
@@ -242,6 +269,8 @@ export type ConsentRefusal = {
 };
 
 const CHOICES = "choices.";
+/** The refusal of an approval of an addon that is stopped. */
+export const STOPPED = "addon_state";
 /** The refusals that name in their value what they are about (errors.yaml). */
 const ABOUT = ["pointer", "scope", "feature"];
 
@@ -257,7 +286,8 @@ export function consentRefusalOf(e: unknown): ConsentRefusal {
     else if (field === "ack") out.ack = text;
     else if (field === "transfer_data" && code === "addon_not_confirmed" && typeof value === "string") out.left = value;
     else if (code === "holder_taken" && typeof value === "string") out.holder = value;
-    else loose.push(text);
+    // The panel refuses this where another addon has the bot, and a stopped one cannot take it.
+    else loose.push(code === STOPPED ? t("addonConsent.stopped") : text);
     if (ABOUT.includes(field) && typeof value === "string") out.about = value;
   }
   const isPlaced = e.refusals.length > loose.length;

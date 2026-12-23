@@ -173,9 +173,6 @@ func (r *reader) address(path string, rule rules.Param, s string, use links.Use,
 
 // word reads a number or a string that is shown or passed on as it is.
 func (r *reader) word(path string, rule rules.Param, v any) (any, error) {
-	if n, ok := v.(json.Number); ok && rule.Kind == rules.KindPlain {
-		return n, nil
-	}
 	s, ok := scalar(v)
 	if !ok {
 		return nil, wrongType(path, "a string")
@@ -189,6 +186,8 @@ func (r *reader) word(path string, rule rules.Param, v any) (any, error) {
 		return nil, r.deny(path, "only the panel begins it with "+rule.DenyPrefix)
 	case rule.MaxBytes > 0 && len(s) > rule.MaxBytes:
 		return nil, r.deny(path, fmt.Sprintf("it is longer than %d bytes", rule.MaxBytes))
+	case rule.Kind == rules.KindPlain && isNumber(v):
+		return v, nil
 	case rule.Max > 0 && utf8.RuneCountInString(s) > rule.Max:
 		return nil, r.deny(path, fmt.Sprintf("it is longer than %d characters", rule.Max))
 	case rule.Enum != nil && !slices.Contains(rule.Enum, s):
@@ -273,6 +272,11 @@ func integer(path string, rule rules.Param, v any) (int64, error) {
 		n = min(max(n, int64(rule.Min)), int64(rule.Max))
 	}
 	return n, nil
+}
+
+func isNumber(v any) bool {
+	_, ok := v.(json.Number)
+	return ok
 }
 
 // scalar is a string, or a number as it was written.

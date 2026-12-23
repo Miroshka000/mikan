@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"mikan/internal/panel/addons/v3auth/v3store"
@@ -94,6 +93,9 @@ func (s *Service) Check(ctx context.Context, ref string, thread, by int64) (v3st
 	case info.Type == typePrivate || info.ID >= 0:
 		return v3store.ChatGrant{}, notOwned(PrivateChat)
 	}
+	if taken, err = s.numbered(ctx, taken); err != nil {
+		return v3store.ChatGrant{}, err
+	}
 	look := look{tg: tg, info: info, id: strconv.FormatInt(info.ID, 10)}
 	if err := look.check(ctx, taken, thread, bot, accounts); err != nil {
 		return v3store.ChatGrant{}, err
@@ -110,10 +112,7 @@ type look struct {
 
 // grant is the chat, or its topic thread, as it is granted.
 func (l look) grant(ctx context.Context, thread int64) (v3store.ChatGrant, error) {
-	chat := v3store.ChatGrant{ID: l.info.ID, Thread: thread, Type: l.info.Type, Title: l.info.Title, Username: l.info.Username}
-	if chat.Username == "" && len(l.info.ActiveUsernames) > 0 {
-		chat.Username = l.info.ActiveUsernames[0]
-	}
+	chat := v3store.ChatGrant{ID: l.info.ID, Thread: thread, Type: l.info.Type, Title: l.info.Title, Username: publicNameOf(l.info)}
 	members, err := l.tg.ChatMembers(ctx, l.id)
 	switch {
 	case err == nil:
@@ -127,11 +126,7 @@ func (l look) grant(ctx context.Context, thread int64) (v3store.ChatGrant, error
 // check refuses the chat unless the panel does not use it, the bot may post there and one of the
 // admin's accounts runs it.
 func (l look) check(ctx context.Context, taken ownChats, thread, bot int64, accounts []int64) error {
-	used, err := l.used(ctx, taken, thread)
-	if err != nil {
-		return err
-	}
-	if used {
+	if taken.has(l.info.ID, thread, append(l.info.ActiveUsernames, l.info.Username)...) {
 		return notOwned(ClosedChat)
 	}
 	if thread != 0 && !l.info.IsForum {
@@ -157,27 +152,6 @@ func (l look) check(ctx context.Context, taken ownChats, thread, bot int64, acco
 		}
 	}
 	return notOwned(NotAdmin)
-}
-
-// used: the chat is one of the panel's own. A chat a setting names by @name is asked of Telegram: the
-// number tells whether it is this one, whichever of its names the setting has.
-func (l look) used(ctx context.Context, taken ownChats, thread int64) (bool, error) {
-	if taken.has(l.info.ID, thread, append(l.info.ActiveUsernames, l.info.Username)...) {
-		return true, nil
-	}
-	for _, own := range taken {
-		if !strings.HasPrefix(own.chat, "@") || !own.covers(thread) {
-			continue
-		}
-		info, err := l.tg.GetChat(ctx, own.chat)
-		if err != nil && !refused(err) { // one Telegram does not know is not this one
-			return false, fmt.Errorf("chats: the panel's own chat: %w", err)
-		}
-		if err == nil && info.ID == l.info.ID {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // member is the place of account in the chat, none for one Telegram does not know there.

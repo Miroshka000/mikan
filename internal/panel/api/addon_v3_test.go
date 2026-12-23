@@ -169,7 +169,7 @@ func TestAddonV3Budget(t *testing.T) {
 // a valid body runs the action and keeps that answer (§6.7).
 func TestAddonV3RefusalIsNotKept(t *testing.T) {
 	w := newV3World(t)
-	w.grant(map[string]v3store.StoredPermission{"campaigns:write": {Objects: []addonauth.Selector{addonauth.SelectorOwn}}}, nil)
+	w.grant(map[string]v3store.StoredPermission{"campaigns:write": over(addonauth.SelectorOwn, fiveChanges)}, nil)
 	key := []string{idempotencyHeader, "evt:not-an-event:0"}
 	huge := w.addon(http.MethodPost, "/api/v1/campaigns", `{"name":"`+strings.Repeat("x", 1_000_000)+`"}`, key...)
 	if huge.status != http.StatusUnprocessableEntity {

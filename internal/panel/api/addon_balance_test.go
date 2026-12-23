@@ -166,18 +166,33 @@ func TestAddonCreditBudget(t *testing.T) {
 	}
 }
 
-// An event opens the account it is of to one credit.
+// An event opens the account it is of to one credit for as long as it opens it, and to none once the
+// admin took the addon's events away and gave them back.
 func TestAddonCreditByAnEvent(t *testing.T) {
 	w, account, stranger := newCreditWorld(t, addonauth.SelectorEvent)
+	startCursor := func() {
+		t.Helper()
+		if err := v3store.StartEventCursor(t.Context(), w.st.Q, v3IID, w.now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	startCursor()
 	event := w.insertID(`INSERT INTO addon_events (type, tg_id, data, created_at) VALUES ('payment.paid', $1, '{}', $2) RETURNING id`, creditTgID, w.now().Unix())
 	w.exec(`INSERT INTO addon_event_deliveries (iid, event_id, scope, at) VALUES ($1, $2, 'events.payments:read', $3)`, v3IID, event, w.now().Unix())
+	w.exec(`UPDATE addon_event_cursors SET delivered_id = $2 WHERE iid = $1`, v3IID, event)
 	key := []string{idempotencyHeader, fmt.Sprintf("%s%d:0", v3auth.EventKeyPrefix, event)}
 	expect(t, "without the event", w.credit(account, creditOf(100)), http.StatusNotFound, "object_denied")
 	expect(t, "of another account", w.credit(stranger, creditOf(100), key...), http.StatusNotFound, "object_denied")
 	for _, try := range []string{"by the event", "again"} {
 		expect(t, try, w.credit(account, creditOf(100), key...), http.StatusNoContent, "")
 	}
+	w.clock.Add(int64((v3auth.IdempotencyTTL + time.Hour) / time.Second))
+	w.token = w.session(v3Peer, v3Bootstrap(1)) // the first one is long over
+	expect(t, "after a day", w.credit(account, creditOf(100), key...), http.StatusNoContent, "")
 	if n := w.count(creditedCount, creditTgID); n != 1 {
 		t.Errorf("%d credits by one event, want 1", n)
 	}
+	startCursor()
+	w.exec(`DELETE FROM addon_idempotency`) // the key is free again, as after its term
+	expect(t, "after the cursor began anew", w.credit(account, creditOf(100), key...), http.StatusNotFound, "object_denied")
 }

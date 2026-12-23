@@ -74,10 +74,10 @@ func TestAddonBodyFieldsTakeTheirScopes(t *testing.T) {
 		{"disabled in another case", "own", `{"name":"x","Disabled":true}`, storedGrant{write: over(all, fiveChanges)}, 403, "scope_denied", moderate},
 		{"group_id without org:write", "own", `{"name":"x","group_id":0}`, storedGrant{write: over(all, fiveChanges)}, 403, "scope_denied", org},
 		{"custom_fields without users.fields:write", "own", `{"name":"x","custom_fields":{"city":"Riga"}}`, storedGrant{write: over(all, fiveChanges)}, 403, "scope_denied", fields},
-		{"name without users:write", "own", `{"name":"x","custom_fields":{"city":"Riga"}}`, storedGrant{fields: over(all, nil)}, 403, "scope_denied", write},
-		{"an empty body without users:write", "own", `{}`, storedGrant{fields: over(all, nil)}, 403, "scope_denied", write},
+		{"name without users:write", "own", `{"name":"x","custom_fields":{"city":"Riga"}}`, storedGrant{fields: over(all, fiveChanges)}, 403, "scope_denied", write},
+		{"an empty body without users:write", "own", `{}`, storedGrant{fields: over(all, fiveChanges)}, 403, "scope_denied", write},
 		{"disabled out of its selector", "plain", `{"name":"x","disabled":true}`, storedGrant{write: over(all, fiveChanges), moderate: over(own, fiveActions)}, 404, "object_denied", ""},
-		{"custom_fields out of its selector", "plain", `{"custom_fields":{"city":"Riga"}}`, storedGrant{fields: over(own, nil)}, 404, "object_denied", ""},
+		{"custom_fields out of its selector", "plain", `{"custom_fields":{"city":"Riga"}}`, storedGrant{fields: over(own, fiveChanges)}, 404, "object_denied", ""},
 		{"disabled with no budget given", "own", `{"name":"x","disabled":true}`, storedGrant{write: over(all, fiveChanges), moderate: over(own, nil)}, 403, "budget_exhausted", "actions_per_day"},
 		{"a field no scope opens", "own", `{"name":"x","disabled":true,"note":"n"}`, storedGrant{write: over(all, fiveChanges), moderate: over(all, fiveActions)}, 403, "scope_never", ""},
 	} {
@@ -96,14 +96,14 @@ func TestAddonBodyFieldsTakeTheirScopes(t *testing.T) {
 	}
 
 	path := fmt.Sprintf("/api/v1/users/%d", w.ids["own"])
-	w.grant(storedGrant{fields: over(own, nil)}, nil)
+	w.grant(storedGrant{fields: over(own, fiveChanges)}, nil)
 	expect(t, "the own fields alone", w.addon(http.MethodPatch, path, `{"custom_fields":{"city":"Riga"}}`), http.StatusOK, "")
 	if got := w.value("own", "city"); got != "Riga" {
 		t.Errorf("the city is %q", got)
 	}
 
 	// Each scope of the call spends a unit of its own budget, once.
-	w.grant(storedGrant{write: over(own, fiveChanges), moderate: over(own, fiveActions), fields: over(own, nil), org: group}, nil)
+	w.grant(storedGrant{write: over(own, fiveChanges), moderate: over(own, fiveActions), fields: over(own, fiveChanges), org: group}, nil)
 	expect(t, "every field", w.addon(http.MethodPatch, path, fmt.Sprintf(`{"name":"y","disabled":true,"group_id":%d,"custom_fields":{"city":"Oslo"}}`, w.group)), http.StatusOK, "")
 	if n := w.count(`SELECT count(*) FROM users u JOIN user_group_members m ON m.user_id = u.id WHERE u.id = $1 AND u.name = 'y' AND u.status = 'disabled' AND m.group_id = $2`, w.ids["own"], w.group); n != 1 || w.value("own", "city") != "Oslo" {
 		t.Error("a field of the body is not written")
@@ -140,7 +140,7 @@ func TestAddonCreatesWithOwnFields(t *testing.T) {
 		w.grant(grant, segments)
 		expect(t, name, w.addon(http.MethodPost, "/api/v1/users", body), status, detail)
 	}
-	segment, own := over(addonauth.SelectorSegment, nil), over(addonauth.SelectorOwn, nil)
+	segment, own := over(addonauth.SelectorSegment, fiveChanges), over(addonauth.SelectorOwn, fiveChanges)
 	create("without the scope", nil, http.StatusForbidden, "scope_denied")
 	create("not over its own", &segment, http.StatusNotFound, "object_denied")
 	if n := w.count(`SELECT count(*) FROM users WHERE name = 'made'`); n != 0 || w.spent() != 0 {
@@ -220,7 +220,7 @@ func TestAddonWritesOwnFieldsByTheirClass(t *testing.T) {
 	write := func(key string) addonAnswer {
 		return w.addon(http.MethodPatch, path, fmt.Sprintf(`{"custom_fields":{"city":"Riga",%q:"1"}}`, key))
 	}
-	w.grant(storedGrant{scopeFieldsWrite: over(addonauth.SelectorAll, nil)}, nil)
+	w.grant(storedGrant{scopeFieldsWrite: over(addonauth.SelectorAll, fiveChanges)}, nil)
 	none := write("nothing")
 	expect(t, "no such field", none, http.StatusUnprocessableEntity, "validation")
 	for _, key := range []string{"debt", "hoster"} {
@@ -233,7 +233,7 @@ func TestAddonWritesOwnFieldsByTheirClass(t *testing.T) {
 	if got.value != scopeFieldsWrite || w.value("own", "city") != "city of own" {
 		t.Errorf("pii without pii: value %q, the city is %q", got.value, w.value("own", "city"))
 	}
-	w.grant(storedGrant{scopeFieldsWrite: over(addonauth.SelectorAll, nil, addonauth.ClassPII)}, nil)
+	w.grant(storedGrant{scopeFieldsWrite: over(addonauth.SelectorAll, fiveChanges, addonauth.ClassPII)}, nil)
 	got = write("phone")
 	expect(t, "pii", got, http.StatusOK, "")
 	if w.value("own", "phone") != "1" || strings.Contains(got.body, `"name"`) {

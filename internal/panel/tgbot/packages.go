@@ -38,7 +38,7 @@ func (b *Bot) trafficShop(ctx context.Context, w *bottext.WordTable, chat int64,
 		id, _, _ := strings.Cut(arg, ":")
 		return b.trafficInvoice(ctx, w, chat, u.ID, arg, []tgapi.Button{{Text: w.Back, CallbackData: "xk:" + id}})
 	}
-	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.TrafficTitle, u.Name)) + "</b>", ""}
+	lines := []string{"<b>" + html.EscapeString(fmt.Sprintf(w.TrafficTitle, nameOf(u))) + "</b>", ""}
 	if notice != "" {
 		lines = append([]string{html.EscapeString(notice), ""}, lines...)
 	}

@@ -136,6 +136,11 @@ func TestAssessSelfWrittenSegment(t *testing.T) {
 			grant: Grant{Permissions: []Permission{{Scope: "users:grant", Objects: SelectorEvent},
 				{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{States: []string{"expired"}}}}},
 			objects: SelectorAll},
+		// The next tariff brings its group to a subscription without one of its own.
+		{name: "a group with users:grant",
+			grant: Grant{Permissions: []Permission{{Scope: "users:grant", Objects: SelectorContacts},
+				{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{Groups: []int64{5}}, Fields: []FieldClass{FieldPii}}}},
+			objects: SelectorAll},
 		{name: "tags with users:grant",
 			grant: Grant{Permissions: []Permission{{Scope: "users:grant"},
 				{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{Tags: []string{"vip"}}}}},

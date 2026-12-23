@@ -22,9 +22,5 @@ func main() {
 
 // serve is the addon until ctx ends or the host stops it.
 func serve(ctx context.Context, opts ...addon.Option) error {
-	h, err := newHolder(addon.New(append([]addon.Option{addon.WithManifest(manifestJSON)}, opts...)...))
-	if err != nil {
-		return err
-	}
-	return h.app.Run(ctx)
+	return newHolder(addon.New(append([]addon.Option{addon.WithManifest(manifestJSON)}, opts...)...)).app.Run(ctx)
 }

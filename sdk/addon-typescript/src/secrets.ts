@@ -1,5 +1,5 @@
 import { operation, type Client, type Work } from "./client.ts";
-import { readUpTo } from "./http.ts";
+import { NOWHERE, readUpTo, responseOf } from "./http.ts";
 import { Secret } from "./secret.ts";
 import type { Saved } from "./settings.ts";
 import { now } from "./time.ts";
@@ -45,23 +45,28 @@ export class Secrets {
    * the secrets are cut out of it. It rejects with a refusal of the panel, such as egress_denied,
    * secret_unset with the secret's name in errors[0].message, or fetch_timeout.
    *
+   * For a secret that is the whole address (inject: url) input is "" or the parameters alone,
+   * "?wait=true". The headers of the answer have their bytes a character each, as those of any fetch.
+   *
    * The panel waits for the host for as long as the handler has, 30 seconds at most. It never
    * repeats a request, and neither does fetch.
    */
   async fetch(input: string | URL | Request, { secrets, ...init }: SecretFetchInit = {}): Promise<Response> {
-    const request = new Request(input, init);
+    // Request takes no address without a host, and the panel takes nothing else for such a secret.
+    const inSecret = typeof input === "string" && /^(\?|$)/.test(input);
+    const request = new Request(inSecret ? NOWHERE : input, init);
     const body = await readUpTo(request.body, BODY_MAX);
     if (body === undefined) throw new Error("the body of the request is over a mebibyte, the most the panel sends");
     const left = this.#work.scope.deadline - now() - WAY_BACK_MS;
     const asked = {
       method: request.method,
-      url: request.url,
+      url: inSecret ? input : request.url,
       headers: Object.fromEntries([...request.headers].map(([name, value]) => [canonical(name), value])),
       ...(body.byteLength > 0 ? inJson(body) : {}),
       secrets,
       timeout_ms: left === Infinity ? undefined : Math.max(Math.floor(Math.min(left, FETCH_MAX_MS)), 1),
     };
-    return responseOf((await this.#client.json(this.#work, { op: operation("fetch-addon-net"), body: asked, signal: request.signal })) as unknown as Fetched);
+    return answerOf((await this.#client.json(this.#work, { op: operation("fetch-addon-net"), body: asked, signal: request.signal })) as unknown as Fetched);
   }
 
   /**
@@ -116,14 +121,17 @@ interface Fetched {
   readonly body_base64?: string;
 }
 
-/** The statuses whose answers have no body, which Response would refuse one with. */
-export const BODILESS = new Set([204, 205, 304]);
-
-function responseOf(answer: Fetched): Response {
+/** The host has done what it was asked, so nothing it answers with is an error here: the author would ask again. */
+function answerOf({ status, headers: given, body, body_base64 }: Fetched): Response {
   const headers = new Headers();
-  for (const [name, values] of Object.entries(answer.headers ?? {})) {
-    for (const value of values) headers.append(name, value);
+  for (const [name, values] of Object.entries(given ?? {})) {
+    for (const value of values) {
+      try {
+        headers.append(name, Buffer.from(value).toString("latin1"));
+      } catch {
+        // A name or a value HTTP does not allow: Headers has no place for it.
+      }
+    }
   }
-  const body = answer.body_base64 === undefined ? (answer.body ?? "") : Buffer.from(answer.body_base64, "base64");
-  return new Response(BODILESS.has(answer.status) ? null : body, { status: answer.status, headers });
+  return responseOf(status, headers, body_base64 === undefined ? (body ?? "") : Buffer.from(body_base64, "base64"));
 }

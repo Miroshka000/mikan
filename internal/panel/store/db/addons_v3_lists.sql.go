@@ -40,7 +40,7 @@ WITH open_users AS (
       WHEN u.expires_at <= $5::BIGINT + $12::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($11::TEXT[]))
     AND (cardinality($13::TEXT[]) = 0 OR $13::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
@@ -210,7 +210,7 @@ WITH open_users AS (
       WHEN u.expires_at <= $7::BIGINT + $14::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($13::TEXT[]))
     AND (cardinality($15::TEXT[]) = 0 OR $15::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 ),
@@ -305,7 +305,7 @@ WITH open_users AS (
       WHEN u.expires_at <= $8::BIGINT + $15::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($14::TEXT[]))
     AND (cardinality($16::TEXT[]) = 0 OR $16::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 )
@@ -441,7 +441,7 @@ WITH open_users AS (
       WHEN u.expires_at <= $7::BIGINT + $14::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($13::TEXT[]))
     AND (cardinality($15::TEXT[]) = 0 OR $15::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 ),
@@ -576,7 +576,7 @@ WITH open_users AS (
       WHEN u.expires_at <= $6::BIGINT + $13::BIGINT THEN 'expiring'
       ELSE 'active' END = ANY($12::TEXT[]))
     AND (cardinality($14::TEXT[]) = 0 OR $14::TEXT[] <@ ARRAY(
-      SELECT 'x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
+      SELECT a.iid || ':x.' || split_part(i.ref, '/', 1) || '.' || a.key || '=' || a.value
       FROM addon_annotations a JOIN addon_installs i ON i.iid = a.iid
       WHERE a.user_id = u.id AND i.state <> 'removed'))
 )

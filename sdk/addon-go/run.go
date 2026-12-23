@@ -30,6 +30,12 @@ const (
 	loopPauseMax = 30 * time.Second
 )
 
+// noSettingsMessage is what the admin reads while the events wait for the settings.
+var noSettingsMessage = map[string]string{
+	"ru": "Аддон не может прочитать свои настройки: события ждут, пока это не пройдёт",
+	"en": "The addon cannot read its settings: the events wait until it can",
+}
+
 // run is one Run of an App.
 type run struct {
 	manifest *manifest.Manifest
@@ -158,7 +164,7 @@ func (r *run) handler(h handler) runner.Handler {
 	return func(ctx context.Context, it *runner.Item) (any, error) {
 		c, err := r.context(ctx, r.log.With("kind", it.Kind, "item", it.ID))
 		if err != nil {
-			return nil, triedAgain(err) // nobody has looked at the item: no event is passed over for it
+			return nil, &runner.Unseen{Message: noSettingsMessage, Err: triedAgain(err)}
 		}
 		c.describe(it)
 		return h(c, &Item{ID: it.ID, Seq: it.Seq, Lane: it.Lane, Kind: it.Kind, Ctx: it.Ctx, Body: it.Body})

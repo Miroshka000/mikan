@@ -54,7 +54,7 @@ func (w *wiring) botProxy() {
 // Telegram of them, is wired later and before any request comes.
 func (w *wiring) addonChats() {
 	p := w.p
-	p.AddonChats = chats.New(chats.Deps{Store: w.st, Grants: p.AddonGrants, Settings: p.reload, Changed: w.p.wakeAddons,
+	p.AddonChats = chats.New(chats.Deps{Store: w.st, Grants: p.AddonGrants, Settings: p.reload, Log: w.o.Log, Now: w.o.Now, Changed: w.p.wakeAddons,
 		Telegram: func() (*tgapi.Client, int64, error) {
 			client, bot := p.Gateway.Client(), p.Gateway.Status().Bot.ID
 			if client == nil || bot == 0 {
@@ -62,8 +62,31 @@ func (w *wiring) addonChats() {
 			}
 			return client, bot, nil
 		}})
+	if p.BotHolder != nil { // addons v3 are on
+		p.addonV3Workers = append(p.addonV3Workers, p.AddonChats.Run)
+	}
 	w.deps.AddonChats, w.deps.BotHolder = p.AddonChats, p.BotHolder
 }
+
+// botWatch is the host of addons v3 with the bot looked after what may leave it to the wrong one: a build
+// that came up, and one the host did not bring up or stopped.
+type botWatch struct {
+	toldHost
+	holder *holder.Holder
+}
+
+func (w botWatch) Handshaken(inst v3auth.Install) {
+	w.toldHost.Handshaken(inst)
+	w.holder.Look()
+}
+
+func (w botWatch) Retract(ctx context.Context, iid string) error {
+	defer w.holder.Look()
+	return w.toldHost.Retract(ctx, iid)
+}
+
+// followBot has the bot go to whom it belongs by the grants and the states of the installations.
+func (p *Panel) followBot(ctx context.Context) { p.BotHolder.Follow(ctx, p.AddonGrants, p.wakeAddons) }
 
 // wakeAddons has the addons told at once of what changed for them.
 func (p *Panel) wakeAddons() {

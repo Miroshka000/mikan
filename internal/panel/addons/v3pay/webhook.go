@@ -19,6 +19,22 @@ const (
 	WebhookBodyMax = 64 << 10
 	// WebhookRetryAfter is when a provider is told to send again what no adapter could take.
 	WebhookRetryAfter = 30 * time.Second
+	// WebhooksMax is how many notifications of one method are in hand at once, each until billing has
+	// asked for the status of its invoice. Whoever knows the address sends as many as they like, and the
+	// lane they share with the invoices, refunds and checks of the method takes 16 and as many in its queue.
+	WebhooksMax = 8
+	// WebhooksPerSecond is how many of them an installation is given within a second. A forged one is out
+	// of hand at once, yet its poll and its answer, and a check of its signature, are requests of the 20 a
+	// second the adapter has for everything: more would leave it none to open an invoice with.
+	WebhooksPerSecond = 5
+	// WebhooksMaxOfAddress and WebhooksPerSecondOfAddress are the part of those one address takes, an IPv6
+	// one with its /64: a stranger's flood from one leaves the rest to the provider.
+	WebhooksMaxOfAddress       = 4
+	WebhooksPerSecondOfAddress = 2
+	// WebhooksPerSecondOfRefused is that part for WebhookRefusedFor after the adapter refused a notification
+	// from the address. It is not none: a buyer may pay in the minute after the admin has put a wrong key right.
+	WebhooksPerSecondOfRefused = 1
+	WebhookRefusedFor          = time.Minute
 
 	webhookNamesMax  = 64
 	webhookHeaderMax = 16 << 10

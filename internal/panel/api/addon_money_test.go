@@ -150,6 +150,7 @@ func TestAddonMoneyLists(t *testing.T) {
 // invoice leaves the panel: no payload, no link to pay, no snapshot, no screenshot.
 func TestAddonMoneyNamesTheAccount(t *testing.T) {
 	w := newMoneyWorld(t)
+	w.exec(`INSERT INTO balances (tg_id, amount, updated_at) VALUES (60, 987654, 1) ON CONFLICT (tg_id) DO UPDATE SET amount = 987654`)
 	for scope, path := range map[string]string{"billing.payments:read": "/api/v1/payments", "billing.topups:read": "/api/v1/topups"} {
 		for _, fields := range [][]addonauth.FieldClass{nil, {addonauth.ClassPII}} {
 			w.give(scope, v3auth.Segment{}, fields, addonauth.SelectorOwn)
@@ -158,7 +159,7 @@ func TestAddonMoneyNamesTheAccount(t *testing.T) {
 			if len(l.Items) != 1 || !strings.HasPrefix(l.Items[0].Account, "acc_") || (l.Items[0].TgID == 60) != (fields != nil) {
 				t.Errorf("%s with %v: %s", path, fields, got.body)
 			}
-			for _, secret := range []string{"payload", "pay_url", "pay.example", "snapshot", "photo"} {
+			for _, secret := range []string{"payload", "pay_url", "pay.example", "snapshot", "photo", "balance", "987654"} {
 				if strings.Contains(got.body, secret) {
 					t.Errorf("%s with %v shows %s: %s", path, fields, secret, got.body)
 				}
@@ -313,7 +314,7 @@ func TestAddonOwnPromocodesAlone(t *testing.T) {
 func TestAddonOwnCampaigns(t *testing.T) {
 	w := newV3World(t)
 	admins := w.insertID(`INSERT INTO campaigns (code, name, created_at) VALUES ('admins', 'Admins', 1) RETURNING id`)
-	w.grant(map[string]v3store.StoredPermission{"campaigns:read": opened(addonauth.SelectorOwn), "campaigns:write": opened(addonauth.SelectorOwn)}, nil)
+	w.grant(map[string]v3store.StoredPermission{"campaigns:read": opened(addonauth.SelectorOwn), "campaigns:write": over(addonauth.SelectorOwn, fiveChanges)}, nil)
 	created := w.addon(http.MethodPost, "/api/v1/campaigns", `{"name":"Mine","code":"mine"}`)
 	expect(t, "create", created, http.StatusCreated, "")
 	mine := madeID(t, created)

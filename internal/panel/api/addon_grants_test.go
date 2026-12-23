@@ -79,6 +79,8 @@ func TestAddonGrantsAnswerByTheirBudgets(t *testing.T) {
 		{name: "a boost", method: http.MethodPost, path: "/boost", body: boost(fmt.Sprintf(`, "volume_bytes": %d`, gib)), status: 200, bytes: gib},
 		{name: "a boost of a time", method: http.MethodPost, path: "/boost", body: boost(`, "duration_minutes": 5`), status: 403, detail: "budget_exhausted", value: "bytes_per_day"},
 		{name: "a reset", method: http.MethodPost, path: "/reset-traffic", given: fmt.Sprintf(reset, gib), status: 200, bytes: gib},
+		{name: "a reset that would end paid traffic", method: http.MethodPost, path: "/reset-traffic", given: fmt.Sprintf(`WITH g AS (INSERT INTO traffic_grants (user_id, bytes, remaining, lifetime, source, created_at)
+			VALUES ($1, 1, 1, 'period', 'purchase', 1)) `+reset, gib), status: 409, detail: "period_traffic"},
 		{name: "a reset past the day", method: http.MethodPost, path: "/reset-traffic", given: fmt.Sprintf(reset, 11*gib), status: 403, detail: "budget_exhausted", value: "bytes_per_day"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

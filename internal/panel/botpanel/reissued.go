@@ -15,6 +15,7 @@ import (
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbot"
 	"mikan/internal/tgapi"
+	"mikan/internal/tgtext"
 )
 
 // The link of a subscription, sent to its owner in Telegram: a new one the admin issued, or the one
@@ -168,11 +169,11 @@ func reissuedMessage(ctx context.Context, be tgbot.Backend, log *slog.Logger, cf
 }
 
 // linkMessage is the link of u and how to add it to an app, as the bot's «Connect» screen has it,
-// under the name of u: an account may hold several. The admin's text about a new link does not
+// under the name of u: an account may hold several. An addon may have given it, so it is no link. The admin's text about a new link does not
 // do here, as it says that the old one is dead.
 func linkMessage(ctx context.Context, be tgbot.Backend, _ *slog.Logger, cfg bottext.Config, u model.User, now time.Time) (text string, kb *tgapi.Keyboard, silent bool) {
 	w := bottext.Words(cfg.Lang)
-	text = "<b>" + html.EscapeString(fmt.Sprintf(w.SubTitle, u.Name)) + "</b>\n\n" + fmt.Sprintf(w.ConnectText, html.EscapeString(be.SubURL(ctx, u)))
+	text = "<b>" + html.EscapeString(fmt.Sprintf(w.SubTitle, tgtext.Unlinked(u.Name).Plain)) + "</b>\n\n" + fmt.Sprintf(w.ConnectText, html.EscapeString(be.SubURL(ctx, u)))
 	return text, pageKeyboard(ctx, be, cfg), cfg.QuietNight && bottext.Night(now)
 }
 

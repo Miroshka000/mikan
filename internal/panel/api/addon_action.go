@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -27,7 +28,7 @@ const addonCallLine = "addon.call"
 // errKeyTaken is a key another process of the panel took while the action ran.
 var errKeyTaken = errors.New("the key was taken meanwhile")
 
-// keyedCall is one mutation by its key and the sha256 of its body.
+// keyedCall is one mutation by its key and the sha256 of its request (requestSHA256).
 type keyedCall struct{ iid, key, sha string }
 
 // addonAction is one change an addon makes under its Idempotency-Key, the companion
@@ -80,6 +81,9 @@ func newAddonAction(ctx huma.Context, gate *AddonGate, in admission, mark addona
 	var prepaid []v3auth.BudgetSpend
 	for _, scope := range in.scopes {
 		prepaid = append(prepaid, addonSpends(p, scope, now)...)
+	}
+	if in.answers {
+		prepaid = slices.DeleteFunc(prepaid, func(s v3auth.BudgetSpend) bool { return s.Budget == messagesBudget })
 	}
 	return &addonAction{gate: gate, p: p, mark: mark, call: call, at: now, ledger: new(action.Ledger), prepaid: prepaid,
 		byEvent: in.byEvent, silent: in.byEvent || in.silent,

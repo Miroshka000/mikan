@@ -35,6 +35,8 @@ jobs:
           --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       MIKAN_TEST_DATABASE_URL: postgres://mikan_test:mikan_test@localhost:5432/mikan_test?sslmode=disable
+      # The tests that have a go test, and so a time limit, of their own.
+      BOT_TESTS: ^TestBot
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,14 +125,25 @@ jobs:
           echo "SINGBOX=$RUNNER_TEMP/sing-box-1.12.23-linux-amd64/sing-box" >> "$GITHUB_ENV"
       # Every package, with the race detector: the panel's background writers, sync and
       # bot share state across goroutines. -race needs cgo, and the runner has gcc. The app
-      # package alone takes 8 to 10 minutes under -race: past go test's 10 by default.
+      # package takes 15 to 20 minutes under -race without the tests of the bot, which the
+      # next step runs: one binary with them all came within minutes of the limit, and past it
+      # go test names no test, it dumps the goroutines.
       - name: go
         env:
           CGO_ENABLED: "1"
         run: |
           test -z "$(gofmt -l internal cmd test)"
           go vet ./...
-          go test -race -timeout 30m ./...
+          go test -race -timeout 30m -skip "$BOT_TESTS" ./...
+      # What the step above leaves out, by the same pattern, in every package that has some. In
+      # the app package these are the scenarios of the bot against a whole panel, one at a time:
+      # the network of the addons is one for a process.
+      - name: go, the tests of the bot
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          packages=$(git grep -lE "^func ${BOT_TESTS#^}" -- '*_test.go' ':!sdk/' | xargs -n1 dirname | sort -u | sed 's|^|./|')
+          go test -race -timeout 30m -run "$BOT_TESTS" $packages
       # The addon SDK is a module of its own (the panel takes it through replace in go.mod),
       # so ./... above stops at its go.mod: addonauth's decisions are tested from its folder.
       - name: go, sdk/addon-go

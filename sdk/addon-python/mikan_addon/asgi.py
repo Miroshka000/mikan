@@ -21,6 +21,9 @@ from .transport import CODES, passes
 
 AsgiApp = Callable[[MutableMapping[str, Any], Callable[[], Awaitable[Any]], Callable[[Any], Awaitable[None]]], Awaitable[None]]
 
+# Starts the work of the application, which may outlive the call.
+Start = Callable[[Callable[[], Awaitable[None]]], "asyncio.Task[None]"]
+
 # Where the application finds the Ctx of the call: request.scope["mikan"] in Starlette and FastAPI.
 SCOPE_KEY = "mikan"
 
@@ -34,7 +37,7 @@ _CALL_NAMES = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 _HTTP_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"})
 _VISIBLE = re.compile(r"[!-~]+")
 # One router decodes them before it routes, and another does not.
-_AMBIGUOUS = re.compile(r"%(?:2f|5c|2e|25)", re.IGNORECASE)
+_AMBIGUOUS = re.compile(r"%(?:2f|5c|2e|3b|25)", re.IGNORECASE)
 _BAD_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
 
@@ -93,11 +96,12 @@ def _refused(reason: str) -> Fail:
 
 def _safe(target: str) -> bool:
     """Whether every router reads the path the same: visible ASCII from one slash, with no dot segments,
-    no escaped slash, backslash, dot or percent, and not the relay's own. A query may follow it."""
+    no parameters of a segment (;x=1), which Java's servers cut off before they route, no escaped slash,
+    backslash, dot, semicolon or percent, and not the relay's own. A query may follow it."""
     if len(target) > _PATH_MAX or not _VISIBLE.fullmatch(target) or "\\" in target or "#" in target:
         return False
     path = target.partition("?")[0]
-    if not path.startswith("/") or path.startswith("//") or _AMBIGUOUS.search(path) or _BAD_ESCAPE.search(path):
+    if not path.startswith("/") or path.startswith("//") or ";" in path or _AMBIGUOUS.search(path) or _BAD_ESCAPE.search(path):
         return False
     decoded = unquote_to_bytes(path)
     if any(byte < 0x20 or byte == 0x7F for byte in decoded):
@@ -107,15 +111,34 @@ def _safe(target: str) -> bool:
     return "." not in segments and ".." not in segments and segments[0].strip().casefold() != _RESERVED
 
 
-async def call_app(app: AsgiApp, request: PageRequest, caller: Caller, ctx: Any) -> Any:
-    """Has the application serve the request, and gives the result of the call. It gets no lifespan:
-    what the application opens there is to be opened before the addon runs."""
+async def call_app(app: AsgiApp, request: PageRequest, caller: Caller, ctx: Any, start: Start) -> Any:
+    """Has the application serve the request, and gives the result of the call as soon as its answer is
+    whole. What the application does after that, such as a BackgroundTask of Starlette, goes on by
+    itself. It gets no lifespan: what the application opens there is to be opened before the addon
+    runs."""
     answer = _Answer()
     exchange = _Exchange(request.body, answer)
-    await app(_scope(request, caller, ctx), exchange.receive, exchange.send)
+    serving = start(lambda: app(_scope(request, caller, ctx), exchange.receive, exchange.send))
+    over = asyncio.ensure_future(exchange.over.wait())
+    try:
+        await asyncio.wait({serving, over}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        over.cancel()
+        if exchange.over.is_set():
+            serving.add_done_callback(lambda ended: _tell_failure(ended, ctx))
+        elif not serving.done():  # the time of the call is over
+            serving.cancel()
+            await asyncio.wait({serving})
+    if not exchange.over.is_set():
+        await serving  # it has ended: its error is the call's
     if not answer.status:
         raise AddonError("the application of the pages has not answered")
     return _result(answer)
+
+
+def _tell_failure(ended: asyncio.Task[None], ctx: Any) -> None:
+    if not ended.cancelled() and (err := ended.exception()) is not None:
+        ctx.log.error("the application of the pages failed after its answer", exc_info=err)
 
 
 def _scope(request: PageRequest, caller: Caller, ctx: Any) -> dict[str, Any]:
@@ -155,12 +178,12 @@ class _Exchange:
     def __init__(self, body: bytes, answer: _Answer) -> None:
         self._body: bytes | None = body
         self._answer = answer
-        self._over = asyncio.Event()
+        self.over = asyncio.Event()  # the answer is whole
 
     async def receive(self) -> dict[str, Any]:
         if self._body is None:
             # A framework that streams its answer stops at the first word of a client gone.
-            await self._over.wait()
+            await self.over.wait()
             return {"type": "http.disconnect"}
         body, self._body = self._body, None
         return {"type": "http.request", "body": body, "more_body": False}
@@ -176,7 +199,7 @@ class _Exchange:
             if len(self._answer.body) > contract.ANSWER_BODY_MAX:
                 raise Fail("result_too_large", reason="the answer of the pages' application is over the limit of the panel")
             if not message.get("more_body", False):
-                self._over.set()
+                self.over.set()
 
 
 def _result(answer: _Answer) -> Any:

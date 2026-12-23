@@ -92,11 +92,11 @@ func (h *handlers) setAccountMenu(ctx context.Context, in *addonMenuInput) (*str
 	}
 	// The menu counts as the installation's own message from then on: another's must not become it.
 	message := v3store.BotMessage{Chat: tgID, ID: in.Body.MessageID}
-	sources, err := v3store.NewBotMessages(h.d.Store.Q).Sources(ctx, p.IID, []v3store.BotMessage{message}, h.d.Now())
+	known, err := v3store.NewBotMessages(h.d.Store.Q).Known(ctx, p.IID, []v3store.BotMessage{message}, h.d.Now())
 	if err != nil {
 		return nil, err
 	}
-	if sources[message] != rules.Own {
+	if known[message].Source != rules.Own {
 		return nil, localized(account.Refused(account.ErrNotFound), in.lang)
 	}
 	return nil, h.accounts().SetMenu(ctx, tgID, message.ID)

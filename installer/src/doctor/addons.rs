@@ -60,7 +60,7 @@ pub(super) fn addons(install: &Install, engine: bool, services: Option<&[Service
         items.extend(egress_item(&net, services, &sockets, |id| ask(&["docker", "inspect", "--format", "{{.Config.User}}", id])));
     }
     let mut show = Command::new("systemctl");
-    show.args(["show", "--property", UNIT_PROPERTIES]).args(addon_units::NAMES);
+    show.args(["show", "--property", UNIT_PROPERTIES]).args(shown_units());
     items.push(units_item(&capture(show, ASK_LIMIT).unwrap_or_default(), uptime()));
     let now = u64::try_from(clock::unix(SystemTime::now())).unwrap_or_default() * 1000;
     items.push(health_item(health::last(Path::new(DIR)).map_err(|e| format!("{e:#}")), now));
@@ -285,6 +285,17 @@ fn listens(sockets: &Answer, at: SocketAddrV4, program: &str) -> Result<(), Stri
     system::listens(text, at, program)
 }
 
+/// The units that are active on a server that is well: those of addons v3, and the one by which the
+/// panel wakes the server for them.
+fn to_be_active() -> impl Iterator<Item = &'static str> {
+    ENABLED.into_iter().chain([addon_units::WAKE_PATH])
+}
+
+/// The units the item is about.
+fn shown_units() -> impl Iterator<Item = &'static str> {
+    addon_units::NAMES.into_iter().chain([addon_units::WAKE_PATH])
+}
+
 /// What `systemctl show` is asked of a unit.
 const UNIT_PROPERTIES: &str = "Id,ActiveState,SubState,Result,NRestarts,ActiveEnterTimestampMonotonic";
 
@@ -317,8 +328,9 @@ impl<'a> Unit<'a> {
 fn units_item(shown: &str, uptime: Duration) -> Item {
     const LABEL: &str = "Addons units";
     let units: BTreeMap<&str, Unit> = shown.split("\n\n").map(Unit).map(|unit| (unit.get("Id"), unit)).collect();
-    if !addon_units::NAMES.iter().all(|name| units.contains_key(name)) {
-        return Item::warn(LABEL, "cannot tell whether they are active", format!("systemctl status {}", ENABLED.join(" ")));
+    if !shown_units().all(|name| units.contains_key(name)) {
+        let status = format!("systemctl status {}", to_be_active().collect::<Vec<_>>().join(" "));
+        return Item::warn(LABEL, "cannot tell whether they are active", status);
     }
     let (mut faults, mut fixes) = (Vec::new(), Vec::new());
     let falls = units[addon_units::WATCH].keeps_falling(uptime);
@@ -329,7 +341,7 @@ fn units_item(shown: &str, uptime: Duration) -> Item {
         addon_units::NET => units[name].is_active() || units[name].get("ActiveState") == "activating",
         _ => units[name].is_active(),
     };
-    let down: Vec<&str> = ENABLED.into_iter().filter(|name| !is_up(name)).collect();
+    let down: Vec<&str> = to_be_active().filter(|name| !is_up(name)).collect();
     if !down.is_empty() {
         faults.push(format!("not active: {}", down.join(", ")));
         fixes.push(format!("systemctl enable --now {}", down.join(" ")));
@@ -453,8 +465,8 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
     /// What `systemctl show` prints of a server where all is well, but for these units: the name,
     /// ActiveState, SubState, Result, NRestarts and when it was started, in seconds after the boot.
     fn units(others: &[(&str, &str, &str, &str, &str, &str)]) -> String {
-        let shown = addon_units::NAMES.map(|name| {
-            let sound = if ENABLED.contains(&name) { ("active", "running") } else { ("inactive", "dead") };
+        let shown = shown_units().map(|name| {
+            let sound = if to_be_active().any(|unit| unit == name) { ("active", "running") } else { ("inactive", "dead") };
             let (_, active, sub, result, restarts, since) =
                 others.iter().find(|other| other.0 == name).copied().unwrap_or((name, sound.0, sound.1, "success", "0", "12"));
             // a timer and a path have no NRestarts
@@ -463,7 +475,7 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
                 "Result={result}\n{restarts}Id={name}\nActiveState={active}\nSubState={sub}\nActiveEnterTimestampMonotonic={since}000000\n"
             )
         });
-        shown.join("\n")
+        shown.collect::<Vec<_>>().join("\n")
     }
 
     /// Every item of a server where all is well.
@@ -691,6 +703,9 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
         let item = units_item(&units(&[dead("mikan-addon-stop.path"), dead("mikan-addon-health.timer")]), UPTIME);
         assert_eq!((item.level, item.detail.as_str()), (Level::Error, "not active: mikan-addon-stop.path, mikan-addon-health.timer"));
         assert_eq!(item.fix.as_deref(), Some("systemctl enable --now mikan-addon-stop.path mikan-addon-health.timer"));
+        let deaf = units_item(&units(&[("mikan-update-request.path", "failed", "failed", "unit-start-limit-hit", "0", "0")]), UPTIME);
+        assert_eq!((deaf.level, deaf.detail.as_str()), (Level::Error, "not active: mikan-update-request.path"));
+        assert_eq!(deaf.fix.as_deref(), Some("systemctl enable --now mikan-update-request.path"));
         let starts = |name| units_item(&units(&[(name, "activating", "start", "success", "0", "0")]), UPTIME).level;
         assert_eq!(starts("mikan-addons-net.service"), Level::Ok, "it is bringing the addons up");
         assert_eq!(starts("mikan-addon-stop.service"), Level::Ok, "it is at work");
@@ -766,7 +781,10 @@ LISTEN 0      4096               *:21355            *:*    users:(("mikan",pid=9
         items.extend(bridge_items(&net(), &found(&INSPECTED.replace("\"false\"", "\"true\""))));
         items.extend(strangers_item(&net(), &with_containers(&[("shop-db", "172.30.0.9")]), &BTreeMap::new()));
         items.extend(nft_items(&net(), Ok(String::new())));
-        items.push(units_item(&units(&addon_units::NAMES.map(|name| (name, "failed", "failed", "exit-code", "7", "0"))), UPTIME));
+        items.push(units_item(
+            &units(&shown_units().map(|name| (name, "failed", "failed", "exit-code", "7", "0")).collect::<Vec<_>>()),
+            UPTIME,
+        ));
         items.extend(nft_items(&net(), Ok(RULESET.replace("tcp dport 4199", "tcp dport 5199"))));
         items.push(listener_item(&net(), &Ok(String::new())));
         items.extend(egress(&services("running"), SOCKETS, "0"));

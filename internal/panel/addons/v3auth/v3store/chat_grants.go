@@ -74,6 +74,22 @@ func (s *Chats) GrantedTo(ctx context.Context, chat int64) ([]string, error) {
 	return iids, nil
 }
 
+// NamedChat is a chat open to IID, by what it was called last.
+type NamedChat struct{ IID, Title, Username string }
+
+// Open are the chats open to any installation by their numbers.
+func (s *Chats) Open(ctx context.Context) (map[int64][]NamedChat, error) {
+	rows, err := s.q.ListOpenAddonChats(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("v3store: the granted chats: %w", err)
+	}
+	out := map[int64][]NamedChat{}
+	for _, row := range rows {
+		out[row.ChatID] = append(out[row.ChatID], NamedChat{IID: row.Iid, Title: row.Title, Username: row.Username})
+	}
+	return out, nil
+}
+
 // GrantChat grants chat to iid, whose grant in force is that of baseRev: the admin by looked at what it
 // reads and where that goes, and gave his password where the danger wants it. The grant gets a new rev,
 // by which the addon is told (§12.3). v3auth.ErrStale: the grant is another one since;
@@ -154,6 +170,30 @@ func (s *Grants) LoseChat(ctx context.Context, q *db.Queries, iid string, chat i
 		}
 	}
 	return nil
+}
+
+// RenameChat writes down what Telegram calls chat of iid now, "" for no public username. published: it had
+// none before. What the addon reads may go to everybody then, so it is a change of the grant (К7), with
+// a new rev and a line of the journal.
+func (s *Grants) RenameChat(ctx context.Context, q *db.Queries, iid string, chat int64, title, username string) (published bool, err error) {
+	_, slots, err := lockLive(ctx, q, iid)
+	if err != nil {
+		return false, err
+	}
+	private, err := q.RenameAddonChat(ctx, db.RenameAddonChatParams{Iid: iid, ChatID: chat, Title: title, Username: username})
+	if err != nil {
+		return false, fmt.Errorf("v3store: rename a chat of %q: %w", iid, err)
+	}
+	if username == "" || !slices.Contains(private, true) {
+		return false, nil
+	}
+	rev, err := s.nextGrantRev(ctx, q, iid, slots)
+	if err != nil {
+		return false, err
+	}
+	details := chatDetails(chat, 0, title, rev)
+	details["username"] = username
+	return true, writeAudit(ctx, q, s.now(), 0, "addon.chat_published", iid, details)
 }
 
 // nextGrantRev gives the grant in force of slots, which are locked, its next rev: its scopes stay, and

@@ -26,6 +26,8 @@ type Operation struct {
 	Idempotency bool   // it takes an Idempotency-Key
 	Interaction bool   // it takes the interaction of a subscriber
 	Event       bool   // its scope takes the selector event
+	// Silent: a success may come without an answer, as the grant opens the change and not the object.
+	Silent bool
 }
 
 // Request is what a call gives its operation: the values of the path's parameters in order, the

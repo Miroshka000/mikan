@@ -18,6 +18,9 @@ use crate::panelfs::Dir;
 
 pub const DOCKERFILE: &str = "Dockerfile";
 
+/// How the tar has it, whatever the directory does: the image does not go by who may read the file.
+const DOCKERFILE_MODE: u32 = 0o644;
+
 /// The history of the source is not of the image, and may hold what was taken out of the files.
 const GIT: &str = ".git";
 
@@ -29,7 +32,7 @@ const MAX_DEPTH: usize = 64;
 pub struct Context {
     root: Dir,
     dockerfile: Vec<u8>,
-    /// Those of a directory together, and it before them.
+    /// All but the Dockerfile: those of a directory together, and it before them.
     entries: Vec<Entry>,
 }
 
@@ -59,11 +62,11 @@ fn below(parent: &str, name: &str) -> String {
 }
 
 impl Context {
-    /// Opens a directory whose Dockerfile was read already: that one is built, whatever becomes of the
-    /// file.
+    /// Opens a directory whose Dockerfile was read already: that one is built, whatever has its name by
+    /// now.
     pub fn open(root: Dir, dockerfile: Vec<u8>) -> Result<Self> {
+        let mut bytes = dockerfile.len() as u64;
         let mut context = Self { root, dockerfile, entries: Vec::new() };
-        let mut bytes = 0;
         // Not one inside another: a directory may be deep, and each keeps a descriptor open.
         let mut left = vec![String::new()];
         while let Some(path) = left.pop() {
@@ -85,14 +88,16 @@ impl Context {
             bail!("{path} is more than {MAX_DEPTH} directories deep");
         }
         let dir = open_dir(&self.root, path)?;
-        let mut names = dir.raw_names(MAX_FILES + 1)?;
+        // One too many, and the two that are left out.
+        let mut names = dir.raw_names(MAX_FILES + 2)?;
         names.sort();
         for name in names {
             let text = name.to_str().ok().with_context(|| format!("the name {name:?} in {} is not UTF-8", dir.path().display()))?;
-            if text == GIT {
+            if text == GIT || path.is_empty() && text == DOCKERFILE {
                 continue;
             }
-            if self.entries.len() == MAX_FILES {
+            // The Dockerfile is one of them.
+            if self.entries.len() + 1 == MAX_FILES {
                 bail!("the directory has over {MAX_FILES} files: leave out what the image does not need");
             }
             let entry = look_at(dir.fd(), &name, path, text, bytes)?;
@@ -104,21 +109,21 @@ impl Context {
         Ok(())
     }
 
-    /// Writes the tar of the directory to out, and gives the sha256 of what was written.
+    /// Writes the tar of the directory to out, and gives the sha256 of what was written. The Dockerfile
+    /// comes first: docker build tells a tar from a Dockerfile by its first bytes, and those of a name that
+    /// needs a pax record are no tar to it.
     pub fn send(&self, out: &mut dyn Write) -> Result<String> {
         let mut hashed = Hashed { out, sha256: Sha256::new() };
         let mut tar = Tar::new(&mut hashed);
-        let mut left = MAX_BYTES;
+        let size = self.dockerfile.len() as u64;
+        tar.put(DOCKERFILE, Kind::File { size }, DOCKERFILE_MODE, 0, &mut self.dockerfile.as_slice())?;
+        let mut left = MAX_BYTES.saturating_sub(size);
         let mut open: Option<(&str, Dir)> = None;
         for entry in &self.entries {
             let (path, mode, mtime) = (entry.path(), entry.mode, entry.mtime);
             match &entry.what {
                 What::Dir => tar.put(&path, Kind::Dir, mode, mtime, &mut io::empty())?,
                 What::Link(target) => tar.put(&path, Kind::Link { target }, mode, mtime, &mut io::empty())?,
-                What::File if path == DOCKERFILE => {
-                    let size = self.dockerfile.len() as u64;
-                    tar.put(&path, Kind::File { size }, mode, mtime, &mut self.dockerfile.as_slice())?;
-                }
                 What::File => {
                     let dir = match open.take().filter(|(parent, _)| *parent == entry.parent) {
                         Some((_, dir)) => dir,
@@ -188,7 +193,7 @@ fn open_dir(root: &Dir, path: &str) -> Result<Dir> {
     }
     match dir {
         Some(dir) => Ok(dir),
-        None => Dir::open(root.path(), "", false)?.context("the directory is gone"),
+        None => root.again(),
     }
 }
 
@@ -284,6 +289,45 @@ mod tests {
         symlink("/etc/passwd", dir.join("src/a/main.go")).unwrap();
         assert!(context.send(&mut Vec::new()).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Whoever has the directory may put a link to another in its place: what was opened is what is sent.
+    #[test]
+    fn a_directory_that_was_replaced_is_not_followed() {
+        let dir = work("replaced");
+        file(&dir, "crm/shadow", "");
+        file(&dir, "etc/shadow", "of root");
+        let context = open(&dir.join("crm")).unwrap();
+        fs::rename(dir.join("crm"), dir.join("moved")).unwrap();
+        symlink("etc", dir.join("crm")).unwrap();
+        let (tar, _) = sent(&context);
+        assert!(!tar.windows(7).any(|part| part == b"of root"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // The lines the admin sees are of the file that was read, whatever has its name by now; and docker
+    // takes a tar that begins with a pax record for a Dockerfile.
+    #[test]
+    fn the_dockerfile_that_was_read_comes_first() {
+        let plain: &dyn Fn(&Path) = &|_| {};
+        let gone: &dyn Fn(&Path) = &|dir| fs::remove_file(dir.join(DOCKERFILE)).unwrap();
+        let linked: &dyn Fn(&Path) = &|dir| {
+            gone(dir);
+            symlink("src/a/main.go", dir.join(DOCKERFILE)).unwrap();
+        };
+        let nested: &dyn Fn(&Path) = &|dir| {
+            gone(dir);
+            file(dir, "Dockerfile/x", "");
+        };
+        for (name, change) in [("plain", plain), ("gone", gone), ("linked", linked), ("nested", nested)] {
+            let dir = work(name);
+            file(&dir, "1 отчёт.txt", "");
+            change(&dir);
+            let (tar, _) = sent(&open(&dir).unwrap());
+            assert_eq!((&tar[..11], tar[156], &tar[512..522]), (&b"Dockerfile\0"[..], b'0', &b"FROM read\n"[..]), "{name}");
+            assert_eq!(tar.windows(10).filter(|part| *part == b"Dockerfile").count(), 1, "{name}");
+            fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     #[test]

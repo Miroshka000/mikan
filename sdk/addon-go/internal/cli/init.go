@@ -27,7 +27,8 @@ const (
 	dockerHub = "docker.io"
 	// localImages is where mikan addon build puts the image of a local addon.
 	localImages = "mikan-local/"
-	// noDigest stands in a manifest for a hash pack has not written yet; sign refuses it.
+	// noDigest stands in a manifest for a hash pack has not written yet, in a new project and while
+	// an image is built; sign refuses it.
 	noDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 )
 

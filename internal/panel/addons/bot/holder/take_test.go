@@ -3,11 +3,18 @@ package holder
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
+	"slices"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
+	"mikan/internal/tgapi"
+	"mikan/test/fakes/telegram"
 )
 
 // alone leaves bot:holder to the grant of iid.
@@ -98,5 +105,136 @@ func TestMovedEndsTheCallsOfTheHolderBefore(t *testing.T) {
 	}
 	if n := w.count(`SELECT count(*) FROM addon_updates`); n != 0 {
 		t.Errorf("%d updates are left", n)
+	}
+}
+
+// What the holder before put on the bot comes off whole, however slow Telegram is: the button first, each
+// thing noted as it goes, the rest later, also after a restart. What the new holder puts there stays.
+func TestFaceComesOffWhole(t *testing.T) {
+	w := newWorld(t)
+	tg := telegram.New(telegram.Config{Token: "1:x"})
+	srv := httptest.NewServer(tg)
+	defer srv.Close()
+	bot := tgapi.NewClient(srv.URL, "1:x", nil)
+	w.h.d.Client = func() *tgapi.Client { return bot }
+	put := func(iid string, languages ...string) {
+		t.Helper()
+		if err := w.h.NoteFace(w.ctx, func(f *Face) {
+			f.HeldBy(iid)
+			for _, lang := range languages {
+				f.SetCommands(lang, true)
+			}
+			f.SetMenuButton("web_app")
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	face := func(what string, want Face) {
+		t.Helper()
+		if got, err := w.h.Face(w.ctx); err != nil || !got.equal(want) {
+			t.Errorf("%s: %+v, %v, want %+v", what, got, err, want)
+		}
+	}
+	off := func(from int) (languages []string) {
+		for _, call := range tg.Calls(from) {
+			if call.Method == "deleteMyCommands" {
+				languages = append(languages, call.Str("language_code"))
+			}
+		}
+		return languages
+	}
+	put("subs", "de", "en", "ru", "uk")
+	left := 2 // so many languages Telegram takes, and then it fails
+	tg.Answer("deleteMyCommands", func(telegram.Call) (any, *telegram.Refusal) {
+		if left--; left < 0 {
+			return nil, &telegram.Refusal{Code: 500, Description: "Internal Server Error"}
+		}
+		return true, nil
+	})
+	w.holds("other")
+	if err := w.h.Moved(w.ctx, "subs"); err == nil {
+		t.Error("nothing is told of what is left")
+	}
+	if calls := tg.Calls(0); calls[0].Method != "setChatMenuButton" {
+		t.Errorf("%s goes before the button", calls[0].Method)
+	}
+	face("a part is off", Face{Left: []string{"en", "ru", "uk"}})
+
+	put("other", "ru")
+	from := tg.Count()
+	left = 100
+	w.h = w.holderOver(w.st) // the panel started again
+	w.h.d.Client = func() *tgapi.Client { return bot }
+	w.h.tidy(w.ctx)
+	face("the rest is off", Face{Of: "other", Languages: []string{"ru"}, MenuButton: "web_app"})
+	if got := off(from); !slices.Equal(got, []string{"en", "uk"}) {
+		t.Errorf("off now: %q", got)
+	}
+
+	// The panel stopped between the change and Moved, and Telegram knows none of the languages.
+	w.holds("subs")
+	tg.Refuse("deleteMyCommands", telegram.Refusal{Code: 400, Description: "Bad Request: LANGUAGE_CODE_INVALID"}, 0)
+	w.h.tidy(w.ctx)
+	face("off without Moved", Face{})
+	from = tg.Count()
+	w.h.tidy(w.ctx)
+	if n := tg.Count() - from; n != 0 {
+		t.Errorf("%d calls with nothing left", n)
+	}
+}
+
+// The new holder may be told of the bot, and put its own there, before Moved follows the change: that stays,
+// and of the holder before all comes off, also what an addon of protocol 2 left, which nobody noted.
+func TestMovedLeavesWhatTheNewHolderPut(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		put  func(*Face)
+		want Face
+		off  []string // the calls to Telegram
+	}{
+		{"all", func(f *Face) { f.SetCommands("", true); f.SetCommands("en", true); f.SetMenuButton("web_app") },
+			Face{Of: "other", Languages: []string{"", "en"}, MenuButton: "web_app"}, []string{"deleteMyCommands ru"}},
+		{"a language", func(f *Face) { f.SetCommands("en", true) },
+			Face{Of: "other", Languages: []string{"en"}}, []string{"setChatMenuButton ", "deleteMyCommands ", "deleteMyCommands ru"}},
+	} {
+		w := newWorld(t)
+		tg := telegram.New(telegram.Config{Token: "1:x"})
+		srv := httptest.NewServer(tg)
+		t.Cleanup(srv.Close)
+		bot := tgapi.NewClient(srv.URL, "1:x", nil)
+		w.h.d.Client = func() *tgapi.Client { return bot }
+		note := func(iid string, put func(*Face)) {
+			if err := w.h.NoteFace(w.ctx, func(f *Face) { f.HeldBy(iid); put(f) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		note("subs", func(f *Face) { f.SetCommands("en", true); f.SetCommands("ru", true); f.SetMenuButton("web_app") })
+		w.holds("other")
+		note("other", c.put)
+		if err := w.h.Moved(w.ctx, "subs"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := w.h.Face(w.ctx); err != nil || !got.equal(c.want) {
+			t.Errorf("%s: %+v, %v, want %+v", c.name, got, err, c.want)
+		}
+		var off []string
+		for _, call := range tg.Calls(0) {
+			off = append(off, call.Method+" "+call.Str("language_code"))
+		}
+		if !slices.Equal(off, c.off) {
+			t.Errorf("%s: Telegram is asked for %q, want %q", c.name, off, c.off)
+		}
+	}
+}
+
+// The note of the face is the panel's own, which its other calls wait for: addons that hold every connection
+// of theirs do not hold it up.
+func TestFaceIsNotedPastBusyAddons(t *testing.T) {
+	w := newWorld(t)
+	storetest.HoldAddons(t, w.st)
+	soon, cancel := context.WithTimeout(store.ForAddon(w.ctx), 5*time.Second)
+	defer cancel()
+	if err := w.h.NoteFace(soon, func(f *Face) { f.HeldBy("subs"); f.SetCommands("ru", true) }); err != nil {
+		t.Error(err)
 	}
 }

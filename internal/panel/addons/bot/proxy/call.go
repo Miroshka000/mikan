@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
@@ -19,6 +20,8 @@ import (
 type Parser struct {
 	dir   string
 	slots *slots
+	// large are the turns of the calls over maxShort: one at a time.
+	large *slots
 }
 
 // NewParser keeps the files of the calls in dir while they are in progress. dir is the Parser's
@@ -27,7 +30,7 @@ func NewParser(dir string) (*Parser, error) {
 	if err := emptied(dir); err != nil {
 		return nil, err
 	}
-	return &Parser{dir: dir, slots: newSlots()}, nil
+	return &Parser{dir: dir, slots: newSlots(maxUploads, maxUploadsEach), large: newSlots(1, 1)}, nil
 }
 
 // Target is what a call is about. What it names is the caller's to check against the database.
@@ -63,7 +66,7 @@ type Call struct {
 	Target
 	// Params are the parameters as they are read: an int64 for an integer, a chat or a message, a
 	// bool for a flag, a string or a json.Number, []any, map[string]any. The texts, the addresses and
-	// the placeholders in them are as the addon wrote them until Check.
+	// the placeholders in them are as the addon wrote them until Check, and nil after it.
 	Params map[string]any
 
 	method rules.Method
@@ -76,6 +79,7 @@ type Call struct {
 	uploads []*upload // those the parameters name
 	disk    *spool
 	release func() // of the slot of a call with files, nil without one
+	turn    func() // ends the turn of a large call, nil without one
 }
 
 // field is a value that is one address or one placeholder.
@@ -91,8 +95,8 @@ type field struct {
 }
 
 // Parse reads a call of method, which the installation iid made by r. A call with files waits for its
-// turn first, and ends with the cause of r's context when that ends. Close is to be called when the
-// call is over, sent or not.
+// turn first, and ends with the cause of r's context when that ends. So does a large one, which holds
+// its turn until Forget. Close is to be called when the call is over, sent or not.
 func (p *Parser) Parse(iid, method string, r *http.Request) (*Call, error) {
 	rule, ok := rules.Methods[method]
 	if !ok {
@@ -105,15 +109,36 @@ func (p *Parser) Parse(iid, method string, r *http.Request) (*Call, error) {
 			return nil, err
 		}
 	}
-	if err := c.read(r); err != nil {
+	if err := c.read(r, func() (err error) {
+		if method == methodUpdates {
+			// It is read before it is known who holds the bot (Handler.serve), and an add-on that does not
+			// must not stand in the way of the holder's calls.
+			return tooLarge()
+		}
+		if c.turn == nil {
+			c.turn, err = p.large.within(r.Context(), iid, largeLimit)
+		}
+		return err
+	}); err != nil {
 		_ = c.Close()
 		return nil, err
 	}
 	return c, nil
 }
 
+// Forget drops what the call was read into, some fifty times its body at worst, and ends the turn of a
+// large one: a call that waits for its chat or for an update holds neither. Target stays.
+func (c *Call) Forget() {
+	c.Params, c.texts, c.fields = nil, nil, nil
+	if c.turn != nil {
+		c.turn()
+		c.turn = nil
+	}
+}
+
 // Close drops the files of the call. What Check gave cannot be read any more.
 func (c *Call) Close() error {
+	c.Forget()
 	err := c.disk.close()
 	if c.release != nil {
 		c.release()
@@ -122,8 +147,8 @@ func (c *Call) Close() error {
 	return err
 }
 
-func (c *Call) read(r *http.Request) error {
-	q, err := readRequest(r, c.disk)
+func (c *Call) read(r *http.Request, large func() error) error {
+	q, err := readRequest(r, c.disk, large)
 	if err != nil {
 		return err
 	}
@@ -151,7 +176,17 @@ func (c *Call) read(r *http.Request) error {
 			c.Makes = len(album)
 		}
 	}
+	c.detach()
 	return read.allNamed()
+}
+
+// detach copies what Target keeps of the request: a word of a form is a part of its whole body, which would
+// be held for as long as the call is.
+func (c *Call) detach() {
+	c.CallbackQuery = strings.Clone(c.CallbackQuery)
+	for i, id := range c.FileIDs {
+		c.FileIDs[i] = strings.Clone(id)
+	}
 }
 
 // readChat reads where the call goes, by the parameter of rules.KindChat.
@@ -205,7 +240,7 @@ type Checks struct {
 }
 
 // Check puts the values in the place of the placeholders, checks the addresses and the lengths, and
-// makes the body for Telegram. It is called once.
+// makes the body for Telegram. It is called once: the body is all that is left of the call then (Forget).
 func (c *Call) Check(ctx context.Context, deps Checks) (*Outgoing, error) {
 	if c.misplaced != nil {
 		return nil, c.misplaced
@@ -234,7 +269,9 @@ func (c *Call) Check(ctx context.Context, deps Checks) (*Outgoing, error) {
 		// Telegram would fetch the page of a subscription to show it.
 		c.Params[fieldPreview] = map[string]any{"is_disabled": true}
 	}
-	return c.outgoing(filled, pictures)
+	out, err := c.outgoing(filled, pictures)
+	c.Forget()
+	return out, err
 }
 
 // fill puts the values in the place of the fields that are placeholders. The picture of a QR code

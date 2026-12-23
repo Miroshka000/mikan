@@ -797,7 +797,7 @@ const (
 )
 
 func (g *Gateway) flooding(chat int64) bool {
-	now := time.Now()
+	now := g.d.Now()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	recent := g.input[chat][:0]

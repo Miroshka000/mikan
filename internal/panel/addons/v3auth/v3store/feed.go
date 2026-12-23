@@ -280,7 +280,7 @@ func scanFeed(ctx context.Context, q *db.Queries, iid string, part feedPart, not
 	if room < 1 || part.upto <= part.after || f.Empty() && notices == nil {
 		return nil, nil
 	}
-	segments, err := json.Marshal(storedSegments(f.Segments))
+	segments, err := json.Marshal(storedSegments(iid, f.Segments))
 	if err != nil {
 		return nil, err
 	}
@@ -303,20 +303,20 @@ type eventSegment struct {
 	Folders []int64  `json:"folders"`
 	Tags    []string `json:"tags"`
 	States  []string `json:"states"`
-	// Annotations are x.<ns>.<key>=<value>, as events.SubscriptionState keeps them.
+	// Annotations are those of carriedOf, as events.SubscriptionState keeps them.
 	Annotations []string `json:"annotations"`
 }
 
-// storedSegments are the predicates the query checks. An empty one is left out: it takes nothing
+// storedSegments are the predicates of iid the query checks. An empty one is left out: it takes nothing
 // rather than everything (§4.1).
-func storedSegments(segments []v3auth.EventSegment) []eventSegment {
+func storedSegments(iid string, segments []v3auth.EventSegment) []eventSegment {
 	out := make([]eventSegment, 0, len(segments))
 	for _, s := range segments {
 		if s.Segment.Empty() {
 			continue
 		}
 		out = append(out, eventSegment{Types: orEmpty(s.Types), Tariffs: orEmpty(s.Segment.Tariffs), Groups: orEmpty(s.Segment.Groups),
-			Folders: orEmpty(s.Segment.Folders), Tags: orEmpty(s.Segment.Tags), States: orEmpty(s.Segment.States), Annotations: carriedOf(s.Segment)})
+			Folders: orEmpty(s.Segment.Folders), Tags: orEmpty(s.Segment.Tags), States: orEmpty(s.Segment.States), Annotations: carriedOf(iid, s.Segment)})
 	}
 	return out
 }

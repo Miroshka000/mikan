@@ -232,8 +232,8 @@ CREATE TABLE addon_account_refs (
 );
 
 -- What an installation wrote of its own on subscriptions (users:annotate, §4.3), 20 keys on each at
--- most. In a segment the key is x.<ns>.<key>, ns the publisher's of its ref. The rows of a removed
--- installation wait its 30 days with the KV (§9.4), and no segment goes by them meanwhile.
+-- most. In a segment the key is x.<ns>.<key>, ns the publisher's of its ref, and a segment goes by the
+-- annotations of its own installation alone. The rows of a removed one wait its 30 days with the KV (§9.4).
 CREATE TABLE addon_annotations (
   iid        TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -533,11 +533,13 @@ CREATE INDEX addon_updates_holder ON addon_updates (holder_iid, update_id);
 
 -- The bot's messages an installation may name in its calls (§8.2): its own and those the panel
 -- gave it in updates. The ids of the picture are an incoming one's alone: the screenshot of a
--- transfer is taken by them, not by what the addon says.
+-- transfer is taken by them, not by what the addon says. thread_id is the topic of a forum its own
+-- one was sent to, 0 for none: once the topic is taken back, the message is closed with it.
 CREATE TABLE addon_bot_messages (
   iid            TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
   chat_id        BIGINT NOT NULL,
   message_id     BIGINT NOT NULL,
+  thread_id      BIGINT NOT NULL DEFAULT 0,
   kind           TEXT   NOT NULL CHECK (kind IN ('own', 'incoming')),
   file_id        TEXT,
   file_unique_id TEXT,

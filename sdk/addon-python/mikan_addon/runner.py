@@ -10,7 +10,7 @@ from typing import Any
 
 from .bundle import Bundle, Uploads
 from .control import LANE as CONTROL
-from .control import Control, Outcome, handler_deadline, unhandled
+from .control import ANSWER_TIME, Control, Outcome, handler_deadline, unhandled
 from .errors import AddonError, Fail
 from .feed import Feed
 from .gen import contract
@@ -91,7 +91,7 @@ class Runner:
         self._life: set[asyncio.Task[Any]] = set()  # the session and what goes on until the very end
         self._working: set[asyncio.Task[Any]] = set()  # the polls, the handlers and the loops
         self._stopping = False  # SIGTERM
-        self._asked = False  # the panel asks to stop
+        self._asked: Item | None = None  # the item stop, not answered yet
         self._failure: BaseException | None = None  # of a loop, or a fault of the SDK
         self._ending: BaseException | None = None  # why the run ends, None when it was to stop
         self._running: set[str] = set()  # the items being handled
@@ -101,6 +101,19 @@ class Runner:
         """Has the run take no new work, finish what is at hand and end."""
         self._stopping = True
         self._session.news.tell()
+
+    def start(self, work: Callable[[], Awaitable[None]]) -> asyncio.Task[None]:
+        """Starts work that may outlive the handler it is of. A stop waits for it as for the handlers, and
+        its error is for whoever started it."""
+
+        async def alive() -> None:
+            async with self.handling.within():
+                await work()
+
+        task = asyncio.get_running_loop().create_task(alive())
+        self._working.add(task)
+        task.add_done_callback(self._working.discard)
+        return task
 
     async def run(self) -> None:
         """Works until stop(), the panel asks the addon to stop or the session ends for good, and raises
@@ -129,7 +142,7 @@ class Runner:
             try:
                 await self._serve()
             except asyncio.CancelledError:
-                await self._drain(_STOP_GRACE)
+                await self._finish()
                 raise
         else:
             self._ending = self._session.ended or self._failure
@@ -137,7 +150,7 @@ class Runner:
             raise self._session.ended or self._ending  # a loop may have failed for the end of the session
 
     def _over(self) -> bool:
-        return self._stopping or self._asked or self._failure is not None or self._session.ended is not None
+        return self._stopping or self._asked is not None or self._failure is not None or self._session.ended is not None
 
     async def _serve(self) -> None:
         """Polls the lanes of the grant, whatever they come to be, until the run is over."""
@@ -146,10 +159,25 @@ class Runner:
             self._serve_lanes(self._session.state.lanes)
             await self._session.news.wait()
         self._ending = self._session.ended or self._failure  # what comes while it stops is of no matter
-        # Once the session has ended no call of the handlers would get an answer.
-        await self._drain(_STOP_GRACE if self._session.ended is None else 0)
-        if self._asked and self._ending is None and self._options.contained:
+        asked = self._asked is not None
+        await self._finish()
+        if asked and self._ending is None and self._options.contained:
             await self._session.news.until(lambda: self._stopping, _KILL_WAIT)
+
+    async def _finish(self) -> None:
+        """Lets the work at hand end, and answers the item stop only then, or as late as its deadline lets:
+        with the answer the panel ends the tokens, and no ack or answer of the handlers would get
+        through."""
+        if self._session.ended is not None:
+            await self._drain(0)  # no call of the handlers would get an answer
+            return
+        stop, grace = self._asked, _STOP_GRACE
+        if stop is not None:
+            grace = min(grace, stop.deadline - asyncio.get_running_loop().time() - _STOP_REST - ANSWER_TIME)
+        await self._drain(grace)
+        if stop is not None:
+            await self._inbox.answer(stop, {}, None)
+            self._asked = None
 
     async def _drain(self, grace: float) -> None:
         """Waits for the handlers and their answers: for grace as they are, then a moment more with their
@@ -210,9 +238,7 @@ class Runner:
         while not intake.closed:
             for item in await pacer.poll(1):
                 if item.kind == STOP:
-                    # The answer goes first: the panel stops the container once it has it.
-                    await self._inbox.answer(item, {}, None)
-                    self._asked = True
+                    self._asked = item  # _finish answers it
                     self._session.news.tell()
                     return
                 await self._control.take(item)

@@ -111,6 +111,9 @@ func (h *handlers) createUser(ctx context.Context, in *createUserInput) (*userOu
 	if err := addonTariffAllowed(ctx, in.Body.TariffID); err != nil {
 		return nil, err
 	}
+	if err := addonShownName(ctx, "name", in.Body.Name, ""); err != nil {
+		return nil, err
+	}
 	spec := in.Body.spec()
 	var err error
 	if spec.CustomFields, err = h.checkUserFields(ctx, in.Body.CustomFields); err != nil {
@@ -160,6 +163,9 @@ func (h *handlers) updateUser(ctx context.Context, in *patchUserInput) (*userOut
 			return nil, err
 		}
 		before = old.Name
+		if err := addonShownName(ctx, "name", *b.Name, before); err != nil {
+			return nil, err
+		}
 	}
 	fields, err := h.checkUserFields(ctx, b.CustomFields)
 	if err != nil {

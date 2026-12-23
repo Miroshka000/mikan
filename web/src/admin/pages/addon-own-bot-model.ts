@@ -1,5 +1,6 @@
 // The manifest of a bot of the admin's own (own-bot of the site's docs): what the form of
 // addon-own-bot.tsx asks him, checked, and the mikan.addon.json written of it.
+import type { Schemas } from "../../api/client";
 import type { Key } from "../../i18n";
 
 /**
@@ -118,6 +119,19 @@ export function ownBotManifest(form: OwnBotForm): { manifest: string } | { probl
   };
   return { manifest: `${JSON.stringify(manifest, null, 2)}\n` };
 }
+
+/**
+ * The handshake of a bot without an SDK, by the names own-bot of the site's docs gives its environment: the
+ * panel takes the bot as running, and an approved update as in force, by nothing else. The bootstrap goes
+ * through a pipe, for the list of processes shows the arguments of curl, and the answer, which has a token, nowhere.
+ */
+export const HANDSHAKE_COMMAND =
+  `printf 'Authorization: Bootstrap %s\\n' "$(cat "$MIKAN_BOOTSTRAP_FILE")" | ` +
+  `curl -sS -o /dev/null -w '%{http_code}\\n' -H @- -H 'Content-Type: application/json' ` +
+  `-d '{"sdk":"curl","addon_api":["3.0"]}' "$MIKAN_API/api/v1/addon/session"`;
+
+/** The installation, or its approved update, waits for a handshake. */
+export const waitsHandshake = ({ state, next_grant }: Pick<Schemas["AddonInstallView"], "state" | "next_grant">): boolean => state === "installing" || !!next_grant;
 
 /** A UID or a user's name as the command takes it (is_user of the installer), without the $ a shell would read. */
 const OWNER = /^[A-Za-z0-9._@][A-Za-z0-9._@-]{0,63}$/;

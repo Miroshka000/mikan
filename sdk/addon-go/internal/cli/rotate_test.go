@@ -175,6 +175,72 @@ func TestRotateByFiles(t *testing.T) {
 	a.keptSecret(rfcKey(t), next)
 }
 
+// A document that leads from the key of the project is the rotation of all the addons of the
+// namespace: it is followed or refused, but no other one takes its place and no third key is made.
+func TestRotateFollowsByFiles(t *testing.T) {
+	_, next, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := newAuthor(t)
+	first.memory.entries = map[string]string{}
+	oldFile, newFile := first.writeKey("old.pem", rfcKey(t)), first.writeKey("new.pem", next)
+	first.mustRun("rotate", "--dir", first.dir, "--key-file", oldFile, "--new-key-file", newFile)
+	_, third, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thirdFile := first.writeKey("third.pem", third)
+	doc, sig := first.read(rotateFile), first.read(rotateFile+signatureSuffix)
+	byFiles := []string{"--key-file", oldFile, "--new-key-file", newFile}
+	for name, c := range map[string]struct {
+		args    []string
+		sig     string
+		stored  ed25519.PrivateKey
+		refusal string
+	}{
+		"both files":                     {byFiles, sig, nil, ""},
+		"the new key alone":              {byFiles[2:], sig, nil, ""},
+		"the new key in the store":       {nil, sig, next, ""},
+		"a run cut before the signature": {byFiles, "", nil, ""},
+		"no new key":                     {byFiles[:2], sig, nil, "pass the file of that key with --new-key-file"},
+		"the old key in the store":       {nil, sig, rfcKey(t), "pass the file of that key with --new-key-file"},
+		"another new key":                {[]string{"--key-file", oldFile, "--new-key-file", thirdFile}, sig, nil, "every addon of acme goes over by one document"},
+		"another signature":              {byFiles, opensslSig, nil, "does not sign"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newAuthor(t)
+			a.now = first.now.Add(time.Hour)
+			a.memory.entries = map[string]string{}
+			if c.stored != nil {
+				if err := keystore.New(a.memory).Create("acme", c.stored); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a.write(rotateFile, doc)
+			if c.sig != "" {
+				a.write(rotateFile+signatureSuffix, c.sig)
+			}
+			kept := maps.Clone(a.memory.entries)
+			args := append([]string{"rotate", "--dir", a.dir}, c.args...)
+			want := first.read(manifestFile)
+			if c.refusal == "" {
+				a.mustRun(args...)
+				if a.read(rotateFile+signatureSuffix) != sig {
+					t.Error("the signature is not that of the first project")
+				}
+			} else {
+				a.refused(c.refusal, args...)
+				want = testManifest
+			}
+			if a.read(manifestFile) != want || a.read(rotateFile) != doc || !maps.Equal(kept, a.memory.entries) {
+				t.Error("the manifest, the document or the key store is not as it should be")
+			}
+			a.keptSecret(rfcKey(t), next)
+		})
+	}
+}
+
 func TestRotateRefusesABrokenDocument(t *testing.T) {
 	a := newAuthor(t)
 	for _, doc := range []string{

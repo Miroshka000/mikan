@@ -8,7 +8,8 @@
 // the admin sees and confirms; that is the API's (package api).
 //
 // The proxy of the Bot API asks at each call whether the chat is open (Topics), so what is taken back is
-// closed from the next one, and so is a chat the panel has since taken for itself. When Telegram says
-// that the bot is out of a chat, or that the chat has another number, the panel takes it back itself and
-// keeps why (Lost).
+// closed from the next one, and so is a chat the panel has since taken for itself, whichever of its
+// names the setting has: Telegram tells the number (names.go). What the chats are called follows
+// Telegram too (refresh.go). When Telegram says that the bot is out of a chat, or that the chat has
+// another number, the panel takes it back itself and keeps why (Lost).
 package chats

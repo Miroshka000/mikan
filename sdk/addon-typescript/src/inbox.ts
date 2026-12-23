@@ -1,4 +1,4 @@
-import { ApiError, Failure, isAbort, isCode, ScopeError, UnsupportedError } from "./error.ts";
+import { ApiError, Failure, isAbort, isCode, KeyError, ScopeError, UnsupportedError } from "./error.ts";
 import { ANSWER_BODY_MAX, POLL_MAX_ITEMS } from "./gen/contract.ts";
 import { parseObject } from "./http.ts";
 import type { LogFields, Logger } from "./log.ts";
@@ -171,7 +171,7 @@ function refusalOf(err: unknown): Refusal {
 export function comesAgain(err: unknown): boolean {
   if (err instanceof Failure) return err.retry;
   if (err instanceof ApiError) return err.temporary;
-  return !(err instanceof ScopeError || err instanceof UnsupportedError);
+  return !(err instanceof ScopeError || err instanceof UnsupportedError || err instanceof KeyError);
 }
 
 const objectOf = (value: unknown): Body => (typeof value === "object" && value !== null ? (value as Body) : {});

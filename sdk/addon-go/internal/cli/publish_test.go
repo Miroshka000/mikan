@@ -68,7 +68,9 @@ func newPublisher(t *testing.T) (*author, *github) {
 func TestPublish(t *testing.T) {
 	a, g := newPublisher(t)
 	a.writeKey("publisher.pem", rfcKey(t))
-	a.mustRun("publish", "--dir", a.dir)
+	if out := a.mustRun("publish", "--dir", a.dir); strings.Contains(out, "Nothing new") || !strings.Contains(out, "every new addon is looked at") {
+		t.Errorf("the first release: %s", out)
+	}
 	if want := []string{"v1.0.0", manifestFile, manifestFile + ".sig", "--title=v1.0.0", "--generate-notes"}; !slices.Equal(g.created, want) {
 		t.Errorf("gh release create %q, want %q", g.created, want)
 	}
@@ -94,7 +96,7 @@ func TestPublishRefusals(t *testing.T) {
 		"leads to another key":   func(a *author, _ *github) { a.rotateBack() },
 		"the signature of mikan": func(a *author, _ *github) { a.rotateSign(); _ = os.Remove(filepath.Join(a.dir, rotateFile+".sig")) },
 		"does not sign mikan.publisher": func(a *author, g *github) { // by another key than the last release has
-			g.last = testManifest
+			g.last = otherVersion
 			own := a.read(manifestFile + ".sig")
 			a.rotateSign()
 			a.write(rotateFile+".sig", own)
@@ -106,6 +108,25 @@ func TestPublishRefusals(t *testing.T) {
 		if g.created != nil {
 			t.Errorf("%s: published", want)
 		}
+	}
+}
+
+// otherVersion is testManifest as a release before had it, with an image of its own.
+var otherVersion = strings.NewReplacer("1.0.0", "0.9.0", testDigest, strings.Repeat("1", 64)).Replace(testManifest)
+
+// A new version goes out with the image of the last one only when its author says so.
+func TestPublishNeedsANewImage(t *testing.T) {
+	a, g := newPublisher(t)
+	g.last = strings.Replace(testManifest, "1.0.0", "0.9.0", 1)
+	a.refused("is that of the last release, 0.9.0", "publish", "--dir", a.dir)
+	if g.created != nil {
+		t.Error("published all the same")
+	}
+	a.mustRun("publish", "--dir", a.dir, "--same-image")
+	g.last, g.created = otherVersion, nil
+	a.mustRun("publish", "--dir", a.dir)
+	if g.created == nil {
+		t.Error("a version with an image of its own is not published")
 	}
 }
 
@@ -128,7 +149,7 @@ func (a *author) rotateBack() {
 func TestPublishNewKey(t *testing.T) {
 	const newPublisherNote = "a new publisher"
 	a, g := newPublisher(t)
-	g.last = testManifest
+	g.last = otherVersion
 	a.rotateSign()
 	if out := a.mustRun("publish", "--dir", a.dir); strings.Contains(out, newPublisherNote) || !strings.Contains(out, "Nothing new") {
 		t.Errorf("with a rotation: %s", out)
@@ -163,10 +184,53 @@ func TestReviewed(t *testing.T) {
 	if got := reviewed(prev, next); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got := reviewed(nil, prev); !slices.Equal(got, []string{"scope catalog:write", "egress to api.acme.dev:443"}) {
+	if got := reviewed(nil, prev); len(got) != 3 || !strings.HasPrefix(got[0], "the addon itself") || !slices.Equal(got[1:], []string{"scope catalog:write", "egress to api.acme.dev:443"}) {
 		t.Errorf("the first release: %q", got)
 	}
 	if got := reviewed(next, next); len(got) != 0 {
 		t.Errorf("the same manifest: %q", got)
+	}
+}
+
+// A scope the last release had is reviewed again when the new version widens it, and not when it
+// narrows it or spells out a default.
+func TestReviewedWidened(t *testing.T) {
+	grant := func(objects string, days int64) manifest.Permission {
+		p := manifest.Permission{Scope: "users:grant", Objects: objects}
+		if days > 0 {
+			p.Limits = map[string]manifest.Limit{"days_per_day": {N: days}}
+		}
+		return p
+	}
+	size := func(text string) manifest.Permission {
+		return manifest.Permission{Scope: "users:grant", Limits: map[string]manifest.Limit{"bytes_per_day": {Size: text}}}
+	}
+	read := func(objects string) manifest.Permission {
+		return manifest.Permission{Scope: "users:read", Objects: objects}
+	}
+	type asks []manifest.Permission
+	for name, c := range map[string]struct {
+		prev, next asks
+		want       string
+	}{
+		"all instead of subject":          {asks{grant("subject", 0)}, asks{grant("all", 0)}, "scope users:grant with objects all instead of subject"},
+		"all instead of the default":      {asks{grant("", 0)}, asks{grant("all", 0)}, "scope users:grant with objects all instead of subject"},
+		"other objects":                   {asks{grant("own", 0)}, asks{grant("contacts", 0)}, "scope users:grant with objects contacts instead of own"},
+		"a default spelt out":             {asks{grant("", 0)}, asks{grant("subject", 30)}, ""},
+		"narrower":                        {asks{grant("all", 90)}, asks{grant("own", 0)}, ""},
+		"a higher limit":                  {asks{grant("", 0)}, asks{grant("", 31)}, "scope users:grant with a higher limit days_per_day"},
+		"back to a higher default":        {asks{grant("", 5)}, asks{grant("", 0)}, "scope users:grant with a higher limit days_per_day"},
+		"a larger size":                   {asks{size("900MiB")}, asks{size("1.5GiB")}, "scope users:grant with a higher limit bytes_per_day"},
+		"a smaller size":                  {asks{size("1GiB")}, asks{size("900MiB")}, ""},
+		"a new scope for all":             {nil, asks{grant("all", 0)}, "scope users:grant with objects all"},
+		"a segment":                       {nil, asks{read("segment")}, ""},
+		"a segment the addon may move to": {asks{read("segment")}, asks{read("segment"), {Scope: "users:annotate"}}, "scope users:read with objects segment, which counts as all"},
+		"all instead of such a segment":   {asks{grant("segment", 0)}, asks{grant("all", 0)}, "scope users:grant with objects all instead of segment"},
+		"a scope never taken, again":      {asks{{Scope: "users.link:read"}}, asks{{Scope: "users.link:read"}}, ""},
+	} {
+		got := reviewed(&manifest.Manifest{Permissions: c.prev}, &manifest.Manifest{Permissions: c.next})
+		if c.want == "" && len(got) != 0 || c.want != "" && (len(got) != 1 || !strings.HasPrefix(got[0], c.want)) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }

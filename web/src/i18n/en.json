@@ -6382,6 +6382,11 @@
     "install": "Approve and install",
     "approve": "Approve",
     "approved": "{name} {version}: approved, the server is starting the addon",
+    "approvedStands": "{name} {version}: approved, but the addon is stopped. It will run once you press “Start” on its card",
+    "suspended": {
+      "since": "The addon is suspended now, since {at}.",
+      "lifts": "The approval lifts the suspension, and the addon runs again unless it is stopped."
+    },
     "danger": {
       "low": "ordinary",
       "sens": "sensitive",
@@ -6490,6 +6495,8 @@
     },
     "takeHolder": "Take the bot from {holder}: it will no longer answer subscribers and loses the chats granted to it.",
     "takeHolderAck": "Hand the bot to this addon",
+    "stopped": "The addon is stopped, so it cannot take the bot from another one. Start it first, then install again.",
+    "openStopped": "Open the addon",
     "reauth": "The addon has critical permissions: confirm with your password.",
     "notReady": "It cannot be approved yet: one of the permissions has no conditions set.",
     "readOnly": "A support operator can see the permissions but cannot approve an addon.",
@@ -6517,6 +6524,7 @@
       "installing": "starting",
       "running": "running",
       "degraded": "running with errors",
+      "not_isolated": "stopped by the server",
       "suspended": "suspended",
       "stopped": "stopped",
       "crashloop": "crashing",
@@ -6542,7 +6550,8 @@
       "reported": "The addon itself reported a problem.",
       "check_failed": "The last check of the settings failed.",
       "restarts": "The container restarted several times within 10 minutes.",
-      "out_of_memory": "The container ran out of memory."
+      "out_of_memory": "The container ran out of memory.",
+      "not_isolated": "The server stopped the container: the firewall rules that keep addons apart are gone and did not come back. The addon starts by itself once they do."
     },
     "from": {
       "catalog": "mikan catalog",
@@ -6624,6 +6633,12 @@
       "save": "Save permissions",
       "saved": "{name}: permissions changed",
       "required": "The author calls this permission required: without it the addon may not work.",
+      "textOf": {
+        "given": "Now: {text}",
+        "asked": "As the addon asks: {text}"
+      },
+      "chosen": "New choice: {what}",
+      "unassessed": "The description and the level of the new choice appear once you save.",
       "narrowOnly": {
         "update": "The approved update has not taken over yet: until then the permissions can only be narrowed.",
         "refused": "The panel does not accept the addon's manifest: the permissions can only be narrowed.",
@@ -6657,7 +6672,8 @@
       },
       "stop": {
         "title": "Stop {name}?",
-        "text": "The addon gets up to 10 seconds to finish. The permissions stay, and it can be started without a new approval."
+        "text": "The addon gets up to 10 seconds to finish. The permissions stay, and it can be started without a new approval.",
+      "holderText": "The addon gets up to 10 seconds to finish."
       },
       "remove": {
         "title": "Remove {name}?",
@@ -7022,6 +7038,8 @@
     "ownerHint": "A name or UID. Only this user and root can read the files with the tokens.",
     "copyCommand": "Copy the command",
     "credentialsNext": "The command prints the paths of the files and the address for the bot, MIKAN_BOT_API. Start your bot with them. If the server has not taken the installation yet, wait a minute and try again.",
+    "handshake": "A bot without an SDK does not tell the panel that it runs. Run this as the bot's user, with the same variables the bot has:",
+    "handshakeNext": "The answer 200: the panel shows it as running, and new permissions take effect. Repeat it at every start of the bot and after an update by the form. A bot on an SDK does this itself.",
     "openCard": "Open the addon's card"
   },
   "botHolder": {
@@ -7035,17 +7053,29 @@
     "takeFree": "{name} will answer subscribers: nobody answers in the bot now.",
     "reauth": "The bot's holder sees the messages of every subscriber: confirm with your password.",
     "taken": "{name} answers in the bot now",
-    "faceKept": "Telegram did not remove the previous holder's commands or menu button: they stay until the new one sets its own.",
+    "faceKept": "Telegram did not remove the previous holder's commands or menu button yet. The panel tries again in a minute.",
     "refused": {
       "addon_state": "Only a running addon can get the bot: start it first."
     },
     "who": "Who answers in the bot",
     "whoSub": "The addon that gets the subscribers' messages",
-    "nobodyText": "Nobody: the subscribers' messages wait a day for a holder to take them.",
+    "nobodyText": "Nobody: the subscribers' messages are kept for a day, and only the official bot gets them. Another addon answers those that come after it gets the bot.",
     "previous": "{name} answered before it",
     "nobodyAfter": "If it is stopped or removed, nobody answers in the bot.",
     "officialReturns": "If it is stopped or removed, the official addon takes the bot back.",
     "officialGone": "The official bot is removed: if the holder is stopped, nobody will answer in the bot.",
+    "officialStopped": "The official addon does not run: if this one is stopped or removed, nobody will answer in the bot. Start the official one first.",
+    "officialWaits": "The official addon will not take the bot by itself now: if this one is stopped or removed, nobody will answer in the bot. You can hand the bot to the official one on its card.",
+    "halt": {
+      "stop": {
+        "official": "The bot goes to the official addon, and this one loses the bot's permissions and the chats granted to it. After a start you will have to hand it the bot and grant the chats again.",
+        "nobody": "Nobody answers in the bot until you start this addon or hand the bot to another."
+      },
+      "remove": {
+        "official": "The bot goes to the official addon.",
+        "nobody": "Nobody answers in the bot until you hand it to another addon."
+      }
+    },
     "offers": "The bot can be handed to"
   },
   "addonSettings": {
@@ -8417,6 +8447,7 @@
         "alerts_out": "Sending of an addon's alerts to the admin's channels changed",
         "chat_granted": "Chat granted to an addon",
         "chat_revoked": "Chat taken back from an addon",
+        "chat_published": "A chat of an addon became public",
         "holder_lost": "Addon no longer holds the bot",
         "holder_returned": "Bot returned to an addon: the new holder did not start",
         "bot_taken": "Addon became the holder of the bot",

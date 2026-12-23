@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"mikan/internal/bottext"
+	"mikan/internal/tgtext"
 )
 
 // A value of a message is text whatever it holds. Escaped, it is no markup; it may still read as a
@@ -25,11 +26,23 @@ func noPlaceholder(s string) string { return strings.ReplaceAll(s, "{", "{"+word
 
 // plain is a value for a place that takes no markup, such as the text of a button.
 func plain(s string) string {
-	s = strings.ReplaceAll(noPlaceholder(s), ":/", ":"+hairSpace+"/")
-	if strings.HasSuffix(s, ":") { // the slashes may come with what stands behind
-		s += hairSpace
+	head, rest, more := strings.Cut(noPlaceholder(s), ":")
+	if !more {
+		return head
 	}
-	return s
+	var out strings.Builder
+	out.WriteString(head)
+	for more {
+		out.WriteByte(':')
+		// What is unseen between them does not part them. At the end the slashes may come with what
+		// stands behind.
+		if next := strings.TrimLeftFunc(rest, tgtext.Unseen); next == "" || next[0] == '/' {
+			out.WriteString(hairSpace)
+		}
+		head, rest, more = strings.Cut(rest, ":")
+		out.WriteString(head)
+	}
+	return out.String()
 }
 
 // safe is a value for the HTML of a message.

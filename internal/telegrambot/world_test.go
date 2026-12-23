@@ -252,11 +252,13 @@ func (b *Bot) settingUp() bool {
 	return b.setting
 }
 
-// menu has the bot send its menu and returns the message.
+// menu has the bot send its menu and returns the message. The first update sets the chats up beside
+// it: that is over too, and counts among the calls of no later update.
 func (s *stage) menu() int64 {
 	s.t.Helper()
 	s.say("/start")
 	s.settle()
+	s.done(0, "setChatMenuButton", 1)
 	s.panel.mu.Lock()
 	defer s.panel.mu.Unlock()
 	if s.panel.account.MenuMessageID == nil {
@@ -295,4 +297,7 @@ func refusal(code int, description string) telegram.Refusal {
 	return telegram.Refusal{Code: code, Description: description}
 }
 
-var linkDenied = refusal(http.StatusForbidden, "link_host_denied: text: evil.dev is not on the list of the links this message may have")
+var (
+	linkDenied         = refusal(http.StatusForbidden, "link_host_denied: text: evil.dev is not on the list of the links this message may have")
+	linkDeniedInButton = refusal(http.StatusForbidden, "link_host_denied: reply_markup.inline_keyboard[0][0].url: evil.dev is not on the list of the links this message may have")
+)

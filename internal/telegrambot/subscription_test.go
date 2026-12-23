@@ -15,7 +15,6 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/api"
 
 	"mikan/internal/bottext"
-	"mikan/test/fakes/telegram"
 )
 
 // subNow is the time of testdata/addons-v3/bot-golden.
@@ -114,9 +113,8 @@ func (s *stage) after(menu int64, data string) (text, keyboard string) {
 	s.press(menu, data)
 	screen := s.done(from, "editMessageText", 1)[0]
 	s.settle()
-	// The answer to the button is on its own way: it counts, there or not. The button of the Mini App
-	// is set once for all updates.
-	sent := slices.DeleteFunc(s.tg.Calls(from), func(c telegram.Call) bool { return c.Method == "setChatMenuButton" })
+	// The answer to the button is on its own way: it counts, there or not.
+	sent := s.tg.Calls(from)
 	if n := len(sent) + len(s.panel.made()) - asked; n > 11 {
 		s.t.Errorf("%s: %d calls for an update: %v, %v", data, n, sent, s.panel.made()[asked:])
 	}

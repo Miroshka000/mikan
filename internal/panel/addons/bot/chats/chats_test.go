@@ -3,6 +3,7 @@ package chats
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -49,6 +50,7 @@ type world struct {
 	chats   *Service
 	off     bool
 	changed int
+	now     time.Time
 }
 
 func as(status string, rights ...string) map[string]any {
@@ -61,7 +63,7 @@ func as(status string, rights ...string) map[string]any {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, ctx: context.Background()}
+	w := &world{t: t, ctx: context.Background(), now: time.Unix(1_800_000_000, 0)}
 	var err error
 	if w.st, err = storetest.Open(w.ctx, t.TempDir()); err != nil {
 		t.Fatal(err)
@@ -104,8 +106,9 @@ func newWorld(t *testing.T) *world {
 	srv := httptest.NewServer(w.tg)
 	t.Cleanup(srv.Close)
 	client := tgapi.NewClient(srv.URL, "1:t", nil)
-	now := func() time.Time { return time.Unix(1_800_000_000, 0) }
+	now := func() time.Time { return w.now }
 	w.chats = New(Deps{Store: w.st, Settings: w.set, Grants: v3store.NewGrants(v3auth.Hooks{}, v3store.NewHostTable(), now), Changed: func() { w.changed++ },
+		Log: slog.New(slog.DiscardHandler), Now: now,
 		Telegram: func() (*tgapi.Client, int64, error) {
 			if w.off {
 				return nil, 0, tgate.ErrOff
@@ -325,4 +328,91 @@ func TestChatThePanelTookSince(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Reason != string(ClosedChat) || len(w.topics(news)) != 0 {
 		t.Errorf("%+v %v", list, err)
 	}
+}
+
+// The panel takes a chat by a name the grant does not have: another of its public names, or one it got
+// after the grant. It is closed from the next call all the same, and stays so while Telegram is silent.
+func TestChatTakenByAnotherName(t *testing.T) {
+	w := newWorld(t)
+	w.save(infraalerts.KeyConfig, infraalerts.AlertsConfig{})
+	w.granted("@alerts", 0)
+	w.granted("-1001000000001", 0)
+	if len(w.topics(alertsAre)) != 1 || len(w.topics(staff)) != 1 {
+		t.Fatal("not granted")
+	}
+	w.save(infraalerts.KeyConfig, infraalerts.AlertsConfig{GroupChat: "@Alerts_Too"})
+	if got := w.topics(alertsAre); len(got) != 0 {
+		t.Errorf("taken by its second name: %v", got)
+	}
+	w.tg.AddGroups(telegram.Group{Chat: telegram.Chat{ID: staff, Kind: "supergroup", Title: "Staff", Username: "acme_staff"}})
+	w.save(tgate.KeyConfig, bottext.Config{Channel: tgapi.Channel{Required: true, Chat: "@acme_staff"}})
+	w.save(infraalerts.KeyConfig, infraalerts.AlertsConfig{})
+	if got := w.topics(staff); len(got) != 0 {
+		t.Errorf("taken by a name given since: %v", got)
+	}
+	list, err := w.chats.List(w.ctx, iid)
+	if err != nil || len(list) != 2 || list[0].Reason == list[1].Reason {
+		t.Errorf("the admin sees %+v %v", list, err)
+	}
+	w.now = w.now.Add(time.Hour)
+	w.tg.Refuse("getChat", telegram.TooMany(1), 10)
+	if got := w.topics(staff); len(got) != 0 {
+		t.Errorf("while Telegram tells nothing: %v", got)
+	}
+}
+
+// While Telegram has never told whose a name of the settings is, no granted chat is taken for open.
+func TestUnknownOwnChatOpensNone(t *testing.T) {
+	w := newWorld(t)
+	w.granted("-1001000000001", 0)
+	w.save(infraalerts.KeyConfig, infraalerts.AlertsConfig{GroupChat: "@just_set"})
+	w.tg.Refuse("getChat", telegram.TooMany(1), 10)
+	if topics, err := w.chats.Topics(w.ctx, iid, staff); err == nil {
+		t.Errorf("open: %v", topics)
+	}
+	if list, err := w.chats.List(w.ctx, iid); err != nil || len(list) != 1 || list[0].Reason != "" {
+		t.Errorf("the admin sees %+v %v", list, err)
+	}
+}
+
+// A granted chat is known by the name and the title it has now. One that became public is a change of
+// the grant (К7), with a rev for the addon to hear of and a line of the journal; another name is not.
+func TestGrantedChatIsRenamed(t *testing.T) {
+	w := newWorld(t)
+	w.granted("-1001000000001", 12)
+	w.granted("-1001000000001", 13)
+	rev, told := w.rev(), w.changed
+	names := func(want ...string) {
+		t.Helper()
+		w.must(w.chats.refresh(w.ctx))
+		if got, err := w.chats.PublicNames(w.ctx, iid); err != nil || !slices.Equal(slices.Compact(got), want) {
+			t.Errorf("names %q %v, want %q", got, err, want)
+		}
+	}
+	renamed := func(title, name string) {
+		w.tg.AddGroups(telegram.Group{Chat: telegram.Chat{ID: staff, Kind: "supergroup", Title: title, Username: name}})
+	}
+	names()
+	renamed("Our staff", "acme_staff")
+	names("acme_staff")
+	if w.rev() != rev+1 || w.changed != told+1 {
+		t.Errorf("public now: rev %d, want %d; told %d times", w.rev(), rev+1, w.changed-told)
+	}
+	renamed("Our staff", "acme_people")
+	names("acme_people")
+	names("acme_people")
+	renamed("Our staff", "")
+	names()
+	if w.rev() != rev+1 || w.changed != told+1 {
+		t.Errorf("another name, then none: rev %d, want %d; told %d times", w.rev(), rev+1, w.changed-told)
+	}
+	list, err := w.chats.List(w.ctx, iid)
+	if err != nil || len(list) != 2 || list[0].Title != "Our staff" {
+		t.Errorf("the admin sees %+v %v", list, err)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_log WHERE action = 'addon.chat_published' AND admin_id IS NULL AND details::jsonb->>'username' = 'acme_staff'`); n != 1 {
+		t.Errorf("%d lines of the journal", n)
+	}
+	w.off = true
+	w.must(w.chats.refresh(w.ctx))
 }

@@ -71,6 +71,15 @@ func TestChats(t *testing.T) {
 	w.done("editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, id)
 	w.denied("the chat itself", addonauth.CodeChatDenied, "getChat", `{"chat_id":%d}`, whole)
 	w.denied("a pin", addonauth.CodeChatDenied, "pinChatMessage", `{"chat_id":%d,"message_id":%d}`, topic, id)
+	w.grants.topics[topic] = []int64{4}
+	const text4 = `{"chat_id":%d,"text":"hi","message_thread_id":4%s}`
+	kept := w.done("sendMessage", text4, topic, "").message(t)
+	w.denied("an edit in a topic taken back", addonauth.CodeChatDenied, "editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, id)
+	w.denied("a deletion there", addonauth.CodeChatDenied, "deleteMessages", `{"chat_id":%d,"message_ids":[%d,%d]}`, topic, kept, id)
+	w.denied("a reply to one there", addonauth.CodeChatDenied, "sendMessage", text4, topic, fmt.Sprintf(`,"reply_parameters":{"message_id":%d}`, id))
+	w.done("editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, kept)
+	w.grants.topics[topic] = []int64{0}
+	w.done("editMessageText", `{"chat_id":%d,"message_id":%d,"text":"the whole chat"}`, topic, id)
 	delete(w.grants.topics, topic)
 	w.denied("its own message in a chat taken back", addonauth.CodeChatDenied, "editMessageText", `{"chat_id":%d,"message_id":%d,"text":"bye"}`, topic, id)
 	w.exec(`UPDATE addon_grants_v3 SET permissions = '{"bot:holder": {}}' WHERE iid = 'subs'`)
@@ -224,6 +233,11 @@ func TestTelegramRefuses(t *testing.T) {
 		"Forbidden: bot is not a member of the channel chat":                  LossNotMember,
 		"Bad Request: not enough rights to send text messages to the chat":    LossCannotPost,
 		"Bad Request: need administrator rights in the channel chat":          LossCannotPost,
+		"Bad Request: have no rights to send a message":                       LossCannotPost,
+		"Bad Request: CHAT_WRITE_FORBIDDEN":                                   LossCannotPost,
+		"Bad Request: not enough rights to send photos to the chat":           "",
+		"Bad Request: not enough rights to send polls to the chat":            "",
+		"Bad Request: not enough rights to send stickers to the chat":         "",
 		"Bad Request: message text is empty":                                  "",
 		"Bad Request: message is not modified: specified new message content": "",
 	} {
@@ -450,8 +464,8 @@ func TestLocalCalls(t *testing.T) {
 	}
 
 	w = newWorld(t)
-	w.exec(`INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind)
-		VALUES (1, '{"update_id":1,"message":{"text":"a"}}', 1, 'subs', $1, 'message'), (2, '{"update_id":2,"message":{"text":"b"}}', 1, 'subs', $1, 'message')`, account)
+	w.exec(`INSERT INTO addon_updates (update_id, body, created_at, holder_iid, tg_id, kind, delivered_at)
+		VALUES (1, '{"update_id":1,"message":{"text":"a"}}', 1, 'subs', $1, 'message', 1), (2, '{"update_id":2,"message":{"text":"b"}}', 1, 'subs', $1, 'message', NULL)`, account)
 	if g := w.calls("getUpdates", `{"offset":2,"limit":"5","allowed_updates":["message"]}`); !g.OK || !strings.Contains(string(g.Result), `"interaction":"itx_`) || strings.Contains(string(g.Result), `"update_id":1`) {
 		t.Errorf("getUpdates: %+v", g)
 	}

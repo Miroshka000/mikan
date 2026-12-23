@@ -91,13 +91,13 @@ func decidedByBody(p v3auth.Principal, mark addonauth.Mark) bool {
 	return addonGranted(p, mark.Scope) || slices.ContainsFunc(slices.Collect(maps.Values(mark.BodyScopes)), func(scope string) bool { return addonGranted(p, scope) })
 }
 
-// addonByBody decides the call in under every scope its body raw takes: the grant, the object and the
+// addonByBody decides the call in under every scope its body takes: the grant, the object and the
 // presence of a budget of each, before anything is written or spent. false: the request is answered.
-func (h *handlers) addonByBody(ctx huma.Context, in admission, mark addonauth.Mark, raw []byte) (admission, bool) {
+func (h *handlers) addonByBody(ctx huma.Context, in admission, mark addonauth.Mark, body *readBody) (admission, bool) {
 	if len(mark.BodyScopes) == 0 {
 		return in, true
 	}
-	in.scopes, in.p.BodyFields = calledScopes(mark, bodyFields(raw, mark))
+	in.scopes, in.p.BodyFields = calledScopes(mark, bodyFields(body.raw, mark))
 	in.silent = mark.Object != nil
 	for i, scope := range in.scopes {
 		req := addonRequest(ctx, in.p, scope)
@@ -108,7 +108,7 @@ func (h *handlers) addonByBody(ctx huma.Context, in admission, mark addonauth.Ma
 			return in, false
 		}
 		if d := addonauth.Decide(req); !d.Allowed {
-			h.addonRefuse(ctx, decisionProblem(d, addonLang(ctx)), 0)
+			h.addonDenied(ctx, in.p, mark, d, body)
 			return in, false
 		}
 		if i == 0 {

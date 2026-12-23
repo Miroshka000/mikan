@@ -85,6 +85,8 @@ type Questions struct {
 	mu sync.Mutex
 	// sending are the questions Telegram has yet to take, by the hash of their nonce.
 	sending map[string]bool
+	// balanceAsks are the questions about the balance of the last hour.
+	balanceAsks hourly
 }
 
 // New makes the Questions, with the handlers of the transfers, the unlinks and the balance.
@@ -132,12 +134,17 @@ func (s *Questions) Ask(ctx context.Context, asked v3store.Question) (v3store.Qu
 		if open, err = s.open(ctx, q, asked); err != nil || open.NonceSHA256 != asked.NonceSHA256 {
 			return err
 		}
+		// Refused, the question it was to take the place of stands: the transaction is taken back.
+		if asked.Kind == v3store.QuestionBalance && !s.balanceAsks.take(asked.Chat, asked.NonceSHA256, asked.CreatedAt) {
+			return billing.ErrTooMany
+		}
 		words, err = h.Words(ctx, q, open, table)
 		return err
 	})
 	if err != nil || open.NonceSHA256 != asked.NonceSHA256 {
 		s.setSending(asked.NonceSHA256, false)
 		if err != nil {
+			s.balanceAsks.giveBack(asked.Chat, asked.NonceSHA256)
 			return v3store.Question{}, err
 		}
 		return open, nil
@@ -213,28 +220,35 @@ func (s *Questions) over(found, asked v3store.Question) bool {
 		asked.Kind == v3store.QuestionBalance && !samePurchase(found, asked)
 }
 
-// send has Telegram take a question.
+// send has Telegram take a question, unless it waits for no answer by the time its turn comes.
 func (s *Questions) send(ctx context.Context, out *tgapi.Outbox, asked v3store.Question, words Words, nonce string) {
 	kb := &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{
 		{Text: words.Yes, CallbackData: pressOf(true, nonce)}, {Text: words.No, CallbackData: pressOf(false, nonce)},
 	}}}
 	var message int64
 	out.Notice(asked.Chat, func(run context.Context, c *tgapi.Client) error {
+		_, err := v3store.QuestionOfNonce(run, s.d.Store.Q, asked.NonceSHA256)
+		if errors.Is(err, v3auth.ErrNotFound) || err == nil && !s.d.Now().Before(asked.ExpiresAt) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		sent, err := c.Send(run, asked.Chat, words.Text, kb, false)
 		message = sent.MessageID
 		return err
 	}, func(err error) { s.sent(ctx, asked, message, err) })
 }
 
-// sent notes the message Telegram took a question as. A question it refused, or that the bot stopped
-// before, is over: the outbox marks the chat of a subscriber who blocked the bot itself. Whoever asked
-// may be gone by then, and ctx with him.
+// sent notes the message Telegram took a question as, 0 for one that was not sent. That one is over, and
+// so is a question it refused, or that the bot stopped before: the outbox marks the chat of a subscriber
+// who blocked the bot itself. Whoever asked may be gone by then, and ctx with him.
 func (s *Questions) sent(ctx context.Context, asked v3store.Question, message int64, refused error) {
 	defer s.setSending(asked.NonceSHA256, false)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTimeout)
 	defer cancel()
 	var err error
-	if refused != nil {
+	if refused != nil || message == 0 {
 		_, err = v3store.TakeQuestion(ctx, s.d.Store.Q, asked.ID)
 	} else {
 		err = s.d.Store.Q.SetAddonQuestionMessage(ctx, db.SetAddonQuestionMessageParams{MessageID: message, ID: asked.ID})

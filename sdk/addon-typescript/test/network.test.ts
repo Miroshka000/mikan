@@ -9,6 +9,7 @@ import manifest from "../../../testdata/addons-v3/manifests/valid/referrals.json
 import { App } from "../src/addon.ts";
 import { useProxy } from "../src/egress.ts";
 import { panelNetwork, send } from "../src/http.ts";
+import { Limiter } from "../src/limiter.ts";
 import { stderrLogger } from "../src/log.ts";
 import { Secret } from "../src/secret.ts";
 import { Scope } from "../src/time.ts";
@@ -26,6 +27,16 @@ async function listening(t: TestContext, listener: RequestListener): Promise<{ s
 
 const ask = (address: string, path: string, timeoutMs = 10_000): Promise<unknown> =>
   send(panelNetwork(address), new Scope([]), { op: "op", method: "GET", path, timeoutMs }, "Bearer", new Secret("mat_test_1"));
+
+test("a flood of the protocol's calls stops no call of the author's", async () => {
+  const limiter = new Limiter();
+  const limits = { rps: 10, mutations: 0 };
+  const over = new AbortController();
+  const flood = Array.from({ length: 60 }, () => limiter.wait(over.signal, limits, true, false).catch(() => undefined));
+  await limiter.wait(AbortSignal.timeout(3000), limits, false, false);
+  over.abort();
+  await Promise.all(flood);
+});
 
 test("an answer is whole or an error that does not name the panel", async (t) => {
   const { address } = await listening(t, (request, response) => {

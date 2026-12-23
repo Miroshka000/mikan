@@ -345,8 +345,8 @@ func TestAddonOpenAPILeavesOutWhatIsAlwaysRefused(t *testing.T) {
 		{"a list under subject", "list-users", addonauth.Grant{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorSubject}}}, false},
 		{"a list under all", "list-users", addonauth.Grant{"users:read": {Objects: []addonauth.Selector{addonauth.SelectorAll}}}, true},
 		{"a budget of zero", "update-user", addonauth.Grant{"users:write": {Objects: own}}, false},
-		{"a field of its body alone", "update-user", addonauth.Grant{"users.fields:write": {Objects: own}}, true},
-		{"a field of the body of a create alone", "create-user", addonauth.Grant{"users.fields:write": {Objects: own}}, false},
+		{"a field of its body alone", "update-user", addonauth.Grant{"users.fields:write": {Objects: own, Limits: fiveChanges}}, true},
+		{"a field of the body of a create alone", "create-user", addonauth.Grant{"users.fields:write": {Objects: own, Limits: fiveChanges}}, false},
 		{"a budget", "update-user", addonauth.Grant{"users:write": {Objects: own, Limits: map[string]int64{"changes_per_day": 5}}}, true},
 		{"a scope its tier has not", "list-sub-snippets", addonauth.Grant{"traffic-control:write": {}}, false},
 	} {

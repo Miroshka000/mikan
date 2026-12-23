@@ -137,7 +137,7 @@ func (r *StoreObjectResolver) ListFilter(_ context.Context, p Principal, scope s
 		f.ContactsSince = r.now().Add(-p.ContactsWindow)
 	}
 	if seg, ok := p.Segments[scope]; ok && slices.Contains(perm.Objects, addonauth.SelectorSegment) && !seg.Empty() {
-		f.Segment = &seg
+		f.Segment, f.SegmentIID = &seg, p.IID
 	}
 	return f, nil
 }
@@ -296,7 +296,7 @@ func belongsToSegment(ctx context.Context, l *objectLookup) (bool, error) {
 	if !ok || !l.obj.ofSubscriber() || seg.Empty() {
 		return false, nil
 	}
-	in, err := l.stores.Subscriptions.InSegment(ctx, l.obj.kind, l.obj.id, seg)
+	in, err := l.stores.Subscriptions.InSegment(ctx, l.p.IID, l.obj.kind, l.obj.id, seg)
 	if err != nil {
 		return false, fmt.Errorf("segment: %w", err)
 	}
@@ -342,14 +342,16 @@ func cutEventKey(key string) (id, n string, ok bool) {
 	return rest[:cut], rest[cut+1:], true
 }
 
-// EventIDOfKey is the id of the feed's event a key evt:<event id>:<n> names, n the number of the
-// action by it. false for a key of another form, an id the feed cannot have among them.
+// EventIDOfKey is the id of the feed's event a key evt:<event id>:<action> names: the action by it is
+// a number or a name its author gave (api.WithKey). false for a key of another form, an id the feed
+// cannot have among them.
 func EventIDOfKey(key string) (int64, bool) {
-	eventID, n, ok := cutEventKey(key)
+	rest, ok := strings.CutPrefix(key, EventKeyPrefix)
 	if !ok {
 		return 0, false
 	}
-	if _, err := strconv.ParseUint(n, 10, 31); err != nil {
+	eventID, action, _ := strings.Cut(rest, ":")
+	if action == "" {
 		return 0, false
 	}
 	id, err := strconv.ParseInt(eventID, 10, 64)

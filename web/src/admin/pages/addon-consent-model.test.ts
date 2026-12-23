@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../../api/client";
 import { t } from "../../i18n";
 import {
+  answersFor,
   approvalOf,
   consentRefusalOf,
   errorPaths,
@@ -134,6 +135,15 @@ describe("the approval", () => {
     expect(approvalOf(REFERRALS, {}, { ...said, holder: "helper", takeHolder: true }).take_holder).toBe(true);
   });
 
+  it("asks nothing of the holder once the admin does not give the addon the bot", () => {
+    const w = windowOf({ scope: "bot:holder", optional: true });
+    const asked: Answers = { ...said, holder: "helper", takeHolder: false };
+    expect(isAnswered(w, answersFor(w, NO_CHOICES, asked), true)).toBe(false);
+    const kept = answersFor(w, withGiven(w, NO_CHOICES, "bot:holder", false), { ...asked, takeHolder: true });
+    expect(isAnswered(w, kept, true)).toBe(true);
+    expect(approvalOf(w, {}, kept).take_holder).toBeUndefined();
+  });
+
   it.each<[string, Partial<ConsentWindow>, Partial<Answers>, boolean, boolean]>([
     ["all is said", {}, {}, true, true],
     ["a segment waits for conditions", { ready: false }, {}, true, false],
@@ -167,6 +177,10 @@ describe("a refusal", () => {
   it("asks about the bot another addon holds", () => {
     const { holder, text } = refused(409, "holder_taken", [{ location: "iid", message: "holder_taken", value: "helper" }]);
     expect({ holder, text }).toEqual({ holder: "helper", text: undefined });
+  });
+
+  it("tells what to do with a stopped addon, which takes the bot from nobody", () => {
+    expect(refused(409, "addon_state", [{ location: "iid", message: "addon_state", value: "stopped" }]).text).toBe(t("addonConsent.stopped"));
   });
 
   it("tells a window that is no longer the one shown", () => {

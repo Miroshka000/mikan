@@ -53,6 +53,7 @@ type Server struct {
 	lastID  int64
 	waiting map[string][]map[string]any // the items by lane
 	acked   int64
+	polled  bool
 	calls   []Call
 	answers map[string]func(Call) Reply
 }
@@ -125,10 +126,20 @@ func (s *Server) Calls() []Call {
 
 // Acked is true once the item id of the events is acked, false after d.
 func (s *Server) Acked(id int64, d time.Duration) bool {
+	return s.until(d, func() bool { return s.acked >= id })
+}
+
+// Polled is true once the addon, which has its session then, asked for its queue, false after d.
+func (s *Server) Polled(d time.Duration) bool {
+	return s.until(d, func() bool { return s.polled })
+}
+
+// until is true once is says so under the lock, false after d.
+func (s *Server) until(d time.Duration, is func() bool) bool {
 	timeout := time.After(d)
 	for {
 		s.mu.Lock()
-		done, changed := s.acked >= id, s.changed
+		done, changed := is(), s.changed
 		s.mu.Unlock()
 		if done {
 			return true
@@ -201,6 +212,12 @@ func (s *Server) poll(w http.ResponseWriter, r *http.Request, raw []byte) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		return
 	}
+	s.mu.Lock()
+	if !s.polled {
+		s.polled = true
+		s.wake()
+	}
+	s.mu.Unlock()
 	lane, over := asked.Lanes[0], time.After(pollWait)
 	for {
 		s.mu.Lock()

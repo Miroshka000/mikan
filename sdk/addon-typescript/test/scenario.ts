@@ -72,6 +72,7 @@ export interface Step {
   after_ms?: number;
   times?: number;
   rotate?: boolean;
+  revokes?: boolean;
 }
 
 export interface Expect {

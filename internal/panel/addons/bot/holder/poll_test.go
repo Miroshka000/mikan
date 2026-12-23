@@ -67,6 +67,37 @@ func TestPollIsCountedAsARead(t *testing.T) {
 	}
 }
 
+// The numbers begin anew below the holder's offset with another bot, or after a week without updates:
+// what it has not got is given all the same, and is confirmed as any other.
+func TestNumbersThatBeginAnew(t *testing.T) {
+	w := newWorld(t)
+	step := func(what string, q PollQuery, want []int64, left int64) {
+		t.Helper()
+		if got := idsOf(w.polled("subs", q)); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+		if n := w.count(`SELECT count(*) FROM addon_updates`); n != left {
+			t.Errorf("%s: %d updates left, want %d", what, n, left)
+		}
+	}
+	w.comes(said(900, "hi"))
+	step("the first", PollQuery{}, []int64{900}, 1)
+	step("it is confirmed", PollQuery{Offset: 901}, []int64{}, 0)
+	w.comes(said(100, "from a lower number"))
+	w.comes(press(101, 40, "m"))
+	step("lower numbers", PollQuery{Offset: 901, AllowedUpdates: []string{"message", "callback_query"}}, []int64{100, 101}, 2)
+	step("they are confirmed", PollQuery{Offset: 102}, []int64{}, 0)
+	// Of a type the holder does not ask for nothing is kept below its offset.
+	w.comes(said(50, "nobody asked"))
+	step("another type", PollQuery{Offset: 102, AllowedUpdates: []string{"callback_query"}}, []int64{}, 0)
+	// What was never given goes with drop_pending_updates.
+	w.comes(said(51, "dropped"))
+	if err := w.h.Drop(w.ctx, principal("subs")); err != nil {
+		t.Fatal(err)
+	}
+	step("after a drop", PollQuery{}, []int64{}, 0)
+}
+
 type polled struct {
 	updates []json.RawMessage
 	err     error

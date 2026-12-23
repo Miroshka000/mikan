@@ -4,13 +4,15 @@
 //! image of docker load or of docker build itself has no such record.
 //!
 //!   the Dockerfile is read and looked through    a refusal comes before Docker is asked
-//!   docker build gets the tar of the directory   the hash is of the same bytes
+//!   docker build gets the tar of the directory   the hash is of the same bytes; it ends when the disk is
+//!                                                nearly full
 //!   the image gets a name                        docker image prune takes one without
 //!   the manifest of the image is written         for the admin to install it by
 //!   the state has the build
 //!
 //! The build itself holds no lock: it may take long, and until it is on record nothing can go by it.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::Path;
 use std::time::SystemTime;
@@ -18,10 +20,11 @@ use std::time::SystemTime;
 use anyhow::{Context as _, Result, bail};
 
 use super::state::{self, HostState};
+use super::want::{Invalid, Want};
 use super::{Net, enabled};
 use crate::DIR;
 use crate::addon::PANEL_DIR;
-use crate::addon::r#gen::{BUILT_DIR, BUILT_EXT, BUILT_MAX_BYTES, LOCAL_BUILDS_MAX, LOCAL_IMAGE_PREFIX, LocalBuild};
+use crate::addon::r#gen::{BUILT_DIR, BUILT_EXT, BUILT_MAX_BYTES, LOCAL_BUILDS_MAX, LOCAL_IMAGE_PREFIX, LocalBuild, WantInstall};
 use crate::config::{ADDONS_V3, Config};
 use crate::docker::{self, ASK_LIMIT, COMPOSE_LIMIT};
 use crate::lock::{self, Wait};
@@ -40,6 +43,10 @@ use manifest::Manifest;
 
 /// BuildKit takes it from the docker client alone, which does not read it for a tar.
 const DOCKERIGNORE: &str = ".dockerignore";
+
+/// The builds of one addon that no installation has and that stay beside a new one, for the way back:
+/// each may be gigabytes of the disk.
+const OLD_BUILDS_KEPT: usize = 2;
 
 /// Digits of the image's ID in its tag.
 const TAG_DIGITS: usize = 12;
@@ -106,7 +113,7 @@ fn make(root: &Path, dir: &Path, docker: &dyn Builder, say: &mut dyn FnMut(&str)
 /// Puts the image on record. The caller holds the shared lock.
 fn record(root: &Path, made: &Made, docker: &dyn Builder, say: &mut dyn FnMut(&str)) -> Result<()> {
     let mut host = state::load(root, &Net::from_config(&settings(root)?)?)?;
-    let gone = make_room(&mut host, &made.id)?;
+    let gone = make_room(&mut host, made, &wanted(root, say))?;
     docker.tag(&made.id, &tag(&made.id, &made.build))?;
     let files = Dir::open(root, PANEL_DIR, true)?.context("the panel's directory for the addons is not there")?;
     let (above, last) = BUILT_DIR.split_once('/').context("the directory of the builds")?;
@@ -131,18 +138,37 @@ fn record(root: &Path, made: &Made, docker: &dyn Builder, say: &mut dyn FnMut(&s
     Ok(())
 }
 
-/// Takes the oldest builds that no installation has out of the state, so that one more has room.
-fn make_room(host: &mut HostState, id: &str) -> Result<Vec<(String, LocalBuild)>> {
-    let mut gone = Vec::new();
-    host.v3.builds.remove(id);
-    while host.v3.builds.len() >= LOCAL_BUILDS_MAX as usize {
-        let free = host.v3.builds.iter().filter(|(id, _)| !host.has_build(id));
-        let oldest = free.min_by_key(|(_, build)| build.built_at).map(|(id, _)| id.clone());
-        let oldest =
-            oldest.with_context(|| format!("all of the {LOCAL_BUILDS_MAX} builds on record are installed: remove an addon first"))?;
-        gone.extend(host.v3.builds.remove_entry(&oldest));
+/// The digests of the builds the panel wants to run or to go back to: the state may not have them yet, and
+/// has none of them right after the switch went on.
+fn wanted(root: &Path, say: &mut dyn FnMut(&str)) -> BTreeSet<String> {
+    let want = Want::load(root).unwrap_or_else(|e| {
+        say(&format!("The old builds are chosen without what the panel wants to run: {e:#}"));
+        None
+    });
+    let digests = |install: Result<WantInstall, Invalid>| match install {
+        Ok(WantInstall { digest, fallback, .. }) => [Some(digest), fallback.map(|back| back.digest)],
+        Err(invalid) => [Some(invalid.digest), None],
+    };
+    want.iter().flat_map(Want::installs).flat_map(|(_, install)| digests(install)).flatten().collect()
+}
+
+/// Takes the oldest builds that no installation has out of the state, so that made has room: those of
+/// its addon but for a few, then any.
+fn make_room(host: &mut HostState, made: &Made, wanted: &BTreeSet<String>) -> Result<Vec<(String, LocalBuild)>> {
+    host.v3.builds.remove(&made.id);
+    let builds = &host.v3.builds;
+    let mut free: Vec<(&String, &LocalBuild)> = builds.iter().filter(|(id, _)| !host.has_build(id) && !wanted.contains(*id)).collect();
+    free.sort_by_key(|(_, build)| build.built_at);
+    let (own, others): (Vec<_>, Vec<_>) = free.iter().partition(|(_, build)| build.r#ref == made.build.r#ref);
+    let (old, kept) = own.split_at(own.len().saturating_sub(OLD_BUILDS_KEPT));
+    let over = (builds.len() - old.len() + 1).saturating_sub(LOCAL_BUILDS_MAX as usize);
+    let mut rest = [kept, &others].concat();
+    if rest.len() < over {
+        bail!("all of the {LOCAL_BUILDS_MAX} builds on record are installed: remove an addon first");
     }
-    Ok(gone)
+    rest.sort_by_key(|(_, build)| build.built_at);
+    let gone: Vec<String> = old.iter().chain(&rest[..over]).map(|(id, _)| (*id).clone()).collect();
+    Ok(gone.iter().filter_map(|id| host.v3.builds.remove_entry(id)).collect())
 }
 
 fn digits(id: &str) -> &str {
@@ -273,20 +299,46 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    /// A build of the addon local/<name>.
+    fn old(name: &str, built_at: u64) -> LocalBuild {
+        LocalBuild {
+            r#ref: format!("local/{name}"),
+            context_sha256: "a".repeat(64),
+            from: vec!["FROM a".into()],
+            external: Vec::new(),
+            built_at,
+        }
+    }
+
+    // Who builds an addon over and over has a few of its images, not all; what the panel wants to run or
+    // to go back to stays, as do the builds of others.
+    #[test]
+    fn an_addon_has_a_few_old_builds() {
+        let (root, dir) = work("few");
+        let mut host = state::load(&root, &net("172.30.0.0/24")).unwrap();
+        host.v3.builds.insert(id(9), old("other", 1));
+        host.v3.builds.extend((1..=6).map(|n| (id(n), old("crm", n as u64))));
+        state::save(&mut host).unwrap();
+        let mut want: Value = serde_json::from_str(include_str!("../../../../testdata/addons-v3/host/want.json")).unwrap();
+        let mut install = want["installs"].as_object().unwrap().values().next().unwrap().clone();
+        install["digest"] = id(1).into();
+        install["fallback"] = serde_json::json!({"digest": id(2), "manifest_sha256": "b".repeat(64)});
+        want["installs"] = serde_json::json!({"crm": install});
+        file(&root, &format!("{PANEL_DIR}/{}", crate::addon::r#gen::WANT_FILE), &want.to_string());
+        run(&root, &dir, &Fake::new(Ok(id(99)))).unwrap();
+        let after = builds(&root);
+        let left: Vec<usize> = (1..100).filter(|n| after.get(id(*n)).is_some()).collect();
+        assert_eq!(left, [1, 2, 5, 6, 9, 99]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     // The oldest go, but none that an installation has: it could not start again.
     #[test]
     fn the_oldest_build_makes_room() {
         let (root, dir) = work("room");
         let mut host = state::load(&root, &net("172.30.0.0/24")).unwrap();
         for n in 1..=LOCAL_BUILDS_MAX as usize {
-            let build = LocalBuild {
-                r#ref: "local/old".into(),
-                context_sha256: "a".repeat(64),
-                from: vec!["FROM a".into()],
-                external: Vec::new(),
-                built_at: n as u64,
-            };
-            host.v3.builds.insert(id(n), build);
+            host.v3.builds.insert(id(n), old("old", n as u64));
         }
         let place = assign(&mut host, "crm").unwrap();
         host.v3.installs.insert("crm".into(), crate::addon::r#gen::StateInstall { digest: id(1), ..container(place, 1) });

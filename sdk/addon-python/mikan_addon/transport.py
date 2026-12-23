@@ -35,6 +35,7 @@ UNTIL_DEADLINE = -1
 
 # net/fetch, of which the panel takes contract.NET_FETCH_CONCURRENT at once.
 _FETCH = "fetch-addon-net"
+_PAYMENT_UNAVAILABLE = "payment_unavailable"
 
 # The token an attempt had, the one that came meanwhile, and the one it asked for itself.
 _TOKENS_PER_ATTEMPT = 3
@@ -302,8 +303,12 @@ def _pause_before(request: Request, err: ApiError | NoAnswer, attempt: int, unti
 
 def _may_repeat(request: Request, err: ApiError | NoAnswer) -> bool:
     """What the panel refused by its rate it has not done, so that goes for every request; after a
-    break or a 5xx it may have acted, and only a request harmless to repeat goes again."""
+    break or a 5xx it may have acted, and only a request harmless to repeat goes again. A payment
+    provider that did not answer the panel is not asked again at once: each time would be one more
+    payment of the panel and one more invoice of the provider."""
     if isinstance(err, ApiError):
+        if err.code == _PAYMENT_UNAVAILABLE:
+            return False
         return err.status == 429 or (request.repeat and err.temporary)
     return request.repeat
 

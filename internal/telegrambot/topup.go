@@ -43,6 +43,8 @@ func topupScreen(ctx context.Context, b *Bot, t *Turn, _ string) (Screen, error)
 		return balanceScreen(ctx, b, t, "")
 	case draft.Amount == nil:
 		return t.askAmount(), nil
+	case draft.Details == "":
+		b.mended(func(name string) bool { return name == WordsDetails })
 	}
 	return t.askTransfer(*draft), nil
 }

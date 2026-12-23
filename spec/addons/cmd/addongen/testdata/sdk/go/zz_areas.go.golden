@@ -8,7 +8,8 @@ import (
 	"strconv"
 )
 
-// Areas are the operations by their tag in the reference.
+// Areas are the operations by their tag in the reference. A method gives nil for a success that has
+// no answer.
 type Areas struct {
 	Accounts   AccountsArea
 	ThingParts ThingPartsArea
@@ -64,7 +65,8 @@ func (a ThingsArea) GetThingImage(ctx context.Context, id int64) (*Raw, error) {
 	return pointerTo[Raw](ctx, a.c, "get-thing-image", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// GrantThing is grant-thing, POST /things/{id}/grant. Scope users:grant.
+// GrantThing is grant-thing, POST /things/{id}/grant. Scope users:grant. A success has no answer
+// when the grant opens the object by the event alone.
 func (a ThingsArea) GrantThing(ctx context.Context, id int64, body *Part) (map[string]Part, error) {
 	r := Request{Path: []string{strconv.FormatInt(id, 10)}}
 	if body != nil {

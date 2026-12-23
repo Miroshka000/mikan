@@ -3,13 +3,14 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { ApiError, codeText } from "../../api/client";
-import { useAddonAction, type AddonAction, type AddonInstall } from "../../api/hooks";
+import { useAddonAction, useBotHolder, type AddonAction, type AddonInstall } from "../../api/hooks";
 import { Confirm } from "../../components/overlay";
 import { useToast } from "../../components/toast";
 import { Button } from "../../components/ui";
 import { t } from "../../i18n";
 import { useRecordDrawer } from "../../lib/opening";
 import { NO_REAUTH, ReauthFields, type Reauth } from "../reauth-fields";
+import { haltText } from "./addon-holder-model";
 import { actionsOf, asksPassword } from "./addon-install-model";
 
 /** The actions that ask first: all but a start, which only lets the addon do what it may already. */
@@ -94,9 +95,17 @@ type QuestionProps = {
   onConfirm: () => void;
 };
 
+/** A stop and a removal pass the bot on, which is said before either; `ends` is one of them. The other halts leave it where it is. */
+function useBotAfter(action: Asked, view: AddonInstall) {
+  const ends = action === "stop" || action === "remove" ? action : undefined;
+  const bot = useBotHolder(ends !== undefined);
+  const holds = ends && bot.data ? bot.data.holder?.iid === view.iid : view.holder;
+  return { ends, holds, bot };
+}
+
 function Question({ action, view, name, open, sending, reauth, errors, setReauth, onClose, onConfirm }: QuestionProps) {
   const id = useId();
-  const halts = HALTS.includes(action);
+  const { ends, holds, bot } = useBotAfter(action, view);
   const withPassword = action === "resume" && (asksPassword(view) || !!errors.password || !!errors.totp);
   return (
     <Confirm
@@ -104,15 +113,19 @@ function Question({ action, view, name, open, sending, reauth, errors, setReauth
       // An order on its way is not taken back by shutting the question: its answer has to be seen.
       onOpenChange={(v) => !v && !sending && onClose()}
       title={t(`addonInstall.ask.${action}.title`, { name })}
-      text={t(`addonInstall.ask.${action}.text`)}
+      text={t(action === "stop" && holds ? "addonInstall.ask.stop.holderText" : `addonInstall.ask.${action}.text`)}
       confirm={t(`addonInstall.actions.${action}`)}
       danger={action === "emergency_stop" || action === "remove"}
       loading={sending}
-      confirmDisabled={withPassword && reauth.password === ""}
+      confirmDisabled={(withPassword && reauth.password === "") || (!!ends && bot.isPending)}
       onConfirm={onConfirm}
     >
-      {halts && view.holder ? <p className="banner warn mt-4">{t("addonInstall.warn.holder")}</p> : null}
-      {halts && view.payment ? <p className="banner warn mt-4">{t(action === "remove" ? "addonInstall.warn.paymentRemoved" : "addonInstall.warn.payment")}</p> : null}
+      {HALTS.includes(action) ? (
+        <>
+          {holds ? <p className="banner warn mt-4">{ends ? haltText(ends, bot.data?.official_returns) : t("addonInstall.warn.holder")}</p> : null}
+          {view.payment ? <p className="banner warn mt-4">{t(action === "remove" ? "addonInstall.warn.paymentRemoved" : "addonInstall.warn.payment")}</p> : null}
+        </>
+      ) : null}
       {withPassword ? (
         <div className="mt-4 text-[13px]">
           <p className="mb-3">{t("addonInstall.warn.reauth")}</p>

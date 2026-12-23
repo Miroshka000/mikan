@@ -2948,8 +2948,18 @@
             "type": "string"
           },
           "degraded": {
-            "description": "session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер",
+            "description": "session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны",
             "items": {
+              "enum": [
+                "session_stale",
+                "lane_silent",
+                "migrate_failed",
+                "reported",
+                "check_failed",
+                "restarts",
+                "out_of_memory",
+                "not_isolated"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -3064,8 +3074,18 @@
             "type": "string"
           },
           "degraded": {
-            "description": "session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер",
+            "description": "session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны",
             "items": {
+              "enum": [
+                "session_stale",
+                "lane_silent",
+                "migrate_failed",
+                "reported",
+                "check_failed",
+                "restarts",
+                "out_of_memory",
+                "not_isolated"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -7330,7 +7350,7 @@
             "type": "array"
           },
           "official_returns": {
-            "description": "Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота",
+            "description": "Держателя остановят или удалят — бота сразу возьмёт официальный. false — админ его удалил, бота у него не забирали либо он остановлен или ждёт обновления: тогда возьмёт, как только сможет",
             "type": "boolean"
           },
           "previous": {
@@ -7338,7 +7358,7 @@
             "description": "Кто держал бота до него"
           },
           "warnings": {
-            "description": "bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: они останутся, пока новый не поставит свои",
+            "description": "bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: панель снимет их, когда Telegram ответит",
             "items": {
               "enum": [
                 "bot_face_kept"
@@ -7370,7 +7390,7 @@
             "type": "array"
           },
           "official_returns": {
-            "description": "Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота",
+            "description": "Держателя остановят или удалят — бота сразу возьмёт официальный. false — админ его удалил, бота у него не забирали либо он остановлен или ждёт обновления: тогда возьмёт, как только сможет",
             "type": "boolean"
           },
           "previous": {
@@ -34465,7 +34485,7 @@
     },
     "/api/v1/bot/subscription-link": {
       "post": {
-        "description": "Только на слушателе аддонов. Сообщение отправляет панель, аддон ссылку не видит. Не чаще раза в минуту на подписку, иначе 429 `rate_limited` со значением `subscription_link`. Подписки нет, она без владельца или бот не может ему написать — один и тот же 404 `object_denied`. Бот выключен — 409 `bot_off`, Telegram не принял сообщение — 502 `tg_send_failed`.",
+        "description": "Только на слушателе аддонов. Сообщение отправляет панель, аддон ссылку не видит. Не чаще раза в минуту на подписку, иначе 429 `rate_limited` со значением `subscription_link`. Тратит `messages_per_day`, кроме ответа в рамках апдейта или уведомления: с `Mikan-Interaction` владельца подписки, пока не исчерпаны их 30 вызовов. Подписки нет, она без владельца или бот не может ему написать — один и тот же 404 `object_denied`. Бот выключен — 409 `bot_off`, Telegram не принял сообщение — 502 `tg_send_failed`.",
         "operationId": "send-subscription-link",
         "requestBody": {
           "content": {

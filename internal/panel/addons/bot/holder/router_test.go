@@ -71,7 +71,7 @@ func TestLedger(t *testing.T) {
 	asked := []echo.Message{text, picture, pressed, menu, sent, {Chat: account, ID: 42}, {Chat: 556, ID: 10}, {Chat: account}}
 	want := func(iid string, want map[echo.Message]rules.Source) {
 		t.Helper()
-		got, err := w.h.Ledger().Sources(w.ctx, iid, asked)
+		got, err := w.h.Ledger().Kept(w.ctx, iid, asked)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,8 +79,8 @@ func TestLedger(t *testing.T) {
 			t.Errorf("%s: %v, want %v", iid, got, want)
 		}
 		for m, source := range want {
-			if got[m] != source {
-				t.Errorf("%s: %v is %q, want %q", iid, m, got[m], source)
+			if got[m].Source != source {
+				t.Errorf("%s: %v is %q, want %q", iid, m, got[m].Source, source)
 			}
 		}
 	}

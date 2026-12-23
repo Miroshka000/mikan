@@ -13,15 +13,21 @@ import (
 
 const ackHeldUpdates = `-- name: AckHeldUpdates :exec
 DELETE FROM addon_updates WHERE holder_iid = $1::TEXT AND update_id < $2::BIGINT
+  AND (delivered_at IS NOT NULL
+    OR cardinality($3::TEXT[]) > 0 AND NOT kind = ANY($3::TEXT[]))
 `
 
 type AckHeldUpdatesParams struct {
 	Iid   string
 	Below int64
+	Kinds []string
 }
 
+// Those iid has got; with another bot, or after a week without updates, the numbers begin anew below
+// its offset, and what it has not got stays. Those of types other than kinds, which it does not ask
+// for, go as well; no kinds are all of them.
 func (q *Queries) AckHeldUpdates(ctx context.Context, arg AckHeldUpdatesParams) error {
-	_, err := q.db.ExecContext(ctx, ackHeldUpdates, arg.Iid, arg.Below)
+	_, err := q.db.ExecContext(ctx, ackHeldUpdates, arg.Iid, arg.Below, pq.Array(arg.Kinds))
 	return err
 }
 
@@ -78,9 +84,9 @@ func (q *Queries) AddAddonIncomingPicture(ctx context.Context, arg AddAddonIncom
 }
 
 const addAddonOwnMessages = `-- name: AddAddonOwnMessages :exec
-INSERT INTO addon_bot_messages (iid, chat_id, message_id, kind, at)
-SELECT DISTINCT $1::TEXT, $2::BIGINT, m.id, 'own', $3::BIGINT
-FROM unnest($4::BIGINT[]) AS m(id)
+INSERT INTO addon_bot_messages (iid, chat_id, message_id, thread_id, kind, at)
+SELECT DISTINCT $1::TEXT, $2::BIGINT, m.id, $3::BIGINT, 'own', $4::BIGINT
+FROM unnest($5::BIGINT[]) AS m(id)
 ON CONFLICT (iid, chat_id, message_id) DO UPDATE SET at = GREATEST(addon_bot_messages.at, EXCLUDED.at)
 WHERE addon_bot_messages.kind = 'own'
 `
@@ -88,15 +94,17 @@ WHERE addon_bot_messages.kind = 'own'
 type AddAddonOwnMessagesParams struct {
 	Iid        string
 	ChatID     int64
+	ThreadID   int64
 	At         int64
 	MessageIds []int64
 }
 
-// One that is known already counts from now again.
+// One that is known already counts from now again, in the topic it is in.
 func (q *Queries) AddAddonOwnMessages(ctx context.Context, arg AddAddonOwnMessagesParams) error {
 	_, err := q.db.ExecContext(ctx, addAddonOwnMessages,
 		arg.Iid,
 		arg.ChatID,
+		arg.ThreadID,
 		arg.At,
 		pq.Array(arg.MessageIds),
 	)
@@ -142,6 +150,15 @@ func (q *Queries) CountHeldUpdates(ctx context.Context, iid string) (int64, erro
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const dropHeldUpdates = `-- name: DropHeldUpdates :exec
+DELETE FROM addon_updates WHERE holder_iid = $1::TEXT
+`
+
+func (q *Queries) DropHeldUpdates(ctx context.Context, iid string) error {
+	_, err := q.db.ExecContext(ctx, dropHeldUpdates, iid)
+	return err
 }
 
 const dropUnheldUpdate = `-- name: DropUnheldUpdate :exec
@@ -264,11 +281,11 @@ func (q *Queries) KeepLastHeldUpdates(ctx context.Context, arg KeepLastHeldUpdat
 
 const listAddonBotMessages = `-- name: ListAddonBotMessages :many
 WITH asked AS (SELECT unnest($1::BIGINT[]) AS chat_id, unnest($2::BIGINT[]) AS message_id)
-SELECT m.chat_id, m.message_id, m.kind FROM asked a
+SELECT m.chat_id, m.message_id, m.thread_id, m.kind FROM asked a
 JOIN addon_bot_messages m ON m.iid = $3::TEXT AND m.chat_id = a.chat_id AND m.message_id = a.message_id
 WHERE m.kind = 'own' OR m.at > $4::BIGINT
 UNION
-SELECT c.tg_id, c.menu_msg_id, 'own' FROM asked a
+SELECT c.tg_id, c.menu_msg_id, 0, 'own' FROM asked a
 JOIN tg_chats c ON c.tg_id = a.chat_id AND c.menu_msg_id = a.message_id
 WHERE a.message_id > 0
 `
@@ -283,6 +300,7 @@ type ListAddonBotMessagesParams struct {
 type ListAddonBotMessagesRow struct {
 	ChatID    int64
 	MessageID int64
+	ThreadID  int64
 	Kind      string
 }
 
@@ -302,7 +320,12 @@ func (q *Queries) ListAddonBotMessages(ctx context.Context, arg ListAddonBotMess
 	items := []ListAddonBotMessagesRow{}
 	for rows.Next() {
 		var i ListAddonBotMessagesRow
-		if err := rows.Scan(&i.ChatID, &i.MessageID, &i.Kind); err != nil {
+		if err := rows.Scan(
+			&i.ChatID,
+			&i.MessageID,
+			&i.ThreadID,
+			&i.Kind,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -319,7 +342,7 @@ func (q *Queries) ListAddonBotMessages(ctx context.Context, arg ListAddonBotMess
 const listHeldUpdates = `-- name: ListHeldUpdates :many
 SELECT update_id, body, tg_id::BIGINT AS tg_id, COALESCE(link::TEXT, '')::TEXT AS link, COALESCE(delivered_at, 0)::BIGINT AS delivered_at
 FROM addon_updates
-WHERE holder_iid = $1::TEXT AND update_id >= $2::BIGINT
+WHERE holder_iid = $1::TEXT AND (update_id >= $2::BIGINT OR delivered_at IS NULL)
   AND (cardinality($3::TEXT[]) = 0 OR kind = ANY($3::TEXT[]))
 ORDER BY update_id LIMIT $4::INT
 `
@@ -339,7 +362,7 @@ type ListHeldUpdatesRow struct {
 	DeliveredAt int64
 }
 
-// No kinds are all of them.
+// Those from from_id on, and those below it that iid has not got yet. No kinds are all of them.
 func (q *Queries) ListHeldUpdates(ctx context.Context, arg ListHeldUpdatesParams) ([]ListHeldUpdatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listHeldUpdates,
 		arg.Iid,

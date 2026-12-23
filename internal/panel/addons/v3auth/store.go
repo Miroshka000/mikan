@@ -337,7 +337,7 @@ type ObjectAccessStore interface {
 	IsContact(ctx context.Context, iid string, tgID int64, since time.Time) (bool, error)
 }
 
-// Idempotency keys live a day, and those of events (evt:<event id>:<n>) the installation got
+// Idempotency keys live a day, and those of events (evt:<event id>:<action>) the installation got
 // eight days, longer than the seven the event feed keeps (§6.7). A key that names an event it did
 // not get is as any other: a made-up one keeps nothing longer.
 const (
@@ -363,7 +363,7 @@ const AnswerLost = 0
 type IdempotencyRecord struct {
 	IID           string
 	Key           string
-	RequestSHA256 string
+	RequestSHA256 string // of the method, the address and the body
 	Status        int
 	Body          []byte
 	CreatedAt     time.Time

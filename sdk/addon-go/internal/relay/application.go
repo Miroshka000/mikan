@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/internal/contract"
+	"github.com/Miroshka000/mikan/sdk/addon-go/internal/runner"
 	"github.com/Miroshka000/mikan/sdk/addon-go/internal/transport"
 )
 
@@ -25,6 +26,12 @@ const (
 )
 
 var errGone = errors.New("the application has exited")
+
+// downMessage is what the admin reads while nobody takes the events.
+var downMessage = map[string]string{
+	"ru": "Приложение аддона не запущено или не принимает соединения: события ждут его",
+	"en": "The addon's application does not run or takes no connections: the events wait for it",
+}
 
 // application is the HTTP server the relay works for.
 type application struct {
@@ -85,17 +92,20 @@ func (a *application) awaitStart(ctx context.Context, log *slog.Logger) {
 
 // send makes one request to the application once it listens, and gives up to a byte more of its
 // answer than the panel takes. The errors leave out the address: a page may have put anything into
-// its query.
+// its query. An application the request did not get to is a *runner.Unseen.
 func (a *application) send(ctx context.Context, req *http.Request) (*transport.Response, error) {
 	select {
 	case <-a.up:
 	case <-a.gone:
-		return nil, errGone
+		return nil, unseen(errGone)
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, unseen(ctx.Err())
 	}
 	req.URL.Scheme, req.URL.Host = a.base.Scheme, a.base.Host
 	resp, err := a.client.RoundTrip(req)
+	if dial := (*net.OpError)(nil); errors.As(err, &dial) && dial.Op == "dial" {
+		return nil, unseen(unanswered(ctx, err))
+	}
 	if err != nil {
 		return nil, unanswered(ctx, err)
 	}
@@ -106,6 +116,8 @@ func (a *application) send(ctx context.Context, req *http.Request) (*transport.R
 	}
 	return &transport.Response{Status: resp.StatusCode, Header: resp.Header, Body: body}, nil
 }
+
+func unseen(err error) error { return &runner.Unseen{Message: downMessage, Err: err} }
 
 func unanswered(ctx context.Context, err error) error {
 	if ctx.Err() != nil {

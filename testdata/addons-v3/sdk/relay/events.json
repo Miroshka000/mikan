@@ -31,5 +31,15 @@
      {"id": "told", "expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "degraded", "code": "budget_exhausted"}}, "reply": {"status": 204}},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_b", "lane": "events", "kind": "event", "deadline_ms": 60000, "body": {"id": 5, "type": "payment.paid"}}]}}, "after": "told", "at_ms": [300000, 300000]},
      {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 5}}, "reply": {"body": {"upto": 5}}}],
-   "want": {"handled": {"event": 2}}}
+   "want": {"handled": {"event": 2}}},
+  {"name": "events wait for an application that is down, and what it has begun counts as a try",
+   "session": {"inbox": {"lanes": ["events"], "max_wait_ms": 25000}},
+   "handlers": {"event": [{"http": {"down": "cut"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "refused"}}, {"http": {"down": "cut"}}, {"http": {"status": 200}}]},
+   "steps": [
+     {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "ok"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/poll", "body": {"lanes": ["events"]}}, "reply": {"body": {"items": [{"id": 5, "lease": "l_a", "lane": "events", "kind": "event", "deadline_ms": 600000, "body": {"id": 5, "type": "payment.paid", "v": 1, "data": {"note": "sekret"}}}]}}, "times": 14},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "degraded", "code": "events_waiting"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/status", "body": {"status": "ok"}}, "reply": {"status": 204}},
+     {"expect": {"method": "POST", "path": "/api/v1/addon/inbox/ack", "body": {"lane": "events", "upto": 5}}, "reply": {"body": {"upto": 5}}}],
+   "want": {"handled": {"event": 14}}}
 ]}

@@ -13,6 +13,8 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
 	"mikan/internal/bottext"
+	"mikan/internal/panel/addons/bot/holder"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/infraalerts"
 	"mikan/internal/panel/settings"
@@ -244,4 +246,37 @@ func TestAddonLinkToNobody(t *testing.T) {
 	expect(t, "Telegram refuses the message", w.addon(http.MethodPost, subLinkPath, askLink(refused)), http.StatusBadGateway, "tg_send_failed")
 	w.outbox.Store(nil)
 	expect(t, "the bot is off", w.addon(http.MethodPost, subLinkPath, askLink(refused)), http.StatusConflict, "bot_off")
+}
+
+// The link in answer to the subscriber's own update costs nothing of messages_per_day, as a message of
+// the proxy does not (§8.2). Of the addon's own idea it does: past the interaction, of one made up, and
+// of another account's subscription.
+func TestLinkInAnswerCostsNoMessage(t *testing.T) {
+	w := newHolderWorld(t)
+	w.grant(map[string]v3store.StoredPermission{"bot:holder": {Objects: []addonauth.Selector{addonauth.SelectorBotContacts}, Limits: map[string]int64{"messages_per_day": 1}}}, nil)
+	w.gate.Given = w.holder.Credits()
+	tg := &newLinkBot{}
+	w.outbox.Store(tg.outbox(t))
+	anna, second, boris := w.linkSubscription("anna", 555, 0), w.addUser("anna's second"), w.linkSubscription("boris", 556, 0)
+	if err := w.st.Q.LinkTg(context.Background(), db.LinkTgParams{UserID: second, TgID: 555, CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	issued, err := w.holder.Issue(context.Background(), w.st.Q, v3IID, v3auth.InteractionBot, []holder.Seed{{ID: "1", TgID: 555}}, 5*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(user int64, itx string) addonAnswer {
+		return w.addon(http.MethodPost, subLinkPath, askLink(user), v3auth.InteractionHeader, itx)
+	}
+	itx := issued[0].Interaction
+	expect(t, "an answer", ask(anna, itx), http.StatusNoContent, "")
+	expect(t, "another in the same interaction", ask(second, itx), http.StatusNoContent, "")
+	expect(t, "somebody else's subscription", ask(boris, itx), http.StatusNoContent, "")
+	w.clock.Add(int64(linkEvery / time.Second))
+	expect(t, "somebody else's past the budget", ask(boris, itx), http.StatusTooManyRequests, "budget_exhausted")
+	expect(t, "of its own idea", ask(anna, ""), http.StatusTooManyRequests, "budget_exhausted")
+	expect(t, "by an interaction made up", ask(anna, "itx_other"), http.StatusTooManyRequests, "budget_exhausted")
+	expect(t, "an answer past the budget", ask(anna, itx), http.StatusNoContent, "")
+	w.clock.Add(int64(6 * time.Minute / time.Second))
+	expect(t, "past the interaction", ask(anna, itx), http.StatusTooManyRequests, "budget_exhausted")
 }

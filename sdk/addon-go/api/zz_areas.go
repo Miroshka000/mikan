@@ -8,7 +8,8 @@ import (
 	"strconv"
 )
 
-// Areas are the operations by their tag in the reference.
+// Areas are the operations by their tag in the reference. A method gives nil for a success that has
+// no answer.
 type Areas struct {
 	Accounts     AccountsArea
 	Bot          BotArea
@@ -1414,7 +1415,8 @@ func (a UsersArea) DeviceBans(ctx context.Context, id int64) ([]DeviceBanView, e
 	return valueOf[[]DeviceBanView](ctx, a.c, "device-bans", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// ExtendUser is extend-user, POST /api/v1/users/{id}/extend. Scope users:grant.
+// ExtendUser is extend-user, POST /api/v1/users/{id}/extend. Scope users:grant. A success has no
+// answer when the grant opens the object by the event alone.
 func (a UsersArea) ExtendUser(ctx context.Context, id int64, body ExtendInputBody) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "extend-user", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1445,12 +1447,14 @@ func (a UsersArea) GetUser(ctx context.Context, id int64) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "get-user", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// GrantTraffic is grant-traffic, POST /api/v1/users/{id}/grants. Scope users:grant.
+// GrantTraffic is grant-traffic, POST /api/v1/users/{id}/grants. Scope users:grant. A success has
+// no answer when the grant opens the object by the event alone.
 func (a UsersArea) GrantTraffic(ctx context.Context, id int64, body GrantInputBody) (*GrantView, error) {
 	return pointerTo[GrantView](ctx, a.c, "grant-traffic", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
-// GrantUserBoost is grant-user-boost, POST /api/v1/users/{id}/boost. Scope users:grant.
+// GrantUserBoost is grant-user-boost, POST /api/v1/users/{id}/boost. Scope users:grant. A success
+// has no answer when the grant opens the object by the event alone.
 func (a UsersArea) GrantUserBoost(ctx context.Context, id int64, body GrantBoostInputBody) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "grant-user-boost", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1598,6 +1602,7 @@ func (a UsersArea) ResetUserConnections(ctx context.Context, id int64, body Rese
 }
 
 // ResetUserTraffic is reset-user-traffic, POST /api/v1/users/{id}/reset-traffic. Scope users:grant.
+// A success has no answer when the grant opens the object by the event alone.
 func (a UsersArea) ResetUserTraffic(ctx context.Context, id int64) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "reset-user-traffic", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
@@ -1607,12 +1612,14 @@ func (a UsersArea) RevokeUserBoost(ctx context.Context, id int64) (*UserView, er
 	return pointerTo[UserView](ctx, a.c, "revoke-user-boost", Request{Path: []string{strconv.FormatInt(id, 10)}})
 }
 
-// SetNextTariff is set-next-tariff, PUT /api/v1/users/{id}/next-tariff. Scope users:grant.
+// SetNextTariff is set-next-tariff, PUT /api/v1/users/{id}/next-tariff. Scope users:grant. A
+// success has no answer when the grant opens the object by the event alone.
 func (a UsersArea) SetNextTariff(ctx context.Context, id int64, body NextTariffInputBody) (*NextTariffOutputBody, error) {
 	return pointerTo[NextTariffOutputBody](ctx, a.c, "set-next-tariff", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
 
-// SetUserPools is set-user-pools, PUT /api/v1/users/{id}/pools. Scope users:grant.
+// SetUserPools is set-user-pools, PUT /api/v1/users/{id}/pools. Scope users:grant. A success has no
+// answer when the grant opens the object by the event alone.
 func (a UsersArea) SetUserPools(ctx context.Context, id int64, body UserPoolsInputBody) ([]UserPoolView, error) {
 	return valueOf[[]UserPoolView](ctx, a.c, "set-user-pools", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }
@@ -1640,7 +1647,8 @@ func (a UsersArea) UpdateGroup(ctx context.Context, id int64, body PatchGroupInp
 
 // UpdateUser is update-user, PATCH /api/v1/users/{id}. Scope users:write. The field custom_fields
 // takes the scope users.fields:write. The field disabled takes the scope users:moderate. The field
-// group_id takes the scope org:write.
+// group_id takes the scope org:write. A success has no answer when the body sets nothing but
+// group_id.
 func (a UsersArea) UpdateUser(ctx context.Context, id int64, body PatchUserInputBody) (*UserView, error) {
 	return pointerTo[UserView](ctx, a.c, "update-user", Request{Path: []string{strconv.FormatInt(id, 10)}, Body: body})
 }

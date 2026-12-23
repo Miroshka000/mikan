@@ -22,9 +22,9 @@ type Turn struct {
 	// Notice is a line over the screen, plain text: what became of the tap or the message.
 	Notice string
 
-	expand string          // the sections Account has
-	bare   bool            // drawn again without the admin's words
-	used   map[string]bool // the admin's words the screen has
+	expand string            // the sections Account has
+	bare   bool              // drawn again without the admin's words
+	used   map[string]string // the admin's words the screen has, as he wrote them, by name
 }
 
 // asker is who an update is from.
@@ -36,7 +36,7 @@ type asker struct {
 // open begins a turn: the bot's setup and the service. from is a turn of the same update to take
 // them from, nil to ask the panel.
 func (b *Bot) open(ctx context.Context, who asker, from *Turn) (*Turn, error) {
-	t := &Turn{Acc: who.acc, Chat: who.chat, used: map[string]bool{}}
+	t := &Turn{Acc: who.acc, Chat: who.chat, used: map[string]string{}}
 	if from != nil {
 		t.Cfg, t.Service = from.Cfg, from.Service
 	} else {
@@ -88,6 +88,7 @@ func (b *Bot) Expand(ctx context.Context, t *Turn, expand string) error {
 		return err
 	}
 	t.Account, t.expand = account, want
+	b.mended(noDescription(account.Offers))
 	return nil
 }
 

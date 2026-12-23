@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"mikan/internal/panel/addons/bot/echo"
-	"mikan/internal/panel/addons/bot/rules"
 )
 
 // noteTime bounds the noting of what a call came to, which the end of the request does not stop.
@@ -60,7 +59,7 @@ func (h *Handler) sent(ctx context.Context, iid string, out *Outgoing, pictures 
 	}
 	messages, ids := messagesOf(result)
 	if out.Makes > 0 && len(ids) > 0 {
-		if err := h.d.Holder.Ledger().Record(ctx, iid, out.Chat, ids, rules.Own); err != nil {
+		if err := h.d.Holder.Ledger().Sent(ctx, iid, out.Chat, out.Thread, ids); err != nil {
 			// They are there: an error now would have the addon send them once more.
 			h.d.Log.Error("addons v3: the messages the bot's holder sent are not noted, it cannot edit them", "addon", iid, "err", err)
 		}

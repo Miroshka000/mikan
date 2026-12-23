@@ -106,9 +106,6 @@ const (
 	callsAtMost = 10
 	// noticeAtMost is how many a notice may that comes with the menu.
 	noticeAtMost = 12
-	// floodInputs in floodWindow are what the panel takes from a chat before it is deaf to it (tgate).
-	floodInputs = 20
-	floodWindow = 10 * time.Second
 	// freshMember is how soon the panel asks Telegram again whether an account is in the channel.
 	freshMember = 3 * time.Second
 )
@@ -124,9 +121,8 @@ type play struct {
 	*botWorld
 	bot     *runningBot
 	front   *front
-	members map[int64]string      // who is in the channel; written between the steps
-	links   map[string]int64      // every address a subscription has had, by its token
-	inputs  map[int64][]time.Time // when an account wrote or pressed, by the real clock
+	members map[int64]string // who is in the channel; written between the steps
+	links   map[string]int64 // every address a subscription has had, by its token
 	// pictures is how many the subscribers have sent.
 	pictures int
 }
@@ -154,7 +150,7 @@ func readScenario(t *testing.T, lang, name string) goldenScenario {
 // newPlay is the world with the bot of 3.x running in it.
 func newPlay(t *testing.T, lang string) *play {
 	t.Helper()
-	p := &play{botWorld: newBotWorld(t, lang, officialBot), links: map[string]int64{}, inputs: map[int64][]time.Time{}}
+	p := &play{botWorld: newBotWorld(t, lang, officialBot), links: map[string]int64{}}
 	p.join(nil)
 	p.front = newFront(t, p.addons[officialBot].url)
 	p.bot = p.startBot(p.front)
@@ -249,7 +245,7 @@ func (p *play) given(g *goldenGiven) {
 // and the bot is done. An answer to a question of the panel's own is none of the bot's.
 func (p *play) step(st *goldenStep) []goldenCall {
 	p.t.Helper()
-	p.advance(time.Second) // the calls of a second are counted by the panel's clock
+	p.advance(time.Second) // the calls of a second and the flood of a chat are counted by the panel's clock
 	if st.In.Press == "gc" || st.Given.Channel != nil {
 		p.advance(freshMember)
 	}
@@ -261,10 +257,6 @@ func (p *play) step(st *goldenStep) []goldenCall {
 	p.await(st.Name+": the bot does not get the update", func() bool { return p.tg.Idle(botPatience) && (!ofBot || p.bot.taken.Load() > taken) })
 	visible := func(calls []telegram.Call) []telegram.Call {
 		return slices.DeleteFunc(slices.Clone(calls), func(c telegram.Call) bool { return c.Method == "getChatMember" })
-	}
-	if st.In.Text != "" || st.In.Press != "" || st.In.Photo { // noted once the panel has it: its window goes from no later moment
-		chat := p.account(st.In.From).ID
-		p.inputs[chat] = append(p.inputs[chat], time.Now())
 	}
 	if calls, all := p.tg.Until(from, botPatience, func(calls []telegram.Call) bool { return len(visible(calls)) >= len(st.Calls) }); !all {
 		p.t.Errorf("%s: %d calls of the Bot API, want %d", st.Name, len(visible(calls)), len(st.Calls))
@@ -313,14 +305,6 @@ func (p *play) cheap(st *goldenStep, asked int) {
 	}
 }
 
-// unhurried waits until the panel takes an input of chat for no flood.
-func (p *play) unhurried(chat int64) {
-	recent := p.inputs[chat]
-	if n := len(recent) - floodInputs; n >= 0 {
-		time.Sleep(time.Until(recent[n].Add(floodWindow)))
-	}
-}
-
 // do has the bot start anew or a person write or press, and tells whether an update is for the bot.
 func (p *play) do(in *goldenInput, labels map[int64]string) (ofBot bool) {
 	p.t.Helper()
@@ -338,7 +322,6 @@ func (p *play) do(in *goldenInput, labels map[int64]string) (ofBot bool) {
 		p.money(who, in)
 		return false
 	}
-	p.unhurried(who.ID)
 	if in.Photo {
 		p.pictures++ // each is another one: the panel takes a picture once
 		labels[p.tg.SendPicture(who, fmt.Appendf(nil, "receipt %d", p.pictures), "").Message] = "incoming"
@@ -562,13 +545,19 @@ func (p *play) see(c telegram.Call, labels map[int64]string) goldenCall {
 	}
 	for k, v := range c.Body {
 		switch k {
-		case "text", "entities", "parse_mode", "callback_query_id", "reply_markup", "pre_checkout_query_id", "payload", "telegram_payment_charge_id":
+		case "text", "entities", "parse_mode", "callback_query_id", "pre_checkout_query_id", "payload", "telegram_payment_charge_id":
 		case "chat_id", "user_id":
 			seen.Chat = p.nameOf(c.Int(k))
 		case "message_id":
 			seen.Message = cmp.Or(labels[c.Int(k)], fmt.Sprint("unknown message ", v))
 		case "disable_notification":
-			seen.Silent = v == true
+			if seen.Silent = v == true; !seen.Silent {
+				seen.Other[k] = v
+			}
+		case "reply_markup":
+			if rest := markupRest(v); rest != nil {
+				seen.Other[k] = rest
+			}
 		case "link_preview_options":
 			if o, _ := v.(map[string]any); len(o) != 1 || o["is_disabled"] != true {
 				seen.Other[k] = v
@@ -577,7 +566,29 @@ func (p *play) see(c telegram.Call, labels map[int64]string) goldenCall {
 			seen.Other[k] = v
 		}
 	}
+	if _, told := c.Body["link_preview_options"]; !told && seen.Text != "" && (c.Method == "sendMessage" || c.Method == "editMessageText") {
+		seen.Other["link_preview_options"] = nil // Telegram shows a preview unless told not to
+	}
 	return seen
+}
+
+// markupRest is what a call's reply_markup has besides the rows of keyboardOf: another keyboard, a field
+// Telegram would take, or a markup of another shape.
+func markupRest(markup any) any {
+	fields, ok := markup.(map[string]any)
+	if !ok {
+		return markup
+	}
+	rest := map[string]any{}
+	for k, v := range fields {
+		if _, rows := v.([]any); k != "inline_keyboard" || !rows {
+			rest[k] = v
+		}
+	}
+	if len(rest) == 0 {
+		return nil
+	}
+	return rest
 }
 
 // htmlOf is the text of a call as HTML: the panel sends a text apart from its entities.

@@ -19,13 +19,15 @@ type order struct {
 	notice  string
 	link    *bot.Link // what the panel linked by the message
 	from    *Turn     // what the update has read already, nil for nothing
+	unasked bool      // it follows a notice: nobody waits for it
 }
 
-// Fresh sends the screen of data as a new menu message, with a line on top, and removes the menu
-// there was, so that the chat keeps one at the bottom. ctx is that of an update or a notice with
-// an interaction.
-func (b *Bot) Fresh(ctx context.Context, acc string, chat int64, data, notice string) {
-	b.show(ctx, order{asker: asker{acc: acc, chat: chat}, data: data, notice: notice})
+// menuAfterNotice sends the menu anew and removes the one there was, so that the chat keeps one at the
+// bottom. One that fails is for the journal alone: "try again" under the thanks for a payment would read
+// as a payment that failed. ctx is that of the notice, with its interaction.
+func (b *Bot) menuAfterNotice(ctx context.Context, who asker) {
+	// The menu waits for the chat's turn, and ctx ends with the notice.
+	b.show(context.WithoutCancel(ctx), order{asker: who, data: cmdMenu, unasked: true})
 }
 
 // show has the outbox draw the screen. A newer order for the same message, or for a new menu,
@@ -33,11 +35,14 @@ func (b *Bot) Fresh(ctx context.Context, acc string, chat int64, data, notice st
 func (b *Bot) show(ctx context.Context, o order) {
 	chat := strconv.FormatInt(o.chat, 10)
 	key, cost := "menu:"+chat, 2.0
-	if o.message != 0 {
+	switch {
+	case o.unasked:
+		key = "unasked:" + chat // it takes the place of no screen the subscriber waits for
+	case o.message != 0:
 		key, cost = "edit:"+chat+":"+strconv.FormatInt(o.message, 10), 1
 	}
 	r, arg := b.routeOf(o.data)
-	p := &parcel{b: b, sorry: b.sorry,
+	p := &parcel{b: b, sorry: b.sorry, unasked: o.unasked,
 		open: func(ctx context.Context) (*Turn, error) { return b.turn(ctx, o.asker, r, o.from) },
 		draw: func(ctx context.Context, t *Turn) (Screen, error) {
 			t.Notice = o.notice
@@ -58,13 +63,17 @@ func (b *Bot) show(ctx context.Context, o order) {
 // Tell sends a message that is no menu, a notice, and returns once it is sent or is not to be. draw
 // has a turn without an account: the panel is asked for the setup and the service alone.
 func (b *Bot) Tell(ctx context.Context, chat int64, silent bool, draw func(t *Turn) (Screen, error)) error {
-	p := &parcel{b: b,
+	return b.await(ctx, chat, &parcel{b: b,
 		open: func(ctx context.Context) (*Turn, error) { return b.open(ctx, asker{chat: chat}, nil) },
 		draw: func(_ context.Context, t *Turn) (Screen, error) { return draw(t) },
 		put: func(ctx context.Context, c *tgapi.Client, _ *Turn, s Screen) error {
 			_, err := c.Send(ctx, chat, s.HTML, s.Keyboard, silent)
 			return err
-		}}
+		}})
+}
+
+// await puts p into the chat as a notice and returns once it is there or is not to be.
+func (b *Bot) await(ctx context.Context, chat int64, p *parcel) error {
 	sent := make(chan error, 1)
 	b.d.Outbox.Notice(chat, func(outbox context.Context, c *tgapi.Client) error {
 		ctx, done := joined(ctx, outbox)
@@ -116,14 +125,17 @@ func (m *menuPlace) put(ctx context.Context, c *tgapi.Client, t *Turn, s Screen)
 			return nil
 		}
 		if _, refused := refusedWords(err); refused || !final(err) {
-			return err
+			return forOutbox(err)
 		}
 		// Too old to edit, gone, or sent by another bot of the panel: a new message instead.
 		m.message = 0
 	}
 	sent, err := c.Send(ctx, m.chat, s.HTML, s.Keyboard, false)
-	if err != nil || m.aside {
-		return err
+	if err != nil {
+		return forOutbox(err)
+	}
+	if m.aside {
+		return nil
 	}
 	m.become(ctx, c, t, sent.MessageID)
 	return nil
@@ -145,5 +157,20 @@ func (m *menuPlace) become(ctx context.Context, c *tgapi.Client, t *Turn, messag
 // final: sending the same again changes nothing.
 func final(err error) bool {
 	var refused *tgapi.APIError
-	return errors.As(err, &refused) && refused.Code != http.StatusTooManyRequests
+	return errors.As(err, &refused) && refused.Code != http.StatusTooManyRequests && !unanswered(refused)
+}
+
+// unanswered: the proxy did not reach Telegram, or it failed. The proxy makes a call once, so it is for
+// the bot to make it again.
+func unanswered(e *tgapi.APIError) bool { return e.Code >= http.StatusInternalServerError }
+
+// forOutbox is err as the outbox is to take it: it gives a screen up at any *tgapi.APIError but a 429, and
+// sends it again after any other error. A menu that did come may come twice then, which is better than
+// none.
+func forOutbox(err error) error {
+	var e *tgapi.APIError
+	if errors.As(err, &e) && unanswered(e) {
+		return errors.New(e.Error())
+	}
+	return err
 }

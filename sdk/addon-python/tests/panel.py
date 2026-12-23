@@ -70,6 +70,7 @@ class Panel(httpx2.AsyncBaseTransport):
         self._moved = News()
         self._faults: list[str] = []
         self._pending = self.sessions = self._rotated = 0
+        self._revoked = False  # a step with revokes is served
         self._rotate()
 
     def _rotate(self) -> None:
@@ -114,6 +115,8 @@ class Panel(httpx2.AsyncBaseTransport):
         return httpx2.Response(reply.get("status") or 200, headers=headers, stream=httpx2.ByteStream(raw))
 
     async def _answer(self, asked: Asked) -> dict[str, Any]:
+        if self._revoked:
+            return {"status": 401, "body": {"status": 401, "detail": "unauthorized"}}
         if asked.path == _POLL:
             return await self._poll(asked)
         if asked.path == _SESSION:
@@ -178,6 +181,7 @@ class Panel(httpx2.AsyncBaseTransport):
         await asyncio.sleep(step.get("after_ms", 0) / 1000)
         if step.get("rotate"):
             self._rotate()
+        self._revoked = self._revoked or step.get("revokes", False)
         if self._served[at] == step.get("times", 1) and "id" in step:
             self._ids.add(step["id"])
         self._moved.tell()

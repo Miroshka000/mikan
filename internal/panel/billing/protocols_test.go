@@ -149,6 +149,8 @@ type tillV3 struct {
 	gave   []adapterRefund
 	// answers stand in the adapter's place, by the kind of the item.
 	answers map[string]inbox.Answer
+	// silent are the kinds of item it takes and never answers.
+	silent map[string]bool
 }
 
 // installV3 puts k into the database with its form and its key, switched on.
@@ -162,7 +164,7 @@ func (e *env) installV3(k kassa) {
 func runV3(e *env, in *inbox.Dispatcher, k kassa) *tillV3 {
 	e.t.Helper()
 	e.installV3(k)
-	a := &tillV3{e: e, k: k, status: map[string]adapterStatus{}, answers: map[string]inbox.Answer{}}
+	a := &tillV3{e: e, k: k, status: map[string]adapterStatus{}, answers: map[string]inbox.Answer{}, silent: map[string]bool{}}
 	a.Adapter = v3paytest.Run(e.t, in, k.id, a.reply)
 	return a
 }
@@ -193,6 +195,9 @@ func (a *tillV3) reply(kind string, raw json.RawMessage) (inbox.Answer, bool) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.silent[kind] {
+		return inbox.Answer{}, false
+	}
 	if answer, ok := a.answers[kind]; ok {
 		return answer, true
 	}
@@ -238,6 +243,13 @@ func (a *tillV3) answer(kind string, answer inbox.Answer) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.answers[kind] = answer
+}
+
+// silence has it leave the items of kind unanswered, or answer them again.
+func (a *tillV3) silence(kind string, on bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.silent[kind] = on
 }
 
 // got is how many items of kind came to it.
@@ -302,6 +314,7 @@ func (e *env) promoCode(code string) string {
 // less money or another currency is not taken, the buyer's fee on top is, and it applies once.
 func TestPaymentOverBothProtocols(t *testing.T) {
 	overBoth(t, yookassa, func(t *testing.T, e *env, a till) {
+		e.unhurried()
 		p := e.invoice(555, 0, "addon:yookassa")
 		if again := e.invoice(555, 0, "addon:yookassa"); again.ID != p.ID {
 			t.Fatal("a second invoice for the same purchase")
@@ -355,6 +368,46 @@ func TestPaymentOverBothProtocols(t *testing.T) {
 		}
 		if strings.Contains(e.logs.String(), adapterSecret) {
 			t.Fatal("the adapter's secret is in the log")
+		}
+	})
+}
+
+// What the provider says of a payment that is over. Money returned at the provider takes the subscription
+// back, once; money that comes for a closed payment buys nothing, and the admin sees it.
+func TestClosedPaymentsOverBothProtocols(t *testing.T) {
+	const late = "paid_after_close"
+	type word struct{ says, status, error string }
+	overBoth(t, yookassa, func(t *testing.T, e *env, a till) {
+		e.unhurried()
+		for i, c := range []struct {
+			name  string
+			words []word
+			sold  int // subscriptions made, and as many refunds told
+		}{
+			{"given back at the provider", []word{{"paid", PaymentApplied, ""}, {"refunded", PaymentRefunded, ""}, {"refunded", PaymentRefunded, ""}, {"paid", PaymentRefunded, late}}, 1},
+			{"given back and never seen paid", []word{{"refunded", PaymentPending, ""}}, 0},
+			{"paid after it was canceled", []word{{"canceled", PaymentFailed, ""}, {"paid", PaymentFailed, late}}, 0},
+		} {
+			before, told := e.users(), len(e.told(events.PaymentRefunded))
+			p := e.invoice(700+int64(i), 0, "addon:yookassa")
+			for _, w := range c.words {
+				a.set(p.ExternalID.String, func(s *adapterStatus) { s.Status = w.says })
+				if code := e.hook("addon/yookassa", e.token, "203.0.113.9", notice(p), signed); code != http.StatusOK {
+					t.Fatalf("%s, %s: %d", c.name, w.says, code)
+				}
+				if got := e.payment(p.ID); got.Status != w.status || got.Error != w.error {
+					t.Fatalf("%s, %s: the payment is %s %q, want %s %q", c.name, w.says, got.Status, got.Error, w.status, w.error)
+				}
+			}
+			if made, refunds := e.users()-before, len(e.told(events.PaymentRefunded))-told; made != c.sold || refunds != c.sold {
+				t.Errorf("%s: %d subscriptions made, %d refunds told", c.name, made, refunds)
+			}
+			if c.sold > 0 && e.user(e.payment(p.ID).UserID.Int64).Status != "disabled" {
+				t.Errorf("%s: the subscription is on still", c.name)
+			}
+		}
+		if len(a.refunds()) != 0 {
+			t.Errorf("the adapter was asked to give back %+v", a.refunds())
 		}
 	})
 }

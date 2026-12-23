@@ -7,6 +7,7 @@ import { Backoff, now, Pulse, type Scope, sleep } from "./time.ts";
 
 /** net/fetch, of which the panel takes NET_FETCH_CONCURRENT at once. */
 const FETCH_OPERATION = "fetch-addon-net";
+const PAYMENT_UNAVAILABLE = "payment_unavailable";
 /** One attempt may try the token it had, the one that came meanwhile, and the one it asked for itself. */
 const TOKENS_PER_ATTEMPT = 3;
 /** The longest a call waits before a repeat: past it the caller decides. */
@@ -113,9 +114,12 @@ function pauseBefore(scope: Scope, call: PanelCall, err: unknown, attempt: numbe
 
 /**
  * What the panel refused by its rate it has not done, so that goes for every call; after a break or
- * a 5xx it may have acted, and only a call harmless to repeat goes again.
+ * a 5xx it may have acted, and only a call harmless to repeat goes again. A payment provider that did
+ * not answer the panel is not asked again at once: each time would be one more payment of the panel and
+ * one more invoice of the provider.
  */
 function mayRepeat(call: PanelCall, err: unknown): boolean {
+  if (err instanceof ApiError && err.code === PAYMENT_UNAVAILABLE) return false;
   if (err instanceof ApiError) return err.status === 429 || (call.repeat && err.temporary);
   return call.repeat && err instanceof NoAnswerError;
 }

@@ -142,7 +142,7 @@ func TestSegmentOfAnEventIsThatOfItsMoment(t *testing.T) {
 	for i, seg := range segments {
 		want[i] = make([]bool, len(subjects))
 		for j, s := range subjects {
-			in, err := subscriptions.InSegment(context.Background(), s.kind, max(s.user, s.tg), seg)
+			in, err := subscriptions.InSegment(context.Background(), feedIID, s.kind, max(s.user, s.tg), seg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -612,6 +612,30 @@ func TestDeliveredEvent(t *testing.T) {
 	w.prune(late.Add(time.Minute))
 	if n := countRows(t, w.st, `SELECT count(*) FROM addon_event_deliveries`); n != 0 {
 		t.Errorf("%d deliveries outlive their events", n)
+	}
+}
+
+// Rights to events taken and given back open nothing of before: the key of such an event lives a day,
+// so its object would open to it anew every day (§4.1).
+func TestDeliveriesEndWithTheCursor(t *testing.T) {
+	w := newFeedWorld(t)
+	w.start()
+	ctx := context.Background()
+	id := w.emit(topup, 0, 102)
+	look := w.look(everything(topup))
+	look.Deliveries = true
+	w.take(look)
+	if err := startCursor(ctx, w.st.Q, feedIID, w.now, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.feed.DeliveredEvent(ctx, feedIID, itoa(id), w.now); err != nil {
+		t.Fatalf("a cursor that stays: %v", err)
+	}
+	if err := StartEventCursor(ctx, w.st.Q, feedIID, w.now); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := w.feed.DeliveredEvent(ctx, feedIID, itoa(id), w.now); !errors.Is(err, v3auth.ErrNotFound) {
+		t.Errorf("a cursor started anew: %+v, %v", got, err)
 	}
 }
 

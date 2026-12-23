@@ -7,7 +7,7 @@ import { App } from "../src/addon.ts";
 import { ARCHIVE } from "../src/bundle.ts";
 import { Client } from "../src/client.ts";
 import type { Ctx } from "../src/context.ts";
-import { ApiError, Failure, FatalError, ScopeError, UnsupportedError } from "../src/error.ts";
+import { ApiError, Failure, FatalError, KeyError, ScopeError, UnsupportedError } from "../src/error.ts";
 import type { Handlers, Problem } from "../src/handlers.ts";
 import { ConflictError, type BatchOp, type WriteConditions } from "../src/kv.ts";
 import type { Manifest } from "../src/manifest.ts";
@@ -235,5 +235,6 @@ function codeOf(err: unknown): string {
   if (err instanceof ConflictError) return "conflict";
   if (err instanceof ScopeError) return "scope";
   if (err instanceof UnsupportedError) return "unsupported";
+  if (err instanceof KeyError) return "key";
   return err instanceof ApiError ? err.code : "broken";
 }

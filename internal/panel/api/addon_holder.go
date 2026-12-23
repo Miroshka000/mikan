@@ -44,7 +44,7 @@ type BotHolderOffer struct {
 type BotHolderView struct {
 	Holder          *BotHolderAddon  `json:"holder,omitempty" doc:"Нет — бота не держит никто: обновления сутки ждут официального бота"`
 	Previous        *BotHolderAddon  `json:"previous,omitempty" doc:"Кто держал бота до него"`
-	OfficialReturns bool             `json:"official_returns" doc:"Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота"`
+	OfficialReturns bool             `json:"official_returns" doc:"Держателя остановят или удалят — бота сразу возьмёт официальный. false — админ его удалил, бота у него не забирали либо он остановлен или ждёт обновления: тогда возьмёт, как только сможет"`
 	Offers          []BotHolderOffer `json:"offers" doc:"Другие установки, которые просят bot:holder"`
 }
 
@@ -62,7 +62,7 @@ type botHolderTakeInput struct {
 // BotHolderTaken is the bot after a change of its holder.
 type BotHolderTaken struct {
 	BotHolderView
-	Warnings []string `json:"warnings" enum:"bot_face_kept" doc:"bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: они останутся, пока новый не поставит свои"`
+	Warnings []string `json:"warnings" enum:"bot_face_kept" doc:"bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: панель снимет их, когда Telegram ответит"`
 }
 
 type botHolderTakenOutput struct{ Body BotHolderTaken }
@@ -185,15 +185,15 @@ func (h *handlers) lookAtBot(ctx context.Context, q *db.Queries) (botLook, error
 	if err != nil {
 		return look, err
 	}
-	if look.view.OfficialReturns, err = holder.Auto(ctx, q); err != nil {
-		return look, err
-	}
 	if look.view.Holder, err = h.botHolder(ctx, q, cards); err != nil {
 		return look, err
 	}
 	holds := ""
 	if look.view.Holder != nil {
 		holds = look.view.Holder.IID
+	}
+	if look.view.OfficialReturns, err = h.d.BotHolder.OfficialReturns(ctx, q, h.d.AddonGrants, former, holds); err != nil {
+		return look, err
 	}
 	if former.IID != "" && former.IID != holds {
 		look.view.Previous = holderAddon(former.IID, cards)
@@ -304,6 +304,21 @@ func offerSum(offer BotHolderOffer, holds string, rev int64, told []string) (str
 		return "", fmt.Errorf("the hash of an offer of the bot: %w", err)
 	}
 	return secure.SHA256Hex(string(b)), nil
+}
+
+// settleBot has the bot go to whom it belongs after an installation came back: the official bot, which could
+// not have it while it did not run. What fails here the panel does by itself later (holder.Follow).
+func (h *handlers) settleBot(ctx context.Context) {
+	if h.d.BotHolder == nil {
+		return
+	}
+	changed, err := h.d.BotHolder.Settle(context.WithoutCancel(ctx), h.d.AddonGrants)
+	if err != nil {
+		h.d.Log.Warn("addons v3: whose the bot is now is not settled", "err", err)
+	}
+	if changed {
+		h.tellAddons()
+	}
 }
 
 // giveUpBot follows change, a stop or a removal of iid that ends in q, when the bot was the addon's: the

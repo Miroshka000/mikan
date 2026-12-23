@@ -84,7 +84,8 @@ type Holder struct {
 	presses Presses
 	credits *Credits
 
-	news  *events.Hub // kicked as an update is stored
+	news  *events.Hub   // kicked as an update is stored
+	looks chan struct{} // has a word in it while Follow has a Look to come to
 	calls calls
 	// taking is held while the updates nobody held are taken over.
 	taking chan struct{}
@@ -94,6 +95,8 @@ type Holder struct {
 	toldFull time.Time
 
 	facing sync.Mutex // held while the face is read and written
+	// changing is held while a call to Telegram changes the face (ChangeFace).
+	changing chan struct{}
 }
 
 // New makes a Holder.
@@ -102,7 +105,7 @@ func New(d Deps) *Holder {
 	return &Holder{
 		d: d, updates: v3store.NewBotUpdates(d.Store.Q), ledger: ledger,
 		redact:  echo.New(echo.Deps{Secrets: d.Store.Q, Ledger: ledger, LinkCode: d.LinkCode}),
-		credits: newCredits(d.Now), news: events.NewHub(), calls: calls{of: map[string]map[*call]struct{}{}}, taking: make(chan struct{}, 1), failed: map[int64]int{},
+		credits: newCredits(d.Now), news: events.NewHub(), looks: make(chan struct{}, 1), calls: calls{of: map[string]map[*call]struct{}{}}, taking: make(chan struct{}, 1), changing: make(chan struct{}, 1), failed: map[int64]int{},
 	}
 }
 

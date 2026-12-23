@@ -2182,7 +2182,7 @@ export interface paths {
         put?: never;
         /**
          * Отправить владельцу ссылку подписки
-         * @description Только на слушателе аддонов. Сообщение отправляет панель, аддон ссылку не видит. Не чаще раза в минуту на подписку, иначе 429 `rate_limited` со значением `subscription_link`. Подписки нет, она без владельца или бот не может ему написать — один и тот же 404 `object_denied`. Бот выключен — 409 `bot_off`, Telegram не принял сообщение — 502 `tg_send_failed`.
+         * @description Только на слушателе аддонов. Сообщение отправляет панель, аддон ссылку не видит. Не чаще раза в минуту на подписку, иначе 429 `rate_limited` со значением `subscription_link`. Тратит `messages_per_day`, кроме ответа в рамках апдейта или уведомления: с `Mikan-Interaction` владельца подписки, пока не исчерпаны их 30 вызовов. Подписки нет, она без владельца или бот не может ему написать — один и тот же 404 `object_denied`. Бот выключен — 409 `bot_off`, Telegram не принял сообщение — 502 `tg_send_failed`.
          */
         post: operations["send-subscription-link"];
         delete?: never;
@@ -7543,8 +7543,8 @@ export interface components {
              * @enum {string}
              */
             danger?: "low" | "sens" | "crit";
-            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер */
-            degraded: string[];
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны */
+            degraded: ("session_stale" | "lane_silent" | "migrate_failed" | "reported" | "check_failed" | "restarts" | "out_of_memory" | "not_isolated")[];
             /** @description Аддон — держатель бота: пока он не работает, бот молчит */
             holder: boolean;
             iid: string;
@@ -7587,8 +7587,8 @@ export interface components {
              * @enum {string}
              */
             danger?: "low" | "sens" | "crit";
-            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Кроме них — то, что нашёл сервер */
-            degraded: string[];
+            /** @description session_stale — аддон давно не обновлял сессию; lane_silent — не забирает работу; migrate_failed — не перенёс данные после обновления; reported — сам сообщил о проблеме; check_failed — последняя проверка не прошла. Что нашёл сервер: restarts — контейнер перезапускался несколько раз за 10 минут; out_of_memory — ему не хватило памяти; not_isolated — сервер остановил контейнер: пропали правила фаервола, которые отделяют аддоны */
+            degraded: ("session_stale" | "lane_silent" | "migrate_failed" | "reported" | "check_failed" | "restarts" | "out_of_memory" | "not_isolated")[];
             /** @description Описание из манифеста, слова автора */
             description: components["schemas"]["AddonWords"];
             /** @description Чем права обновления отличаются от нынешних */
@@ -9239,11 +9239,11 @@ export interface components {
             holder?: components["schemas"]["BotHolderAddon"];
             /** @description Другие установки, которые просят bot:holder */
             offers: components["schemas"]["BotHolderOffer"][];
-            /** @description Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота */
+            /** @description Держателя остановят или удалят — бота сразу возьмёт официальный. false — админ его удалил, бота у него не забирали либо он остановлен или ждёт обновления: тогда возьмёт, как только сможет */
             official_returns: boolean;
             /** @description Кто держал бота до него */
             previous?: components["schemas"]["BotHolderAddon"];
-            /** @description bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: они останутся, пока новый не поставит свои */
+            /** @description bot_face_kept — Telegram не снял команды или кнопку меню прежнего держателя: панель снимет их, когда Telegram ответит */
             warnings: "bot_face_kept"[];
         };
         BotHolderView: {
@@ -9251,7 +9251,7 @@ export interface components {
             holder?: components["schemas"]["BotHolderAddon"];
             /** @description Другие установки, которые просят bot:holder */
             offers: components["schemas"]["BotHolderOffer"][];
-            /** @description Держателя остановят или удалят — бота снова возьмёт официальный. false — админ удалил официального бота */
+            /** @description Держателя остановят или удалят — бота сразу возьмёт официальный. false — админ его удалил, бота у него не забирали либо он остановлен или ждёт обновления: тогда возьмёт, как только сможет */
             official_returns: boolean;
             /** @description Кто держал бота до него */
             previous?: components["schemas"]["BotHolderAddon"];

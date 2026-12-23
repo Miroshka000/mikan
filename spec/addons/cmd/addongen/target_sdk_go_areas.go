@@ -18,7 +18,7 @@ func (w *goWriter) writeAreas(m *sdkModel) error {
 		}
 	}
 	tags := slices.Sorted(maps.Keys(groups))
-	w.b.WriteString("// Areas are the operations by their tag in the reference.\ntype Areas struct {\n")
+	w.b.WriteString("// Areas are the operations by their tag in the reference. A method gives nil for a success that has\n// no answer.\ntype Areas struct {\n")
 	for _, tag := range tags {
 		fmt.Fprintf(&w.b, "%s %s\n", sdkGoName(tag), areaType(tag))
 	}
@@ -158,5 +158,21 @@ func methodNote(name string, op sdkOperation) string {
 	if op.interaction {
 		notes = append(notes, "Only in an interaction of the subscriber.")
 	}
+	if op.silent() {
+		notes = append(notes, silentNote(op))
+	}
 	return strings.Join(notes, " ")
+}
+
+// silentNote tells when a success has no answer: whoever reads one that is not there fails after the
+// change is made.
+func silentNote(op sdkOperation) string {
+	var when []string
+	if op.Event {
+		when = append(when, "when the grant opens the object by the event alone")
+	}
+	if len(op.Quiet) > 0 {
+		when = append(when, "when the body sets nothing but "+strings.Join(op.Quiet, ", "))
+	}
+	return "A success has no answer " + strings.Join(when, " and ") + "."
 }

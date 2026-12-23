@@ -66,12 +66,13 @@ export class EventsLane {
     const scope = new Scope([this.#runner.handling], longest);
     const lease = this.#runner.keep(items[0]!, longest);
     try {
-      for (const item of items) {
+      for (const [i, item] of items.entries()) {
         if (intake.aborted) return 0;
         const verdict = await this.#take(scope, item);
         // Nothing comes before the lease of the batch ends.
         if (verdict !== "done") return Math.max(now() + verdict.pauseMs, await lease.release());
-        this.#handled = item.seq;
+        // An event and its notice have one id, and one ack is of both.
+        if (items[i + 1]?.seq !== item.seq) this.#handled = item.seq;
       }
       return 0;
     } finally {
@@ -95,11 +96,13 @@ export class EventsLane {
     // The addon stops: the event is for its next start.
     if (this.#runner.handling.aborted || this.#runner.session.fatal !== undefined) return { pauseMs: 0 };
     const { error } = outcome;
+    const isOverBudget = error instanceof ApiError && error.code === BUDGET;
     if (!comesAgain(error)) {
       log.error("the event is refused for good and passed over", { ...about, reason: error });
+      if (isOverBudget) status.report(SKIPPED, MESSAGES[SKIPPED]); // the admin alone changes it
       return "done";
     }
-    if (error instanceof ApiError && error.status === 429 && error.code === BUDGET) {
+    if (isOverBudget && error.status === 429 && error.retryAfterMs > 0) {
       log.warn("the event waits for a spent budget", { ...about, reason: error });
       status.report(BUDGET, MESSAGES[BUDGET]);
       return { pauseMs: Math.min(error.retryAfterMs, BUDGET_PAUSE_MAX_MS) };
